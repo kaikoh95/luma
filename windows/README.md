@@ -1,13 +1,25 @@
 # Luma for Windows
 
-Open **Luma.exe** on a Windows x64 PC. This is a local unsigned build with a bundled .NET runtime. No separate .NET installation is needed to run it.
+Extract the entire Windows x64 ZIP to a folder you trust, then open **Luma.exe**. The unsigned client includes its .NET runtime.
 
-## Connect
+## Start a coordinator on this PC
 
-1. Start the Luma Mac hub. Connect both machines on the same private network or use an existing Tailscale network with access to the hub. For Tailscale, select the Mac’s Tailscale IPv4 address (100.64.0.0 through 100.127.255.255) when creating the invitation.
-2. On the Mac choose **Pair device** and select the correct account. Give each person a separate account. Copy their one-use link and transfer it privately to the PC within five minutes. Treat this link as confidential.
-3. Enter the PC’s name, paste the link and click **Connect to Mac**. The client checks the hub certificate against the link before transmitting the pairing code. The Windows user account protects the pairing and local notes through [DPAPI](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.protecteddata).
+Choose **Start coordinator** on the connection screen or under **Settings**. The complete release includes a `coordinator` folder beside `Luma.exe`. Keep them together. Starting uses the bundled Node runtime and opens the private dashboard in your browser. If a coordinator is already running, this button reopens its dashboard. Use **Open dashboard** to return to it.
+
+Manage accounts, pair devices and review connections from that dashboard. Closing the native client leaves the coordinator running. Starting a coordinator leaves any existing Windows pairing unchanged. To receive requests in the native app, pair it using the steps below.
+
+## Pair directly
+
+1. Make sure this PC can reach the coordinator over a private network or Tailscale. For Tailscale, select the coordinator’s Tailscale IPv4 address (100.64.0.0 through 100.127.255.255) when creating the invitation.
+2. On the coordinator’s dashboard choose **Pair device** and select the correct account. Give each person a separate account. Copy their one-use link and transfer it privately to the PC within five minutes. Treat this link as confidential.
+3. Enter the PC’s name, paste the link and click **Connect to coordinator**. The client checks the coordinator’s certificate against the link before transmitting the pairing code. The Windows user account protects the pairing and local notes through [DPAPI](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.protecteddata).
 4. Use the device menu to choose a target. Requests to this PC appear under **Companion**. Review the complete argument and choose **Run on PC** or **Decline**. Closing the app pauses polling and stops local timers. Minimizing keeps it available.
+
+## Pair for encrypted cloud tasks
+
+For a cloud pairing, paste the coordinator’s cloud task invitation into the same connection screen. Confirm **Use encrypted cloud tasks?** only for a coordinator you trust. Luma sends tasks, results and resource readings through the self-hosted [Luma portal](https://luma.kaikoh.io). The relay can see your routing ID, network address, timing and message sizes. Signing in to the portal alone grants no device access. Keep the entire invitation private.
+
+Luma uses normal HTTPS validation plus AES-256-GCM to encrypt requests and replies between this PC and its coordinator. Keep both connected. This PC checks for work about every eight seconds while you’re using Luma or waiting for a request. The check slows to about every 25 seconds in the background or after a minute without input. Cloud checks include an available resource reading in the same encrypted request. Disconnecting stops those checks. If a request times out, check activity before sending again. Shared clipboard history and file sync require a direct connection. This Windows client does not offer screen control. A linked browser can separately request a supervised session on a supported Mac coordinator. An explicit **Copy** request can still ask this PC to write text.
 
 ## Optional screen links
 
@@ -19,19 +31,36 @@ Put `Luma.exe` in its permanent folder. From the connection screen or sidebar, o
 | `luma://open/goals` | Goals |
 | `luma://open/usage` | Usage |
 | `luma://open/schedules` | Schedules |
-| `luma://open/clipboard` | Clipboard with the current sync preferences |
+| `luma://open/clipboard` | Clipboard with the current sync preferences on direct connections |
 | `luma://open/notes` | Notes |
 | `luma://open/accounts` or `luma://open/devices` | Account & sharing |
-| `luma://open/settings` | Screen link settings |
-| `luma://open/pair` | Connect to Mac, or Account & sharing if already paired |
+| `luma://open/pool` | This PC’s resources in Account & sharing |
+| `luma://open/settings` | Screen links and local coordinator settings |
+| `luma://open/pair` | Connect to coordinator, or Account & sharing if already paired |
 
-Use the exact links above. Luma ignores extra arguments, parameters, fragments and unknown paths. A link opens a screen and never sends a request, approves an action, disconnects a PC or changes a setting. Keep pairing links private and paste them only into **Connect to Mac**. Until connected, links other than Settings leave the pairing screen open.
+Use the exact links above. Luma ignores extra arguments, parameters, fragments and unknown paths. A link opens a screen and never sends a request, approves an action, disconnects a PC or changes a setting. Keep pairing links private and paste them only into **Connect to coordinator**. Until connected, links other than Settings leave the pairing screen open.
 
 ## Account & sharing
 
 Open **Account & sharing** to check your account, this PC’s name, the network type and the current grants. Use **Share…** next to another account, select the actions that person may request, then choose **Share this PC**. Use **Manage** to replace those permissions or **Revoke** to stop sharing. A permission allows a request only. Each action still needs your approval on the PC.
 
-Shared targets show their account and device names. Choose **Select** on a device shared with you or use the device menu. The info button shows the permitted actions. Incoming requests identify the sender’s account and device, even for one-way sharing. Removing a selected target returns the picker to this PC. The Mac runs the hub and appears as an action target only if your account owns it or has access to it.
+Shared targets show their account and device names. Choose **Select** on a device shared with you or use the device menu. The info button shows the permitted actions. Incoming requests identify the sender’s account and device, even for one-way sharing. Removing a selected target returns the picker to this PC. The coordinator appears as an action target when it supports actions available to your account.
+
+## Machine choices
+
+When the destination is near a resource limit and an alternative is available, Luma holds the request in **Companion**. Review the summary and current machine names, then choose **Keep** for the original, **Switch** for the alternative or **Discard**. The choice expires after two minutes. Switching to a shared device asks for confirmation because its owner can read the request. Luma rechecks availability before sending. The receiving device still reviews the action. Your selected device stays the same for the next request.
+
+### Approve & run
+
+On an eligible alternative under your own account, choose **Approve & run** and confirm to approve this request immediately. **Switch** still sends it for review. To receive these approvals on this PC, open **Account & sharing → Approved notes and timers → Turn on**. This setting starts off for every pairing.
+
+With this setting on, another device or linked browser in your account can explicitly approve a Luma note or timer for this PC. The coordinator gives that approval a short expiry. Requests from other accounts and all other actions still require review on this PC. Turn the setting off at any time. Luma records each automatic attempt with your protected pairing and does not retry a failed execution.
+
+## Resource reporting
+
+Luma reports CPU count and utilization, total and available physical memory, and total and available system disk space. Direct connections report about every ten seconds. Cloud connections include the readings with each state check. Windows provides aggregate [CPU counters](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getsystemtimes) and [physical memory statistics](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/ns-sysinfoapi-memorystatusex). The first reading omits CPU utilization until a second sample is available. A missing reading never blocks a request or approval.
+
+See the latest readings in **Account & sharing**. Reports go to the paired coordinator and contain no process list, disk names, paths or hardware identifiers. Accounts with action access can see availability. Detailed readings stay within the owning account. Close or disconnect the native client to stop reporting.
 
 The PC’s local notes are visible to anyone using Luma in that Windows profile. Allowing another person to request clipboard writes never grants access to your clipboard history.
 
@@ -49,15 +78,15 @@ The PC’s local notes are visible to anyone using Luma in that Windows profile.
 
 ## Usage
 
-Open **Usage** in the sidebar to see this chat, account totals and up to 250 recent sessions. Requests count even when a command needs no AI. Model input and output token counts are estimates. Apple Intelligence runs on the Mac with no API fee. Costs appear in USD.
+Open **Usage** in the sidebar to see this chat, account totals and up to 250 recent sessions. Requests count even when a command needs no AI. Model input and output token counts are estimates. Costs appear in USD and depend on the model available to the coordinator.
 
-Switching targets keeps the same chat. Choose **New chat** in Usage to start a fresh count while keeping your draft and activity. Restarting Luma or pairing again also starts a new count. Account totals stay on the hub.
+Switching targets keeps the same chat. Choose **New chat** in Usage to start a fresh count while keeping your draft and activity. Restarting Luma or pairing again also starts a new count. Account totals stay on the coordinator.
 
 ## Goals
 
 Select a device, open **Goals**, then choose **New routine**. Enter up to eight commands, one per line. **Preview plan** saves the proposed steps for inspection. Choose **Start** to request the first action. Each step waits for a receipt before advancing. When this PC is the target, **Requests** opens the pending action in Companion. If a step is blocked, check what happened before retrying. A lost receipt can mean that an action already happened.
 
-**Writing goal** is available when the paired Mac has its on-device model enabled. The Mac drafts, checks and revises the piece. Read the stages, copy the final text with **Copy draft** and choose **Accept** when satisfied. The draft stays with this goal on the hub. Stopping a goal leaves completed actions intact. Removing a goal deletes its saved draft.
+**Writing goal** is available when the coordinator has a model enabled. The coordinator drafts, checks and revises the piece. Read the stages, copy the final text with **Copy draft** and choose **Accept** when satisfied. The draft stays with this goal on the coordinator. Stopping a goal leaves completed actions intact. Removing a goal deletes its saved draft.
 
 ## Schedules
 
@@ -65,13 +94,13 @@ Open a goal in preview, ready for review or complete, then choose **Schedule…*
 
 Choose once, daily, weekdays, weekly or an interval of 5 to 10,080 minutes. The date and time use the displayed time zone. Windows converts the PC’s zone to its IANA identifier, with UTC shown if conversion is unavailable. Choose a time outside duplicated or missing daylight saving hours.
 
-Keep the hub running. Writing starts automatically. Every device action from a Windows schedule still needs approval at the destination. **Run now** creates a separate goal. Open **Last run** for progress and results. Resolve active or blocked runs before starting another. **Pause** and **Remove** affect future runs. Existing runs can continue.
+Keep the coordinator running. Writing starts automatically. Every device action from a Windows schedule still needs approval at the destination. **Run now** creates a separate goal. Open **Last run** for progress and results. Resolve active or blocked runs before starting another. **Pause** and **Remove** affect future runs. Existing runs can continue.
 
 ## Clipboard and storage
 
-Clipboard sync starts off. Enable it to share text, images, audio, video or files and review your history. Only opted-in devices in your account can read up to 50 items kept on the Mac for 24 hours. Deleting an entry removes it throughout your account. Disabling sync stops new sharing on this PC and hides existing history.
+Clipboard sync starts off. Enable it to share text, images, audio, video or files and review your history. Only opted-in devices in your account can read up to 50 items kept on the coordinator for 24 hours. Deleting an entry removes it throughout your account. Disabling sync stops new sharing on this PC and hides existing history.
 
-Choose **From clipboard…** to confirm a copied image, one file from Explorer or a text selection. **Choose file…** lets you pick a single local file directly. The Mac keeps up to 256 MiB per account, with a maximum of 32 MiB per attachment.
+Choose **From clipboard…** to confirm a copied image, one file from Explorer or a text selection. **Choose file…** lets you pick a single local file directly. The coordinator keeps up to 256 MiB per account, with a maximum of 32 MiB per attachment.
 
 - **Preview image** downloads a PNG or JPEG on demand. Use **Copy image** to paste the bitmap into another app. Images are limited to 16 megapixels and 8,192 pixels per side for native decoding.
 - **Copy file** puts the file itself on your clipboard. Paste into Explorer to keep it. This also preserves animated images, audio and video in their original formats. The local cache under %LOCALAPPDATA%\Luma\ClipCache is checked on startup and old copies are eligible for cleanup after one day.
@@ -79,10 +108,10 @@ Choose **From clipboard…** to confirm a copied image, one file from Explorer o
 
 **Auto-text** and **Auto-media** each need separate approval for every app session. Auto-media watches for new copied bitmaps and single local photos, audio, video or PDFs copied in File Explorer from common personal folders. Pause it before copying sensitive screenshots or documents. Auto-text watches for newly copied plain text of up to 1,800 UTF-16 units while Luma runs, including while minimized. It skips Windows exclusion markers, selected password manager sources and common private patterns. Filters can miss sensitive data. Turn it off before copying anything private. Received text is written to the PC clipboard only after a local copy action or approval.
 
-Session and note files live under `%LOCALAPPDATA%\Luma`. Disconnecting clears the saved session. Notes remain on the PC. Removing a pairing on the Mac invalidates its session and removes its goals. If you forget the connection while offline, remove the old device on the Mac too.
+Session and note files live under `%LOCALAPPDATA%\Luma`. Disconnecting clears the saved session. Notes remain on the PC. Removing a pairing on the coordinator invalidates its session and removes its goals. If you forget the connection while offline, remove the old device on the coordinator too.
 
 ## Build and test from source
 
-Use the .NET 10 SDK and run `dotnet publish Luma.Windows.csproj -c Release -o build/release` in the Windows source folder. The project targets [self-contained single-file deployment](https://learn.microsoft.com/en-us/dotnet/core/deploying/single-file/overview) for Windows x64. On an Apple Silicon Mac, `./build-mac.sh` can fetch and verify a local SDK, then publish the executable and ZIP under `build/`.
+Use the .NET 10 SDK and run `dotnet publish Luma.Windows.csproj -c Release -o build/release` in the Windows source folder. The project targets [self-contained single-file deployment](https://learn.microsoft.com/en-us/dotnet/core/deploying/single-file/overview) for Windows x64. On an Apple Silicon Mac, `./build-mac.sh` can fetch and verify a local SDK, then publish the client executable and client-only ZIP under `build/`.
 
-With the repository’s Node dependencies installed, `./build-mac.sh --test` builds and runs the protocol test on an Apple Silicon Mac. With an existing SDK, run `node tests/smoke.mjs` from the Windows source folder on the Mac. The test connects the actual C# network client to an isolated local hub, uses a deterministic writing stub, and supplies a dry-run action callback. It exercises screen link routing, malformed inputs, registration ownership and command quoting, Tailscale invitation boundaries, two accounts, permission changes, account-isolated clipboard history, Unicode attachment names, binary transfer, image size validation, deletion, shared approvals, goals, daylight saving validation, schedule controls and unpairing. It uses loopback for transport and does not require or change a real Tailscale network. The Windows UI and operating-system integrations require a Windows machine for live verification.
+With the repository’s Node dependencies installed, `./build-mac.sh --test` builds and runs the protocol test on an Apple Silicon Mac. With an existing SDK, run `node tests/smoke.mjs` from the Windows source folder on the Mac. The test connects the actual C# network client to an isolated local coordinator, uses a deterministic writing stub, and supplies a dry-run action callback. It exercises the bundled launcher arguments, synthetic resource reporting, machine choices under changing load, opt-in execution and replay protection, screen link routing, malformed inputs, registration ownership and command quoting, Tailscale invitation boundaries, two accounts, permission changes, account-isolated clipboard history, Unicode attachment names, binary transfer, image size validation, deletion, shared approvals, goals, daylight saving validation, schedule controls and unpairing. It uses loopback for direct transport. An in-memory HTTP fixture checks encrypted requests against Node, including tamper detection, request binding and response limits. No live cloud relay or Tailscale connection is required. The Windows UI and operating-system integrations require a Windows machine for live verification.

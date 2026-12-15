@@ -57,7 +57,7 @@ final class SharingScreen {
 
     void offline() {
         offline = true;
-        status("Mac offline. Reconnect to change access.");
+        status("Coordinator offline. Reconnect to change access.");
     }
 
     void status(String text) {
@@ -78,7 +78,7 @@ final class SharingScreen {
     }
 
     void open() {
-        if (!available()) { toast("Connect to your Mac to load your account."); return; }
+        if (!available()) { toast("Connect to your coordinator to load your account."); return; }
         scroll = new ScrollView(activity);
         body = d.layout(false);
         d.pad(body, 20, 10);
@@ -117,7 +117,7 @@ final class SharingScreen {
         body.removeAllViews();
         notice = d.label("", 14, RUST, false);
         d.add(body, notice, 0);
-        status(offline ? "Mac offline. Reconnect to change access." : "");
+        status(offline ? "Coordinator offline. Reconnect to change access." : "");
         scroll.scrollTo(0, 0);
     }
 
@@ -128,8 +128,11 @@ final class SharingScreen {
         identity.setBackground(d.shape(MINT, 20, false));
         d.add(identity, d.label("owner".equals(me.optString("role")) ? "Owner account" : "Member account", 13, TEAL, true), 0);
         d.add(identity, d.label(accountName(), 22, INK, true), 5);
-        d.add(identity, d.label(phone.optString("name") + "  ·  " + (tailnet ? "Tailscale" : "Local network"), 14, MUTED, false), 5);
+        d.add(identity, d.label(phone.optString("name") + "  ·  " + (Pairing.CLOUD.equals(origin) ? "Luma sync" : tailnet ? "Tailscale" : "Local network"), 14, MUTED, false), 5);
         d.add(identity, d.label(origin, 13, MUTED, false), 3);
+        if (Pairing.CLOUD.equals(origin)) {
+            d.add(identity, d.label("Luma sync excludes shared clipboard history, file transfers and screen control. Unpair and use a Wi-Fi or Tailscale invitation for a direct connection.", 14, MUTED, false), 9);
+        }
         d.add(body, identity, 7);
         d.add(body, d.label("Share this phone", 20, INK, true), 21);
         d.add(body, d.label("Choose which actions another account can request. This phone always asks you to approve. Clipboard history stays within your account.", 14, MUTED, false), 7);
@@ -145,8 +148,8 @@ final class SharingScreen {
             d.add(row, d.button(count > 0 ? "Manage access" : "Choose actions", TEAL, MINT, v -> edit(account)), 11);
             d.add(body, row, 12);
         }
-        if (others == 0) d.add(body, d.label("Create another account on the Mac to share this device.", 15, TEAL, true), 17);
-        d.add(body, d.label("Manage account names and pairing invitations on the Mac.", 13, MUTED, false), 14);
+        if (others == 0) d.add(body, d.label("Create another account on the coordinator to share this device.", 15, TEAL, true), 17);
+        d.add(body, d.label("Manage account names and pairing invitations on the coordinator.", 13, MUTED, false), 14);
     }
 
     private void edit(JSONObject account) {

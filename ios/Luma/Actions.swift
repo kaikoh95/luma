@@ -10,7 +10,7 @@ final class TimerNotifications: NSObject, UNUserNotificationCenterDelegate {
 }
 
 extension Command {
-    @MainActor func run(save: (String) throws -> Void) async throws -> String {
+    @MainActor func run(approvedUntil: Int64? = nil, save: (String) throws -> Void) async throws -> String {
         switch self {
         case .note(let text):
             try save(text)
@@ -20,7 +20,14 @@ extension Command {
             return "Copied to this iPhone."
         case .timer(let seconds):
             let center = UNUserNotificationCenter.current()
-            guard try await center.requestAuthorization(options: [.alert, .sound]) else {
+            if let approvedUntil {
+                let settings = await center.notificationSettings()
+                guard settings.authorizationStatus == .authorized,
+                      UIApplication.shared.applicationState == .active,
+                      approvedUntil > Int64(Date.now.timeIntervalSince1970 * 1000) else {
+                    throw LumaError("Timer unavailable. Allow notifications and keep Luma open during approval.")
+                }
+            } else if try await !center.requestAuthorization(options: [.alert, .sound]) {
                 throw LumaError("Allow Luma notifications in Settings to use timers.")
             }
             let content = UNMutableNotificationContent()

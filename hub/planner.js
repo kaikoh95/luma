@@ -1,3 +1,4 @@
+import {baseId} from './coordinator.js'
 import {directNavigation, matchApp, webURL, multipleDestinations, wantsNavigation} from './navigation.js'
 export const windowsApps=['Notepad','Calculator','Paint','Explorer','Edge','Settings']
 export const mobile = ['note','timer','open_url','maps','clipboard','reminder']
@@ -126,12 +127,12 @@ export function plan(text, device, devices) {
 // so a note ending in "on my Mac" never changes destination accidentally.
 export function routeCommand(message,devices,selected) {
   const prefix=/^on (?:my |the )?([^,\n]+),\s*([\s\S]+)$/i.exec(message)
-  const suffix=/^((?:open|launch|set|start|tile|move|run shortcut|mute|center|maximize)\b.+?) on (?:my |the )?(mac|macbook|iphone|android|windows|pc|phone)[.!?]*$/i.exec(message)
+  const suffix=/^((?:open|launch|set|start|tile|move|run shortcut|mute|center|maximize)\b.+?) on (?:my |the )?(mac|macbook|iphone|android|windows|pc|phone|linux|coordinator|base|hub)[.!?]*$/i.exec(message)
   const link=/^send (https:\/\/\S+) to (?:my |the )?([^,\n]+)$/i.exec(message)
   if(!prefix && !suffix && !link) return {message,selected}
   const label=(prefix?.[1] || suffix?.[2] || link[2]).trim().toLowerCase()
-  const aliases={mac:['macos'],macbook:['macos'],iphone:['ios'],android:['android'],windows:['windows'],pc:['windows'],phone:['ios','android']}
-  const matches=devices.filter(d=>Object.hasOwn(aliases,label)?aliases[label].includes(d.platform):d.name.toLowerCase()===label)
+  const aliases={linux:['linux'],mac:['macos'],macbook:['macos'],iphone:['ios'],android:['android'],windows:['windows'],pc:['windows'],phone:['ios','android']}
+  const matches=devices.filter(d=>['base','coordinator','hub'].includes(label)?d.id===baseId:Object.hasOwn(aliases,label)?aliases[label].includes(d.platform):d.name.toLowerCase()===label)
   if(matches.length!==1) return {error:matches.length?'More than one device matches. Choose a destination and leave its name out of the request.':'I can’t find that device. Choose a paired device or create a new pairing.'}
   return {message:prefix?.[2] || suffix?.[1] || link[1],selected:matches[0].id}
 }

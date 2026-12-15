@@ -1,3 +1,4 @@
+import {baseId} from './coordinator.js'
 import {randomUUID} from 'node:crypto'
 import {requireThat} from './core.js'
 
@@ -48,7 +49,7 @@ export class Assistance {
   }
   status(self){
     this.expire()
-    const owner=self==='mac'
+    const owner=self===baseId
     const s=this.session
     const visible=s && (owner || self===s.sender)
     return {
@@ -60,7 +61,7 @@ export class Assistance {
   async handle(self,data){
     const {op,id}=data
     this.expire()
-    const owner=self==='mac'
+    const owner=self===baseId
     const hub=this.hub
     const s=this.session
     if(op==='access'){
@@ -75,7 +76,7 @@ export class Assistance {
     }
     if(owner && op==='stop' && !id){this.session=null;return {ok:true}}
     if(op==='request'){
-      requireThat(data.target==='mac' && this.allowed(self),403,'The Mac owner must allow this account to request screen control.')
+      requireThat(data.target===baseId && this.allowed(self),403,'The Mac owner must allow this account to request screen control.')
       requireThat(!s,409,'The Mac is already reviewing or sharing a screen.')
       const d=hub.device(self,self)
       this.session={id:randomUUID(),sender:self,account:d.accountName,name:d.name,active:false,agent:false,until:this.now()+60000}

@@ -111,7 +111,7 @@ final class ClipboardHistory {
         limit = 12;
         if (!enabled) {
             d.add(content, d.label("Share text and files", 18, INK, true), 4);
-            d.add(content, d.label("Only devices with sharing enabled on your account see this history. The Mac stores up to 50 entries for 24 hours. This phone only shares items you send.", 15, MUTED, false), 10);
+            d.add(content, d.label("Only devices with sharing enabled on your account see this history. The coordinator stores up to 50 entries for 24 hours. This phone only shares items you send.", 15, MUTED, false), 10);
             d.add(content, d.button("Enable on this phone", WHITE, TEAL,
                     v -> send.request("enabled", true, () -> {})), 19);
             return;

@@ -18,7 +18,7 @@ export class BrowserAccess {
   async status(){
     if(this.loopback) return {enabled:!!this.origin,available:true,origin:this.origin,reason:''}
     const host=this.address()
-    if(!host) return {enabled:false,available:false,origin:'',reason:'Connect this Mac to Tailscale first.'}
+    if(!host) return {enabled:false,available:false,origin:'',reason:'Connect the coordinator to Tailscale first.'}
     return {enabled:!!this.origin,available:true,origin:'http://'+host+':9443',reason:this.reason}
   }
   async open(expectedOrigin){

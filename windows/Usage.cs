@@ -9,7 +9,7 @@ sealed partial class MainWindow {
 
     void RenderUsage(int width) {
         if (state?.Metrics is not UsageReport report || hub == null) {
-            LabelFor(Card(width,80),"This Mac isn’t reporting usage yet.",20,15,width-40,50,11,false,Muted);
+            LabelFor(Card(width,80),"This coordinator isn’t reporting usage yet.",20,15,width-40,50,11,false,Muted);
             return;
         }
         var current = report.Current(hub.ChatId);
@@ -24,7 +24,7 @@ sealed partial class MainWindow {
             Draw(true);
             input.Focus();
         },true);
-        LabelFor(Card(width,83),"Token counts are estimates. Apple Intelligence runs locally on the Mac at no API cost. Simple commands can use zero model calls.",
+        LabelFor(Card(width,83),"Token counts are estimates. Costs depend on the coordinator’s model. Simple commands can use zero model calls.",
             20,8,width-40,67,10,false,Muted);
         SummaryCard(width,"Account total",report.Total,false);
         if (report.Sessions.Length == 0) return;

@@ -1,0 +1,126 @@
+// Dedicated portal. No imports from the coordinator. Only files registered
+// below are public. Task messages are opaque and never become HTTP requests.
+import {createServer} from 'node:http'
+import {isIP} from 'node:net'
+import {randomBytes} from 'node:crypto'
+import {existsSync,readFileSync,writeFileSync,mkdirSync,lstatSync,unlinkSync} from 'node:fs'
+import {join} from 'node:path'
+import {pathToFileURL} from 'node:url'
+import {gzipSync,brotliCompressSync} from 'node:zlib'
+import {tasks} from './lib/tasks.js'
+import {identity} from './lib/auth.js'
+
+const origin='https://luma.kaikoh.io'
+const mime={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8',txt:'text/plain; charset=utf-8',xml:'application/xml',png:'image/png',ico:'image/x-icon',woff2:'font/woff2',webmanifest:'application/manifest+json'}
+function assets(){
+  const pages=new Map()
+  for(const file of ['index.html','site.js','site.css','workspace.html','workspace.js','workspace.css','orb.png','social.png','favicon.ico',
+    'icon-96.png','icon-192.png','icon-512.png','apple-touch-icon.png','inter.woff2','manifest.webmanifest','robots.txt','sitemap.xml','assist.js']){
+    const path=file==='index.html'?'/':file==='workspace.html'?'/workspace':'/'+file
+    const type=file.split('.').at(-1)
+    const local=new URL('./public/'+file,import.meta.url)
+    const bytes=readFileSync(file==='assist.js'&&!existsSync(local)?new URL('../web/assist.js',import.meta.url):local)
+    const files={identity:bytes}
+    if(bytes.length>800 && !['png','woff2','ico'].includes(type)){
+      files.br=brotliCompressSync(bytes)
+      files.gzip=gzipSync(bytes)
+    }
+    pages.set(path,{type,files})
+  }
+  return pages
+}
+function headers(res,login){
+  res.setHeader('X-Content-Type-Options','nosniff')
+  res.setHeader('X-Frame-Options','DENY')
+  res.setHeader('Referrer-Policy',login?'strict-origin-when-cross-origin':'no-referrer')
+  res.setHeader('Cache-Control','no-store')
+  res.setHeader('Strict-Transport-Security','max-age=86400')
+  res.setHeader('Cross-Origin-Opener-Policy',login?'same-origin-allow-popups':'same-origin')
+  res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=(), display-capture=()')
+  const gis=login?' https://accounts.google.com/gsi/':''
+  res.setHeader('Content-Security-Policy',`default-src 'none'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'; font-src 'self'; manifest-src 'self'; script-src 'self'${gis}; style-src 'self'${login?" 'unsafe-inline'":''}${gis}; img-src 'self' data:; connect-src 'self'${gis}; frame-src ${login?gis:"'none'"}`)
+}
+async function read(req,limit){
+  if(Number(req.headers['content-length'])>limit) throw new Error()
+  const chunks=[]
+  let size=0
+  for await(const chunk of req){
+    size+=chunk.length
+    if(size>limit) throw new Error()
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks,size)
+}
+export function portal({clientId,secret,dir,keys,trustTunnel=false}){
+  const settings={clientId,secret,dir,origin,keys,sync:true}
+  const auth=identity(settings),inbox=tasks(settings)
+  const pages=assets()
+  const byIP=new Map()
+  let reset=0
+  const server=createServer({maxHeaderSize:16384,requestTimeout:18000,headersTimeout:12000},async(req,res)=>{
+    const path=req.url.split('?')[0]
+    const fail=status=>{res.statusCode=status;res.end()}
+    headers(res,path==='/')
+    if(req.headers.host!==new URL(origin).host) return fail(404)
+    if(trustTunnel && req.headers['x-forwarded-proto']!=='https'){
+      if(req.headers['x-forwarded-proto']==='http' && req.method==='GET' && pages.has(path)){
+        res.setHeader('Location',origin+path)
+        return fail(308)
+      }
+      return fail(403)
+    }
+    try{
+      if(path==='/api/session'||path==='/api/tasks'){
+        if(path!==req.url || !['GET','POST','DELETE'].includes(req.method)) return fail(405)
+        const ip=trustTunnel?req.headers['cf-connecting-ip']:req.socket.remoteAddress
+        if(!isIP(ip)) return fail(403)
+        if(Date.now()>reset){byIP.clear();reset=Date.now()+60000}
+        if(byIP.size>4096 && !byIP.has(ip)) return fail(429)
+        const used=(byIP.get(ip)||0)+1
+        if(used>600) return fail(429)
+        byIP.set(ip,used)
+        if(req.method==='POST'){
+          if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')) return fail(415)
+          try{req.body=JSON.parse((await read(req,path==='/api/session'?12288:788000)).toString('utf8'))}
+          catch{return fail(400)}
+          if(!req.body || Array.isArray(req.body)||typeof req.body!=='object') return fail(400)
+        }
+        req.clientAddress=ip
+        return await (path==='/api/session'?auth:inbox)(req,res)
+      }
+      if(!['GET','HEAD'].includes(req.method)||!pages.has(path)) return fail(404)
+      const {type,files}=pages.get(path)
+      const accept=String(req.headers['accept-encoding']||'').split(',').map(s=>s.trim())
+      const coding=files.br && accept.includes('br')?'br':files.gzip && accept.includes('gzip')?'gzip':'identity'
+      const bytes=files[coding]
+      if(coding!=='identity') res.setHeader('Content-Encoding',coding)
+      res.setHeader('Vary','Accept-Encoding')
+      res.setHeader('Cache-Control',type==='html'?'no-store, no-transform':type==='woff2'||type==='png'?'public,max-age=86400':'public,max-age=0,must-revalidate')
+      res.setHeader('Content-Type',mime[type])
+      res.setHeader('Content-Length',bytes.length)
+      res.end(req.method==='HEAD'?undefined:bytes)
+    }catch{
+      if(!res.headersSent) fail(500)
+      else res.destroy()
+    }
+  })
+  server.maxConnections=512
+  server.setTimeout(55000)
+  return server
+}
+if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url){
+  process.umask(0o077)
+  const dir=process.env.LUMA_PORTAL_DATA
+  if(!dir) throw new Error('Set LUMA_PORTAL_DATA to a private portal directory.')
+  mkdirSync(dir,{recursive:true,mode:0o700})
+  const file=join(dir,'cookie.key')
+  if(!existsSync(file)) writeFileSync(file,randomBytes(32).toString('base64url'),{mode:0o600,flag:'wx'})
+  const secret=readFileSync(file,'utf8').trim(),clientId=readFileSync(join(dir,'google-client-id'),'utf8').trim()
+  if(!/^\d+-[a-z0-9_-]+\.apps\.googleusercontent\.com$/.test(clientId) || Buffer.from(secret,'base64url').length!==32)
+    throw new Error('Check the Google client ID and portal key.')
+  const server=portal({dir,secret,clientId,trustTunnel:true})
+  const socket=join(dir,'portal.sock')
+  if(lstatSync(socket,{throwIfNoEntry:false})?.isSocket()) unlinkSync(socket)
+  server.listen(socket)
+  for(const signal of ['SIGTERM','SIGINT']) process.once(signal,()=>{server.close();server.closeAllConnections()})
+}

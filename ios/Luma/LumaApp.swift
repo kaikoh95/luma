@@ -20,7 +20,9 @@ struct LumaApp: App {
                         ToolbarItemGroup(placement: .topBarTrailing) {
                             NavigationLink(value: "notes") { Label("Notes", systemImage: "note.text") }
                             if workspace.connection != nil {
-                                NavigationLink(value: "clipboard") { Label("Clipboard history", systemImage: "clipboard") }
+                                if !workspace.cloud {
+                                    NavigationLink(value: "clipboard") { Label("Clipboard history", systemImage: "clipboard") }
+                                }
                                 NavigationLink(value: "devices") { Label("Devices", systemImage: "laptopcomputer.and.iphone") }
                             }
                         }
@@ -58,6 +60,10 @@ struct LumaApp: App {
                     .navigationDestination(for: String.self) { path in
                         if path == "notes" { NotesView(workspace: workspace) }
                         else if path == "usage" { UsageView(workspace: workspace) }
+                        else if path == "clipboard" && workspace.cloud {
+                            ContentUnavailableView("Direct pairing required", systemImage: "clipboard",
+                                description: Text("Luma sync excludes shared clipboard history and attachments. Pair over Wi-Fi or Tailscale to use them."))
+                        }
                         else if path == "clipboard" { ClipboardView(workspace: workspace) }
                         else { DevicesView(workspace: workspace) }
                     }
@@ -72,9 +78,10 @@ struct LumaApp: App {
                 while !Task.isCancelled {
                     await workspace.refreshTimers()
                     await workspace.refresh()
-                    do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                    do { try await Task.sleep(for: .seconds(workspace.cloud ? 8 : 3)) } catch { return }
                 }
             }
+            .onChange(of: phase) { _, value in if value != .active { workspace.pauseReporting() } }
             .onChange(of: workspace.connection) { _, value in if value == nil { route = NavigationPath() } }
             .onChange(of: ShortcutDraft.shared.text, initial: true) { _, incoming in
                 guard let incoming else { return }

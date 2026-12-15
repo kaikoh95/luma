@@ -1,11 +1,12 @@
 using Luma;
+using System.Text.Json;
 
 void Check(bool condition, string reason) {
     if (!condition) throw new Exception(reason);
 }
 var destinations = new Dictionary<string, ScreenPage> {
     ["usage"]=ScreenPage.Usage, ["home"]=ScreenPage.Home, ["pair"]=ScreenPage.Pair, ["settings"]=ScreenPage.Settings,
-    ["accounts"]=ScreenPage.Accounts, ["devices"]=ScreenPage.Accounts, ["notes"]=ScreenPage.Notes,
+    ["accounts"]=ScreenPage.Accounts, ["pool"]=ScreenPage.Accounts, ["devices"]=ScreenPage.Accounts, ["notes"]=ScreenPage.Notes,
     ["goals"]=ScreenPage.Goals, ["schedules"]=ScreenPage.Schedules, ["clipboard"]=ScreenPage.Clipboard
 };
 foreach (var (name, destination) in destinations) {
@@ -38,6 +39,44 @@ foreach (string invalidPath in new[] { "", "c:\\%1\\Luma.exe", exe+"\"suffix", e
     catch (ArgumentException) { }
 }
 Console.WriteLine("Navigation allowlist, malformed links, exact command quoting and registration ownership passed.");
+var folder = Directory.CreateTempSubdirectory("Luma coordinator test ");
+try {
+    var root = Path.Combine(folder.FullName,"coordinator");
+    var runtime = Path.Combine(root,"node.exe");
+    Directory.CreateDirectory(Path.Combine(root,"hub"));
+    File.WriteAllText(runtime,"");
+    try { Coordinator.Launcher(folder.FullName); throw new Exception("Incomplete coordinator accepted."); }
+    catch (UserError) { }
+    File.WriteAllText(Path.Combine(root,"hub","server.js"),"");
+    var launch = Coordinator.Launcher(folder.FullName);
+    Check(launch.WorkingDirectory == root && launch.FileName == runtime && !launch.UseShellExecute && launch.CreateNoWindow
+        && launch.ArgumentList.SequenceEqual(new[] { "hub/server.js","--open" })
+        && !launch.Environment.ContainsKey("NODE_OPTIONS") && !launch.Environment.ContainsKey("NODE_PATH"),
+        "Launcher must use only the bundled coordinator and fixed local arguments.");
+} finally { folder.Delete(true); }
+var previous = new CpuTicks(100,200,200);
+Check(previous.BusySince(null) == null && previous.BusySince(previous) == null
+    && new CpuTicks(99,200,200).BusySince(previous) == null
+    && new CpuTicks(160,220,200).BusySince(previous) == null
+    && new CpuTicks(200,300,200).BusySince(previous) == 0
+    && new CpuTicks(100,280,220).BusySince(previous) == 100
+    && new CpuTicks(150,280,220).BusySince(previous) == 50,
+    "Invalid CPU calculation or first sample.");
+var sample = new ResourceSample(8,37,16L<<30,6L<<30,512L<<30,300L<<30);
+Check(JsonSerializer.Serialize(new ResourceSample(8),JsonSerializerOptions.Web) == "{\"cores\":8}",
+    "Unavailable readings must be omitted.");
+int reports = 0;
+var reporter = new ResourceReporter(() => sample,value => {
+    reports++;
+    return reports == 1 ? Task.FromException(new IOException("offline")) : Task.CompletedTask;
+});
+await reporter.ReportIfDue(0);
+await reporter.ReportIfDue(3000);
+await reporter.ReportIfDue(6000);
+Check(reports == 1, "Too many resource reports.");
+await reporter.ReportIfDue(10000);
+Check(reports == 2, "Failed report should allow subsequent samples.");
+Console.WriteLine("Bundled launcher, CPU deltas, resource payload and reporting cadence passed.");
 var sg = new ScheduleZone(TimeZoneInfo.FindSystemTimeZoneById("Asia/Singapore"),"Asia/Singapore");
 Check(sg.FirstAt(new DateTime(2042,2,4,10,15,0)) == "2042-02-04T02:15:00.000Z", "Expected local time converted to UTC.");
 var eastern = new ScheduleZone(TimeZoneInfo.FindSystemTimeZoneById("America/New_York"),"America/New_York");
@@ -69,7 +108,13 @@ var origin = invite.Endpoint.Replace("192.168.9.5", "127.0.0.1");
 using var hub = new Hub(new Session(origin, invite.Pin, "", ""));
 await hub.Pair(invite.Code, "Test PC");
 var initial = await hub.State();
-Check(initial.Devices.Single(d => d.Platform == "windows").Id == initial.Self, "Missing Windows device.");
+await CloudChecks.Run();
+Check(initial.ThisPC.Platform == "windows" && initial.ThisPC.Name == "Test PC", "Missing Windows device.");
+Check(initial.Target("mac").Platform == "windows" && initial.Target("mac").Label == "Windows PC",
+    "Windows coordinator should use the coordinator’s advertised name.");
+await hub.ReportResources(sample);
+Check((await hub.State()).Resources == sample, "Synthetic PC counters did not round-trip through /v1/resources.");
+Console.WriteLine("Authenticated Windows resource reporting passed.");
 Check(!initial.ClipSync, "Clipboard sharing must start off.");
 await hub.Sync(true);
 await hub.Share("Lunch at the café");
@@ -138,6 +183,42 @@ Check((await hub.State()).Jobs.Single(j => j.Id == timer.Id).Status == "cancelle
 Check((await hub.State()).GrantedTo(other.Account.Id).SequenceEqual(["note"]), "Grant update failed.");
 var sharingNote = (await member.Ask("Note a shared idea",pc.Id)).Job!;
 Check((await hub.Approve(sharingNote,_=>"Shared dry run")).Status == "done", "Shared approval failure.");
+await member.ReportResources(sample with { CpuPercent=97 });
+await hub.ReportResources(sample);
+async Task<PlacementOffer> RequestChoice() {
+    var before = (await member.State()).Jobs.Length;
+    var reply = await member.Ask("Note machine placement check",other.Self);
+    var latest = await member.State();
+    Check(reply is { Job:null, OfferId:not null } && latest.Jobs.Length == before, "Advice must not dispatch.");
+    var offer = latest.Offers.Single(o => o.Id == reply.OfferId);
+    Check(offer.Original == other.Self && offer.Alternative == pc.Id && offer.Summary.Length > 0 &&
+        latest.Candidate(offer,pc.Id)?.Shared == true && latest.Candidate(offer,"mac") == null,
+        "Machine choice should show only current, permitted alternatives.");
+    return offer;
+}
+var choice = await RequestChoice();
+Check((await hub.State()).Offers.Length == 0, "Other account can see a private choice.");
+await hub.ReportResources(sample with { CpuPercent=99 });
+var changed = (await member.State()).Offers.Single();
+Check(changed.Alternative == null, "Stale alternative unexpectedly still available.");
+try { await member.Place(choice,pc); throw new Exception("Stale choice accepted."); }
+catch (UserError) { }
+await member.Discard(choice.Id);
+Check((await member.State()).Offers.Length == 0, "Discard failed.");
+await hub.ReportResources(sample);
+var original = await RequestChoice();
+var kept = (await member.Place(original,other.ThisPC)).Job!;
+Check(kept.Target == other.Self && kept.Status == "pending", "Original target must still await review.");
+await member.Resolve(kept,"declined");
+var switched = await RequestChoice();
+var placementTarget = (await member.State()).Candidate(switched,pc.Id)!;
+var moved = (await member.Place(switched,placementTarget)).Job!;
+Check(moved.Target == own.Self && moved.Status == "pending" && (await member.State()).Offers.Length == 0,
+    "Alternative selection failed or skipped review.");
+await hub.Resolve(moved,"declined");
+try { await member.Place(switched,placementTarget); throw new Exception("Repeated placement accepted."); }
+catch (UserError) { }
+Console.WriteLine("Machine choices, changing capacity, shared targets, original, discard and duplicate handling passed.");
 await hub.SetGrant(other.Account.Id,[]);
 Check((await member.State()).Target(pc.Id).Id == other.Self, "Target should fall back to this PC after revoke.");
 await member.Unpair();
@@ -158,6 +239,7 @@ var window = await hub.Ask("Tile window left", initial.Self);
 Check(window.Job is { Action: "window", Value: "left" }, "Missing window proposal.");
 Check((await hub.Resolve(window.Job!, "declined")).Status == "declined", "Windows decline failed.");
 var note = await hub.Ask("note buy tea", "mac");
+Check(note.OfferId == null && note.Job is { Target:"mac", Status:"pending" }, "Available coordinator should take the request directly.");
 Check((await hub.Resolve(note.Job!, "cancelled")).Status == "cancelled", "Outbound cancel failed.");
 var firstUsage = (await hub.State()).Metrics!;
 Check(firstUsage.Current(chat)?.Requests == 3 && firstUsage.Current(member.ChatId) == null,
@@ -171,6 +253,65 @@ Check(usage.Total.Requests == 4 && usage.Total.Cost == 0 && usage.Current(hub.Ch
 var legacy = System.Text.Json.JsonSerializer.Deserialize<Snapshot>("""{"Self":"pc","Devices":[],"Jobs":[],"Clips":[]}""");
 Check(legacy != null && legacy.Metrics == null, "Legacy hub metrics should remain optional.");
 Console.WriteLine("Chat IDs, switching targets, account totals, session isolation and legacy decoding passed.");
+Console.WriteLine("issue-auto-invite");
+var siblingInvite = Invite.Parse(Console.ReadLine()!.Replace("127.0.0.1","192.168.9.5"));
+using var receiver = new Hub(new Session(origin,siblingInvite.Pin,"",""));
+await receiver.Pair(siblingInvite.Code,"Spare PC");
+var saved = receiver.Session;
+void Persist(Session session) { saved = JsonSerializer.Deserialize<Session>(JsonSerializer.Serialize(session))!; }
+var receiverState = await receiver.State();
+var spare = (await hub.State()).Devices.Single(d => d.Id == receiverState.Self);
+var cool = new ResourceSample(8,5);
+await hub.ReportResources(sample with { CpuPercent=96 });
+await receiver.ReportResources(cool with { AutoRun=true });
+async Task<PlacementOffer> Offer(string text) {
+    var response = await hub.Ask(text,initial.Self);
+    return (await hub.State()).Offers.Single(o=>o.Id==response.OfferId);
+}
+var off = await Offer("Note manual");
+Check(!off.AutoRun && !receiver.ReceivesApproved(receiverState),"Automatic actions must start disabled.");
+try { await hub.Place(off,spare,true); throw new Exception("Opt-in bypassed."); } catch(UserError) { }
+await hub.Discard(off.Id);
+receiver.SetAutoRun(receiverState,true,Persist);
+await receiver.ReportResources(cool);
+var autoOffer = await Offer("Note small green book");
+Check(autoOffer.AutoRun && saved.AutoRunAccount=="owner","Explicit opt-in was not advertised.");
+var approvedJob = (await hub.Place(autoOffer,spare,true)).Job!;
+var preview = await receiver.State();
+long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+Check(receiver.EligibleApproval(preview,approvedJob,now),"Expected approved note.");
+foreach (var invalid in new[] {
+    approvedJob with { ApprovedUntil=now }, approvedJob with { ApprovedUntil=null },
+    approvedJob with { FromAccountId=null }, approvedJob with { FromAccountId="other" },
+    approvedJob with { Target=initial.Self }, approvedJob with { Status="running" },
+    approvedJob with { Action="timer", Value="86401" }, approvedJob with { Action="timer", Value="0" },
+    approvedJob with { Action="launch", Value="Notepad" }, approvedJob with { Action="clipboard" },
+    approvedJob with { Action="open_url", Value="https://example.org" }
+}) Check(!receiver.EligibleApproval(preview,invalid,now),"Ineligible approved job accepted.");
+var forged = preview with { Devices=preview.Devices.Select(d=>d.Id==approvedJob.From ? d with { Shared=true } : d).ToArray() };
+Check(!receiver.EligibleApproval(forged,approvedJob,now),"Mismatched sender account accepted.");
+var webSource = preview with { Devices=preview.Devices.Where(d=>d.Id!=approvedJob.From).ToArray() };
+Check(receiver.EligibleApproval(webSource,approvedJob,now),"Approved sender outside picker must use authenticated account ID.");
+int approvedCalls = 0;
+string Simulate(Job job) { approvedCalls++; return "Synthetic approved receipt"; }
+Check((await receiver.RunApproved(preview,Simulate,Persist))?.Status=="done","Automatic claim failed.");
+Check(await receiver.RunApproved(preview,Simulate,Persist)==null,"Attempted twice in one session.");
+using (var resumedClient=new Hub(saved))
+    Check(await resumedClient.RunApproved(preview,Simulate,Persist)==null,"Attempted twice after restart.");
+var timerOffer = await Offer("Set a timer for 5 minutes");
+await hub.Place(timerOffer,spare,true);
+var autoTimer = await receiver.State();
+Check((await receiver.RunApproved(autoTimer,_=>{ approvedCalls++; throw new UserError("Synthetic failure"); },Persist))?.Status=="failed",
+    "Failed action must produce a failure receipt.");
+Check(await receiver.RunApproved(autoTimer,Simulate,Persist)==null && approvedCalls==2,"Automatic retry after failure.");
+var nextOffer=await Offer("Note withdraw");
+await hub.Place(nextOffer,spare,true);
+receiver.SetAutoRun(await receiver.State(),false,Persist);
+await receiver.ReportResources(cool);
+Check(await receiver.RunApproved(await receiver.State(),Simulate,Persist)==null && saved.AutoRunAccount==null,"Revoke must apply immediately.");
+await receiver.Unpair();
+await hub.ReportResources(sample);
+Console.WriteLine("Approved alternatives, per-pair consent, same-account validation, duplicate suppression, failed receipts and revoke passed.");
 async Task<Goal> Until(string id, Func<Goal,bool> ready) {
     for (int i = 0; i < 25; i++) {
         await Task.Delay(350);

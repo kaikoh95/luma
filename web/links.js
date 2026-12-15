@@ -7,7 +7,7 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
     const {linkedMac:mac,webOrigin}=state()
     return `<section class="machines">
       <button data-do="link-access"><span class="tile teal">${icon('Download')}</span><span class="flex"><b>Install on another device</b><span class="meta">${webOrigin?'Private Tailscale link active':'GitHub releases and AI setup prompts'}</span></span>${icon('ChevronRight')}</button>
-      <button data-do="link-mac"><span class="tile blue">${icon('Laptop')}</span><span class="flex"><b>${mac?'Linked Mac · '+esc(mac.accountName):'Join another Mac'}</b><span class="meta">${mac?esc(mac.name)+' · '+(mac.online?'Online':'Offline'):'Use an app invitation from its owner'}</span></span>${icon('ChevronRight')}</button>
+      <button data-do="link-mac"><span class="tile blue">${icon('Laptop')}</span><span class="flex"><b>${mac?'Linked coordinator · '+esc(mac.accountName):'Join another coordinator'}</b><span class="meta">${mac?esc(mac.name)+' · '+(mac.online?'Online':'Offline'):'Use an app invitation from its owner'}</span></span>${icon('ChevronRight')}</button>
     </section>`
   }
   async function access() {
@@ -41,7 +41,7 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
     return {origin:state().webOrigin,audience:$('#setup-audience')?.value,platform,file:files.find(f=>f.platform===platform)}
   }
   function guide(){
-    modal('Set up Tailscale',`<p>Send these steps to the new device before it can reach your Mac.</p>
+    modal('Set up Tailscale',`<p>Send these steps to the new device before it can reach your coordinator.</p>
       <div class="setup-grid">
         <div><label for="setup-audience">For</label><select id="setup-audience"><option value="personal">My devices</option><option value="guest">Another person</option></select></div>
         <div><label for="setup-platform">Installing on</label><select id="setup-platform"><option value="">Any device</option>${Object.entries(platforms).map(([key,p])=>`<option value="${key}">${p.title}</option>`).join('')}</select></div>
@@ -52,7 +52,7 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
       <div class="row">${button('link-access','Back to downloads')}</div>`)
     const draw=()=>{
       const prefs=options()
-      $('#guide-body').innerHTML=`${privateInstaller(prefs.origin)?'':'<p class="setup-notice">On this Mac, connect Tailscale and enable private web access in Install on another device. Copy again to include the private address.</p>'}
+      $('#guide-body').innerHTML=`${privateInstaller(prefs.origin)?'':'<p class="setup-notice">On this machine, connect Tailscale and enable private web access in Install on another device. Copy again to include the private address.</p>'}
       ${prefs.audience==='guest'?'<p class="setup-notice">Create a separate Luma account. If needed, use Machines → Share in Tailscale to send a private, one-use machine invite. Check which services your network permits first.</p>':''}
       <ol class="setup-list">${setupSteps(prefs).map(s=>'<li>'+esc(s)+'</li>').join('')}</ol>
       <details><summary>Preview AI prompt</summary><p class="prompt-preview">${esc(onboardingPrompt(prefs))}</p></details>
@@ -111,17 +111,17 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
     }
     if(action==='link-invite') return createInvite(true)
     if(action==='link-mac'){
-      if(mac) return modal('Linked Mac',`<p>This Mac is linked to ${esc(mac.accountName)} as ${esc(mac.name)}. Open the linked workspace to send and approve actions, run goals and enable that account’s clipboard.</p>
+      if(mac) return modal('Linked coordinator',`<p>This machine is linked to ${esc(mac.accountName)} as ${esc(mac.name)}. Open the linked workspace to send and approve actions, run goals and enable that account’s clipboard.</p>
         <div class="private-url">${esc(mac.host)} · ${mac.online?'Online':'Offline'}</div>
         <div class="row">${button('link-open','Open linked workspace','primary')}${button('link-unpair','Disconnect','danger')}</div>
         ${mac.online?'':`<div class="row">${button('link-forget','Forget offline link')}</div>`}`)
-      return modal('Join another Mac',`<p>Use <b>Pair device</b> on the Mac hosting your account. Paste its one-use app invitation here. Only join a Mac whose owner you trust.</p>
+      return modal('Join another coordinator',`<p>Use <b>Pair device</b> on the coordinator hosting your account. Paste its one-use app invitation here. Only join a coordinator whose owner you trust.</p>
         <label for="link-name">Name for this machine</label>
-        <input id="link-name" maxlength="60" placeholder="Studio Mac" autocomplete="off">
+        <input id="link-name" maxlength="60" placeholder="Studio computer" autocomplete="off">
         <label for="link-code">Private app invitation</label>
         <input id="link-code" type="password" autocomplete="off" spellcheck="false" maxlength="1024" placeholder="luma://pair?…">
-        <p class="meta">The hub receives the names of installed apps and supported actions for routing. Each incoming action requires your approval. This Mac’s local history stays separate.</p>
-        <div class="row">${button('link-connect','Join hub','primary')}${button('close','Cancel')}</div>`)
+        <p class="meta">The coordinator receives this machine’s supported actions, resource usage and any available app names. Incoming actions need your approval. Your local history stays separate.</p>
+        <div class="row">${button('link-connect','Join coordinator','primary')}${button('close','Cancel')}</div>`)
     }
     if(action==='link-connect'){
       await post('linked/pair',{name:$('#link-name').value.trim(),link:$('#link-code').value.trim()})
@@ -129,13 +129,13 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
       return command('link-open')
     }
     if(action==='link-open') {location.assign('/linked');return}
-    if(action==='link-unpair'||action==='link-forget') return confirmModal('Disconnect this Mac?',action==='link-forget'?
-      'This removes the saved link from this Mac. The other Mac’s owner should revoke the old device in Accounts.':
-      'This removes the device and its linked goals and schedules on the other Mac. Your local work stays here.',
+    if(action==='link-unpair'||action==='link-forget') return confirmModal('Disconnect this machine?',action==='link-forget'?
+      'This removes the saved link from this machine. The coordinator’s owner should revoke the old device in Accounts.':
+      'This removes the device and its linked goals and schedules on the other coordinator. Your local work stays here.',
       action==='link-forget'?'link-drop':'link-remove','Disconnect')
     if(action==='link-remove'||action==='link-drop'){
       await post('linked/'+(action==='link-drop'?'forget':'unpair'),{})
-      close();toast('Mac disconnected')
+      close();toast('Machine disconnected')
     }
   }
   return {render,command}

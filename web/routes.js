@@ -1,9 +1,9 @@
 // Only page destinations belong here. Commands, invitations and account IDs
 // deliberately have no routable equivalent.
-export const sharedScreens = ['home','goals','activity','clipboard','schedules','usage']
+export const sharedScreens = ['home','pool','goals','activity','clipboard','schedules','usage']
 export const ownerScreens = [...sharedScreens,'notes','accounts','settings','install','tailscale','pair','join']
 export const overlays = ['settings','install','tailscale','pair','join']
-export const installerPlatforms = ['macos','windows','ios','android']
+export const installerPlatforms = ['macos','windows','ios','android','linux-x64','linux-arm64']
 
 export function screenPath(screen,linked=false){
   const base=linked?'/linked':''
@@ -18,7 +18,7 @@ export function installerPath(platform='',guide=false){
 }
 export function parsePage(path,privateBrowser=false){
   if(typeof path!=='string' || path.length>64) return null
-  const installer=/^\/install(?:\/(macos|windows|android|ios))?(\/tailscale)?$/.exec(path)
+  const installer=/^\/install(?:\/(macos|windows|android|ios|linux-x64|linux-arm64))?(\/tailscale)?$/.exec(path)
   if(installer) return {page:'install',platform:installer[1]||'',guide:!!installer[2]}
   const linked=!privateBrowser && (path==='/linked'||path.startsWith('/linked/'))
   const peer=linked||privateBrowser

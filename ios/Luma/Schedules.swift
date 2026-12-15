@@ -29,7 +29,7 @@ struct ScheduleBoard: View {
                     VStack(spacing: 12) {
                         Image(systemName: "calendar.badge.clock").font(.largeTitle).foregroundStyle(Color.lagoon)
                         Text("Make it a habit").font(.title2.bold())
-                        Text("Schedule a goal once or repeat it. Your Mac hub needs to be running. Each run appears in Goals.")
+                        Text("Schedule a goal once or repeat it. Your coordinator needs to be running. Each run appears in Goals.")
                             .multilineTextAlignment(.center).foregroundStyle(Color.muted)
                     }.frame(maxWidth: .infinity).padding()
                 }
@@ -200,8 +200,8 @@ struct ScheduleEditor: View {
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading).card()
                     Text(goal.mode == "write"
-                         ? "Keep the Mac hub running. Writing runs automatically and the draft appears in Goals."
-                         : "Keep the Mac hub running. Each action waits for approval on the chosen device.")
+                         ? "Keep the coordinator running. Writing runs automatically and the draft appears in Goals."
+                         : "Keep the coordinator running. Each action waits for approval on the chosen device.")
                         .font(.subheadline).foregroundStyle(Color.muted)
                     if let validation {
                         Text(validation).font(.footnote).foregroundStyle(Color.red)

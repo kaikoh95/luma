@@ -25,7 +25,7 @@ import java.util.function.Function;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** All recurrence and execution happens on the Mac. This phone submits reviewed templates. */
+/** All recurrence and execution happens on the coordinator. This phone submits reviewed templates. */
 final class ScheduleViews {
     interface Send { void post(JSONObject command, Runnable success); }
 
@@ -106,7 +106,7 @@ final class ScheduleViews {
         Form(LinearLayout page, JSONObject source) {
             goal = source;
             d.add(page, d.label("New schedule", 29, INK, true), 4);
-            d.add(page, d.label("The Mac saves a copy of this plan and runs it while Luma is open.", 15, MUTED, false), 9);
+            d.add(page, d.label("The coordinator saves a copy of this plan and runs it while Luma is open.", 15, MUTED, false), 9);
             LinearLayout form = d.card();
             d.add(form, d.label("Schedule name", 14, MUTED, true), 0);
             title = d.field("Morning planning", 60);
@@ -205,7 +205,7 @@ final class ScheduleViews {
 
     void list(LinearLayout page, JSONArray goals) {
         d.add(page, d.label("Schedules", 29, INK, true), 4);
-        d.add(page, d.label("Keep Luma running on the Mac. Runs appear in Goals. Finish active or blocked runs before starting another.", 15, MUTED, false), 10);
+        d.add(page, d.label("Keep Luma running on the coordinator. Runs appear in Goals. Finish active or blocked runs before starting another.", 15, MUTED, false), 10);
         if (items.length() == 0) {
             LinearLayout card = d.card();
             d.add(card, d.label("Schedule your first goal", 17, INK, true), 0);

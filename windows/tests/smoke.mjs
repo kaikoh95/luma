@@ -3,6 +3,7 @@ import { once } from 'node:events'
 import { createInterface } from 'node:readline'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { start } from '../../hub/server.js'
+import { syntheticRelay } from './relay.mjs'
 
 await mkdir('build', {recursive: true})
 const dir = await mkdtemp('build/windows-test-')
@@ -18,6 +19,7 @@ async function call(path, data) {
 }
 try {
   app = await start({dir, port:0, lanPort:0, hosts:()=>[{name:'loopback',host}], execute:null,
+    hostPlatform:'windows', sample:()=>({cores:8,cpuPercent:30}),
     think:async (_,flags)=> flags?.includes('--check') ? {available:true} : {reply:'Deterministic draft.'}})
   const {link} = await call('invite',{host,accountId:'owner'})
   test = spawn('dotnet',['run','--project','tests/ProtocolTests.csproj','-c','Release'],{stdio:['pipe','pipe','inherit']})
@@ -25,10 +27,15 @@ try {
   const lines = createInterface({input:test.stdout})
   test.stdin.write(link+'\n')
   for await (const line of lines) {
-    if (line==='issue-member-invite') {
+    if (line.startsWith('relay-fixture ')) {
+      test.stdin.write(JSON.stringify(syntheticRelay(JSON.parse(line.slice('relay-fixture '.length))))+'\n')
+    } else if (line==='issue-member-invite') {
       const {account} = await call('accounts',{op:'create',name:'Robin'})
       const member = await call('invite',{host,accountId:account.id})
-      test.stdin.end(member.link+'\n')
+      test.stdin.write(member.link+'\n')
+    } else if(line==='issue-auto-invite'){
+      const sibling=await call('invite',{host,accountId:'owner'})
+      test.stdin.end(sibling.link+'\n')
     } else console.log(line)
   }
   const [code] = await done

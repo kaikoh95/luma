@@ -14,7 +14,7 @@ sealed partial class MainWindow {
         var header = Card(width,140);
         Orb(header,width-107,22,82);
         LabelFor(header,canCreate ? "Set a rhythm" : "Schedule a goal",20,12,width-145,39,15,true);
-        LabelFor(header,canCreate ? "Your Mac hub must be running. Times below are local to this PC." :
+        LabelFor(header,canCreate ? "Your coordinator must be running. Times below are local to this PC." :
             "Preview a routine or writing goal, then choose Schedule.",20,48,width-152,42,10,false,Muted);
         Btn(header,canCreate ? "New schedule" : "Open goals",20,93,152,36,async () => {
             if (canCreate) await ScheduleGoal(null);
@@ -99,8 +99,8 @@ sealed partial class MainWindow {
                 $"{i+1:D2}   {step.Title}" + (step.Kind == "action" ? $"  ·  {DeviceName(step.Target ?? goal.Target)}" : "")));
             if (goal.Mode == "write") preview.Text = goal.Brief.ReplaceLineEndings()+Environment.NewLine+Environment.NewLine+preview.Text;
             guidance.Text = goal.Mode == "write" ?
-                "The Mac hub must be running. Writing starts automatically. Review drafts under Goals." :
-                "The Mac hub must be running. Each receiving device still reviews its actions. Runs appear under Goals.";
+                "The coordinator must be running. Writing starts automatically. Review drafts under Goals." :
+                "The coordinator must be running. Each receiving device still reviews its actions. Runs appear under Goals.";
         }
         picker.SelectedIndexChanged += (_,_)=>UpdatePreview();
         picker.SelectedIndex = Math.Max(0,Array.FindIndex(candidates,g=>g.Id == suggested?.Id));
@@ -116,7 +116,7 @@ sealed partial class MainWindow {
             }
             var rule = Frequencies[repeat.SelectedIndex];
             string cadence = rule.Key=="interval" ? $"Every {interval.Value} minutes" : rule.Name;
-            if (MessageBox.Show(dialog,$"Schedule “{name.Text.Trim()}”?\n\n{cadence}  ·  {first:ddd, d MMM yyyy HH:mm}  ·  {zone.Id}\nThe hub will copy the reviewed steps.",
+            if (MessageBox.Show(dialog,$"Schedule “{name.Text.Trim()}”?\n\n{cadence}  ·  {first:ddd, d MMM yyyy HH:mm}  ·  {zone.Id}\nThe coordinator will copy the reviewed steps.",
                 "Confirm schedule",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes)
                 dialog.DialogResult=DialogResult.OK;
         },true);
@@ -128,7 +128,7 @@ sealed partial class MainWindow {
             await hub!.CreateSchedule(candidates[picker.SelectedIndex],name.Text,first,zone,
                 Frequencies[repeat.SelectedIndex].Key,(int)interval.Value);
             page="Schedules";
-            status.Text="Schedule created. Keep the Mac hub running for scheduled work.";
+            status.Text="Schedule created. Keep the coordinator running for scheduled work.";
         });
     }
 

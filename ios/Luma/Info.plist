@@ -47,9 +47,9 @@
 		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>Scan the pairing code displayed on your Mac.</string>
+	<string>Scan the pairing code displayed on your coordinator.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Connect to your paired Mac to send requests and receive results.</string>
+	<string>Connect to your paired coordinator to send requests and receive results.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
 	<string>Add a reminder to your default list when you approve it.</string>
 	<key>UIApplicationSceneManifest</key>

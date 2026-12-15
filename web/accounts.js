@@ -8,9 +8,9 @@ export function accountsPanel({state,button,small,esc,icon,modal,confirmModal,cl
     const tail=data.addresses.find(a=>a.kind==='tailscale')
     return listTitle('Accounts',button('people-add',icon('Plus')+'Add account','primary'))+
       `<section class="intro-panel"><div class="row">${icon('ShieldCheck')}<strong>${tail?'Tailscale available':'Local pairing'}</strong></div>
-      <p>Link your own devices to one account. Other accounts have no control by default. Use Share device to allow specific actions. Screen control has its own permission. Each receiving device approves its own actions.</p>
-      <span class="meta">This Mac hosts the data. Only pair with a host you trust.</span></section>`+
-      connections.render()+'<div class="row">'+button('dest-edit',icon('Settings')+'Saved destinations')+'</div>'+data.accounts.map(a=>{
+      <p>Link your own devices to one account. Other accounts have no control by default. Use Share device to allow specific actions. ${data.assistance?.available?'Screen control has its own permission. ':''} Each receiving device approves its own actions.</p>
+      <span class="meta">This machine stores your account data. Pair only with a coordinator you trust.</span></section>`+
+      connections.render()+'<div class="row">'+button('cloud-info',icon('Globe')+(data.cloud?.enabled?'Manage Luma sync':'Set up Luma sync'))+button('dest-edit',icon('Settings')+'Saved destinations')+'</div>'+data.accounts.map(a=>{
         const me=a.id===data.account.id
         const devices=data.managedDevices.filter(d=>d.accountId===a.id)
         const screen=data.assistance?.accounts?.includes(a.id)
@@ -19,10 +19,10 @@ export function accountsPanel({state,button,small,esc,icon,modal,confirmModal,cl
           <div class="row"><span class="monogram">${esc(Array.from(a.name)[0].toUpperCase())}</span>
           <div class="flex cut"><strong>${esc(a.name)}</strong><div class="meta">${me?'Owner · You':'Member'} · ${devices.length+Number(me)} linked</div></div>
           ${small('people-edit','Pencil','Rename account',a.id)}${me?'':small('people-remove','Trash2','Remove account',a.id)}</div>
-          ${me?'<div class="account-device">'+icon('Laptop')+'This Mac<span class="flex"></span><span class="meta">Hub</span></div>':''}
-          ${devices.map(d=>`<div class="account-device">${deviceIcon(d)}<span class="cut">${esc(d.name)}</span><span class="flex"></span><span class="meta">${d.platform==='web'?'Browser · until '+esc(new Date(d.expiresAt).toLocaleDateString()):esc(data.addresses.find(h=>h.host===d.host)?.name||'Offline')}</span>${small('disconnect','X','Unpair device',d.id)}</div>`).join('')}
+          ${me?'<div class="account-device">'+icon('Laptop')+'<span class="cut">'+esc(data.devices.find(d=>d.id===data.self)?.name||'This machine')+'</span><span class="flex"></span><span class="meta">Coordinator</span></div>':''}
+          ${devices.map(d=>`<div class="account-device">${deviceIcon(d)}<span class="cut">${esc(d.name)}</span><span class="flex"></span><span class="meta">${d.cloud?'Luma sync':d.platform==='web'?'Browser · until '+esc(new Date(d.expiresAt).toLocaleDateString()):esc(data.addresses.find(h=>h.host===d.host)?.name||'Offline')}</span>${small('disconnect','X','Unpair device',d.id)}</div>`).join('')}
           ${grants.map(s=>`<button class="account-device grant" data-do="people-grant" data-id="${a.id}/${s.deviceId}">${icon('Link2')}<span class="cut">${esc(own().find(d=>d.id===s.deviceId)?.name)} · ${s.capabilities.length} allowed</span>${icon('ChevronRight')}</button>`).join('')}
-          <button class="account-device screen-access" data-do="assist-access" data-id="${a.id}">${icon('Monitor')}<span>This Mac · Screen control</span><span class="flex"></span><b>${screen?'Ask each time':'Off'}</b>${icon('ChevronRight')}</button>
+          ${data.assistance?.available?`<button class="account-device screen-access" data-do="assist-access" data-id="${a.id}">${icon('Monitor')}<span>This machine · Screen control</span><span class="flex"></span><b>${screen?'Ask each time':'Off'}</b>${icon('ChevronRight')}</button>`:''}
           <div class="row">${button('people-pair','Pair device','',a.id)}${data.webOrigin?button('link-browser','Link browser','',a.id):''}${!me?button('people-grant','Share device','',a.id):''}</div>
         </article>`
       }).join('')
@@ -44,7 +44,7 @@ export function accountsPanel({state,button,small,esc,icon,modal,confirmModal,cl
     const [person,device]=id.split('/')
     const account=byId(person)
     if(action==='people-add' || action==='people-edit') {
-      modal(account?'Rename account':'Add account',`<p>Accounts live on this hub. A one-time invitation signs each device in. Only give someone a code made for their own account.</p>
+      modal(account?'Rename account':'Add account',`<p>Accounts live on this coordinator. A one-time invitation signs each device in. Only give someone a code made for their own account.</p>
         <label for="account-name">Name</label><input id="account-name" maxlength="40" placeholder="Person’s name" value="${esc(account?.name)}">
         <div class="row">${button('people-commit',account?'Save name':'Create account','primary',person)}</div>`)
       $('#account-name').focus()

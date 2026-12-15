@@ -8,6 +8,10 @@
   <ItemGroup>
     <Compile Include="../ScreenLinks.cs" Link="ScreenLinks.cs"/>
     <Compile Include="../Client.cs" Link="Client.cs"/>
+    <Compile Include="../Automation.cs" Link="Automation.cs"/>
+    <Compile Include="../TaskRelay.cs" Link="TaskRelay.cs"/>
+    <Compile Include="../Coordinator.cs" Link="Coordinator.cs"/>
+    <Compile Include="../Resources.cs" Link="Resources.cs"/>
     <Compile Include="../Media.cs" Link="Media.cs"/>
   </ItemGroup>
 </Project>

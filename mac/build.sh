@@ -60,7 +60,7 @@ if [[ ${1:-} == --bundle ]]; then
     # certificates, persisted hub state, developer settings or local symlinks.
     mkdir -p "$resources/hub" "$resources/web" "$resources/mac/bin"
     for asset in ../hub/*.js ../web/*.js ../web/*.html ../web/*.css \
-        ../web/orb.png ../web/inter.woff2 ../web/inter-LICENSE.txt ../web/lucide-LICENSE.txt; do
+        ../web/favicon.png ../web/orb.png ../web/inter.woff2 ../web/inter-LICENSE.txt ../web/lucide-LICENSE.txt; do
         if [[ ! -f "$asset" || ! -s "$asset" || -L "$asset" ]]; then
             echo "Missing or invalid runtime asset: $asset" >&2
             exit 1

@@ -21,10 +21,10 @@ struct ClipboardView: View {
                         get: { enabled },
                         set: { value in Task { await workspace.updateClipboard(.enabled(value)) } }
                     )).font(.headline).disabled(busy)
-                    Text("Devices on your account with history enabled can see these items. The hub keeps up to 50 entries for 24 hours, with 256 MiB of files per account.")
+                    Text("Devices on your account with history enabled can see these items. The coordinator keeps up to 50 entries for 24 hours, with 256 MiB of files per account.")
                         .font(.footnote).foregroundStyle(Color.muted)
                     if !workspace.online {
-                        Label("Reconnect to the hub to make changes.", systemImage: "wifi.exclamationmark")
+                        Label("Reconnect to the coordinator to make changes.", systemImage: "wifi.exclamationmark")
                             .font(.footnote)
                     }
                 }.card()

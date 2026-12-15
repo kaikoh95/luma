@@ -1,11 +1,11 @@
 # Luma for iPhone
 
-Luma is a SwiftUI client for the [local Mac hub](../README.md). It requires iOS 17 or later. The Xcode project includes the app, Shortcuts support and a WidgetKit extension. It has no third-party Swift dependencies.
+Luma is a SwiftUI client for the [Luma coordinator](../README.md). It requires iOS 17 or later. The Xcode project includes the app, Shortcuts support and a WidgetKit extension. It has no third-party Swift dependencies.
 
 ## Try it
 
 1. Open `Luma.xcodeproj` in Xcode 26.1 or later. For a physical iPhone, select your signing team on both targets. If the identifiers are unavailable, use a unique app bundle identifier and append `.quick` to it for the widget.
-2. Run the **Luma** scheme on your iPhone. Use the same Wi-Fi as the hub or connect over Tailscale. The Mac hub owner chooses the network address and your account, then creates a one-use code. Only use an invitation for your account from a hub you trust.
+2. Run the **Luma** scheme on your iPhone. Use the same Wi-Fi as the coordinator, connect over Tailscale or use a Luma sync invitation. The coordinator owner chooses the network address and your account, then creates a one-use code. Only use an invitation for your account from a coordinator you trust.
 3. Scan the code inside Luma or paste the full link. Check the displayed address, tap **Pair iPhone**, and permit Local Network access if asked.
 4. Select **This iPhone**, send `Note Green tea`, then tap **Run here**. Open the notes icon to see your note. To try another screen, select a listed device and send a supported request. For example, send `Open Safari` to a Mac with app launching enabled and approve it there.
 5. Add **Ask Luma** manually from the iOS widget gallery. The small widget opens the composer. The medium widget offers **Note**, **5 min** and **Review**. The **Prepare a Luma request** shortcut accepts text and opens a draft. Neither entry point sends or executes anything automatically.
@@ -30,41 +30,49 @@ On an unpaired iPhone, the notes link still opens local notes. All other support
 
 ## Account and sharing
 
-Tap your account name on Home or open **Devices → Account & sharing**. The hub owner creates, renames and removes accounts on the Mac. Each installation needs its own invitation. For another person, create a member account and select that account before generating a code.
+Tap your account name on Home or open **Devices → Account & sharing**. The coordinator owner creates, renames and removes accounts. Each installation needs its own invitation. For another person, create a member account and select that account before generating a code.
 
 1. In **Share this iPhone**, choose a different account. Turn on just the actions you want to allow. Tap **Save access** and confirm.
 2. Devices in that account will see the owner and name of this iPhone along with its allowed actions. Each incoming request shows who sent it and waits for approval here. **Write to clipboard** allows requests to replace the clipboard after approval. Clipboard history stays within your account.
 3. To stop sharing, select the account, tap **Revoke access** and confirm. Already completed actions stay in place.
 
-The device picker lists devices belonging to your account and devices explicitly shared with it. A member may have no Mac in the picker even when the hub is reachable. If your selected device disappears, Luma selects this iPhone.
+The device picker lists devices belonging to your account and devices explicitly shared with it. A member may have no coordinator in the picker even when the coordinator is reachable. If your selected device disappears, Luma selects this iPhone.
+
+## Luma sync
+
+Ask your coordinator owner for a Luma sync invitation and pair using the same steps above. Check that the invitation uses `https://luma.kaikoh.io`. If a previous pairing used a different portal, request a fresh invitation. Use the one-time invitation only on the intended phone and keep the entire link private. The coordinator and phone both need internet access. Keep the coordinator running and Luma open on the phone.
+
+The phone uses system HTTPS trust for this exact host. Task requests and responses are also encrypted between the phone and the coordinator. The relay sees a private routing value and network metadata such as timing and message sizes. The coordinator can read task contents. Resource readings travel inside the encrypted foreground refresh.
+
+Luma sync excludes shared clipboard history, attachments and screen control. An explicit text command such as `Copy welcome home` still sends the text as part of your task. For shared history or file transfer, unpair and use a new direct invitation over Wi-Fi or Tailscale. If a Luma sync response is interrupted, check activity and the destination before sending the command again. Luma does not automatically resend it.
 
 ## Connecting over Tailscale
 
-When the phone and Mac are on different networks, [install and connect Tailscale on iOS](https://tailscale.com/docs/install/ios) and connect the Mac to a network where the phone can reach it. On the Mac choose the [Tailscale IPv4 address](https://tailscale.com/docs/concepts/tailscale-ip-addresses) for your Luma invitation. Luma accepts the `100.64.0.0/10` range and verifies the same TLS certificate fingerprint used on Wi-Fi. Luma accounts and device approvals apply on either connection.
+When the phone and coordinator are on different networks, [install and connect Tailscale on iOS](https://tailscale.com/docs/install/ios) and connect the coordinator to a network where the phone can reach it. On the coordinator choose the [Tailscale IPv4 address](https://tailscale.com/docs/concepts/tailscale-ip-addresses) for your Luma invitation. Luma accepts the `100.64.0.0/10` range and verifies the same TLS certificate fingerprint used on Wi-Fi. Luma accounts and device approvals apply on either connection.
 
 ## Usage
 
-Open **Usage** below the Home composer to see this chat, account totals and up to 250 recent sessions. Requests count even when a command needs no AI. Model input and output token counts are estimates. Apple Intelligence runs on the Mac with no API fee. Costs appear in USD.
+Open **Usage** below the Home composer to see this chat, account totals and up to 250 recent sessions. Requests count even when a command needs no AI. Model input and output token counts are estimates. Supported Macs can run Apple Intelligence without API fees. Costs appear in USD.
 
-Switching targets keeps the same chat. Choose **New chat** in Usage to start a fresh count while keeping your draft and activity. Restarting Luma or pairing again also starts a new count. Account totals stay on the hub.
+Switching targets keeps the same chat. Choose **New chat** in Usage to start a fresh count while keeping your draft and activity. Restarting Luma or pairing again also starts a new count. Account totals stay on the coordinator.
 
 ## Goals
 
-Open **Goals → New goal** on the Home screen. For a routine, choose a device and enter up to eight commands on separate lines. For example, try `Note start focus session` and `Set a 25 minute timer`. **Preview steps** saves the plan on the Mac. Review every step before choosing **Approve plan**. The destination must approve each action individually. For requests to this iPhone the same approval card is available in the goal and on Home.
+Open **Goals → New goal** on the Home screen. For a routine, choose a device and enter up to eight commands on separate lines. For example, try `Note start focus session` and `Set a 25 minute timer`. **Preview steps** saves the plan on the coordinator. Review every step before choosing **Approve plan**. The destination must approve each action individually. For requests to this iPhone the same approval card is available in the goal and on Home.
 
-On Macs with the local writing model enabled, choose **AI writing** to draft, check and revise text. A shared clipboard entry has a **Use in a writing brief** action. You can edit it before previewing. The Mac keeps the draft in the goal. Tap **Copy** for a local copy on your iPhone, check the result and choose **Mark complete**.
+When a local writing model is available, choose **AI writing** to draft, check and revise text. A shared clipboard entry has a **Use in a writing brief** action. You can edit it before previewing. The coordinator keeps the draft in the goal. Tap **Copy** for a local copy on your iPhone, check the result and choose **Mark complete**.
 
-A blocked goal explains the issue and offers **Retry this step**. Check for any effects on the destination first. **Stop goal** cancels pending work, while actions already running can finish. Removing a finished goal deletes its plan and drafts. Unpairing this iPhone also removes its goals from the hub.
+A blocked goal explains the issue and offers **Retry this step**. Check for any effects on the destination first. **Stop goal** cancels pending work, while actions already running can finish. Removing a finished goal deletes its plan and drafts. Unpairing this iPhone also removes its goals from the coordinator.
 
 ## Schedules
 
 Open **Goals → Schedules** or **Schedule this goal** on a planned, review-ready or completed goal. Give the schedule a name, choose the first run and time zone, then choose once, every 5 to 10,080 minutes, daily, weekdays or weekly. Check the step preview and confirm. This creates a copy of the goal as a template.
 
-Leave the Mac hub running. Writing starts automatically. Every device action on an iPhone-created schedule waits for approval at the destination. New runs appear in **Goals**. The schedule card shows the next local date, time zone and latest result. Pause or resume future runs, choose **Run now** for a manual run, or delete the schedule. Pausing or deleting leaves existing runs intact. Finish or stop an active or blocked run before starting another.
+Leave the coordinator running. Writing starts automatically. Every device action on an iPhone-created schedule waits for approval at the destination. New runs appear in **Goals**. The schedule card shows the next local date, time zone and latest result. Pause or resume future runs, choose **Run now** for a manual run, or delete the schedule. Pausing or deleting leaves existing runs intact. Finish or stop an active or blocked run before starting another.
 
 ## Clipboard history
 
-Open the clipboard icon and enable **Shared history** separately on each device. The iPhone never reads clipboard contents automatically. Tap the [system Paste button](https://developer.apple.com/documentation/swiftui/pastebutton), review the text and choose **Share**. You can also type text directly. The Mac hub holds up to 50 entries per account for 24 hours. Devices on that account with history enabled can see them. Sharing a device with another account does not include clipboard history. The limit per item is 1,800 UTF-16 units. Keep sensitive text out of shared history.
+Open the clipboard icon and enable **Shared history** separately on each device. The iPhone never reads clipboard contents automatically. Tap the [system Paste button](https://developer.apple.com/documentation/swiftui/pastebutton), review the text and choose **Share**. You can also type text directly. The coordinator holds up to 50 entries per account for 24 hours. Devices on that account with history enabled can see them. Sharing a device with another account does not include clipboard history. The limit per item is 1,800 UTF-16 units. Keep sensitive text out of shared history.
 
 Choose **Files & media** to select a photo, video or file, or explicitly paste an image. Check the name and size, then tap **Share file**. Each attachment can be up to 32 MiB. The 50-item, 24-hour history allows 256 MiB of files per account. Images and videos may include location metadata.
 
@@ -87,13 +95,23 @@ The floating Luma character reacts to activity and incoming requests. Tap it for
 
 ## Connection and data
 
-- Keep the Mac hub running. Luma checks for requests about every three seconds in the foreground. iOS can suspend it when backgrounded. Reopen it after a link handoff to sync the result.
-- Pairing pins the hub’s TLS certificate using its SHA-256 digest. Credentials are stored in the device-only Keychain. If the hub address changes, activate the new Wi-Fi or Tailscale address on the Mac and enter that IPv4 address under **Devices** on the phone. Tap **Verify and update** while the new address is active. A changed certificate requires a fresh pairing.
-- The hub processes requests and holds activity details, including note and clipboard text sent as commands. Notes and queued receipts use iOS file protection. Unpairing preserves saved notes on this iPhone. People using the same installation can read them, including after pairing with another account. If the hub is unreachable, forget the Mac locally and remove the iPhone from the Mac separately.
-- If handoff is interrupted, only the result can retry. A request already claimed for execution will never run again automatically. Check the target device before resending a request with a missing receipt.
+- Keep the coordinator running. Luma checks for requests in the foreground about every three seconds for direct connections and every eight seconds for Luma sync. iOS can suspend it when backgrounded. Reopen it after a link handoff to sync the result.
+- Direct pairing pins the coordinator’s TLS certificate using its SHA-256 digest. Credentials are stored in the device-only Keychain. If the coordinator address changes, activate the new Wi-Fi or Tailscale address on the coordinator and enter that IPv4 address under **Devices** on the phone. Tap **Verify and update** while the new address is active. A changed certificate requires a fresh pairing.
+- The coordinator processes requests and holds activity details, including note and clipboard text sent as commands. Notes and queued receipts use iOS file protection. Unpairing preserves saved notes on this iPhone. People using the same installation can read them, including after pairing with another account. If the coordinator is unreachable, forget the coordinator locally and remove the iPhone from the coordinator separately.
+- If a direct handoff is interrupted, only the result can retry. A request already claimed for execution will never run again automatically. Check the target device before resending a request with a missing receipt.
+
+## Device resources
+
+If the selected device is near its limit and another permitted device can handle a command, **Choose a device** appears on Home. Check the device and account names before sending. You can keep the original destination, use the suggestion for this request or discard it. The choice expires after two minutes. The device picker stays unchanged. **Send for review** asks the receiving device to approve. **Approve & run** appears only for an eligible alternative in your account. It approves this one request.
+
+To accept remote approvals, turn on **Devices → Remote approval → Run approved notes and timers**. This setting starts off for every pairing. Only notes and timers from your own account can run this way. Allow one resource update for changes to appear on other devices. Luma must be open to claim an approval within one minute. Expired requests need manual review. Luma never retries a failed action automatically. For timers, grant notification permission by starting a timer manually first.\n\nAfter a successful foreground sync, Luma sends the paired coordinator a reading at most once every ten seconds. The reading includes [active cores](https://developer.apple.com/documentation/foundation/processinfo/activeprocessorcount) and [physical memory](https://developer.apple.com/documentation/foundation/processinfo/physicalmemory). When system statistics are available, Luma estimates available RAM from free and purgeable pages and CPU usage from changes in system ticks between readings. CPU usage needs two consecutive readings. iOS omits storage because [Apple limits sharing disk capacity](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitypereasons). A failed report does not interrupt other requests.
+
+## Icon artwork
+
+The checked-in light and dark icons are ready to build. To regenerate them, run `python3 ios/Tools/AppIcons.py` from the repository root with Pillow and NumPy installed. The script reads the bundled orb and also refreshes the Android adaptive layers and Play listing icon when the Android client is present.
 
 ## Verify from macOS
 
-Install the root Node dependencies first. Run `./ios/check.sh` from the project root for an unsigned arm64 simulator build or `./ios/check.sh iphoneos` for the device SDK. Both verify the registered URL schemes, navigation destinations, malformed links and widget routes. Both also run an isolated test against a temporary loopback hub with the real Swift client, including a mismatched certificate check, two-account pairing, per-action sharing, sender identity, revocation, Tailscale address parsing, approval, results, clipboard isolation, byte-for-byte PNG and binary file transfers, routine retries, a writing workflow with a mock writer, weekly schedule creation and controls, cancellation and unpair. The script skips icon catalog compilation when Xcode has no simulator runtime. A regular Xcode build with a runtime includes the catalog.
+Install the root Node dependencies first. Run `./ios/check.sh` from the project root for an unsigned arm64 simulator build or `./ios/check.sh iphoneos` for the device SDK. Both verify the registered URL schemes, navigation destinations, malformed links and widget routes. Both also run an isolated test against a temporary loopback coordinator with the real Swift client, including offline Luma sync packet validation against the coordinator’s encryption code, resource reports, device choices, remote approval with two test phones, a mismatched certificate check, two-account pairing, per-action sharing, sender identity, revocation, Tailscale address parsing, approval, results, clipboard isolation, byte-for-byte PNG and binary file transfers, routine retries, a writing workflow with a mock writer, weekly schedule creation and controls, cancellation and unpair. The script skips icon catalog compilation when Xcode has no simulator runtime. A regular Xcode build with a runtime includes the catalog.
 
 Verify real Wi-Fi and Tailscale connectivity, camera scanning, Local Network prompts, Photos and Files picking, pasting media, export sheets, signing, [widget links](https://developer.apple.com/documentation/widgetkit/linking-to-specific-app-scenes-from-your-widget-or-live-activity), Shortcuts, native actions and permissions on a real iPhone. The SDK checks run without touching a handset.

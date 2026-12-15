@@ -1,0 +1,181 @@
+import {baseId} from './coordinator.js'
+import {requireThat} from './core.js'
+import {randomUUID} from 'node:crypto'
+import {validate} from './planner.js'
+import {unattended} from './schedules.js'
+import {checkTarget} from './destinations.js'
+
+export const defaults={cpu:15,memory:15,disk:10}
+const dimensions=Object.keys(defaults)
+const staleMs=35000
+export function normalize(sample){
+  requireThat(sample && typeof sample==='object' && !Array.isArray(sample),400,'Send one machine reading.')
+  const m={}
+  if('cores' in sample){
+    requireThat(Number.isInteger(sample.cores)&&sample.cores>=1&&sample.cores<=65536,400,'Invalid core count.')
+    m.cores=sample.cores
+  }
+  if('cpuPercent' in sample){
+    requireThat(Number.isFinite(sample.cpuPercent)&&sample.cpuPercent>=0&&sample.cpuPercent<=100,400,'Invalid CPU reading.')
+    m.cpuPercent=Math.round(sample.cpuPercent*10)/10
+  }
+  for(const key of ['memory','disk']){
+    const total=key+'TotalBytes',available=key+'AvailableBytes'
+    if(total in sample||available in sample){
+      requireThat(Number.isSafeInteger(sample[total])&&sample[total]>0,400,'Invalid total capacity.')
+      m[total]=sample[total]
+      if(available in sample){
+        requireThat(Number.isSafeInteger(sample[available])&&sample[available]>=0&&sample[available]<=sample[total],400,'Invalid available capacity.')
+        m[available]=sample[available]
+      }
+    }
+  }
+  requireThat(Object.keys(m).length,400,'No supported resource counters.')
+  return m
+}
+export function loadOf(m){
+  const usage={}
+  if(m.cpuPercent!==undefined) usage.cpu=m.cpuPercent
+  for(const key of ['memory','disk']) if(m[key+'AvailableBytes']!==undefined)
+    usage[key]=100*(1-m[key+'AvailableBytes']/m[key+'TotalBytes'])
+  return usage
+}
+export class MachinePool {
+  constructor(hub,{now=Date.now,sample}={}){
+    this.hub=hub
+    this.now=now
+    this.sample=sample
+    this.readings=new Map()
+    this.offers=new Map()
+    this.refresh()
+  }
+  get reserve(){return this.hub.data.pool?.reserve||defaults}
+  configure(self,{name,reserve,autoRun}){
+    requireThat(self===baseId,403,'Only the coordinator can change pool settings.')
+    requireThat(typeof name==='string' && name.trim().length>0 && name.trim().length<=48 && !/\p{C}/u.test(name),400,'Choose a machine name up to 48 characters.')
+    const limits={}
+    for(const k of dimensions){
+      const n=reserve?.[k]
+      requireThat(Number.isInteger(n)&&n>=5&&n<=50,400,'Use a reserve from 5% to 50%.')
+      limits[k]=n
+    }
+    this.hub.data.pool={name:name.trim().normalize('NFC'),reserve:limits,...(autoRun===true?{autoRun:true}:{})}
+    this.hub.save()
+    return {ok:true}
+  }
+  refresh(){
+    const now=this.now()
+    for(const [id] of this.readings) if(id!==baseId && !this.hub.data.devices.some(d=>d.id===id)) this.readings.delete(id)
+    for(const [id,r] of this.offers) if(r.expires<=now) this.offers.delete(id)
+    if(this.sample) try{this.record(baseId,this.sample())}catch{ /* fail closed on missing telemetry */ }
+  }
+  record(self,sample){
+    const d=this.hub.device(self,self)
+    requireThat(d.platform!=='web',403,'Browsers cannot report machine capacity.')
+    const metrics=normalize(sample)
+    const at=this.now()
+    const prior=this.readings.get(self)
+    const series=prior && at-prior.at<=staleMs?[...prior.series]:[]
+    if(prior && at-prior.at<2000) series.pop()
+    series.push(metrics.cpuPercent??null)
+    this.readings.set(self,{at,metrics,series:series.slice(-16),autoRun:self!==baseId && sample.autoRun===true})
+    return {ok:true}
+  }
+  describe(device){
+    const {id,online,shared}=device
+    const row=this.readings.get(id)
+    const fresh=online && row && this.now()-row.at<=staleMs
+    const usage=fresh?loadOf(row.metrics):{}
+    const pressure=dimensions.filter(k=>Number.isFinite(usage[k]) && usage[k]+this.reserve[k]>=100-1e-6)
+    const status=!online?'offline':!fresh?(row?'stale':'unknown'):pressure.length?'limited':Object.keys(usage).length?'ready':'unknown'
+    const result={id,status,coordinator:id===baseId}
+    if(!shared){
+      result.pressure=pressure
+      if(row) result.sampledAt=row.at
+      if(fresh) Object.assign(result,{metrics:row.metrics,usage,series:row.series})
+    }
+    return result
+  }
+  state(self){
+    const machines=this.hub.devices(self).filter(d=>d.platform!=='web').map(d=>this.describe(d))
+    const offers=[]
+    for(const [id,offer] of this.offers) if(offer.sender===self && offer.expires>this.now()){
+      try{
+        const from=checkTarget(this.hub,self,offer.original,offer.proposal.action)
+        const next=this.recommend(self,from,offer.proposal)
+        offers.push({id,original:offer.original,alternative:next?.id,autoRun:!!next && this.canRun(self,next.id,offer.proposal),summary:offer.proposal.summary,expires:offer.expires})
+      }catch{this.offers.delete(id)}
+    }
+    const coordinator=machines.find(d=>d.coordinator)
+    return {machines,offers,...(self===baseId?{autoRun:this.hub.data.pool?.autoRun===true}:{}),coordinatorId:coordinator?.id,reserve:this.reserve,configured:!!this.hub.data.pool}
+  }
+  // Use private readings internally. An account with an action grant learns
+  // the machine's availability, never another account's counters or workload.
+  recommend(self,from,proposal){
+    const source=this.describe({...from,shared:false})
+    if(source.status!=='limited' || this.hub.data.destinations.some(d=>d.sender===self && d.action===proposal.action)) return
+    const candidates=[]
+    for(const d of this.hub.devices(self)){
+      if(!d.online || d.id===from.id || d.platform==='web' || !d.capabilities.includes(proposal.action)) continue
+      const report=this.describe({...d,shared:false})
+      if(report.status!=='ready' || source.pressure.some(key=>report.usage[key]===undefined)) continue
+      const target=this.hub.device(d.id,self)
+      const checked=validate(proposal.action,proposal.value,target)
+      if(checked.action!==proposal.action || checked.value!==proposal.value) continue
+      const remaining=dimensions.map(k=>report.usage[k]===undefined?null:100-report.usage[k]-this.reserve[k])
+      const margin=Math.min(...remaining.filter(x=>x!==null))
+      // Require headroom even after reserving the configured buffers.
+      if(margin<5) continue
+      const running=this.hub.data.jobs.filter(j=>j.target===d.id && j.status==='running').length
+      const score=margin-remaining.filter(x=>x===null).length*5-running*5
+      candidates.push({id:d.id,score,shared:d.shared})
+    }
+    return candidates.sort((a,b)=>Number(a.shared)-Number(b.shared)||b.score-a.score)[0]
+  }
+  offer(self,device,message,proposal){
+    const next=this.recommend(self,device,proposal)
+    if(!next) return
+    requireThat([...this.offers.values()].filter(v=>v.sender===self && v.expires>this.now()).length<10,429,'Review your waiting machine choices first.')
+    const id=randomUUID(),expires=this.now()+120000
+    this.offers.set(id,{sender:self,original:device.id,message,proposal,expires})
+    return {job:null,offerId:id,reply:'The selected machine is near its limit. Choose where to send this request.'}
+  }
+  canRun(self,target,{action}){
+    const d=this.hub.device(target,self)
+    if(!d.online || d.shared || !d.capabilities.includes(action)) return false
+    // Only local consent covers other action types. An external device must
+    // opt its pairing into receiving approved notes and timers.
+    if(target===self && self===baseId) return unattended.has(action)
+    if(!['note','timer'].includes(action)) return false
+    if(target===baseId) return this.hub.data.pool?.autoRun===true
+    const row=this.readings.get(target)
+    return !!row?.autoRun && this.now()-row.at<=staleMs
+  }
+  decide(self,{id,target,approve}){
+    const offer=this.offers.get(id)
+    requireThat(offer && offer.sender===self && offer.expires>this.now(),409,'This choice expired. Send a new request.')
+    if(target===null){this.offers.delete(id);return {ok:true}}
+    const {proposal,message,original}=offer
+    const current=checkTarget(this.hub,self,original,proposal.action)
+    if(target!==original){
+      const best=this.recommend(self,current,proposal)
+      requireThat(best && best.id===target,409,'Availability or permissions changed. Review the pool again.')
+    }
+    const d=checkTarget(this.hub,self,target,proposal.action)
+    const verified=validate(proposal.action,proposal.value,d)
+    requireThat(d.online && verified.action===proposal.action && verified.value===proposal.value,409,'The selected machine or action is unavailable.')
+    const approved=approve===true
+    if(approved) requireThat(target!==original && this.canRun(self,target,verified),403,'Automatic approval is unavailable. Review the destination again.')
+    const result=this.hub.enqueue(self,d,message,verified)
+    this.offers.delete(id)
+    if(!approved) return result
+    if(target===baseId){
+      return this.hub.resolve(target,result.job.id,{status:'running'}).then(({job})=>({job,reply:job.result}))
+    }
+    result.job.approvedUntil=this.now()+60000
+    result.job.fromAccountId=this.hub.identity(self).id
+    this.hub.save()
+    result.reply='Approved for '+d.name+'. Waiting for its receipt.'
+    return result
+  }
+}

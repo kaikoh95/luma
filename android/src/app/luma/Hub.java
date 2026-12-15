@@ -24,6 +24,8 @@ final class Hub {
 
     private static final String ALIAS = "luma.session.v1";
     private final PinnedHttps https;
+    private final CloudRelay relay;
+    boolean cloud() { return relay != null; }
     private final String token;
     final String id, origin;
 
@@ -31,15 +33,18 @@ final class Hub {
         id = session.getString("deviceId");
         token = session.getString("token");
         origin = session.getString("origin");
-        if (id.isEmpty() || token.isEmpty()) throw new IOException();
-        https = new PinnedHttps(origin, session.getString("pin"));
+        if (id.isEmpty() || token.isEmpty() || !Pairing.supportedOrigin(origin)) throw new IOException();
+        String pin = session.getString("pin");
+        relay = Pairing.CLOUD.equals(origin) ? new CloudRelay(pin) : null;
+        https = relay == null ? new PinnedHttps(origin, pin) : null;
     }
 
     static Hub pair(Context context, Pairing invite, String name, JSONArray capabilities) throws Exception {
         JSONObject request = new JSONObject().put("code", invite.code).put("platform", "android")
                 .put("name", name).put("capabilities", capabilities);
-        JSONObject session = response(new PinnedHttps(invite.origin, invite.pin)
-                .request("/v1/pair", request.toString(), null));
+        JSONObject session = invite.cloud()
+                ? response(new CloudRelay(invite.pin).request("/v1/pair", request, null))
+                : response(new PinnedHttps(invite.origin, invite.pin).request("/v1/pair", request.toString(), null));
         session.put("origin", invite.origin).put("pin", invite.pin);
         Hub hub = new Hub(session);
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
@@ -47,8 +52,9 @@ final class Hub {
         byte[] encrypted = cipher.doFinal(session.toString().getBytes(StandardCharsets.UTF_8));
         byte[] record = Arrays.copyOf(cipher.getIV(), 12 + encrypted.length);
         System.arraycopy(encrypted, 0, record, 12, encrypted.length);
-        if (!storage(context).edit().remove("chatId").putString("session", Base64.encodeToString(record, Base64.NO_WRAP)).commit())
-            throw new Error(0, "Could not store this connection. Unpair the phone on your Mac and retry.");
+        if (!storage(context).edit().remove("chatId").remove("autoRunId").remove("attempts")
+                .putString("session", Base64.encodeToString(record, Base64.NO_WRAP)).commit())
+            throw new Error(0, "Could not store this connection. Unpair the phone on your coordinator and retry.");
         return hub;
     }
 
@@ -64,6 +70,41 @@ final class Hub {
 
     static void clear(Context context) {
         storage(context).edit().clear().apply();
+    }
+
+    boolean autoRun(Context context) {
+        return id.equals(storage(context).getString("autoRunId", null));
+    }
+
+    boolean setAutoRun(Context context, boolean enabled) {
+        SharedPreferences prefs = storage(context);
+        if (prefs.edit().putString("autoRunId", enabled ? id : null).commit()) return true;
+        prefs.edit().remove("autoRunId").apply();
+        return false;
+    }
+
+    private JSONObject attempts(Context context) throws Exception {
+        return new JSONObject(storage(context).getString("attempts", "{}"));
+    }
+
+    boolean attempted(Context context, String job) {
+        try { return attempts(context).has(job); }
+        catch (Exception unavailable) { return true; }
+    }
+
+    // Record before claiming. A timeout or restart leaves this action for manual review.
+    void rememberAttempt(Context context, String job, long until) throws Exception {
+        long now = System.currentTimeMillis();
+        JSONObject previous = attempts(context);
+        if (!autoRun(context) || previous.has(job) || until <= now)
+            throw new Error(0, "Remote approval changed. Review this request on your phone.");
+        JSONObject active = new JSONObject();
+        for (java.util.Iterator<String> ids = previous.keys(); ids.hasNext();) {
+            String key = ids.next();
+            if (previous.optLong(key) > now) active.put(key, previous.getLong(key));
+        }
+        if (!storage(context).edit().putString("attempts", active.put(job, until).toString()).commit())
+            throw new Error(0, "Couldn’t save approval. Review this request on your phone.");
     }
 
     static String chatId(Context context, boolean newChat) {
@@ -91,8 +132,10 @@ final class Hub {
         return generator.generateKey();
     }
 
-    JSONObject state() throws Exception {
-        JSONObject state = response(https.request("/v1/state", null, token));
+    JSONObject state(JSONObject report) throws Exception {
+        JSONObject state = cloud() ? post("/v1/state", new JSONObject().put("report", report))
+                : response(https.request("/v1/state", null, token));
+        if (cloud()) state.put("clipSync", false).put("clips", new JSONArray());
         if (!id.equals(state.getString("self"))) throw new Error(401, "This connection has changed.");
         state.getJSONArray("devices");
         state.getJSONArray("jobs");
@@ -100,7 +143,13 @@ final class Hub {
     }
 
     JSONObject ask(String text, String target, String chatId) throws Exception {
-        return post("/v1/ask", new JSONObject().put("text", text).put("target", target).put("chatId", chatId));
+        return post("/v1/ask", new JSONObject().put("text", text).put("target", target).put("chatId", chatId).put("advise", true));
+    }
+
+    JSONObject choose(String id, String target, boolean approve) throws Exception {
+        JSONObject body = new JSONObject().put("id", id).put("target", target == null ? JSONObject.NULL : target);
+        if (approve && target != null) body.put("approve", true);
+        return post("/v1/placement", body);
     }
 
     JSONObject resolve(String jobId, String status, String result) throws Exception {
@@ -128,10 +177,12 @@ final class Hub {
     }
 
     JSONObject clipboard(String key, Object value) throws Exception {
+        if (cloud()) throw new Error(0, "Clipboard history requires direct pairing.");
         return post("/v1/clipboard", new JSONObject().put(key, value));
     }
 
     void upload(String name, String mime, java.io.File file) throws Exception {
+        if (cloud()) throw new Error(0, "Files require direct pairing.");
         try (java.io.InputStream data = new java.io.FileInputStream(file)) {
             JSONObject result = response(https.upload(token, name, mime, file.length(), data));
             if (!result.optBoolean("ok")) throw new Error(0, "Upload did not finish.");
@@ -139,6 +190,7 @@ final class Hub {
     }
 
     void download(JSONObject clip, java.io.File file) throws Exception {
+        if (cloud()) throw new Error(0, "Files require direct pairing.");
         try (java.io.OutputStream data = new java.io.FileOutputStream(file)) {
             PinnedHttps.Response r = https.download(token, clip.getString("id"), clip.getLong("size"), data);
             if (r.status != 200) {
@@ -148,15 +200,20 @@ final class Hub {
         }
     }
 
+    void reportResources(JSONObject sample) throws Exception {
+        post("/v1/resources", sample);
+    }
+
     void unpair() throws Exception { post("/v1/unpair", new JSONObject()); }
 
     private JSONObject post(String path, JSONObject body) throws Exception {
+        if (cloud()) return response(relay.request(path, body, token));
         return response(https.request(path, body.toString(), token));
     }
 
     private static JSONObject response(PinnedHttps.Response r) throws Exception {
         if (r.status < 200 || r.status >= 300) {
-            String message = "The Mac returned an error (" + r.status + ").";
+            String message = "The coordinator returned an error (" + r.status + ").";
             try { message = new JSONObject(r.body).optString("error", message); }
             catch (Exception ignored) { }
             throw new Error(r.status, message);

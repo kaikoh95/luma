@@ -1,0 +1,64 @@
+// Cross-language fixture for the Windows task envelope. All IDs and keys in this
+// file are disposable test constants. Nothing opens a network connection.
+import assert from 'node:assert/strict'
+import {createCipheriv,createDecipheriv,createHash,randomBytes,randomUUID} from 'node:crypto'
+
+const pin='a'.repeat(64),code='C'.repeat(43),token='T'.repeat(43)
+const ids=new Set(),ivs=new Set()
+let paired=false
+const deviceId=randomUUID()
+export function syntheticRelay({mode,body}){
+  assert.deepEqual(Object.keys(body).sort(),['box','op','pin'])
+  assert.ok(body.op==='send' && body.pin===pin && /^[A-Za-z0-9_-]+$/.test(body.box))
+  const packet=Buffer.from(body.box,'base64url')
+  const iv=packet.subarray(0,12)
+  assert.ok(!ivs.has(iv.toString('hex')))
+  ivs.add(iv.toString('hex'))
+  const key=createHash('sha256').update(paired?token:code).digest()
+  const cipher=createDecipheriv('aes-256-gcm',key,iv)
+  cipher.setAuthTag(packet.subarray(-16))
+  cipher.setAAD(Buffer.from('luma.task.v1:request:'+pin))
+  const task=JSON.parse(Buffer.concat([cipher.update(packet.subarray(12,-16)),cipher.final()]).toString())
+  const {request,op,at,data}=task
+  assert.match(request,/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/)
+  assert.ok(!ids.has(request))
+  ids.add(request)
+  assert.ok(Number.isSafeInteger(at) && Math.abs(Date.now()-at)<90000)
+  assert.deepEqual(Object.keys(task).sort(),['request','op','at','data',...(paired?['token']:[]),...(op==='resolve'?['id']:[])].sort())
+  if(paired) assert.ok(task.token===token)
+  let result={ok:true}
+  switch(op){
+    case 'pair':
+      assert.ok(!paired && data.code===code && data.platform==='windows' && data.name==='Synthetic PC')
+      paired=true
+      result={token,deviceId}
+      break
+    case 'state':
+      assert.deepEqual(data,mode==='missing'?{}:{report:{cores:6,cpuPercent:22,...(mode==='report-on'?{autoRun:true}:{})}})
+      result={self:deviceId,account:{id:'owner',role:'owner',name:'Fixture'},
+        devices:[{id:deviceId,platform:'windows',accountId:'owner',capabilities:['note','timer']}],
+        jobs:[],clipSync:true,clips:[{id:'discarded'}]}
+      break
+    case 'ask':
+      assert.ok(data.advise && data.target==='mac' && data.text==='Note crème brûlée')
+      result={reply:'Fixture response',job:null}
+      break
+    case 'resolve':
+      assert.ok(task.id==='6bcefe95-a1dc-4177-a7e8-89144f698314' && data.status==='declined')
+      result={job:{id:task.id,status:data.status}}
+      break
+    case 'resources':
+      assert.equal(data.cores,6)
+      break
+    case 'shares': case 'unpair': case 'schedules': case 'placement': case 'goals': case 'destinations':
+      break
+    default: throw new Error('Unsupported task operation')
+  }
+  const reply={request:mode==='wrong-id'?randomUUID():request,status:mode==='revoked'?401:mode==='conflict'?409:200,data:result}
+  const nonce=randomBytes(12)
+  const seal=createCipheriv('aes-256-gcm',key,nonce)
+  seal.setAAD(Buffer.from('luma.task.v1:'+(mode==='reflected'?'request':'response')+':'+pin))
+  const encrypted=Buffer.concat([nonce,seal.update(JSON.stringify(reply)),seal.final(),seal.getAuthTag()])
+  if(mode==='tampered') encrypted[15]^=1
+  return {box:encrypted.toString('base64url')+(mode==='malformed'?'=':'')}
+}

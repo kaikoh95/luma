@@ -130,10 +130,10 @@ final class UsageScreen {
 
     private void render() {
         content.removeAllViews();
-        if (offline) d.add(content, d.label("Mac offline. Showing the latest available counts.", 14, RUST, false), 0);
+        if (offline) d.add(content, d.label("Coordinator offline. Showing the latest available counts.", 14, RUST, false), 0);
         JSONObject total = metrics == null ? null : metrics.optJSONObject("total");
         if (total == null) {
-            d.add(content, d.label(loaded ? "This Mac hasn’t reported usage yet." : "Waiting for your Mac…", 15, MUTED, false), 8);
+            d.add(content, d.label(loaded ? "This coordinator hasn’t reported usage yet." : "Waiting for your coordinator…", 15, MUTED, false), 8);
         } else {
             summary("This chat", current(), true);
             summary(account.isEmpty() ? "Account total" : "Account total  ·  " + account, total, false);

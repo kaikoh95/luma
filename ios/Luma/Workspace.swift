@@ -24,10 +24,15 @@ final class Workspace {
     var focusTrigger = 0
 
     private var hub: Hub?
+    @ObservationIgnored private var resources = ResourceSampler()
+    @ObservationIgnored private var reportTask: Task<Void, Never>?
     private var revision = 0
     private var refreshing = false
     private var storageAvailable = false
     private let notifications = TimerNotifications()
+    var cloud: Bool { connection?.cloud == true }
+    var autoRun: Bool { connection?.autoRun == true }
+    var offers: [PlacementOffer] { snapshot?.pool?.offers ?? [] }
     var schedules: [Schedule] { snapshot?.schedules ?? [] }
     var goals: [Goal] { snapshot?.goals ?? [] }
     var canWrite: Bool { snapshot?.canThink == true }
@@ -51,7 +56,24 @@ final class Workspace {
         return snapshot.devices.first { $0.id == id }?.displayName(selfID: snapshot.me) ?? "Other device"
     }
 
+    func setAutoRun(_ enabled: Bool) {
+        guard !working, var saved = connection else { return }
+        saved.autoRun = enabled
+        do {
+            try Vault.save(saved)
+            pauseReporting()
+            connection = saved
+        } catch { issue = error.localizedDescription }
+    }
+
+    func pauseReporting() {
+        reportTask?.cancel()
+        reportTask = nil
+    }
+
     private func connect(_ saved: Connection) {
+        pauseReporting()
+        if saved.id != connection?.id { resources = ResourceSampler() }
         revision += 1
         snapshot = nil
         online = false
@@ -99,6 +121,8 @@ final class Workspace {
     }
 
     func forget() {
+        pauseReporting()
+        resources = ResourceSampler()
         revision += 1
         connection = nil
         snapshot = nil
@@ -110,7 +134,12 @@ final class Workspace {
         target = "mac"
         do {
             try Vault.clear()
-            if storageAvailable { try local.commit { $0.receipts.removeAll() } }
+            if storageAvailable {
+                try local.commit {
+                    $0.receipts.removeAll()
+                    $0.attempted = nil
+                }
+            }
         } catch { issue = error.localizedDescription }
     }
 
@@ -129,7 +158,8 @@ final class Workspace {
             forget()
         } else if error is URLError {
             online = false
-            issue = "Couldn’t reach the hub. Check the Mac’s address and your Wi-Fi or Tailscale connection."
+            issue = cloud ? "Luma sync was interrupted. Check activity before sending again."
+                : "Couldn’t reach your coordinator. Check its address and your Wi-Fi or Tailscale connection."
         } else {
             issue = error.localizedDescription
         }
@@ -156,12 +186,22 @@ final class Workspace {
         defer { refreshing = false }
         let start = revision
         do {
-            let state = try await hub.state()
+            let includeReport = connection.cloud && online && UIApplication.shared.applicationState == .active
+            let state = try await hub.state(report: includeReport ? resources.sample() : nil, autoRun: autoRun)
             guard revision == start, !working else { return }
-            guard state.me == connection.id else { throw LumaError("This Mac returned a different device ID.") }
+            guard state.me == connection.id else { throw LumaError("The coordinator returned a different device ID.") }
             accept(state)
+            if !connection.cloud, !Task.isCancelled, UIApplication.shared.applicationState == .active,
+               reportTask == nil, let sample = resources.sample() {
+                // A coordinator without resource support can still handle all other requests.
+                reportTask = Task(priority: .utility) { [weak self] in
+                    guard !Task.isCancelled else { return }
+                    try? await hub.reportResources(sample, autoRun: self?.autoRun == true)
+                    if !Task.isCancelled { self?.reportTask = nil }
+                }
+            }
             // Retry delivery of receipts only. A previous execution is never replayed.
-            for receipt in local.receipts where receipt.target == state.me {
+            for receipt in local.receipts where !connection.cloud && receipt.target == state.me {
                 guard revision == start, !working else { return }
                 if let job = state.jobs.first(where: { $0.id == receipt.id }), job.status == "running" {
                     let update = try await hub.resolve(receipt.id, status: receipt.status, result: receipt.result)
@@ -169,6 +209,11 @@ final class Workspace {
                     replace(update)
                 }
                 try local.commit { $0.receipts.removeAll { $0.id == receipt.id } }
+            }
+            if revision == start, !working, storageAvailable, !Task.isCancelled,
+               UIApplication.shared.applicationState == .active, autoRun,
+               let job = state.jobs.last(where: { local.attempted?[$0.id] == nil && state.permitsAutoRun($0, enabled: autoRun) }) {
+                await approve(job, automatic: true)
             }
         } catch {
             guard revision == start, !Task.isCancelled else { return }
@@ -269,7 +314,7 @@ final class Workspace {
             handle(error)
             return false
         }
-        // The response only acknowledges the operation. The hub calculates the next run.
+        // The response only acknowledges the operation. The coordinator calculates the next run.
         do {
             let state = try await hub.state()
             guard state.me == connection?.id else { return false }
@@ -318,10 +363,36 @@ final class Workspace {
         defer { working = false }
         do {
             let response = try await hub.ask(text, target: target, chatID: chatID)
-            reply = response.reply
+            reply = response.offerId == nil ? response.reply : ""
             if let job = response.job { replace(job) }
             if draft.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft = "" }
+            if response.offerId != nil {
+                let state = try await hub.state()
+                guard state.me == connection?.id else { throw LumaError("Couldn’t verify this device.") }
+                accept(state)
+            }
         } catch { handle(error) }
+    }
+
+    func choose(_ offer: PlacementOffer, target: String?, approve: Bool = false) async {
+        guard !working, online, let hub, offers.contains(offer) else { return }
+        if approve {
+            guard target == offer.alternative, snapshot?.allowsApproval(offer) == true else { return }
+        }
+        if let target {
+            guard target == offer.original || target == offer.alternative,
+                  snapshot?.devices.contains(where: { $0.id == target && $0.online }) == true else { return }
+        }
+        revision += 1
+        working = true
+        do {
+            let response = try await hub.choose(offer.id, target: target, approve: approve)
+            snapshot?.pool?.offers.removeAll { $0.id == offer.id }
+            reply = response?.reply ?? "Request discarded."
+            if let job = response?.job { replace(job) }
+        } catch { handle(error) }
+        working = false
+        await refresh()
     }
 
     func dismiss(_ job: Job) async {
@@ -334,7 +405,7 @@ final class Workspace {
         } catch { handle(error) }
     }
 
-    func approve(_ job: Job) async {
+    func approve(_ job: Job, automatic: Bool = false) async {
         guard !working, let hub, let connection, job.status == "pending", job.target == connection.id else { return }
         guard storageAvailable else { issue = "Reopen Luma to retry loading local storage."; return }
         revision += 1
@@ -342,6 +413,17 @@ final class Workspace {
         defer { working = false }
         do {
             let command = try Command(action: job.action, value: job.value)
+            if automatic {
+                guard let expiry = job.approvedUntil, local.attempted?[job.id] == nil,
+                      snapshot?.permitsAutoRun(job, enabled: autoRun) == true else { return }
+                // Commit before claiming so even an interrupted request needs manual review on retry.
+                let now = Int64(Date.now.timeIntervalSince1970 * 1000)
+                try local.commit { store in
+                    var attempts = (store.attempted ?? [:]).filter { $0.value > now }
+                    attempts[job.id] = expiry
+                    store.attempted = attempts
+                }
+            }
             let claim = try await hub.resolve(job.id, status: "running")
             guard claim.isClaim(of: job, by: connection.id) else {
                 throw LumaError("The request changed. Nothing was run.")
@@ -352,7 +434,13 @@ final class Workspace {
                 guard UIApplication.shared.applicationState == .active else {
                     throw LumaError("Keep Luma open while approving a request.")
                 }
-                let message = try await command.run { value in
+                if automatic {
+                    guard autoRun, claim.approvedUntil == job.approvedUntil, claim.approvalCurrent,
+                          claim.fromAccountId == job.fromAccountId, claim.fromAccountName == job.fromAccountName else {
+                        throw LumaError("Remote approval expired or changed. Nothing was run.")
+                    }
+                }
+                let message = try await command.run(approvedUntil: automatic ? job.approvedUntil : nil) { value in
                     try local.commit { $0.notes.insert(Note(text: value), at: 0) }
                 }
                 receipt = Receipt(id: job.id, target: connection.id, status: "done", result: message)
@@ -361,11 +449,13 @@ final class Workspace {
                 receipt = Receipt(id: job.id, target: connection.id, status: "failed", result: message)
             }
             if job.action == "timer" { await refreshTimers() }
-            // A link may move Luma to the background before the Mac receives the result.
-            do { try local.commit { $0.receipts.append(receipt) } }
-            catch { issue = "Couldn’t save this receipt locally. Check the activity feed before trying again." }
+            // Only direct pairings retry interrupted receipt delivery.
+            if !connection.cloud {
+                do { try local.commit { $0.receipts.append(receipt) } }
+                catch { issue = "Couldn’t save this receipt locally. Check the activity feed before trying again." }
+            }
             replace(try await hub.resolve(job.id, status: receipt.status, result: receipt.result))
-            try local.commit { $0.receipts.removeAll { $0.id == job.id } }
+            if !connection.cloud { try local.commit { $0.receipts.removeAll { $0.id == job.id } } }
         } catch { handle(error) }
     }
 

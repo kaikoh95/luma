@@ -63,7 +63,7 @@ struct GoalBoard: View {
                 .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
                 .disabled(!workspace.online)
                 if !workspace.online {
-                    Label("Reconnect to the Mac hub to sync goals.", systemImage: "wifi.exclamationmark")
+                    Label("Reconnect to the coordinator to sync goals.", systemImage: "wifi.exclamationmark")
                         .font(.subheadline).foregroundStyle(Color.muted)
                 }
                 NavigationLink(value: SchedulePage.board) {
@@ -143,14 +143,14 @@ struct GoalEditor: View {
                         Text("Routine").tag(false)
                     }.pickerStyle(.segmented)
                 } else {
-                    Text("AI writing needs on-device intelligence enabled on the Mac hub.")
+                    Text("AI writing needs on-device intelligence enabled on the coordinator.")
                         .font(.footnote).foregroundStyle(Color.muted)
                 }
                 VStack(alignment: .leading, spacing: 14) {
                     Text(writing ? "What should Luma write?" : "What should happen?")
                         .font(.title3.bold())
                     Text(writing
-                         ? "The Mac hub drafts, checks and revises the text. The final draft stays in this goal."
+                         ? "The coordinator drafts, checks and revises the text. The final draft stays in this goal."
                          : "Enter up to eight commands, one per line. Approve each action on the chosen device.")
                         .font(.subheadline).foregroundStyle(Color.muted)
                     if !writing {
@@ -200,7 +200,7 @@ struct GoalEditor: View {
                 } label: {
                     Text("Preview steps").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
                 }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).disabled(!ready)
-                Text("The Mac saves your plan. Work begins when you approve the steps.")
+                Text("The coordinator saves your plan. Work begins when you approve the steps.")
                     .font(.footnote).foregroundStyle(Color.muted)
             }.padding(20)
         }
@@ -252,7 +252,7 @@ struct GoalDetail: View {
                     }.frame(maxWidth: .infinity, alignment: .leading).card()
                     controls(goal).disabled(busy)
                     if !workspace.online {
-                        Text("Reconnect to the Mac hub to continue.").font(.footnote).foregroundStyle(Color.muted)
+                        Text("Reconnect to the coordinator to continue.").font(.footnote).foregroundStyle(Color.muted)
                     }
                 }.padding(20)
             } else {

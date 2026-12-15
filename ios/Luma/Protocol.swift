@@ -6,16 +6,18 @@ struct LumaError: LocalizedError {
     let message: String
     init(_ message: String) { self.message = message }
     var errorDescription: String? { message }
-    static let revoked = LumaError("This iPhone is no longer paired. Scan a fresh code from your Mac.")
+    static let revoked = LumaError("This iPhone is no longer paired. Scan a fresh code from your coordinator.")
 }
 
 struct Invitation {
+    static let cloudOrigin = "https://luma.kaikoh.io"
+    var cloud: Bool { base.absoluteString == Self.cloudOrigin }
     let base: URL
     let pin: String
     let code: String
 
     init(_ link: String) throws {
-        let invalid = LumaError("Use the full pairing link from your Mac.")
+        let invalid = LumaError("Use the full pairing link from your coordinator.")
         let raw = link.trimmingCharacters(in: .whitespacesAndNewlines)
         guard raw.count <= 2048,
               let parts = URLComponents(string: raw), parts.scheme == "luma", parts.host == "pair",
@@ -28,11 +30,15 @@ struct Invitation {
         guard let origin = field("url"), let base = URLComponents(string: origin),
               base.scheme == "https", base.user == nil, base.password == nil,
               base.path.isEmpty || base.path == "/", base.query == nil, base.fragment == nil,
-              let host = base.host, Self.local(host), let port = base.port, (1...65535).contains(port),
-              let url = base.url,
+              let host = base.host, let url = base.url,
               let pin = field("pin"), pin.wholeMatch(of: /[0-9a-f]{64}/) != nil,
               let code = field("code"), code.wholeMatch(of: /[A-Za-z0-9_-]{1,512}/) != nil
         else { throw invalid }
+        if origin == Self.cloudOrigin {
+            guard items.count == 3, code.count == 43, raw.hasPrefix("luma://pair?") else { throw invalid }
+        } else {
+            guard Self.local(host), let port = base.port, (1...65535).contains(port) else { throw invalid }
+        }
         self.base = url
         self.pin = pin
         self.code = code
@@ -54,14 +60,26 @@ struct Connection: Codable, Equatable {
     let pin: String
     let token: String
     let id: String
+    var autoRun: Bool?
+    var cloud: Bool { base.absoluteString == Invitation.cloudOrigin }
+
+    // Recheck saved origins before opening a session. A retired portal is never a LAN host.
+    var supportedOrigin: Bool {
+        if cloud { return true }
+        guard let parts = URLComponents(url: base, resolvingAgainstBaseURL: false),
+              parts.scheme == "https", parts.user == nil, parts.password == nil,
+              parts.path.isEmpty || parts.path == "/", parts.query == nil, parts.fragment == nil,
+              let host = parts.host, let port = parts.port else { return false }
+        return Invitation.local(host) && (1...65535).contains(port)
+    }
 
     func moving(to address: String) throws -> Self {
         let host = address.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard Invitation.local(host), var parts = URLComponents(url: base, resolvingAgainstBaseURL: false)
-        else { throw LumaError("Enter the hub’s local or Tailscale IPv4 address.") }
+        guard supportedOrigin, !cloud, Invitation.local(host), var parts = URLComponents(url: base, resolvingAgainstBaseURL: false)
+        else { throw LumaError("Enter the coordinator’s local or Tailscale IPv4 address.") }
         parts.host = host
         guard let url = parts.url else { throw LumaError("Invalid address.") }
-        return Self(base: url, pin: pin, token: token, id: id)
+        return Self(base: url, pin: pin, token: token, id: id, autoRun: autoRun)
     }
 }
 
@@ -85,9 +103,9 @@ struct Device: Decodable, Identifiable {
 
     func displayName(selfID: String) -> String {
         if id == selfID { return "This iPhone" }
-        let title = id == "mac" ? "Mac" : name
+        let title = platform == "macos" && name == "This Mac" ? "Mac" : name
         if shared == true {
-            return (accountName ?? "Shared") + " · " + (id == "mac" && name == "This Mac" ? "Mac" : name)
+            return (accountName ?? "Shared") + " · " + title
         }
         return title
     }
@@ -95,7 +113,7 @@ struct Device: Decodable, Identifiable {
     var symbol: String {
         switch platform {
         case "macos": "laptopcomputer"
-        case "windows": "desktopcomputer"
+        case "windows", "linux": "desktopcomputer"
         case "ios": "iphone"
         default: "smartphone"
         }
@@ -115,6 +133,14 @@ struct Job: Decodable, Identifiable, Equatable {
     let status: String
     let result: String
     let createdAt: String
+
+    var approvedUntil: Int64?
+    var fromAccountId: String?
+
+    var approvalCurrent: Bool {
+        guard let approvedUntil, approvedUntil > 0 else { return false }
+        return approvedUntil > Int64(Date.now.timeIntervalSince1970 * 1000)
+    }
 
     func isClaim(of original: Job, by device: String) -> Bool {
         status == "running" && original.status == "pending" && target == device &&
@@ -277,7 +303,20 @@ struct UsageReport: Decodable {
     }
 }
 
+struct PlacementOffer: Decodable, Identifiable, Equatable {
+    let id, original, summary: String
+    let alternative: String?
+    let autoRun: Bool?
+    let expires: Double
+    var deadline: Date { Date(timeIntervalSince1970: expires / 1_000) }
+}
+
+struct MachinePool: Decodable {
+    var offers: [PlacementOffer]
+}
+
 struct Snapshot: Decodable {
+    var pool: MachinePool?
     let me: String
     let devices: [Device]
     var jobs: [Job]
@@ -290,6 +329,25 @@ struct Snapshot: Decodable {
     let account: Account?
     let accounts: [Account]?
     var shares: [DeviceShare]?
+
+    func allowsApproval(_ offer: PlacementOffer) -> Bool {
+        guard offer.autoRun == true, let alternative = offer.alternative, alternative != offer.original,
+              let account else { return false }
+        return devices.contains { $0.id == alternative && $0.online && $0.shared != true && $0.accountId == account.id }
+    }
+
+    func permitsAutoRun(_ job: Job, enabled: Bool) -> Bool {
+        guard enabled, job.status == "pending", job.target == me, job.approvalCurrent, !job.from.isEmpty,
+              ["note", "timer"].contains(job.action), let account, !account.id.isEmpty,
+              devices.contains(where: { $0.id == me && $0.accountId == account.id && $0.capabilities.contains(job.action) }),
+              (try? Command(action: job.action, value: job.value)) != nil else { return false }
+        guard job.fromAccountId == account.id else { return false }
+        if let sender = devices.first(where: { $0.id == job.from }) {
+            return sender.shared != true && sender.accountId == account.id
+        }
+        // Browser senders are absent from the native device picker.
+        return true
+    }
 
     func target(orSelf current: String) -> String {
         devices.contains { $0.id == current } ? current : me
@@ -309,11 +367,12 @@ struct Snapshot: Decodable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case me = "self", devices, jobs, clipSync, clips, goals, canThink, account, accounts, shares, schedules, metrics
+        case me = "self", devices, jobs, clipSync, clips, goals, canThink, account, accounts, shares, schedules, metrics, pool
     }
 }
 
 struct Reply: Decodable {
+    let offerId: String?
     let reply: String
     let job: Job?
 }

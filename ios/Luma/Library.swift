@@ -43,6 +43,14 @@ struct DevicesView: View {
                         }
                     }
                 }
+                Section {
+                    Toggle("Run approved notes and timers", isOn: Binding(
+                        get: { workspace.autoRun }, set: { workspace.setAutoRun($0) }
+                    )).disabled(workspace.working)
+                } header: { Text("Remote approval") }
+                footer: {
+                    Text("Only your account can use Approve & run on this iPhone. Luma must be open and receive the request within a minute. Timers need notification permission. Other requests still need review here.")
+                }
                 Section("Available devices") {
                     ForEach(workspace.snapshot?.devices ?? []) { device in
                         Button {
@@ -63,19 +71,27 @@ struct DevicesView: View {
                         }
                     }
                 }
-                Section {
-                    TextField("Local or Tailscale IPv4 address", text: $address)
-                        .keyboardType(.numbersAndPunctuation).autocorrectionDisabled()
-                    Button("Verify and update") { Task { await workspace.changeAddress(address) } }
-                        .disabled(address.isEmpty || workspace.working)
-                } header: { Text("Mac address") }
-                footer: {
-                    Text("Use the Wi-Fi or Tailscale address selected on the Mac hub. The original certificate must match. Keep Luma open to receive requests.")
+                if workspace.cloud {
+                    Section("Luma sync") {
+                        Label("Encrypted tasks", systemImage: "lock.icloud")
+                        Text("Shared clipboard history, file transfers and screen control are unavailable. Unpair and use a Wi-Fi or Tailscale invitation for a direct connection.")
+                            .font(.footnote).foregroundStyle(Color.muted)
+                    }
+                } else {
+                    Section {
+                        TextField("Local or Tailscale IPv4 address", text: $address)
+                            .keyboardType(.numbersAndPunctuation).autocorrectionDisabled()
+                        Button("Verify and update") { Task { await workspace.changeAddress(address) } }
+                            .disabled(address.isEmpty || workspace.working)
+                    } header: { Text("Coordinator address") }
+                    footer: {
+                        Text("Use the Wi-Fi or Tailscale address selected on the coordinator. The original certificate must match. Keep Luma open to receive requests.")
+                    }
                 }
                 Section {
                     Button("Unpair iPhone", role: .destructive) { forgetOnly = false; confirming = true }
                     if !workspace.online {
-                        Button("Forget Mac on this iPhone", role: .destructive) { forgetOnly = true; confirming = true }
+                        Button("Forget coordinator on this iPhone", role: .destructive) { forgetOnly = true; confirming = true }
                     }
                 }.disabled(workspace.working)
                 Section("Home Screen") {
@@ -90,12 +106,12 @@ struct DevicesView: View {
         .onAppear { address = workspace.connection?.base.host ?? "" }
         .confirmationDialog(forgetOnly ? "Remove only the local pairing?" : "Remove this iPhone from Luma?",
                             isPresented: $confirming, titleVisibility: .visible) {
-            Button(forgetOnly ? "Forget Mac" : "Unpair", role: .destructive) {
+            Button(forgetOnly ? "Forget coordinator" : "Unpair", role: .destructive) {
                 if forgetOnly { workspace.forget() }
                 else { Task { await workspace.unpair() } }
             }
         } message: {
-            Text(forgetOnly ? "Remove this iPhone on your Mac too. Saved notes will stay here." : "Saved notes will stay on this iPhone.")
+            Text(forgetOnly ? "Remove this iPhone on your coordinator too. Saved notes will stay here." : "Saved notes will stay on this iPhone.")
         }
     }
 }

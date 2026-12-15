@@ -46,11 +46,14 @@ public final class MainActivity extends Activity {
     private Button targetButton, submit;
     private EditText invite, composer;
     private Hub hub;
+    private final ResourceReporter resources = new ResourceReporter();
     private ClipboardHistory clipboard;
     private GoalsScreen goals;
     private UsageScreen usage;
     private String chatId;
+    private String accountId = "";
     private SharingScreen sharing;
+    private PlacementPanel placement;
     private TextView targetContext;
     private AlertDialog approval, settingsMenu;
     private ScreenLink pendingScreen;
@@ -98,7 +101,7 @@ public final class MainActivity extends Activity {
                 ClipProvider.clear(getApplicationContext());
                 ui.post(() -> {
                     loaded(null);
-                    toast("The saved connection is unavailable. Pair with your Mac again.");
+                    toast("The saved connection is unavailable. Pair with your coordinator again.");
                 });
             }
         });
@@ -131,13 +134,13 @@ public final class MainActivity extends Activity {
             } else if (raw != null && raw.startsWith("luma://pair?")) {
                 // An invitation fills a field only. Pairing still requires two explicit taps.
                 pendingScreen = null;
-                if (hub != null) toast("Already paired. Disconnect before switching accounts or Macs.");
+                if (hub != null) toast("Already paired. Disconnect before switching accounts or coordinators.");
                 else {
                     try {
                         Pairing.parse(raw);
                         invitation = raw;
                         if (invite != null) invite.setText(invitation);
-                    } catch (Exception badLink) { toast("Use a complete pairing invitation from your Mac."); }
+                    } catch (Exception badLink) { toast("Use a complete pairing invitation from your coordinator."); }
                 }
             }
         }
@@ -173,7 +176,7 @@ public final class MainActivity extends Activity {
         if (screen.needsState && hub != null && !goals.entry.isEnabled()) return;
         pendingScreen = null;
         if (screen == ScreenLink.PAIR && hub != null) {
-            toast("Already paired. Disconnect before switching accounts or Macs.");
+            toast("Already paired. Disconnect before switching accounts or coordinators.");
             return;
         }
         dismissPanels();
@@ -181,7 +184,7 @@ public final class MainActivity extends Activity {
         page.requestFocus();
         scroll.scrollTo(0, 0);
         if (screen.needsState && hub == null) {
-            toast("Connect to your Mac to open this screen.");
+            toast("Connect to your coordinator to open this screen.");
             return;
         }
         switch (screen) {
@@ -189,7 +192,10 @@ public final class MainActivity extends Activity {
             case USAGE: usage.open(); break;
             case GOALS: goals.browse(false); break;
             case SCHEDULES: goals.browse(true); break;
-            case CLIPBOARD: clipboard.open(); break;
+            case CLIPBOARD:
+                if (hub.cloud()) toast("Clipboard history requires a direct Wi-Fi or Tailscale pairing.");
+                else clipboard.open();
+                break;
             case HOME:
             case PAIR: break;
         }
@@ -247,6 +253,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onPause() {
         active = false;
+        resources.pause();
         ui.removeCallbacks(tick);
         super.onPause();
     }
@@ -271,13 +278,14 @@ public final class MainActivity extends Activity {
         header();
         page.addView(character, new LinearLayout.LayoutParams(d.dp(108), d.dp(108)));
         d.add(page, d.label("Meet your companion", 31, INK, true), 19);
-        d.add(page, d.label("Ask your Mac to open a window or send a timer to this phone. You review every action on the receiving device.", 16, MUTED, false), 9);
+        d.add(page, d.label("Send a request to another device or set a timer on this phone. By default, you review each action on the receiving device.", 16, MUTED, false), 9);
         LinearLayout card = d.card();
-        d.add(card, d.label("Connect to your Mac", 19, INK, true), 0);
-        d.add(card, d.label("Use the same Wi-Fi or connect through Tailscale. Scan your account’s QR with your camera or paste the link.", 15, MUTED, false), 6);
+        d.add(card, d.label("Connect to your coordinator", 19, INK, true), 0);
+        d.add(card, d.label("Use a Wi-Fi, Tailscale or Luma sync invitation. Scan your account’s QR with your camera or paste the link.", 15, MUTED, false), 6);
         invite = d.field("Paste pairing link", 2048);
         invite.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         invite.setSingleLine();
+        invite.setSaveEnabled(false);
         invite.setText(invitation);
         invite.setBackground(d.shape(PAPER, 13, true));
         d.pad(invite, 13, 12);
@@ -303,9 +311,11 @@ public final class MainActivity extends Activity {
         if (name.isEmpty()) { message("Give your phone a name first."); return; }
         final Pairing link;
         try { link = Pairing.parse(invite.getText().toString()); }
-        catch (Exception invalid) { message("Paste the complete luma://pair link from your Mac."); return; }
-        new AlertDialog.Builder(this).setTitle("Pair with this Mac?")
-            .setMessage(link.origin + "\n\nConfirm the address and account with the Mac owner. The Mac stores your requests. This phone asks before running actions.")
+        catch (Exception invalid) { message("Paste the complete luma://pair link from your coordinator."); return; }
+        String details = link.cloud()
+                ? "The Luma sync relay can see routing and connection details. Task content is encrypted between this phone and your coordinator. Shared clipboard, files and screen control are unavailable.\n\n" : "";
+        new AlertDialog.Builder(this).setTitle(link.cloud() ? "Pair with Luma sync?" : "Pair with this coordinator?")
+            .setMessage(link.origin + "\n\n" + details + "Confirm the address and account with the coordinator owner. The coordinator stores requests. While Luma is open, this phone shares core count, memory and storage readings. Remote approval starts off.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Pair", (dialog, which) -> work(() ->
                 Hub.pair(getApplicationContext(), link, name, Actions.capabilities(this)), result -> {
@@ -347,6 +357,8 @@ public final class MainActivity extends Activity {
         suggestions = d.layout(true);
         scroller.addView(suggestions);
         d.add(page, scroller, 12);
+        placement = new PlacementPanel(d, this::name, this::device, this::choosePlacement);
+        d.add(page, placement.view, 0);
         sharing = new SharingScreen(this, d, hub.origin, (accountId, caps, done) -> {
             Hub current = hub;
             if (current != null) work(() -> { current.share(accountId, caps); return true; }, ignored -> done.run());
@@ -375,7 +387,8 @@ public final class MainActivity extends Activity {
         });
         LinearLayout shortcuts = d.layout(true);
         d.inline(shortcuts, goals.entry, 0, true);
-        d.inline(shortcuts, clipboard.entry, 9, true);
+        if (!hub.cloud()) d.inline(shortcuts, clipboard.entry, 9, true);
+        else d.inline(shortcuts, d.button("Luma sync", TEAL, MINT, v -> sharing.open()), 9, true);
         d.add(page, shortcuts, 12);
         chatId = Hub.chatId(getApplicationContext(), false);
         usage = new UsageScreen(this, d, chatId, this::newChat);
@@ -418,7 +431,7 @@ public final class MainActivity extends Activity {
     }
 
     private void chooseDevice() {
-        if (devices.length() == 0) { toast("Waiting for your Mac."); return; }
+        if (devices.length() == 0) { toast("Waiting for your coordinator."); return; }
         String[] labels = new String[devices.length()];
         int selected = -1;
         for (int i = 0; i < labels.length; i++) {
@@ -534,9 +547,23 @@ public final class MainActivity extends Activity {
         message("");
         work(() -> current.ask(text, chosen, session), response -> {
             if (text.equals(composer.getText().toString().trim())) { composer.setText(""); draft = ""; }
-            JSONObject created = response.optJSONObject("job");
-            message(created == null ? response.optString("reply") : "");
-            if (created != null && current.id.equals(created.optString("target")) && active) review(created);
+            handleRequest(response);
+        });
+    }
+
+    private void handleRequest(JSONObject response) {
+        JSONObject created = response.optJSONObject("job");
+        message(created == null && !response.has("offerId") ? response.optString("reply") : "");
+        if (created != null && hub.id.equals(created.optString("target")) && active && !authorized(created)) review(created);
+    }
+
+    private void choosePlacement(String id, String destination, boolean approve) {
+        if (working || hub == null || !active) return;
+        Hub current = hub;
+        work(() -> current.choose(id, destination, approve), response -> {
+            placement.hide();
+            if (destination == null) message("Request discarded.");
+            else handleRequest(response);
         });
     }
 
@@ -585,7 +612,8 @@ public final class MainActivity extends Activity {
         String route = job.optString("from").equals(job.optString("target")) ? name(job.optString("target")) :
                 sender(job) + "  →  " + name(job.optString("target"));
         LinearLayout card = d.card();
-        String state = "pending".equals(status) ? (incoming ? "For review" : "Awaiting approval")
+        String state = "pending".equals(status) ? (job.optLong("approvedUntil") > System.currentTimeMillis()
+                ? "Approved remotely" : incoming ? "For review" : "Awaiting approval")
                 : status.isEmpty() ? "Unknown" : Character.toUpperCase(status.charAt(0)) + status.substring(1);
         LinearLayout line = d.layout(true);
         d.inline(line, d.label(state, 13, "failed".equals(status) ? RUST : TEAL, true), 0, true);
@@ -623,10 +651,41 @@ public final class MainActivity extends Activity {
         approval.setOnDismissListener(closed -> { if (approval == closed) approval = null; });
     }
 
+    private boolean authorized(JSONObject job) {
+        if (hub == null || !hub.id.equals(job.opt("target")) || job.optString("from").isEmpty()
+                || !(job.opt("value") instanceof String) || !(job.opt("fromAccountId") instanceof String)) return false;
+        JSONObject mine = device(hub.id), sender = device(job.optString("from"));
+        if (mine == null || !accountId.equals(mine.optString("accountId"))) return false;
+        // Browser senders aren't listed in devices. Their signed-in account is still required.
+        if (sender != null && (sender.optBoolean("shared") || !accountId.equals(sender.optString("accountId")))) return false;
+        return RemoteApproval.allowed(hub.autoRun(this), accountId, job.optString("fromAccountId"),
+                job.optString("action"), job.optString("value"), job.opt("approvedUntil"), System.currentTimeMillis());
+    }
+
+    private void runApproved() {
+        if (working || !active || hub == null || approval != null || settingsMenu != null || !hub.autoRun(this)) return;
+        for (int i = jobs.length() - 1; i >= 0; --i) {
+            JSONObject job = jobs.optJSONObject(i);
+            if (job == null || !"pending".equals(job.opt("status")) || !authorized(job)) continue;
+            String id = job.optString("id");
+            if (!id.matches("[A-Za-z0-9_-]+") || hub.attempted(this, id)) continue;
+            resolve(job, "running", true);
+            return;
+        }
+    }
+
     private void resolve(JSONObject original, String status) {
+        resolve(original, status, false);
+    }
+
+    private void resolve(JSONObject original, String status, boolean automatic) {
         if (hub == null || working) return;
         Hub current = hub;
-        work(() -> current.resolve(original.getString("id"), status, null), claimed -> {
+        work(() -> {
+            if (automatic) current.rememberAttempt(getApplicationContext(),
+                    original.getString("id"), original.getLong("approvedUntil"));
+            return current.resolve(original.getString("id"), status, null);
+        }, claimed -> {
             if (!"running".equals(status)) { message(""); return; }
             // A claim cannot authorize a different action from the one shown in the dialog.
             for (String key : new String[] {"id", "target", "from", "fromAccountName", "fromDeviceName", "action", "value"}) {
@@ -643,6 +702,11 @@ public final class MainActivity extends Activity {
                 receipt(current, claimed, "failed", "Luma was in the background. Nothing was run.");
                 return;
             }
+            if (automatic && (!authorized(claimed)
+                    || original.optLong("approvedUntil") != claimed.optLong("approvedUntil"))) {
+                receipt(current, claimed, "failed", "Remote approval expired or changed. Nothing was run.");
+                return;
+            }
             try { receipt(current, claimed, "done", Actions.run(this, claimed)); }
             catch (Exception failed) {
                 receipt(current, claimed, "failed", "This phone could not complete the action. Check available apps and permissions.");
@@ -657,15 +721,35 @@ public final class MainActivity extends Activity {
 
     private void settings() {
         String[] entries = hub == null ? new String[]{"Saved notes", "Add home widget"} :
-            new String[]{"Saved notes", "Add home widget", "Account & sharing", "Usage", "Disconnect phone"};
+            new String[]{"Saved notes", "Add home widget", "Account & sharing", "Usage",
+                    "Remote approval · " + (hub.autoRun(this) ? "On" : "Off"), "Disconnect phone"};
         settingsMenu = new AlertDialog.Builder(this).setTitle("Luma")
             .setItems(entries, (dialog, which) -> {
                 if (which == 0) notes();
                 if (which == 1) pinWidget();
                 if (which == 2 && sharing != null) sharing.open();
                 if (which == 3 && usage != null) usage.open();
-                if (which == 4) disconnect();
+                if (which == 4) remoteApproval();
+                if (which == 5) disconnect();
             }).setNegativeButton("Close", null).show();
+        settingsMenu.setOnDismissListener(menu -> { if (settingsMenu == menu) settingsMenu = null; });
+    }
+
+    private void remoteApproval() {
+        if (working || hub == null) return;
+        Hub current = hub;
+        boolean enable = !current.autoRun(this);
+        settingsMenu = new AlertDialog.Builder(this)
+                .setTitle("Remote approval")
+                .setMessage("Let your account use Approve & run for notes and timers on this phone. Luma must be open and receive the request within one minute. Clock may ask you to confirm a timer. Other actions still need review here.")
+                .setPositiveButton(enable ? "Turn on" : "Turn off", (dialog, which) -> {
+                    if (hub != current || working) return;
+                    work(() -> {
+                        if (!current.setAutoRun(getApplicationContext(), enable))
+                            throw new Hub.Error(0, "Couldn’t save the remote approval setting.");
+                        return enable;
+                    }, on -> toast(on ? "Remote approval enabled for this pairing." : "Remote approval off."));
+                }).setNegativeButton("Cancel", null).show();
         settingsMenu.setOnDismissListener(menu -> { if (settingsMenu == menu) settingsMenu = null; });
     }
 
@@ -682,7 +766,7 @@ public final class MainActivity extends Activity {
                     .setNegativeButton("Close", null).show());
             dialog.setNeutralButton("Clear notes", (a, w) ->
                 new AlertDialog.Builder(this).setTitle("Delete all local notes?")
-                    .setMessage("This keeps the Mac’s request history.")
+                    .setMessage("This keeps the coordinator’s request history.")
                     .setPositiveButton("Delete", (b, i) -> Actions.clearNotes(this))
                     .setNegativeButton("Cancel", null).show());
         }
@@ -702,7 +786,7 @@ public final class MainActivity extends Activity {
         if (working || hub == null) return;
         Hub current = hub;
         new AlertDialog.Builder(this).setTitle("Disconnect this phone?")
-            .setMessage(current.origin + "\n\nCopy any goal drafts you need first. Unpairing removes this phone’s goals. Saved notes stay here. If offline, forget locally and remove the phone on the Mac later.")
+            .setMessage(current.origin + "\n\nCopy any goal drafts you need first. Unpairing removes this phone’s goals. Saved notes stay here. If offline, forget locally and remove the phone on the coordinator later.")
             .setNegativeButton("Cancel", null)
             .setNeutralButton("Forget locally", (a, w) -> forget())
             .setPositiveButton("Unpair", (a, w) -> work(() -> { current.unpair(); return true; }, ok -> forget()))
@@ -713,6 +797,7 @@ public final class MainActivity extends Activity {
         Hub.clear(getApplicationContext());
         ClipProvider.clear(getApplicationContext());
         ui.removeCallbacks(tick);
+        resources.pause();
         hub = null;
         pendingScreen = null;
         if (settingsMenu != null) settingsMenu.dismiss();
@@ -722,12 +807,14 @@ public final class MainActivity extends Activity {
         if (sharing != null) sharing.close();
         clipboard = null;
         sharing = null;
+        placement = null;
         usage = null;
         chatId = null;
         if (goals != null) goals.close();
         goals = null;
         devices = new JSONArray();
         jobs = new JSONArray();
+        accountId = "";
         draft = target = rememberedReply = "";
         setWorking(false);
         welcome();
@@ -743,8 +830,9 @@ public final class MainActivity extends Activity {
 
     private String error(Exception e) {
         if (e instanceof Hub.Error) return e.getMessage();
-        if (e instanceof SSLException) return "The Mac’s identity could not be verified. Check the pairing link.";
-        return "Couldn’t reach your Mac. Check your Wi-Fi or Tailscale connection and open Luma on the Mac.";
+        if (e instanceof SSLException) return "The coordinator’s identity could not be verified. Check the pairing link.";
+        if (hub != null && hub.cloud()) return "Luma sync was interrupted. Check activity before sending again.";
+        return "Couldn’t reach your coordinator. Check your Wi-Fi or Tailscale connection and open Luma on the coordinator.";
     }
 
     private boolean unauthorized(Exception e) {
@@ -805,12 +893,16 @@ public final class MainActivity extends Activity {
         polling = true;
         IO.execute(() -> {
             try {
-                JSONObject state = current.state();
+                JSONObject state = current.state(resources.forState(getApplicationContext(), current));
                 ui.post(() -> {
                     polling = false;
                     if (hub != current || isDestroyed() || isFinishing()) { refresh(); return; }
+                    if (active) resources.update(getApplicationContext(), current);
                     devices = state.optJSONArray("devices");
                     jobs = state.optJSONArray("jobs");
+                    JSONObject identity = state.optJSONObject("account");
+                    accountId = identity == null ? "" : identity.optString("id");
+                    placement.update(state);
                     sharing.update(state);
                     clipboard.update(state);
                     goals.update(state);
@@ -824,7 +916,8 @@ public final class MainActivity extends Activity {
                     updateTarget();
                     renderFeed();
                     showPendingScreen();
-                    if (active) ui.postDelayed(tick, 3000);
+                    runApproved();
+                    if (active) ui.postDelayed(tick, current.cloud() ? 8000 : 3000);
                 });
             } catch (Exception e) {
                 ui.post(() -> {
@@ -833,10 +926,11 @@ public final class MainActivity extends Activity {
                     if (unauthorized(e)) return;
                     goals.offline();
                     usage.offline();
+                    placement.hide();
                     sharing.offline();
                     if (pendingScreen != null && pendingScreen.needsState && !goals.entry.isEnabled()) {
                         pendingScreen = null;
-                        toast("Reconnect to your Mac and open the link again.");
+                        toast("Reconnect to your coordinator and open the link again.");
                     }
                     connection.setTextColor(RUST);
                     connection.setText("●  Offline");
@@ -845,7 +939,7 @@ public final class MainActivity extends Activity {
                         rememberedReply = error(e);
                         message(rememberedReply);
                     }
-                    if (active) ui.postDelayed(tick, 3000);
+                    if (active) ui.postDelayed(tick, current.cloud() ? 8000 : 3000);
                 });
             }
         });

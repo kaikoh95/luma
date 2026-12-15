@@ -96,13 +96,13 @@ final class GoalsScreen {
 
     void offline() {
         offline = true;
-        status("Mac offline. Showing the last update.");
+        status("Coordinator offline. Showing the last update.");
         if (page == Page.EDIT && showing()) editAvailability();
     }
 
     void setBusy(boolean active) {
         busy = active;
-        status(active ? "Updating…" : offline ? "Mac offline. Showing the last update." : "");
+        status(active ? "Updating…" : offline ? "Coordinator offline. Showing the last update." : "");
         if (page == Page.EDIT && showing()) editAvailability();
     }
 
@@ -205,7 +205,7 @@ final class GoalsScreen {
         page = next;
         back.setVisibility(next == Page.LIST ? View.INVISIBLE : View.VISIBLE);
         back.setText(next == Page.SCHEDULE_EDIT ? "‹  Goal" : "‹  All goals");
-        status(offline ? "Mac offline. Showing the last update." : "");
+        status(offline ? "Coordinator offline. Showing the last update." : "");
         display(true);
         content.requestFocus();
         scroll.scrollTo(0,0);
@@ -393,8 +393,8 @@ final class GoalsScreen {
     private void editAvailability() {
         if (editor == null) return;
         if (writing) {
-            hint.setText(canThink ? "Luma drafts, checks and revises on your Mac. The result stays with this goal." :
-                "AI writing needs on-device intelligence enabled on the Mac. You can still edit your brief or choose Routine.");
+            hint.setText(canThink ? "Luma drafts, checks and revises on your coordinator. The result stays with this goal." :
+                "AI writing needs on-device intelligence enabled on the coordinator. You can still edit your brief or choose Routine.");
         } else {
             JSONObject device = find(devices, target);
             String guidance = "Add up to eight actions, one per line. Each needs approval on the receiving device.";

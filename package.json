@@ -2,20 +2,22 @@
   "name": "luma-companion",
   "private": true,
   "type": "module",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "engines": {
     "node": ">=22.18"
   },
   "scripts": {
     "start": "node hub/server.js",
     "test": "node --test tests/*.test.js",
-    "test:ui": "node tests/ui.js && node tests/panels.js && node tests/media-ui.js && node tests/edit-schedule-ui.js && node tests/browser-ui.js && node tests/tailscale-setup-ui.js && node tests/routing-ui.js && node tests/assist-ui.js",
+    "test:ui": "node tests/ui.js && node tests/panels.js && node tests/media-ui.js && node tests/edit-schedule-ui.js && node tests/browser-ui.js && node tests/tailscale-setup-ui.js && node tests/routing-ui.js && node tests/assist-ui.js && node tests/pool-ui.js",
+    "test:site": "node --test site/*.test.js",
     "assets": "node scripts/assets.js",
     "mac": "bash mac/build.sh",
     "setup:export": "node scripts/export-setup.js"
   },
   "dependencies": {
     "@js-temporal/polyfill": "0.5.1",
+    "node-forge": "1.4.5",
     "qrcode": "1.5.4"
   },
   "devDependencies": {

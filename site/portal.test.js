@@ -1,0 +1,93 @@
+// Same HTTP handlers, signed Google-shaped fixtures and encrypted delivery
+// on an ephemeral local port. No customer account or machine is involved.
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {createLocalJWKSet,exportJWK,generateKeyPair,SignJWT} from 'jose'
+import {randomBytes} from 'node:crypto'
+import {request} from 'node:http'
+import {mkdtempSync,mkdirSync,rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {portal} from './server.js'
+import {start} from '../hub/server.js'
+import {site,cloudExchange} from '../hub/cloud.js'
+
+test('signed-in profiles have no machine authority until an explicit invitation and action grant',async t=>{
+  const home=mkdtempSync(join(tmpdir(),'luma-portal-'))
+  const {privateKey,publicKey}=await generateKeyPair('RS256')
+  const key={...await exportJWK(publicKey),kid:'local-test',alg:'RS256',use:'sig'}
+  const clientId='123456-offline.apps.googleusercontent.com'
+  const listener=portal({clientId,secret:randomBytes(32).toString('base64url'),dir:home,keys:createLocalJWKSet({keys:[key]})})
+  await new Promise(resolve=>listener.listen(0,'127.0.0.1',resolve))
+  const call=(path,body,cookie='')=>new Promise((resolve,reject)=>{
+    const req=request({hostname:'127.0.0.1',port:listener.address().port,path,method:body?'POST':'GET',
+      headers:{Host:new URL(site).host,...(body?{'Content-type':'application/json'}:{}),...(cookie?{cookie,origin:site}:{})}},res=>{
+      let value=''
+      res.setEncoding('utf8')
+      res.on('data',chunk=>value+=chunk)
+      res.on('end',()=>resolve({status:res.statusCode,data:value?JSON.parse(value):{},cookies:res.headers['set-cookie']}))
+    })
+    req.on('error',reject)
+    req.end(body?JSON.stringify(body):undefined)
+  })
+  const login=async sub=>{
+    const challenge=await call('/api/session')
+    const credential=await new SignJWT({name:sub,email:sub+'@example.org',email_verified:true,nonce:challenge.data.nonce})
+      .setIssuer('https://accounts.google.com').setSubject(sub).setAudience(clientId).setIssuedAt()
+      .setExpirationTime('5m').setProtectedHeader({alg:'RS256',kid:key.kid}).sign(privateKey)
+    const login=await call('/api/session',{credential},challenge.cookies[0].split(';')[0])
+    assert.equal(login.status,200)
+    return login.cookies[1].split(';')[0]
+  }
+  const exchange=async payload=>{
+    const {status,data}=await call('/api/tasks',payload)
+    assert.equal(status,200)
+    return data
+  }
+  const dir=join(home,'coordinator')
+  mkdirSync(dir)
+  const app=await start({dir,port:0,lanPort:0,hosts:()=>[],execute:null,think:null,cloudSend:exchange,sample:()=>({cpuPercent:9})})
+  t.after(()=>{
+    app.close()
+    listener.close()
+    listener.closeAllConnections()
+    rmSync(home,{recursive:true,force:true})
+  })
+  const a=await login('Alex'),b=await login('Mira')
+  const profile=await call('/api/session',undefined,a)
+  assert.deepEqual(Object.keys(profile.data),['user'])
+  for(const session of [a,b]){
+    for(const path of ['/v1/state','/v1/accounts','/v1/ask','/v1/assist','/api/devices','/api/owner','/health']){
+      assert.equal((await call(path,undefined,session)).status,404)
+    }
+    assert.notEqual((await call('/api/tasks',{op:'receive'},session)).status,200)
+  }
+  const grant=await call('/api/tasks',{op:'issue'},a)
+  assert.equal(grant.status,200)
+  await app.cloud.setup(grant.data)
+  assert.equal(app.hub.data.devices.length,0)
+  const {account}=app.hub.manage({op:'create',name:'Mira'})
+  const {link}=await app.cloud.invite(account.id,true)
+  const params=new URL(link).searchParams
+  const peer={pin:params.get('pin')},remote=(path,body)=>cloudExchange(peer,path,body&&Buffer.from(JSON.stringify(body)),exchange)
+  const joinResult=await remote('pair',{code:params.get('code'),name:'Mira’s browser',platform:'web',capabilities:[]})
+  peer.token=joinResult.token
+  const state=await remote('state')
+  assert.equal(state.pool.machines.length,0)
+  assert(!JSON.stringify(state).includes(app.token))
+  assert(!JSON.stringify(state).includes(app.hub.data.cloud.key))
+  await assert.rejects(remote('ask',{target:'mac',text:'Note Not authorized'}),{status:404})
+  assert.equal(app.hub.data.jobs.length,0)
+  app.hub.share('mac',{deviceId:'mac',accountId:account.id,capabilities:['note']})
+  const allowed=await remote('state')
+  assert.equal(allowed.pool.machines.length,1)
+  assert.equal(allowed.pool.machines[0].metrics,undefined)
+  const {job}=await remote('ask',{target:'mac',text:'Note Only with local approval'})
+  assert.equal(job.status,'pending')
+  assert.equal(app.hub.data.notes.length,0)
+  app.hub.share('mac',{deviceId:'mac',accountId:account.id,capabilities:[]})
+  assert.equal((await remote('state')).jobs[0].status,'cancelled')
+  await app.cloud.setup({disable:true})
+  assert.equal(app.hub.data.devices.length,0)
+  assert.equal(app.hub.data.notes.length,0)
+})

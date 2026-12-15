@@ -1,4 +1,4 @@
-// Keep calendar controls in the viewer's local zone. The hub persists the zone and UTC anchor.
+// Keep calendar controls in the viewer's local zone. The coordinator persists the zone and UTC anchor.
 export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,close,post,toast,$,listTitle,when,deviceName,navigate,goalForm}) {
   const cadences={once:'Once',daily:'Every day',weekdays:'Weekdays',weekly:'Every week',interval:'At an interval'}
   const timeZone=Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -6,18 +6,18 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
   const localDate=date=>new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,16)
   const nameOf=g=>g.brief.replace(/\s+/g,' ').slice(0,60).trim()
   const desc=s=>s.cadence==='interval'?'Every '+s.minutes+' min':cadences[s.cadence]
-  const steps=g=>g.steps.map(step=>`<div class="plan-line">${icon('CircleCheck')}<span>${esc(step.title)}</span><span class="meta">${step.kind==='wait'?'Hub':deviceName(step.target||g.target)}</span></div>`).join('')
+  const steps=g=>g.steps.map(step=>`<div class="plan-line">${icon('CircleCheck')}<span>${esc(step.title)}</span><span class="meta">${step.kind==='wait'?'Coordinator':deviceName(step.target||g.target)}</span></div>`).join('')
   function render(){
     const data=state()
     return listTitle('Schedules',button('sched-add',icon('Plus')+'New schedule','primary'))+
       `<section class="intro-panel"><div class="row">${icon('CalendarClock')}<strong>${data.schedules.length?data.schedules.filter(s=>s.status==='active').length+' active':'Make a goal repeat'}</strong></div>
-      <p>Keep Luma open on this Mac. After sleep, Luma catches up once and skips overlapping runs. You can review each result in Goals.</p></section>`+
+      <p>Keep the coordinator running. After sleep, Luma catches up once and skips overlapping runs. You can review each result in Goals.</p></section>`+
       (data.schedules.map(s=>{
         const active=s.status==='active',finished=s.status==='finished'
         const status=finished?'Finished':active?'Active':'Paused'
         return `<article class="goal scheduled"><div class="row"><span class="badge ${active?'':'muted'}">${status}</span><span class="meta">${desc(s)} · ${esc(s.timeZone)}</span><div class="flex"></div>${small('sched-remove','Trash2','Remove schedule',s.id)}</div>
           <h3>${esc(s.name)}</h3>${active?`<div class="next-run">${icon('Clock3')}Next run · ${when(s.nextAt)}</div>`:''}
-          <p class="meta">${s.autoRun?'Approved Mac steps run automatically':s.template.mode==='write'?'Draft, review and revise with on-device AI':'Mac notes and timers run automatically. Other actions need approval.'}</p>
+          <p class="meta">${s.autoRun?'Approved steps on this machine run automatically':s.template.mode==='write'?'Draft, review and revise with on-device AI':'Notes and timers on this machine run automatically. Other actions need approval.'}</p>
           <details class="schedule-details" data-key="schedule-${s.id}"><summary>${s.template.steps.length} step${s.template.steps.length===1?'':'s'} · ${s.history.length} recent run${s.history.length===1?'':'s'}</summary>
             ${steps(s.template)}
             ${s.history.map(h=>`<div class="run-entry"><span class="meta">${when(h.at)}</span>${esc(h.result)}${data.goals.some(g=>g.id===h.id)?small('sched-view','ArrowUpRight','View run',h.id):''}</div>`).join('')}
@@ -59,8 +59,8 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
       <input type="datetime-local" id="first-run" min="${localDate(new Date())}" value="${editing && !(+date>Date.now())?'':localDate(date)}">
       <label for="repeat-type">Repeat</label><select id="repeat-type">${Object.entries(cadences).map(([value,title])=>`<option value="${value}" ${preset.cadence===value?'selected':''}>${title}</option>`).join('')}</select>
       <div id="interval-block" hidden><label for="minutes">Minutes between runs</label><input type="number" id="minutes" min="5" max="10080" step="1" value="${esc(preset.minutes||60)}"></div>
-      ${auto?`<label class="toggle"><input id="auto-run" type="checkbox" ${editing && !finished && preset.autoRun?'checked':''}>Allow these Mac steps to run without asking again</label>`:''}
-      <p class="meta schedule-note">${g.mode==='write'?'Luma will write, review, revise and save the result in Notes.':'Mac notes and timers run automatically. Other actions need approval unless explicitly authorized.'} This schedule keeps its own copy of the plan.</p>
+      ${auto?`<label class="toggle"><input id="auto-run" type="checkbox" ${editing && !finished && preset.autoRun?'checked':''}>Allow these steps on this machine to run without asking again</label>`:''}
+      <p class="meta schedule-note">${g.mode==='write'?'Luma will write, review, revise and save the result in Notes.':'Notes and timers on this machine run automatically. Other actions need approval unless explicitly authorized.'} This schedule keeps its own copy of the plan.</p>
       <div class="row">${editing?button('sched-update',finished?'Save and reactivate':'Save changes','primary',id):button('sched-create','Create schedule','primary',id)}${button('close','Cancel')}</div>`)
     const interval=()=>$('#interval-block').hidden=$('#repeat-type').value!=='interval'
     $('#repeat-type').onchange=interval

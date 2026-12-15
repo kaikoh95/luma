@@ -1,0 +1,276 @@
+// Cross-platform Host startup. No external certificate tools or OS trust-store changes.
+import {spawn} from 'node:child_process'
+import {createHash,createPrivateKey,generateKeyPairSync,randomBytes,X509Certificate} from 'node:crypto'
+import {lstatSync,mkdirSync,readFileSync,renameSync,rmSync,unwatchFile,watchFile,writeFileSync} from 'node:fs'
+import {createServer} from 'node:http'
+import {createServer as createProbe} from 'node:net'
+import {setTimeout as delay} from 'node:timers/promises'
+import {homedir} from 'node:os'
+import {join,posix,win32} from 'node:path'
+import forge from 'node-forge'
+
+export function defaultHome({platform=process.platform,env=process.env,home=homedir()}={}){
+  if(platform==='darwin') return posix.join(home,'Library','Application Support','Luma')
+  if(platform==='win32'){
+    const local=env.LOCALAPPDATA
+    // Keep Host identity separate from the installed Windows companion's profile.
+    return win32.join(local && win32.isAbsolute(local)?local:win32.join(home,'AppData','Local'),'Luma','Hub')
+  }
+  const data=env.XDG_DATA_HOME
+  return posix.join(data && posix.isAbsolute(data)?data:posix.join(home,'.local','share'),'luma')
+}
+
+// Issue one self-signed server leaf. Native devices pin its exact DER bytes, so
+// an address change never needs a replacement certificate or a public DNS name.
+function issue(){
+  const {privateKey,publicKey}=generateKeyPairSync('rsa',{
+    modulusLength:2048,
+    privateKeyEncoding:{format:'pem',type:'pkcs8'},
+    publicKeyEncoding:{format:'pem',type:'spki'}
+  })
+  const leaf=forge.pki.createCertificate()
+  leaf.publicKey=forge.pki.publicKeyFromPem(publicKey)
+  const serial=randomBytes(16)
+  serial[0]=(serial[0]&0x7f)||1
+  leaf.serialNumber=serial.toString('hex')
+  leaf.validity.notBefore=new Date(Date.now()-5*60_000)
+  leaf.validity.notAfter=new Date(leaf.validity.notBefore.getTime()+825*86_400_000)
+  const name=[{name:'commonName',value:'Luma Local Hub'}]
+  leaf.setSubject(name)
+  leaf.setIssuer(name)
+  leaf.setExtensions([
+    {name:'basicConstraints',critical:true,cA:false},
+    {name:'keyUsage',critical:true,digitalSignature:true,keyEncipherment:true},
+    {name:'extKeyUsage',serverAuth:true},
+    {name:'subjectAltName',altNames:[{type:7,ip:'127.0.0.1'}]}
+  ])
+  leaf.sign(forge.pki.privateKeyFromPem(privateKey),forge.md.sha256.create())
+  return {key:privateKey,cert:forge.pki.certificateToPem(leaf)}
+}
+
+export function certificate(dir){
+  mkdirSync(dir,{recursive:true,mode:0o700})
+  const keyPath=join(dir,'hub.key'),certPath=join(dir,'hub.pem')
+  const keyFile=lstatSync(keyPath,{throwIfNoEntry:false})
+  const certFile=lstatSync(certPath,{throwIfNoEntry:false})
+  if(!keyFile && !certFile){
+    const pair=issue()
+    // Never overwrite another process's identity, even on simultaneous first runs.
+    const options={flag:'wx',mode:0o600,flush:true}
+    writeFileSync(keyPath,pair.key,options)
+    writeFileSync(certPath,pair.cert,options)
+  } else if(!keyFile?.isFile() || !certFile?.isFile()){
+    throw new Error('Incomplete Luma identity. Restore the original hub.key and hub.pem together.')
+  }
+  const key=readFileSync(keyPath),cert=readFileSync(certPath)
+  let leaf
+  try {
+    leaf=new X509Certificate(cert)
+    if(!leaf.checkPrivateKey(createPrivateKey(key))) throw new Error()
+  }catch{
+    throw new Error('Luma could not verify its certificate and key. Restore the matching hub.key and hub.pem.')
+  }
+  const pin=createHash('sha256').update(leaf.raw).digest('hex')
+  return {options:{key,cert,minVersion:'TLSv1.2'},pin}
+}
+
+function opener(platform,env){
+  if(platform==='darwin') return ['/usr/bin/open']
+  // Windows "start" delegates HTTP URLs to the registered browser. Disable
+  // AutoRun. Its only operand is our generated numeric loopback URL and hex path.
+  if(platform==='win32'){
+    const root=env.SystemRoot||env.WINDIR||'C:\\Windows'
+    return [win32.join(root,'System32','cmd.exe'),'/d','/c','start']
+  }
+  if(platform==='linux') return ['xdg-open']
+}
+
+// A browser opener can expose its arguments in a process listing. Pass only a
+// short-lived, one-use local address. Never pass the dashboard token to a child.
+export async function openDashboard(url,{platform=process.platform,env=process.env,launch=spawn,timeout=15_000}={}){
+  const match=typeof url==='string' && /^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})\/#token=[A-Za-z0-9_-]{32,128}$/.exec(url)
+  if(!match || Number(match[1])>65535) return false
+  const command=opener(platform,env)
+  if(!command) return false
+  const [executable,...args]=command
+  const path='/'+randomBytes(24).toString('hex')
+  return new Promise(resolve=>{
+    let host,used=false,done=false
+    const server=createServer((request,response)=>{
+      response.setHeader('Cache-Control','no-store')
+      response.setHeader('Referrer-Policy','no-referrer')
+      response.setHeader('Connection','close')
+      response.setHeader('Content-Security-Policy',"default-src 'none'; frame-ancestors 'none'")
+      const site=request.headers['sec-fetch-site']
+      if(used || request.method!=='GET' || request.url!==path || request.headers.host!==host ||
+          request.headers.origin || (site && site!=='none')){
+        response.writeHead(404).end()
+        return
+      }
+      used=true
+      response.writeHead(302,{Location:url}).end(()=>finish(true))
+    })
+    function finish(opened){
+      if(done) return
+      done=true
+      clearTimeout(timer)
+      server.close()
+      server.closeAllConnections()
+      resolve(opened)
+    }
+    const timer=setTimeout(()=>finish(false),timeout)
+    server.on('error',()=>finish(false))
+    server.listen(0,'127.0.0.1',()=>{
+      if(done) return
+      host='127.0.0.1:'+server.address().port
+      const desktop={}
+      for(const key of ['PATH','HOME','USER','LANG','DISPLAY','WAYLAND_DISPLAY','XAUTHORITY','DBUS_SESSION_BUS_ADDRESS',
+        'XDG_RUNTIME_DIR','XDG_CURRENT_DESKTOP','XDG_DATA_HOME','XDG_CONFIG_HOME','XDG_DATA_DIRS',
+        'SystemRoot','WINDIR','USERPROFILE','LOCALAPPDATA','APPDATA','TEMP','TMP','PATHEXT']){
+        if(env[key]!==undefined) desktop[key]=env[key]
+      }
+      try {
+        const child=launch(executable,[...args,'http://'+host+path],{
+          env:desktop,shell:false,stdio:'ignore',windowsHide:true,detached:true
+        })
+        child.once('error',()=>finish(false))
+        child.unref()
+      }catch{finish(false)}
+    })
+  })
+}
+
+// Check by binding, never connecting to an unknown listener. A second launch
+// should not load, migrate or rewrite an already running coordinator's profile.
+async function portBusy(port) {
+  return new Promise((resolve,reject)=>{
+    const probe=createProbe(socket=>socket.destroy())
+    probe.once('error',e=>e.code==='EADDRINUSE'?resolve(true):reject(e))
+    probe.listen({host:'127.0.0.1',port,exclusive:true},()=>probe.close(()=>resolve(false)))
+  })
+}
+
+function privateEntry(path,directory=false){
+  const stat=lstatSync(path,{throwIfNoEntry:false})
+  if(!stat || (directory?!stat.isDirectory():!stat.isFile()||stat.nlink!==1)) return false
+  // Windows inherits the per-user profile ACL. On Unix verify user and mode.
+  return process.platform==='win32' || (stat.uid===process.getuid() && !(stat.mode&0o077))
+}
+
+function launchDirectory(dir,create=false){
+  // Never accept a network share or a machine-wide Windows profile as IPC.
+  if(process.platform==='win32'){
+    const path=win32.resolve(dir)
+    if(!/^[A-Za-z]:\\/.test(path) || ![homedir(),process.env.LOCALAPPDATA].some(root=>{
+      if(!root) return false
+      const rel=win32.relative(root,path)
+      return rel && !rel.startsWith('..') && !win32.isAbsolute(rel)
+    })) return
+  }
+  const path=join(dir,'.launcher')
+  if(!privateEntry(dir,true)) return
+  if(create) mkdirSync(path,{mode:0o700,recursive:true})
+  if(privateEntry(path,true)) return path
+}
+
+// There is no URL, token or executable instruction in the activation files.
+// The current owner publishes a fresh random challenge. A second --open only
+// creates an empty marker for that challenge. Rotation prevents stale replays.
+function readStatus(path){
+  const file=join(path,'status')
+  if(!privateEntry(file) || lstatSync(file).size!==98) return
+  const text=readFileSync(file,'ascii')
+  if(!/^[a-f0-9]{48}:[a-f0-9]{48}[+?!]$/.test(text)) return
+  return {current:text.slice(0,48),previous:text.slice(49,97),result:text[97]}
+}
+function publish(path,current,previous,result){
+  const temp=join(path,randomBytes(16).toString('hex')+'.tmp')
+  try {
+    writeFileSync(temp,current+':'+previous+result,{mode:0o600,flag:'wx'})
+    renameSync(temp,join(path,'status'))
+  } finally {rmSync(temp,{force:true})}
+}
+
+function listenForOpen(dir,open){
+  const path=launchDirectory(dir,true)
+  if(!path) return
+  let current,marker,closed=false
+  function arm(previous='0'.repeat(48),result='!'){
+    current=randomBytes(24).toString('hex')
+    marker=join(path,current+'.open')
+    watchFile(marker,{persistent:false,interval:180},requested)
+    publish(path,current,previous,result)
+  }
+  function close(){
+    closed=true
+    unwatchFile(marker,requested)
+    try {
+      if(readStatus(path)?.current===current) rmSync(join(path,'status'),{force:true})
+      rmSync(marker,{force:true})
+    }catch{}
+  }
+  async function requested(){
+    try {
+      if(closed || !privateEntry(marker) || lstatSync(marker).size!==0 ||
+         launchDirectory(dir)!==path || readStatus(path)?.current!==current) return
+      unwatchFile(marker,requested)
+      publish(path,current,current,'?')
+      const ok=await open()
+      if(closed) return
+      rmSync(marker,{force:true})
+      arm(current,ok?'+':'!')
+    }catch{close()}
+  }
+  try {arm()}catch{close();return}
+  return close
+}
+
+async function requestOpen(dir,timeout){
+  const deadline=Date.now()+timeout
+  let marker
+  try {
+    let path,status
+    // Also cover a simultaneous first launch while the owner finishes startup.
+    do {
+      path=launchDirectory(dir)
+      if(path && (status=readStatus(path))) break
+      await delay(60)
+    }while(Date.now()<deadline)
+    if(!status) return 'busy'
+    const nonce=status.current
+    marker=join(path,nonce+'.open')
+    try {writeFileSync(marker,'',{flag:'wx',mode:0o600})}
+    catch(e){if(e.code!=='EEXIST' || !privateEntry(marker)) return 'busy'}
+    let acknowledged=false
+    do {
+      await delay(60)
+      status=readStatus(path)
+      if(!status) return 'busy'
+      if(status.previous!==nonce) continue
+      if(status.result!== '?') return status.result==='+'?'reopened':'failed'
+      acknowledged=true
+    }while(Date.now()<deadline+(acknowledged?16000:0))
+    return acknowledged?'failed':'busy'
+  }catch{return 'busy'}
+  finally { if(marker) try{rmSync(marker,{force:true})}catch{} }
+}
+
+// Only used by explicit desktop CLI launches. Neither a headless coordinator
+// nor a native Mac launcher participates in this request channel.
+export async function launchCoordinator({dir,port=9043,start,open=openDashboard,timeout=1800}){
+  if(await portBusy(port)) return {status:await requestOpen(dir,timeout)}
+  let app
+  try {app=await start({dir,port})}
+  catch(e){
+    if(e.code==='EADDRINUSE') return {status:await requestOpen(dir,timeout)}
+    throw e
+  }
+  const url='http://127.0.0.1:'+app.port+'/#token='+app.token
+  let opening
+  const show=()=>opening??=Promise.resolve().then(()=>open(url)).catch(()=>false).finally(()=>{opening=null})
+  let stop
+  try {stop=listenForOpen(dir,show)}catch{}
+  const close=()=>{stop?.();app.close()}
+  if(!await show()) {close();return {status:'failed'}}
+  return {status:'started',close,canReopen:Boolean(stop)}
+}

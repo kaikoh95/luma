@@ -11,12 +11,12 @@ record Account(string Id, string Name, string Role);
 record Grant(string DeviceId, string AccountId, string[] Capabilities);
 record Device(string Id, string Name, string Platform, bool Online, string[] Capabilities,
     string? AccountId, string? AccountName, bool Shared) {
-    public string Label => Shared ? $"{AccountName}  ·  {Name}" : Platform == "macos" ? "Mac" : Name;
+    public string Label => Shared ? $"{AccountName}  ·  {Name}" : Name;
     public override string ToString() => $"{Label}  ·  {(Online ? "Online" : "Away")}";
 }
 record Job(string Id, string From, string Target, string Text, string Action, string Value,
     string Summary, string Status, string Result, DateTimeOffset CreatedAt,
-    string? FromAccountName, string? FromDeviceName);
+    string? FromAccountName, string? FromDeviceName, long? ApprovedUntil = null, string? FromAccountId = null);
 record Clip(string Id, string From, string Text, DateTimeOffset CreatedAt,
     string? Kind = null, string? Name = null, string? Mime = null, long Size = 0) {
     public bool Attachment => Kind is "image" or "video" or "audio" or "file";
@@ -60,10 +60,21 @@ record UsageEntry(string Id, string Category, DateTimeOffset UpdatedAt, long Req
 record UsageReport(UsageTotals Total, UsageEntry[] Sessions) {
     public UsageEntry? Current(Guid chatId) => Sessions.FirstOrDefault(row => row.IsCurrent(chatId));
 }
+record PoolMachine(string Id,ResourceSample? Metrics);
+record PlacementOffer(string Id,string Original,string? Alternative,string Summary,long Expires,bool AutoRun = false);
+record PoolSummary(PoolMachine[] Machines,PlacementOffer[]? Offers = null);
 record Snapshot(string Self, Device[] Devices, Job[] Jobs, bool ClipSync, Clip[] Clips, bool CanThink,
-    Goal[]? Goals, Account? Account, Account[]? Accounts, Grant[]? Shares, Schedule[]? Schedules, UsageReport? Metrics = null) {
+    Goal[]? Goals, Account? Account, Account[]? Accounts, Grant[]? Shares, Schedule[]? Schedules, UsageReport? Metrics = null, PoolSummary? Pool = null) {
+    public ResourceSample? Resources => Pool?.Machines?.FirstOrDefault(m => m.Id == Self)?.Metrics;
+    public PlacementOffer[] Offers => Pool?.Offers ?? [];
+    // Placement never falls back to this PC when the chosen machine goes away.
+    public Device? Candidate(PlacementOffer offer,string? id) {
+        if (id == null || !Offers.Contains(offer) || id != offer.Original && id != offer.Alternative) return null;
+        return Targets.FirstOrDefault(d => d.Id == id && d.Online);
+    }
     public Device ThisPC => Devices.First(d => d.Id == Self);
-    public Device Target(string? id) => Devices.FirstOrDefault(d => d.Id == id) ?? ThisPC;
+    public IEnumerable<Device> Targets => Devices.Where(d => d.Id == Self || d.Platform != "web" && d.Capabilities.Length > 0);
+    public Device Target(string? id) => Targets.FirstOrDefault(d => d.Id == id) ?? ThisPC;
     public string[] GrantedTo(string accountId) =>
         Shares?.FirstOrDefault(grant => grant.DeviceId == Self && grant.AccountId == accountId)?.Capabilities ?? [];
     public string Sender(Job job) {
@@ -74,8 +85,11 @@ record Snapshot(string Self, Device[] Devices, Job[] Jobs, bool ClipSync, Clip[]
         return string.IsNullOrWhiteSpace(account) ? device : $"{account}  ·  {device}";
     }
 }
-record Session(string Endpoint, string Pin, string Token, string DeviceId);
-record Proposal(string Reply, Job? Job);
+record Session(string Endpoint, string Pin, string Token, string DeviceId,
+    string? AutoRunAccount = null, Dictionary<string,long>? AutoAttempts = null) {
+    public override string ToString() => "Luma pairing";
+}
+record Proposal(string Reply, Job? Job, string? OfferId = null);
 record Receipt(Job Job);
 record Ticket(string Token, string DeviceId);
 record Ok(bool Success = true);
@@ -83,8 +97,10 @@ class Revoked : Exception;
 class UserError(string message) : Exception(message);
 
 record Invite(string Endpoint, string Pin, string Code) {
+    public override string ToString() => "Luma invitation";
     public static Invite Parse(string text) {
-        UserError Invalid() => new("Paste the full pairing link from your Mac’s Pair device panel.");
+        UserError Invalid() => new("Paste the full pairing link from the coordinator’s Pair device panel.");
+        text = text.Trim();
         if (text.Length > 2048 || !Uri.TryCreate(text.Trim(), UriKind.Absolute, out var link)
             || link.Scheme != "luma" || link.Host != "pair" || link.Fragment != "" || link.UserInfo != ""
             || link.AbsolutePath is not ("" or "/") || !link.IsDefaultPort)
@@ -96,15 +112,21 @@ record Invite(string Endpoint, string Pin, string Code) {
         }
         if (query.Count != 3 || !query.TryGetValue("url", out var url) || !query.TryGetValue("pin", out var pin)
             || !query.TryGetValue("code", out var code) || !Regex.IsMatch(code, "^[a-zA-Z0-9_-]{20,100}\\z")
-            || !Regex.IsMatch(pin, "^[a-fA-F0-9]{64}\\z")
-            || !Uri.TryCreate(url, UriKind.Absolute, out var host) || host.Scheme != Uri.UriSchemeHttps
+            || !Regex.IsMatch(pin, "^[a-fA-F0-9]{64}\\z")) throw Invalid();
+        if (url == TaskRelay.Origin) {
+            if (!text.StartsWith("luma://pair?",StringComparison.Ordinal) || text.Any(char.IsWhiteSpace)
+                || text.Contains('#') || text.LastIndexOf('?')!=11 || !Regex.IsMatch(pin,@"\A[a-f0-9]{64}\z") || code.Length!=43)
+                throw Invalid();
+            return new(url,pin,code);
+        }
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var host) || host.Scheme != Uri.UriSchemeHttps
             || host.AbsolutePath != "/" || host.UserInfo != "" || host.Query != "" || host.Fragment != ""
             || host.HostNameType != UriHostNameType.IPv4 || host.Port == 0)
             throw Invalid();
         var ip = IPAddress.Parse(host.Host).GetAddressBytes();
         if (!(ip[0] == 10 || ip[0] == 192 && ip[1] == 168 || ip[0] == 172 && ip[1] >= 16 && ip[1] <= 31
             || ip[0] == 100 && ip[1] is >= 64 and <= 127))
-            throw new UserError("Use a private Wi-Fi or Tailscale address from the Mac hub.");
+            throw new UserError("Use a direct or cloud task invitation from the coordinator.");
         return new(host.GetLeftPart(UriPartial.Authority), pin.ToLowerInvariant(), code);
     }
 }
@@ -112,35 +134,42 @@ record Invite(string Endpoint, string Pin, string Code) {
 sealed partial class Hub : IDisposable {
     public static readonly string[] Capabilities = ["note","clipboard","timer","open_url","maps","launch","window"];
     readonly HttpClient http;
+    public ResourceReporter Resources { get; }
     public Session Session { get; private set; }
+    public bool Cloud => Session.Endpoint == TaskRelay.Origin;
     public Guid ChatId { get; private set; } = Guid.NewGuid();
     public void NewChat() => ChatId = Guid.NewGuid();
 
-    public Hub(Session session) {
+    public Hub(Session session,HttpMessageHandler? fixture = null,Func<ResourceSample>? readResources = null) {
         Session = session;
-        var pin = Convert.FromHexString(session.Pin);
+        Resources = new(readResources ?? new WindowsResources().Read,ReportResources);
         var origin = new Uri(session.Endpoint);
-        if (pin.Length != 32 || origin.Scheme != "https") throw new UserError("Invalid pairing. Pair this PC again.");
-        var handler = new HttpClientHandler {
-            AllowAutoRedirect = false, UseCookies = false, UseProxy = false,
-            // Validate the exact leaf certificate from the Mac's one-time invitation.
+        if (origin.Scheme != "https" || (!Cloud && origin.HostNameType != UriHostNameType.IPv4))
+            throw new UserError("Invalid pairing. Pair this PC again.");
+        var handler = new HttpClientHandler { AllowAutoRedirect=false, UseCookies=false, UseProxy=false };
+        if (!Cloud) {
+            var pin = Convert.FromHexString(session.Pin);
+            if (pin.Length!=32) throw new UserError("Invalid pairing. Pair this PC again.");
+            // Validate the exact leaf certificate from the coordinator's one-time invitation.
             // No HTTP data including the pairing code leaves the PC until this succeeds.
-            ServerCertificateCustomValidationCallback = (request, certificate, chain, status) =>
+            handler.ServerCertificateCustomValidationCallback = (request, certificate, chain, status) =>
                 certificate != null && request.RequestUri?.Authority == origin.Authority
-                && CryptographicOperations.FixedTimeEquals(SHA256.HashData(certificate.RawData), pin)
-        };
-        http = new HttpClient(handler) { BaseAddress = origin, Timeout = TimeSpan.FromSeconds(120),
-            MaxResponseContentBufferSize = 8 * 1024 * 1024 };
+                && CryptographicOperations.FixedTimeEquals(SHA256.HashData(certificate.RawData), pin);
+        }
+        if (fixture != null) handler.Dispose();
+        http = new HttpClient(fixture ?? handler) { BaseAddress = origin, Timeout = TimeSpan.FromSeconds(120),
+            MaxResponseContentBufferSize = Cloud ? TaskRelay.MaxResponse : 8 * 1024 * 1024 };
     }
 
     public async Task Pair(string code, string name) {
         var ticket = await Call<Ticket>("/v1/pair", new { code, name, platform = "windows", capabilities = Capabilities });
         if (string.IsNullOrWhiteSpace(ticket.Token) || string.IsNullOrWhiteSpace(ticket.DeviceId))
             throw new UserError("Invalid pairing response.");
-        Session = Session with { Token = ticket.Token, DeviceId = ticket.DeviceId };
+        Session = new Session(Session.Endpoint,Session.Pin,ticket.Token,ticket.DeviceId);
     }
 
     async Task<T> Call<T>(string route, object? body = null) {
+        if (Cloud) return await TaskRelay.Call<T>(http,Session,route,body);
         using var request = new HttpRequestMessage(body == null ? HttpMethod.Get : HttpMethod.Post, route);
         if (body != null) request.Content = JsonContent.Create(body);
         if (route != "/v1/pair") request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Session.Token);
@@ -148,7 +177,7 @@ sealed partial class Hub : IDisposable {
         using var response = await http.SendAsync(request, timeout.Token);
         if (response.StatusCode == HttpStatusCode.Unauthorized) throw new Revoked();
         if (!response.IsSuccessStatusCode) {
-            string message = "The Mac could not complete this request.";
+            string message = "The coordinator could not complete this request.";
             try {
                 using var error = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
                 if (error.RootElement.TryGetProperty("error", out var value) && value.GetString() is string description)
@@ -156,15 +185,32 @@ sealed partial class Hub : IDisposable {
             } catch (JsonException) { }
             throw new UserError(message);
         }
-        return await response.Content.ReadFromJsonAsync<T>() ?? throw new UserError("Empty response from the Mac.");
+        return await response.Content.ReadFromJsonAsync<T>() ?? throw new UserError("Empty response from the coordinator.");
     }
 
+    ResourceSample WithConsent(ResourceSample sample) =>
+        sample with { AutoRun = !string.IsNullOrEmpty(Session.AutoRunAccount) };
+    public Task<Ok> ReportResources(ResourceSample sample) => Call<Ok>("/v1/resources",WithConsent(sample));
+
     public async Task<Snapshot> State() {
-        var state = await Call<Snapshot>("/v1/state");
+        object? data = null;
+        if (Cloud && await Resources.ForCloudState() is ResourceSample sample)
+            data = new { report=WithConsent(sample) };
+        var state = await Call<Snapshot>("/v1/state",data);
         if (state.Self != Session.DeviceId) throw new Revoked();
-        return state;
+        return Cloud ? state with { ClipSync=false, Clips=[] } : state;
     }
-    public Task<Proposal> Ask(string text, string target) => Call<Proposal>("/v1/ask", new { text, target, chatId = ChatId });
+    public Task<Proposal> Ask(string text, string target) => Call<Proposal>("/v1/ask", new { text, target, chatId = ChatId, advise = true });
+    public async Task<Proposal> Place(PlacementOffer offer,Device choice,bool approve = false) {
+        var fresh = await State();
+        var target = fresh.Candidate(offer,choice.Id);
+        if (target == null || target.Label != choice.Label || target.AccountId != choice.AccountId || target.Shared != choice.Shared)
+            throw new UserError("The machine choices changed or expired. Review the latest options.");
+        if (approve && !CanApproveChoice(fresh,offer,target))
+            throw new UserError("Run approval is unavailable. Review the destination again.");
+        return await Call<Proposal>("/v1/placement",new { id=offer.Id, target=choice.Id, approve });
+    }
+    public Task<Ok> Discard(string id) => Call<Ok>("/v1/placement",new { id,target=(string?)null });
     public async Task<Goal> Preview(string mode, string brief, string target) =>
         (await Call<GoalResult>("/v1/goals", new { op = "create", mode, brief, target })).Goal;
     public async Task<Goal> Change(string op, string id) =>

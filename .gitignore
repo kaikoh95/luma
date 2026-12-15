@@ -54,3 +54,4 @@ setup/
 .idea/
 __pycache__/
 *.pyc
+.vercel/

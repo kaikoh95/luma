@@ -15,6 +15,7 @@ sealed partial class MainWindow : Form {
     Hub? hub;
     Snapshot? state;
     bool busy, auto;
+    long lastActivity, lastCheck;
     string clipDraft = "";
     uint change;
     string page = "Companion", stamp = "", answer = "";
@@ -59,6 +60,12 @@ sealed partial class MainWindow : Form {
         desktop = new Desktop(this);
         ClipboardFiles.Prune();
         poll.Tick += async (_,_) => await Run();
+        Activated += (_,_) => Activity();
+        Deactivate += (_,_) => ScheduleCloudPoll();
+        VisibleChanged += (_,_) => ScheduleCloudPoll();
+        Resize += (_,_) => ScheduleCloudPoll();
+        KeyPreview = true;
+        KeyDown += (_,_) => Activity();
         monitor.Tick += async (_,_) => await ObserveCopy();
         Shown += async (_,_) => {
             try {
@@ -77,6 +84,7 @@ sealed partial class MainWindow : Form {
     }
 
     static Font Face(float size, bool bold = false) => new("Segoe UI", size, bold ? FontStyle.Bold : FontStyle.Regular);
+    static void SaveSession(Session session) => Vault.Write("session.bin",session);
     static T Put<T>(Control parent, T child, int x, int y, int width, int height) where T : Control {
         child.SetBounds(Px(x),Px(y),Px(width),Px(height));
         parent.Controls.Add(child);
@@ -93,8 +101,25 @@ sealed partial class MainWindow : Form {
             UseMnemonic = false, BackColor = accent ? Teal : Mist, ForeColor = accent ? Color.White : Teal,
             FlatStyle = FlatStyle.Flat, UseVisualStyleBackColor = false }, x,y,w,h);
         result.FlatAppearance.BorderSize = 0;
-        result.Click += (_,_) => click();
+        result.Click += (_,_) => {
+            if (result.FindForm() is MainWindow window) window.Activity();
+            click();
+        };
         return result;
+    }
+
+    // Only interaction timestamps in this window affect polling. Never inspect
+    // other apps or retain keyboard input.
+    void Activity() {
+        lastActivity = Environment.TickCount64;
+        ScheduleCloudPoll();
+    }
+
+    void ScheduleCloudPoll() {
+        if (busy || hub?.Cloud!=true || !poll.Enabled || IsDisposed || Disposing) return;
+        long now = Environment.TickCount64;
+        bool foreground = Visible && ActiveForm==this && WindowState!=FormWindowState.Minimized;
+        poll.Interval = CloudPolling.Delay(state,foreground,now-lastActivity,now-lastCheck);
     }
 
     void Orb(Control parent, int x, int y, int size) =>
@@ -103,8 +128,8 @@ sealed partial class MainWindow : Form {
         MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
     static string Summary(Exception error) => error switch {
         UserError => error.Message,
-        HttpRequestException => "Cannot reach the hub. Check Wi-Fi or Tailscale and your pairing.",
-        TaskCanceledException => "The Mac took too long. Check activity before retrying.",
+        HttpRequestException => "Cannot reach the coordinator. Check your connection and pairing.",
+        TaskCanceledException => "The coordinator took too long. Check activity before retrying.",
         IOException => "Windows could not save the change.",
         _ => "This operation could not be completed. Please try again."
     };
@@ -120,24 +145,26 @@ sealed partial class MainWindow : Form {
         panel.Resize += (_,_) => CenterCard();
         Orb(card,214,28,108);
         LabelFor(card,"Meet Luma",44,142,448,48,24,true).TextAlign = ContentAlignment.MiddleCenter;
-        LabelFor(card,"Connect to your Mac over Wi-Fi or Tailscale.",44,195,448,30,11,false,Muted).TextAlign = ContentAlignment.MiddleCenter;
+        LabelFor(card,"Join a coordinator or start one on this PC.",44,195,448,30,11,false,Muted).TextAlign = ContentAlignment.MiddleCenter;
         LabelFor(card,"Name this PC",44,248,448,22,10,true);
         var name = Put(card,new TextBox { Text=Environment.MachineName, MaxLength=60, AccessibleName="Device name" },44,275,448,30);
-        LabelFor(card,"Paste the invitation for your account from the Mac.",44,320,448,26,10,true);
+        LabelFor(card,"Paste your invitation from the coordinator.",44,320,448,26,10,true);
         var link = Put(card,new TextBox { UseSystemPasswordChar=true, MaxLength=2048,
             AccessibleName="Pairing link", PlaceholderText="Paste the luma://pair link" },44,351,448,28);
-        var info = LabelFor(card,message,44,390,448,46,10,false,Muted);
-        AcceptButton = Btn(card,"Connect to Mac",44,452,448,48,async () => {
+        var info = LabelFor(card,message.Length > 0 ? message :
+            "While connected, this PC shares CPU, memory and disk usage with the coordinator.",44,386,448,46,10,false,Muted);
+        AcceptButton = Btn(card,"Connect to coordinator",44,440,448,46,async () => {
             if (busy) return;
             Hub? candidate = null;
             busy = true;
             try {
                 var invite = Invite.Parse(link.Text);
                 if (string.IsNullOrWhiteSpace(name.Text)) throw new UserError("Choose a name for this PC.");
+                if (invite.Endpoint == TaskRelay.Origin && !Confirm("Use encrypted cloud tasks?\n\nTasks and resource reports travel through Luma’s relay. It can see your routing ID and connection times. Your coordinator can read your requests. Shared clipboard, file sync and screen control are unavailable.")) return;
                 info.Text = "Connecting…";
                 candidate = new Hub(new Session(invite.Endpoint,invite.Pin,"",""));
                 await candidate.Pair(invite.Code,name.Text.Trim());
-                try { Vault.Write("session.bin",candidate.Session); }
+                try { SaveSession(candidate.Session); }
                 catch { try { await candidate.Unpair(); } catch { } throw; }
                 hub = candidate;
                 candidate = null;
@@ -146,7 +173,8 @@ sealed partial class MainWindow : Form {
             finally { candidate?.Dispose(); busy=false; }
             if (hub != null) await Run();
         },true);
-        Btn(card,"Settings",178,508,180,34,LinkSettings);
+        CoordinatorButton(card,44,498,282,info);
+        Btn(card,"Settings",338,498,154,40,LinkSettings);
         link.Focus();
     }
 
@@ -162,6 +190,7 @@ sealed partial class MainWindow : Form {
         LabelFor(side,"Luma",72,18,118,50,19,true);
         int top = 86;
         foreach (string label in new[] { "Companion","Goals","Schedules","Clipboard","Notes","Usage",AccountPage }) {
+            if (label=="Clipboard" && hub!.Cloud) continue;
             var button = Btn(side,"    "+label,12,top,176,43,() => { page=label; selectedGoal=null; Draw(true); });
             button.TextAlign = ContentAlignment.MiddleLeft;
             nav[label] = button;
@@ -184,13 +213,14 @@ sealed partial class MainWindow : Form {
         devices.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         devices.DropDownWidth = Px(455);
         devices.SelectionChangeCommitted += (_,_) => BeginInvoke(() => {
+            Activity();
             if (state != null && devices.SelectedItem is Device target) {
                 status.Text = TargetInfo(target);
                 Draw(true);
             }
         });
         Btn(shell,"ⓘ",width-308,9,28,31,ShowCapabilities).Anchor = AnchorStyles.Top | AnchorStyles.Right;
-        status = LabelFor(shell,"Connecting to your Mac…",0,53,width-15,34,10,false,Muted);
+        status = LabelFor(shell,"Connecting to the coordinator…",0,53,width-15,34,10,false,Muted);
         status.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         feed = Put(shell,new FlowLayoutPanel { AutoScroll=true, WrapContents=false, FlowDirection=FlowDirection.TopDown },
             0,96,width,Dip(shell.Height)-185);
@@ -208,6 +238,8 @@ sealed partial class MainWindow : Form {
         Btn(compose,"Send  →",Dip(compose.Width)-110,14,96,44,async () => await Ask(),true)
             .Anchor = AnchorStyles.Top | AnchorStyles.Right;
         shell.SizeChanged += (_,_) => { if (state != null) Draw(true); };
+        lastActivity = lastCheck = Environment.TickCount64;
+        poll.Interval = hub!.Cloud ? CloudPolling.Active : 3000;
         poll.Start();
         input.Focus();
     }
@@ -217,7 +249,7 @@ sealed partial class MainWindow : Form {
         busy = true;
         try { await hub.Unpair(); }
         catch (Revoked) { }
-        catch { if (!Confirm("The Mac is unavailable. Forget this connection locally? Remove this PC on the Mac later.")) return; }
+        catch { if (!Confirm("The coordinator is unavailable. Forget this connection locally? Remove this PC from the coordinator later.")) return; }
         finally { busy = false; }
         Reset("This PC is disconnected.");
     }
@@ -232,23 +264,42 @@ sealed partial class MainWindow : Form {
     async Task Run(Func<Task>? action = null) {
         if (busy || hub == null) return;
         busy = true;
+        bool refreshing = false;
         try {
             if (action != null) await action();
+            refreshing = true;
             state = await hub.State();
-            online.Text = "●  Hub connected";
+            if (hub.Session.AutoRunAccount != null && !hub.ReceivesApproved(state))
+                throw new UserError("The paired account changed. Disconnect and pair this PC again.");
+            if (!hub.Cloud) _ = hub.Resources.ReportIfDue(Environment.TickCount64);
+            var approved = await hub.RunApproved(state,desktop.Execute,SaveSession);
+            if (approved != null) {
+                status.Text = approved.Result;
+                state = await hub.State();
+            }
+            online.Text = hub.Cloud ? "●  Cloud tasks" : "●  Connected";
             online.ForeColor = Teal;
             if (status.Text.StartsWith("Connecting") || status.Text.StartsWith("Cannot reach"))
                 status.Text = "Select a device, then send a request. Review actions on the receiving device.";
             if (!state.ClipSync) { StopMonitor(); clipDraft=""; }
             Draw();
-        } catch (Revoked) { Reset("Your Mac removed this pairing. Create a new link to reconnect."); }
+        } catch (Revoked) { Reset("The coordinator removed this pairing. Create a new link to reconnect."); }
         catch (Exception error) {
             if (error is HttpRequestException or TaskCanceledException) {
                 online.Text = "●  Reconnecting";
                 online.ForeColor = Muted;
             }
             status.Text = Summary(error);
-        } finally { busy = false; }
+        } finally {
+            busy = false;
+            if (refreshing && hub?.Cloud==true && poll.Enabled && !IsDisposed && !Disposing) {
+                lastCheck = Environment.TickCount64;
+                // Anchor the next poll to this refresh, including manual actions.
+                poll.Stop();
+                poll.Start();
+                ScheduleCloudPoll();
+            }
+        }
     }
 
     async Task Ask() {
@@ -259,6 +310,12 @@ sealed partial class MainWindow : Form {
             var proposal = await hub!.Ask(request,target.Id);
             if (input.Text == request) input.Clear();
             page = "Companion";
+            if (proposal.OfferId != null) {
+                answer = "";
+                feed.AutoScrollPosition = Point.Empty;
+                status.Text = proposal.Reply;
+                return;
+            }
             answer = proposal.Job == null ? proposal.Reply : "";
             status.Text = proposal.Job == null ? "Luma replied." : "Request sent. Review it on the receiving device.";
         });
@@ -267,6 +324,7 @@ sealed partial class MainWindow : Form {
     void Draw(bool reset = false) {
         if (state == null) return;
         string version = $"{page}|{auto}|{autoMedia}|{state.ClipSync}|{answer}|" +
+            string.Join('|',state.Offers.Select(o => o.ToString())) + "|" +
             DirectoryStamp() + "|" + (page == "Usage" ? UsageStamp() : "") +
             string.Join(';',state.Jobs.Select(j => j.Id+j.Status)) + "|" +
             string.Join(';',state.Clips.Select(c => c.Id)) + (page == "Goals" ? GoalStamp() : "") +
@@ -279,13 +337,13 @@ sealed partial class MainWindow : Form {
         identity.Text = state.Account?.Name ?? "This PC";
         devices.BeginUpdate();
         devices.Items.Clear();
-        devices.Items.AddRange(state.Devices);
+        devices.Items.AddRange(state.Targets.ToArray());
         devices.SelectedItem = device;
         devices.EndUpdate();
         header.Text = page;
         int pending = state.Jobs.Count(j => j.Target == state.Self && j.Status == "pending");
         nav["Companion"].Text = pending > 0 ? $"    Companion  ·  {pending}" : "    Companion";
-        nav["Clipboard"].Text = (auto || autoMedia) ? "    Clipboard  ·  On" : "    Clipboard";
+        if (nav.TryGetValue("Clipboard",out var clips)) clips.Text = (auto || autoMedia) ? "    Clipboard  ·  On" : "    Clipboard";
         foreach (var (name,button) in nav) {
             button.BackColor = name == page ? Mist : Color.White;
             button.ForeColor = name == page ? Teal : Muted;
@@ -319,13 +377,14 @@ sealed partial class MainWindow : Form {
     void RenderActivity(int width) {
         var snapshot = state!;
         var tasks = snapshot.Jobs.OrderByDescending(j => j.Status == "pending" && j.Target == snapshot.Self);
+        foreach (var offer in snapshot.Offers.Reverse()) RenderChoice(snapshot,offer,width);
         if (answer != "") {
             var reply = Card(width,166);
             LabelFor(reply,"Luma",18,11,width-36,28,11,true,Teal);
             Put(reply,new TextBox { Text=answer, ReadOnly=true, Multiline=true, ScrollBars=ScrollBars.Vertical,
                 BorderStyle=BorderStyle.None, BackColor=Color.White },20,46,width-40,106);
         }
-        if (snapshot.Jobs.Length == 0 && answer == "") {
+        if (snapshot.Jobs.Length == 0 && answer == "" && snapshot.Offers.Length == 0) {
             var welcome = Card(width,348);
             Orb(welcome,(width-126)/2,25,126);
             LabelFor(welcome,"What can I do for you?",0,164,width,46,20,true).TextAlign = ContentAlignment.MiddleCenter;

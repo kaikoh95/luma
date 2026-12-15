@@ -11,6 +11,10 @@ function detect() {
   if (/iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1)) return 'ios'
   if (/Windows/i.test(ua)) return 'windows'
   if (/Macintosh|Mac OS X/i.test(ua)) return 'macos'
+  if (/Linux/i.test(ua)) {
+    if (/arm64|aarch64/i.test(ua)) return 'linux-arm64'
+    if (/x86_64|amd64/i.test(ua)) return 'linux-x64'
+  }
   return ''
 }
 
@@ -28,10 +32,9 @@ const tailnet = !!privateInstaller(location.origin)
 const choices = document.querySelectorAll('[data-platform]')
 let files = null, failed = false, feedbackTimer
 if (location.hash || location.search) history.replaceState(null, '', location.pathname)
-$(local ? 'local' : 'private').hidden = false
+$('public-sums').href=assetRoot+'SHA256SUMS'
 if(local){
   document.querySelector('.subtitle').textContent='Download from GitHub. Pair privately on your Wi-Fi.'
-  $('public-sums').href=assetRoot+'SHA256SUMS'
   $('ai-info').textContent='Includes the GitHub download, checksum verification and private pairing.'
   guide.hidden=!guide.open
 }
@@ -43,6 +46,13 @@ for (const icon of document.querySelectorAll('[data-icon]')) drawIcon(icon, icon
 
 function render() {
   const platform = platforms[selected]
+  const publicBuild=local || platform.publicOnly
+  $('local').hidden=!publicBuild
+  $('private').hidden=!!publicBuild
+  if(!local) {
+    document.querySelector('.subtitle').textContent=publicBuild?'Linux builds are available from GitHub. Pair privately with your coordinator.':'Use Tailscale to reach your coordinator’s downloads.'
+    $('ai-info').textContent=publicBuild?'Includes the GitHub download, checksum verification and private pairing.':'Includes Tailscale, download verification and installation.'
+  }
   const file = files?.find(item => item.platform === selected)
   const options={platform:selected,origin:location.origin,file}
   document.title='Install Luma for '+platform.title
@@ -55,7 +65,7 @@ function render() {
   $('setup-text').hidden=true
   $('setup-text').textContent=setupText(options)
   $('native-link').href='luma://open/'+(selected==='macos'?'join':'pair')
-  $('native-link').hidden=selected!==recommended
+  $('native-link').hidden=selected!==recommended || !!platform.publicOnly
   $('copy-link').hidden=!tailnet && !local
   $('manual-link').hidden=true
   $('link-text').textContent=installerURL(location.origin,selected)
@@ -66,37 +76,41 @@ function render() {
   $('recommended').hidden = selected !== recommended
   $('availability').hidden = Boolean(file)
   $('retry').hidden = files === null
-  $('message').textContent = failed ? 'Couldn’t load downloads. Check the connection to the Mac.' :
-    files === null ? 'Checking this Mac for downloads…' : 'This Mac doesn’t have the ' + platform.title + ' build yet.'
+  $('message').textContent = failed ? 'Couldn’t load downloads. Check the connection to your coordinator.' :
+    files === null ? 'Checking the coordinator for downloads…' : 'The coordinator doesn’t have the ' + platform.title + ' build yet.'
   $('download').hidden = $('assistant').hidden = $('verify').hidden = !file
   $('preview').open = $('verify').open = false
   $('feedback').textContent = ''
   $('download').removeAttribute('href')
   $('prompt').textContent = $('checksum').textContent = $('file').textContent = ''
   const steps = [...platform.steps]
-  if (selected !== 'macos') {
-    steps.push('Ask the Mac owner for a one-use native invite for your account. Enter it directly in Luma to pair this device.')
+  if (platform.publicOnly) {
+    steps.push('To join an existing coordinator, choose Accounts → Join another coordinator and paste your private invitation.')
+  } else if (selected !== 'macos') {
+    steps.push('To pair this device, ask the coordinator’s owner for a one-use app invitation and enter it directly in Luma.')
   }
   $('steps').replaceChildren(...steps.map(step => {
     const item = document.createElement('li')
     item.textContent = step
     return item
   }))
-  if(local){
+  if(publicBuild){
     $('availability').hidden=$('verify').hidden=true
     $('download').hidden=$('assistant').hidden=false
+    $('download').removeAttribute('download')
     $('download').href=assetRoot+packages[selected]
     $('download').target='_blank'
     $('download').rel='noopener noreferrer'
     $('download').querySelector('span').textContent=platform.action
     $('link-text').textContent=assetRoot+packages[selected]
-    $('prompt').textContent=releasePrompt(selected)
+    $('prompt').textContent=local?releasePrompt(selected):onboardingPrompt(options)
     $('steps').insertAdjacentHTML('afterbegin','<li><span>Download from <a target="_blank" rel="noreferrer noopener" href="'+releasePage+'">GitHub Releases</a> and compare the SHA-256 with the release checksum before opening.</span></li>')
     return
   }
   if (!file) return
   const size = file.size >= 1e6 ? (file.size / 1e6).toFixed(1) + ' MB' : Math.ceil(file.size / 1000) + ' KB'
   $('download').href = file.url
+  $('download').removeAttribute('target')
   $('download').download = file.name
   $('download').querySelector('span').textContent = platform.action
   $('file').textContent = file.name + ' · ' + size + ' · SHA-256'
@@ -110,7 +124,7 @@ async function load() {
   render()
   if(local) return
   if (!tailnet) {
-    $('message').textContent = 'Open the private install link from the Mac over Tailscale.'
+    $('message').textContent = 'Open the coordinator’s private install link over Tailscale.'
     return
   }
   try {

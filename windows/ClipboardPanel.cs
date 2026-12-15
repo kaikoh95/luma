@@ -161,7 +161,7 @@ sealed partial class MainWindow {
             if (enabled) { StopMonitor(); Draw(true); }
             await Run(async () => {
                 await hub!.Sync(!enabled);
-                status.Text = enabled ? "Sharing off. Existing items remain on the hub." : "Sharing enabled. Choose text, images or files.";
+                status.Text = enabled ? "Sharing off. Existing items remain on the coordinator." : "Sharing enabled. Choose text, images or files.";
             });
         },!enabled);
         if (!enabled) return;

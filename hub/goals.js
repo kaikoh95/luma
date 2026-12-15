@@ -1,3 +1,4 @@
+import {baseId} from './coordinator.js'
 import { randomUUID } from 'node:crypto'
 import { requireThat, Problem } from './core.js'
 import { replayCommand } from './requests.js'
@@ -22,7 +23,7 @@ export class Goals {
         this.block(goal, step, 'Interrupted. Check the output before retrying.')
     }
   }
-  handle({op,id,brief,target='mac',mode,index,autoRun},owner='mac',requestRoute) {
+  handle({op,id,brief,target=baseId,mode,index,autoRun},owner=baseId,requestRoute) {
     const hub=this.hub
     const goals=hub.data.goals
     hub.identity(owner)
@@ -41,7 +42,7 @@ export class Goals {
       const steps=[]
       if(mode==='write') {
         requireThat(hub.think && hub.data.profile.intelligence,400,'Enable available on-device intelligence first.')
-        for(const [kind,title] of Object.entries(stageNames)) steps.push({kind,title:kind==='save' && owner!=='mac'?'Save the final draft in this goal':title,state:'queued',detail:''})
+        for(const [kind,title] of Object.entries(stageNames)) steps.push({kind,title:kind==='save' && owner!==baseId?'Save the final draft in this goal':title,state:'queued',detail:''})
       } else {
         const route=requestRoute || routing(hub,owner,device)
         const lines=brief.split(/\n|,\s*then\s+|\s+then\s+/i).map(line=>line.trim()).filter(Boolean)
@@ -65,26 +66,26 @@ export class Goals {
       }
       const recipients=new Set(steps.filter(s=>s.kind==='action').map(s=>s.target||target))
       if(recipients.size===1) target=[...recipients][0]
-      requireThat(goals.filter(g=>!g.scheduleId && (g.owner||'mac')===owner).length<(owner==='mac'?100:20),409,'Remove an old goal first.')
+      requireThat(goals.filter(g=>!g.scheduleId && (g.owner||baseId)===owner).length<(owner===baseId?100:20),409,'Remove an old goal first.')
       const goal={id:randomUUID(),owner,mode:mode==='write'?'write':'routine',brief:brief.trim(),
         target:mode==='write'?owner:target,steps,index:0,state:'planned',createdAt:new Date().toISOString()}
       goals.unshift(goal)
       hub.save()
       return {goal}
     }
-    const goal=goals.find(g=>g.id===id && (g.owner||'mac')===owner)
+    const goal=goals.find(g=>g.id===id && (g.owner||baseId)===owner)
     requireThat(goal,404,'Goal not found.')
     const step=goal.steps[goal.index]
     if(op==='start' && goal.state==='planned') {
       checkPlan(hub,owner,goal)
       if(autoRun===true) {
-        requireThat(owner==='mac' && goal.mode==='routine' && goal.steps.every(s=>
-          s.kind==='wait' || (s.target||goal.target)==='mac' && unattended.has(s.action)),403,'Only eligible local Mac actions can be approved together.')
+        requireThat(owner===baseId && goal.mode==='routine' && goal.steps.every(s=>
+          s.kind==='wait' || (s.target||goal.target)===baseId && unattended.has(s.action)),403,'Only eligible local Mac actions can be approved together.')
         goal.autoRun=true
       }
       goal.state='active'
     }
-    else if(op==='retarget' && goal.state==='planned' && goal.mode==='routine' && owner==='mac') {
+    else if(op==='retarget' && goal.state==='planned' && goal.mode==='routine' && owner===baseId) {
       const entry=Number.isInteger(index) && goal.steps[index]
       requireThat(entry,400,'Select an existing step.')
       const next=plan(entry.text,hub.device(target,owner),hub.devices(owner))
@@ -140,7 +141,7 @@ export class Goals {
     this.inFlight.add(goal.id)
     const step=goal.steps[goal.index]
     try {
-      if(!step.jobId) checkPlan(hub,goal.owner||'mac',goal,goal.index)
+      if(!step.jobId) checkPlan(hub,goal.owner||baseId,goal,goal.index)
       mark(step,'running')
       if(step.kind==='wait' && !step.until){
         step.until=Date.now()+Number(step.value)*1000
@@ -152,7 +153,7 @@ export class Goals {
       if(step.kind==='action') {
         let job=hub.data.jobs.find(j=>j.id===step.jobId)
         if(!step.jobId) {
-          const owner=goal.owner||'mac'
+          const owner=goal.owner||baseId
           const device=hub.device(step.target||goal.target,owner)
           const proposal=plan(step.text,device,hub.devices(owner))
           if(!proposal || proposal.action!==step.action || proposal.value!==step.value)
@@ -161,8 +162,8 @@ export class Goals {
           // Persist the link before yielding, so a cancellation can withdraw the pending job.
           await Promise.resolve()
           if(goal.state!=='active') return
-          if(owner==='mac' && device.id==='mac' && (['note','timer'].includes(step.action) || (goal.autoRun && unattended.has(step.action))))
-            await hub.resolve('mac',job.id,{status:'running'})
+          if(owner===baseId && device.id===baseId && (['note','timer'].includes(step.action) || (goal.autoRun && unattended.has(step.action))))
+            await hub.resolve(baseId,job.id,{status:'running'})
         }
         if(!job) throw new Error('Receipt unavailable. Check the device before retrying.')
         if(['pending','running'].includes(job.status)) {
@@ -177,7 +178,7 @@ export class Goals {
       } else if(step.kind==='save') {
         const output=goal.steps[2].detail
         requireThat(output,400,'No revised draft was available.')
-        if((goal.owner||'mac')==='mac') {
+        if((goal.owner||baseId)===baseId) {
           hub.data.notes=hub.data.notes.filter(note=>note.id!==goal.id)
           hub.data.notes.unshift({id:goal.id,text:output,createdAt:new Date().toISOString()})
           step.detail='Saved in Luma Notes.'

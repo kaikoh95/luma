@@ -1,7 +1,8 @@
+import {baseId} from './coordinator.js'
 import { plan, windowsApps, delayStep } from './planner.js'
 import { requireThat } from './core.js'
 
-export async function outline(hub,{brief,target='mac'}) {
+export async function outline(hub,{brief,target=baseId}) {
   const device=hub.device(target)
   requireThat(hub.think && hub.data.profile.intelligence,400,'Enable on-device intelligence first.')
   requireThat(!hub.thinking,429,'The model is finishing another request. Try again shortly.')

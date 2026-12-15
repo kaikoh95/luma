@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Web workspace · Luma Companion</title>
+<link rel="icon" href="/icon-96.png">
+<link rel="stylesheet" href="/site.css">
+<link rel="stylesheet" href="/workspace.css">
+<script type="module" src="/workspace.js"></script>
+</head>
+<body>
+<header><div class="wrap bar">
+  <a class="brand" href="/"><img src="/icon-96.png" alt="" width="39" height="39">Luma</a>
+  <span id="account-name"></span>
+  <a href="/" class="text-link">Account</a>
+</div></header>
+<main class="workspace">
+  <div class="eyebrow"><span class="signal"></span>Web workspace</div>
+  <h1 id="headline">Connect your devices</h1>
+  <p id="status" role="status">Checking your session…</p>
+  <div id="signin" hidden><a class="primary" href="/">Sign in on the homepage</a></div>
+  <section id="connect" hidden>
+    <article>
+      <h2>Connect a coordinator</h2>
+      <p>On the computer that manages your machines, open <b>Machine pool → Luma sync</b>. Paste the one-time code there. Registration lasts up to 30 days.</p>
+      <button id="issue">Connect coordinator</button>
+      <button id="copy" hidden>Copy private code</button>
+      <input id="ticket" type="password" readonly hidden aria-label="One-time code" autocomplete="off">
+      <small id="expires"></small>
+    </article>
+    <article>
+      <h2>Join a machine pool</h2>
+      <p>On the coordinator, choose <b>Pair machine → Pair web workspace</b> for your account. Paste its invitation here. Other owners should invite you as a separate member.</p>
+      <form id="join">
+        <label for="link">Private invitation</label>
+        <input id="link" type="password" placeholder="luma://pair?…" required autocomplete="off" maxlength="1024">
+        <button>Join workspace</button>
+      </form>
+    </article>
+  </section>
+  <section id="desk" hidden>
+    <div class="toolbar"><h2>Machines</h2><button class="minor" id="refresh">Refresh</button><button class="minor" id="disconnect">Unpair</button></div>
+    <div id="machines"></div>
+    <header id="screen-access" hidden>
+      <div>
+        <h2>Mac screen</h2>
+        <p id="screen-help"></p>
+      </div>
+      <button type="button" id="request-screen" data-do="assist-request">Request control</button>
+    </header>
+    <dialog id="screen-dialog" aria-labelledby="screen-title">
+      <div class="toolbar"><h2 id="screen-title"></h2><button type="button" class="minor" data-do="close">Close</button></div>
+      <div id="screen-dialog-content"></div>
+    </dialog>
+    <p id="screen-notice" role="status" hidden></p>
+    <article>
+      <form id="ask">
+        <label for="target">Run on</label>
+        <select id="target"></select>
+        <label for="text">Message Luma</label>
+        <textarea id="text" maxlength="2000" placeholder="Set a 10 minute timer" required rows="3"></textarea>
+        <button>Send request ↗</button>
+      </form>
+      <p id="reply" aria-live="polite"></p>
+    </article>
+    <div id="offers"></div>
+    <h2>Recent requests</h2>
+    <div id="jobs"></div>
+    <button class="minor" id="forget">Forget this tab</button>
+  </section>
+  <aside><strong>What stays private</strong>
+    <p>Pairing is separate from your Google sign-in. Your browser encrypts tasks before sending them through Luma sync. The service handles encrypted data and can observe connection timing, transfer sizes and network addresses. Your coordinator can read tasks. Pair only with a host you trust.</p>
+    <p>Only permitted devices appear. Files and shared clipboard history require a direct private connection. Screen control starts off. A Mac owner must allow requests for your account and approve each session on the Mac. Close private windows first. Do not enter passwords or codes. No VPN is needed for Luma sync. Pairings in this browser last for the signed-in tab. Unpair before closing to remove this browser from the coordinator.</p>
+  </aside>
+</main>
+</body></html>

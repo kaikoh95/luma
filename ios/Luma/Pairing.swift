@@ -16,7 +16,7 @@ struct PairingView: View {
                 Companion(size: 110, working: workspace.working, attentive: invite != nil).padding(.top, 26)
                 VStack(spacing: 10) {
                     Text("Meet Luma").font(.largeTitle.bold())
-                    Text("Pair with a Mac hub to send requests between devices. You choose what runs here.")
+                    Text("Pair with your Luma coordinator to send requests between devices. You choose what runs here.")
                         .foregroundStyle(Color.muted)
                         .multilineTextAlignment(.center)
                 }
@@ -25,19 +25,27 @@ struct PairingView: View {
                     TextField("My iPhone", text: $name)
                         .onChange(of: name) { _, value in name = String(value.prefix(32)) }
                     Divider()
-                    Text("From the Mac hub").font(.subheadline.weight(.semibold))
+                    Text("Invitation from your coordinator").font(.subheadline.weight(.semibold))
                     if let invite {
                         HStack {
                             VStack(alignment: .leading, spacing: 5) {
-                                Label(invite.base.host ?? "Mac", systemImage: "lock.shield")
+                                Label(invite.base.host ?? "Coordinator", systemImage: "lock.shield")
                                     .font(.headline).foregroundStyle(Color.lagoon)
-                                Text("Certificate  " + invite.pin.prefix(12) + "…")
-                                    .font(.caption.monospaced()).foregroundStyle(Color.muted)
+                                if invite.cloud {
+                                    Text("Luma sync").font(.caption).foregroundStyle(Color.muted)
+                                } else {
+                                    Text("Certificate  " + invite.pin.prefix(12) + "…")
+                                        .font(.caption.monospaced()).foregroundStyle(Color.muted)
+                                }
                             }
                             Spacer()
                             Button("Clear") { input = "" }.font(.subheadline)
                         }
-                        Text("Use an invitation for your own account from a hub owner you trust.")
+                        if invite.cloud {
+                            Text("The Luma sync relay can see routing and connection details. Task content is encrypted between your iPhone and coordinator. Shared clipboard, files and screen control are unavailable.")
+                                .font(.footnote).foregroundStyle(Color.muted)
+                        }
+                        Text("Only pair with a coordinator you trust. While Luma is open, this iPhone shares CPU and memory readings with it.")
                             .font(.footnote).foregroundStyle(Color.muted)
                     } else {
                         Button {
@@ -71,7 +79,8 @@ struct PairingView: View {
                 }
                 .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
                 .disabled(invite == nil || workspace.working || deviceName.isEmpty)
-                Text("Use the same Wi-Fi or connect both devices through Tailscale. Allow Local Network access if asked.")
+                Text(invite?.cloud == true ? "Keep your invitation private. Both devices need internet access."
+                     : "Use a Wi-Fi, Tailscale or Luma sync invitation. Direct pairing may require Local Network access.")
                     .font(.footnote).multilineTextAlignment(.center).foregroundStyle(Color.muted)
             }.padding(.horizontal, 22).padding(.bottom, 30)
         }
@@ -81,9 +90,9 @@ struct PairingView: View {
                 Scanner { result in
                     scanning = false
                     if let result { input = result }
-                    else { workspace.issue = "Couldn’t scan a code. Paste the full link from your Mac." }
+                    else { workspace.issue = "Couldn’t scan a code. Paste the full link from your coordinator." }
                 }
-                .navigationTitle("Scan the hub’s code").navigationBarTitleDisplayMode(.inline)
+                .navigationTitle("Scan the pairing code").navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("Cancel") { scanning = false } }
             }
         }

@@ -64,6 +64,7 @@ static class Media {
 
 sealed partial class Hub {
     async Task<HttpResponseMessage> SendMedia(HttpRequestMessage request, CancellationToken token) {
+        if (Cloud) throw new UserError(TaskRelay.NoClips);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Session.Token);
         var response = await http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,token);
         if (response.IsSuccessStatusCode) return response;

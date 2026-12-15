@@ -173,8 +173,106 @@ public final class TransportTest {
         System.out.println("PASS  Stable chat UUID, new conversation, direct command, estimated local AI tokens and isolated account totals.");
     }
 
+    private static void placements(PinnedHttps client, String token, String id) throws Exception {
+        System.out.println("TEST_CHOICE_READY");
+        awaitState(client, token, "\"coordinatorId\":\"mac\"");
+        ok(client.request("/v1/resources", "{\"cores\":4,\"memoryTotalBytes\":1024,\"memoryAvailableBytes\":5}", token));
+        String ask = "{\"text\":\"Note test placement\",\"target\":\"" + id + "\",\"advise\":true}";
+        for (String target : new String[]{null, "mac", id}) {
+            String waiting = ok(client.request("/v1/ask", ask, token));
+            check(waiting.contains("\"job\":null"));
+            String choice = field(waiting, "offerId");
+            String state = ok(client.request("/v1/state", null, token));
+            check(state.contains(choice) && state.contains("\"alternative\":\"mac\""));
+            String destination = target == null ? "null" : "\"" + target + "\"";
+            String body = "{\"id\":\"" + choice + "\",\"target\":" + destination + "}";
+            String result = ok(client.request("/v1/placement", body, token));
+            check(client.request("/v1/placement", body, token).status == 409);
+            if (target != null) {
+                check(field(result, "target").equals(target) && field(result, "status").equals("pending"));
+                String path = "/v1/jobs/" + field(result, "id") + "/resolve";
+                ok(client.request(path, target.equals(id) ? "{\"status\":\"declined\"}" : "{\"status\":\"cancelled\"}", token));
+            } else check(result.contains("\"ok\":true") && !result.contains("\"job\""));
+        }
+        System.out.println("PASS  Choose original or suggested device, discard and reject reused choices.");
+    }
+
+    private static void remoteApproval(BufferedReader invites, PinnedHttps client, String token, String id) throws Exception {
+        long now = 1700000000000L, expires = now + 60000;
+        check(RemoteApproval.allowed(true, "a", "a", "timer", "60", expires, now));
+        check(RemoteApproval.allowed(true, "a", "a", "note", "Tea", expires, now));
+        check(!RemoteApproval.allowed(false, "a", "a", "note", "Tea", expires, now));
+        check(!RemoteApproval.allowed(true, "a", "b", "note", "Tea", expires, now));
+        check(!RemoteApproval.allowed(true, "a", "", "note", "Tea", expires, now));
+        check(!RemoteApproval.allowed(true, "a", "a", "note", "Tea", now, now));
+        check(!RemoteApproval.allowed(true, "a", "a", "note", "Tea", null, now));
+        check(!RemoteApproval.allowed(true, "a", "a", "clipboard", "Tea", expires, now));
+        check(!RemoteApproval.allowed(true, "a", "a", "timer", "86401", expires, now));
+        check(!RemoteApproval.allowed(true, "a", "a", "timer", "0", expires, now));
+
+        System.out.println("TEST_REMOTE_READY");
+        Pairing invite = Pairing.parse(invites.readLine());
+        PinnedHttps phone = new PinnedHttps(invite.origin, invite.pin);
+        String body = "{\"name\":\"Receiver\",\"platform\":\"android\",\"capabilities\":[\"note\"],\"code\":\"" + invite.code + "\"}";
+        String paired = ok(phone.request("/v1/pair", body, null));
+        String receiver = field(paired, "deviceId"), other = field(paired, "token");
+        String state = ok(phone.request("/v1/state", null, other));
+        String account = field(state.substring(state.indexOf("\"account\":")), "id");
+        for (boolean optedIn : new boolean[]{false, true}) {
+            String sample = "{\"memoryTotalBytes\":1024,\"memoryAvailableBytes\":900" + (optedIn ? ",\"autoRun\":true" : "") + "}";
+            ok(phone.request("/v1/resources", sample, other));
+            ok(client.request("/v1/resources", "{\"memoryTotalBytes\":1024,\"memoryAvailableBytes\":10}", token));
+            String ask = "{\"text\":\"Note tea\",\"target\":\"" + id + "\",\"advise\":true}";
+            String waiting = ok(client.request("/v1/ask", ask, token));
+            String choice = field(waiting, "offerId");
+            String fresh = ok(client.request("/v1/state", null, token));
+            String offer = fresh.substring(fresh.indexOf(choice), fresh.indexOf('}', fresh.indexOf(choice)));
+            check(field(offer, "alternative").equals(receiver) && offer.contains("\"autoRun\":" + optedIn));
+            String decide = "{\"id\":\"" + choice + "\",\"target\":\"" + receiver + "\"";
+            if (!optedIn) check(client.request("/v1/placement", decide + ",\"approve\":true}", token).status == 403);
+            String result = ok(client.request("/v1/placement", decide + (optedIn ? ",\"approve\":true}" : "}"), token));
+            check(field(result, "target").equals(receiver));
+            String path = "/v1/jobs/" + field(result, "id") + "/resolve";
+            if (!optedIn) {
+                check(!result.contains("\"approvedUntil\""));
+                ok(phone.request(path, "{\"status\":\"declined\"}", other));
+            } else {
+                check(field(result, "fromAccountId").equals(account));
+                String claim = ok(phone.request(path, "{\"status\":\"running\"}", other));
+                check(claim.contains("\"approvedUntil\"") && field(claim, "fromAccountId").equals(account));
+                check(phone.request(path, "{\"status\":\"running\"}", other).status == 409);
+                ok(phone.request(path, "{\"status\":\"done\",\"result\":\"Fixture receipt\"}", other));
+            }
+        }
+        ok(phone.request("/v1/unpair", "{}", other));
+        System.out.println("PASS  Two phones, local opt-in, manual fallback, same account, expiry, limits and single claim.");
+    }
+
+    private static void resources() {
+        ResourceReading.Gate gate = new ResourceReading.Gate();
+        check(gate.begin(0));
+        check(!gate.begin(2));
+        gate.finish();
+        check(!gate.begin(9999));
+        check(gate.begin(10000));
+        check(!gate.begin(21000));
+        gate.finish();
+        check(gate.begin(22000));
+        ResourceReading partial = new ResourceReading(6);
+        partial.capacity("memory", 300, 0);
+        partial.capacity("disk", 100, 200);
+        check(partial.fields.get("cores") == 6 && !partial.fields.containsKey("cpuPercent"));
+        check(partial.fields.get("memoryAvailableBytes") == 0);
+        check(partial.fields.get("diskTotalBytes") == 100 && !partial.fields.containsKey("diskAvailableBytes"));
+        ResourceReading missing = new ResourceReading(0);
+        missing.capacity("memory", 0, 1);
+        check(missing.fields.isEmpty());
+    }
+
     public static void main(String[] args) throws Exception {
-        String link = new BufferedReader(new InputStreamReader(System.in)).readLine();
+        resources();
+        BufferedReader invites = new BufferedReader(new InputStreamReader(System.in));
+        String link = invites.readLine();
         Pairing invite = Pairing.parse(link);
         for (String host : new String[]{"100.64.0.0", "100.100.11.2", "100.127.255.255"}) {
             check(Pairing.isTailnet(host));
@@ -213,6 +311,13 @@ public final class TransportTest {
         check(client.request("/v1/pair", body, null).status == 403);
         String state = ok(client.request("/v1/state", null, token));
         check(id.equals(field(state, "self")));
+        String reading = "{\"cores\":6,\"memoryTotalBytes\":6000000000,\"memoryAvailableBytes\":2500000000,"
+                       + "\"diskTotalBytes\":64000000000,\"diskAvailableBytes\":51000000000}";
+        ok(client.request("/v1/resources", reading, token));
+        String afterReport = ok(client.request("/v1/state", null, token));
+        check(afterReport.contains("\"diskAvailableBytes\":51000000000"));
+        check(afterReport.contains("\"memoryTotalBytes\":6000000000"));
+        System.out.println("PASS  Resource cadence, missing counters, authenticated upload and state round trip.");
         check(state.contains("\"role\":\"member\"") && state.contains("Household test"));
         check(!state.contains("\"id\":\"mac\""));
         String clipboard = "/v1/clipboard", share = "{\"text\":\"This is shared\"}";
@@ -252,6 +357,8 @@ public final class TransportTest {
         check(field(ok(client.request(path, "{\"status\":\"done\",\"result\":\"tested\"}", token)), "status").equals("done"));
         metrics(client, token, id, chat);
         goals(client, token, id);
+        placements(client, token, id);
+        remoteApproval(invites, client, token, id);
         ok(client.request("/v1/unpair", "{}", token));
         System.out.println("PASS  Pairing validation, wrong-pin rejection, single-use invitation, clipboard consent/share/hide/delete, poll, ask, claim once, receipt, unpair");
     }

@@ -6,9 +6,10 @@
   <meta name="color-scheme" content="light dark">
   <meta name="referrer" content="no-referrer">
   <title>Luma · Web companion</title>
-  <link rel="icon" href="/orb.png">
   <link rel="stylesheet" href="/app.css">
   <link rel="stylesheet" href="/panels.css">
+  <link rel="stylesheet" href="/pool.css">
+  <link rel="icon" href="/favicon.png" type="image/png">
   <link rel="stylesheet" href="/appearance.css">
   <link rel="stylesheet" href="/peer.css">
   <script src="/appearance.js"></script>
@@ -26,7 +27,7 @@
     <form id="join-form" class="modal-body" autocomplete="off">
       <div class="mascot"></div>
       <h1>Connect to Luma</h1>
-      <p>Use a private browser invite from your Mac.</p>
+      <p>Use a private browser invitation from your coordinator.</p>
       <label for="name">Browser name</label>
       <input id="name" required maxlength="60" value="Web browser" autocomplete="off">
       <label for="code">Invite link or code</label>
@@ -38,8 +39,8 @@
     </form>
   </section>
   <section id="linked-status" class="empty" hidden>
-    <strong>Linked Mac</strong><p role="status">Connecting…</p>
-    <a class="install" href="/">Back to this Mac</a>
+    <strong>Linked coordinator</strong><p role="status">Connecting…</p>
+    <a class="install" href="/">Back to this machine</a>
   </section>
   <div id="app" hidden>
     <button class="veil" data-do="sidebar" aria-label="Close navigation"></button>
@@ -47,6 +48,7 @@
       <div class="brand"><img src="/orb.png" width="34" height="34" alt="">Luma<button class="icon close-nav" data-do="sidebar" aria-label="Close navigation" data-icon="X"></button></div>
       <nav aria-label="Main">
         <button class="new" data-do="new"><i data-icon="SquarePen"></i>New chat</button>
+        <button data-do="pool"><i data-icon="Layers3"></i>Machine pool</button>
         <button data-do="activity"><i data-icon="Inbox"></i>Requests<span id="count"></span></button>
         <button data-do="goals"><i data-icon="ListChecks"></i>Goals</button>
         <button data-do="schedules"><i data-icon="CalendarClock"></i>Schedules</button>
@@ -73,13 +75,14 @@
           <p>What can I do for you?</p>
         </div>
         <section id="content" aria-label="Workspace"></section>
+        <div id="alerts"></div>
         <div id="controls">
           <form id="composer">
             <textarea id="input" aria-label="Message Luma" maxlength="2000" rows="1" placeholder="Ask Luma anything…"></textarea>
             <div class="tools">
               <select id="target" aria-label="Target device"></select>
               <div class="flex"></div>
-              <button type="button" class="icon" data-do="assist-request" aria-label="Request control of the Mac" title="Request control of the Mac" data-icon="Monitor"></button>
+              <button type="button" class="icon" data-do="assist-request" aria-label="Request screen control" title="Request screen control" data-icon="Monitor"></button>
               <button type="button" class="icon" data-do="actions" aria-label="Device actions" data-icon="Zap"></button>
               <button id="send" type="submit" aria-label="Send" data-icon="ArrowUp" disabled></button>
             </div>

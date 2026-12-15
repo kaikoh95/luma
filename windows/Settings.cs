@@ -8,6 +8,10 @@ sealed partial class MainWindow {
         Activate();
         if (destination == ScreenPage.Settings) { LinkSettings(); return; }
         if (hub == null) return;
+        if (destination == ScreenPage.Clipboard && hub.Cloud) {
+            status.Text = TaskRelay.NoClips;
+            return;
+        }
         page = destination switch {
             ScreenPage.Home => "Companion",
             ScreenPage.Goals => "Goals",
@@ -22,10 +26,33 @@ sealed partial class MainWindow {
         Draw(true);
     }
 
+    bool openingCoordinator, coordinatorOpened;
+
+    void CoordinatorButton(Control parent,int x,int y,int width,Label info) {
+        Button launch = null!;
+        launch = Btn(parent,coordinatorOpened ? "Open dashboard" : "Start coordinator",x,y,width,40,async () => {
+            if (openingCoordinator || (hub == null && busy)) return;
+            openingCoordinator = true;
+            launch.Enabled = false;
+            info.Text = "Opening your local dashboard…";
+            try {
+                await Coordinator.Open();
+                coordinatorOpened = true;
+                if (!launch.IsDisposed) launch.Text = "Open dashboard";
+                if (!info.IsDisposed) info.Text = "Use your local dashboard to manage this coordinator and invite devices.";
+            } catch (Exception error) {
+                if (!info.IsDisposed) info.Text = error is UserError ? error.Message : "Windows couldn’t open the coordinator. Check the extracted package.";
+            } finally {
+                openingCoordinator = false;
+                if (!launch.IsDisposed) launch.Enabled = true;
+            }
+        });
+    }
+
     void LinkSettings() {
         using var dialog = new Form {
             Text="Settings", AutoScaleMode=AutoScaleMode.None, StartPosition=FormStartPosition.CenterParent,
-            ClientSize=new Size(Px(510),Px(336)), BackColor=Cloud, ForeColor=Ink,
+            ClientSize=new Size(Px(510),Px(506)), BackColor=Cloud, ForeColor=Ink,
             ShowInTaskbar=false, FormBorderStyle=FormBorderStyle.FixedDialog, MaximizeBox=false, MinimizeBox=false
         };
         Orb(dialog,24,24,42);
@@ -51,7 +78,11 @@ sealed partial class MainWindow {
             }
             UpdateState();
         },true);
-        var done = Btn(dialog,"Done",358,271,128,42,dialog.Close);
+        LabelFor(dialog,"Local coordinator",24,335,462,34,14,true);
+        var info = LabelFor(dialog,"Start a coordinator on this PC or reopen its dashboard. Your current pairing stays the same.",
+            24,371,462,54,10,false,Muted);
+        CoordinatorButton(dialog,24,440,220,info);
+        var done = Btn(dialog,"Done",358,440,128,40,dialog.Close);
         dialog.CancelButton = done;
         void UpdateState() {
             registration = LinkRegistration.State();

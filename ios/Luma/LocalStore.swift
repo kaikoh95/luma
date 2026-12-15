@@ -15,7 +15,11 @@ enum Vault {
         let status = SecItemCopyMatching(query as CFDictionary, &result)
         if status == errSecItemNotFound { return nil }
         guard status == errSecSuccess, let data = result as? Data else { throw LumaError("Couldn’t read your Keychain.") }
-        return try JSONDecoder().decode(Connection.self, from: data)
+        let saved = try JSONDecoder().decode(Connection.self, from: data)
+        guard saved.supportedOrigin else {
+            throw LumaError("This saved pairing uses a different portal. Pair again with a new invitation.")
+        }
+        return saved
     }
 
     static func save(_ connection: Connection) throws {
@@ -33,7 +37,7 @@ enum Vault {
     static func clear() throws {
         let status = SecItemDelete(item as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
-            throw LumaError("Couldn’t remove the pairing from Keychain. Remove this device from the Mac.")
+            throw LumaError("Couldn’t remove the pairing from Keychain. Remove this device from the coordinator.")
         }
     }
 }
@@ -54,6 +58,7 @@ struct Receipt: Identifiable, Codable {
 struct LocalStore: Codable {
     var notes: [Note] = []
     var receipts: [Receipt] = []
+    var attempted: [String: Int64]?
     private static func file() throws -> URL {
         try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                     appropriateFor: nil, create: true).appending(path: "local.json")

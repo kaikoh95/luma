@@ -1,12 +1,16 @@
+import {certificate,defaultHome,openDashboard} from './portable.js'
+import {CloudTasks} from './cloud.js'
+import {MachinePool} from './pool.js'
+import {systemSampler} from './resources.js'
+import {baseId,platformFor} from './coordinator.js'
 import http from 'node:http'
 import { Metrics } from './metrics.js'
 import { Assistance } from './assist.js'
 import {releasePage} from '../web/release.js'
 import { parsePage } from '../web/routes.js'
 import https from 'node:https'
-import { createHash, X509Certificate } from 'node:crypto'
 import { execFile, execFileSync } from 'node:child_process'
-import { readFileSync, existsSync, mkdirSync, chmodSync } from 'node:fs'
+import { readFileSync, existsSync, mkdirSync } from 'node:fs'
 import { homedir, networkInterfaces, userInfo } from 'node:os'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { join, extname } from 'node:path'
@@ -23,7 +27,7 @@ const root = fileURLToPath(new URL('../',import.meta.url))
 const nativePath = kind => join(root,'mac/bin/luma-'+kind)
 function helper(kind) {
   const bin=nativePath(kind)
-  if (!existsSync(bin)) return null
+  if (process.platform!=='darwin' || !existsSync(bin)) return null
   return (payload,args=[]) => new Promise((resolve,reject)=>{
     const child=execFile(bin,args,{timeout:40000,maxBuffer:args[0]==='--assist'?700000:64000,env:{HOME:homedir(),PATH:'/usr/bin:/bin',LANG:'en_US.UTF-8'}},(err,out)=>{
       try { resolve(JSON.parse(out)) }
@@ -62,17 +66,6 @@ export function interfaces() {
   }
   return result.sort((a,b)=>Number(b.name==='en0')-Number(a.name==='en0'))
 }
-function certificate(dir) {
-  const key=join(dir,'hub.key'), cert=join(dir,'hub.pem')
-  if (!existsSync(cert) || !existsSync(key)) {
-    execFileSync('/usr/bin/openssl',['req','-x509','-newkey','rsa:2048','-sha256','-nodes',
-      '-days','825','-subj','/CN=Luma Local Hub','-keyout',key,'-out',cert],{stdio:'ignore'})
-    chmodSync(key,0o600)
-  }
-  const pem=readFileSync(cert)
-  const pin=createHash('sha256').update(new X509Certificate(pem).raw).digest('hex')
-  return {options:{key:readFileSync(key),cert:pem,minVersion:'TLSv1.2'},pin}
-}
 function listen(server,port,host) {
   return new Promise((resolve,reject)=>{
     const fail=err=>reject(err)
@@ -102,7 +95,7 @@ const security={
   'Cross-Origin-Resource-Policy':'same-origin'
 }
 
-export async function start({dir=process.env.LUMA_HOME||join(homedir(),'Library/Application Support/Luma'),
+export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatform=platformFor(),sample=systemSampler(dir),cloudSend,
   port=9043,lanPort=9044,browserOrigin,releaseDir,token=process.env.LUMA_MAC_TOKEN||secret(),instance=process.env.LUMA_MAC_INSTANCE,
   hosts=interfaces,execute=helper('action'),assistAdapter=execute,think=helper('intelligence'),catalog}={}) {
   mkdirSync(dir,{recursive:true,mode:0o700})
@@ -117,7 +110,8 @@ export async function start({dir=process.env.LUMA_HOME||join(homedir(),'Library/
       if(Array.isArray(result.apps) && Array.isArray(result.browsers)) return result
     } catch { /* unavailable without a native helper */ }
   }
-  const hub=new Hub(dir,{execute,think,catalog:await installed(),name:/^[a-z]{1,20}$/i.test(name)?name[0].toUpperCase()+name.slice(1):''})
+  const hub=new Hub(dir,{hostPlatform,execute,think,catalog:await installed(),name:/^[a-z]{1,20}$/i.test(name)?name[0].toUpperCase()+name.slice(1):''})
+  const pool=hub.pool=new MachinePool(hub,{sample})
   const metrics=new Metrics(hub)
   const assistance=new Assistance(hub,assistAdapter)
   const packages=downloads(releaseDir|| (existsSync(join(root,'releases'))?join(root,'releases'):join(dir,'Installers')))
@@ -125,12 +119,13 @@ export async function start({dir=process.env.LUMA_HOME||join(homedir(),'Library/
   const goals=new Goals(hub)
   hub.goalRunner=goals
   const schedules=new Schedules(hub)
+  const cloud=new CloudTasks(hub,{metrics,goals,schedules,assistance},cloudSend)
   let scanned=Date.now()
   const networks=new Map()
   const opening=new Map()
   const limits=new Map()
   let lastHost=hub.data.network,closed=false
-  const selectedHosts=()=>new Set(hub.data.devices.filter(d=>d.platform!=='web').map(d=>d.host).filter(Boolean))
+  const selectedHosts=()=>new Set(hub.data.devices.filter(d=>d.platform!=='web'&&!d.cloudPin).map(d=>d.host).filter(Boolean))
   function closeLan(host) {
     const server=networks.get(host)?.server
     networks.delete(host)
@@ -195,7 +190,7 @@ export async function start({dir=process.env.LUMA_HOME||join(homedir(),'Library/
       if(get && path.startsWith('/releases/')) return packages(path,res)
       const page=get && parsePage(path,browser)
       const filePath=page?'/'+page.page+'.html':path
-      const assets=['routes.js','release.js','destinations.js','assist.js','metrics.js','tailscale-setup.js','builds.js','peer.html','peer.js','peer.css','install.html','install.css','install.js','app.css','panels.css','appearance.js','appearance.css','icons.js','orb.png','inter.woff2','media.js']
+      const assets=['routes.js','pool.js','pool.css','release.js','destinations.js','assist.js','metrics.js','tailscale-setup.js','builds.js','peer.html','peer.js','peer.css','favicon.png','install.html','install.css','install.js','app.css','panels.css','appearance.js','appearance.css','icons.js','orb.png','inter.woff2','media.js']
       if (get && (path==='/' || /^\/[\w.-]+\.(?:html|css|js|svg|woff2|png|webp)$/.test(filePath))) {
         const name=filePath==='/'?'index.html':filePath.slice(1)
         requireThat(!browser || assets.includes(name),404,'File not found.')
@@ -218,8 +213,8 @@ export async function start({dir=process.env.LUMA_HOME||join(homedir(),'Library/
     requireThat(get || req.method==='POST',405,'Unknown method.')
     const pair=!get && !local && path==='/v1/pair'
     const auth=req.headers.authorization
-    if (local) requireThat(auth==='Bearer '+token,401,'Reopen Luma from the Mac menu bar or terminal link.')
-    const self=local?'mac':pair?null:browser?browsers.authenticate(req):hub.authenticate(/^Bearer (.+)$/.exec(auth)?.[1]||'')
+    if (local) requireThat(auth==='Bearer '+token,401,'Reopen the dashboard from Luma on this computer.')
+    const self=local?baseId:pair?null:browser?browsers.authenticate(req):hub.authenticate(/^Bearer (.+)$/.exec(auth)?.[1]||'')
     if(local && path.startsWith('/v1/linked/')){
       const op=path.slice('/v1/linked/'.length)
       if(!get && op==='clips') return linked.link.upload(req)
@@ -230,6 +225,7 @@ export async function start({dir=process.env.LUMA_HOME||join(homedir(),'Library/
     if(get && /^\/v1\/clips\/[a-f0-9-]{36}$/.test(path)) return hub.files.download(hub,self,path.split('/')[3],res)
     const data=get?{}:await body(req)
     if (pair) {
+      requireThat(!hub.invite?.cloudPin,403,'Create a direct invite first.')
       if(browser) return browsers.pair(data,req,res)
       requireThat(hub.invite?.host===hostAddress,403,'Open a new invite for this address.')
       return hub.pair(data)
@@ -281,8 +277,15 @@ export async function start({dir=process.env.LUMA_HOME||join(homedir(),'Library/
       return assistance.handle(self,data)
     }
     if (!get && path==='/v1/destinations') return hub.destination(self,data)
+    if(!get && local && path==='/v1/cloud') return cloud.setup(data)
+    if (!get && path==='/v1/resources') {
+      requireThat(!browser && !local,403,'Only paired machines can report capacity.')
+      return pool.record(self,data)
+    }
+    if(!get && path==='/v1/placement') return pool.decide(self,data)
+    if(!get && local && path==='/v1/pool') return pool.configure(self,data)
     if (!get && path==='/v1/shares') return hub.share(self,data)
-    if (get && path==='/v1/state') return {...hub.state(self),metrics:metrics.view(self),assistance:assistance.status(self),...(local?{linkedMac:linked.info,webOrigin:browsers.origin,unattended:[...unattended],addresses:hosts(),network:networks.has(lastHost)?lastHost:null,activeNetworks:[...networks.keys()],
+    if (get && path==='/v1/state') return {...hub.state(self),pool:pool.state(self),metrics:metrics.view(self),assistance:assistance.status(self),...(local?{cloud:cloud.status,linkedMac:linked.info,webOrigin:browsers.origin,unattended:[...unattended],addresses:hosts(),network:networks.has(lastHost)?lastHost:null,activeNetworks:[...networks.keys()],
       lanProblem:[...selectedHosts()].some(h=>!networks.has(h))?'A paired address is offline. Reconnect to Wi-Fi or Tailscale, or pair again.':''}:{})}
     if (!get && path==='/v1/clipboard') return hub.clipboard(self,data)
     if (!get && local && path==='/v1/outline') return metrics.track(self,data.chatId,'Plan',()=>outline(hub,data))
@@ -300,6 +303,10 @@ export async function start({dir=process.env.LUMA_HOME||join(homedir(),'Library/
     if (!get && local && path==='/v1/invite') {
       const accountId=data.accountId??'owner'
       hub.account(accountId)
+      if(data.cloud===true){
+        const {link,expires}=await cloud.invite(accountId,data.browser)
+        return {link,expires,qr:await QRCode.toDataURL(link,{margin:2,width:500,errorCorrectionLevel:'M'})}
+      }
       const network=await openLan(data.host || hosts()[0]?.host)
       const {code,expires}=hub.createInvite(accountId,network.host)
       lastHost=network.host
@@ -333,6 +340,8 @@ export async function start({dir=process.env.LUMA_HOME||join(homedir(),'Library/
   if(browserOrigin==='loopback') await browsers.open()
 
   linked.poll()
+  const sampling=setInterval(()=>pool.refresh(),5000)
+  sampling.unref()
   const watchPeer=setInterval(()=>linked.poll(),4500)
   watchPeer.unref()
   const worker=setInterval(()=>{
@@ -341,24 +350,50 @@ export async function start({dir=process.env.LUMA_HOME||join(homedir(),'Library/
     goals.tick().catch(()=>console.error('Unable to persist goal progress.'))
   },1000)
   worker.unref()
+  const sync=setInterval(()=>void cloud.poll(),150)
+  sync.unref()
   const cleanup=setInterval(reconcile,10000)
   cleanup.unref()
-  return {hub,port,token,get browserURL(){return browsers.origin},close(){browsers.close();clearInterval(watchPeer);clearInterval(worker);clearInterval(cleanup);closed=true;for(const host of networks.keys())closeLan(host);local.close();local.closeIdleConnections()}}
+  return {hub,port,token,cloud,get browserURL(){return browsers.origin},close(){cloud.stopped=true;clearInterval(sync);browsers.close();clearInterval(sampling);clearInterval(watchPeer);clearInterval(worker);clearInterval(cleanup);closed=true;for(const host of networks.keys())closeLan(host);local.close();local.closeIdleConnections()}}
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
   process.umask(0o077)
+  const mac=Boolean(process.env.LUMA_MAC_INSTANCE)
+  const desktop=!mac && process.argv.includes('--open')
+  const busy='Local port 9043 is busy. Return to your existing Luma window or close the app using this port before retrying.'
+  const failed='Luma could not open the dashboard. Check the default browser and try again.'
+  const running='Luma is running. Keep this terminal open to coordinate your machines.'
   try {
-    const app=await start()
-    if (!process.env.LUMA_MAC_INSTANCE)
-      console.log('Open your private Luma link on this Mac only.\nhttp://127.0.0.1:'+app.port+'/#token='+app.token)
-    else {
-      process.stdin.resume()
-      process.stdin.on('end',()=>{app.close();process.exit(0)})
+    let stop
+    if(desktop && ['win32','linux'].includes(process.platform)){
+      const {launchCoordinator}=await import('./portable.js')
+      const result=await launchCoordinator({dir:process.env.LUMA_HOME||defaultHome(),start,open:openDashboard})
+      if(result.status==='started'){
+        stop=result.close
+        console.log(running)
+        if(!result.canReopen) console.warn('Automatic reopening is unavailable. Keep your dashboard tab open.')
+      }else if(result.status==='reopened') console.log('Reopened your running Luma dashboard.')
+      else {
+        console.error(result.status==='busy'?busy:failed)
+        process.exitCode=1
+      }
+    }else{
+      const app=await start()
+      stop=()=>app.close()
+      if(mac){
+        process.stdin.resume()
+        process.stdin.on('end',()=>{app.close();process.exit(0)})
+      }else{
+        const url='http://127.0.0.1:'+app.port+'/#token='+app.token
+        if(!desktop) console.log('Open your private Luma link on this computer only.\n'+url)
+        else if(await openDashboard(url)) console.log(running)
+        else {app.close();console.error(failed);process.exitCode=1}
+      }
     }
-    for (const event of ['SIGTERM','SIGINT']) process.once(event,()=>{app.close();process.exit(0)})
+    if(stop) for (const event of ['SIGTERM','SIGINT']) process.once(event,()=>{stop();process.exit(0)})
   } catch(e) {
-    console.error(e.code==='EADDRINUSE'?'Luma is already using port 9043. Quit the other instance and retry.':e.message)
+    console.error(e.code==='EADDRINUSE'?busy:desktop?failed:e.message)
     process.exitCode=1
   }
 }

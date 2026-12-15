@@ -46,7 +46,7 @@ private struct AccountBadge: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: account.name).font(.headline)
-                Text(account.role == "owner" ? "Hub owner" : "Member")
+                Text(account.role == "owner" ? "Coordinator owner" : "Member")
                     .font(.subheadline).foregroundStyle(Color.muted)
             }
         }
@@ -71,7 +71,7 @@ struct AccountDirectory: View {
                         if let device = state.devices.first(where: { $0.id == state.me }) {
                             Label(device.name, systemImage: "iphone").font(.subheadline.weight(.medium))
                         }
-                        Text("Your invitation connects this iPhone to this account. The hub owner manages accounts on the Mac.")
+                        Text("Your invitation connects this iPhone to this account. The coordinator owner manages accounts.")
                             .font(.footnote).foregroundStyle(Color.muted)
                     }.card()
                     Text("Share this iPhone").font(.title3.bold())
@@ -79,7 +79,7 @@ struct AccountDirectory: View {
                         .font(.subheadline).foregroundStyle(Color.muted)
                     let others = state.accounts?.filter { $0.id != mine.id } ?? []
                     if others.isEmpty {
-                        Label("The hub owner can add another account on the Mac.", systemImage: "person.badge.plus")
+                        Label("The coordinator owner can add another account.", systemImage: "person.badge.plus")
                             .font(.subheadline).frame(maxWidth: .infinity, alignment: .leading).card()
                     }
                     ForEach(others) { account in
@@ -100,7 +100,7 @@ struct AccountDirectory: View {
                 }.padding(20)
             } else {
                 ContentUnavailableView("Account unavailable", systemImage: "person.crop.circle",
-                                       description: Text("Connect to your Mac hub to see sharing details."))
+                                       description: Text("Connect to your coordinator to see sharing details."))
             }
         }
         .background(Color.canvas).navigationTitle("Account & sharing")

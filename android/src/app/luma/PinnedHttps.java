@@ -79,7 +79,7 @@ final class PinnedHttps {
         HttpsURLConnection c = (HttpsURLConnection) url.openConnection(Proxy.NO_PROXY);
         try {
             c.setSSLSocketFactory(sockets);
-            // The Mac's local IP can change. The scanned certificate is its identity.
+            // The coordinator's local IP can change. The scanned certificate is its identity.
             c.setHostnameVerifier((host, session) -> {
                 try {
                     return host.equalsIgnoreCase(url.getHost())
@@ -91,6 +91,10 @@ final class PinnedHttps {
             c.setConnectTimeout(5000);
             c.setReadTimeout("/v1/ask".equals(path) ? 45000 : 12000);
             if (source != null || destination != null) c.setReadTimeout(60000);
+            if ("/v1/resources".equals(path)) {
+                c.setConnectTimeout(3000);
+                c.setReadTimeout(3000);
+            }
             if (destination != null) c.setRequestProperty("Accept-Encoding", "identity");
             c.setRequestProperty("Accept", destination == null ? "application/json" : "*/*");
             if (token != null) c.setRequestProperty("Authorization", "Bearer " + token);

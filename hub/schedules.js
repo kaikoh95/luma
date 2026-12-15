@@ -1,3 +1,4 @@
+import {baseId} from './coordinator.js'
 import { randomUUID } from 'node:crypto'
 import { Temporal } from '@js-temporal/polyfill'
 import { requireThat } from './core.js'
@@ -43,16 +44,16 @@ function runDescription(g) {
 }
 export class Schedules {
   constructor(hub){this.hub=hub}
-  handle(input,owner='mac',now=Date.now()){
+  handle(input,owner=baseId,now=Date.now()){
     const {op,id,goalId,firstAt,cadence,timeZone,minutes}=input
     const {goals,schedules}=this.hub.data
     this.hub.identity(owner)
     const s=op==='create'?null:schedules.find(s=>s.id===id && s.owner===owner)
     if(op!=='create') requireThat(s,404,'No such schedule.')
     if(op==='create' || op==='edit'){
-      if(s) requireThat(owner==='mac',403,'Edit schedules on the Mac.')
+      if(s) requireThat(owner===baseId,403,'Edit schedules on the Mac.')
       // A schedule keeps a snapshot even if its original goal was later removed.
-      const goal=s?s.template:goals.find(g=>g.id===goalId && (g.owner||'mac')===owner)
+      const goal=s?s.template:goals.find(g=>g.id===goalId && (g.owner||baseId)===owner)
       requireThat(goal,404,'Goal not found.')
       if(!s) requireThat(['planned','review','complete'].includes(goal.state),409,'Finish or preview the goal first.')
       checkPlan(this.hub,owner,goal)
@@ -63,8 +64,8 @@ export class Schedules {
       requireThat(cadence!=='interval'||(Number.isInteger(minutes) && minutes>=5 && minutes<=10080),400,'Repeat every 5 to 10,080 minutes.')
       requireThat(typeof timeZone==='string' && timeZone.length<=80 && /^[A-Za-z0-9_+/\-]+$/.test(timeZone),400,'Choose a valid time zone.')
       try {fromMs(Date.parse(firstAt),timeZone)} catch {requireThat(false,400,'Choose a valid time zone.')}
-      requireThat(!autoRun || (owner==='mac' && goal.mode==='routine' && goal.steps.every(s=>
-        s.kind==='wait' || (s.target||goal.target)==='mac' && unattended.has(s.action))),403,'Automatic execution is available only for eligible actions on this Mac.')
+      requireThat(!autoRun || (owner===baseId && goal.mode==='routine' && goal.steps.every(s=>
+        s.kind==='wait' || (s.target||goal.target)===baseId && unattended.has(s.action))),403,'Automatic execution is available only for eligible actions on this Mac.')
       const settings={name:input.name.trim(),firstAt:iso(Date.parse(firstAt)),cadence,timeZone,
         minutes:cadence==='interval'?minutes:0,autoRun:autoRun===true,status:s?.status==='paused'?'paused':'active'}
       settings.nextAt=nextTime(settings,now)
@@ -84,7 +85,7 @@ export class Schedules {
       else if(op==='resume' && s.status==='paused') {
         checkPlan(this.hub,owner,s.template)
         const next=nextTime(s,now)
-        requireThat(next,409,owner==='mac'?'This date has passed. Edit the start time or run it now.':'This one-time date has passed. Run it now or create a new schedule.')
+        requireThat(next,409,owner===baseId?'This date has passed. Edit the start time or run it now.':'This one-time date has passed. Run it now or create a new schedule.')
         s.status='active'
         s.nextAt=next
       } else if(op==='run') {

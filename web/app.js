@@ -1,3 +1,4 @@
+import {poolPanel} from './pool.js'
 import {ownerScreens,overlays,screenPath,parsePage,writeRoute} from './routes.js'
 import {destinations,machines} from './destinations.js'
 import {assistancePanel} from './assist.js'
@@ -50,7 +51,7 @@ const deviceName = id=>{
 }
 const catalogFor=d=>d.id==='mac'?state.appCatalog:state.macCatalogs?.[d.id]
 const installed=d=>d.platform==='windows'?state.windowsApps||[]:catalogFor(d)?.apps||[]
-const deviceIcon = d=>icon(d?.platform==='web'?'Globe':['macos','windows'].includes(d?.platform)?'Laptop':'Smartphone')
+const deviceIcon = d=>icon(d?.platform==='web'?'Globe':['macos','windows','linux'].includes(d?.platform)?'Laptop':'Smartphone')
 const presence = d=>`<i class="dot ${d.online?'online':''}" title="${d.online?'Online':'Offline'}"></i>`
 const when = date=>new Date(date).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
 const button=(action,title,style='',id='')=>`<button class="btn ${style}" data-do="${action}" data-id="${esc(id)}">${title}</button>`
@@ -210,6 +211,7 @@ function renderChat(){
     return `<div class="user bubble">${esc(msg.text)}</div>
       <div class="answer ${job?.status==='pending'?'waiting':''}">${avatar()}<div>
       ${msg.jobId?jobCard(job):`<div class="bubble">${esc(msg.reply || (working?'Thinking…':'Request interrupted. Check the dashboard.'))}</div>
+      ${pool.choice(msg.offerId)}
       ${msg.goalId && state.goals.some(g=>g.id===msg.goalId)?`<div class="row plan-chat">${msg.timing?button('plan-time',icon('CalendarClock')+'Review schedule','primary',i):''}${button('sched-view','Review plan',msg.timing?'':'primary',msg.goalId)}</div>`:''}
       ${msg.reply?`<div class="answer-label">${small('copy-answer','Copy','Copy answer',i)}${small('save-answer','StickyNote','Save answer as note',i)}</div>`:''}`}
       </div></div>`
@@ -239,7 +241,7 @@ function dashboard(){
     <div class="heading">In progress</div>
     <div class="list">${waiting.map(jobCard).join('')||'<div class="meta">No requests waiting for approval.</div>'}</div>
     <div class="heading">Recent activity</div>
-    <div class="list">${finished.map(jobCard).join('')||empty('History','No finished actions yet','Receipts for your Mac requests will appear here.')}</div>`
+    <div class="list">${finished.map(jobCard).join('')||empty('History','No finished actions yet','Receipts for requests on this machine will appear here.')}</div>`
 }
 function notes(){
   return listTitle('Notes',button('quick',icon('Plus')+'New note','primary','note'))+
@@ -270,9 +272,9 @@ function goals(){
           `<details data-key="${g.id}-${i}" ${i===2?'open':''}><summary>${i===2?'Final draft':'Read '+(i===1?'review':'draft')}</summary><p class="pre">${esc(s.detail)}</p></details>`:
           s.detail?`<div class="meta">${esc(s.detail)}</div>`:''}</div></div>`).join('')}
       ${g.state==='active' && job?jobCard(job):''}
-      ${g.state==='planned'?'<p class="meta">Approval starts these steps in order. Mac notes and timers run automatically. Other device actions require a separate confirmation.</p>':''}
+      ${g.state==='planned'?'<p class="meta">Approval starts these steps in order. Notes and timers on this machine run automatically. Other device actions require a separate confirmation.</p>':''}
       ${g.state==='planned' && g.mode==='routine' && g.steps.some(s=>s.kind==='action' && !['note','timer'].includes(s.action)) && g.steps.every(s=>s.kind==='wait' || (s.target||g.target)==='mac' && state.unattended.includes(s.action))?
-        `<label class="toggle approve-steps"><input type="checkbox" id="approve-${g.id}">Approve all listed Mac actions for this run</label>`:''}
+        `<label class="toggle approve-steps"><input type="checkbox" id="approve-${g.id}">Approve all listed actions on this machine for this run</label>`:''}
       ${g.state==='review'?'<p class="meta">Check the results before marking this goal complete.</p>':''}
       <div class="row">${next[g.state]?button('g-'+next[g.state][0],next[g.state][1],'primary',g.id):''}
       ${g.mode==='write' && g.steps[2].state==='done'?button('final-copy',icon('Copy')+'Copy draft','',g.id):''}
@@ -290,7 +292,7 @@ function render(scroll=false) {
   const openDetails=$$('details[open]').map(n=>n.dataset.key)
   const search=$('#search')?.value,searchFocused=document.activeElement===$('#search')
   main.dataset.view=['home','chat'].includes(view)?view:'list'
-  $('#page').textContent=({home:'Companion',chat:current?.title,goals:'Goals',activity:'Dashboard',notes:'Notes',clipboard:'Clipboard',accounts:'Accounts',schedules:'Schedules',usage:'Usage'})[view]
+  $('#page').textContent=({home:'Companion',pool:'Machine pool',chat:current?.title,goals:'Goals',activity:'Dashboard',notes:'Notes',clipboard:'Clipboard',accounts:'Accounts',schedules:'Schedules',usage:'Usage'})[view]
   $('#page').className='cut'
   $('#privacy').classList.remove('offline')
   $('#privacy').innerHTML=icon('ShieldCheck')+(state.canThink && state.profile.intelligence?'On-device AI':'Local mode')
@@ -298,11 +300,11 @@ function render(scroll=false) {
   $('#app').classList.toggle('thinking',working)
   renderRail()
   renderControls()
-  $('#alerts').innerHTML=(state.linkedMac?.pending?`<div class="alert">${icon('Inbox')}${state.linkedMac.pending} on linked hub<span class="flex"></span><button data-do="link-open">Review ${icon('ChevronRight')}</button></div>`:'')+(pending().length && !['activity','goals','chat'].includes(view)?
+  $('#alerts').innerHTML=(['chat','home'].includes(view)?pool.warning(target):'')+(state.linkedMac?.pending?`<div class="alert">${icon('Inbox')}${state.linkedMac.pending} on linked coordinator<span class="flex"></span><button data-do="link-open">Review ${icon('ChevronRight')}</button></div>`:'')+(pending().length && !['activity','goals','chat'].includes(view)?
     `<div class="alert">${icon('Inbox')}${pending().length} awaiting approval<span class="flex"></span><button data-do="activity">Review ${icon('ChevronRight')}</button></div>`:'')+
     state.timers.map(t=>`<div class="alert">${icon('Timer')}<time data-deadline="${t.endsAt}"></time><span class="flex"></span>${small('stop-timer','X','Dismiss timer',t.id)}</div>`).join('')
   const checked=$$('.approve-steps input:checked').map(n=>n.id)
-  content.innerHTML=({chat:renderChat,usage:()=>usagePage({metrics:state.metrics,id:current?.id,history:historyList,esc,icon}),activity:dashboard,notes,goals,clipboard:media.render,accounts:people.render,schedules:schedules.render})[view]?.()||''
+  content.innerHTML=({pool:pool.render,chat:renderChat,usage:()=>usagePage({metrics:state.metrics,id:current?.id,history:historyList,esc,icon}),activity:dashboard,notes,goals,clipboard:media.render,accounts:people.render,schedules:schedules.render})[view]?.()||''
   for(const checkbox of $$('.approve-steps input')) checkbox.checked=checked.includes(checkbox.id)
   media.prune()
   if(view==='clipboard' && $('#search')){
@@ -388,9 +390,9 @@ async function ask(message){
   navigate('chat')
   persist()
   try {
-    const result=await api('ask',{text,target,context,chatId:current.id})
+    const result=await api('ask',{text,target,context,chatId:current.id,advise:true})
     if(result.job) item.jobId=result.job.id
-    else {item.reply=result.reply;item.goalId=result.goal?.id;item.timing=result.timing}
+    else {item.reply=result.reply;item.offerId=result.offerId;item.goalId=result.goal?.id;item.timing=result.timing}
   } catch(e) {item.reply=e.message}
   finally {
     working=false
@@ -432,8 +434,9 @@ function actionPalette(){
   extra('Schedules','CalendarClock','Set up recurring work',()=>navigate('schedules'))
   extra('Install on another device','Download','Download apps and copy AI setup prompts',()=>command('link-access'))
   extra('Set up Tailscale','ShieldCheck','Copy instructions and an AI installation prompt',()=>command('link-guide'))
-  extra('Join another Mac','Link2','Manage a linked machine',()=>command('link-mac'))
+  extra('Join another coordinator','Link2','Manage a linked machine',()=>command('link-mac'))
   extra('Accounts','UsersRound','Link or share a device',()=>navigate('accounts'))
+  extra('Machine pool','Layers3','Capacity and machine choices',()=>navigate('pool'))
   extra('Usage','Sparkles','AI tokens and costs by chat',()=>navigate('usage'))
   extra('Dashboard','History','Check devices and approvals',()=>navigate('activity'))
   extra('New chat','SquarePen','Start fresh',()=>navigate('new'))
@@ -486,7 +489,7 @@ function actionPalette(){
   box.focus()
 }
 function settings(){
-  modal('Settings',`<p>Requests run through this Mac on your network. No cloud key is required.</p>
+  modal('Settings',`<p>This machine coordinates requests on your network. No cloud key is required.</p>
     <label for="name">Your first name</label><input id="name" maxlength="40" value="${esc(state.profile.name)}">
     <label class="toggle"><input type="checkbox" id="ai" ${state.canThink?'':'disabled'} ${state.profile.intelligence&&state.canThink?'checked':''}>On-device AI</label>
     <p class="meta">${state.canThink?'Use Apple Intelligence for chat, writing and interpreting requests. Actions still need approval.':'Unavailable here. Built-in commands and routines still work.'}</p>
@@ -495,11 +498,11 @@ function settings(){
     <label class="toggle"><input type="checkbox" id="character" ${localStorage.getItem('plain')==='true'?'':'checked'}>Animated character</label>
     <div class="row">${button('save-settings','Save settings','primary')}${button('clip-settings','Clipboard sync')}</div>
     <hr><strong>Local history</strong>
-    <p class="meta">Chats stay in this browser or app. The Mac stores requests, results, goals, clips and notes locally. Clearing history removes this chat list and finished Mac requests. Goals, notes, timers and shared clips stay.</p>
+    <p class="meta">Chats stay in this browser or app. The coordinator stores requests, results, goals, clips and notes locally. Clearing history removes this chat list and finished requests on this machine. Goals, notes, timers and shared clips stay.</p>
     <div class="row">${button('clear-history','Clear history','danger')}</div>`)
 }
 function clipSettings(){
-  modal('Clipboard sync',`<p>Devices on ${esc(state.account.name)} with sync on can read text, images and files. The Mac keeps 50 clips for up to 24 hours. Avoid sharing sensitive information.</p>
+  modal('Clipboard sync',`<p>Devices on ${esc(state.account.name)} with sync on can read text, images and files. The coordinator keeps 50 clips for up to 24 hours. Avoid sharing sensitive information.</p>
     <label class="toggle"><input type="checkbox" id="enabled" ${state.clipSync?'checked':''}>Enable shared clipboard</label>
     ${handlers?.lumaClipboard?`<label class="toggle"><input type="checkbox" id="automatic" ${state.profile.autoClip?'checked':''} ${state.clipSync?'':'disabled'}>Automatically share new text copies</label>
     <p class="meta">New plain text copies are shared while Luma is open. Sensitive text filters can miss secrets.</p>
@@ -521,7 +524,7 @@ function goalForm(brief='',mode='',destination=target,forSchedule=false){
     const suggest=$('#mode').value==='suggest'
     $('#modal [data-do="create-goal"]').textContent=suggest?'Suggest actions':'Preview steps'
     $('#brief-prompt').innerHTML=write?
-      '<p class="meta">Luma will draft, critique, revise and save a written deliverable on the Mac. Check facts before using it.</p>':
+      '<p class="meta">Luma will draft, critique, revise and save a draft on this machine. Check facts before using it.</p>':
       `<label for="goal-device">Destination</label><select id="goal-device">${machines(state).map(d=>`<option value="${d.id}" ${destination===d.id?'selected':''}>${esc(d.name)}</option>`).join('')}</select>
         <p class="meta">${suggest?'Describe what you want to do. You can edit the suggestions before approving anything.':'Use one command per line. Add “Wait 10 minutes” between actions to pause and resume.'}</p>`
     $('#brief').placeholder=write?'Draft a friendly invite for a Saturday picnic at 11 am. Include what to bring.':suggest?'Prepare for 20 minutes of focus. Set the volume to 20%, open Notes and start a timer.':'Note start a focus session\nSet a 25 minute timer'
@@ -535,23 +538,24 @@ function goalForm(brief='',mode='',destination=target,forSchedule=false){
 function pairForm(accountId=state.account.id){
   const hosts=state.addresses
   const selected=hosts.find(h=>h.kind==='lan')?.host || state.network || hosts.find(h=>h.kind==='tailscale')?.host
-  modal('Pair a device',hosts.length?`<p>Open Luma on the new device. Use the same private Wi-Fi or connect both devices through Tailscale.</p>
+  modal('Pair a device',`<p>Use direct pairing on the same private network. For different networks, use Luma sync. Neither requires Tailscale.</p>
     <label for="pair-account">Link to account</label>
     <select id="pair-account">${state.accounts.map(a=>`<option value="${a.id}" ${a.id===accountId?'selected':''}>${esc(a.name)} · ${a.role==='owner'?'Owner':'Member'}</option>`).join('')}</select>
-    <label for="address">Mac network address</label>
+    ${hosts.length?`<label for="address">Direct connection</label>
     <select id="address">${hosts.map(h=>`<option value="${esc(h.host)}" ${h.host===selected?'selected':''}>${esc(h.name)} · ${esc(h.host)}</option>`).join('')}</select>
     <p class="meta schedule-note">The link works once for five minutes. A linked device joins this account and can opt into its clipboard. For another person, add an account first.</p>
-    <div class="row">${button('invite','Create pairing code','primary')}${button('people-add','Add account')}</div>
-    <hr><div class="row">${button('link-access',icon('Download')+'Get the apps')}${state.webOrigin?button('link-browser','Link browser','',accountId):''}${button('link-mac',state.linkedMac?'Linked Mac':'Join another Mac')}</div>`:
-    '<p>Connect this Mac to a private network or Tailscale and try again.</p><div class="row">'+button('link-access','Get the apps')+'</div>')
+    <div class="row">${button('invite','Create pairing code','primary')}${button('people-add','Add account')}</div>`:'<p>No direct network available.</p>'}
+    <hr><b>Across networks</b><p class="meta">Encrypted task requests and capacity, with the same account permissions. Files and clipboard history need a direct connection. Mac screen sessions require separate consent each time.</p>
+    <div class="row">${state.cloud?.enabled?button('cloud-app','Pair app')+button('cloud-browser','Pair web workspace'):''}${button('cloud-info',state.cloud?.enabled?'Manage sync':'Set up Luma sync')}</div>
+    <hr><div class="row">${button('link-access',icon('Download')+'Get the apps')}${state.webOrigin?button('link-browser','Link browser','',accountId):''}${button('link-mac',state.linkedMac?'Linked coordinator':'Join another coordinator')}</div>`)
 }
-async function createInvite(browser=false){
+async function createInvite(browser=false,cloud=false){
   const accountId=$('#pair-account').value
   const ids=state.managedDevices.map(d=>d.id)
-  const info=browser?await api('browser/invite',{accountId}):await api('invite',{host:$('#address').value,accountId})
+  const info=cloud?await api('invite',{accountId,cloud,browser}):browser?await api('browser/invite',{accountId}):await api('invite',{host:$('#address').value,accountId})
   if(!dialog.open) {await api('invite/cancel',{});return}
   invite={...info,ids,accountId}
-  modal(browser?'Sign in to this browser':'Scan with your device',`<div class="center" id="invitation"><p>This device will join ${esc(state.accounts.find(a=>a.id===accountId)?.name)}. Keep this invitation private.</p>
+  modal(browser?'Sign in to this browser':'Scan with your device',`<div class="center" id="invitation"><p>${cloud&&browser?'Paste the link into the signed-in website under Web workspace. ':''}This device will join ${esc(state.accounts.find(a=>a.id===accountId)?.name)}. Keep this invitation private.</p>
     <img class="qr" alt="One-time pairing QR code" src="${info.qr}">
     <p>Expires in <time data-deadline="${info.expires}"></time></p><br>
     ${button('copy-invite',icon('Copy')+'Copy pairing link','primary')}</div>`)
@@ -597,6 +601,32 @@ async function command(action,id=''){
   if(action.startsWith('assist-')) return assist.command(action,id)
   if(action.startsWith('dest-')) return destinationCommand(action,id)
   if(action.startsWith('link-')) return connections.command(action,id)
+  if(action==='cloud-app'||action==='cloud-browser') return createInvite(action==='cloud-browser',true)
+  if(action==='cloud-info'){
+    const live=state.cloud
+    const site='https://luma.kaikoh.io/workspace'
+    return modal('Luma sync',live?.expires?
+      `<p>${live.enabled?'Connected until '+esc(new Date(live.expires).toLocaleDateString()):'Your sync registration expired.'} · ${live.available} paired</p>
+       <p>Pair app or web workspace under Pair machine. Keep the coordinator running. A cloud invite lasts five minutes.</p>
+       <p class="meta">When registration expires, disconnect and register again. Direct pairings stay connected.</p>
+       <div class="row">${button('pair','Pair machine','primary')}${button('cloud-off','Disconnect sync','danger')}</div>`:
+      `<p>Use Luma across networks without opening ports. Your own computer stays in charge. The hosted inbox processes encrypted task data and can see connection timing, IPs and sizes.</p>
+       <p>Sign in with Google on the Luma website and choose <strong>Connect coordinator</strong>. Paste the short-lived code here. Then create separate invitations for each app or web workspace.</p>
+       <div class="private-url">${site}</div><div class="row">${button('cloud-copy','Copy website link')}</div>
+       <label for="sync-ticket">One-time coordinator code</label>
+       <input type="password" id="sync-ticket" placeholder="luma://sync?…" maxlength="90" autocomplete="off">
+       <p class="meta">Access lasts up to 30 days. Google sign-in alone grants no control of any machine.</p>
+       <div class="row">${button('cloud-enable','Connect','primary')}${button('close','Cancel')}</div>`)
+  }
+  if(action==='cloud-copy') return copy('https://luma.kaikoh.io/workspace')
+  if(action==='cloud-enable'){
+    await post('cloud',{ticket:$('#sync-ticket').value})
+    toast('Luma sync connected')
+    return pairForm()
+  }
+  if(action==='cloud-off') return confirmModal('Disconnect sync?','All cloud-linked apps and browsers will be unpaired. Their pending requests, goals and schedules will be removed. Local pairings stay connected.','cloud-confirm','Disconnect')
+  if(action==='cloud-confirm'){await post('cloud',{disable:true});return close()}
+  if(action.startsWith('pool-')) return pool.command(action,id)
   if(action.startsWith('people-')) return people.command(action,id)
   if(action.startsWith('sched-')) return schedules.command(action,id)
   if(action.startsWith('files-')) return media.command(action,id)
@@ -609,7 +639,7 @@ async function command(action,id=''){
     return
   }
   switch(action){
-    case 'usage': case 'accounts': case 'schedules': case 'new': case 'activity': case 'goals': case 'notes': case 'clipboard': case 'chat':
+    case 'pool': case 'usage': case 'accounts': case 'schedules': case 'new': case 'activity': case 'goals': case 'notes': case 'clipboard': case 'chat':
       navigate(action,id)
       if(action==='clipboard' && handlers?.lumaMedia) $('#search')?.focus()
       break
@@ -640,7 +670,7 @@ async function command(action,id=''){
       close()
       $('#app').classList.remove('nav-open')
       if(!['chat','home'].includes(view)) navigate('new')
-      renderControls()
+      render()
       input.focus()
       break
     case 'disconnect':confirmModal('Unpair device?','Future requests and clipboard sync will stop. Existing data on the other device stays there.','unpair','Unpair',id);break
@@ -655,7 +685,7 @@ async function command(action,id=''){
       window.dispatchEvent(new Event('lumaTheme'))
       await post('edit',{kind:'profile',name:$('#name').value.trim(),intelligence:$('#ai').disabled?undefined:$('#ai').checked})
       close();break
-    case 'clear-history':confirmModal('Clear local history?','This will remove this chat list and finished Mac action receipts.','erase','Clear history');break
+    case 'clear-history':confirmModal('Clear local history?','This will remove this chat list and finished action receipts on this machine.','erase','Clear history');break
     case 'erase':
       await post('edit',{kind:'history'})
       historyList=[];persist();close();navigate('new');break
@@ -680,7 +710,7 @@ async function command(action,id=''){
       input.focus();adjust()
       if(current.items[+id].reply.length>1800) toast('Review the excerpt. Notes accept 1,800 characters.')
       break
-    case 'delete-note':confirmModal('Delete this note?','The note will be removed from this Mac. Its action receipt or goal may still contain the original text.','erase-note','Delete',id);break
+    case 'delete-note':confirmModal('Delete this note?','The note will be removed from this machine. Its action receipt or goal may still contain the original text.','erase-note','Delete',id);break
     case 'erase-note':await post('edit',{kind:'notes',id});close();break
     case 'copy-note':await copy(state.notes.find(n=>n.id===id)?.text);break
     case 'clip-settings':clipSettings();break
@@ -823,6 +853,15 @@ document.addEventListener('pointermove',e=>{
   $('.art .face').style.transform=`translate(${7*dx/weight}px,${6*dy/weight}px)`
 })
 const ui={state:()=>state,button,small,esc,icon,modal,confirmModal,close,post,toast,$,actions,listTitle,deviceIcon,pairForm,deviceName,navigate,when,goalForm,empty,withAI,handlers,token,refresh,dialog}
+const pool=poolPanel({...ui,owner:true,api,resolved(id,result){
+  const msg=historyList.flatMap(c=>c.items||[]).find(m=>m.offerId===id)
+  if(msg){
+    delete msg.offerId
+    msg.jobId=result.job?.id
+    msg.reply=result.reply||'Request discarded.'
+    persist()
+  }
+}})
 const assist=assistancePanel({...ui,api,owner:true})
 const destinationCommand=destinations({...ui,api})
 const connections=connectionControls({...ui,api,copy,createInvite})

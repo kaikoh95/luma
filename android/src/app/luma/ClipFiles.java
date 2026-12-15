@@ -142,7 +142,7 @@ final class ClipFiles {
             }
         }, doc -> dialog = new AlertDialog.Builder(activity).setTitle("Share with your account?")
             .setMessage(doc.name + "\n" + doc.mime + "  ·  " + size(doc.size) +
-                    "\n\nThe Mac stores this file in clipboard history for up to 24 hours. Enabled devices on your account can download a copy.")
+                    "\n\nThe coordinator stores this file in clipboard history for up to 24 hours. Enabled devices on your account can download a copy.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Share file", (a,w) -> upload(uri, doc)).show());
     }

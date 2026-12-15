@@ -1,5 +1,6 @@
-// The second Mac is both a self-contained hub and an independently revocable
-// client of a trusted upstream Mac. Never merge their accounts, jobs or data.
+import {baseId} from './coordinator.js'
+// A desktop is both a self-contained hub and an independently revocable
+// client of a trusted coordinator. Never merge their accounts, jobs or data.
 import {randomUUID} from 'node:crypto'
 import {MacLink} from './mac-link.js'
 import {requireThat} from './core.js'
@@ -12,6 +13,7 @@ export class LinkedMac {
     this.pending=0
     this.online=false
     this.claims=new Set()
+    this.attempted=new Map()
   }
   get info() {
     return this.link.connected?{...this.link.info,pending:this.pending,online:this.online}:null
@@ -20,7 +22,7 @@ export class LinkedMac {
     const state=await this.link.call('state')
     const peer=this.link.info
     requireThat(peer && state.self===peer.id && Array.isArray(state.jobs),502,'The linked hub sent an unexpected response.')
-    const mac=this.hub.device('mac')
+    const mac=this.hub.device(baseId)
     for(const job of state.jobs) if(job.target===state.self && job.status==='pending'){
       const checked=validate(job.action,job.value,mac)
       job.summary=checked.summary||'Unsupported request. Decline it or check the installed apps.'
@@ -32,13 +34,35 @@ export class LinkedMac {
   async poll(){
     if(!this.link.connected || this.polling) return
     this.polling=true
-    try{await this.snapshot()}catch{this.online=false;this.pending=0}
+    try{
+      const current=await this.snapshot()
+      const row=this.hub.pool?.readings.get(baseId)
+      if(row && Date.now()-row.at<15000 && (!this.reported || row.at-this.reported>=9000)){
+        this.reported=row.at
+        await this.link.call('resources',{...row.metrics,autoRun:this.hub.data.pool?.autoRun===true}).catch(()=>{})
+      }
+      if(this.hub.data.pool?.autoRun===true){
+        for(const [id,until] of this.attempted) if(until<=Date.now()) this.attempted.delete(id)
+        const ready=current.jobs.find(j=>j.fromAccountId===current.account.id && j.status==='pending' && j.target===current.self &&
+          ['note','timer'].includes(j.action) && j.approvedUntil>Date.now() && j.approvedUntil<=Date.now()+90000 &&
+          !this.claims.has(j.id) && !this.attempted.has(j.id))
+        if(ready){
+          this.attempted.set(ready.id,ready.approvedUntil)
+          await this.handle('jobs/'+ready.id+'/resolve',{status:'running',action:ready.action,value:ready.value,approval:ready.approvedUntil,account:current.account.id})
+        }
+      }
+    }catch{this.online=false;this.pending=0}
     finally{this.polling=false}
   }
   async handle(path,data){
     if(path==='pair' && data){
-      const mac=this.hub.device('mac')
-      const info=await this.link.pair(data.link,data.name,this.hub.catalog,mac.capabilities)
+      const mac=this.hub.device(baseId)
+      const info=await this.link.pair(data.link,data.name,this.hub.catalog,mac.capabilities,mac.platform)
+      // A fresh upstream pairing never inherits automatic execution consent.
+      if(this.hub.data.pool?.autoRun){
+        delete this.hub.data.pool.autoRun
+        this.hub.save()
+      }
       this.pending=0;this.online=true
       return info
     }
@@ -47,28 +71,31 @@ export class LinkedMac {
     if(path==='forget' && data) return this.link.forget()
     if(/^jobs\/[a-f0-9-]{36}\/resolve$/.test(path)){
       const id=path.split('/')[1]
-      requireThat(['running','declined','cancelled'].includes(data?.status),400,'Choose an action on the receiving Mac.')
+      requireThat(['running','declined','cancelled'].includes(data?.status),400,'Choose an action on the receiving machine.')
       if(data.status!=='running') return this.link.call(path,{status:data.status})
       requireThat(!this.claims.has(id),409,'The action is already running.')
       this.claims.add(id)
       try{
         const before=(await this.snapshot()).jobs.find(j=>j.id===id && j.target===this.link.info?.id)
-        const preview=validate(before?.action,before?.value,this.hub.device('mac'))
+        const preview=validate(before?.action,before?.value,this.hub.device(baseId))
         requireThat(before?.status==='pending' && preview.action && preview.action===data.action && preview.value===data.value,409,'The request changed. Review it again.')
+        const permission=j=>!data.approval || (this.hub.data.pool?.autoRun===true && ['note','timer'].includes(j?.action) &&
+          j.fromAccountId===data.account && j.approvedUntil===data.approval && j.approvedUntil>Date.now())
+        requireThat(permission(before),409,'Approval changed.')
         const {job}=await this.link.call(path,{status:'running'})
         const device=this.link.info?.id
-        const checked=validate(job?.action,job?.value,this.hub.device('mac'))
-        requireThat(device && job?.status==='running' && job.target===device && job.id===id &&
+        const checked=validate(job?.action,job?.value,this.hub.device(baseId))
+        requireThat(permission(job) && device && job?.status==='running' && job.target===device && job.id===id &&
           checked.action && checked.value===job.value && checked.action===data.action && checked.value===data.value,
           409,'The request changed. No action ran. Check the linked hub.')
         const receipt={id:randomUUID(),action:checked.action,value:checked.value}
         await this.hub.runLocal(receipt)
-        requireThat(this.link.info?.id===device,409,'The Mac link changed after execution. Check the result before retrying.')
+        requireThat(this.link.info?.id===device,409,'The pool link changed after execution. Check the result before retrying.')
         try{return await this.link.call(path,{status:receipt.status,result:receipt.result})}
-        catch {throw new Error('Receipt not delivered. Check this Mac before retrying.')}
+        catch {throw new Error('Receipt not delivered. Check this computer before retrying.')}
       } finally {this.claims.delete(id)}
     }
-    requireThat(data && ['goals','schedules','ask','assist','destinations','shares','clipboard'].includes(path),404,'Unknown linked Mac operation.')
+    requireThat(data && ['goals','schedules','ask','assist','destinations','shares','clipboard','placement'].includes(path),404,'Unknown linked operation.')
     return this.link.call(path,data)
   }
 }

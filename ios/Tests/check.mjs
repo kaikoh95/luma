@@ -8,6 +8,7 @@ import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { start } from '../../hub/server.js'
+import { cloudFixture } from './cloudFixture.mjs'
 
 const cwd = fileURLToPath(new URL('../', import.meta.url))
 const dir = await mkdtemp(join(tmpdir(), 'LumaTest-'))
@@ -15,12 +16,12 @@ const binary = join(dir, 'ProtocolSmoke')
 let server
 try {
   await promisify(execFile)('swiftc', [
-    '-swift-version', '6', 'Tests/ProtocolSmoke.swift', 'Luma/Routing.swift', 'Luma/Protocol.swift', 'Luma/Hub.swift', '-o', binary
+    '-swift-version', '6', 'Tests/ProtocolSmoke.swift', 'Luma/Routing.swift', 'Luma/Resources.swift', 'Luma/CloudTask.swift', 'Luma/Protocol.swift', 'Luma/Hub.swift', '-o', binary
   ], {cwd})
   const responses = ['Draft', 'Check the time', 'Meet at eleven']
   server = await start({
     dir, port: 0, lanPort: 0, hosts: () => [{name: 'Test', host: '127.0.0.1'}],
-    execute: null,
+    execute: null, sample: () => ({cores:4, cpuPercent:20, memoryTotalBytes:8000000000, memoryAvailableBytes:5000000000}),
     think: async (_request, args) => args?.[0] === '--check' ? { available: true } : { reply: responses.shift() }
   })
   const dashboard = async (route, data) => {
@@ -41,9 +42,18 @@ try {
     // Each new invitation replaces the previous one. Wait until the first client has paired.
     const events = createInterface({input:smoke.stdout})
     events.on('line', line => {
+      if (line.startsWith('TEST_CLOUD ')) {
+        try { smoke.stdin.write(cloudFixture(line.slice(11))) }
+        catch (error) { smoke.kill(); reject(error) }
+      }
+      if (line === 'owner-invite') {
+        dashboard('invite', {accountId:'owner'})
+          .then(next => smoke.stdin.end(next.link + '\n'))
+          .catch(error => { smoke.kill(); reject(error) })
+      }
       if (line === 'member-invite') {
         dashboard('invite', {accountId:account.id})
-          .then(next => smoke.stdin.end(next.link + '\n'))
+          .then(next => smoke.stdin.write(next.link + '\n'))
           .catch(error => { smoke.kill(); reject(error) })
       }
     })

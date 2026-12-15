@@ -1,3 +1,4 @@
+import {poolPanel} from './pool.js'
 import {parsePage,writeRoute,screenPath,ownerScreens} from './routes.js'
 import {destinations,machines} from './destinations.js'
 import {assistancePanel} from './assist.js'
@@ -29,10 +30,10 @@ for(const el of document.querySelectorAll('[data-icon]')) el.innerHTML=icon(el.d
 for(const el of document.querySelectorAll('.mascot')) el.append($('#character').content.cloneNode(true))
 if(linked) {
   $('#linked-status').hidden=false
-  document.title='Luma · Linked Mac'
+  document.title='Luma · Linked coordinator'
   const back=$('aside .install')
   back.href='/'
-  back.innerHTML=icon('Laptop')+'Back to this Mac'
+  back.innerHTML=icon('Laptop')+'Back to this machine'
   if(!token) location.replace('/')
 } else {
   $('#connect').hidden=false
@@ -52,6 +53,14 @@ const deviceName=id=>{
   const d=device(id)
   return esc(d?.shared?d.accountName+' · '+d.name:d?.name||'Unpaired device')
 }
+const pool=poolPanel({state:()=>data,linked,button,icon,esc,modal,api,refresh,toast,$,resolved(id,result){
+  const msg=messages.find(m=>m.offerId===id)
+  if(msg){
+    delete msg.offerId
+    msg.job=result.job
+    msg.reply=result.reply||'Request discarded.'
+  }
+}})
 const media=mediaPanel({state:()=>data||{clipSync:false,clips:[]},button,small,esc,icon,modal,toast,$,listTitle,empty,deviceName,when,withAI:()=>false,token,base,handlers,refresh,dialog})
 function modal(title,body) {
   $('#modal').innerHTML=`<div class="modal-head"><h2 id="modal-title">${title}</h2>${small('close','X','Close')}</div>
@@ -86,7 +95,7 @@ async function api(path,body) {
     headers,body:body?JSON.stringify(body):undefined})
   if((response.status===401 && path!=='pair') || (linked && path==='state' && response.status===409)) {
     reset()
-    throw new Error(linked?'Mac disconnected.':'Connect this browser with a new invite.')
+    throw new Error(linked?'Machine disconnected.':'Connect this browser with a new invite.')
   }
   const result=await response.json()
   if(!response.ok) throw new Error(result.error||'Could not complete the request.')
@@ -168,14 +177,15 @@ const permissions=()=>Object.keys(actions).filter(k=>device(target)?.capabilitie
 function render() {
   assist.status()
   main.dataset.view=['home','chat'].includes(view)?view:'list'
-  $('#page').textContent=({activity:'Requests',goals:'Goals',schedules:'Schedules',usage:'Usage',clipboard:'Clipboard'})[view]||(linked?'Linked Mac':'Companion')
+  $('#page').textContent=({pool:'Machine pool',activity:'Requests',goals:'Goals',schedules:'Schedules',usage:'Usage',clipboard:'Clipboard'})[view]||(linked?'Linked coordinator':'Companion')
   $('#greeting').textContent='Hello, '+data.account.name
   $('#privacy').innerHTML=icon('ShieldCheck')+'<span class="cut">'+esc(data.account.name)+'</span>'
   const pending=data.jobs.filter(j=>j.target===data.self && j.status==='pending').length
   $('#inbox').hidden=!pending
+  $('[data-do="assist-request"]').hidden=linked || !data.assistance?.available
   $('#count').textContent=$('#inbox').textContent=pending||''
   for(const el of document.querySelectorAll('nav button,aside button[data-do=usage]')) el.classList.toggle('selected',el.dataset.do===view)
-  $('#devices').innerHTML=machines(data).map(d=>`<button data-do="device" data-id="${esc(d.id)}" aria-pressed="${d.id===target}">${icon(d.platform==='web'?'Globe':['macos','windows'].includes(d.platform)?'Laptop':'Smartphone')}<span class="cut">${deviceName(d.id)}</span><i class="dot ${d.online?'online':''}"></i></button>`).join('')
+  $('#devices').innerHTML=machines(data).map(d=>`<button data-do="device" data-id="${esc(d.id)}" aria-pressed="${d.id===target}">${icon(d.platform==='web'?'Globe':['macos','windows','linux'].includes(d.platform)?'Laptop':'Smartphone')}<span class="cut">${deviceName(d.id)}</span><i class="dot ${d.online?'online':''}"></i></button>`).join('')
   $('#target').innerHTML=options()
   $('#target').disabled=!machines(data).length
   $('#input').placeholder=target?'Ask Luma anything…':'Ask the owner for device access'
@@ -183,7 +193,8 @@ function render() {
   $('#send').disabled=busy||!input.value.trim()
   const search=$('#search')?.value||'', focused=$('#search')===document.activeElement
   const opened=Array.from(content.querySelectorAll('.usage-row[open]'),item=>item.dataset.key)
-  content.innerHTML=view==='usage'?usagePage({metrics:data.metrics,id:chatId,esc,icon}):view==='clipboard'?media.render():view==='goals'?goals():view==='schedules'?schedules():
+  $('#alerts').innerHTML=['chat','home'].includes(view)?pool.warning(target):''
+  content.innerHTML=view==='pool'?pool.render():view==='usage'?usagePage({metrics:data.metrics,id:chatId,esc,icon}):view==='clipboard'?media.render():view==='goals'?goals():view==='schedules'?schedules():
     view==='activity'?listTitle('Requests')+(data.jobs.length?'<div class="list">'+data.jobs.map(jobCard).join('')+'</div>':empty('Inbox','No requests yet','Incoming actions and sent requests appear here.')):
     view==='chat'?'<div class="chat">'+messages.map(message).join('')+'</div>'+chatMeter(data.metrics,chatId,icon):''
   for(const item of content.querySelectorAll('.usage-row')) item.open=opened.includes(item.dataset.key)
@@ -214,7 +225,7 @@ function jobCard(j) {
 }
 function message(m) {
   const job=data.jobs.find(j=>j.id===m.job?.id)
-  return `<div class="user bubble">${esc(m.text)}</div><div class="answer"><img class="avatar" src="/orb.png" alt="Luma"><div><div class="bubble">${esc(m.reply)}</div>${job?jobCard(job):''}${m.goal?button('goals','Review plan','primary'):''}</div></div>`
+  return `<div class="user bubble">${esc(m.text)}</div><div class="answer"><img class="avatar" src="/orb.png" alt="Luma"><div><div class="bubble">${esc(m.reply)}</div>${pool.choice(m.offerId)}${job?jobCard(job):''}${m.goal?button('goals','Review plan','primary'):''}</div></div>`
 }
 input.oninput=()=>$('#send').disabled=busy||!input.value.trim()
 input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('#composer').requestSubmit()}}
@@ -234,7 +245,7 @@ $('#composer').onsubmit=async e=>{
     else if(!target && machines(data).length){
       msg.reply='The previous machine is unavailable. Choose a destination to resend.'
       input.value=text
-    } else Object.assign(msg,await api('ask',{text,target:target||data.self,chatId}))
+    } else Object.assign(msg,await api('ask',{text,target:target||data.self,chatId,advise:true}))
     await refresh(true)
   } catch(e){msg.reply=e.message}
   finally {busy=false;if(data){render();if(view==='chat') content.scrollTop=content.scrollHeight}}
@@ -272,10 +283,11 @@ const destinationCommand=destinations({state:()=>data,api,refresh,button,esc,ico
 async function command(action,id) {
   if(action==='close') return dialog.close()
   if(!data) return
+  if(action.startsWith('pool-')) return pool.command(action,id)
   if(action.startsWith('assist-')) return assist.command(action,id)
   if(action.startsWith('dest-')) return destinationCommand(action,id)
   if(action==='sidebar') return $('#app').classList.toggle(matchMedia('(max-width:760px)').matches?'nav-open':'folded')
-  if(['new','activity','clipboard','goals','schedules','usage'].includes(action)){dialog.close();return navigate(action)}
+  if(['new','pool','activity','clipboard','goals','schedules','usage'].includes(action)){dialog.close();return navigate(action)}
   if(action==='device') {target=id;return navigate(messages.length?'chat':'home')}
   if(action==='actions') return modal('Device actions',button('dest-edit','Saved destinations')+`<div class="choices">${permissions().map(k=>button('draft',icon(actions[k][0])+actions[k][1],'',k)).join('')}</div>`)
   if(action==='draft'){dialog.close();input.value=actions[id][2];input.oninput();return input.focus()}
@@ -293,10 +305,10 @@ async function command(action,id) {
     await resolve(id,action==='cancel'?'cancelled':'declined')
     return refresh(true)
   }
-  if(linked && action==='settings') return modal('Linked Mac',`<strong>${esc(data.account.name)} · ${deviceName(data.self)}</strong>
-    Requests need approval on the receiving Mac. Your clipboard history belongs to this linked account.
-    <div class="row">${button('dest-edit','Saved destinations')}${button('unpair','Disconnect','danger')}${data.accounts?.length>1?button('mac-share','Share this Mac'):''}${button('close','Done')}</div>`)
-  if(linked && action==='unpair') return modal('Disconnect this Mac?','This removes its goals and schedules from the other Mac. You’ll need a new invite to reconnect.<div class="row">'+button('confirm-unpair','Disconnect','danger')+button('close','Cancel')+'</div>')
+  if(linked && action==='settings') return modal('Linked coordinator',`<strong>${esc(data.account.name)} · ${deviceName(data.self)}</strong>
+    Requests need approval on the receiving device. Your clipboard history belongs to this linked account.
+    <div class="row">${button('dest-edit','Saved destinations')}${button('unpair','Disconnect','danger')}${data.accounts?.length>1?button('mac-share','Share this machine'):''}${button('close','Done')}</div>`)
+  if(linked && action==='unpair') return modal('Disconnect this machine?','This removes its goals and schedules from the other coordinator. You’ll need a new invite to reconnect.<div class="row">'+button('confirm-unpair','Disconnect','danger')+button('close','Cancel')+'</div>')
   if(linked && action==='mac-share') return shareMac()
   if(linked && action==='mac-save') {
     const capabilities=Array.from(document.querySelectorAll('#modal input[name=grant]:checked'),el=>el.value)
@@ -304,7 +316,7 @@ async function command(action,id) {
     dialog.close();toast(capabilities.length?'Sharing updated':'Access removed');return refresh(true)
   }
   if(action==='settings') return modal('Browser settings',`<strong>${esc(data.account.name)} · ${deviceName(data.self)}</strong>
-    This profile stays signed in ${data.browserSession?.expiresAt?'until '+when(data.browserSession.expiresAt):'for up to 30 days'} unless revoked. Chats stay in this tab. Requests are saved on the Mac.${clipboardHint}
+    This profile stays signed in ${data.browserSession?.expiresAt?'until '+when(data.browserSession.expiresAt):'for up to 30 days'} unless revoked. Chats stay in this tab. Requests are saved on the coordinator.${clipboardHint}
     <label for="appearance">Appearance</label><select id="appearance">${['system','light','dark'].map(k=>`<option ${localStorage.getItem('appearance')===k?'selected':''} value="${k}">${k==='system'?'Use system setting':k==='dark'?'Dark':'Light'}</option>`).join('')}</select>
     <div class="row">${button('dest-edit','Saved destinations')}${button('unpair','Disconnect','danger')}${button('close','Done')}</div>`)
   if(action==='unpair') return modal('Disconnect this browser?','Your browser’s goals and schedules will be removed. You’ll need another invite to reconnect.<div class="row">'+button('confirm-unpair','Disconnect','danger')+button('close','Cancel')+'</div>')
@@ -372,7 +384,7 @@ function goals() {
 }
 function schedules() {
   return listTitle('Schedules',button('goals',icon('Plus')+'Schedule a goal','primary'))+
-    `<div class="intro-panel"><strong>${icon('CalendarClock')} Run a goal on your time</strong><p>Choose Schedule on a planned or finished goal. Keep Luma running on the Mac. Each device action still needs approval.</p></div>`+
+    `<div class="intro-panel"><strong>${icon('CalendarClock')} Run a goal on your time</strong><p>Choose Schedule on a planned or finished goal. Keep the coordinator running. Each device action still needs approval.</p></div>`+
     data.schedules.map(s=>`<article class="goal">
       <div class="row"><span class="badge">${esc(s.status)}</span><span class="meta flex">${s.cadence==='interval'?'Every '+esc(s.minutes)+' min':esc(s.cadence)} · ${esc(s.timeZone)}</span>${small('delete-schedule','Trash2','Delete schedule',s.id)}</div>
       <h3>${esc(s.name)}</h3>${s.nextAt&&s.status==='active'?'<div class="next-run">'+icon('Clock3')+'Next · '+when(s.nextAt)+' local time</div>':''}
@@ -417,7 +429,7 @@ async function goalCommand(action,id) {
 
 function shareMac() {
   const accounts=data.accounts.filter(a=>a.id!==data.account.id)
-  modal('Share this Mac',`<label for="share-account">Allow requests from</label>
+  modal('Share this machine',`<label for="share-account">Allow requests from</label>
     <select id="share-account">${accounts.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}</select>
     <div class="grant-grid"></div><div class="meta">Each request needs approval here. Clear all permissions to revoke access.</div>
     <div class="row">${button('mac-save','Save access','primary')}${button('close','Cancel')}</div>`)

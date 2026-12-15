@@ -53,7 +53,7 @@ struct UsageView: View {
             LazyVStack(alignment: .leading, spacing: 16) {
                 if let report = workspace.snapshot?.metrics {
                     summary("This chat", totals: report.current(workspace.chatID) ?? .zero, highlighted: true)
-                    Text("Token counts are estimates. Apple Intelligence runs locally on the Mac at no API cost. Simple commands can use zero model calls.")
+                    Text("Token counts are estimates. Local Apple Intelligence has no API fees. Simple commands can use zero model calls.")
                         .font(.footnote).foregroundStyle(Color.muted)
                     summary("Account total", totals: report.total)
                     if !report.sessions.isEmpty {
@@ -61,7 +61,7 @@ struct UsageView: View {
                         ForEach(report.sessions.sorted { $0.updatedAt > $1.updatedAt }) { entry($0) }
                     }
                 } else {
-                    Text(workspace.online ? "This Mac isn’t reporting usage yet." : "Connect to the Mac to see usage.")
+                    Text(workspace.online ? "This coordinator isn’t reporting usage yet." : "Connect to the coordinator to see usage.")
                         .foregroundStyle(Color.muted)
                 }
             }.padding(20)

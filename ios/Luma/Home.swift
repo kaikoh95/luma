@@ -12,13 +12,13 @@ struct Home: View {
                         Text("What’s next?").font(.largeTitle.bold())
                         if workspace.online {
                             NavigationLink(value: AccountPage.directory) {
-                                Label(workspace.snapshot?.account?.name ?? "Connected to hub",
+                                Label(workspace.snapshot?.account?.name ?? "Connected",
                                       systemImage: "person.crop.circle.badge.checkmark")
                                     .foregroundStyle(Color.lagoon).font(.subheadline.weight(.medium)).lineLimit(1)
                             }.accessibilityHint("Account and sharing")
                         } else {
                             NavigationLink(value: "devices") {
-                                Label("Check hub connection", systemImage: "wifi.exclamationmark")
+                                Label("Check connection", systemImage: "wifi.exclamationmark")
                                     .font(.footnote)
                             }
                         }
@@ -27,6 +27,9 @@ struct Home: View {
                     Companion(size: 74, working: workspace.working, attentive: !workspace.requests.isEmpty)
                 }.padding(.top, 10)
                 composer
+                ForEach(workspace.offers.reversed()) { offer in
+                    PlacementCard(workspace: workspace, offer: offer)
+                }
                 if !workspace.reply.isEmpty {
                     Text(workspace.reply).font(.subheadline).foregroundStyle(Color.muted)
                 }
@@ -218,7 +221,7 @@ private struct HistoryRow: View {
                 Text(job.summary).font(.subheadline.weight(.medium))
                 let incoming = job.from != workspace.connection?.id && job.target == workspace.connection?.id
                 let device = incoming ? "From " + (workspace.snapshot?.sender(of: job) ?? workspace.label(job.from)) : workspace.label(job.target)
-                Text(device + " · " + (job.status == "pending" ? "Awaiting review" : job.status.capitalized))
+                Text(device + " · " + (job.status == "pending" ? (job.approvalCurrent ? "Approved remotely" : "Awaiting review") : job.status.capitalized))
                     .font(.caption).foregroundStyle(job.status == "failed" ? Color.red : Color.muted)
                 if !job.result.isEmpty {
                     Text(job.result).font(.footnote).foregroundStyle(Color.muted)
@@ -229,6 +232,65 @@ private struct HistoryRow: View {
                 Button("Cancel") { Task { await workspace.dismiss(job) } }.font(.subheadline)
                     .disabled(workspace.working || !workspace.online)
             }
+        }
+    }
+}
+
+private struct PlacementCard: View {
+    let workspace: Workspace
+    let offer: PlacementOffer
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Choose a device", systemImage: "arrow.triangle.branch")
+                .font(.subheadline.bold()).foregroundStyle(Color.lagoon)
+            Text(offer.summary).font(.headline)
+            let canRun = workspace.snapshot?.allowsApproval(offer) == true
+            Text(workspace.label(offer.original) + " is near its limit. " + (canRun
+                 ? "Approve now to skip a second review, or send for approval on the receiving device."
+                 : "The receiving device still needs to approve the request."))
+                .font(.subheadline).foregroundStyle(Color.muted)
+            if let alternative = offer.alternative {
+                if canRun {
+                    Button {
+                        Task { await workspace.choose(offer, target: alternative, approve: true) }
+                    } label: {
+                        Label("Approve & run on " + workspace.label(alternative), systemImage: "checkmark.circle")
+                            .frame(maxWidth: .infinity, minHeight: 42)
+                    }.buttonStyle(.borderedProminent)
+                }
+                destination(alternative, label: canRun ? "Send for review" : "Send instead to")
+            }
+            destination(offer.original, label: "Keep original")
+            HStack {
+                Text("Expires at " + offer.deadline.formatted(date: .omitted, time: .standard))
+                    .font(.caption).foregroundStyle(Color.muted)
+                Spacer()
+                Button("Discard", role: .destructive) { Task { await workspace.choose(offer, target: nil) } }
+                    .frame(minHeight: 44)
+            }
+        }
+        .card().disabled(workspace.working || !workspace.online)
+    }
+
+    @ViewBuilder
+    private func destination(_ id: String, label: String) -> some View {
+        if let device = workspace.snapshot?.devices.first(where: { $0.id == id }) {
+            Button {
+                Task { await workspace.choose(offer, target: id) }
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: device.symbol)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(device.online ? label : "Offline").font(.caption)
+                        Text(workspace.label(id)).font(.subheadline.weight(.semibold))
+                    }
+                    Spacer()
+                    Image(systemName: "arrow.right")
+                }
+                .multilineTextAlignment(.leading).frame(minHeight: 44)
+            }
+            .buttonStyle(.bordered).disabled(!device.online)
         }
     }
 }

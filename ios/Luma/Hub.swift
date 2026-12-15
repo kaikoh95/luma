@@ -2,17 +2,21 @@ import CryptoKit
 import Foundation
 import Security
 
-private final class PinnedServer: NSObject, URLSessionTaskDelegate {
+private final class ServerTrust: NSObject, URLSessionTaskDelegate {
     let host: String
-    let fingerprint: String
+    let fingerprint: String?
 
     init(base: URL, pin: String) {
         host = base.host ?? ""
-        fingerprint = pin
+        fingerprint = base.absoluteString == Invitation.cloudOrigin ? nil : pin
     }
 
     func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
                     completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        guard let fingerprint else {
+            completionHandler(.performDefaultHandling, nil)
+            return
+        }
         let space = challenge.protectionSpace
         guard space.authenticationMethod == NSURLAuthenticationMethodServerTrust,
               space.host == host, let trust = space.serverTrust,
@@ -39,18 +43,20 @@ private final class PinnedServer: NSObject, URLSessionTaskDelegate {
 final class Hub: Sendable {
     private let base: URL
     private let token: String?
+    private let cloudPin: String?
     private let session: URLSession
 
     private init(base: URL, pin: String, token: String?) {
         self.base = base
         self.token = token
+        cloudPin = base.absoluteString == Invitation.cloudOrigin ? pin : nil
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 10
         config.timeoutIntervalForResource = 50
         config.urlCredentialStorage = nil
         config.httpCookieStorage = nil
         config.urlCache = nil
-        session = URLSession(configuration: config, delegate: PinnedServer(base: base, pin: pin), delegateQueue: nil)
+        session = URLSession(configuration: config, delegate: ServerTrust(base: base, pin: pin), delegateQueue: nil)
     }
 
     convenience init(_ connection: Connection) {
@@ -68,7 +74,13 @@ final class Hub: Sendable {
     struct Unauthorized: Error {}
 
     private func request<T: Decodable>(_ path: String, _ json: [String: Any]? = nil) async throws -> T {
+        if let cloudPin {
+            let task = try CloudTask(path: path, json: json, token: token, pin: cloudPin)
+            let (status, data) = try await task.send(using: session)
+            return try decode(data, status: status)
+        }
         var request = URLRequest(url: base.appendingPathComponent("v1/" + path))
+        if path == "resources" { request.timeoutInterval = 4 }
         if path == "ask" { request.timeoutInterval = 45 }
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
@@ -78,11 +90,15 @@ final class Hub: Sendable {
             request.httpBody = try JSONSerialization.data(withJSONObject: json)
         }
         let (data, raw) = try await session.data(for: request)
-        guard let response = raw as? HTTPURLResponse else { throw LumaError("The Mac returned an unexpected response.") }
-        if response.statusCode == 401 && token != nil { throw Unauthorized() }
-        guard (200...299).contains(response.statusCode) else {
+        guard let response = raw as? HTTPURLResponse else { throw LumaError("The coordinator returned an unexpected response.") }
+        return try decode(data, status: response.statusCode)
+    }
+
+    private func decode<T: Decodable>(_ data: Data, status: Int) throws -> T {
+        if status == 401 && token != nil { throw Unauthorized() }
+        guard (200...299).contains(status) else {
             let problem = try? JSONDecoder().decode(Problem.self, from: data)
-            throw LumaError(problem?.error ?? "The Mac returned an error (\(response.statusCode)).")
+            throw LumaError(problem?.error ?? "The coordinator returned an error (\(status)).")
         }
         return try JSONDecoder().decode(T.self, from: data)
     }
@@ -96,10 +112,41 @@ final class Hub: Sendable {
         return Connection(base: invite.base, pin: invite.pin, token: pair.token, id: pair.deviceId)
     }
 
-    func state() async throws -> Snapshot { try await request("state") }
+    func state(report: [String: Double]? = nil, autoRun: Bool = false) async throws -> Snapshot {
+        var body: [String: Any]?
+        if cloudPin != nil, let report, !report.isEmpty {
+            var reading: [String: Any] = report
+            if autoRun { reading["autoRun"] = true }
+            body = ["report": reading]
+        }
+        var state: Snapshot = try await request("state", body)
+        if cloudPin != nil {
+            state.clipSync = false
+            state.clips = []
+        }
+        return state
+    }
+
+    func reportResources(_ sample: [String: Double], autoRun: Bool = false) async throws {
+        guard token != nil, !sample.isEmpty else { return }
+        var body: [String: Any] = sample
+        if autoRun { body["autoRun"] = true }
+        let _: Acknowledgement = try await request("resources", body)
+    }
 
     func ask(_ text: String, target: String, chatID: UUID) async throws -> Reply {
-        try await request("ask", ["text": text, "target": target, "chatId": chatID.uuidString.lowercased()])
+        try await request("ask", ["text": text, "target": target, "chatId": chatID.uuidString.lowercased(), "advise": true])
+    }
+
+    func choose(_ id: String, target: String?, approve: Bool = false) async throws -> Reply? {
+        if let target {
+            var body: [String: Any] = ["id": id, "target": target]
+            if approve { body["approve"] = true }
+            return try await request("placement", body)
+        }
+        let result: Acknowledgement = try await request("placement", ["id": id, "target": NSNull()])
+        guard result.ok else { throw LumaError("Couldn’t discard this request.") }
+        return nil
     }
 
     func resolve(_ id: String, status: String, result: String? = nil) async throws -> Job {
@@ -130,10 +177,11 @@ final class Hub: Sendable {
         case .delete(let id): json = ["delete": id]
         }
         let response: Acknowledgement = try await request("clipboard", json)
-        guard response.ok else { throw LumaError("The Mac couldn’t update clipboard history.") }
+        guard response.ok else { throw LumaError("The coordinator couldn’t update clipboard history.") }
     }
 
     private func fileRequest(_ path: String) throws -> URLRequest {
+        guard cloudPin == nil else { throw LumaError("File sharing requires a direct pairing.") }
         guard let token else { throw Unauthorized() }
         var request = URLRequest(url: base.appendingPathComponent("v1/clips" + path))
         request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
@@ -152,7 +200,7 @@ final class Hub: Sendable {
         if status == 401 { throw Unauthorized() }
         guard (200...299).contains(status) else {
             let issue = try? JSONDecoder().decode(Problem.self, from: data)
-            throw LumaError(issue?.error ?? "The hub couldn’t save the attachment.")
+            throw LumaError(issue?.error ?? "The coordinator couldn’t save the attachment.")
         }
         let saved = try JSONDecoder().decode(Uploaded.self, from: data)
         guard saved.ok, saved.clip.size == item.data.count else { throw LumaError("Incomplete upload.") }
@@ -195,7 +243,7 @@ final class Hub: Sendable {
             json = ["op": operation.rawValue, "id": id]
         }
         let response: Acknowledgement = try await request("schedules", json)
-        guard response.ok else { throw LumaError("The hub couldn’t update this schedule.") }
+        guard response.ok else { throw LumaError("The coordinator couldn’t update this schedule.") }
     }
 
     func share(_ grant: DeviceShare) async throws {
@@ -207,6 +255,6 @@ final class Hub: Sendable {
 
     func unpair() async throws {
         let response: Acknowledgement = try await request("unpair", [:])
-        guard response.ok else { throw LumaError("The Mac couldn’t remove this device.") }
+        guard response.ok else { throw LumaError("The coordinator couldn’t remove this device.") }
     }
 }

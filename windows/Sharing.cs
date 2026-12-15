@@ -9,6 +9,7 @@ sealed partial class MainWindow {
         "clipboard" => "Replace clipboard text",
         "timer" => "Start a timer",
         "open_url" => "Open an HTTPS link",
+        "browse" => "Open in browser",
         "maps" => "Search maps",
         "launch" => "Open a supported app",
         "window" => "Position an app window",
@@ -35,7 +36,7 @@ sealed partial class MainWindow {
 
     string DirectoryStamp() {
         var current = state!;
-        return current.Account?.Name + "|" +
+        return current.Account?.Name + "|" + hub?.Session.AutoRunAccount + "|" + (page == AccountPage ? current.Resources?.ToString() : "") + "|" +
             string.Join('|', current.Devices.Select(d => $"{d.Id}/{d.Label}/{d.Online}/{string.Join(',', d.Capabilities)}")) +
             string.Join('|', (current.Accounts ?? []).Select(a => $"{a.Id}/{a.Name}/{a.Role}")) +
             string.Join('|', (current.Shares ?? []).Select(g => $"{g.DeviceId}/{g.AccountId}/{string.Join(',',g.Capabilities)}"));
@@ -55,18 +56,50 @@ sealed partial class MainWindow {
         var snapshot = state!;
         var me = snapshot.Account;
         if (me == null) {
-            LabelFor(Card(width,108),"Update your Mac hub to use accounts and sharing.",20,15,width-40,78,12,true);
+            LabelFor(Card(width,108),"Update your coordinator to use accounts and sharing.",20,15,width-40,78,12,true);
             return;
         }
         var profile = Card(width,142);
         Orb(profile,18,24,60);
         LabelFor(profile,me.Name,98,14,width-126,38,16,true);
-        string role = me.Role == "owner" ? "Hub owner" : "Member";
+        string role = me.Role == "owner" ? "Owner" : "Member";
         bool tail = Uri.TryCreate(hub?.Session.Endpoint,UriKind.Absolute,out var endpoint)
             && endpoint.Host.StartsWith("100.",StringComparison.Ordinal);
-        LabelFor(profile,$"{role}  ·  {snapshot.ThisPC.Name}  ·  {(tail ? "Tailscale" : "Local network")}",
+        LabelFor(profile,$"{role}  ·  {snapshot.ThisPC.Name}  ·  {(hub!.Cloud ? "Encrypted cloud tasks" : tail ? "Tailscale" : "Local network")}",
             98,55,width-120,28,10,false,Teal);
-        LabelFor(profile,"Manage accounts and issue invitations on the Mac hub.",20,90,width-40,36,10,false,Muted);
+        LabelFor(profile,hub.Cloud ? "Shared clipboard, file sync and screen control are unavailable over cloud tasks." :
+            "Manage accounts and issue invitations on the coordinator.",20,90,width-40,36,10,false,Muted);
+
+        var resources = Card(width,120);
+        LabelFor(resources,"This PC’s resources",20,10,width-40,32,13,true);
+        string usage = "Waiting for the first reading…";
+        if (snapshot.Resources is ResourceSample sample) {
+            List<string> readings = [];
+            if (sample.Cores > 0) readings.Add($"{sample.Cores} cores");
+            if (sample.CpuPercent is double cpu) readings.Add($"{cpu:0.#}% CPU");
+            if (sample.MemoryAvailableBytes is long ram) readings.Add($"{ram / 1073741824d:0.#} GiB RAM free");
+            if (sample.DiskAvailableBytes is long disk) readings.Add($"{disk / 1073741824d:0.#} GiB disk free");
+            if (readings.Count > 0) usage = string.Join("  ·  ",readings);
+        }
+        LabelFor(resources,usage,20,42,width-40,35,10,true,Teal);
+        LabelFor(resources,hub.Cloud ? "Included with each encrypted state check, about every 8–25 seconds." :
+            "Luma sends these totals to your coordinator about every 10 seconds.",20,75,width-40,36,10,false,Muted);
+
+        var automation = Card(width,134);
+        bool enabled = hub!.ReceivesApproved(snapshot);
+        LabelFor(automation,"Approved notes and timers",20,10,width-180,36,13,true);
+        LabelFor(automation,enabled ? "On for this pairing. This PC runs notes and timers when someone in your account selects Approve & run for this PC. All other requests still need review."
+            : "Off. Require review on this PC for every request. Turn on to receive notes and timers already approved within your account.",
+            20,48,width-40,72,10,false,Muted);
+        Btn(automation,enabled ? "Turn off" : "Turn on…",width-143,14,123,38,async () => await Run(() => {
+            if (!enabled || hub!.ReceivesApproved(snapshot)) {
+                if (!enabled && !Confirm($"Allow approved notes and timers on this PC?\n\nDevices and linked browsers on {me.Name} can choose Approve & run to save a Luma note or start a timer here without a second prompt. This setting applies only to this pairing."))
+                    return Task.CompletedTask;
+                hub!.SetAutoRun(snapshot,!enabled,SaveSession);
+                status.Text = enabled ? "This PC requires review again." : "Approved notes and timers are on for this pairing.";
+            }
+            return Task.CompletedTask;
+        }));
 
         var intro = Card(width,122);
         LabelFor(intro,"Share this PC",20,14,width-40,33,14,true);
@@ -74,7 +107,7 @@ sealed partial class MainWindow {
             20,50,width-40,60,10,false,Muted);
         var others = (snapshot.Accounts ?? []).Where(a => a.Id != me.Id).OrderBy(a=>a.Name).ToArray();
         if (others.Length == 0)
-            LabelFor(Card(width,76),"Create another account on the Mac to start sharing.",20,8,width-40,60,11,true);
+            LabelFor(Card(width,76),"Create another account on the coordinator to start sharing.",20,8,width-40,60,11,true);
         foreach (var member in others) {
             var granted = snapshot.GrantedTo(member.Id);
             bool shared = granted.Length > 0;

@@ -1,0 +1,103 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using Luma;
+
+static class CloudChecks {
+    static void Verify(bool test) {
+        if (!test) throw new Exception("Encrypted task fixture assertion failed.");
+    }
+    sealed class RelayMock : HttpMessageHandler {
+        public int Requests;
+        public string Mode = "normal";
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token) {
+            Requests++;
+            Verify(request.Method == HttpMethod.Post && request.RequestUri?.OriginalString == "https://luma.kaikoh.io/api/tasks");
+            Verify(request.Headers.Authorization == null && !request.Headers.Contains("Cookie")
+                && request.Content?.Headers.ContentType?.MediaType=="application/json");
+            var encrypted=await request.Content!.ReadAsStringAsync(token);
+            Verify(!encrypted.Contains("Synthetic PC") && !encrypted.Contains("Note cr") && !encrypted.Contains(new string('T',43))
+                && !encrypted.Contains(new string('C',43)));
+            if (Mode=="redirect") return new HttpResponseMessage(HttpStatusCode.TemporaryRedirect);
+            if (Mode=="down") throw new HttpRequestException("Synthetic outage.");
+            if (Mode=="oversize") return new HttpResponseMessage(HttpStatusCode.OK) { Content=new ByteArrayContent(new byte[TaskRelay.MaxResponse+1]) };
+            using var doc=JsonDocument.Parse(encrypted);
+            Console.WriteLine("relay-fixture "+JsonSerializer.Serialize(new {mode=Mode,body=doc.RootElement}));
+            var result=await Console.In.ReadLineAsync(token) ?? throw new Exception("Fixture closed.");
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content=new StringContent(result,Encoding.UTF8,"application/json") };
+        }
+    }
+
+    public static async Task Run() {
+        string code=new('C',43),pin=new('a',64);
+        string Link(string origin)=>"luma://pair?url="+Uri.EscapeDataString(origin)+"&pin="+pin+"&code="+code;
+        var text=Link(TaskRelay.Origin);
+        var invite=Invite.Parse(text);
+        Verify(invite.Endpoint==TaskRelay.Origin && invite.Pin==pin && invite.Code==code);
+        foreach(string invalid in new[] { TaskRelay.Origin+"/",TaskRelay.Origin+":443",TaskRelay.Origin+"/../",
+            TaskRelay.Origin+"?x",TaskRelay.Origin+"#test",TaskRelay.Origin+".example.org","https://other.kaikoh.io",
+            TaskRelay.Origin.Replace("https://","https://user@"),TaskRelay.Origin.Replace("https:","http:"),TaskRelay.Origin.ToUpperInvariant() }
+            .Select(Link).Concat(new[] { text+"a",text[..^1],text.Replace(pin,pin.ToUpperInvariant()),text+"&extra=1",
+                text.Replace("pair?","pair/?"),text+"#data",text+"&code="+code })) {
+            try { Invite.Parse(invalid); throw new Exception("Invalid cloud invitation accepted."); } catch (UserError) { }
+        }
+        var mock=new RelayMock();
+        ResourceSample Capture() => mock.Mode=="missing" ? throw new IOException("Synthetic counter failure")
+            : new ResourceSample(6,22,AutoRun:true);
+        using var hub=new Hub(new(invite.Endpoint,invite.Pin,"","","previous-pairing"),mock,Capture);
+        Verify(hub.Cloud);
+        await hub.Pair(invite.Code,"Synthetic PC");
+        Verify(hub.Session.AutoRunAccount==null);
+        var state=await hub.State();
+        Verify(!state.ClipSync && state.Clips.Length==0 && mock.Requests==2);
+        Verify(CloudPolling.Delay(state,true,0,0)==8000);
+        Verify(CloudPolling.Delay(state,false,500,0)==25000);
+        Verify(CloudPolling.Delay(state,true,60000,0)==25000);
+        Verify(CloudPolling.Delay(state,true,0,7000)==1000);
+        Verify(CloudPolling.Delay(state,true,0,23000)==250);
+        mock.Mode="missing";
+        Verify((await hub.State()).Self==state.Self && mock.Requests==3);
+        string stored="";
+        hub.SetAutoRun(state,true,session=>stored=JsonSerializer.Serialize(session));
+        mock.Mode="report-on";
+        await hub.State();
+        Verify(mock.Requests==4);
+        using (var resumed = new Hub(JsonSerializer.Deserialize<Session>(stored)!,new RelayMock { Mode="report-on" },Capture)) {
+            Verify(resumed.ReceivesApproved(await resumed.State()));
+        }
+        hub.SetAutoRun(state,false,session=>stored=JsonSerializer.Serialize(session));
+        mock.Mode="normal";
+        await hub.State();
+        Verify(mock.Requests==5 && JsonSerializer.Deserialize<Session>(stored)!.AutoRunAccount==null);
+        Verify((await hub.Ask("Note crème brûlée","mac")).Reply=="Fixture response");
+        await hub.ReportResources(new ResourceSample(6));
+        await hub.SetGrant("owner",["timer"]);
+        await hub.Discard("discard");
+        await hub.ScheduleCommand("pause","fixture");
+        var job=new Job("6bcefe95-a1dc-4177-a7e8-89144f698314","mac",state.Self,"","note","test","","pending","",DateTimeOffset.UtcNow,null,null);
+        Verify(CloudPolling.Delay(state with { Jobs=[job] },false,150000,0)==8000);
+        Verify(CloudPolling.Delay(state with { Jobs=[job with { Status="done" }] },false,150000,0)==25000);
+        Verify((await hub.Resolve(job,"declined")).Id==job.Id);
+        int before=mock.Requests;
+        foreach(var attempt in new Func<Task>[] {
+            ()=>hub.Share("Private clipboard"), ()=>hub.Sync(true), ()=>hub.Remove("test"),
+            ()=>hub.Upload(new Attachment("test.bin",[1])),
+            ()=>hub.Download(new Clip(job.Id,"mac","test",DateTimeOffset.UtcNow,"file","test.bin",null,1))
+        }) {
+            try { await attempt(); throw new Exception("Cloud clipboard route accepted."); } catch (UserError) { }
+        }
+        Verify(mock.Requests==before);
+        foreach(string mode in new[] {"wrong-id","tampered","reflected","malformed","conflict","redirect","oversize","down","revoked"}) {
+            mock.Mode=mode;
+            before=mock.Requests;
+            try { await hub.State(); throw new Exception("Invalid task response accepted."); }
+            catch (Revoked) when (mode=="revoked") { }
+            catch (HttpRequestException) when (mode is "oversize" or "down") { }
+            catch (UserError) when (mode is not ("revoked" or "oversize" or "down")) { }
+            Verify(mock.Requests==before+1);
+        }
+        mock.Mode="normal";
+        await hub.Unpair();
+        Console.WriteLine("Windows task relay · strict invitation, JS AES-GCM interoperability, private metadata, response binding, limits and clipboard isolation passed.");
+    }
+}

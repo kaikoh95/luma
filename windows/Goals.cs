@@ -17,8 +17,8 @@ sealed partial class MainWindow {
         Orb(intro,width-108,20,84);
         LabelFor(intro,"What are you working toward?",20,16,width-146,41,15,true);
         LabelFor(intro,state.CanThink ?
-            "Preview an ordered routine or ask your Mac to draft and refine a piece of writing." :
-            "Run an ordered routine. Writing goals require enabled on-device intelligence on your Mac.",
+            "Preview an ordered routine or ask your coordinator to draft and refine a piece of writing." :
+            "Run an ordered routine. Writing goals need a coordinator with AI enabled.",
             20,62,width-148,58,10,false,Muted);
         Btn(intro,"New routine",20,129,146,40,async () => await ComposeGoal(false),true);
         Btn(intro,"Writing goal",180,129,146,40,async () => await ComposeGoal(true)).Enabled = state.CanThink;
@@ -56,7 +56,7 @@ sealed partial class MainWindow {
             StartPosition=FormStartPosition.CenterParent, Font=Font, Icon=Icon, BackColor=Cloud };
         LabelFor(dialog,writing ? "A writing goal" : $"Routine on {DeviceName(target)}",22,18,496,43,17,true);
         LabelFor(dialog,writing ?
-            "Describe the audience, tone and result. Your Mac drafts and reviews the text. The final version stays in this goal." :
+            "Describe the audience, tone and result. The coordinator drafts and reviews the text. The final version stays in this goal." :
             "Enter up to eight commands, one per line. The receiving device reviews each action before it runs.",
             24,67,486,54,10,false,Muted);
         var field = Put(dialog,new TextBox { Text=writing ? writingDraft : routineDraft,

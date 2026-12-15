@@ -12,6 +12,8 @@ const root=mkdtempSync(join(tmpdir(),'luma-setup-ui-'))
 const releaseDir=join(root,'releases')
 const privateOrigin='http://100.99.99.4:9443'
 const builds={macos:'Luma-macOS-arm64.zip',windows:'Luma-Windows-x64.zip',android:'Luma-Android-debug.apk',ios:'Luma-iOS-source.zip'}
+const linux={'linux-x64':'Luma-Linux-x64.tar.gz','linux-arm64':'Luma-Linux-arm64.tar.gz'}
+const release='https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/'
 const digest=name=>createHash('sha256').update(name).digest('hex')
 let browser,app
 try {
@@ -40,7 +42,7 @@ try {
       return route.fulfill({response:await context.request.get(mac+pathname,{maxRedirects:0})})
     }
     if(pathname==='/v1/browser/status') return route.fulfill({json:{
-      available:enabled,enabled,origin:enabled?privateOrigin:'',reason:enabled?'':'Connect this Mac to Tailscale first.'
+      available:enabled,enabled,origin:enabled?privateOrigin:'',reason:enabled?'':'Connect this machine to Tailscale first.'
     }})
     if(pathname==='/v1/state'){
       const response=await route.fetch()
@@ -104,7 +106,10 @@ try {
     await page.locator('#target svg').first().waitFor()
     await action('accounts').click()
     await action('link-access').click()
-    await copy(action('link-release-prompt'),true)
+    const publicPrompt=await copy(action('link-release-prompt'),true)
+    for(const file of Object.values({...builds,...linux})) assert.ok(publicPrompt.includes(release+file))
+    assert.match(publicPrompt,/Start coordinator/)
+    assert.match(publicPrompt,/\.\/Luma\.sh/)
     await action('link-guide').click()
     const panel=page.locator('#dialog')
     await action('link-prompt').waitFor()
@@ -120,16 +125,31 @@ try {
     await page.goto(origin+'/install')
     await page.locator('#copy-prompt').waitFor()
     await checkWidth(390)
-    for(const [platform,name] of Object.entries(builds)){
+    for(const [platform,name] of Object.entries({...linux,...builds})){
       await page.locator('[data-platform="'+platform+'"]').click()
       const prompt=await copy(page.locator('#copy-prompt'),origin===mac)
       assert.equal(prompt,await page.locator('#prompt').textContent())
-      if(origin!==mac) assert.ok(prompt.includes(digest(name)),platform+' checksum')
-      else assert.ok((await page.locator('#download').getAttribute('href')).endsWith('/'+name))
+      const publicFile=origin===mac || platform in linux
+      const download=page.locator('#download')
+      assert.equal(await download.getAttribute('href'),(publicFile?release:'/releases/')+name)
+      if(publicFile) assert.ok(prompt.includes(release+'SHA256SUMS'))
+      else {
+        assert.ok(prompt.includes(digest(name)),platform+' checksum')
+        assert.equal(await download.getAttribute('download'),name)
+        assert.equal(await download.getAttribute('target'),null)
+      }
       assert.ok(prompt.includes(name),platform+' package')
+      if(platform==='windows') assert.match(prompt,/Start coordinator/)
+      if(platform in linux){
+        assert.match(prompt,/\.\/Luma\.sh/)
+        assert.ok(await page.locator('#native-link').isHidden())
+        assert.ok(prompt.includes(release+name))
+        await checkWidth(320)
+        await checkWidth(390)
+      }
       if(origin===privateOrigin) {
         assert.ok(prompt.includes(privateOrigin+'/install'),platform+' private setup link')
-        assert.ok(prompt.includes(origin+'/releases/'+name),platform+' private download URL')
+        if(!publicFile) assert.ok(prompt.includes(origin+'/releases/'+name),platform+' private download URL')
         assert.doesNotMatch(prompt,/127\.0\.0\.1|localhost/)
       }
     }
@@ -137,7 +157,7 @@ try {
   assert.deepEqual(errors,[])
   assert.equal(app.browserURL,'')
   assert.equal(app.hub.data.devices.length,0)
-  console.log('PASS Tailscale setup UI · available and unavailable owner guides, installation prompts on four platforms, simulated private URL and clipboard fallback')
+  console.log('PASS Tailscale setup UI · six public packages, four private downloads, both Linux fallbacks, simulated private URL and clipboard fallback')
 } finally {
   await browser?.close()
   app?.close()

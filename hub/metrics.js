@@ -1,3 +1,4 @@
+import {baseId} from './coordinator.js'
 import {AsyncLocalStorage} from 'node:async_hooks'
 import {randomUUID} from 'node:crypto'
 
@@ -16,7 +17,7 @@ export class Metrics {
     hub.data.usage??={}
     const think=hub.think
     if(think) hub.think=async(query,args,job)=>{
-      const entry=this.context.getStore() || (job && this.entry(job.owner||'mac',job.chatId||job.id,job.chatId?'Chat':'Goal'))
+      const entry=this.context.getStore() || (job && this.entry(job.owner||baseId,job.chatId||job.id,job.chatId?'Chat':'Goal'))
       if(!entry) return think(query,args)
       const start=performance.now()
       let output

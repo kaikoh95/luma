@@ -176,9 +176,144 @@ struct ProtocolSmoke {
         precondition(LumaURL(relative, paired: true) == nil)
     }
 
+    static func checkPlacement(_ hub: Hub, me: String) async throws {
+        try await hub.reportResources(["cores": 4, "cpuPercent": 99])
+        for target: String? in [nil, me, "mac"] {
+            let response = try await hub.ask("Note choose a device", target: me, chatID: UUID())
+            let snapshot = try await hub.state()
+            guard response.job == nil, let offer = snapshot.pool?.offers.first, offer.id == response.offerId,
+                  offer.original == me, offer.alternative == "mac", offer.deadline > .now else {
+                throw LumaError("Expected a placement choice")
+            }
+            let selected = try await hub.choose(offer.id, target: target)
+            if let target {
+                guard let job = selected?.job, job.target == target, job.status == "pending" else {
+                    throw LumaError("Expected approval on chosen device")
+                }
+                _ = try await hub.resolve(job.id, status: target == me ? "declined" : "cancelled")
+            } else { precondition(selected == nil) }
+            let updated = try await hub.state()
+            precondition(updated.pool?.offers.isEmpty == true)
+        }
+    }
+
+    static func checkRemoteApproval(_ hub: Hub, me: String) async throws {
+        FileHandle.standardOutput.write(Data("owner-invite\n".utf8))
+        guard let line = readLine() else { throw LumaError("No remote approval invitation") }
+        let paired = try await Hub.pair(Invitation(line), name: "Desk phone")
+        precondition(paired.autoRun != true)
+        var enabled = paired
+        enabled.autoRun = true
+        let restored = try JSONDecoder().decode(Connection.self, from: JSONEncoder().encode(enabled))
+        let moved = try restored.moving(to: "127.0.0.1")
+        precondition(moved.autoRun == true)
+        let other = Hub(paired)
+        let available: [String: Double] = ["cores": 4, "cpuPercent": 0]
+        for optedIn in [false, true] {
+            try await other.reportResources(available, autoRun: optedIn)
+            try await hub.reportResources(["cores": 4, "cpuPercent": 99])
+            let response = try await hub.ask("Note remote test", target: me, chatID: UUID())
+            let snapshot = try await hub.state()
+            guard let offer = snapshot.pool?.offers.first, offer.id == response.offerId,
+                  offer.alternative == paired.id, snapshot.allowsApproval(offer) == optedIn else {
+                throw LumaError("Missing device approval choice")
+            }
+            let selected = try await hub.choose(offer.id, target: paired.id, approve: optedIn)
+            let state = try await other.state()
+            guard var job = state.jobs.first(where: { $0.id == selected?.job?.id }) else {
+                throw LumaError("Missing phone job")
+            }
+            precondition(!state.permitsAutoRun(job, enabled: false))
+            precondition(state.permitsAutoRun(job, enabled: true) == optedIn)
+            if !optedIn {
+                _ = try await other.resolve(job.id, status: "declined")
+                continue
+            }
+            let wrong = Job(id: job.id, from: job.from, fromAccountName: job.fromAccountName,
+                            fromDeviceName: job.fromDeviceName, target: job.target, text: job.text,
+                            action: "clipboard", value: "Text", summary: job.summary, status: "pending",
+                            result: "", createdAt: job.createdAt, approvedUntil: job.approvedUntil,
+                            fromAccountId: job.fromAccountId)
+            precondition(!state.permitsAutoRun(wrong, enabled: true))
+            let claim = try await other.resolve(job.id, status: "running")
+            precondition(claim.isClaim(of: job, by: paired.id) && claim.approvedUntil == job.approvedUntil)
+            precondition(!state.permitsAutoRun(claim, enabled: true))
+            var expired = job
+            expired.approvedUntil = 1
+            precondition(!state.permitsAutoRun(expired, enabled: true))
+            job.fromAccountId = "someone-else"
+            precondition(!state.permitsAutoRun(job, enabled: true))
+            job.fromAccountId = nil
+            precondition(!state.permitsAutoRun(job, enabled: true))
+            _ = try await other.resolve(claim.id, status: "done", result: "Fixture receipt")
+        }
+        try await other.unpair()
+    }
+
+    static func checkResources() {
+        let start = ContinuousClock.now
+        var sampler = ResourceSampler()
+        let first = sampler.sample(at: start)
+        precondition((first?["cores"] ?? 0) > 0 && (first?["memoryTotalBytes"] ?? 0) > 0)
+        precondition(first?["cpuPercent"] == nil && first?["diskTotalBytes"] == nil)
+        precondition(sampler.sample(at: start + .seconds(9)) == nil)
+        precondition(sampler.sample(at: start + .seconds(10)) != nil)
+        precondition(sampler.sample(at: start + .seconds(42))?["cpuPercent"] == nil)
+        let baseline: [UInt32] = [10, 5, 5, 3]
+        precondition(ResourceSampler.load(from: baseline, to: [11, 6, 7, 3]) == 50)
+        precondition(ResourceSampler.load(from: baseline, to: baseline) == nil)
+        precondition(ResourceSampler.load(from: baseline, to: [1, 5, 7, 3]) == nil)
+        precondition(ResourceSampler.load(from: baseline, to: [10, 5, 7, 3]) == 0)
+    }
+
+    static func checkCloud() throws {
+        let pin = String(repeating: "a", count: 64), code = String(repeating: "c", count: 43)
+        let token = String(repeating: "t", count: 43)
+        let url = "https%3A%2F%2Fluma.kaikoh.io"
+        let link = "luma://pair?url=" + url + "&pin=" + pin + "&code=" + code
+        let cloud = try Invitation(link)
+        precondition(cloud.cloud && cloud.base.absoluteString == Invitation.cloudOrigin)
+        let reordered = try Invitation("luma://pair?code=" + code + "&pin=" + pin + "&url=" + url)
+        precondition(reordered.cloud)
+        let saved = Connection(base: cloud.base, pin: pin, token: token, id: "cloud")
+        precondition(saved.supportedOrigin && (try? saved.moving(to: "127.0.0.1")) == nil)
+        let retired = Connection(base: URL(string: "https://retired.example")!, pin: pin, token: token, id: "old")
+        precondition(!retired.supportedOrigin && (try? retired.moving(to: "127.0.0.1")) == nil)
+        for suffix in ["%2F", "%3A443", "%3Fx%3D1", ".example", "%23extra", "%2Fapi%2Ftasks"] {
+            precondition((try? Invitation(link.replacingOccurrences(of: url, with: url + suffix))) == nil)
+        }
+        for wrong in [link + "&extra=1", link + "x", String(link.dropLast()),
+                      link.replacingOccurrences(of: pin, with: pin.uppercased())] {
+            precondition((try? Invitation(wrong)) == nil)
+        }
+        for wrong in ["clipboard", "clips", "assist", "accounts", "jobs/a/resolve/extra"] {
+            precondition((try? CloudTask(path: wrong, json: [:], token: token, pin: pin)) == nil)
+        }
+        let jobs = "jobs/a45d09d2-a6fc-42ca-b95e-0a27c4c6ef29/resolve"
+        let samples: [(String, [String:Any]?)] = [
+            ("pair", ["name":"Fixture", "code":code, "platform":"ios", "capabilities":["note"]]),
+            ("state", nil), ("state", ["report":["cores":4, "autoRun":true]]), ("ask", ["text":"Note Café"]), (jobs, ["status":"running"])
+        ]
+        for (path, data) in samples {
+            let task = try CloudTask(path: path, json: data, token: path == "pair" ? nil : token, pin: pin)
+            FileHandle.standardOutput.write(Data("TEST_CLOUD ".utf8) + task.body + Data("\n".utf8))
+            for _ in 0..<3 {
+                guard let line = readLine() else { throw LumaError("No cloud fixture") }
+                precondition((try? task.open(Data(line.utf8))) == nil)
+            }
+            guard let line = readLine() else { throw LumaError("No cloud reply") }
+            let (status, body) = try task.open(Data(line.utf8))
+            precondition(status == (path == "ask" ? 409 : 200))
+            let payload = try JSONDecoder().decode([String:Bool].self, from: body)
+            precondition(payload["ok"] == true)
+        }
+    }
+
     static func main() async throws {
+        checkResources()
         try checkNavigation()
         guard let line = readLine() else { throw LumaError("Missing test invite.") }
+        try checkCloud()
         let invite = try Invitation(line)
         precondition(LumaURL(URL(string: line)!, paired: false) == nil)
         precondition(invite.base.host == "127.0.0.1")
@@ -208,9 +343,12 @@ struct ProtocolSmoke {
         } catch is URLError {}
 
         let saved = try await Hub.pair(invite, name: "Ephemeral iPhone")
+        precondition(saved.supportedOrigin && !saved.cloud)
         let hub = Hub(saved)
         let snapshot = try await hub.state()
         precondition(snapshot.me == saved.id && snapshot.devices.count == 2)
+        try await hub.reportResources(["cores": 4, "cpuPercent": 33.5, "memoryTotalBytes": 8_000_000_000,
+                                       "memoryAvailableBytes": 3_000_000_000])
         precondition(snapshot.clipSync == false && snapshot.clips?.isEmpty == true)
         try await hub.clipboard(.enabled(true))
         try await hub.clipboard(.share("Shared tea"))
@@ -256,7 +394,9 @@ struct ProtocolSmoke {
         precondition(legacy.metrics == nil)
         try await checkGoals(hub: hub, me: saved.id)
         try await checkSchedule(hub: hub, me: saved.id)
+        try await checkPlacement(hub, me: saved.id)
+        try await checkRemoteApproval(hub, me: saved.id)
         try await hub.unpair()
-        print("PASS · chat usage, account totals, navigation, widget links, Tailscale address parsing, TLS pinning, account-scoped sharing and revocation, text, PNG and binary attachment transport, goals, recurring schedules, approvals, receipts, cancellation and unpair")
+        print("PASS · Luma sync encryption and correlation, opt-in remote approval, placement choices, CPU delta, resource cadence and pinned upload, chat usage, account totals, navigation, widget links, Tailscale address parsing, TLS pinning, account-scoped sharing and revocation, text, PNG and binary attachment transport, goals, recurring schedules, approvals, receipts, cancellation and unpair")
     }
 }

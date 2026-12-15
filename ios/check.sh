@@ -3,6 +3,20 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 node Tests/check.mjs
+node --input-type=module <<'NODE'
+import { readFileSync } from 'node:fs'
+import { strict as assert } from 'node:assert'
+const root = 'Luma/Assets.xcassets/AppIcon.appiconset/'
+const { images } = JSON.parse(readFileSync(root + 'Contents.json', 'utf8'))
+assert.deepEqual(images.map(image => image.appearances?.[0]?.value ?? 'default'), ['default', 'dark'])
+for (const image of images) {
+  const png = readFileSync(root + image.filename)
+  assert.equal(png.toString('ascii', 12, 16), 'IHDR')
+  assert.equal(png.readUInt32BE(16), 1024)
+  assert.equal(png.readUInt32BE(20), 1024)
+  assert.equal(png[25], 2, 'iOS icons must use opaque RGB')
+}
+NODE
 build="$PWD/.build"
 sdk="${1:-iphonesimulator}"
 case "$sdk" in

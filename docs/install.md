@@ -1,63 +1,139 @@
-# Install Luma
+# Install Luma v0.4.0
 
-Anyone can [download Luma from GitHub Releases](https://github.com/kaikoh95/companion-assistant/releases/latest). No VPN or GitHub sign-in is needed. Your Mac hosts your account and device connections. Installing a copy gives you no access to anyone else’s Mac.
+Choose a Mac, Windows PC or Linux computer as your **coordinator**. It keeps account permissions, routes requests and stores results. Keep it awake with Luma running while you use the other devices. You can start with just that computer.
 
-## 1. Choose a package
+[Public release](https://github.com/kaikoh95/companion-assistant/releases/tag/v0.4.0) · [Checksum list](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/SHA256SUMS) · [Web workspace](https://luma.kaikoh.io/workspace) · [AI installation prompt](#ask-an-ai-assistant-for-help)
 
-Start with the Mac hub, then install the other apps you want to use. Use the named assets below in the **Assets** section of the release.
+## Choose your package
 
-| System | Download | After verification |
+Download the matching named asset from the release. **Verify it before extracting or opening it.** Public downloads work without signing in or connecting to a VPN.
+
+| Computer or phone | Download | Requirements |
 | --- | --- | --- |
-| Apple silicon, macOS 14 or later | [Mac ZIP](https://github.com/kaikoh95/companion-assistant/releases/latest/download/Luma-macOS-arm64.zip) | Unzip and move Luma.app to Applications. Open it and look for the dashboard and menu bar icon. |
-| Windows x64 | [Windows ZIP](https://github.com/kaikoh95/companion-assistant/releases/latest/download/Luma-Windows-x64.zip) | Extract the ZIP to its own directory under your user profile. Open Luma.exe. The runtime is included. |
-| Android 8 or later | [Development APK](https://github.com/kaikoh95/companion-assistant/releases/latest/download/Luma-Android-debug.apk) | Open the APK in Downloads. Review the installer details yourself, then open Luma. |
-| iPhone with iOS 17 or later | [iOS source project](https://github.com/kaikoh95/companion-assistant/releases/latest/download/Luma-iOS-source.zip) | On a Mac with Xcode 26.1 or later, unzip and open `ios/Luma.xcodeproj`. Choose a signing team for the app and widget. Select your iPhone and run the Luma scheme. See the [iOS guide](../ios/README.md). |
-| Browser on the hub Mac | Included with the Mac app | In the Luma menu bar, choose **Open web dashboard**. Keep the private launch URL on this Mac. |
+| [Mac](../mac/README.md) | [Luma-macOS-arm64.zip](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-macOS-arm64.zip) | Apple silicon, macOS 14 or later |
+| [Windows](../windows/README.md) | [Luma-Windows-x64.zip](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-Windows-x64.zip) | Windows x64 |
+| Linux x64 | [Luma-Linux-x64.tar.gz](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-Linux-x64.tar.gz) | Desktop Linux, `uname -m` returns `x86_64` |
+| Linux arm64 | [Luma-Linux-arm64.tar.gz](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-Linux-arm64.tar.gz) | Desktop Linux, `uname -m` returns `aarch64` |
+| [Android](../android/README.md) | [Luma-Android-debug.apk](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-Android-debug.apk) | Android 8 or later |
+| [iPhone](../ios/README.md) | [Luma-iOS-source.zip](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-iOS-source.zip) | iOS 17 or later, Mac with Xcode 26.1 or later for signing |
 
-These are development packages. macOS uses an ad hoc signature without Apple notarization, Windows is unsigned and Android uses a development signing key. iOS requires your own signing identity. Stop if the operating system blocks installation. Keep system protections enabled. The [build guide](../README.md#build-and-test) covers local builds.
+Linux packages need kernel 4.18+, glibc 2.28+ and `xdg-open` for automatic browser launch. Desktop packages include their runtimes. The [local build guide](../README.md#build-and-test) covers building from source.
 
-## 2. Verify before opening
+## Verify the download
 
-Download [SHA256SUMS](https://github.com/kaikoh95/companion-assistant/releases/latest/download/SHA256SUMS) from the same release as the package. Compare the whole digest with the exact filename. If the file is missing or the digest differs, stop.
+Save [SHA256SUMS](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/SHA256SUMS) from the same release. In the folder containing the package, run the command for your system. Substitute the exact downloaded filename where needed.
 
-On a Mac, run this in the download directory, substituting your filename.
+**macOS**
 
 ```sh
 shasum -a 256 Luma-macOS-arm64.zip
 ```
 
-On Windows, use PowerShell.
+**Windows PowerShell**
 
 ```powershell
 Get-FileHash -Algorithm SHA256 .\Luma-Windows-x64.zip
 ```
 
-For Android, verify the APK with a trusted local checksum tool or on a computer before transferring it to the phone.
+**Linux**
 
-## 3. Pair using trusted Wi-Fi
+```sh
+sha256sum Luma-Linux-x64.tar.gz
+```
 
-1. Connect both machines to a trusted private network where they can reach each other. Keep the Mac awake with Luma running.
-2. On the hub Mac, open **Accounts**. For another person, create a separate account. Choose **Pair device** on the intended account, select the Mac’s private Wi-Fi address and create a fresh code.
-3. Within five minutes, scan or paste the single-use invitation directly into the receiving app. On a second Mac choose **Accounts → Join another Mac**.
-4. Confirm the device and account on the hub. To share a machine with another account, choose **Share device** and grant specific actions. Screen control starts off and requires its own approval. See [control and usage](control.md).
+For Android, verify the APK with a trusted checksum tool or on a computer before transferring it. Compare the complete digest with the line for that exact filename. Stop if a file or checksum is missing, the results differ or the operating system blocks installation. These development builds include an ad hoc signed Mac app without Apple notarization, an unsigned Windows executable and a development-signed Android APK. Keep system protections enabled.
 
-GitHub distributes the software. It never routes commands or pairs devices. Remote browser profiles currently require the [optional Tailscale connection](tailscale.md). Without it, use the dashboard on your Mac or the installed apps on your private network.
+## Start your coordinator
+
+- **Mac** — Unzip the archive, move `Luma.app` to Applications and open it. Closing the window leaves the app running in the menu bar. Choose **Open web dashboard** there for the owner dashboard. Quitting Luma stops the coordinator.
+- **Windows** — Extract the whole ZIP to a folder in your Windows profile. Keep `coordinator` beside `Luma.exe`. Open `Luma.exe` and choose **Start coordinator** on the connection screen or in Settings. A browser opens the owner dashboard. Hosting and native app pairing are separate. To use Windows app launches, window positioning or the Windows clipboard, also pair the Windows app with your chosen coordinator.
+- **Linux** — Extract the archive into your home directory. Open its `Luma-Linux-x64` or `Luma-Linux-arm64` folder in a terminal. Run `./Luma.sh` as your usual user. Keep the terminal open while hosting. If the dashboard does not open, use the private link printed by the launcher on this computer. Press **Ctrl+C** in that terminal to stop hosting.
+
+Keep the private owner dashboard URL on this computer. It can authorize local actions. To test the setup, open **Machine pool → Set up pool**, name this machine and save. Select it in the composer, send `Note first test`, and approve the text. Look in **Notes** for the result.
+
+## Connect another device
+
+Choose one connection method for each installation. **A portal login, network connection or download alone grants no device access.** Each app or browser profile needs a one-use invitation for a specific account. Add a separate account for each person before pairing. Only link to a coordinator whose administrator you trust.
+
+### Direct Wi-Fi
+
+1. Put the coordinator and the receiving device on the same trusted private network. On the coordinator choose **Accounts → Pair device** for the intended account.
+2. Select a reachable private IPv4 address under **Direct connection** and choose **Create pairing code**. Issue one invitation at a time.
+3. Within five minutes, scan the code or paste the invitation directly into the receiving app. Keep the entire link private. The installed client verifies the coordinator’s certificate against the invitation.
+4. Confirm the account and machine names at both ends. Open the receiving app and send `Set a 5 minute timer` from another device. Check the target, approval and receipt.
+
+Direct pairing supports shared clipboard history and files. Turn on **Clipboard** sync on each participating device in the same account. Start with a short text clip, then try a photo. A device grant to someone else leaves this history private.
+
+### Encrypted Luma sync across networks
+
+Luma sync works without Tailscale. The coordinator and participating clients need internet access. The [self-hosted Luma portal](https://luma.kaikoh.io) handles encrypted messages. The coordinator reads tasks and controls access. The portal can see routing identifiers, network addresses, timing and message sizes.
+
+1. **Connect the coordinator once.** Sign in with Google at [luma.kaikoh.io](https://luma.kaikoh.io), open the [web workspace](https://luma.kaikoh.io/workspace) and choose **Connect coordinator**. In the local dashboard, open **Accounts → Set up Luma sync**, paste the short-lived coordinator code and choose **Connect**.
+2. **Invite a client separately.** In **Machine pool → Pair machine**, select the intended account. Choose **Pair app** for an installed client or **Pair web workspace** for a browser. Use the new private invitation within five minutes.
+3. **Join from the receiving device.** Enter an app invitation in Luma. For a web workspace, sign in to the portal on the intended browser profile, paste its web invitation under **Join a machine pool** and choose **Join workspace**. A browser can send requests and see results. Installed devices receive the actions.
+4. **Verify access.** Check the displayed account, destination name and allowed requests. A member sees other accounts’ machines only after the owner shares them. A newly created account may have an empty device list.
+
+Use the exact portal origin `https://luma.kaikoh.io`. If a previous invitation used a different portal, request a fresh one. Coordinator registration lasts up to 30 days. Check **Manage Luma sync** for expiry. The encrypted web workspace keeps its pairing in the signed-in tab. Choose **Unpair** before closing it to remove the browser from the coordinator. **Disconnect sync** unpairs cloud clients and removes their pending work, goals and schedules. Direct pairings remain connected.
+
+Shared clipboard history and file transfers require a direct connection. An explicit `Copy welcome home` request can still send those words as an action. A paired encrypted web workspace can request a supervised session on an eligible Mac coordinator. See [permissions and approvals](#permissions-and-approvals). Hosting your own portal deployment is covered in [self-hosting](self-hosting.md).
+
+### Optional Tailscale
+
+Use [Tailscale](tailscale.md) when you want a direct private connection across networks, such as file sync away from home. It is optional for local Wi-Fi, public downloads and encrypted Luma sync.
+
+- For installed apps, follow the direct steps using the coordinator’s Tailscale IPv4 address.
+- For a direct browser workspace, open **Accounts → Install on another device**, enable private web access and choose **Link browser** for the correct account. Open the private one-time browser link on the intended device. This session is tied to its Tailscale address and can last up to 30 days.
+- The optional private installation page uses port 9443 over Tailscale. Anyone allowed to reach it by network policy can download staged builds. Browser restrictions on HTTP may limit clipboard support. The two Linux downloads point to GitHub. For installed apps, direct HTTPS pairing uses port 9044.
+
+## Open the receiving app
+
+- **Windows** — Paste the app invitation into the connection screen and choose **Connect to coordinator**. Use a recognizable PC name. Minimize Luma to keep receiving work.
+- **A second desktop dashboard** — Choose **Accounts → Join another coordinator**. Name the machine and paste its app invitation. Use **Open linked workspace** to see that account’s requests. Your local dashboard and data stay separate.
+- **Android** — Open the verified APK in Downloads, review the installer and confirm installation yourself. Open Luma and paste or scan the app invitation.
+- **iPhone** — Unzip the source on your Mac. Open `ios/Luma.xcodeproj` in Xcode. Choose your signing team for both app and widget. Select your iPhone, run the Luma scheme and pair in the app.
+
+Keep phone apps in the foreground for new requests. If an action times out, check the destination and its activity before sending again.
+
+## Permissions and approvals
+
+| What you want | What to do |
+| --- | --- |
+| Let another account request specific actions | Choose **Accounts → Share device** and check only the desired actions. Other accounts have no access by default. The receiving device reviews their requests. Revoke the grant to stop new requests. |
+| Keep a request on one machine | Name the machine in the request, or use **Saved destinations** for an action on this sender. Conflicting, offline or unavailable saved targets stop the request. |
+| Use a less busy machine | Check **Machine pool** for CPU, memory and storage. When an eligible alternative appears, choose the original machine, send to the suggested one or discard the request within two minutes. |
+| Approve a suggested note or timer once | Turn on receiving approvals on the destination first. Choose **Approve & run** on the alternative when offered. The destination has one minute to claim it. Ordinary sends still ask for review. |
+| Request supervised Mac screen control | On a supported Mac coordinator, open **Accounts**, select the requesting account and allow screen control requests. From its direct or encrypted web workspace, request a session. The Mac user approves each session in the native app for up to five minutes. Either side can stop. |
+
+Receiving pre-approved notes and timers starts **off** and applies only within the same account. Each installation controls its own setting.
+
+| Receiving device | Setting |
+| --- | --- |
+| Desktop coordinator | **Machine pool → Settings → Accept approved notes and timers** |
+| Windows companion | **Account & sharing → Approved notes and timers → Turn on** |
+| iPhone | **Devices → Remote approval → Run approved notes and timers** |
+| Android | **••• → Remote approval → Turn on** |
+
+Screen control has a separate permission, off by default even for the owner. Close private windows first. Leave agent steps off unless you intend to permit them. See [screen control and usage](control.md) for session details.
 
 ## Ask an AI assistant for help
 
-Copy this text or [download the versioned prompt](https://github.com/kaikoh95/companion-assistant/releases/latest/download/Luma-AI-prompt.txt). Keep private invitations, passwords and access codes out of the conversation.
+Copy this prompt or use **Accounts → Install on another device → Copy AI prompt**. Keep credentials, invitation links, dashboard URLs and setup codes private.
 
 ```text
-Help me install Luma from the public GitHub release at
-https://github.com/kaikoh95/companion-assistant/releases/latest
+Help me install Luma v0.4.0 from the public GitHub release at
+https://github.com/kaikoh95/companion-assistant/releases/tag/v0.4.0
 
-Identify my platform. Choose the named macOS arm64 ZIP, Windows x64 ZIP,
-Android APK or iOS source ZIP. Confirm compatibility before making changes.
-Compare its SHA-256 with SHA256SUMS from the same release before opening it.
+Identify my operating system and CPU architecture. Confirm the matching
+macOS arm64 ZIP, Windows x64 ZIP, Linux x64 or arm64 tar.gz, Android APK
+or iOS source ZIP. Ask before downloading, extracting or replacing files.
+Compare the package SHA-256 with its entry in that release’s SHA256SUMS.
 Stop on a mismatch, missing checksum or operating system warning.
-Do not bypass system protections. Let me handle signing and permissions.
-Check that Luma launches. For pairing, guide me to use Accounts → Pair device
-on the hub Mac and its private Wi-Fi address. I will enter the invitation
-in the receiving app myself. Do not ask me for codes or credentials.
-Do not change network settings, expose the hub or start a control session.
+Keep system protections enabled. I will handle signing and permissions.
+
+Help me choose a coordinator or join an existing one. Show me the local
+Wi-Fi option, encrypted Luma sync at https://luma.kaikoh.io and optional
+Tailscale for a direct connection across networks. Guide me to create an
+invitation for the correct account and client type. I’ll enter it myself.
+Never request credentials, private URLs or codes. Leave network settings,
+device actions, automatic approvals and screen sharing unchanged.
 ```
