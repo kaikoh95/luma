@@ -21,7 +21,8 @@ sealed partial class MainWindow : Form {
     string page = "Companion", stamp = "", answer = "";
     FlowLayoutPanel feed = null!;
     Label provider = null!, status = null!, header = null!, online = null!, agentHint = null!;
-    Button agent = null!;
+    RadioButton chatOption = null!, agentOption = null!;
+    ComposerMode mode = new();
     Surface compose = null!;
     bool agentVisible;
     TextBox input = null!;
@@ -150,6 +151,7 @@ sealed partial class MainWindow : Form {
         liveFields = null;
         pendingReceipt = null;
         connected = false;
+        mode = new();
         poll.Stop(); StopMonitor();
         state = null; turn = null; restoredTarget = null; stamp = answer = clipDraft = writingDraft = routineDraft = "";
         Empty(this);
@@ -256,11 +258,13 @@ sealed partial class MainWindow : Form {
         send = Btn(compose,"Send  →",Dip(compose.Width)-110,14,96,44,async () => await Ask(),true);
         send.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         agentVisible = false;
-        agent = Btn(compose,"Agent:  +",16,108,98,40,PrepareAgent);
-        agent.AccessibleName = "Add Agent prefix to draft";
-        agentHint = LabelFor(compose,"",126,103,Dip(compose.Width)-145,50,10,true,Teal);
+        chatOption = ModeOption("Chat",16,false);
+        agentOption = ModeOption("Agent",103,true);
+        agentHint = LabelFor(compose,"",203,103,Dip(compose.Width)-220,50,10,false,Muted);
         agentHint.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-        agent.Visible = agentHint.Visible = false;
+        chatOption.Visible = agentOption.Visible = agentHint.Visible = false;
+        input.TextChanged += (_,_) => ShowAgent();
+        provider.LiveSetting = System.Windows.Forms.Automation.AutomationLiveSetting.Polite;
         shell.SizeChanged += (_,_) => { if (state != null) Draw(true); };
         lastActivity = lastCheck = Environment.TickCount64;
         poll.Interval = hub!.Cloud ? CloudPolling.Active : 3000;
@@ -341,11 +345,8 @@ sealed partial class MainWindow : Form {
     void Draw(bool reset = false) {
         if (state == null) return;
         FollowProgress();
-        ShowAgent(state.Agent);
-        provider.Text = state.Intelligence?.Label ?? "This coordinator does not report its AI provider.";
-        provider.ForeColor = state.Intelligence?.External == true ? Color.FromArgb(143,69,24) : Teal;
+        ShowAgent();
         send.Text = turn?.Active == true ? "Steer…" : "Send  →";
-        input.PlaceholderText = turn?.Active == true ? "Write revised instructions…" : "Ask Luma to do something…";
         string version = $"{page}|{turn}|{auto}|{autoMedia}|{state.ClipSync}|{answer}|" +
             string.Join('|',state.Offers.Select(o => o.ToString())) + "|" +
             DirectoryStamp() + "|" + (page == "Usage" ? UsageStamp() : "") +

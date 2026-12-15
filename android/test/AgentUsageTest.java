@@ -77,7 +77,11 @@ public final class AgentUsageTest {
         has(failed.details, "Model calls · 0", "External attempts · 1", "Failed attempts · 1",
                 "Unavailable · 1 (excluded from model calls)");
         has(failed.details, "API cost · USD Unknown", "Input tokens · Unknown", "Output tokens · Unknown",
-                "Token counts by call · 1 missing", "Up to 8 steps");
+                "Token counts by call · 1 missing");
+        check(!failed.details.contains("Up to"));
+        AgentUsage modelLed = AgentUsage.from(fields::get, "complete", 73, true, 0, true);
+        has(modelLed.details, "73 planning rounds · Model-led");
+        check(!modelLed.details.contains("Up to"));
         check(!failed.details.contains("estimated") && !failed.summary.contains("$0"));
         fields.put("cost", 0.0001);
         fields.put("unpriced", 0);

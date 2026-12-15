@@ -35,6 +35,16 @@ During playback, select an inserted timestamp and choose **Jump**. Use **Back 10
 - On macOS 26 or later, try **File → Transcribe Recording…** in Luma. Select an audio file you have permission to use and an installed speech language. Review the text before copying the part you want into a note. This depends on the Mac’s speech support and the format of the recording. Luma does not install language packs automatically.
 - In any supported browser, you can paste text from a transcript you already have.
 
+## Review a longer transcript
+
+1. Keep the original in a file you control. On supported Macs, use **Save Text…** in the transcription window to save the edited transcript to a new local UTF-8 file.
+2. In a note, expand **Review a transcript** and paste up to 160,000 characters. This is a temporary working copy. It disappears when you leave the editor. Some emoji count as multiple characters.
+3. Browse passages or highlight up to 4,500 characters. Compare the excerpt with the original. Choose **Insert into note** to add the exact text. The note still has a 5,000-character limit.
+4. For an AI preview, choose **Review in Writing tools**. Check the displayed excerpt, model and processing location. Select a tool and consent to sending the excerpt. Only that passage goes into this request. The model cannot know what happened in the rest of the meeting.
+5. Review the suggestion, add any useful text and save the note. Choose **Use note instead** to return to full-note previews.
+
+Changing the transcript clears your staged excerpt and consent. Keep names and dates in the passage if the model needs them. Check any proposed action or decision against its source before relying on it.
+
 ## Use the writing tools
 
 Expand **Writing tools** in the note. Check the model and whether it is local or external. The coordinator’s AI provider for writing is separate from its Agent settings.
@@ -46,6 +56,6 @@ Expand **Writing tools** in the note. Check the model and whether it is local or
 | Decisions | Agreements, reasons and unresolved issues |
 | Tidy up | A clearer version of the original wording |
 
-Confirm sending the current note text and select **Generate preview**. Luma sends the draft to the displayed model. It excludes the recording, uninserted transcript, other notes and chat history. External providers may charge or retain inputs. Model attempts appear under **Notes** in Usage. You can keep editing while the preview is generated.
+Check whether the preview will use the current note or a transcript excerpt. Confirm and select **Generate preview**. The displayed model receives only the chosen text. Luma excludes audio, unrelated transcript text, other notes and chat history. External providers may charge or retain inputs. Model attempts appear under **Notes** in Usage. You can keep editing while the preview is generated.
 
 Check names, numbers, assignments and deadlines against the original. Edit the preview or select part of it. Append or insert what you want to keep. You can undo an insertion, discard the preview or copy it. Choose **Save note** to commit the text. Generated tasks do not create reminders, send messages or run actions.

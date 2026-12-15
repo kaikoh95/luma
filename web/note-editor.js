@@ -1,3 +1,4 @@
+import {noteSource} from '/note-source.js'
 import {noteRecorder} from '/note-recorder.js'
 import {noteRows} from '/note-lines.js'
 
@@ -63,11 +64,17 @@ export function noteEditor(host,{text='',writing,save,close,generate}){
         <p>Only note text is saved on the coordinator. Audio stays in this tab.</p>
       </div>
       <div class="note-audio"></div>
+      <div class="ne-source"></div>
       <details class="ne-write" hidden>
         <summary>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 4 2.5 7.5L20 14l-7.5 2.5L10 23l-2.5-6.5L1 14l6.5-2.5L10 4ZM19 1v6m-3-3h6"/></svg>
           <span>Writing tools</span><bdi class="ne-model"></bdi>
         </summary>
+        <div class="ne-passage" hidden>
+          <p class="ne-passage-title"></p>
+          <textarea dir="auto" aria-label="Selected transcript passage" rows="4" readonly></textarea>
+          <button type="button" class="ne-btn ne-unset">Use note instead</button>
+        </div>
         <div class="ne-plan">
           <fieldset><legend>Choose a preview</legend><div class="ne-choices"></div></fieldset>
           <p class="ne-description"></p>
@@ -116,6 +123,7 @@ export function noteEditor(host,{text='',writing,save,close,generate}){
   find('confirm p').id=radioGroup+'-warning'
   find('keep').setAttribute('aria-describedby',find('confirm p').id)
   let disposed=false,saving=false,generating=false,original,addition,source,added,confirming,formatted
+  let passage,fromPassage=false,transcript
   const current=()=>!disposed && root.isConnected && root.parentNode===host
   const valid=()=>draft.value.length<=max && !!draft.value.trim()
   const hasPreview=()=>!find('result').hidden && !!preview.value.trim() && added!==preview.value
@@ -131,11 +139,16 @@ export function noteEditor(host,{text='',writing,save,close,generate}){
     undo.hidden=!addition
     submit.disabled=saving || !valid()
     submit.textContent=saving?'Saving…':'Save note'
-    create.disabled=generating || !valid() || !consent.checked
+    create.disabled=generating || (!passage && !valid()) || !consent.checked
+    transcript?.setBusy(generating || !find('result').hidden)
+    find('unset').hidden=generating || !find('result').hidden
     consent.disabled=generating
     find('plan fieldset').disabled=generating
     create.textContent=generating?'Generating…':'Generate preview'
-    find('changed').hidden=draft.value===source
+    find('changed').textContent=fromPassage?
+      'The transcript changed after this preview. Check the source before adding text.':
+      'The note has changed since this request. Review before adding text.'
+    find('changed').hidden=fromPassage?!!passage:draft.value===source
   }
   function changed(){
     consent.checked=false
@@ -225,16 +238,34 @@ export function noteEditor(host,{text='',writing,save,close,generate}){
     const input=e.clipboardData?.getData('text/plain')
     if(!input || field.value.length+input.length-(field.selectionEnd-field.selectionStart)<=max) return
     e.preventDefault()
-    announce('Paste a smaller portion to stay within 5,000 characters.',true)
+    announce(field===draft?'Open Review a transcript below to paste longer text. Notes hold up to 5,000 characters.':
+      'Paste a smaller portion to stay within 5,000 characters.',true)
   }
 
+  // Consent belongs to one immutable passage or to this exact note.
+  function choosePassage(value){
+    passage=value
+    consent.checked=false
+    const label=value?'only the transcript excerpt shown here':'the full note text'
+    find('consent span').textContent=external?
+      'I agree to send '+label+' to '+name+', an external provider. Charges may apply.':
+      'I agree to send '+label+' to '+name+' for local processing.'
+    find('passage-title').textContent=value?value.label+' · '+value.text.length.toLocaleString()+' characters':''
+    find('passage textarea').value=value?.text||''
+    find('passage').hidden=!value
+    paint()
+  }
+  find('unset').onclick=()=>{
+    if(blocked() || generating || !find('result').hidden) return
+    choosePassage()
+    find('choices input:checked').focus()
+    announce('Writing tools will use the note text.')
+  }
   let mode='brief'
   if(enabled===true && name && revision && typeof external==='boolean' && typeof generate==='function'){
     tools.hidden=false
     find('model').textContent=name+(external?' · External':' · Local')
-    find('consent span').textContent=external?
-      'I agree to send the full note text to '+name+', an external provider. Charges may apply.':
-      'I agree to send the full note text to '+name+' for local processing.'
+    choosePassage()
     find('description').textContent=modes[mode][1]
     for(const [value,[label,hint]] of Object.entries(modes)){
       const choice=document.createElement('label'),input=document.createElement('input')
@@ -251,8 +282,10 @@ export function noteEditor(host,{text='',writing,save,close,generate}){
   }
   consent.onchange=paint
   create.onclick=async()=>{
-    if(blocked() || tools.hidden || generating || !consent.checked || !valid() || !find('result').hidden) return
-    source=draft.value
+    if(blocked() || tools.hidden || generating || !consent.checked || (!passage && !valid()) || !find('result').hidden) return
+    const selectionAtRequest=passage
+    fromPassage=!!selectionAtRequest
+    source=selectionAtRequest?.text??draft.value
     generating=true
     consent.checked=false
     paint()
@@ -260,9 +293,13 @@ export function noteEditor(host,{text='',writing,save,close,generate}){
     try{
       const result=await generate({mode,text:source,revision,consent:true})
       if(!current()) return
+      if(selectionAtRequest && passage!==selectionAtRequest){
+        announce('The transcript changed. Select a passage again for a fresh preview.')
+        return
+      }
       if(typeof result?.text!=='string' || !result.text.trim() || result.text.length>max)
         throw Error('No usable preview returned. Your note is unchanged.')
-      find('caption').textContent=modes[mode][0]+' · '+(result.model||name)
+      find('caption').textContent=[modes[mode][0],selectionAtRequest?.label,result.model||name].filter(Boolean).join(' · ')
       preview.value=result.text
       added=undefined
       find('plan').hidden=true
@@ -331,6 +368,7 @@ export function noteEditor(host,{text='',writing,save,close,generate}){
     if(blocked()) return
     preview.value=''
     source=added=formatted=undefined
+    fromPassage=false
     find('caption').textContent=''
     find('result').hidden=true
     find('plan').hidden=false
@@ -361,12 +399,37 @@ export function noteEditor(host,{text='',writing,save,close,generate}){
     // The recorder already announces each audio event in its own live region.
     if(!generating && !saving && !status.classList.contains('ne-error')) announce()
   }})
+  transcript=noteSource(find('source'),{
+    blocked,canReview:!tools.hidden,
+    insert:value=>insert(value,true),
+    invalidate(){
+      if(!passage) return
+      source=undefined
+      choosePassage()
+      if(!generating && find('result').hidden) announce('The selection was cleared. Choose a passage again to review it.')
+    },
+    review(value,pointer){
+      if(blocked() || tools.hidden || generating || !find('result').hidden ||
+         !value?.text?.trim() || value.text.length>4500) return false
+      choosePassage({text:value.text,label:value.label})
+      tools.open=true
+      const field=find('passage textarea')
+      field.toggleAttribute('data-quiet-focus',!!pointer)
+      field.focus()
+      field.scrollTop=0
+      announce('Check this excerpt and choose a writing tool. Your note stays separate.')
+      return true
+    }
+  })
   function dispose(){
     if(disposed) return
     disposed=true
     dialog?.removeEventListener('keydown',escape)
     dialog?.removeEventListener('close',closed)
     recorder.dispose()
+    transcript.dispose()
+    passage=undefined
+    find('passage textarea').value=''
     draft.value=preview.value=''
     text=original=addition=source=added=confirming=formatted=undefined
     status.textContent=find('caption').textContent=''
@@ -391,6 +454,7 @@ export function noteEditor(host,{text='',writing,save,close,generate}){
     find('confirm .ne-title').textContent=title
     find('confirm p').textContent=[
       !saveOnly && draft.value!==original?'Your edits won’t be saved.':'',
+      transcript.dirty?'The pasted transcript will be cleared. Only text added to the note can be saved.':'',
       audio?'Closing stops recording and discards local audio and its draft transcript. Download the audio first to keep it.':'',
       hasPreview()?'Preview text you haven’t added will be lost.':'',
       generating?'The preview request may still finish. Its result won’t be kept.':''
@@ -403,7 +467,7 @@ export function noteEditor(host,{text='',writing,save,close,generate}){
   function requestClose(){
     if(!current() || saving) return
     if(confirming) return keep()
-    if(draft.value!==original || recorder.busy || generating || hasPreview()) return ask('close')
+    if(transcript.dirty || draft.value!==original || recorder.busy || generating || hasPreview()) return ask('close')
     finish()
   }
   async function commit(){
@@ -437,7 +501,7 @@ export function noteEditor(host,{text='',writing,save,close,generate}){
   }
   submit.onclick=()=>{
     if(blocked() || !valid()) return
-    if(recorder.busy || generating || hasPreview()) return ask('save')
+    if(transcript.dirty || recorder.busy || generating || hasPreview()) return ask('save')
     void commit()
   }
   find('cancel').onclick=requestClose

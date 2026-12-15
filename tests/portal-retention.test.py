@@ -81,6 +81,7 @@ class PortalRetention(unittest.TestCase):
         for name in ("scripts/portal-web.sb", "site/public/index.html", "site/lib/auth.js",
                      "site/client/auth.js", "site/build-auth.js", "site/package.json", "site/package-lock.json",
                      "web/assist.js", "web/session-view.js", "web/session-view.css", "web/run-stream.js", "web/usage-chart.js", "web/usage-chart.css", "web/usage-search.js", "web/agent-files.js", "web/note-editor.js", "web/note-editor.css",
+                     "web/note-source.js", "web/note-source.css", "web/note-passages.js",
                      "web/note-recorder.js", "web/note-recorder.css",
                      "web/note-lines.js", "web/note-library.js", "web/note-library.css", "web/schedule-time.js", "web/usage-report.js", "web/table-preview.js", "web/table-data.js", "web/table-preview.css"):
             path = self.root / name

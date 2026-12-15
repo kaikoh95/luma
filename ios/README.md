@@ -4,7 +4,7 @@ Luma is a SwiftUI client for the [Luma coordinator](../README.md). It requires i
 
 ## Device package
 
-This release uses iPhone app and widget version **1.0.7**, build **8**. The prebuilt **Luma-iOS-unsigned.ipa** contains an arm64 Release build for iOS 17 or later. Installation requires signing and provisioning **both** the app and the embedded widget with your own team. The widget identifier must be the app identifier plus `.quick`. The simplest way to run on your own phone is to open the source project in Xcode and follow the steps below. Apple explains [development device registration and distribution](https://developer.apple.com/documentation/xcode/distributing-apps-to-your-development-devices).
+This release uses iPhone app and widget version **1.0.8**, build **9**. The prebuilt **Luma-iOS-unsigned.ipa** contains an arm64 Release build for iOS 17 or later. Installation requires signing and provisioning **both** the app and the embedded widget with your own team. The widget identifier must be the app identifier plus `.quick`. The simplest way to run on your own phone is to open the source project in Xcode and follow the steps below. Apple explains [development device registration and distribution](https://developer.apple.com/documentation/xcode/distributing-apps-to-your-development-devices).
 
 The unsigned archive supports personal re-signing. It includes the light Luma icon in iPhone 2× and 3× sizes using Apple’s [bundle icon files](https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleicons/cfbundleprimaryicon/cfbundleiconfiles). For dark icons or App Store distribution, use Xcode with the full asset catalog and the appropriate signing and distribution workflow.
 
@@ -73,9 +73,11 @@ When the phone and coordinator are on different networks, [install and connect T
 
 ## Start an agent task
 
-With Agent enabled for the coordinator owner, tap **Agent** in the suggestion row or begin a chat message with `Agent: `. For example, send `Agent: Calculate the total of 14.95, 29 and 8.50. Save a breakdown in costs.md and verify the file.` Review the selected device and provider notice before sending. The coordinator chooses which tools the agent may use. Prompts and tool results can go to an external provider when one is selected. Keep private keys, passwords and invitations out of requests.
+When the coordinator owner enables Agent, a **Chat / Agent** picker appears above the composer. New, empty chats follow **Start new chats in Agent mode** in the coordinator’s Agent settings. Earlier coordinators without this preference start in Chat. Changing the default leaves open chats and drafts in their current mode.
 
-Files an agent creates belong to the sending device and chat on the coordinator. Ask for the contents in the same chat to see them in a reply. To revise a running task and continue using agent tools, include `Agent: ` in the revised instructions.
+Choose **Agent** and try `Calculate the total of 14.95, 29 and 8.50. Save a breakdown in costs.md and verify the file.` The `Agent: ` prefix also selects Agent for a request. Review the device and provider before sending. Agent can use built-in tools on authorized machines and any enabled connectors. External providers may receive prompts, recent messages and tool results, and charges can continue until the task finishes, stops or gets blocked. Keep private keys, passwords and invitations out of requests.
+
+Files Agent creates belong to the sending device and chat on the coordinator. Ask for the contents in the same chat to see them in a reply. **Steer** keeps the mode of the running task. Check the displayed provider before replacing the instructions.
 
 ## Chats, Stop and Steer
 

@@ -100,3 +100,7 @@ dialog:has(.note-editor)>div{padding:22px}
 @media(max-height:590px){
   .note-editor textarea.ne-draft{height:27dvh}
 }
+.note-editor .ne-passage{display:grid;gap:8px;min-width:0;padding:12px;border-block-end:1px solid var(--ne-line)}
+.note-editor .ne-passage-title{margin:0;color:var(--ne-accent);font-weight:560}
+.note-editor .ne-passage textarea{min-width:0;max-width:100%;background:var(--ne-surface);color:var(--ne-text)}
+.note-editor .ne-passage .ne-btn{justify-self:start}

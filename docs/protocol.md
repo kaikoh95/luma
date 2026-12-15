@@ -69,6 +69,8 @@ The owner dashboard can POST an empty JSON object to `/v1/jobs/{id}/approve` for
 
 An Agent turn can stay `running` during device review. Match a pending job by its ID, sender and status. Reuse the normal review and receipt flow. Supported explicit same-account actions may run immediately. Generated actions outside the interactive controls listed above require review, as do actions from scheduled Agent turns. The coordinator checks saved destinations and waits up to four minutes for a receipt after handoff. Luma permits an unapproved job to wait for a reviewer until normal job expiry, up to 24 hours. No grant duration changes. A failed or interrupted Agent turn withdraws pending work. A claimed action may still finish. A restart marks interrupted Agent work failed without replaying it.
 
+When an owner client opens a resumable task for review, request `status` with both `chatId` and `turnId`. Only that sender’s latest resumable turn includes `session.agent.goal`. Display it as plain text. The coordinator omits it from state lists and event streams. A paired client can send the current `state.agent.runRevision` as `agentRevision` with a continuation to reject a change in settings. This value does not grant configuration access.
+
 Use the same exact-turn Stop and Steer calls as other background chats. To continue with Agent when steering, include `agent:true` or the prefix again. An idempotent retry must preserve the sender, chat ID, turn ID, text, target and Agent mode. A conflict returns 409.
 
 ### Read a chat workspace

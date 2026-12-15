@@ -10,6 +10,7 @@ import java.util.Locale;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /** Local chat identity and display formatting. Counts always come from the hub. */
 final class ChatSession {
@@ -28,8 +29,18 @@ final class ChatSession {
     }
 
     static Map<String,Object> ask(String text, String target, String chat, String turn, String previous) {
+        return ask(text, target, chat, turn, previous, false);
+    }
+
+    static Map<String,Object> ask(String text, String target, String chat, String turn, String previous, boolean agent) {
         if (!valid(chat)) throw new IllegalArgumentException();
         Map<String,Object> data = new LinkedHashMap<>();
+        // The coordinator owns conversation context. Keep even a long run's
+        // follow-up small, with just the new message and exact turn IDs.
+        if (agent) {
+            if (turn == null) throw new IllegalArgumentException();
+            data.put("agent", true);
+        }
         data.put("text", text);
         data.put("target", target);
         data.put("chatId", chat);
@@ -53,8 +64,47 @@ final class ChatSession {
         return data;
     }
 
-    static String agentDraft(String current) {
-        return current.trim().regionMatches(true, 0, "Agent:", 0, 6) ? current : "Agent: " + current;
+    // Match the coordinator even for shared text with a leading nonbreaking space.
+    private static final Pattern PREFIX = Pattern.compile("^[\\s\\p{Z}\\uFEFF]*Agent:[\\s\\p{Z}\\uFEFF]*", Pattern.CASE_INSENSITIVE);
+
+    static boolean prefixed(CharSequence text) { return PREFIX.matcher(text).lookingAt(); }
+    static boolean emptyTask(CharSequence text) { return PREFIX.matcher(text).matches(); }
+
+    /** Keep only IDs and mode choices within one pairing. A poll can never
+     * change a mode already chosen for the open composer. */
+    static final class Modes {
+        private final Map<String,Boolean> saved = new LinkedHashMap<>();
+        private Boolean selected;
+
+        Modes(String encoded) {
+            for (String entry : encoded.split("\n")) {
+                if (entry.length() != 38 || !valid(entry.substring(2))) continue;
+                if (entry.startsWith("A ") || entry.startsWith("C "))
+                    saved.put(entry.substring(2), entry.startsWith("A "));
+            }
+        }
+
+        void open(String chat, boolean fresh, boolean hasDraft, boolean previousAgent, boolean startInAgent) {
+            if (hasDraft && selected != null) return; // Moving a draft keeps the original intent.
+            Boolean choice = saved.get(chat);
+            selected = choice != null ? choice : fresh ? !hasDraft && startInAgent : previousAgent;
+        }
+
+        void restoreDraft(boolean agent) { selected = agent; }
+
+        boolean agent(CharSequence text) { return Boolean.TRUE.equals(selected) || prefixed(text); }
+
+        String choose(String chat, boolean agent) {
+            if (!valid(chat)) throw new IllegalArgumentException();
+            selected = agent;
+            saved.remove(chat);
+            saved.put(chat, agent);
+            if (saved.size() > 128) saved.remove(saved.keySet().iterator().next());
+            StringBuilder encoded = new StringBuilder();
+            for (Map.Entry<String,Boolean> entry : saved.entrySet())
+                encoded.append(entry.getValue() ? "A " : "C ").append(entry.getKey()).append('\n');
+            return encoded.toString();
+        }
     }
 
     static String agentName(String name) {

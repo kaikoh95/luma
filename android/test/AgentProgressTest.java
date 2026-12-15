@@ -122,7 +122,7 @@ public final class AgentProgressTest {
         String finalEvent = end.get(4, TimeUnit.SECONDS);
         check(finalEvent.contains("Agent stopped") && finalEvent.contains("\"ended\":true"));
         String next = ChatSession.restore(null);
-        client.request("/v1/ask",packet(ChatSession.ask("Agent: Compose a short greeting",id,chat,next,null)),token);
+        client.request("/v1/ask",packet(ChatSession.ask("Compose a short greeting",id,chat,next,null,true)),token);
         Map<String,Object> request = new AgentProgress(chat,next).request();
         String packet = "";
         for (int i=0; i<10 && !packet.contains("\"ended\":true"); i++) {

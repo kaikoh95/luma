@@ -54,32 +54,60 @@ sealed partial class MainWindow {
         if (fields.Count!=null) fields.Count.Text = turn.Agent!.StepLabel(live?.StepCount);
     }
 
-    void ShowAgent(AgentService? service) {
-        bool enabled = service?.Enabled == true;
+    RadioButton ModeOption(string title,int left,bool useAgent) {
+        var option = Put(compose,new RadioButton {
+            Appearance=Appearance.Button,FlatStyle=FlatStyle.Flat,UseVisualStyleBackColor=false,
+            Text=title,TextAlign=ContentAlignment.MiddleCenter,Font=Face(10,true),Cursor=Cursors.Hand,
+            AccessibleName=title+" mode",BackColor=Mist,ForeColor=ReceiptInk
+        },left,108,82,40);
+        option.FlatAppearance.BorderColor = ReceiptInk;
+        option.FlatAppearance.CheckedBackColor = ReceiptInk;
+        option.CheckedChanged += (_,_) => {
+            if (!option.Checked || state == null || mode.Selected == useAgent) return;
+            mode.Select(state,useAgent);
+            ShowAgent();
+            Activity();
+        };
+        return option;
+    }
+
+    void ShowProvider(Label label,string draft) {
+        if (state == null) return;
+        var (text,warning) = mode.Disclosure(state,draft);
+        if (label.Text!=text) label.Text = text;
+        label.ForeColor = warning ? Color.FromArgb(143,69,24) : ReceiptInk;
+    }
+
+    void ShowAgent() {
+        if (state == null || hub == null || input.IsDisposed) return;
+        mode.Sync(state,hub.ChatId,input.TextLength>0);
+        bool enabled = state.CanUseAgent || mode.Selected;
         if (enabled != agentVisible) {
             int extra = enabled ? Px(46) : -Px(46);
             agentVisible = enabled;
             compose.SetBounds(compose.Left,compose.Top-extra,compose.Width,compose.Height+extra);
             feed.Height -= extra;
-            agent.Visible = agentHint.Visible = enabled;
+            chatOption.Visible = agentOption.Visible = agentHint.Visible = enabled;
         }
-        if (enabled && service != null) {
-            agentHint.Text = service.Label;
-            agentHint.ForeColor = service.External ? Color.FromArgb(143,69,24) : Teal;
-            agent.AccessibleDescription = "Prepare an Agent task with "+service.Label;
+        ShowProvider(provider,input.Text);
+        input.PlaceholderText = turn?.Active == true ? "Write revised instructions…" :
+            mode.Selected ? "Give Agent a task…" : "Ask Luma to do something…";
+        if (enabled) {
+            chatOption.Checked = !mode.Selected;
+            agentOption.Checked = mode.Selected;
+            agentOption.Enabled = state.CanUseAgent;
+            foreach (var option in new[] { chatOption,agentOption }) {
+                option.ForeColor = option.Checked ? Color.White : ReceiptInk;
+                option.FlatAppearance.MouseOverBackColor = option.Checked ? ReceiptInk : Color.White;
+                option.FlatAppearance.MouseDownBackColor = option.Checked ? Ink : Mist;
+            }
+            agentOption.AccessibleDescription = state.Agent?.Label ?? "Agent unavailable";
+            chatOption.AccessibleDescription = "Regular chat. Type Agent: for one Agent task.";
+            agentHint.Text = !state.CanUseAgent ? "Select Chat to send this draft without Agent." :
+                mode.Selected ? "Agent can use built-in tools on authorized devices." :
+                AgentService.Requested(input.Text) ? "The Agent: prefix runs this message with Agent." :
+                "Regular chat. Select Agent for multi-step tasks.";
         }
-    }
-
-    void PrepareAgent() {
-        if (busy || state?.Agent?.Enabled != true) return;
-        string next = AgentService.Prepare(input.Text);
-        if (next.Length > input.MaxLength) {
-            status.Text = "Shorten your draft before adding Agent.";
-            return;
-        }
-        input.Text = next;
-        input.Select(input.TextLength,0);
-        input.Focus();
     }
 
     // A state summary is sufficient while the coordinator works. Read a final
@@ -168,18 +196,10 @@ sealed partial class MainWindow {
         var field = Put(dialog,new TextBox { Text=draft, Multiline=true, AcceptsReturn=true,
             MaxLength=2000, ScrollBars=ScrollBars.Vertical, AccessibleName="Revised instructions",
             PlaceholderText="What should Luma do instead?" },24,144,506,154);
-        var notice = LabelFor(dialog,provider.Text,24,305,506,50,10,false,provider.ForeColor);
-        void UpdateService() {
-            if (state?.Agent is { Enabled:true } service && AgentService.Requested(field.Text)) {
-                notice.Text = "Agent: "+service.Label;
-                notice.ForeColor = agentHint.ForeColor;
-            } else {
-                notice.Text = provider.Text;
-                notice.ForeColor = provider.ForeColor;
-            }
-        }
-        field.TextChanged += (_,_) => UpdateService();
-        UpdateService();
+        var notice = LabelFor(dialog,"",24,305,506,50,10,false);
+        notice.LiveSetting = System.Windows.Forms.Automation.AutomationLiveSetting.Polite;
+        field.TextChanged += (_,_) => ShowProvider(notice,field.Text);
+        ShowProvider(notice,field.Text);
         dialog.CancelButton = Btn(dialog,"Back",257,372,108,42,() => dialog.DialogResult=DialogResult.Cancel);
         var submit = Btn(dialog,"Steer and send",377,372,153,42,() => {
             if (!string.IsNullOrWhiteSpace(field.Text)) dialog.DialogResult=DialogResult.OK;
@@ -201,14 +221,20 @@ sealed partial class MainWindow {
             input.Focus();
             return;
         }
+        if (!state.CanUseAgent && (mode.Selected || AgentService.Requested(request))) {
+            status.Text = "Agent is unavailable. Review your chat mode before sending.";
+            input.Focus();
+            return;
+        }
         var snapshot = state;
+        bool agent = mode.Selected;
         string sentDraft = input.Text;
         page = "Companion";
         Draw(true);
         await Run(async () => {
             if (replace!=null) progress.Stop();
             status.Text = replace == null ? "Asking Luma…" : "Sending revised instructions…";
-            var proposal = await hub.SendTurn(snapshot,request,destination,replace);
+            var proposal = await hub.SendTurn(snapshot,request,destination,replace,agent);
             if (input.Text == sentDraft) input.Clear();
             ShowTurn(proposal.Session,proposal);
             Draw(true);
@@ -239,7 +265,7 @@ sealed partial class MainWindow {
         if (usage.NoCalls) return;
         string info = usage.Details();
         if (run.Rounds > 0)
-            info += $"\nPlanning rounds  {run.Rounds:N0}  ·  " + (run.AutoSteps ? "Auto" : $"Limit {run.MaxSteps} rounds");
+            info += $"\nPlanning rounds  {run.Rounds:N0}" + (run.AutoSteps ? "  ·  Automatic" : "");
         var details = TextBlock(info,bottom,width-36,false);
         var toggle = Put(card,new CheckBox {
             Appearance=Appearance.Button,TextAlign=ContentAlignment.MiddleCenter,Cursor=Cursors.Hand,

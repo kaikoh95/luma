@@ -177,6 +177,7 @@ export class AgentRuntime{
     const ready=!!(enabled && allowed && model?.enabled && model.name===name),canConfigure=this.canConfigure(self)
     return {enabled:ready,startInAgent:startInAgent===true,provider,name:model?.name||name||'Unavailable',
       external:model?.local===false,tools,modelLed:true,autoSteps:true,canConfigure,canImport:ready && canConfigure,
+      ...(ready?{runRevision:this.revision}:{}),
       ...(canConfigure?{revision:this.revision,canSchedule:true}:{})}
   }
   async scan(){

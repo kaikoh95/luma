@@ -7,12 +7,15 @@ import android.app.AlertDialog;
 import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.graphics.Insets;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
@@ -45,7 +48,14 @@ public final class MainActivity extends Activity {
     private ScrollView scroll;
     private LinearLayout page, suggestions, feed;
     private TextView connection, reply;
-    private Button targetButton, submit, agentHint;
+    private Button targetButton, submit, chatButton, agentButton;
+    private LinearLayout modeBar;
+    private TextView agentHint;
+    private ChatSession.Modes modes;
+    private boolean modeLoaded, newConversation, agentEnabled, startInAgent, agentExternal;
+    private String agentLabel = "", agentRevision = "";
+    private String restoredDraftChat;
+    private boolean restoredDraftAgent;
     private EditText invite, composer;
     private Hub hub;
     private final ResourceReporter resources = new ResourceReporter();
@@ -94,6 +104,8 @@ public final class MainActivity extends Activity {
         if (state != null) {
             draft = state.getString("draft", "");
             target = state.getString("target", "");
+            restoredDraftChat = state.getString("draftChat");
+            restoredDraftAgent = state.getBoolean("draftAgent");
         }
         readIntent(getIntent());
         IO.execute(() -> {
@@ -116,6 +128,11 @@ public final class MainActivity extends Activity {
         super.onSaveInstanceState(state);
         state.putString("draft", composer == null ? draft : composer.getText().toString());
         state.putString("target", target);
+        if (modeLoaded && composer != null && composer.length() > 0) {
+            state.putString("draftChat", chatId);
+            // A typed prefix is already in the draft. Remember the choice under it.
+            state.putBoolean("draftAgent", modes.agent(""));
+        }
     }
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
@@ -347,32 +364,42 @@ public final class MainActivity extends Activity {
         greeting.addView(character, new LinearLayout.LayoutParams(d.dp(84), d.dp(84)));
         d.add(page, greeting, 12);
         LinearLayout card = d.card();
+        newConversation = !Hub.hasChat(this);
         chatId = Hub.chatId(getApplicationContext(), false);
+        modes = Hub.chatModes(this);
+        if (chatId.equals(restoredDraftChat) && !draft.isEmpty()) modes.restoreDraft(restoredDraftAgent);
+        restoredDraftChat = null;
+        modeLoaded = false;
         if (target.isEmpty()) target = Hub.chatTarget(getApplicationContext());
         if (target.isEmpty()) target = hub.id;
         usage = new UsageScreen(this, d, chatId, this::newChat);
-        d.add(card, usage.provider, 0);
-        agentHint = d.button("", TEAL, MINT, v -> {
-            String next = ChatSession.agentDraft(composer.getText().toString());
-            if (next.length() > 1800) { toast("Shorten your draft before adding Agent."); return; }
-            composer.setText(next);
-            composer.setSelection(next.length());
-            focusComposer();
-        });
-        agentHint.setSingleLine(false);
-        agentHint.setMaxLines(Integer.MAX_VALUE);
-        agentHint.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        agentHint.setTextSize(14);
-        agentHint.setVisibility(View.GONE);
-        d.add(card, agentHint, 8);
         chats = new ChatPanel(this, d, chatId, this::name, this::openChat, this::newChat,
                 this::stopTurn, () -> { if (goals != null) goals.browse(false); });
-        d.add(card, chats.card, 8);
+        d.add(card, chats.card, 0);
+        modeBar = d.layout(true);
+        modeBar.setBackground(d.shape(SOFT, 18, false));
+        d.pad(modeBar, 3, 3);
+        chatButton = modeButton("Chat", false);
+        agentButton = modeButton("Agent", true);
+        d.inline(modeBar, chatButton, 0, true);
+        d.inline(modeBar, agentButton, 3, true);
+        modeBar.setVisibility(View.GONE);
+        d.add(card, modeBar, 8);
+        d.add(card, usage.provider, 10);
+        agentHint = d.label("", 14, TEAL, true);
+        agentHint.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        agentHint.setVisibility(View.GONE);
+        d.add(card, agentHint, 10);
         composer = d.field("Ask Luma anything…", 1800);
         composer.setMinLines(2);
         composer.setGravity(Gravity.TOP | Gravity.START);
         composer.setText(draft);
         composer.setSelection(composer.length());
+        composer.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence text, int start, int before, int count) { }
+            @Override public void afterTextChanged(Editable text) { showMode(); }
+        });
         d.add(card, composer, 8);
         LinearLayout commands = d.layout(true);
         targetButton = d.button("This phone  ▾", INK, SOFT, v -> chooseDevice());
@@ -561,10 +588,53 @@ public final class MainActivity extends Activity {
         d.inline(suggestions, chip, suggestions.getChildCount() == 0 ? 0 : 7, false);
     }
 
+    private Button modeButton(String name, boolean agent) {
+        Button button = d.button(name, INK, SOFT, v -> {
+            if (working || !modeLoaded) return;
+            if (!agent && ChatSession.prefixed(composer.getText())) {
+                toast("Remove Agent: from the draft to switch to Chat.");
+                return;
+            }
+            if (agent && !agentEnabled) return;
+            Hub.saveModes(this, modes.choose(chatId, agent));
+            showMode();
+        });
+        int[][] states = {{android.R.attr.state_selected}, {}};
+        button.setBackgroundTintList(new ColorStateList(states, new int[]{TEAL, SOFT}));
+        button.setTextColor(new ColorStateList(states, new int[]{WHITE, INK}));
+        button.setContentDescription(name + " mode");
+        return button;
+    }
+
+    private void openMode() {
+        JSONObject prior = chats.selectedTurn();
+        modes.open(chatId, newConversation && prior == null, composer.length() > 0,
+                prior != null && prior.optJSONObject("agent") != null, startInAgent);
+        modeLoaded = true;
+    }
+
+    private void showMode() {
+        if (!modeLoaded || modes == null || composer == null) return;
+        boolean agent = modes.agent(composer.getText());
+        modeBar.setVisibility(agent || agentEnabled ? View.VISIBLE : View.GONE);
+        agentButton.setEnabled(!working && agentEnabled);
+        chatButton.setEnabled(!working);
+        agentButton.setSelected(agent);
+        chatButton.setSelected(!agent);
+        usage.provider.setVisibility(!agent && usage.provider.length() > 0 ? View.VISIBLE : View.GONE);
+        agentHint.setVisibility(agent ? View.VISIBLE : View.GONE);
+        if (agent) {
+            String label = !agentEnabled ? "Agent unavailable. Choose Chat or check Agent settings on the coordinator."
+                    : !ownerSynced ? "Reconnect to verify the Agent provider." : agentLabel;
+            if (!label.contentEquals(agentHint.getText())) agentHint.setText(label);
+            agentHint.setTextColor(!agentEnabled || !ownerSynced || agentExternal ? RUST : TEAL);
+        }
+    }
+
     private void newChat() {
         if (working) { toast("Wait for the current request to finish."); return; }
         if (hub == null || usage == null) return;
-        switchChat(Hub.chatId(getApplicationContext(), true), target);
+        switchChat(Hub.chatId(getApplicationContext(), true), target, true);
         focusComposer();
     }
 
@@ -576,7 +646,7 @@ public final class MainActivity extends Activity {
             if (chats == null || working || !active) return;
             JSONObject latest = chats.find(id);
             if (latest == null) { toast("That chat is unavailable."); return; }
-            switchChat(id, latest.optString("target"));
+            switchChat(id, latest.optString("target"), false);
             scroll.smoothScrollTo(0, 0);
         };
         if (composer.length() == 0) open.run();
@@ -586,14 +656,16 @@ public final class MainActivity extends Activity {
                 .setNegativeButton("Stay here", null).show();
     }
 
-    private void switchChat(String id, String destination) {
+    private void switchChat(String id, String destination, boolean fresh) {
         invalidateTurnRead();
         chatId = id;
+        newConversation = fresh;
         target = destination;
         Hub.selectChat(getApplicationContext(), id, target);
         displayedTurn = "";
         usage.switchChat(id);
         chats.select(id);
+        if (modeLoaded) openMode();
         message("");
         updateTarget();
         updateComposer();
@@ -605,23 +677,37 @@ public final class MainActivity extends Activity {
         if (working || hub == null) return;
         String text = composer.getText().toString().trim();
         if (text.isEmpty()) { focusComposer(); return; }
+        if (ChatSession.emptyTask(text)) { toast("Describe a task after Agent:"); focusComposer(); return; }
         if (text.contains("luma://pair")) { message("Keep your pairing invitation private."); return; }
         if (device(target) == null) { chooseDevice(); return; }
+        boolean agent = modes.agent(text);
+        if (agent && (!agentEnabled || !ownerSynced)) {
+            toast("Check the Agent connection and provider before sending.");
+            return;
+        }
         String chosen = target, session = chatId;
         String previous = chats.active() ? chats.id() : null;
+        String disclosure = disclosure(agent), revision = agentRevision;
         if (previous != null) {
             new AlertDialog.Builder(this).setTitle("Steer this task?")
-                    .setMessage("Replace the current instructions with your message to " + name(chosen)
+                    .setMessage(disclosure + "\n\nReplace the current instructions with your message to " + name(chosen)
                             + "? Actions already running can still finish.")
-                    .setPositiveButton("Steer", (dialog, which) -> send(text, chosen, session, previous))
+                    .setPositiveButton("Steer", (dialog, which) -> send(text, chosen, session, previous, agent, disclosure, revision))
                     .setNegativeButton("Keep working", null).show();
-        } else send(text, chosen, session, null);
+        } else send(text, chosen, session, null, agent, disclosure, revision);
     }
 
-    private void send(String text, String chosen, String session, String previous) {
+    private String disclosure(boolean agent) {
+        return agent ? agentLabel : usage.provider.length() == 0 ? "Chat" : "Chat · " + usage.provider.getText();
+    }
+
+    private void send(String text, String chosen, String session, String previous,
+                      boolean agent, String disclosure, String revision) {
         if (!active || hub == null || working || !session.equals(chatId) || !chosen.equals(target) || device(chosen) == null ||
+                !text.equals(composer.getText().toString().trim()) || agent != modes.agent(text) ||
+                !disclosure.equals(disclosure(agent)) || (agent && (!ownerSynced || !agentEnabled || !revision.equals(agentRevision))) ||
                 (previous == null ? chats.active() : !chats.active() || !previous.equals(chats.id()))) {
-            toast("The task changed. Review it before sending.");
+            toast("The task or provider changed. Review it before sending.");
             return;
         }
         Hub current = hub;
@@ -630,8 +716,12 @@ public final class MainActivity extends Activity {
         invalidateTurnRead();
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(composer.getWindowToken(), 0);
         message("");
-        work(() -> current.ask(text, chosen, session, turn, previous), response -> {
-            if (text.equals(composer.getText().toString().trim())) { composer.setText(""); draft = ""; }
+        work(() -> current.ask(text, chosen, session, turn, previous, agent), response -> {
+            if (text.equals(composer.getText().toString().trim())) {
+                if (turn != null) Hub.saveModes(this, modes.choose(session, agent));
+                composer.setText("");
+                draft = "";
+            }
             if (turn == null) handleRequest(response);
             else if (chats.accept(response.optJSONObject("session"), turn)) {
                 displayedTurn = chats.signature();
@@ -1008,6 +1098,10 @@ public final class MainActivity extends Activity {
         placement = null;
         usage = null;
         chatId = null;
+        modes = null;
+        restoredDraftChat = null;
+        modeLoaded = agentEnabled = startInAgent = false;
+        agentLabel = agentRevision = "";
         if (goals != null) goals.close();
         goals = null;
         devices = new JSONArray();
@@ -1051,6 +1145,7 @@ public final class MainActivity extends Activity {
     private void updateComposer() {
         boolean steer = chats != null && chats.active();
         if (chats != null) chats.busy(working);
+        showMode();
         if (composer != null) composer.setHint(steer ? "What should I change?" : "Ask Luma anything…");
         if (character != null) character.setBusy(working || steer);
         if (submit == null) return;
@@ -1115,14 +1210,13 @@ public final class MainActivity extends Activity {
                     goals.update(state);
                     usage.update(state);
                     JSONObject agent = state.optJSONObject("agent");
-                    if (agent != null && agent.optBoolean("enabled")) {
-                        boolean external = agent.optBoolean("external", true);
-                        String hint = ChatSession.agentLabel(agent.optString("name"), external);
-                        agentHint.setText(hint + "\nTap to add Agent: to your draft");
-                        agentHint.setContentDescription(hint + ". Add Agent prefix to draft.");
-                        agentHint.setTextColor(external ? RUST : TEAL);
-                        agentHint.setVisibility(View.VISIBLE);
-                    } else agentHint.setVisibility(View.GONE);
+                    JSONArray sessions = state.optJSONArray("chatSessions");
+                    agentEnabled = "owner".equals(accountId) && "owner".equals(identity.optString("role"))
+                            && sessions != null && agent != null && Boolean.TRUE.equals(agent.opt("enabled"));
+                    startInAgent = agentEnabled && Boolean.TRUE.equals(agent.opt("startInAgent"));
+                    agentExternal = agentEnabled && !Boolean.FALSE.equals(agent.opt("external"));
+                    agentRevision = agentEnabled ? agent.optString("revision") : "";
+                    agentLabel = agentEnabled ? ChatSession.agentLabel(agent.optString("name"), agentExternal) : "";
                     connection.setTextColor(TEAL);
                     String account = sharing.accountName();
                     connection.setText(account.isEmpty() ? "●  Connected" : "●  " + account);
@@ -1131,10 +1225,11 @@ public final class MainActivity extends Activity {
                     rememberedReply = "";
                     updateTarget();
                     if (!working) {
-                        chats.update(chatId, state.optJSONArray("chatSessions"));
+                        chats.update(chatId, sessions);
+                        if (!modeLoaded) openMode();
                         updateComposer();
                         followProgress();
-                    }
+                    } else showMode();
                     renderFeed();
                     showPendingScreen();
                     runApproved();
@@ -1148,6 +1243,7 @@ public final class MainActivity extends Activity {
                     if (unauthorized(e)) return;
                     ownerSynced = false;
                     progress.stop();
+                    showMode();
                     goals.offline();
                     usage.offline();
                     placement.hide();

@@ -189,11 +189,12 @@ final class ChatPanel {
         if (!key.equals(usageTurn)) expanded = false;
         usageTurn = key;
         String stamp = counters == null ? "" : key + "/" + phase() + "/" + agent.optLong("rounds")
-                + "/" + agent.optBoolean("autoSteps") + "/" + agent.optInt("maxSteps") + "/" + counters;
+                + "/" + agent.optBoolean("autoSteps") + "/" + agent.optInt("maxSteps")
+                + "/" + agent.optBoolean("modelLed") + "/" + counters;
         if (stamp.equals(usageStamp)) return;
         usageStamp = stamp;
         receipt = counters == null ? null : AgentUsage.from(counters::opt, phase(),
-                agent.optLong("rounds"), agent.optBoolean("autoSteps"), agent.optInt("maxSteps"));
+                agent.optLong("rounds"), agent.optBoolean("autoSteps"), agent.optInt("maxSteps"), agent.optBoolean("modelLed"));
         showUsage();
     }
 

@@ -45,6 +45,86 @@ static class ProgressChecks {
         }
     }
 
+    sealed class AskFixture : HttpMessageHandler {
+        public readonly List<JsonElement> Bodies = [];
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage message,CancellationToken token) {
+            Check(message.RequestUri!.AbsolutePath=="/v1/ask");
+            var body = await message.Content!.ReadFromJsonAsync<JsonElement>(token);
+            Bodies.Add(body);
+            return Reply(new {session=new {
+                chatId=body.GetProperty("chatId"),turnId=body.GetProperty("turnId"),state="running",target="mac"
+            }});
+        }
+    }
+
+    static async Task CheckModes(Snapshot source, ChatTurn current) {
+        var service = JsonSerializer.Deserialize<AgentService>("""
+            {"name":"Fixture","enabled":true,"external":true,"startInAgent":true,"modelLed":true}
+            """,JsonSerializerOptions.Web)!;
+        var state = source with { Agent=service,ChatSessions=[],Intelligence=new("apple",null,true,true) };
+        var off = state with { Agent=service with { StartInAgent=false } };
+        var mode = new ComposerMode();
+        var chat = current.ChatId;
+        mode.Sync(state,chat,true); // Already typing when the first response arrives.
+        Check(!mode.Selected);
+        mode.Sync(off,Guid.NewGuid(),false);
+        Check(!mode.Selected);
+        mode.Sync(source with { ChatSessions=[] },Guid.NewGuid(),false); // No startInAgent field.
+        Check(!mode.Selected);
+        mode.Sync(state,chat,false);
+        Check(mode.Selected && mode.Disclosure(state,"steered").Warning &&
+            mode.Disclosure(state,"steered").Text.Contains("charges"));
+        mode.Sync(off,chat,false);
+        Check(mode.Selected);
+        mode.Select(state,false);
+        mode.Sync(state,chat,false);
+        Check(!mode.Selected && !mode.Disclosure(state,"steered").Warning &&
+            mode.Disclosure(state,"  aGENT: task").Text.Contains("Fixture"));
+        mode.Sync(state,Guid.NewGuid(),true);
+        Check(!mode.Selected);
+        mode.Sync(state with { ChatSessions=[current with { Agent=null }] },chat,false);
+        Check(!mode.Selected);
+        mode.Sync(state,Guid.NewGuid(),false);
+        mode.Sync(off with { ChatSessions=[current] },chat,false);
+        Check(mode.Selected);
+
+        var mock = new AskFixture();
+        using var hub = new Hub(new("https://192.168.1.1",new string('a',64),"fixture","pc",ChatId:chat),mock);
+        string full = new('a',2000);
+        await hub.SendTurn(state,full,"mac",agent:mode.Selected);
+        Check(mock.Bodies.Single().GetProperty("text").GetString()==full && mock.Bodies[0].GetProperty("agent").GetBoolean());
+        var running = state with { ChatSessions=[current] };
+        foreach (bool agent in new[] { true,false }) {
+            mode.Select(running,agent);
+            mode.Sync(running,chat,true);
+            await hub.SendTurn(running,"Revised","mac",current,mode.Selected);
+            var sent = mock.Bodies.Last();
+            Check(sent.GetProperty("steer").GetBoolean() && sent.GetProperty("previousTurnId").GetGuid()==current.TurnId &&
+                sent.GetProperty("text").GetString()=="Revised" && sent.TryGetProperty("agent",out var flag)==agent &&
+                (!agent || flag.GetBoolean()));
+        }
+        const string prefix = "  Agent: one-off";
+        await hub.SendTurn(state,prefix,"mac",agent:mode.Selected);
+        Check(mock.Bodies.Last().GetProperty("text").GetString()==prefix && !mode.Selected);
+        foreach (var unavailable in new[] { state with { Agent=null }, state with { ChatSessions=null },
+            state with { Agent=service with { Enabled=false } },state with { Account=new("owner","Ada","member") },
+            state with { Account=new("member","Ada","owner") } }) {
+            mode.Select(state,true);
+            mode.Sync(unavailable,chat,true);
+            Check(mode.Selected && mode.Disclosure(unavailable,"task").Text.Contains("unavailable"));
+            foreach (bool agent in new[] { true,false }) {
+                try {
+                    await hub.SendTurn(unavailable,agent?"Unsent":prefix,"mac",agent:agent);
+                    throw new Exception("Unavailable Agent task submitted.");
+                } catch (UserError) { }
+            }
+            mode.Sync(unavailable,chat,false);
+            Check(!mode.Selected);
+        }
+        Check(mock.Bodies.Count==4);
+        Console.WriteLine("Windows Agent modes · owner scope, defaults, drafts, steering, prefix, revocation and full-length payloads passed.");
+    }
+
     public static async Task Run() {
         var now = DateTimeOffset.UtcNow;
         Check(LiveStep.Elapsed(null,now)=="" && LiveStep.Elapsed(now,now)=="Under 1 min" &&
@@ -82,6 +162,7 @@ static class ProgressChecks {
         Device Device(string id) => new(id,id,"windows",true,["note"],"owner","Ada",false);
         Snapshot state = new("pc",[Device("mac"),Device("pc")],[],false,[],true,null,
             new("owner","Ada","owner"),null,null,null,ChatSessions:[turn],Agent:new(true,"Fixture"));
+        await CheckModes(state,turn);
         var seen = Channel.CreateUnbounded<bool>();
         Task<bool> Update() => seen.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3));
         var stream = new RunStream(ended=>seen.Writer.TryWrite(ended));

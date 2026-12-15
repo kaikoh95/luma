@@ -52,7 +52,7 @@ final class Hub {
         byte[] encrypted = cipher.doFinal(session.toString().getBytes(StandardCharsets.UTF_8));
         byte[] record = Arrays.copyOf(cipher.getIV(), 12 + encrypted.length);
         System.arraycopy(encrypted, 0, record, 12, encrypted.length);
-        if (!storage(context).edit().remove("chatId").remove("chatTarget").remove("autoRunId").remove("attempts")
+        if (!storage(context).edit().remove("chatId").remove("chatTarget").remove("chatModes").remove("autoRunId").remove("attempts")
                 .putString("session", Base64.encodeToString(record, Base64.NO_WRAP)).commit())
             throw new Error(0, "Could not store this connection. Unpair the phone on your coordinator and retry.");
         return hub;
@@ -115,6 +115,18 @@ final class Hub {
         return id;
     }
 
+    static boolean hasChat(Context context) {
+        return ChatSession.valid(storage(context).getString("chatId", null));
+    }
+
+    static ChatSession.Modes chatModes(Context context) {
+        return new ChatSession.Modes(storage(context).getString("chatModes", ""));
+    }
+
+    static void saveModes(Context context, String modes) {
+        storage(context).edit().putString("chatModes", modes).apply();
+    }
+
     static void selectChat(Context context, String chat, String target) {
         if (ChatSession.valid(chat)) storage(context).edit().putString("chatId", chat).putString("chatTarget", target).apply();
     }
@@ -150,8 +162,8 @@ final class Hub {
         return state;
     }
 
-    JSONObject ask(String text, String target, String chatId, String turn, String previous) throws Exception {
-        return post("/v1/ask", new JSONObject(ChatSession.ask(text, target, chatId, turn, previous)));
+    JSONObject ask(String text, String target, String chatId, String turn, String previous, boolean agent) throws Exception {
+        return post("/v1/ask", new JSONObject(ChatSession.ask(text, target, chatId, turn, previous, agent)));
     }
 
     JSONObject task(String chat, String turn, boolean stop) throws Exception {

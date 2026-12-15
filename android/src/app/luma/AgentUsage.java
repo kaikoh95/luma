@@ -43,6 +43,10 @@ final class AgentUsage {
     }
 
     static AgentUsage from(Function<String, Object> usage, String phase, long rounds, boolean auto, int limit) {
+        return from(usage, phase, rounds, auto, limit, false);
+    }
+
+    static AgentUsage from(Function<String, Object> usage, String phase, long rounds, boolean auto, int limit, boolean modelLed) {
         long calls = number(usage.apply("calls"), -1);
         if (calls < 0) return null; // No run counters on older coordinators.
         boolean live = ChatSession.active(phase);
@@ -82,8 +86,12 @@ final class AgentUsage {
                 .append("\nCached input tokens · ").append(count(cached))
                 .append("\nCache write tokens · ").append(count(writes))
                 .append("\n").append(priced && unpriced > 0 ? "Subtotal" : "API cost").append(" · USD ").append(price);
-        if (rounds > 0) details.append("\n\n").append(units(rounds, "planning round")).append(" · ")
-                .append(auto ? "Auto" : "Up to " + units(limit >= 2 && limit <= 20 ? limit : 8, "step"));
+        if (rounds > 0) {
+            details.append("\n\n").append(units(rounds, "planning round"));
+            if (modelLed) details.append(" · Model-led");
+            else if (auto) details.append(" · Auto");
+            else if (limit >= 2 && limit <= 20) details.append(" · Up to ").append(units(limit, "step"));
+        }
         ArrayList<String> sources = new ArrayList<>();
         if (reported > 0) sources.add(count(reported) + " reported");
         if (estimated > 0) sources.add(count(estimated) + " estimated");

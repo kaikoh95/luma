@@ -74,5 +74,46 @@ await portalFixture(async({page,hub,cloud,settled,history})=>{
   assert.equal(history().revision,revision)
   assert.equal(proposals.length,1)
   assert.equal(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]).includes('Atlas')),false)
+
+  // Use a passage larger than the note limit without transmitting the note,
+  // unrelated text or the entire transcript. Verify both sides of the relay.
+  const privateLine='Boardroom caption not selected.'
+  const part='Mira agreed to send the map on Tuesday.'
+  const incoming=[]
+  const handle=cloud.handle.bind(cloud)
+  cloud.handle=(id,req,signal)=>{
+    if(req.op==='organizer') incoming.push(structuredClone(req.data))
+    return handle(id,req,signal)
+  }
+  await page.click('#new-note')
+  await page.fill('.ne-draft','Keep my draft private.')
+  await page.click('.ne-source summary')
+  const original=page.locator('.ne-source textarea').first()
+  await original.fill((privateLine+'\n').repeat(3500)+part+'\n'+privateLine)
+  await original.evaluate((node,part)=>{
+    const begin=node.value.indexOf(part)
+    node.setSelectionRange(begin,begin+part.length)
+    node.dispatchEvent(new Event('select',{bubbles:true}))
+  },part)
+  await button('Review in Writing tools').click()
+  assert.equal(await page.getByLabel('Selected transcript passage').inputValue(),part)
+  assert(await page.getByLabel('Selected transcript passage').evaluate(node=>
+    document.activeElement===node && getComputedStyle(node).outlineStyle==='none'))
+  assert.equal(incoming.some(i=>i.op==='insights'),false)
+  await page.check('.ne-consent input')
+  await button('Generate preview').click()
+  await button('Append to note').waitFor()
+  assert.equal(proposals.length,2)
+  const requests=incoming.filter(i=>i.op==='insights')
+  assert.equal(requests.length,1)
+  assert.equal(requests[0].text,part)
+  assert(proposals[1].text.includes(part))
+  for(const item of [privateLine,'Keep my draft private.'])
+    assert(!JSON.stringify([incoming,proposals[1],hub.data]).includes(item))
+  await button('Cancel').click()
+  await button('Discard and close').click()
+  assert.equal(hub.data.notes.length,1)
+  assert.equal(history().revision,revision)
+  assert(!await page.evaluate(phrase=>JSON.stringify([localStorage,sessionStorage]).includes(phrase),privateLine))
 })
 console.log('Passed encrypted Notes workflow with an AI preview, manual copy, pinning, tasks and mobile editing.')

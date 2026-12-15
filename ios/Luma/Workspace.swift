@@ -17,6 +17,7 @@ final class Workspace {
     private(set) var online = false
     private(set) var reply = ""
     private(set) var chatID = UUID()
+    private(set) var mode = ChatMode()
     private var displayed: ChatSession?
     private var unconfirmedDraft: (turn: UUID, text: String)?
     var chats: [ChatSession] { snapshot?.chatSessions ?? [] }
@@ -80,6 +81,7 @@ final class Workspace {
         pauseReporting()
         if saved.id != connection?.id {
             resources = ResourceSampler()
+            mode = ChatMode()
             if let choice = local.chat, choice.sender == saved.id { chatID = choice.id }
         }
         revision += 1
@@ -144,6 +146,7 @@ final class Workspace {
         reply = ""
         displayed = nil
         chatID = UUID()
+        mode = ChatMode()
         unconfirmedDraft = nil
         target = "mac"
         do {
@@ -174,12 +177,18 @@ final class Workspace {
                 target = state.target(orSelf: restored.target)
             }
         }
+        if snapshot == nil {
+            mode.enter(chatID, in: state, fresh: local.chat?.sender != state.me, carryingDraft: !draft.isEmpty)
+        }
         online = true
         snapshot = state
         // A backgrounded request can reach the coordinator even when the
         // initial acknowledgment never reaches this phone.
         if let pending = unconfirmedDraft, chat?.turnId == pending.turn {
-            if pending.text == draft { draft = "" }
+            if pending.text == draft {
+                mode.choose(chat?.agent != nil, for: chatID)
+                draft = ""
+            }
             unconfirmedDraft = nil
         }
         if state.chatSessions != nil, chat?.replyIdentity != displayed {
@@ -394,9 +403,16 @@ final class Workspace {
         catch { issue = "Couldn’t save the selected chat. You can still return to it from Chats." }
     }
 
-    private func selectChat(_ id: UUID) {
+    func selectAgent(_ enabled: Bool) {
+        guard !working, chat?.active != true, !AgentService.requested(draft),
+              !enabled || snapshot?.ownerAgent != nil else { return }
+        mode.choose(enabled, for: chatID)
+    }
+
+    private func selectChat(_ id: UUID, fresh: Bool = false) {
         revision += 1
         chatID = id
+        if let snapshot { mode.enter(id, in: snapshot, fresh: fresh, carryingDraft: !draft.isEmpty) }
         unconfirmedDraft = nil
         displayed = nil
         reply = ""
@@ -405,7 +421,7 @@ final class Workspace {
 
     func newChat() {
         guard !working else { return }
-        selectChat(UUID())
+        selectChat(UUID(), fresh: true)
         focusTrigger += 1
     }
 
@@ -532,25 +548,18 @@ final class Workspace {
     }
 
     func steer(_ turn: ChatSession, text: String) async -> Bool {
-        guard turn.chatId == chatID, turn.turnId == chat?.turnId, chat?.active == true else { return false }
+        guard turn.chatId == chatID, turn.turnId == chat?.turnId, chat?.active == true,
+              turn.target == chat?.target, (turn.agent != nil) == (chat?.agent != nil) else { return false }
         return await submit(text, to: turn.target, replacing: turn)
     }
 
     private func submit(_ input: String, to destination: String, replacing prior: ChatSession? = nil) async -> Bool {
-        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard online, !working, !text.isEmpty, let hub,
-              snapshot?.devices.contains(where: { $0.id == destination }) == true else { return false }
-        if AgentService.requested(text) {
-            guard snapshot?.agent?.enabled == true else {
-                issue = "Agent is unavailable for this account. Check settings on the coordinator."
-                return false
-            }
-            guard !text.dropFirst(6).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                issue = "Add a task after the Agent prefix."
-                return false
-            }
-        }
-        let turnID = snapshot?.chatSessions == nil ? nil : UUID()
+        guard online, !working, let hub, let state = snapshot, state.me == connection?.id,
+              state.devices.contains(where: { $0.id == destination }) else { return false }
+        let request: (text: String, agent: Bool)
+        do { request = try mode.request(input, in: state, replacing: prior) }
+        catch { issue = error.localizedDescription; return false }
+        let turnID = state.chatSessions == nil ? nil : UUID()
         guard prior == nil || turnID != nil else { return false }
         revision += 1
         let start = revision
@@ -561,9 +570,10 @@ final class Workspace {
             if prior == nil { unconfirmedDraft = (turnID, input) }
         }
         do {
-            let response = try await hub.ask(text, target: destination, chatID: chatID,
-                                             turnID: turnID, previousTurnID: prior?.turnId)
+            let response = try await hub.ask(request.text, target: destination, chatID: chatID,
+                                             turnID: turnID, previousTurnID: prior?.turnId, agent: request.agent)
             guard revision == start else { return false }
+            if draft.isEmpty || (prior == nil && draft == input) { mode.choose(request.agent, for: chatID) }
             display(response.session, result: response)
             if prior == nil {
                 unconfirmedDraft = nil

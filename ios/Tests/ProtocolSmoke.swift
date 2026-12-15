@@ -2,6 +2,68 @@ import Foundation
 
 @main
 struct ProtocolSmoke {
+    static func checkChatMode() throws {
+        func snapshot(_ preference: String = "", role: String = "owner", enabled: Bool = true) throws -> Snapshot {
+            let json = """
+            {"self":"phone","devices":[],"jobs":[],"chatSessions":[],
+             "account":{"id":"\(role)","role":"\(role)","name":"Fixture"},
+             "agent":{"enabled":\(enabled),"name":"Codex agent","external":true\(preference)}}
+            """
+            return try JSONDecoder().decode(Snapshot.self, from: Data(json.utf8))
+        }
+        let active = #","startInAgent":true"#
+        let legacy = try snapshot(), disabled = try snapshot(active, enabled: false)
+        let guest = try snapshot(active, role: "member"), optedOut = try snapshot(#","startInAgent":false"#)
+        var state = try snapshot(active)
+        precondition(state.ownerAgent?.provider == "Codex agent" && state.ownerAgent?.external == true)
+        let id = UUID(), other = UUID()
+        let json = """
+        {"chatId":"\(id)","turnId":"\(UUID())","state":"running","target":"phone",
+         "updatedAt":"2026-01-01T00:00:00Z","detail":"","agent":{"modelLed":true,"rounds":37}}
+        """
+        let running = try JSONDecoder().decode(ChatSession.self, from: Data(json.utf8))
+        precondition(running.agent?.roundLabel == "37 planning rounds")
+        var regular = running
+        regular.agent = nil
+        var mode = ChatMode()
+        for old in [legacy, guest, disabled, optedOut] {
+            mode.enter(id, in: old, fresh: true, carryingDraft: false)
+            precondition(!mode.selected)
+        }
+        mode.enter(id, in: state, fresh: false, carryingDraft: false)
+        precondition(!mode.selected)
+        mode.enter(id, in: state, fresh: true, carryingDraft: true)
+        precondition(!mode.selected)
+        mode.enter(id, in: state, fresh: true, carryingDraft: false)
+        let plain = try mode.request("  Calculate six plus seven  ", in: state)
+        precondition(plain.agent && plain.text == "Calculate six plus seven")
+        precondition((try? mode.request("No silent fallback", in: disabled)) == nil)
+        precondition((try? mode.request("No grant", in: guest)) == nil)
+        precondition(!mode.usesAgent("Steer", replacing: regular))
+        precondition(mode.usesAgent("Agent: New plan", replacing: regular))
+        let limit = String(repeating: "🌱", count: 1000)
+        precondition((try? mode.request(limit, in: state))?.text == limit)
+        precondition((try? mode.request(limit + "x", in: state)) == nil)
+        state.chatSessions = [regular]
+        mode.enter(id, in: state, fresh: false, carryingDraft: false)
+        precondition(!mode.selected)
+        state.chatSessions = [running]
+        mode.enter(id, in: state, fresh: false, carryingDraft: false)
+        precondition(mode.selected)
+        mode.choose(false, for: id)
+        mode.enter(other, in: state, fresh: true, carryingDraft: false)
+        precondition(mode.selected)
+        mode.enter(id, in: state, fresh: false, carryingDraft: false)
+        precondition(!mode.selected)
+        let chat = try mode.request("Question", in: state)
+        let typed = try mode.request("  AGENT:  Make notes ", in: legacy)
+        let steer = try mode.request("Replace", in: state, replacing: running)
+        precondition(!chat.agent && typed.agent && typed.text == "Make notes")
+        precondition(steer.agent && steer.text == "Replace" && !mode.selected)
+        precondition((try? mode.request("Agent: ", in: state)) == nil)
+        precondition((try? mode.request("Agent: No grant", in: guest)) == nil)
+    }
+
     static func checkRunUsage() throws {
         // Same chat and turn across snapshots. Counter changes never require a
         // status read, but another turn or a terminal transition still does.
@@ -32,7 +94,7 @@ struct ProtocolSmoke {
         precondition(long.agent?.workLabel(active: false) == "83 tool steps attempted · 1 h 2 min elapsed")
         precondition(long.agent?.usage?.modelTime == "308 ms")
         let attempted = try read(#"{"stepCount":1,"rounds":2,"maxSteps":7,"elapsedMs":63400}"#)
-        precondition(attempted.agent?.roundLabel == "2 of 7 planning rounds")
+        precondition(attempted.agent?.roundLabel == "2 planning rounds")
         precondition(attempted.agent?.workLabel(active: true) == "1 tool step attempted")
         precondition(attempted.agent?.workLabel(active: false) == "1 tool step attempted · 1 min 3 s elapsed")
         let zero = try read(#"{"stepCount":0,"elapsedMs":0}"#)
@@ -54,7 +116,7 @@ struct ProtocolSmoke {
         let newer = try read(#"{"autoSteps":true,"rounds":3,"usage":{"calls":3,"measured":1,"external":2,"failed":1,"input":20,"output":3,"cached":8,"cacheWrite":2,"missingUsage":1,"unpriced":1,"cost":0.00123456,"ms":63400}}"#)
         guard let run = newer.agent, let partial = run.usage else { throw LumaError("Missing live usage") }
         precondition(initial != newer && initial.replyIdentity == newer.replyIdentity)
-        precondition(run.roundLabel == "3 planning rounds · Auto")
+        precondition(run.roundLabel == "3 planning rounds")
         precondition(partial.sourceLabel == "1 reported · 1 estimated · 1 missing")
         precondition(partial.tokenLabel == "≈ 23 tokens + unknown")
         precondition(partial[.failed] == 1 && partial[.cached] == 8 && partial[.cacheWrite] == 2)
@@ -63,7 +125,7 @@ struct ProtocolSmoke {
         precondition(partial.exactCostLabel.contains("00123456"))
         let finished = try read(#"{"maxSteps":14,"rounds":1,"usage":{"calls":1,"missingUsage":1,"unpriced":1,"cost":0,"failed":1,"ms":65}}"#, phase: "failed")
         precondition(finished.replyIdentity != newer.replyIdentity)
-        precondition(finished.agent?.roundLabel == "1 planning round · Up to 14 steps")
+        precondition(finished.agent?.roundLabel == "1 planning round")
         precondition(finished.agent?.usage?.summary(for: finished) == "Tokens unknown · Cost unknown · 65 ms model time")
         let next = try read(#"{"usage":{"calls":1,"input":1,"output":0,"measured":1,"cost":0.0000000000002,"ms":1400}}"#, id: UUID())
         precondition(next.replyIdentity != newer.replyIdentity)
@@ -176,6 +238,18 @@ struct ProtocolSmoke {
         precondition(status.result?.reply == stopped.result?.reply)
         let final = try await hub.state()
         precondition(final.metrics?.current(chat)?.requests == 1 && final.jobs.filter { $0.value == "private fixture" }.count == 1)
+
+        // No prefix on either turn. The replacement keeps Agent mode and
+        // neither pending device request is actually run.
+        let typed = try await hub.ask("Note first fixture", target: saved.id, chatID: chat, turnID: UUID(), agent: true)
+        guard let active = typed.session, active.agent != nil, active.planning else { throw LumaError("Missing Agent mode") }
+        let request = try ChatMode().request("Note second fixture", in: final, replacing: active)
+        let reply = try await hub.ask(request.text, target: saved.id, chatID: chat, turnID: UUID(),
+                                      previousTurnID: active.turnId, agent: request.agent)
+        guard let replacement = reply.session, replacement.agent != nil else { throw LumaError("Steer lost Agent mode") }
+        let old = try await hub.session(active)
+        precondition(old.session.state == "stopped")
+        _ = try await hub.session(replacement, stop: true)
     }
 
     static func checkSessions(hub: Hub, saved: Connection) async throws {
@@ -641,6 +715,7 @@ struct ProtocolSmoke {
         precondition(priced.metrics?.total.tokenLabel == "15 tokens · partial")
         precondition(priced.metrics?.sessions.first?.totals.costLabel == "Unknown")
         precondition(priced.metrics?.sessions.first?.totals.tokenLabel == "Tokens unavailable")
+        try checkChatMode()
         try checkRunUsage()
         try checkProgressPackets()
         try await checkSessions(hub: hub, saved: saved)

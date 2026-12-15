@@ -124,12 +124,87 @@ struct LocalRecording: Equatable, Sendable {
 
     static func copyText(_ text: String, selection: NSRange) -> String? {
         let value = text as NSString
-        guard !text.isEmpty, text.utf8.count <= maxText,
+        guard !text.isEmpty, selection.length <= maxText,
               (0...value.length).contains(selection.location),
               (0...(value.length - selection.location)).contains(selection.length) else { return nil }
-        if selection.length == 0 { return text }
+        if selection.length == 0 { return text.utf8.count <= maxText ? text : nil }
         guard value.rangeOfComposedCharacterSequences(for: selection) == selection else { return nil }
-        return value.substring(with: selection)
+        let passage = value.substring(with: selection)
+        return passage.utf8.count <= maxText ? passage : nil
+    }
+}
+
+/// Match the Notes text area without scanning a long transcript on every selection.
+struct TranscriptSize: Equatable {
+    let total: Int, selected: Int
+    var summary: String {
+        selected > 0 ? "\(selected.formatted()) selected of \(total.formatted())" : "\(total.formatted()) characters"
+    }
+    var hint: String {
+        let copied = selected > 0 ? selected : total
+        if copied > 160_000 { return "Select up to 160,000 characters to paste into Notes." }
+        if copied > 4_500 { return "In Notes, review passages of up to 4,500 characters." }
+        return "Paste into Review a transcript in Notes."
+    }
+}
+
+enum TranscriptExport: String, LocalizedError {
+    case empty = "Enter text before saving."
+    case length = "Shorten the transcript to 1 MB or copy a selection."
+    case location = "Choose a local folder on this Mac and a new .txt filename."
+    case exists = "Choose another name. Existing files stay unchanged."
+    case failed = "Couldn’t save the transcript. Try a different local folder."
+
+    var errorDescription: String? { rawValue }
+
+    static func check(_ text: String) throws {
+        guard text.utf8.count <= LocalRecording.maxText else { throw length }
+        guard !text.allSatisfy(\.isWhitespace) else { throw empty }
+    }
+
+    // The panel validates without creating a file. After approval, reopen the
+    // directory and create exclusively so a replacement cannot be overwritten.
+    static func validate(_ url: URL) throws {
+        try inFolder(url) { _, _ in }
+    }
+
+    private static func inFolder(_ url: URL, perform: (Int32, String) throws -> Void) throws {
+        let name = url.lastPathComponent
+        guard LocalRecording.allows(url), url.pathExtension.lowercased() == "txt",
+              !name.hasPrefix("."), !name.contains("/") else { throw location }
+        var parent = url.deletingLastPathComponent()
+        let folder = open(parent.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW_ANY)
+        guard folder >= 0 else { throw location }
+        defer { close(folder) }
+        parent.removeAllCachedResourceValues()
+        var volume = statfs(), entry = stat()
+        guard fstatfs(folder, &volume) == 0, volume.f_flags & UInt32(MNT_LOCAL) != 0,
+              let values = try? parent.resourceValues(forKeys: [.isUbiquitousItemKey]),
+              values.isUbiquitousItem != true else { throw location }
+        guard fstatat(folder, name, &entry, AT_SYMLINK_NOFOLLOW) != 0 else { throw exists }
+        guard errno == ENOENT else { throw location }
+        try perform(folder, name)
+    }
+
+    static func write(_ text: String, to url: URL) throws {
+        try check(text)
+        try inFolder(url) { folder, name in
+            let fd = openat(folder, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+            guard fd >= 0 else { throw errno == EEXIST ? exists : failed }
+            let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+            do {
+                try file.write(contentsOf: Data(text.utf8))
+                try file.close()
+            } catch {
+                // On a partial write, clean up only the newly created file.
+                var opened = stat(), current = stat()
+                if fstat(fd, &opened) == 0, fstatat(folder, name, &current, AT_SYMLINK_NOFOLLOW) == 0,
+                   opened.st_dev == current.st_dev, opened.st_ino == current.st_ino {
+                    unlinkat(folder, name, 0)
+                }
+                throw failed
+            }
+        }
     }
 }
 
@@ -263,8 +338,7 @@ final class RecordingJob: ObservableObject {
         task?.cancel()
         task = nil
         file = nil
-        editor?.report = nil
-        editor?.string = ""
+        editor?.endReview()
         editor = nil
         phase = .closed
     }
@@ -273,8 +347,54 @@ final class RecordingJob: ObservableObject {
 /// Explicit copies stay on this Mac. The transient marker also excludes
 /// them from Luma's optional clipboard history, including Command-C.
 @available(macOS 26, *)
-fileprivate final class TranscriptEditor: NSTextView {
+fileprivate final class TranscriptEditor: NSTextView, NSOpenSavePanelDelegate {
     var report: ((String) -> Void)?
+    private var destination: NSSavePanel?
+
+    var reviewSize: TranscriptSize {
+        TranscriptSize(total: textStorage?.length ?? 0, selected: selectedRanges.count == 1 ? selectedRange().length : 0)
+    }
+
+    func saveText() {
+        guard destination == nil, let window, window.attachedSheet == nil else { return }
+        do { try TranscriptExport.check(string) }
+        catch { report?((error as? TranscriptExport ?? .failed).rawValue); return }
+        report?("")
+        let panel = NSSavePanel()
+        panel.title = "Save Transcript"
+        panel.message = "Save the full edited transcript as UTF-8 text in a new local file. The audio stays separate."
+        panel.allowedContentTypes = [.plainText]
+        panel.allowsOtherFileTypes = false
+        panel.isExtensionHidden = false
+        panel.nameFieldStringValue = "Luma transcript " + Date.now.formatted(.iso8601).replacingOccurrences(of: ":", with: "-") + ".txt"
+        panel.delegate = self
+        destination = panel
+        panel.beginSheetModal(for: window) { [weak self, weak panel, weak window] result in
+            guard let self, let panel, self.destination === panel else { return }
+            self.destination = nil
+            guard result == .OK, let url = panel.url, let window, self.window === window else { return }
+            do {
+                try TranscriptExport.write(self.string, to: url)
+                self.report?("Saved the full transcript as a text file.")
+            } catch {
+                self.report?((error as? TranscriptExport ?? .failed).rawValue)
+            }
+        }
+    }
+
+    func panel(_ sender: Any, validate url: URL) throws {
+        try TranscriptExport.validate(url)
+    }
+
+    func endReview() {
+        let panel = destination
+        destination = nil
+        panel?.delegate = nil
+        panel?.cancel(nil)
+        report = nil
+        undoManager?.removeAllActions(withTarget: self)
+        string = ""
+    }
 
     @discardableResult
     func copyReview() -> Bool {
@@ -290,7 +410,7 @@ fileprivate final class TranscriptEditor: NSTextView {
         board.prepareForNewContents(with: .currentHostOnly)
         let copied = board.writeObjects([item])
         let success = selection.length == 0 ? "Transcript copied." : "Selection copied."
-        report?(copied ? success + " Paste it into your note." : "Couldn’t copy the text. Try again.")
+        report?(copied ? success : "Couldn’t copy the text. Try again.")
         return copied
     }
 
@@ -323,6 +443,8 @@ private struct TranscriptField: NSViewRepresentable {
         editor.isAutomaticDataDetectionEnabled = false
         editor.isAutomaticLinkDetectionEnabled = false
         editor.isContinuousSpellCheckingEnabled = false
+        editor.isAutomaticSpellingCorrectionEnabled = false
+        editor.isAutomaticTextCompletionEnabled = false
         editor.isAutomaticTextReplacementEnabled = false
         editor.font = .systemFont(ofSize: 14)
         editor.textContainerInset = .init(width: 9, height: 10)
@@ -345,6 +467,7 @@ private struct RecordingSheet: View {
     @ObservedObject var job: RecordingJob
     let name: String
     let close: () -> Void
+    @State private var size = TranscriptSize(total: 0, selected: 0)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -373,7 +496,7 @@ private struct RecordingSheet: View {
                 }.frame(maxWidth: .infinity)
                 Spacer()
             case .ready:
-                Text("Choose the language spoken in the recording. Audio stays on this Mac. Luma uses only installed languages and doesn’t save a transcript.")
+                Text("Choose the language spoken in the recording. Audio stays on this Mac. Luma uses installed languages and won’t save the transcript unless you ask.")
                     .fixedSize(horizontal: false, vertical: true)
                 Picker("Language", selection: $job.language) {
                     ForEach(job.languages, id: \.identifier) { option in
@@ -387,12 +510,28 @@ private struct RecordingSheet: View {
             case .finished:
                 if let editor = job.editor {
                     TranscriptField(editor: editor)
+                        .onAppear { size = editor.reviewSize }
+                        .onReceive(NotificationCenter.default.publisher(for: NSTextView.didChangeSelectionNotification, object: editor)) { _ in
+                            size = editor.reviewSize
+                        }
+                        .onReceive(NotificationCenter.default.publisher(for: NSText.didChangeNotification, object: editor)) { _ in
+                            size = editor.reviewSize
+                        }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                         .overlay(RoundedRectangle(cornerRadius: 10).stroke(.separator))
                 }
-                Text("Edit any mistakes. Copy uses your selection or the whole transcript. Closing this window discards the text.")
-                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(size.summary).monospacedDigit().fontWeight(.medium)
+                            .help("Some emoji count as more than one character, just as they do in Notes.")
+                        Spacer()
+                        Text(size.hint).foregroundStyle(.secondary)
+                    }
+                    Text("Save Text writes the entire edited transcript. Copy puts your selection or all text on this Mac’s clipboard. Closing clears this draft. Files and clipboard copies remain.")
+                        .foregroundStyle(.secondary)
+                }
+                .font(.callout).fixedSize(horizontal: false, vertical: true)
             case .failed:
                 Spacer()
                 Label(job.message, systemImage: "exclamationmark.circle")
@@ -410,13 +549,15 @@ private struct RecordingSheet: View {
                     Button("Transcribe") { job.start() }
                         .buttonStyle(.borderedProminent).disabled(!job.confirmed)
                 } else if job.phase == .finished {
-                    Button("Copy") { job.editor?.copyReview() }
+                    Button("Save Text…") { job.editor?.saveText() }
+                        .keyboardShortcut("s", modifiers: .command)
+                    Button(size.selected > 0 ? "Copy Selection" : "Copy") { job.editor?.copyReview() }
                         .buttonStyle(.borderedProminent)
                 }
             }
         }
         .padding(22)
-        .frame(width: 540, height: 352, alignment: .topLeading)
+        .frame(width: 620, height: 460, alignment: .topLeading)
     }
 }
 #endif

@@ -14,7 +14,7 @@ const privateOrigin='http://100.99.99.4:9443'
 const builds={macos:'Luma-macOS-arm64.zip',windows:'Luma-Windows-x64.zip',android:'Luma-Android-debug.apk',ios:'Luma-iOS-source.zip'}
 const ipa='Luma-iOS-unsigned.ipa'
 const linux={'linux-x64':'Luma-Linux-x64.tar.gz','linux-arm64':'Luma-Linux-arm64.tar.gz'}
-const release='https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.19/'
+const release='https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.20/'
 const digest=name=>createHash('sha256').update(name).digest('hex')
 let browser,app
 try {
@@ -201,7 +201,7 @@ try {
   assert.equal(copied,(await phone.locator('#setup-prompt').textContent()).trim())
   assert.match(copied,/Scan this computer/)
   assert.match(copied,/Ollama, LM Studio or llama.cpp/)
-  assert.ok(copied.includes('v0.6.19'))
+  assert.ok(copied.includes('v0.6.20'))
   await phone.evaluate(()=>{navigator.clipboard.writeText=async()=>{throw Error('denied')}})
   await phone.click('#copy-setup')
   assert.ok(await phone.locator('#setup-prompt').isVisible())

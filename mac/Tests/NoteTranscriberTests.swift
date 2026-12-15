@@ -13,6 +13,44 @@ struct NoteTranscriberTests {
         }
     }
 
+    static func rejectsExport(_ issue: TranscriptExport, _ operation: () throws -> Void) {
+        do {
+            try operation()
+            fatalError("Unexpectedly accepted transcript export")
+        } catch {
+            precondition(error as? TranscriptExport == issue && error.localizedDescription == issue.rawValue)
+        }
+    }
+
+    static func checkExport(in directory: URL) throws {
+        let manager = FileManager.default
+        let output = directory.appendingPathComponent("Reviewed.txt")
+        let local = directory.appendingPathComponent("Shortcut")
+        let linked = directory.appendingPathComponent("Existing.txt")
+        try manager.createSymbolicLink(at: local, withDestinationURL: directory)
+        try manager.createSymbolicLink(at: linked, withDestinationURL: output)
+        for url in [local.appendingPathComponent("Other.txt"), directory.appendingPathComponent("Other.rtf"),
+                    directory.appendingPathComponent(".hidden.txt"), URL(string: "file://host/f.txt")!,
+                    URL(string: "file:///Users/Test/Library/CloudStorage/Demo/f.txt")!,
+                    URL(string: "file:///Users/Test/Library/Mobile%20Documents/Demo/f.txt")!] {
+            rejectsExport(.location) { try TranscriptExport.write("text", to: url) }
+        }
+        rejectsExport(.exists) { try TranscriptExport.write("text", to: linked) }
+        rejectsExport(.empty) { try TranscriptExport.write("   \n", to: output) }
+        let full = String(repeating: "🎉", count: LocalRecording.maxText / 4)
+        rejectsExport(.length) { try TranscriptExport.write(full + "!", to: output) }
+        try TranscriptExport.check(full)
+        try TranscriptExport.validate(output)
+        precondition(!manager.fileExists(atPath: output.path))
+        let edited = "  cafe\u{301} · 你好 🎧\r\n" + String(repeating: "meeting ", count: 25_000) + " \n"
+        try TranscriptExport.write(edited, to: output)
+        rejectsExport(.exists) { try TranscriptExport.write("replacement", to: output) }
+        let saved = try Data(contentsOf: output)
+        precondition(saved == Data(edited.utf8))
+        var info = stat()
+        precondition(lstat(output.path, &info) == 0 && info.st_mode & 0o777 == 0o600)
+    }
+
     @MainActor
     static func main() async throws {
         for input in ["https://example.invalid/f.m4a", "smb://share/f.m4a", "file://host/f.m4a",
@@ -55,10 +93,21 @@ struct NoteTranscriberTests {
         precondition(LocalRecording.copyText(text, selection: .init(location: 2, length: 2)) == "🎉")
         precondition(LocalRecording.copyText(text, selection: .init(location: 2, length: 0)) == text)
         precondition(LocalRecording.copyText(text, selection: .init(location: 3, length: 1)) == nil)
+        precondition(LocalRecording.copyText("e\u{301}", selection: .init(location: 0, length: 1)) == nil)
         precondition(LocalRecording.copyText(text, selection: .init(location: 40, length: 0)) == nil)
         precondition(LocalRecording.copyText("", selection: .init()) == nil)
         let huge = String(repeating: "é", count: LocalRecording.maxText / 2 + 1)
         precondition(LocalRecording.copyText(huge, selection: .init()) == nil)
+        precondition(LocalRecording.copyText(huge, selection: .init(location: 0, length: 2)) == "éé")
+        precondition(LocalRecording.copyText(huge, selection: .init(location: 0, length: (huge as NSString).length)) == nil)
+        precondition(LocalRecording.copyText(text, selection: .init(location: NSNotFound, length: 1)) == nil)
+        let units = (String(repeating: "🎧", count: 80_000) as NSString).length
+        precondition(TranscriptSize(total: units, selected: 0).hint.contains("4,500"))
+        precondition(TranscriptSize(total: units + 1, selected: 0).hint.contains("160,000"))
+        precondition(TranscriptSize(total: units + 2, selected: units + 1).hint.contains("160,000"))
+        precondition(TranscriptSize(total: units + 1, selected: 4_500).hint.contains("Paste"))
+        precondition(TranscriptSize(total: units + 1, selected: 4_501).hint.contains("4,500"))
+        try checkExport(in: directory)
 
         #if compiler(>=6.2)
         if #available(macOS 26, *) {
@@ -93,6 +142,6 @@ struct NoteTranscriberTests {
             precondition(job.phase == .closed)
         }
         #endif
-        print("PASS On-device transcription · local file policy, limits, selection, permission and cancellation")
+        print("PASS On-device transcription · local files, UTF-8 export, selection, limits, consent and cancellation")
     }
 }

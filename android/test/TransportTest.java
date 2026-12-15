@@ -152,6 +152,55 @@ public final class TransportTest {
         return out.toString();
     }
 
+    private static void chatModes() {
+        String chat = ChatSession.restore(null), other = ChatSession.restore(null);
+        String first = ChatSession.restore(null), next = ChatSession.restore(null);
+        ChatSession.Modes modes = new ChatSession.Modes("");
+        modes.open(chat, true, false, false, false); // Legacy default.
+        check(!modes.agent("") && !modes.agent("Discuss Agent: options"));
+        check(modes.agent(" aGENT: request") && modes.agent("\uFEFF\u00a0Agent:\nrequest"));
+        check(ChatSession.emptyTask("Agent: ") && !ChatSession.emptyTask("Agent: request"));
+        check(!modes.agent("request")); // Deleting a prefix recovers the selected mode.
+        modes.open(other, true, true, false, true);
+        check(!modes.agent("keep my draft"));
+        modes.open(other, true, false, false, true);
+        check(modes.agent("plain task"));
+        java.util.Map<String,Object> ask = ChatSession.ask("plain task", "mac", other, first, null, modes.agent("plain task"));
+        check(ask.get("text").equals("plain task") && Boolean.TRUE.equals(ask.get("agent")) && !ask.containsKey("context"));
+        java.util.Map<String,Object> steer = ChatSession.ask("change it", "mac", other, next, first, modes.agent("change it"));
+        check(Boolean.TRUE.equals(steer.get("agent")) && Boolean.TRUE.equals(steer.get("steer")));
+        check(first.equals(steer.get("previousTurnId")) && !steer.containsKey("context"));
+        modes.open(chat, false, false, false, true);
+        check(!modes.agent("existing regular chat"));
+        modes.open(other, false, false, true, false);
+        check(modes.agent("existing Agent chat"));
+        String saved = modes.choose(other, false);
+        check(!ChatSession.ask("change in Chat", "mac", other, next, first, modes.agent("change in Chat")).containsKey("agent"));
+        modes.choose(chat, true);
+        modes.open(other, false, true, true, false);
+        check(modes.agent("moving draft keeps mode"));
+        modes.open(other, false, false, true, true);
+        check(!modes.agent("explicit chat wins over previous Agent"));
+        modes = new ChatSession.Modes(saved);
+        modes.open(other, false, false, true, true);
+        check(!modes.agent("restart"));
+        modes.restoreDraft(true);
+        modes.open(other, false, true, false, false);
+        check(modes.agent("moved draft after restart"));
+        modes.open(other, false, false, true, false);
+        check(!modes.agent("underlying Chat choice remains"));
+        String longTask = "界".repeat(1800);
+        String wire = packet(ChatSession.ask(longTask, "mac", other, next, first, true));
+        check(wire.contains(longTask) && wire.getBytes(java.nio.charset.StandardCharsets.UTF_8).length < 16 * 1024);
+        check(!ChatSession.ask("hello", "mac", chat, null, null).containsKey("agent"));
+        try { ChatSession.ask("task", "mac", chat, null, null, true); throw new AssertionError(); }
+        catch (IllegalArgumentException expected) { }
+        check(ChatSession.agentLabel("Claude Code", true).contains("Claude Code · External AI"));
+        check(ChatSession.agentLabel("Apple Intelligence", false).contains("On coordinator"));
+        check(!ChatSession.agentLabel("https://private.invalid", true).contains("private"));
+        System.out.println("PASS  Chat and Agent defaults, drafts, prefix, steering, provider notices and per-chat restoration.");
+    }
+
     private static void sessions(PinnedHttps client, String token, String target) throws Exception {
         String chat = ChatSession.restore(null), first = ChatSession.restore(null), next = ChatSession.restore(null);
         check(ChatSession.active("waiting") && ChatSession.active("queued") && ChatSession.active("running"));
@@ -209,12 +258,6 @@ public final class TransportTest {
         String next = ChatSession.restore(null);
         check(!next.equals(chat) && !ChatSession.restore("invalid").equals("invalid"));
         check(java.util.UUID.fromString(next).version() == 4);
-        check("Agent: ".equals(ChatSession.agentDraft("")));
-        check("Agent: unfinished".equals(ChatSession.agentDraft("unfinished")));
-        check(" aGENT: request".equals(ChatSession.agentDraft(" aGENT: request")));
-        check(ChatSession.agentLabel("Claude Code", true).contains("Claude Code · External AI"));
-        check(ChatSession.agentLabel("Apple Intelligence", false).contains("On coordinator"));
-        check(!ChatSession.agentLabel("https://private.invalid", true).contains("private"));
         check("Unknown".equals(ChatSession.cost(0, 1, 1)));
         check("Est. $0.02 + unknown".equals(ChatSession.cost(0.02, 1, 2)));
         check("$0.00".equals(ChatSession.cost(0, 0, 0)));
@@ -344,6 +387,8 @@ public final class TransportTest {
     }
 
     public static void main(String[] args) throws Exception {
+        chatModes();
+        if (args.length == 1 && args[0].equals("--modes-only")) return;
         resources();
         BufferedReader invites = new BufferedReader(new InputStreamReader(System.in));
         String link = invites.readLine();

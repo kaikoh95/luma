@@ -333,6 +333,11 @@ export class ChatSessions {
     if(op==='stop') this.stop(row)
     const status=this.status(row)
     if(op==='status' && row.scheduleId) status.scheduledPrompt=row.text
+    // Return the original task only for an exact review of this sender's
+    // latest resumable turn. It never belongs in state polls or event feeds.
+    if(op==='status' && turnId===row.turnId && status.session.agent?.resume && row===this.rows.find(matches) &&
+      typeof row.agent.goal==='string' && row.agent.goal.length<=2000)
+      status.session.agent.goal=row.agent.goal
     return status
   }
   hasCapacity(self){
@@ -366,7 +371,7 @@ export class ChatSessions {
     if(agent){
       requireThat(this.hub.agent && (!prefix || prefix[0].length<text.trim().length),400,'Describe your task after Agent.')
       const allowed=this.hub.agent.authorize(self)
-      if(resumeTurnId && input.agentRevision!==undefined) requireThat(allowed.revision && input.agentRevision===allowed.revision,
+      if(resumeTurnId && input.agentRevision!==undefined) requireThat(allowed.runRevision && input.agentRevision===allowed.runRevision,
         409,'Agent settings changed. Review the current provider and permissions before continuing.')
     }
     const thread=prev.filter(r=>r.chatId===chatId)

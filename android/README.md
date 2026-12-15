@@ -43,7 +43,9 @@ An unpaired phone shows the connection screen for Goals, Schedules, Clipboard an
 
 ## Chat tasks
 
-When the coordinator enables Agent for your account, tap the **Agent** card above the composer to prefix your draft with `Agent: `. Check the provider and destination, describe a task and tap **Send**. For example, try `Agent: Calculate 18% of 120` with the calculator enabled. The card shows recent steps. External providers can receive task data and charge for usage. Type the prefix again when steering if the new request also needs Agent.
+When Agent is enabled for the owner, choose **Chat** or **Agent** above the message field. Check the provider and destination before sending. External providers can receive task data and charge for usage. In **Agent**, try “Calculate 18% of 120”. You can still type `Agent:` at the start of a request. Remove that prefix to return to your selected mode before sending.
+
+The coordinator’s **Start new chats in Agent mode** preference applies to new, empty chats. Older coordinators default to Chat. The phone remembers recent mode choices for this pairing. Moving a draft preserves its mode. **Steer** shows the mode and provider before you confirm. To steer with another mode, switch before tapping **Steer**.
 
 On a coordinator with chat sessions, a request can keep running when you leave the app. Keep the coordinator awake. Android checks for updates while open and retrieves the latest reply for the selected chat when you return. It never resends a request to recover the response. Actions that need this phone still need the app open.
 

@@ -1,5 +1,13 @@
 # Build verification · 15 December 2026
 
+## Version 0.6.20
+
+Android, iPhone and Windows mode tests covered explicit Chat choice, fresh Agent defaults, legacy coordinators and steering. Paired client tests used synthetic accounts and model responses. The iPhone checks used the physical device SDK. Windows checks ran through the cross-build and protocol fixtures. Native app behavior on those devices still needs a hands-on check.
+
+Synthetic transcripts up to 160,000 characters reassembled exactly. The tests covered Unicode boundaries, CRLF, timestamps, manual excerpts, changes during a pending preview and explicit discard. With a 3,500-line transcript in a narrow owner workspace, only the selected sentence reached the coordinator and mock model. The separate note and unselected text stayed out of the request.
+
+The 3,500-line Chromium insertion took about 12 seconds in one baseline check, and 54 ms in one optimized portal sample on this Mac. This measures insertion, excluding model time. Playback, transcript content and provider responses were synthetic. The Mac text export policy was tested on temporary files. No private recording, live microphone or native save dialog was used.
+
 ## Version 0.6.19
 
 Model-led Agent tests used a saved two-step limit, a partial tool list and 56 consecutive decisions. Every decision saw the full built-in catalog. A 40-action sequence delivered all 40 verified results exactly once. A separate run failed on action 75, preserved the error in both the immediate reply and history and sent no later actions. Tests also covered cancellation, restart recovery, stale settings, denied member access, shared-device revocation, external provider consent, connector selection and schedule migration. All machine actions in these cases used fixtures.

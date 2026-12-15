@@ -1,0 +1,92 @@
+.note-source{
+  --ns-text:var(--ne-text,var(--ink,#222724));--ns-muted:var(--ne-copy,#53635e);
+  --ns-accent:var(--ne-accent,#0a695d);--ns-tint:var(--ne-tint,#e9f6f1);
+  --ns-soft:var(--ne-soft,#f6f8f6);--ns-line:var(--ne-line,#d8e2dd);
+  --ns-paper:var(--ne-surface,#fff);--ns-alert:var(--ne-alert,#ffefe9);--ns-error:var(--ne-error,#9b3928);
+  min-width:0;margin-top:10px;padding:0 14px;border:1px solid var(--ns-line);border-radius:16px;
+  color:var(--ns-text);font-size:14px;line-height:1.5;overflow-wrap:anywhere;text-align:start;container:source / inline-size
+}
+.note-source [hidden]{display:none!important}
+.note-source summary{
+  display:flex;align-items:center;gap:9px;padding:13px 0;list-style:none;cursor:pointer;
+  border-radius:8px;font-weight:560;line-height:1.5
+}
+.note-source summary::-webkit-details-marker{display:none}
+.note-source summary::after{
+  content:"";width:7px;height:7px;flex:none;border:solid currentColor;border-width:0 1.5px 1.5px 0;
+  transform:translate(-2px,-2px) rotate(45deg)
+}
+.note-source[open] summary::after{transform:translate(-2px,2px) rotate(225deg)}
+.note-source svg{
+  width:19px;height:19px;flex:none;color:var(--ns-accent);fill:none;stroke:currentColor;
+  stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round
+}
+.note-source .ns-local{margin-inline-start:auto;font-size:12px;color:var(--ns-muted);font-weight:460;flex:none}
+.note-source .ns-main{padding:12px 0 14px;border-top:1px solid var(--ns-line)}
+.note-source p,.note-source .ns-count,.note-source .ns-range{
+  font-size:12.5px;line-height:1.5;margin:0;color:var(--ns-muted);font-variant-numeric:tabular-nums
+}
+.note-source textarea[aria-label]{
+  display:block;min-width:0;width:100%;min-height:104px;max-height:60dvh;resize:vertical;margin:10px 0 0;
+  font:inherit;font-size:16px;line-height:1.5;letter-spacing:-.01em;caret-color:var(--ns-accent);
+  background:var(--ns-paper);color:var(--ns-text);border:1px solid var(--ns-line);border-radius:13px;
+  padding:11px 13px;scroll-margin-block:15px
+}
+.note-source textarea::placeholder{color:var(--ns-muted);opacity:1}
+.note-source :is(summary,textarea,pre,button,select):focus-visible{
+  outline:2px solid var(--ns-accent);outline-offset:2px
+}
+.note-source :is(.ns-line,.ns-nav,.ns-actions){display:flex;align-items:center;gap:8px;min-width:0}
+.note-source .ns-line{justify-content:space-between;margin:2px 0 3px;flex-wrap:wrap}
+.note-source .ns-count{margin-inline-end:auto}
+.note-source button.ns-undo{font-size:12.5px;min-height:32px;padding:5px 8px;color:var(--ns-accent)}
+.note-source :is(button,select){
+  background:var(--ns-paper);color:var(--ns-text);border:1px solid var(--ns-line);border-radius:12px;
+  display:inline-flex;align-items:center;justify-content:center;line-height:1.35;min-height:39px;
+  cursor:pointer;font-weight:550;font-size:13px;padding:8px 12px
+}
+.note-source :is(button:disabled,[aria-disabled=true]){opacity:.55;cursor:default}
+.note-source button:hover:enabled:not([aria-disabled=true]){border-color:currentColor}
+.note-source button.ns-clear{
+  border-color:transparent;background:transparent;color:var(--ns-muted);font-weight:475;font-size:12.5px;
+  padding:5px 7px;min-height:32px;margin-inline-end:-7px
+}
+.note-source .ns-choice{margin-top:11px}
+.note-source .ns-nav{justify-content:space-between}
+.note-source .ns-nav button{padding:5px;width:40px;flex:none}
+.note-source select{display:block;min-width:0;flex:1;appearance:auto;text-align:center}
+.note-source .ns-range{margin:11px 0 6px;color:var(--ns-accent);font-weight:525}
+.note-source pre{
+  overflow:auto;max-height:9em;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;
+  line-height:1.55;background:var(--ns-soft);color:var(--ns-text);border-radius:12px;padding:10px 13px;
+  margin:0;tab-size:4;scrollbar-width:thin
+}
+.note-source .ns-actions{flex-wrap:wrap;margin-top:12px}
+.note-source .ns-actions .ns-add{color:var(--ns-accent);background:var(--ns-tint);border-color:transparent}
+.note-source .ns-consent{margin-top:9px}
+.note-source [role=status]:not(:empty){font-size:13px;margin:0 0 13px;color:var(--ns-accent)}
+.note-source [role=status].ns-error,.note-source .ns-delete{
+  color:var(--ns-error);background:var(--ns-alert);border-color:transparent;padding:9px 11px;border-radius:11px
+}
+.note-source .ns-confirm{padding:12px 0 14px;border-top:1px solid var(--ns-line)}
+.note-source .ns-confirm strong{font-size:14px;font-weight:590}
+.note-source .ns-confirm p{margin-top:5px}
+.note-source .ns-confirm .ns-actions{justify-content:flex-end}
+.note-source .ns-main[inert]{display:none}
+@container source (max-width:410px){
+  .note-source .ns-actions button{flex:1 1 auto;min-height:44px}
+  .note-source .ns-nav button{height:44px}
+  .note-source .ns-nav select{font-size:14px;min-height:44px;padding-inline:5px}
+  .note-source .ns-nav{gap:5px}
+  .note-source .ns-line{gap:5px;flex-wrap:wrap}
+  .note-source .ns-count{font-size:12px}
+  .note-source .ns-line:has(.ns-undo:not([hidden])) .ns-count{flex-basis:100%}
+  .note-source .ns-clear{min-height:40px}
+}
+@container source (max-width:285px){
+  .note-source .ns-local{display:none}
+  .note-source summary::after{margin-inline-start:auto}
+  .note-source .ns-nav button{width:34px}
+  .note-source .ns-nav select{font-size:13px}
+  .note-source .ns-actions button{width:100%}
+}

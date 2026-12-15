@@ -278,9 +278,10 @@ var agentJson = """
     """;
 Snapshot AgentSnapshot() => JsonSerializer.Deserialize<Snapshot>(agentJson,JsonSerializerOptions.Web)!;
 var agentState = AgentSnapshot();
-Check(agentState.Agent is { Enabled:true,External:true } && agentState.Agent.Label.Contains("Claude Code · External AI"),"Missing Agent provider.");
+Check(agentState.Agent is { Enabled:true,External:true,StartInAgent:false } && agentState.Agent.Label.Contains("Claude Code") &&
+    agentState.Agent.Label.Contains("External AI"),"Missing Agent provider or unexpected legacy default.");
 Check(!AgentService.DisplayName("https://private.invalid").Contains("private"),"Agent name echoed an endpoint.");
-Check(AgentService.Prepare("DRAFT")=="Agent: DRAFT" && AgentService.Prepare(" aGent: test")==" aGent: test","Agent prefix changed a draft.");
+Check(!AgentService.Requested("DRAFT") && AgentService.Requested(" aGent: test"),"Agent prefix detection failed.");
 Check(agentState.ChatSessions![0].Agent!.Recent.Single().Line.Contains("42"),"Missing Agent progress.");
 Check(agentState.ChatSessions[0]==AgentSnapshot().ChatSessions![0],"Unchanged progress should not trigger a second status request.");
 Check(agentState.ChatSessions[0].Agent!.Usage == null,"Legacy run invented usage.");

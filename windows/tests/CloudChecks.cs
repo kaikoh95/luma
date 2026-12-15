@@ -75,9 +75,9 @@ static class CloudChecks {
         await hub.State();
         Verify(mock.Requests==5 && JsonSerializer.Deserialize<Session>(stored)!.AutoRunAccount==null);
         Verify((await hub.SendTurn(state,"Note crème brûlée","mac")).Reply=="Fixture response");
-        var sessions=state with { ChatSessions=[] };
+        var sessions=state with { ChatSessions=[],Agent=new(true,"Fixture",StartInAgent:true) };
         mock.Mode="turn";
-        var started=await hub.SendTurn(sessions,"Write a fixture","mac");
+        var started=await hub.SendTurn(sessions,"Write a fixture","mac",agent:true);
         Verify(started.Background && started.Session?.Working==true);
         var turn=started.Session!;
         Verify((await hub.CheckTurn(turn)).Session.TurnId == turn.TurnId);
@@ -93,7 +93,7 @@ static class CloudChecks {
             catch (OperationCanceledException) { }
         }
         mock.Mode="turn";
-        var revised=await hub.SendTurn(sessions with { ChatSessions=[turn] },"Revise a fixture","mac",turn);
+        var revised=await hub.SendTurn(sessions with { ChatSessions=[turn] },"Revise a fixture","mac",turn,agent:true);
         Verify(revised.Session?.TurnId!=turn.TurnId && revised.Session?.Working==true);
         mock.Mode="mismatched";
         try { await hub.CheckTurn(revised.Session!); throw new Exception("Unrelated status result accepted."); }

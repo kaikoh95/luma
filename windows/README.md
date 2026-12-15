@@ -89,9 +89,9 @@ The PC’s local notes are visible to anyone using Luma in that Windows profile.
 
 ## Agent tasks
 
-If the coordinator enables Agent for your account, the composer shows the selected provider beside **Agent: +**. Select it to prefix the current draft with `Agent: `. For example, try `Agent: Calculate 18% of 120` with the calculator enabled. Review the destination and provider before sending. An external provider can receive task data and charge for usage.
+When Agent is enabled for the coordinator owner, choose **Chat** or **Agent** in the composer. Changing modes leaves your draft intact. Empty new chats follow the coordinator’s starting preference. Older coordinators without this preference start in Chat. Type `Agent: Calculate 18% of 120` in Chat for a single Agent request.
 
-The progress card shows the latest three steps. **Stop** and **Steer** work the same as in other chats. Include the prefix in a revision to run another Agent task. The coordinator controls which tools are available.
+Review the destination and provider before sending. An external provider can receive task data and charge for usage. Agent can use available built-in tools on authorized devices. The progress card shows the latest three steps. **Steer** uses the selected mode and shows the provider for your revision. If Agent becomes unavailable with a draft open, choose **Chat** and remove any `Agent:` prefix to send it as a regular message.
 
 ## Stop, steer and resume
 

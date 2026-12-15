@@ -100,7 +100,9 @@ test('a paused file task survives restart and continues without repeating the wr
   assert.equal(restored.session.agent.paused,true)
   assert.equal(restored.session.agent.resume,true)
   assert.equal(restored.result.reply,result.reply)
-  assert.deepEqual(control('pause'),restored)
+  const {goal,...agent}=restored.session.agent
+  assert.equal(goal,task.text)
+  assert.deepEqual(control('pause'),{...restored,session:{...restored.session,agent}})
   assert.equal((await hub.agent.handle('mac',{op:'read',chatId:task.chatId,name:'draft.md'})).text,'Verified draft')
   assert.equal(prompts.length,2)
   const completed=await hub.sessions.ask('mac',resume)

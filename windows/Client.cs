@@ -88,15 +88,44 @@ record AIService(string? Provider, string? Model, bool Enabled, bool Local) {
         }
     }
 }
-record AgentService(bool Enabled,string? Name,bool External = true) {
+record AgentService(bool Enabled,string? Name,bool External = true,bool StartInAgent = false) {
     public static string DisplayName(string? name) =>
         !string.IsNullOrWhiteSpace(name) && Regex.IsMatch(name,@"\A[\p{L}\p{N} .·_:@+-]{1,150}\z")
         ? name.Trim() : "Selected model";
-    public string Label => DisplayName(Name) + (External
-        ? " · External AI\nTask data may go to this provider and incur charges."
-        : " · On coordinator");
+    // Keep the disclosure ahead of any long model name in the two-line label.
+    public string Label => (External
+        ? "External AI · Task data may be shared and incur charges."
+        : "Agent runs on the coordinator") + "\nAgent  ·  " + DisplayName(Name);
     public static bool Requested(string text) => text.TrimStart().StartsWith("Agent:",StringComparison.OrdinalIgnoreCase);
-    public static string Prepare(string draft) => Requested(draft) ? draft : "Agent: "+draft;
+}
+
+// A mode belongs to the open composer. Polls, edits and steering must never
+// apply a new default to an existing conversation or a draft already in hand.
+sealed class ComposerMode {
+    Guid? chat;
+    public bool Selected { get; private set; }
+    public void Select(Snapshot state,bool agent) => Selected = agent && state.CanUseAgent;
+
+    public void Sync(Snapshot state,Guid chatId,bool hasDraft) {
+        if (chat != chatId && !hasDraft) {
+            var latest = state.Latest(chatId);
+            Select(state,latest != null ? latest.Agent != null :
+                state.Agent?.StartInAgent == true && state.Metrics?.Current(chatId) == null);
+        }
+        // A disabled Agent with an unsent task stays visibly blocked until
+        // the user chooses Chat or clears the draft.
+        if (!state.CanUseAgent && !hasDraft) Selected = false;
+        chat = chatId;
+    }
+
+    public (string Text,bool Warning) Disclosure(Snapshot state,string draft) {
+        if (Selected || AgentService.Requested(draft)) {
+            if (!state.CanUseAgent) return ("Agent is unavailable. Choose Chat and remove any Agent: prefix to send a regular message.",true);
+            return (state.Agent!.Label,state.Agent.External);
+        }
+        return (state.Intelligence?.Label ?? "This coordinator does not report its AI provider.",
+            state.Intelligence?.External == true);
+    }
 }
 
 record AgentStep(string Title,string Detail,string State,string? Target=null,string? JobId=null) {
@@ -198,6 +227,7 @@ record Snapshot(string Self, Device[] Devices, Job[] Jobs, bool ClipSync, Clip[]
     Goal[]? Goals, Account? Account, Account[]? Accounts, Grant[]? Shares, Schedule[]? Schedules, UsageReport? Metrics = null, PoolSummary? Pool = null, AIService? Intelligence = null,
     ChatTurn[]? ChatSessions = null, AgentService? Agent = null) {
     public ChatTurn? Latest(Guid chatId) => ChatSessions?.FirstOrDefault(t => t.ChatId == chatId && t.TurnId != Guid.Empty);
+    public bool CanUseAgent => Account is { Id:"owner",Role:"owner" } && Agent?.Enabled == true && ChatSessions != null;
     public ResourceSample? Resources => Pool?.Machines?.FirstOrDefault(m => m.Id == Self)?.Metrics;
     public PlacementOffer[] Offers => Pool?.Offers ?? [];
     // Placement never falls back to this PC when the chosen machine goes away.
@@ -367,16 +397,23 @@ sealed partial class Hub : IDisposable {
     public Task<Proposal> Ask(string text, string target) => Call<Proposal>("/v1/ask", new { text, target, chatId = ChatId, advise = true });
     // Never send an implicit steering request. The reviewed turn is the only one
     // the server may interrupt, even if a new result arrived while editing.
-    public async Task<Proposal> SendTurn(Snapshot snapshot,string text,string target,ChatTurn? replace = null) {
+    public async Task<Proposal> SendTurn(Snapshot snapshot,string text,string target,ChatTurn? replace = null,bool agent = false) {
         if (snapshot.Self != Session.DeviceId) throw new Revoked();
+        if ((agent || AgentService.Requested(text)) && !snapshot.CanUseAgent)
+            throw new UserError("Agent is unavailable. Review your chat mode before sending.");
         if (replace != null && (!replace.Active || replace.ChatId != ChatId || snapshot.Latest(ChatId)?.TurnId != replace.TurnId))
             throw new UserError("This turn changed. Check its result before steering.");
         if (snapshot.ChatSessions == null) return await Ask(text,target);
         var chatId = ChatId;
         var turnId = Guid.NewGuid();
-        object data = replace == null
-            ? new { text,target,chatId,turnId,background=true,advise=true }
-            : new { text,target,chatId,turnId,background=true,advise=true,steer=true,previousTurnId=replace.TurnId };
+        var data = new Dictionary<string,object> {
+            ["text"]=text,["target"]=target,["chatId"]=chatId,["turnId"]=turnId,["background"]=true,["advise"]=true
+        };
+        if (agent) data["agent"] = true;
+        if (replace != null) {
+            data["steer"] = true;
+            data["previousTurnId"] = replace.TurnId;
+        }
         var proposal = await Call<Proposal>("/v1/ask",data);
         VerifyTurn(proposal.Session,chatId,turnId);
         return proposal;

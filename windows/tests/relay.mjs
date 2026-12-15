@@ -42,6 +42,8 @@ export function syntheticRelay({mode,body}){
     case 'ask':
       if(mode==='turn'){
         assert.ok(data.advise && data.background && data.target==='mac')
+        assert.equal(data.agent,true)
+        assert.equal(data.text,turn?'Revise a fixture':'Write a fixture')
         assert.match(data.chatId,/^[a-f0-9-]{36}$/)
         assert.match(data.turnId,/^[a-f0-9-]{36}$/)
         if(turn){
@@ -52,7 +54,7 @@ export function syntheticRelay({mode,body}){
         result={background:true,session:turn}
         break
       }
-      assert.ok(!data.background && !data.turnId)
+      assert.ok(!data.background && !data.turnId && !Object.hasOwn(data,'agent'))
       assert.ok(data.advise && data.target==='mac' && data.text==='Note crème brûlée')
       result={reply:'Fixture response',job:null}
       break

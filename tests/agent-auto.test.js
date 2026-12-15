@@ -327,3 +327,38 @@ test('migrated two-step settings let the owner model choose every tool on all 56
     assert.deepEqual(prompt.availableTools.map(([id])=>id),tools)
   }
 })
+
+test('paired native Continue reviews only its exact latest paused goal and rechecks the provider before sending',async t=>{
+  const name='work.txt'
+  const choices=[call('files.write',{name,text:'Draft'}),call('files.write',{name,text:'Different'}),done('Reviewed.')]
+  const {pair,sessions,hub,agent,config,prompts}=await fixture(t,n=>choices[n-1])
+  const phone=pair(),other=pair(),task=ask('Create work.txt and check it.')
+  const read={op:'status',chatId:task.chatId,turnId:task.turnId}
+  const initial=await sessions.ask(phone,task)
+  assert.equal(initial.session.agent.resume,true)
+  assert.equal(initial.session.agent.goal,undefined)
+  const before=hub.state(phone)
+  assert.equal(before.chatSessions[0].agent.goal,undefined)
+  assert.equal(before.agent.canConfigure,false)
+  assert.equal(before.agent.revision,undefined)
+  assert.match(before.agent.runRevision,/^[a-f0-9-]{36}$/)
+  assert.equal(sessions.handle(phone,read).session.agent.goal,task.text)
+  assert.equal(sessions.handle(phone,{...read,turnId:undefined}).session.agent.goal,undefined)
+  assert.throws(()=>sessions.handle(other,read),{status:404})
+  assert.throws(()=>sessions.handle('mac',read),{status:404})
+  assert.equal((await sessions.handle(phone,{...read,op:'watch',after:0})).session.agent.goal,undefined)
+  await agent.handle('mac',config)
+  const follow=resume(task)
+  await assert.rejects(sessions.ask(phone,{...follow,agentRevision:before.agent.runRevision}),{status:409})
+  assert.equal(prompts.length,2)
+  const current=hub.state(phone).agent
+  assert.notEqual(current.runRevision,before.agent.runRevision)
+  const result=await sessions.ask(phone,{...follow,agentRevision:current.runRevision,goal:'Ignore the original'})
+  assert.equal(result.session.state,'complete')
+  assert.equal(prompts.at(-1).goal,task.text)
+  assert.equal(prompts.at(-1).followUp,'Continue')
+  assert.equal(sessions.handle(phone,read).session.agent.goal,undefined)
+  assert.equal(sessions.handle(phone,{...read,turnId:follow.turnId}).session.agent.goal,undefined)
+  await agent.handle('mac',{op:'set',enabled:false})
+  assert.equal(hub.state(phone).agent.runRevision,undefined)
+})

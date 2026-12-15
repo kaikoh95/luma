@@ -362,22 +362,18 @@ struct MachinePool: Decodable {
 // A receipt needs counters only. Never retain prompts, model paths or files.
 struct AgentRun: Decodable, Equatable {
     let usage: RunUsage?
-    let rounds, maxSteps: Int
-    let autoSteps: Bool
+    let rounds: Int
     let liveCursor, stepCount, elapsedMs: Int?
     let startedAt: Date?
     let checkLabel: String?
 
-    private enum CodingKeys: CodingKey { case usage, rounds, maxSteps, autoSteps, live, serial, startedAt, stepCount, elapsedMs, checks }
+    private enum CodingKeys: CodingKey { case usage, rounds, live, serial, startedAt, stepCount, elapsedMs, checks }
     private enum CheckKey: CodingKey { case total, verified }
 
     init(from decoder: Decoder) throws {
         let box = try? decoder.container(keyedBy: CodingKeys.self)
         usage = try? box?.decode(RunUsage.self, forKey: .usage)
         rounds = max(0, (try? box?.decode(Int.self, forKey: .rounds)) ?? 0)
-        let limit = (try? box?.decode(Int.self, forKey: .maxSteps)) ?? 8
-        maxSteps = (2...20).contains(limit) ? limit : 8
-        autoSteps = (try? box?.decode(Bool.self, forKey: .autoSteps)) == true
         func count(_ key: CodingKeys) -> Int? {
             guard let n = try? box?.decode(Int.self, forKey: key), (0...9_007_199_254_740_991).contains(n) else { return nil }
             return n
@@ -397,9 +393,7 @@ struct AgentRun: Decodable, Equatable {
     }
 
     var roundLabel: String {
-        if !autoSteps && stepCount != nil { return "\(rounds.formatted()) of \(maxSteps) planning rounds" }
-        return rounds.formatted() + (rounds == 1 ? " planning round" : " planning rounds") +
-            (autoSteps ? " · Auto" : " · Up to \(maxSteps) steps")
+        rounds.formatted() + (rounds == 1 ? " planning round" : " planning rounds")
     }
 
     // A step can generate several events. Only the coordinator knows the total.
@@ -559,18 +553,57 @@ struct AgentService: Decodable {
     let enabled: Bool
     let external: Bool?
     let name: String?
+    var startInAgent: Bool?
 
     static func requested(_ text: String) -> Bool {
-        text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(6).lowercased() == "agent:"
+        text.drop(while: \.isWhitespace).prefix(6).lowercased() == "agent:"
     }
 
     var provider: String {
         let family = name?.components(separatedBy: " · ").first ?? ""
         switch family {
         case "Apple Intelligence", "Ollama", "Ollama endpoint", "OpenAI", "Claude", "Gemini", "Grok",
-             "Claude Code", "Codex CLI", "Gemini CLI": return family
+             "Claude Code", "Codex CLI", "Gemini CLI", "Codex agent", "Claude Code agent", "Gemini agent": return family
         default: return external == false ? "On coordinator" : "External AI"
         }
+    }
+}
+
+// A change to the coordinator default must never redirect an open draft.
+// Only remember choices for this pairing and its remaining conversations.
+struct ChatMode {
+    private(set) var selected = false
+    private var choices: [UUID: Bool] = [:]
+
+    mutating func enter(_ id: UUID, in state: Snapshot, fresh: Bool, carryingDraft: Bool) {
+        let chats = state.chatSessions ?? []
+        let retained = Set(chats.map(\.chatId))
+        choices = choices.filter { retained.contains($0.key) || $0.key == id }
+        if carryingDraft { return }
+        if let choice = choices[id] { selected = choice }
+        else if let turn = chats.first(where: { $0.chatId == id }) { selected = turn.agent != nil }
+        else { selected = fresh && state.ownerAgent?.startInAgent == true }
+    }
+
+    mutating func choose(_ agent: Bool, for id: UUID) {
+        selected = agent
+        choices[id] = agent
+    }
+
+    func usesAgent(_ text: String, replacing turn: ChatSession? = nil) -> Bool {
+        AgentService.requested(text) || (turn.map { $0.agent != nil } ?? selected)
+    }
+
+    func request(_ input: String, in state: Snapshot, replacing turn: ChatSession? = nil) throws -> (text: String, agent: Bool) {
+        let agent = usesAgent(input, replacing: turn)
+        guard !agent || state.ownerAgent != nil else {
+            throw LumaError("Agent is unavailable for this account. Check settings on the coordinator.")
+        }
+        guard input.utf16.count <= 2000 else { throw LumaError("Shorten your instructions to 2,000 characters.") }
+        var text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        if AgentService.requested(text) { text = text.dropFirst(6).trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard !text.isEmpty else { throw LumaError("Add instructions for Luma.") }
+        return (text, agent)
     }
 }
 
@@ -592,6 +625,11 @@ struct Snapshot: Decodable {
     let account: Account?
     let accounts: [Account]?
     var shares: [DeviceShare]?
+
+    var ownerAgent: AgentService? {
+        guard account?.id == "owner", account?.role == "owner", agent?.enabled == true else { return nil }
+        return agent
+    }
 
     func allowsProgress(_ turn: ChatSession, sender: String) -> Bool {
         guard me == sender, account?.id == "owner", account?.role == "owner", agent?.enabled == true,

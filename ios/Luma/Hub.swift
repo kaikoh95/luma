@@ -162,8 +162,9 @@ final class Hub: Sendable {
     }
 
     func ask(_ text: String, target: String, chatID: UUID, turnID: UUID? = nil,
-             previousTurnID: UUID? = nil) async throws -> Reply {
+             previousTurnID: UUID? = nil, agent: Bool = false) async throws -> Reply {
         var body: [String: Any] = ["text": text, "target": target, "chatId": chatID.uuidString.lowercased(), "advise": true]
+        if agent { body["agent"] = true }
         if let turnID {
             body["background"] = true
             body["turnId"] = turnID.uuidString.lowercased()
