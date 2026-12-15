@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace Luma;
 
 sealed partial class MainWindow {
@@ -9,7 +11,7 @@ sealed partial class MainWindow {
         auto=false;
         autoMedia=false;
         older=null;
-        change=0;
+        copies.Reset(0);
     }
 
     void SyncMonitor() {
@@ -29,7 +31,7 @@ sealed partial class MainWindow {
         if (!reset) return;
         // Ignore anything copied before pairing, opening Luma, changing the
         // filters, or coming back online. This reads the counter only.
-        change=Desktop.GetClipboardSequenceNumber();
+        copies.Reset(Desktop.GetClipboardSequenceNumber());
         monitor.Start();
     }
 
@@ -50,59 +52,77 @@ sealed partial class MainWindow {
         Draw(true);
     }
 
+    void RememberText(string text) {
+        copies.Reset(Desktop.GetClipboardSequenceNumber());
+        if (monitor.Enabled && auto) copies.NewText(text,Environment.TickCount64);
+    }
+
+    void RememberMedia(byte[] bytes) {
+        copies.Reset(Desktop.GetClipboardSequenceNumber());
+        if (monitor.Enabled && autoMedia) copies.NewMedia(bytes,Environment.TickCount64);
+    }
+
+    void Locked(uint sequence) {
+        if (!copies.Locked(sequence)) status.Text="Clipboard still busy. Copy again to share.";
+    }
+
     async Task ObserveCopy() {
         if (busy || !connected || !monitor.Enabled || hub == null || state==null ||
             hub.CaptureFor(state)==null || (!auto && !autoMedia)) return;
         uint current=Desktop.GetClipboardSequenceNumber();
-        if (!ClipHistory.Changed(ref change,current)) return;
+        if (!copies.Begin(current)) return;
         try {
+            if (!Desktop.CaptureAllowed(automatic:true)) return;
             if (Clipboard.ContainsFileDropList() || Clipboard.ContainsImage()) {
-                if (!autoMedia || !Desktop.CaptureAllowed(requireOwner:true)) return;
-                await ShareCopy(true,current);
+                if (autoMedia) await ShareCopy(true,current);
                 return;
             }
             if (!auto) return;
-            var text=Desktop.CopyCandidate(automatic:true);
-            if (text!=null && Desktop.GetClipboardSequenceNumber()==change)
+            var text=Desktop.CopyCandidate();
+            if (text!=null && Desktop.GetClipboardSequenceNumber()==current && copies.NewText(text,Environment.TickCount64))
                 await Run(async () => { await hub.Share(text); });
-        } catch (Exception error) when (error is not OutOfMemoryException) {
-            status.Text="Clipboard busy. This copy was skipped.";
+        } catch (ExternalException) { Locked(current); }
+        catch (Exception error) when (error is not OutOfMemoryException) {
+            status.Text="Couldn’t verify this copy. It was skipped.";
         }
     }
 
     async Task ShareCopy(bool automatic,uint sequence) {
         await Run(async () => {
-            if (hub!.Cloud && (Clipboard.ContainsFileDropList() || Clipboard.ContainsImage())) {
-                if (!automatic) throw new UserError(TaskRelay.DirectUpload);
-                return;
-            }
             Attachment file;
-            if (Clipboard.ContainsFileDropList()) {
-                var paths=Clipboard.GetFileDropList();
-                if (paths.Count!=1 || paths[0] is not string path) {
-                    if (automatic) return;
-                    throw new UserError("Copy one regular file at a time.");
+            try {
+                if (hub!.Cloud && (Clipboard.ContainsFileDropList() || Clipboard.ContainsImage())) {
+                    if (!automatic) throw new UserError(TaskRelay.DirectUpload);
+                    return;
                 }
-                if (automatic) {
-                    if (!ClipboardFiles.AutoCandidate(path)) return;
-                } else if (!Confirm($"Share this file with your account?\n\n{path}")) return;
-                if (Desktop.GetClipboardSequenceNumber()!=sequence) return;
-                file=await ClipboardFiles.Read(path);
-            } else if (Clipboard.ContainsImage()) {
-                file=ClipboardFiles.ImageOnClipboard(sequence);
-                if (!automatic && !ReviewImage(file.Bytes,"Share image")) return;
-            } else {
-                if (automatic) return;
-                var text=Desktop.CopyCandidate();
-                if (text==null)
-                    throw new UserError("Use the text field, copy an image or copy one file in Explorer.");
-                if (!Confirm("Share this clipboard text with your account?\n\n"+text[..Math.Min(text.Length,260)])) return;
-                if (Desktop.GetClipboardSequenceNumber()!=sequence) return;
-                await hub!.Share(text);
-                status.Text="Text shared.";
-                return;
-            }
-            if (sequence==Desktop.GetClipboardSequenceNumber()) await Upload(file);
+                if (Clipboard.ContainsFileDropList()) {
+                    var paths=Clipboard.GetFileDropList();
+                    if (paths.Count!=1 || paths[0] is not string path) {
+                        if (automatic) return;
+                        throw new UserError("Copy one regular file at a time.");
+                    }
+                    if (automatic) {
+                        if (!ClipboardFiles.AutoCandidate(path)) return;
+                    } else if (!Confirm($"Share this file with your account?\n\n{path}")) return;
+                    if (Desktop.GetClipboardSequenceNumber()!=sequence) return;
+                    file=await ClipboardFiles.Read(path);
+                } else if (Clipboard.ContainsImage()) {
+                    file=ClipboardFiles.ImageOnClipboard(sequence);
+                    if (!automatic && !ReviewImage(file.Bytes,"Share image")) return;
+                } else {
+                    if (automatic) return;
+                    var text=Desktop.CaptureAllowed() ? Desktop.CopyCandidate() : null;
+                    if (text==null)
+                        throw new UserError("Use the text field, copy an image or copy one file in Explorer.");
+                    if (!Confirm("Share this clipboard text with your account?\n\n"+text[..Math.Min(text.Length,260)])) return;
+                    if (Desktop.GetClipboardSequenceNumber()!=sequence) return;
+                    await hub!.Share(text);
+                    status.Text="Text shared.";
+                    return;
+                }
+            } catch (ExternalException) when (automatic) { Locked(sequence); return; }
+            if (sequence==Desktop.GetClipboardSequenceNumber() &&
+                (!automatic || copies.NewMedia(file.Bytes,Environment.TickCount64))) await Upload(file);
         });
     }
 
@@ -139,7 +159,7 @@ sealed partial class MainWindow {
         if (preview.ShowDialog(this)!=DialogResult.OK) return false;
         if (button=="Copy image") {
             Clipboard.SetImage(image);
-            change=Desktop.GetClipboardSequenceNumber();
+            RememberMedia(bytes);
         }
         return true;
     }
@@ -165,7 +185,7 @@ sealed partial class MainWindow {
                 status.Text="Saved a local copy.";
             } else {
                 await ClipboardFiles.CopyFile(clip.BaseName,bytes);
-                change=Desktop.GetClipboardSequenceNumber();
+                RememberMedia(bytes);
                 status.Text="File copied. Paste in Explorer to keep a copy.";
             }
         });
@@ -174,7 +194,7 @@ sealed partial class MainWindow {
     void CopyText(string value) {
         try {
             Clipboard.SetText(value);
-            change = Desktop.GetClipboardSequenceNumber();
+            RememberText(value);
             status.Text = "Copied to this PC.";
         } catch { status.Text = "Clipboard unavailable. Please try again."; }
     }
@@ -233,9 +253,10 @@ sealed partial class MainWindow {
         bool enabled = state!.ClipSync;
         var prefs = Card(width,enabled ? 365 : 152);
         LabelFor(prefs,"Clipboard  ·  " + (state.Account?.Name ?? "My account"),20,14,width-40,30,13,true);
-        var sharing=auto && autoMedia ? "New text and media" : auto ? "New text" : "New media";
-        LabelFor(prefs,!enabled ? "Sync is off on this PC. Enable it to see your account’s history and share items manually." :
-            auto || autoMedia ? $"{sharing} shared with your account while Luma runs. Stop automatic sharing before copying sensitive items." :
+        var sharing=auto && autoMedia ? "new text and media" : auto ? "new text" : "new media";
+        var hint=LabelFor(prefs,!enabled ? "Sync is off on this PC. Enable it to see your account’s history and share items manually." :
+            auto || autoMedia ? $"Luma shares {sharing} from your active clipboard with your account, including copies Windows syncs from other devices. " +
+                "Luma reads Windows history items only when you copy them. Stop automatic sharing before copying sensitive items." :
             "Automatic sharing is off. Use the buttons below to share an item or turn on automatic sharing.",
             20,46,width-40,43,10,false,Muted);
         Btn(prefs,enabled ? "Disable sync" : "Enable sync",18,99,144,38,async () => {
@@ -273,6 +294,14 @@ sealed partial class MainWindow {
             LabelFor(prefs,"32 MiB per file\n256 MiB per account",342,211,width-358,52,9,false,Muted);
         }
         HistoryOptions(prefs,width,state);
+        // Let the full privacy notice wrap above the controls at any DPI.
+        int extra=hint.GetPreferredSize(new Size(hint.Width,0)).Height-hint.Height;
+        if (extra>0) {
+            prefs.Height+=extra;
+            foreach (Control item in prefs.Controls)
+                if (item.Top>hint.Top) item.Top+=extra;
+            hint.Height+=extra;
+        }
         foreach (var clip in older?.Page.Clips ?? state.Clips) {
             var card = Card(width,clip.Attachment ? 148 : 122);
             LabelFor(card,$"{DeviceName(clip.From)}  ·  {clip.CreatedAt.LocalDateTime:g}",18,9,width-218,28,9,false,Muted);

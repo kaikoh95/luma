@@ -9,6 +9,11 @@ import ImageIO
     weak var hub: Hub?
     var linkedPair: ClipboardCapture.Pair?
     static let marker = NSPasteboard.PasteboardType("local.luma.restored")
+    private static let encodedImages: [UTType] = [.jpeg, .heic, .gif, .webP]
+    static func hasMedia(_ types: [NSPasteboard.PasteboardType]) -> Bool {
+        types.contains(.fileURL) || types.contains(.png) || types.contains(.tiff) ||
+            encodedImages.contains { types.contains(NSPasteboard.PasteboardType($0.identifier)) }
+    }
     static let limit = 32 * 1024 * 1024
     private final class NoRedirect: NSObject, URLSessionTaskDelegate {
         func urlSession(_ session: URLSession, task: URLSessionTask,
@@ -152,13 +157,17 @@ import ImageIO
         guard !copying else {throw Issue("A clipboard upload is already in progress.")}
         copying=true
         defer {copying=false}
+        let change = board.changeCount
         let types=board.types ?? []
-        guard !types.contains(Self.marker), ClipboardFilter.permits(types.filter{$0 != .fileURL}.map(\.rawValue)) else {
+        guard ClipboardFilter.permitsTypes(types, files: true),
+              let items = board.pasteboardItems, !items.isEmpty, items.count <= 10,
+              items.allSatisfy({ ClipboardFilter.permitsItem($0, files: true) }),
+              board.changeCount == change else {
             throw Issue("This clipboard item is private or already in Luma.")
         }
         if types.contains(.fileURL) {
             let files=board.readObjects(forClasses:[NSURL.self],options:[.urlReadingFileURLsOnly:true]) as? [URL] ?? []
-            guard !files.isEmpty,files.count<=10 else {throw Issue("Copy up to ten files at a time.")}
+            guard board.changeCount == change, !files.isEmpty,files.count<=10 else {throw Issue("Copy up to ten files at a time.")}
             for file in files {
                 if automatic {
                     let sensitive=["pem","p12","pfx","kdbx","key","mobileprovision","env","keystore","jks","ovpn"]
@@ -171,12 +180,29 @@ import ImageIO
             }
             return
         }
+        // A phone may supply only a compressed raster. Keep its original bytes
+        // instead of decoding to an unbounded bitmap on the main thread.
+        if !types.contains(.png) {
+            for format in Self.encodedImages {
+                let type = NSPasteboard.PasteboardType(format.identifier)
+                guard types.contains(type) else { continue }
+                guard let data = board.data(forType: type), !data.isEmpty,
+                      data.count <= Self.limit, let mime = format.preferredMIMEType,
+                      let ext = format.preferredFilenameExtension,
+                      let source = CGImageSourceCreateWithData(data as CFData, nil),
+                      let detected = CGImageSourceGetType(source), detected as String == format.identifier,
+                      board.changeCount == change else { throw Issue("Couldn’t read this clipboard image.") }
+                let name = "Image \(Int(Date().timeIntervalSince1970)).\(ext)"
+                try await upload(Payload(name: name, mime: mime, data: data))
+                return
+            }
+        }
         let png:Data
-        if let data=board.data(forType:.png) {png=data}
-        else if let tiff=board.data(forType:.tiff), tiff.count<=Self.limit*4,
+        if types.contains(.png), let data=board.data(forType:.png) {png=data}
+        else if types.contains(.tiff), let tiff=board.data(forType:.tiff), tiff.count<=Self.limit*4,
                 let image=NSBitmapImageRep(data:tiff),let data=image.representation(using:.png,properties:[:]) {png=data}
         else {throw Issue("Copy a picture or a file first.")}
-        guard !png.isEmpty,png.count<=Self.limit else {throw Issue("Choose an image up to 32 MiB.")}
+        guard board.changeCount == change,!png.isEmpty,png.count<=Self.limit else {throw Issue("Choose an image up to 32 MiB.")}
         try await upload(Payload(name:"Image \(Int(Date().timeIntervalSince1970)).png",mime:"image/png",data:png))
     }
     private func save(_ data:Data,to url:URL) throws {

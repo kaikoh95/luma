@@ -17,7 +17,7 @@ sealed partial class MainWindow : Form {
     bool busy, auto;
     long lastActivity, lastCheck;
     string clipDraft = "";
-    uint change;
+    readonly ClipWatch copies = new();
     string page = "Companion", stamp = "", answer = "";
     FlowLayoutPanel feed = null!;
     Label provider = null!, status = null!, header = null!, online = null!, agentHint = null!;
@@ -62,7 +62,7 @@ sealed partial class MainWindow : Form {
         using var stream = typeof(MainWindow).Assembly.GetManifestResourceStream("Luma.orb.png")!;
         using var image = Image.FromStream(stream);
         orb = new Bitmap(image);
-        desktop = new Desktop(this);
+        desktop = new Desktop(this,RememberText);
         ClipboardFiles.Prune();
         poll.Tick += async (_,_) => await Run();
         Activated += (_,_) => { foreground=true; Activity(); FollowProgress(); };

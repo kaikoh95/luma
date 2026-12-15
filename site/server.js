@@ -11,7 +11,21 @@ import {tasks} from './lib/tasks.js'
 import {identity,publicSupabase} from './lib/auth.js'
 
 const origin='https://luma.kaikoh.io'
-const mime={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8',txt:'text/plain; charset=utf-8',xml:'application/xml',png:'image/png',ico:'image/x-icon',woff2:'font/woff2',webmanifest:'application/manifest+json'}
+const mime={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8',txt:'text/plain; charset=utf-8',xml:'application/xml',png:'image/png',webp:'image/webp',ico:'image/x-icon',woff2:'font/woff2',webmanifest:'application/manifest+json'}
+// Discover only the static imports of the workspace at startup. The
+// browser can request them in the same round trip as the entry script.
+// Dynamic imports (notes, previews, remote sessions) stay on demand.
+function workspaceHints(source){
+  const modules=new Set(['/workspace.js'])
+  for(const name of modules){
+    const js=source.get(name).bytes.toString('utf8')
+    for(const [,file] of js.matchAll(/^import [^'"\n]+ from ['"]([/][a-z-]+[.]js)['"]/gm)){
+      if(source.has(file)) modules.add(file)
+    }
+  }
+  modules.delete('/workspace.js')
+  return Array.from(modules,file=>'<link rel="modulepreload" href="'+file+'">').join('\n')
+}
 function assets(supabase){
   const pages=new Map(),source=new Map(),revision=createHash('sha256')
   // Keep the worker and its matching module on the same immutable revision
@@ -21,9 +35,9 @@ function assets(supabase){
     source.set(path,{type:'js',bytes,pdf:true})
     revision.update(path).update(bytes)
   }
-  const shared=['chat-rich.js','chat-rich.css','work-preview.js','work-preview.css','tmux-card.js','note-source.js','note-source.css','note-passages.js','note-library.js','note-library.css','note-lines.js','note-rich.js','agent-routing.css','agent-routing.js','note-editor.js','note-editor.css','note-recorder.js','note-recorder.css','assist.js','session-view.js','session-view.css','run-stream.js','usage-chart.js','usage-chart.css','usage-search.js','agent-files.js','schedule-time.js','usage-report.js','table-data.js','table-preview.js','table-preview.css']
+  const shared=['theme.js','theme.css','chat-rich.js','chat-rich.css','work-preview.js','work-preview.css','tmux-card.js','note-source.js','note-source.css','note-passages.js','note-library.js','note-library.css','note-lines.js','note-rich.js','agent-routing.css','agent-routing.js','note-editor.js','note-editor.css','note-recorder.js','note-recorder.css','assist.js','session-view.js','session-view.css','run-stream.js','usage-chart.js','usage-chart.css','usage-search.js','agent-files.js','schedule-time.js','usage-report.js','table-data.js','table-preview.js','table-preview.css']
   for(const file of ['index.html','site.js','site.css','auth.css',...(supabase?['auth-client.js']:[]),'privacy.html','privacy.css','workspace.html','workspace.js','workspace-view.js','workspace-agent.js','workspace-progress.js','workspace-chat.js','workspace-pools.js','workspace.css',
-    ...['automations','clips','organizer','actions','agent-settings'].flatMap(part=>['workspace-'+part+'.js','workspace-'+part+'.css']),'orb.png','social.png','favicon.ico',
+    ...['automations','clips','organizer','agent-settings'].flatMap(part=>['workspace-'+part+'.js','workspace-'+part+'.css']),'orb.png','orb.webp','social.png','favicon.ico',
     'icon-96.png','icon-192.png','icon-512.png','apple-touch-icon.png','inter.woff2','manifest.webmanifest','robots.txt','sitemap.xml',...shared]){
     const path=file==='index.html'?'/':file==='privacy.html'?'/privacy':file==='workspace.html'?'/workspace':'/'+file
     const type=file.split('.').at(-1)
@@ -38,6 +52,9 @@ function assets(supabase){
   for(const [path,entry] of source) {
     const {type}=entry
     let bytes=entry.bytes
+    if(path==='/workspace'){
+      bytes=Buffer.from(bytes.toString('utf8').replace('</head>',workspaceHints(source)+'\n</head>'))
+    }
     if(type==='html'||path==='/work-preview.js'||path==='/workspace-organizer.js'||path==='/note-editor.js'||path==='/note-rich.js'||path==='/workspace-agent-settings.js'||path==='/note-source.js'||path==='/note-library.js'||path==='/site.js'||path==='/workspace.js'||path==='/workspace-view.js'||path==='/workspace-agent.js'||path==='/workspace-automations.js'||path==='/usage-chart.js'||path==='/agent-files.js'||path==='/table-preview.js'){
       const text=bytes.toString('utf8').replace(/(["'])(\/[a-z-]+\.(?:js|css))\1/g,
         (original,quote,url)=>source.has(url)?quote+url+'?v='+version+quote:original)
@@ -45,7 +62,7 @@ function assets(supabase){
     }
     const files={identity:bytes}
     if(entry.pdf) files.gzip=gzipSync(bytes,{level:3})
-    else if(bytes.length>800 && !['png','woff2','ico'].includes(type)){
+    else if(bytes.length>800 && !['png','webp','woff2','ico'].includes(type)){
       files.br=brotliCompressSync(bytes)
       files.gzip=gzipSync(bytes)
     }
@@ -139,7 +156,7 @@ export function portal({clientId,secret,dir,keys,trustTunnel=false,supabase:opti
       if(coding!=='identity') res.setHeader('Content-Encoding',coding)
       res.setHeader('Vary','Accept-Encoding')
       res.setHeader('Cache-Control',req.url===versioned?'private,max-age=31536000,immutable':
-        type==='html'?'no-store, no-transform':type==='woff2'||type==='png'?'public,max-age=86400':'public,max-age=0,must-revalidate')
+        type==='html'?'no-store, no-transform':type==='woff2'||type==='png'||type==='webp'?'public,max-age=86400':'public,max-age=0,must-revalidate')
       res.setHeader('Content-Type',mime[type])
       res.setHeader('Content-Length',bytes.length)
       res.end(req.method==='HEAD'?undefined:bytes)

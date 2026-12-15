@@ -278,7 +278,10 @@ export class Hub {
     // Persist removal with the same atomic write that drops the device. The
     // relay accepts at most 64 routes per key. Only the opaque route handle
     // survives, never a device token, account, name or request history.
-    const pin=this.data.devices.find(d=>d.id===id)?.cloudPin
+    const device=this.clipOwner(id)
+    // Encrypted desktop readers cache the visible history by account revision.
+    if(device.clipSync && device.platform!=='web') this.clipsChanged(device.accountId)
+    const pin=device.cloudPin
     const cloud=this.data.cloud
     if(pin && cloud?.expires>Date.now())
       cloud.removals=[...new Set([...(cloud.removals||[]),pin])].slice(-64)
@@ -331,6 +334,19 @@ export class Hub {
     const revisions=this.data.clipRevisions??={}
     revisions[id]=(revisions[id]||0)+1
   }
+  clipSenders(accountId){
+    return new Set(this.allDevices().filter(d=>d.accountId===accountId && d.platform!=='web' &&
+      this.clipOwner(d.id)?.clipSync===true).map(d=>d.id))
+  }
+  clipEcho(self,latest){
+    const age=Date.now()-Date.parse(latest.createdAt)
+    if(!(age>=0 && age<5000)) return false
+    if(latest.from===self) return true
+    // An OS clipboard can deliver the same copy on two machines. Never
+    // suppress a fresh share on the strength of an invisible sender.
+    const senders=this.clipSenders(latest.accountId)
+    return senders.has(self) && senders.has(latest.from)
+  }
   clipPage(accountId,before){
     const clips=[]
     let found=before===undefined
@@ -380,7 +396,9 @@ export class Hub {
       else if (self===baseId && typeof data.auto==='boolean') owner.autoClip=data.auto
       else {
         text(data.text,1800)
-        if (this.data.clips.find(c=>c.accountId===accountId && !c.size)?.text===data.text) return {ok:true}
+        const latest=this.data.clips.find(c=>c.accountId===accountId)
+        if (latest && !latest.size && latest.text===data.text &&
+            (latest.from===self || owner.platform==='web' || this.clipEcho(self,latest))) return {ok:true}
         this.data.clips=this.data.clips.filter(c=>c.accountId!==accountId || c.size || c.text!==data.text)
         this.data.clips.unshift({id:randomUUID(),from:self,accountId,kind:'text',text:data.text,createdAt:timestamp()})
       }

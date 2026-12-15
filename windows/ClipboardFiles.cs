@@ -88,12 +88,38 @@ static class ClipboardFiles {
     [DllImport("user32.dll")] static extern bool OpenClipboard(nint window);
     [DllImport("user32.dll")] static extern bool CloseClipboard();
     [DllImport("user32.dll")] static extern nint GetClipboardData(uint format);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern uint RegisterClipboardFormat(string name);
+    [DllImport("user32.dll")] static extern bool IsClipboardFormatAvailable(uint format);
     [DllImport("kernel32.dll")] static extern nuint GlobalSize(nint handle);
     [DllImport("kernel32.dll")] static extern nint GlobalLock(nint handle);
     [DllImport("kernel32.dll")] static extern bool GlobalUnlock(nint handle);
 
+    // Read only the standard DWORDs as bytes. Never deserialize arbitrary
+    // clipboard objects. GlobalSize may include allocation padding.
+    static int? Flag(string name) {
+        uint format=RegisterClipboardFormat(name);
+        if (format==0) return -1;
+        if (!IsClipboardFormatAvailable(format)) return null;
+        var handle=GetClipboardData(format);
+        if (handle==0 || GlobalSize(handle)<4) return -1;
+        var data=GlobalLock(handle);
+        if (data==0) return -1;
+        try { return Marshal.ReadInt32(data); }
+        finally { GlobalUnlock(handle); }
+    }
+
+    public static bool Allowed(bool automatic,bool hasOwner) {
+        if (!OpenClipboard(0)) throw new ExternalException();
+        try {
+            uint exclude=RegisterClipboardFormat("ExcludeClipboardContentFromMonitorProcessing");
+            bool excluded=exclude==0 || IsClipboardFormatAvailable(exclude);
+            return !excluded && ClipPrivacy.Allowed(excluded,Flag("CanIncludeInClipboardHistory"),
+                Flag("CanUploadToCloudClipboard"),automatic,hasOwner);
+        } finally { CloseClipboard(); }
+    }
+
     static bool BoundedDib() {
-        if (!OpenClipboard(0)) return false;
+        if (!OpenClipboard(0)) throw new ExternalException();
         try {
             var handle = GetClipboardData(8); // CF_DIB
             if (handle==0 || GlobalSize(handle) is < 40 or > 70_000_000) return false;

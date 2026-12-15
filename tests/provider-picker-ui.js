@@ -130,7 +130,9 @@ try{
   await quiet()
   const previous=calls.length
   await page.fill('#name','Morgan')
-  await page.selectOption('#appearance','dark')
+  await page.locator('#modal luma-appearance').getByRole('button',{name:'Dark'}).click()
+  assert.equal(await page.getAttribute('html','data-theme'),'dark')
+  assert.equal(await page.inputValue('#name'),'Morgan')
   await commit()
   assert.equal(calls.length,previous)
   await open()

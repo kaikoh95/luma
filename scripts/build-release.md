@@ -7,7 +7,7 @@ Use `scripts/build-release.py` on an Apple silicon Mac to replace the six deskto
 | `SHA256SUMS` | `Luma-macOS-arm64.zip`, `Luma-Windows-x64.zip`, `Luma-Linux-x64.tar.gz`, `Luma-Linux-arm64.tar.gz` |
 | `Luma-Extras-SHA256SUMS` | `Luma-macOS-arm64.dmg`, `Luma-App-Icons.zip` |
 
-iOS and Android are coming soon. Their source projects and tests remain in the repository. The desktop build skips both projects and needs no mobile SDK.
+iOS and Android are coming soon. The repository contains the desktop and web clients. No mobile SDK is required.
 
 ## Before you build
 

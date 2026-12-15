@@ -31,7 +31,9 @@ struct AgentActivityTests {
             }
         }
         let activity = AgentActivity(begin: begin)
+        precondition(!activity.hasWork)
         activity.observe(working)
+        precondition(activity.hasWork)
         precondition(!activity.enabled && !activity.keepingAwake && starts == 0)
         precondition(activity.summary == "Agent · 2 active · 1 waiting")
         activity.setEnabled(true)
@@ -39,9 +41,11 @@ struct AgentActivityTests {
         activity.observe(working)
         precondition(activity.keepingAwake && starts == 1)
         activity.observe(waiting)
+        precondition(activity.hasWork)
         precondition(!activity.keepingAwake && finishes == 1 && activity.enabled)
         activity.observe(working)
         activity.observe(idle)
+        precondition(!activity.hasWork)
         precondition(finishes == 2)
         activity.observe(working)
         activity.setEnabled(false)
@@ -49,6 +53,7 @@ struct AgentActivityTests {
         precondition(starts == 3 && finishes == 3)
         activity.setEnabled(true)
         activity.observe(nil)
+        precondition(!activity.hasWork)
         precondition(finishes == 4 && activity.summary == "Agent status unavailable")
         activity.observe(working, requestedAt: .now - .seconds(15))
         precondition(!activity.keepingAwake && starts == 4)
@@ -68,7 +73,7 @@ struct AgentActivityTests {
         precondition(starts == 6)
         let deadline = ContinuousClock.now + .seconds(2)
         while finishes < 6 && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
-        precondition(finishes == 6 && !restarted!.keepingAwake)
+        precondition(finishes == 6 && !restarted!.keepingAwake && !restarted!.hasWork)
         restarted!.observe(working)
         restarted = nil
         precondition(starts == 7 && finishes == 7)

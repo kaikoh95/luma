@@ -119,13 +119,19 @@ dialog:has(.schedule-fields){width:min(548px,calc(100vw - 24px));scroll-padding-
 .media-stage svg{height:42px;width:42px;color:var(--teal)}
 #dialog .choices{max-height:48vh;overflow-y:auto;scrollbar-width:thin}
 #dialog .choices button{overflow-wrap:anywhere}
-@media(max-height:765px){
-  aside button:not(.icon){min-height:34px}
-  aside button.settings{min-height:40px;margin-top:8px}
+@media(max-height:895px){
+  aside button:not(.icon,[data-theme-choice]){min-height:34px}
+  aside button.settings{min-height:40px}
   .brand{height:64px}
   nav,.connected{gap:1px}
   .recents{margin-top:14px}
   .connected{padding-top:5px}
+}
+@media(min-width:761px) and (max-height:650px){
+  .brand{height:55px}
+  nav,.connected{gap:0}
+  .side-scroll button:not(.icon){min-height:30px}
+  .side-scroll button.new{margin-bottom:5px;min-height:36px}
 }
 @media(max-width:600px){
   .intro-panel,.dropbox{padding:14px}
@@ -239,7 +245,8 @@ dialog:has(.model-settings){width:min(510px,calc(100vw - 24px));scroll-padding-b
 #model-prices{margin-top:12px;padding:11px 0;border-block:1px solid var(--line)}
 #model-prices summary{cursor:pointer;color:var(--ink);font-size:13px;font-weight:530}
 .price-fields,.profile-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px}
-.profile-fields{grid-template-columns:minmax(0,1fr) minmax(0,1.22fr)}
+.profile-fields{grid-template-columns:minmax(0,1fr) minmax(0,1.32fr)}
+.profile-fields #name{height:42px}
 #model-approval,#forget-confirm{background:var(--mint);padding:12px;border-radius:12px;margin-top:12px}
 #model-approval label{margin:0;align-items:flex-start;gap:9px}
 #model-approval input{margin-top:2px}
@@ -251,7 +258,7 @@ dialog:has(.model-settings){width:min(510px,calc(100vw - 24px));scroll-padding-b
   dialog:has(.model-settings) #modal{padding:16px}
   .model-settings{padding:12px}
   .profile-fields{grid-template-columns:minmax(0,1fr)}
-  .profile-fields label{margin-top:12px}
+  .profile-fields :is(label,strong){margin-top:12px}
   .model-settings input,.model-settings select{font-size:16px}
   .save-preferences .btn{flex:1;padding-inline:10px}
 }
@@ -343,9 +350,6 @@ dialog:has(.model-settings){width:min(510px,calc(100vw - 24px));scroll-padding-b
 
 .account-device.screen-access{width:100%;text-align:left}.screen-access b{color:var(--teal);font-weight:550}.screen-access:hover{background:var(--mint)}
 
-aside button.settings[data-do=usage]{margin-top:8px;min-height:43px}
-aside button.settings[data-do=settings]{margin-top:0;border-top:none;min-height:42px}
-aside button.settings.selected{background:var(--mint);border-radius:12px;color:var(--teal)}
 
 .release-preview{margin-top:14px;font-size:13px}
 .release-preview summary{color:var(--teal);cursor:pointer}

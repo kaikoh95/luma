@@ -15,7 +15,7 @@ try {
   await page.route('**/*',route=>{
     const {origin,pathname}=new URL(route.request().url())
     if(origin===site && /^\/[\w.-]+$/.test(pathname)){
-      if(pathname.endsWith('.js')) return route.fulfill({contentType:'text/javascript',body:''})
+      if(pathname.endsWith('.js') && pathname!=='/theme.js') return route.fulfill({contentType:'text/javascript',body:''})
       for(const dir of ['site/public','web']){
         const path=fileURLToPath(new URL('../'+dir+pathname,import.meta.url))
         if(existsSync(path)) return route.fulfill({path})
@@ -87,6 +87,7 @@ try {
       await page.setViewportSize({width,height:800})
       if(file==='workspace') await page.evaluate(()=>document.querySelector('.workspace').classList.toggle('compact',innerWidth<=800))
       await page.emulateMedia({colorScheme})
+      await page.waitForFunction(theme=>document.documentElement.dataset.theme===theme,colorScheme)
       await page.evaluate(()=>document.fonts.ready)
       if(file==='index'){
         const cards=await page.locator('.portal-options article').evaluateAll(els=>els.map(el=>{

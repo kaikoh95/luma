@@ -7,6 +7,7 @@ import { requireThat } from './core.js'
 const maxFile=32*1024*1024
 const maxAccount=256*1024*1024
 const knownBlob=/^[\da-f-]{36}(?:\.part)?$/
+const clipboardImage=/^Image (?:\d{10}\.(?:png|jpe?g|gif|webp)|\d{4}-\d{2}-\d{2} \d{6}\.png)$/
 const mediaTypes=new Set(['audio/mpeg','audio/mp4','audio/x-m4a','audio/ogg','audio/wav','audio/x-wav','audio/flac','audio/webm',
   'video/mp4','video/quicktime','video/webm','video/ogg','application/pdf','text/plain','text/csv','application/zip','image/heic','image/heif'])
 export function safeName(raw) {
@@ -72,10 +73,11 @@ export class ClipStorage {
       const [kind,mime]=fileType(req.headers['content-type'],sample)
       const fingerprint=hash.digest('hex')
       const latest=hub.data.clips.find(c=>c.accountId===accountId)
-      // A native watcher and a manual paste can see the very same copy.
-      if(latest?.from===self && latest.fingerprint===fingerprint &&
-          Date.now()-Date.parse(latest.createdAt)<5000 &&
-          (latest.name===name || (kind==='image' && /^Image \d+\.png$/.test(latest.name))))
+      // Native watchers may name the same bitmap with different timestamps.
+      // Keep deliberately named attachments and non-image uploads distinct.
+      if(latest?.fingerprint===fingerprint && latest.size===size && this.saved.has(latest.id) &&
+          (latest.from===self || kind==='image') && hub.clipEcho(self,latest) &&
+          (latest.name===name || (kind==='image' && clipboardImage.test(latest.name) && clipboardImage.test(name))))
         return {ok:true,clip:latest}
       const clip={id,name,text:name,from:self,accountId,kind,mime,size,fingerprint,createdAt:new Date().toISOString()}
       const others=hub.data.clips.filter(c=>c.accountId===accountId)

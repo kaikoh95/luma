@@ -12,7 +12,7 @@ import {portal} from './server.js'
 import {start} from '../hub/server.js'
 import {site,cloudExchange} from '../hub/cloud.js'
 
-test('portal versions the shared usage chart together with its importer and stylesheet',async t=>{
+test('portal versions appearance, usage charts and their shared assets together',async t=>{
   const dir=mkdtempSync(join(tmpdir(),'luma-usage-site-'))
   const listener=portal({clientId:'123456-offline.apps.googleusercontent.com',secret:randomBytes(32).toString('base64url'),dir})
   t.after(()=>{listener.close();listener.closeAllConnections();rmSync(dir,{recursive:true,force:true})})
@@ -29,6 +29,15 @@ test('portal versions the shared usage chart together with its importer and styl
   })
   const page=await get('/workspace')
   const version=page.match(/src="\/workspace\.js(\?v=[a-f0-9]+)"/)[1]
+  for(const markup of [page,await get('/'),await get('/privacy')]){
+    assert.ok(markup.includes('/theme.css'+version))
+    assert.ok(markup.includes('/theme.js'+version))
+    assert.ok(markup.includes('<luma-appearance>'))
+  }
+  assert.match(await get('/theme.js'+version),/customElements.define\('luma-appearance'/)
+  assert.match(await get('/theme.css'+version),/button\[data-theme-choice\]/)
+  assert.doesNotMatch(page,/workspace-actions[.]/)
+  assert.doesNotMatch(await get('/workspace.js'+version),/workspace-actions[.]/)
   assert.ok(page.includes('/session-view.css'+version))
   assert.ok((await get('/workspace.js'+version)).includes('/session-view.js'+version))
   assert.match(await get('/session-view.js'+version),/function sessionView/)
@@ -82,20 +91,31 @@ test('only exact static revisions persist in the browser, and optional previews 
       let body=''
       res.setEncoding('utf8')
       res.on('data',data=>body+=data)
-      res.on('end',()=>resolve({code:res.statusCode,cache:res.headers['cache-control'],revision:res.headers['x-luma-revision'],body}))
+      res.on('end',()=>resolve({code:res.statusCode,type:res.headers['content-type'],length:Number(res.headers['content-length']),cache:res.headers['cache-control'],revision:res.headers['x-luma-revision'],body}))
     })
     req.on('error',reject)
     req.end()
   })
   const home=await fetchPage('/workspace')
   const version=home.body.match(/src="\/workspace\.js(\?v=[a-f0-9]+)"/)[1]
+  const orb=await fetchPage('/orb.webp','HEAD')
+  assert.equal(orb.type,'image/webp')
+  assert.ok(orb.length>0 && orb.length<50000)
+  assert.equal(orb.cache,'public,max-age=86400')
+  for(const html of [home.body,(await fetchPage('/')).body]){
+    assert.match(html,/src="\/orb\.webp"/)
+    assert.doesNotMatch(html,/src="\/orb\.png"/)
+  }
   const session=await fetchPage('/api/session')
   assert.equal(session.revision,version.slice(3))
   assert.equal(home.revision,undefined)
   assert.equal((await fetchPage('/api/tasks')).revision,undefined)
   const hints=Array.from(home.body.matchAll(/rel="modulepreload" href="([^"]+)"/g),m=>m[1])
-  assert.equal(hints.length,5)
-  assert(!hints.some(path=>path.startsWith('/table-')))
+  const expected=['workspace-agent','workspace-agent-settings','workspace-automations','workspace-clips',
+    'workspace-organizer','workspace-progress','workspace-view','tmux-card','chat-rich','workspace-chat',
+    'workspace-pools','agent-files','agent-routing','schedule-time','usage-report','usage-chart','usage-search']
+  assert.deepEqual(hints.sort(),expected.map(file=>'/'+file+'.js'+version).sort())
+  assert.ok(!hints.some(path=>/^\/(?:table-|note-|pdf-|session-view|work-preview)/.test(path)))
   for(const path of [...hints,'/workspace.js'+version,'/table-preview.css'+version,'/table-data.js'+version]){
     assert.ok(path.endsWith(version))
     const {code,cache,body}=await fetchPage(path,'HEAD')

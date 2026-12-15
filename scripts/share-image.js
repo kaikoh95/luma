@@ -6,7 +6,7 @@ try{
   const page=await browser.newPage({viewport:{width:1200,height:630},reducedMotion:'reduce'})
   await page.route('https://card.invalid/**',route=>{
     const file=new URL(route.request().url()).pathname.slice(1)||'index.html'
-    if(!['index.html','site.css','orb.png','inter.woff2'].includes(file)) return route.abort()
+    if(!['index.html','site.css','orb.webp','inter.woff2'].includes(file)) return route.abort()
     return route.fulfill({path:'site/public/'+file})
   })
   await page.goto('https://card.invalid/')

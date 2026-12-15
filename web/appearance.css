@@ -75,9 +75,8 @@
 :root[data-theme=dark] #send:disabled {background:var(--edge);color:#b3c3c0}
 :root[data-theme=dark] :is(#send:not(:disabled),.btn.primary) {background:var(--teal);color:var(--accent-ink)}
 :root[data-theme=dark] :is(#send,.btn.primary):not(:disabled):hover {background:#a2f1d9}
-:root[data-theme=dark] :is(#quick button,.chip) {color:#d1dcd9;background:var(--paper);border-color:#303d3e}
-:root[data-theme=dark] :is(#quick button,.chip):hover {background:var(--raised);border-color:#4b5e5c}
-:root[data-theme=dark] #quick svg {background:none}
+:root[data-theme=dark] .chip {color:#d1dcd9;background:var(--paper);border-color:#303d3e}
+:root[data-theme=dark] .chip:hover {background:var(--raised);border-color:#4b5e5c}
 :root[data-theme=dark] .user {background:#233431}
 :root[data-theme=dark] :is(.job,.note,.goal,.stat) {background:var(--surface);box-shadow:0 2px 7px #0001}
 :root[data-theme=dark] .goal .job {background:var(--paper)}
@@ -99,8 +98,7 @@
   border-color:var(--edge);
   outline-color:var(--teal);
 }
-:root[data-theme=dark] :is(.choices,#matches,#target-menu) button:hover {background:var(--hover)}
-:root[data-theme=dark] #matches button[aria-selected=true] {background:var(--mint)}
+:root[data-theme=dark] :is(.choices,#target-menu) button:hover {background:var(--hover)}
 :root[data-theme=dark] .btn {background:var(--hover)}
 :root[data-theme=dark] .btn:hover {background:var(--edge)}
 :root[data-theme=dark] .btn.danger {color:var(--error);background:#412929}

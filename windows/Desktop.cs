@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 
 namespace Luma;
 
@@ -29,7 +28,7 @@ static class Vault {
     public static void Forget() => File.Delete(Path.Combine(DirectoryPath, "session.bin"));
 }
 
-sealed class Desktop(Form form) {
+sealed class Desktop(Form form,Action<string> copied) {
     readonly List<System.Windows.Forms.Timer> timers = [];
     public int Timers => timers.Count;
     public string Execute(Job job) {
@@ -44,6 +43,7 @@ sealed class Desktop(Form form) {
                 return "Saved to Luma Notes on this PC.";
             case "clipboard":
                 Clipboard.SetText(value);
+                copied(value);
                 return "Copied to this PC.";
             case "timer":
                 if (!int.TryParse(value, out var seconds) || seconds is < 1 or > 86400)
@@ -147,24 +147,24 @@ sealed class Desktop(Form form) {
         throw new UserError("Open a regular app window behind Luma first.");
     }
 
-    public static bool CaptureAllowed(bool explorerOnly=false,bool requireOwner=false) {
-        var data = Clipboard.GetDataObject();
-        if (data==null || data.GetFormats(false).Any(format => Regex.IsMatch(format,
-            @"(?i)ExcludeClipboardContentFromMonitorProcessing|CanIncludeInClipboardHistory|CanUploadToCloudClipboard|password|keepass|bitwarden|private|confidential|transient|concealed"))) return false;
+    public static bool CaptureAllowed(bool explorerOnly=false,bool automatic=false) {
         var source = GetClipboardOwner();
-        if (source == 0) return !explorerOnly && !requireOwner;
+        if (!ClipboardFiles.Allowed(automatic,source!=0)) return false;
+        var data=Clipboard.GetDataObject();
+        if (data==null || !ClipPrivacy.PublicFormats(data.GetFormats(false))) return false;
+        if (source == 0) return !explorerOnly;
         GetWindowThreadProcessId(source, out var owner);
-        if (owner == Environment.ProcessId) return false;
+        if (owner == 0 || owner == Environment.ProcessId) return false;
         using var process = Process.GetProcessById((int)owner);
         if (explorerOnly) return string.Equals(process.MainModule?.FileName,
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"), StringComparison.OrdinalIgnoreCase);
-        return !Regex.IsMatch(process.ProcessName, "(?i)password|bitwarden|keepass|dashlane|lastpass|keeper|protonpass");
+        return ClipPrivacy.PublicSource(process.ProcessName);
     }
 
-    public static string? CopyCandidate(bool automatic=false) {
+    public static string? CopyCandidate() {
         var data=Clipboard.GetDataObject();
         if (data==null || !data.GetDataPresent(DataFormats.UnicodeText,false) ||
-            Clipboard.ContainsFileDropList() || !CaptureAllowed(requireOwner:automatic)) return null;
+            Clipboard.ContainsFileDropList()) return null;
         var text = Clipboard.GetText(TextDataFormat.UnicodeText);
         return Privacy.Eligible(text) ? text : null;
     }

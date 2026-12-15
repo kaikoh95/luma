@@ -31,6 +31,63 @@ static class ClipHistory {
     }
 }
 
+// The two optional Windows formats carry DWORDs. Zero forbids sharing or
+// history, one permits it. An unreadable marker must never count as absent.
+static class ClipPrivacy {
+    public static bool Allowed(bool excluded,int? history,int? upload,bool automatic,bool hasOwner) =>
+        !excluded && history is null or 1 && upload is null or 1 &&
+        (!automatic || hasOwner || upload==1);
+
+    public static bool PublicFormats(string[] formats) => formats.Length>0 &&
+        !formats.Any(name=>Regex.IsMatch(name,
+            @"(?i)ExcludeClipboardContentFromMonitorProcessing|password|keepass|bitwarden|private|confidential|transient|concealed"));
+    public static bool PublicSource(string name) => !string.IsNullOrWhiteSpace(name) &&
+        !Regex.IsMatch(name,"(?i)password|bitwarden|keepass|dashlane|lastpass|keeper|protonpass");
+}
+
+// A clipboard lock can cover more than one timer tick. Retry local reads
+// only, never the network write. A new sequence supersedes any pending read.
+sealed class ClipWatch {
+    uint sequence;
+    bool retry;
+    int attempts;
+    byte[]? last;
+    bool lastMedia;
+    long recorded;
+
+    public void Reset(uint current) {
+        sequence=current;
+        retry=false;
+        last=null;
+    }
+
+    public bool Begin(uint current) {
+        if (ClipHistory.Changed(ref sequence,current)) attempts=0;
+        else if (!retry || current==0) { retry=false; return false; }
+        retry=false;
+        attempts++;
+        return true;
+    }
+
+    public bool Locked(uint current) => retry=current!=0 && sequence==current && attempts<4;
+
+    // Some sync providers re-publish a copy under a new sequence or with
+    // Windows line endings. Keep only a short-lived digest in this pairing.
+    public bool NewText(string value,long now) =>
+        Remember(Encoding.UTF8.GetBytes(value.ReplaceLineEndings("\n")),false,now);
+    public bool NewMedia(byte[] bytes,long now) => Remember(bytes,true,now);
+
+    bool Remember(byte[] bytes,bool media,long now) {
+        var digest=SHA256.HashData(bytes);
+        if (last!=null && lastMedia==media && now-recorded is >=0 and <30000 && last.AsSpan().SequenceEqual(digest))
+            return false;
+        last=digest;
+        lastMedia=media;
+        recorded=now;
+        return true;
+    }
+}
+
 static class Media {
     public const int MaxBytes = 32 * 1024 * 1024;
     public static int Size(long length) => length is >= 1 and <= MaxBytes

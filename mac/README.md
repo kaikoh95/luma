@@ -24,23 +24,22 @@ Choose **Settings → AI provider** (⌘ ,) to select the regular chat model, co
 
 **AI & devices** also opens device pairing and Clipboard History. On macOS 15 and later, connecting over Wi-Fi may cause macOS to request [Local Network access](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy). Review this under **System Settings → Privacy & Security → Local Network**.
 
-## Menu bar shortcuts
+## Mac menus
 
 | Menu item | Shortcut | What opens |
 |---|---|---|
 | Show Luma | ⌥ Space | Shows or hides the companion. Choose **Review requests** when the menu shows pending approvals. |
 | Clipboard History | ⌥ ⇧ V | Opens the clipboard view, including when the window is hidden. Opening it leaves your sharing and capture settings unchanged. |
-| Quick actions | ⌘ / while Luma is active | Opens the searchable action picker. |
-| Schedules | View menu or menu bar icon | Opens schedules and their run controls. |
-| Open web dashboard | File menu or menu bar icon | Opens the same Mac hub in your default browser. |
+| Schedules | View menu | Opens schedules and their run controls. |
+| Open web dashboard | File menu | Opens the same Mac hub in your default browser. |
 
 Luma registers the two global shortcuts independently. If another app already owns a shortcut, its menu item remains available without the shortcut hint.
 
 ## Keep the Mac awake during Agent work
 
-The menu bar icon shows how many Agent tasks are active or waiting for approval on this coordinator. Select the counts to open the dashboard. Luma checks these counts even with its window closed.
+When Agent tasks are running or waiting for approval on this coordinator, the menu bar icon shows their counts. Select the counts to open the dashboard. Luma checks these counts even with its window closed.
 
-**Keep Mac awake during Agent work** is off by default. Turn it on in the menu bar icon or the **Luma** menu to temporarily prevent idle system sleep while Agent tasks run. This may use more power. Display sleep and screen locking stay unchanged. The option cannot wake a sleeping Mac for a future schedule.
+**Keep Mac awake during Agent work** is off by default. Turn it on in the **Luma** menu to temporarily prevent idle system sleep while Agent tasks run. This may use more power. Display sleep and screen locking stay unchanged. The option cannot wake a sleeping Mac for a future schedule.
 
 Luma releases its request when the coordinator reports no active work, including when every task is waiting for approval. It also releases on disconnect, stale status, restart, quit or when you turn the option off. Luma remembers your choice and waits for a fresh status after launch.
 
@@ -67,6 +66,12 @@ For a movable app on the same architecture, run `./mac/build.sh --bundle`. The s
 ## Share clipboard items
 
 Open **Clipboard History → Manage** to turn on sync for the Mac. Choose automatic capture separately for text and for images and files. File capture uploads the whole file. Keep it off for sensitive documents. The desktop app must be running for automatic capture. **Add files** opens a file picker and **Paste file** imports up to ten items from Finder or a picture. Saving an attachment uses the native save dialog. For an image, choose **Copy image** to paste its pixels or **Copy as file** to paste the original into Finder. To find a clip, search and use the arrow keys and Return. See [clipboard limits and settings](../README.md#clipboard-history).
+
+### Copies from an iPhone or another Mac
+
+[Universal Clipboard](https://support.apple.com/en-us/102430) can place a new item on this Mac’s clipboard. Luma checks new changes twice per second while capture is active. If the system announces a remote copy before its data appears, Luma briefly retries the same change. Starting the app or enabling capture leaves earlier copies alone.
+
+Text and image capture use their respective switches. A remote file path cannot tell Luma to open a file on your Mac. Use **Add files** to share a local file. Luma skips marked private items, known password managers and restored media. Filters can miss private material.
 
 ## What happens when you approve
 

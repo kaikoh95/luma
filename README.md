@@ -2,7 +2,7 @@
 
 Coordinate AI agents across your paired computers. Give each task its own chat, follow the work as it happens and schedule routines to run again. Luma uses the apps, models, assistants and tools already available on your machines. Choose a **Mac, Windows PC or Linux computer** as your coordinator.
 
-[Download v0.6.33](https://github.com/kaikoh95/luma/releases/tag/v0.6.33) · [Installation guide and AI prompt](docs/install.md) · [Luma portal](https://luma.kaikoh.io) · [Self-host the portal](docs/self-hosting.md) · [Watch the walkthrough](docs/Luma-preview.mp4) · [Build checks and known gaps](docs/verification.md)
+[Download v0.6.34](https://github.com/kaikoh95/luma/releases/tag/v0.6.34) · [Installation guide and AI prompt](docs/install.md) · [Luma portal](https://luma.kaikoh.io) · [Self-host the portal](docs/self-hosting.md) · [Watch the walkthrough](docs/Luma-preview.mp4) · [Build checks and known gaps](docs/verification.md)
 
 ## Work on several tasks at once
 
@@ -40,9 +40,9 @@ You can also [answer questions in chat](docs/agent.md#answer-a-live-question) or
 
 [Preview tables](docs/agent.md#check-a-table-without-a-model-call) in CSV and flat JSON files. Search rows and choose a column to sort or check totals locally. **Text** always shows the original.
 
-Open **Chat files** in a conversation to find saved reports from earlier turns. To pick up paused work, open **Ready to continue** in the [web Activity panel](https://luma.kaikoh.io/workspace#activity) or the desktop Dashboard. Review the original task before sending a follow-up.
+Open **Chat files** in a conversation to find saved reports from earlier turns. To pick up paused work, open **Ready to continue** in the [web Activity panel](https://luma.kaikoh.io/workspace#activity) or **Activity** on the desktop. Review the original task before sending a follow-up.
 
-Open [**Dashboard → Work in progress**](docs/screens/work-in-progress.png) on the desktop or **Activity → Work in progress** in the portal to find chats that need a decision, see which machine is working and return to the task. Reviews appear first. Finished work leaves the list, and device receipts stay in **Activity**.
+Open [**Activity → Work in progress**](docs/screens/work-in-progress.png) on the desktop or in the portal to find chats that need a decision, see which machine is working and return to the task. Reviews appear first. Finished work leaves the list, and device receipts stay in **Activity**.
 
 In either chat mode the owner can type `/tools` to check the coordinator version, built-ins and approved connector count without a model call. The pool owner can open **Settings → Agent settings** on the coordinator or **Workspace settings → Configure Agent** in a linked owner browser. Choose a provider and review the built-in tools. New Agent chats use all available built-ins. The model keeps working while it makes progress, with no preset number of steps. Each provider call can incur charges even when the browser is closed. These choices apply across the owner’s linked clients. [Set up tools and review access](docs/agent.md).
 
@@ -66,17 +66,17 @@ Open **Agent settings → Models by feature** to see what this coordinator can u
 2. Start the coordinator. In its dashboard, open **Machine pool → Set up pool** and give the computer a name such as `Studio`. Keep it running and awake while other devices need it.
 3. Send `Set a 5 minute timer` to that computer. Review the duration and choose **Approve & run**. You can try this before adding another device.
 4. Install Luma on another device. On trusted Wi-Fi, open **Accounts → Pair device** on the coordinator, select your account and the reachable address, then choose **Create pairing code**. Scan or paste the one-use invitation in the receiving app within five minutes.
-5. Select your new device under the message box. Send `Note bring the tickets`. With both devices on your account, Luma can save the note immediately. Check the receipt on the sender. On a phone, open the [web workspace](https://luma.kaikoh.io/workspace). The iOS and Android apps are coming soon.
+5. Select your new device under the message box. Send `Note bring the tickets`. With both devices on your account, Luma can save the note immediately. Check the receipt on the sender. On a phone, open the [web workspace](https://luma.kaikoh.io/workspace). Native iOS and Android apps are coming soon. This repository currently includes desktop and web clients only.
 
-| Platform | v0.6.33 package | First launch |
+| Platform | v0.6.34 package | First launch |
 | --- | --- | --- |
-| Apple silicon Mac | [Mac installer](https://github.com/kaikoh95/luma/releases/download/v0.6.33/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.33/Luma-macOS-arm64.zip) | Open the DMG, drag Luma to Applications, eject the disk and open Luma. The [menu bar](mac/README.md) keeps the coordinator running when you close its window. |
-| Windows x64 | [Windows ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.33/Luma-Windows-x64.zip) | Extract the entire ZIP. Open `Luma.exe` and choose **Start coordinator**. To receive [native Windows actions](windows/README.md), pair the app with the chosen coordinator. |
-| Linux desktop | [x64 archive](https://github.com/kaikoh95/luma/releases/download/v0.6.33/Luma-Linux-x64.tar.gz) · [arm64 archive](https://github.com/kaikoh95/luma/releases/download/v0.6.33/Luma-Linux-arm64.tar.gz) | Extract the archive. In its folder run `./Luma.sh` as your regular user. Keep the terminal open. |
+| Apple silicon Mac | [Mac installer](https://github.com/kaikoh95/luma/releases/download/v0.6.34/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.34/Luma-macOS-arm64.zip) | Open the DMG, drag Luma to Applications, eject the disk and open Luma. The [menu bar](mac/README.md) keeps the coordinator running when you close its window. |
+| Windows x64 | [Windows ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.34/Luma-Windows-x64.zip) | Extract the entire ZIP. Open `Luma.exe` and choose **Start coordinator**. To receive [native Windows actions](windows/README.md), pair the app with the chosen coordinator. |
+| Linux desktop | [x64 archive](https://github.com/kaikoh95/luma/releases/download/v0.6.34/Luma-Linux-x64.tar.gz) · [arm64 archive](https://github.com/kaikoh95/luma/releases/download/v0.6.34/Luma-Linux-arm64.tar.gz) | Extract the archive. In its folder run `./Luma.sh` as your regular user. Keep the terminal open. |
 | iOS and Android | Coming soon | Use the [web workspace](https://luma.kaikoh.io/workspace) in a mobile browser. |
 | Browser | [Encrypted web workspace](https://luma.kaikoh.io/workspace) | Link a pool once. Sign in to the same account in any browser to use your authorized machines and continue recent web chats. |
 
-These are development packages. The Mac app has an ad hoc signature without Apple notarization, and Windows is unsigned. Use [additional checksums](https://github.com/kaikoh95/luma/releases/download/v0.6.33/Luma-Extras-SHA256SUMS) for the Mac disk image and the [icon pack](https://github.com/kaikoh95/luma/releases/download/v0.6.33/Luma-App-Icons.zip). Check the other packages in [SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.33/SHA256SUMS). If the operating system blocks a build, stop and verify it with the publisher.
+These are development packages. The Mac app has an ad hoc signature without Apple notarization, and Windows is unsigned. Use [additional checksums](https://github.com/kaikoh95/luma/releases/download/v0.6.34/Luma-Extras-SHA256SUMS) for the Mac disk image and the [icon pack](https://github.com/kaikoh95/luma/releases/download/v0.6.34/Luma-App-Icons.zip). Check the other packages in [SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.34/SHA256SUMS). If the operating system blocks a build, stop and verify it with the publisher.
 
 On a Mac, enable [launch at login and automatic recovery](docs/mac-login.md) to keep a coordinator available after you log back in. The [portal monitor](docs/portal-monitor.md) runs separately on the portal host.
 
@@ -108,7 +108,7 @@ To connect another desktop dashboard, use **Accounts → Join another coordinato
 
 Select your pool at the top. In **Companion**, pick a machine under **Run on** and try `Show CPU usage`. Open **Machine pool** to compare availability and supported actions. **Recent chats** follows your verified sign-in across browsers.
 
-In the portal press **⌘ /** on a Mac or **Ctrl /** elsewhere. Choose **Chats** to search recent messages and replies, **Goals** to find a plan by step, or **Schedules** to find a recurring task. Search runs in the browser against work already loaded for that pool. Use the arrow keys and Return to open a result. Choosing a result never runs the task.
+Choose **Light**, **Dark**, or **System** in the sidebar. Luma remembers your choice separately in the desktop app and each browser. **System** follows your device as the day changes.
 
 | Tab | What you can do |
 | --- | --- |
@@ -165,11 +165,13 @@ On the desktop dashboard or [signed-in portal](https://luma.kaikoh.io/workspace)
 3. Search by contents of text clips, filename or format. With the search field focused, use the arrow keys to select, Return to copy or preview, and Shift Return to preview a file. Copy images as pixels, choose **Copy as file** on Mac to paste a file into Finder, or save with the download button. Browser support varies. Use **Save** for files a browser cannot put on the clipboard.
 4. **Clipboard → Manage → Keep shared history** sets retention for the account. Choose **1 week**, **1 month**, **3 months** (90 days, the default) or **Unlimited**. A shorter period deletes older items. Unlimited removes the time limit. The coordinator stores up to 32 MiB per file and 256 MiB of attachments per account. Deleting a clip leaves copies already saved elsewhere intact.
 
+**Copies from another device.** If [Apple Universal Clipboard](https://support.apple.com/en-us/102430) or [Windows sync](https://support.microsoft.com/en-us/windows/apps/using-the-clipboard) puts a new supported item on your computer’s active clipboard, Luma can pick it up with the same automatic capture settings. History shows the receiving computer as the source. Luma never imports the operating system’s history. Opening Luma’s history leaves your system clipboard alone until you choose **Copy**.
+
 ## What to try
 
-- **⌥ Space** toggles the Mac window when the shortcut is available. **⌘ K** starts a conversation. **⌘ /** opens Quick actions. Type part of an app name, navigate with the arrow keys, then press Return. **⌘ ,** opens Settings.
+- **⌥ Space** toggles the Mac window when the shortcut is available. **⌘ K** starts a conversation. **⌘ ,** opens Settings.
 - **Open Safari on my Mac**, **Set volume to 30%**, **Tile window left**, **On my Mac, open Reminders**, **Send https://example.org to my phone**. If several devices match, use the destination picker. Window positioning requires Accessibility permission. A named Apple Shortcut can run multiple actions, so inspect it before approving.
-- **Dashboard** shows paired devices, active requests, recent receipts and open goals for this machine. The menu bar badge counts pending Mac requests. Phone clients check for work in the foreground. Reopen the client after returning from another app.
+- **Activity** shows running tasks, pending requests, open goals and recent receipts. The Mac menu bar badge counts pending requests. Open **Machine pool** to check your computers or **Accounts** to manage access.
 - Under **Goals → New goal → Run actions in sequence**, enter one action per line. Try `Note Start focus block` followed by `Set a 25 minute timer`. Check the plan and press **Approve plan**. In the dashboard or portal, choose a compatible destination for each step before starting. The app waits for each receipt before advancing. Starting a timer completes its action immediately.
 - **Plan actions with AI** on coordinators with AI enabled proposes editable commands. Try *Prepare for 20 minutes of focus. Open Notes, turn the volume down to 20% and start a timer.* Review the list for missing or incorrect actions before starting. Built-in commands work even when the model is off.
 - **Write, review and revise with AI** turns a brief into a draft, critique and revision. Try *Write a warm invitation under 45 words for a Saturday picnic at 11. Ask everyone to bring water.* Use **Request changes** to revise a draft. Writing started from a paired app or portal stays in that goal on the coordinator. Check facts and quality before accepting.
@@ -228,9 +230,6 @@ npm run test:portal
 node tests/navigation-smoke.js
 node tests/model-smoke.js
 LUMA_TAILSCALE_SMOKE=1 node tests/tailscale-smoke.js
-./ios/check.sh
-./ios/check.sh iphoneos
-(cd android && ./build.sh && node test/transport.mjs)
 (cd windows && ./build-mac.sh --test)
 ```
 

@@ -43,7 +43,7 @@ async function open(surface,touch=false,fixture=state){
       if(path==='/workspace-pools.js') return script(pools)
       if(path==='/auth-client.js') return script('export const createAuth=()=>({callback:()=>null,emailSignIn:()=>({accessToken:"fixture"})})')
       const file=path==='/workspace'?'workspace.html':path.slice(1)||'index.html'
-      if(/^[a-z0-9.-]+\.(html|js|css|woff2|png|ico|webmanifest)$/.test(file)){
+      if(/^[a-z0-9.-]+\.(html|js|css|woff2|webp|png|ico|webmanifest)$/.test(file)){
         const root=surface!=='desktop' && existsSync('site/public/'+file)?'site/public/':'web/'
         return r.fulfill({path:root+file})
       }
@@ -86,17 +86,12 @@ async function composer(surface,touch=false){
   if(touch) await field.tap()
   else await field.click()
   await ring(box,false)
+  // The composer stays active even when the former palette shortcut is pressed.
+  await field.evaluate(el=>el.setSelectionRange(1,3,'backward'))
   await page.keyboard.press('Control+/')
-  const command=page.locator(local?'#palette':'.qa-search')
-  await command.waitFor()
-  await ring(command,true)
-  const prompt=page.locator(local?'#palette':'#action-search')
-  await prompt.click()
-  await ring(command,false)
-  await prompt.press('ArrowDown')
-  await ring(command,true)
-  await page.keyboard.press('Escape')
-  await command.waitFor({state:'hidden'})
+  assert.equal(await page.locator('[data-do=actions],#quick,#palette,#command-palette,#quick-actions').count(),0)
+  assert.ok(await field.evaluate(focused))
+  assert.deepEqual(await field.evaluate(el=>[el.value,el.selectionStart,el.selectionEnd,el.selectionDirection]),['draft',1,3,'backward'])
   if(local){
     await page.evaluate(()=>document.documentElement.dataset.theme='dark')
     await field.click()
@@ -129,52 +124,6 @@ async function composer(surface,touch=false){
   await ring(box,true)
   await page.close()
 }
-async function tmuxShortcut(){
-  const fixture=structuredClone(state),host=fixture.devices[0]
-  host.accountId='owner'
-  fixture.pool.coordinatorId=host.id
-  fixture.devices.push({...host,id:'peer',name:'Peer Mac'})
-  const page=await open('desktop',false,fixture),field=page.locator('#input'),box=page.locator('#palette')
-  const entry=page.getByRole('option',{name:/List tmux sessions/})
-  async function search(visible){
-    await page.waitForSelector('#target:not(:empty)',{state:'attached'})
-    await page.keyboard.press('Control+/')
-    await box.fill('tmux')
-    assert.equal(await entry.count(),visible?1:0)
-    if(!visible) await box.press('Escape')
-  }
-  await search(true)
-  await box.press('Enter')
-  assert.equal(await field.inputValue(),'List tmux sessions')
-  assert.ok(await field.evaluate(focused))
-  await field.fill('my draft')
-  await field.evaluate(el=>el.setSelectionRange(1,3,'backward'))
-  await search(true)
-  await entry.click()
-  assert.deepEqual(await field.evaluate(el=>[el.value,el.selectionStart,el.selectionEnd,el.selectionDirection]),['my draft',1,3,'backward'])
-  await page.click('aside [data-do=usage]')
-  await search(true)
-  await box.press('Enter')
-  assert.equal(new URL(page.url()).pathname,'/usage')
-  await page.goBack()
-  await field.waitFor()
-  assert.equal(await field.inputValue(),'my draft')
-  await page.click('#target')
-  await page.click('#target-menu [data-id=peer]')
-  await search(false)
-  for(const [platform,owner] of [['linux',true],['windows',true],['macos',false]]){
-    host.platform=platform
-    if(!owner) fixture.account={id:'member',role:'member',name:'Visitor'}
-    await page.reload()
-    await search(platform==='linux')
-    if(platform==='linux'){
-      await entry.click()
-      assert.equal(await field.inputValue(),'List tmux sessions')
-    }
-  }
-  // The intercepted fixture rejects any ask or other mutation.
-  await page.close()
-}
 async function withoutScript(){
   const page=await browser.newPage({javaScriptEnabled:false})
   await page.route('**/*',r=>{
@@ -193,7 +142,6 @@ try{
   await composer('desktop')
   await composer('workspace')
   await composer('workspace',true)
-  await tmuxShortcut()
   await withoutScript()
   const page=await open('login'),email=page.locator('#auth-email')
   await email.waitFor()
@@ -210,5 +158,5 @@ try{
   await page.keyboard.press('Tab')
   await ring(page.locator(':focus'),true)
   assert.deepEqual(errors,[])
-  console.log('PASS Adaptive focus · desktop, workspace, sign-in, touch, keyboard, command dialogs, restored focus, caret and forced colors')
+  console.log('PASS Adaptive focus · desktop, workspace, sign-in, touch, keyboard, draft selection, restored focus, caret and forced colors')
 }finally{await browser.close()}

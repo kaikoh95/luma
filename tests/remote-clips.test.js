@@ -37,6 +37,88 @@ function wireSize(data){
   return box.length
 }
 
+test('a new machine copy replaces identical text from a hidden sender and refreshes cached readers',t=>{
+  const {hub,pair,add,toggle,list}=fixture(t)
+  const direct=pair('owner',true,false),phone=pair()
+  for(const id of ['mac',direct,phone]) toggle(id)
+  const text='Meet at the cafe'
+  add(direct,text)
+  assert.deepEqual(list().clips,[])
+  add('mac',text)
+  assert.equal(list().clips[0].from,'mac')
+  toggle('mac',false)
+  assert.deepEqual(list().clips,[])
+  add(phone,text)
+  assert.equal(list().clips[0].from,phone)
+  toggle('mac')
+  const version=hub.state('mac').clipRevision
+  hub.unpair(phone)
+  assert.ok(hub.state('mac').clipRevision>version)
+  assert.deepEqual(list().clips,[])
+  add('mac',text)
+  assert.deepEqual(list().clips.map(c=>c.from),['mac'])
+  assert.equal(hub.state('mac').clips.length,1)
+})
+
+test('only a recent account head suppresses another machine’s copy, with media in the same order',async t=>{
+  const {hub,pair,add,toggle,list,upload}=fixture(t)
+  const phone=pair(),member=hub.manage({op:'create',name:'Other'}).account
+  const other=pair(member.id),viewer=pair(member.id,true)
+  for(const id of ['mac',phone,other]) toggle(id)
+  const text='Shared wording'
+  add('mac',text)
+  const first=list().clips[0],version=hub.state(phone).clipRevision
+  add(other,text)
+  add(phone,text)
+  assert.deepEqual(list().clips,[first])
+  assert.equal(hub.state(phone).clipRevision,version)
+  assert.deepEqual(list(viewer).clips.map(c=>c.from),[other])
+  hub.data.clips.find(c=>c.id===first.id).createdAt=new Date(Date.now()-60000).toISOString()
+  add('mac',text)
+  assert.equal(list().clips[0].id,first.id)
+  add(phone,text)
+  assert.deepEqual(list().clips.map(c=>c.from),[phone])
+  const file=await upload(phone,Buffer.from('Notes'),'text/plain',text)
+  add(phone,text)
+  const clips=list().clips
+  assert.deepEqual(clips.map(c=>c.kind),['text','file'])
+  assert.equal(clips[1].id,file.id)
+  assert.equal(clips[0].text,text)
+  assert.deepEqual(list(viewer).clips.map(c=>c.from),[other])
+})
+
+test('only identical, visible image echoes collapse across machines, preserving named files',async t=>{
+  const {hub,pair,toggle,list,upload,read}=fixture(t)
+  const phone=pair(),other=pair(hub.manage({op:'create',name:'Other'}).account.id)
+  for(const id of ['mac',phone,other]) toggle(id)
+  const png=Buffer.from('89504e470d0a1a0a010203','hex')
+  const macName='Image 1760000000.png',pcName='Image 2025-10-09 085320.png'
+  const image=(from,name,bytes=png)=>upload(from,bytes,'image/png',name)
+  const first=await image('mac',macName),version=hub.state('mac').clipRevision
+  assert.notEqual((await image(other,macName)).id,first.id)
+  assert.equal((await image(phone,pcName)).id,first.id)
+  assert.equal(hub.state('mac').clipRevision,version)
+  assert.equal(hub.files.saved.size,2)
+  toggle('mac',false)
+  const fresh=await image(phone,pcName)
+  assert.notEqual(fresh.id,first.id)
+  assert.deepEqual(list().clips.map(c=>c.id),[fresh.id])
+  assert.throws(()=>read(first.id),{status:404})
+  toggle('mac')
+  const named=await image(phone,'Map.png')
+  assert.notEqual(named.id,fresh.id)
+  const renamed=await image('mac','Route.png')
+  assert.notEqual(renamed.id,named.id)
+  assert.equal((await image(phone,'Route.png')).id,renamed.id)
+  const changed=await image(phone,'Route.png',Buffer.concat([png,Buffer.of(4)]))
+  assert.notEqual(changed.id,renamed.id)
+  assert.deepEqual(list().clips.map(c=>c.id),[changed.id,renamed.id,named.id,fresh.id,first.id])
+  const jpeg=Buffer.from('ffd8ffe1000142ffd9','hex')
+  const original=await upload('mac',jpeg,'image/jpeg','Image 1760000000.jpg')
+  const incoming=await upload(phone,jpeg,'image/jpeg','Image 1760000001.jpg')
+  assert.equal(incoming.id,original.id)
+})
+
 test('cloud web users can read clips only from currently opted-in machines on their own account',async t=>{
   const {hub,pair,viewer,add,toggle,list,read,upload}=fixture(t)
   const phone=pair()

@@ -1,5 +1,6 @@
 @font-face{font-family:Inter;src:url('/inter.woff2') format('woff2');font-weight:100 900;font-display:swap}
 :root{
+  --run-orb:url('/orb.webp');
   --ink:#222724;--dim:#69726c;--copy:#536059;--line:#e4e9e4;--teal:#087e71;--mint:#e9f6f1;
   --paper:#f7f8f6;--rail:235px;--col:684px;--gap:clamp(16px,3.4vw,42px);
   font:14px Inter,-apple-system,BlinkMacSystemFont,sans-serif;color:var(--ink);letter-spacing:-.018em;
@@ -16,8 +17,8 @@ button,a,select,input,textarea{font:inherit;letter-spacing:inherit;color:inherit
 button,a,select,summary{cursor:pointer}
 button,a{transition:background .15s,color .15s,border-color .15s,box-shadow .15s}
 a{text-decoration:none}
-button,.primary{border:0;border-radius:12px;padding:11px 16px;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-weight:550;font-size:13px;color:white;background:var(--teal)}
-button:hover,.primary:hover{background:#066257}
+button,.primary{border:0;border-radius:12px;padding:11px 16px;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-weight:550;font-size:13px;color:var(--accent-ink,white);background:var(--teal)}
+button:hover,.primary:hover{background:var(--accent-hover,#066257)}
 button:disabled,select:disabled{opacity:.58;cursor:default}
 input,textarea{background:white;border:1px solid #d5ded8;border-radius:11px;font-size:16px;width:100%;padding:10px 12px;min-width:0}
 input:focus,textarea:focus{border-color:#80b9aa}
@@ -81,11 +82,19 @@ label{font-size:13px;font-weight:540}
 #account-button:hover,#account-button[aria-expanded=true]{background:#cce9dd}
 #account-button[data-update]:after{content:'';position:absolute;top:-1px;right:-1px;width:9px;height:9px;border:2px solid white;border-radius:50%;background:#08766a}
 @media(forced-colors:active){#account-button[data-update]:after{background:Highlight;border-color:Canvas;forced-color-adjust:none}}
-#account-panel{position:absolute;right:0;top:calc(100% + 9px);padding:8px;background:white;border:1px solid var(--line);border-radius:17px;box-shadow:0 15px 45px #253a3020,0 2px 7px #233e3008;width:min(260px,90vw)}
+#account-panel{position:absolute;right:0;top:calc(100% + 9px);padding:8px;background:white;border:1px solid var(--line);border-radius:17px;box-shadow:0 15px 45px #253a3020,0 2px 7px #233e3008;width:min(312px,calc(100vw - 24px))}
 #account-panel small{margin:6px 10px 2px}
 #account-name{display:block;font-size:13px;font-weight:530;border-bottom:1px solid var(--line);padding:0 10px 13px;margin-bottom:6px;line-height:1.45}
-#account-panel a,#account-panel button,#rail button:not(.icon){display:flex;align-items:center;justify-content:flex-start;gap:12px;padding:0 12px;min-height:39px;width:100%;background:none;border-radius:10px;font-size:13.5px;font-weight:490;color:#525954;text-align:left}
-#account-panel a:hover,#account-panel button:hover,#rail button:not(.icon):hover,#rail [aria-current]:not([aria-current=false]){color:var(--ink);background:#ebeeea}
+#account-panel a,#account-panel>button,#rail button:not(.icon){display:flex;align-items:center;justify-content:flex-start;gap:12px;padding:0 12px;min-height:39px;width:100%;background:none;border-radius:10px;font-size:13.5px;font-weight:490;color:#525954;text-align:left}
+#account-panel a:hover,#account-panel>button:hover,#rail button:not(.icon):hover,#rail [aria-current]:not([aria-current=false]){color:var(--ink);background:#ebeeea}
+#rail button[data-nav]{padding-block:9px;line-height:1.4}
+#rail button[data-nav][aria-current=page]{color:#0b6052;background:#dff1e9;font-weight:590}
+#rail button[data-nav][aria-current=page] svg{color:currentColor;stroke-width:2}
+.appearance{display:grid;justify-items:center;gap:8px;color:var(--copy);font-size:13px;font-weight:540}
+.appearance:has(luma-appearance:empty){display:none}
+#account-panel .appearance{justify-items:start;padding:12px 6px 14px;margin:6px 0;border-block:1px solid var(--line)}
+#account-panel .appearance>span{padding-inline:6px}
+#signin .appearance{margin:36px auto 0}
 #account-panel #signout{color:#a23727}
 #workspace-update{margin:5px 1px;padding:12px 12px 4px;background:var(--mint);color:#124f43;border-radius:13px;line-height:1.4;font-size:13.5px}
 #update-hint{margin-top:4px;color:#395f55;line-height:1.45;font-size:13px}
@@ -99,6 +108,7 @@ label{font-size:13px;font-weight:540}
 .compact #rail{display:none}
 .rail-brand{display:flex;align-items:center;justify-content:space-between;padding:0 9px;min-height:78px;margin-bottom:5px}
 #rail svg{color:#666f6a}
+.rail-scroll{display:flex;flex-direction:column;flex:1;min-height:70px;overflow:auto;scrollbar-width:thin}
 #rail nav,.rail-bottom,#recent-chats,#device-list{display:flex;flex-direction:column;gap:3px}
 #rail #new-chat{background:#fff;box-shadow:0 1px 3px #21362d08,0 1px 1px #15281f06;border:1px solid #e2e6e1;margin:2px 0 10px;color:var(--ink);font-weight:550;min-height:42px}
 #new-chat kbd{margin-left:auto;font:500 12px Inter,sans-serif;color:#888f89}
@@ -107,6 +117,7 @@ label{font-size:13px;font-weight:540}
 .recents{flex:1;min-height:95px;overflow:auto;margin-top:24px;scrollbar-width:thin}
 .rail-title{padding:6px 12px;color:#79817b;font-size:12px;font-weight:550;letter-spacing:.01em}
 #rail #recent-chats button,#rail #device-list button{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;min-height:34px;font-size:13px;font-weight:445}
+#rail #recent-chats button[aria-current=page]{background:var(--hover,#e9eeeb);color:var(--ink)}
 #rail #recent-chats button:is([data-paused],[data-input]){display:flex;justify-content:space-between}
 #rail #recent-chats button:is([data-paused],[data-input]) .badge{background:#fff1d7;color:#794c0c;flex:none}
 #recent-chats [data-input]:before{display:none}
@@ -124,7 +135,7 @@ label{font-size:13px;font-weight:540}
 #rail #device-list button{display:flex;gap:10px}
 #rail #device-list .dot{margin-left:auto}
 #rail #device-list svg{width:16px;height:16px}
-.rail-bottom{border-top:1px solid var(--line);padding-top:10px;margin-top:13px}
+.rail-bottom{border-top:1px solid var(--line);padding-top:14px;margin-top:15px}
 
 #chat{isolation:isolate;position:relative;overflow:auto;overflow-x:hidden;padding:0 var(--gap);scrollbar-width:thin}
 #chat-feed,#controls{width:min(100%,var(--col));margin:0 auto;flex:none}
@@ -189,14 +200,7 @@ label{font-size:13px;font-weight:540}
 #send{width:39px;height:39px;border-radius:50%;padding:0}
 #send svg{width:20px;height:20px;stroke-width:2.2}
 #ask:has(#text:placeholder-shown) #send{background:#23302b}
-#quick{display:flex;align-items:center;justify-content:center;gap:9px;flex-wrap:wrap}
-#quick:not(:empty){margin-top:20px}
-#quick button{border:1px solid #e4e8e5;border-radius:22px;padding:9px 13px;font-size:13px;font-weight:450;color:#4f5651;gap:7px;background:#ffffffed}
-#quick button:hover{background:var(--paper);border-color:#cfd8d2}
-#quick svg{width:16px;height:16px;color:var(--teal)}
-#quick button:nth-child(2) svg{color:#a97829}
-#quick button:nth-child(3) svg{color:#7d69bf}
-#chat:has(#transcript:not(:empty)) #quick,#chat:has(#live-assist:not(:empty)) :is(#quick,#welcome,#screen-access){display:none}
+#chat:has(#live-assist:not(:empty)) :is(#welcome,#screen-access){display:none}
 #chat:has(#live-assist:not(:empty)) #chat-feed{margin-top:0}
 #chat:has(#live-assist:not(:empty)) #controls{margin-bottom:0;padding-bottom:8px;position:static}
 #chat:has(.expanded){overflow:visible;isolation:auto}
@@ -275,10 +279,6 @@ article>button{margin:10px 5px 0 0}
 .workspace-resources p a,.setting p a,#connect .note a{color:#075f54;text-decoration:underline;text-underline-offset:3px}
 .workspace-resources .coffee-link{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:8px 15px;background:#fcf2dd;color:#724719;border-radius:24px;font-weight:560;font-size:14px}
 .workspace-resources .coffee-link:hover{color:#562f0f;background:#f8e6c7}
-@media(prefers-color-scheme:dark){
-  .workspace-resources .coffee-link{background:#3b3124;color:#ffdb9e}
-  .workspace-resources .coffee-link:hover{background:#51402b;color:#ffebc7}
-}
 #run-alert-toggle{margin:0;min-height:44px;background:var(--paper);color:var(--copy);padding:9px 12px}
 #run-alert-toggle:before{content:"";width:24px;height:14px;border:1px solid currentColor;border-radius:20px;background:radial-gradient(circle at 7px center,currentColor 4px,transparent 5px)}
 #run-alert-toggle[aria-checked=true]{background:var(--mint);color:#106859}
@@ -456,14 +456,14 @@ progress.high{--fill:#d99c42}
 #rail button:focus-visible,#recent-chats button:focus-visible{outline-offset:-3px}
 /* Highlight a composite field once, leaving its other controls independent. */
 #ask:has(#text:focus-visible),.picker:has(select:focus-visible),.usage-search:has(input:focus-visible),
-.qa-search:has(input:focus-visible),input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 @media(forced-colors:none){
   :is(input,textarea,select)[data-quiet-focus]:focus{outline:none!important}
   #ask:has(#text[data-quiet-focus]:focus),
-  :is(.picker,.usage-search,.qa-search):has([data-quiet-focus]:focus){outline:none}
+  :is(.picker,.usage-search):has([data-quiet-focus]:focus){outline:none}
 }
 @media(forced-colors:active){
-  #ask:has(#text:focus),:is(.picker,.usage-search,.qa-search):has(:is(input,select):focus){outline:2px solid Highlight;outline-offset:2px}
+  #ask:has(#text:focus),:is(.picker,.usage-search):has(:is(input,select):focus){outline:2px solid Highlight;outline-offset:2px}
 }
 #chat:not(:has(#transcript:empty)) #ask:focus-within{box-shadow:0 0 0 5px #fff}
 #connect-title:focus{outline:none}
@@ -479,7 +479,6 @@ progress.high{--fill:#d99c42}
   #welcome h1{font-size:30px}
   #welcome p{margin-top:5px;font-size:16px}
   .tools{margin-top:15px}
-  #quick:not(:empty){margin-top:12px}
 }
 @media(max-width:1040px){
   .topbar{gap:7px;padding-left:14px;padding-right:16px}
@@ -499,15 +498,13 @@ progress.high{--fill:#d99c42}
   .icon,#account-button,#send{width:44px;height:44px}
   #send{flex:none}
   .icon svg{width:20px;height:20px}
-  #account-panel :is(a,button),.picker select,#quick button,button,.primary{min-height:44px}
+  #account-panel>:is(a,button),.picker select,button,.primary{min-height:44px}
   #chat-usage{font-size:12px}
   .page{margin-top:22px}
   .tools{margin-top:15px}
   .machine{max-width:calc(100% - 62px)}
   .machine select{font-size:14px}
   #chat:has(#transcript:not(:empty)) #controls{padding-bottom:max(4px,env(safe-area-inset-bottom))}
-  #quick{gap:7px}
-  #quick button{font-size:12.5px;padding:9px 11px}
   #chat-feed{padding-top:10px}
   .stage{overscroll-behavior:contain}
   #live-assist .live-tools :is(button,select){min-height:44px}
@@ -540,8 +537,6 @@ progress.high{--fill:#d99c42}
   .orb{width:100px;height:100px}
   #ask{border-radius:21px;padding:16px 11px 10px 14px}
   .machine select{font-size:13px}
-  #quick:not(:empty){margin-top:14px}
-  #quick button{font-size:12px}
   #chat:has(#transcript:empty) #controls{padding-bottom:14px}
   #chat-feed #screen-access{padding:11px 13px;gap:7px}
   #screen-access>svg{display:none}
@@ -574,7 +569,6 @@ progress.high{--fill:#d99c42}
   .stats{grid-template-columns:1fr}
   .stat{flex-direction:row;align-items:center;justify-content:space-between}
   .stat strong{order:2}
-  #chat #quick button{padding:8px 10px;font-size:12px}
   .capacity{grid-template-columns:1fr}
   .usage-log summary{gap:5px}
   .topbar .picker{max-width:calc(100% - 194px)}
@@ -600,8 +594,6 @@ progress.high{--fill:#d99c42}
 #status.warn{max-height:24dvh;overflow:auto}
 #rail button,.setting button,#offers button,#machines button,#jobs button{max-width:100%;overflow-wrap:anywhere}
 @media(max-width:800px){
-  #rail>.devices{max-height:19dvh}
-  #rail .recents{min-height:72px}
   #chat-usage{min-height:44px}
   #resume-assist{order:11;flex-basis:100%}
   #screen-access:has(#request-screen:disabled) #request-screen{display:none}
@@ -610,15 +602,6 @@ progress.high{--fill:#d99c42}
 @media(max-width:319px){
   #new-mobile{display:none}
   .topbar .picker{max-width:max(84px,100% - 145px)}
-}
-@media(max-height:670px) and (max-width:800px){
-  #rail>.devices{max-height:15dvh}
-}
-@media(max-height:540px){
-  #rail :is(.recents,.devices){overflow:visible;max-height:none;flex:none}
-  .rail-brand{min-height:50px}
-  #rail .recents{margin-top:12px}
-  #rail .devices{margin-top:12px}
 }
 
 /* Keep model selection discoverable without crowding machine targeting. */
@@ -629,10 +612,10 @@ progress.high{--fill:#d99c42}
 #destinations label{display:grid;min-width:0;gap:6px;font-size:13px;font-weight:500}
 #destinations select{min-width:0;width:100%;padding:8px 10px;border:1px solid #b0b9b3;background:white;color:var(--ink);border-radius:10px;font:inherit;height:42px;text-overflow:ellipsis}
 #rail nav,.rail-bottom{flex:none}
-@media(max-height:820px){
+@media(max-height:820px),(max-width:800px){
   .rail-brand{min-height:58px}
-  #rail .recents,#rail .devices{margin-top:8px}
-  #rail .devices{max-height:14dvh}
+  #rail :is(.recents,.devices){margin-top:10px;max-height:none;min-height:0;overflow:visible;flex:none}
+  .rail-bottom{padding-top:12px;margin-top:12px}
 }
 @media(max-width:600px){
   .tools{gap:6px}
@@ -640,7 +623,6 @@ progress.high{--fill:#d99c42}
   #destinations select{font-size:16px;height:46px}
   .tools .machine{max-width:calc(60% - 34px)}
 }
-#rail #command-palette kbd{margin-left:auto;color:#616c65;font:500 12px Inter,sans-serif}
 .pool-access{border-top:1px solid var(--line);padding:18px 0;margin:24px 0}
 .pool-access summary{cursor:pointer;font-weight:550}
 .pool-access p{font-size:14px;line-height:1.6;margin-top:10px;overflow-wrap:anywhere}
@@ -897,3 +879,165 @@ progress.high{--fill:#d99c42}
 #screen-dialog-content .row{margin-top:12px}
 #screen-dialog-content .btn{min-height:44px}
 #live-work .btn:not(.danger){background:#146553;color:white}
+
+/* The shared switch resolves the OS preference before paint. Without it,
+   the static shell still follows the browser's preferred color scheme. */
+@media(prefers-color-scheme:dark){
+  :root:not([data-theme]) .workspace:has(#desk[hidden]):has(#connect[hidden]){color-scheme:dark;color:#eff5f3;background:#101618}
+  :root:not([data-theme]) .workspace:has(#desk[hidden]):has(#connect[hidden]) #status{color:#afbfbb}
+}
+:root[data-theme=dark]{
+  color-scheme:dark;
+  --ink:#eff5f3;--copy:#c5d2cf;--dim:#afbfbb;--light:#99afaa;
+  --paper:#161e20;--canvas:#101618;--surface:#1b2427;--raised:#202b2e;
+  --line:#303e40;--edge:#405153;--hover:#293638;
+  --teal:#85e2c5;--mint:#1f403a;--accent-ink:#0c3028;--accent-hover:#a2efd6;
+  --warning:#f8ce89;--amber-bg:#3b3021;--error:#ffb0a4;--error-bg:#402925;
+  background:var(--canvas);
+  & body{background:var(--canvas)}
+  & ::selection{color:var(--ink);background:#326a60}
+  & :is(button,a,select,summary,input,textarea):focus-visible{outline-color:var(--teal)}
+  & :is(input,textarea){background:var(--paper);border-color:var(--edge);caret-color:var(--teal)}
+  & :is(input,textarea):focus{border-color:var(--teal)}
+  & :is(input,textarea,#text)::placeholder{color:var(--light);opacity:1}
+  & :is(.icon,.quiet,small,.page-title span){color:var(--dim)}
+  & :is(.icon,.quiet):hover{background:var(--hover);color:var(--ink)}
+  & .minor{background:var(--mint);color:var(--teal)}
+  & .minor:hover{background:#2b554c}
+  & .destructive{background:var(--error-bg);color:var(--error)}
+  & .destructive:hover{background:#53312d}
+  & :is(article,.usage-info,.usage-log,.stat,dialog){color:var(--ink);background:var(--surface);border-color:var(--line)}
+  & dialog::backdrop{background:#030b0b99}
+
+  /* Sign-in, account and the navigation rail */
+  & :is(#connect,#signin,#load-failed){background:radial-gradient(ellipse 55% 55% at 49% 8%,#193930,transparent)}
+  & :is(#signin-next,#device-code,#computer-reply,#computer-list small,#computer-review a,.setting p a,#connect .note a,.workspace-resources p a){color:var(--teal)}
+  & .connect-mark svg{background:var(--surface)}
+  & :is(#account-button,#refresh[aria-busy=true],#workspace-update,#rail .badge){background:var(--mint);color:var(--teal);border-color:#31584f}
+  & #account-button:is(:hover,[aria-expanded=true]){background:#2e5a50}
+  & #account-button[data-update]:after{border-color:var(--paper);background:var(--teal)}
+  & #account-panel{background:var(--surface);box-shadow:0 14px 52px #0006;border-color:var(--edge)}
+  & #account-panel a,& #account-panel>button,& #rail button:not(.icon){color:var(--copy)}
+  & #account-panel a:hover,& #account-panel>button:hover,& #rail button:not(.icon):hover{background:var(--hover);color:var(--ink)}
+  & #account-panel #signout,& #computer-reply.warn{color:var(--error)}
+  & #update-hint,& #sync-health,& #sync-health[data-state=connecting]{color:var(--copy)}
+  & #account-panel #workspace-update a{color:var(--teal)}
+  & #account-panel #workspace-update a:hover{background:#2a514a}
+  & #rail #new-chat{background:var(--raised);color:var(--ink);border-color:var(--edge)}
+  & #rail #new-chat:hover{background:var(--hover)}
+  & #rail :is(svg,kbd,.rail-title,.empty-chats),& #chat-usage,& #sync-age,& #status:not(.warn){color:var(--dim)}
+  & #rail button[data-nav][aria-current=page]{background:var(--mint);color:var(--teal)}
+  & #rail button[aria-current=page] svg{color:currentColor}
+  & #rail #recent-chats button:is([data-paused],[data-input]) .badge,& #waiting-input{background:var(--amber-bg);color:var(--warning);border-color:#645034}
+  & #sync-health:is([data-state=offline],[data-state=retry],[data-state=stale]){color:var(--warning)}
+  & #status.warn,& #resume-assist{background:var(--error-bg);color:var(--error)}
+  & .workspace-resources .coffee-link{background:var(--amber-bg);color:var(--warning)}
+  & .workspace-resources .coffee-link:hover{background:#51402b;color:#ffebc7}
+
+  /* Conversation, composer and live receipts */
+  & .aurora{opacity:.17}
+  & .user .body{background:var(--raised)}
+  & #chat:has(#transcript:not(:empty)) #controls{background:var(--canvas);box-shadow:0 -8px 14px #101618eb}
+  & #ask{background:var(--surface);border-color:var(--edge);box-shadow:0 12px 35px #0002}
+  & #ask:focus-within{border-color:#65988d}
+  & #text{background:transparent}
+  & :is(.picker,.topbar .picker,#agent-mode,#chat-session button){color:var(--copy);background:var(--raised);border-color:var(--edge)}
+  & :is(.picker,#agent-mode,#chat-session button):hover{background:var(--hover);border-color:#55716b}
+  & #ask:has(#text:placeholder-shown) #send{background:var(--ink)}
+  & :is(#chat-files,#live-machine,#model,#chat-file-refresh,#agent-log .agent-brief,#agent-log .agent-usage dd){color:var(--teal)}
+  & #model:hover{background:var(--hover)}
+  & :is(#model.external,.agent-request){color:var(--warning);background:var(--amber-bg);border-color:#605035}
+  & :is(#external-model,.agent-request>strong){color:var(--warning)}
+  & #agent-mode[aria-pressed=true],& #chat-session #session-pause,& #session-steer[aria-pressed=true]{color:var(--teal);background:var(--mint);border-color:#3a7667}
+  & #chat-session{background:#172f2a;color:var(--ink)}
+  & #chat-session #session-stop{color:var(--error)}
+  & #session-detail:before,& #recent-chats [data-running]:before,& #live-machine:before{background:var(--teal)}
+  & #chat-session[data-paused] #session-detail:before{color:var(--warning)}
+  & #chat-session :is(#session-takeover,#session-schedule){background:var(--teal);color:var(--accent-ink)}
+  & :is(#live-elapsed,#live-previous,#agent-description,#agent-log summary>span,#agent-log details>ol li span,
+      #agent-log .agent-usage p,.agent-files small,.agent-request>p,.agent-request>small,.agent-request button.quiet,
+      .outbound-review>p,.outbound-facts dt,#chat-file-size,#chat-file-dialog .file-query svg,#chat-file-status){color:var(--copy)}
+  & :is(#agent-log details,.outbound-facts pre,#agent-preview pre,#chat-file-list button,#chat-file-sort){background:var(--paper);color:var(--ink);border-color:var(--line)}
+  & #agent-log .agent-usage{background:var(--raised)}
+  & #agent-log .agent-usage dl{border-color:var(--edge)}
+  & :is(.agent-files .agent-file,#chat-file-details,#chat-file-list .file-kind,.agent-request.awaiting){color:var(--teal);background:var(--mint);border-color:#31564c}
+  & .agent-request.awaiting>strong{color:var(--teal)}
+  & .agent-files button:hover,& #chat-file-list button:hover{background:var(--hover)}
+  & #chat-file-status.warn{color:var(--error)}
+
+  /* Usage, machine pool and activity */
+  & :is(.usage-info,.progress-panel,#ready-progress,.advanced-picker,#agent-management,#agent-form header,#agent-handoff,.auto-empty,#clips .clip-empty,#organizer .org-empty){
+    background:linear-gradient(125deg,#1a302b,var(--surface) 78%);border-color:#314c46;color:var(--ink)
+  }
+  & :is(.advanced-picker label,#advanced .setting small,#ready-progress>p,.usage-search svg,.tag){color:var(--copy)}
+  & :is(#advanced-status,#run-alert-toggle[aria-checked=true],.usage-search button,.progress-panel details summary,.pool-access a){color:var(--teal)}
+  & #advanced #advanced-guide.terminal-ready{color:var(--teal)}
+  & #advanced .setting button:disabled,& .tag{background:var(--raised);color:var(--dim)}
+  & :is(#destinations select,.advanced-picker select,.usage-search,#agent-provider,.auto-field :is(input,textarea,select)){background:var(--paper);color:var(--ink);border-color:var(--edge)}
+  & .usage-search:focus-within{border-color:var(--teal)}
+  & #offers article,& #machines article[data-state=limited]{background:var(--amber-bg);border-color:#604929}
+  & #machines article[data-state=ready]{border-color:#345e53}
+  & progress,& progress::-webkit-progress-bar{background:var(--hover)}
+  & .progress-panel button:hover,& .progress-panel details summary:hover{background:var(--hover)}
+  & .progress-panel button>span:nth-child(2){background:var(--hover);color:var(--copy)}
+  & .progress-panel h2 span,& .progress-panel button[data-status=Running]>span:nth-child(2){background:var(--mint);color:var(--teal)}
+  & #ready-progress h2 span,& #ready-progress button[data-status=Checkpoint]>span:nth-child(2),
+  & #advanced .setting:last-child>svg{background:#233349;color:#afcbff}
+  & .progress-panel button[data-status=Review]>span:nth-child(2),& #ready-progress button[data-status=Paused]>span:nth-child(2){background:var(--amber-bg);color:var(--warning)}
+  & .progress-panel button[data-status=Blocked]>span:nth-child(2),& #ready-progress button[data-status=Interrupted]>span:nth-child(2){background:var(--error-bg);color:var(--error)}
+
+  /* Agent settings and approval cards */
+  & :is(#agent-config,#agent-connection,#agent-form #agent-discovery,#handoff-screen,#handoff-decline,#handoff-facts:not(:empty)){
+    background:var(--surface);border-color:var(--edge);color:var(--ink)
+  }
+  & :is(#agent-form header>svg,#agent-form .quiet,#agent-form .agent-flow svg,#agent-form .agent-flow h3,
+      #agent-count,#agent-catalog summary small,#agent-check-result,#agent-handoff header,
+      #agent-handoff[data-computer] #handoff-facts dt,#handoff-site){color:var(--teal)}
+  & #agent-form :is(#agent-start-option,.agent-flow),& #agent-handoff header svg,& #agent-permissions,
+  & #agent-form #agent-check,& #handoff-screen button{background:var(--mint);color:var(--teal)}
+  & #agent-form summary:hover,& #agent-catalog label:hover,& #agent-form #agent-check:hover,& #handoff-screen button:hover{background:var(--hover)}
+  & #agent-mcp-count,& #agent-catalog .agent-unavailable summary>small{background:var(--raised);color:var(--copy)}
+  & :is(#agent-form .agent-check:has(:disabled),#agent-form #agent-worker p,#handoff-screen-note,#handoff-status,
+      #handoff-help,#agent-handoff[data-computer] #handoff-facts){color:var(--copy)}
+  & #handoff-screen #handoff-stop{background:var(--error-bg);color:var(--error)}
+  & #agent-form p.problem,& #agent-check-result.problem{color:var(--error)}
+  & #handoff-answer{border-color:var(--edge)}
+
+  /* The shared screen itself keeps the colors sent by the machine. */
+  & :is(#screen-access,#live-assist,#live-assist.expanded,.live-stage,.live-tools .btn,#live-key){
+    background:var(--surface);border-color:var(--edge);color:var(--ink)
+  }
+  & :is(.live-bar,#live-terminal .btn,#request-screen,#live-plan:not(:empty)){
+    color:var(--teal);background:var(--mint);border-color:var(--edge)
+  }
+  & #screen-access>svg,& #screen-notice.confirmed{color:var(--teal)}
+  & .live-bar .danger{color:white}
+  & #live-work .danger,& #screen-notice{color:var(--error)}
+  & #request-screen:not(:disabled):hover{background:#28554c}
+  & #request-screen:disabled{background:var(--raised);color:var(--dim)}
+
+  /* Notes, clipboard and schedules */
+  & :is(.auto-dialog,.auto-dialog .auto-bar,.auto-chip,
+      .org-tab,.org-pick,#clips input){background:var(--surface);border-color:var(--edge);color:var(--ink)}
+  & :is(#clips .clip-tools button,#clips .clip-retention,.org-timer.elapsed time){color:var(--copy)}
+  & :is(.auto-index,.auto-pill,.auto-policy,.auto-dialog .auto-preview){background:var(--raised);color:var(--copy)}
+  & :is(.auto-chip:hover){background:var(--hover);border-color:var(--line)}
+  & :is(.auto-chip[aria-pressed=true],.auto-pill.active,.auto-step.done .auto-index,.auto-current.active,.auto-preview .auto-index,
+      .auto-dialog .auto-preview[role=status],.org-tab[aria-pressed=true],
+      #clips .clip-type.image,#clips .clip-tools button:is(:hover,[aria-expanded=true],:last-child)){
+    background:var(--mint);border-color:#31564c;color:var(--teal)
+  }
+  & :is(.auto-when,.auto-run .quiet,.auto-plan[open]>summary,.auto-step-text .quiet,
+      #clips .clip-pages .quiet,#clips .clip-filters [aria-pressed=true]){color:var(--teal)}
+  & .auto-dialog .auto-preview[role=status] small{color:var(--copy)}
+  & :is(#clips .clip-type){background:#233349;color:#afcbff}
+  & :is(.auto-pill.planned,.auto-pill.review,.auto-current.review,#clips .clip-type.audio){
+    background:#302944;color:#d1bafd;border-color:#504766
+  }
+  & :is(.auto-pill.paused,#clips .clip-type.file){background:var(--amber-bg);color:var(--warning)}
+  & :is(.auto-danger,.org-danger,.auto-step.blocked .auto-copy,.auto-current.blocked .auto-run-info>small,#clips .clip-info.problem){color:var(--error)}
+  & :is(.auto-current.blocked,.auto-step.blocked .auto-index,.auto-pill.blocked,.auto-danger:hover,.auto-dialog .auto-error,
+      .org-dialog .org-danger,.org-danger:hover,.org-dialog .org-error,#clips .clip-type.video){
+    background:var(--error-bg);color:var(--error);border-color:#5b3732
+  }
+}

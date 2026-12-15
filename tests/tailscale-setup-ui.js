@@ -15,7 +15,7 @@ const privateOrigin='http://100.99.99.4:9443'
 const builds={macos:'Luma-macOS-arm64.zip',windows:'Luma-Windows-x64.zip'}
 const phones={ios:'iOS',android:'Android'}
 const linux={'linux-x64':'Luma-Linux-x64.tar.gz','linux-arm64':'Luma-Linux-arm64.tar.gz'}
-const release='https://github.com/kaikoh95/luma/releases/download/v0.6.33/'
+const release='https://github.com/kaikoh95/luma/releases/download/v0.6.34/'
 const digest=name=>createHash('sha256').update(name).digest('hex')
 let browser,app
 try {
@@ -187,13 +187,14 @@ try {
   const landing='https://landing.invalid'
   let signedIn=false
   await phone.addInitScript({path:fileURLToPath(import.meta.resolve('axe-core/axe.min.js'))})
-  const allow=['index.html','site.css','auth.css','site.js','inter.woff2','orb.png','favicon.ico','manifest.webmanifest']
+  const allow=['index.html','site.css','auth.css','site.js','inter.woff2','orb.webp','favicon.ico','manifest.webmanifest']
   await phone.route('**/*',route=>{
     const {origin,pathname}=new URL(route.request().url())
     if(origin!==landing || route.request().method()!=='GET') return route.abort()
     if(pathname==='/api/session') return signedIn?
       route.fulfill({json:{user:{name:'Mira',email:'mira@example.test'}}}):route.fulfill({status:503,json:{}})
     const name=pathname.slice(1)||'index.html'
+    if(['theme.css','theme.js'].includes(name)) return route.fulfill({path:join('web',name)})
     return allow.includes(name)?route.fulfill({path:join('site','public',name)}):route.abort()
   })
   await phone.addInitScript(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>window.copiedPrompt=text}}))
@@ -241,6 +242,10 @@ try {
   assert.equal(await phone.locator('meta[name="twitter:description"]').getAttribute('content'),description)
   const appInfo=JSON.parse(await phone.locator('script[type="application/ld+json"]').textContent())['@graph'].find(node=>node['@type']==='SoftwareApplication')
   assert.equal(appInfo.description,description)
+  assert.equal(appInfo.isAccessibleForFree,true)
+  assert.equal(appInfo.license,'https://github.com/kaikoh95/luma/blob/main/LICENSE')
+  assert.equal(await phone.locator('.hero img[fetchpriority=high]').evaluate(async img=>{await img.decode();return img.naturalWidth}),600)
+  assert.equal(await phone.evaluate(()=>performance.getEntriesByType('resource').filter(r=>/\/orb\./.test(r.name)).length),1)
   assert.ok(appInfo.featureList.some(text=>/Multiple AI agents.*separate chats/.test(text)))
   await phone.evaluate(()=>document.fonts.ready)
   for(const width of [390,768,1160,320]){
@@ -264,7 +269,7 @@ try {
   assert.match(copied,/Ollama, LM Studio or llama.cpp/)
   assert.match(copied,/DMG.*Windows.*Linux.*coming soon/is)
   assert.doesNotMatch(copied,/Tailscale|source ZIP|\.ipa\b|\.apk\b|Xcode/i)
-  assert.ok(copied.includes('v0.6.33'))
+  assert.ok(copied.includes('v0.6.34'))
   await phone.evaluate(()=>{navigator.clipboard.writeText=async()=>{throw Error('denied')}})
   await phone.click('#copy-setup')
   assert.ok(await phone.locator('#setup-prompt').isVisible())

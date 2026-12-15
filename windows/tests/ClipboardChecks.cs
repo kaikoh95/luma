@@ -43,7 +43,55 @@ static class ClipboardChecks {
         }
     }
 
+    static void ExternalCopies() {
+        // An external writer can set both options to 1 and include additional
+        // cloud metadata. A zero, malformed or private marker always wins.
+        Expect(ClipPrivacy.PublicFormats(["UnicodeText","CanIncludeInClipboardHistory",
+            "CanUploadToCloudClipboard","CloudClipboardItemId"]) && ClipPrivacy.PublicSource("ClipboardSync"));
+        Expect(ClipPrivacy.Allowed(false,1,1,true,true) && ClipPrivacy.Allowed(false,null,null,true,true));
+        Expect(!ClipPrivacy.Allowed(true,1,1,true,true));
+        foreach (int invalid in new[]{-1,0,2,256}) {
+            Expect(!ClipPrivacy.Allowed(false,invalid,1,true,true));
+            Expect(!ClipPrivacy.Allowed(false,1,invalid,true,true));
+        }
+        Expect(!ClipPrivacy.Allowed(false,null,null,true,false) && !ClipPrivacy.Allowed(false,1,null,true,false));
+        Expect(ClipPrivacy.Allowed(false,null,1,true,false));
+        foreach (var format in new[]{"ExcludeClipboardContentFromMonitorProcessing","password","Private","Transient","Concealed"})
+            Expect(!ClipPrivacy.PublicFormats(["UnicodeText",format]));
+        foreach (var owner in new[]{"","Bitwarden","1Password","KeePassXC","ProtonPass"})
+            Expect(!ClipPrivacy.PublicSource(owner));
+
+        var monitor=new ClipWatch();
+        monitor.Reset(50);
+        Expect(!monitor.Begin(50)); // No snapshot of the initial clipboard.
+        Expect(monitor.Begin(51) && monitor.Locked(51) && monitor.Begin(51));
+        Expect(monitor.NewText("Coffee\nmeeting",100) && !monitor.Begin(51));
+        Expect(monitor.Begin(52) && !monitor.NewText("Coffee\r\nmeeting",200));
+        Expect(monitor.Begin(53) && monitor.NewText("Different text",300));
+        Expect(monitor.Begin(54) && monitor.NewText("Coffee\nmeeting",400));
+        Expect(monitor.Begin(55) && monitor.NewText("Coffee\nmeeting",30500));
+        for (int i=1;i<=4;i++) Expect(monitor.Begin(56) && monitor.Locked(56)==(i<4));
+        Expect(!monitor.Begin(56));
+        Expect(monitor.Begin(57) && monitor.Locked(57) && monitor.Begin(58) && !monitor.Begin(58));
+        Expect(monitor.Begin(59) && monitor.Locked(59) && !monitor.Begin(0) && !monitor.Begin(59));
+
+        // A Luma copy advances the baseline. An immediate cloud mirror must
+        // also be ignored even though another process assigned a new sequence.
+        monitor.Reset(60);
+        monitor.NewText("Copied by Luma",40000);
+        Expect(!monitor.Begin(60) && monitor.Begin(61) && !monitor.NewText("Copied by Luma",40050));
+        monitor.Reset(62);
+        monitor.NewMedia([1,2,3],40100);
+        Expect(!monitor.Begin(62) && monitor.Begin(63) && !monitor.NewMedia([1,2,3],40200));
+        Expect(monitor.Begin(64) && monitor.NewMedia([1,2,4],40300));
+        Expect(monitor.Begin(65) && monitor.Locked(65));
+        monitor.Reset(65); // Policy or account change clears pending reads and comparisons.
+        Expect(!monitor.Begin(65) && monitor.Begin(66) && monitor.NewMedia([1,2,4],40400));
+        Console.WriteLine("Windows external clipboard · OS flags, private formats, lock retry and echo suppression passed.");
+    }
+
     public static async Task Run() {
+        ExternalCopies();
         uint sequence=0;
         Expect(!ClipHistory.Changed(ref sequence,123) && !ClipHistory.Changed(ref sequence,123));
         Expect(ClipHistory.Changed(ref sequence,124) && !ClipHistory.Changed(ref sequence,0) &&

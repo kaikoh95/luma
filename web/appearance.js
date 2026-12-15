@@ -27,16 +27,5 @@
   document.addEventListener('focusin',({target})=>{
     if(target.matches('#input[autofocus]')) quietField(target)
   },{once:true,capture:true})
-  for(const event of ['lumaFocus','lumaActions','lumaHistory']) window.addEventListener(event,clearQuietFocus,true)
-
-  const preference=matchMedia('(prefers-color-scheme: dark)')
-  function apply() {
-    const choice=localStorage.getItem('appearance')
-    const theme=choice==='light'||choice==='dark'?choice:preference.matches?'dark':'light'
-    document.documentElement.dataset.theme=theme
-  }
-  apply()
-  preference.addEventListener('change',apply)
-  addEventListener('storage',apply)
-  addEventListener('lumaTheme',apply)
+  for(const event of ['lumaFocus','lumaHistory']) window.addEventListener(event,clearQuietFocus,true)
 })()

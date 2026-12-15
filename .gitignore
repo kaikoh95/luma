@@ -55,3 +55,8 @@ setup/
 __pycache__/
 *.pyc
 .vercel/
+
+# Native mobile prototypes stay local until supported.
+/ios/
+/android/
+/docs/store-listings.md

@@ -3,7 +3,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
-import {chmodSync,mkdirSync,mkdtempSync,readFileSync,renameSync,rmSync,statSync,symlinkSync,writeFileSync} from 'node:fs'
+import {chmodSync,existsSync,mkdirSync,mkdtempSync,readFileSync,renameSync,rmSync,statSync,symlinkSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {dirname,join} from 'node:path'
 import {sources} from '../scripts/configure-portal.js'
@@ -46,7 +46,8 @@ test('source-only preview, complete portal and installer retargeting, bundle che
   const {read,write,configure,path,git,node}=fixture(t)
   const tunnel='scripts/portal-macos.sh'
   chmodSync(path(tunnel),0o755)
-  write('web/app.js',read('web/app.js')+"\n// Unrelated https://sub."+original+" and https://"+original+".test\n")
+  write('web/app.js',read('web/app.js')+"\n// Unrelated https://sub."+original+" and https://"+original+".test\n"+
+    "// Encoded invite "+encodeURIComponent("https://"+original)+"\n")
   ok(git('init','--quiet','--template='))
   ok(git('add','--','.'))
   const ignored=['.env','state/tasks.json','site/supabase.json','releases/old.zip','tmp/other.js','setup/handout.txt']
@@ -67,6 +68,7 @@ test('source-only preview, complete portal and installer retargeting, bundle che
   assert(read('hub/cloud.js').includes("cloud?.origin??'https://"+original+"'"))
   assert(read('web/app.js').includes('https://sub.'+original+' and https://'+original+'.test'))
   assert(read('web/app.js').includes(origin+'/workspace'))
+  assert(read('web/app.js').includes(encodeURIComponent(origin)))
   assert(read('web/release.js').includes("repository='"+repo+"'"))
   assert(read('site/public/index.html').includes(repo+'/releases/latest/download/'))
   for(const file of ['web/index.html','mac/Launcher/App.swift','windows/Settings.cs','site/public/workspace.html'])
@@ -78,8 +80,8 @@ test('source-only preview, complete portal and installer retargeting, bundle che
   assert(read(tunnel).includes('http://'+host+'/api/session'))
   assert(read('scripts/portal-monitor.py').includes('HOST = "'+host+'"'))
   assert(read('windows/TaskRelay.cs').includes('"'+origin+'"'))
-  assert(read('ios/Tests/ProtocolSmoke.swift').includes('https%3A%2F%2F'+host))
-  assert(read('android/test/CloudTaskTest.java').includes('https%3A%2F%2F'+host))
+  assert(read('windows/tests/CloudChecks.cs').includes(origin+'/api/tasks'))
+  for(const directory of ['ios','android']) assert.equal(existsSync(path(directory)),false)
   assert(read('tests/routing-ui.js').includes('test-team\\/custom\\.desk\\/releases'))
   for(const file of ignored) assert.equal(read(file),original)
   const bundle='site/public/auth-client.js'

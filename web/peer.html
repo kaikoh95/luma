@@ -12,6 +12,8 @@
   <link rel="icon" href="/favicon.png" type="image/png">
   <link rel="stylesheet" href="/appearance.css">
   <link rel="stylesheet" href="/peer.css">
+  <link rel="stylesheet" href="/theme.css">
+  <script src="/theme.js"></script>
   <script src="/appearance.js"></script>
   <script type="module" src="/peer.js"></script>
 </head>
@@ -46,19 +48,22 @@
     <button class="veil" data-do="sidebar" aria-label="Close navigation"></button>
     <aside>
       <div class="brand"><img src="/orb.png" width="34" height="34" alt="">Luma<button class="icon close-nav" data-do="sidebar" aria-label="Close navigation" data-icon="X"></button></div>
-      <nav aria-label="Main">
-        <button class="new" data-do="new"><i data-icon="SquarePen"></i>New chat</button>
-        <button data-do="pool"><i data-icon="Layers3"></i>Machine pool</button>
-        <button data-do="activity"><i data-icon="Inbox"></i>Requests<span id="count"></span></button>
-        <button data-do="goals"><i data-icon="ListChecks"></i>Goals</button>
-        <button data-do="schedules"><i data-icon="CalendarClock"></i>Schedules</button>
-        <button data-do="clipboard"><i data-icon="Clipboard"></i>Clipboard</button>
-      </nav>
-      <div class="flex"></div>
-      <div class="connected"><div class="side-heading">Devices</div><div id="devices"></div></div>
-      <a class="install" href="/install" rel="noreferrer" referrerpolicy="no-referrer"><i data-icon="Download"></i>Install the app</a>
+      <div class="side-scroll">
+        <nav aria-label="Main">
+          <button class="new" data-do="new"><i data-icon="SquarePen"></i>New chat</button>
+          <button data-do="pool"><i data-icon="Layers3"></i>Machine pool</button>
+          <button data-do="activity"><i data-icon="Inbox"></i>Requests<span id="count"></span></button>
+          <button data-do="goals"><i data-icon="ListChecks"></i>Goals</button>
+          <button data-do="schedules"><i data-icon="CalendarClock"></i>Schedules</button>
+          <button data-do="clipboard"><i data-icon="Clipboard"></i>Clipboard</button>
+        </nav>
+        <div class="flex"></div>
+        <div class="connected"><div class="side-heading">Devices</div><div id="devices"></div></div>
+        <a class="install" href="/install" rel="noreferrer" referrerpolicy="no-referrer"><i data-icon="Download"></i>Install the app</a>
+      </div>
       <button class="settings" data-do="usage"><i data-icon="Sparkles"></i>Usage</button>
       <button class="settings" data-do="settings"><i data-icon="Settings"></i>Settings</button>
+      <luma-appearance></luma-appearance>
     </aside>
     <main data-view="home">
       <header>
@@ -89,11 +94,9 @@
               <select id="target" aria-label="Target device"></select>
               <div class="flex"></div>
               <button type="button" class="icon" data-do="assist-request" aria-label="Request screen control" title="Request screen control" data-icon="Monitor"></button>
-              <button type="button" class="icon" data-do="actions" aria-label="Device actions" data-icon="Zap"></button>
               <button id="send" type="submit" aria-label="Send" data-icon="ArrowUp" disabled></button>
             </div>
           </form>
-          <div id="quick"></div>
         </div>
         <div id="tip"><i data-icon="ShieldCheck"></i>Device actions need approval on the receiving device</div>
       </div>

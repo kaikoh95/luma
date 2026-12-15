@@ -1,8 +1,8 @@
-# Install Luma v0.6.33
+# Install Luma v0.6.34
 
 Choose a Mac, Windows PC or Linux computer as your **coordinator**. It keeps account permissions, routes requests and stores results. Keep it awake with Luma running while you use the other devices. You can start with just that computer.
 
-[Public release](https://github.com/kaikoh95/luma/releases/tag/v0.6.33) · [Checksum list](https://github.com/kaikoh95/luma/releases/download/v0.6.33/SHA256SUMS) · [Web workspace](https://luma.kaikoh.io/workspace) · [AI installation prompt](#ask-an-ai-assistant-for-help)
+[Public release](https://github.com/kaikoh95/luma/releases/tag/v0.6.34) · [Checksum list](https://github.com/kaikoh95/luma/releases/download/v0.6.34/SHA256SUMS) · [Web workspace](https://luma.kaikoh.io/workspace) · [AI installation prompt](#ask-an-ai-assistant-for-help)
 
 ## Choose your package
 
@@ -10,10 +10,10 @@ Download the matching named asset from the release. **Verify it before extractin
 
 | Computer | Download | Requirements |
 | --- | --- | --- |
-| [Mac](../mac/README.md) | [Luma-macOS-arm64.dmg](https://github.com/kaikoh95/luma/releases/download/v0.6.33/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.33/Luma-macOS-arm64.zip) | Apple silicon, macOS 14 or later |
-| [Windows](../windows/README.md) | [Luma-Windows-x64.zip](https://github.com/kaikoh95/luma/releases/download/v0.6.33/Luma-Windows-x64.zip) | Windows x64 |
-| Linux x64 | [Luma-Linux-x64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.33/Luma-Linux-x64.tar.gz) | Desktop Linux, `uname -m` returns `x86_64` |
-| Linux arm64 | [Luma-Linux-arm64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.33/Luma-Linux-arm64.tar.gz) | Desktop Linux, `uname -m` returns `aarch64` |
+| [Mac](../mac/README.md) | [Luma-macOS-arm64.dmg](https://github.com/kaikoh95/luma/releases/download/v0.6.34/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.34/Luma-macOS-arm64.zip) | Apple silicon, macOS 14 or later |
+| [Windows](../windows/README.md) | [Luma-Windows-x64.zip](https://github.com/kaikoh95/luma/releases/download/v0.6.34/Luma-Windows-x64.zip) | Windows x64 |
+| Linux x64 | [Luma-Linux-x64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.34/Luma-Linux-x64.tar.gz) | Desktop Linux, `uname -m` returns `x86_64` |
+| Linux arm64 | [Luma-Linux-arm64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.34/Luma-Linux-arm64.tar.gz) | Desktop Linux, `uname -m` returns `aarch64` |
 
 Linux packages need kernel 4.18+, glibc 2.28+ and `xdg-open` for automatic browser launch. Desktop packages include their runtimes. The [local build guide](../README.md#build-and-test) covers building from source.
 
@@ -43,7 +43,7 @@ The owner can also revoke the workspace under **Accounts** on the coordinator. R
 
 ## Verify the download
 
-For the Mac DMG and [app icons](https://github.com/kaikoh95/luma/releases/download/v0.6.33/Luma-App-Icons.zip), save [Luma-Extras-SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.33/Luma-Extras-SHA256SUMS). For all other packages, save [SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.33/SHA256SUMS) from the same release. In the folder containing the package, run the command for your system. Substitute the exact downloaded filename where needed.
+For the Mac DMG and [app icons](https://github.com/kaikoh95/luma/releases/download/v0.6.34/Luma-App-Icons.zip), save [Luma-Extras-SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.34/Luma-Extras-SHA256SUMS). For all other packages, save [SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.34/SHA256SUMS) from the same release. In the folder containing the package, run the command for your system. Substitute the exact downloaded filename where needed.
 
 **macOS**
 
@@ -66,7 +66,7 @@ sha256sum Luma-Linux-x64.tar.gz
 
 ## Start your coordinator
 
-- **Mac** — Open the DMG, drag Luma to Applications and eject the image. If using the ZIP, unpack it first and move the app to Applications. Open Luma from Applications. Its desktop window appears in the Dock and app switcher. Closing the window keeps the coordinator running. Click the Dock icon to reopen it. Choose **Open web dashboard** there for the owner dashboard. Quitting Luma stops the coordinator.
+- **Mac** — Open the DMG, drag Luma to Applications and eject the image. If using the ZIP, unpack it first and move the app to Applications. Open Luma from Applications. Its desktop window appears in the Dock and app switcher. Closing the window keeps the coordinator running. Click the Dock icon to reopen it. Choose **File → Open Web Dashboard** for the owner dashboard. Quitting Luma stops the coordinator.
 - **Windows** — Extract the whole ZIP to a folder in your Windows profile. Keep `coordinator` beside `Luma.exe`. Open `Luma.exe` and choose **Start coordinator** on the connection screen or in Settings. A browser opens the owner dashboard. Hosting and native app pairing are separate. To use Windows app launches, window positioning or the Windows clipboard, also pair the Windows app with your chosen coordinator.
 - **Linux** — Extract the archive into your home directory. Open its `Luma-Linux-x64` or `Luma-Linux-arm64` folder in a terminal. Run `./Luma.sh` as your usual user. Keep the terminal open while hosting. If the dashboard does not open, use the private link printed by the launcher on this computer. Press **Ctrl+C** in that terminal to stop hosting.
 
@@ -124,7 +124,7 @@ You can [run the web portal on your own Mac](self-hosting.md). The guide uses a 
 
 ### Encrypted Luma sync across networks
 
-Luma sync works without Tailscale. The coordinator and participating clients need internet access. The coordinator reads tasks and controls access. Use v0.6.33 on the coordinator and receiving devices for the current workspace and automatic execution features.
+Luma sync works without Tailscale. The coordinator and participating clients need internet access. The coordinator reads tasks and controls access. Use v0.6.34 on the coordinator and receiving devices for the current workspace and automatic execution features.
 
 1. **Your computer.** In the desktop dashboard choose **Sign in**. Check the account and compare the code in your browser. The computer appears under **Signed-in computers**. Choose **Pair this workspace** on the computer and confirm in the browser to use its machines. Already paired through a setup code? Sign in on the computer with the same verified account to keep the existing link. For manual setup use **Connect coordinator** in the [web workspace](https://luma.kaikoh.io/workspace) and **Use a one-time coordinator code** in the app.
 2. **Another person.** On the coordinator open **Accounts → Add pool member**. Use **Pair device** on that member’s row. Choose **Pair web workspace** and send them the one-use link privately. The first verified account to redeem it claims the link. They sign in to their own workspace and choose **Link pool**. Use **Share device** to grant only the machines and actions you intend. A member can also pair an installed app with a separate **Pair app** invitation. Keep owner invitations for yourself.
@@ -152,6 +152,14 @@ Use [Tailscale](tailscale.md) when you want a direct private connection across n
 3. To add or delete items, use a direct client. The portal can read clips from your account’s installed machines while those senders have sync enabled. Turning off sync on the sender removes its items from the portal’s next refresh. Deleting a clip does not erase copies already downloaded or pasted.
 
 **Clipboard → Manage → Keep shared history** sets retention for the account. Choose **1 week**, **1 month**, **3 months** (90 days, the default) or **Unlimited**. A shorter period deletes older items. Unlimited removes the time limit. The coordinator stores up to 32 MiB per file and 256 MiB of attachments per account. A member who can request actions on a machine cannot read its owner’s clips.
+
+### Check an incoming copy
+
+1. Keep the receiving app open and connected. On Mac, check **Clipboard → Manage**. On Windows, check **Auto-text** and **Auto-media**. Enable only what you want to share with your account.
+2. Copy a harmless new phrase on the other device, such as “Orchard lunch Thursday”. On Apple devices, check [Universal Clipboard requirements](https://support.apple.com/en-us/102430). On Windows, check [clipboard sync](https://support.microsoft.com/en-us/windows/apps/using-the-clipboard). If an item is only in Windows history, select it with **Windows + V** to make it the active copy.
+3. Open **Clipboard** on the receiving computer, then **Clipboard → Refresh** in the same portal pool. Expect one entry attributed to the receiving computer. If it is missing, try pasting into an empty document on that computer to confirm the operating system made it available.
+
+Luma checks future changes while capture is enabled. A newer copy can replace a short-lived item before it arrives. Protected items, unavailable formats and remote file paths are skipped. To share a file, save it locally and use **Add files**. Windows cloud connections support automatic text sharing. Use a direct connection for Windows media.
 
 ## On your phone
 
@@ -201,13 +209,13 @@ Screen control has a separate permission, off by default even for the owner. Clo
 Copy this prompt or use **Accounts → Install on another device → Copy AI prompt**. Keep credentials, invitation links, dashboard URLs and setup codes private.
 
 ```text
-Help me install Luma v0.6.33 from the public GitHub release at
-https://github.com/kaikoh95/luma/releases/tag/v0.6.33
+Help me install Luma v0.6.34 from the public GitHub release at
+https://github.com/kaikoh95/luma/releases/tag/v0.6.34
 
 Choose the installer for my operating system and processor. Use the Apple
 silicon DMG, Windows x64 ZIP, or Linux x64 or Arm64 archive.
 On a phone, open https://luma.kaikoh.io/workspace in a browser.
-The iOS and Android apps are coming soon. Explain signing requirements first.
+Native iOS and Android apps are coming soon.
 Ask before downloading, extracting or replacing files. Verify the file
 against the integrity information published with the release.
 Stop if verification fails or my operating system warns me.

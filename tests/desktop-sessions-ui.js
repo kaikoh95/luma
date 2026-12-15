@@ -92,7 +92,7 @@ async function checkpointShelf(browser,origin){
   assert.equal(await shelf.count(),1)
   // A simultaneous clear in another window can precede its storage event.
   await page.evaluate(()=>{localStorage.removeItem('chats');document.querySelector('#ready-r0').click()})
-  assert.equal(await page.locator('#page').innerText(),'Dashboard')
+  assert.equal(await page.locator('#page').innerText(),'Activity')
   assert.equal(await shelf.count(),0)
   assert.deepEqual(await page.evaluate(()=>shelf.writes),[])
   await page.close()

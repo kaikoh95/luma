@@ -291,7 +291,7 @@ Checks used disposable coordinators, synthetic accounts and simulated device act
 
 The iPhone app and embedded widget built unsigned against the device SDK. The light and dark launcher images passed separate checks. Android’s development APK passed signature verification and matched the previous signing identity. The Windows client cross-compiled for x64. Swift, Java and .NET integration checks ran against temporary coordinators on macOS. These checks leave physical device UI, platform permissions and external app handoffs for a live test.
 
-Run `npm test` for coordinator checks, `npm run test:ui` for browser workflows and `npm run test:portal` for portal accounts, Quick actions, synced clips, schedules, notes, timers and model selection. See the [build guide](../README.md#build-and-test) for dependencies.
+Run `npm test` for coordinator checks, `npm run test:ui` for browser workflows and `npm run test:portal` for portal accounts, appearance preferences, synced clips, schedules, notes, timers and model selection. See the [build guide](../README.md#build-and-test) for dependencies.
 
 ## Earlier platform checks
 

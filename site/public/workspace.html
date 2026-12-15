@@ -10,7 +10,6 @@
 <link rel="icon" href="/icon-96.png">
 <link rel="preload" href="/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/workspace.css">
-<link rel="stylesheet" href="/workspace-actions.css">
 <link rel="stylesheet" href="/workspace-automations.css">
 <link rel="stylesheet" href="/workspace-clips.css">
 <link rel="stylesheet" href="/workspace-organizer.css">
@@ -26,16 +25,13 @@
   <link rel="stylesheet" href="/note-source.css">
   <link rel="stylesheet" href="/note-recorder.css">
 <script type="module" src="/workspace.js"></script>
-<link rel="modulepreload" href="/usage-report.js">
-<link rel="modulepreload" href="/usage-chart.js">
-<link rel="modulepreload" href="/usage-search.js">
-<link rel="modulepreload" href="/agent-files.js">
-<link rel="modulepreload" href="/schedule-time.js">
+<link rel="stylesheet" href="/theme.css">
+<script src="/theme.js"></script>
 </head>
 <body>
 <div class="workspace">
   <div class="topbar">
-    <a class="brand standalone" href="/"><img src="/orb.png" alt="" width="34" height="34">Luma</a>
+    <a class="brand standalone" href="/"><img src="/orb.webp" alt="" width="34" height="34">Luma</a>
     <button type="button" class="icon linked" id="sidebar-toggle" aria-controls="rail" aria-expanded="true" aria-label="Toggle sidebar" title="Toggle sidebar"><i data-icon="panel"></i></button>
     <span class="divider linked"></span>
     <span class="linked" id="page">Companion</span>
@@ -64,6 +60,7 @@
         </div>
         <button id="account-computers" aria-haspopup="dialog"><i data-icon="monitor"></i>Signed-in computers</button>
         <a href="/"><i data-icon="home"></i>Luma home</a>
+        <div class="appearance"><span>Appearance</span><luma-appearance></luma-appearance></div>
         <button id="signout"><i data-icon="logout"></i>Sign out</button>
       </div>
     </div>
@@ -75,18 +72,19 @@
     <a class="primary" href="/workspace">Try again</a>
   </section>
   <div id="signin" hidden>
-    <img src="/orb.png" alt="" width="84" height="84">
+    <img src="/orb.webp" alt="" width="84" height="84">
     <h1>Your Luma workspace</h1>
     <p>Sign in to open your machine pools and conversations. On your first visit, link a pool with a private invitation from its coordinator.</p>
     <p id="signin-next" hidden></p>
     <a class="primary" id="workspace-login" href="/#signin-workspace">Sign in to your workspace <i data-icon="arrow"></i></a>
+    <div class="appearance"><span>Appearance</span><luma-appearance></luma-appearance></div>
   </div>
 
   <section id="connect" aria-labelledby="connect-title" hidden>
     <div class="setup-page">
       <button type="button" class="quiet" id="back-desk" hidden><i data-icon="back"></i>Back to workspace</button>
       <div class="intro">
-        <div class="connect-mark"><img src="/orb.png" alt="" width="64" height="64"><i data-icon="layers"></i></div>
+        <div class="connect-mark"><img src="/orb.webp" alt="" width="64" height="64"><i data-icon="layers"></i></div>
         <h1 id="connect-title" tabindex="-1">Connect your machines</h1>
         <p>Sign in and pair in either order. Signing in identifies a computer. A separate pairing link grants access to a pool.</p>
         <button id="show-computers" class="minor" type="button" aria-haspopup="dialog"><i data-icon="monitor"></i>Signed-in computers</button>
@@ -142,28 +140,29 @@
     <button class="veil" aria-label="Close sidebar" tabindex="-1"></button>
     <aside id="rail" aria-label="Workspace sidebar">
       <div class="rail-brand">
-        <a class="brand" href="/"><img src="/orb.png" alt="" width="34" height="34">Luma</a>
+        <a class="brand" href="/"><img src="/orb.webp" alt="" width="34" height="34">Luma</a>
         <button class="icon" id="sidebar-close" aria-label="Close sidebar"><i data-icon="close"></i></button>
       </div>
-      <nav aria-label="Workspace">
-        <button id="new-chat"><i data-icon="edit"></i>New chat<kbd id="shortcut">⌘ K</kbd></button>
-        <button id="command-palette" aria-haspopup="dialog" aria-keyshortcuts="Meta+/ Control+/"><i data-icon="sparkles"></i>Quick actions<kbd id="action-shortcut">⌘ /</kbd></button>
-        <button data-nav="chat" aria-current="page"><i data-icon="chat"></i>Companion</button>
-        <button data-nav="machines"><i data-icon="layers"></i>Machine pool<span id="machine-count" class="badge"></span></button>
-        <button data-nav="goals"><i data-icon="goals"></i>Goals</button>
-        <button data-nav="schedules"><i data-icon="calendar"></i>Schedules</button>
-        <button data-nav="clips"><i data-icon="clipboard"></i>Clipboard</button>
-        <button data-nav="organizer"><i data-icon="note"></i>Notes &amp; timers</button>
-        <button data-nav="activity"><i data-icon="history"></i>Activity<span id="pending-count" class="badge"></span></button>
-      </nav>
-      <div class="recents">
-        <div class="rail-title">Recent chats</div>
-        <div id="recent-chats"></div>
-        <small class="empty-chats">Your conversations will appear here.</small>
-      </div>
-      <div class="devices">
-        <div class="rail-title">Machines</div>
-        <div id="device-list"></div>
+      <div class="rail-scroll">
+        <nav aria-label="Workspace">
+          <button id="new-chat"><i data-icon="edit"></i>New chat<kbd id="shortcut">⌘ K</kbd></button>
+          <button data-nav="chat" aria-current="page"><i data-icon="chat"></i>Companion</button>
+          <button data-nav="machines"><i data-icon="layers"></i>Machine pool<span id="machine-count" class="badge"></span></button>
+          <button data-nav="goals"><i data-icon="goals"></i>Goals</button>
+          <button data-nav="schedules"><i data-icon="calendar"></i>Schedules</button>
+          <button data-nav="clips"><i data-icon="clipboard"></i>Clipboard</button>
+          <button data-nav="organizer"><i data-icon="note"></i>Notes &amp; timers</button>
+          <button data-nav="activity"><i data-icon="history"></i>Activity<span id="pending-count" class="badge"></span></button>
+        </nav>
+        <div class="recents">
+          <div class="rail-title">Recent chats</div>
+          <div id="recent-chats"></div>
+          <small class="empty-chats">Your conversations will appear here.</small>
+        </div>
+        <div class="devices">
+          <div class="rail-title">Machines</div>
+          <div id="device-list"></div>
+        </div>
       </div>
       <div class="rail-bottom">
         <button data-nav="usage"><i data-icon="chart"></i>Usage</button>
@@ -181,7 +180,7 @@
           <div id="welcome">
             <div class="art" aria-hidden="true">
               <div class="aurora"></div>
-              <div class="orb"><img src="/orb.png" alt=""><div class="face"><span></span><em></em><span></span></div></div>
+              <div class="orb"><img src="/orb.webp" alt=""><div class="face"><span></span><em></em><span></span></div></div>
               <b class="star s1"></b><b class="star s2"></b><b class="star s3"></b><b class="star s4"></b>
             </div>
             <h1 id="greeting">Hello</h1>
@@ -189,7 +188,7 @@
           </div>
           <div id="transcript" aria-label="Conversation" role="log" aria-live="off"></div>
           <div id="chat-live" hidden>
-            <img src="/orb.png" alt="" width="30" height="30">
+            <img src="/orb.webp" alt="" width="30" height="30">
             <div>
               <div class="live-heading"><span id="live-machine"></span><time id="live-elapsed" hidden></time></div>
               <p id="live-stage" role="status" aria-live="polite" aria-atomic="true"></p>
@@ -268,7 +267,6 @@
               <button id="send" title="Send message" aria-label="Send message"><i data-icon="up"></i></button>
             </div>
           </form>
-          <div id="quick" aria-label="Suggested messages"></div>
           <div class="chat-foot">
             <button type="button" id="preview-open" aria-label="Preview a PDF, media, text or data file" title="Preview in chat" aria-controls="work-preview" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="m10 9 5 3-5 3Z"/></svg><span>Preview</span></button>
             <button class="quiet" id="chat-files" type="button" aria-haspopup="dialog" aria-controls="chat-file-dialog" hidden><i data-icon="note"></i>Chat files</button>

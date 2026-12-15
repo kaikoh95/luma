@@ -19,14 +19,13 @@ final class DashboardNavigation {
 
     enum Destination {
         case screen(Screen)
-        case review, history, actions, schedules, agentSetup
+        case review, history, schedules, agentSetup
 
         var arguments: [String: String] {
             switch self {
             case .screen(let screen): return ["kind": "screen", "routeName": screen.rawValue]
             case .review: return ["kind": "menu", "routeName": "lumaReview"]
             case .history: return ["kind": "menu", "routeName": "lumaHistory"]
-            case .actions: return ["kind": "menu", "routeName": "lumaActions"]
             case .schedules: return ["kind": "menu", "routeName": "lumaSchedules"]
             case .agentSetup: return ["kind": "menu", "routeName": "lumaAgentSetup"]
             }

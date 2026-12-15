@@ -13,7 +13,7 @@ const phone={width:390,height:844}
 const png={name:'Glass orb.png',mimeType:'image/png',buffer:readFileSync(new URL('../web/orb.png',import.meta.url))}
 let app,browser
 try {
-  app=await start({dir,port:0,lanPort:0,hosts:()=>[],think:null,execute:null,browserOrigin:'loopback'})
+  app=await start({dir,sample:()=>({cores:8,cpuPercent:21,memoryTotalBytes:16*2**30,memoryAvailableBytes:8*2**30}),port:0,lanPort:0,hosts:()=>[],think:null,execute:null,browserOrigin:'loopback'})
   const hub=app.hub
   hub.manage({op:'rename',accountId:'owner',name:'Mira'})
   const mac='http://127.0.0.1:'+app.port
@@ -124,7 +124,17 @@ try {
   await capture('browser')
   await viewport(phone)
   await capture('browser-phone')
+  await navigation('settings')
+  const appearance=page.locator('#modal luma-appearance')
+  await appearance.getByRole('button',{name:'Dark',exact:true}).press('Enter')
+  assert.equal(await page.getAttribute('html','data-theme'),'dark')
+  assert.ok(await page.locator('#dialog').evaluate(el=>el.scrollWidth<=el.clientWidth))
+  await page.keyboard.press('Escape')
   await viewport(desktop)
+  const sidebar=page.locator('aside luma-appearance')
+  assert.equal(await sidebar.getByRole('button',{name:'Dark'}).getAttribute('aria-pressed'),'true')
+  await sidebar.getByRole('button',{name:'System'}).click()
+  assert.equal(await page.locator('[data-do=actions],#quick').count(),0)
 
   // The browser sends typed requests through a confirmed same-account session.
   const request=await send('Note Collect the gallery prints before lunch','done')

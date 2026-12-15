@@ -5,6 +5,7 @@
   font-display: swap;
 }
 :root {
+  color-scheme:light dark;
   --ink: #182823;
   --copy: #52635e;
   --soft: #5d6e68;
@@ -18,6 +19,8 @@
   -webkit-font-smoothing: antialiased;
   scroll-padding-top: 20px;
 }
+:root[data-theme=light] {color-scheme:light}
+:root[data-theme=dark] {color-scheme:dark}
 * {box-sizing: border-box}
 [hidden] {display:none !important}
 body, h1, h2, h3, p, dl, dd, ol {margin:0}
@@ -166,9 +169,15 @@ details p {padding:0 36px 22px 0;line-height:1.7}
 .systems dt {font-weight:600}
 .systems dd {color:var(--copy)}
 footer {padding:28px 0 38px;border-top:1px solid var(--line);display:flex;align-items:center;gap:26px;flex-wrap:wrap;color:var(--soft);font-size:14px}
-footer span {margin-right:auto;font-weight:600;color:var(--ink)}
+footer>span {margin-right:auto;font-weight:600;color:var(--ink)}
 footer a {display:flex;align-items:center;gap:5px;min-height:44px}
-footer svg {width:14px;height:14px}
+footer>a svg {width:14px;height:14px}
+footer .appearance {
+  display:grid;gap:7px;flex:0 1 275px;min-width:0;max-width:100%;
+  color:var(--copy);font-size:13px;font-weight:550
+}
+footer .appearance:has(luma-appearance:empty) {display:none}
+footer .appearance>span {padding-inline-start:3px}
 .coffee-link {display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:8px 15px;background:#fcf2dd;color:#724719;border-radius:24px;font-weight:560}
 .coffee-link svg {width:19px;height:19px}
 .coffee-link:hover {color:#562f0f;background:#f8e6c7}
@@ -238,7 +247,8 @@ footer svg {width:14px;height:14px}
   .systems {display:block}
   .systems dt {margin-top:12px}
   footer {gap:8px 22px;padding:22px 0 34px}
-  footer span {width:100%}
+  footer>span {width:100%}
+  footer .appearance {margin-top:10px;grid-column:1/-1;justify-self:start;width:min(100%,300px)}
 }
 @media(max-width:560px) {
   footer.wrap {display:grid;grid-template-columns:repeat(3,auto);justify-content:space-between;gap:8px 4px}
@@ -277,18 +287,43 @@ footer svg {width:14px;height:14px}
   .setup-helper {grid-template-columns:minmax(0,1fr);padding:16px;gap:14px}
   .setup-helper button {width:100%}
 }
+/* With no saved choice, native color-scheme follows the system, even
+   before a script loads or on the static privacy page. */
+@supports (color:light-dark(black,white)) {
+  :root {
+    --ink:light-dark(#182823,#eff9f4);--copy:light-dark(#52635e,#c4d5cf);
+    --soft:light-dark(#5d6e68,#acc3bb);--teal:light-dark(#087a68,#84e4cc);
+    --line:light-dark(#dce6e1,#344c45);--paper:light-dark(#fbfcfa,#111c1a);
+    --surface:light-dark(white,#192926)
+  }
+  .skip,#signout,.build:not(.soon),.portal-options article {background:var(--surface)}
+  #unavailable {background:light-dark(#fff9,#192926)}
+  .setup,.privacy-summary {background:light-dark(#edf6f1,#1a302a)}
+  .setup-helper {background:light-dark(#eff6f2,#1a302a)}
+  li::before {border-color:light-dark(#c7dcd1,#344c45)}
+  .setup-helper summary {color:light-dark(#086654,#84e4cc)}
+  :root #signin,.primary {color:light-dark(white,#102e27);background:light-dark(#182e28,#84e4cc)}
+  :root #signin:hover,.primary:hover {background:light-dark(#0a7364,#a4f3da)}
+  .inner {border-color:light-dark(white,#bcffed66);box-shadow:0 0 22px light-dark(#ecfffd77,#abffed20)}
+  .coffee-link {background:light-dark(#fcf2dd,#3b3124);color:light-dark(#724719,#ffdb9e)}
+  .coffee-link:hover {background:light-dark(#f8e6c7,#51402b);color:light-dark(#562f0f,#ffebc7)}
+  :root #passkey-status[data-error] {color:light-dark(#973a2d,#ffbfae)}
+  :root #auth-dialog {
+    border-color:light-dark(white,#344c45);background:
+      radial-gradient(ellipse 80% 150px at 38% 0,light-dark(#d4f9eb99,#124b3f88),transparent),
+      radial-gradient(ellipse 70% 130px at 74% 0,light-dark(#d6eeffb3,#22415688),transparent),var(--surface)
+  }
+  #auth-dialog #auth-close {color:var(--copy)}
+  #auth-dialog #auth-close:hover {background:var(--surface)}
+  #auth-dialog #auth-options button:not(#auth-google),#auth-dialog #auth-form input {
+    background:var(--paper);border-color:light-dark(#b6c9c1,#557268)
+  }
+  #auth-dialog #auth-options button:not(#auth-google):hover,#auth-dialog #auth-form input:focus {border-color:var(--teal);background:var(--surface)}
+  #auth-dialog :is(#change-auth,#forgot-password) {color:var(--teal)}
+  #auth-dialog #auth-submit {background:light-dark(#182e28,#84e4cc);color:light-dark(white,#102e27)}
+  #auth-dialog #auth-submit:hover {background:light-dark(#0a7364,#a4f3da)}
+}
+:root[data-theme=dark] .glow {opacity:.23}
 @media (prefers-color-scheme:dark) {
-  :root {color-scheme:dark;--ink:#eff9f4;--copy:#c4d5cf;--soft:#acc3bb;--teal:#84e4cc;--line:#344c45;--paper:#111c1a}
-  .skip,#unavailable,#signout,.build:not(.soon),.portal-options article {background:#192926}
-  .setup,.setup-helper {background:#1a302a}
-  li::before {border-color:var(--line)}
-  .setup-helper summary {color:var(--teal)}
-  :root #signin,.primary {color:#102e27;background:var(--teal)}
-  :root #signin:hover,.primary:hover {background:#a4f3da}
-  .glow {opacity:.23}
-  .inner {border-color:#bcffed66;box-shadow:0 0 20px #abffed20}
-  .coffee-link {background:#3b3124;color:#ffdb9e}
-  .coffee-link:hover {background:#51402b;color:#ffebc7}
-  :root #passkey-status[data-error] {color:#ffbfae}
-  #auth-dialog {color-scheme:light;--ink:#182823;--copy:#52635e;--soft:#5d6e68;--teal:#087a68;--line:#dce6e1;--paper:#fbfcfa}
+  :root:not([data-theme]) .glow {opacity:.23}
 }

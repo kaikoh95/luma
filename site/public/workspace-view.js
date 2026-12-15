@@ -78,7 +78,7 @@ function el(tag,content,cls){
 
 const pages={chat:'Companion',goals:'Goals',schedules:'Schedules',clips:'Clipboard',organizer:'Notes & timers',machines:'Machine pool',activity:'Activity',usage:'Usage',advanced:'Advanced',settings:'Settings'}
 const panels=[...root.querySelectorAll('[data-page]')]
-let active='chat',devices=[],selectedChat,usageKey='',deviceKey='',chatKey='',recentKey=''
+let active='chat',selectedChat,usageKey='',deviceKey='',chatKey='',recentKey=''
 function recent(threads,turns,chatId,showChat,paused,waiting=new Map(),review){
   const list=$('recent-chats')
   const items=threads.map(({id,title})=>[id,title||'Untitled chat',['running','waiting','queued'].includes(turns.get(id)?.state),paused.has(id),waiting.get(id)])
@@ -225,35 +225,8 @@ $('text').addEventListener('keydown',event=>{
   }
 })
 
-const prompts=[
-  ['timer','timer','Set a timer','Set a 10 minute timer'],
-  ['note','note','Save a note','Note: '],
-  ['maps','maps','Find a place','Find coffee shops on Maps'],
-  ['open_url','link','Open a link','Open https://'],
-  ['clipboard','copy','Copy text','Copy to clipboard: ']
-]
-function suggest(){
-  const current=devices.find(d=>d.id===$('target').value)
-  const options=prompts.filter(([capability])=>current?.capabilities?.includes(capability)).slice(0,3)
-  const key=options.map(([id])=>id).join()
-  if($('quick').dataset.allowed===key) return
-  $('quick').dataset.allowed=key
-  $('quick').replaceChildren(...options.map(([,symbol,title,example])=>{
-    const button=el('button')
-    button.append(icon(symbol),title)
-    button.onclick=()=>{
-      const input=$('text')
-      if(!input.value.trim()) input.value=example
-      else input.setRangeText(example,input.selectionStart,input.selectionEnd,'end')
-      input.focus()
-      input.dispatchEvent(new Event('input',{bubbles:true}))
-    }
-    return button
-  }))
-}
-$('target').addEventListener('change',suggest)
 function resources(state){
-  devices=(state.devices||[]).filter(d=>d.platform!=='web')
+  const devices=(state.devices||[]).filter(d=>d.platform!=='web')
   const online=devices.filter(d=>d.online).length
   $('machine-count').textContent=online || ''
   $('machine-summary').textContent=online+' of '+devices.length+' online'
@@ -304,7 +277,6 @@ function resources(state){
     deviceKey=key
     $('device-list').replaceChildren(...list)
   }
-  suggest()
 }
 
 const number=value=>(Number(value)||0).toLocaleString()
@@ -490,7 +462,7 @@ function chat(messages=[]){
     const content=el('div')
     if(!user){
       const image=el('img')
-      image.src='/orb.png'
+      image.src='/orb.webp'
       image.alt=''
       block.append(image)
     }
@@ -523,12 +495,10 @@ function reset(){
   dismiss()
   $('back-desk').hidden=true
   $('greeting').textContent='Hello'
-  devices=[]
   usageKey=deviceKey=chatKey=recentKey=''
   sessionPanel=null
   selectedChat=undefined
-  for(const key of ['device-list','usage','chat-meter','machine-summary','machine-count','pending-count','quick']) $(key).replaceChildren()
-  delete $('quick').dataset.allowed
+  for(const key of ['device-list','usage','chat-meter','machine-summary','machine-count','pending-count']) $(key).replaceChildren()
   chat([])
   go('chat',false)
 }

@@ -63,7 +63,7 @@ await page.route('**/*',async route=>{
       throw Error('Unexpected operation')
     }
     const path=url.pathname==='/workspace'?'workspace.html':url.pathname.slice(1)
-    assert(/^[a-z0-9.-]+\.(?:html|png|woff2|js|css)$/.test(path))
+    assert(/^[a-z0-9.-]+\.(?:html|webp|png|woff2|js|css)$/.test(path))
     const file=['site/public','web'].map(dir=>fileURLToPath(new URL('../'+dir+'/'+path,import.meta.url))).find(f=>existsSync(f))
     assert(file)
     return route.fulfill({path:file})

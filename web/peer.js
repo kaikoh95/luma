@@ -237,7 +237,7 @@ function reset() {
   data=null;assist.status();messages=[];target='mac';view='home';fingerprint=''
   dialog.close()
   input.value=''
-  for(const s of ['#modal','#content','#devices','#greeting','#target','#privacy','#quick']) $(s).replaceChildren()
+  for(const s of ['#modal','#content','#devices','#greeting','#target','#privacy']) $(s).replaceChildren()
   media.prune()
   $('#app').hidden=true
   if(linked) {location.replace('/');return}
@@ -346,12 +346,12 @@ if(!linked) $('#join-form').onsubmit=async e=>{
   finally {$('#pair').disabled=false}
 }
 const actions={
-  note:['StickyNote','Save a note','Note '], timer:['Timer','Set a timer','Set a 25 minute timer'],
-  clipboard:['Clipboard','Copy text','Copy '], open_url:['Globe','Open a link','Open https://'],
-  maps:['MapPin','Search Maps','Map '],launch:['AppWindow','Open an app','Open '],
-  reminder:['ListChecks','Add reminder','Remind me to '],volume:['Volume2','Set volume','Set volume to 30%'],
-  window:['PanelsTopLeft','Tile window','Tile window left'],browse:['Globe','Open in browser','Open Safari and go to https://'],
-  shortcut:['Layers3','Run Shortcut','Run shortcut ']
+  note:['StickyNote','Save a note'], timer:['Timer','Set a timer'],
+  clipboard:['Clipboard','Copy text'], open_url:['Globe','Open a link'],
+  maps:['MapPin','Search Maps'],launch:['AppWindow','Open an app'],
+  reminder:['ListChecks','Add reminder'],volume:['Volume2','Set volume'],
+  window:['PanelsTopLeft','Tile window'],browse:['Globe','Open in browser'],
+  shortcut:['Layers3','Run Shortcut']
 }
 const screenChoices=()=>data.assistance?.targets??(data.assistance?.canRequest?[{id:'mac',name:'Coordinator Mac',canRequest:true}]:[])
 const screenOnly=(id=target)=>!device(id) && screenChoices().some(t=>t.id===id && t.canRequest)
@@ -363,7 +363,6 @@ function options(){
     available.map(d=>`<option value="${esc(d.id)}" ${d.id===target?'selected':''}>${machineLabel(d)}${d.online?'':' · Offline'}</option>`).join('')+
     screens.map(t=>`<option value="${esc(t.id)}" ${t.id===target?'selected':''}>${esc(t.name)} · Screen only</option>`).join('')
 }
-const permissions=()=>Object.keys(actions).filter(k=>device(target)?.capabilities.includes(k))
 function render() {
   assist.status()
   main.dataset.view=['home','chat'].includes(view)?view:'list'
@@ -381,7 +380,6 @@ function render() {
   $('#devices').innerHTML=machines(data).map(d=>`<button data-do="device" data-id="${esc(d.id)}" aria-pressed="${d.id===target}">${icon(d.platform==='web'?'Globe':['macos','windows','linux'].includes(d.platform)?'Laptop':'Smartphone')}<span class="cut">${machineLabel(d)}</span><i class="dot ${d.online?'online':''}"></i></button>`).join('')
   $('#target').innerHTML=options()
   $('#target').disabled=(!machines(data).length && !screenChoices().some(t=>t.canRequest)) || !!data.assistance?.session
-  $('#quick').innerHTML=permissions().slice(0,2).map((k,i)=>button('draft',icon(actions[k][0],i?'amber':'violet')+actions[k][1],'',k)).join('')+button('new-goal',icon('Sparkles','teal')+'Start a goal')
   $('#send').disabled=busy||!input.value.trim()
   const opened=Array.from(content.querySelectorAll('.usage-row[open]'),item=>item.dataset.key)
   $('#alerts').innerHTML=['chat','home'].includes(view)?pool.warning(target):''
@@ -557,8 +555,6 @@ async function command(action,id) {
     target=id
     return navigate(messages.length?'chat':'home')
   }
-  if(action==='actions') return modal('Device actions',button('dest-edit','Saved destinations')+`<div class="choices">${permissions().map(k=>button('draft',icon(actions[k][0])+actions[k][1],'',k)).join('')}</div>`)
-  if(action==='draft'){dialog.close();input.value=actions[id][2];input.oninput();return input.focus()}
   if(action==='approve') {
     if(linked) {
       const request=data.jobs.find(j=>j.id===id && j.status==='pending' && j.target===data.self)
@@ -575,6 +571,7 @@ async function command(action,id) {
   }
   if(linked && action==='settings') return modal('Linked coordinator',`<strong>${esc(data.account.name)} · ${deviceName(data.self)}</strong>
     Requests need approval on the receiving device. Your clipboard history belongs to this linked account.
+    <strong>Appearance</strong><luma-appearance></luma-appearance>
     <div class="row">${button('dest-edit','Saved destinations')}${button('unpair','Disconnect','danger')}${data.accounts?.length>1?button('mac-share','Share this machine'):''}${button('close','Done')}</div>`)
   if(linked && action==='unpair') return modal('Disconnect this machine?','This removes its goals and schedules from the other coordinator. You’ll need a new invite to reconnect.<div class="row">'+button('confirm-unpair','Disconnect','danger')+button('close','Cancel')+'</div>')
   if(linked && action==='mac-share') return shareMac()
@@ -585,7 +582,7 @@ async function command(action,id) {
   }
   if(action==='settings') return modal('Browser settings',`<strong>${esc(data.account.name)} · ${deviceName(data.self)}</strong>
     This profile stays signed in ${data.browserSession?.expiresAt?'until '+when(data.browserSession.expiresAt):'for up to 30 days'} unless revoked. Chats stay in this tab. Requests are saved on the coordinator.${clipboardHint}
-    <label for="appearance">Appearance</label><select id="appearance">${['system','light','dark'].map(k=>`<option ${localStorage.getItem('appearance')===k?'selected':''} value="${k}">${k==='system'?'Use system setting':k==='dark'?'Dark':'Light'}</option>`).join('')}</select>
+    <strong>Appearance</strong><luma-appearance></luma-appearance>
     <div class="row">${button('dest-edit','Saved destinations')}${button('unpair','Disconnect','danger')}${button('close','Done')}</div>`)
   if(action==='unpair') return modal('Disconnect this browser?','Your browser’s goals and schedules will be removed. You’ll need another invite to reconnect.<div class="row">'+button('confirm-unpair','Disconnect','danger')+button('close','Cancel')+'</div>')
   if(action==='confirm-unpair') {capture();await api('unpair',{});writeRoute('/',true);reset();return}
@@ -598,7 +595,7 @@ async function command(action,id) {
       <div id="clip-policy"></div>
       ${policy?`<label class="toggle"><input type="checkbox" id="linked-text" ${policy.auto?'checked':''}>Automatically share new text copies</label>
         <label class="toggle"><input type="checkbox" id="linked-media" ${policy.autoMedia?'checked':''}>Automatically share copied images and files</label>
-        <p class="meta">While this linked workspace is open, new copies go to ${esc(data.account.name)}. Files are shared in full, up to 32 MiB each. Protected copies are skipped. Filters can miss sensitive data.</p>`:
+        <p class="meta">While this linked workspace is open, new copies including Universal Clipboard items go to ${esc(data.account.name)}. Files are shared in full, up to 32 MiB each. Protected copies are skipped. Filters can miss sensitive data.</p>`:
         '<p class="meta">Share manually with Paste, Add files or Share text. This view does not monitor your clipboard.</p>'}
       <div class="row">${button('save-clips','Save','primary')}</div>`)
     media.settings($('#clip-sync'),linked)
@@ -644,10 +641,6 @@ document.addEventListener('click',async e=>{
 })
 document.addEventListener('input',e=>{if(e.target.id==='search') media.search()})
 document.addEventListener('change',e=>{
-  if(e.target.id==='appearance') {
-    localStorage.setItem('appearance',e.target.value)
-    window.dispatchEvent(new Event('lumaTheme'))
-  }
   if(e.target.id==='repeat-type') $('#interval').hidden=e.target.value!=='interval'
   if(e.target.id==='mode') $('#destination').hidden=e.target.value==='write'
 })

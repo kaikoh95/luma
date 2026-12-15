@@ -22,6 +22,7 @@
   <meta property="og:url" content="https://luma.kaikoh.io/">
   <meta property="og:image" content="https://luma.kaikoh.io/social.png">
   <meta property="og:image:alt" content="Luma’s smiling glass orb beside the headline “Coordinate AI agents across your machines.”">
+  <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
@@ -56,6 +57,9 @@
       "downloadUrl": "https://luma.kaikoh.io/#downloads",
       "installUrl": "https://luma.kaikoh.io/#setup",
       "sameAs": "https://github.com/kaikoh95/luma",
+      "license": "https://github.com/kaikoh95/luma/blob/main/LICENSE",
+      "isAccessibleForFree": true,
+      "mainEntityOfPage": "https://luma.kaikoh.io/",
       "offers": {
         "@type": "Offer",
         "price": "0",
@@ -74,10 +78,13 @@
   ]
 }
   </script>
+  <link rel="preload" href="/orb.webp" as="image" type="image/webp" fetchpriority="high">
   <link rel="preload" href="/inter.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/site.css">
   <link rel="stylesheet" href="/auth.css">
   <script src="/site.js" defer></script>
+  <link rel="stylesheet" href="/theme.css">
+  <script src="/theme.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -99,7 +106,7 @@
   </svg>
   <header>
     <div class="wrap bar">
-      <a class="brand" href="/" aria-label="Luma Companion home"><img src="/orb.png" width="39" height="39" alt="">Luma</a>
+      <a class="brand" href="/" aria-label="Luma Companion home"><img src="/orb.webp" width="39" height="39" alt="">Luma</a>
       <nav aria-label="Main">
         <a href="#downloads">Downloads</a>
         <a href="#setup">Setup</a>
@@ -118,7 +125,7 @@
   <dialog id="auth-dialog" aria-labelledby="auth-title" aria-describedby="auth-subtitle">
     <button type="button" id="auth-close" aria-label="Close"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
     <div class="auth-logo" aria-hidden="true">
-      <img width="50" height="50" src="/orb.png" alt="">
+      <img width="50" height="50" src="/orb.webp" alt="">
       <div class="face"><i></i><b></b><i></i></div>
     </div>
     <h2 id="auth-title" tabindex="-1" autofocus>Sign in to Luma</h2>
@@ -196,7 +203,7 @@
         <div class="satellite timer"><svg><use href="#timer"/></svg></div>
         <div class="spark s1"></div><div class="spark s2"></div><div class="spark s3"></div><div class="spark s4"></div>
         <div class="orb">
-          <img width="600" height="600" src="/orb.png" alt="" fetchpriority="high">
+          <img width="600" height="600" src="/orb.webp" alt="" fetchpriority="high">
           <div class="face"><i></i><b></b><i></i></div>
         </div>
       </div>
@@ -307,13 +314,13 @@
             <span id="setup-copy-status" role="status"></span>
             <details id="setup-guide">
               <summary>Read setup prompt</summary>
-              <pre id="setup-prompt" tabindex="0" aria-label="Installation prompt">Help me install Luma v0.6.33 from the public GitHub release at
-https://github.com/kaikoh95/luma/releases/tag/v0.6.33
+              <pre id="setup-prompt" tabindex="0" aria-label="Installation prompt">Help me install Luma v0.6.34 from the public GitHub release at
+https://github.com/kaikoh95/luma/releases/tag/v0.6.34
 
 Choose the installer for my operating system and processor. Use the Apple
 silicon DMG, Windows x64 ZIP, or Linux x64 or Arm64 archive.
 On a phone, open https://luma.kaikoh.io/workspace in a browser.
-The iOS and Android apps are coming soon. Explain signing requirements first.
+Native iOS and Android apps are coming soon.
 Ask before downloading, extracting or replacing files. Verify the file
 against the integrity information published with the release.
 Stop if verification fails or my operating system warns me.
@@ -387,6 +394,7 @@ automatic approvals and screen sharing unchanged.</pre>
     <a class="coffee-link" href="https://buymeacoffee.com/kaikoh" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" aria-label="Buy me a coffee (opens in a new tab)">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h13v5a6 6 0 0 1-6 6h-1a6 6 0 0 1-6-6Zm13 1h1.5a3 3 0 0 1 0 6h-2M8 6c1-1.5-1-2 0-3.5M13 6c1-1.5-1-2 0-3.5"/></svg>Buy me a coffee
     </a>
+    <div class="appearance"><span>Appearance</span><luma-appearance></luma-appearance></div>
   </footer>
 </body>
 </html>

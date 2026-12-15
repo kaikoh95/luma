@@ -60,13 +60,13 @@ try {
   await click('invite',modal)
   await page.locator('img.qr').waitFor()
   assert.equal(app.hub.invite.accountId,member.id)
-  const phone = app.hub.pair({
-    code:app.hub.invite.code,name:'Mira’s iPhone',platform:'ios',capabilities:['note','timer','clipboard']
+  const laptop = app.hub.pair({
+    code:app.hub.invite.code,name:'Mira’s laptop',platform:'windows',capabilities:['note','timer','clipboard']
   })
   await closed()
-  const person = page.locator('.person').filter({hasText:'Mira’s iPhone'})
+  const person = page.locator('.person').filter({hasText:'Mira’s laptop'})
   await person.waitFor()
-  const visibleMac = () => app.hub.state(phone.deviceId).devices.find(d => d.id === 'mac')
+  const visibleMac = () => app.hub.state(laptop.deviceId).devices.find(d => d.id === 'mac')
   assert.equal(visibleMac(),undefined)
   await click('people-grant',person)
   assert.equal(await page.inputValue('#grant-account'),member.id)

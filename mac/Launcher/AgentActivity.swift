@@ -12,6 +12,7 @@ final class AgentActivity {
     private var release: (() -> Void)?
     private(set) var enabled: Bool
     private(set) var summary = "Agent status unavailable"
+    private(set) var hasWork = false
     var keepingAwake: Bool { release != nil }
     var changed: (() -> Void)?
 
@@ -40,6 +41,7 @@ final class AgentActivity {
         deadline = until
         summary = "Agent · \(status.working) active · \(status.waiting) waiting"
         working = status.working > 0
+        hasWork = working || status.waiting > 0
         expiry?.cancel()
         expiry = Task { @MainActor [weak self] in
             do { try await Task.sleep(until: until, clock: .continuous) }
@@ -55,6 +57,7 @@ final class AgentActivity {
         expiry = nil
         deadline = nil
         working = false
+        hasWork = false
         summary = "Agent status unavailable"
         reconcile()
     }

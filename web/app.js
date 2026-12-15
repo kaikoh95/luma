@@ -128,18 +128,18 @@ const persist=(replace=false)=>{
   }catch { toast('Chat storage is full. Clear old history in Settings.') }
 }
 const actions={
-  timer:['Timer','violet','Set a timer','Set a 25 minute timer','Start a countdown'],
-  note:['StickyNote','amber','Save a note','Note ','Keep a thought on this device'],
-  launch:['AppWindow','teal','Open an app','Open ','Launch a supported app'],
-  clipboard:['Clipboard','blue','Copy text','Copy ','Write text to the clipboard'],
-  window:['PanelsTopLeft','blue','Tile a window','Tile window left','Left, right, center or maximize'],
-  volume:['Volume2','violet','Set volume','Set volume to 35%','Change the system output level'],
-  browse:['Globe','teal','Open in a browser','Open ','Choose an installed browser and a website'],
-  open_url:['Globe','teal','Open a link','Open https://','Send an HTTPS link to the browser'],
-  maps:['MapPin','amber','Search Maps','Map ','Find a place or address'],
-  shortcut:['Layers3','blue','Run a Shortcut','Run shortcut ','Use a named Apple Shortcut'],
-  reminder:['ListChecks','violet','Add reminder','Remind me to ','Create an undated reminder'],
-  goal:['Sparkles','teal','Start a goal','','Turn a writing brief or routine into steps']
+  timer:['Timer','violet','Set a timer'],
+  note:['StickyNote','amber','Save a note'],
+  launch:['AppWindow','teal','Open an app'],
+  clipboard:['Clipboard','blue','Copy text'],
+  window:['PanelsTopLeft','blue','Tile a window'],
+  volume:['Volume2','violet','Set volume'],
+  browse:['Globe','teal','Open in a browser'],
+  open_url:['Globe','teal','Open a link'],
+  maps:['MapPin','amber','Search Maps'],
+  shortcut:['Layers3','blue','Run a Shortcut'],
+  reminder:['ListChecks','violet','Add reminder'],
+  goal:['Sparkles','teal','Start a goal']
 }
 const badges={pending:['Clock3','Pending'],running:['RefreshCw','Running'],done:['CircleCheck','Done'],failed:['CircleAlert','Failed'],cancelled:['CircleX','Cancelled'],declined:['CircleX','Declined'],expired:['Clock3','Expired']}
 const targetDevice = id=>state.devices.find(d=>d.id===id)
@@ -147,8 +147,6 @@ const deviceName = id=>{
   const d=targetDevice(id)
   return esc(d?.shared?d.accountName+' · '+d.name:d?.name||'Unpaired device')
 }
-const catalogFor=d=>d.id==='mac'?state.appCatalog:state.macCatalogs?.[d.id]
-const installed=d=>d.platform==='windows'?state.windowsApps||[]:catalogFor(d)?.apps||[]
 const deviceIcon = d=>icon(d?.platform==='web'?'Globe':['macos','windows','linux'].includes(d?.platform)?'Laptop':'Smartphone')
 const presence = d=>`<i class="dot ${d.online?'online':''}" title="${d.online?'Online':'Offline'}"></i>`
 const dates=new Intl.DateTimeFormat([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
@@ -446,11 +444,6 @@ function renderControls(){
     const same=$$('#target-menu button').find(b=>b.dataset.do===menuFocus.do && b.dataset.id===menuFocus.id)
     ;(same||menu.querySelector('button'))?.focus({preventScroll:true})
   }
-  const quick=['timer','note','launch','maps','clipboard'].filter(k=>d.capabilities.includes(k)).slice(0,3)
-  $('#quick').innerHTML=[...quick,'goal'].map(key=>{
-    const [ico,color,title]=actions[key]
-    return `<button data-do="quick" data-id="${key}" title="${title}">${icon(ico,color)}<span>${title}</span></button>`
-  }).join('')
   $('#tip').innerHTML=handlers?.lumaTimer?'Press <kbd>⌥</kbd><kbd>Space</kbd> to bring Luma forward':'Press <kbd>⌘</kbd><kbd>K</kbd> to start a new chat'
   const hour=new Date().getHours()
   const first=state.profile.name?.split(' ')[0]?.slice(0,25)
@@ -683,7 +676,7 @@ function jobCard(job,turn){
     <span class="status ${job.status}">${icon(symbol)}${status}</span></div><h3 dir="auto">${esc(job.summary)}</h3>
     ${job.result?'<div class="result">'+esc(job.result)+'</div>':''}
     ${approval && job.action==='shortcut'?'<div class="result">Review the named shortcut before running. It can perform multiple actions.</div>':''}
-    ${guarded && !sending && job.status==='pending' && !job.approvedUntil?'<div class="result">Check the current request and device access in Dashboard.</div>':
+    ${guarded && !sending && job.status==='pending' && !job.approvedUntil?'<div class="result">Check the current request and device access in Activity.</div>':
       !approval && job.status==='pending'?`<div class="result">${hint}</div>`:''}
     ${controls?'<div class="row">'+controls+'</div>':''}</article>`
 }
@@ -707,7 +700,7 @@ function chatTurn(msg,i,job,activeGoal,files,canContinue,canSchedule,outputs){
   return `${msg.text?`<div class="user bubble">${esc(msg.text)}</div>`:''}
     <div class="answer ${job?.status==='pending'?'waiting':''}">${avatar}<div>
     ${agent.trace(msg,i,files,outputs)}
-    ${msg.jobId || (msg.agent?.pending && job)?jobCard(job,msg):`<div class="bubble">${msg.reply?'':esc(progress || 'Request interrupted. Check the dashboard.')}</div>
+    ${msg.jobId || (msg.agent?.pending && job)?jobCard(job,msg):`<div class="bubble">${msg.reply?'':esc(progress || 'Request interrupted. Check Activity.')}</div>
     ${pool.choice(msg.offerId)}
     ${canContinue?`<div class="agent-continue">${button('continue-agent','Continue','',msg.turnId)}<span>Pick up from verified work</span></div>`:''}
     ${canSchedule?`<div class="row plan-chat"><button type="button" class="btn primary" data-do="review-schedule" data-id="${esc(msg.turnId)}" aria-haspopup="dialog">${icon('CalendarClock')}Review schedule</button></div>`:''}
@@ -920,28 +913,83 @@ function openScreenControls(id){
   renderControls()
   $('#request-peer-screen').focus()
 }
-function dashboard(){
-  const waiting=[],finished=[]
-  for(const job of state.jobs) (['pending','running'].includes(job.status)?waiting:finished).push(job)
-  const active=state.goals.filter(g=>!['complete','cancelled'].includes(g.state))
-  const blocked=active.filter(g=>!g.scheduleId && g.state==='blocked')
-  const happening=active.filter(g=>!g.scheduleId && g.state==='active')
-  const focus=[...blocked,...happening].slice(0,4)
-  return listTitle('Dashboard',button('pair',icon('Plus')+'Pair device'))+
-    `<div class="stats">
-      <button class="stat" data-do="target-list"><strong>${state.devices.filter(d=>d.online).length} / ${state.devices.length}</strong>Online devices</button>
-      <button class="stat" data-do="goals"><strong>${active.length}</strong>Open goals</button>
-      <button class="stat" data-do="notes"><strong>${state.notes.length}</strong>Saved notes</button>
-    </div>${state.lanProblem?'<div class="error">'+esc(state.lanProblem)+'</div>':''}
+function activityPage(){
+  return listTitle('Activity')+`
+    <div id="activity-problem"></div>
     <div id="work-panel"></div>
     <div id="scheduled-work"></div>
-    ${focus.length?`<div class="heading">Goals in progress</div>
-    <div class="agenda">${focus.map(g=>`<button data-do="sched-view" data-id="${g.id}">${icon(g.state==='blocked'?'CircleAlert':'ListChecks')}<span class="flex cut">${esc(g.scheduleName||g.brief)}</span><span class="meta">${g.state==='blocked'?'Needs help':g.index+' / '+g.steps.length+' steps'}</span>${icon('ChevronRight')}</button>`).join('')}</div>`:''}
+    <div id="activity-goals"></div>
     <div id="scheduled-next"></div>
     <div class="heading">Device requests</div>
-    <div class="list">${waiting.map(jobCard).join('')||'<div class="meta">No pending device requests.</div>'}</div>
+    <div class="list" id="activity-requests"></div>
     <div class="heading">Recent activity</div>
-    <div class="list">${finished.map(jobCard).join('')||empty('History','No finished actions yet','Receipts for requests on this machine will appear here.')}</div>`
+    <div class="list" id="activity-history"></div>`
+}
+function activityGoals(){
+  const goals=state.goals.filter(g=>!g.scheduleId)
+  const focus=[...goals.filter(g=>g.state==='blocked'),...goals.filter(g=>g.state==='active')].slice(0,4)
+  return focus.length?`<div class="heading">Goals in progress</div>
+    <div class="agenda">${focus.map(g=>`<button data-do="sched-view" data-id="${esc(g.id)}">${icon(g.state==='blocked'?'CircleAlert':'ListChecks')}<span class="flex cut">${esc(g.scheduleName||g.brief)}</span><span class="meta">${g.state==='blocked'?'Needs help':g.index+' / '+g.steps.length+' steps'}</span>${icon('ChevronRight')}</button>`).join('')}</div>`:''
+}
+// Keep pending controls, receipts and keyboard focus attached when an
+// unrelated request moves, finishes or disappears from the bounded history.
+function updateActivityList(list,entries,placeholder){
+  if(!entries.length){
+    if(!list.firstElementChild || list.firstElementChild.matches('.job')) list.innerHTML=placeholder
+    return
+  }
+  const keep=new Set(entries.map(row=>row.node))
+  for(const child of [...list.children]) if(!keep.has(child)) child.remove()
+  if(!list.firstElementChild){
+    list.innerHTML=entries.map(row=>row.markup).join('')
+    entries.forEach((row,i)=>{row.node=list.children[i]})
+    return
+  }
+  entries.forEach((row,i)=>{
+    const at=list.children[i]
+    if(!row.node){
+      if(at) at.insertAdjacentHTML('beforebegin',row.markup)
+      else list.insertAdjacentHTML('beforeend',row.markup)
+      row.node=list.children[i]
+    }else if(row.node!==at) list.insertBefore(row.node,at||null)
+  })
+}
+let mountedActivity
+function activityPatch(replace){
+  const prior=replace?null:mountedActivity
+  const {live,next}=schedules.agenda()
+  const sections={
+    'activity-problem':state.lanProblem?'<div class="error">'+esc(state.lanProblem)+'</div>':'',
+    'work-panel':liveSessions({state,history:dashboardChats(),esc,icon,online,busy:chatBusy}),
+    'scheduled-work':live,'activity-goals':activityGoals(),'scheduled-next':next
+  }
+  const updates=Object.keys(sections).filter(key=>prior?.sections[key]!==sections[key])
+  const rows=new Map(),requests=[],history=[]
+  let updateJobs=prior?.rows.size!==state.jobs.length
+  for(const job of state.jobs){
+    const list=job.status==='pending'||job.status==='running'?requests:history
+    const priorRow=prior?.rows.get(job.id)
+    // Never reuse a stale Approve or Schedule button when a device goes
+    // offline, sharing changes, or an approval expires between snapshots.
+    const key=JSON.stringify([job,deviceName(job.from),deviceName(job.target),!!targetDevice(job.target),
+      canReview(job),approving.has(job.id),job.approvedUntil>Date.now()])
+    const node=priorRow?.key===key?priorRow.node:null
+    if(!node || priorRow.index!==list.length) updateJobs=true
+    const row={key,node,index:list.length,markup:node?null:jobCard(job)}
+    rows.set(job.id,row)
+    list.push(row)
+  }
+  if(!updates.length && !updateJobs) return
+  return ()=>{
+    if(!prior){content.innerHTML=activityPage();media.prune()}
+    for(const key of updates) document.getElementById(key).innerHTML=sections[key]
+    if(updateJobs){
+      updateActivityList($('#activity-requests'),requests,'<div class="meta">No pending device requests.</div>')
+      updateActivityList($('#activity-history'),history,empty('History','No finished actions yet','Receipts for requests on this machine will appear here.'))
+      for(const row of rows.values()) row.markup=null
+    }
+    mountedActivity={scope:scopeOf(state),sections,rows}
+  }
 }
 let notebook,openingNote,noteRemoval,notePlan,library,notesSeen,noteReads
 function leaveNote(){
@@ -1180,7 +1228,7 @@ const needsInput=()=>waitingChats({state,history:historyList,online})
 function openWaiting({id,turn,handoff:marker,kind}){
   if(!resumeHistory()) return
   const request=needsInput().find(h=>h.chatId===id && h.turnId===turn && h.id===marker && h.kind===kind)
-  if(!request) return toast('This request changed. Check the Dashboard for the latest status.')
+  if(!request) return toast('This request changed. Check Activity for the latest status.')
   navigate('chat',id)
   if(handoff){
     handoff.node.tabIndex=-1
@@ -1639,6 +1687,7 @@ async function openScheduled(chatId,turnId,scheduleId){
 // Only the visible page needs a comparison. Keep pool telemetry and the
 // complete clipboard out of chat snapshots, and vice versa.
 function pagePatch(){
+  if(view!=='activity') mountedActivity=null
   if(view!=='usage' && sections.delete('usage-chart')){
     updateSessions=null
     sections.delete('usage-rows')
@@ -1647,17 +1696,13 @@ function pagePatch(){
   const names=state.devices.map(d=>[d.id,d.name,d.shared,d.accountName])
   if(view==='chat'){
     sections.delete('page')
-    sections.delete('work')
-    sections.delete('scheduled')
-    sections.delete('upcoming')
     return chatPatch(names)
   }
   if(mountedChat){clearResults();mountedChat=null;rows=new WeakMap()}
   let data
   switch(view){
     case 'clipboard': data=[scopeOf(state),state.clipSync,state.account?.name,state.clipRetentionDays,state.clipRevision,state.clipCursor,state.clips,names,withAI()];break
-    case 'activity': data=[state.jobs,state.devices,online,scopeOf(state),[...approving],state.goals.filter(g=>!g.scheduleId),
-      state.goals.filter(g=>!['complete','cancelled'].includes(g.state)).length,state.notes.length,state.lanProblem];break
+    case 'activity': data=scopeOf(state);break
     case 'goals': data=[state.goals,state.jobs,names,state.unattended,state.jobs.map(canReview),[...approving]];break
     case 'notes': data=scopeOf(state);break
     case 'pool': data=[state.pool,state.devices,state.cloud?.enabled,!!state.linkedMac,online,scopeOf(state),state.account?.role];break
@@ -1678,23 +1723,7 @@ function pagePatch(){
     notesSeen=state.notes
     if(stale) return ()=>{void library?.reload()}
   }
-  if(view==='activity'){
-    const live=liveSessions({state,history:dashboardChats(),esc,icon,online,busy:chatBusy})
-    const {live:scheduled,next}=schedules.agenda()
-    const updateLive=changed('work',live)
-    const updateScheduled=changed('scheduled',scheduled)
-    const updateNext=changed('upcoming',next)
-    if(!updateLive && !updateScheduled && !updateNext && !replace) return
-    return ()=>{
-      if(replace){content.innerHTML=dashboard();media.prune()}
-      if(replace || updateLive) $('#work-panel').innerHTML=live
-      if(replace || updateScheduled) $('#scheduled-work').innerHTML=scheduled
-      if(replace || updateNext) $('#scheduled-next').innerHTML=next
-    }
-  }
-  sections.delete('work')
-  sections.delete('scheduled')
-  sections.delete('upcoming')
+  if(view==='activity') return activityPatch(replace)
   if(view==='usage'){
     const metrics=state.metrics||{}
     const totalChanged=changed('usage-total',metrics.total||{})
@@ -1774,7 +1803,8 @@ function render(scroll=false) {
   assist.status()
   const was=main.dataset.page
   const lastDecision=view==='chat' && $('#agent-decision')?.dataset.job
-  const focused=was===view?document.activeElement:null
+  const sameActivity=view!=='activity' || mountedActivity?.scope===scopeOf(state)
+  const focused=was===view && sameActivity?document.activeElement:null
   const patch=pagePatch()
   const old=patch?content.scrollTop:0
   const follow=patch && view==='chat' && was==='chat' && content.scrollHeight-content.clientHeight-old<80
@@ -1784,7 +1814,7 @@ function render(scroll=false) {
     main.dataset.view=['home','chat'].includes(view)?view:'list'
   }
   if(changed('title',[view,current?.title])){
-    $('#page').textContent=({home:'Companion',pool:'Machine pool',advanced:'Advanced',chat:current?.title,goals:'Goals',activity:'Dashboard',notes:'Notes',clipboard:'Clipboard',accounts:'Accounts',schedules:'Schedules',usage:'Usage'})[view]
+    $('#page').textContent=({home:'Companion',pool:'Machine pool',advanced:'Advanced',chat:current?.title,goals:'Goals',activity:'Activity',notes:'Notes',clipboard:'Clipboard',accounts:'Accounts',schedules:'Schedules',usage:'Usage'})[view]
     $('#page').className='cut'
   }
   if(online && changed('privacy',[withAI(),state.intelligence])){
@@ -1812,7 +1842,7 @@ function render(scroll=false) {
       state.timers.map(t=>`<div class="alert">${icon('Timer')}<time data-deadline="${t.endsAt}"></time><span class="flex"></span>${small('stop-timer','X','Dismiss timer',t.id)}</div>`).join('')
   }
   if(patch){
-    const details=new Map($$('#content details[data-key]').map(n=>[n.dataset.key,n.open]))
+    const details=new Map(sameActivity?$$('#content details[data-key]').map(n=>[n.dataset.key,n.open]):[])
     const checked=new Set($$('.approve-steps input:checked').map(n=>n.id))
     patch()
     for(const checkbox of $$('.approve-steps input')) checkbox.checked=checked.has(checkbox.id)
@@ -1820,7 +1850,7 @@ function render(scroll=false) {
   }
   followRun()
   syncHandoff()
-  if(scroll || follow){
+  if(scroll || follow || !sameActivity){
     content.scrollTop=view==='chat'?content.scrollHeight:0
     const decision=view==='chat' && $('#agent-decision')
     if(decision && (scroll || lastDecision!==decision.dataset.job)){
@@ -1830,6 +1860,10 @@ function render(scroll=false) {
     }
   }else if(patch) content.scrollTop=old
   recoverFocus(focused)
+  if(view==='activity' && !dialog.open && focused && document.activeElement===document.body){
+    const job=focused.closest('.job[data-job]')?.dataset.job
+    if(job) (focused.isConnected && !focused.disabled?focused:jobElement(job))?.focus({preventScroll:true})
+  }
   outboundReview?.validate()
   library?.syncPlan()
   schedules.validate()
@@ -2058,7 +2092,7 @@ async function readTurn({chat,item,token}){
     changedTurn(chat,item)
     item.phase='failed'
     item.received=true
-    item.detail='This turn is unavailable. Check the dashboard before trying again.'
+    item.detail='This turn is unavailable. Check Activity before trying again.'
   }finally{if(statusRequests.get(item)===token) statusRequests.delete(item)}
   if(!saveTimer) saveTimer=setTimeout(flushStatuses,32)
 }
@@ -2335,107 +2369,13 @@ function close(sync=true){
 function confirmModal(title,description,action,label,id){
   modal(title,`<p>${description}</p><div class="row">${button(action,label,'danger',id)}${button('close','Cancel')}</div>`)
 }
-function actionPalette(){
-  const device=targetDevice(target)
-  if(!device) return
-  const entries=device.capabilities.map(key=>({
-    title:actions[key][2],detail:actions[key][4],symbol:tile(key),
-    run:()=>quick(key)
-  }))
-  const canListSessions=()=>{
-    const d=targetDevice(target)
-    return online && !input.dataset.reviewTarget && state.self==='mac' && target===state.self &&
-      state.account?.id==='owner' && state.account.role==='owner' && d?.online && !d.shared && d.accountId==='owner' &&
-      state.pool?.coordinatorId===target && ['macos','linux'].includes(d.platform)
-  }
-  if(canListSessions()){
-    const scope=scopeOf(state),title='List tmux sessions'
-    entries.splice(2,0,{title,detail:'Check counts in chat · Show names on request',
-      symbol:`<span class="tile blue">${icon('Monitor')}</span>`,run:()=>{
-        if(!canListSessions() || scope!==scopeOf(state)) return toast('Check the selected coordinator and try again.')
-        const away=!['home','chat'].includes(view)
-        const saved=away && drafts.get(homeDraft)
-        if(input.value || saved?.value) return toast('Finish your draft before adding this check.')
-        if(visibleTurn() || locked()) return toast('Finish this task or open a new chat first.')
-        if(saved && (saved.review || saved.target!==target)) return toast('Select the coordinator in chat first.')
-        if(away) navigate('home')
-        input.value=title
-        adjust()
-        focusComposer()
-      }})
-  }
-  const extra=(title,key,detail,run)=>entries.push({title,detail,symbol:`<span class="tile teal">${icon(key)}</span>`,run})
-  extra('New goal','ListChecks','Preview a plan',()=>goalForm())
-  if(withAI()) extra('Plan actions with AI','Sparkles','Turn a request into editable steps',()=>goalForm('','suggest'))
-  extra('Clipboard history','Clipboard','Search shared clips',()=>{navigate('clipboard');$('#search')?.focus()})
-  extra('Saved destinations','Settings','Always use a specific machine for an action',()=>command('dest-edit'))
-  extra('Schedules','CalendarClock','Set up recurring work',()=>navigate('schedules'))
-  extra('Install on another device','Download','Download apps and copy AI setup prompts',()=>command('link-access'))
-  extra('Set up Tailscale','ShieldCheck','Copy instructions and an AI installation prompt',()=>command('link-guide'))
-  extra('Join another coordinator','Link2','Manage a linked machine',()=>command('link-mac'))
-  extra('Accounts','UsersRound','Link or share a device',()=>navigate('accounts'))
-  extra('Machine pool','Layers3','Capacity and machine choices',()=>navigate('pool'))
-  extra('Usage','Sparkles','AI tokens and costs by chat',()=>navigate('usage'))
-  if(state.agent) extra('Agent settings','Layers3','Models by feature, skills and connectors',()=>agent.command('agent-setup'))
-  extra('AI settings','Settings','Manual AI provider settings',settings)
-  extra('Dashboard','History','Check devices and approvals',()=>navigate('activity'))
-  extra('New chat','SquarePen','Start fresh',()=>navigate('new'))
-  if(device.capabilities.includes('launch')){
-    const apps=installed(device)
-    for(const name of apps) extra('Open '+name,'AppWindow',device.name,()=>ask('Open '+name))
-  }
-  for(const d of state.devices) extra('Use '+d.name,d.platform==='macos'?'Laptop':'Monitor',d.online?'Online':'Offline',()=>command('select',d.id))
-  for(const [key,name] of [['5','Short break'],['25','Focus session'],['45','Deep work']]) {
-    if(device.capabilities.includes('timer')) extra(name,'Timer',key+' minutes',()=>ask('Set a '+key+' minute timer'))
-  }
-  modal('Quick actions',`<input aria-label="Search actions" autocomplete="off" class="search" id="palette" placeholder="Search actions, apps and devices…">
-    <div id="matches" role="listbox" aria-label="Actions"></div>
-    <div class="meta row">${deviceIcon(device)}${deviceName(target)}<span class="flex"></span><kbd>↑ ↓</kbd> Navigate <kbd>↵</kbd> Select</div>`)
-  const box=$('#palette'),list=$('#matches')
-  let items=[],index=0
-  function fill(){
-    const query=box.value.toLowerCase().trim()
-    items=entries.filter(item=>query.split(/\s+/).every(q=>(item.title+' '+item.detail).toLowerCase().includes(q)))
-    index=0
-    list.innerHTML=items.map((item,i)=>`<button type="button" tabindex="-1" role="option" aria-selected="${i===0}" id="result-${i}" data-search-index="${i}">${item.symbol}<span>${esc(item.title)}<small>${esc(item.detail)}</small></span>${icon('ArrowUpRight')}</button>`).join('')||'<p class="meta">No matches. Try “timer” or “clipboard”.</p>'
-    list.scrollTop=0
-    box.setAttribute('aria-activedescendant','result-0')
-  }
-  function select(i){
-    const item=items[i]
-    if(!item) return
-    close()
-    Promise.resolve(item.run()).catch(e=>toast(e.message))
-  }
-  list.onclick=e=>{
-    const option=e.target.closest('[data-search-index]')
-    if(option) select(+option.dataset.searchIndex)
-  }
-  box.oninput=fill
-  box.onkeydown=e=>{
-    if(e.isComposing) return
-    if(e.key==='Enter') {e.preventDefault();select(index)}
-    else if(items.length && ['ArrowDown','ArrowUp'].includes(e.key)){
-      e.preventDefault()
-      list.children[index].setAttribute('aria-selected','false')
-      index=(index+(e.key==='ArrowDown'?1:-1)+items.length)%items.length
-      const active=list.children[index]
-      active.setAttribute('aria-selected','true')
-      active.scrollIntoView({block:'nearest'})
-      box.setAttribute('aria-activedescendant',active.id)
-    }
-  }
-  fill()
-  box.focus()
-}
 function settings(){
   modal('Settings',`${agent.settingsEntry()}
     <section class="model-settings" aria-label="AI settings"></section>
     ${handlers?.lumaPermissions?`<button class="agent-settings permissions-entry" data-do="mac-permissions">${icon('ShieldCheck')}<span>Mac permissions<small>Review access for this Mac and choose what to allow</small></span>${icon('ChevronRight')}</button>`:''}
     <div class="profile-fields"><div>
     <label for="name">Your first name</label><input id="name" maxlength="40" value="${esc(state.profile.name)}"></div>
-    <div><label for="appearance">Appearance</label>
-    <select id="appearance">${[['system','Use system setting'],['light','Light'],['dark','Dark']].map(([id,title])=>`<option value="${id}" ${localStorage.getItem('appearance')===id?'selected':''}>${title}</option>`).join('')}</select></div></div>
+    <div><strong>Appearance</strong><luma-appearance></luma-appearance></div></div>
     <label class="toggle"><input type="checkbox" id="character" ${localStorage.getItem('plain')==='true'?'':'checked'}>Animated character</label>
     <div class="row save-preferences">${button('save-settings','Save settings','primary')}${button('clip-settings','Clipboard sync')}</div>
     <details class="local-history"><summary>Local history</summary>
@@ -2446,14 +2386,12 @@ function settings(){
 }
 async function saveSettings(){
   const active=picker,name=$('#name').value.trim()
-  const plain=String(!$('#character').checked),appearance=$('#appearance').value
+  const plain=String(!$('#character').checked)
   if(/[\p{C}]/u.test(name)) throw new Error('Please use a name without control characters.')
   const changes=await active?.save()
   if(!changes) return
   await api('edit',{kind:'profile',name,...changes})
   localStorage.setItem('plain',plain)
-  localStorage.setItem('appearance',appearance)
-  window.dispatchEvent(new Event('lumaTheme'))
   await refresh(true)
   if(active===picker && dialog.open) close()
 }
@@ -2463,9 +2401,9 @@ function clipSettings(){
     <label class="toggle"><input type="checkbox" id="enabled" ${state.clipSync?'checked':''}>Enable shared clipboard</label>
     <div id="clip-policy"></div>
     ${handlers?.lumaClipboard?`<label class="toggle"><input type="checkbox" id="automatic" ${state.profile.autoClip?'checked':''} ${state.clipSync?'':'disabled'}>Automatically share new text copies</label>
-    <p class="meta">New plain text copies are shared while Luma is open. Sensitive text filters can miss secrets.</p>
+    <p class="meta">Includes new text delivered by Apple Universal Clipboard while Luma is running. Filters can miss sensitive text.</p>
     <label class="toggle"><input type="checkbox" id="automatic-media" ${state.profile.autoMedia?'checked':''} ${state.clipSync?'':'disabled'}>Automatically share copied images and files</label>
-    <p class="meta">Uploads the full contents of new images and files you copy, up to 32 MiB each. This can include confidential documents. Leave off to choose each file.</p>`:
+    <p class="meta">Includes incoming clipboard images and entire local files, up to 32 MiB each. This can include confidential documents. Leave off to choose each file.</p>`:
     '<p class="meta">Paste to share manually here. Luma.app on Mac also supports optional automatic capture.</p>'}
     <p class="meta">Turning off sync hides this device’s clips from the web workspace. Existing clips stay on the coordinator until deleted or expired.</p>
     <div class="row">${button('save-clips','Save','primary')}${state.clipSync?button('clear-clips','Clear shared clips','danger'):''}</div>`)
@@ -2694,24 +2632,6 @@ async function copy(value,valid=()=>true){
   if(dialog.open) {$('#modal-error').textContent='Copied';$('#modal-error').classList.add('copy-ok')}
   else toast('Copied')
 }
-function quick(key){
-  if(key==='goal') return goalForm()
-  const d=targetDevice(target)
-  if(key==='browse' && catalogFor(d)?.browsers.length) return modal('Open in a browser',`<div class="choices">${catalogFor(d).browsers.map(b=>`<button data-do="draft-browser" data-id="${esc(b)}">${icon('Globe')}${esc(b)}${icon('ArrowUpRight')}</button>`).join('')}</div>`)
-  const list=key==='timer'?['5 minutes','15 minutes','25 minutes','1 hour']:
-    key==='launch'?installed(d):[]
-  if(list.length) return modal(actions[key][2],`<p>On ${deviceName(target)}</p><div class="choices">${list.map(name=>
-    `<button data-do="preset" data-id="${key==='timer'?'Set a timer for ':'Open '}${esc(name)}">${tile(key)}${esc(name)}${icon('ArrowUpRight')}</button>`).join('')}</div>
-    ${button('draft','Type a different request','',key)}`)
-  draft(key)
-}
-function draft(key){
-  close()
-  if(!['home','chat'].includes(view)) navigate('new')
-  input.value=actions[key][3]
-  input.focus()
-  adjust()
-}
 async function command(action,id='',checkpointId,pointer=false){
   if(action==='review-outbound') return reviewOutbound(id)
   if(action==='continue-agent') return continueAgent(id)
@@ -2798,9 +2718,6 @@ async function command(action,id='',checkpointId,pointer=false){
       else focusComposer()
       break
     }
-    case 'target-list':
-      modal('Devices','<div class="choices">'+machines(state).map(d=>
-        `<button data-do="device" data-id="${d.id}">${deviceIcon(d)}${esc(d.name)}${presence(d)}</button>`).join('')+'</div>'+button('pair','Pair device'));break
     case 'device': {
       const d=targetDevice(id)
       modal(deviceName(id),`<p>${d.online?'Online':'Offline'} · ${esc(d.platform)}</p><strong>Available actions</strong>
@@ -2835,13 +2752,6 @@ async function command(action,id='',checkpointId,pointer=false){
     case 'erase':
       await post('edit',{kind:'history'})
       historyList=[];current=null;drafts.clear();persist(true);syncTurns(state.chatSessions||[]);close();navigate('new');break
-    case 'actions':actionPalette();break
-    case 'quick':
-      if(view==='notes') target='mac'
-      quick(id);break
-    case 'draft-browser':draft('browse');input.value='Open '+id+' and go to ';adjust();break
-    case 'draft':draft(id);break
-    case 'preset':close();await ask(id);break
     case 'run': case 'decline': case 'cancel': {
       const status={run:'running',decline:'declined',cancel:'cancelled'}[action]
       const {job}=await post('jobs/'+id+'/resolve',{status})
@@ -2979,7 +2889,6 @@ dialog.addEventListener('click',e=>{if(e.target===dialog) close()})
 $('#composer').onsubmit=e=>{e.preventDefault();ask(input.value,true)}
 document.addEventListener('keydown',e=>{
   if(dialog.open || e.isComposing) return
-  if((e.metaKey||e.ctrlKey) && e.key==='/') {e.preventDefault();actionPalette();return}
   if(e.key==='Escape') {
     const restore=!$('#target-menu').hidden || $('#app').classList.contains('nav-open')
     $('#target-menu').hidden=true
@@ -3001,8 +2910,7 @@ window.addEventListener('lumaFocus',()=>{if(!handoff?.node.contains(document.act
 window.addEventListener('lumaReview',()=>{close();navigate('activity')})
 for(const [event,open] of [
   ['lumaHistory',()=>{navigate('clipboard');$('#search')?.focus()}],
-  ['lumaSchedules',()=>navigate('schedules')],
-  ['lumaActions',()=>actionPalette()]
+  ['lumaSchedules',()=>navigate('schedules')]
 ]) window.addEventListener(event,async()=>{
   if(dialog.open) return
   if(!online) await refresh(true)

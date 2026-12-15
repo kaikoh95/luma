@@ -8,7 +8,7 @@ Agent lets the coordinator work through a task in chat. A model picks a tool, Lu
 2. Try `Use the calculator to find 18% of 120. Save the calculation and result in tip.md.`
 3. Look for a calculation of 21.6 and a verified save. Open **tip.md** to check the contents. **Download** saves a separate copy on your device.
 
-Choose **Chat** or **Agent** in the composer on the desktop, web, Android, iPhone or Windows. On a paired installation, check the displayed provider before sending a task or steering a run. To request Agent explicitly, you can still type `Agent: Use the calculator to find 18% of 120`. When you reopen an existing conversation, check its mode before sending the next message.
+Choose **Chat** or **Agent** in the composer on the desktop or web. On a paired installation, check the displayed provider before sending a task or steering a run. To request Agent explicitly, you can still type `Agent: Use the calculator to find 18% of 120`. When you reopen an existing conversation, check its mode before sending the next message.
 
 When Agent is enabled, new owner chats start in Agent mode by default on updated clients. An older coordinator that does not advertise a default leaves new native chats in Chat mode. Clear **Start new chats in Agent mode** to prefer regular chat. Existing drafts keep their mode. During a [supervised screen session](control.md), the web workspace handles screen instructions separately. End screen sharing before trying the example above. Agent tools do not grant screen access. For a [reviewed button press](control.md#click-a-named-button), select the Mac coordinator and request control. Ask the person at the Mac to allow reviewed steps. Type `Agent: click "Compose"` using the exact title in the foreground app. Review the proposed press before confirming. Background agents and schedules cannot click buttons.
 
@@ -77,7 +77,7 @@ The view shows up to 48 names. If a session changes while the list loads, Luma r
 
 Select your Mac or Linux coordinator and ask **What tmux sessions are running right now?** A new message makes one live check of the default server. A network retry of the same turn replays its result. The reply includes up to 48 session names with window counts and attachment status. These checks require the coordinator owner’s account. They work from the linked web workspace and paired apps in either chat mode. The name list stays out of progress events and Luma omits the result from subsequent model context in that conversation. This check cannot read panes, send keystrokes, accept shell commands or list sessions for a schedule.
 
-For fewer details, ask **How many tmux sessions are there?** to skip the name lookup or **Show only attached terminal sessions** to filter the list. A follow-up **Check again** in the same chat on the same coordinator refreshes the previous successful check. A different device or conversation cannot inherit it. On desktop, **Quick actions → List tmux sessions** prepares the request for review.
+For fewer details, ask **How many tmux sessions are there?** to skip the name lookup or **Show only attached terminal sessions** to filter the list. A follow-up **Check again** in the same chat on the same coordinator refreshes the previous successful check. A different device or conversation cannot inherit it. You can also check sessions in **Advanced**.
 
 Ask **Show CPU usage** for a live resource reading on your selected machine or **What model are you using?** to see the provider for the current mode. These direct checks use no model tokens. AI-generated actions still follow the configured tools and the destination’s grants.
 
@@ -116,7 +116,7 @@ To turn it off, clear the owner-account switch and choose **Disable Agent**. Sav
 
 ### Follow a long-running task
 
-Open the chat that started the run on the desktop, in a paired browser, in the linked workspace or in Luma on Android, iPhone or Windows. While Agent is working, the chat shows the current stage, elapsed time, machine and recent progress. The coordinator sends these updates as work changes. When you return, the chat can catch up on missed changes. The final answer arrives when Luma verifies the turn. This is a stream of activity. Model reasoning, raw tool arguments and partial drafts stay out of it.
+Open the chat that started the run on the desktop, in a paired browser, or in the linked workspace. While Agent is working, the chat shows the current stage, elapsed time, machine and recent progress. The coordinator sends these updates as work changes. When you return, the chat can catch up on missed changes. The final answer arrives when Luma verifies the turn. This is a stream of activity. Model reasoning, raw tool arguments and partial drafts stay out of it.
 
 Keep the coordinator awake and online. You can close the browser without cancelling a run. **Stop** cancels work that has not started. **Pause** is available at verified boundaries. **Steer** replaces unfinished work with new instructions. If the coordinator restarts, check the last confirmed work before using **Continue**. A missing receipt means the action could have run. Check the destination before retrying.
 
@@ -136,7 +136,7 @@ These checks cover recognized instructions. A receipt can confirm that a device 
 
 Both options are off by default. They work independently.
 
-- In the **Luma** menu or the Mac menu bar icon, turn on **Keep Mac awake during Agent work**. This can use extra power. Luma prevents idle system sleep while the coordinator reports active Agent work. It releases the request during approval-only waits, after Stop or completion, or when it loses contact with the coordinator. Display sleep and screen locking stay unchanged. This setting does not wake a sleeping Mac for a future schedule.
+- In the **Luma** menu, turn on **Keep Mac awake during Agent work**. This can use extra power. Luma prevents idle system sleep while the coordinator reports active Agent work. It releases the request during approval-only waits, after Stop or completion, or when it loses contact with the coordinator. Display sleep and screen locking stay unchanged. This setting does not wake a sleeping Mac for a future schedule.
 - In **Workspace settings**, turn on **Agent task alerts** and give the browser permission. Leave this tab open. When it is hidden, Luma can alert you to completion or a request for review for known Agent tasks and schedules in this pool. Notifications omit chat titles, machine names and task details. Opening one checks access again. You can turn off alerts at any time. Reloading, signing out or changing pools also clears the choice.
 
 Alerts require a secure browser with notification and Web Locks support. A sleeping computer or suspended tab can delay or prevent an alert. Check the chat for the latest result. Luma uses no push service.
@@ -219,9 +219,9 @@ You can register up to six servers. A changed tool description, schema or annota
 
 ## Review progress and device actions
 
-Open **Dashboard → Work in progress** on the coordinator or **Activity → Work in progress** in the web workspace to see active conversations. Pick a row to return to the chat or review its next step. If a device is near its reserve, an eligible single device command can offer a second destination. Confirm the machine or discard the request. A named target or saved destination stays fixed. A workflow that is already running stays on its assigned machines.
+Open **Activity → Work in progress** on the coordinator or in the web workspace to see active conversations. Pick a row to return to the chat or review its next step. If a device is near its reserve, an eligible single device command can offer a second destination. Confirm the machine or discard the request. A named target or saved destination stays fixed. A workflow that is already running stays on its assigned machines.
 
-Watch the step list and check **Activity** for the destination and receipt. Android and Windows show the latest three steps. Each approved tool can run during the task without another prompt, subject to device review rules.
+Watch the step list and check **Activity** for the destination and receipt. The Windows app shows the latest three steps. Each approved tool can run during the task without another prompt, subject to device review rules.
 
 - An eligible action that matches your explicit request and chosen destination can run immediately on a machine in your account. This includes the coordinator itself in Agent mode.
 - Agent can also choose app launches, timers, volume and window controls on your own eligible machines. Other new requests, such as a model-generated URL or note, need review. Check the exact machine and arguments. Use the review control in chat when offered or review the request on its destination. Shared devices require a grant and review. Apple Shortcuts always require review.
@@ -237,13 +237,13 @@ If you choose a remote device for an open-ended task, Agent uses that selection 
 
 ### Pause a task
 
-On the coordinator, web, Android, iPhone or Windows, choose **Pause** while Agent plans its next step. This option appears after verified work, between tools. The coordinator marks the turn as paused, requests cancellation of the model call and discards any late instructions. A provider may still charge for that call.
+On the coordinator, web or Windows, choose **Pause** while Agent plans its next step. This option appears after verified work, between tools. The coordinator marks the turn as paused, requests cancellation of the model call and discards any late instructions. A provider may still charge for that call.
 
 Look for **Paused** in the conversation before closing the app. If the next action has already started, check its receipt and try again when Pause returns. When you are ready, choose **Continue**, review the follow-up and send it. You can leave a paused chat and return later, even after the coordinator restarts. **Stop** ends a running task without saving a continuation.
 
 ### Continue an incomplete task
 
-Open **Dashboard → Ready to continue** on the coordinator or [Activity → Ready to continue](https://luma.kaikoh.io/workspace#activity) in your linked web workspace. Each entry opens a conversation for review. Checkpoints are separate from running work. The list only includes available machines and the latest confirmed turn from a chat retained on this client. If an entry disappears, check that you are in the original pool and that the machine is online.
+Open **Activity → Ready to continue** on the coordinator or [Activity → Ready to continue](https://luma.kaikoh.io/workspace#activity) in your linked web workspace. Each entry opens a conversation for review. Checkpoints are separate from running work. The list only includes available machines and the latest confirmed turn from a chat retained on this client. If an entry disappears, check that you are in the original pool and that the machine is online.
 
 When Luma can safely reuse verified work, **Continue** appears on the latest incomplete Agent turn. For example, a task might save a table and lose the connection to its provider before writing the summary. Check the saved file and receipts first.
 
@@ -330,6 +330,6 @@ Search uses the most recent 250 entries for the current pool account. It runs on
 
 ## Read the usage for one run
 
-Open **Agent activity** in the web workspace or the run’s usage details in the desktop dashboard. For the selected chat’s latest Agent turn, expand **Usage so far** or **Run usage** on Android and iPhone, or choose **Details** on Windows. The iPhone also shows the breakdown in **Usage**. Counts update after each model response and cover just this turn. A continuation starts its own count. The chat totals include both turns. Opening a chat or recovering an existing turn does not repeat the model request.
+Open **Agent activity** in the web workspace or the run’s usage details in the desktop dashboard. On Windows, choose **Details** for the latest Agent turn. Counts update after each model response and cover just this turn. A continuation starts its own count. The chat totals include both turns. Opening a chat or recovering an existing turn does not repeat the model request.
 
 Model time measures calls to the model. Waiting for a device, approval or a free slot can make a task take longer. The cache breakdown is part of input. An estimate means some counts were inferred or costs came from configured rates. If a provider omits a price, Luma shows unknown spend or a known subtotal. An action routed directly to a machine may finish without a model call.

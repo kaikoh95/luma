@@ -59,8 +59,7 @@ export function handleClips(hub,self,data){
 
   // Check both the account stamped on the item and the current opt-in of the
   // actual sender on every chunk. Sharing a machine never grants its history.
-  const senders=new Set(hub.allDevices().filter(d=>d.accountId===account.id && d.platform!=='web' &&
-    hub.clipOwner(d.id)?.clipSync===true).map(d=>d.id))
+  const senders=hub.clipSenders(account.id)
   const clips=[]
   let found=data.before===undefined
   for(const clip of hub.data.clips){

@@ -99,7 +99,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         return { process.endActivity(token) }
     }
     private var workItem: NSMenuItem!
-    private var awakeItems: [NSMenuItem] = []
+    private var awakeItem: NSMenuItem!
 
     private let routes = DashboardNavigation()
     private weak var importPanel: NSOpenPanel?
@@ -213,20 +213,8 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             history.keyEquivalent = "v"
             history.keyEquivalentModifierMask = [.option, .shift]
         }
-        shortcut("Quick actions", symbol: "bolt", action: #selector(openActions))
-        shortcut("Schedules", symbol: "calendar.badge.clock", action: #selector(openSchedules))
-        statusMenu.addItem(.separator())
         workItem = shortcut(activity.summary, symbol: "chart.bar", action: #selector(openWork))
         workItem.toolTip = "Open the dashboard to review work in progress"
-        installAwakeOption(in: statusMenu)
-        shortcut("Explore Agent tools…", symbol: "sparkles", action: #selector(openAgent))
-        statusMenu.addItem(.separator())
-        shortcut("Mac permissions…", symbol: "hand.raised", action: #selector(openPermissions))
-        statusMenu.addItem(.separator())
-        statusMenu.addItem(withTitle: "Open web dashboard", action: #selector(openBrowser), keyEquivalent: "").target = self
-        statusMenu.addItem(withTitle: "Reload dashboard", action: #selector(reload), keyEquivalent: "").target = self
-        let statusHelp = NSMenu(title: "Help")
-        statusMenu.addItem(withTitle: "Help", action: nil, keyEquivalent: "").submenu = statusHelp
         statusMenu.addItem(.separator())
         statusMenu.addItem(withTitle: "Quit Luma", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         sharing.install(in: web, menu: statusMenu)
@@ -286,7 +274,6 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             edit.addItem(withTitle: name, action: NSSelectorFromString(selector), keyEquivalent: key)
         }
         let view = submenu("View")
-        view.addItem(withTitle: "Quick Actions", action: #selector(openActions), keyEquivalent: "/").target = self
         view.addItem(withTitle: "Clipboard History", action: #selector(openHistory(_:)), keyEquivalent: "").target = self
         view.addItem(withTitle: "Schedules", action: #selector(openSchedules), keyEquivalent: "").target = self
         view.addItem(withTitle: "Explore Agent tools…", action: #selector(openAgent), keyEquivalent: "").target = self
@@ -300,16 +287,14 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         NSApp.windowsMenu = windows
         let help = submenu("Help")
         NSApp.helpMenu = help
-        for menu in [help, statusHelp] {
-            let guide = menu.addItem(withTitle: "Privacy & Self-Hosting", action: #selector(openGuide), keyEquivalent: "")
-            guide.target = self
-            guide.image = NSImage(systemSymbolName: "book", accessibilityDescription: nil)
-            guide.toolTip = "Open the guide on GitHub in your browser"
-            let support = menu.addItem(withTitle: "Buy Me a Coffee", action: #selector(openSupport), keyEquivalent: "")
-            support.target = self
-            support.image = NSImage(systemSymbolName: "cup.and.saucer", accessibilityDescription: nil)
-            support.toolTip = "Optional support for Luma. Opens Buy Me a Coffee in your browser."
-        }
+        let guide = help.addItem(withTitle: "Privacy & Self-Hosting", action: #selector(openGuide), keyEquivalent: "")
+        guide.target = self
+        guide.image = NSImage(systemSymbolName: "book", accessibilityDescription: nil)
+        guide.toolTip = "Open the guide on GitHub in your browser"
+        let support = help.addItem(withTitle: "Buy Me a Coffee", action: #selector(openSupport), keyEquivalent: "")
+        support.target = self
+        support.image = NSImage(systemSymbolName: "cup.and.saucer", accessibilityDescription: nil)
+        support.toolTip = "Optional support for Luma. Opens Buy Me a Coffee in your browser."
     }
 
     private func configureWindow() {
@@ -351,7 +336,6 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     }
 
     @objc private func openHistory(_ sender: Any?) { show(.history) }
-    @objc private func openActions() { show(.actions) }
     @objc private func openSchedules() { show(.schedules) }
     @objc private func openPermissions() { permissions.open() }
     @objc private func openDashboard() { show() }
@@ -376,19 +360,18 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         if #unavailable(macOS 14.4) {
             menu.addItem(withTitle: "Idle sleep only · May use more power", action: nil, keyEquivalent: "")
         }
-        awakeItems.append(entry)
+        awakeItem = entry
     }
 
     private func updateWorkMenu() {
+        workItem.isHidden = !activity.hasWork
         if workItem.title != activity.summary {
             workItem.title = activity.summary
             workItem.setAccessibilityLabel(activity.summary)
         }
-        for entry in awakeItems {
-            entry.state = activity.enabled ? .on : .off
-            if #available(macOS 14.4, *) {
-                entry.subtitle = activity.keepingAwake ? "Idle sleep paused · May use more power" : "Idle sleep only · May use more power"
-            }
+        awakeItem.state = activity.enabled ? .on : .off
+        if #available(macOS 14.4, *) {
+            awakeItem.subtitle = activity.keepingAwake ? "Idle sleep paused · May use more power" : "Idle sleep only · May use more power"
         }
     }
 

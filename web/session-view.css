@@ -139,7 +139,7 @@ dialog.session-view{
   position:absolute;inset:1px;border-radius:50%;background:
   radial-gradient(ellipse 5px 3px at 25% 62%,#ffaba4de,transparent),
   radial-gradient(ellipse 5px 3px at 75% 62%,#ffaba4de,transparent),
-  url('/orb.png') center/contain no-repeat
+  var(--run-orb,url('/orb.png')) center/contain no-repeat
 }
 .run-luma i:before,.run-luma i:after{
   position:absolute;content:'';top:39%;left:30%;width:4px;height:7px;border-radius:70%;

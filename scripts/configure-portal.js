@@ -8,14 +8,11 @@ const root=fileURLToPath(new URL('../',import.meta.url))
 const upstream='luma.kaikoh.io',repository='https://github.com/kaikoh95/luma'
 const hosts=[
   'hub/cloud.js','web/app.js','web/release.js','mac/Launcher/App.swift','windows/TaskRelay.cs',
-  'ios/Luma/Protocol.swift','android/src/app/luma/Pairing.java',
   'site/server.js','site/lib/auth.js','site/client/auth-client.js',
   'site/public/index.html','site/public/privacy.html','site/public/robots.txt','site/public/sitemap.xml',
   'scripts/portal-macos.sh','scripts/portal-monitor.py',
   'README.md','docs/install.md','docs/portal-accounts.md','docs/agent.md','docs/tailscale.md',
-  'android/README.md','ios/README.md','windows/README.md',
-  'tests/portal-account-ui.js','tests/portal-monitor.test.py','windows/tests/CloudChecks.cs',
-  'android/test/CloudTaskTest.java','ios/Tests/ProtocolSmoke.swift'
+  'windows/README.md','tests/portal-account-ui.js','tests/portal-monitor.test.py','windows/tests/CloudChecks.cs'
 ]
 const downloads=['README.md','docs/install.md','web/release.js','web/index.html',
   'mac/Launcher/App.swift','windows/Settings.cs','site/public/index.html',

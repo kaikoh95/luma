@@ -88,7 +88,7 @@ async function open(native){
       throw Error('Unexpected operation')
     }
     run.observe=()=>{
-      const areas=['content','recents','devices','target-menu','quick','alerts','privacy']
+      const areas=['content','recents','devices','target-menu','alerts','privacy']
       run.mutations=0
       const obs=new MutationObserver(changes=>run.mutations+=changes.length)
       for(const id of areas) obs.observe(document.getElementById(id),{childList:true,subtree:true,characterData:true})
@@ -753,6 +753,105 @@ async function scheduledRuns(){
   await page.close()
   console.log('PASS Desktop schedules · offline recovery, active and reopened runs, blocked slots, catch-up, history, focus and dashboard links')
 }
+async function activityLists(){
+  const page=await open(true)
+  const tick=()=>page.clock.runFor(2100)
+  const ids=selector=>page.locator(selector+' .job').evaluateAll(nodes=>nodes.map(n=>n.dataset.job))
+  const outbound=page.locator('[data-job=j0] [data-do=review-outbound]')
+  const count=()=>page.locator('#count').textContent()
+  await page.evaluate(()=>{
+    const {data}=fixture
+    data.devices.push({...data.devices[0],id:'paired',name:'Tablet',accountId:'owner'},
+      {...data.devices[0],id:'unused',name:'Other'})
+    Object.assign(data.jobs[0],{target:'paired',status:'pending',value:'Example',canReview:true})
+    Object.assign(data.jobs[1],{from:'paired',status:'pending'})
+    data.goals=[{id:'goal',state:'complete',steps:[{}],index:0,brief:'Example'}]
+    document.querySelector('aside [data-do=activity]').click()
+  })
+  await tick()
+  assert.deepEqual(await ids('#activity-requests'),['j0','j1'])
+  assert.equal(await count(),'1','Only the request for this machine counts')
+  await outbound.focus()
+  await page.evaluate(()=>{
+    const {data}=fixture
+    fixture.cards=[...document.querySelectorAll('#content .job')]
+    fixture.live=document.querySelector('.live-sessions')
+    fixture.button=document.activeElement
+    document.querySelector('#work-panel details').open=true
+    data.goals[0].state='cancelled'
+    data.devices[2].online=false
+  })
+  await tick()
+  const retained=()=>page.evaluate(()=>fixture.cards.filter(c=>c.isConnected).length)
+  assert.equal(await retained(),100,'A hidden goal and unrelated device left every request alone')
+  await page.evaluate(()=>{
+    fixture.data.jobs[1].status='running'
+    fixture.data.goals[0].state='blocked'
+    fixture.data.lanProblem='Unavailable'
+  })
+  await tick()
+  assert.equal(await retained(),99)
+  assert.equal(await count(),'')
+  assert.ok(await page.evaluate(()=>fixture.live.isConnected && document.activeElement===fixture.button))
+  assert.match(await page.locator('#activity-goals').innerText(),/Needs help/)
+  assert.equal(await page.locator('#activity-problem').innerText(),'Unavailable')
+  await page.evaluate(()=>{
+    const {data}=fixture
+    Object.assign(data.jobs[1],{status:'done',result:'Finished on host'})
+    data.devices[1].online=false
+    data.lanProblem=''
+  })
+  await tick()
+  assert.deepEqual(await ids('#activity-requests'),['j0'])
+  assert.equal((await ids('#activity-history'))[0],'j1')
+  assert.equal(await retained(),98)
+  assert.equal(await outbound.count(),0)
+  assert.equal(await page.evaluate(()=>document.activeElement.dataset.job),'j0','Lost review eligibility leaves focus on its own card')
+  assert.match(await page.locator('[data-job=j1]').innerText(),/Finished on host/)
+  assert.equal(await page.locator('#activity-problem').textContent(),'')
+  await page.evaluate(()=>{fixture.data.devices[1].online=true;fixture.data.devices[1].name='New name'})
+  await tick()
+  assert.match(await outbound.innerText(),/New name/)
+  await page.evaluate(()=>{fixture.data.devices[1].shared=true})
+  await tick()
+  assert.equal(await outbound.count(),0)
+  await page.evaluate(()=>{
+    const {data}=fixture
+    fixture.moving=document.querySelector('[data-job=j4] button')
+    fixture.moving.focus()
+    data.jobs[0].status='done'
+    data.jobs.pop()
+    data.jobs.unshift(data.jobs.splice(4,1)[0])
+  })
+  await tick()
+  assert.match(await page.locator('#activity-requests').innerText(),/No pending/)
+  assert.deepEqual((await ids('#activity-history')).slice(0,3),['j4','j0','j1'])
+  assert.equal(await page.locator('.job').count(),99)
+  assert.ok(await page.evaluate(()=>document.activeElement===fixture.moving),'Reordered rows keep keyboard focus')
+  assert.ok(await page.evaluate(()=>fixture.live.isConnected && document.querySelector('#work-panel details').open))
+  await page.evaluate(()=>{
+    fixture.data.pool.id='changed'
+    fixture.data.jobs=[fixture.data.jobs[0]]
+    document.querySelector('[data-job=j4] button').focus()
+  })
+  await tick()
+  assert.equal(await retained(),0,'A new pool cannot reuse receipts even with matching IDs')
+  assert.ok(await page.evaluate(()=>!fixture.live.isConnected && !document.querySelector('#work-panel details').open &&
+    !document.activeElement.closest('.job')))
+  await page.evaluate(()=>{
+    fixture.card=document.querySelector('.job')
+    document.querySelector('aside [data-do=usage]').click()
+    document.querySelector('aside [data-do=activity]').click()
+  })
+  assert.ok(await page.evaluate(()=>!fixture.card.isConnected && !!document.querySelector('.job')))
+  await page.evaluate(()=>{fixture.data.account.id='other';fixture.data.jobs=[];fixture.data.chatSessions=[]})
+  await tick()
+  assert.equal(await page.locator('.job,.live-sessions').count(),0)
+  assert.match(await page.locator('#activity-history').innerText(),/No finished actions yet/)
+  assert.equal(await page.evaluate(()=>fixture.unexpected),undefined)
+  await page.close()
+  console.log('PASS Desktop Activity · keyed receipts, approvals, counters, order, focus and scope changes')
+}
 try{
   await usageTimeline()
   await usageSearch()
@@ -760,6 +859,7 @@ try{
   await interruptedAgent()
   await pauseAgent()
   await scheduledRuns()
+  await activityLists()
   const page=await open(true)
   const stats=()=>page.evaluate(()=>fixture.metrics)
   await page.evaluate(()=>{

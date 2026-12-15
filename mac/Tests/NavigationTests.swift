@@ -174,7 +174,7 @@ struct NavigationTests {
         let script = """
             window.seen = []
             window.lumaNavigate = name => window.seen.push(name)
-            for(const event of ['lumaReview','lumaHistory','lumaActions','lumaSchedules','lumaAgentSetup'])
+            for(const event of ['lumaReview','lumaHistory','lumaSchedules','lumaAgentSetup'])
                 window.addEventListener(event, () => window.seen.push(event))
             void 0
             """
@@ -205,8 +205,6 @@ struct NavigationTests {
         try await expect("lumaReview")
         routes.request(.history)
         try await expect("lumaHistory")
-        routes.request(.actions)
-        try await expect("lumaActions")
         routes.request(.schedules)
         try await expect("lumaSchedules")
 

@@ -1,0 +1,23 @@
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+luma-appearance{display:block;width:min(100%,300px);min-width:0;container-type:inline-size;flex-shrink:0;--choice-bg:#e9f0ee;--choice-text:#435956;--choice-over:#dbe7e3;--choice-active:#fff;--choice-ink:#08634f;--choice-focus:#09765d}
+:root[data-theme=dark] luma-appearance{--choice-bg:#111b1e;--choice-text:#bdcfcc;--choice-over:#233336;--choice-active:#28443e;--choice-ink:#a1f4d9;--choice-focus:#85e2c5}
+luma-appearance .luma-palette{box-sizing:border-box;background:var(--choice-bg);border-radius:13px;padding:3px;display:flex;align-items:stretch;gap:2px;width:100%}
+:root luma-appearance .luma-palette button[data-theme-choice]{
+  display:flex;align-items:center;justify-content:center;gap:5px;flex:1 1 auto;box-sizing:border-box;min-width:0;width:auto;
+  min-height:36px;margin:0;padding:5px 3px;border:1px solid transparent;border-radius:10px;box-shadow:none;
+  background:transparent;color:var(--choice-text);font:inherit;font-size:12px;font-weight:560;line-height:1.25;letter-spacing:0;
+  white-space:nowrap;text-align:center;cursor:pointer;transition:background-color .15s,color .15s
+}
+:root luma-appearance .luma-palette button[data-theme-choice] svg{width:16px;height:16px;flex:none;color:currentColor;margin:0}
+:root luma-appearance .luma-palette button[data-theme-choice] span{margin:0;padding:0;color:inherit;font:inherit;letter-spacing:inherit}
+:root luma-appearance .luma-palette button[data-theme-choice]:hover{background:var(--choice-over)}
+:root luma-appearance .luma-palette button[data-theme-choice][aria-pressed=true]{background:var(--choice-active);box-shadow:0 1px 4px #02241b20;color:var(--choice-ink);font-weight:680}
+:root luma-appearance .luma-palette button[data-theme-choice]:focus-visible{outline:2px solid var(--choice-focus);outline-offset:0}
+@container (width < 214px){
+  :root luma-appearance .luma-palette button[data-theme-choice] span{display:none}
+  :root luma-appearance .luma-palette button[data-theme-choice]{flex-basis:0}
+}
+@media (pointer:coarse){:root luma-appearance .luma-palette button[data-theme-choice]{min-height:44px}}
+@media (prefers-reduced-motion:reduce){:root luma-appearance .luma-palette button[data-theme-choice]{transition:none}}
+@media (forced-colors:active){:root luma-appearance .luma-palette button[data-theme-choice][aria-pressed=true]{border-color:Highlight}}

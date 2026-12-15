@@ -1,6 +1,5 @@
 import {workspaceAgent,actionDetails,actionNames} from '/workspace-agent.js'
 import {agentSettings} from '/workspace-agent-settings.js'
-import {quickActions} from '/workspace-actions.js'
 import {automations} from '/workspace-automations.js'
 import {clipboardPanel,attachment} from '/workspace-clips.js'
 import {organizer} from '/workspace-organizer.js'
@@ -209,23 +208,6 @@ const agentPreferences=agentSettings({task,session,run,status,
     if(chats) drawProgress(chats.list())
   }
 })
-const palette=quickActions({...options,history:()=>chats,
-  async catalogRead(read){
-    const version=generation
-    if(!online || !peer) throw new Error('Offline')
-    await session()
-    current(version)
-    return read()
-  },
-  visit(kind,id){
-    if(working) return status('Finish the current request before opening a different task.',true)
-    if(kind==='chat' && chats?.list().some(c=>c.id===id)) return showChat(id)
-    if(kind!=='chat' && automation.locate(kind,id)) return
-    status('This item is no longer in the current workspace.',true)
-  }
-})
-$('command-palette').onclick=()=>palette.open()
-if(!/Mac|iPhone|iPad/.test(navigator.platform)) $('action-shortcut').textContent='Ctrl /'
 const automation=automations({...options,openScheduled}),clipboard=clipboardPanel(options)
 const organize=organizer({...options,openPlan:automation.fromNote,canSchedule:automation.canScheduleAgent,
   canPlan:()=>available && online && !paused && !wakeQueued && !recheck && !failures &&
@@ -424,7 +406,6 @@ function reset(keepDrafts=false){
   clearScreen()
   notice()
   clearTimeout(timer)
-  palette.reset()
   work.reset()
   $('waiting-input').hidden=true
   $('waiting-input').onclick=null
@@ -1470,7 +1451,6 @@ function render(state){
     return d?(d.shared?d.accountName+' · ':'')+d.name:'Unavailable'
   }
   renderSettings(state,devices,name)
-  palette.render(state)
   automation.render(state)
   clipboard.render(state)
   organize.render(state)
@@ -2332,7 +2312,6 @@ function drawChats(){
     const permitted=!staleHistory && peer.expires>Date.now()
     view.sessions(latest.metrics?.sessions,permitted?threads:[],chatId,id=>openUsageChat(source,id))
   }
-  palette.sync()
   const jobs=new Map(latest?.jobs.filter(j=>j.from===peer?.id).map(j=>[j.id,j]))
   view.chat(chats.messages(chatId).map(row=>{
     const job=jobs.get(row.jobId)
@@ -3134,6 +3113,9 @@ $('disconnect').onclick=()=>{
     invalidate(offline?'Account access removed. Confirm pending work on the coordinator.':'Pool removed from this account.')
   },false)
 }
+// Changing appearance should keep the account panel open and focus in
+// the selector. Ordinary menu actions still dismiss it.
+$('account-panel').querySelector('luma-appearance')?.addEventListener('click',event=>event.stopPropagation())
 $('signout').onclick=async()=>{
   runAlerts.reset()
   try{

@@ -51,7 +51,7 @@ Luma encrypts saved API keys on the coordinator. The Mac package keeps the wrapp
 
 ## Work across machines in one conversation
 
-1. Pick **Run on** or name an authorized machine. Try `On my Mac, open Calendar then on my Android, set a 5 minute timer`. Substitute your devices. A name that matches multiple machines needs clarification.
+1. Pick **Run on** or name an authorized machine. Try `On my Mac, open Calendar then on my laptop, set a 5 minute timer`. Substitute your devices. A name that matches multiple machines needs clarification.
 2. Inspect the destination of each step. Start the plan or schedule it. An eligible routine waits for each receipt before proceeding. A failed or uncertain step pauses the goal for review.
 3. While a task is active, steer it with new instructions. In the web workspace choose **Steer** and send your change. On the coordinator type your update in the active chat. The new instruction replaces unfinished work. Use **New chat** for an independent request.
 4. **Stop** cancels generation and withdraws pending work. An action already running on a machine can still finish. A previous action is not undone. Check **Activity** before repeating it. Pause a recurring schedule separately to prevent future runs.
