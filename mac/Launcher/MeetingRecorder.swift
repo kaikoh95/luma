@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 
 @MainActor
 protocol MeetingControl: AnyObject {
+    func openSetup()
     func stop()
     func finishBeforeQuit() -> Bool
 }
@@ -101,13 +102,10 @@ final class MeetingRecorder: NSObject, ObservableObject, MeetingControl, NSWindo
     private var interrupted = false
     private var recordedFile: LocalRecording?
 
-    init(file: NSMenu, menu: NSMenu, canUse: @escaping () -> Bool, transcribe: @escaping (URL) -> Void) {
+    init(menu: NSMenu, canUse: @escaping () -> Bool, transcribe: @escaping (URL) -> Void) {
         self.canUse = canUse
         self.transcribe = transcribe
         super.init()
-        let record = file.addItem(withTitle: "Record Meeting or Screen…", action: #selector(open), keyEquivalent: "")
-        record.target = self
-        record.image = NSImage(systemSymbolName: "record.circle", accessibilityDescription: nil)
         stopItem.target = self
         stopItem.action = #selector(stop)
         stopItem.isHidden = true
@@ -130,9 +128,9 @@ final class MeetingRecorder: NSObject, ObservableObject, MeetingControl, NSWindo
             setup?.isVisible == true && setup?.attachedSheet == nil && !choosing && !clock.active
     }
 
-    @objc private func open() {
+    func openSetup() {
         if let control { control.orderFrontRegardless(); return }
-        guard NSApp.isActive, !NSApp.isHidden, NSApp.modalWindow == nil else { return }
+        guard NSApp.modalWindow == nil else { return }
         if let setup { setup.makeKeyAndOrderFront(nil); return }
         let window = NSWindow(contentViewController: NSHostingController(rootView: MeetingSetup(recorder: self)))
         window.title = "Record Meeting or Screen"
@@ -279,7 +277,7 @@ final class MeetingRecorder: NSObject, ObservableObject, MeetingControl, NSWindo
         guard foreground, saved, !options.video, let destination else { return }
         guard canUse() else { warning = "End screen assistance and Notes recording first."; return }
         guard let recordedFile, (try? LocalRecording(destination)) == recordedFile else {
-            warning = "Choose an unchanged M4A of up to 64 MB with File → Transcribe Recording."
+            warning = "Choose an unchanged M4A of up to 64 MB from the Luma menu bar icon under Transcribe Recording."
             return
         }
         close()

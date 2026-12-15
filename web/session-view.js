@@ -1,298 +1,423 @@
-// A one-shot owner view. Refresh is explicit and closing drops the snapshot.
-const number=new Intl.NumberFormat()
-const stamp=new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'medium'})
-const folded=text=>text.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase()
-const count=value=>Number.isSafeInteger(value) && value>=0
+// One owner's current Advanced view. A session name is for display only.
+// Every operation uses the live grant's opaque reference; input also binds
+// to the exact pane last shown here. Nothing is kept on disk or in chat.
+const stamp=new Intl.DateTimeFormat(undefined,{timeStyle:'medium'})
+const fold=s=>s.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase()
+const integer=(n,min,max)=>Number.isSafeInteger(n) && n>=min && n<=max
 const validRef=ref=>typeof ref==='string' && /^[0-9a-f]{32}$/.test(ref)
-const icon=path=>'<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+path+'"/></svg>'
+const bytes=text=>new TextEncoder().encode(text).length
+const printable=s=>typeof s==='string' && !/[\p{Cc}\p{Cs}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(s)
+const line=s=>typeof s==='string' && s.length>0 && s.length<=512 && printable(s) && bytes(s)<=512
+const icon=d=>'<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+d+'"/></svg>'
+const special={Enter:'Enter',Tab:'Tab',Backspace:'BSpace',Escape:'Escape',ArrowUp:'Up',ArrowDown:'Down',
+  ArrowLeft:'Left',ArrowRight:'Right',Home:'Home',End:'End',Delete:'Delete','Ctrl C':'C-c','Ctrl D':'C-d','Ctrl L':'C-l'}
+const glyph={Backspace:'⌫',ArrowUp:'↑',ArrowDown:'↓',ArrowLeft:'←',ArrowRight:'→'}
+const limit='Use one line of plain text, up to 512 UTF-8 bytes.'
 
-export function sessionView({host=document.body,load,active,machine,close,terminal}){
-  const dialog=document.createElement('dialog')
-  dialog.className='session-view'
-  dialog.setAttribute('aria-label','tmux sessions')
-  dialog.innerHTML=`
+function frameOK(f){
+  return typeof f?.pane==='string' && /^%(?:0|[1-9]\d{0,9})$/.test(f.pane) &&
+    integer(f.cols,1,512) && integer(f.rows,1,256) && typeof f.clipped==='boolean' &&
+    ((f.x===-1 && f.y===-1) || (integer(f.x,0,f.cols-1) && integer(f.y,0,f.rows-1))) &&
+    Array.isArray(f.lines) && f.lines.length<=f.rows &&
+    f.lines.every(s=>printable(s) && s.length<=2048) && bytes(JSON.stringify(f))<=12288
+}
+
+export function sessionView({host,load,active,machine,close,terminal}){
+  const root=document.createElement('section')
+  root.className='session-view'
+  root.setAttribute('aria-label','tmux sessions')
+  root.innerHTML=`
     <div class="sv-top">
-      <span class="sv-icon">${icon('m5 6 6 6-6 6m8 0h6')}</span>
-      <div class="sv-head"><h2>tmux sessions</h2><div><bdi></bdi> · Default server</div></div>
-      <button type="button" class="sv-close" aria-label="Close" title="Close" autofocus>${icon('m6 6 12 12m0-12L6 18')}</button>
-    </div>
-    <dl aria-label="Session totals">
-      <div><dt>Total</dt><dd>—</dd></div>
-      <div><dt>Attached</dt><dd>—</dd></div>
-      <div><dt>Detached</dt><dd>—</dd></div>
-    </dl>
-    <div class="sv-controls">
-      <div role="status" aria-atomic="true"></div>
-      <button type="button" class="sv-reveal" aria-expanded="false" hidden>Show names</button>
-    </div>
-    <div class="sv-terminal" hidden>
-      <span></span>
-      <button type="button" hidden>Detach</button>
-    </div>
-    <section class="sv-review" aria-labelledby="sv-question" hidden>
-      <h3 id="sv-question">Attach to <bdi></bdi>?</h3>
-      <p id="sv-disclosure">This opens a visible terminal on the selected computer. Anyone viewing its screen may see the contents. Only attach to a session you trust.</p>
-      <div>
-        <button type="button" class="sv-cancel" aria-describedby="sv-question sv-disclosure">Cancel</button>
-        <button type="button" class="sv-confirm" aria-describedby="sv-question sv-disclosure">Confirm attach</button>
-      </div>
-    </section>
-    <div class="sv-details" hidden>
-      <div class="sv-find">
-        <div class="sv-field">${icon('M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0Zm-2 6 6 6')}
-          <input type="search" aria-label="Search sessions" placeholder="Search sessions" maxlength="110"
-            autocomplete="off" autocapitalize="off" spellcheck="false">
-        </div>
-        <div role="group" aria-label="Filter sessions">
-          <button type="button" aria-pressed="true">All</button>
-          <button type="button" aria-pressed="false">Attached</button>
-          <button type="button" aria-pressed="false">Detached</button>
-        </div>
-      </div>
-      <ul aria-label="Sessions" tabindex="0"></ul>
-    </div>
-    <div class="sv-bottom">
-      <div class="sv-stamp">Read only<time hidden></time></div>
+      <div class="sv-totals" aria-label="Session totals" role="group"><strong></strong><span></span></div>
       <button type="button" class="sv-refresh">${icon('M20 10a8 8 0 1 0-2 7m2-13v6h-6')}Refresh</button>
+    </div>
+    <div class="sv-access" hidden><span></span><button class="sv-request" type="button" hidden></button></div>
+    <div class="sv-panes">
+      <div class="sv-inventory">
+        <div class="sv-find" hidden>
+          <div class="sv-field">${icon('M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0Zm-2 6 6 6')}
+            <input type="search" aria-label="Search sessions" placeholder="Search sessions" maxlength="110"
+              autocomplete="off" autocapitalize="off" spellcheck="false">
+          </div>
+          <div role="group" aria-label="Filter sessions">
+            <button type="button" aria-pressed="true">All</button>
+            <button type="button" aria-pressed="false">Attached</button>
+            <button type="button" aria-pressed="false">Detached</button>
+          </div>
+        </div>
+        <ul aria-label="Sessions" tabindex="0" hidden></ul>
+        <div class="sv-bottom"><span role="status" aria-atomic="true"></span><time hidden></time></div>
+      </div>
+      <div class="sv-terminal" hidden>
+        <div class="sv-bar"><bdi></bdi><span class="sv-grid"></span><button type="button" class="sv-detach" hidden>Detach</button></div>
+        <pre tabindex="0" role="region" aria-label="Terminal output and keyboard" aria-live="off" dir="ltr"></pre>
+        <div class="sv-keys" role="group" aria-label="Terminal keys"></div>
+        <div class="sv-compose">
+          <input class="sv-input" type="text" placeholder="Type one line…" aria-label="Terminal text"
+            autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send">
+          <button type="button" class="sv-send">Send text</button>
+        </div>
+        <div class="sv-help">Focus the output to type directly. Tab moves focus. In the field, Enter sends the line and presses Enter. Avoid secrets.</div>
+        <div class="sv-feedback" role="status" aria-atomic="true"></div>
+      </div>
     </div>`
-  const get=selector=>dialog.querySelector(selector)
-  const status=get('[role=status]'),time=get('time'),refresh=get('.sv-refresh'),reveal=get('.sv-reveal')
-  const search=get('input'),details=get('.sv-details'),list=get('ul')
-  const panel=get('.sv-terminal'),detach=get('.sv-terminal button'),review=get('.sv-review')
-  const cancel=get('.sv-cancel'),confirm=get('.sv-confirm')
-  const interactive=typeof terminal?.attach==='function' && typeof terminal.detach==='function' && typeof terminal.attached==='function'
-  if(interactive) get('.sv-stamp').firstChild.textContent='Session list'
-  const filters=[...dialog.querySelectorAll('[aria-pressed]')],values=[...dialog.querySelectorAll('dd')]
+  const get=q=>root.querySelector(q)
+  const total=get('.sv-totals strong'),counts=get('.sv-totals span'),refresh=get('.sv-refresh'),request=get('.sv-request')
+  const search=get('input'),filters=[...root.querySelectorAll('[aria-pressed]')],list=get('ul'),status=get('.sv-bottom span'),time=get('time')
+  const panel=get('.sv-terminal'),output=get('pre'),keys=get('.sv-keys'),field=get('.sv-input'),send=get('.sv-send')
+  const grid=get('.sv-grid'),feedback=get('.sv-feedback'),detach=get('.sv-detach'),label=get('.sv-bar bdi')
   const events=new AbortController(),{signal}=events
-  const view={dispose:()=>finish(false)}
-  let generation=0,busy=false,show=false,filter=0,rows=[],total=0,partial=false
-  let selected,attachedRef,writing=false
-
+  const interactive=['attached','attach','detach','frame','input'].every(k=>typeof terminal?.[k]==='function')
+  const interval=terminal?.remote===true?900:400
+  let filter=0,rows=[],notice='',loading=true,ref,pane,timer,busy=false,action,blocked=false
+  let revision=0,frameDue=false,focusNext,lastFrame,paused=false,listedAt=0,afterRead=''
+  const queue=[]
+  const view={dispose:()=>finish(false),sync}
   function finish(notify=true){
     if(signal.aborted) return
     events.abort()
-    selected=attachedRef=undefined
+    clearTerminal()
     rows=[]
     search.value=''
     list.replaceChildren()
-    dialog.close()
-    dialog.replaceChildren()
-    dialog.remove()
-    if(notify) close()
-  }
-  function eligible(){
-    try{return !document.hidden && active()}
-    catch{return false}
+    root.replaceChildren()
+    root.remove()
+    if(notify) close?.()
   }
   function valid(){
     if(signal.aborted) return false
-    if(dialog.open && dialog.isConnected && eligible()) return true
+    try{
+      if(!document.hidden && root.isConnected && !root.closest('[hidden],[inert]') && active()) return true
+    }catch{}
     finish()
     return false
   }
-  function terminalStatus(){
-    if(!interactive && !terminal?.hint) return
-    attachedRef=interactive?terminal.attached():undefined
-    const attached=validRef(attachedRef)
-    detach.hidden=!attached
-    const message=attached?'Luma is attached. Detach leaves other clients and the session running.':
-      terminal.hint || (show?'Attach opens a visible terminal on this computer.':'')
-    panel.firstElementChild.textContent=message
-    panel.hidden=!message
+  function clearTerminal(){
+    clearTimeout(timer)
+    queue.length=0
+    pane=lastFrame=undefined
+    output.textContent=field.value=grid.textContent=feedback.textContent=label.textContent=''
+    frameDue=false
+    paused=false
   }
-  function stopReview(){
-    selected=undefined
-    review.hidden=true
-    get('.sv-review bdi').textContent=''
-    reveal.hidden=!total
-    details.hidden=!show || !rows.length
-    terminalStatus()
-  }
-  function cancelReview(){
-    if(!selected || writing || !valid()) return
-    const {button,prior}=selected
-    stopReview()
-    status.textContent=prior
-    button.focus()
-  }
-  function reviewSession(row,button){
-    if(!valid() || busy || !show || !button.isConnected || selected || !rows.includes(row)) return
-    if(terminal.attached()) return stale()
-    selected={row,button,prior:status.textContent}
-    details.hidden=panel.hidden=reveal.hidden=true
-    status.textContent='Review the selected session.'
-    get('.sv-review bdi').textContent=row.name
-    review.hidden=false
-    cancel.focus()
-  }
-  function stale(){
-    // A changed list must be fetched again. Never retry against a name, a
-    // replacement client or an older reference after an uncertain result.
-    stopReview()
-    toggle(false)
-    hideReveal()
-    panel.hidden=true
-    status.textContent='Change not confirmed. This list may have expired. Check the screen and refresh before trying again.'
-    refresh.focus()
-  }
-  async function change(attach){
-    if(!valid() || busy || !interactive) return
-    const ref=attach?selected?.row.ref:attachedRef
-    if(!validRef(ref) || (attach?terminal.attached() || !rows.includes(selected.row):ref!==terminal.attached())) return stale()
-    working(true)
-    writing=true
-    for(const el of [cancel,confirm,detach,reveal]) el.setAttribute('aria-disabled','true')
-    status.textContent=attach?'Opening a terminal…':'Detaching the Luma client…'
-    try{
-      if(attach) await terminal.attach(ref)
-      else await terminal.detach(ref)
-    }catch{
-      if(!valid()) return
-      writing=false
-      working(false)
-      for(const el of [cancel,confirm,detach,reveal]) el.removeAttribute('aria-disabled')
-      return stale()
-    }
-    finish()
-  }
-  function hideReveal(){
-    if(document.activeElement===reveal || details.contains(document.activeElement)) refresh.focus()
-    reveal.hidden=true
-  }
-  function toggle(open){
-    show=open
-    reveal.textContent=open?'Hide names':'Show names'
-    reveal.setAttribute('aria-expanded',String(open))
-    if(!open){
-      rows=[]
-      details.hidden=true
-      list.replaceChildren()
-      search.value=''
-      filter=0
-      filters.forEach((button,i)=>button.setAttribute('aria-pressed',String(i===0)))
-      status.textContent=total?'View up to 48 names here, outside chat.':'No sessions on this server.'
-      terminalStatus()
-    }
+  function controls(){
+    refresh.setAttribute('aria-disabled',String(!!action || loading))
+    request.setAttribute('aria-disabled',String(loading || !!action || blocked))
+    for(const button of root.querySelectorAll('.sv-attach,.sv-detach'))
+      button.setAttribute('aria-disabled',String(loading || !!action || blocked))
+    const locked=!pane || !!action || loading || blocked || paused
+    field.disabled=locked
+    send.disabled=locked || !field.value
+    for(const button of keys.children) button.disabled=locked
   }
   function display(){
-    if(!valid() || !show || busy || selected) return
-    terminalStatus()
-    const query=folded(search.value.trim())
-    const found=rows.filter(s=>(!filter || s.attached===(filter===1)) && folded(s.name).includes(query))
-    const note=partial?' Some names could not be verified.':''
-    const limit=total>48?' Limited to the first 48 sessions.':''
-    status.textContent=(found.length?found.length+' of '+rows.length+' names shown.':
-      rows.length?'No matching names.':'No names available.')+limit+note
-    list.replaceChildren(...found.map((session,index)=>{
-      const item=document.createElement('li'),label=document.createElement('bdi')
+    const query=fold(search.value.trim())
+    const found=rows.filter(r=>(!filter || r.attached===(filter===1)) && fold(r.name).includes(query))
+    const match=ref && rows.find(r=>r.ref===ref)
+    label.textContent=ref?(match?.name || machine || 'tmux'):''
+    detach.hidden=!ref || found.includes(match)
+    get('.sv-find').hidden=!filter && !search.value && rows.length<=4
+    list.replaceChildren(...found.map((row,i)=>{
+      const item=document.createElement('li'),name=document.createElement('bdi')
       const windows=document.createElement('span'),badge=document.createElement('span')
-      label.textContent=session.name
-      windows.textContent=number.format(session.windows)+(session.windows===1?' window':' windows')
-      badge.className=session.attached?'sv-attached':'sv-detached'
-      badge.textContent=session.attached?'Attached':'Detached'
-      item.append(label,windows,badge)
-      if(interactive && !attachedRef && validRef(session.ref) && rows.filter(row=>row.ref===session.ref).length===1){
-        const button=document.createElement('button')
-        item.className='sv-selectable'
-        label.id='sv-name-'+index
+      name.textContent=row.name
+      windows.textContent=row.windows+(row.windows===1?' window':' windows')
+      badge.className=row.attached?'sv-attached':'sv-detached'
+      badge.textContent=row.attached?'Attached':'Detached'
+      item.append(name,windows,badge)
+      if(interactive && row.ref && (!ref || row===match)){
+        const button=document.createElement('button'),attached=row===match
         button.type='button'
-        button.textContent='Attach'
-        button.setAttribute('aria-describedby',label.id)
-        button.onclick=()=>reviewSession(session,button)
+        button.textContent=attached?'Detach':'Attach'
+        button.className=attached?'sv-detach':'sv-attach'
+        name.id='sv-name-'+i
+        button.setAttribute('aria-describedby',name.id)
+        if(attached) item.className='sv-current'
+        button.onclick=()=>{
+          if(button.isConnected && list.contains(button) && rows.includes(row))
+            change(attached?'detach':'attach',row.ref)
+        }
         item.append(button)
       }
       return item
     }))
     list.hidden=!found.length
-    list.scrollTop=0
-    details.hidden=!rows.length
+    const info=rows.length&&!found.length?'No matching sessions.':rows.length>found.length?found.length+' of '+rows.length+' shown.':''
+    status.textContent=[info,notice].filter(Boolean).join(' ')
+    controls()
   }
-  function working(value){
-    busy=value
-    refresh.setAttribute('aria-disabled',String(value))
+  function syncRef(){
+    if(!valid()) return false
+    let next
+    try{next=interactive?terminal.attached():undefined}
+    catch{finish();return false}
+    if(next!=null && !validRef(next)){finish();return false}
+    next??=undefined
+    if(next===ref) return true
+    revision++
+    clearTerminal()
+    ref=next
+    if(focusNext!==next) focusNext=undefined
+    blocked=false
+    panel.hidden=!ref
+    frameDue=!!ref
+    if(ref) grid.textContent='Connecting…'
+    display()
+    return true
   }
-  async function read(names){
-    if(!valid() || busy) return
-    if(selected) stopReview()
-    const current=++generation
-    working(true)
-    panel.hidden=true
-    if(names) toggle(true)
-    status.textContent=names?'Checking session names…':'Checking session totals…'
+  function sync(){
+    if(syncRef()) pump()
+  }
+  async function read(){
+    const started=Date.now()
+    status.textContent='Checking sessions…'
+    controls()
     try{
-      const result=await load({countOnly:!names})
-      if(!valid() || current!==generation) return
-      const {checkedAt,attached}=result
+      const result=await load({countOnly:false})
+      if(!syncRef()) return
+      const {checkedAt,attached,sessions=[]}=result
       const when=new Date(checkedAt)
-      if(typeof checkedAt!=='string' || !Number.isFinite(+when) || !count(result.total) ||
-        !count(attached) || attached>result.total) throw Error()
-      total=result.total
-      if(names && total){
-        rows=(result.sessions??[]).slice(0,Math.min(total,48))
-        if(!Array.isArray(rows) || rows.some(r=>!r || typeof r.name!=='string' || !r.name ||
-          !count(r.windows) || typeof r.attached!=='boolean')) throw Error()
-        partial=result.partial || rows.length<Math.min(total,48)
-      }
-      values.forEach((el,i)=>el.textContent=number.format([total,attached,total-attached][i]))
+      if(typeof checkedAt!=='string' || !Number.isFinite(+when) || !integer(result.total,0,65536) ||
+        !integer(attached,0,result.total) || !Array.isArray(sessions)) throw Error()
+      const names=sessions.slice(0,Math.min(result.total,48))
+      if(names.some(row=>!printable(row?.name) || !row.name.trim() || row.name.length>110 ||
+          !integer(row.windows,1,999999999) || typeof row.attached!=='boolean')) throw Error()
+      rows=names.map(row=>({...row,ref:validRef(row.ref) && names.filter(r=>r.ref===row.ref).length===1?row.ref:undefined}))
+      total.textContent=result.total+(result.total===1?' session':' sessions')
+      counts.textContent=attached+' attached · '+(result.total-attached)+' detached'
+      listedAt=started
+      notice=[afterRead,!result.total?'No sessions on this machine.':result.total>48?'Showing the first 48 sessions.':'',
+        result.partial || rows.length<Math.min(result.total,48)?'Some names could not be verified.':''
+      ].filter(Boolean).join(' ')
       time.dateTime=checkedAt
       time.textContent='Checked '+stamp.format(when)
       time.hidden=false
-      working(false)
-      if(!total) hideReveal()
-      else reveal.hidden=false
-      if(names && total) display()
-      else toggle(false)
+      blocked=false
+      if(ref){
+        paused=false
+        frameDue=true
+      }
     }catch{
-      if(!valid() || current!==generation) return
-      working(false)
-      hideReveal()
-      toggle(false)
-      reveal.hidden=true
-      for(const value of values) value.textContent='—'
+      if(!valid()) return
+      rows=[]
+      total.textContent='Sessions unavailable'
+      counts.textContent=''
       time.hidden=true
-      status.textContent='Couldn’t verify sessions. Check access and whether tmux is available on this computer, then refresh.'
+      notice='Couldn’t verify sessions. Check access and whether tmux is available, then refresh.'
+    }finally{
+      afterRead=''
+      loading=false
+      if(!signal.aborted) display()
     }
   }
-  function visibility(){if(document.hidden) finish()}
-  dialog.oncancel=event=>{event.preventDefault();if(selected && !writing) cancelReview();else finish()}
-  dialog.onclose=()=>finish()
-  dialog.onkeydown=event=>{
-    event.stopPropagation()
-    if(event.key==='Escape' && event.target===search && search.value){
-      event.preventDefault()
-      search.value=''
-      display()
+  function change(kind,id){
+    if(!syncRef() || loading || action || blocked || (kind==='attach'?ref || !rows.some(r=>r.ref===id):id!==ref)) return
+    const age=Date.now()-listedAt
+    if(kind==='attach' && (age<0 || age>=120000)){
+      afterRead='The list expired. Check the refreshed sessions, then choose Attach again.'
+      refresh.focus({preventScroll:true})
+      refresh.click()
+      return
+    }
+    if(kind==='detach') clearTerminal()
+    action={kind,id}
+    status.textContent=kind==='attach'?'Attaching…':kind==='detach'?'Detaching…':'Requesting access…'
+    controls()
+    pump()
+  }
+  async function changeAccess(){
+    const {kind,id}=action
+    if(kind==='attach' && !ref && rows.some(r=>r.ref===id)) focusNext=id
+    else if(kind!=='request' && (kind!=='detach' || ref!==id)){action=null;controls();return}
+    try{
+      if(kind==='request') await terminal.request()
+      else await terminal[kind](id)
+      if(!syncRef()) return
+      if(kind==='request') status.textContent='Check the access request on the selected machine.'
+      else if(kind==='attach'?ref===id:!ref){
+        afterRead=kind==='attach'?'Terminal attached.':'Luma detached. Other clients are unchanged.'
+        loading=true
+        if(!ref) refresh.focus({preventScroll:true})
+      }else{
+        blocked=true
+        status.textContent='Waiting for the machine. Refresh if the change doesn’t appear.'
+      }
+    }catch{
+      if(!syncRef()) return
+      focusNext=undefined
+      blocked=true
+      clearTerminal()
+      status.textContent='Change not confirmed. This list may have expired. Refresh before trying again.'
+      refresh.focus({preventScroll:true})
+    }finally{
+      action=null
+      if(!signal.aborted) controls()
     }
   }
-  get('.sv-close').onclick=()=>finish()
-  cancel.onclick=cancelReview
-  confirm.onclick=()=>change(true)
-  detach.onclick=()=>change(false)
-  refresh.onclick=()=>read(show)
-  reveal.onclick=()=>{
-    if(!valid() || writing || selected) return
-    if(!show) return read(true)
-    ++generation
-    working(false)
-    toggle(false)
+  function pauseTerminal(message){
+    revision++
+    clearTerminal()
+    paused=true
+    grid.textContent='Paused'
+    feedback.textContent=message
+    controls()
   }
+  function paint(frame){
+    if(!frameOK(frame)) throw Error()
+    const {x,y,lines,cols,rows,pane:next}=frame
+    if(pane && pane!==next){
+      queue.length=0
+      field.value=''
+      feedback.textContent='The active pane changed. Check it before typing.'
+    }
+    pane=next
+    grid.textContent=cols+' × '+rows+(frame.clipped?' · Clipped':'')
+    const text=lines.join('\n'),key=JSON.stringify([text,x,y])
+    if(lastFrame!==key){
+      const follow=lastFrame===undefined || output.scrollHeight-output.clientHeight-output.scrollTop<24
+      lastFrame=key
+      if(y>=0 && y<lines.length && x<=lines[y].length && !/[\uDC00-\uDFFF]/.test(lines[y][x]||'')){
+        const i=lines.slice(0,y).reduce((n,s)=>n+s.length+1,0)+x
+        const cursor=document.createElement('span')
+        cursor.className='sv-cursor'
+        cursor.setAttribute('aria-hidden','true')
+        output.replaceChildren(text.slice(0,i),cursor,text.slice(i))
+      }else output.textContent=text
+      if(follow) output.scrollTop=output.scrollHeight
+    }
+    controls()
+    if(focusNext===ref){
+      focusNext=undefined
+      output.focus()
+    }
+  }
+  // One request at a time. A loss of confirmation discards the remaining
+  // keystrokes. Refresh only reads and can never replay a write.
+  async function pump(){
+    if(busy || !syncRef()) return
+    if(!action && !loading && !queue.length && !(ref && frameDue && !paused && !blocked)) return
+    clearTimeout(timer)
+    busy=true
+    const id=ref,version=revision
+    try{
+      if(action) await changeAccess()
+      else if(loading) await read()
+      else if(queue.length){
+        const packet=queue.shift()
+        if(packet.pane===pane) await terminal.input(id,packet)
+        frameDue=true
+      }else{
+        frameDue=false
+        const frame=await terminal.frame(id)
+        if(syncRef() && version===revision && !action && !loading) paint(frame)
+      }
+    }catch{
+      if(syncRef() && version===revision && !action)
+        pauseTerminal('Connection interrupted. Input wasn’t repeated. Check the machine and refresh.')
+    }finally{
+      busy=false
+      if(syncRef()){
+        if(action || loading || queue.length || (frameDue && !paused && !blocked)) void pump()
+        else if(ref && !paused && !blocked) timer=setTimeout(()=>{frameDue=true;sync()},interval)
+      }
+    }
+  }
+  function enqueue(...items){
+    const current=pane
+    if(!current || !syncRef() || pane!==current || action || paused || blocked || loading) return
+    if(queue.length+items.length>32){
+      pauseTerminal('Input was too fast. Queued keys were cleared. Refresh and check the output.')
+      return
+    }
+    feedback.textContent=''
+    for(const item of items){
+      const prior=queue.at(-1)
+      if(item.text && prior?.text && line(prior.text+item.text)) prior.text+=item.text
+      else queue.push({pane,...item})
+    }
+    void pump()
+    return true
+  }
+  function compose(enter){
+    const text=field.value
+    if(text && !line(text)){feedback.textContent=limit;return}
+    if(enqueue(...(text?[{text}]:[]),...(enter?[{key:'Enter'}]:[]))) field.value=''
+    controls()
+  }
+  for(const [name,key] of Object.entries(special)){
+    const button=document.createElement('button')
+    button.type='button'
+    button.textContent=glyph[name]||name
+    button.setAttribute('aria-label',name)
+    button.title=name
+    button.onclick=()=>enqueue({key})
+    keys.append(button)
+  }
+  root.onkeydown=e=>e.stopPropagation()
+  panel.onkeydown=e=>{
+    e.stopPropagation()
+    if(e.isComposing || e.keyCode===229) return
+    if(e.target===field){
+      if(e.key==='Enter'){e.preventDefault();if(!e.repeat) compose(true)}
+      return
+    }
+    if(e.target!==output || e.key==='Tab' || e.altKey || e.metaKey) return
+    const ctrl=e.ctrlKey?'Ctrl '+e.key.toUpperCase():null
+    if(ctrl==='Ctrl C' && !window.getSelection().isCollapsed) return
+    const key=Object.hasOwn(special,ctrl||e.key)?special[ctrl||e.key]:null
+    if(!key && (ctrl || [...e.key].length!==1 || !line(e.key))) return
+    e.preventDefault()
+    if(!e.repeat) enqueue(key?{key}:{text:e.key})
+  }
+  output.onpaste=e=>{
+    e.preventDefault()
+    feedback.textContent='Paste one line into the text field first.'
+    field.focus()
+  }
+  field.onpaste=e=>{
+    const text=e.clipboardData?.getData('text/plain')
+    if(!line(text) || !line(field.value.slice(0,field.selectionStart)+text+field.value.slice(field.selectionEnd))){
+      e.preventDefault()
+      feedback.textContent=limit
+    }
+  }
+  field.ondrop=e=>e.preventDefault()
+  field.oninput=()=>{
+    feedback.textContent=field.value && !line(field.value)?limit:''
+    controls()
+  }
+  send.onclick=()=>compose(false)
+  detach.onclick=()=>change('detach',ref)
+  refresh.onclick=()=>{
+    if(!syncRef() || action || loading) return
+    if(queue.length){
+      queue.length=0
+      feedback.textContent='Unsent keys cleared. Check the output before typing more.'
+    }
+    loading=true
+    controls()
+    void pump()
+  }
+  request.hidden=interactive || typeof terminal?.request!=='function'
+  request.textContent=terminal?.requestLabel || 'Request access'
+  request.onclick=()=>change('request')
+  const hint=terminal?.hint || (interactive?'Attach to a trusted session. Detach leaves the session and other clients running.':'')
+  get('.sv-access span').textContent=hint
+  get('.sv-access').hidden=!hint && request.hidden
   search.oninput=display
+  search.onkeydown=e=>{
+    if(e.key==='Escape' && search.value){e.preventDefault();search.value='';display()}
+  }
   filters.forEach((button,i)=>button.onclick=()=>{
-    if(!valid() || !show) return
+    if(!valid()) return
     filter=i
     filters.forEach((el,j)=>el.setAttribute('aria-pressed',String(i===j)))
     display()
   })
-  if(!eligible()){
-    // Let the caller receive its disposable handle before notifying it.
-    queueMicrotask(()=>finish())
-    return view
-  }
-  get('.sv-head bdi').textContent=machine || 'Coordinator'
-  host.append(dialog)
-  dialog.showModal()
-  document.addEventListener('visibilitychange',visibility,{signal})
+  host.append(root)
+  document.addEventListener('visibilitychange',()=>{if(document.hidden) finish()},{signal})
   window.addEventListener('pagehide',()=>finish(),{signal})
-  void read(false)
+  window.addEventListener('offline',()=>finish(),{signal})
+  queueMicrotask(sync)
   return view
 }

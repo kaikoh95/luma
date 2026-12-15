@@ -1,5 +1,5 @@
 import {inventoryOwner} from './session-inventory.js'
-import {terminalOp,terminalRef} from './terminal.js'
+import {terminalOp,terminalRef,terminalInput,terminalResult} from './terminal.js'
 import {baseId} from './coordinator.js'
 import {randomUUID,createHash} from 'node:crypto'
 import {LinkedScreen,ScreenRelay} from './screen-link.js'
@@ -161,13 +161,13 @@ export class Assistance {
       namedButtons:visible && s.remote?s.remote.namedButtons:namedButtons,targets,
       automation:!!(hostAvailable && this.adapter.automation && (!s || hosting && s.canAutomate)),
       ...(owner && this.link?.link.info && hostAvailable?{upstream:{enabled:this.link.enabled}}:{}),
-      ...(owner && this.hub.terminal?{terminalV1:true,terminalRef:this.hub.terminal.currentRef(this.hub)}:{}),
+      ...(owner && this.hub.terminal?{terminalV1:true,terminalInline:true,terminalRef:this.hub.terminal.currentRef(this.hub)}:{}),
       ...(owner && this.trustEligible?{trustedCount:this.candidates().filter(d=>d.screenTrusted).length}:{}),
       ...(owner?{accounts:this.hub.data.assistAccounts}:{canRequest:this.allowed(self)}),
       session:visible?{id:s.id,sender:s.sender,name:s.name,account:s.account,until:s.until,active:s.active,agent:s.agent,
         automation:!!s.automation,hosting,target:s.target,...(s.manual?{manual:true}:{}),
         ...(s.terminalOffer && !s.manual && hosting && !s.active?{terminalOffer:true}:{}),
-        ...(s.terminalV1 && !s.manual && s.active?{terminalV1:true,terminalRef:this.attached(s)}:{}),
+        ...(s.terminalV1 && !s.manual && s.active?{terminalV1:true,terminalInline:true,terminalRef:this.attached(s)}:{}),
         ...(s.inventoryV1 && !s.manual && (s.upstream || s.active && s.remote?.inventoryV1)?{inventoryV1:true}:{}),...(work?{work}:{})}:null
     }
   }
@@ -245,9 +245,10 @@ export class Assistance {
       this.expire()
       return this.session===s && s.active && s.terminalV1===true && !s.manual && !s.upstream &&
         s.sender===self && s.target===target && inventoryOwner(hub,self) &&
-        (!s.remote || s.inventoryV1 && s.remote.terminalV1 && hub.device(target,self).online)
+        (!s.remote || s.inventoryV1 && s.remote.terminalInline && hub.device(target,self).online)
     }
-    requireThat(terminalRef(ref) && Object.keys(data).length===4 && valid(),403,'No approved terminal on this screen.')
+    const typing=op==='terminalInput'
+    requireThat(terminalRef(ref) && Object.keys(data).length===(typing?5:4) && (!typing || terminalInput(data.input)) && valid(),403,'No approved terminal on this screen.')
     requireThat(!s.terminalBusy && !s.task?.running && s.task?.status()?.stage!=='waiting' &&
       !s.plan && !s.review && !s.controlling,409,'Finish current input or Agent work before using tmux.')
     requireThat(op==='terminalAttach'?!this.attached(s):this.attached(s)===ref,409,'Update the current session list first.')
@@ -255,10 +256,11 @@ export class Assistance {
     s.terminalBusy=true
     s.frameAt=0
     try{
-      const result=s.remote?await this.relay.forward(s,{op,ref},s.cancel.signal,valid):
-        await hub.terminal.handle(s,{op,ref},valid)
+      const command=typing?{op,ref,input:data.input}:{op,ref}
+      const result=s.remote?await this.relay.forward(s,command,s.cancel.signal,valid):
+        await hub.terminal.handle(s,command,valid)
       requireThat(valid() && result?.ok,409,'Check the terminal on the selected computer and refresh the session list.')
-      return {ok:true}
+      return terminalResult(op,result)
     }finally{
       s.terminalBusy=false
       s.frameAt=0
@@ -305,7 +307,7 @@ export class Assistance {
       const manual=mode==='manual'
       const revision=hub.agent?.state(self)?.runRevision
       const canAutomate=!!(!manual && d.accountId==='owner' && revision && (remote||this.adapter).automation===true)
-      const terminalOffer=!manual && !!(remote?remote.terminalV1:hub.terminal) && inventoryOwner(hub,self)
+      const terminalOffer=!manual && !!(remote?remote.terminalInline:hub.terminal) && inventoryOwner(hub,self)
       this.session={terminalOffer,id:randomUUID(),cancel:new AbortController(),target,remote,sender:self,name:d.name,
         account:d.accountName,trusted:!remote && this.trusted(self),active:false,agent:false,automation:false,manual,canAutomate,providerRevision:revision,until:this.now()+60000}
       return this.status(self)

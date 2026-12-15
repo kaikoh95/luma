@@ -47,27 +47,53 @@ struct NoteAudioTests {
         precondition(stale == .deny && hidden == .deny && noClick == .deny)
         checkControls()
         try checkDownload()
-        print("Passed Notes editor routes, transcript import policy, trusted controls, microphone and audio saving.")
+        print("Passed Notes editor routes, transcript and text imports, trusted controls, microphone and audio saving.")
     }
 
     static func checkControls() {
         let js = JSContext()!
         js.exceptionHandler = { _, error in fatalError(error?.toString() ?? "Script failed") }
         js.evaluateScript("""
-            let tick = 0, click, consent = false
+            let tick = 0, click, keydown, consent = false, timeout
+            const setTimeout = fn => timeout = fn
             const performance = {now: () => tick}, location = {href: '\(NoteAudio.page.absoluteString)'}
-            const document = {hidden: false, addEventListener: (_, callback) => click = callback}
+            const document = {hidden: false, hasFocus: () => true, addEventListener: (name, callback) => {
+                if (name === 'click') click = callback
+                if (name === 'keydown') keydown = callback
+            }}
             const root = {isConnected: true, dataset: {state:'setup'},
                 querySelector: s => s === 'audio' ? {src:'matching'} : consent}
             function tap(nr, trusted = true) {
                 const button = {dataset:{nr},closest: () => root}
                 click({isTrusted: trusted, target:{closest: s => s.includes('[data-nr]') ? button : null}})
             }
-            const file = {isConnected: true, multiple: false}
+            const file = {isConnected: true, multiple: false, parentElement:{}, closest: () => null,
+                matches: s => s === 'input[type=file]' || s.startsWith('.ns-import')}
+            const inputClick = target => click({target, isTrusted: false})
             function choose(trusted = true) {
                 const input = {querySelector: () => file}
                 const button = {closest: s => s === '.ns-import' ? input : null}
                 click({isTrusted: trusted, target:{closest: s => s.includes('button.ns-pick') ? button : null}})
+                inputClick(file)
+            }
+            const body = {querySelector: s => s.includes('input.ne-file') ? picker : menu}
+            const picker = {...file, parentElement:body,
+                matches: s => s === 'input[type=file]' || s.includes('input.ne-file')}
+            const item = {id:'choice', shown:true,
+                matches: s => s.includes('.ne-commands') && s.includes('[data-command="file"]'),
+                getClientRects: () => item.shown ? [{}] : [],
+                closest: s => s === '.ne-body' ? body : s.includes('[data-command="file"]') ? item : null}
+            const menu = {id:'list', selected:true,
+                querySelector: s => menu.selected && s.includes('[aria-selected="true"]') ? item : null}
+            const field = {parentElement:body, choice:item.id,
+                matches: s => s.includes('.ne-rich') && s.includes('textarea.ne-draft'),
+                getAttribute: s => s === 'aria-controls' ? menu.id : field.choice}
+            document.activeElement = field
+            function command(trusted = true) {
+                click({target:item,isTrusted:trusted,button:0})
+            }
+            function enter(extra = {}) {
+                keydown({target:field,isTrusted:true,key:'Enter',...extra})
             }
             """)
         js.evaluateScript(NoteAudio.gestures)
@@ -96,12 +122,33 @@ struct NoteAudioTests {
         expect("location.href='\(url)#note/new'; choose(false); checkNoteAction('pick')", false)
         expect("choose(); tick+=5001; checkNoteAction('pick')", false)
         expect("file.multiple=true; choose(); checkNoteAction('pick')", false)
-        expect("file.multiple=false; choose(); checkNoteAction('pick')", true)
+        expect("file.multiple=false; choose(); checkNoteAction('pick') === 'transcript'", true)
         expect("file.isConnected=false; checkNoteAction('picked')", false)
-        expect("file.isConnected=true; choose(); checkNoteAction('pick')", true)
-        expect("location.href='\(url)#note/\(id)'; checkNoteAction('picked')", true)
+        expect("file.isConnected=true; choose(); checkNoteAction('pick') === 'transcript'", true)
+        expect("location.href='\(url)#note/\(id)'; checkNoteAction('picked') === 'transcript'", true)
         expect("checkNoteAction('picked')", false)
-        expect("choose(); checkNoteAction('pick')", true)
+        expect("choose(); checkNoteAction('pick') === 'transcript'", true)
+        expect("location.href='\(url)#note/new'; checkNoteAction('picked')", false)
+        expect("command(false); inputClick(picker); checkNoteAction('pick')", false)
+        expect("command(); inputClick(file); checkNoteAction('pick')", false)
+        expect("command(); timeout(); inputClick(picker); checkNoteAction('pick')", false)
+        expect("command(); inputClick(picker); tick+=5001; checkNoteAction('pick')", false)
+        expect("command(); inputClick(picker); checkNoteAction('pick') === 'text'", true)
+        expect("location.href='\(url)#note/\(id)'; checkNoteAction('picked') === 'text'", true)
+        expect("checkNoteAction('picked')", false)
+        expect("enter(); inputClick(picker); checkNoteAction('pick') === 'text'", true)
+        expect("checkNoteAction('picked') === 'text'", true)
+        for change in ["{isTrusted:false}", "{key:'Escape'}", "{ctrlKey:true}", "{isComposing:true}", "{repeat:true}"] {
+            expect("enter(\(change)); inputClick(picker); checkNoteAction('pick')", false)
+        }
+        expect("menu.selected=false; enter(); inputClick(picker); checkNoteAction('pick')", false)
+        expect("menu.selected=true; field.choice='other'; enter(); inputClick(picker); checkNoteAction('pick')", false)
+        expect("item.shown=false; command(); inputClick(picker); checkNoteAction('pick')", false)
+        expect("item.shown=true; command(); inputClick(picker); checkNoteAction('pick') === 'text'", true)
+        expect("picker.parentElement={}; checkNoteAction('picked')", false)
+        expect("picker.parentElement=body; command(); inputClick(picker); checkNoteAction('pick') === 'text'", true)
+        expect("picker.isConnected=false; checkNoteAction('picked')", false)
+        expect("picker.isConnected=true; command(); inputClick(picker); checkNoteAction('pick') === 'text'", true)
         expect("location.href='\(url)#note/new'; checkNoteAction('picked')", false)
         expect("root.dataset.state='setup'; tap('start'); root.dataset.state='recording'; checkNoteAction('capture')", true)
         expect("location.href='\(url)#note/\(id)'; checkNoteAction('active')", true)
@@ -137,11 +184,24 @@ struct NoteAudioTests {
         try fm.createSymbolicLink(at: link, withDestinationURL: folder.appendingPathComponent("missing"))
         precondition(!NoteAudio.newFile(link, ext: "m4a"))
         precondition(!NoteAudio.transcriptFile(url))
-        for suffix in ["txt", "vtt", "SRT", "json", "csv", "md"] {
+        for suffix in ["txt", "vtt", "SRT", "json", "csv", "md", "MARKDOWN", "html"] {
             let target = folder.appendingPathComponent("transcript." + suffix)
             try Data("Test".utf8).write(to: target)
-            precondition(NoteAudio.transcriptFile(target) == !["csv", "md"].contains(suffix))
+            precondition(NoteAudio.transcriptFile(target) == ["txt", "vtt", "SRT", "json"].contains(suffix))
+            precondition(NoteAudio.textFile(target) == ["txt", "csv", "md", "MARKDOWN"].contains(suffix))
         }
+        let insert = folder.appendingPathComponent("note.txt")
+        for content in [Data(), Data([255]), Data([97, 0, 98]), Data(" \n\r\t".utf8), Data(repeating: 65, count: 20_001)] {
+            try content.write(to: insert)
+            precondition(!NoteAudio.textFile(insert))
+        }
+        for content in [Data("\u{FEFF}東京\tNote\r\nNext".utf8), Data(repeating: 65, count: 20_000)] {
+            try content.write(to: insert)
+            precondition(NoteAudio.textFile(insert))
+        }
+        let alias = folder.appendingPathComponent("copy.txt")
+        try fm.linkItem(at: insert, to: alias)
+        precondition(!NoteAudio.textFile(alias))
         let large = folder.appendingPathComponent("large.json")
         try Data(count: 2 * 1024 * 1024).write(to: large)
         precondition(NoteAudio.transcriptFile(large))
@@ -150,6 +210,8 @@ struct NoteAudioTests {
         let symlink = folder.appendingPathComponent("link.txt")
         try fm.createSymbolicLink(at: symlink, withDestinationURL: folder.appendingPathComponent("transcript.txt"))
         precondition(!NoteAudio.transcriptFile(symlink))
+        precondition(!NoteAudio.textFile(symlink))
+        precondition(!NoteAudio.textFile(URL(string: "https://example.invalid/f.txt")!))
         precondition(!NoteAudio.transcriptFile(URL(string: "https://example.invalid/f.txt")!))
     }
 }

@@ -6,6 +6,17 @@ If another device saves an edit first, your draft stays open and Luma refuses to
 
 Each editor has a dedicated page. Use headings, emphasis, lists, quotes and checkboxes, or switch to **Markdown** for source editing. Check **Saved** before leaving. Text autosaves after a short pause. Use Command or Control + S to save immediately. A link to a saved note contains its ID and still requires owner access to that pool. If offline, keep the page open and reconnect. Unsaved text cannot be recovered from browser storage after closing the page.
 
+## Commands while writing
+
+Type `/` on a new line or after a space. Keep typing to narrow the menu, move with the arrow keys, then press Enter or tap an option. Escape closes the menu and keeps your text. Commands also work in Markdown mode. URLs and fenced code stay literal.
+
+- **Checklist**, **Bulleted list**, **Numbered list**, **Heading** and **Quote** start a block. In rich text, Backspace at the beginning of a formatted line clears the marker. Enter on an empty list item returns to plain text.
+- **Table** inserts a Markdown table. Type over the selected heading, then use Tab or Shift + Tab to move between cells.
+- **Date** and **Time** use the current date and time on the device where you are writing.
+- **Ask AI** opens the writing tools when a writer is available. Review the model and prompt before generating a preview. You can also select text and choose **Ask AI about selection**.
+- **Record audio** and **Record screen** open recording setup. Available inputs depend on your browser and operating system. Recording begins after you approve the sources.
+- **Insert text file** reads UTF-8 text, Markdown or CSV locally. The inserted text becomes part of the saved note. The original file stays on this device. For a longer transcript, use **Review transcript** and select a passage.
+
 ## Find a note
 
 Search across the coordinator’s notes by word, phrase or tag. Try `#Atlas budget` to find notes with the complete tag `#Atlas` and the word "budget". Terms can appear in any order. Search ignores case and accents. Select a tag in a note to search for it. Press Escape in the search field to clear it.
@@ -42,14 +53,14 @@ During playback, select an inserted timestamp and choose **Jump**. Use **Back 10
 
 ### Record in the Mac app
 
-On macOS 15 or later, choose **File → Record Meeting or Screen…**. Pick a window, app or display, decide whether to include system audio or your microphone, and choose a new file. The floating control and Luma menu can stop recording. Screen video saves as MP4 and audio-only recording as M4A. Hiding the app stops native capture. Screen control is a separate permission.
+On macOS 15 or later, click the Luma menu bar icon and choose **Record Meeting or Screen…**. Pick a window, app or display, decide whether to include system audio or your microphone, and choose a new file. The floating control and Luma menu can stop recording. Screen video saves as MP4 and audio-only recording as M4A. Hiding the app stops native capture. Screen control is a separate permission.
 
 ## Use a transcript
 
 Choose **Import transcript** for a UTF-8 TXT, WebVTT, SRT or supported JSON export up to 2 MiB and 160,000 characters. A labelled transcript can retain speaker labels and source times. The importer does not infer identities from voices. Review names and edit mistakes. **Undo import** restores the previous text before further edits.
 
 - The optional **Live transcript on this device** setting requires a supported browser and an installed speech language pack. Luma uses local processing only. An unavailable pack or a failed recognition request leaves recording and typing available. Review the text, select the section you want and choose **Insert transcript**.
-- On macOS 26 or later, try **File → Transcribe Recording…** in Luma. Select an audio file you have permission to use and an installed speech language. Review the text before copying the part you want into a note. This depends on the Mac’s speech support and the format of the recording. Luma does not install language packs automatically.
+- On macOS 26 or later, click the Luma menu bar icon and choose **Transcribe Recording…**. Select an audio file you have permission to use and an installed speech language. Review the text before copying the part you want into a note. This depends on the Mac’s speech support and the format of the recording. Luma does not install language packs automatically.
 - In any supported browser, you can paste text from a transcript you already have.
 
 ## Review a longer transcript

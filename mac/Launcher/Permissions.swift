@@ -598,7 +598,7 @@ private struct PermissionPanel: View {
                     } else if ready {
                         Label(state.helperMessage, systemImage: "checkmark.shield").foregroundStyle(.teal)
                         Text(device.platform == "web" ?
-                             "Every browser signed in to this linked portal account can view and control your unlocked Mac, including Terminal." :
+                             "Every browser signed in to this linked portal account can view and control your unlocked Mac. This includes viewing and typing in existing tmux sessions, even when they’re off screen." :
                              "This paired computer can view and control your unlocked Mac, including Terminal.")
                         Text("Private windows and notifications are visible. Connections start without a prompt here. Stop Sharing ends a session. Choose Require approval to remove full control.")
                         Toggle("Also allow reviewed Agent steps and app tasks", isOn: $agentAccess)

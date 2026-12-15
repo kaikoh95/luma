@@ -5,7 +5,7 @@ import {noteRows} from '/note-lines.js'
 const mark={bold:'**',italic:'*',code:'\x60'}
 const controls=[
   ['heading','Heading','H'],['bold','Bold','B'],['italic','Italic','I'],
-  ['code','Inline code','</>'],['bullet','Bulleted list','•'],['quote','Quote','❞'],
+  ['code','Inline code','</>'],['bullet','Bulleted list','•'],['checklist','Insert checklist','☑'],['quote','Quote','❞'],
   ['undo','Undo','↶'],['redo','Redo','↷'],['source','Markdown','Markdown']
 ]
 const node=(tag,cls)=>{
@@ -18,11 +18,11 @@ const graphemes=new Intl.Segmenter(undefined,{granularity:'grapheme'})
 
 // The offsets in parts deliberately leave gaps for the original delimiters.
 // Never simplify list markers, fenced code, spacing or pasted transcript lines.
-function lineView({raw,offset,fenced},parts,marks){
-  const line=node('div','ne-line')
+function lineView({raw,offset,fenced},parts,marks,cell){
+  const line=node(cell||'div','ne-line')
   line.dir='auto'
   let type='',lead=''
-  if(!fenced){
+  if(!fenced && !cell){
     const prefix=/^([ \t]*)(?:((?:[-*][ \t]+)?\[[ xX]\])|(#{1,6})|([-*+]|\d{1,5}[.)])|(>))[ \t]+/.exec(raw)
     if(prefix){
       lead=prefix[0]
@@ -67,22 +67,72 @@ function lineView({raw,offset,fenced},parts,marks){
     }
     plain(parent,value.slice(last),at+last)
   }
-  const start=offset+lead.length,end=offset+raw.length
+  const start=offset+lead.length,end=offset+raw.length,first=parts.length
   inline(line,raw.slice(lead.length),start)
   if(!line.childNodes.length){
     line.append(node('br'))
     parts.push({node:line,start,end})
   }
-  return {line,offset,start,end,type,lead}
+  return {line,offset,start,end,type,lead,first:parts[first],last:parts.at(-1)}
 }
 
-export function noteRich(draft,{announce,blocked}){
+// Only a rectangular pipe table with an explicit Markdown divider is a
+// table. Leave code, escaped separators and ambiguous rows visible as text.
+function tableView(rows,at,parts,marks){
+  function split(row){
+    if(!row || row.fenced || !/^[ \t]*\|.*\|[ \t]*$/.test(row.raw) || row.raw.includes('\\|')) return
+    const edges=[]
+    for(let i=0;i<row.raw.length;i++) if(row.raw[i]==='|') edges.push(i)
+    return edges.slice(0,-1).map((edge,index)=>{
+      const raw=row.raw.slice(edge+1,edges[index+1])
+      const pad=raw.length>=2 && raw.startsWith(' ') && raw.endsWith(' ')?1:0
+      return {raw:raw.slice(pad,raw.length-pad),offset:row.offset+edge+1+pad,until:row.offset+edges[index+1]}
+    })
+  }
+  const head=split(rows[at])
+  if(!head?.length) return
+  const divider=split(rows[at+1])
+  if(divider?.length!==head.length || divider.some(c=>!/^:?-{3,}:?$/.test(c.raw.trim()))) return
+  const records=[head]
+  let next=at+2
+  for(;next<rows.length;next++){
+    const cols=split(rows[next])
+    if(cols?.length!==head.length) break
+    records.push(cols)
+  }
+  const wrap=node('div','ne-table-wrap'),table=node('table','ne-table')
+  const header=table.createTHead(),body=table.createTBody()
+  const last=rows[next-1]
+  const block={wrap,at:rows[at].offset,end:last.offset+last.raw.length,next,width:head.length,cells:[]}
+  wrap.append(table)
+  table.setAttribute('aria-label','Note table')
+  table.setAttribute('aria-description','Tab moves between cells and adds a row at the end. Escape continues below the table.')
+  records.forEach((record,y)=>{
+    const tr=(y?body:header).insertRow(),source=rows[at+(y?y+1:0)]
+    record.forEach((field,x)=>{
+      const cell=lineView(field,parts,marks,y?'td':'th')
+      if(!y){
+        cell.line.scope='col'
+        if(!field.raw.trim()) cell.line.setAttribute('aria-label','Column '+(x+1))
+      }
+      const align=divider[x].raw.trim()
+      if(align.endsWith(':')) cell.line.dataset.align=align.startsWith(':')?'center':'right'
+      tr.append(cell.line)
+      block.cells.push({...cell,block,index:block.cells.length,
+        until:x===head.length-1?source.offset+source.raw.length:field.until})
+    })
+  })
+  return block
+}
+
+export function noteRich(draft,{announce,blocked,insertChecklist}){
   const bar=node('div','ne-tools'),surface=node('div','ne-rich')
   const buttons={},past=[],future=[],events=new AbortController()
   const on=(el,type,fn)=>el.addEventListener(type,fn,{signal:events.signal})
   bar.setAttribute('role','group')
   bar.setAttribute('aria-label','Note formatting')
   for(const [key,label,symbol] of controls){
+    if(key==='checklist' && typeof insertChecklist!=='function') continue
     const button=buttons[key]=node('button')
     button.type='button'
     button.dataset.format=key
@@ -101,15 +151,20 @@ export function noteRich(draft,{announce,blocked}){
   surface.setAttribute('aria-placeholder',draft.placeholder)
   draft.before(bar,surface)
   draft.hidden=true
-  let lines=[],marks=[],parts=[],rendered='',composition,pending='',lastEdit='',lastAt=0
+  let lines=[],marks=[],parts=[],tables=[],rendered='',composition,pending='',lastEdit='',lastAt=0
   let current=snapshot(draft),placed
   const unavailable=()=>events.signal.aborted || blocked()
   const active=()=>!surface.hidden && document.activeElement===surface
   const enclosing=(kind,{start,end}=current)=>marks.find(m=>m.kind===kind && m.left<=start && m.right>=end)
   function tools(){
-    const line=lines.find(l=>l.end>=current.start)
+    const line=rowAt(current.start)
+    if(tables.length){
+      surface.querySelector('.ne-cell-active')?.classList.remove('ne-cell-active')
+      if(line?.block && line===rowAt(current.end)) line.line.classList.add('ne-cell-active')
+    }
     for(const [key,button] of Object.entries(buttons)){
       if(key==='undo' || key==='redo') button.disabled=!(key==='undo'?past:future).length
+      else if(key==='checklist') continue
       else{
         button.disabled=surface.hidden && key!=='source'
         const pressed=key==='source'?surface.hidden:!surface.hidden &&
@@ -119,9 +174,22 @@ export function noteRich(draft,{announce,blocked}){
     }
   }
   function paint(){
-    parts=[];marks=[]
-    lines=Array.from(noteRows(current.text),row=>lineView(row,parts,marks))
-    surface.replaceChildren(...lines.map(l=>l.line))
+    parts=[];marks=[];lines=[];tables=[]
+    const rows=Array.from(noteRows(current.text)),nodes=[]
+    for(let i=0;i<rows.length;){
+      const block=tableView(rows,i,parts,marks)
+      if(block){
+        lines.push(...block.cells)
+        tables.push(block)
+        nodes.push(block.wrap)
+        i=block.next
+      }else{
+        const entry=lineView(rows[i++],parts,marks)
+        lines.push(entry)
+        nodes.push(entry.line)
+      }
+    }
+    surface.replaceChildren(...nodes)
     surface.toggleAttribute('data-empty',!current.text)
     rendered=lines.map(l=>l.line.textContent).join('\n')
     // Capture both coordinate systems before a native edit can detach the
@@ -136,17 +204,39 @@ export function noteRich(draft,{announce,blocked}){
     placed=null
     tools()
   }
+  function sourcePart(pos){
+    const row=rowAt(pos)
+    if(pos>=row.end) return row.last
+    return parts.find(p=>p.end>=pos)||parts.at(-1)
+  }
   function endpoint(pos){
-    const part=parts.find(p=>p.end>=pos)||parts.at(-1)
+    const part=sourcePart(pos)
     return [part.node,Math.max(0,Math.min(pos,part.end)-part.start)]
   }
   function offset(el,pos){
-    if(el===surface) return lines[pos]?.offset??current.text.length
+    if(el===surface){
+      const child=surface.childNodes[pos]
+      if(!child) return current.text.length
+      const entry=lines.find(l=>child.contains(l.line))
+      if(!entry) return current.start
+      return getSelection().isCollapsed?entry.first.start:entry.block?.at??entry.offset
+    }
+    if(el.nodeName==='BR') return offset(el.parentNode,0)
     const part=parts.find(p=>p.node===el)
     if(part) return Math.min(part.end,part.start+pos)
     const inside=parts.filter(p=>el.contains(p.node))
     const next=el.childNodes[pos]
     return (next && inside.find(p=>next.contains(p.node))?.start)??inside.at(-1)?.end??0
+  }
+  // A single visual boundary may represent a closing marker, an opening
+  // marker or both. Delete only visible graphemes, never the hidden syntax.
+  function visibleOffset(pos){
+    const part=sourcePart(pos)
+    return part.visible+Math.max(0,Math.min(pos,part.end)-part.start)
+  }
+  function sourceOffset(index,right=false){
+    const part=parts.find(p=>p.visible+p.end-p.start>=index+(right?1:0))
+    return part?part.start+Math.max(0,index-part.visible):current.text.length
   }
   function positions(){
     const s=getSelection()
@@ -173,7 +263,8 @@ export function noteRich(draft,{announce,blocked}){
       const r=getSelection().getRangeAt(0).cloneRange()
       r.collapse(back)
       const box=r.getBoundingClientRect(),view=surface.getBoundingClientRect()
-      if(!box.height) lines.find(l=>l.end>=(back?start:end))?.line.scrollIntoView({block:'nearest'})
+      const row=rowAt(back?start:end)
+      if(row.block || !box.height) row.line.scrollIntoView({block:'nearest',inline:'nearest'})
       else if(box.bottom>view.bottom-10) surface.scrollTop+=box.bottom-view.bottom+14
       else if(box.top<view.top+10) surface.scrollTop+=box.top-view.top-14
     }
@@ -206,17 +297,42 @@ export function noteRich(draft,{announce,blocked}){
   function apply(text,start,end=start,dir='forward',group=''){
     if(text.length>draft.maxLength){
       announce('Open Review a transcript below to paste longer text. Notes hold up to 5,000 characters.',true)
-      return
+      return false
     }
-    if(text!==current.text && group!=='history') record(group)
+    if(text!==current.text && group!=='history') record(group==='paste'?'':group)
     pending=''
     draft.value=text
     draft.setSelectionRange(start,end,dir)
     current=snapshot(draft)
     if(!surface.hidden) paint()
     else tools()
-    draft.dispatchEvent(new Event('input',{bubbles:true}))
+    restore(false)
+    draft.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:group==='paste'?'insertFromPaste':''}))
     focus()
+    return true
+  }
+  // Editor commands operate on UTF-16 Markdown ranges. A replacement and
+  // its final selection form a single undo step in either editing mode.
+  function selection(){
+    if(unavailable() || composition) return
+    if(surface.hidden) current=snapshot(draft)
+    else if(active() && placed) remember()
+    return {...current}
+  }
+  function replaceRange(start,end,value,anchor,head){
+    const state=selection()
+    if(!state || typeof value!=='string' || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
+        start<0 || end<start || end>state.text.length) return false
+    value=value.replace(/\r\n?/g,'\n')
+    if(!surface.hidden && tables.some(t=>t.at<start && start<t.end && end<=t.end) && /[|\n]/.test(value)){
+      announce('Switch to Markdown before changing the table structure.',true)
+      return false
+    }
+    const text=state.text.slice(0,start)+value+state.text.slice(end)
+    anchor??=start+value.length
+    head??=anchor
+    if(![anchor,head].every(n=>Number.isSafeInteger(n) && n>=0 && n<=text.length)) return false
+    return apply(text,Math.min(anchor,head),Math.max(anchor,head),anchor>head?'backward':'forward')
   }
   function history(redo){
     const move=(redo?future:past).pop()
@@ -225,41 +341,118 @@ export function noteRich(draft,{announce,blocked}){
     lastEdit=''
     apply(move.text,move.start,move.end,move.dir,'history')
   }
+  function rowAt(pos){
+    return lines.find(l=>(l.until??l.end)>=pos)||lines.at(-1)
+  }
+  const inCell=(pos,cell)=>Math.max(cell.start,Math.min(cell.end,pos))
+  function moveTo(pos,edge=pos){
+    pending=lastEdit=''
+    draft.setSelectionRange(pos,edge)
+    current=snapshot(draft)
+    tools()
+    restore()
+  }
+  function nextCell(cell,back=false,vertical=false){
+    const {block,index}=cell
+    const next=block.cells[index+(back?-1:vertical?block.width:1)]
+    if(next) return moveTo(next.start,next.end)
+    if(back) return
+    if(vertical && emptyLastRow(block)) return exitTable(block)
+    const row='\n|'+'  |'.repeat(block.width)
+    const at=block.end+3+(vertical?index%block.width*3:0)
+    replaceRange(block.end,block.end,row,at)
+  }
+  function emptyLastRow(block){
+    return block.cells.length>block.width && block.cells.slice(-block.width).every(c=>c.start===c.end)
+  }
+  function exitTable(block){
+    if(block.end===current.text.length) return replaceRange(block.end,block.end,'\n')
+    moveTo(rowAt(block.end+1).start)
+  }
+  function tableBoundary(cell,back){
+    const {block,index}=cell,before=block.cells[index-1]
+    if(back && index===block.cells.length-block.width && emptyLastRow(block))
+      return replaceRange(current.text.lastIndexOf('\n',cell.offset),block.end,'',before.end)
+    const neighbor=lines[lines.indexOf(cell)+(back?-1:1)]
+    if(neighbor) moveTo(back?neighbor.end:neighbor.start)
+  }
   function replace(value,group='',{text,start,end}=current){
+    const cell=rowAt(start)
+    if(tables.length && !(start===0 && end===text.length) &&
+        (cell.block || rowAt(end).block || tables.some(t=>t.at>start && t.end<end))){
+      if(!cell.block || cell!==rowAt(end) || /[|\n\r]/.test(value)){
+        announce('Edit one cell at a time. Switch to Markdown to change the table structure.',true)
+        return
+      }
+      start=inCell(start,cell)
+      end=inCell(end,cell)
+    }
     const token=mark[pending]||''
     if(start===end && !value) return
-    if(!value){
-      for(const m of marks.toReversed()){
-        if(start<=m.left && end>=m.right){
-          start=Math.min(start,m.left-m.size)
-          end=Math.max(end,m.right+m.size)
-        }
+    value=value.replace(/\r\n?/g,'\n')
+    const split=value.includes('\n')
+    // Keep marks balanced when a selection crosses a span, or when a line
+    // break splits it. Empty wrappers disappear with their last character.
+    let close='',open=''
+    for(const m of marks.toReversed()){
+      const left=start>=m.left && start<=m.right,right=end>=m.left && end<=m.right
+      if(left && right && !split){
+        // A space next to a closing or opening delimiter belongs outside
+        // the mark. Otherwise the next paint would expose the delimiters.
+        const edgeSpace=value?!value.trim() && (start===m.left || end===m.right):
+          (start===m.left && /[ \t]/.test(text[end])) || (end===m.right && /[ \t]/.test(text[start-1]))
+        if(!edgeSpace && (value || start>m.left || end<m.right)) continue
+      }
+      if(!left && !right) continue
+      const delimiter=text.slice(m.left-m.size,m.left)
+      if(left){
+        if(start===m.left) start-=m.size
+        else close+=delimiter
+      }
+      if(right){
+        if(end===m.right) end+=m.size
+        else open=delimiter+open
       }
     }
-    value=value.replace(/\r\n?/g,'\n')
-    const wrapped=token && value.trim() && !value.includes('\n')?token:''
-    apply(text.slice(0,start)+wrapped+value+wrapped+text.slice(end),start+wrapped.length+value.length,undefined,'forward',group)
+    let before=text.slice(0,start),after=text.slice(end)
+    if(close) before=before.replace(/[ \t]*$/,space=>close+space)
+    if(open) after=after.replace(/^[ \t]*/,space=>space+open)
+    const wrapped=token && value.trim() && !split?token:''
+    apply(before+wrapped+value+wrapped+after,before.length+wrapped.length+value.length,undefined,'forward',group)
+  }
+  function unwrap(line){
+    const {text}=current
+    apply(text.slice(0,line.offset)+text.slice(line.start),line.offset)
   }
   function erase(back){
-    let {start,end,text}=current
+    const {start,end,text}=current
     if(start!==end) return replace('')
-    const line=lines.find(l=>l.end>=start)
-    if(back && line.lead && start<=line.start)
-      return apply(text.slice(0,line.offset)+text.slice(line.start),line.offset)
-    for(const m of marks){
-      if(back && start===m.right+m.size) start=end=m.right
-      if(!back && start===m.left-m.size) start=end=m.left
+    const line=rowAt(start),index=lines.indexOf(line)
+    if(line.block && (back?start<=line.first.start:start>=line.last.end)) return tableBoundary(line,back)
+    if(line.lead && (line.start===line.end || (back && start<=line.first.start))) return unwrap(line)
+    const at=visibleOffset(start)-(back?1:0)
+    const segment=graphemes.segment(rendered).containing(at)
+    if(!segment) return
+    if(segment.segment==='\n'){
+      // The separator and any prefix of the joined line are invisible.
+      // Leave the first visible character, including its marks, untouched.
+      const neighbor=lines[index+(back?-1:1)]
+      if(neighbor?.block) return moveTo(back?neighbor.end:neighbor.start)
+      const next=lines[back?index:index+1]
+      if(next?.offset) apply(text.slice(0,next.offset-1)+text.slice(next.start),next.offset-1)
+      return
     }
-    const segment=graphemes.segment(text).containing(back?start-1:end)
-    if(segment) replace('',back?'back':'delete',{text,start:segment.index,end:segment.index+segment.segment.length})
+    replace('',back?'back':'delete',{text,start:sourceOffset(segment.index,true),
+      end:sourceOffset(segment.index+segment.segment.length)})
   }
   function enter(){
-    const {text,start,end}=current,line=lines.find(l=>l.end>=start)
+    const {start,end}=current,line=rowAt(start)
+    if(line.block && line===rowAt(end)) return nextCell(line,false,true)
     let lead=''
-    if(start===end && ['task','bullet','quote'].includes(line.type)){
-      if(line.end===line.start)
-        return apply(text.slice(0,line.offset)+text.slice(line.start),line.offset)
-      lead=line.lead.replace(/\[[xX]\]/,'[ ]').replace(/^([ \t]*)(\d{1,5})([.)])/,(_,pad,n,dot)=>pad+(Number(n)+1)+dot)
+    if(start===end && line.lead){
+      if(line.end===line.start) return unwrap(line)
+      if(['task','bullet','quote'].includes(line.type))
+        lead=line.lead.replace(/\[[xX]\]/,'[ ]').replace(/^([ \t]*)(\d{1,5})([.)])/,(_,pad,n,dot)=>pad+(Number(n)+1)+dot)
     }
     replace('\n'+lead)
   }
@@ -267,6 +460,9 @@ export function noteRich(draft,{announce,blocked}){
     if(unavailable() || composition || buttons[key]?.disabled) return
     if(surface.hidden) current=snapshot(draft)
     else remember()
+    if(!surface.hidden && ['heading','bullet','quote','checklist'].includes(key) &&
+        tables.some(t=>current.start<=t.end && current.end>=t.at)) return announce('Use Markdown to change table rows.')
+    if(key==='checklist') return insertChecklist()
     if(key==='source'){
       surface.hidden=!surface.hidden
       draft.hidden=!surface.hidden
@@ -312,16 +508,13 @@ export function noteRich(draft,{announce,blocked}){
   // IME, spell corrections and native word deletions can mutate DOM before
   // an input event. Apply only the changed slice to the held Markdown.
   function reconcile(){
-    const value=surface.innerText.replace(/\r\n?/g,'\n')
+    const value=tables.length && lines.every(l=>l.line.isConnected)?
+      lines.map(l=>l.line.textContent).join('\n'):surface.innerText.replace(/\r\n?/g,'\n')
     if(value===rendered){paint();restore();return}
     let first=0,tail=0
     while(first<value.length && value[first]===rendered[first]) first++
     while(tail<Math.min(value.length,rendered.length)-first && value.at(-tail-1)===rendered.at(-tail-1)) tail++
     const old=current
-    const sourceOffset=index=>{
-      const part=parts.find(p=>p.visible+p.end-p.start>=index)
-      return part?part.start+index-part.visible:old.text.length
-    }
     const whole=first===0 && !tail
     replace(value.slice(first,value.length-tail),'',{text:old.text,start:whole?0:sourceOffset(first),end:whole?old.text.length:sourceOffset(rendered.length-tail)})
     if(current===old){paint();restore()}
@@ -335,7 +528,7 @@ export function noteRich(draft,{announce,blocked}){
     const plain=event.clipboardData?.getData('text/plain')
     if(!plain) return announce('Paste plain text into the note.')
     remember()
-    replace(plain)
+    replace(plain,'paste')
   })
   on(surface,'drop',event=>event.preventDefault())
   on(surface,'dragstart',event=>event.preventDefault())
@@ -353,6 +546,7 @@ export function noteRich(draft,{announce,blocked}){
     }else reconcile()
   })
   function before(event){
+    if(event.defaultPrevented) return
     if(unavailable()) return event.preventDefault()
     if(composition || event.isComposing) return
     if(!surface.hidden) remember()
@@ -373,9 +567,35 @@ export function noteRich(draft,{announce,blocked}){
     if(!composition && !event.isComposing && !unavailable()) reconcile()
   })
   for(const field of [surface,draft]){
+    // A click can land on any nested editor span. Keep focus on the
+    // contenteditable host for typing and restore keyboard indication on blur.
+    on(field,'pointerdown',()=>field.toggleAttribute('data-quiet-focus',true))
+    on(field,'blur',()=>field.removeAttribute('data-quiet-focus'))
     on(field,'beforeinput',before)
     on(field,'keydown',event=>{
-      if(composition || event.isComposing || !(event.metaKey||event.ctrlKey) || event.altKey) return
+      if(event.defaultPrevented || composition || event.isComposing || event.keyCode===229 || event.altKey) return
+      if(!(event.metaKey||event.ctrlKey)){
+        if(field===surface && (event.key==='Tab'||event.key==='Escape') && !unavailable()){
+          remember()
+          const cell=rowAt(current.start)
+          if(cell.block && cell===rowAt(current.end) && !(event.key==='Tab' && event.shiftKey && cell.index===0)){
+            event.preventDefault()
+            event.stopPropagation()
+            if(event.key==='Escape') exitTable(cell.block)
+            else nextCell(cell,event.shiftKey)
+            return
+          }
+        }
+        // A visually empty block has only a BR. At the start of a document
+        // some engines skip beforeinput entirely because no text precedes it.
+        if(field===surface && !event.shiftKey && (event.key==='Backspace' || event.key==='Delete')){
+          event.preventDefault()
+          if(unavailable()) return
+          remember()
+          erase(event.key==='Backspace')
+        }
+        return
+      }
       const key=event.key.toLowerCase()
       if(key==='a' && field===surface){
         event.preventDefault()
@@ -390,13 +610,13 @@ export function noteRich(draft,{announce,blocked}){
     })
   }
   paint()
-  return {sync,focus,dispose(){
+  return {sync,focus,selection,replaceRange,surface,dispose(){
     events.abort()
     surface.replaceChildren()
     surface.remove()
     bar.remove()
     draft.hidden=false
-    past.length=future.length=lines.length=marks.length=parts.length=0
+    past.length=future.length=lines.length=marks.length=parts.length=tables.length=0
     current=composition=placed=null
     rendered=''
   }}

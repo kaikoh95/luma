@@ -9,6 +9,7 @@ import {tmuxReceipt,tmuxCard,chatReply} from './tmux-card.js'
 import {ownerScreens,overlays,screenPath,parsePage,writeRoute} from './routes.js'
 import {destinations,machines} from './destinations.js'
 import {assistancePanel,screenFor} from './assist.js'
+import {chatLibrary} from './sidebar.js'
 import {chatMeter,currentUsage,conversationUsage,usageTotals,usageInfo,sessionPanel} from './metrics.js'
 import {usageChart} from './usage-chart.js'
 import {sessionSearch} from './usage-search.js'
@@ -331,6 +332,7 @@ function changed(key,fields){
   sections.set(key,next)
   return true
 }
+let updateLibrary
 function renderRail(waiting,attention){
   if(changed('workspace-link',[!!state.cloud,state.cloud?.signedIn,state.cloud?.paired])){
     const entry=$('#workspace-link')
@@ -836,7 +838,10 @@ function chatPatch(names){
       }
       const check=canInspect && tmuxReceipts.get(msg)
       if(check && check.chatId===current.id && check.turnId===msg.turnId)
-        tmuxCard(bubble,check,pool.inspect)
+        tmuxCard(bubble,check,()=>{
+          if(view!=='chat' || !pool.canInspect() || current?.id!==check.chatId) return
+          navigate('advanced', 'mac')
+        })
       if(!row) list.append(node)
       rows.set(msg,{node,key,outputs})
     }
@@ -866,52 +871,35 @@ function advancedAccess(){
 }
 function advanced(){
   const {device,own,reachable,local,inspect,screen}=advancedAccess()
-  const control=inspect && pool.inventoryAccess()
+  const supported=['macos','linux'].includes(device?.platform)
   const status=!online?'Reconnect to the coordinator to check sessions.':
     !device?'The previous machine is unavailable. Choose another machine.':
     !own?'Only the owner can check sessions on their own machines.':
     !reachable?'This machine is offline. Reconnect it and try again.':
-    control?.interactive?'Check sessions, show names and choose Attach. Only the client opened by Luma can be detached here.':
-    inspect && !local?'Screen sharing approved. Check session counts, then choose whether to show names before sharing ends.':
-    !local && screenFor(state.assistance,advancedMachine)?.inventoryV1===true?'Start an approved screen session with this paired computer to check tmux.':
-    !local?'This paired computer cannot report tmux sessions. Use its terminal instead.':
-    !inspect?'Session inventory requires a Mac or Linux coordinator.':
-    'Check attached and detached session counts first. You can reveal names in the next view.'
-  const guide=control?.interactive?
-      (local?'Work in the visible terminal on this computer.':'Control the visible terminal in the live screen above.')+
-      ' Detach leaves your session and other clients running.':
-    local?'Attach or detach in this computer’s terminal. Checking sessions leaves them running.':
-    inspect?'Attach or detach manually in the shared computer’s terminal. Stop sharing when you finish.':
-    screen?'Open screen controls, then request access. After someone approves, return here or use the terminal yourself.':
-    state.assistance?.session?'Finish the current screen session before choosing another computer.':
-    'Use the terminal on this computer in person. Remote control requires an online paired computer with screen requests enabled.'
+    !supported?'Choose a Mac or Linux computer to use tmux.':
+    inspect?'':!local && screenFor(state.assistance,advancedMachine)?.inventoryV1?
+      (screen?'Request screen access to see this computer’s sessions. The owner can allow tmux when approving.':
+        'Waiting for a compatible screen session on this machine.'):
+    'Session information is unavailable on this computer.'
   return listTitle('Advanced')+`<section class="advanced-tools">
     <label for="advanced-machine">Machine</label>
     <select id="advanced-machine" aria-describedby="advanced-status">${device?'':'<option value="" selected disabled>Choose a machine</option>'}
       ${desktopMachines().map(d=>`<option value="${esc(d.id)}" ${d===device?'selected':''}>${deviceName(d.id)} · ${d.id==='mac'?'Coordinator':d.platform==='macos'?'Mac':d.platform==='linux'?'Linux':'Windows'}${d.online?'':' · Offline'}</option>`).join('')}
     </select>
-    <article><div class="row"><span class="tile teal">${icon('Layers3')}</span><h3>tmux sessions</h3><span class="badge">${control?.ref?'Attached':control?.interactive?'Interactive':'Read only'}</span></div>
-      <p id="advanced-status" role="status">${status}</p>
-      <button type="button" class="btn ${inspect?'primary':''}" aria-haspopup="dialog" aria-describedby="advanced-status" data-do="pool-inventory" ${inspect?'':'disabled'}>${icon(inspect?'Monitor':'LockKeyhole')}Check sessions</button>
-    </article>
-    <article><div class="row"><span class="tile blue">${icon('MousePointer2')}</span><h3>Terminal control</h3></div>
-      <p>${guide}</p>
-      ${control?.ref && local?button('pool-detach','Detach','',control.ref):''}
-      ${screen?button('advanced-screen',icon('ArrowUpRight')+'Open screen controls','',device.id):''}
-    </article></section>`
+    <div class="row"><span class="tile teal">${icon('Layers3')}</span><h3>tmux sessions</h3>
+      ${screen && supported?button('advanced-screen','Request access','primary',device.id):''}</div>
+    <p id="advanced-status" role="status" ${status?'':'hidden'}>${status}</p>
+    <div id="advanced-sessions"></div></section>`
 }
-function openScreenControls(id){
+async function openScreenControls(id){
   if(view!=='advanced' || id!==advancedMachine || !advancedAccess().screen) return toast('Review the selected machine and screen access first.')
-  navigate('home')
-  if(view!=='home') return
-  if(input.value && (target!==id || input.dataset.reviewTarget)){
-    $('#target').focus()
-    return toast('Your draft still has its original destination. Review the machine before requesting a screen.')
+  if(handoffRequest()?.device || input.dataset.reviewTarget || (target!==id && input.value)){
+    return toast('Review your draft and the selected machine in chat before requesting access.')
   }
+  // This is an explicit access request. The picker alone never starts sharing.
   target=id
-  delete input.dataset.reviewTarget
   renderControls()
-  $('#request-peer-screen').focus()
+  return assist.command('assist-request')
 }
 function activityPage(){
   return listTitle('Activity')+`
@@ -1695,6 +1683,7 @@ function pagePatch(){
     sections.delete('usage-total')
   }
   const names=state.devices.map(d=>[d.id,d.name,d.shared,d.accountName])
+  if(view!=='chats') updateLibrary=null
   if(view==='chat'){
     sections.delete('page')
     return chatPatch(names)
@@ -1707,6 +1696,7 @@ function pagePatch(){
     case 'goals': data=[state.goals,state.jobs,names,state.unattended,state.jobs.map(canReview),[...approving]];break
     case 'notes': data=scopeOf(state);break
     case 'pool': data=[state.pool,state.devices,state.cloud?.enabled,!!state.linkedMac,online,scopeOf(state),state.account?.role];break
+    case 'chats': data=scopeOf(state);break
     case 'advanced': data=advanced();break
     case 'usage': data=scopeOf(state);break
     case 'schedules': data=[state.schedules,names,state.devices.map(d=>d.online),state.canSkipNext,
@@ -1723,6 +1713,28 @@ function pagePatch(){
     const stale=!sameNotes(notesSeen,state.notes)
     notesSeen=state.notes
     if(stale) return ()=>{void library?.reload()}
+  }
+  if(view==='chats'){
+    const turns=new Map((state.chatSessions||[]).map(row=>[row.chatId,row]))
+    const waiting=new Map(needsInput().map(h=>[h.chatId,h.label]))
+    const entries=historyList.map(c=>{
+      const row=turns.get(c.id),item=activeTurn(c)||c.items.at(-1)
+      const turn=row?.turnId===item?.turnId?row:null
+      return {id:c.id,title:c.title,input:waiting.get(c.id),mode:c.agentMode?'Agent':'Chat',time:turn?.updatedAt,
+        phase:item?.agent?.paused?'paused':turn?.state||item?.phase}
+    })
+    const dirty=changed('library-chats',entries)
+    if(!dirty && !replace) return
+    return ()=>{
+      if(replace){
+        content.innerHTML='<section id="chat-library"></section>'
+        updateLibrary=chatLibrary($('#chat-library'),{create:()=>navigate('new'),open:id=>{
+          if(view==='chats' && historyList.some(c=>c.id===id)) navigate('chat',id)
+        }})
+        media.prune()
+      }
+      updateLibrary(entries)
+    }
   }
   if(view==='activity') return activityPatch(replace)
   if(view==='usage'){
@@ -1819,7 +1831,7 @@ function render(scroll=false) {
     main.dataset.view=['home','chat'].includes(view)?view:'list'
   }
   if(changed('title',[view,current?.title])){
-    $('#page').textContent=({home:'Companion',pool:'Machine pool',advanced:'Advanced',chat:current?.title,goals:'Goals',activity:'Activity',notes:'Notes',clipboard:'Clipboard',accounts:'Accounts',schedules:'Schedules',usage:'Usage'})[view]
+    $('#page').textContent=({home:'Companion',chats:'Chats',pool:'Machine pool',advanced:'Advanced',chat:current?.title,goals:'Goals',activity:'Activity',notes:'Notes',clipboard:'Clipboard',accounts:'Accounts',schedules:'Schedules',usage:'Usage'})[view]
     $('#page').className='cut'
   }
   if(online && changed('privacy',[withAI(),state.intelligence])){
@@ -1853,6 +1865,7 @@ function render(scroll=false) {
     for(const checkbox of $$('.approve-steps input')) checkbox.checked=checked.has(checkbox.id)
     for(const d of $$('#content details[data-key]')) if(details.has(d.dataset.key)) d.open=details.get(d.dataset.key)
   }
+  if(view==='advanced') void pool.inspect($('#advanced-sessions'))
   followRun()
   syncHandoff()
   if(scroll || follow || !sameActivity){
@@ -1994,7 +2007,7 @@ function navigate(next,id,push=true) {
   if(next==='chat' && !current) next='home'
   if(next==='advanced' && view!=='advanced'){
     const session=state.assistance?.session
-    advancedMachine=session?.active && session.hosting===false && session.target===target?target:'mac'
+    advancedMachine=id==='mac'?'mac':session?.active && session.hosting===false && session.target===target?target:'mac'
   }
   view=next
   if(push) writeRoute(screenPath(next==='chat'?'home':next),false,next==='chat'?{chat:current.id}:null)
@@ -2697,7 +2710,7 @@ async function command(action,id='',checkpointId,pointer=false){
     case 'pause-turn':await interruptTurn(id,'pause');break
     case 'stop-turn':await interruptTurn(id,'stop');break
     case 'advanced-screen':return openScreenControls(id)
-    case 'advanced': case 'pool': case 'usage': case 'accounts': case 'schedules': case 'new': case 'activity': case 'goals': case 'notes': case 'clipboard': case 'chat':
+    case 'chats': case 'advanced': case 'pool': case 'usage': case 'accounts': case 'schedules': case 'new': case 'activity': case 'goals': case 'notes': case 'clipboard': case 'chat':
       if(action==='chat' && view==='activity' && !historyList.some(c=>c.id===id)){
         const row=state.chatSessions?.find(s=>s.chatId===id)
         if(scheduledRow(row)) return openScheduled(row.chatId,row.turnId,row.scheduleId)
@@ -2957,7 +2970,7 @@ const assist=assistancePanel({...ui,api,owner:true,destination:()=>target,
     open(s){
       if(s.id!==state.assistance?.session?.id || s.target!==target || s.id===manualShare?.id) return
       if(view!=='advanced' || advancedMachine!==s.target) navigate('advanced')
-      if(view==='advanced' && advancedMachine===s.target) return pool.inspect($('[data-do="assist-terminal"]'))
+      if(view==='advanced' && advancedMachine===s.target) $('#advanced-sessions')?.scrollIntoView({block:'nearest'})
     },
     async detach(s){
       if(s.id!==state.assistance?.session?.id || s.target!==target || s.id===manualShare?.id) return

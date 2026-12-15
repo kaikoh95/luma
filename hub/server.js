@@ -252,7 +252,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       if(get && path.startsWith('/releases/')) return packages(path,res)
       const page=get && parsePage(path,browser)
       const filePath=page?'/'+page.page+'.html':path
-      const assets=['routes.js','pool.js','pool.css','release.js','destinations.js','assist.js','chat-progress.js','agent-files.js','run-stream.js','metrics.js','tailscale-setup.js','builds.js','peer.html','peer.js','peer.css','favicon.png','install.html','install.css','install.js','app.css','panels.css','appearance.js','appearance.css','theme.js','theme.css','icons.js','orb.png','inter.woff2','media.js']
+      const assets=['routes.js','pool.js','pool.css','release.js','destinations.js','assist.js','chat-progress.js','agent-files.js','run-stream.js','metrics.js','tailscale-setup.js','builds.js','peer.html','peer.js','peer.css','favicon.png','install.html','install.css','install.js','app.css','panels.css','appearance.js','appearance.css','sidebar.js','theme.js','theme.css','icons.js','orb.png','inter.woff2','media.js']
       if (get && (path==='/' || /^\/[\w.-]+\.(?:html|css|js|svg|woff2|png|webp)$/.test(filePath))) {
         const name=filePath==='/'?'index.html':filePath.slice(1)
         requireThat(!browser || assets.includes(name),404,'File not found.')

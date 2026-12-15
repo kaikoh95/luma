@@ -261,16 +261,21 @@ article>button{margin:10px 5px 0 0}
 .advanced-picker label{font-size:14px;font-weight:560;color:#284f43}
 .advanced-picker select{color:var(--ink);background-color:white;border:1px solid #d1e1db;border-radius:12px;min-width:0;max-width:100%;font-size:15px;height:44px;padding:0 10px;text-overflow:ellipsis}
 #advanced-status{color:#195f50;font-size:12.5px;font-weight:520;line-height:1.5}
-#advanced .setting small{display:block;color:#52655d;line-height:1.6}
-#advanced #advanced-guide.terminal-ready{background:var(--mint);color:#195f50;padding:10px 12px;border-radius:12px;font-weight:520}
+.advanced-heading{display:flex;align-items:center;gap:9px;margin:28px 0 9px}
+.advanced-heading svg{width:21px;height:21px;color:var(--teal)}
+#advanced-access{display:flex;align-items:center;flex-wrap:wrap;gap:10px 14px;margin-bottom:16px}
+#advanced-access>div{flex:1 1 310px}
+#advanced-access p{font-size:13px;line-height:1.55}
+#advanced-guide:not(:empty){margin-top:4px}
+#advanced-guide.terminal-ready{color:var(--teal);font-weight:550}
+#advanced-access button{min-height:44px}
+#advanced-stop{color:var(--error,#9e392b);background:var(--error-bg,#feefe9)}
+#advanced-sessions{min-width:0}
 #live-assist .live-bar[tabindex]:focus-visible{outline:2px solid var(--teal);outline-offset:-2px}
-#advanced .setting button{min-height:44px;margin-top:15px}
-#advanced .setting button:disabled{opacity:1;background:#edf0ee;color:#52605b}
-#advanced .setting:last-child>svg{color:#345884;background:#edf2fa}
 @media(max-width:650px),(min-width:801px) and (max-width:930px){
   .advanced-picker{grid-template-columns:minmax(0,1fr);gap:8px;padding:15px}
   .advanced-picker select{font-size:16px}
-  #advanced .setting button{width:100%}
+  #advanced-access button{flex:1 1 auto}
 }
 .workspace-resources{display:flex;flex-wrap:wrap;align-items:center;gap:16px 34px;margin-top:32px;border-top:1px solid var(--line);padding:24px 2px 6px}
 .workspace-resources>div:first-child{flex:1 1 350px;min-width:0}
@@ -1002,10 +1007,9 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   & :is(.usage-info,.progress-panel,#ready-progress,.advanced-picker,#agent-management,#agent-form header,#agent-handoff,.auto-empty,#clips .clip-empty,#organizer .org-empty){
     background:linear-gradient(125deg,#1a302b,var(--surface) 78%);border-color:#314c46;color:var(--ink)
   }
-  & :is(.advanced-picker label,#advanced .setting small,#ready-progress>p,.usage-search svg,.tag){color:var(--copy)}
+  & :is(.advanced-picker label,#ready-progress>p,.usage-search svg,.tag){color:var(--copy)}
   & :is(#advanced-status,#run-alert-toggle[aria-checked=true],.usage-search button,.progress-panel details summary,.pool-access a){color:var(--teal)}
-  & #advanced #advanced-guide.terminal-ready{color:var(--teal)}
-  & #advanced .setting button:disabled,& .tag{background:var(--raised);color:var(--dim)}
+  & .tag{background:var(--raised);color:var(--dim)}
   & :is(#destinations select,.advanced-picker select,.usage-search,#agent-provider,.auto-field :is(input,textarea,select)){background:var(--paper);color:var(--ink);border-color:var(--edge)}
   & .usage-search:focus-within{border-color:var(--teal)}
   & #offers article,& #machines article[data-state=limited]{background:var(--amber-bg);border-color:#604929}
@@ -1015,7 +1019,6 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   & .progress-panel button>span:nth-child(2){background:var(--hover);color:var(--copy)}
   & .progress-panel h2 span,& .progress-panel button[data-status=Running]>span:nth-child(2){background:var(--mint);color:var(--teal)}
   & #ready-progress h2 span,& #ready-progress button[data-status=Checkpoint]>span:nth-child(2),
-  & #advanced .setting:last-child>svg{background:#233349;color:#afcbff}
   & .progress-panel button[data-status=Review]>span:nth-child(2),& #ready-progress button[data-status=Paused]>span:nth-child(2){background:var(--amber-bg);color:var(--warning)}
   & .progress-panel button[data-status=Blocked]>span:nth-child(2),& #ready-progress button[data-status=Interrupted]>span:nth-child(2){background:var(--error-bg);color:var(--error)}
 

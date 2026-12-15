@@ -1,4 +1,5 @@
 // Presentation only. The workspace controller owns account, pool and chat state.
+import {chatLibrary} from '/sidebar.js'
 import {usageChart} from '/usage-chart.js'
 import {renderRich} from '/chat-rich.js'
 import {sessionSearch} from '/usage-search.js'
@@ -8,11 +9,11 @@ const compact=matchMedia('(max-width: 800px)')
 // Text editors match :focus-visible even on touch. Quiet only a directly
 // chosen field until blur or keyboard navigation. Other focus stays native.
 function quietField(field){
-  if(field?.matches('textarea,select,input:not([type]),input:is([type=text],[type=email],[type=password],[type=url],[type=search],[type=tel],[type=number])'))
+  if(field?.matches('[contenteditable=plaintext-only],textarea,select,input:not([type]),input:is([type=text],[type=email],[type=password],[type=url],[type=search],[type=tel],[type=number])'))
     field.toggleAttribute('data-quiet-focus',true)
 }
 document.addEventListener('pointerdown',({target})=>{
-  const field=target.closest('label')?.control||target
+  const field=target.closest('[contenteditable=plaintext-only]')||target.closest('label')?.control||target
   quietField(field)
   // Scrolling or a cancelled press may never give this field focus.
   if(field.hasAttribute('data-quiet-focus')) requestAnimationFrame(()=>{
@@ -27,7 +28,8 @@ window.addEventListener('click',({detail,target})=>{
 const clearQuietFocus=()=>document.activeElement?.removeAttribute('data-quiet-focus')
 document.addEventListener('focusout',({target})=>target.removeAttribute('data-quiet-focus'),true)
 document.addEventListener('keydown',e=>{
-  if(e.metaKey || e.ctrlKey || e.altKey || /^(Tab|Enter|Escape|Arrow|Home|End|Page)/.test(e.key)) clearQuietFocus()
+  if(e.key==='Tab' || e.key==='Escape' ||
+      (!e.target?.closest?.('textarea,input,[contenteditable=plaintext-only]') && /^(Enter|Arrow|Home|End|Page)/.test(e.key))) clearQuietFocus()
 },true)
 
 const icons={
@@ -76,10 +78,28 @@ function el(tag,content,cls){
   return element
 }
 
-const pages={chat:'Companion',goals:'Goals',schedules:'Schedules',clips:'Clipboard',organizer:'Notes & timers',machines:'Machine pool',activity:'Activity',usage:'Usage',advanced:'Advanced',settings:'Settings'}
+const pages={chat:'Companion',chats:'Chats',goals:'Goals',schedules:'Schedules',clips:'Clipboard',organizer:'Notes & timers',machines:'Machine pool',activity:'Activity',usage:'Usage',advanced:'Advanced',settings:'Settings'}
 const panels=[...root.querySelectorAll('[data-page]')]
 let active='chat',selectedChat,usageKey='',deviceKey='',chatKey='',recentKey=''
+let library,libraryRows=[],openThread
+function displayLibrary(){
+  if(active!=='chats' || !$('chat-library')) return
+  library??=chatLibrary($('chat-library'),{open:id=>openThread?.(id),create:()=>$('new-chat').click()})
+  library(libraryRows)
+}
 function recent(threads,turns,chatId,showChat,paused,waiting=new Map(),review){
+  libraryRows=threads.map(({id,title,time})=>{
+    const turn=turns.get(id)
+    return {id,title,time:turn?.updatedAt||time,mode:turn?.agent?'Agent':turn?'Chat':'',input:waiting.get(id)?.label,
+      phase:paused.has(id)?'paused':turn?.state||(!time?'draft':'')}
+  })
+  openThread=id=>{
+    if(!libraryRows.some(row=>row.id===id)) return
+    const input=waiting.get(id)
+    if(input) return review(input)
+    showChat(id)
+  }
+  displayLibrary()
   const list=$('recent-chats')
   const items=threads.map(({id,title})=>[id,title||'Untitled chat',['running','waiting','queued'].includes(turns.get(id)?.state),paused.has(id),waiting.get(id)])
   if(waiting.size) items.sort((a,b)=>Number(!!b[4])-Number(!!a[4]))
@@ -145,6 +165,8 @@ function go(page,update=true){
   if(update && !$('desk').hidden && route()!==page)
     history.pushState(null,'',location.pathname+location.search+(page==='chat'?'':'#'+page))
   active=page
+  if(page==='chats') displayLibrary()
+  else if(library){$('chat-library').replaceChildren();library=null}
   $('page').textContent=pages[page]
   for(const panel of panels) panel.hidden=panel.dataset.page!==page
   for(const button of $('rail').querySelectorAll('[data-nav]')){
@@ -593,6 +615,9 @@ function reset(){
   $('back-desk').hidden=true
   $('greeting').textContent='Hello'
   usageKey=deviceKey=chatKey=recentKey=''
+  libraryRows=[]
+  openThread=library=null
+  $('chat-library')?.replaceChildren()
   sessionPanel=null
   conversation([],[],null,null,false)
   $('usage-sync').hidden=true

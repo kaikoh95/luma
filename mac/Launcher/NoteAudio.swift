@@ -3,13 +3,15 @@ import UniformTypeIdentifiers
 import WebKit
 
 /// All permission decisions remain with WebKit and the person at this Mac.
-/// The isolated script records trusted button clicks only. Page scripts can't
+/// The isolated script records trusted user actions only. Page scripts can't
 /// arm the check, call a native message handler or pass us any audio bytes.
 @MainActor
 final class NoteAudio: NSObject, WKDownloadDelegate, NSOpenSavePanelDelegate {
     static let page = LocalServer.origin.appendingPathComponent("notes")
     private static let prefix = page.absoluteString + "#note/"
+    enum FileKind: String { case transcript, text }
     static let transcriptTypes = ["txt", "vtt", "srt", "json"]
+    static let textTypes = ["txt", "md", "markdown", "csv"]
 
     static func isEditor(_ url: URL?) -> Bool {
         guard let raw = url?.absoluteString, raw.hasPrefix(prefix) else { return false }
@@ -20,30 +22,102 @@ final class NoteAudio: NSObject, WKDownloadDelegate, NSOpenSavePanelDelegate {
     static func isNotes(_ url: URL?) -> Bool { url == page || isEditor(url) }
 
     static func transcriptFile(_ url: URL) -> Bool {
+        regularFile(url, types: transcriptTypes, maximum: 2 * 1024 * 1024) != nil
+    }
+
+    private static func regularFile(_ url: URL, types: [String], maximum: off_t) -> stat? {
         guard url.isFileURL, (url.host ?? "").isEmpty, !url.hasDirectoryPath,
               url.user == nil, url.password == nil, url.port == nil, url.query == nil, url.fragment == nil,
-              !url.path.utf8.contains(0), transcriptTypes.contains(url.pathExtension.lowercased()) else { return false }
+              !url.path.utf8.contains(0), types.contains(url.pathExtension.lowercased()) else { return nil }
         var file = stat()
         guard lstat(url.path, &file) == 0, file.st_mode & S_IFMT == S_IFREG,
-              (1...2 * 1024 * 1024).contains(file.st_size),
-              let values = try? url.resourceValues(forKeys: [.isAliasFileKey]) else { return false }
-        return values.isAliasFile != true
+              (1...maximum).contains(file.st_size),
+              let values = try? url.resourceValues(forKeys: [.isAliasFileKey]), values.isAliasFile != true
+        else { return nil }
+        return file
+    }
+
+    static func textFile(_ url: URL) -> Bool {
+        guard let file = regularFile(url, types: textTypes, maximum: 20_000), file.st_nlink == 1,
+              (try? url.resourceValues(forKeys: [.volumeIsLocalKey]))?.volumeIsLocal == true else { return false }
+        let descriptor = open(url.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+        guard descriptor >= 0 else { return false }
+        defer { Darwin.close(descriptor) }
+        var actual = stat()
+        guard fstat(descriptor, &actual) == 0, actual.st_dev == file.st_dev, actual.st_ino == file.st_ino,
+              actual.st_size == file.st_size, actual.st_mode & S_IFMT == S_IFREG else { return false }
+        var bytes = [UInt8](repeating: 0, count: Int(actual.st_size) + 1)
+        let count = bytes.withUnsafeMutableBytes { Darwin.read(descriptor, $0.baseAddress, $0.count) }
+        guard count == actual.st_size, let text = String(bytes: bytes.prefix(count), encoding: .utf8)
+        else { return false }
+        let visible = text.drop(while: { $0 == "\u{FEFF}" || $0.isWhitespace })
+        return !visible.isEmpty && !text.unicodeScalars.contains {
+            ($0.value < 32 && ![9, 10, 13].contains($0.value)) || (127...159).contains($0.value)
+        }
     }
 
     static let gestures = """
         (() => {
-            let start, save, active, pick, opened
+            let start, save, active, armed, pick, opened
             const base = '\(page.absoluteString)', prefix = base + '#note/'
             const editor = () => location.href.startsWith(prefix) &&
                 /^(?:new|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12})$/.test(location.href.slice(prefix.length))
             const current = token => !!token?.node.deref()?.isConnected &&
                 (location.href === token.href || (token.href === prefix + 'new' && editor()))
+            const body = 'main[data-page="notes"] .note-page .note-editor .ne-body'
+            const fileOption = '[role="option"][data-command="file"]'
+            const menu = '.ne-commands[role="listbox"]'
+            const textPicker = 'input.ne-file[type=file]:enabled'
+            const pickerValid = token => {
+                const node = token?.node.deref()
+                return !document.hidden && editor() && current(token) && !node.multiple && !node.webkitdirectory &&
+                    node.parentElement === token.parent.deref() && !node.closest('[inert]') &&
+                    node.matches(token.kind === 'text' ? body + ' > ' + textPicker : '.ns-import input[type=file]:enabled')
+            }
+            // WKOpenPanelParameters has no input identifier. Only accept the
+            // same input clicked synchronously by this editor's handler.
+            function arm(input, kind) {
+                if (!input?.parentElement) return
+                const intent = {kind, node: new WeakRef(input), parent: new WeakRef(input.parentElement),
+                    href: location.href, until: performance.now() + 5000}
+                armed = intent
+                setTimeout(() => { if (armed === intent) armed = null }, 0)
+            }
+            function insert(option) {
+                if (!option?.getClientRects().length || option.closest('[hidden],[inert]') ||
+                    !option.matches(body + ' > ' + menu + ' > ' + fileOption)) return
+                arm(option.closest('.ne-body')?.querySelector(':scope > ' + textPicker), 'text')
+            }
+            document.addEventListener('keydown', event => {
+                if (!event.isTrusted) return
+                armed = pick = null
+                const field = event.target
+                if (event.key !== 'Enter' || event.keyCode === 229 || event.repeat || event.isComposing ||
+                    event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.defaultPrevented ||
+                    document.hidden || !document.hasFocus() || !editor() || field !== document.activeElement ||
+                    !field.matches?.(body + ' > :is(.ne-rich[contenteditable], textarea.ne-draft:enabled)')) return
+                const list = field.parentElement.querySelector(':scope > ' + menu)
+                const option = list?.querySelector(fileOption + '[aria-selected="true"]')
+                if (option?.id && list.id && field.getAttribute('aria-controls') === list.id &&
+                    field.getAttribute('aria-activedescendant') === option.id) insert(option)
+            }, true)
             document.addEventListener('click', event => {
+                if (event.target.matches?.('input[type=file]')) {
+                    pick = event.target === armed?.node.deref() && pickerValid(armed) ? armed : null
+                    armed = null
+                    return
+                }
                 if (!event.isTrusted || document.hidden || (location.href !== base && !editor())) return
+                armed = pick = null
+                const option = event.target.closest?.(fileOption)
+                if (option && editor() && event.button === 0 && !event.defaultPrevented && document.hasFocus()) {
+                    insert(option)
+                    return
+                }
                 const trigger = editor() && event.target.closest?.('main[data-page="notes"] .note-page .ns-import button.ns-pick:enabled')
                 if (trigger && !trigger.hidden && !trigger.closest('[inert]')) {
                     const input = trigger.closest('.ns-import')?.querySelector('input[type=file]:enabled')
-                    if (input && !input.multiple) pick = {node: new WeakRef(input), href: location.href, until: performance.now() + 5000}
+                    arm(input, 'transcript')
                     return
                 }
                 const button = event.target.closest?.('button[data-nr]:enabled')
@@ -59,20 +133,20 @@ final class NoteAudio: NSObject, WKDownloadDelegate, NSOpenSavePanelDelegate {
             }, true)
             globalThis.checkNoteAction = (action, url) => {
                 if (action === 'clear' || (location.href !== base && !editor())) {
-                    start = save = active = pick = opened = null
+                    start = save = active = armed = pick = opened = null
                     return false
                 }
                 if (action === 'pick') {
                     const intent = pick
                     pick = opened = null
-                    if (document.hidden || !editor() || !current(intent) || performance.now() > intent.until) return false
+                    if (!pickerValid(intent) || performance.now() > intent.until) return false
                     opened = intent
-                    return true
+                    return intent.kind
                 }
                 if (action === 'picked') {
                     const intent = opened
                     opened = null
-                    return !document.hidden && editor() && current(intent)
+                    return pickerValid(intent) && intent.kind
                 }
                 if (action === 'active') return current(active) || current(start)
                 if (action === 'save') {
@@ -175,10 +249,14 @@ final class NoteAudio: NSObject, WKDownloadDelegate, NSOpenSavePanelDelegate {
         return stamp == generation && result as? Bool == true
     }
 
-    func transcriptGesture(_ view: WKWebView, frame: WKFrameInfo, selected: Bool) async -> Bool {
-        guard !view.isLoading, Self.isEditor(view.url), accepts(view, frame),
-              await take(selected ? "picked" : "pick") else { return false }
-        return !view.isLoading && Self.isEditor(view.url) && accepts(view, frame)
+    func fileGesture(_ view: WKWebView, frame: WKFrameInfo, selected: Bool) async -> FileKind? {
+        guard !view.isLoading, Self.isEditor(view.url), accepts(view, frame) else { return nil }
+        let stamp = generation
+        let value = try? await view.callAsyncJavaScript("return globalThis.checkNoteAction?.(action)",
+            arguments: ["action": selected ? "picked" : "pick"], contentWorld: world)
+        guard stamp == generation, !view.isLoading, Self.isEditor(view.url), accepts(view, frame),
+              let kind = value as? String else { return nil }
+        return FileKind(rawValue: kind)
     }
 
     func permission(_ view: WKWebView, origin: WKSecurityOrigin, frame: WKFrameInfo,

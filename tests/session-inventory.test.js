@@ -278,10 +278,16 @@ function syntheticTerminal(hub){
       clients.entered.resolve(options)
       await clients.opening.promise
     }
-    return {closed,async detach(){clients.detached.push(options.id);resolve()}}
+    return {closed,async detach(){clients.detached.push(options.id);resolve()},
+      async frame(){return {...tty,internal:'synthetic ignored field'}},
+      async input(value){clients.lastInput=value}
+    }
   },()=>clients.clock)
   return clients
 }
+const tty={pane:'%1',lines:['synthetic screen'],cols:40,rows:1,x:16,y:0,clipped:false}
+const view=(ref,target='mac')=>({op:'terminalFrame',ref,target})
+const type=(ref,input,target='mac')=>({op:'terminalInput',ref,target,input})
 const attach=(ref,target='mac')=>({op:'terminalAttach',target,ref})
 const detach=(ref,target='mac')=>({op:'terminalDetach',target,ref})
 async function local(f,path,body,status=200){
@@ -317,11 +323,24 @@ test('local owner terminal references expire, are single-use and never authorize
   assert.equal(f.hub.assistance.status('mac').terminalRef,ref)
   assert.equal((await f.owner.call('state')).assistance.terminalRef,undefined)
   assert.equal((await read())[0].ref,ref)
+  assert.deepEqual(await change(view(ref)),{ok:true,frame:tty})
+  await change(view(other),409)
+  await change(type(other,{pane:'%1',text:'skip'}),409)
+  for(const input of [{pane:'%1',text:'a\n'}, {pane:'%1',key:'Enter',text:'a'}, {pane:'%1',key:'Unknown'},
+    {pane:'not a pane',text:'skip'}, {pane:'%1',text:'🐈'.repeat(129)}])
+    await change(type(ref,input),400)
+  assert.equal(clients.lastInput,undefined)
+  const input={pane:'%1',text:'Hello 你好'}
+  assert.deepEqual(await change(type(ref,input)),{ok:true})
+  assert.deepEqual(clients.lastInput,input)
   await change(attach(other),409)
   await change(detach(other),409)
   assert.deepEqual(clients.detached,[])
   assert.deepEqual(await change(detach(ref)),{ok:true})
   await change(detach(ref),409)
+  await change(view(ref),409)
+  await change(type(ref,{pane:'%1',key:'Enter'}),409)
+  assert.deepEqual(clients.lastInput,input)
   await change(attach(ref),409)
   assert.deepEqual(clients.opened.map(({platform,id,created})=>[platform,id,created]),[['linux','$1','1700100100']])
   assert.deepEqual(clients.detached,['$1'])
@@ -450,6 +469,10 @@ test('an encrypted screen link attaches on the exact Linux receiver, verifies ea
   assert.deepEqual(clients.opened,[])
   peer.call=call
   assert.deepEqual(await deliver(attach(ref,target)),{ok:true})
+  assert.deepEqual(await deliver(view(ref,target)),{ok:true,frame:tty})
+  const input={pane:'%1',key:'Tab'}
+  assert.deepEqual(await deliver(type(ref,input,target)),{ok:true})
+  assert.deepEqual(clients.lastInput,input)
   assert.equal(service.status('mac').session.terminalRef,ref)
   assert.equal((await f.owner.call('state')).assistance.session.terminalRef,ref)
   const current=clients.opened[0]

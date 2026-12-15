@@ -2,7 +2,7 @@
 
 Coordinate AI agents across your paired computers. Give each task its own chat, follow the work as it happens and schedule routines to run again. Luma uses the apps, models, assistants and tools already available on your machines. Choose a **Mac, Windows PC or Linux computer** as your coordinator.
 
-[Download v0.6.34](https://github.com/kaikoh95/luma/releases/tag/v0.6.34) · [Installation guide and AI prompt](docs/install.md) · [Luma portal](https://luma.kaikoh.io) · [Self-host the portal](docs/self-hosting.md) · [Watch the walkthrough](docs/Luma-preview.mp4) · [Build checks and known gaps](docs/verification.md)
+[Download v0.6.35](https://github.com/kaikoh95/luma/releases/tag/v0.6.35) · [Installation guide and AI prompt](docs/install.md) · [Luma portal](https://luma.kaikoh.io) · [Self-host the portal](docs/self-hosting.md) · [Watch the walkthrough](docs/Luma-preview.mp4) · [Build checks and known gaps](docs/verification.md)
 
 ## Work on several tasks at once
 
@@ -48,7 +48,7 @@ In either chat mode the owner can type `/tools` to check the coordinator version
 
 [Write notes and record meetings](docs/notes.md) in the local dashboard and your owner workspace. Edit formatted text on a dedicated page, review a speaker-labelled transcript and ask a model about a selection. With permission, save microphone audio, shared sound or screen video locally. Turn a reviewed checklist item into a goal or scheduled Agent task.
 
-In **Advanced**, choose a Mac or Linux machine to check tmux counts. Choose **Show names** for a fresh list. A paired computer needs an active approved screen session on the same account. Checking a list leaves sessions untouched. Use **Attach** on a supported desktop or an authorized live screen. **Detach** disconnects only the client Luma opened. [Check a machine](docs/agent.md#check-a-machine-directly).
+In **Advanced**, the pool owner can select a Mac or Linux machine to see its tmux sessions. Choose **Attach** to view and type in the active pane inside Luma. **Detach** leaves the session running. A linked desktop needs an approved screen session to show its list. Remote typing requires [tmux access](docs/install.md#attach-to-an-existing-tmux-session).
 
 [Review verified results](docs/agent.md#check-what-was-delivered) as Agent saves named files, runs calculations or receives machine receipts. Open the file to check the work.
 
@@ -68,15 +68,15 @@ Open **Agent settings → Models by feature** to see what this coordinator can u
 4. Install Luma on another device. On trusted Wi-Fi, open **Accounts → Pair device** on the coordinator, select your account and the reachable address, then choose **Create pairing code**. Scan or paste the one-use invitation in the receiving app within five minutes.
 5. Select your new device under the message box. Send `Note bring the tickets`. With both devices on your account, Luma can save the note immediately. Check the receipt on the sender. On a phone, open the [web workspace](https://luma.kaikoh.io/workspace). Native iOS and Android apps are coming soon. This repository currently includes desktop and web clients only.
 
-| Platform | v0.6.34 package | First launch |
+| Platform | v0.6.35 package | First launch |
 | --- | --- | --- |
-| Apple silicon Mac | [Mac installer](https://github.com/kaikoh95/luma/releases/download/v0.6.34/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.34/Luma-macOS-arm64.zip) | Open the DMG, drag Luma to Applications, eject the disk and open Luma. The [menu bar](mac/README.md) keeps the coordinator running when you close its window. |
-| Windows x64 | [Windows ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.34/Luma-Windows-x64.zip) | Extract the entire ZIP. Open `Luma.exe` and choose **Start coordinator**. To receive [native Windows actions](windows/README.md), pair the app with the chosen coordinator. |
-| Linux desktop | [x64 archive](https://github.com/kaikoh95/luma/releases/download/v0.6.34/Luma-Linux-x64.tar.gz) · [arm64 archive](https://github.com/kaikoh95/luma/releases/download/v0.6.34/Luma-Linux-arm64.tar.gz) | Extract the archive. In its folder run `./Luma.sh` as your regular user. Keep the terminal open. |
+| Apple silicon Mac | [Mac installer](https://github.com/kaikoh95/luma/releases/download/v0.6.35/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.35/Luma-macOS-arm64.zip) | Open the DMG, drag Luma to Applications, eject the disk and open Luma. The [menu bar](mac/README.md) keeps the coordinator running when you close its window. |
+| Windows x64 | [Windows ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.35/Luma-Windows-x64.zip) | Extract the entire ZIP. Open `Luma.exe` and choose **Start coordinator**. To receive [native Windows actions](windows/README.md), pair the app with the chosen coordinator. |
+| Linux desktop | [x64 archive](https://github.com/kaikoh95/luma/releases/download/v0.6.35/Luma-Linux-x64.tar.gz) · [arm64 archive](https://github.com/kaikoh95/luma/releases/download/v0.6.35/Luma-Linux-arm64.tar.gz) | Extract the archive. In its folder run `./Luma.sh` as your regular user. Keep the terminal open. |
 | iOS and Android | Coming soon | Use the [web workspace](https://luma.kaikoh.io/workspace) in a mobile browser. |
 | Browser | [Encrypted web workspace](https://luma.kaikoh.io/workspace) | Link a pool once. Sign in to the same account in any browser to use your authorized machines and continue recent web chats. |
 
-These are development packages. The Mac app has an ad hoc signature without Apple notarization, and Windows is unsigned. Use [additional checksums](https://github.com/kaikoh95/luma/releases/download/v0.6.34/Luma-Extras-SHA256SUMS) for the Mac disk image and the [icon pack](https://github.com/kaikoh95/luma/releases/download/v0.6.34/Luma-App-Icons.zip). Check the other packages in [SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.34/SHA256SUMS). If the operating system blocks a build, stop and verify it with the publisher.
+These are development packages. The Mac app has an ad hoc signature without Apple notarization, and Windows is unsigned. Use [additional checksums](https://github.com/kaikoh95/luma/releases/download/v0.6.35/Luma-Extras-SHA256SUMS) for the Mac disk image and the [icon pack](https://github.com/kaikoh95/luma/releases/download/v0.6.35/Luma-App-Icons.zip). Check the other packages in [SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.35/SHA256SUMS). If the operating system blocks a build, stop and verify it with the publisher.
 
 On a Mac, enable [launch at login and automatic recovery](docs/mac-login.md) to keep a coordinator available after you log back in. The [portal monitor](docs/portal-monitor.md) runs separately on the portal host.
 
@@ -143,7 +143,7 @@ On the desktop dashboard or [signed-in portal](https://luma.kaikoh.io/workspace)
 
 - **Preview** opens PDFs, images, video, audio, Markdown, text and data beside the conversation. Choose a local file or a file already shared on your account’s clipboard. Expand a preview, page through a PDF, read available text or search a small table. The preview is temporary and stays out of Agent prompts and chat history. To ask Agent about an eligible text file, explicitly add a copy through **Chat files**.
 - For an eligible proposal, read its exact value and destination. **Approve once** releases just that action. **Take over** withdraws the pending action and pauses the turn while you do it. **Hand back to Agent** resumes work without claiming a machine receipt. **Steer** lets you revise the task. Actions already running may finish.
-- The owner can select a Mac or Linux coordinator and ask `Check my tmux sessions`. Choose **Open sessions** for current counts and **Show names** for a live list. The card never attaches to a terminal or sends shell commands. The current clients save the count summary in the conversation.
+- The owner can select a Mac or Linux coordinator and ask `Check my tmux sessions`. The desktop dashboard and linked owner portal keep the counts in chat. Choose **Open sessions** to see a fresh list in **Advanced**. This check uses no model calls and leaves sessions untouched.
 - For a live Luma Browser tab, use **Take over tab**. Work directly on that computer or request attended control for an eligible public page. End sharing before handing back. Keep logins and verification on the computer with sharing off.
 
 ## Workflows
@@ -168,6 +168,10 @@ On the desktop dashboard or [signed-in portal](https://luma.kaikoh.io/workspace)
 **Copies from another device.** If [Apple Universal Clipboard](https://support.apple.com/en-us/102430) or [Windows sync](https://support.microsoft.com/en-us/windows/apps/using-the-clipboard) puts a new supported item on your computer’s active clipboard, Luma can pick it up with the same automatic capture settings. History shows the receiving computer as the source. Luma never imports the operating system’s history. Opening Luma’s history leaves your system clipboard alone until you choose **Copy**.
 
 ## What to try
+
+- Open **Chats** to search retained conversation titles, filter for running, paused or waiting chats and resume a conversation. The local app and each web workspace keep separate histories.
+- Use **⌘1–4** on Mac or **Ctrl+1–4** on other desktops for **Chats**, **Notes**, **Goals** and **Schedules** in sidebar order. In the web workspace, use **Alt+Shift+number** if the browser reserves a shortcut.
+- In **Notes**, type `/` to add a checklist, table or date, import text, open AI writing tools or set up a recording. Backspace at the start of a formatted line clears its marker.
 
 - **⌥ Space** toggles the Mac window when the shortcut is available. **⌘ K** starts a conversation. **⌘ ,** opens Settings.
 - **Open Safari on my Mac**, **Set volume to 30%**, **Tile window left**, **On my Mac, open Reminders**, **On my Mac, open https://example.org**. If several devices match, use the destination picker. Window positioning requires Accessibility permission. A named Apple Shortcut can run multiple actions, so inspect it before approving.

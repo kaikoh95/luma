@@ -213,6 +213,17 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             history.keyEquivalent = "v"
             history.keyEquivalentModifierMask = [.option, .shift]
         }
+        let schedules = shortcut("Schedules", symbol: "calendar.badge.clock", action: #selector(openSchedules))
+        schedules.keyEquivalent = "4"
+        #if compiler(>=6.0)
+        if #available(macOS 15, *) {
+            statusMenu.addItem(.separator())
+            shortcut("Record Meeting or Screen…", symbol: "record.circle", action: #selector(openMeeting))
+        }
+        if #available(macOS 26, *) {
+            shortcut("Transcribe Recording…", symbol: "waveform", action: #selector(transcribeNote))
+        }
+        #endif
         workItem = shortcut(activity.summary, symbol: "chart.bar", action: #selector(openWork))
         workItem.toolTip = "Open the dashboard to review work in progress"
         statusMenu.addItem(.separator())
@@ -245,7 +256,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         let file = submenu("File")
         #if compiler(>=6.0)
         if #available(macOS 15, *) {
-            meeting = MeetingRecorder(file: file, menu: statusMenu, canUse: { [weak self] in
+            meeting = MeetingRecorder(menu: statusMenu, canUse: { [weak self] in
                 guard let self else { return false }
                 return !self.sharing.active && !self.audio.active
             }, transcribe: { [weak self] url in
@@ -255,14 +266,8 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             })
             sharing.onStart = { [weak self] in self?.meeting?.stop() }
         }
-        if #available(macOS 26.0, *) {
-            file.addItem(withTitle: "Transcribe Recording…", action: #selector(transcribeNote), keyEquivalent: "").target = self
-        }
-        if #available(macOS 15, *) {
-            file.addItem(.separator())
-        }
         #endif
-        file.addItem(withTitle: "Show Luma", action: #selector(openDashboard), keyEquivalent: "1").target = self
+        file.addItem(withTitle: "Show Luma", action: #selector(openDashboard), keyEquivalent: "").target = self
         file.addItem(withTitle: "Open Web Dashboard", action: #selector(openBrowser), keyEquivalent: "").target = self
         file.addItem(.separator())
         file.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
@@ -274,8 +279,20 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             edit.addItem(withTitle: name, action: NSSelectorFromString(selector), keyEquivalent: key)
         }
         let view = submenu("View")
-        view.addItem(withTitle: "Clipboard History", action: #selector(openHistory(_:)), keyEquivalent: "").target = self
-        view.addItem(withTitle: "Schedules", action: #selector(openSchedules), keyEquivalent: "").target = self
+        let pages: [DashboardNavigation.Screen] = [.chats, .notes, .goals, .schedules, .activity, .clipboard, .pool, .accounts, .advanced, .usage]
+        for (i, page) in pages.enumerated() {
+            let title = page == .pool ? "Machine pool" : page.rawValue.capitalized
+            let item = view.addItem(withTitle: title, action: #selector(openSidebar(_:)), keyEquivalent: String((i + 1) % 10))
+            item.target = self
+            item.representedObject = page.rawValue
+            // Status-item key equivalents only work while that menu is open.
+            // Keep the application shortcut without duplicating the command in View.
+            if page == .schedules {
+                item.isHidden = true
+                item.allowsKeyEquivalentWhenHidden = true
+            }
+        }
+        view.addItem(.separator())
         view.addItem(withTitle: "Explore Agent tools…", action: #selector(openAgent), keyEquivalent: "").target = self
         view.addItem(.separator())
         view.addItem(withTitle: "Reload Dashboard", action: #selector(reload), keyEquivalent: "").target = self
@@ -335,21 +352,55 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
                                      spinner.centerYAnchor.constraint(equalTo: web.centerYAnchor)])
     }
 
-    @objc private func openHistory(_ sender: Any?) { show(.history) }
-    @objc private func openSchedules() { show(.schedules) }
+    // AppKit can restore the previous application when a status menu closes.
+    // Defer activation until tracking ends and only then present a sheet or route.
+    private enum MenuRequest { case show, history, schedules, record, transcribe, activity }
+    private func fromStatus(_ request: MenuRequest) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if let modal = NSApp.modalWindow {
+                NSApp.activate()
+                modal.makeKeyAndOrderFront(nil)
+                return
+            }
+            switch request {
+            case .show: self.show(self.pending > 0 ? .review : nil)
+            case .history: self.show(.history)
+            case .schedules: self.show(.schedules)
+            case .activity: self.showCoordinator(.screen(.activity))
+            case .record:
+                self.show()
+                guard self.window.attachedSheet == nil else { return }
+                self.meeting?.openSetup()
+            case .transcribe:
+                self.show()
+                guard self.window.attachedSheet == nil else { return }
+                if self.audio.active { NSSound.beep(); return }
+                self.transcriber.open(from: self.window)
+            }
+        }
+    }
+
+    @objc private func openHistory(_ sender: Any?) { fromStatus(.history) }
+    @objc private func openSchedules() { fromStatus(.schedules) }
+    @objc private func openMeeting() { fromStatus(.record) }
+    @objc private func openSidebar(_ sender: NSMenuItem) {
+        guard let name = sender.representedObject as? String, let page = DashboardNavigation.Screen(rawValue: name) else { return }
+        if let window, window.isKeyWindow, let web, DashboardNavigation.isDashboard(web.url), !LocalServer.linked(web.url) {
+            web.evaluateJavaScript("window.dispatchEvent(new CustomEvent('lumaSidebar',{detail:'\(sender.keyEquivalent)'}))")
+        } else if NSApp.keyWindow == nil {
+            showCoordinator(.screen(page))
+        }
+    }
     @objc private func openPermissions() { permissions.open() }
     @objc private func openDashboard() { show() }
     @objc private func cancelTranscription(_ notification: Notification) { transcriber.cancel() }
-    @objc private func transcribeNote() {
-        show()
-        guard let window, window.attachedSheet == nil, !audio.active else { NSSound.beep(); return }
-        transcriber.open(from: window)
-    }
+    @objc private func transcribeNote() { fromStatus(.transcribe) }
     @objc private func openSettings() { showCoordinator(.screen(.settings)) }
     @objc private func openGuide() { NSWorkspace.shared.open(DashboardLink.guide) }
     @objc private func openSupport() { NSWorkspace.shared.open(DashboardLink.support) }
     @objc private func openAgent() { showCoordinator(.agentSetup) }
-    @objc private func openWork() { showCoordinator(.screen(.activity)) }
+    @objc private func openWork() { fromStatus(.activity) }
 
     private func installAwakeOption(in menu: NSMenu) {
         let entry = menu.addItem(withTitle: "Keep Mac awake during Agent work", action: #selector(toggleAwake), keyEquivalent: "")
@@ -389,14 +440,15 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         if let destination { routes.request(destination) }
         // Launch Services may deliver the first request before applicationDidFinishLaunching.
         guard let window else { return }
-        if NSApp.isHidden { NSApp.unhideWithoutActivation() }
+        if NSApp.isHidden { NSApp.unhide(nil) }
         if window.isMiniaturized { window.deminiaturize(nil) }
         if !window.styleMask.contains(.fullScreen),
            let frame = Desktop.recoveryFrame(window.frame, visible: NSScreen.screens.map(\.visibleFrame)) {
             window.setFrame(frame, display: true)
         }
-        window.makeKeyAndOrderFront(nil)
         if !NSApp.isActive { NSApp.activate() }
+        window.makeKeyAndOrderFront(nil)
+        if !NSApp.isActive { window.orderFrontRegardless() }
         if let sheet = window.attachedSheet { sheet.makeKeyAndOrderFront(nil); return }
         window.makeFirstResponder(web)
         if destination == nil, hub?.ready == true {
@@ -411,7 +463,9 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         let label = audio.active ? "Luma · Notes microphone in use" : "Luma"
         item.button?.toolTip = count == 0 ? label : label + " · " + action
         item.button?.setAccessibilityLabel(item.button?.toolTip)
-        showItem.title = action + (hasKey && count == 0 ? "     ⌥Space" : "")
+        showItem.title = action
+        showItem.keyEquivalent = hasKey && count == 0 ? " " : ""
+        showItem.keyEquivalentModifierMask = [.option]
     }
 
     private func stopWatching() {
@@ -439,9 +493,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         }
     }
 
-    @objc private func openFromMenu() {
-        show(pending > 0 ? .review : nil)
-    }
+    @objc private func openFromMenu() { fromStatus(.show) }
 
     @objc private func toggle(_ notification: Notification) {
         if window.isKeyWindow { NSApp.hide(nil) } else { show() }
@@ -604,9 +656,9 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         Task { @MainActor in
             let kind: FileChoice
             if webView.url?.path == "/notes" {
-                guard await audio.transcriptGesture(webView, frame: frame, selected: false)
+                guard let noteKind = await audio.fileGesture(webView, frame: frame, selected: false)
                 else { completionHandler(nil); return }
-                kind = .transcript
+                kind = .note(noteKind)
             } else {
                 switch await previewIntent(webView, selected: false) {
                 case "preview": kind = .preview
@@ -620,7 +672,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         }
     }
 
-    private enum FileChoice { case chat, transcript, preview }
+    private enum FileChoice: Equatable { case chat, note(NoteAudio.FileKind), preview }
 
     private func previewIntent(_ view: WKWebView, selected: Bool) async -> String? {
         let value = try? await view.callAsyncJavaScript("return globalThis.takeWorkPreview?.(selected)",
@@ -637,16 +689,20 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             panel.title = "Add a file to this chat"
             panel.message = "Choose a UTF-8 text file up to 16 KiB. Review it in Luma before adding a copy."
             extensions = ["txt", "md", "json", "csv"]
-        case .transcript:
+        case .note(.transcript):
             panel.title = "Import a transcript"
             panel.message = "Choose one UTF-8 TXT, VTT, SRT or JSON file up to 2 MiB. Review the transcript locally before inserting text."
             extensions = NoteAudio.transcriptTypes
+        case .note(.text):
+            panel.title = "Insert text file"
+            panel.message = "Choose a UTF-8 text, Markdown or CSV file up to 20,000 bytes. Its text will be inserted here and saved with this note."
+            extensions = NoteAudio.textTypes
         case .preview:
             panel.title = "Preview a file"
             panel.message = "Only on this Mac. Text and code up to 512 KiB, PDFs and images up to 32 MiB, audio and video up to 512 MiB."
             extensions = WorkPreviewPicker.extensions
         }
-        panel.prompt = kind == .preview ? "Preview" : "Review"
+        panel.prompt = kind == .preview ? "Preview" : kind == .note(.text) ? "Insert" : "Review"
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = false
@@ -672,8 +728,11 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
                     completion([url])
                     return
                 }
-                guard await self.audio.transcriptGesture(webView, frame: frame, selected: true),
-                      NoteAudio.transcriptFile(url) else { completion(nil); return }
+                guard case .note(let noteKind) = kind,
+                      await self.audio.fileGesture(webView, frame: frame, selected: true) == noteKind,
+                      self.canUseLocalDocument(webView, from: frame),
+                      noteKind == .text ? NoteAudio.textFile(url) : NoteAudio.transcriptFile(url)
+                else { completion(nil); return }
                 completion([url])
             }
         }

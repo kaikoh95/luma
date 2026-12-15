@@ -52,8 +52,7 @@ export function tmuxCard(body,receipt,open){
   time.title=stamp.toLocaleString()
   const button=el('button','Open sessions')
   button.type='button'
-  button.setAttribute('aria-haspopup','dialog')
-  button.title='Check all sessions again on this coordinator'
+  button.title='View sessions in Advanced'
   button.onclick=()=>open(button)
   foot.append(time,button)
   card.append(head,list,foot)

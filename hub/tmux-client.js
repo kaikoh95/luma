@@ -1,251 +1,266 @@
-// Only the visible native terminal owns the pty and keyboard. The hub sees
-// numeric identities and a private one-shot handshake, never session contents.
+// One attached control client per grant. Suppress background output and
+// request only the current visible pane. No pty, shell, logs or scrollback.
 import {execFile,spawn} from 'node:child_process'
-import {randomBytes} from 'node:crypto'
-import {accessSync,constants,lstatSync,mkdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
+import {accessSync,constants} from 'node:fs'
 import {homedir} from 'node:os'
-import {setTimeout as wait} from 'node:timers/promises'
 import {promisify} from 'node:util'
 
-const tmuxPaths=['/opt/homebrew/bin/tmux','/usr/local/bin/tmux','/usr/bin/tmux']
-const apple='/usr/bin/osascript'
-const linux=[
-  ['/usr/bin/gnome-terminal','--window','--'],
-  ['/usr/bin/konsole','--separate','-e'],
-  ['/usr/bin/xterm','-e']
-]
+const paths=['/opt/homebrew/bin/tmux','/usr/local/bin/tmux','/usr/bin/tmux']
 const system={
-  os:process.platform,env:process.env,run:promisify(execFile),wait,now:()=>performance.now(),
-  installed(file){try{accessSync(file,constants.X_OK);return true}catch{return false}},
-  launch(file,args,options){
-    return new Promise((resolve,reject)=>{
-      const child=spawn(file,args,{...options,stdio:'ignore'})
-      child.on('error',reject)
-      child.once('spawn',()=>{child.unref();resolve()})
-    })
-  }
+  os:process.platform,run:promisify(execFile),spawn,
+  installed(file){try{accessSync(file,constants.X_OK);return true}catch{return false}}
 }
-function binaries(platform,io){
-  if(platform!=='macos' && platform!=='linux') return
-  const tmux=tmuxPaths.find(io.installed)
-  if(!tmux || !['/bin/sh','/bin/sleep','/usr/bin/tty','/usr/bin/env'].every(io.installed)) return
-  if(platform==='macos' && io.os==='darwin' && io.installed(apple) &&
-     io.installed('/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal')) return {tmux,terminal:apple}
-  if(platform!=='linux' || io.os!=='linux' || !(io.env.DISPLAY || io.env.WAYLAND_DISPLAY)) return
-  const selected=linux.find(([file])=>io.installed(file) && (file!=='/usr/bin/xterm' || io.env.DISPLAY))
-  if(selected) return {tmux,terminal:selected[0],flags:selected.slice(1)}
+function binary(platform,io){
+  if(platform==='macos' && io.os==='darwin' || platform==='linux' && io.os==='linux')
+    return paths.find(io.installed)
 }
 export function availableTerminal(platform,io=system){
-  return !!binaries(platform,io)
+  return !!binary(platform,io)
 }
 
 const failure=(message,status=503)=>Object.assign(new Error(message),{status})
 const stale=()=>failure('This tmux session changed. Refresh the session list.',409)
+const changed=()=>failure('The pane changed or input is unavailable. Refresh the terminal before typing.',409)
 const denied=()=>failure('Terminal access ended. Request access again.',403)
-const unavailable=()=>failure('Could not open a terminal. Check the desktop and Terminal permissions.')
-const uncertain=()=>failure('Could not confirm detachment. Check the new terminal window.')
-const numeric=/^[1-9]\d{0,11}$/
+const unavailable=()=>failure('Lost the tmux connection. Check the session before trying again.')
+const invalid=()=>failure('Send one supported key or one line of text up to 512 bytes.',400)
 const pid=value=>/^[1-9]\d{0,9}$/.test(value) && +value>1 && +value<=2147483647
-const sessionID=/^\$(?:0|[1-9]\d{0,9})$/
-const sessionFormat='#{session_id}\t#{session_created}\t#{pid}\t#{version}'
-const clientFormat='#{pid}\t#{client_pid}\t#{client_tty}\t#{client_created}\t#{session_id}\t#{session_created}'
-const path='/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin'
-const script=`on run argv
-  set launchLine to "exec /bin/sh " & quoted form of (item 1 of argv)
-  tell application id "com.apple.Terminal"
-    set newTab to do script launchLine
-    activate
-    return tty of newTab
-  end tell
-end run`
+const paneID=/^%(?:0|[1-9]\d{0,9})$/
+const sessionFormat='#{session_id}/#{session_created}/#{pid}/#{version}'
+const ownerFormat='#{pid}/#{client_pid}/#{session_id}/#{session_created}'
+const paneFormat=ownerFormat+'/#{pane_id}/#{pane_width}/#{pane_height}'
+const cursorFormat='#{cursor_x}/#{cursor_y}/#{cursor_flag}'
+const known=new Set(['Enter','Tab','BSpace','Escape','Up','Down','Left','Right','Home','End','Delete','C-c','C-d','C-l'])
+const nonprinting=/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/u
 
-// exec preserves the new shell's PID. No user paths, labels or commands
-// enter either script. The one-use permit is issued after a new session
-// check. -F evaluates a tmux format only. -N forbids server creation.
-// -E and ignore-size keep the existing environment and client sizes.
-function launcher(dir,tmux,id,created,server){
-  return `set -eC
-umask 077
-cd ${dir}
-[ -z "$TMUX" ] || exit 1
-terminal=$(/usr/bin/tty)
-printf '%s\\t%s\\n' "$$" "$terminal" > ready
-n=0
-while [ ! -f "allow.$$" ]; do
-  [ -f ready ] && [ "$n" -lt 250 ] || exit 1
-  n=$((n+1))
-  /bin/sleep 0.1
-done
-cd /
-exec /usr/bin/env -i PATH=${path} LANG=en_US.UTF-8 HOME="$HOME" TERM="$TERM" ${tmux} -N if-shell -F -t '${id}:' '#{==:#{pid}/#{session_id}/#{session_created},${server}/${id}/${created}}' "attach-session -E -f ignore-size -t '\\${id}'"
-`
+// The only user-controlled bytes in the protocol are two-digit hex literals
+// or a single fixed key name. No format expansion or tmux key bindings.
+function encode(event){
+  if(!event || Object.keys(event).length!==2 || !Object.hasOwn(event,'pane') ||
+    typeof event.pane!=='string' || !paneID.test(event.pane)) throw invalid()
+  if(Object.hasOwn(event,'key') && known.has(event.key)) return event.key
+  const text=event.text
+  if(!Object.hasOwn(event,'text') || typeof text!=='string' || !text || text.length>512 ||
+    Buffer.byteLength(text)>512 || !text.isWellFormed() || nonprinting.test(text)) throw invalid()
+  return '-H '+Buffer.from(text).toString('hex').match(/../g).join(' ')
 }
 
-function marker(dir,platform,expected){
-  const file=dir+'/ready'
-  const info=lstatSync(file,{throwIfNoEntry:false})
-  if(!info || !info.size) return
-  if(!info.isFile() || info.nlink!==1 || info.size>80 || info.uid!==process.getuid()) throw unavailable()
-  const row=readFileSync(file,'utf8').split('\t')
-  const tty=row[1]?.replace(/\n$/,'')
-  const valid=platform==='macos'?/^\/dev\/ttys\d{3,8}$/:/^\/dev\/pts\/(?:0|[1-9]\d{0,8})$/
-  if(row.length!==2 || !pid(row[0]) || !valid.test(tty) || (platform==='macos' && tty!==expected)) throw unavailable()
-  return {pid:row[0],tty}
-}
-
-async function windowFor(launch,dir,env,signal,io){
-  const file=dir+'/start'
-  if(launch.terminal===apple){
-    const result=await io.run(apple,['-e',script,file],{env,signal,shell:false,encoding:'utf8',timeout:20000,maxBuffer:2048})
-    return result.stdout.replace(/\n$/,'')
+// Clip around the cursor, preferring the most recent lines if hidden. The
+// cap includes escaping, quotes, delimiters and the frame header itself.
+function render({pane,width,height},start,cursor,source){
+  if(!/^\d{1,6}\/\d{1,6}\/[01]$/.test(cursor)) throw unavailable()
+  const [x,y,visible]=cursor.split('/').map(Number)
+  const cols=Math.min(512,width),last=source.length-1
+  let clipped=cols!==width || source.length!==height
+  const controls=new RegExp(nonprinting,'gu')
+  const lines=source.map(line=>{
+    const clean=line.replace(controls,' ')
+    const limit=width>cols?cols:cols*4
+    if(clean.length<=limit) return clean
+    clipped=true
+    return clean.slice(0,limit).replace(/[\uD800-\uDBFF]$/,'')
+  })
+  let top=visible?Math.max(0,Math.min(last,y-start)):last,bottom=top
+  let budget=12*1024-160
+  const cost=i=>Buffer.byteLength(JSON.stringify(lines[i]))+1
+  budget-=cost(top)
+  while(top>0 || bottom<last){
+    if(top>0 && budget>=cost(top-1)) budget-=cost(--top)
+    else if(bottom===last || budget<cost(bottom+1)) break
+    if(bottom<last && budget>=cost(bottom+1)) budget-=cost(++bottom)
   }
-  const gui={...env}
-  for(const name of ['DISPLAY','XAUTHORITY','WAYLAND_DISPLAY','XDG_RUNTIME_DIR','DBUS_SESSION_BUS_ADDRESS'])
-    if(io.env[name]) gui[name]=io.env[name]
-  await io.launch(launch.terminal,[...launch.flags,'/bin/sh',file],{shell:false,env:gui,cwd:'/'})
+  const show=visible && x<cols && y>=start+top && y<=start+bottom
+  return {pane,lines:lines.slice(top,bottom+1),cols,rows:bottom-top+1,x:show?x:-1,y:show?y-start-top:-1,
+    clipped:clipped || top>0 || bottom<last}
 }
 
 export async function openTerminal({platform,id,created,authorized,signal},io=system){
-  if(typeof id!=='string' || !sessionID.test(id) || typeof created!=='string' || !numeric.test(created)) throw stale()
-  const allowed=()=>{try{return !signal?.aborted && authorized()===true}catch{return false}}
+  if(typeof id!=='string' || !/^\$(?:0|[1-9]\d{0,9})$/.test(id) ||
+    typeof created!=='string' || !/^[1-9]\d{0,11}$/.test(created)) throw stale()
+  let revoked=false
+  function allowed(){
+    try{if(!revoked && !signal?.aborted && authorized()===true) return true}catch{}
+    revoked=true
+    return false
+  }
   if(!allowed()) throw denied()
-  const launch=binaries(platform,io)
-  if(!launch) throw unavailable()
-  const env={HOME:homedir(),PATH:path,LANG:'en_US.UTF-8'}
-  const query=async(args,stop)=>{
-    const {stdout,code,truncated}=await io.run(launch.tmux,['-N',...args],
-      {shell:false,cwd:'/',env,signal:stop,timeout:1800,maxBuffer:2048,encoding:'utf8'})
-    if(code || truncated || typeof stdout!=='string' || stdout.length>2048) throw unavailable()
-    return stdout.replace(/\n$/,'')
-  }
-  const session=async()=>{
-    const raw=await query(['display-message','-p','-t',id+':',sessionFormat],signal).catch(()=>{throw allowed()?stale():denied()})
-    if(!allowed()) throw denied()
-    const fields=raw.split('\t')
-    if(fields.length!==4 || fields[0]!==id || fields[1]!==created || !pid(fields[2])) throw stale()
-    // The L: client loop permits an atomic, server-side PID + tty check.
-    const version=/^(\d+)\.(\d+)[a-z]?$/.exec(fields[3])
-    if(!version || +version[1]<3 || (+version[1]===3 && +version[2]<4))
-      throw failure('Attach needs tmux 3.4 or later. You can still list sessions.')
-    return fields[2]
-  }
-  const server=await session()
-  let started,identity
-  async function lookup(){
-    let row
-    try{
-      row=await query(['list-clients','-F',clientFormat,'-f','#{==:#{client_pid},'+started.pid+'}'])
-    }catch(error){
-      if(!error.killed && /^no server running/.test(error.stderr||'')) return
-      throw uncertain()
-    }
-    if(!row) return
-    const [host,processId,tty,time,target,born,...rest]=row.split('\t')
-    if(rest.length || !pid(host) || !pid(processId) || !numeric.test(time) || !sessionID.test(target) || !numeric.test(born))
-      throw uncertain()
-    if(host!==server || processId!==started.pid || tty!==started.tty || (identity && identity!==time)) return
-    return {time,matched:target===id && born===created}
-  }
-  async function release(){
-    // A reused tty is never sufficient. The tmux server tests the entire
-    // client identity before targeting this one tty in the same command queue.
-    const fields='#{pid}/#{client_pid}/#{client_tty}/#{client_created}'
-    const match=[server,started.pid,started.tty,identity].join('/')
-    const condition='#{==:#{L:#{?#{==:'+fields+','+match+'},1,}},1}'
-    try{
-      if(!await lookup()) return
-      await query(['if-shell','-F',condition,'detach-client -t '+started.tty])
-      for(let n=0;n<5;n++){
-        if(!await lookup()) return
-        await io.wait(100)
-      }
-    }catch{}
-    throw uncertain()
-  }
-
-  const dir='/tmp/luma-terminal-'+randomBytes(16).toString('hex')
-  let made=false
+  const tmux=binary(platform,io)
+  if(!tmux) throw unavailable()
+  const options={cwd:'/',shell:false,env:{HOME:homedir(),LANG:'en_US.UTF-8',PATH:'/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin'}}
+  let check
   try{
-    if(!allowed()) throw denied()
-    mkdirSync(dir,{mode:0o700})
-    made=true
-    writeFileSync(dir+'/start',launcher(dir,launch.tmux,id,created,server),{flag:'wx',mode:0o600})
-    const expected=await windowFor(launch,dir,env,signal,io)
-    const deadline=io.now()+8000
-    while(allowed() && io.now()<deadline && !(started=marker(dir,platform,expected))) await io.wait(75)
-    if(!allowed()) throw denied()
-    if(!started) throw unavailable()
-    if(await session()!==server) throw stale()
-    if(!allowed()) throw denied()
-    const gate=dir+'/allow.'+started.pid
-    writeFileSync(gate,'',{flag:'wx',mode:0o600})
-    // Cancellation can race exec. Close the gate and still account for the
-    // just-started client using independent reads that survive the abort.
-    const end=io.now()+3500
-    let cancelled=false
-    while(io.now()<end){
-      if(!cancelled && !allowed()){
-        cancelled=true
-        rmSync(gate,{force:true})
-      }
-      const client=await lookup().catch(()=>null)
-      if(client){
-        identity=client.time
-        if(cancelled || !allowed() || !client.matched){
-          await release()
-          throw client.matched?denied():stale()
-        }
-        return monitor(allowed,signal,lookup,release)
-      }
-      await io.wait(90)
-    }
-    throw allowed()?unavailable():denied()
-  }catch(error){
-    if([403,409,503].includes(error?.status)) throw error
-    throw allowed()?unavailable():denied()
-  }finally{
-    if(made) rmSync(dir,{force:true,recursive:true})
-  }
-}
+    check=await io.run(tmux,['-N','display-message','-p','-t',id+':',sessionFormat],
+      {...options,signal,timeout:1800,maxBuffer:256,encoding:'utf8'})
+  }catch{if(!allowed()) throw denied();throw stale()}
+  if(!allowed()) throw denied()
+  const [sid,born,server,version,...extra]=typeof check?.stdout==='string'?check.stdout.replace(/\n$/,'').split('/'):[]
+  if(sid!==id || born!==created || !pid(server) || extra.length || check.code || check.truncated) throw stale()
+  const v=/^(\d+)\.(\d+)[a-z]?$/.exec(version)
+  if(!v || +v[1]<3 || (+v[1]===3 && +v[2]<4)) throw failure('Attach needs tmux 3.4 or later. You can still list sessions.')
 
-function monitor(allowed,signal,lookup,release){
-  const {promise:closed,resolve}=Promise.withResolvers()
-  let done=false,timer,closing
-  const finish=()=>{
-    done=true
+  // -F evaluates a format, never a shell command. Guard the attachment in
+  // the server itself. -E and ignore-size preserve existing clients.
+  const same='#{==:#{pid}/#{session_id}/#{session_created},'+server+'/'+id+'/'+created+'}'
+  const attach="attach-session -E -f ignore-size,no-output -t '"+id+"'"
+  let child
+  try{
+    child=io.spawn(tmux,['-N','-u','-C','if-shell','-F','-t',id+':',same,attach],{...options,stdio:['pipe','pipe','ignore']})
+  }catch{throw unavailable()}
+  const ready=Promise.withResolvers(),done=Promise.withResolvers()
+  const owner=[server,child.pid,id,created].join('/')
+  let joined=false,ending,pending,block,tail='',lastPane,busy=false,killTimer
+  const monitor=setInterval(()=>{if(!allowed()) abort()},1000)
+  monitor.unref()
+  const timer=setTimeout(()=>stop(unavailable()),2000)
+  function stop(error){
+    if(ending) return
+    ending=error
     clearTimeout(timer)
-    signal?.removeEventListener('abort',stop)
-    resolve()
-  }
-  function detach(){
-    if(done) return closed
-    if(!closing){
-      clearTimeout(timer)
-      closing=release().then(finish,error=>{
-        closing=null
-        schedule()
-        throw error
-      })
+    clearInterval(monitor)
+    signal?.removeEventListener('abort',abort)
+    ready.reject(error)
+    if(pending){
+      clearTimeout(pending.timer)
+      pending.reject(error)
     }
-    return closing
+    pending=block=lastPane=null
+    tail=''
+    // EOF or a blank control record detaches *only* this child. Never use
+    // detach-client with a target that could be reused by a different user.
+    if(child.exitCode==null && child.signalCode==null){
+      try{child.stdin.end('\n')}catch{}
+      killTimer=setTimeout(()=>{try{child.kill('SIGKILL')}catch{}},400)
+      killTimer.unref()
+    }
   }
-  function stop(){detach().catch(()=>{})}
-  function schedule(){
-    if(done || closing) return
-    timer=setTimeout(async()=>{
-      if(!allowed()) return stop()
-      try{
-        const current=await lookup()
-        if(done || closing) return
-        if(!current) return finish()
-        if(!current.matched || !allowed()) return stop()
-      }catch{ /* Never detach a guessed client after a failed lookup. */ }
-      schedule()
-    },1500)
-    timer.unref()
+  function abort(){stop(denied())}
+  function guard(){
+    if(!ending && !allowed()) abort()
+    if(ending) throw ending
   }
-  signal?.addEventListener('abort',stop,{once:true})
-  if(allowed()) schedule()
-  else stop()
-  return {closed,detach}
+  const lost=()=>stop(unavailable())
+  child.once('error',lost)
+  child.stdin.on('error',lost)
+  child.stdout.on('error',lost)
+  child.once('close',()=>{
+    lost()
+    clearTimeout(killTimer)
+    done.resolve()
+  })
+  signal?.addEventListener('abort',abort,{once:true})
+  if(!allowed()) abort()
+  else if(!pid(child.pid)) lost()
+
+  // Only one request is in flight. Frames have a fixed row count so even a
+  // pane line that exactly matches a control protocol delimiter stays text.
+  function line(value){
+    if(block){
+      if(block.remaining>0){
+        block.lines.push(value)
+        block.remaining--
+        return
+      }
+      if(value==='%error '+block.tag) return lost()
+      if(value!=='%end '+block.tag){
+        if(block.remaining===0 || value.length>512 || block.lines.length) return lost()
+        block.lines.push(value)
+        return
+      }
+      const {lines}=block
+      block=null
+      const request=pending
+      if(!request) return
+      request.blocks.push(lines)
+      const stalePane=request.blocks.length===2 && lines[0]==='stale'
+      if(stalePane || request.blocks.length===request.count){
+        clearTimeout(request.timer)
+        pending=null
+        if(stalePane){lastPane=null;request.reject(changed())}
+        else request.resolve(request.blocks)
+      }
+    }else if(value.startsWith('%session-changed ')){
+      if(value.split(' ',3)[1]!==id) return stop(stale())
+      joined=true
+      clearTimeout(timer)
+      ready.resolve()
+    }else if(value.startsWith('%exit')) lost()
+    else if(value.startsWith('%begin ')){
+      const tag=value.slice(7)
+      if(!/^\d+ \d+ [01]$/.test(tag)) return lost()
+      if(joined && (!pending || !tag.endsWith(' 1'))) return lost()
+      block={tag,lines:[],remaining:pending?.blocks.length===2?pending.rows:undefined}
+    }
+  }
+  child.stdout.setEncoding('utf8')
+  child.stdout.on('data',chunk=>{
+    if(ending) return
+    if(pending && (pending.bytes+=Buffer.byteLength(chunk))>1024*1024) return lost()
+    const lines=(tail+chunk).split('\n')
+    tail=lines.pop()
+    if(tail.length>262144) return lost()
+    for(const value of lines){
+      line(value)
+      if(ending) return
+    }
+  })
+  async function ask(command,count=1,rows){
+    guard()
+    const request=pending={...Promise.withResolvers(),timer:setTimeout(lost,1800),bytes:0,blocks:[],count,rows}
+    try{child.stdin.write(command+'\n')}catch{lost()}
+    const reply=await request.promise
+    guard()
+    return reply
+  }
+  async function status(){
+    const [[answer]]=await ask("display-message -p '"+paneFormat+"/#{cursor_y}/#{client_flags}'")
+    const [host,client,sid,born,pane,w,h,y,flags,...extra]=(answer||'').split('/')
+    if([host,client,sid,born].join('/')!==owner){stop(stale());throw ending}
+    if(!paneID.test(pane) || ![w,h].every(n=>/^[1-9]\d{0,4}$/.test(n)) || !/^\d{1,5}$/.test(y) ||
+       +y>=+h || extra.length || !['control-mode','ignore-size','no-output'].every(f=>flags?.split(',').includes(f))){
+      lost()
+      throw ending
+    }
+    return {pane,width:+w,height:+h,y:+y}
+  }
+  try{
+    await ready.promise
+    await status()
+    guard()
+  }catch(error){stop(error);throw error}
+
+  // if-shell -F evaluates the active pane of this very control client and
+  // queues its guarded command in the same tmux command queue. The caller
+  // cannot supply any target, option or raw command.
+  const when=(fields,expected,command)=>"if-shell -F '#{==:"+fields+","+expected+"}' { "+command+" } { display-message -p stale }"
+  async function exclusive(fn){
+    guard()
+    if(busy) throw failure('Wait for the current terminal update.',409)
+    busy=true
+    try{return await fn()}finally{busy=false}
+  }
+  return {
+    closed:done.promise,
+    detach(){stop(denied());return done.promise},
+    frame:()=>exclusive(async()=>{
+      lastPane=null
+      const meta=await status()
+      const {pane,width,height,y}=meta
+      const rows=Math.min(height,256,Math.max(1,Math.floor(131072/width)))
+      const start=Math.min(height-rows,Math.max(0,y-Math.floor(rows*0.75)))
+      const command="display-message -p '"+cursorFormat+"' ; capture-pane -p -t "+pane+' -S '+start+' -E '+(start+rows-1)
+      const [,cursor,lines]=await ask(when(paneFormat+'/#{pane_in_mode}',[owner,pane,width,height,0].join('/'),command),3,rows)
+      const frame=render(meta,start,cursor[0],lines)
+      guard()
+      lastPane=pane
+      return frame
+    }),
+    input:event=>exclusive(async()=>{
+      const keys=encode(event)
+      if(lastPane!==event.pane) throw changed()
+      const match=ownerFormat+'/#{pane_id}/#{pane_dead}/#{pane_in_mode}/#{pane_input_off}/#{pane_synchronized}'
+      const command='send-keys -t '+lastPane+' '+keys
+      const [before,after]=await ask(when(match,owner+'/'+lastPane+'/0/0/0/0',command),2)
+      if(before.length || after.length){lost();throw ending}
+    })
+  }
 }

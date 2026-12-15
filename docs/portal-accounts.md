@@ -18,6 +18,8 @@ A signed-in browser can resume a web chat, steer ongoing work and stop an exact 
 
 **A linked workspace can authorize work.** A signed-in browser can send supported direct commands to the linked Luma account’s own machines. Other accounts’ devices require an explicit grant and review. The workspace can start eligible routines, manage its schedules and request supervised Mac screen access with separate consent. Only a link to the coordinator owner’s Luma account can manage coordinator notes and timers or list tmux sessions on a Mac or Linux coordinator.
 
+In **Advanced**, a linked owner workspace can also list sessions on a linked Mac or Linux desktop during approved screen sharing. [Attaching to tmux](install.md#attach-to-an-existing-tmux-session) lets the viewer type in existing sessions, even off screen. Granting the workspace **Full control** on a Mac coordinator extends this access to every browser signed in to that workspace.
+
 Choose a machine under **Run on** and describe the task in chat. In **Activity**, you can review an eligible proposal you sent to one of your own machines and confirm its exact action from the portal. Completed requests can become schedules.
 
 Opening a chat restores its draft and selection in that tab. A new conversation with unsent text appears as **Unsent draft** in that tab. Reloading the page or signing out discards unsent drafts. Other browsers see the synchronized conversation once messages have been sent.

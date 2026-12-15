@@ -267,7 +267,15 @@ record Snapshot(string Self, Device[] Devices, Job[] Jobs, bool ClipSync, Clip[]
     ChatTurn[]? ChatSessions = null, AgentService? Agent = null, int? ClipRetentionDays = null, string? ClipCursor = null,
     long? ClipRevision = null, bool ClipSyncV1 = false) {
     [JsonIgnore] public bool ClipsLoaded { get; init; }
-    public ChatTurn? Latest(Guid chatId) => ChatSessions?.FirstOrDefault(t => t.ChatId == chatId && t.TurnId != Guid.Empty);
+    bool OwnChat(ChatTurn t) => t.ChatId != Guid.Empty && t.TurnId != Guid.Empty &&
+        (t.Self == null || t.Self == Self);
+    public ChatTurn? Latest(Guid chatId) => ChatSessions?.FirstOrDefault(t => t.ChatId == chatId && OwnChat(t));
+    // The coordinator scopes turns to the pairing. Account usage may include
+    // other devices and evicted chats, and is never authority to reopen one.
+    [JsonIgnore] public IEnumerable<ChatTurn> RetainedChats => (ChatSessions ?? []).Where(OwnChat)
+        .DistinctBy(t=>t.ChatId).OrderByDescending(t=>t.Active).ThenByDescending(t=>t.UpdatedAt);
+    public UsageEntry? ChatUsage(Guid chatId) =>
+        Metrics?.Sessions.FirstOrDefault(row=>row.Here==true && row.IsCurrent(chatId));
     public bool CanUseAgent => Account is { Id:"owner",Role:"owner" } && Agent?.Enabled == true && ChatSessions != null;
     public ResourceSample? Resources => Pool?.Machines?.FirstOrDefault(m => m.Id == Self)?.Metrics;
     public PlacementOffer[] Offers => Pool?.Offers ?? [];
@@ -318,6 +326,10 @@ record ChatTurn(Guid ChatId, Guid TurnId, string State, string Target, string De
     public bool Resumable => Agent is { Resume:true,Pending:null } && (State is "complete" or "failed" || Paused);
     public bool Working => State is "running" or "queued";
     public bool Active => Working || State == "waiting";
+    [JsonIgnore] public string ChatLabel => Paused ? "Paused" : State switch {
+        "running" => "Working", "queued" => "Queued", "waiting" => "Waiting", "review" => "Review",
+        "complete" => "Complete", "stopped" => "Stopped", "failed" => "Needs attention", _ => "Recent"
+    };
     public bool Interrupted => State is "stopped" or "failed";
     public (Guid Chat,Guid Turn) ReceiptKey() => (ChatId,TurnId);
 

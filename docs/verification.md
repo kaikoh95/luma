@@ -100,7 +100,7 @@ The 3,500-line Chromium insertion took about 12 seconds in one baseline check, a
 
 Model-led Agent tests used a saved two-step limit, a partial tool list and 56 consecutive decisions. Every decision saw the full built-in catalog. A 40-action sequence delivered all 40 verified results exactly once. A separate run failed on action 75, preserved the error in both the immediate reply and history and sent no later actions. Tests also covered cancellation, restart recovery, stale settings, denied member access, shared-device revocation, external provider consent, connector selection and schedule migration. All machine actions in these cases used fixtures.
 
-The session view passed tests on the desktop dashboard and encrypted owner workspace. The initial request reads totals only. Names require a separate request. Tests used synthetic labels and covered closing, changing pages, going offline, changing accounts, revoking access, canceling a delayed request and reordering results. Opening the machine pool alone did not trigger a read. No label went into a local chat, retained workspace history or browser storage.
+The session view passed tests on the desktop dashboard and encrypted owner workspace. Version 0.6.19 requested totals and names separately. Tests used synthetic labels and covered closing, changing pages, going offline, changing accounts, revoking access, canceling a delayed request and reordering results. Opening the machine pool alone did not trigger a read. No label went into a local chat, retained workspace history or browser storage.
 
 Browser checks covered 320-pixel layouts, keyboard navigation, filtering, partial replies, focus recovery, accessibility and clean disposal. No test attached to a terminal or read pane contents.
 

@@ -39,7 +39,7 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
          session.manual || typeof session.id!=='string' || !session.id || !(session.until>Date.now())) return
     }
     const sessionId=session?.id
-    const interactive=(local?((!assistance?.session || !!assistance?.terminalRef) && assistance?.terminalV1):session.terminalV1 && !['running','waiting'].includes(session.work?.stage))===true
+    const interactive=(local?((!assistance?.session || !!assistance?.terminalRef) && assistance?.terminalV1 && assistance.terminalInline):session.terminalV1 && session.terminalInline && !['running','waiting'].includes(session.work?.stage))===true
     const ref=interactive?(local?assistance.terminalRef:session.terminalRef):undefined
     return {target,sessionId,interactive,ref,until:session?.until,key:JSON.stringify([scope,target,sessionId,d.platform,d.name,interactive])}
   }
@@ -47,7 +47,7 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
   async function changeTerminal(op,ref,access){
     const now=inventoryAccess()
     if(changingTerminal || document.hidden || !now?.interactive || now.key!==access?.key ||
-       typeof ref!=='string' || !/^[a-f0-9]{32}$/.test(ref) ||
+       typeof ref!=='string' || !/^[0-9a-f]{32}$/.test(ref) ||
        (op==='terminalAttach'?!!now.ref:op!=='terminalDetach' || ref!==now.ref))
       throw Error('Session changed. Refresh and select the machine again.')
     changingTerminal=true
@@ -68,61 +68,63 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
     inventory=null
     clearTimeout(current.expiry)
     current.events.abort()
-    current.read?.abort()
     current.view?.dispose()
   }
   function syncInventory(){
     if(inventory && !inventory.active()) dismissInventory()
+    inventory?.view?.sync()
   }
-  async function inspect(trigger){
+  async function inspect(host){
+    syncInventory()
     const access=inventoryAccess()
-    if(!access || inventory || document.hidden || $('#dialog').open) return
+    if(!access || !host?.isConnected || inventory || document.hidden || $('#dialog').open) return
     const {target,sessionId,key}=access
     const entry=inventory={events:new AbortController()}
-    const active=entry.active=()=>inventory===entry && !document.hidden && !$('#dialog').open && inventoryAccess()?.key===key
+    const active=entry.active=()=>inventory===entry && host.isConnected && !document.hidden && !$('#dialog').open && inventoryAccess()?.key===key
     if(sessionId) entry.expiry=setTimeout(syncInventory,Math.max(1,access.until-Date.now()+1))
-    const options={signal:entry.events.signal}
-    window.addEventListener('pagehide',dismissInventory,options)
-    window.addEventListener('offline',dismissInventory,options)
-    document.addEventListener('visibilitychange',syncInventory,options)
-    const close=()=>{
-      if(inventory!==entry) return
-      const restore=active()
-      dismissInventory()
-      // A device change can replace the original button behind the dialog.
-      if(restore) (trigger?.isConnected?trigger:$('[data-do="pool-inventory"]'))?.focus({preventScroll:true})
-    }
-    const load=async({countOnly})=>{
-      if(!active()) throw Error('Reopen Advanced.')
-      entry.read?.abort()
-      const read=entry.read=new AbortController()
-      const timeout=setTimeout(()=>read.abort(),15000)
+    const {signal}=entry.events
+    window.addEventListener('pagehide',dismissInventory,{signal})
+    window.addEventListener('offline',dismissInventory,{signal})
+    document.addEventListener('visibilitychange',syncInventory,{signal})
+    const close=()=>{if(inventory===entry) dismissInventory()}
+    const call=async(path,data)=>{
+      if(!active()) throw Error('Session no longer available.')
+      const timeout=new AbortController()
+      const cancel=()=>timeout.abort()
+      signal.addEventListener('abort',cancel,{once:true})
+      const deadline=setTimeout(cancel,12000)
       try{
-        const result=await api('inventory',{target,countOnly,...(sessionId?{sessionId}:{})},read.signal)
-        if(!active()) throw Error('The session changed. Reopen Advanced.')
+        const result=await api(path,data,timeout.signal)
+        if(!active()) throw Error('Access changed.')
         return result
-      }catch(error){
-        if(active() && !read.signal.aborted && (error.status===401 || error.status===403 || (sessionId && error.status===409) || !error.status)){
-          dismissInventory()
-          toast('Unable to verify coordinator access. Reopen Advanced to try again.')
-          void refresh(true)
-        }
-        throw error
-      }finally{clearTimeout(timeout)}
+      }finally{
+        signal.removeEventListener('abort',cancel)
+        clearTimeout(deadline)
+      }
+    }
+    const load=()=>call('inventory',{target,countOnly:false,...(sessionId?{sessionId}:{})})
+    const interact=async(op,ref,input)=>{
+      const same=()=>active() && !changingTerminal && inventoryAccess()?.ref===ref
+      if(!same()) throw Error('Terminal changed.')
+      const result=await call(sessionId?'assist':'terminal',{op,target,ref,...(sessionId?{id:sessionId}:{}),...(input?{input}:{})})
+      if(!same() || result?.ok!==true) throw Error('Terminal changed.')
+      return result
     }
     try{
       const {sessionView}=await import('./session-view.js')
       const terminal=access.interactive?{
-        attached:()=>active()?inventoryAccess()?.ref:undefined,
+        remote:!!sessionId,attached:()=>active()?inventoryAccess()?.ref:undefined,
         attach:ref=>changeTerminal('terminalAttach',ref,access),
         detach:ref=>changeTerminal('terminalDetach',ref,access),
-        hint:sessionId?'Use the live screen to control the visible terminal. Stop sharing to disconnect this client.':
-          'Attach opens a visible terminal on this computer. macOS may ask you to allow Terminal access.'
-      }:undefined
-      if(active()) entry.view=sessionView({host:document.body,load,active,machine:device(target).name,close,terminal})
+        frame:async ref=>(await interact('terminalFrame',ref)).frame,
+        input:(ref,input)=>interact('terminalInput',ref,input),
+        hint:'Enter runs the current line. Detach leaves the session and other clients running.'
+      }:{hint:sessionId?'To attach, ask the owner to allow tmux in a new screen session.':
+        state().assistance?.session?'Finish screen sharing before attaching locally.':'Install tmux 3.4 or later to attach inside Luma.'}
+      if(active()) entry.view=sessionView({host,load,active,machine:device(target).name,close,terminal,inline:true})
       else close()
     }catch{
-      if(active()) toast('Unable to open tmux sessions. Refresh the dashboard and try again.')
+      if(active()) host.textContent='Could not load sessions. Refresh Luma and try again.'
       close()
     }
   }
@@ -219,8 +221,6 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
   }
   const sending=new Set()
   async function command(action,id){
-    if(action==='pool-detach') return detach(id)
-    if(action==='pool-inventory') return inspect()
     if(action==='pool-config' && owner) return settings()
     if(action==='pool-save' && owner){
       const reserve=Object.fromEntries(Object.keys(fields).map(k=>[k,Number($('#pool-'+k).value)]))

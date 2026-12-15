@@ -1,71 +1,75 @@
-// All OS and tmux calls are intercepted. Only the disposable launch directory
-// and its inert text files are real. No shell command or terminal starts here.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {existsSync,readFileSync,statSync,writeFileSync} from 'node:fs'
-import {dirname} from 'node:path'
+import {EventEmitter} from 'node:events'
+import {PassThrough,Writable} from 'node:stream'
+import {setTimeout as wait} from 'node:timers/promises'
+import {mkdtempSync,rmSync,existsSync} from 'node:fs'
+import {execFileSync,spawn} from 'node:child_process'
 import {availableTerminal,openTerminal} from '../hub/tmux-client.js'
 
 function fixture(platform='macos'){
-  const mac=platform==='macos',controller=new AbortController()
-  const tty=mac?'/dev/ttys007':'/dev/pts/8'
-  const identity='150\t926\t'+tty+'\t1711000000\t$3\t1700000000\n'
-  const f={controller,allowed:true,reads:0,clock:0,launches:[],queries:[],tty,identity,row:identity,
-    session:'$3\t1700000000\t150\t3.5a\n',marker:'926\t'+tty+'\n'}
+  const controller=new AbortController(),stdout=new PassThrough(),child=new EventEmitter()
+  const f={controller,stdout,child,allowed:true,queries:[],commands:[],detach:0,
+    session:'$3/1700000000/150/3.5a\n',joined:'$3',
+    status:'150/926/$3/1700000000/%7/80/3/1/control-mode,ignore-size,no-output',
+    cursor:'2/1/1',rows:['one','two','']}
   const options={platform,id:'$3',created:'1700000000',authorized:()=>f.allowed,signal:controller.signal}
-  const launch=(file,args,opts)=>{
-    const start=args.at(-1)
-    f.dir=dirname(start)
-    f.launches.push({file,args,opts,script:readFileSync(start,'utf8'),
-      mode:statSync(f.dir).mode&0o777,access:statSync(start).mode&0o777})
-    if(f.marker) writeFileSync(f.dir+'/ready',f.marker,{flag:'wx',mode:0o600})
-    if(f.denyWindow) throw Error('private system diagnostics')
-    f.onWindow?.()
-    return {stdout:f.tty+'\n'}
+  let serial=0
+  function block(body=[],flag=1){
+    const tag='123 '+(++serial)+' '+flag
+    return ['%begin '+tag,...body,'%end '+tag,''].join('\n')
   }
-  const io=f.io={
-    os:mac?'darwin':'linux',env:{DISPLAY:':1',PATH:'/fixture/private',PRIVATE:'never',TMUX:'never'},
-    wait:async ms=>{f.clock+=ms},now:()=>f.clock,
-    installed:file=>file==='/usr/bin/tmux' || !file.endsWith('/tmux'),
-    launch,
-    async run(file,args,opts){
-      if(file==='/usr/bin/osascript') return launch(file,args,opts)
-      f.queries.push({file,args,opts})
-      if(args[1]==='display-message'){
-        f.reads++
-        return {stdout:f.session}
-      }
-      if(args[1]==='list-clients'){
-        f.permit ||= existsSync(f.dir+'/allow.926')
-        if(f.beforeQuery) f.beforeQuery()
-        if(f.error) throw Error('private system diagnostics')
-        return {stdout:f.row}
-      }
-      if(args[1]==='if-shell'){
-        if(!f.noDetach) f.row=''
-        return {stdout:''}
-      }
-      throw Error('Unexpected adapter command')
+  function emit(command){
+    if(!command){
+      f.detach++
+      child.exitCode=0
+      child.emit('close',0)
+    }else if(f.hold) f.release=()=>{f.hold=false;emit(command)}
+    else if(f.error) stdout.write('%begin 123 6 1\nprivate diagnostic\n%error 123 6 1\n')
+    else if(command.startsWith('display-message')) stdout.write(block([f.status]))
+    else if(f.stale) stdout.write(block()+block(['stale']))
+    else if(command.includes('capture-pane')){
+      const out=Buffer.from(block()+block([f.cursor])+block(f.rows))
+      stdout.write(out.subarray(0,out.length-18))
+      stdout.write(out.subarray(out.length-18))
+    }else stdout.write(block()+block())
+    f.after?.(command)
+  }
+  const stdin=new Writable({write(buf,enc,done){
+    const command=buf.toString().slice(0,-1)
+    if(command) f.commands.push(command)
+    queueMicrotask(()=>emit(command))
+    done()
+  }})
+  Object.assign(child,{pid:926,stdin,stdout})
+  f.io={
+    os:platform==='macos'?'darwin':'linux',installed:file=>file==='/usr/bin/tmux',
+    async run(file,args,options){
+      f.queries.push({file,args,options})
+      f.onCheck?.()
+      return {stdout:f.session}
+    },
+    spawn(file,args,options){
+      f.queries.push({file,args,options})
+      if(f.spawnError) throw Error('private spawn error')
+      queueMicrotask(()=>stdout.write(block([],0)+block([],0)+'%session-changed '+f.joined+' sample\n'))
+      return child
     }
   }
-  f.open=(override={})=>openTerminal({...options,...override},io)
-  f.detaches=()=>f.queries.filter(x=>x.args[1]==='if-shell')
-  f.clean=()=>assert.ok(!f.dir || !existsSync(f.dir))
+  f.open=(override={})=>openTerminal({...options,...override},f.io)
   return f
 }
 
-test('only installed, visible native terminals on the matching OS are advertised',()=>{
+test('embedded tmux requires installed matching desktop binary, no display or external terminal',()=>{
   const mac=fixture().io,linux=fixture('linux').io
   assert.equal(availableTerminal('macos',mac),true)
   assert.equal(availableTerminal('linux',linux),true)
   assert.equal(availableTerminal('windows',linux),false)
   assert.equal(availableTerminal('macos',linux),false)
-  assert.equal(availableTerminal('linux',{...linux,env:{}}),false)
-  assert.equal(availableTerminal('linux',{...linux,installed:path=>!path.endsWith('/tmux')}),false)
-  assert.equal(availableTerminal('macos',{...mac,installed:path=>path!=='/usr/bin/osascript'}),false)
+  assert.equal(availableTerminal('linux',{...linux,installed:()=>false}),false)
 })
 
-test('closed consent and malformed session identities never reach a terminal or tmux',async()=>{
+test('malformed selectors and closed consent cannot start even a metadata read',async()=>{
   const f=fixture()
   for(const id of [3,'3','$3:','$03','$3\n','$3;other','X','$-1',['$3'],'$12345678901'])
     await assert.rejects(f.open({id}),{status:409})
@@ -76,133 +80,205 @@ test('closed consent and malformed session identities never reach a terminal or 
   f.controller.abort()
   await assert.rejects(f.open(),{status:403})
   assert.deepEqual(f.queries,[])
-  assert.deepEqual(f.launches,[])
 })
 
-for(const platform of ['macos','linux']) test(platform+' opens an exact visible client, detaches only that client once',async()=>{
-  const f=fixture(platform)
-  const active=await f.open({title:'private',path:'/other',prompt:'never'})
-  f.clean()
-  assert.ok(f.permit)
-  assert.equal(f.reads,2)
-  assert.equal(f.launches.length,1)
-  const {file,args,script,opts,mode,access}=f.launches[0]
-  assert.equal(mode,0o700)
-  assert.equal(access,0o600)
-  assert.equal(opts.shell,false)
-  assert.match(args.at(-1),/^\/tmp\/luma-terminal-[a-f0-9]{32}\/start$/)
-  assert.doesNotMatch(JSON.stringify(f.launches),/private|never|\/other/)
-  if(platform==='macos'){
-    assert.equal(file,'/usr/bin/osascript')
-    assert.equal(args[0],'-e')
-    assert.match(args[1],/tell application id "com.apple.Terminal"/)
-    assert.match(args[1],/set newTab to do script launchLine/)
-    assert.match(args[1],/return tty of newTab/)
-  }else{
-    assert.equal(file,'/usr/bin/gnome-terminal')
-    assert.deepEqual(args.slice(0,-1),['--window','--','/bin/sh'])
+for(const platform of ['macos','linux']) test(platform+' attaches to the exact existing server only and ends its own pipe once',async()=>{
+  const f=fixture(platform),active=await f.open({title:'private',path:'/other',prompt:'never'})
+  assert.equal(f.queries.length,2)
+  const [probe,attach]=f.queries
+  assert.deepEqual(probe.args.slice(0,5),['-N','display-message','-p','-t','$3:'])
+  assert.deepEqual(attach.args.slice(0,7),['-N','-u','-C','if-shell','-F','-t','$3:'])
+  assert.equal(attach.args[7],'#{==:#{pid}/#{session_id}/#{session_created},150/$3/1700000000}')
+  assert.equal(attach.args[8],"attach-session -E -f ignore-size,no-output -t '$3'")
+  for(const {file,args,options} of f.queries){
+    assert.equal(file,'/usr/bin/tmux')
+    assert.equal(options.shell,false)
+    assert.equal(options.env.TMUX,undefined)
+    assert.doesNotMatch(JSON.stringify(args),/private|never|\/other|new-session|detach-client|kill-|run-shell/)
   }
-  assert(script.includes(" -N if-shell -F -t '$3:' "))
-  assert(script.includes('#{pid}/#{session_id}/#{session_created},150/$3/1700000000'))
-  assert(script.includes("attach-session -E -f ignore-size -t '\\$3'"))
-  assert.doesNotMatch(script,/new-session|kill-| -d\b|send-keys|capture-pane|run-shell/)
   await Promise.all([active.detach(),active.detach(),active.closed])
   await active.detach()
-  assert.equal(f.detaches().length,1)
-  const command=f.detaches()[0].args
-  assert.deepEqual(command.slice(0,3),['-N','if-shell','-F'])
-  assert(command[3].includes('#{pid}/#{client_pid}/#{client_tty}/#{client_created},150/926/'+f.tty+'/1711000000'))
-  assert.equal(command[4],'detach-client -t '+f.tty)
-  for(const {file,args,opts} of f.queries){
-    assert.equal(file,'/usr/bin/tmux')
-    assert.equal(opts.shell,false)
-    assert.equal(args[0],'-N')
-    assert(['display-message','list-clients','if-shell'].includes(args[1]))
-    assert.equal(opts.env.TMUX,undefined)
-    assert.equal(opts.env.PRIVATE,undefined)
-    if(args[1]==='list-clients') assert.equal(args.at(-1),'#{==:#{client_pid},926}')
-  }
+  assert.equal(f.detach,1)
+  await assert.rejects(active.frame(),{status:403})
 })
 
-test('unsupported servers, permission denial and stale metadata clean up without releasing the gate',async()=>{
+test('old tmux, reused identities, invalid flags and unconfirmed launches are rejected',async()=>{
   for(const change of [
     f=>{f.session=f.session.replace('3.5a','3.3a')},
     f=>{f.session=f.session.replace('$3','$4')},
-    f=>{f.onWindow=()=>{f.session=f.session.replace('150','151')}},
-    f=>{f.onWindow=()=>{f.session=f.session.replace('1700000000','1700000001')}},
-    f=>{f.onWindow=()=>{f.allowed=false}},
-    f=>{f.onWindow=()=>f.controller.abort()},
-    f=>{f.denyWindow=true},f=>{f.marker=null},
-    f=>{f.tty='/dev/ttys008'},f=>{f.marker='0\t/dev/ttys007\n'},
-    f=>{f.marker='926\t/dev/ttys007;other\n'}
+    f=>{f.session=f.session.replace('150','150;extra')},
+    f=>{f.joined='$0'},
+    f=>{f.onCheck=()=>{f.allowed=false}},
+    f=>{f.onCheck=()=>f.controller.abort()},
+    f=>{f.spawnError=true},
+    ...['150','926','1700000000','no-output','ignore-size','control-mode'].map(field=>f=>{f.status=f.status.replace(field,'wrong')})
   ]){
     const f=fixture()
     change(f)
     await assert.rejects(f.open(),e=>[403,409,503].includes(e.status) && !e.message.includes('private'))
-    assert.equal(f.queries.some(x=>x.args[1]!=='display-message'),false)
-    f.clean()
+    assert.ok(!f.commands.some(line=>line.includes('send-keys')))
   }
 })
 
-test('a vanished client or reused server, PID, tty or creation second is never a detach target',async()=>{
-  for(const change of ['', '151\t', '\t927\t','/dev/ttys008','1711000001']){
-    const f=fixture(),active=await f.open()
-    const old=['150\t','\t926\t',f.tty,'1711000000'][['151\t','\t927\t','/dev/ttys008','1711000001'].indexOf(change)]
-    f.row=change?f.row.replace(old,change):''
-    await active.detach()
-    await active.closed
-    assert.equal(f.detaches().length,0)
-  }
-  const before=fixture()
-  before.row=before.row.replace('926','927')
-  await assert.rejects(before.open(),{status:503})
-  assert.equal(before.detaches().length,0)
-  before.clean()
-})
-
-test('abort during launch or while attached cleans up the exact client and resolves closed',async()=>{
-  const f=fixture()
-  f.beforeQuery=()=>f.controller.abort()
-  await assert.rejects(f.open(),{status:403})
-  assert.equal(f.detaches().length,1)
-  f.clean()
-  const next=fixture()
-  const active=await next.open()
-  next.controller.abort()
-  await active.closed
-  assert.equal(next.detaches().length,1)
-  assert.equal(next.detaches()[0].opts.signal,undefined)
-  const wrong=fixture()
-  wrong.row=wrong.row.replace('$3','$4')
-  await assert.rejects(wrong.open(),{status:409})
-  assert.equal(wrong.detaches().length,1)
-})
-
-test('a failed read or missing confirmation never claims success and can be retried',async()=>{
+test('capture reads exactly visible rows, including blank and protocol-like text',async()=>{
   const f=fixture(),active=await f.open()
-  f.error=true
-  await assert.rejects(active.detach(),{status:503})
-  assert.equal(f.detaches().length,0)
-  f.error=false
-  f.noDetach=true
-  await assert.rejects(active.detach(),{status:503})
-  f.noDetach=false
+  // Startup 1,2, status 3,4, condition 5, cursor 6 and capture 7.
+  f.rows=['%end 123 7 1','%exit','日本語\u001b\u0007\u202e👋']
+  assert.deepEqual(await active.frame(),{pane:'%7',lines:['%end 123 7 1','%exit','日本語   👋'],x:2,y:1,rows:3,cols:80,clipped:false})
+  assert.ok(f.commands.at(-1).includes('capture-pane -p -t %7 -S 0 -E 2'))
+  f.rows=['one','','']
+  for(const cursor of ['2/1/0','80/1/1','0/3/1']){
+    f.cursor=cursor
+    const frame=await active.frame()
+    assert.deepEqual([frame.x,frame.y],[-1,-1])
+    assert.deepEqual(frame.lines,['one','',''])
+  }
   await active.detach()
-  await active.closed
 })
 
-test('natural terminal close and consent loss settle without touching another client',async()=>{
-  const a=fixture(),b=fixture()
-  const [one,two]=await Promise.all([a.open(),b.open()])
-  assert.notEqual(a.dir,b.dir)
-  a.row=''
-  b.allowed=false
-  let timer
+test('large panes clip vertically around the cursor and fit the wire budget with JSON escaping',async()=>{
+  const f=fixture(),active=await f.open()
+  f.status=f.status.replace('80/3/1','512/400/230')
+  f.rows=Array(256).fill('"\\'.repeat(1025))
+  f.rows[192]='cursor'
+  f.cursor='1/230/1'
+  const frame=await active.frame()
+  assert.ok(frame.clipped && frame.rows<=256 && frame.rows>0)
+  assert.equal(frame.lines[frame.y],'cursor')
+  assert.ok(frame.lines.every(l=>l.length<=2048))
+  assert.ok(Buffer.byteLength(JSON.stringify(frame))<12288)
+  f.status=f.status.replace('512/400/230','800/3/1')
+  f.rows=['x'.repeat(511)+'🍎','','']
+  f.cursor='777/1/1'
+  const wide=await active.frame()
+  assert.deepEqual([wide.cols,wide.x,wide.y,wide.clipped],[512,-1,-1,true])
+  assert.equal(wide.lines[0],'x'.repeat(511))
+  await active.detach()
+})
+
+test('only one exact framed pane receives a named key or literal printable UTF-8 bytes',async()=>{
+  const f=fixture(),active=await f.open(),pane='%7'
+  await assert.rejects(active.input({pane,key:'Enter'}),{status:409})
+  await active.frame()
+  const n=f.commands.length
+  for(const event of [null,{}, {pane}, {pane:7,key:'Tab'},{pane:'%07',key:'Tab'}, {pane,key:'Enter',text:'x'},
+    {pane,key:'F1'},{pane,key:'Enter\n'},{pane,key:'Enter',extra:'x'}, {pane,text:4},
+    ...['','\r','\n','\t','\u001b','\u007f','\u0085','\u2028','\u202e','\ud800','界'.repeat(171)].map(text=>({pane,text}))])
+    await assert.rejects(active.input(event),{status:400})
+  await assert.rejects(active.input({pane:'%8',key:'Tab'}),{status:409})
+  assert.equal(f.commands.length,n)
+  for(const text of ['✦ 👩‍💻 ; " #{} $0 %exit \\', '🍎'.repeat(128)]){
+    assert.equal(await active.input({pane,text}),undefined)
+    const hex=f.commands.at(-1).match(/send-keys -t %7 -H ((?:[\da-f]{2} )+)}/)[1].replaceAll(' ','')
+    assert.equal(Buffer.from(hex,'hex').toString(),text)
+  }
+  for(const key of ['Enter','Tab','BSpace','Escape','Up','Down','Left','Right','Home','End','Delete','C-c','C-d','C-l']){
+    await active.input({pane,key})
+    const sent=f.commands.at(-1)
+    assert.ok(sent.includes('send-keys -t %7 '+key+' }'))
+    assert.ok(sent.includes('#{pane_synchronized},150/926/$3/1700000000/%7/0/0/0/0}'))
+  }
+  f.stale=true
+  await assert.rejects(active.input({pane,key:'Enter'}),{status:409})
+  f.stale=false
+  await assert.rejects(active.input({pane,key:'Enter'}),{status:409})
+  await active.frame()
+  await active.input({pane,key:'Enter'})
+  await active.detach()
+})
+
+test('no concurrent I/O, no late frame after revocation and no resumption on renewed authorization',async()=>{
+  const f=fixture(),active=await f.open()
+  const {pane}=await active.frame()
+  f.hold=true
+  const waiting=active.frame()
+  await assert.rejects(active.input({pane,key:'Enter'}),{status:409})
+  await assert.rejects(active.frame(),{status:409})
+  f.allowed=false
+  f.release()
+  await assert.rejects(waiting,{status:403})
+  f.allowed=true
+  await assert.rejects(active.input({pane,key:'Enter'}),{status:403})
+  await active.closed
+  assert.equal(f.detach,1)
+  assert.equal(f.commands.filter(c=>c.includes('send-keys')).length,0)
+})
+
+test('abort in flight, removal, exit, error or changed server settles once with no terminal diagnostics',async()=>{
+  for(const action of [f=>f.controller.abort(),f=>f.stdout.write('%session-changed $4 other\n'),
+    f=>f.stdout.write('%exit private\n'),f=>{f.error=true;f.release()},
+    f=>{f.status=f.status.replace('150','151');f.release()}]){
+    const f=fixture(),active=await f.open()
+    f.hold=true
+    const request=active.frame()
+    await Promise.resolve()
+    action(f)
+    await assert.rejects(request,e=>[403,409,503].includes(e.status) && !e.message.includes('private'))
+    await active.closed
+    assert.equal(f.detach,1)
+  }
+})
+
+test('even idle grants expire, and a stalled command cannot hang the viewer',{timeout:4500},async()=>{
+  const idle=fixture(),stuck=fixture()
+  const [a,b]=await Promise.all([idle.open(),stuck.open()])
+  idle.allowed=false
+  stuck.hold=true
+  await assert.rejects(b.frame(),{status:503})
+  await Promise.all([a.closed,b.closed])
+  assert.deepEqual([idle.detach,stuck.detach],[1,1])
+})
+
+// All invocations use a unique private socket, empty HOME and /dev/null as
+// config. Only /bin/cat with a separate argument ever runs in these panes.
+test('real isolated tmux keeps size and other clients, sends literals, refuses broadcast and changed panes',async t=>{
+  const platform=process.platform==='darwin'?'macos':'linux'
+  const bin=['/opt/homebrew/bin/tmux','/usr/local/bin/tmux','/usr/bin/tmux'].find(existsSync)
+  if(!bin || !['linux','darwin'].includes(process.platform)) return t.skip('tmux is not installed')
+  const dir=mkdtempSync('/tmp/luma-test-tmux-')
+  const scope=['-S',dir+'/test','-f','/dev/null']
+  const opts={env:{HOME:dir,PATH:'/usr/bin:/bin',SHELL:'/bin/sh',LANG:'en_US.UTF-8',TERM:'xterm-256color'},
+    cwd:dir,timeout:2000,encoding:'utf8',stdio:['pipe','pipe','ignore']}
+  const x=(...args)=>execFileSync(bin,[...scope,...args],opts).trimEnd()
+  const io={os:process.platform,installed:file=>file===bin,async run(file,args){return {stdout:x(...args)}},
+    spawn(file,args){return spawn(file,[...scope,...args],{...opts,timeout:10000})}}
+  let current,observer
   try{
-    await Promise.race([Promise.all([one.closed,two.closed]),new Promise((_,reject)=>{
-      timer=setTimeout(()=>reject(Error('monitor did not settle')),4500)
-    })])
-  }finally{clearTimeout(timer)}
-  assert.equal(a.detaches().length,0)
-  assert.equal(b.detaches().length,1)
+    const version=x('-V').match(/^tmux (\d+)\.(\d+)/)
+    if(!version || +version[1]<3 || +version[1]===3 && +version[2]<4) return t.skip('tmux 3.4+ required')
+    const [id,created,pane]=x('new-session','-d','-x','91','-y','17','-s','synthetic','-P','-F',
+      '#{session_id}/#{session_created}/#{pane_id}','/bin/cat','-').split('/')
+    const options={platform,id,created,authorized:()=>true}
+    observer=await openTerminal(options,io)
+    current=await openTerminal(options,io)
+    const first=await current.frame()
+    assert.deepEqual([first.pane,first.rows,first.cols,first.clipped],[pane,17,91,false])
+    const text='literal • 東京 #{} ; 🎉'
+    await current.input({pane,text})
+    await current.input({pane,key:'Enter'})
+    let echo
+    for(let i=0;i<25;i++){
+      echo=(await observer.frame()).lines[0]
+      if(echo===text) break
+      await wait(10)
+    }
+    assert.equal(echo,text)
+    x('set-option','-w','-t',id+':','synchronize-panes','on')
+    await assert.rejects(current.input({pane,text:'unexpected'}),{status:409})
+    x('set-option','-w','-t',id+':','synchronize-panes','off')
+    await current.frame()
+    x('split-window','-h','-t',id+':','/bin/cat','-')
+    await assert.rejects(current.input({pane,text:'unexpected'}),{status:409})
+    const split=await current.frame()
+    assert.notEqual(split.pane,pane)
+    assert.ok(split.lines.every(s=>s===''))
+    await current.detach()
+    assert.equal(x('list-clients','-F','#{client_pid}').split('\n').length,1)
+    assert.equal((await observer.frame()).pane,split.pane)
+    assert.equal(x('display-message','-p','-t',id+':','#{window_width}x#{window_height}'),'91x17')
+  }finally{
+    await Promise.all([current?.detach(),observer?.detach()])
+    try{x('kill-server')}catch{}
+    rmSync(dir,{force:true,recursive:true})
+  }
 })

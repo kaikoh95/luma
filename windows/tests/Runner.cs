@@ -16,10 +16,15 @@ Check(Hub.ActionFailure("open_url",deniedAccess).Contains("browser"), "Missing b
 Check(Hub.ActionFailure("note",new UserError("Review the request.")) == "Review the request.",
     "Expected an explicit user-facing error to survive.");
 var destinations = new Dictionary<string, ScreenPage> {
+    ["chats"]=ScreenPage.Chats,
     ["usage"]=ScreenPage.Usage, ["home"]=ScreenPage.Home, ["pair"]=ScreenPage.Pair, ["settings"]=ScreenPage.Settings,
     ["accounts"]=ScreenPage.Accounts, ["pool"]=ScreenPage.Accounts, ["devices"]=ScreenPage.Accounts, ["notes"]=ScreenPage.Notes,
     ["goals"]=ScreenPage.Goals, ["schedules"]=ScreenPage.Schedules, ["clipboard"]=ScreenPage.Clipboard
 };
+ScreenPage[] sidebar = [ScreenPage.Chats, ScreenPage.Notes, ScreenPage.Goals, ScreenPage.Schedules,
+    ScreenPage.Clipboard, ScreenPage.Home, ScreenPage.Usage, ScreenPage.Accounts, ScreenPage.Settings];
+Check(ScreenLinks.Sidebar.SequenceEqual(sidebar) && sidebar.Select((s,i)=>ScreenLinks.Shortcut(i+1)==s).All(x=>x) &&
+    ScreenLinks.Shortcut(0)==null && ScreenLinks.Shortcut(10)==null,"Unexpected sidebar shortcut mapping.");
 foreach (var (name, destination) in destinations) {
     string url = "luma://open/" + name;
     Check(ScreenLinks.Parse(["--open",url]) == destination, "Missing screen " + name);
@@ -580,6 +585,35 @@ using (var recovered = new Hub(ticket)) {
 var afterSteer = await hub.State();
 var previousId = hub.ChatId;
 hub.NewChat();
+{
+    var priorTurn = afterSteer.Latest(previousId)!;
+    var foreignChat = Guid.NewGuid();
+    var missing = Guid.NewGuid();
+    var old = priorTurn with { ChatId=Guid.NewGuid(), UpdatedAt=priorTurn.UpdatedAt.AddDays(-1), State="waiting" };
+    var paused = priorTurn with { ChatId=Guid.NewGuid(), UpdatedAt=priorTurn.UpdatedAt.AddMinutes(-1),
+        State="stopped", Agent=new("Fixture",0,[],Paused:true) };
+    var report = afterSteer.Metrics!;
+    var counts = report.Current(previousId)!;
+    var listed = afterSteer with {
+        ChatSessions=[priorTurn,old,paused,active,priorTurn with { Self="another",ChatId=foreignChat },
+            priorTurn with { ChatId=Guid.Empty },priorTurn with { ChatId=missing,TurnId=Guid.Empty }],
+        Metrics=report with { Sessions=[counts with { Here=false,Requests=999 }, counts,
+            counts with { Id=foreignChat.ToString(),Here=false }, counts with { Id=missing.ToString(),Here=true }] }
+    };
+    Check(listed.RetainedChats.SequenceEqual([old,priorTurn,paused]) && paused.ChatLabel=="Paused" &&
+        old.ChatLabel=="Waiting" && listed.ChatUsage(previousId)==counts && listed.ChatUsage(foreignChat)==null,
+        "Chats must deduplicate by sender and chat, keep active work first and ignore other-device usage.");
+    Check((listed with { Metrics=null }).RetainedChats.Count()==3 &&
+        !(listed with { ChatSessions=null }).RetainedChats.Any(),"Missing usage must not hide chats or invent unavailable history.");
+    var beforeOpen=hub.ChatId;
+    foreach (var rejectedId in new[] { Guid.Empty,foreignChat,missing }) {
+        try {
+            hub.ReopenChat(listed,rejectedId,_=>throw new Exception("Unavailable chat was saved."));
+            throw new Exception("Unavailable chat was opened.");
+        } catch (UserError) { }
+    }
+    Check(hub.ChatId==beforeOpen,"Rejected chat selection changed the current chat.");
+}
 try { await hub.CheckTurn(active,true); throw new Exception("Cross-chat stop accepted."); } catch(UserError) { }
 try { hub.ReopenChat(afterSteer,Guid.NewGuid(),_=>{}); throw new Exception("Unknown chat accepted."); } catch(UserError) { }
 hub.ReopenChat(afterSteer,previousId,value => savedChat=JsonSerializer.Serialize(value));

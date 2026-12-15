@@ -32,7 +32,7 @@ dialog:has(.note-editor)>div{padding:22px}
   color:var(--ne-text);background:var(--ne-surface);font-size:13px;font-weight:550;
   display:inline-flex;align-items:center;justify-content:center;line-height:1.35;cursor:pointer
 }
-.note-editor :is(.ne-checklist,.ne-append,.ne-generate){background:var(--ne-tint);border-color:transparent;color:var(--ne-accent)}
+.note-editor :is(.ne-append,.ne-generate){background:var(--ne-tint);border-color:transparent;color:var(--ne-accent)}
 .note-editor .ne-checklist{gap:7px}
 .note-editor .ne-undo{border-color:transparent;background:transparent;color:var(--ne-accent)}
 .note-editor .ne-primary{background:#087365;color:#fff;border-color:transparent;padding-inline:20px}
@@ -143,9 +143,13 @@ dialog:has(.note-editor)>div{padding:22px}
   padding:15px 16px;outline:none;cursor:text;user-select:text;-webkit-user-select:text;white-space:pre-wrap;
   overflow-wrap:anywhere;overflow-y:auto;scroll-margin-block:14px;scroll-padding-block:10px;tab-size:4
 }
-.note-editor .ne-rich[data-empty]::before{content:attr(aria-placeholder);position:absolute;inset:15px 16px auto;color:var(--ne-copy);pointer-events:none}
+.note-editor .ne-rich[data-empty]::before{content:attr(aria-placeholder);position:absolute;inset:0 0 auto;box-sizing:border-box;padding:inherit;line-height:inherit;text-align:inherit;color:var(--ne-copy);pointer-events:none}
 .note-editor .ne-rich:focus{outline:2px solid var(--ne-focus);outline-offset:1px}
-@media(pointer:fine){.note-editor .ne-rich[data-quiet-focus]:focus{outline:none}}
+/* A pointer should place just the caret. A keyboard or assistive focus
+   change restores the ring, including when the editor has not yet been used. */
+@media not (forced-colors:active){
+  .note-editor :is(.ne-rich,.ne-draft,.ne-write textarea)[data-quiet-focus]:focus{outline:none!important}
+}
 .note-editor .ne-line{margin:0;position:relative;min-height:1.6em}
 .note-editor .ne-line strong{font-weight:710;color:inherit}
 .note-editor .ne-line em{font-style:italic}
@@ -250,3 +254,51 @@ dialog:has(.note-editor)>div{padding:22px}
 }
 .note-page .note-editor .ne-back{display:grid;place-items:center;width:38px;min-width:38px;min-height:38px;padding:0;border-radius:13px}
 .note-page .ne-back svg{width:19px;height:19px;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;fill:none}
+
+.note-editor .ne-commands{
+  box-sizing:border-box;position:fixed;inset:auto;z-index:50;margin:0;padding:5px;
+  overflow:auto;overscroll-behavior:contain;max-width:calc(100vw - 16px);
+  background:var(--ne-surface);border:1px solid var(--ne-line);border-radius:16px;
+  color:var(--ne-text);box-shadow:0 10px 32px #0b221d24,0 2px 6px #0b221d14;
+  font:inherit;text-align:start;user-select:none
+}
+.note-editor .ne-commands [role=option]{
+  display:flex;align-items:center;gap:11px;min-height:42px;padding:3px 10px;
+  border-radius:10px;cursor:pointer;font-weight:510
+}
+.note-editor .ne-commands [role=option] span{
+  display:grid;place-items:center;width:27px;height:27px;flex:none;background:var(--ne-soft);
+  border:1px solid var(--ne-line);color:var(--ne-copy);border-radius:8px;font-size:16px
+}
+.note-editor .ne-commands [aria-selected=true]{background:var(--ne-tint);color:var(--ne-accent)}
+.note-editor .ne-commands [aria-selected=true] span{background:var(--ne-surface);color:inherit}
+@media(forced-colors:active){
+  .note-editor .ne-commands [aria-selected=true]{outline:2px solid Highlight;outline-offset:-2px}
+}
+
+/* Preserve the literal Markdown while the owner edits the table in place. */
+.note-editor .ne-table-wrap{
+  max-width:100%;overflow-x:auto;margin:8px 0;border-radius:11px;border:1px solid var(--ne-line);
+  scrollbar-width:thin;overscroll-behavior-inline:contain;scroll-padding-inline:6px
+}
+.note-editor .ne-table{
+  width:100%;border-spacing:0;table-layout:auto;color:inherit;
+  font-size:15px;font-variant-numeric:tabular-nums;text-align:start
+}
+.note-editor .ne-table .ne-line{
+  position:static;vertical-align:top;min-width:5.75em;max-width:23em;height:2.6em;
+  padding:7px 11px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;
+  border:0;text-align:start;background:var(--ne-surface);color:inherit
+}
+.note-editor .ne-table th.ne-line{font-weight:620;background:var(--ne-tint)}
+.note-editor .ne-table .ne-line+.ne-line{border-inline-start:1px solid var(--ne-line)}
+.note-editor .ne-table td.ne-line{border-top:1px solid var(--ne-line)}
+.note-editor .ne-table [data-align=right]{text-align:right}
+.note-editor .ne-table [data-align=center]{text-align:center}
+.note-editor .ne-rich:focus .ne-table .ne-cell-active{box-shadow:inset 0 0 0 2px var(--ne-focus)}
+@media(forced-colors:active){
+  .note-editor .ne-rich:focus .ne-table .ne-cell-active{outline:2px solid Highlight;outline-offset:-2px}
+}
+@container note (max-width:430px){
+  .note-editor .ne-table .ne-line{min-width:4.5em;padding:7px 8px}
+}

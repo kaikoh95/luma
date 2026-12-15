@@ -3,6 +3,28 @@ using System.Diagnostics;
 namespace Luma;
 
 sealed partial class MainWindow {
+    static string PageTitle(ScreenPage destination) => destination switch {
+        ScreenPage.Home => "Companion",
+        ScreenPage.Accounts or ScreenPage.Pair => AccountPage,
+        _ => destination.ToString()
+    };
+
+    // Form-local shortcuts only. Do not intercept keys in a modal review,
+    // in a device picker or during pairing. Ignore auto-repeat.
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData) {
+        if ((keyData & Keys.Modifiers)==Keys.Control && ActiveForm==this && Enabled &&
+            hub!=null && state!=null && !devices.DroppedDown &&
+            ScreenLinks.Shortcut((int)(keyData & Keys.KeyCode) - (int)Keys.D0) is {} destination) {
+            if ((msg.LParam.ToInt64() & 0x40000000)==0) {
+                Activity();
+                OpenScreen(destination);
+                if (nav.TryGetValue(page,out var selected)) selected.Focus();
+            }
+            return true;
+        }
+        return base.ProcessCmdKey(ref msg,keyData);
+    }
+
     public void OpenScreen(ScreenPage destination) {
         // Do not dismiss an open approval dialog or rebuild an in-progress pairing form.
         if (!Enabled || IsDisposed || Disposing) return;
@@ -10,16 +32,7 @@ sealed partial class MainWindow {
         Activate();
         if (destination == ScreenPage.Settings) { LinkSettings(); return; }
         if (hub == null) return;
-        page = destination switch {
-            ScreenPage.Home => "Companion",
-            ScreenPage.Goals => "Goals",
-            ScreenPage.Schedules => "Schedules",
-            ScreenPage.Clipboard => "Clipboard",
-            ScreenPage.Notes => "Notes",
-            ScreenPage.Usage => "Usage",
-            ScreenPage.Accounts or ScreenPage.Pair => AccountPage,
-            _ => page
-        };
+        page = PageTitle(destination);
         ShowPage();
     }
 

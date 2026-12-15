@@ -1,6 +1,6 @@
 # Luma for Mac
 
-Luma opens its dashboard as a [regular macOS app](https://developer.apple.com/documentation/appkit/nsapplication/activationpolicy-swift.enum/regular) in the Dock and ⌘ Tab switcher. Click the Dock icon or choose **File → Show Luma** (⌘ 1) to bring back a closed or minimized dashboard. Reopening Luma reuses the existing window and coordinator. The circular menu bar icon gives quick access to tools and shows the number of requests awaiting approval.
+Luma opens its dashboard as a [regular macOS app](https://developer.apple.com/documentation/appkit/nsapplication/activationpolicy-swift.enum/regular) in the Dock and ⌘ Tab switcher. Click the Dock icon or choose **Show Luma** from the circular menu bar icon to bring back a hidden, closed or minimized window. Reopening Luma reuses the existing window and coordinator. The circular menu bar icon gives quick access to tools and shows the number of requests awaiting approval.
 
 Closing the window keeps your Mac available to paired devices. **Luma → Quit Luma** (⌘ Q) stops the coordinator. Luma keeps its WebKit session separate from your default browser.
 
@@ -28,10 +28,14 @@ Choose **Settings → AI provider** (⌘ ,) to select the regular chat model, co
 
 | Menu item | Shortcut | What opens |
 |---|---|---|
-| Show Luma | ⌥ Space | Shows or hides the companion. Choose **Review requests** when the menu shows pending approvals. |
+| Show Luma | ⌥ Space | Brings the companion forward. The shortcut toggles its visibility. Pending requests replace this item with **Review requests**. |
 | Clipboard History | ⌥ ⇧ V | Opens the clipboard view, including when the window is hidden. Opening it leaves your sharing and capture settings unchanged. |
-| Schedules | View menu | Opens schedules and their run controls. |
+| Schedules | ⌘ 4 | Opens schedules and their run controls. |
+| Record Meeting or Screen… | Menu bar icon | Opens recording setup on macOS 15 or later. You choose the source and when to start. |
+| Transcribe Recording… | Menu bar icon | Opens the audio picker on macOS 26 or later. Review the language and permission before starting. |
 | Open web dashboard | File menu | Opens the same Mac hub in your default browser. |
+
+Use ⌘ 1 through ⌘ 9 to switch between Chats, Notes, Goals, Schedules, Activity, Clipboard, Machine pool, Accounts and Advanced. Use ⌘ 0 for Usage, ⌘ , for Settings and ⌘ K for a new chat.
 
 Luma registers the two global shortcuts independently. If another app already owns a shortcut, its menu item remains available without the shortcut hint.
 
@@ -90,6 +94,12 @@ Text and image capture use their respective switches. A remote file path cannot 
 Window controls require permission in **System Settings → Privacy & Security → Accessibility** for Luma or the responsible terminal app. If a rebuilt app loses permission, review its entry in Settings. Full-screen windows and some apps’ minimum sizes limit positioning. The window action checks the resulting frame and reports adjustments.
 
 Apple Shortcuts may request additional permissions. A Shortcut still waiting after 30 seconds is reported as timed out. Check its state before retrying. Luma discards Shortcut output. See Apple’s [Shortcuts command-line guide](https://support.apple.com/guide/shortcuts-mac/run-shortcuts-from-the-command-line-apd455c82f02/mac). Timers use [local notifications](https://developer.apple.com/documentation/usernotifications/scheduling-a-notification-locally-from-your-app). Delivery depends on system notification preferences and Focus settings.
+
+## tmux in Advanced
+
+In the Mac app’s local coordinator dashboard, choose **Advanced** and select this Mac to see its tmux sessions. Use tmux 3.4 or later on the default server under the same macOS user as Luma. **Attach** shows the active pane inside Luma. Local attachment requires no screen sharing or permission to automate Terminal. Choose **Detach** before sharing your screen.
+
+For remote access, **Allow tmux attachment** lets the pool owner see and type in an existing session, even when the pane is off screen. A linked owner web workspace with **Full control** can receive this access without another prompt on the Mac coordinator. **Stop Sharing** disconnects the remote client. See [terminal controls and limits](../docs/install.md#attach-to-an-existing-tmux-session).
 
 ## Screen sharing
 

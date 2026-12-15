@@ -50,6 +50,7 @@ Put `Luma.exe` in its permanent folder. From the connection screen or sidebar, o
 | Link | Destination |
 | --- | --- |
 | `luma://open/home` | Companion and pending requests |
+| `luma://open/chats` | Chats for the current pairing |
 | `luma://open/goals` | Goals |
 | `luma://open/usage` | Usage |
 | `luma://open/schedules` | Schedules |
@@ -116,7 +117,9 @@ Choose **Continue…** on an eligible paused or interrupted turn. Check the chat
 
 The original machine must be online and available to your account. If permissions change or a response is lost, check the latest status. Windows never sends a follow-up again automatically.
 
-You can navigate away or reopen Luma. The coordinator keeps working and the client checks for the latest result without repeating your request. Keep Luma open to receive actions on this PC. Under **Usage**, choose **Resume** or **Open chat** to return to a conversation still available for this pairing. Older coordinators support ordinary requests.
+You can navigate away or reopen Luma. The coordinator keeps working and the client checks for the latest result without repeating your request. Keep Luma open to receive actions on this PC. **Chats** lists conversations the coordinator still retains for this pairing, with active work first. Opening a chat restores its latest result or progress. Older coordinators support ordinary requests.
+
+While the main Luma window is active, use **Ctrl+1** for Chats, **Ctrl+2** for Notes, **Ctrl+3** for Goals and **Ctrl+4** for Schedules. **Ctrl+5** through **Ctrl+9** open Clipboard, Companion, Usage, Account & sharing and Settings in sidebar order.
 
 ## Usage
 
@@ -126,7 +129,7 @@ Open **Usage** in the sidebar to see this chat, its latest Chat or Agent turn, a
 
 Check the provider shown in the composer before sending. When **External AI** appears, the coordinator may send prompts, writing briefs and related context to the selected service. This can incur charges. The coordinator owner chooses the service. Local models run on the coordinator without per-token API fees.
 
-Switching targets keeps the same chat. Choose **New chat** in Usage to start a fresh count while keeping your draft and activity. The current chat ID stays with the Windows-protected pairing across app restarts. Pairing again starts a new chat. Account totals stay on the coordinator.
+Switching targets keeps the same chat. Choose **New chat** in Chats or Usage to start a fresh count while keeping your draft and activity. The current chat ID stays with the Windows-protected pairing across app restarts. Pairing again starts a new chat. Account totals stay on the coordinator.
 
 ## Goals
 

@@ -10,8 +10,8 @@ const stateFor=(patch={})=>{
   const device={accountId:'owner',accountName:'Ada',shared:false,online:true,capabilities:['note']}
   return {self:patch.self||'mac',profile:{},account:{id:'owner',name:'Ada',role:'owner',...patch.account},
     accounts:[],jobs:[],timers:[],goals:[],schedules:[],notes:[],managedDevices:[],addresses:[],clips:[],chatSessions:[],
-    assistance:{terminalV1:patch.terminal,targets:[{id:'peer',name:'Linux peer',platform:'linux',
-      canRequest:true,inventoryV1:!!patch.screen}],session:patch.screen},
+    assistance:{terminalV1:patch.terminal,terminalInline:patch.inline??patch.terminal,
+      targets:[{id:'peer',name:'Linux peer',platform:'linux',canRequest:true,inventoryV1:true}],session:patch.screen},
     pool:{id:patch.pool||'first',coordinatorId:patch.coordinator||'mac',offers:[],reserve:{},
       machines:[{id:'mac',status:patch.status||'ready',coordinator:true},{id:'peer',status:'ready'}]},
     devices:[{...device,id:'mac',platform:'macos',name:'Studio & Desk',...patch.device},
@@ -33,7 +33,7 @@ async function open(mode){
   })
   await page.addInitScript(({state,linked})=>{
     sessionStorage.setItem('luma','synthetic')
-    const f=window.fixture={state,calls:[],terminals:[],unexpected:[],hidden:false}
+    const f=window.fixture={state,calls:[],terminals:[],frames:[],requests:[],unexpected:[],hidden:false}
     Object.defineProperty(document,'hidden',{get:()=>f.hidden})
     f.visibility=hidden=>{f.hidden=hidden;document.dispatchEvent(new Event('visibilitychange'))}
     window.fetch=async(path,{method,body,signal})=>{
@@ -50,13 +50,23 @@ async function open(mode){
       if(method==='POST' && (path==='/v1/assist' || path==='/v1/terminal')){
         const data=JSON.parse(body)
         if(path==='/v1/assist' && data.op==='frame') return Response.json({image:document.createElement('canvas').toDataURL('image/jpeg')})
-        if(['terminalAttach','terminalDetach'].includes(data.op)){
+        if(path==='/v1/assist' && data.op==='request'){
+          f.requests.push(data)
+          return Response.json({ok:true})
+        }
+        if(data.op==='terminalFrame'){
+          f.frames.push({path,data})
+          const result={ok:true,frame:{pane:'%7',lines:['Synthetic output','Ready'],cols:80,rows:2,x:5,y:1,clipped:false}}
+          if(f.holdFrame) await new Promise(resolve=>{f.pendingFrame={signal,release:resolve}})
+          return Response.json(result)
+        }
+        if(['terminalAttach','terminalDetach','terminalInput'].includes(data.op)){
           f.terminals.push({path,data})
           const a=f.state.assistance,recipient=path==='/v1/assist'?a.session:a
           if(f.holdTerminal) await new Promise(resolve=>{f.finishTerminal=resolve})
           if(f.rejectTerminal) return Response.json({error:'Session changed.'},{status:409})
           if(data.op==='terminalAttach') recipient.terminalRef=data.ref
-          else delete recipient.terminalRef
+          else if(data.op==='terminalDetach') delete recipient.terminalRef
           return Response.json({ok:true})
         }
       }
@@ -68,8 +78,9 @@ async function open(mode){
       f.calls.push(data)
       if(f.denied) return Response.json({error:'Access changed'},{status:403})
       const summary={total:1,attached:1,checkedAt:'2026-09-01T08:00:00Z'}
-      if(!data.countOnly) summary.sessions=[{name:'synthetic-label',windows:2,attached:true,ref:f.ref}]
+      if(!data.countOnly) summary.sessions=[{name:f.name||'synthetic-label',windows:2,attached:true,ref:f.ref}]
       if(f.hold && !data.countOnly) return new Promise(resolve=>{
+        f.hold=false
         f.pending={signal,release:()=>resolve(Response.json(summary))}
       })
       return Response.json(summary)
@@ -125,9 +136,10 @@ async function poolContrast(page,theme){
 
 try{
   const page=await open('desktop')
-  const trigger=page.getByRole('button',{name:'Check sessions',exact:true})
-  const dialog=page.getByRole('dialog',{name:'tmux sessions'})
-  const button=name=>dialog.getByRole('button',{name,exact:true})
+  const inventory=page.locator('#advanced-sessions .session-view')
+  const button=name=>inventory.getByRole('button',{name,exact:true})
+  const row=inventory.getByText('synthetic-label',{exact:true})
+  const terminal=inventory.locator('.sv-terminal pre')
   const calls=()=>page.evaluate(()=>fixture.calls)
   const set=patch=>page.evaluate(async({state,disconnect})=>{
     Object.assign(fixture,{state,disconnect})
@@ -135,11 +147,11 @@ try{
     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
   },{state:stateFor(patch),disconnect:patch?.disconnect})
   const closed=async()=>{
-    await page.locator('dialog.session-view').waitFor({state:'detached'})
+    await page.locator('.session-view').waitFor({state:'detached'})
     assert(!await page.evaluate(()=>[document.body.textContent,JSON.stringify([localStorage,sessionStorage])]
       .some(value=>value.includes('synthetic-label'))))
   }
-  const counts={target:'mac',countOnly:true},names={target:'mac',countOnly:false}
+  const names={target:'mac',countOnly:false}
   await page.setViewportSize({width:1160,height:1640})
   await page.evaluate(()=>{
     const state=fixture.state
@@ -167,193 +179,195 @@ try{
   assert.match(await page.locator('dialog[open]').innerText(),/local membership/i)
   await page.keyboard.press('Escape')
   const nav=page.locator('nav [data-do=advanced]')
-  await nav.press('Enter')
-  assert.equal(new URL(page.url()).pathname,'/advanced')
-  assert.equal(await trigger.count(),1)
-  assert.equal(await trigger.getAttribute('aria-haspopup'),'dialog')
   const machine=page.locator('#advanced-machine')
-  assert.equal(await machine.inputValue(),'mac')
-  await machine.selectOption('peer')
-  assert(await trigger.isDisabled())
-  assert.match(await page.innerText('#advanced-status'),/paired computer/)
-  await page.getByRole('button',{name:'Open screen controls'}).press('Enter')
-  assert(await page.locator('#request-peer-screen').evaluate(n=>n===document.activeElement))
-  assert.deepEqual(await page.evaluate(()=>fixture.unexpected),[])
-  await page.fill('#input','Keep my draft')
-  await nav.click()
-  assert.equal(await machine.inputValue(),'mac')
-  await machine.selectOption('peer')
-  await page.getByRole('button',{name:'Open screen controls'}).press('Enter')
-  assert.equal(await page.inputValue('#input'),'Keep my draft')
-  await nav.click()
-  for(const patch of [
-    {account:{id:'other'}},{account:{role:'member'}},{self:'peer'},{coordinator:'peer'},{status:'offline'},
-    {device:{platform:'windows'}},{device:{online:false}},{device:{shared:true}},{device:{accountId:'other'}}
-  ]){
-    await set(patch)
-    assert(await trigger.isDisabled(),JSON.stringify(patch))
-    assert((await page.innerText('#advanced-status')).length>0)
-  }
-  await set()
-  assert.deepEqual(await calls(),[])
-  // Navigation while the lazy module loads must cancel the initial read.
+  const go=to=>page.evaluate(to=>window.lumaNavigate(to),to)
+  // Navigating away while the lazy module loads must cancel the initial read.
   const release=Promise.withResolvers()
   await page.route('**/session-view.js',async route=>{await release.promise;await route.fallback()},{times:1})
-  await Promise.all([page.waitForRequest('**/session-view.js'),trigger.click()])
-  await page.evaluate(()=>{window.lumaNavigate('activity');window.lumaNavigate('advanced')})
+  await Promise.all([page.waitForRequest('**/session-view.js'),nav.press('Enter')])
+  await go('activity')
   const loaded=page.waitForEvent('requestfinished',request=>request.url().endsWith('/session-view.js'))
   release.resolve()
   await loaded
   await set()
   await closed()
   assert.deepEqual(await calls(),[])
-  await trigger.press('Enter')
-  await button('Show names').waitFor()
-  assert.deepEqual(await calls(),[counts])
-  await button('Show names').click()
-  await dialog.getByText('synthetic-label').waitFor()
-  assert.match(await dialog.textContent(),/Studio & Desk/)
-  await set({status:'limited'}) // Normal resource polls may replace the originating button.
-  assert.deepEqual(await calls(),[counts,names])
-  await page.keyboard.press('Escape')
+  await nav.press('Enter')
+  await row.waitFor()
+  assert.equal(new URL(page.url()).pathname,'/advanced')
+  assert.equal(await machine.inputValue(),'mac')
+  assert.equal(await page.getByRole('heading',{name:'tmux sessions'}).count(),1)
+  assert.equal(await inventory.count(),1)
+  assert.equal(await page.locator('dialog[open], [data-do=pool-inventory]').count(),0)
+  assert.equal(await page.getByRole('button',{name:'Check sessions'}).count(),0)
+  assert.match(await inventory.innerText(),/2 windows/)
+  assert(await inventory.locator('.sv-attached').isVisible())
+  await set({status:'limited'}) // Routine state reads should keep the mounted listing.
+  assert.deepEqual(await calls(),[names])
+  await machine.selectOption('peer')
   await closed()
-  assert(await trigger.evaluate(node=>document.activeElement===node))
-
-  // Neither an old owner scope nor a delayed response may repopulate a later view.
-  await trigger.click()
+  assert.match(await page.innerText('#advanced-status'),/Request screen access/)
+  assert.deepEqual(await page.evaluate(()=>fixture.requests),[])
+  await page.getByRole('button',{name:'Request access'}).press('Enter')
+  assert.deepEqual(await page.evaluate(()=>fixture.requests),[{op:'request',target:'peer'}])
+  assert.deepEqual(await calls(),[names])
+  assert.deepEqual(await page.evaluate(()=>fixture.unexpected),[])
+  await go('home')
+  await page.fill('#input','Keep my draft')
+  await nav.click()
+  await row.waitFor()
+  assert.equal(await machine.inputValue(),'mac')
+  await machine.selectOption('peer')
+  await closed()
+  await go('home')
+  assert.equal(await page.inputValue('#input'),'Keep my draft')
+  await nav.click()
+  await row.waitFor()
+  const count=(await calls()).length
+  for(const patch of [
+    {account:{id:'other'}},{account:{role:'member'}},{self:'peer'},{coordinator:'peer'},{status:'offline'},
+    {device:{platform:'windows'}},{device:{online:false}},{device:{shared:true}},{device:{accountId:'other'}}
+  ]){
+    await set(patch)
+    await closed()
+    assert((await page.innerText('#advanced-status')).length>0,JSON.stringify(patch))
+    assert.equal((await calls()).length,count)
+  }
+  // A delayed read from an old scope cannot repopulate the new pool.
   await page.evaluate(()=>fixture.hold=true)
-  await button('Show names').click()
+  await set()
+  await page.waitForFunction(()=>fixture.pending)
+  await page.evaluate(()=>fixture.name='replacement-label')
   await set({pool:'replacement'})
-  await closed()
+  await inventory.getByText('replacement-label').waitFor()
   assert(await page.evaluate(()=>fixture.pending.signal.aborted))
-  await trigger.click()
-  await button('Show names').waitFor()
-  await page.evaluate(()=>{fixture.hold=false;fixture.pending.release()})
+  await page.evaluate(()=>{fixture.pending.release();delete fixture.name})
   await set({pool:'replacement'})
-  assert.equal(await dialog.getByText('synthetic-label').count(),0)
+  assert.equal(await row.count(),0)
   await set({account:{role:'member'}})
   await closed()
-  await set({device:{platform:'linux'}})
   await page.setViewportSize({width:320,height:720})
-  assert(await trigger.evaluate(el=>el.closest('article').scrollWidth<=el.closest('article').clientWidth+1))
-  await trigger.click()
-  await button('Show names').click()
-  await dialog.getByText('synthetic-label').waitFor()
-  assert.deepEqual((await calls()).slice(-2),[counts,names])
+  await set({device:{platform:'linux'}})
+  await row.waitFor()
+  assert(await inventory.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+  assert.deepEqual((await calls()).at(-1),names)
   await page.evaluate(()=>fixture.visibility(true))
   await closed()
   await page.evaluate(()=>fixture.visibility(false))
-  await trigger.click()
-  await button('Show names').waitFor()
+  await set({device:{platform:'linux'}})
+  await row.waitFor()
   await set({disconnect:true})
   await closed()
-  assert(await trigger.isDisabled())
   await set()
-  await trigger.click()
-  await button('Show names').click()
-  await dialog.getByText('synthetic-label').waitFor()
+  await row.waitFor()
   await page.evaluate(()=>fixture.denied=true)
   await button('Refresh').click()
-  await closed()
+  await inventory.getByText(/Couldn’t verify/).waitFor()
+  assert.equal(await row.count(),0)
   await page.evaluate(()=>fixture.denied=false)
-  await trigger.click()
-  await button('Show names').waitFor()
-  await page.evaluate(()=>window.lumaNavigate('activity'))
+  await button('Refresh').click()
+  await row.waitFor()
+  await go('activity')
   await closed()
+  await go('home')
+  assert.equal(await page.inputValue('#input'),'','Changing pool discards an old draft')
+  await go('advanced')
+  await row.waitFor()
+  await machine.selectOption('peer')
+  await closed()
+  await page.getByRole('button',{name:'Request access'}).press('Enter')
+  assert.equal(await page.evaluate(()=>fixture.requests.length),2)
   const screen={id:'first',active:true,hosting:false,inventoryV1:true,target:'peer',sender:'mac',until:Date.now()+60000}
   const start=(await calls()).length
   await set({screen})
-  await page.evaluate(()=>window.lumaNavigate('advanced'))
   assert.equal(await machine.inputValue(),'peer')
+  await row.waitFor()
+  assert.deepEqual((await calls()).slice(start),[{target:'peer',sessionId:'first',countOnly:false}])
   for(const patch of [{manual:true},{inventoryV1:false},{active:false},{sender:'third'},{until:0}]){
     await set({screen:{...screen,...patch}})
-    assert(await trigger.isDisabled())
+    await closed()
   }
+  assert.equal((await calls()).length,start+1)
   await set({screen})
-  assert.equal((await calls()).length,start)
-  await trigger.press('Enter')
-  await button('Show names').click()
-  await dialog.getByText('synthetic-label').waitFor()
-  assert.match(await dialog.textContent(),/Linux peer/)
-  assert.deepEqual((await calls()).slice(start),[true,false].map(countOnly=>({target:'peer',sessionId:'first',countOnly})))
+  await row.waitFor()
   await set({screen:{...screen,id:'next'}})
-  await closed()
-  await trigger.click()
-  await button('Show names').waitFor()
+  await row.waitFor()
+  assert.deepEqual((await calls()).at(-1),{target:'peer',sessionId:'next',countOnly:false})
   await set()
   await closed()
-  assert(await trigger.isDisabled())
-  // Local access and an attended screen each get their own opaque reference.
-  // An already attached session is not evidence that Luma owns its client.
+
+  // A row's Attached badge is never sufficient for input access. Both the
+  // current inventory and explicit inline support on that target are required.
   const terminalCalls=()=>page.evaluate(()=>fixture.terminals)
   const expected=[]
-  const reveal=async()=>{
-    await trigger.press('Enter')
-    await button('Show names').waitFor()
-    assert.equal(await button('Attach').count(),0)
-    await button('Show names').press('Enter')
-    await dialog.getByText('synthetic-label').waitFor()
-  }
   for(const remote of [false,true]){
     const target=remote?'peer':'mac',ref=(remote?'b':'a').repeat(32)
-    const shared={...screen,terminalV1:true,until:Date.now()+60000}
+    const shared={...screen,terminalV1:true,terminalInline:true,until:Date.now()+60000}
     const patch=remote?{screen:shared}:{terminal:true}
-    const call=op=>({path:remote?'/v1/assist':'/v1/terminal',data:{op,target,ref,...(remote?{id:shared.id}:{})}})
+    const call=(op,input)=>({path:remote?'/v1/assist':'/v1/terminal',data:{op,target,ref,
+      ...(remote?{id:shared.id}:{}),...(input?{input}:{})}})
     await page.evaluate(value=>{fixture.ref=value},ref)
-    await set(remote?{screen}:{})
+    await set(remote?{screen:{...shared,terminalInline:false}}:{terminal:true,inline:false})
     await machine.selectOption(target)
-    await reveal()
-    assert.equal(await button('Attach').count(),0,'A row reference alone must not unlock Attach')
-    await button('Close').click()
+    await row.waitFor()
+    assert.equal(await button('Attach').count(),0,'Older terminal support must not unlock inline input')
     await set(patch)
-    await reveal()
-    await button('Attach').press('Enter')
-    assert.match(await dialog.innerText(),/visible terminal/)
-    assert(await button('Cancel').evaluate(node=>document.activeElement===node))
-    await button('Cancel').press('Enter')
-    assert(await button('Attach').evaluate(node=>document.activeElement===node))
-    await button('Attach').press('Enter')
-    const stale=await button('Confirm attach').elementHandle()
+    const stale=await button('Attach').elementHandle()
     await set(remote?{screen:{...shared,id:'new-grant'}}:{account:{role:'member'}})
-    await closed()
     await stale.evaluate(node=>node.click())
-    assert.deepEqual(await terminalCalls(),expected,'A stale review must never attach')
+    assert.deepEqual(await terminalCalls(),expected,'A stale listing must never attach')
     await set(patch)
-    await reveal()
-    await button('Attach').press('Enter')
-    assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+    await button('Attach').waitFor()
+    assert(await inventory.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+    const loadCount=(await calls()).length
     await page.evaluate(()=>{fixture.holdTerminal=true})
-    await button('Confirm attach').press('Enter')
+    await button('Attach').press('Enter')
     await page.waitForFunction(()=>fixture.finishTerminal)
     await page.keyboard.press('Enter')
     expected.push(call('terminalAttach'))
     assert.deepEqual(await terminalCalls(),expected)
     await page.evaluate(()=>{fixture.holdTerminal=false;fixture.finishTerminal();delete fixture.finishTerminal})
-    await closed()
-    await trigger.press('Enter')
-    await button('Detach').waitFor()
-    assert.match(await dialog.innerText(),/other clients/)
+    await inventory.locator('pre:focus').waitFor()
+    assert.equal(await terminal.textContent(),'Synthetic output\nReady')
+    assert.deepEqual(await page.evaluate(()=>fixture.frames.at(-1)),call('terminalFrame'))
+    assert.equal((await calls()).length,loadCount+1)
+    assert.equal(await page.locator('dialog[open]').count(),0)
+    assert.equal(await inventory.count(),1)
+    await page.keyboard.press('Control+1')
+    assert.equal(new URL(page.url()).pathname,'/advanced')
+    await terminal.press('ArrowUp')
+    await inventory.locator('.sv-input').fill('Sample')
+    await button('Send text').click()
+    expected.push(call('terminalInput',{pane:'%7',key:'Up'}),call('terminalInput',{pane:'%7',text:'Sample'}))
+    assert.deepEqual(await terminalCalls(),expected)
     await button('Detach').press('Enter')
-    await closed()
+    await button('Attach').waitFor()
+    assert(await terminal.isHidden())
+    assert.equal(await terminal.textContent(),'')
+    assert.equal((await calls()).length,loadCount+2)
     expected.push(call('terminalDetach'))
     assert.deepEqual(await terminalCalls(),expected)
-    assert(!await page.evaluate(value=>JSON.stringify([sessionStorage,localStorage]).includes(value),ref))
+    assert(!await page.evaluate(value=>[value,'Synthetic output','synthetic-label'].some(s=>
+      JSON.stringify([sessionStorage,localStorage]).includes(s)),ref))
   }
-  // A rejected reference must not replay on state updates or use the local endpoint.
+  // A rejected reference must not replay on state updates or fall back to the local endpoint.
   await page.evaluate(()=>{fixture.rejectTerminal=true})
-  await reveal()
   await button('Attach').press('Enter')
-  await button('Confirm attach').press('Enter')
-  await page.waitForFunction(()=>!document.querySelector('.session-view') ||
-    document.querySelector('.session-view [role=status]').textContent.includes('not confirmed'))
-  assert.equal(await button('Confirm attach').count(),0)
+  await inventory.getByText(/not confirmed/).waitFor()
   expected.push({...expected.at(-1),data:{...expected.at(-1).data,op:'terminalAttach'}})
   assert.deepEqual(await terminalCalls(),expected)
-  if(await dialog.count()) await button('Close').click()
-  await page.evaluate(()=>{delete fixture.ref})
+  await page.evaluate(()=>{fixture.rejectTerminal=false;fixture.holdFrame=true})
+  await button('Refresh').click()
+  await button('Attach').press('Enter')
+  await page.waitForFunction(()=>fixture.pendingFrame)
+  await set({disconnect:true})
+  await closed()
+  assert.equal(await page.evaluate(()=>fixture.pendingFrame.signal.aborted),true)
+  await page.evaluate(()=>{fixture.pendingFrame.release();delete fixture.ref})
   await set()
-  await page.evaluate(()=>window.lumaNavigate('home'))
-  assert.equal(await page.inputValue('#input'),'','Changing pool discards an old draft')
+  await closed()
+  assert.equal(await page.getByText(/Synthetic output/).count(),0)
+  await go('home')
   const before=(await calls()).length
   const ask=async text=>{await page.fill('#input',text);await page.click('#send')}
   await ask('Pretend to list sessions')
@@ -367,11 +381,13 @@ try{
   assert.equal((await calls()).length,before)
   const inspect=card.getByRole('button',{name:'Open sessions'})
   await inspect.press('Enter')
-  await button('Show names').waitFor()
-  assert.deepEqual((await calls()).slice(before),[counts])
-  await page.keyboard.press('Escape')
+  await row.waitFor()
+  assert.equal(new URL(page.url()).pathname,'/advanced')
+  assert.equal(await machine.inputValue(),'mac')
+  assert.equal(await page.locator('dialog[open]').count(),0)
+  assert.deepEqual((await calls()).slice(before),[names])
+  await go('home')
   await closed()
-  assert(await inspect.evaluate(node=>document.activeElement===node))
   assert(!await page.evaluate(()=>JSON.stringify(localStorage).includes('2026-09-01T08:00:00Z')))
   assert.deepEqual(await page.evaluate(()=>fixture.unexpected),[])
   await page.close()
@@ -382,5 +398,5 @@ try{
     await peer.close()
   }
   assert.deepEqual(errors,[])
-  console.log('Desktop inventory passed owner-only access, explicit counts and names, scoped local and remote terminal review, focus, stale reads, visibility, disconnection and navigation.')
+  console.log('Desktop inventory passed owner-only access, automatic session list, scoped inline local and remote terminals, focus, stale reads, visibility, disconnection and navigation.')
 }finally{await browser.close()}

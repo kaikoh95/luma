@@ -370,7 +370,7 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
           ${a.automation===true?`<label class="toggle"><input type="checkbox" id="allow-automation">Allow app tasks</label>
             <p class="meta">Includes reviewed steps. The coordinator’s AI provider can receive app and control names. Luma may activate ordinary buttons in one foreground window without approval at each step. It skips text fields.</p>`:''}
           ${s.terminalOffer && !s.manual?`<label class="toggle"><input type="checkbox" id="allow-terminal">Allow tmux attachment</label>
-            <p class="meta">The owner can open an existing session in a visible terminal and type into it. Agent screen actions pause while attached. Stopping sharing disconnects this client.</p>`:''}
+            <p class="meta">The owner can view and type in an existing tmux session inside Luma, including content outside your shared window. Agent screen actions pause while attached. Stopping sharing disconnects this client.</p>`:''}
           ${mac?'':'<p class="meta">Choose what to share in the system picker after approval. The session starts only when you confirm there.</p>'}
           <div class="row">${button('assist-approve','Share for 5 minutes','primary',s.id)}${button('assist-stop','Decline','danger',s.id)}</div>`:
           '<p>Review this request in the Luma Mac app. macOS Screen Recording and Accessibility permission are required.</p>'}`)

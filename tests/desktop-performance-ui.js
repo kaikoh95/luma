@@ -7,7 +7,7 @@ import {chromium} from 'playwright'
 const origin='http://127.0.0.1:19382'
 const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
 const errors=[]
-async function open(native){
+async function open(native,library=false){
   const page=await browser.newPage({offline:true,viewport:{width:1160,height:800},reducedMotion:'reduce',serviceWorkers:'block'})
   page.on('pageerror',e=>errors.push(e.message))
   await page.route('**/*',route=>{
@@ -20,7 +20,7 @@ async function open(native){
   })
   await page.clock.install({time:new Date('2026-01-02T10:00:00Z')})
   await page.clock.pauseAt(new Date('2026-01-02T10:00:01Z'))
-  await page.addInitScript(native=>{
+  await page.addInitScript(({native,library})=>{
     const items=(n,f)=>Array.from({length:n},(_,i)=>f(i))
     const now=new Date().toISOString()
     const chats=items(35,i=>({
@@ -38,6 +38,13 @@ async function open(native){
       }
       return {chatId:chat.id,turnId:msg.turnId,state:msg.phase,target:'mac',agent:msg.agent}
     })
+    if(library){
+      chats[17].title='Café <b>Studio</b>'
+      chats[17].agentMode=true
+      Object.assign(sessions[17],{state:'stopped',agent:{paused:true}})
+      Object.assign(chats[17].items.at(-1),{phase:'stopped',agent:{paused:true}})
+      sessions[18].state=chats[18].items.at(-1).phase='review'
+    }
     localStorage.setItem('chats',JSON.stringify(chats))
     const data={
       self:'mac',account:{id:'owner',name:'Fixture'},profile:{intelligence:true,autoClip:true},clipSync:true,
@@ -98,10 +105,60 @@ async function open(native){
       run.hidden=value
       document.dispatchEvent(new Event('visibilitychange'))
     }
-  },native)
+  },{native,library})
   await page.goto(origin+'/#token=fixture')
   assert.equal(await page.locator('#recents button').count(),35)
   return page
+}
+async function chatIndex(){
+  const page=await open(true,true)
+  const library=page.locator('#chat-library')
+  const search=library.getByRole('searchbox',{name:'Search chats'})
+  const rows=library.getByRole('listitem')
+  const choose=async(name,count)=>{
+    const button=library.getByRole('group',{name:'Filter chats'}).getByRole('button',{name,exact:true})
+    await button.press('Enter')
+    assert.equal(await button.getAttribute('aria-pressed'),'true')
+    assert.equal(await rows.count(),count)
+    assert.equal(await library.getByRole('status').textContent(),count+' of 35')
+  }
+  await page.fill('#input','A draft stays here')
+  await page.keyboard.press('Control+1')
+  assert.equal(new URL(page.url()).pathname,'/chats')
+  assert.match(await page.getAttribute('nav [data-do=chats]','aria-keyshortcuts'),/Control\+1/)
+  await choose('Running',13)
+  await choose('Needs you',1)
+  assert.match(await rows.innerText(),/Chat 18/)
+  await choose('Paused',1)
+  assert.match(await rows.innerText(),/Café <b>Studio<\/b>.*Agent.*Paused/s)
+  assert.equal(await rows.locator('b').count(),0)
+  await choose('All',35)
+  await search.fill('Turn 17')
+  assert.equal(await rows.count(),0,'Message bodies must not be indexed')
+  await search.press('Escape')
+  assert.equal(await rows.count(),35)
+  await search.fill('studio CAFE')
+  assert.equal(await rows.count(),1)
+  await search.evaluate(el=>el.setSelectionRange(1,5))
+  await page.clock.runFor(2100)
+  assert.deepEqual(await search.evaluate(el=>[document.activeElement===el,el.selectionStart,el.selectionEnd]),[true,1,5])
+  await page.setViewportSize({width:320,height:710})
+  assert(await library.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+  await rows.getByRole('button').press('Enter')
+  assert.equal(await page.evaluate(()=>history.state.chat),'c17')
+  assert.equal(await page.innerText('#page'),'Café <b>Studio</b>')
+  await page.keyboard.press('Alt+Shift+1')
+  assert.equal(await rows.count(),35)
+  await page.keyboard.press('Control+0')
+  assert.equal(new URL(page.url()).pathname,'/usage')
+  await page.evaluate(()=>window.lumaNavigate('home'))
+  assert.equal(await page.inputValue('#input'),'A draft stays here')
+  await page.evaluate(()=>dispatchEvent(new CustomEvent('lumaSidebar',{detail:'1'})))
+  await library.locator('.cl-new').press('Enter')
+  assert.equal(await page.inputValue('#input'),'')
+  assert.equal(await page.evaluate(()=>fixture.unexpected),undefined)
+  await page.close()
+  console.log('PASS Desktop Chats · shortcuts, filters, title search, focus, draft and opening the selected thread')
 }
 async function usageTimeline(){
   const page=await open(false)
@@ -853,6 +910,7 @@ async function activityLists(){
   console.log('PASS Desktop Activity · keyed receipts, approvals, counters, order, focus and scope changes')
 }
 try{
+  await chatIndex()
   await usageTimeline()
   await usageSearch()
   await firstDraft()

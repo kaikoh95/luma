@@ -213,13 +213,8 @@ export function noteEditor(host,{text='',writing,save,close,generate,configure,a
         <span class="ne-count" aria-live="off"></span>
       </div>
       <textarea class="ne-draft" aria-label="Note" dir="auto" rows="6" maxlength="5000" autocomplete="off"
-        placeholder="Write a thought, paste meeting notes or add a transcript…"></textarea>
+        placeholder="Write a note, or type / for commands…"></textarea>
       <div class="ne-boundary">
-        <button type="button" class="ne-btn ne-checklist">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 2 2 4-5m3 3h9M3 14h6v6H3zM12 17h9"/></svg>
-          Insert checklist
-        </button>
-        <span class="ne-check-help" hidden>Add a checkbox to this line or each selected line. Existing tasks and code blocks stay unchanged.</span>
         <button type="button" class="ne-btn ne-highlight" hidden>Ask AI about selection</button>
         <button type="button" class="ne-btn ne-undo" hidden>Undo insertion</button>
         <p>Only note text is saved on the coordinator. Keep a local copy of any recordings you need.</p>
@@ -293,9 +288,6 @@ export function noteEditor(host,{text='',writing,save,close,generate,configure,a
   const {enabled,canCustomize:custom}=writing||{}
   let {name,external,revision}=writing||{},provider,native
   const radioGroup='note-writing-'+(++sequence)
-  find('check-help').id=radioGroup+'-check-help'
-  find('checklist').setAttribute('aria-describedby',find('check-help').id)
-  find('checklist').title=find('check-help').textContent
   find('confirm p').id=radioGroup+'-warning'
   find('keep').setAttribute('aria-describedby',find('confirm p').id)
   let disposed=false,saving=false,generating=false,original,addition,source,added,confirming,formatted
@@ -374,7 +366,7 @@ export function noteEditor(host,{text='',writing,save,close,generate,configure,a
     rich.focus()
     return true
   }
-  find('checklist').onclick=()=>{
+  function insertChecklist(){
     if(blocked()) return
     const {value:before,selectionStart:start,selectionEnd:end,selectionDirection:direction}=draft
     const caret=start===end
@@ -454,8 +446,8 @@ export function noteEditor(host,{text='',writing,save,close,generate,configure,a
   }
   function highlight(){
     const field=find('highlight')
-    field.hidden=!custom || tools.hidden
-    field.disabled=generating || !find('result').hidden || !eligible()
+    field.hidden=!custom || tools.hidden || !eligible()
+    field.disabled=generating || !find('result').hidden || field.hidden
   }
   function useSelection(event){
     if(blocked() || !eligible() || generating || !find('result').hidden) return
@@ -719,6 +711,7 @@ export function noteEditor(host,{text='',writing,save,close,generate,configure,a
     document.removeEventListener('selectionchange',highlight)
     draft.removeEventListener('select',highlight)
     dialog?.removeEventListener('close',closed)
+    commands.dispose()
     recorder.dispose()
     transcript.dispose()
     rich.dispose()
@@ -836,7 +829,20 @@ export function noteEditor(host,{text='',writing,save,close,generate,configure,a
     },
     notice:find('sync')
   }):undefined
-  const rich=noteRich(draft,{announce,blocked})
+  const rich=noteRich(draft,{announce,blocked,insertChecklist})
+  const commands=noteCommands(root,rich,draft,{id:radioGroup+'-commands',announce,blocked,
+    pause:()=>saver?.idle(),resume:()=>saver?.changed(),
+    write:tools.hidden?null:()=>{
+      tools.open=true
+      if(!find('result').hidden) return preview.focus()
+      if(generating) return tools.querySelector('summary').focus()
+      choosePassage()
+      if(custom){
+        find('choices input[value=custom]').click()
+        instructions.focus()
+      }else find('choices input:checked').focus()
+    }
+  })
   document.addEventListener('selectionchange',highlight)
   draft.addEventListener('select',highlight)
   changed()
@@ -846,4 +852,196 @@ export function noteEditor(host,{text='',writing,save,close,generate,configure,a
     get busy(){return !disposed && (saving || generating || recorder.busy || !!saver?.pending)}}
   editors.set(host,editor)
   return editor
+}
+
+// The query lives at the caret so keyboard, dictation and touch input all
+// edit the same string. Only a completed choice replaces its exact range.
+function noteCommands(root,rich,draft,{id,announce,blocked,pause,resume,write}){
+  const events=new AbortController(),{signal}=events
+  const menu=document.createElement('div')
+  menu.id=id
+  menu.className='ne-commands'
+  menu.tabIndex=0
+  menu.hidden=true
+  if(menu.showPopover) menu.popover='manual'
+  menu.setAttribute('role','listbox')
+  menu.setAttribute('aria-label','Note commands')
+  const picker=document.createElement('input')
+  Object.assign(picker,{className:'ne-file',type:'file',hidden:true,accept:'.txt,.md,.markdown,.csv'})
+  root.querySelector('.ne-body').append(menu,picker)
+  const {surface}=rich
+  let query,field,frame,selected=0,matches=[],request,choosing=false
+  const transcript=root.querySelector('.note-source')
+  const record=mode=>{
+    const button=root.querySelector('[data-nr="'+mode+'"]')
+    if(!button.hidden && !button.disabled && button.getClientRects().length) button.click()
+    else announce('Check the recorder below for supported sources or finish the current recording.',true)
+    root.querySelector('.note-recorder').scrollIntoView({block:'nearest'})
+  }
+  const block=prefix=>({block:true,value:prefix})
+  const choices=[
+    ['☑','Checklist','todo task checkbox',block('- [ ] ')],
+    ['▦','Table','grid columns rows',{block:true,value:'| Heading 1 | Heading 2 |\n| --- | --- |\n|  |  |\n',select:[2,11]}],
+    ['✧','Ask AI','write summarize custom task prompt model',write],
+    ['◉','Record audio','microphone meeting start recording',()=>record('record')],
+    ['▣','Record screen','video tab share start screen recording',()=>record('screen')],
+    ['↑','Insert text file','upload import markdown txt md csv',()=>pickFile()],
+    ['≡','Review transcript','import subtitles srt vtt json',()=>{
+      transcript.open=true
+      transcript.querySelector('.ns-pick').focus()
+    }],
+    ['◷','Date','today calendar insert date',{get value(){return new Intl.DateTimeFormat(undefined,{dateStyle:'medium'}).format(new Date())}}],
+    ['◴','Time','now clock insert time',{get value(){return new Intl.DateTimeFormat(undefined,{timeStyle:'short'}).format(new Date())}}],
+    ['H','Heading','title section',block('# ')],
+    ['•','Bulleted list','unordered bullet points',block('- ')],
+    ['1.','Numbered list','ordered numbers',block('1. ')],
+    ['❝','Quote','blockquote citation',block('> ')]
+  ].filter(item=>item[3])
+  function pickFile(){
+    request=rich.selection()
+    picker.value=''
+    picker.click()
+  }
+  picker.onchange=async()=>{
+    const snap=request,file=picker.files[0]
+    picker.value=''
+    if(!file || !snap || blocked()) return
+    if(!/\.(txt|md|markdown|csv)$/i.test(file.name) || file.size>max*4)
+      return announce('Choose a text, Markdown or CSV file that fits in this note. Use Review a transcript for longer files.',true)
+    try{
+      const text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()).replace(/\r\n?/g,'\n')
+      if(signal.aborted || snap!==request || blocked()) return
+      if(!text.trim() || /[\u0000-\u0008\u000b-\u001f]/.test(text)) throw Error()
+      if(snap.text!==draft.value) return announce('The note changed. Choose the file again to insert it.',true)
+      if(rich.replaceRange(snap.start,snap.end,text)) announce('Text inserted. Undo to remove it.')
+    }catch{
+      if(!signal.aborted && request===snap) announce('Couldn’t read that file. Choose a UTF-8 text file.',true)
+    }finally{
+      if(request===snap) request=undefined
+    }
+  }
+  function hide(){
+    if(!query) return
+    query=null
+    cancelAnimationFrame(frame)
+    frame=0
+    if(menu.showPopover && menu.matches(':popover-open')) menu.hidePopover()
+    menu.hidden=true
+    field.removeAttribute('aria-controls')
+    field.removeAttribute('aria-activedescendant')
+    field=null
+    resume()
+  }
+  function locate(){
+    frame=0
+    if(!query) return
+    const vp=window.visualViewport
+    const left=vp?.offsetLeft||0,top=vp?.offsetTop||0
+    const width=vp?.width||innerWidth,height=vp?.height||innerHeight
+    const area=field.getBoundingClientRect()
+    const sel=document.getSelection()
+    const caret=field===surface && sel?.rangeCount && surface.contains(sel.anchorNode) && sel.getRangeAt(0).getBoundingClientRect()
+    const rect=caret?.height?caret:area
+    const low=Math.min(top+height,rect.bottom),high=Math.max(top,rect.top)
+    const below=top+height-low-14,above=high-top-14
+    const up=above>below && below<230
+    const w=Math.min(288,width-20)
+    Object.assign(menu.style,{width:w+'px',left:Math.max(left+10,Math.min(rect.left,left+width-w-10))+'px',
+      maxHeight:Math.min(310,Math.max(92,up?above:below))+'px'})
+    const y=up?high-menu.offsetHeight-6:low+6
+    menu.style.top=Math.max(top+6,Math.min(y,top+height-menu.offsetHeight-6))+'px'
+    reveal()
+  }
+  function schedule(event){
+    if(query && !frame && event?.target!==menu) frame=requestAnimationFrame(locate)
+  }
+  function reveal(){
+    const item=menu.children[selected]
+    if(!item) return
+    if(item.offsetTop<menu.scrollTop) menu.scrollTop=item.offsetTop
+    else if(item.offsetTop+item.offsetHeight>menu.scrollTop+menu.clientHeight)
+      menu.scrollTop=item.offsetTop+item.offsetHeight-menu.clientHeight
+  }
+  function mark(index){
+    selected=(index+matches.length)%matches.length
+    for(const [i,option] of [...menu.children].entries()) option.setAttribute('aria-selected',String(i===selected))
+    field.setAttribute('aria-activedescendant',menu.children[selected].id)
+    reveal()
+  }
+  function update(event){
+    if(choosing || blocked() || event.isComposing || event.inputType==='insertFromPaste') return hide()
+    const state=rich.selection()
+    if(!state || state.start!==state.end) return hide()
+    const {text,start:end}=state
+    const match=/(?:^|\s)(\/[a-z0-9 ]{0,32})$/i.exec(text.slice(0,end))
+    if(!match) return hide()
+    const start=end-match[1].length,term=match[1].slice(1).toLowerCase().trim()
+    if([...noteRows(text)].some(row=>row.fenced && row.offset<=start && start<=row.offset+row.raw.length)) return hide()
+    matches=choices.filter(([,title,keywords])=>(title.toLowerCase()+' '+keywords).includes(term))
+    if(!matches.length) return hide()
+    query={text,start,end}
+    field=surface.hidden?draft:surface
+    pause()
+    menu.replaceChildren(...matches.map(([icon,title],i)=>{
+      const item=document.createElement('div'),symbol=document.createElement('span')
+      item.id=id+'-'+i
+      if(title==='Insert text file') item.dataset.command='file'
+      item.setAttribute('role','option')
+      symbol.setAttribute('aria-hidden','true')
+      symbol.textContent=icon
+      item.append(symbol,title)
+      item.onpointermove=e=>{if(e.pointerType==='mouse' && selected!==i) mark(i)}
+      item.onclick=()=>choose(i)
+      return item
+    }))
+    field.setAttribute('aria-controls',id)
+    menu.hidden=false
+    if(menu.showPopover && !menu.matches(':popover-open')) menu.showPopover()
+    mark(0)
+    schedule()
+  }
+  function same(){
+    const now=rich.selection()
+    return now && query && now.text===query.text && now.start===query.end && now.end===query.end
+  }
+  function choose(index){
+    if(!query || blocked() || !same()) return hide()
+    const {start,end,text}=query
+    const [,title,,action]=matches[index]
+    hide()
+    const insert=typeof action==='object'?action:{}
+    const prefix=insert.block && start && text[start-1]!=='\n'?'\n':''
+    const value=prefix+(insert.value||'')
+    const range=insert.select?.map(n=>start+prefix.length+n)||[]
+    choosing=true
+    try{
+      if(!rich.replaceRange(start,end,value,...range)) return
+      if(typeof action==='function') action()
+      else announce(title+' inserted.')
+    }finally{choosing=false}
+  }
+  function key(event){
+    if(!query || event.target!==field || event.isComposing || event.keyCode===229) return
+    if(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return hide()
+    const enter=event.key==='Enter' || ['insertParagraph','insertLineBreak'].includes(event.inputType)
+    if(!enter && !['ArrowDown','ArrowUp','Escape'].includes(event.key)) return
+    event.preventDefault()
+    event.stopPropagation()
+    if(enter) choose(selected)
+    else if(event.key==='Escape') hide()
+    else mark(selected+(event.key==='ArrowDown'?1:-1))
+  }
+  menu.onmousedown=e=>e.preventDefault()
+  const capture={capture:true,signal}
+  root.addEventListener('keydown',key,capture)
+  root.addEventListener('beforeinput',key,capture)
+  draft.addEventListener('input',update,{signal})
+  root.addEventListener('focusout',e=>{if(query && e.target===field) hide()},{signal})
+  document.addEventListener('selectionchange',()=>{if(query && !same()) hide()},{signal})
+  document.addEventListener('pointerdown',e=>{if(query && !menu.contains(e.target)) hide()},capture)
+  document.addEventListener('scroll',schedule,capture)
+  window.addEventListener('resize',schedule,{signal})
+  window.visualViewport?.addEventListener('resize',schedule,{signal})
+  window.visualViewport?.addEventListener('scroll',schedule,{signal})
+  return {dispose(){events.abort();hide();request=picker.onchange=null;menu.remove();picker.remove()}}
 }

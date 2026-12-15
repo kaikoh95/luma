@@ -158,7 +158,56 @@ sealed partial class MainWindow {
                 next?.State is "failed" or "stopped" ? "Check the latest result." : "Luma replied.";
     }
 
+    string ChatsStamp() => $"{hub?.ChatId}|{state!.ChatSessions!=null}|" + string.Join('|',
+        state.RetainedChats.Select(t => $"{t.ChatId}/{t.TurnId}/{t.UpdatedAt.UtcTicks}/{t.Target}/{t.ChatLabel}/"+
+            $"{t.Agent!=null}/{state.ChatUsage(t.ChatId)?.Requests}/{t.Detail}"));
+
+    void RenderChats(int width) {
+        var snapshot = state!;
+        var chats = snapshot.RetainedChats.ToArray();
+        Button ActionFor(Surface card,string label, Guid? id, int top, bool primary=false) {
+            var button = Btn(card,label,width-148,top,130,40,async () => await ChooseChat(id),primary);
+            button.Name = "ChooseChat";
+            button.Tag = id ?? Guid.Empty;
+            return button;
+        }
+        var intro = Card(width,88);
+        LabelFor(intro,"Chats on this PC",18,10,width-178,32,13,true);
+        LabelFor(intro,"Latest activity for this pairing",18,43,width-178,29,10,false,Muted);
+        ActionFor(intro,"New chat",null,24,true);
+        if (chats.Length == 0) {
+            var help = snapshot.ChatSessions == null
+                ? "This coordinator doesn’t support reopening chats. You can still start a new chat."
+                : "No saved chats yet. Send a request in Companion to start one.";
+            LabelFor(Card(width,92),help,18,14,width-36,64,11,false,Muted);
+            return;
+        }
+        foreach (var chat in chats) {
+            bool current = chat.ChatId == hub!.ChatId;
+            string kind = chat.Agent == null ? "Chat" : "Agent";
+            string title = $"{kind}  ·  {chat.ChatLabel}" + (current ? "  ·  Current" : "");
+            string when = chat.UpdatedAt.LocalDateTime.ToString("g");
+            string id = chat.ChatId.ToString("N")[..6];
+            string machine = DeviceName(chat.Target);
+            var usage = snapshot.ChatUsage(chat.ChatId);
+            string count = usage == null ? "" : usage.Requests == 1 ? "  ·  1 request" : $"  ·  {usage.Requests:N0} requests";
+            var card = Card(width,115);
+            if (current) card.BackColor = Mist;
+            LabelFor(card,title,18,10,width-180,30,11,true,current || chat.Active ? ReceiptInk : Ink);
+            LabelFor(card,$"{id}  ·  {when}{count}",18,40,width-180,26,10,false,Muted);
+            string detail = string.IsNullOrWhiteSpace(chat.Detail) ? machine : machine+"  ·  "+chat.Detail;
+            LabelFor(card,detail,18,71,width-36,28);
+            var open = ActionFor(card,current ? "Return to chat" : "Open chat",chat.ChatId,16,current);
+            open.AccessibleName = $"{open.Text}, {title}, {id}, {machine}, {when}";
+        }
+    }
+
     async Task ChooseChat(Guid? id = null) {
+        if (id.HasValue && id == hub?.ChatId) {
+            OpenScreen(ScreenPage.Home);
+            input.Focus();
+            return;
+        }
         if (busy || hub == null || state == null) return;
         await Run(() => {
             if (id.HasValue) hub.ReopenChat(state,id.Value,SaveSession);

@@ -12,6 +12,7 @@ sealed partial class MainWindow : Form {
     readonly Desktop desktop;
     readonly System.Windows.Forms.Timer poll = new() { Interval = 3000 }, monitor = new() { Interval = 900 };
     readonly Dictionary<string,Button> nav = [];
+    readonly ToolTip shortcuts = new();
     Hub? hub;
     Snapshot? state;
     bool busy, auto;
@@ -91,7 +92,7 @@ sealed partial class MainWindow : Form {
             if (desktop.Timers > 0 && e.CloseReason == CloseReason.UserClosing &&
                 !Confirm("Closing Luma stops your timers. Close anyway?")) e.Cancel = true;
         };
-        FormClosed += (_,_) => { foreground=false; progress.Stop(); poll.Dispose(); monitor.Dispose(); hub?.Dispose(); orb.Dispose(); };
+        FormClosed += (_,_) => { foreground=false; progress.Stop(); poll.Dispose(); monitor.Dispose(); shortcuts.Dispose(); hub?.Dispose(); orb.Dispose(); };
     }
 
     static Font Face(float size, bool bold = false) => new("Segoe UI", size, bold ? FontStyle.Bold : FontStyle.Regular);
@@ -152,6 +153,7 @@ sealed partial class MainWindow : Form {
         pauseAction = null;
         pendingReceipt = null;
         connected = false;
+        shortcuts.RemoveAll();
         mode = new();
         poll.Stop(); StopMonitor();
         state = null; turn = null; turnJob = null; restoredTarget = null; stamp = answer = clipDraft = writingDraft = routineDraft = "";
@@ -214,14 +216,17 @@ sealed partial class MainWindow : Form {
         side.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Bottom;
         Orb(side,22,23,39);
         LabelFor(side,"Luma",72,18,118,50,19,true);
-        int top = 86;
-        foreach (string label in new[] { "Companion","Goals","Schedules","Clipboard","Notes","Usage",AccountPage }) {
-            var button = Btn(side,"    "+label,12,top,176,43,() => { page=label; ShowPage(); });
+        var links = Put(side,new Panel { AutoScroll=true,BackColor=Color.White },0,76,200,Dip(side.Height)-216);
+        links.Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Bottom;
+        int index = 0;
+        foreach (var destination in ScreenLinks.Sidebar) {
+            var label = PageTitle(destination);
+            var button = Btn(links,"    "+label,10,index*41,172,39,() => OpenScreen(destination));
+            button.AccessibleDescription = $"Ctrl+{++index}";
+            shortcuts.SetToolTip(button,$"{label}    {button.AccessibleDescription}");
             button.TextAlign = ContentAlignment.MiddleLeft;
-            nav[label] = button;
-            top += 45;
+            if (destination!=ScreenPage.Settings) nav[label] = button;
         }
-        Btn(side,"    Settings",12,top,176,43,LinkSettings).TextAlign = ContentAlignment.MiddleLeft;
         identity = LabelFor(side,"",22,Dip(side.Height)-134,158,28,10,true);
         identity.Anchor = AnchorStyles.Left | AnchorStyles.Bottom;
         online = LabelFor(side,"Connecting…",22,Dip(side.Height)-105,160,30,10,true,Teal);
@@ -375,7 +380,7 @@ sealed partial class MainWindow : Form {
         string version = $"{page}|{turn}|{auto}|{autoMedia}|{state.ClipSync}|{state.ClipSyncV1}|{state.ClipsLoaded}|{state.ClipRetentionDays}|{state.ClipCursor}|{state.ClipRevision}|{answer}|" +
             $"{connected}|{turn!=null && hub?.CanContinue(state,turn)==true}|" +
             string.Join('|',state.Offers.Select(o => o.ToString())) + "|" +
-            DirectoryStamp() + "|" + (page == "Usage" ? UsageStamp() : "") +
+            DirectoryStamp() + "|" + (page == "Usage" ? UsageStamp() : page == "Chats" ? ChatsStamp() : "") +
             string.Join(';',state.Jobs.Select(j => j.Id+j.Status)) + "|" +
             string.Join(';',state.Clips.Select(c => c.Id)) + (page == "Goals" ? GoalStamp() : "") +
             (page == "Schedules" ? GoalStamp() + string.Join('|',state.Schedules?.Select(s=>s.ToString()) ?? []) : "");
@@ -416,6 +421,8 @@ sealed partial class MainWindow : Form {
         var focusAction = page=="Companion" && turn!=null && feed.ContainsFocus
             ? new[] { "TurnStop","TurnSteer","TurnPause","TurnContinue" }.FirstOrDefault(name =>
                 feed.Controls.Find(name,true).Any(c=>c.Focused && Equals(c.Tag,turn.ReceiptKey()))) : null;
+        var focusChat = page=="Chats" && feed.ContainsFocus
+            ? feed.Controls.Find("ChooseChat",true).FirstOrDefault(c=>c.Focused)?.Tag : null;
         var scroll = reset ? 0 : -feed.AutoScrollPosition.Y;
         feed.SuspendLayout();
         try {
@@ -424,6 +431,7 @@ sealed partial class MainWindow : Form {
             Empty(feed);
             int width = Dip(feed.Width-SystemInformation.VerticalScrollBarWidth)-8;
             if (page == "Companion") RenderActivity(width);
+            else if (page == "Chats") RenderChats(width);
             else if (page == "Clipboard") RenderClipboard(width);
             else if (page == "Goals") RenderGoals(width);
             else if (page == "Usage") RenderUsage(width);
@@ -435,6 +443,7 @@ sealed partial class MainWindow : Form {
             feed.AutoScrollPosition = new Point(0,scroll);
             if (focusReceipt) ReceiptToggle()?.Focus();
             if (focusAction!=null) feed.Controls.Find(focusAction,true).FirstOrDefault()?.Focus();
+            if (focusChat!=null) feed.Controls.Find("ChooseChat",true).FirstOrDefault(c=>Equals(c.Tag,focusChat))?.Focus();
             if (reading.Tag!=null && feed.Controls.Find("ChatReceipt",true).FirstOrDefault() is TextBox field &&
                 Equals(reading.Tag,field.Tag)) {
                 field.Select(reading.SelectionStart,reading.SelectionLength);

@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="/peer.css">
   <link rel="stylesheet" href="/theme.css">
   <script src="/theme.js"></script>
+  <script type="module" src="/sidebar.js"></script>
   <script src="/appearance.js"></script>
   <script type="module" src="/peer.js"></script>
 </head>
@@ -51,11 +52,11 @@
       <div class="side-scroll">
         <nav aria-label="Main">
           <button class="new" data-do="new"><i data-icon="SquarePen"></i>New chat</button>
-          <button data-do="pool"><i data-icon="Layers3"></i>Machine pool</button>
-          <button data-do="activity"><i data-icon="Inbox"></i>Requests<span id="count"></span></button>
           <button data-do="goals"><i data-icon="ListChecks"></i>Goals</button>
           <button data-do="schedules"><i data-icon="CalendarClock"></i>Schedules</button>
+          <button data-do="activity"><i data-icon="Inbox"></i>Requests<span id="count"></span></button>
           <button data-do="clipboard"><i data-icon="Clipboard"></i>Clipboard</button>
+          <button data-do="pool"><i data-icon="Layers3"></i>Machine pool</button>
         </nav>
         <div class="flex"></div>
         <div class="connected"><div class="side-heading">Devices</div><div id="devices"></div></div>

@@ -1,4 +1,4 @@
-// Offline synthetic snapshots only. No coordinator, tmux, clipboard or account.
+// Local fake providers only. No tmux, shell, system clipboard, or user account.
 import assert from 'node:assert/strict'
 import {existsSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
@@ -6,12 +6,7 @@ import {chromium} from 'playwright'
 
 const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
 const origin='https://sessions.test',errors=[]
-const snapshot={checkedAt:'2026-07-09T11:27:40Z',total:3,attached:1}
-const sessions=[
-  {name:'Café notes',windows:1,attached:true},
-  {name:'<img src=x> & sample',windows:2,attached:false},
-  {name:'long-session-'.repeat(8),windows:920,attached:false}
-]
+const ref='a'.repeat(32),other='b'.repeat(32)
 async function exercise(portal){
   const page=await browser.newPage({offline:true,serviceWorkers:'block',reducedMotion:'reduce',
     locale:'en-US',timezoneId:'UTC',viewport:{width:1024,height:750}})
@@ -24,7 +19,7 @@ async function exercise(portal){
     if(url.origin===origin && r.request().method()==='GET'){
       if(!path) return r.fulfill({contentType:'text/html',body:`<!doctype html><html lang="en"><meta charset="utf-8">
         <title>Sessions</title>${styles.map(s=>'<link rel="stylesheet" href="/'+s+'">').join('')}
-        <body><button>Inspect sessions</button></body></html>`})
+        <body><div id="shell" style="width:100%;padding:12px;overflow:auto;max-height:100dvh"></div></body></html>`})
       if([...styles,'session-view.js','inter.woff2'].includes(path)) return r.fulfill({
         path:fileURLToPath(new URL((path==='workspace.css'?'../site/public/':'../web/')+path,import.meta.url))})
     }
@@ -33,160 +28,250 @@ async function exercise(portal){
   })
   await page.addInitScript({path:fileURLToPath(import.meta.resolve('axe-core/axe.min.js'))})
   await page.goto(origin)
-  await page.evaluate(async()=>{
+  await page.evaluate(async({ref,other,remote})=>{
     const {sessionView}=await import('/session-view.js')
-    const f=window.f={eligible:true,closed:0,requests:[],pending:[],keys:0}
-    document.addEventListener('keydown',()=>f.keys++)
-    document.querySelector('button').onclick=()=>{
-      f.view=sessionView({
-        host:document.body,machine:'Coordinator <script> '+('X'.repeat(29)),
-        active:()=>f.eligible,close:()=>{f.closed++;f.view.dispose()},
-        load:data=>{
-          f.requests.push(data)
-          const pending=Promise.withResolvers()
-          f.pending.push(pending)
-          return pending.promise
+    const f=window.f={active:true,calls:[],count:0,closed:0,frame:{pane:'%12',lines:['Sample <b> & plain','Ready'],
+      cols:80,rows:24,x:4,y:1,clipped:false},rows:[
+      {name:'Café notes',windows:1,attached:true,ref},
+      {name:'<img src=x> & sample',windows:2,attached:false,ref:other},
+      {name:'other '+('x'.repeat(86)),windows:2,attached:false},
+      {name:'Review',windows:3,attached:false},
+      {name:'Other',windows:2,attached:false}
+    ]}
+    const call=async(op,...args)=>{
+      if(f.count++) throw Error('Overlapping operations')
+      f.calls.push([op,...args])
+      try{
+        if(f.hold===op){
+          f.hold=null
+          f.pending=Promise.withResolvers()
+          await f.pending.promise
         }
-      })
+        if(f.fail===op){f.fail=null;throw Error('Private diagnostic')}
+        if(op==='load') return {checkedAt:'2026-07-09T11:27:40Z',total:f.total??f.rows.length,
+          attached:f.rows.filter(r=>r.attached).length,partial:f.partial,sessions:f.rows}
+        if(op==='attach') f.attached=args[0]
+        if(op==='detach') f.attached=undefined
+        if(op==='frame') return f.frame
+      }finally{f.count--}
     }
-  })
-  const open=()=>page.getByRole('button',{name:'Inspect sessions'}).click()
-  const calls=()=>page.evaluate(()=>f.requests)
-  const deliver=data=>page.evaluate(data=>f.pending.shift().resolve(data),data)
-  const closed=()=>page.evaluate(()=>f.closed)
-  const dialog=page.getByRole('dialog',{name:'tmux sessions'})
-  const button=name=>dialog.getByRole('button',{name,exact:true})
-  const rows=dialog.getByRole('listitem'),search=dialog.getByRole('searchbox',{name:'Search sessions'})
-  const message=()=>dialog.getByRole('status').textContent()
-  async function checkLayout(width){
-    await page.setViewportSize({width,height:740})
-    await page.evaluate(theme=>document.documentElement.dataset.theme=theme,!portal && width===320?'dark':'light')
-    const issues=await dialog.evaluate(async el=>(await axe.run(el,{
-      runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}}))
-      .violations.map(v=>[v.id,v.nodes.map(n=>n.target)]))
+    window.openView=mode=>{
+      f.view?.dispose()
+      f.view=sessionView({host:document.getElementById('shell'),machine:'Cinema <svg>',inline:true,active:()=>f.active,
+        close:()=>{f.closed++;f.view.dispose()},load:data=>call('load',data),
+        terminal:mode==='access'?{request:()=>call('request'),hint:'Ask for access.',requestLabel:'Request screen'}:
+          {attached:()=>f.attached,attach:id=>call('attach',id),detach:id=>call('detach',id),remote,
+           frame:id=>call('frame',id),input:(id,data)=>call('input',id,data)}})
+    }
+    openView('access')
+  },{ref,other,remote:portal})
+  const root=page.locator('.session-view')
+  const button=name=>root.getByRole('button',{name,exact:true})
+  const list=root.getByRole('listitem'),search=root.getByRole('searchbox',{name:'Search sessions'})
+  const pre=root.locator('.sv-terminal pre'),field=root.locator('.sv-input')
+  const message=()=>root.locator('.sv-bottom [role=status]').innerText()
+  const calls=op=>page.evaluate(op=>f.calls.filter(c=>!op || c[0]===op),op)
+  const wait=async(op,n)=>page.waitForFunction(({op,n})=>f.calls.filter(c=>c[0]===op).length>=n,{op,n})
+  async function check(width,theme){
+    await page.setViewportSize({width,height:760})
+    await page.evaluate(value=>document.documentElement.dataset.theme=value,theme)
+    const issues=await root.evaluate(async el=>(await axe.run(el,{
+      runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}}))
+      .violations.map(v=>[v.id,v.nodes.map(n=>[n.target,n.failureSummary])]))
     assert.deepEqual(issues,[],(portal?'Portal':'Dashboard')+' · '+width+'px')
-    const clipped=await dialog.evaluate(el=>[el,...el.querySelectorAll('*')].filter(node=>node.clientWidth &&
-      (node.getBoundingClientRect().right>innerWidth+1 || node.scrollWidth>node.clientWidth+1))
-      .map(node=>node.className||node.tagName))
+    const clipped=await root.evaluate(el=>[el,...el.querySelectorAll('*:not(pre,pre *)')].filter(n=>
+      n.clientWidth && (n.getBoundingClientRect().right>innerWidth+1 || n.scrollWidth>n.clientWidth+1))
+      .map(n=>n.className||n.tagName))
     assert.deepEqual(clipped,[])
   }
-
-  await open()
-  assert(await button('Close').evaluate(el=>el===document.activeElement))
-  await button('Refresh').evaluate(el=>el.click())
-  assert.deepEqual(await calls(),[{countOnly:true}])
-  await deliver({...snapshot,sessions}) // Ignore any unexpected names on a counts-only response.
-  assert.deepEqual(await dialog.locator('dd').allTextContents(),['3','1','2'])
-  assert.equal(await dialog.locator('time').getAttribute('datetime'),snapshot.checkedAt)
-  assert.doesNotMatch(await dialog.textContent(),/Café/)
-  await checkLayout(320)
-  await button('Show names').press('Enter')
-  assert.deepEqual(await calls(),[{countOnly:true},{countOnly:false}])
-  await deliver({...snapshot,sessions})
-  assert.equal(await rows.count(),3)
-  assert.match(await rows.first().textContent(),/Café notes1 windowAttached/)
-  assert.equal(await dialog.locator('img,script').count(),0)
-  assert.match(await rows.nth(1).textContent(),/<img src=x> & sample2 windowsDetached/)
-  await checkLayout(1000)
-  await checkLayout(320)
-  await page.keyboard.press('Tab')
-  assert(await search.evaluate(el=>el===document.activeElement))
+  await list.first().waitFor()
+  assert.equal(await page.locator('dialog').count(),0)
+  assert.deepEqual(await calls(),[['load',{countOnly:false}]])
+  assert.equal(await list.count(),5)
+  assert.match(await list.first().innerText(),/Café notes.*1 window.*Attached/s)
+  assert.equal(await root.locator('img,script').count(),0)
+  assert.match(await list.nth(1).innerText(),/<img src=x> & sample.*2 windows.*Detached/s)
+  assert.equal(await button('Attach').count(),0)
+  await button('Request screen').press('Enter')
+  assert.deepEqual(await calls('request'),[['request']])
   await search.fill('CAFE')
-  assert.equal(await rows.count(),1)
+  await search.evaluate(el=>el.setSelectionRange(1,3))
+  await page.evaluate(()=>{for(let i=0;i<5;i++) f.view.sync()})
+  assert.deepEqual(await search.evaluate(el=>[document.activeElement===el,el.value,el.selectionStart,el.selectionEnd]),[true,'CAFE',1,3])
+  assert.equal(await list.count(),1)
   await button('Detached').press('Space')
   assert.match(await message(),/No matching/)
   await search.press('Escape')
-  assert.equal(await rows.count(),2)
-  await button('Attached').click()
-  assert.equal(await rows.count(),1)
+  assert.equal(await list.count(),4)
+  assert.equal((await calls('load')).length,1)
   await button('All').click()
-  assert.equal((await calls()).length,2,'Local controls do not fetch or transmit searches')
+  await check(320,'dark')
+  await page.evaluate(()=>{f.hold='load'})
   await button('Refresh').click()
-  assert.deepEqual((await calls()).at(-1),{countOnly:false})
-  const many=Array.from({length:50},(_,i)=>({name:'Sample '+i,windows:i+1,attached:false}))
-  await deliver({...snapshot,total:52,attached:0,sessions:many})
-  assert.equal(await rows.count(),48)
-  assert.match(await message(),/first 48/)
-  await checkLayout(320)
-  await search.fill('Sample 1')
-  await button('Refresh').click()
-  await deliver({...snapshot,total:4,partial:true,sessions:many.slice(0,2)})
-  assert.equal(await search.inputValue(),'Sample 1')
-  assert.match(await message(),/1 of 2 names.*could not be verified/)
-  await button('Hide names').click()
-  assert.equal(await dialog.locator('li').count(),0)
-  assert.equal(await dialog.locator('input').inputValue(),'')
-  assert.doesNotMatch(await dialog.textContent(),/Sample 1/)
-  await button('Refresh').click()
-  assert.deepEqual((await calls()).at(-1),{countOnly:true})
-  await deliver(snapshot)
-  await button('Show names').click()
-  await button('Hide names').click()
-  await deliver({...snapshot,sessions})
-  assert.equal(await rows.count(),0,'Late reveal cannot restore hidden names')
-  await button('Show names').click()
-  await page.evaluate(()=>f.pending.shift().reject(Error('private diagnostic')))
-  assert.doesNotMatch(await dialog.textContent(),/private diagnostic/)
-  assert.match(await message(),/Couldn’t verify/)
-  await button('Refresh').click()
-  await deliver({...snapshot,total:0,attached:0})
-  assert.match(await message(),/No sessions/)
-  assert.equal(await button('Show names').count(),0)
-  await page.keyboard.press('Escape')
-  assert.equal(await closed(),1)
-  assert(await page.evaluate(()=>document.activeElement===document.querySelector('button')))
-  assert.equal(await page.evaluate(()=>f.keys),0,'Dialog keys must not trigger dashboard shortcuts')
-
-  await open()
-  await deliver(snapshot)
-  await button('Show names').click()
-  await deliver({...snapshot,sessions})
-  await search.fill('Café')
-  await button('Refresh').click()
+  await button('Refresh').evaluate(el=>el.click())
+  assert.equal((await calls('load')).length,2)
   await page.evaluate(()=>{
-    f.old=document.querySelector('dialog')
+    f.original=f.rows
+    f.total=55
+    f.rows=Array.from({length:50},(_,i)=>({name:'Session '+i,windows:i+1,attached:false}))
+    f.pending.resolve()
+  })
+  assert.equal(await list.count(),48)
+  assert.match(await message(),/first 48/)
+  await page.evaluate(()=>{f.rows=[];f.total=0})
+  await button('Refresh').click()
+  assert.match(await message(),/No sessions/)
+  assert(await button('Request screen').isVisible())
+  await page.evaluate(()=>{delete f.total;f.rows=f.original;f.fail='load'})
+  await button('Refresh').click()
+  assert.match(await message(),/Couldn’t verify/)
+  assert.doesNotMatch(await root.innerText(),/Private diagnostic/)
+  await page.evaluate(()=>openView())
+  await button('Attach').first().waitFor()
+  await check(1060,'light')
+  await check(320,'dark')
+  const lists=(await calls('load')).length
+  await page.evaluate(()=>{const clock=Date.now;Date.now=()=>clock()+120000})
+  await button('Attach').first().click()
+  assert.match(await message(),/expired/)
+  assert.equal((await calls('load')).length,lists+1)
+  assert.equal((await calls('attach')).length,0)
+  await page.evaluate(()=>{f.fail='attach'})
+  await button('Attach').first().press('Enter')
+  assert.match(await message(),/expired/)
+  await page.evaluate(()=>f.view.sync())
+  assert.equal((await calls('attach')).length,1)
+  assert(await pre.isHidden())
+  await button('Refresh').click()
+  await page.evaluate(()=>{f.hold='attach'})
+  await button('Attach').first().press('Enter')
+  await page.evaluate(()=>{document.querySelector('.sv-attach').click();f.view.sync();f.pending.resolve()})
+  await root.locator('pre:focus').waitFor()
+  assert.equal((await calls('load')).length,lists+3)
+  assert.deepEqual(await calls('attach'),[['attach',ref],['attach',ref]])
+  assert.equal(await pre.textContent(),'Sample <b> & plain\nReady')
+  assert.equal(await pre.locator('b,img,a,script').count(),0)
+  assert.equal(await button('Detach').count(),1)
+  assert.equal(await button('Attach').count(),0)
+  await check(320,'light')
+  await check(1100,'dark')
+  await page.evaluate(()=>{f.hold='frame'})
+  await page.waitForFunction(()=>f.hold===null)
+  const frames=(await calls('frame')).length
+  await pre.focus()
+  await page.keyboard.type('abc')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Control+l')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Tab')
+  assert.equal(await pre.evaluate(el=>document.activeElement===el),false)
+  assert.deepEqual(await calls('input'),[])
+  await page.evaluate(()=>f.pending.resolve())
+  await wait('input',5)
+  assert.deepEqual(await calls('input'),[{text:'abc'},{key:'Down'},{key:'C-l'},{key:'BSpace'},{key:'Escape'}]
+    .map(packet=>['input',ref,{pane:'%12',...packet}]))
+  await wait('frame',frames+1)
+  await button('Tab').click()
+  assert.deepEqual((await calls('input')).at(-1),['input',ref,{pane:'%12',key:'Tab'}])
+  await field.fill('café')
+  await button('Send text').click()
+  assert.deepEqual((await calls('input')).at(-1),['input',ref,{pane:'%12',text:'café'}])
+  await field.fill('sample')
+  await field.press('Enter')
+  assert.deepEqual((await calls('input')).slice(-2),[
+    ['input',ref,{pane:'%12',text:'sample'}],['input',ref,{pane:'%12',key:'Enter'}]])
+  const before=(await calls('input')).length
+  await field.fill('é'.repeat(257))
+  await field.press('Enter')
+  assert.match(await root.locator('.sv-feedback').innerText(),/512/)
+  await field.fill('')
+  assert.equal(await field.evaluate(el=>{
+    const data=new DataTransfer()
+    data.setData('text/plain','one\ntwo')
+    return el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}))
+  }),false)
+  assert.equal((await calls('input')).length,before)
+  await page.evaluate(()=>{f.hold='frame'})
+  await page.waitForFunction(()=>f.hold===null)
+  await field.fill('private draft')
+  await pre.press('x')
+  await page.evaluate(()=>{f.frame.pane='%18';f.pending.resolve()})
+  assert.equal((await calls('input')).length,before)
+  assert.equal(await field.inputValue(),'')
+  assert.match(await root.locator('.sv-feedback').innerText(),/pane changed/)
+  await page.evaluate(()=>{f.fail='input'})
+  await field.fill('observe')
+  await field.press('Enter')
+  assert.match(await root.locator('.sv-feedback').innerText(),/interrupted/)
+  assert.equal(await pre.textContent(),'')
+  assert.equal((await calls('input')).length,before+1,'A failure must discard the queued Enter')
+  await page.evaluate(()=>{f.view.sync();f.rows=[]})
+  await button('Refresh').click()
+  await field.waitFor()
+  assert.equal(await pre.textContent(),'Sample <b> & plain\nReady')
+  assert.equal((await calls('input')).length,before+1)
+  await page.evaluate(()=>{f.hold='frame'})
+  await page.waitForFunction(()=>f.hold===null)
+  const priorDetach=(await calls('load')).length
+  await button('Detach').click()
+  assert.deepEqual(await calls('detach'),[])
+  await page.evaluate(()=>f.pending.resolve())
+  await pre.waitFor({state:'hidden'})
+  assert.deepEqual(await calls('detach'),[['detach',ref]])
+  assert.equal((await calls('load')).length,priorDetach+1)
+  assert(await button('Refresh').evaluate(el=>el===document.activeElement))
+  await page.evaluate(ref=>{f.attached=ref;f.frame.pane='unsafe';f.view.sync()},other)
+  assert.equal(await pre.textContent(),'')
+  assert(await field.isDisabled())
+  await page.evaluate(()=>{f.frame.pane='%22';f.frame.lines=['\u001b[31m'];f.view.sync()})
+  await button('Refresh').click()
+  assert.equal(await pre.textContent(),'')
+  await page.evaluate(()=>{f.frame.lines=['a'.repeat(320)];f.frame.clipped=true;f.frame.x=f.frame.y=-1})
+  await button('Refresh').click()
+  assert.match(await root.locator('.sv-grid').innerText(),/Clipped/)
+  await check(320,'dark')
+  await page.evaluate(()=>{f.hold='frame'})
+  await page.waitForFunction(()=>f.hold===null)
+  await pre.press('a')
+  await page.evaluate(ref=>{f.attached=ref;f.view.sync()},ref)
+  assert.equal(await pre.textContent(),'')
+  await page.evaluate(()=>{f.frame.lines=['New client'];f.pending.resolve()})
+  await page.waitForFunction(()=>document.querySelector('.sv-terminal pre').textContent==='New client')
+  assert.equal((await calls('input')).length,before+1)
+  await page.evaluate(()=>{f.hold='frame'})
+  await page.waitForFunction(()=>f.hold===null)
+  await pre.press('a')
+  await page.evaluate(()=>{
+    f.previous=document.querySelector('.session-view')
     Object.defineProperty(document,'hidden',{configurable:true,value:true})
     document.dispatchEvent(new Event('visibilitychange'))
     delete document.hidden
+    f.pending.resolve()
   })
-  await deliver({...snapshot,sessions})
-  assert.equal(await closed(),2)
-  assert.equal(await page.evaluate(()=>f.old.textContent),'')
-  assert.equal(await dialog.count(),0)
-  await open()
-  await deliver(snapshot)
-  await button('Show names').click()
-  await page.evaluate(()=>f.eligible=false)
-  await deliver({...snapshot,sessions})
-  assert.equal(await dialog.count(),0)
-  assert.equal(await closed(),3)
-  await page.evaluate(()=>f.eligible=true)
-  await open()
-  await page.evaluate(()=>{f.view.dispose();f.view.dispose()})
-  await deliver(snapshot)
-  assert.equal(await closed(),3,'Caller disposal does not call back')
-  await open()
-  await button('Close').click()
-  await deliver(snapshot)
-  assert.equal(await closed(),4)
-  await open()
-  await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')))
-  await deliver(snapshot)
-  assert.equal(await dialog.count(),0)
-  assert.equal(await closed(),5)
-  const prior=await calls()
-  await page.evaluate(()=>f.eligible=false)
-  await open()
-  assert.equal(await dialog.count(),0)
-  assert.equal(await closed(),6)
-  assert.deepEqual(await calls(),prior,'Opening without owner access must not request a snapshot')
-  assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length]),[0,0])
-  assert(await page.evaluate(()=>f.requests.every(d=>Object.keys(d).join()==='countOnly')))
+  assert.equal(await root.count(),0)
+  assert.equal(await page.evaluate(()=>f.previous.textContent),'')
+  assert.equal((await calls('input')).length,before+1)
+  assert.equal(await page.evaluate(()=>f.closed),1)
+  await page.evaluate(()=>{f.attached=undefined;f.hold='load';openView()})
+  await page.evaluate(()=>{f.view.dispose();f.view.dispose();f.pending.resolve()})
+  assert.equal(await root.count(),0)
+  assert.equal(await page.evaluate(()=>f.closed),1)
+  await page.evaluate(()=>{f.hold='load';openView()})
+  await page.evaluate(()=>{f.active=false;f.pending.resolve()})
+  assert.equal(await root.count(),0)
+  assert.equal(await page.evaluate(()=>f.closed),2)
+  const previous=await calls('load')
+  await page.evaluate(()=>openView())
+  assert.deepEqual(await calls('load'),previous)
+  assert.equal(await page.evaluate(()=>f.closed),3)
+  assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length,f.count]),[0,0,0])
+  assert.equal((await calls('load')).every(c=>JSON.stringify(c[1])==='{"countOnly":false}'),true)
   await page.close()
 }
 try{
   await exercise(false)
   await exercise(true)
   assert.deepEqual(errors,[])
-  console.log('PASS session view · counts, local filters, partial lists, accessibility, 320px, privacy and stale reads')
+  console.log('PASS inline tmux sessions + terminal · access, attach, typing, stale panes, serialized requests, focus, mobile, accessibility and revocation')
 }finally{await browser.close()}

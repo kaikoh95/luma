@@ -3,7 +3,30 @@ import {baseId} from './coordinator.js'
 import {Problem,requireThat} from './core.js'
 import {openTerminal} from './tmux-client.js'
 
-export const terminalOp=op=>op==='terminalAttach' || op==='terminalDetach'
+export const terminalOp=op=>op==='terminalAttach' || op==='terminalDetach' || op==='terminalFrame' || op==='terminalInput'
+const validPane=value=>typeof value==='string' && /^%(?:0|[1-9]\d{0,9})$/.test(value)
+const printable=value=>typeof value==='string' && value.isWellFormed() && !/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/u.test(value)
+const keys=new Set(['Enter','Tab','BSpace','Escape','Up','Down','Left','Right','Home','End','Delete','C-c','C-d','C-l'])
+// Only one explicit user gesture for the active pane. Never accept tmux syntax,
+// target names, byte sequences, or a batch of commands from the viewer.
+export function terminalInput(input){
+  return !!input && validPane(input.pane) && Object.keys(input).length===2 &&
+    (Object.hasOwn(input,'text')?printable(input.text) && input.text.length>0 && Buffer.byteLength(input.text)<=512:keys.has(input.key))
+}
+// A paired desktop supplies display data only. Never forward arbitrary fields
+// from its response, even when the transport and session are authenticated.
+export function terminalResult(op,result){
+  requireThat(result?.ok===true,409,'Could not confirm this terminal operation.')
+  if(op!=='terminalFrame') return {ok:true}
+  const {pane,lines,cols,rows,x,y,clipped}=result.frame||{}
+  const frame={pane,lines,cols,rows,x,y,clipped}
+  requireThat(validPane(pane) && Number.isInteger(cols) && cols>=1 && cols<=512 &&
+    Number.isInteger(rows) && rows>=1 && rows<=256 && typeof clipped==='boolean' &&
+    Array.isArray(lines) && lines.length===rows && lines.every(line=>printable(line) && line.length<=2048) &&
+    ((x===-1 && y===-1) || Number.isInteger(x) && x>=0 && x<cols && Number.isInteger(y) && y>=0 && y<rows) &&
+    Buffer.byteLength(JSON.stringify(frame))<=12288,503,'Could not verify the current terminal view.')
+  return {ok:true,frame}
+}
 export const terminalRef=value=>typeof value==='string' && /^[0-9a-f]{32}$/.test(value)
 const changed='Session changed. Refresh the list and choose the session again.'
 const denied='Terminal access ended. Reopen the selected machine.'
@@ -32,13 +55,27 @@ export class TerminalSessions {
   }
   close(){this.current?.controller.abort()}
   local(hub,self,data){
-    requireThat(self===baseId && data?.target===baseId && Object.keys(data).length===3,403,denied)
-    requireThat(data.op==='terminalDetach' || !hub.assistance?.session,409,'Finish screen sharing first.')
+    requireThat(self===baseId && data?.target===baseId && Object.keys(data).length===(data.op==='terminalInput'?4:3),403,denied)
+    requireThat(data.op!=='terminalAttach' || !hub.assistance?.session,409,'Finish screen sharing first.')
     return this.handle(hub,data,()=>true)
   }
-  async handle(scope,{op,ref},authorized){
+  async handle(scope,{op,ref,input},authorized){
     requireThat(terminalOp(op) && terminalRef(ref) && authorized(),403,denied)
     try{
+      if(op==='terminalFrame' || op==='terminalInput'){
+        const c=this.current
+        const valid=()=>this.current===c && this.currentRef(scope)===ref && c?.client && !c.closing &&
+          !c.controller.signal.aborted && !scope.cancel?.signal.aborted && authorized()
+        requireThat(valid() && !c.busy,409,changed)
+        requireThat(op==='terminalInput'?terminalInput(input):input===undefined,400,'Choose a valid terminal key or text.')
+        c.busy=true
+        try{
+          if(op==='terminalInput') await c.client.input(input)
+          const frame=op==='terminalFrame'?await c.client.frame():undefined
+          requireThat(valid(),403,denied)
+          return terminalResult(op,{ok:true,frame})
+        }finally{c.busy=false}
+      }
       if(op==='terminalDetach'){
         const c=this.current
         requireThat(this.currentRef(scope)===ref && c.client && !c.closing,409,changed)
@@ -74,7 +111,7 @@ export class TerminalSessions {
     }catch(error){
       if(error instanceof Problem) throw error
       if([403,409,503].includes(error?.status)) throw new Problem(error.status,error.message)
-      throw new Problem(503,'Check the visible terminal and refresh the session list.')
+      throw new Problem(503,'Refresh the session list and check access.')
     }
   }
 }

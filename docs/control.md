@@ -10,6 +10,7 @@ The coordinator keeps Luma accounts, pairing records and permissions. Joining a 
 | Request an action on someone else’s machine | Off | The owner chooses which actions the recipient account may request. The receiver reviews each request. Revoke the grant to withdraw permission. |
 | Request a screen | Off for every account, including the owner | Under **Accounts** on the host choose **This machine · Screen control** for a local account or **Linked pool · Screen control** for your own linked account. Choose **Allow requests**. |
 | Agent input on a shared screen | Off unless explicitly granted | Choose **Also allow reviewed agent steps** for one plan at a time. **Allow app tasks** also allows the selected model to activate ordinary controls in a single supported window. |
+| Remote tmux attachment | Off for ordinary screen requests | On a Mac or Linux desktop, select **Allow tmux attachment** when approving an owner session. A trusted owner web workspace with **Full control** on a Mac coordinator can receive this access automatically. |
 | Share clipboard history | On for new supported desktop pairings | Check capture switches on each device. The portal reads clips from enabled devices on the same account. The default retention is 90 days. |
 
 Granting screen control gives someone much broader access than allowing a specific app action. Close private windows before sharing. Do not enter passwords or codes during a session. Turning off screen control prevents future requests from that account and ends its active session. Revoke regular action permissions separately.
@@ -43,6 +44,12 @@ If a pinned machine is offline, unpaired or no longer allowed, the request stops
 
 On a Mac coordinator, open **Luma → Mac permissions…** and check the installed helper as well as the app. **Allow full control…** requires local macOS confirmation for an existing owner pairing. This lets that computer or every signed-in browser on that linked workspace start future sessions without another prompt on the Mac. Agent access is a separate choice. The Mac displays **Stop Sharing** while connected. Choose **Require approval** to restore individual prompts, or **Turn off** to disable requests. Members and new pairings cannot inherit this setting.
 
+### Share a tmux session
+
+An approved owner screen session on a linked Mac or Linux desktop lets the owner check session names. **Allow tmux attachment** also lets that person use **Advanced → Attach** to view and type in an existing session, including panes outside the shared display. Input can run commands as the desktop user. Avoid secrets. A guided manual handoff does not grant this access.
+
+Agent screen actions are blocked while attached. **Detach** disconnects Luma’s terminal client and leaves screen sharing active. **Stop sharing** ends both. See [terminal controls and access](install.md#attach-to-an-existing-tmux-session).
+
 ### Run an app task
 
 Use a regular screen session in an owner workspace with Agent enabled on the coordinator. Have the person at the Mac or Windows desktop opt into **Allow app tasks**. Bring the app to the front and choose **App task**. Try “Switch to week view” in an app with a labeled Week tab. The coordinator’s selected AI provider gets your instruction, app name and filtered accessible labels, roles and selected states. Names can contain private information. Keep sensitive windows closed.
@@ -59,7 +66,7 @@ Luma checks the foreground Mac app with macOS Accessibility. The button title go
 
 Use standard native app windows. Luma declines named presses when the button is ambiguous, obscured or disabled, the app contains web content or secure fields in that window, or the window is a dialog or too complex to verify. Never use remote control for passwords, authentication or permission prompts. If you lose the connection after pressing a button, check the result before retrying.
 
-Use the signed-in workspace in mobile browsers. This version supports one assisted session per coordinator. It does not provide high-frame-rate video, system audio streaming, multi-display switching, an embedded shell, unattended control or arbitrary app automation.
+Use the signed-in workspace in mobile browsers. This version supports one assisted session per coordinator. It does not provide high-frame-rate video, system audio streaming, multi-display switching, unattended control or arbitrary app automation.
 
 ## Chat metrics
 

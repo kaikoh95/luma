@@ -1,11 +1,20 @@
 namespace Luma;
 
-enum ScreenPage { Home, Goals, Schedules, Clipboard, Notes, Accounts, Settings, Pair, Usage }
+enum ScreenPage { Home, Goals, Schedules, Clipboard, Notes, Accounts, Settings, Pair, Usage, Chats }
 
 static class ScreenLinks {
+    // Use the same navigation-only destinations for the sidebar and Ctrl+1…9.
+    public static readonly IReadOnlyList<ScreenPage> Sidebar = [
+        ScreenPage.Chats, ScreenPage.Notes, ScreenPage.Goals, ScreenPage.Schedules, ScreenPage.Clipboard,
+        ScreenPage.Home, ScreenPage.Usage, ScreenPage.Accounts, ScreenPage.Settings
+    ];
+    public static ScreenPage? Shortcut(int digit) =>
+        digit >= 1 && digit <= Sidebar.Count ? Sidebar[digit-1] : null;
+
     // Match the original argument exactly. URI normalization must not allow parameters or extra paths.
     public static ScreenPage? Parse(string[] args) => args is ["--open", var link] ? link switch {
         "luma://open/home" => ScreenPage.Home,
+        "luma://open/chats" => ScreenPage.Chats,
         "luma://open/goals" => ScreenPage.Goals,
         "luma://open/schedules" => ScreenPage.Schedules,
         "luma://open/clipboard" => ScreenPage.Clipboard,

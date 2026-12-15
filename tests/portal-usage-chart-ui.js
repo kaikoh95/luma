@@ -18,7 +18,7 @@ await page.route('**/*',route=>{
   if(origin==='https://portal.test'){
     if(pathname==='/workspace.js') return route.fulfill({body:'',contentType:'text/javascript'})
     if(pathname==='/workspace') return route.fulfill({path:'site/public/workspace.html'})
-    if(['/workspace-view.js','/workspace.css','/usage-search.js','/theme.js','/theme.css','/usage-report.js','/table-preview.css','/note-source.css','/note-source.js','/note-passages.js','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js','/note-rich.js','/agent-files.js','/agent-routing.css','/agent-routing.js','/session-view.js','/chat-rich.js','/chat-rich.css','/work-preview.css','/work-preview.js','/session-view.css','/schedule-time.js'].includes(pathname) || /^\/usage-chart\.(js|css)$/.test(pathname)){
+    if(['/workspace-view.js','/workspace.css','/usage-search.js','/sidebar.js','/theme.js','/theme.css','/usage-report.js','/table-preview.css','/note-source.css','/note-source.js','/note-passages.js','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js','/note-rich.js','/agent-files.js','/agent-routing.css','/agent-routing.js','/session-view.js','/chat-rich.js','/chat-rich.css','/work-preview.css','/work-preview.js','/session-view.css','/schedule-time.js'].includes(pathname) || /^\/usage-chart\.(js|css)$/.test(pathname)){
       const dir=pathname.startsWith('/workspace')?'site/public':'web'
       return route.fulfill({path:fileURLToPath(new URL('../'+dir+pathname,import.meta.url))})
     }
@@ -155,6 +155,57 @@ async function exportsUI(){
   assert.equal(await status.textContent(),'')
   assert.ok(await button.isEnabled())
   assert.deepEqual(await page.evaluate(()=>window.saves.slice(-2)),[reports[0],reports[1]].map(report=>({op:'saveArtifact',...report})))
+}
+async function chatIndex(){
+  await page.evaluate(async()=>{
+    const {view}=await import('/workspace-view.js')
+    const threads=['Résumé <i>studio</i>','Work log','Saved thoughts','Inspections'].map((title,i)=>({id:'c'+i,title}))
+    const turns=new Map([['c0',{state:'running',agent:{}}],['c1',{state:'waiting'}],['c2',{state:'stopped'}]])
+    window.opened=[]
+    window.updateIndex=()=>view.recent(threads,turns,'c0',id=>opened.push(id),
+      new Set(['c2']),new Map([['c1',{label:'Review',chatId:'c1'}]]),entry=>opened.push('review '+entry.chatId))
+    updateIndex()
+  })
+  const library=page.locator('#chat-library')
+  const search=library.getByRole('searchbox',{name:'Search chats'})
+  const rows=library.getByRole('listitem')
+  const filter=async(name,count)=>{
+    const tab=library.getByRole('group',{name:'Filter chats'}).getByRole('button',{name,exact:true})
+    await tab.press('Enter')
+    assert.equal(await tab.getAttribute('aria-pressed'),'true')
+    assert.equal(await rows.count(),count)
+    assert.equal(await library.getByRole('status').textContent(),count+' of 4')
+  }
+  await page.keyboard.press('Control+1')
+  assert.equal(new URL(page.url()).hash,'#chats')
+  await filter('Running',1)
+  assert.match(await rows.innerText(),/Résumé <i>studio<\/i>.*Agent.*Running/s)
+  assert.equal(await rows.locator('i').count(),0)
+  await filter('Needs you',1)
+  await rows.getByRole('button').press('Enter')
+  assert.deepEqual(await page.evaluate(()=>opened),['review c1'])
+  await filter('Paused',1)
+  assert.match(await rows.innerText(),/Saved thoughts/)
+  await filter('All',4)
+  await search.fill('studio RESUME')
+  assert.equal(await rows.count(),1)
+  await search.evaluate(el=>{el.setSelectionRange(1,4);window.updateIndex()})
+  assert.deepEqual(await search.evaluate(el=>[el===document.activeElement,el.selectionStart,el.selectionEnd]),[true,1,4])
+  await search.fill('no title')
+  assert.equal(await rows.count(),0)
+  await search.press('Escape')
+  assert.equal(await rows.count(),4)
+  await page.setViewportSize({width:320,height:720})
+  assert(await library.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+  await rows.last().getByRole('button').press('Enter')
+  assert.deepEqual(await page.evaluate(()=>opened),['review c1','c3'])
+  await page.keyboard.press('Control+0')
+  assert.equal(new URL(page.url()).hash,'#usage')
+  assert.equal(await library.locator('li').count(),0)
+  await page.keyboard.press('Alt+Shift+1')
+  assert.equal(await rows.count(),4)
+  await page.keyboard.press('Control+Comma')
+  assert.equal(new URL(page.url()).hash,'#settings')
 }
 async function sessionSearchUI(){
   await page.evaluate(async()=>{
@@ -295,6 +346,7 @@ try{
   assert.equal(await metric('tokens').getAttribute('aria-pressed'),'true')
   await render()
   assert.equal(await chart.count(),0)
+  await chatIndex()
   assert.deepEqual(errors,[])
   assert.equal(await page.evaluate(()=>window.saves.length),5)
   assert.equal(downloads.length,2)
@@ -347,7 +399,12 @@ await portalFixture(async({page,hub,web,desk,chatId,turnId,other,open,settled,re
   await open(other)
   assert.equal(await meter.innerText(),'Chat · Usage unavailable')
   assert.doesNotMatch(await card.textContent(),/Organize a note|Claude Code|80,000|60,000|\$0\.00/)
-  await open(chatId)
+  await page.keyboard.press('Control+1')
+  const chatsPage=page.locator('#chat-library')
+  await chatsPage.getByRole('searchbox',{name:'Search chats'}).fill('Organize')
+  assert.equal(await chatsPage.getByRole('listitem').count(),1)
+  await chatsPage.getByRole('listitem').getByRole('button').press('Enter')
+  await page.waitForSelector('#text:visible')
   assert.equal(await page.inputValue('#text'),'Draft')
   await page.click('#rail [data-nav=settings]')
   page.once('dialog',d=>d.accept())

@@ -9,6 +9,8 @@ Linux screen assistance is optional and requires someone at the desktop. A paire
 
 The viewer sees **the whole selected monitor**, including notifications. They can click, scroll, type one line at a time and send Return, Escape, Tab, Backspace or arrow keys. Reviewed key, text and scroll plans require a separate opt-in. Linux does not offer named button presses or automated app tasks. Key support depends on the desktop and keyboard layout. Check the result before repeating any action.
 
+On a linked Linux desktop, an approved owner screen session also allows the owner to see tmux session names. Choosing **Allow tmux attachment** lets the viewer [use the active pane inside Luma](install.md#attach-to-an-existing-tmux-session), even when it is off screen. Keep a regular app focused on the host. Opening a separate terminal window can end screen sharing.
+
 The helper uses the [RemoteDesktop](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.RemoteDesktop.html) and [ScreenCast](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html) portals in one session. It requests no persistent grant or clipboard access. It passes bounded JPEG previews and input over local pipes to Luma, opens no network listener and stores no frames or keystrokes. The existing Luma connection carries the screen to the approved viewer.
 
 ## If sharing is missing or stops

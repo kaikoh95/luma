@@ -27,6 +27,7 @@
 <script type="module" src="/workspace.js"></script>
 <link rel="stylesheet" href="/theme.css">
 <script src="/theme.js"></script>
+<script type="module" src="/sidebar.js"></script>
 </head>
 <body>
 <div class="workspace">
@@ -37,7 +38,7 @@
     <span class="linked" id="page">Companion</span>
     <label class="picker linked" title="Machine pool"><i data-icon="layers"></i><select id="pool-picker" aria-label="Machine pool"></select><i data-icon="down"></i></label>
     <span class="grow"></span>
-    <button id="resume-assist" class="linked" data-nav="chat"><i data-icon="monitor"></i>Return to Mac screen</button>
+    <button id="resume-assist" class="linked" data-nav="chat"><i data-icon="monitor"></i>Return to shared screen</button>
     <div id="sync-health" class="linked" hidden>
       <span id="sync-label" role="status" aria-atomic="true"></span>
       <time id="sync-age" aria-live="off"></time>
@@ -146,15 +147,17 @@
       <div class="rail-scroll">
         <nav aria-label="Workspace">
           <button id="new-chat"><i data-icon="edit"></i>New chat<kbd id="shortcut">⌘ K</kbd></button>
-          <button data-nav="chat" aria-current="page"><i data-icon="chat"></i>Companion</button>
-          <button data-nav="machines"><i data-icon="layers"></i>Machine pool<span id="machine-count" class="badge"></span></button>
+          <button data-nav="chats"><i data-icon="chat"></i>Chats</button>
+          <button data-nav="organizer"><i data-icon="note"></i>Notes &amp; timers</button>
           <button data-nav="goals"><i data-icon="goals"></i>Goals</button>
           <button data-nav="schedules"><i data-icon="calendar"></i>Schedules</button>
-          <button data-nav="clips"><i data-icon="clipboard"></i>Clipboard</button>
-          <button data-nav="organizer"><i data-icon="note"></i>Notes &amp; timers</button>
           <button data-nav="activity"><i data-icon="history"></i>Activity<span id="pending-count" class="badge"></span></button>
+          <button data-nav="clips"><i data-icon="clipboard"></i>Clipboard</button>
+          <button data-nav="machines"><i data-icon="layers"></i>Machine pool<span id="machine-count" class="badge"></span></button>
+          <button data-nav="advanced"><i data-icon="terminal"></i>Advanced</button>
         </nav>
         <div class="recents">
+          <button data-nav="chat" aria-current="page"><i data-icon="chat"></i>Companion</button>
           <div class="rail-title">Recent chats</div>
           <div id="recent-chats"></div>
           <small class="empty-chats">Your conversations will appear here.</small>
@@ -166,7 +169,6 @@
       </div>
       <div class="rail-bottom">
         <button data-nav="usage"><i data-icon="chart"></i>Usage</button>
-        <button data-nav="advanced"><i data-icon="terminal"></i>Advanced</button>
         <button data-nav="settings"><i data-icon="settings"></i>Settings</button>
       </div>
     </aside>
@@ -287,32 +289,24 @@
           <p><a href="/#downloads" target="_blank" rel="noopener">Download Luma for a new machine ↗</a>. On your coordinator, open Accounts and choose Pair device. Select the right account, then use its one-time invitation in the new app.</p>
         </details>
       </section>
+      <section class="page" data-page="chats" id="chat-library" hidden></section>
       <section class="page" data-page="advanced" id="advanced" aria-labelledby="advanced-title" hidden>
         <div class="page-title"><h1 id="advanced-title" tabindex="-1">Advanced</h1></div>
-        <p>Check terminal sessions or find supervised controls for a computer in this pool.</p>
         <div class="advanced-picker">
           <label for="advanced-machine">Machine</label>
           <select id="advanced-machine" aria-describedby="advanced-status" disabled></select>
           <span id="advanced-status" role="status">Checking your machines…</span>
         </div>
-        <article class="setting">
-          <i data-icon="terminal"></i>
+        <div class="advanced-heading"><i data-icon="terminal"></i><h2>tmux sessions</h2></div>
+        <div id="advanced-access">
           <div>
-            <h2>tmux sessions</h2>
-            <p>See counts first. Choose whether to show session names. This read-only check uses the default tmux server and keeps names out of chat.</p>
-            <small id="advanced-inventory"></small>
-            <button id="advanced-check" type="button" aria-haspopup="dialog" aria-describedby="advanced-inventory" disabled>Check sessions</button>
+            <p id="advanced-inventory"></p>
+            <p id="advanced-guide" role="status"></p>
           </div>
-        </article>
-        <article class="setting">
-          <i data-icon="monitor"></i>
-          <div>
-            <h2>Supervised terminal</h2>
-            <p>In chat, select this machine and <b>Request control</b>. With screen and tmux approval, you can attach in a new visible terminal. Detach closes only Luma’s client. Either person can stop sharing.</p>
-            <small id="advanced-guide" role="status">Keep private steps off screen. Checking sessions never starts screen control.</small>
-            <button id="advanced-screen" type="button" class="minor" aria-describedby="advanced-guide" hidden>Show screen controls</button>
-          </div>
-        </article>
+          <button id="advanced-screen" type="button" class="minor" aria-describedby="advanced-guide" hidden>Request access</button>
+          <button id="advanced-stop" type="button" class="minor" hidden>Stop sharing</button>
+        </div>
+        <div id="advanced-sessions"></div>
       </section>
       <section class="page" data-page="goals" id="goals" hidden></section>
       <section class="page" data-page="schedules" id="schedules" hidden></section>
