@@ -32,7 +32,7 @@ The pool owner can open **Settings → Agent settings** on the coordinator or **
 
 **Scan coordinator** checks software on the computer hosting Luma. On supported Macs, a [native agent](agent-cli.md#native-agents-on-mac) can plan with Codex, Claude Code or Gemini using its own sign-in. It requires separate consent for native planning tools in a temporary workspace. Luma validates file and device actions against your grants. Discovery cannot verify provider account access.
 
-**Auto** allows progress beyond 20 steps with no fixed time limit on the whole run. You can leave chat and come back to [live progress](agent.md#follow-a-long-running-task). The coordinator must stay awake and connected. Provider costs can accrue in the background. Luma stops on completion, lost permission or stalled progress. Clear **Auto** to choose 2–20 steps per turn. Steps and billable model requests can differ. See [Agent setup](agent.md#choose-a-step-limit) and [usage limits](agent-cli.md#usage-and-limits).
+Agent chooses how many steps to take. You can leave chat and return to [live progress](agent.md#follow-a-long-running-task). Keep the coordinator awake and connected. Provider costs can accrue in the background. Luma stops on completion, lost permission or stalled progress. A step can involve multiple model requests. See [how a run finishes](agent.md#how-a-run-finishes) and [usage limits](agent-cli.md#usage-and-limits).
 
 ### Connect an Ollama endpoint
 
@@ -56,7 +56,7 @@ Luma encrypts saved API keys on the coordinator. The Mac package keeps the wrapp
 3. While a task is active, steer it with new instructions. In the web workspace choose **Steer** and send your change. On the coordinator type your update in the active chat. The new instruction replaces unfinished work. Use **New chat** for an independent request.
 4. **Stop** cancels generation and withdraws pending work. An action already running on a machine can still finish. A previous action is not undone. Check **Activity** before repeating it. Pause a recurring schedule separately to prevent future runs.
 
-The coordinator keeps the conversation alive when a tab closes. Keep it awake with Luma running. The receiving device must be reachable and able to run the action. Phones may require Luma in the foreground. Reopen the same chat to retrieve a result. The coordinator never automatically retries an uncertain action after a restart.
+The coordinator keeps the conversation alive when a tab closes. Keep it awake with Luma running. The receiving device must be reachable and able to run the action. On a phone, open the web workspace and choose a paired desktop as the destination. Reopen the same chat to retrieve a result. The coordinator never automatically retries an uncertain action after a restart.
 
 For an incomplete Agent task with a saved checkpoint, choose [**Continue**](agent.md#continue-an-incomplete-task) on the latest result. Review the follow-up and send it in the same chat on the original machine. Luma checks prior evidence and current permissions before doing further work. Check **Activity** first if a machine’s result is uncertain.
 

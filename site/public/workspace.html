@@ -270,7 +270,7 @@
           <div class="chat-foot">
             <button type="button" id="preview-open" aria-label="Preview a PDF, media, text or data file" title="Preview in chat" aria-controls="work-preview" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="m10 9 5 3-5 3Z"/></svg><span>Preview</span></button>
             <button class="quiet" id="chat-files" type="button" aria-haspopup="dialog" aria-controls="chat-file-dialog" hidden><i data-icon="note"></i>Chat files</button>
-            <button class="quiet" id="chat-usage" data-nav="usage"><i data-icon="sparkles"></i><span id="chat-meter"></span></button>
+            <button type="button" class="quiet" id="chat-usage" data-nav="usage" aria-controls="conversation-usage"><i data-icon="chart"></i><span id="chat-meter"></span></button>
           </div>
         </div>
       </section>
@@ -341,7 +341,12 @@
         <div id="jobs"></div>
       </section>
       <section class="page" data-page="usage" hidden>
-        <div class="page-title"><h1>Usage</h1><span>Account totals · All time</span></div>
+        <div class="page-title"><h1>Usage</h1><span id="usage-sync" hidden>Last synced totals</span></div>
+        <details id="conversation-usage" hidden>
+          <summary><span><strong>This conversation</strong><small id="usage-title" class="cut" dir="auto"></small></span><span id="usage-sum"></span><i data-icon="down"></i></summary>
+          <div id="conversation-receipt"></div>
+        </details>
+        <h2 class="account-total">Account totals · All time</h2>
         <div id="usage"></div>
       </section>
       <section class="page" data-page="settings" hidden>

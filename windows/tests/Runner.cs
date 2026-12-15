@@ -388,6 +388,47 @@ Check(priced.Metrics!.Total.Amount.StartsWith("Est. ") && priced.Metrics.Total.A
     priced.Metrics.Total.TokenLabel == "15 tokens · partial","Partial counts or estimated cost did not display correctly.");
 Check(priced.Metrics.Sessions[0] is { Amount:"Unknown", TokenLabel:"Tokens unavailable" },
     "Session with unreported usage should carry an explicit warning.");
+var byModel = JsonSerializer.Deserialize<UsageReport>("""
+    {"total":{"calls":2,"cost":0.015,"external":2,"reportedCosts":1,"reportedUSD":0.01},"sessions":[
+      {"id":"c9c4ea73-54d2-498f-ab78-29bb4cd370eb","here":false,"category":"Chat","requests":99},
+      {"id":"c9c4ea73-54d2-498f-ab78-29bb4cd370eb","here":true,"category":"Chat","requests":2,
+       "calls":2,"input":70,"output":10,"cached":15,"cacheWrite":3,"external":2,"measured":2,
+       "reportedCosts":1,"reportedUSD":0.01,"cost":0.015,"model":"Claude Code",
+       "models":[{"model":"Claude Code","input":35,"output":5,"cached":10,"cacheWrite":3,"calls":1,
+          "external":1,"reportedCosts":1,"reportedUSD":0.01,"cost":0.01,"measured":1},
+         {"model":"OpenAI · demo","input":35,"output":5,"calls":1,"cached":5,"measured":1,
+          "external":1,"cost":0.005}]}]}
+    """,JsonSerializerOptions.Web)!;
+var breakdown=byModel.Current(metered.ChatId)!;
+Check(breakdown.Requests==2 && breakdown.TokenLabel=="80 tokens" && breakdown.Cache.Contains("Cached tokens  15") &&
+    breakdown.Cache.Contains("Cache-write tokens  3") && breakdown.Amount.StartsWith("Est. ") &&
+    breakdown.Cost==0.015m && breakdown.Reported.Contains(UsageTotals.Dollars(0.01m)) &&
+    byModel.Total.Reported==breakdown.Reported,"Provider amounts or cache subsets were double counted.");
+Check(breakdown.ModelDetails().Contains("Claude Code  ·  40 tokens  ·  Reported ") &&
+    breakdown.ModelDetails().Contains("Cache-write tokens  3") &&
+    breakdown.ModelDetails().Contains("OpenAI · demo  ·  40 tokens  ·  Est. "),
+    "The conversation did not distinguish actual models and price sources.");
+Check((breakdown with { Models=null }).ModelDetails()=="Model  ·  Claude Code" &&
+    !ModelUsage.Label("https://private.invalid").Contains("private") &&
+    ModelUsage.Label("Ollama · team/demo:1")=="Ollama · team/demo:1","Invalid or missing model fallback.");
+Check(byModel.Current(Guid.NewGuid())==null && (byModel with { Sessions=[byModel.Sessions[0]] }).Current(metered.ChatId)==null,
+    "A new, evicted or other-device chat invented totals.");
+var ordinary=JsonSerializer.Deserialize<ChatTurn>("""
+    {"chatId":"c9c4ea73-54d2-498f-ab78-29bb4cd370eb","turnId":"25e1caf9-852b-4687-90bd-e9b9cb3aeada",
+     "state":"complete","target":"mac","detail":"Done","updatedAt":"2026-12-13T12:13:14Z",
+     "usage":{"requests":1,"calls":1,"measured":1,"external":1,"input":35,"output":5,"cached":10,
+       "cacheWrite":3,"reportedCosts":1,"reportedUSD":0.01,"cost":0.01}}
+    """,JsonSerializerOptions.Web)!;
+Check(ordinary.TurnUsage is { Calls:1,ReportedCosts:1,ReportedUSD:0.01m } regular &&
+    regular.Summary(false).StartsWith("40 tokens  ·  Reported ") && regular.Details().Contains("Provider reported") &&
+    !regular.Details().Contains("Estimated costs") && (metered with { Usage=regular }).TurnUsage==counters,
+    "A regular Chat receipt borrowed Agent counters or treated a reported amount as an estimate.");
+var withoutUsage=ordinary with { Usage=null };
+Check(withoutUsage.TurnUsage==null && withoutUsage.RefreshReceipt(ordinary)==ordinary &&
+    withoutUsage.RefreshReceipt(ordinary with { TurnId=Guid.NewGuid() })==null &&
+    withoutUsage.RefreshReceipt(ordinary with { Agent=metered.Agent })==null,
+    "Late regular Chat counts crossed a turn or mode boundary.");
+Console.WriteLine("Chat and Agent receipts, model breakdown, cache subsets, provider cost and absent sessions passed.");
 Console.WriteLine("Chat IDs, switching targets, account totals, session isolation and legacy decoding passed.");
 Console.WriteLine("issue-auto-invite");
 var siblingInvite = Invite.Parse(Console.ReadLine()!.Replace("127.0.0.1","192.168.9.5"));

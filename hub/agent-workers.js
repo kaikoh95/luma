@@ -6,7 +6,7 @@ import {dirname,join} from 'node:path'
 import {userInfo} from 'node:os'
 import {rootCertificates} from 'node:tls'
 import {locate,run,trustedFile} from './agent-cli.js'
-import {ProviderError} from './providers.js'
+import {claudeCodeReport,ProviderError} from './providers.js'
 
 export const workerNames=Object.freeze({'worker:codex':'Codex agent','worker:claude':'Claude Code agent','worker:gemini':'Gemini agent'})
 const names=Object.keys(workerNames)
@@ -170,30 +170,31 @@ export function workerResult(id,{code,output}){
       let unexpected=false
       for(const line of output.split('\n').filter(l=>l.trim())){
         const event=JSON.parse(line)
-        if(event.type==='turn.completed'){
+        if(event.type==='turn.completed' || event.type==='turn.failed'){
           if(success) unexpected=true
           const u=event.usage
-          tokens=usage(u?.input_tokens,u?.output_tokens,u?.cached_input_tokens)
-          success=true
+          tokens??=usage(u?.input_tokens,u?.output_tokens,u?.cached_input_tokens)
+          if(event.type==='turn.failed'){
+            providerFailure=event.error?.message??event.message
+            unexpected=true
+          }else success=true
         }else if(event.type==='item.completed' && event.item?.type==='agent_message'){
           text=event.item.text
-        }else if(event.type==='turn.failed' || event.type==='error'){
+        }else if(event.type==='error'){
           const detail=event.error?.message??event.message
-          if(event.type==='error' && typeof detail==='string' && /^Reconnecting\.\.\./.test(detail)) continue
+          if(typeof detail==='string' && /^Reconnecting\.\.\./.test(detail)) continue
           providerFailure=detail
           unexpected=true
         }else if(event.item && !['agent_message','reasoning','todo_list','plan'].includes(event.item.type)) unexpected=true
       }
       success=success && !unexpected
     }else if(id==='claude'){
-      const result=JSON.parse(output),u=result.usage
+      const result=JSON.parse(output),report=claudeCodeReport(result)
       if(result.is_error) providerFailure=result.result
-      const cached=u?.cache_read_input_tokens??0,write=u?.cache_creation_input_tokens??0
-      if(count(u?.input_tokens)) tokens=usage(u.input_tokens+cached+write,u.output_tokens,cached,write)
-      if(typeof result.total_cost_usd==='number' && Number.isFinite(result.total_cost_usd) && result.total_cost_usd>=0 &&
-        result.total_cost_usd<=1e6) reportedCost=result.total_cost_usd
+      tokens=report.usage
+      reportedCost=report.reportedCost
       success=result.type==='result' && result.subtype==='success' && result.is_error===false &&
-        !result.permission_denials?.length && !Object.values(u?.server_tool_use||{}).some(Boolean)
+        !result.permission_denials?.length && !Object.values(result.usage?.server_tool_use||{}).some(Boolean)
       text=result.result
     }else if(id==='gemini'){
       const result=JSON.parse(output),stats=result.stats
@@ -212,12 +213,12 @@ export function workerResult(id,{code,output}){
   if(typeof providerFailure==='string'){
     const name=workerNames['worker:'+id]
     if(/not (?:logged|signed) in|login required|authentication required|unauthenticated|please (?:log|sign) in/i.test(providerFailure))
-      throw new ProviderError(name+' needs sign-in. Open its CLI on the Mac, sign in and try again.',401,tokens)
+      throw new ProviderError(name+' needs sign-in. Open its CLI on the Mac, sign in and try again.',401,tokens,reportedCost)
     if(/rate limit|usage limit|quota exceeded|resource_exhausted|too many requests/i.test(providerFailure))
-      throw new ProviderError(name+' reached its provider limit. Try later or select a different provider.',429,tokens)
+      throw new ProviderError(name+' reached its provider limit. Try later or select a different provider.',429,tokens,reportedCost)
   }
-  if(code!==0) throw new ProviderError(off,502,tokens)
-  if(!success || typeof text!=='string' || !text.trim() || text.length>64000) throw new ProviderError(invalid,502,tokens)
+  if(code!==0) throw new ProviderError(off,502,tokens,reportedCost)
+  if(!success || typeof text!=='string' || !text.trim() || text.length>64000) throw new ProviderError(invalid,502,tokens,reportedCost)
   return {text,...(tokens?{usage:tokens}:{}),...(reportedCost!==undefined?{reportedCost}:{})}
 }
 
@@ -264,12 +265,16 @@ export function nativeWorkers({find=installation,start=spawn}={}){
       signal?.throwIfAborted()
       const entry=await check(id,signal)
       if(entry.ready===false) throw new ProviderError(off,503)
-      const result=await run(start,runner,[],{input,signal,timeout:120000,prepare:work=>nativeCommand(id,entry,work,request.format)})
-      return workerResult(id,result)
+      const result=await run(start,runner,[],{input,signal,timeout:120000,prepare:work=>nativeCommand(id,entry,work,request.format),
+        parseResult:output=>workerResult(id,output)})
+      if(signal?.aborted) throw new ProviderError(off,408,result.usage,result.reportedCost)
+      return result
     }catch(error){
-      if(signal?.aborted || error.status===408) throw new ProviderError('The native agent stopped or timed out.',408,error.usage)
+      const report=error instanceof ProviderError?error:{}
+      if(signal?.aborted || report.status===408)
+        throw new ProviderError('The native agent stopped or timed out.',408,report.usage,report.reportedCost)
       if(error instanceof ProviderError && (error.message===invalid || [401,429].includes(error.status))) throw error
-      throw new ProviderError(off,error.status===503?503:502,error.usage)
+      throw new ProviderError(off,report.status===503?503:502,report.usage,report.reportedCost)
     }
   }
   return {discoverWorkers,workerComplete}

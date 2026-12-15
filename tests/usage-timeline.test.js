@@ -5,7 +5,7 @@ import {Metrics} from '../hub/metrics.js'
 
 const chat=randomUUID()
 const day=(date,values={})=>({date,requests:0,calls:0,input:0,output:0,cost:0,failed:0,ms:0,measured:0,
-  cached:0,cacheWrite:0,external:0,unpriced:0,missingUsage:0,unavailable:0,...values})
+  cached:0,cacheWrite:0,external:0,unpriced:0,missingUsage:0,unavailable:0,reportedCosts:0,reportedUSD:0,...values})
 function fixture(usage={}){
   const hub={data:{usage,goals:[]},writes:0,save(){this.writes++},
     identity:self=>({id:self==='guest'?'member':'owner'}),

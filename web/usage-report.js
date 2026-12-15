@@ -4,7 +4,7 @@ const columns=['date_utc','coverage','requests','model_calls','failed_attempts',
   'external_attempts','input_tokens','output_tokens','cached_input_tokens','cache_write_tokens',
   'token_status','measured_calls','missing_usage','known_usd','cost_status','unpriced_attempts','model_ms']
 const counts=['requests','calls','failed','unavailable','external','input','output','cached',
-  'cacheWrite','measured','missingUsage','unpriced','ms']
+  'cacheWrite','measured','missingUsage','unpriced','ms','reportedCosts']
 function check(valid){
   if(!valid) throw Error('Refresh Usage before exporting the report.')
 }
@@ -23,7 +23,8 @@ function record(date,row){
   const noPrice=unpriced>0 && unpriced>=external
   const tokens=missing?'unknown':missingUsage?'partial':!attempts && !input && !output?'none':
     attempts>measured?'estimated':'measured'
-  const price=noPrice?'unknown':unpriced?'partial':external?'estimated':'none'
+  const price=noPrice?'unknown':unpriced?'partial':!external?'none':
+    row.reportedCosts===external?'reported':row.reportedCosts?'mixed':'estimated'
   return [date,'tracked',requests,calls,failed,unavailable,external,...(missing?['','','','']:[input,output,cached,cacheWrite]),
     tokens,measured,missingUsage,noPrice?'':cost,price,unpriced,ms]
 }
@@ -48,6 +49,7 @@ export function usageTimeline(data){
       check(Number.isFinite(row.cost) && row.cost>=0)
       clean.cost=row.cost
     }else if(row.external) clean.unpriced=row.external
+    check((clean.reportedCosts||0)<=Math.max(0,(clean.external||0)-(clean.unpriced||0)))
     return clean
   })
   return {today:data.today,since:data.since,days}
@@ -110,7 +112,7 @@ export function runReceipt({usage,elapsedMs,stepCount}){
     if(!counter(external) || !counter(unpriced) || !Number.isFinite(cost) || cost<0 ||
       (unpriced && unpriced>=external)) fields.push('Cost unknown')
     else{
-      const subtotal=cost>0 && cost<0.000001?'Under $0.000001':(external?'~':'')+runUSD.format(cost)
+      const subtotal=cost>0 && cost<0.000001?'Under $0.000001':(external>unpriced+(usage.reportedCosts||0)?'~':'')+runUSD.format(cost)
       fields.push(subtotal+(unpriced?' + unknown':''))
     }
   }else fields.push('Usage unavailable')

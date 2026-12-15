@@ -1,9 +1,9 @@
 const number=n=>(Number(n)||0).toLocaleString()
 const usd=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:6})
 function money(m){
-  if(m?.unpriced && !m.cost) return 'Unknown'
+  if(m?.unpriced && m.unpriced>=m.external) return 'Unknown'
   const value=m?.cost||0
-  const amount=value>0 && value<0.000001?'Under $0.000001':(m?.external?'~':'')+usd.format(value)
+  const amount=value>0 && value<0.000001?'Under $0.000001':(m?.external>(m.unpriced||0)+(m.reportedCosts||0)?'~':'')+usd.format(value)
   return amount+(m?.unpriced?' + unknown':'')
 }
 const countLabel=(n,noun)=>number(n)+' '+noun+(n===1?'':'s')
@@ -30,23 +30,42 @@ const split=m=>[
 ].filter(Boolean).join(' · ')
 const detail=m=>split(m)+' · '+countLabel(m.calls,'AI call')+' · '+number(m.failed)+' failed · '+((m.ms||0)/1000).toFixed(1)+'s in model calls'
 const missing=m=>m.unpriced?'Cost unknown for '+countLabel(m.unpriced,'external call')+' without pricing or complete usage.':''
+const reported=m=>m?.reportedCosts?
+  'Provider reported '+money({cost:m.reportedUSD})+' across '+countLabel(m.reportedCosts,'call')+' · included in total':''
+export const currentUsage=(metrics,id)=>id && metrics?.sessions?.find(row=>
+  row.here===true && row.id===id && (!row.category || row.category==='Chat'))
+export function conversationUsage(row,turn,esc){
+  if(!row) return '<p class="meta">Usage unavailable for this conversation.</p>'
+  const latest=turn?.chatId===row.id && (turn.agent?.usage||turn.usage)
+  const waiting=m=>!m.calls && !m.failed && turn?.chatId===row.id && ['running','queued'].includes(turn.state)
+  const summary=m=>waiting(m)?'Waiting for usage…':tokens(m)+' tokens · '+money(m)
+  const breakdown=m=>waiting(m)?'Totals update as calls finish.':[detail(m),counts(m),reported(m),missing(m)].filter(Boolean).join('<br>')
+  return `<details class="usage-current" data-key="current-${esc(row.id)}" open>
+    <summary><strong>This conversation</strong><span>${summary(row)}</span></summary>
+    <p>${breakdown(row)}</p>
+    ${row.models?.length?`<p>${row.models.map(m=>esc(m.model)+' · '+summary(m)).join('<br>')}</p>`:''}
+    ${latest?`<p><strong>Latest turn</strong> · ${summary(latest)}<br>${breakdown(latest)}</p>`:''}
+  </details>`
+}
 export function chatMeter(metrics,id,icon){
-  const m=metrics?.sessions?.find(row=>row.id===id && row.here)
+  const m=currentUsage(metrics,id)
+  if(!m) return `<button class="meter" data-do="usage">${icon('Sparkles')}View usage</button>`
   return `<button class="meter" data-do="usage" title="See account usage · ${counts(m)}">${icon('Sparkles')}${countLabel(m?.calls,'AI call')} · ${tokens(m)} tokens · ${money(m)}</button>`
 }
 export function usageTotals(total={}){
   const stat=(value,label)=>`<div class="stat"><strong>${value}</strong>${label}</div>`
   return `<div class="list-title"><h2>Usage</h2><span class="meta">This account · All time</span></div>
-    <div class="stats usage-summary">${stat(tokens(total),'AI tokens')+stat(number(total.calls),'Model calls')+stat(money(total),'Est. API cost · USD')}</div>`
+    <div class="stats usage-summary">${stat(tokens(total),'AI tokens')+stat(number(total.calls),'Model calls')+stat(money(total),'API cost · USD')}</div>`
 }
 export function usageInfo(total={},esc){
   const models=(total.models||[]).map(m=>
-    `<p><strong>${esc(m.model)}</strong> · ${tokens(m)} tokens · ${money(m)}<br>${split(m)} · ${countLabel(m.calls,'AI call')}</p>`)
+    `<p><strong>${esc(m.model)}</strong> · ${tokens(m)} tokens · ${money(m)}<br>${split(m)} · ${countLabel(m.calls,'AI call')}${reported(m)?'<br>'+reported(m):''}</p>`)
   return `<section class="usage-info"><strong>${countLabel(total.requests,'request')} · ${split(total)}</strong>
     <p>${counts(total)}</p>
+    ${reported(total)?'<p>'+reported(total)+'</p>':''}
     ${total.unpriced?'<p>'+missing(total)+'</p>':''}
     <p>~ marks estimates. Missing token counts are estimated from message size when a reply is available. Local commands and on-device models have no API charge.</p>
-    ${total.external?'<p>External costs use your prices at the time of each call. Cache rates default to the input price. Provider bills may differ.</p>':''}
+    ${total.external?'<p>Estimates use your rates at the time of each call. Reported costs and estimates may differ from your bill.</p>':''}
     ${models.length?`<details data-key="usage-models" class="meta" ${models.length<=3?'open':''}><summary class="heading">By model · All time</summary>${models.join('')}</details>`:''}</section>`
 }
 
@@ -60,7 +79,7 @@ function sessionRow(row,key,label,active,esc,icon,action=''){
   return `<details class="usage-row" data-key="${esc(key)}">
     <summary><span class="cut">${esc(label)}<small>${esc(subline)}</small></span>
     <span>${tokens(row)}<small>tokens · ${money(row)}</small></span>${icon('ChevronDown')}</summary>
-    <div class="usage-detail">${detail(row)}<br>${counts(row)}${row.unpriced?'<br>'+missing(row):''}
+    <div class="usage-detail">${detail(row)}<br>${counts(row)}${reported(row)?'<br>'+reported(row):''}${row.unpriced?'<br>'+missing(row):''}
       ${row.model?'<br>Last model · '+esc(row.model):''}${breakdown}${action}</div>
   </details>`
 }
@@ -140,5 +159,6 @@ export function usageSessions({metrics,id,esc,icon,history=[]}){
 // The peer dashboard also uses these sections without a chart.
 export function usagePage(options){
   const total=options.metrics?.total
-  return usageTotals(total)+usageInfo(total,options.esc)+usageSessions(options)
+  const current=options.id?conversationUsage(currentUsage(options.metrics,options.id),options.session,options.esc):''
+  return current+usageTotals(total)+usageInfo(total,options.esc)+usageSessions(options)
 }

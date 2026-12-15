@@ -4,7 +4,7 @@ import {spawn} from 'node:child_process'
 import {access,constants,lstat,mkdtemp,open,realpath,rm,stat} from 'node:fs/promises'
 import {tmpdir,userInfo} from 'node:os'
 import {basename,dirname,join} from 'node:path'
-import {ProviderError} from './providers.js'
+import {claudeCodeReport,ProviderError} from './providers.js'
 import {installations} from './agent-installations.js'
 
 const names={codex:'Codex CLI',claude:'Claude Code',gemini:'Gemini CLI'}
@@ -101,7 +101,7 @@ export async function locate(id){
   return detected
 }
 
-export async function run(start,file,args,{input,home,timeout,signal,prepare}){
+export async function run(start,file,args,{input,home,timeout,signal,prepare,parseResult}){
   let cwd
   try{
     signal?.throwIfAborted()
@@ -120,7 +120,7 @@ export async function run(start,file,args,{input,home,timeout,signal,prepare}){
       env=command.env
       signal?.throwIfAborted()
     }
-    return await new Promise((resolve,reject)=>{
+    const result=await new Promise((resolve,reject)=>{
       const child=start(file,args,{shell:false,detached:true,windowsHide:true,cwd,env,stdio:['pipe','pipe','ignore']})
       let failure,size=0
       const pieces=[]
@@ -147,9 +147,11 @@ export async function run(start,file,args,{input,home,timeout,signal,prepare}){
       child.once('close',code=>{
         clearTimeout(timer)
         signal?.removeEventListener('abort',abort)
-        if(failure) return reject(failure)
-        try{resolve({code,output:new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(pieces))})}
-        catch{reject(new ProviderError(invalid))}
+        // An interrupted process may already have emitted its final report.
+        // Preserve validated counters only. Never accept a stopped decision.
+        if(failure && (!parseResult || failure.status!==408)) return reject(failure)
+        try{resolve({code,output:new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(pieces)),stopped:!!failure})}
+        catch{reject(failure||new ProviderError(invalid))}
       })
       child.stdout.on('data',chunk=>{
         if(failure) return
@@ -162,36 +164,34 @@ export async function run(start,file,args,{input,home,timeout,signal,prepare}){
       if(signal?.aborted) abort()
       else child.stdin.end(input)
     })
+    if(!parseResult) return {code:result.code,output:result.output}
+    if(result.stopped || signal?.aborted){
+      let report
+      try{report=parseResult(result)}catch(error){if(error instanceof ProviderError) report=error}
+      throw new ProviderError(interrupted,408,report?.usage,report?.reportedCost)
+    }
+    return parseResult(result)
   }catch(error){
-    if(signal?.aborted) throw new ProviderError(interrupted,408)
     if(error instanceof ProviderError) throw error
+    if(signal?.aborted) throw new ProviderError(interrupted,408)
     throw new ProviderError(unavailable)
   }finally{
     if(cwd) try{await rm(cwd,{recursive:true,force:true,maxRetries:2})}catch{throw new ProviderError(unavailable)}
   }
 }
 
-const count=n=>Number.isSafeInteger(n) && n>=0
-function tokens(usage){
-  const cached=usage?.cache_read_input_tokens??0,cacheWrite=usage?.cache_creation_input_tokens??0
-  const output=usage?.output_tokens
-  if(![usage?.input_tokens,output,cached,cacheWrite].every(count)) return
-  const input=usage.input_tokens+cached+cacheWrite
-  if(count(input)) return {input,output,...(cached?{cached}:{}),...(cacheWrite?{cacheWrite}:{})}
-}
-
 function parse({code,output}){
   let result
   try{result=JSON.parse(output)}catch{}
-  const usage=tokens(result?.usage)
-  if(code!==0 || result?.is_error===true) throw new ProviderError(unavailable,502,usage)
+  const report=claudeCodeReport(result)
+  if(code!==0 || result?.is_error===true) throw new ProviderError(unavailable,502,report.usage,report.reportedCost)
   if(result?.type!=='result' || result.subtype!=='success' || result.is_error!==false ||
      (result.num_turns!=null && result.num_turns!==1) ||
      (result.stop_reason!=null && result.stop_reason!=='end_turn') ||
      result.permission_denials?.length || Object.values(result.usage?.server_tool_use||{}).some(Boolean) ||
      typeof result.result!=='string' || !result.result.trim() || result.result.length>64000)
-    throw new ProviderError(invalid,502,usage)
-  return {text:result.result,...(usage?{usage}:{})}
+    throw new ProviderError(invalid,502,report.usage,report.reportedCost)
+  return {text:result.result,...report}
 }
 
 // This construction seam is for offline fixtures. Public operations below take
@@ -242,8 +242,8 @@ export function agentAdapters({find,start,platform,timeout=45000,hints=async()=>
     if(!entry) throw new ProviderError(unavailable,503)
     const current=await lookup(id)
     if(current?.file!==entry.file || current.stamp!==entry.stamp) throw new ProviderError(unavailable,503)
-    const response=parse(await run(start,entry.file,flags,{input,home:entry.home,signal,timeout}))
-    if(signal?.aborted) throw new ProviderError(interrupted,408,response.usage)
+    const response=await run(start,entry.file,flags,{input,home:entry.home,signal,timeout,parseResult:parse})
+    if(signal?.aborted) throw new ProviderError(interrupted,408,response.usage,response.reportedCost)
     return response
   }
   return {discoverCLI,cliComplete}

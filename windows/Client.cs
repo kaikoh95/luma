@@ -51,22 +51,56 @@ record ScheduleZone(TimeZoneInfo Clock, string Id) {
         return utc.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'",System.Globalization.CultureInfo.InvariantCulture);
     }
 }
-record UsageTotals(long Requests, long Calls, long Input, long Output, decimal Cost, long Failed = 0, long Ms = 0,
-    long Measured = 0, long MissingUsage = 0, long Unavailable = 0, long External = 0, long Unpriced = 0) {
-    public static readonly UsageTotals Empty = new(0,0,0,0,0);
+record UsageTotals(long Requests, long Calls, long Input, long Output, decimal? Cost, long Failed = 0, long Ms = 0,
+    long Measured = 0, long MissingUsage = 0, long Unavailable = 0, long External = 0, long Unpriced = 0,
+    long Cached = 0, long CacheWrite = 0, long ReportedCosts = 0, decimal ReportedUSD = 0) {
     public string TokenCount => $"{Input + Output:N0}";
     public string TokenLabel => MissingUsage > 0 && Input + Output == 0 ? "Tokens unavailable" :
         (Measured + MissingUsage < Calls + Unavailable ? "≈ " : "") + TokenCount + " tokens" +
         (MissingUsage > 0 ? " · partial" : "");
-    public string Amount => Unpriced > 0 && Cost == 0 ? "Unknown" :
-        (External > 0 ? "Est. " : "") + (Cost is > 0 and < 0.000001m ? "< 0.000001 USD" : $"{Cost:0.00####} USD") +
-        (Unpriced > 0 ? " + unknown" : "");
+    public string Split => MissingUsage>0 && Input+Output==0 ? "Input and output unknown" :
+        $"Input  {Input:N0}  ·  Output  {Output:N0}";
+    public string Cache => Cached>0 || CacheWrite>0 ?
+        $"Included in input  ·  Cached tokens  {Cached:N0}  ·  Cache-write tokens  {CacheWrite:N0}" : "";
+    public bool Priced => Cost>=0 && (Unpriced==0 || Cost>0);
+    public bool Estimated => External>ReportedCosts+Unpriced;
+    public static string Dollars(decimal value) => value is >0 and <0.000000000001m ?
+        "< 0.000000000001 USD" : $"{value:0.00##########} USD";
+    // ReportedUSD is already included in Cost. Other priced external calls
+    // use saved rates. Legacy coordinators only supply the combined amount.
+    public string Amount => !Priced ? "Unknown" :
+        (Estimated ? "Est. " : ReportedCosts>0 ? "Reported " : "") +
+        (Cost is >0 and <0.000001m ? "< 0.000001 USD" : $"{Cost:0.00####} USD") +
+        (Unpriced>0 ? " + unknown" : "");
+    public string Reported => ReportedCosts>0 && ReportedUSD>=0 && Priced ?
+        $"Included in cost  ·  Provider reported {Dollars(ReportedUSD)} across {ReportedCosts:N0} " +
+        (ReportedCosts==1 ? "call" : "calls") : "";
+}
+record ModelUsage(string? Model, long Calls, long Input, long Output, decimal? Cost,
+    long Measured = 0, long MissingUsage = 0, long Unavailable = 0, long External = 0, long Unpriced = 0,
+    long Cached = 0, long CacheWrite = 0, long ReportedCosts = 0, decimal ReportedUSD = 0)
+    : UsageTotals(0,Calls,Input,Output,Cost,Measured:Measured,MissingUsage:MissingUsage,Unavailable:Unavailable,
+        External:External,Unpriced:Unpriced,Cached:Cached,CacheWrite:CacheWrite,ReportedCosts:ReportedCosts,ReportedUSD:ReportedUSD) {
+    public static string Label(string? name) =>
+        name!=null && Regex.IsMatch(name,@"\A[\p{L}\p{N} .·_+-]{1,48} · [\w.-]+/[\w.-]+(?::[\w.-]+)?\z") && name.Length<=150
+            ? name : AgentService.DisplayName(name);
+    public string Line => $"{Label(Model)}  ·  {TokenLabel}  ·  {Amount}" +
+        (Cache.Length>0 ? "\n"+Cache : "");
 }
 record UsageEntry(string Id, string Category, DateTimeOffset UpdatedAt, long Requests, long Calls,
-    long Input, long Output, decimal Cost, bool? Here = null, long Failed = 0, long Ms = 0,
-    long Measured = 0, long MissingUsage = 0, long Unavailable = 0, long External = 0, long Unpriced = 0)
-    : UsageTotals(Requests, Calls, Input, Output, Cost, Failed, Ms, Measured, MissingUsage, Unavailable, External, Unpriced) {
+    long Input, long Output, decimal? Cost, bool? Here = null, long Failed = 0, long Ms = 0,
+    long Measured = 0, long MissingUsage = 0, long Unavailable = 0, long External = 0, long Unpriced = 0,
+    long Cached = 0, long CacheWrite = 0, long ReportedCosts = 0, decimal ReportedUSD = 0,
+    string? Model = null, ModelUsage[]? Models = null)
+    : UsageTotals(Requests, Calls, Input, Output, Cost, Failed, Ms, Measured, MissingUsage, Unavailable, External, Unpriced,
+        Cached,CacheWrite,ReportedCosts,ReportedUSD) {
     public bool IsCurrent(Guid chatId) => Here != false && Guid.TryParse(Id, out var id) && id == chatId;
+    public string ModelDetails() {
+        var rows=(Models ?? []).OfType<ModelUsage>().Take(4).ToArray();
+        if (rows.Length>1) return string.Join("\n",rows.Select(item=>item.Line));
+        var label=rows.FirstOrDefault()?.Model ?? Model;
+        return string.IsNullOrWhiteSpace(label) ? "" : "Model  ·  "+ModelUsage.Label(label);
+    }
 }
 record UsageReport(UsageTotals Total, UsageEntry[] Sessions) {
     public UsageEntry? Current(Guid chatId) => Sessions.FirstOrDefault(row => row.IsCurrent(chatId));
@@ -137,31 +171,30 @@ record AgentStep(string Title,string Detail,string State,string? Target=null,str
     public string Line => Marker+"  "+Title+(string.IsNullOrWhiteSpace(Detail) ? "" : "  ·  "+Detail);
 }
 
-// The counters on one Agent turn can be much smaller than this chat's totals.
-// Cached reads and writes are already included in Input.
+// The counters for the latest turn belong to either regular Chat or Agent.
+// They are already included in the conversation total.
 sealed record RunUsage(long Calls = -1, decimal? Cost = null, long Input = 0, long Output = 0,
     long Cached = 0, long CacheWrite = 0, long Failed = 0, long Ms = 0, long Measured = 0,
-    long MissingUsage = 0, long Unavailable = 0, long External = 0, long Unpriced = 0) {
+    long MissingUsage = 0, long Unavailable = 0, long External = 0, long Unpriced = 0,
+    long ReportedCosts = 0, decimal ReportedUSD = 0)
+    : UsageTotals(1,Calls,Input,Output,Cost,Failed,Ms,Measured,MissingUsage,Unavailable,External,Unpriced,
+        Cached,CacheWrite,ReportedCosts,ReportedUSD) {
     public bool NoCalls => Calls == 0 && MissingUsage == 0 && Failed == 0;
-    bool Priced => Cost >= 0 && (Unpriced == 0 || Cost > 0);
     public string Summary(bool live,bool interrupted = false) {
         if (NoCalls) return interrupted ? "No completed calls recorded" : live ? "No completed calls yet" : "No model calls";
-        var counts = new UsageTotals(0,Calls,Input,Output,Cost ?? 0,Failed,Ms,Measured,MissingUsage,Unavailable,External,Unpriced);
-        return $"{counts.TokenLabel}  ·  {(Priced ? counts.Amount : "Cost unknown")}  ·  {Ms:N0} ms model time";
+        return $"{TokenLabel}  ·  {(Priced ? Amount : "Cost unknown")}  ·  {Ms:N0} ms model time";
     }
     public string Details() {
         long estimated = Math.Max(0,Calls+Unavailable-Measured-MissingUsage);
-        string split = MissingUsage > 0 && Input+Output == 0 ? "Input and output unknown" :
-            $"Input  {Input:N0}  ·  Output  {Output:N0}";
-        string amount = !Priced ? "Cost unknown" : (Unpriced > 0 ? "Subtotal  " : "Cost  ") +
-            (Cost is > 0 and < 0.000000000001m ? "< 0.000000000001 USD" : $"{Cost:0.00##########} USD");
+        string amount = !Priced ? "Cost unknown" : (Unpriced>0 ? "Subtotal  " : "Cost  ") + Dollars(Cost!.Value);
         return $"Model calls  {Calls:N0}  ·  External attempts  {External:N0}  ·  Failed attempts  {Failed:N0}\n" +
             (Unavailable > 0 ? $"Unavailable attempts  {Unavailable:N0}  ·  Excluded from model calls\n" : "") +
-            $"Token counts  {Measured:N0} reported  ·  {estimated:N0} estimated  ·  {MissingUsage:N0} missing\n" + split +
-            (Cached > 0 || CacheWrite > 0 ? $"\nIncluded in input  ·  Cached tokens  {Cached:N0}  ·  Cache-write tokens  {CacheWrite:N0}" : "") +
+            $"Token counts  {Measured:N0} reported  ·  {estimated:N0} estimated  ·  {MissingUsage:N0} missing\n" + Split +
+            (Cache.Length > 0 ? "\n"+Cache : "") +
             "\n" + amount +
             (Unpriced > 0 ? $"  ·  Unpriced external attempts  {Unpriced:N0}" : "") +
-            (Priced && External > 0 ? "\nExternal costs are estimates. Your provider’s bill may differ." : "");
+            (Reported.Length > 0 ? "\n"+Reported : "") +
+            (Priced && Estimated ? "\nEstimated costs use configured rates. Your provider’s bill may differ." : "");
     }
 }
 
@@ -278,7 +311,8 @@ record Session(string Endpoint, string Pin, string Token, string DeviceId,
 record Proposal(string Reply, Job? Job, string? OfferId = null, ChatTurn? Session = null, bool Background = false);
 record ChatTurn(Guid ChatId, Guid TurnId, string State, string Target, string Detail,
     DateTimeOffset UpdatedAt, string? JobId = null, string? GoalId = null, AgentProgress? Agent = null, string? Self = null,
-    string? RequestedTarget = null) {
+    string? RequestedTarget = null, RunUsage? Usage = null) {
+    public RunUsage? TurnUsage => Agent == null ? Usage : Agent.Usage;
     public string OriginalTarget => RequestedTarget ?? Target;
     public bool Paused => State=="stopped" && Agent?.Paused==true;
     public bool Resumable => Agent is { Resume:true,Pending:null } && (State is "complete" or "failed" || Paused);
@@ -289,10 +323,13 @@ record ChatTurn(Guid ChatId, Guid TurnId, string State, string Target, string De
 
     // A final count can arrive after Stop. Keep the full step history when
     // the state feed compacts it, without fetching the same reply again.
-    public ChatTurn? RefreshReceipt(ChatTurn? latest) =>
-        latest is { Active:false, Agent:{} summary } && Agent is {} previous && (latest with { Agent=previous }) == this
-            ? latest with { Agent=summary with { Steps=previous.Steps, StepCount=summary.StepCount ?? previous.StepCount,
-                ElapsedMs=summary.ElapsedMs ?? previous.ElapsedMs } } : null;
+    public ChatTurn? RefreshReceipt(ChatTurn? latest) {
+        if (latest==null || latest.Active || (latest with { Agent=Agent,Usage=Usage })!=this) return null;
+        if (Agent==null) return latest.Agent==null ? latest : null;
+        return latest.Agent is {} summary ? latest with { Agent=summary with {
+            Steps=Agent.Steps, StepCount=summary.StepCount ?? Agent.StepCount,
+            ElapsedMs=summary.ElapsedMs ?? Agent.ElapsedMs } } : null;
+    }
 }
 record TurnStatus(ChatTurn Session, Proposal? Result);
 record Receipt(Job Job);

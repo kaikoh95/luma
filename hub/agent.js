@@ -539,7 +539,7 @@ export class AgentRuntime{
         return await this.callModel(self,settings,prompt,check,signal)
       }catch(error){
         if(attempt>=2 || !(error instanceof ProviderError) ||
-          error.status!==429 || error.usage || !retryLabel(error.retrySeconds)) throw error
+          error.status!==429 || error.usage || error.reportedCost!==undefined || !retryLabel(error.retrySeconds)) throw error
         session.retrySeconds=error.retrySeconds
         try{
           progress(retryLabel(session.retrySeconds))

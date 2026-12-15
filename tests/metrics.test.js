@@ -44,3 +44,85 @@ test('recent usage is bounded while all-time counts are retained',async t=>{
   assert.equal(data.total.requests,255)
   assert.equal(data.sessions.length,250)
 })
+
+test('Chat and Agent charge provider reports once per invocation, including rejected replies and late completions',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'luma-tally-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const model={local:false,provider:'claude',rates:{input:3,output:15}}
+  const first=Promise.withResolvers()
+  const hub=new Hub(dir,{think:async()=>first.promise})
+  hub.ai={info:()=>model,rates:()=>model.rates}
+  const meter=new Metrics(hub),id=randomUUID()
+  let a,b
+  const wait=meter.track('mac',id,'Chat',async()=>{
+    a=meter.startRun('mac',id)
+    await hub.think({text:'prompt never persisted'})
+  })
+  const charge={input:28,output:11,cached:6,cacheWrite:2}
+  await meter.track('mac',id,'Chat',async()=>{
+    b=meter.startRun('mac',id)
+    await assert.rejects(meter.agent('mac',model,{},async()=>{
+      throw Object.assign(Error('bad result'),{usage:charge,reportedCost:0.025})
+    }),/bad result/)
+    await meter.agent('mac',model,{},async()=>({usage:charge,reportedCost:0}))
+  })
+  first.resolve({usage:charge,reportedCost:0.125,reply:'private reply'})
+  await wait
+  assert.equal(a.calls,1)
+  assert.equal(a.reportedUSD,0.125)
+  assert.equal(b.calls,2)
+  assert.equal(b.failed,1)
+  assert.equal(b.reportedCosts,2)
+  const {total,sessions,timeline}=meter.view('mac')
+  for(const item of [total,sessions[0],total.models[0],sessions[0].models[0],timeline.days[0]]){
+    assert.equal(item.input+item.output,117)
+    assert.equal(item.cached,18)
+    assert.equal(item.cacheWrite,6)
+    assert.equal(item.reportedCosts,3)
+    assert.equal(item.reportedUSD,0.15)
+    assert.equal(item.cost,0.15)
+    assert.equal(item.unpriced,0)
+    assert.equal(item.measured,3)
+  }
+  assert.equal(total.requests,2)
+  assert.equal(sessions.length,1)
+  assert.deepEqual(new Metrics(new Hub(dir)).view('mac').total,total)
+  assert.doesNotMatch(JSON.stringify(hub.data.usage),/prompt never persisted|private reply/)
+})
+
+test('only supported provider envelopes can supply a USD charge and other rates stay estimated',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'luma-charge-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const hub=new Hub(dir)
+  const meter=new Metrics(hub),id=randomUUID()
+  for(const [provider,cost] of [['claude',-1],['claude',Infinity],['claude','1'],['claude',1e7],['openai',1]]){
+    await meter.track('mac',id,'Chat',()=>meter.agent('mac',{provider,local:false,rates:{input:1,output:2}}, {},
+      async()=>({usage:{input:20,output:15},reportedCost:cost})))
+  }
+  const {total}=meter.view('mac')
+  assert.equal(total.calls,5)
+  assert.equal(total.reportedUSD,0)
+  assert.equal(total.reportedCosts,0)
+  assert.ok(Math.abs(total.cost-0.00025)<1e-10)
+})
+
+test('conversation meter isolates the sending client and separates the latest turn from its total',async()=>{
+  const {conversationUsage,currentUsage,chatMeter}=await import('../web/metrics.js')
+  const id=randomUUID(),esc=s=>s.replaceAll('<','&lt;')
+  const total={id,category:'Chat',here:true,input:160,output:40,calls:2,measured:2,external:2,
+    reportedCosts:1,reportedUSD:0.012,cost:0.02,models:[{model:'<name>',input:160,output:40}]}
+  const sessions=[{...total,here:false,input:809},{...total,category:'Goal',input:708},total]
+  assert.equal(currentUsage({sessions},id),total)
+  const latest={calls:1,measured:1,input:30,output:7,external:1,cost:0.012,reportedCosts:1,reportedUSD:0.012}
+  for(const source of [{agent:{usage:latest}},{usage:latest}]){
+    const html=conversationUsage(total,{chatId:id,...source},esc)
+    assert.match(html,/200 tokens · ~\$0.02/)
+    assert.match(html,/Provider reported \$0.012 across 1 call · included in total/)
+    assert.match(html,/Latest turn<\/strong> · 37 tokens · \$0.012/)
+    assert.match(html,/&lt;name>/)
+    assert.doesNotMatch(html,/<name>|237 tokens/)
+    assert.doesNotMatch(conversationUsage(total,{chatId:randomUUID(),...source},esc),/Latest turn/)
+  }
+  assert.doesNotMatch(chatMeter({sessions:sessions.slice(0,2)},id,()=>''),/0 tokens|\$0/)
+  assert.match(conversationUsage(undefined),/unavailable/)
+})

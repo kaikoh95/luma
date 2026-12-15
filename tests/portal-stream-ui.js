@@ -87,8 +87,13 @@ await portalFixture(async({page,hub,cloud,web,desk,chatId,turnId,other,open,sett
     {kind:'action',verified:false},{kind:'save',verified:false},
     {kind:'save',name:'long'.repeat(21)+'.csv',verified:false},{kind:'save',name:'../private.csv',verified:false}
   ]}
-  first(packet(2,'Checking the result'))
+  const reading=packet(2,'Checking the result')
+  reading.session.agent.usage={calls:1,input:435,output:5,external:1,measured:1,reportedCosts:1,reportedUSD:0.01,cost:0.01,ms:231}
+  first(reading)
   await stage('Checking the result')
+  assert.match(await page.innerText('.agent-brief'),/440 tokens.*\$0\.01/s)
+  assert.match(await page.textContent('.agent-usage'),/Includes \$0\.01 reported by the provider for 1 call/)
+  assert.doesNotMatch(await page.textContent('.agent-usage'),/~/)
   assert.equal(await page.locator('#live-elapsed').isVisible(),false)
   assert.match(await panel.textContent(),/Desk PC/)
   assert.match(await panel.textContent(),/Earlier · Machine check completed/)
@@ -110,13 +115,16 @@ await portalFixture(async({page,hub,cloud,web,desk,chatId,turnId,other,open,sett
   turn.agent.startedAt=new Date(Date.now()-150000).toISOString()
   turn.agent.checks.verified++
   turn.agent.checks.items[3].verified=true
-  second(packet(4,'Checking <literal> & result'))
+  const later=packet(4,'Checking <literal> & result')
+  later.session.agent.usage={...reading.session.agent.usage,calls:2,measured:2,input:671,output:29}
+  second(later)
   await stage('Checking <literal> & result')
   assert.match(await checks.innerText(),/3 of 11 checks verified/)
   const current=await checks.elementHandle()
   release()
   await settled()
   assert(await current.evaluate(el=>el.isConnected),'Stale snapshots leave live checks intact')
+  assert.match(await page.innerText('.agent-brief'),/700 tokens/,'A stale state read must not downgrade streamed counters')
   assert.equal(await page.textContent('#live-stage'),'Checking <literal> & result')
   assert.equal(await page.textContent('#live-elapsed'),'2 min elapsed')
   assert.equal(await page.locator('#chat-live [aria-live] time, #chat-live literal').count(),0)
@@ -126,9 +134,11 @@ await portalFixture(async({page,hub,cloud,web,desk,chatId,turnId,other,open,sett
   const wrong=packet(5,'Other sender')
   wrong.session.self='another sender'
   wrong.session.agent.checks={total:1,verified:1}
+  wrong.session.agent.usage={...later.session.agent.usage,input:99999}
   otherSender(wrong)
   const offline=await nextWatch(5)
   assert.match(await checks.innerText(),/3 of 11 checks verified/)
+  assert.match(await page.innerText('.agent-brief'),/700 tokens/)
   assert.doesNotMatch(await panel.innerText(),/Other sender/)
   await page.context().setOffline(true)
   await page.waitForSelector('#sync-health[data-state=offline]')

@@ -381,13 +381,15 @@ function render() {
   $('#target').innerHTML=options()
   $('#target').disabled=(!machines(data).length && !screenChoices().some(t=>t.canRequest)) || !!data.assistance?.session
   $('#send').disabled=busy||!input.value.trim()
-  const opened=Array.from(content.querySelectorAll('.usage-row[open]'),item=>item.dataset.key)
+  const opened=new Map(Array.from(content.querySelectorAll('.usage-row,.usage-current'),item=>[item.dataset.key,item.open]))
+  const usageFocus=view==='usage' && content.contains(document.activeElement) && document.activeElement.closest('details')?.dataset.key
   $('#alerts').innerHTML=['chat','home'].includes(view)?pool.warning(target):''
   if(view==='clipboard' && data.clipSync && $('#clip-results')) return media.sync()
   const keep=view==='chat' && !!chatMarkup
   const top=content.scrollTop,pinned=content.scrollHeight-content.clientHeight-top<64
   const focus=keep && content.contains(document.activeElement)?document.activeElement:null
-  const html=view==='pool'?pool.render():view==='usage'?usagePage({metrics:data.metrics,id:chatId,esc,icon}):view==='clipboard'?media.render():view==='goals'?goals():view==='schedules'?schedules():
+  const html=view==='pool'?pool.render():view==='usage'?usagePage({metrics:data.metrics,id:messages.length?chatId:null,
+    session:data.chatSessions?.find(t=>own(t) && t.chatId===chatId),esc,icon}):view==='clipboard'?media.render():view==='goals'?goals():view==='schedules'?schedules():
     view==='activity'?listTitle('Requests')+(data.jobs.length?'<div class="list">'+data.jobs.map(jobCard).join('')+'</div>':empty('Inbox','No requests yet','Incoming actions and sent requests appear here.')):
     view==='chat'?'<div class="chat">'+messages.map(message).join('')+'</div>'+chatMeter(data.metrics,chatId,icon):''
   if(!keep || html!==chatMarkup) content.innerHTML=html
@@ -399,7 +401,10 @@ function render() {
       el.dataset.do===focus.dataset.do && el.dataset.id===focus.dataset.id)
     next?.focus({preventScroll:true})
   }
-  for(const item of content.querySelectorAll('.usage-row')) item.open=opened.includes(item.dataset.key)
+  for(const item of content.querySelectorAll('.usage-row,.usage-current')){
+    if(opened.has(item.dataset.key)) item.open=opened.get(item.dataset.key)
+    if(usageFocus===item.dataset.key) item.querySelector('summary')?.focus({preventScroll:true})
+  }
   media.prune()
   if($('#search')) media.search()
 }

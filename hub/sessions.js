@@ -240,7 +240,7 @@ export class ChatSessions {
     }
     return {chatId,turnId,state,target,...(currentDraft(this.hub,row)?{scheduleDraft:true}:{}),...(state==='review' && row.offerId?{offerId:row.offerId}:{}),
       ...(row.scheduleId?{scheduleId:row.scheduleId,scheduleName:row.scheduleName}:{}),
-      ...(agent || row.hadAgent?{hadAgent:true}:{}),...(agent?{agent}:{}),
+      ...(agent || row.hadAgent?{hadAgent:true}:{}),...(agent?{agent}:row.usage?{usage:runUsage(row.usage)}:{}),
       ...(row.requestedTarget && row.requestedTarget!==target?{requestedTarget:row.requestedTarget}:{}),updatedAt,jobId,goalId,detail:String(detail||'').slice(0,140)}
   }
   list(self){
@@ -501,9 +501,11 @@ export class ChatSessions {
     const context=(history+(steer?'\nThe previous task was interrupted. Updated instructions supersede it.':'')).slice(-1300)
     const worker=this.scope.run({row,controller},async()=>{
       try{
-        const result=await this.metrics.track(self,chatId,'Chat',()=>agent?
-          this.hub.agent.run(self,{text:query,context,advise:input.advise},row,resumeTurnId?prior.agent:undefined):
-          this.hub.ask(self,{...input,text:query,context}))
+        const result=await this.metrics.track(self,chatId,'Chat',()=>{
+          if(agent) return this.hub.agent.run(self,{text:query,context,advise:input.advise},row,resumeTurnId?prior.agent:undefined)
+          row.usage=this.metrics.startRun(self,chatId)
+          return this.hub.ask(self,{...input,text:query,context})
+        })
         this.check()
         if(!result.failed && privateRead(result)) row.liveQuery=query
         if(result.failed) this.withdraw(row)

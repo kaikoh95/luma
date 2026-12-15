@@ -184,6 +184,12 @@ document.addEventListener('click',event=>{
   if(!$('account').contains(event.target) || event.target.closest('#account-panel button')) account(false)
 })
 for(const item of root.querySelectorAll('[data-nav]')) item.addEventListener('click',()=>go(item.dataset.nav))
+$('chat-usage').onclick=()=>{
+  const current=$('conversation-usage')
+  if(active!=='usage' || current.hidden) return
+  current.open=true
+  current.querySelector('summary').focus({preventScroll:true})
+}
 $('link-pool').onclick=()=>link()
 $('back-desk').onclick=()=>link(false)
 $('new-mobile').onclick=()=>$('new-chat').click()
@@ -281,10 +287,13 @@ function resources(state){
 
 const number=value=>(Number(value)||0).toLocaleString()
 const usd=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:6})
-function money(row){
-  if(row?.unpriced && !row.cost) return 'Unknown'
-  const value=row?.cost||0
-  const amount=value>0 && value<0.000001?'Under $0.000001':(row?.external?'~':'')+usd.format(value)
+const preciseUSD=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:12})
+const dollars=n=>n>0 && n<1e-12?'$'+n.toExponential():preciseUSD.format(n)
+const estimatedPrices=row=>Math.max(0,(row?.external||0)-(row?.unpriced||0)-(row?.reportedCosts||0))
+function money(row,exact=false){
+  if(!Number.isFinite(row?.cost) || (row.unpriced && row.unpriced>=(row.external||0))) return 'Unknown'
+  const value=row.cost
+  const amount=(estimatedPrices(row)?'~':'')+(exact?dollars(value):value>0 && value<0.000001?'<$0.000001':usd.format(value))
   return amount+(row?.unpriced?' + unknown':'')
 }
 const estimated=row=>Math.max(0,(row?.calls||0)+(row?.unavailable||0)-(row?.missingUsage||0)-(row?.measured||0))
@@ -298,16 +307,22 @@ const date=(value,full=false)=>{
   const d=new Date(value)
   return Number.isFinite(d.getTime())?d.toLocaleString([],{...(full?{month:'short',day:'numeric'}:{}),hour:'numeric',minute:'2-digit'}):''
 }
+const part=(row,n)=>row.missingUsage && !n?'Unknown':(estimated(row)?'~':'')+number(n)+(row.missingUsage?' + unknown':'')
 const split=row=>[
-  number(row.input)+' input',number(row.output)+' output',
-  row.cached && number(row.cached)+' cached input',row.cacheWrite && number(row.cacheWrite)+' cache writes'
+  part(row,row.input)+' input',part(row,row.output)+' output',
+  row.cached && number(row.cached)+' cached input',row.cacheWrite && count(row.cacheWrite,'cache-write token')
 ].filter(Boolean).join(' · ')
 const counts=row=>[
-  row.measured && number(row.measured)+' model-reported',
-  estimated(row) && number(estimated(row))+' estimated',
-  row.missingUsage && number(row.missingUsage)+' without token counts'
+  row.measured && count(row.measured,'call')+' with provider-reported tokens',
+  estimated(row) && count(estimated(row),'call')+' with estimated tokens',
+  row.missingUsage && count(row.missingUsage,'attempt')+' without full token counts'
 ].filter(Boolean).join(' · ')||'No model calls'
-const missing=row=>row.unpriced?'Cost unknown for '+count(row.unpriced,'external call')+' without pricing or complete usage.':''
+const costs=row=>[
+  row.reportedCosts && Number.isFinite(row.reportedUSD) &&
+    'Includes '+dollars(row.reportedUSD)+' reported by the provider for '+count(row.reportedCosts,'call')+'.',
+  estimatedPrices(row) && count(estimatedPrices(row),'call')+' priced at your saved rates.',
+  row.unpriced && 'Cost unknown for '+count(row.unpriced,'external attempt')+'.'
+].filter(Boolean).join(' ')
 function usageRow(row,key,title,meta,expanded){
   const item=el('details'),summary=el('summary')
   item.dataset.key=key
@@ -318,14 +333,89 @@ function usageRow(row,key,title,meta,expanded){
   cost.append(el('small',money(row)))
   summary.append(name,cost,icon('down'))
   const detail=[row.models?.length>1?'':row.model,split(row),count(row.calls,'AI call'),number(row.failed)+' failed',
-    ((row.ms||0)/1000).toFixed(1)+'s in model calls',counts(row),missing(row)].filter(Boolean)
+    ((row.ms||0)/1000).toFixed(1)+'s in model calls',counts(row),costs(row)].filter(Boolean)
   item.append(summary,el('p',detail.join(' · ')))
   if(row.models?.length>1) for(const model of row.models){
     const breakdown=el('p')
-    breakdown.append(el('strong',model.model),' · '+tokens(model)+' tokens · '+money(model),el('small',split(model)))
+    breakdown.append(el('strong',model.model),' · '+tokens(model)+' tokens · '+money(model,true),el('small',[split(model),counts(model),costs(model)].filter(Boolean).join(' · ')))
     item.append(breakdown)
   }
   return item
+}
+
+let meterChat,meterKey
+function receipt(row){
+  const facts=el('dl')
+  for(const [name,value] of [
+    ['Input tokens',part(row,row.input)],['Output tokens',part(row,row.output)],
+    ['Model calls',number(row.calls)],['API cost · USD',money(row,true)]
+  ]){
+    const cell=el('div')
+    cell.append(el('dt',name),el('dd',value))
+    facts.append(cell)
+  }
+  const cache=[row.cached && number(row.cached)+' cached',row.cacheWrite && count(row.cacheWrite,'cache-write token')].filter(Boolean)
+  const detail=[row.models?.length>1?'':row.model,counts(row),row.failed && count(row.failed,'failed attempt'),
+    row.unavailable && number(row.unavailable)+' unavailable',cache.length && 'Included in input · '+cache.join(' · ')].filter(Boolean)
+  const children=[facts,el('p',detail.join(' · '))]
+  if(costs(row)) children.push(el('p',costs(row)))
+  return children
+}
+// The turn is a separate receipt. Its counters may already be included
+// in the conversation, and account totals may include other senders.
+function conversation(rows,threads,id,turn,retained){
+  const card=$('conversation-usage'),button=$('chat-usage'),body=$('conversation-receipt')
+  if(meterChat!==id || !retained) card.open=false
+  meterChat=id
+  card.hidden=!retained
+  if(!retained){
+    meterKey=''
+    $('chat-meter').textContent=$('usage-title').textContent=$('usage-sum').textContent=''
+    button.removeAttribute('title')
+    button.removeAttribute('aria-label')
+    body.replaceChildren()
+    return
+  }
+  const own=rows.filter(r=>r.id===id && r.here===true && r.category==='Chat')
+  const row=own.length===1 && Number.isSafeInteger(own[0].calls)?own[0]:null
+  const title=row?sessionSearch([row],threads)[0].title:''
+  const latest=turn?.agent?turn.agent.usage:turn?.usage
+  const running=['queued','running'].includes(turn?.state)
+  const key=JSON.stringify([id,row,title,latest,turn?.state,!!turn?.agent])
+  if(key===meterKey) return
+  meterKey=key
+  const interrupted=['stopped','failed'].includes(turn?.state)
+  const waiting=!row?.calls && !row?.failed && (running || (row && latest?.calls))
+  const empty=interrupted?'No completed calls recorded':'No model calls'
+  const summary=waiting?'Waiting for usage…':!row?'Usage unavailable':
+    !row.calls && !row.failed?empty:tokens(row)+' tokens · '+money(row)
+  const meter='Chat · '+summary
+  $('chat-meter').textContent=meter
+  button.title=['View usage for this conversation',row && count(row.requests,'request'),
+    row && count(row.calls,'model call'),row && counts(row),summary].filter(Boolean).join(' · ')
+  button.setAttribute('aria-label',meter+' · View conversation usage')
+  $('usage-title').textContent=title
+  $('usage-sum').textContent=summary
+  body.replaceChildren()
+  if(row && !waiting && (row.calls || row.failed)){
+    body.append(...receipt(row))
+    if(row.models?.length>1){
+      for(const model of row.models){
+        const line=el('p',null,'usage-model')
+        line.append(el('strong',model.model),' · '+tokens(model)+' tokens · '+money(model,true),
+          el('small',[split(model),counts(model),costs(model)].filter(Boolean).join(' · ')))
+        body.append(line)
+      }
+    }
+  }else body.append(el('p',waiting?'Totals refresh as calls finish.':row?
+    'No completed model calls were recorded for this conversation.':'No conversation total is available in recent usage.'))
+  if(Number.isSafeInteger(latest?.calls) && latest.calls>=0){
+    body.append(el('strong',turn.agent?'Latest Agent run':'Latest Chat turn'))
+    if(latest.calls || latest.failed || latest.missingUsage) body.append(...receipt(latest))
+    else body.append(el('p',running?'Waiting for model usage…':empty))
+  }
+  if(estimated(row) || estimatedPrices(row) || estimated(latest) || estimatedPrices(latest))
+    body.append(el('p','~ marks estimates. Provider bills may differ.'))
 }
 
 let sessionPanel
@@ -401,31 +491,38 @@ function recentSessions(){
     }
   }
 }
-function sessions(rows=[],threads,chatId,open){
+function sessions(rows=[],threads,chatId,open,turn,retained=threads.some(t=>t.id===chatId)){
+  conversation(rows,threads,chatId,turn,retained)
   sessionPanel??=recentSessions()
   sessionPanel(rows,threads,chatId,open)
 }
-function usage(metrics={},chatId){
-  const signature=JSON.stringify([chatId,metrics])
+function usage(metrics={}){
+  const signature=JSON.stringify(metrics)
   if(signature===usageKey) return
   usageKey=signature
-  const {total={},sessions=[]}=metrics||{}
-  const current=sessions.find(row=>row.id===chatId && row.here)
-  $('chat-meter').textContent=count(current?.calls,'AI call')+' · '+tokens(current)+' tokens · '+money(current)
+  const {total}=metrics||{}
+  const area=$('usage')
+  if(!total){
+    area.querySelector('.stats')?.remove()
+    area.querySelector('.usage-chart')?.nextElementSibling?.remove()
+    area.querySelector('.usage-chart')?.remove()
+    if(!area.querySelector('.usage-empty')) area.prepend(el('p','Account usage is unavailable.','usage-empty'))
+    return
+  }
+  area.querySelector('.usage-empty')?.remove()
   const stats=el('div',null,'stats')
-  for(const [value,label] of [[tokens(total),'AI tokens'],[number(total.calls),'Model calls'],[money(total),'Est. API cost · USD']]){
+  for(const [value,label] of [[tokens(total),'AI tokens'],[number(total.calls),'Model calls'],[money(total),'API cost · USD']]){
     const stat=el('div',null,'stat')
     stat.append(el('strong',value),label)
     stats.append(stat)
   }
   const info=el('div',null,'usage-info')
   info.append(el('strong',count(total.requests,'request')+' · '+split(total)),el('p',counts(total)))
-  if(total.unpriced) info.append(el('p',missing(total)))
+  if(costs(total)) info.append(el('p',costs(total)))
   info.append(el('p','~ marks estimates. Missing token counts are estimated from message size when a reply is available. Local commands and on-device models have no API charge.'))
-  if(total.external) info.append(el('p','External costs use your prices at the time of each call. Cache rates default to the input price. Provider bills may differ.'))
+  if(total.external) info.append(el('p','Cache rates default to the input price. Provider bills may differ.'))
   // Keep the interactive chart mounted, including its focused day or
   // selector, while chat and all-time totals refresh around it.
-  const area=$('usage')
   let chart=area.querySelector('.usage-chart')
   if(!chart){
     chart=el('div',null,'usage-chart')
@@ -485,7 +582,7 @@ function render(state,{name,chatId}={}){
   const greeting=hour<12?'Good morning':hour<18?'Good afternoon':'Good evening'
   $('greeting').textContent=greeting+(first && !first.includes('@')?', '+first:'')
   resources(state)
-  usage(state.metrics,chatId)
+  usage(state.metrics)
   if(selectedChat!==chatId){
     selectedChat=chatId
     $('chat').scrollTop=$('transcript').childElementCount ? $('chat').scrollHeight : 0
@@ -497,6 +594,8 @@ function reset(){
   $('greeting').textContent='Hello'
   usageKey=deviceKey=chatKey=recentKey=''
   sessionPanel=null
+  conversation([],[],null,null,false)
+  $('usage-sync').hidden=true
   selectedChat=undefined
   for(const key of ['device-list','usage','chat-meter','machine-summary','machine-count','pending-count']) $(key).replaceChildren()
   chat([])

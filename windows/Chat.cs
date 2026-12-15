@@ -332,8 +332,9 @@ sealed partial class MainWindow {
 
     CheckBox? ReceiptToggle() => feed.Controls.Find("AgentUsage",true).OfType<CheckBox>().FirstOrDefault();
 
-    void RenderRunUsage(Surface card,int width,int top,ChatTurn current,AgentProgress run,RunUsage usage) {
-        string title = current.Active ? "Usage so far" : current.Interrupted ? "Recorded usage" : "Run usage";
+    void RenderRunUsage(Surface card,int width,int top,ChatTurn current,RunUsage usage) {
+        string title = current.Active ? "Usage so far" : current.Interrupted ? "Recorded usage" :
+            current.Agent==null ? "This turn" : "Run usage";
         string summary = usage.Summary(current.Active,current.Interrupted);
         Label TextBlock(string value,int y,int available,bool bold) {
             var label = LabelFor(card,value,18,0,available,22,10,bold,bold ? ReceiptInk : Ink);
@@ -353,13 +354,13 @@ sealed partial class MainWindow {
         card.Height = bottom;
         if (usage.NoCalls) return;
         string info = usage.Details();
-        if (run.Rounds > 0)
+        if (current.Agent is { Rounds: > 0 } run)
             info += $"\nPlanning rounds  {run.Rounds:N0}" + (run.AutoSteps ? "  ·  Automatic" : "");
         var details = TextBlock(info,bottom,width-36,false);
         var toggle = Put(card,new CheckBox {
             Appearance=Appearance.Button,TextAlign=ContentAlignment.MiddleCenter,Cursor=Cursors.Hand,
             Font=Face(10,true),ForeColor=Ink,BackColor=Color.White,FlatStyle=FlatStyle.Flat,
-            AccessibleName="Agent usage details",AccessibleDescription=line.AccessibleName,
+            AccessibleName=current.Agent==null ? "Chat turn usage details" : "Agent usage details",AccessibleDescription=line.AccessibleName,
             Name="AgentUsage",Tag=current.ReceiptKey(),Checked=expandedUsage==current.ReceiptKey()
         },width-121,top,103,36);
         toggle.FlatAppearance.BorderColor = Teal;
@@ -431,8 +432,8 @@ sealed partial class MainWindow {
                 step.State=="failed" ? Color.FromArgb(143,69,24) : Ink);
             line.AccessibleName = step.State+" · "+step.Title+" · "+step.Detail;
         }
-        if (current.Agent is { Usage:{ Calls: >= 0 } counts } receipt)
-            RenderRunUsage(card,width,top+6+steps.Length*34,current,receipt,counts);
+        if (current.TurnUsage is { Calls: >= 0 } counts)
+            RenderRunUsage(card,width,top+6+steps.Length*34,current,counts);
         if (current.Active) {
             if (workingAgent) {
                 pauseAction = Btn(card,"Pause",width-318,12,86,38,async () => await RecoverTurn(current,true));

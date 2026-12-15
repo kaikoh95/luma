@@ -9,7 +9,7 @@ import {tmuxReceipt,tmuxCard,chatReply} from './tmux-card.js'
 import {ownerScreens,overlays,screenPath,parsePage,writeRoute} from './routes.js'
 import {destinations,machines} from './destinations.js'
 import {assistancePanel,screenFor} from './assist.js'
-import {chatMeter,usageTotals,usageInfo,sessionPanel} from './metrics.js'
+import {chatMeter,currentUsage,conversationUsage,usageTotals,usageInfo,sessionPanel} from './metrics.js'
 import {usageChart} from './usage-chart.js'
 import {sessionSearch} from './usage-search.js'
 import icons from './icons.js'
@@ -802,7 +802,7 @@ function chatPatch(names){
     const outputs=turnOutputs(msg,i,latestFiles,scope,fresh?null:row?.outputs)
     updates.push({msg,key,decision,outputs,markup:chatTurn(msg,i,job,goal,latestFiles,canContinue,msg===draft,outputs)})
   })
-  const meterChanged=changed('meter',state.metrics?.sessions?.find(m=>m.id===current.id && m.here)||null)
+  const meterChanged=changed('meter',currentUsage(state.metrics,current.id)||null)
   if(!fresh && !updates.length && !meterChanged) return
   return ()=>{
     if(fresh){
@@ -1691,6 +1691,7 @@ function pagePatch(){
   if(view!=='usage' && sections.delete('usage-chart')){
     updateSessions=null
     sections.delete('usage-rows')
+    sections.delete('usage-current')
     sections.delete('usage-total')
   }
   const names=state.devices.map(d=>[d.id,d.name,d.shared,d.accountName])
@@ -1730,16 +1731,20 @@ function pagePatch(){
     const chartChanged=changed('usage-chart',metrics.timeline||null)
     const titles=usageTitles()
     const rowsChanged=changed('usage-rows',[metrics.sessions,current?.id,titles])
-    if(!replace && !totalChanged && !chartChanged && !rowsChanged) return
+    const row=currentUsage(metrics,current?.id)
+    const turn=row && state.chatSessions?.find(s=>s.chatId===current.id)
+    const currentChanged=changed('usage-current',[current?.id,row,turn?.turnId,turn?.state,turn?.agent?.usage||turn?.usage])
+    if(!replace && !totalChanged && !chartChanged && !rowsChanged && !currentChanged) return
     return ()=>{
       // Preserve chart controls and the selected day across state updates.
       if(replace){
         const prior=$('#usage-chart')
         if(prior) usageChart(prior,null)
-        content.innerHTML='<div id="usage-totals"></div><div id="usage-chart" hidden></div><div id="usage-info"></div><div id="usage-sessions"></div>'
+        content.innerHTML='<div id="usage-current"></div><div id="usage-totals"></div><div id="usage-chart" hidden></div><div id="usage-info"></div><div id="usage-sessions"></div>'
         updateSessions=sessionPanel($('#usage-sessions'),{esc,icon,open:entry=>openSession(data,entry)})
         media.prune()
       }
+      if(replace || currentChanged) $('#usage-current').innerHTML=current?conversationUsage(row,turn,esc):''
       if(replace || totalChanged){
         $('#usage-totals').innerHTML=usageTotals(metrics.total)
         $('#usage-info').innerHTML=usageInfo(metrics.total,esc)

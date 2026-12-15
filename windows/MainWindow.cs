@@ -488,7 +488,11 @@ sealed partial class MainWindow : Form {
             Put(reply,new TextBox { Text=answer, ReadOnly=true, Multiline=true, ScrollBars=ScrollBars.Vertical,
                 BorderStyle=BorderStyle.None, BackColor=Color.White },20,46,width-40,106);
         }
-        if (!showTurn && receipt == null && snapshot.Jobs.Length == 0 && answer == "" && snapshot.Offers.Length == 0) {
+        if (!showTurn && turn?.TurnUsage is { Calls: >= 0 } usage) {
+            var details=Card(width,56);
+            details.BackColor=Mist;
+            RenderRunUsage(details,width,8,turn,usage);
+        } else if (!showTurn && receipt == null && snapshot.Jobs.Length == 0 && answer == "" && snapshot.Offers.Length == 0) {
             var welcome = Card(width,348);
             Orb(welcome,(width-126)/2,25,126);
             LabelFor(welcome,"What can I do for you?",0,164,width,46,20,true).TextAlign = ContentAlignment.MiddleCenter;

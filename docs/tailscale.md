@@ -45,7 +45,7 @@ The owner dashboard stays on loopback TCP 9043. Use **Share device** on a member
 
 ## Optional AI setup help
 
-On the development Mac, `npm run setup:export` generates the local PDF and six text files inside `setup/`. The files contain this hub’s private address. Keep them private and regenerate them when the address or packages change. They contain no pairing invitation. The PDF and text files stay outside the download directory.
+On the development Mac, `npm run setup:export` verifies the private macOS and Windows ZIP listings against the local release checksums. It writes a PDF and four text files to `setup/` outside the download directory. The text files include the setup guide, a general AI prompt and a prompt for each ZIP. They contain the hub’s private address and no pairing invitation. Keep all five files private and regenerate them when the address or packages change.
 
 Replace the placeholders below with your platform and the numeric installer link. Use a trusted assistant. Keep all invitations and codes out of chat.
 

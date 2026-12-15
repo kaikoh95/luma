@@ -102,9 +102,9 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     const tokens=missing && !total?'Tokens unknown':
       (estimated?'~':'')+format(total)+(total===1?' token':' tokens')+(missing?' + unknown':'')
     const cost=Number.isFinite(m.cost) && m.cost>=0?m.cost:null
-    const priced=cost!==null && (!unknown || cost>0)
+    const priced=cost!==null && (!unknown || n('external')>unknown)
     const shortCost=!priced?'Cost unknown':(cost>0 && cost<1e-6?'Under $0.000001':
-      (n('external')?'~':'')+shortUSD.format(cost))+(unknown?' + unknown':'')
+      (n('external')>unknown+n('reportedCosts')?'~':'')+shortUSD.format(cost))+(unknown?' + unknown':'')
     const noCalls=!m.calls && !missing && !n('failed') && !unknown
     return {n,format,total,missing,unknown,estimated,tokens,cost,priced,shortCost,noCalls}
   }
@@ -135,6 +135,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
         ${!live && Number.isSafeInteger(a.inputWaitMs) && a.inputWaitMs>0 && Number.isSafeInteger(a.elapsedMs) &&
           a.inputWaitMs<=a.elapsedMs?metric('Waiting for your input',modelTime(a.inputWaitMs)):''}
         ${metric('Cached input',format(n('cached')))}${metric('Cache-write tokens',format(n('cacheWrite')))}
+        ${n('reportedCosts') && Number.isFinite(m.reportedUSD)?metric('Provider-reported USD · included',exactUSD.format(m.reportedUSD)):''}
         ${metric(unknown && priced?'Subtotal · USD':'API cost · USD',price)}
       </dl>
       ${rounds?`<p>${count(rounds,'planning round')}</p>`:''}
@@ -142,7 +143,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       ${n('cached') || n('cacheWrite')?'<p>Input includes cache reads and writes.</p>':''}
       ${unknown?`<p>Cost unknown for ${count(unknown,'external attempt')}.</p>`:''}
       ${interrupted?'<p>Only recorded usage is shown. A provider may still report or bill for interrupted work.</p>':''}
-      ${n('external') && priced?'<p>External costs are estimates. Your provider’s bill may differ.</p>':''}
+      ${n('external') && priced?'<p>Reported costs and estimates may differ from your bill.</p>':''}
     </details>`
   }
   function trace(msg,index,latestFiles,outputs){

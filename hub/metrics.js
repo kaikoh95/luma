@@ -5,7 +5,7 @@ import {randomUUID} from 'node:crypto'
 // Keep the legacy numeric cost field as the known subtotal. It is a complete
 // estimate only when unpriced === 0. Counts and prices never include payloads.
 const blank=()=>({requests:0,calls:0,input:0,output:0,cost:0,failed:0,ms:0,measured:0,
-  cached:0,cacheWrite:0,external:0,unpriced:0,missingUsage:0,unavailable:0})
+  cached:0,cacheWrite:0,external:0,unpriced:0,missingUsage:0,unavailable:0,reportedCosts:0,reportedUSD:0})
 const counters=Object.keys(blank())
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
 const providers={apple:'Apple Intelligence',ollama:'Ollama',lmstudio:'LM Studio',llamacpp:'llama.cpp',commands:'Built-in commands',
@@ -100,14 +100,17 @@ function usage(query,output,local,rates,ms,reportedCost){
   const unavailable=output?.available===false && !exact
   const missing=failed && !exact
   const input=inputKnown?actual.input:failed?0:estimate(query)
-  const outputCount=outputKnown?actual.output:failed?0:estimate({...output,usage:undefined})
+  const outputCount=outputKnown?actual.output:failed?0:estimate({...output,usage:undefined,reportedCost:undefined})
   const read=actual?.cached??0,write=actual?.cacheWrite??0
   const breakdown=measured(read) && measured(write) && read+write<=input
   const cached=breakdown?read:0,cacheWrite=breakdown?write:0
-  let cost=0,unpriced=0
+  let cost=0,unpriced=0,reportedCosts=0
   if(!local){
     const readPrice=rates?.cached??rates?.input,writePrice=rates?.cacheWrite??rates?.input
-    if(price(reportedCost) && reportedCost<=1e6) cost=reportedCost
+    if(price(reportedCost) && reportedCost<=1e6){
+      cost=reportedCost
+      reportedCosts=1
+    }
     else if(missing || !breakdown || !price(rates?.input) || !price(rates?.output) ||
       (cached && !price(readPrice)) || (cacheWrite && !price(writePrice))) unpriced=1
     else {
@@ -118,6 +121,7 @@ function usage(query,output,local,rates,ms,reportedCost){
     }
   }
   return {calls:Number(!unavailable),input,output:outputCount,cached,cacheWrite,cost,unpriced,ms,
+    reportedCosts,reportedUSD:reportedCosts?cost:0,
     failed:Number(failed),measured:Number(exact),external:Number(!local),missingUsage:Number(missing),unavailable:Number(unavailable)}
 }
 
@@ -145,9 +149,11 @@ export class Metrics {
       try{
         output=await think(query,args,job,sender)
         return output
+      }catch(error){
+        output={error:true,usage:error?.usage,reportedCost:error?.reportedCost}
+        throw error
       }finally{
-        const elapsed=Math.round(performance.now()-start)
-        this.record(entry,usage(query,output,info.local,rates,elapsed),info)
+        this.recordCall(entry,info,rates,query,output,start)
       }
     }
   }
@@ -163,20 +169,25 @@ export class Metrics {
   async agent(self,selected,prompt,call){
     const entry=this.context.getStore()
     if(!entry || entry.row.sender!==self) throw new Error('Missing chat usage scope')
-    const info=modelInfo(this.hub,self,selected),start=performance.now()
+    const info=modelInfo(this.hub,self,selected),rates={...selected.rates},start=performance.now()
     let output
     try{
       output=await call()
       return output
     }catch(error){
-      output={error:true,usage:error?.usage}
+      output={error:true,usage:error?.usage,reportedCost:error?.reportedCost}
       throw error
     }finally{
-      const reported=selected.provider==='claude'?output?.reportedCost:undefined
-      const counts=usage(prompt,output,info.local,selected.rates,Math.round(performance.now()-start),reported)
-      if(entry.run) increment(entry.run,counts)
-      this.record(entry,counts,info)
+      this.recordCall(entry,info,rates,prompt,output,start)
     }
+  }
+  recordCall(entry,info,rates,query,output,start){
+    // Only Claude Code supplies a validated cost envelope. A billable
+    // attempt can report a cost without returning a usable reply.
+    const reported=info.provider==='claude'?output?.reportedCost:undefined
+    const counts=usage(query,output,info.local,rates,Math.round(performance.now()-start),reported)
+    if(entry.run) increment(entry.run,counts)
+    this.record(entry,counts,info)
   }
   entry(self,id,category){
     const account=this.hub.identity(self).id

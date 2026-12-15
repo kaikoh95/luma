@@ -250,6 +250,7 @@ test('validated provider cost reaches chat usage, while unknown spend stays unpr
 test('failed exits, denied tools and unexpected actions discard text but preserve valid usage',()=>{
   const failWith=counts=>e=>{
     assert.deepEqual(e.usage,counts)
+    assert.equal(e.reportedCost,counts===claudeCounts?0.025:undefined)
     return safe(e) && e.status===502
   }
   const leak='/synthetic/private/secret'
@@ -257,6 +258,7 @@ test('failed exits, denied tools and unexpected actions discard text but preserv
     {type:'item.completed',item:{type:'command_execution',text:leak}}]){
     assert.throws(()=>parse('codex',stream(message,item,completed)),failWith(codexCounts))
   }
+  assert.throws(()=>parse('codex',stream({...completed,type:'turn.failed',error:{message:leak}}),1),failWith(codexCounts))
   for(const extra of [{is_error:true},{subtype:'error'},{permission_denials:[leak]},
     {usage:{...clean.usage,server_tool_use:{web_search_requests:1}}}]){
     assert.throws(()=>parse('claude',{...clean,...extra,result:leak}),failWith(claudeCounts))
@@ -266,6 +268,23 @@ test('failed exits, denied tools and unexpected actions discard text but preserv
   for(const [id,sample,counts] of [['codex',stream(message,completed),codexCounts],
     ['claude',clean,claudeCounts],['gemini',gemini(),geminiCounts]]){
     assert.throws(()=>parse(id,sample,1),failWith(counts))
+  }
+})
+
+test('worker failures preserve only the validated usage and cost across process cleanup',posix,async t=>{
+  const controller=new AbortController()
+  const payload=JSON.stringify({...clean,result:'Private reply'})
+  for(const stop of [false,true]){
+    const program=print(payload)+(stop?';setInterval(()=>{},1000)':';process.exitCode=1')
+    const w=fixture(t,{program,onChild:child=>{
+      if(stop) child.stdout.once('data',()=>setImmediate(()=>controller.abort()))
+    }})
+    await assert.rejects(w.workerComplete('worker:claude',prompt,controller.signal),e=>{
+      assert.deepEqual(e.usage,claudeCounts)
+      assert.equal(e.reportedCost,0.025)
+      assert.doesNotMatch(JSON.stringify(e),/Private reply/)
+      return safe(e) && e.status===(stop?408:502)
+    })
   }
 })
 
@@ -294,6 +313,7 @@ test('native sign-in and usage errors show a fixed remedy, hiding CLI details an
   const sensitive=' /synthetic/private/secret'
   assert.throws(()=>parse('claude',{...clean,is_error:true,result:'Not logged in'+sensitive},1),e=>{
     assert.deepEqual(e.usage,claudeCounts)
+    assert.equal(e.reportedCost,0.025)
     return safe(e) && e.status===401 && /sign-in/.test(e.message)
   })
   assert.throws(()=>parse('gemini',{...gemini(),error:{message:'Quota exceeded'+sensitive}},1),e=>safe(e) && e.status===429)

@@ -225,9 +225,15 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
       answer=await hub.agent.worker(route.id,prompt,signal)
     }else if(route.kind==='cli') answer=await hub.agent.cli(route.id,prompt,signal)
     else answer=await agentCompletion(route.id,prompt,signal,self)
-    check()
-    const result=parseAnswer(answer.text,prompt.format)
-    return {...result,...(wrapped?{action:'chat'}:{}),usage:answer.usage,reportedCost:answer.reportedCost}
+    // Keep a completed provider report even if the route changed while it
+    // was running or the reply failed the Chat schema. Never read accounting
+    // fields from the reply itself.
+    const usage=answer?.usage,reportedCost=route.provider==='claude'?answer?.reportedCost:undefined
+    try{
+      check()
+      const result=parseAnswer(answer.text,prompt.format)
+      return {...result,...(wrapped?{action:'chat'}:{}),usage,reportedCost}
+    }catch{throw new ProviderError(mismatch,502,usage,reportedCost)}
   }
   async function generate(input,args=[],job,self=job?.owner||baseId){
     if(!enabled(self)) return {available:false}
@@ -236,7 +242,11 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
     const route=chatRoute(self)
     if(route){
       try{return await routed(route,input,args[0],self,signal)}
-      catch(error){return {error:'The selected Chat model could not finish. Check Agent settings on this coordinator.',usage:error?.usage}}
+      catch(error){
+        const report=error instanceof ProviderError?error:{}
+        return {error:'The selected Chat model could not finish. Check Agent settings on this coordinator.',
+          usage:report.usage,reportedCost:route.provider==='claude'?report.reportedCost:undefined}
+      }
     }
     if(provider==='apple') return apple(input,args,signal)
     let usage
@@ -306,7 +316,8 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
     const config=await connection(selected.provider,store.all()[selected.provider])
     requireThat(owner(self) && agentModel(id)?.name===selected.name,403,'The agent connection changed.')
     const response=await complete(config,prompt,fetcher,signal)
-    requireThat(!config.apiKey || !response.text.includes(config.apiKey),502,'The model returned an invalid response.')
+    if(config.apiKey && response.text.includes(config.apiKey))
+      throw new ProviderError('The model returned an invalid response.',502,response.usage)
     return response
   }
   function engine(){return ready()?generate:null}

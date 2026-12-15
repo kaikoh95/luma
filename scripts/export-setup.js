@@ -15,10 +15,13 @@ const url=privateInstaller(origin)
 if(!url) throw new Error('Connect this Mac to Tailscale first.')
 const manifest=await fetch(origin+'/releases/manifest.json',{redirect:'error',credentials:'omit',signal:AbortSignal.timeout(15000)})
 if(!manifest.ok) throw new Error('Open Luma and enable private web access first.')
-const {files}=await manifest.json()
-const expected=(await readFile(join(root,'releases/SHA256SUMS'),'utf8')).trim().split('\n')
-if(files.length!==4 || new Set(files.map(f=>f.platform)).size!==4 || !files.every(f=>valid(f)&&expected.includes(f.sha256+'  '+f.name)))
-  throw new Error('Check the four staged builds against the local release manifest before exporting.')
+const files=(await manifest.json())?.files
+const expected=(await readFile(join(root,'releases/SHA256SUMS'),'utf8')).trim().split(/\r?\n/)
+const required=['macos','windows']
+if(!Array.isArray(files) || files.length!==required.length ||
+   !files.every(f=>valid(f) && expected.includes(f.sha256+'  '+f.name)) ||
+   !required.every(platform=>files.some(f=>f.platform===platform)))
+  throw new Error('Check the staged macOS and Windows ZIPs against the local release manifest before exporting.')
 await mkdir(dir,{recursive:true,mode:0o700})
 const save=async(file,content)=>writeFile(join(dir,file),content+'\n',{mode:0o600})
 await save('Luma-Setup.txt',setupText({origin}))
@@ -30,4 +33,4 @@ for(const file of files){
 execFileSync(process.execPath,['scripts/setup-card.js',url],{cwd:root})
 await copyFile(join(root,'tmp/Luma-Setup.pdf'),join(dir,'Luma-Setup.pdf'))
 await chmod(join(dir,'Luma-Setup.pdf'),0o600)
-console.log('Saved seven private setup files in setup/. No invitations or credentials included.')
+console.log('Saved '+(files.length+3)+' private setup files in setup/. No invitations or credentials included.')

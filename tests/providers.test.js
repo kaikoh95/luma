@@ -2,6 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {complete,listModels,ProviderError} from '../hub/providers.js'
+import {localModels} from '../hub/intelligence.js'
 
 const key='synthetic_fixture_key'
 const prompt={system:'System fixture',user:'A short fixture question'}
@@ -15,6 +16,39 @@ const openai=cfg('openai','gpt-4.1-mini')
 const claude=cfg('anthropic','claude-sonnet-4-6')
 const gemini=cfg('gemini','gemini-2.5-flash')
 const grok=cfg('xai','grok-4')
+
+test('routed owner Chat retains envelope accounting after errors, stale routes and malformed answers',async()=>{
+  const usage={input:22,output:11,cached:4}
+  for(const [provider,kind] of [['claude','worker'],['claude','cli'],['codex','worker'],['geminiCLI','worker']]){
+    const route={id:kind==='worker'?'worker:'+provider:provider,kind,name:'Fixture',local:false,provider}
+    const data={profile:{},devices:[{id:'remote',accountId:'owner',platform:'windows'}],chatRoute:route}
+    let response
+    const hub={data,agent:{model:()=>({...route,enabled:true}),[kind]:()=>response()}}
+    const generate=localModels(hub,null,{store:{all:()=>({})}}).engine()
+    const reply=JSON.stringify({commands:['Note test'],usage:{input:9000},reportedCost:500})
+    for(const type of ['success','invalid','provider error','route changed']){
+      response=()=>{
+        if(type==='provider error') throw new ProviderError('Private details',502,usage,0.025)
+        if(type==='route changed') delete data.chatRoute
+        return {text:type==='invalid'?'Private reply':reply,usage,reportedCost:0.025}
+      }
+      const result=await generate({text:'Test',context:''},['--outline'],undefined,'remote')
+      assert.deepEqual(result.usage,usage)
+      assert.equal(result.reportedCost,provider==='claude'?0.025:undefined)
+      if(type==='success') assert.deepEqual(result.commands,['Note test'])
+      else assert.ok(result.error && !result.commands)
+      assert.doesNotMatch(JSON.stringify(result),/Private|9000|500/)
+    }
+  }
+})
+
+test('an Agent API answer rejected after completion retains its counts without leaking content',async()=>{
+  const store={all:()=>({openai:{model:openai.model,sealed:true}}),open:()=>key}
+  const fetcher=transport({status:'completed',output_text:key,usage:{input_tokens:14,output_tokens:8}})
+  const ai=localModels({data:{profile:{}}},null,{store,fetcher})
+  await assert.rejects(ai.agentCompletion('saved:openai',prompt,undefined,'mac'),safeFailure(502,{input:14,output:8}))
+})
+
 function transport(...fixtures){
   const calls=[]
   async function fetcher(url,init){
@@ -156,7 +190,7 @@ test('Grok Chat Completions adds separate billed reasoning tokens exactly once',
 })
 
 test('classic Ollama rechecks every tag before chatting and rejects cloud replacements',async()=>{
-  const installed={name:'model:3b',size:2100000}
+  const installed={name:'model:3b',size:2300000000}
   const tags={models:[installed,{...installed},null,{name:'tiny',size:1024*1024},
     {...installed,name:'service:cloud'},{...installed,name:'brand-cloud:latest'},
     {...installed,name:'bad/../entry'},{...installed,name:'proxy',remote_host:'remote'},

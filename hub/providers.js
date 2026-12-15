@@ -14,14 +14,24 @@ const truncated='The model reached its output limit. Try a shorter request.'
 const blocked='The model declined this request. Try rephrasing it.'
 const badSettings='Check the model and provider settings.'
 const count=n=>Number.isSafeInteger(n) && n>=0
+const validCost=n=>Number.isFinite(n) && n>=0 && n<=1e6
 
 export class ProviderError extends Error {
-  constructor(message,status=502,usage){
+  constructor(message,status=502,usage,reportedCost){
     super(message)
     this.name='ProviderError'
     this.status=status
     if(usage) this.usage=usage
+    if(validCost(reportedCost)) this.reportedCost=reportedCost
   }
+}
+
+// The native worker and the text-only CLI share Claude Code's final result
+// envelope. Only its outer metadata is accounting data, never the model text.
+export function claudeCodeReport(result){
+  if(result?.type!=='result') return {}
+  const usage=usageFor('anthropic',result),cost=result.total_cost_usd
+  return {...(usage?{usage}:{}),...(validCost(cost)?{reportedCost:cost}:{})}
 }
 function failure(status,usage){
   const message={
@@ -82,7 +92,7 @@ function usageFor(kind,body){
       if(kind==='xai' || u.total_tokens===input+output+reasoning) output+=reasoning
     }
   }
-  if(![input,output,cached,cacheWrite].every(count) || cached+cacheWrite>input) return
+  if(![input,output,cached,cacheWrite].every(n=>count(n) && n<1e9) || cached+cacheWrite>input) return
   return {input,output,...(cached?{cached}:{}),...(cacheWrite?{cacheWrite}:{})}
 }
 

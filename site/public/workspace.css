@@ -207,8 +207,8 @@ label{font-size:13px;font-weight:540}
 .chat-foot{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:9px}
 #chat-files{flex:none;color:#18665b;font-size:13px;min-height:40px;border-radius:13px;padding-inline:10px}
 #chat-files svg{width:16px;height:16px}
-#chat-files:not([hidden])+#chat-usage{min-width:0;text-align:left;line-height:1.35}
-#chat-usage{font-size:12px;font-weight:430;color:#757f79}
+#chat-usage{font-size:12px;font-weight:430;color:#757f79;min-width:0;line-height:1.4;font-variant-numeric:tabular-nums}
+#chat-meter{overflow-wrap:anywhere}
 #chat-usage svg{width:14px;height:14px}
 #chat:has(#transcript:empty) .chat-foot>:not(#preview-open){display:none}
 
@@ -295,7 +295,32 @@ progress::-webkit-progress-bar{background:#ecf1ee}
 progress::-webkit-progress-value{background:var(--fill,#28aa8a);border-radius:6px}
 progress::-moz-progress-bar{background:var(--fill,#28aa8a);border-radius:6px}
 progress.high{--fill:#d99c42}
-#usage{margin-top:24px}
+.account-total{margin:24px 0 14px}
+#conversation-usage{margin-top:18px;background:var(--paper);border:1px solid var(--line);border-radius:18px;font-variant-numeric:tabular-nums}
+#conversation-usage summary{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:5px 16px;padding:15px 18px;list-style:none;border-radius:16px}
+#conversation-usage summary::-webkit-details-marker{display:none}
+#conversation-usage summary>span:first-child{min-width:0}
+#conversation-usage summary svg{color:var(--copy)}
+#conversation-usage[open] summary svg{transform:rotate(180deg)}
+#usage-title{margin-top:3px;color:var(--copy)}
+#usage-title:empty{display:none}
+#usage-sum{font-size:13px;color:var(--copy);font-weight:520}
+#conversation-receipt{padding:0 18px 15px;font-size:13px}
+#conversation-receipt>strong{display:block;font-size:14px;letter-spacing:-.022em;font-weight:560;margin:18px 0 8px}
+#conversation-receipt dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 10px;padding-top:14px;border-top:1px solid var(--line)}
+#conversation-receipt dt{color:var(--copy);font-size:12px}
+#conversation-receipt dd{margin:4px 0 0;line-height:1.4;overflow-wrap:anywhere;font-weight:570;font-size:15px}
+#conversation-receipt p+p{margin-top:5px}
+#conversation-receipt .usage-model{padding-top:7px}
+#conversation-receipt .usage-model small{color:var(--copy)}
+@media(max-width:620px){
+  #conversation-usage summary{grid-template-columns:minmax(0,1fr) auto;padding:14px}
+  #conversation-usage summary svg{grid-area:1/2/3}
+  #conversation-receipt{padding:0 14px 14px}
+  #conversation-receipt dl{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #usage-sum{overflow-wrap:anywhere}
+}
+#usage{margin-top:14px}
 .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .stat{display:flex;flex-direction:column;gap:7px;color:var(--dim);font-size:13px}
 .stat strong{color:var(--ink);font-size:clamp(20px,3vw,28px);font-weight:550;letter-spacing:-.045em}
@@ -557,8 +582,9 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   #transcript .body{font-size:15px}
   #transcript .message{gap:8px}
   .message img{width:26px;height:26px}
-  .chat-foot{margin:0}
-  #chat-usage{min-height:36px;padding:6px 10px}
+  .chat-foot{margin:0;gap:4px}
+  #chat-files{padding-inline:6px}
+  #chat-usage{min-height:36px;padding:6px 5px;gap:5px}
   .usage-info{font-size:13px;padding:16px}
   #screen-dialog{padding:18px}
 }

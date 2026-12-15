@@ -130,6 +130,41 @@ test('errors discard output, paths and diagnostics, preserving only validated us
   estimated.cleanup()
 })
 
+test('Claude Code preserves the final envelope cost and ignores numbers in generated text',async()=>{
+  const reply=JSON.stringify({total_cost_usd:910,reportedCost:910,usage:{input:8000}})
+  for(const [value,expected] of [[0.017,0.017],[0,0],[-1,undefined],['0.03',undefined],[1000001,undefined]]){
+    const cli=fixture({program:respond({...success,result:reply,total_cost_usd:value})})
+    const result=await cli.cliComplete('claude',prompt)
+    assert.equal(result.reportedCost,expected)
+    assert.deepEqual(result.usage,counts)
+    cli.cleanup()
+  }
+  for(const extra of [{is_error:true},{permission_denials:['private']},{stop_reason:'tool_use'}]){
+    const cli=fixture({program:respond({...success,result:reply,total_cost_usd:0.02,...extra})})
+    await assert.rejects(cli.cliComplete('claude',prompt),error=>{
+      assert.deepEqual(error.usage,counts)
+      assert.equal(error.reportedCost,0.02)
+      assert.doesNotMatch(JSON.stringify(error),/private|910|8000/)
+      return error instanceof ProviderError && error.status===502
+    })
+    cli.cleanup()
+  }
+})
+
+test('Stop keeps already received CLI accounting while discarding the decision',
+  {skip:process.platform==='win32',timeout:5000},async()=>{
+  const controller=new AbortController()
+  const program=respond({...success,total_cost_usd:0.015})+';setInterval(()=>{},1000)'
+  const cli=fixture({program,onChild:child=>child.stdout.once('data',()=>setImmediate(()=>controller.abort()))})
+  await assert.rejects(cli.cliComplete('claude',prompt,controller.signal),error=>{
+    assert.deepEqual(error.usage,counts)
+    assert.equal(error.reportedCost,0.015)
+    assert.doesNotMatch(JSON.stringify(error),/Done/)
+    return error instanceof ProviderError && error.status===408
+  })
+  cli.cleanup()
+})
+
 test('rejects oversized or malformed prompts and already stopped turns before starting a process',async()=>{
   const f=fixture()
   for(const invalid of [undefined,{}, {...prompt,format:[]},{...prompt,user:'   '},{...prompt,user:'å'.repeat(70000)}]){

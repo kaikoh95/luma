@@ -308,6 +308,12 @@ dialog:has(.model-settings){width:min(510px,calc(100vw - 24px));scroll-padding-b
 .meter{margin:12px auto 0;gap:7px;font-size:12px;color:var(--dim);padding:7px 11px;border-radius:18px;background:var(--paper);font-variant-numeric:tabular-nums}
 .meter:hover{color:var(--teal)}
 .meter svg{width:14px;color:var(--teal)}
+.usage-current{margin:0 0 20px;padding:14px 18px;color:var(--ink);border:1px solid var(--line);border-radius:16px;background:var(--surface,#fff);overflow-wrap:anywhere}
+.usage-current summary{cursor:pointer;font-size:15px;line-height:1.6}
+.usage-current summary span{display:inline-block;margin-inline-start:10px;font-variant-numeric:tabular-nums}
+.usage-current p{margin:8px 0 0;color:var(--dim);font-size:13px;line-height:1.55}
+.usage-current strong{color:var(--ink)}
+.usage-current p+p{border-top:1px solid var(--line);padding-top:8px}
 .usage-summary .stat{min-width:0;display:flex;color:var(--dim);font-size:13px}
 .usage-summary strong{overflow-wrap:anywhere;color:var(--ink)}
 .usage-info{border-radius:16px;background:var(--mint);padding:18px 20px;margin:14px 0 20px;font-size:14px;color:var(--ink)}

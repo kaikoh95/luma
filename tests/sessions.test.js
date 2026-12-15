@@ -72,7 +72,11 @@ test('status, turn retries and stopped model output never duplicate or dispatch 
   assert.equal(queries[0].signal.aborted,true)
   model.resolve(launch)
   await drain()
-  assert.deepEqual(handle(sender,input),stopped)
+  const late=handle(sender,input)
+  // The final meter can arrive after cancellation. The result stays stopped.
+  assert.equal(stopped.session.usage.calls,0)
+  assert.equal(late.session.usage.calls,1)
+  assert.deepEqual(late,{...stopped,session:{...stopped.session,usage:late.session.usage}})
   assert.equal((await sessions.ask(sender,input)).session.state,'stopped')
   assert.equal(metrics.view(sender).total.requests,1)
   assert.deepEqual(hub.data.jobs,[])
@@ -423,4 +427,29 @@ test('closing the coordinator clears queued turns before a late model releases',
   await owner
   assert.equal(hub.thinking,false)
   assert.deepEqual(queries,[])
+})
+
+test('each Chat turn has a separate receipt and retries do not add to the conversation or account twice',async t=>{
+  let calls=0
+  const f=fixture(t,()=>({action:'chat',reply:'Fixture answer',usage:{input:++calls*10,output:4,cached:3}}))
+  const first=turn('How do clouds form?')
+  const second=turn('Please expand on that',{chatId:first.chatId})
+  await f.sessions.ask('mac',first)
+  await f.sessions.ask('mac',second)
+  const retry=await f.sessions.ask('mac',first)
+  assert.equal(retry.session.usage.input,10)
+  retry.session.usage.input=9000
+  assert.equal(f.handle('mac',first).session.usage.input,10)
+  assert.equal(f.handle('mac',second).session.usage.input,20)
+  assert.equal(f.handle('mac',second).session.usage.output,4)
+  assert.equal(f.handle('mac',second).session.usage.calls,1)
+  assert.equal(calls,2)
+  const {sessions,total}=f.metrics.view('mac')
+  assert.equal(sessions[0].input,30)
+  assert.equal(sessions[0].cached,6)
+  assert.equal(total.input+total.output,38)
+  assert.equal(total.requests,2)
+  const restored=f.start()
+  assert.equal(restored.handle('mac',first).session.usage.input,10)
+  assert.equal(restored.metrics.view('mac').total.input,30)
 })

@@ -5,10 +5,11 @@ const compact=new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionD
 const dollars=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:6})
 const preciseUSD=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:12})
 const count=(n,label)=>exact.format(n)+' '+label+(n===1?'':'s')
+const priced=u=>Math.max(0,(u.external||0)-(u.unpriced||0)-(u.reportedCosts||0))
 function apiCost(usage,short=false){
   const {cost,unpriced,external}=usage
   if(!Number.isFinite(cost) || (unpriced && unpriced>=external)) return short?'Cost unknown':'Unknown'
-  const prefix=external?'~':''
+  const prefix=priced(usage)?'~':''
   if(!short) return prefix+(cost>0 && cost<1e-12?'$'+cost.toExponential():preciseUSD.format(cost))
   const amount=cost>0 && cost<0.000001?'<$0.000001':prefix+(cost>=1000?'$'+compact.format(cost):dollars.format(cost))
   return amount+(unpriced?' + unknown':'')
@@ -599,12 +600,14 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     box.append(stats,make('p',info.join(' · ')))
     const cache=[u.cached && exact.format(u.cached)+' cached',u.cacheWrite && count(u.cacheWrite,'cache-write token')].filter(Boolean)
     if(cache.length) box.append(make('p','Included in input · '+cache.join(' · ')))
+    if(u.reportedCosts && Number.isFinite(u.reportedUSD)) box.append(make('p','Includes '+
+      preciseUSD.format(u.reportedUSD)+' reported by the provider for '+count(u.reportedCosts,'call')+'.'))
     if(u.unpriced) box.append(make('p','Cost unknown for '+count(u.unpriced,'external attempt')+'.'))
     if(interrupted) box.append(make('p','Only recorded usage is shown. A provider may still report or bill for interrupted work.'))
-    if(estimated || (u.external && u.unpriced<u.external)) box.append(make('p','~ marks estimates.'+(u.external?' Provider bills may differ.':'')))
+    if(estimated || priced(u)) box.append(make('p','~ marks estimates.'+(u.external?' Provider bills may differ.':'')))
     title.after(box)
   }
-  // Watch updates can only change the checklist on this retained turn.
+  // Watch updates can only change the checklist and run counters on this turn.
   // Never rewrite the disclosure, its controls, or the encrypted transcript.
   function checks(stream){
     const detail=panel.querySelector('details')
@@ -614,6 +617,10 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     const newer=allowed(stream) && ['running','queued'].includes(active.state) &&
       stream.agent?.serial>=active.agent.serial
     const source=newer?stream:active
+    const counts=source.agent.usage
+    const useStream=counts && (counts.calls+(counts.unavailable||0))>=
+      ((active.agent.usage?.calls||0)+(active.agent.usage?.unavailable||0))
+    usage(detail,useStream?source.agent:active.agent,['running','queued','waiting'].includes(source.state))
     syncChecks(detail,!opener.hidden && allowed(active) && source.agent.checks)
   }
   function render(snapshot,id,turn,retained=false,stream){
@@ -656,10 +663,7 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
       job && [job.id,job.target,job.createdAt,job.status,job.action,job.summary,job.value,job.canReview,job.approvedUntil,device?.name,device?.online,
         quick,takeover,!!pending,pending?.target,pending?.updatedAt,state.agent?.revision,state.agent?.runRevision]])
     if(sameTurn && rendered===key){
-      if(agent){
-        usage(panel.querySelector('details'),agent,live)
-        checks(stream)
-      }
+      if(agent) checks(stream)
       return
     }
     rendered=key
@@ -685,7 +689,6 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
       detail.open=working && !agent.live
       panel.append(detail)
     }
-    usage(detail,agent,live)
     checks(stream)
     if(total>steps.length) detail.append(make('p','Showing the latest '+count(steps.length,'step')+' of '+exact.format(total)+'.'))
     const list=make('ol')

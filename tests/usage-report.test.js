@@ -106,3 +106,13 @@ test('an external reading without a cost field stays unknown in the report',()=>
   assert.equal(last.cost_status,'unknown')
   assert.equal(last.unpriced_attempts,'2')
 })
+
+test('report distinguishes reported, mixed and incompletely priced totals without charging twice',()=>{
+  const recorded={calls:2,external:2,measured:2,input:45,reportedCosts:2,cost:0.02,reportedUSD:0.02}
+  const [exact,mixed,partial]=rows({today,since:'2024-02-24',days:[
+    day('2024-02-24',recorded),day('2024-02-25',{...recorded,reportedCosts:1,reportedUSD:0.01}),
+    day('2024-02-26',{...recorded,reportedCosts:1,unpriced:1})]},7,'2024-02-24')
+  assert.deepEqual([exact,mixed,partial].map(r=>[r.cost_status,r.known_usd]),
+    [['reported','0.02'],['mixed','0.02'],['partial','0.02']])
+  assert.throws(()=>usageReport({today,since:today,days:[day(today,{...recorded,reportedCosts:3})]},7))
+})

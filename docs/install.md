@@ -68,7 +68,7 @@ sha256sum Luma-Linux-x64.tar.gz
 
 - **Mac** — Open the DMG, drag Luma to Applications and eject the image. If using the ZIP, unpack it first and move the app to Applications. Open Luma from Applications. Its desktop window appears in the Dock and app switcher. Closing the window keeps the coordinator running. Click the Dock icon to reopen it. Choose **File → Open Web Dashboard** for the owner dashboard. Quitting Luma stops the coordinator.
 - **Windows** — Extract the whole ZIP to a folder in your Windows profile. Keep `coordinator` beside `Luma.exe`. Open `Luma.exe` and choose **Start coordinator** on the connection screen or in Settings. A browser opens the owner dashboard. Hosting and native app pairing are separate. To use Windows app launches, window positioning or the Windows clipboard, also pair the Windows app with your chosen coordinator.
-- **Linux** — Extract the archive into your home directory. Open its `Luma-Linux-x64` or `Luma-Linux-arm64` folder in a terminal. Run `./Luma.sh` as your usual user. Keep the terminal open while hosting. If the dashboard does not open, use the private link printed by the launcher on this computer. Press **Ctrl+C** in that terminal to stop hosting.
+- **Linux** — Extract the archive into your home directory. Open its `Luma-Linux-x64` or `Luma-Linux-arm64` folder in a terminal. Run `./Luma.sh` as your usual user. Keep the terminal open while hosting. If the dashboard does not open, check your default browser and run the launcher again. Press **Ctrl+C** in that terminal to stop hosting.
 
 Keep the private owner dashboard URL on this computer. It can authorize local actions. To test the setup, open **Machine pool → Set up pool**, name this machine and save. Select it in the composer, send `Note first test`, and approve the text. Look in **Notes** for the result.
 
@@ -96,7 +96,7 @@ In Chat or Agent the owner can select the Mac or Linux coordinator and ask `Chec
 
 1. Open **Advanced** in the desktop app or the owner portal. Select the paired Mac or Linux desktop. Use tmux 3.4 or newer on the default server. On Linux use a graphical session with GNOME Terminal, Konsole or xterm.
 2. For remote access, start a screen session on that machine. With **Ask each time**, the recipient must select **Allow tmux attachment** when approving. A trusted web workspace with **Full control** can use the Mac coordinator without that extra prompt. End Agent screen work before attaching.
-3. Choose **Check sessions → Show names → Attach** and confirm. A visible terminal opens on the chosen computer. On a Mac, allow Luma to control Terminal if macOS asks. Enter commands directly in the terminal or use the live viewer’s **Type** and key controls. Anyone watching that screen can see the terminal.
+3. Choose **Check sessions → Show names → Attach** and confirm. A visible terminal opens on the chosen computer. On a Mac, allow Luma to control Terminal if macOS asks. Type directly at the machine. On Mac you can also use the live viewer’s **Type** and key controls. On Linux, focusing a terminal can end sharing. Enter commands locally. Anyone watching that screen can see the terminal.
 4. Choose **Detach** in the viewer or session list to disconnect just your Luma client. The session and its other clients stay running. Ending remote sharing also requests detachment. If the terminal cannot be verified, close the new terminal at the machine.
 
 ### Set up full control on Mac
@@ -149,7 +149,7 @@ Use [Tailscale](tailscale.md) when you want a direct private connection across n
 
 1. Open **Clipboard → Manage**. Check sync and automatic capture before copying anything sensitive. New supported desktop pairings turn on sync automatically. Earlier opt-outs stay in place. A linked Mac captures new copies for the linked pool only while that view is open.
 2. In the linked portal, select the matching pool, open **Clipboard** and choose **Refresh**. Search by text, filename or device. Use **Copy** for text, **Preview** for supported media, **Copy image** where available or **Download** for a file. The portal never reads your browser clipboard. Attachments transfer on demand.
-3. To add or delete items, use a direct client. The portal can read clips from your account’s installed machines while those senders have sync enabled. Turning off sync on the sender removes its items from the portal’s next refresh. Deleting a clip does not erase copies already downloaded or pasted.
+3. Use an installed app to add or delete items. Windows can share text and delete clips over an encrypted connection to the pool. File uploads from Windows require a direct connection. The portal can read clips from your account’s installed machines while those senders have sync enabled. Turning off sync on the sender removes its items from the portal’s next refresh. Deleting a clip does not erase copies already downloaded or pasted.
 
 **Clipboard → Manage → Keep shared history** sets retention for the account. Choose **1 week**, **1 month**, **3 months** (90 days, the default) or **Unlimited**. A shorter period deletes older items. Unlimited removes the time limit. The coordinator stores up to 32 MiB per file and 256 MiB of attachments per account. A member who can request actions on a machine cannot read its owner’s clips.
 
@@ -159,7 +159,7 @@ Use [Tailscale](tailscale.md) when you want a direct private connection across n
 2. Copy a harmless new phrase on the other device, such as “Orchard lunch Thursday”. On Apple devices, check [Universal Clipboard requirements](https://support.apple.com/en-us/102430). On Windows, check [clipboard sync](https://support.microsoft.com/en-us/windows/apps/using-the-clipboard). If an item is only in Windows history, select it with **Windows + V** to make it the active copy.
 3. Open **Clipboard** on the receiving computer, then **Clipboard → Refresh** in the same portal pool. Expect one entry attributed to the receiving computer. If it is missing, try pasting into an empty document on that computer to confirm the operating system made it available.
 
-Luma checks future changes while capture is enabled. A newer copy can replace a short-lived item before it arrives. Protected items, unavailable formats and remote file paths are skipped. To share a file, save it locally and use **Add files**. Windows cloud connections support automatic text sharing. Use a direct connection for Windows media.
+Luma checks future changes while capture is enabled. A newer copy can replace a short-lived item before it arrives. Protected items, unavailable formats and remote file paths are skipped. To share a file, save it locally and use **Add files** on Mac or **Choose file…** on Windows. Windows cloud connections support automatic text sharing. Use a direct connection for Windows media.
 
 ## On your phone
 

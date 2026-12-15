@@ -10,14 +10,14 @@ const weekday=dateFormat({weekday:'short'})
 const number=new Intl.NumberFormat()
 const usd=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:12})
 const compact=new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:1})
-const keys=['input','output','calls','measured','unavailable','missingUsage','external','cost','unpriced']
+const keys=['input','output','calls','measured','unavailable','missingUsage','external','cost','unpriced','reportedCosts']
 function reading(row,metric){
   if(!row) return {quality:'none',text:'Not tracked'}
   const {calls=0,input=0,output=0,cost=0,measured=0,missingUsage=0,unavailable=0,unpriced=0,external=0}=row
   const cash=metric==='cost',tokens=metric==='tokens'
   const missing=cash?unpriced:tokens?missingUsage:0
   const value=cash?cost:tokens?input+output:calls
-  const estimate=cash?external>unpriced:tokens && calls+unavailable>measured+missingUsage
+  const estimate=cash?external>unpriced+(row.reportedCosts||0):tokens && calls+unavailable>measured+missingUsage
   if(missing && (cash?unpriced>=external:!value && calls+unavailable<=missing))
     return {quality:'unknown',text:cash?'Cost unknown':'Tokens unknown'}
   const amount=cash?(value>0 && value<1e-12?'$'+value.toExponential():usd.format(value))+' USD':

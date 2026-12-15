@@ -75,7 +75,7 @@ In Chat or Agent, try **Is tmux running?** for counts. Then ask **Which ones are
 
 The view shows up to 48 names. If a session changes while the list loads, Luma reports a partial result. Close the view to clear the list. Changing accounts or hiding the page clears it too. These checks stay out of the conversation and use no AI tokens. They never attach to a session or retrieve terminal output. Owners can separately [attach in Advanced](install.md#attach-to-an-existing-tmux-session) to open a visible terminal. While attached, the screen session accepts manual input and blocks Agent screen actions.
 
-Select your Mac or Linux coordinator and ask **What tmux sessions are running right now?** A new message makes one live check of the default server. A network retry of the same turn replays its result. The reply includes up to 48 session names with window counts and attachment status. These checks require the coordinator owner’s account. They work from the linked web workspace and paired apps in either chat mode. The name list stays out of progress events and Luma omits the result from subsequent model context in that conversation. This check cannot read panes, send keystrokes, accept shell commands or list sessions for a schedule.
+Select your Mac or Linux coordinator and ask **What tmux sessions are running right now?** A new message makes one live check of the default server. A network retry of the same turn replays its result. The desktop and owner web workspace show a count first. Choose **Open sessions → Show names** to check up to 48 session names, window counts and attachment status. These checks require the coordinator owner’s account. They work from the linked web workspace and paired apps in either chat mode. The name list stays out of progress events and Luma omits the result from subsequent model context in that conversation. This check cannot read panes, send keystrokes, accept shell commands or list sessions for a schedule.
 
 For fewer details, ask **How many tmux sessions are there?** to skip the name lookup or **Show only attached terminal sessions** to filter the list. A follow-up **Check again** in the same chat on the same coordinator refreshes the previous successful check. A different device or conversation cannot inherit it. You can also check sessions in **Advanced**.
 
@@ -319,7 +319,7 @@ In **Usage → Daily activity**, choose **7 days** or **30 days**, then **Export
 
 - Each date has one row. Untracked dates have blank counters. A tracked day without activity has zero counts.
 - The input total includes cached input and cache writes. Adding those columns to the total would count tokens twice.
-- A partial amount includes only the known subtotal. An unknown amount is blank. A local-only day has no external price and shows zero USD. Estimates can differ from a provider’s bill.
+- A **reported** cost comes from the provider. A **mixed** cost combines provider amounts with estimates from configured rates. A partial amount includes only the known subtotal. An unknown amount is blank. A local-only day has no external price and shows zero USD. Estimates can differ from a provider’s bill.
 - No message text, session titles, model names, account details, machine identifiers or credentials are included. Treat the report as private since the dates and amounts can reveal your activity.
 
 ## Find the conversation behind a charge
@@ -330,6 +330,6 @@ Search uses the most recent 250 entries for the current pool account. It runs on
 
 ## Read the usage for one run
 
-Open **Agent activity** in the web workspace or the run’s usage details in the desktop dashboard. On Windows, choose **Details** for the latest Agent turn. Counts update after each model response and cover just this turn. A continuation starts its own count. The chat totals include both turns. Opening a chat or recovering an existing turn does not repeat the model request.
+Select the usage meter in a chat to see **This conversation**. The **Latest turn** breakdown covers only the most recent Chat or Agent request when its receipt is available. Reported costs count once, even if a provider returns both tokens and a price. A late report can update a stopped turn without restarting its work. For an individual agent run, open **Agent activity** in the web workspace or expand **Run usage** in the app. On Windows, choose **Details** for the latest Agent turn. Counts update after each model response and cover just this turn. A continuation starts its own count. The chat totals include both turns. Opening a chat or recovering an existing turn does not repeat the model request.
 
 Model time measures calls to the model. Waiting for a device, approval or a free slot can make a task take longer. The cache breakdown is part of input. An estimate means some counts were inferred or costs came from configured rates. If a provider omits a price, Luma shows unknown spend or a known subtotal. An action routed directly to a machine may finish without a model call.

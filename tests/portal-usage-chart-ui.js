@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {existsSync,readFileSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright'
+import {portalFixture} from './portal-outbound-ui.js'
+import {site} from '../hub/cloud.js'
 
 const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
 const page=await browser.newPage({hasTouch:true,locale:'en-US',timezoneId:'America/Los_Angeles',
@@ -298,3 +300,62 @@ try{
   assert.equal(downloads.length,2)
   console.log('PASS Portal daily usage, UTC coverage, scoped CSV downloads, Mac save, cancel and failure, private session search, focus, keyboard, touch, accessibility and legacy fallback.')
 }finally{await browser.close()}
+
+// Include the real encrypted state diff and transcript, not just isolated views.
+await portalFixture(async({page,hub,web,desk,chatId,turnId,other,open,settled,refresh,chats})=>{
+  const latest={calls:1,measured:1,input:122,output:14,cached:40,external:1,cost:0.004,reportedCosts:1,reportedUSD:0.004}
+  const current={...latest,calls:2,requests:2,measured:2,input:824,output:76,external:2,cost:0.015,
+    sender:web.id,id:chatId,category:'Chat',model:'Claude Code'}
+  const otherMachine={...current,sender:desk.id,id:other,input:80000}
+  const otherCategory={...current,id:other,category:'Provider check',input:60000}
+  hub.data.usage.owner={total:{...current,input:140824},sessions:[otherMachine,otherCategory,current]}
+  const turn={chatId,turnId,state:'complete',target:'mac',updatedAt:new Date().toISOString(),usage:latest}
+  const state=hub.state.bind(hub)
+  hub.state=id=>({...state(id),chatSessions:[turn]})
+  await chats.append(chatId,{role:'assistant',turnId,text:'Saved a note'})
+  await page.goto(site+'/workspace')
+  await settled()
+  await open(chatId)
+  const meter=page.locator('#chat-meter'),card=page.locator('#conversation-usage')
+  const summary=card.locator('summary'),content=card.locator('#conversation-receipt')
+  assert.equal(await meter.innerText(),'Chat · 900 tokens · ~$0.015')
+  assert.match(await page.getAttribute('#chat-usage','title'),/2 requests.*2 model calls.*2 calls with provider-reported tokens/)
+  await page.fill('#text','Draft')
+  await page.locator('#chat-usage').press('Enter')
+  await page.waitForSelector('#conversation-usage[open] summary:focus')
+  assert.match(await summary.innerText(),/This conversation.*Organize a note.*900 tokens/s)
+  assert.deepEqual(await content.locator('dl').first().locator('dd').allTextContents(),['824','76','2','~$0.015'])
+  assert.deepEqual(await content.locator('dl').last().locator('dd').allTextContents(),['122','14','1','$0.004'])
+  assert.match(await content.innerText(),/Includes \$0\.004 reported by the provider for 1 call.*Latest Chat turn/s)
+  assert.doesNotMatch(await content.innerText(),/80,000|60,000|140,824/)
+  for(const width of [1140,320]){
+    await page.setViewportSize({width,height:700})
+    assert(await card.evaluate(el=>[el,...el.querySelectorAll('*')].every(n=>!n.clientWidth || n.scrollWidth<=n.clientWidth+1)))
+    assert.deepEqual(await card.evaluate(async el=>(await axe.run(el)).violations.map(v=>v.id)),[])
+  }
+  turn.agent={provider:'Model',usage:latest,steps:[],files:[]}
+  Object.assign(current,{missingUsage:1,unpriced:1,measured:1,cost:0.004})
+  await refresh()
+  assert.match(await summary.innerText(),/900 \+ unknown tokens.*\$0\.004 \+ unknown/)
+  assert.match(await content.innerText(),/Latest Agent run/)
+  assert.doesNotMatch(await content.innerText(),/Latest Chat turn|~\$0\.004/)
+  await page.context().setOffline(true)
+  await page.waitForSelector('#usage-sync:visible')
+  await page.context().setOffline(false)
+  await page.waitForSelector('#usage-sync',{state:'hidden'})
+  await page.setViewportSize({width:1140,height:700})
+  await open(other)
+  assert.equal(await meter.innerText(),'Chat · Usage unavailable')
+  assert.doesNotMatch(await card.textContent(),/Organize a note|Claude Code|80,000|60,000|\$0\.00/)
+  await open(chatId)
+  assert.equal(await page.inputValue('#text'),'Draft')
+  await page.click('#rail [data-nav=settings]')
+  page.once('dialog',d=>d.accept())
+  await page.click('#clear-chat')
+  await page.waitForSelector('#transcript:empty',{state:'attached'})
+  assert.equal(await meter.textContent(),'')
+  assert.equal(await page.getAttribute('#chat-usage','title'),null)
+  assert.doesNotMatch(await card.textContent(),/Organize a note|900|Latest Agent/)
+  assert(await card.isHidden())
+})
+console.log('PASS Portal conversation and turn receipts, sender scoping, reported prices, offline, deletion and responsive detail.')

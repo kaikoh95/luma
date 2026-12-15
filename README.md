@@ -117,7 +117,7 @@ Choose **Light**, **Dark**, or **System** in the sidebar. Luma remembers your ch
 | Clipboard | Find text and files shared by your account’s devices. Copy text, preview supported media or download a file. |
 | Notes & timers | The pool owner can edit coordinator notes and start, restart or stop coordinator timers. Notes and timers saved on other machines stay there. |
 | Activity | Review paused work in **Ready to continue** or jump to an active chat, scheduled run or approval. Inspect recent receipts and cancel pending work before a machine claims it. |
-| Usage | Inspect daily tokens, calls and estimated costs for 7 or 30 days, all-time totals and per-chat details. |
+| Usage | Inspect daily tokens, calls and costs for 7 or 30 days, all-time totals and per-chat details. |
 | Settings | Link another pool, check the active model, pin actions to machines or manage synced history and access. Pool owners can also configure Agent. |
 
 See the [workspace guide](docs/install.md#return-to-your-web-workspace) for sign-in, privacy and removal.
@@ -170,7 +170,7 @@ On the desktop dashboard or [signed-in portal](https://luma.kaikoh.io/workspace)
 ## What to try
 
 - **⌥ Space** toggles the Mac window when the shortcut is available. **⌘ K** starts a conversation. **⌘ ,** opens Settings.
-- **Open Safari on my Mac**, **Set volume to 30%**, **Tile window left**, **On my Mac, open Reminders**, **Send https://example.org to my phone**. If several devices match, use the destination picker. Window positioning requires Accessibility permission. A named Apple Shortcut can run multiple actions, so inspect it before approving.
+- **Open Safari on my Mac**, **Set volume to 30%**, **Tile window left**, **On my Mac, open Reminders**, **On my Mac, open https://example.org**. If several devices match, use the destination picker. Window positioning requires Accessibility permission. A named Apple Shortcut can run multiple actions, so inspect it before approving.
 - **Activity** shows running tasks, pending requests, open goals and recent receipts. The Mac menu bar badge counts pending requests. Open **Machine pool** to check your computers or **Accounts** to manage access.
 - Under **Goals → New goal → Run actions in sequence**, enter one action per line. Try `Note Start focus block` followed by `Set a 25 minute timer`. Check the plan and press **Approve plan**. In the dashboard or portal, choose a compatible destination for each step before starting. The app waits for each receipt before advancing. Starting a timer completes its action immediately.
 - **Plan actions with AI** on coordinators with AI enabled proposes editable commands. Try *Prepare for 20 minutes of focus. Open Notes, turn the volume down to 20% and start a timer.* Review the list for missing or incorrect actions before starting. Built-in commands work even when the model is off.
@@ -181,7 +181,7 @@ On the desktop dashboard or [signed-in portal](https://luma.kaikoh.io/workspace)
 
 - Use **Saved destinations** in Accounts or browser Settings to route one action type from this client to a named machine. Try “On Studio Mac, open Safari” for a one-off request. Only an account’s own devices and specifically granted actions are eligible.
 - **Screen control** starts off. On the receiving desktop use **Accounts → This machine · Screen control** or **Linked pool · Screen control**. Mac shares its main display, Windows shares a supported foreground window and compatible [Wayland Linux desktops](docs/linux-screen.md) use the system picker. With **Ask each time**, the host approves up to five minutes. The Mac owner can grant **Full control** locally for one existing owner pairing. Trusting a web workspace includes every browser signed in to its account. **Allow app tasks** on Mac or Windows lets the owner’s selected Agent use ordinary controls in one foreground window. See the [control guide](docs/control.md) for supported actions and limits.
-- **Usage** shows model tokens, API cost, account totals and up to 250 recent sessions. Luma uses reported counts when available and labels estimates. Supply model rates to estimate external fees. Unknown costs are shown separately. A built-in command can use zero model calls. To save daily totals, choose a 7-day or 30-day range under **Daily activity** and [export a CSV](docs/agent.md#export-a-daily-usage-report). These figures track Luma conversations. They exclude hosting costs and the separate development log.
+- **Usage** shows model tokens, API cost, account totals and up to 250 recent sessions. Select the meter in chat to see this conversation and its latest turn. The turn is already included in the chat total. Luma uses provider counts and Claude Code’s reported USD cost when available. It labels estimates based on message size or configured rates. Unknown costs are shown separately. A built-in command can use zero model calls. To save daily totals, choose a 7-day or 30-day range under **Daily activity** and [export a CSV](docs/agent.md#export-a-daily-usage-report). These figures track Luma conversations. They exclude hosting costs and the separate development log.
 - [Control guide](docs/control.md) covers permissions, session expiry, chat-driven agent steps, direct links and limits.
 
 ## How Luma works

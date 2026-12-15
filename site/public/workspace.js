@@ -91,7 +91,7 @@ editor.addEventListener('input',()=>{
 })
 const feed=$('chat')
 let live,liveLoading,progress
-// A watch can paint coordinator-authored stage labels and checks. It cannot
+// A watch can paint coordinator stage labels, checks and run counts. It cannot
 // replace a receipt, publish model output, or change any approval controls.
 function watchedTurn(){
   const t=turns.get(chatId)
@@ -341,6 +341,7 @@ function health(){
   const state=!online?'offline':failures?'retry':!lastSync || recheck?'connecting':elapsed>=20?'stale':'fresh'
   if(bar.dataset.state!==state){
     bar.dataset.state=state
+    $('usage-sync').hidden=state==='fresh'
     renderAdvanced()
     label.textContent=({offline:'Offline',retry:'Reconnecting',connecting:lastSync?'Checking access':'Connecting',
       stale:'Waiting for coordinator',fresh:'Synced'})[state]
@@ -2310,7 +2311,12 @@ function drawChats(){
   // of the counters. Only use the current pool's history, before drafts.
   if(latest && peer && latest.self===peer.id){
     const permitted=!staleHistory && peer.expires>Date.now()
-    view.sessions(latest.metrics?.sessions,permitted?threads:[],chatId,id=>openUsageChat(source,id))
+    const turn=turns.get(chatId)
+    const exact=permitted && turn?.chatId===chatId && turn?.turnId &&
+      (!turn.self || turn.self===peer.id) && (!turn.accountId || turn.accountId===latest.account.id) &&
+      (source.atTurn(chatId,turn.turnId,false) || source.atTurn(chatId,turn.turnId,true))
+    view.sessions(latest.metrics?.sessions,permitted?threads:[],chatId,id=>openUsageChat(source,id),
+      exact?turn:null,threads.some(t=>t.id===chatId))
   }
   const jobs=new Map(latest?.jobs.filter(j=>j.from===peer?.id).map(j=>[j.id,j]))
   view.chat(chats.messages(chatId).map(row=>{
