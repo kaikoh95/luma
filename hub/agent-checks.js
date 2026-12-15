@@ -18,9 +18,12 @@ export function requiredChecks(text,initial,{machine,inspection,calculation}={})
   const keys=new Set()
   if(machine) keys.add('machines.act')
   if(inspection) keys.add('machines.inspect')
-  if(calculation || calculator.test(text)) keys.add('math.calculate')
-  if(saves.test(text) || edits.test(text)){
-    const edit=edits.test(text)
+  // A filename such as "Weekly update.md" is data. Verbs in the
+  // surrounding request still require the original deliverable receipts.
+  const request=text.replace(names,' ')
+  if(calculation || calculator.test(request)) keys.add('math.calculate')
+  if(saves.test(request) || edits.test(request)){
+    const edit=edits.test(request)
     for(const match of text.matchAll(names)){
       const name=match[2]||match[3]
       if(edit || !initial.some(f=>f.name===name)) keys.add('file:'+name)

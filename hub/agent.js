@@ -477,7 +477,7 @@ export class AgentRuntime{
       // imports and read-only tools can still work on incomplete text.
       const output=tool==='data.query'?input.saveAs:tool==='files.write'||tool==='files.edit'?input.name:undefined
       const verifyFormat=typeof output==='string' && required.has('file:'+output)
-      const result=await this.tools.run({self,chatId},tool,input,{signal,verifyFormat})
+      const result=await this.tools.run({self,chatId},tool,input,{signal,verifyFormat,budget})
       if(result.artifact){
         check()
         const {name,sha256}=result.artifact

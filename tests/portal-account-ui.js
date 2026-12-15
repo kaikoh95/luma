@@ -107,7 +107,7 @@ const think=async({text},args,signal)=>{
       if(!plan.completed.length) return {tool:'data.query',answer:'',input:JSON.stringify({
         name,where:{column:'coverage',equals:'tracked'},aggregate:'sum',column:'model_calls'})}
       const result=JSON.parse(JSON.parse(plan.observations).result)
-      return {tool:'finish',input:'{}',answer:'Model calls in the report · '+result[0].sum}
+      return {tool:'finish',input:'{}',answer:'Model calls in the report · '+result.rows[0].sum}
     }
     assert.equal(plan.goal,'Make result.md')
     if(plan.files.includes('result.md')) return {tool:'finish',input:'{}',answer:'The report is ready.'}

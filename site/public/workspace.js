@@ -163,7 +163,8 @@ $('ask').addEventListener('click',e=>{
   if(!e.target.closest('textarea,button,input,select,label,a')) focusEditor()
 })
 $('send').addEventListener('mousedown',e=>{if(e.button===0 && document.activeElement===editor) e.preventDefault()})
-const agent=workspaceAgent({task,run,session,status,typedMode,showProvider,reviewAction,modes:chatModes,focus:focusEditor,connected:currentHistory,current:()=>{
+const agent=workspaceAgent({task,run,session,status,typedMode,showProvider,reviewAction,
+  fileQuestion:{problem:fileQuestionProblem,prepare:prepareFileQuestion},modes:chatModes,focus:focusEditor,connected:currentHistory,current:()=>{
   const version=generation
   return ()=>current(version)
 }})
@@ -1561,6 +1562,45 @@ function drawChats(){
 function currentHistory(){
   return chats && peer && available && latest?.self===peer.id && peer.expires>Date.now() &&
     online && !paused && !recheck && !failures && !staleHistory && Date.now()-Math.min(lastSync,lastHistory)<20000
+}
+function fileQuestionProblem(){
+  const t=turns.get(chatId)
+  if(!currentHistory() || document.hidden || feed.hidden || wakeQueued)
+    return 'Reconnect and reopen this chat before asking Agent.'
+  if(latest.account?.id!=='owner' || latest.account.role!=='owner' || !latest.agent?.enabled ||
+      !t?.turnId || t.chatId!==chatId || (t.self && t.self!==peer.id) || (t.accountId && t.accountId!==latest.account.id))
+    return 'Agent is unavailable for this chat.'
+  if(screenDraft || assistance?.session || latest.assistance?.session) return 'Finish screen assistance before asking Agent.'
+  if(steering || continuation || t.agent?.resume || t.scheduleDraft)
+    return 'Finish the current review or follow-up before asking Agent.'
+  if(editor.value) return 'Your message is still in the composer. Send or clear it first.'
+  if(working || historyWrites || t.state!=='complete' || t.agent?.pending ||
+      !chats.hasReceipt(chatId,t.turnId) || chats.latestReceipts().get(chatId)!==t.turnId)
+    return 'Wait for a completed reply in this chat before asking Agent.'
+  if(!latest.devices.some(d=>d.id===$('target').value && d.online && d.platform!=='web'))
+    return 'Choose an online machine in chat before asking Agent.'
+}
+async function prepareFileQuestion(name,valid,signal){
+  // Recheck the exact chat and its latest receipt, including changes in
+  // another browser. Only stage text after both checks have succeeded.
+  const source=chats
+  await source.refresh()
+  if(!valid() || source!==chats) return
+  historySynced()
+  drawChats()
+  if(!valid() || fileQuestionProblem()) return
+  const snapshot=await task('state',{},undefined,signal)
+  await session(false,signal)
+  if(!valid() || source!==chats || fileQuestionProblem()) return
+  render(snapshot)
+  if(!valid() || fileQuestionProblem()) return
+  const prefix='Read the chat file "'+name+'" as data. '
+  agent.closeFiles()
+  agent.activate()
+  editor.value=prefix+'Summarize its main points in this chat.'
+  editor.dispatchEvent(new Event('input'))
+  focusEditor()
+  editor.setSelectionRange(prefix.length,editor.value.length)
 }
 function checkpoints(threads){
   return currentHistory()?readyRows(latest,threads||chats.list(),turns,chats.latestReceipts()):[]

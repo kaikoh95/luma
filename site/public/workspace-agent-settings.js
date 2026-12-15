@@ -12,7 +12,7 @@ const permission={
   'files.search':'Find matching lines across this chat’s files.',
   'files.verify':'Compare a chat file with its recorded checksum.',
   'math.calculate':'Calculate with decimals, parentheses, powers and remainders.',
-  'data.query':'Filter, sort and summarize CSV or JSON. Save results as a new table.',
+  'data.query':'Filter, sort, group and summarize CSV or JSON. Save results as a new table.',
   'machines.act':'Request an action on an authorized device and check the receipt.'
 }
 function node(tag,text){

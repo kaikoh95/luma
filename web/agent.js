@@ -30,7 +30,7 @@ const permissions={
   'files.search':'Find matching lines across this chat’s files.',
   'files.verify':'Check that a file matches its recorded checksum.',
   'math.calculate':'Calculate with decimals, parentheses, powers and remainders.',
-  'data.query':'Read, filter, sort and summarize CSV or JSON tables. Can save results as a new table.',
+  'data.query':'Read, filter, sort, group and summarize CSV or JSON tables. Can save results as a new table.',
   'machines.act':'Request a supported action on a permitted machine. Review new proposals before they run.'
 }
 const description=tool=>permissions[tool.id] || (tool.description||'').replace(/^\{[^}]*\}\s*/,'').replace(/\s*\{[^}]*\}$/,'')
@@ -47,7 +47,7 @@ function browserDownload(name,text){
   setTimeout(()=>URL.revokeObjectURL(href),30000)
 }
 
-export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dialog,close,refresh,copy,toast,$,chat,scope,online}){
+export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dialog,close,refresh,copy,toast,$,chat,scope,online,fileDraft}){
   async function download(name,text,valid){
     const bridge=window.webkit?.messageHandlers?.lumaMedia
     if(!bridge) return browserDownload(name,text)
@@ -216,7 +216,10 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       releaseFiles()
       if(showing) close(false)
       if(showing && importing) toast('The chat or file access changed. Reopen Chat files to check the latest list.')
-    }else viewer?.syncImport?.()
+    }else{
+      viewer?.syncImport?.()
+      viewer?.syncQuestion?.()
+    }
   }
   function startView(root){
     const thread=fileChat(),binding=scope()
@@ -229,7 +232,38 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     viewer=view
     return view
   }
+  // Only the filename goes into an ordinary, editable draft. The selected
+  // task or an unsent message always wins over this convenience action.
+  async function askAbout(view,file,button,valid,turnId,revision){
+    const changed='This file or chat changed. Reopen Chat files and review the latest copy.'
+    const fresh=()=>valid() && importTurn(view.thread)===turnId && state().agent?.revision===revision
+    const status=$('#modal-error')
+    if(!fresh()) return status.textContent=changed
+    const reason=fileDraft(view.thread)
+    if(reason) return status.textContent=reason
+    button.disabled=true
+    button.setAttribute('aria-busy','true')
+    status.textContent='Checking the saved file…'
+    try{
+      await refresh(true)
+      if(!fresh()) throw Error(changed)
+      const result=await api('agent',{op:'files',chatId:view.thread.id},AbortSignal.timeout(15000))
+      if(!fresh() || !fileList(result.files).some(f=>f.name===file.name && f.sha256===file.sha256 && f.size===file.size))
+        throw Error(changed)
+      const reason=fileDraft(view.thread,file.name)
+      if(reason) status.textContent=reason
+    }catch{
+      if(valid()) status.textContent=changed
+    }finally{
+      if(valid()){
+        button.removeAttribute('aria-busy')
+        button.disabled=false
+      }
+    }
+  }
   function preview(view,host,file,text,back){
+    const revision=state().agent?.revision
+    const turnId=text && revision && state().agent.enabled && view.thread.items.at(-1)?.turnId
     host.hidden=false
     host.innerHTML=`<section class="agent-preview">
       ${back?'<button class="file-back" type="button">'+icon('ChevronRight')+'Back to files</button>':''}
@@ -237,8 +271,10 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       ${text?'<pre tabindex="0" dir="auto" aria-label="File contents"></pre>':'<p class="file-empty" tabindex="0">This file is empty.</p>'}
       <div class="row">
         <button class="btn" id="agent-copy-preview" ${text?'':'disabled'}>${icon('Copy')}Copy text</button>
-        <button class="btn primary" id="agent-download-preview">${icon('Download')}Download</button>
-      </div></section>`
+        <button class="btn ${turnId?'':'primary'}" id="agent-download-preview">${icon('Download')}Download</button>
+        ${turnId?'<button type="button" class="btn primary" id="agent-ask-preview" aria-describedby="agent-ask-hint">'+icon('Layers3')+'Ask Agent</button>':''}
+      </div>
+      ${turnId?'<p id="agent-ask-hint" class="meta">Prepare a question about the whole file. Review it before sending.</p>':''}</section>`
     const version=view.version,valid=()=>view.live(version) && !host.hidden
     const body=host.querySelector('pre,.file-empty')
     if(text){
@@ -248,6 +284,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     if(back) host.querySelector('.file-back').onclick=()=>{
       if(!valid()) return
       view.version++
+      view.syncQuestion=null
       view.releaseTable?.()
       view.releaseTable=null
       host.hidden=true
@@ -257,6 +294,21 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     }
     $('#agent-copy-preview').onclick=()=>copy(text,valid).catch(()=>{if(valid()) toast('Couldn’t copy the text.')})
     $('#agent-download-preview').onclick=()=>{if(valid()) download(file.name,text,valid)}
+    if(turnId){
+      const ask=$('#agent-ask-preview'),hint=$('#agent-ask-hint'),download=$('#agent-download-preview')
+      // The user may start reading the file while the turn is still
+      // running. Offer the action when this exact turn finishes.
+      view.syncQuestion=()=>{
+        if(!valid()) return
+        const available=revision===state().agent?.revision && importTurn(view.thread)===turnId
+        if(ask.hidden===available){
+          ask.hidden=hint.hidden=!available
+          download.classList.toggle('primary',!available)
+        }
+      }
+      view.syncQuestion()
+      ask.onclick=()=>{if(valid() && !ask.hidden && !ask.disabled) void askAbout(view,file,ask,valid,turnId,revision)}
+    }
     dialog.scrollTop=0
     body.focus({preventScroll:true})
   }

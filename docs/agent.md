@@ -134,7 +134,7 @@ Changing Agent settings, connections or tools can pause a schedule. Use **Edit**
 | Group | What Agent can use |
 | --- | --- |
 | Workspace | List, save, edit, search, read and verify text files belonging to this sender and chat. Agent has no general file browser or terminal. |
-| Analysis | Calculate arithmetic expressions or filter, sort and summarize a CSV or flat JSON table. **Query a table** can also create a new CSV or JSON result. |
+| Analysis | Calculate arithmetic expressions or filter, sort, group and summarize a CSV or flat JSON table. **Query a table** can also create a new CSV or JSON result. |
 | Machines | Inspect permitted devices and their reported resources or request a supported action on an online device. |
 | Connectors | Search supported application names on an online machine you own, search the coordinator’s Luma notes, list this sender’s schedules, or discover Shortcut names on a Mac coordinator. The owner can also enable tools from trusted local servers individually. |
 
@@ -216,10 +216,24 @@ Daily tracking begins with the first recorded activity on a coordinator running 
 In a completed conversation that has used Agent, open **Chat files → Add file** on the coordinator or in the linked owner web workspace. Select a TXT, Markdown, CSV or JSON file in UTF-8 up to 16 KiB. Review the filename and size, then choose **Add to chat**. The original stays on your device. There is no model call until you send a request. The coordinator stores a private copy for this chat. File names and content can reach your chosen provider during future Agent tasks, including an external provider. Leave out private credentials and only add files you trust. Detection of sensitive values is incomplete.
 
 1. To try it with your own numbers, export a small usage report below and add it to a chat.
-2. With **Query a table** enabled, select **Agent** and ask `In the daily CSV, filter coverage to tracked and sum model_calls. Which date had the most calls?`
+2. Select **Agent** and ask `In the daily CSV, filter coverage to tracked and sum model_calls. Which date had the most calls?`
 3. Check the steps and compare the answer with your CSV. You can also analyze a small flat JSON array or ask about notes with **Read text** enabled.
 
 The owner must have Agent enabled. To start from an empty chat, send a first Agent request such as `List the files in this chat.` and wait for it to finish. File selection is unavailable while the conversation is running, waiting for a decision or paused. Luma checks the current turn, permissions and settings before saving. Existing names cannot be replaced by an import. If you lose the connection, refresh **Chat files** before trying again. To keep a version unchanged, retain the original on your own device. A later task with editing permission can change the copy.
+
+### Ask about a saved file
+
+Open a saved text file or table in a completed chat on the coordinator or in its linked owner workspace. Choose **Ask Agent**. Luma checks the saved version against the preview and prepares a question in the same chat. Type to replace the selected summary request. Review the task and provider before sending. The shortcut leaves an existing draft intact and never sends a question on its own.
+
+The draft refers to the whole file by name. Filters, column choices and sorting in the preview apply to the preview only. An edited file can change after you prepare the question. Reopen the preview if you need to check the latest version before sending. A model may receive file contents when you send a question.
+
+For a CSV with columns named team and hours, try asking the following.
+
+> Group the rows by team. Sum hours for each team and save the results to totals.json.
+
+**Query a table** groups by one column and can calculate a count, sum, mean, minimum or maximum. It filters, sorts and applies any row limit before grouping. Groups appear in the order of their first matching row. Each group uses the exact value in that column. A numeric value and the same digits in a JSON string count as different groups.
+
+Agent can page through a list of files, literal text matches and table rows. A search returns one excerpt per matching line. To verify a large result, ask for the total and a saved CSV or JSON copy. A saved query includes all rows of the requested result even if the model only previews one page.
 
 ### Check a table without a model call
 

@@ -717,6 +717,17 @@ progress.high{--fill:#d99c42}
 #agent-preview header,#agent-preview footer{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
 #agent-preview h2{flex:1;font-size:19px;min-width:0;overflow-wrap:anywhere}
 #agent-copied{font-size:13px;margin-right:auto}
+#agent-preview footer button{min-height:44px}
+#agent-file-hint{margin:8px 0 0;font-size:13px;line-height:1.45;color:var(--copy);text-align:right}
+#agent-ask-file[aria-busy=true]{cursor:wait}
+#agent-ask-file[aria-disabled=true]{background:var(--paper);color:var(--copy)}
+@media(max-width:520px){
+  #agent-preview{padding:14px}
+  #agent-preview footer button{flex:1}
+  #agent-copied:empty{display:none}
+  #agent-copied,#agent-preview footer #agent-ask-file{flex-basis:100%}
+  #agent-file-hint{text-align:left}
+}
 #agent-preview pre{background:#f5f7f6;white-space:pre-wrap;overflow:auto;line-height:1.6;font:14px/1.6 ui-monospace,monospace;padding:14px;max-height:58dvh;overflow-wrap:anywhere;border-radius:11px;user-select:text}
 #ask:has(#agent-mode:not([hidden])) .machine{min-width:0;max-width:36%}
 #ask:has(#agent-mode:not([hidden])) .machine select{min-width:0;width:100%}

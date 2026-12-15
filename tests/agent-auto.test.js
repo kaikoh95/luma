@@ -437,3 +437,50 @@ test('file pages honor an explicit smaller limit, stop at EOF and still reject d
   assert.equal(result.session.agent.stepCount,2)
   assert.match(result.reply,/repeating a step/)
 })
+
+test('file questions ignore verbs inside names while genuine edits still need receipts',async t=>{
+  const name='Weekly update.md'
+  const task=ask('Read the chat file "'+name+'" as data. Summarize its main points in this chat.')
+  const {agent,run,prompts}=await fixture(t,n=>n===1?call('files.read',{name}):done('Main points summarized'))
+  const context={self:'mac',chatId:task.chatId}
+  const saved=await agent.tools.run(context,'files.write',{name,text:'Fixture note'})
+  const result=await run(task)
+  assert.equal(result.session.state,'complete',result.reply)
+  assert.deepEqual(prompts[0].outstanding,[])
+  const update=await run(ask('Edit "'+name+'" and add a summary.',{chatId:task.chatId}))
+  assert.equal(update.session.state,'failed')
+  assert.match(update.reply,/could not verify/)
+  assert.equal((await agent.tools.run(context,'files.read',{name})).artifact.sha256,saved.artifact.sha256)
+})
+
+test('the model pages through lines and grouped rows past old limits before reporting a result',async t=>{
+  const name='Report.csv'
+  const task=ask('Find matching lines in the report, then summarize by team.')
+  const groups=Array.from({length:75},(_,i)=>'Team '+String(i).padStart(3,'0'))
+  const text=['team,n',...groups.flatMap(group=>[group+',2',group+',7'])].join('\n')
+  const matches=[],rows=[]
+  const search=offset=>call('files.search',{name,query:'Team ',offset})
+  const query=offset=>call('data.query',{name,groupBy:'team',aggregate:'sum',column:'n',offset})
+  const {agent,run,prompts}=await fixture(t,(n,prompt)=>{
+    if(n===1) return search(0)
+    const latest=JSON.parse(prompt.observations.split('\n').at(-1))
+    assert.equal(latest.truncated,false)
+    const page=JSON.parse(latest.result)
+    if(latest.tool==='files.search'){
+      assert.equal(page.offset,matches.length)
+      matches.push(...page.matches)
+      return page.nextOffset?search(page.nextOffset):query(0)
+    }
+    assert.equal(latest.tool,'data.query')
+    assert.equal(page.offset,rows.length)
+    rows.push(...page.rows)
+    return page.nextOffset?query(page.nextOffset):done('All groups summarized')
+  })
+  await agent.tools.run({self:'mac',chatId:task.chatId},'files.write',{name,text})
+  const result=await run(task)
+  assert.equal(result.session.state,'complete',result.reply)
+  assert.deepEqual(matches.map(hit=>hit.line),Array.from({length:150},(_,i)=>i+2))
+  assert.deepEqual(rows,groups.map(team=>({team,sum:9})))
+  assert.ok(prompts.length>8)
+  assert.match(result.session.agent.steps.at(-1).detail,/75 of 75$/)
+})

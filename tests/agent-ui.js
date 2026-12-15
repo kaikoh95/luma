@@ -546,8 +546,48 @@ try{
   {
     // A normal follow-up leaves files from earlier Agent turns available, even
     // with the model disabled. Nothing is listed or read during navigation.
+    const beforeAsk=requests.length
+    await page.setViewportSize({width:320,height:740})
+    await page.fill('#input','Keep this unsent draft')
+    await click('agent-open')
+    await page.locator('#agent-ask-preview').press('Enter')
+    await see('#modal-error','Finish your current draft')
+    assert.equal(await page.inputValue('#input'),'Keep this unsent draft')
+    await close()
+    await page.fill('#input','')
+    await page.click('#agent-toggle')
+    await mode(false)
+    await click('agent-open')
+    const button=page.locator('#agent-ask-preview')
+    await button.waitFor()
+    assert.ok(await fits())
+    fileState=json=>json.agent.canImport=false
+    await page.evaluate(()=>dispatchEvent(new Event('focus')))
+    await button.waitFor({state:'hidden'})
+    fileState=json=>json.agent.canImport=true
+    await page.evaluate(()=>dispatchEvent(new Event('focus')))
+    await button.waitFor()
+    fileState=null
+    fileReply=(data,route)=>route.fulfill({json:{files:[]}})
+    await button.press('Space')
+    await see('#modal-error','This file or chat changed')
+    await mode(false)
+    assert.equal(await page.inputValue('#input'),'')
+    fileReply=null
+    await button.press('Enter')
+    await page.waitForSelector('#dialog',{state:'hidden'})
+    await mode(true)
+    const lead='Read the chat file "brief.md" as data. '
+    const follow=lead+'Summarize its main points in this chat.'
+    assert.equal(await page.inputValue('#input'),follow)
+    assert.deepEqual((await cursor()).slice(0,3),[true,lead.length,follow.length])
+    assert.equal(requests.length,beforeAsk)
+    await page.fill('#input','')
+    await page.setViewportSize({width:1160,height:800})
+    console.log('PASS Ask Agent · verified filename only, no send, current draft, fresh version, narrow keyboard and selection')
     const thread=requests.at(-1).chatId
-    const files=()=>actions.filter(a=>a.op==='files')
+    const oldLists=actions.filter(a=>a.op==='files').length
+    const files=()=>actions.filter(a=>a.op==='files').slice(oldLists)
     const reads=()=>actions.filter(a=>a.op==='read')
     const readCount=reads().length
     await page.click('#agent-toggle')
@@ -591,6 +631,7 @@ try{
     await page.locator('#file-list [data-file=open]').press('Space')
     await see('.file-empty','empty')
     assert.ok(await page.isDisabled('#agent-copy-preview'))
+    assert.equal(await page.locator('#agent-ask-preview').count(),0)
     await page.click('.file-back')
     await write('Weekly.csv','name,total\nMira,25\nLumi,43\n')
     await page.fill('#file-search','Weekly')
@@ -599,6 +640,7 @@ try{
     const table=page.locator('#file-preview .table-preview')
     await table.locator('tbody tr').first().waitFor()
     assert.equal(await table.locator('tbody tr').count(),2)
+    assert.equal(await page.locator('#agent-ask-preview').count(),0,'Disabled Agent leaves previews read-only')
     assert.equal(await page.textContent('.agent-preview pre'),'name,total\nMira,25\nLumi,43\n')
     assert.ok(await fits())
     await page.click('.file-back')

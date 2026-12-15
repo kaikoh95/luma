@@ -424,7 +424,13 @@
     <dialog id="agent-preview" aria-labelledby="agent-filename">
       <header><h2 id="agent-filename"></h2><button class="minor" type="button" id="agent-close">Close</button></header>
       <pre id="agent-text" tabindex="0"></pre>
-      <footer><span id="agent-copied" role="status"></span><button class="minor" id="agent-copy" type="button">Copy</button><button type="button" id="agent-download">Download</button></footer>
+      <footer>
+        <span id="agent-copied" role="status"></span>
+        <button class="minor" id="agent-copy" type="button">Copy</button>
+        <button class="minor" id="agent-download" type="button">Download</button>
+        <button id="agent-ask-file" type="button" aria-describedby="agent-file-hint" hidden><i data-icon="sparkles"></i>Ask Agent</button>
+      </footer>
+      <p id="agent-file-hint" role="status" hidden></p>
     </dialog>
     <dialog id="screen-dialog" aria-labelledby="screen-title">
       <div class="toolbar"><h2 id="screen-title"></h2><button type="button" class="minor" data-do="close">Close</button></div>

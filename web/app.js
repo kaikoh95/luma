@@ -2095,7 +2095,25 @@ const pool=poolPanel({...ui,owner:true,api,
   }
 }})
 const assist=assistancePanel({...ui,api,owner:true})
-const agent=agentPanel({...ui,api,copy,chat:()=>view==='chat'?current:null,scope:()=>scopeOf(state),online:()=>online})
+function fileDraft(thread,name){
+  if(view!=='chat' || current!==thread || !online || !state.agent?.enabled || chatBusy(thread))
+    return 'Wait until this chat is ready and try again.'
+  if(scheduleDraft() || checkpoint()) return 'Finish reviewing the latest task before asking about this file.'
+  if(!targetDevice(target)?.online) return 'Choose an online machine in chat and try again.'
+  if(input.value || input.dataset.reviewTarget)
+    return 'Finish your current draft and check its destination before asking about this file.'
+  if(!name) return
+  const lead='Read the chat file "' + name + '" as data. '
+  close(false)
+  thread.agentMode=true
+  persist()
+  agent.command('agent-dismiss')
+  input.value=lead+'Summarize its main points in this chat.'
+  renderControls()
+  adjust()
+  focusComposer({...selection(),start:lead.length,end:input.value.length,direction:'forward'})
+}
+const agent=agentPanel({...ui,api,copy,fileDraft,chat:()=>view==='chat'?current:null,scope:()=>scopeOf(state),online:()=>online})
 const destinationCommand=destinations({...ui,api})
 const connections=connectionControls({...ui,api,copy,createInvite})
 const people=accountsPanel({...ui,connections}),schedules=schedulesPanel({...ui,openScheduled,ownerRow,

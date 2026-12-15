@@ -1,5 +1,13 @@
 # Build verification · 15 December 2026
 
+## Version 0.6.23
+
+The file question checks used disposable desktop and portal sessions. Tests covered 320-pixel layouts, text selection, existing drafts, paused or active work, account changes, changed metadata and leaving the preview before a check finished. Preparing a question sent no chat turn.
+
+Synthetic sessions paged through 150 matching lines and 75 grouped totals. Tool tests compared complete results at both observation sizes, including Unicode, mixed line endings, masked values and a search across 32,768 matching lines. A separate Codex CLI check grouped 150 synthetic rows into three teams, saved the expected totals in JSON and preserved the source. Replaying that turn issued no additional model request.
+
+A second check ran Codex through the desktop browser UI at a phone width. A free-form routine opened the correct weekly review without creating a schedule. Opening a table while another reply arrived left it readable. Once the run finished, Ask Agent selected the editable question. Sending the edited request saved both expected grouped totals while preserving the source.
+
 ## Version 0.6.22
 
 Draft tests used disposable coordinators and synthetic owner sessions. A supported timed request produced no device action, schedule or provider call until review. The tests checked that editing the task did not change the target, a stale or superseded turn could not be saved, and a lost reply or repeated submission did not create a second schedule. Separate checks covered literal notes and timers, time zones, clock changes and missing times.

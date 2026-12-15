@@ -46,7 +46,7 @@ export function actionDetails(job,device){
   return facts
 }
 
-export function workspaceAgent({task,run,session,current,connected,focus,status,typedMode,showProvider,reviewAction,modes=new Map()}){
+export function workspaceAgent({task,run,session,current,connected,focus,status,typedMode,showProvider,reviewAction,fileQuestion,modes=new Map()}){
   const $=id=>document.getElementById(id)
   const make=(tag,text)=>{
     const element=document.createElement(tag)
@@ -94,11 +94,25 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     note.textContent=value
     note.classList.toggle('warn',warn)
   }
-  let releaseTable
+  const ask=$('agent-ask-file'),hint=$('agent-file-hint')
+  let releaseTable,checking
+  function syncQuestion(){
+    ask.hidden=hint.hidden=!fileQuestion || !latestFile || state?.agent?.enabled!==true
+    const reason=ask.hidden?'':fileQuestion.problem()
+    const message=ask.hidden?'':reason || (checking?'Checking the file and chat…':latestFile.error ||
+      'Prepare a question about the whole file. Review it before sending.')
+    if(message!==hint.textContent) hint.textContent=message
+    ask.setAttribute('aria-disabled',String(!!reason || !!checking))
+    if(checking) ask.setAttribute('aria-busy','true')
+    else ask.removeAttribute('aria-busy')
+  }
   function clearPreview(){
+    checking?.abort()
+    checking=null
     releaseTable?.()
     releaseTable=null
     latestFile=null
+    syncQuestion()
     $('agent-text').textContent=$('agent-filename').textContent=$('agent-copied').textContent=''
   }
   function closeFiles(){
@@ -202,12 +216,13 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
       const text=await verifyFile(file,result)
       if(!live()) return
       clearPreview()
-      latestFile={name:file.name,text,valid}
+      latestFile={name:file.name,size:file.size,sha256:file.sha256,text,valid}
       $('agent-filename').textContent=file.name
       $('agent-text').textContent=text
       $('agent-text').scrollTop=0
       $('agent-copied').textContent=''
       if(fromList) message(prior)
+      syncQuestion()
       preview.showModal()
       releaseTable=previewTable($('agent-text'),file.name)
     }catch(error){
@@ -422,6 +437,36 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
   }
   $('agent-close').onclick=()=>preview.close()
   preview.addEventListener('close',()=>{if(!preview.open) clearPreview()})
+  ask.onclick=async()=>{
+    const file=latestFile
+    if(!preview.open || !file || checking || ask.hidden) return
+    if(!file.valid() || fileQuestion.problem()) return syncQuestion()
+    const controller=checking=new AbortController(),{signal}=controller
+    const valid=()=>checking===controller && latestFile===file && preview.open && file.valid() && !document.hidden
+    const {name,size,sha256}=file
+    syncQuestion()
+    try{
+      // Check only metadata. The preview, table filters and selected rows
+      // never become part of the question or leave through this action.
+      await session(false,signal)
+      if(!valid()) return
+      const result=await task('agent',{op:'files',chatId:chat},undefined,signal)
+      if(!valid()) return
+      if(!fileList(result?.files).some(f=>f.name===name && f.size===size && f.sha256===sha256)){
+        file.error='This file changed. Refresh Chat files and reopen it.'
+        return
+      }
+      await fileQuestion.prepare(name,valid,signal)
+    }catch(error){
+      if(!valid()) return
+      if(error.status===403){
+        closeFiles()
+        status('Chat files are no longer available for this account.',true)
+      }else file.error='Could not verify this file and chat. Refresh Chat files and try again.'
+    }finally{
+      if(checking===controller){checking=null;syncQuestion()}
+    }
+  }
   function usage(detail,agent,live){
     const {usage:u,rounds}=agent
     const interrupted=['stopped','failed'].includes(active?.state)
@@ -506,6 +551,7 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     active=turn
     chat=id
     if(adding) currentImport(adding)
+    if(latestFile) syncQuestion()
     syncImport()
     if(picking?.suspended) void resumePicker()
     controls()

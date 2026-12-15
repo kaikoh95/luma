@@ -6,6 +6,7 @@ import {closeSync,constants,fstatSync,fsyncSync,lstatSync,mkdirSync,openSync,ope
 import {join,resolve} from 'node:path'
 import {setImmediate as yieldLoop} from 'node:timers/promises'
 import {Problem,requireThat} from './core.js'
+import {resultPage} from './agent-results.js'
 
 const maxBytes=64*1024, chatBytes=4*maxBytes, maxFiles=16, maxPreview=4096
 const maxImportBytes=16384
@@ -23,14 +24,14 @@ const fieldSet=(o,keys)=>check(object(o) && Object.keys(o).every(key=>keys.inclu
 const range=(n,lo,hi)=>Number.isSafeInteger(n) && n>=lo && n<=hi
 const stop=signal=>requireThat(!signal?.aborted,409,'The tool was stopped.')
 const catalog=Object.freeze([
-  ['files.list','List files','{} List this chat’s artifacts with UTF-8 byte counts and SHA-256 digests.'],
+  ['files.list','List files','{offset?} List this chat’s artifacts with UTF-8 byte counts and SHA-256 digests. Use nextOffset for more files.'],
   ['files.write','Save text','{name,text,sha256?} Create a flat .txt, .md, .json or .csv file up to 64 KiB. Supply the current digest to overwrite. Recognized credentials are redacted.'],
   ['files.edit','Edit text','{name,find,replace,sha256?} Replace exactly one literal match. Optional digest checks the version.'],
   ['files.read','Read text','{name,offset?,limit?} Read up to 4096 UTF-16 units from a zero-based offset.'],
-  ['files.search','Search files','{query,name?} Find literal text ignoring case in one or all files. Returns matching lines.'],
+  ['files.search','Search files','{query,name?,offset?} Find literal text ignoring case in one or all files. One excerpt per matching line. Use nextOffset for more matches.'],
   ['files.verify','Verify file','{name,sha256} Match the saved UTF-8 bytes against a SHA-256 hex digest.'],
   ['math.calculate','Calculate','{expression} Evaluate decimal arithmetic with parentheses, + - * / % (remainder) and ^ (power).'],
-  ['data.query','Query a table','{name,select?:string[],where?:{column,equals},sort?:string,descending?:boolean,limit?:number,aggregate?:count|sum|mean|min|max,column?:string,saveAs?:string} Filter flat JSON rows or CSV by exact value. Sort then limit. Aggregate a column or project fields. Optional new .csv or .json output.']
+  ['data.query','Query a table','{name,select?:string[],where?:{column,equals},sort?:string,descending?:boolean,limit?:number,aggregate?:count|sum|mean|min|max,column?:string,groupBy?:string,offset?:number,saveAs?:string} Filter flat JSON or CSV rows by exact value, sort, limit, then select or aggregate. Optional groupBy with aggregate. Supply column except for count. Page with nextOffset or save all results as new .csv or .json without offset.']
 ].map(([id,name,description])=>Object.freeze({id,name,description})))
 
 // Best-effort filtering at the storage boundary, including after edits. This
@@ -349,10 +350,31 @@ function table(file){
     cols.every(c=>Object.hasOwn(row,c) && scalar(row[c]))),malformed)
   return {cols,rows}
 }
-function query(files,input){
-  fieldSet(input,['name','select','where','sort','descending','limit','aggregate','column','saveAs'])
-  const {where,sort,descending=false,limit=1000,aggregate,column:key,saveAs}=input
+function aggregateValue(rows,aggregate,key){
+  if(aggregate==='count') return rows.length
+  const values=rows.map(row=>row[key])
+  check(values.length && values.every(numeric),'Choose a nonempty numeric column.')
+  const numbers=values.map(Number)
+  const value=aggregate==='max'?Math.max(...numbers):aggregate==='min'?Math.min(...numbers):
+    numbers.reduce((sum,n)=>sum+n,0)/(aggregate==='mean'?numbers.length:1)
+  check(Number.isFinite(value),'The result exceeds the numeric range.')
+  return value
+}
+function query(files,input,budget){
+  fieldSet(input,['name','select','where','sort','descending','limit','aggregate','column','groupBy','offset','saveAs'])
+  const {where,sort,descending=false,limit=1000,aggregate,column:key,groupBy,offset,saveAs}=input
+  check(offset===undefined || (budget!==undefined && saveAs===undefined),'Use offset only when paging a preview.')
   let {cols,rows}=table(item(files,input.name))
+  // Decoding CSV/JSON can expose escaped values. Filter each cell before
+  // grouping and page sizing so the result stays valid JSON within budget.
+  for(const c of cols){
+    check(redact(c)===c,malformed)
+    const masked=sensitive.test(c.trim())
+    for(const row of rows){
+      if(masked) row[c]=redacted
+      else if(typeof row[c]==='string' && row[c]) row[c]=redact(row[c])
+    }
+  }
   const known=c=>check(cols.includes(c),'Choose an existing column.')
   check(range(limit,1,1000) && typeof descending==='boolean' && (sort!==undefined || !descending))
   if(where!==undefined){
@@ -372,20 +394,20 @@ function query(files,input){
   rows=rows.slice(0,limit)
   if(aggregate!==undefined){
     check(['count','sum','mean','min','max'].includes(aggregate) && input.select===undefined)
-    let value=rows.length
-    if(aggregate!=='count'){
-      known(key)
-      const values=rows.map(row=>row[key])
-      check(values.length && values.every(numeric),'Choose a nonempty numeric column.')
-      const numbers=values.map(Number)
-      value=aggregate==='max'?Math.max(...numbers):aggregate==='min'?Math.min(...numbers):
-        numbers.reduce((sum,n)=>sum+n,0)/(aggregate==='mean'?numbers.length:1)
-      check(Number.isFinite(value),'The result exceeds the numeric range.')
-    }else check(key===undefined)
-    rows=[{[aggregate]:value}]
-    cols=[aggregate]
+    if(aggregate==='count') check(key===undefined)
+    else known(key)
+    if(groupBy!==undefined){
+      known(groupBy)
+      check(groupBy!==aggregate,'Choose a group column with a different name from the aggregate.')
+      const groups=Map.groupBy(rows,row=>row[groupBy])
+      rows=Array.from(groups,([group,items])=>({[groupBy]:group,[aggregate]:aggregateValue(items,aggregate,key)}))
+      cols=[groupBy,aggregate]
+    }else{
+      rows=[{[aggregate]:aggregateValue(rows,aggregate,key)}]
+      cols=[aggregate]
+    }
   }else{
-    check(key===undefined)
+    check(key===undefined && groupBy===undefined)
     if(input.select!==undefined){
       const selected=input.select
       check(Array.isArray(selected) && range(selected.length,1,64) && new Set(selected).size===selected.length)
@@ -394,6 +416,7 @@ function query(files,input){
       rows=rows.map(row=>Object.fromEntries(cols.map(c=>[c,row[c]])))
     }
   }
+  if(saveAs===undefined && budget!==undefined) return resultPage('rows',rows,offset,budget)
   const output=JSON.stringify(rows)
   if(saveAs!==undefined){
     check(/\.(csv|json)$/i.test(filename(saveAs)),'Save a new .csv or .json file.')
@@ -407,12 +430,36 @@ function query(files,input){
 function ordered(files){
   return [...files.keys()].sort().map(name=>files.get(name))
 }
-function execute(files,id,input){
+// Count matching lines without building an array of every line or snippet.
+// Match in the original text so case folding cannot move the excerpt.
+function* matchingLines(files,query){
+  const phrase=new RegExp(query.replace(/[.*+?^{}$()|[\]\\]/g,'\\$&'),'iu')
+  for(const {name,text} of files){
+    const separator=/\r\n?|\n/g
+    let start=0,line=1
+    while(start<text.length){
+      const end=separator.exec(text)
+      const value=text.slice(start,end?.index)
+      const at=value.search(phrase)
+      if(at!==-1) yield {name,line,value,at}
+      if(!end) break
+      start=separator.lastIndex
+      line++
+    }
+  }
+}
+function fileExcerpt({name,line,value,at}){
+  const start=Math.max(0,at-20)
+  const snippet=value.slice(start,start+160).replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g,'')
+  return {name,line,snippet}
+}
+function execute(files,id,input,budget){
   check(object(input))
   const {name,sha256}=input
   switch(id){
     case 'files.list':
-      fieldSet(input,[])
+      fieldSet(input,budget?['offset']:[])
+      if(budget) return resultPage('files',ordered(files),input.offset,budget,metadata)
       return {text:JSON.stringify(ordered(files).map(metadata))}
     case 'files.write':
       fieldSet(input,['name','text','sha256'])
@@ -445,26 +492,21 @@ function execute(files,id,input){
       return {text,artifact:metadata(file)}
     }
     case 'files.search': {
-      fieldSet(input,['query','name'])
+      fieldSet(input,budget?['query','name','offset']:['query','name'])
       check(printable(input.query) && input.query.trim() && input.query.length<=128 && !/[\r\n]/.test(input.query))
-      const needle=input.query.toLowerCase(),matches=[]
-      for(const file of name===undefined?ordered(files):[item(files,name)]){
-        const lines=file.text.split(/\r\n?|\n/)
-        for(let i=0;i<lines.length;i++){
-          const index=lines[i].toLowerCase().indexOf(needle)
-          if(index<0) continue
-          const start=Math.max(0,index-20)
-          const snippet=lines[i].slice(start,start+160).toWellFormed()
-          matches.push({name:file.name,line:i+1,snippet})
-          if(matches.length>20 || JSON.stringify(matches).length>maxPreview) return {text:JSON.stringify(matches.slice(0,-1))}
-        }
+      const lines=matchingLines(name===undefined?ordered(files):[item(files,name)],input.query)
+      if(budget) return resultPage('matches',lines,input.offset,budget,fileExcerpt)
+      const matches=[]
+      for(const hit of lines){
+        matches.push(fileExcerpt(hit))
+        if(matches.length>20 || JSON.stringify(matches).length>maxPreview) return {text:JSON.stringify(matches.slice(0,-1))}
       }
       return {text:JSON.stringify(matches)}
     }
     case 'math.calculate':
       fieldSet(input,['expression'])
       return {text:calculate(input.expression)}
-    case 'data.query': return query(files,input)
+    case 'data.query': return query(files,input,budget)
     default: check(false,'Choose a supported tool.')
   }
 }
@@ -500,9 +542,9 @@ export function agentTools(dir){
   }
   return {
     catalog,
-    async run(context,id,input,{signal,verifyFormat=false}={}){
+    async run(context,id,input,{signal,verifyFormat=false,budget}={}){
       return access(context,signal,({files})=>{
-        const value=execute(files,id,input)
+        const value=execute(files,id,input,budget===1250 || budget===5200?budget:undefined)
         const changed=id==='files.write' || id==='files.edit' || (id==='data.query' && !!value.artifact)
         if(changed && verifyFormat===true){
           const {name}=value.artifact
