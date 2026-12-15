@@ -159,7 +159,9 @@ export class ChatSessions {
         resume:canResume,files:compact?[]:files,
         steps:(compact?steps.slice(-1):steps).map(({title,detail,state,target,jobId})=>({title,detail,state,target,jobId}))}
     }
-    return {chatId,turnId,state,target,...(state==='review' && row.offerId?{offerId:row.offerId}:{}),...(agent?{agent}:{}),...(row.requestedTarget && row.requestedTarget!==target?{requestedTarget:row.requestedTarget}:{}),updatedAt,jobId,goalId,detail:String(detail||'').slice(0,140)}
+    return {chatId,turnId,state,target,...(state==='review' && row.offerId?{offerId:row.offerId}:{}),
+      ...(agent || row.hadAgent?{hadAgent:true}:{}),...(agent?{agent}:{}),
+      ...(row.requestedTarget && row.requestedTarget!==target?{requestedTarget:row.requestedTarget}:{}),updatedAt,jobId,goalId,detail:String(detail||'').slice(0,140)}
   }
   list(self){
     const seen=new Set(),result=[]

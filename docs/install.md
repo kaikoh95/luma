@@ -1,8 +1,8 @@
-# Install Luma v0.6.7
+# Install Luma v0.6.8
 
 Choose a Mac, Windows PC or Linux computer as your **coordinator**. It keeps account permissions, routes requests and stores results. Keep it awake with Luma running while you use the other devices. You can start with just that computer.
 
-[Public release](https://github.com/kaikoh95/companion-assistant/releases/tag/v0.6.7) · [Checksum list](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.7/SHA256SUMS) · [Web workspace](https://luma.kaikoh.io/workspace) · [AI installation prompt](#ask-an-ai-assistant-for-help)
+[Public release](https://github.com/kaikoh95/companion-assistant/releases/tag/v0.6.8) · [Checksum list](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.8/SHA256SUMS) · [Web workspace](https://luma.kaikoh.io/workspace) · [AI installation prompt](#ask-an-ai-assistant-for-help)
 
 ## Choose your package
 
@@ -10,18 +10,20 @@ Download the matching named asset from the release. **Verify it before extractin
 
 | Computer or phone | Download | Requirements |
 | --- | --- | --- |
-| [Mac](../mac/README.md) | [Luma-macOS-arm64.dmg](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.7/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.7/Luma-macOS-arm64.zip) | Apple silicon, macOS 14 or later |
-| [Windows](../windows/README.md) | [Luma-Windows-x64.zip](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.7/Luma-Windows-x64.zip) | Windows x64 |
-| Linux x64 | [Luma-Linux-x64.tar.gz](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.7/Luma-Linux-x64.tar.gz) | Desktop Linux, `uname -m` returns `x86_64` |
-| Linux arm64 | [Luma-Linux-arm64.tar.gz](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.7/Luma-Linux-arm64.tar.gz) | Desktop Linux, `uname -m` returns `aarch64` |
-| [Android](../android/README.md) | [Luma-Android-debug.apk](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.7/Luma-Android-debug.apk) | Android 8 or later |
-| [iPhone](../ios/README.md) | [Unsigned IPA](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.7/Luma-iOS-unsigned.ipa) · [Xcode source ZIP](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.7/Luma-iOS-source.zip) | iOS 17 or later. [Re-signing required for the IPA](#install-the-iphone-app). |
+| [Mac](../mac/README.md) | [Luma-macOS-arm64.dmg](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.8/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.8/Luma-macOS-arm64.zip) | Apple silicon, macOS 14 or later |
+| [Windows](../windows/README.md) | [Luma-Windows-x64.zip](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.8/Luma-Windows-x64.zip) | Windows x64 |
+| Linux x64 | [Luma-Linux-x64.tar.gz](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.8/Luma-Linux-x64.tar.gz) | Desktop Linux, `uname -m` returns `x86_64` |
+| Linux arm64 | [Luma-Linux-arm64.tar.gz](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.8/Luma-Linux-arm64.tar.gz) | Desktop Linux, `uname -m` returns `aarch64` |
+| [Android](../android/README.md) | [Luma-Android-debug.apk](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.8/Luma-Android-debug.apk) | Android 8 or later |
+| [iPhone](../ios/README.md) | [Unsigned IPA](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.8/Luma-iOS-unsigned.ipa) · [Xcode source ZIP](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.8/Luma-iOS-source.zip) | iOS 17 or later. [Re-signing required for the IPA](#install-the-iphone-app). |
 
 Linux packages need kernel 4.18+, glibc 2.28+ and `xdg-open` for automatic browser launch. Desktop packages include their runtimes. The [local build guide](../README.md#build-and-test) covers building from source.
 
 ## Return to your web workspace
 
 After you [link a pool once](#encrypted-luma-sync-across-networks), open the [workspace](https://luma.kaikoh.io/workspace) in any browser and sign in with the same verified account. Select a pool at the top, then choose an authorized machine under **Run on**. You can continue a conversation from **Recent chats** without another invitation. Direct Google sign-in and a Supabase login with the same email are separate identities.
+
+Bookmark [Activity](https://luma.kaikoh.io/workspace#activity), [Usage](https://luma.kaikoh.io/workspace#usage), or [Schedules](https://luma.kaikoh.io/workspace#schedules) to open a specific panel. After sign-in, Luma returns to the selected panel in an accessible pool. These links do not select a machine, send a prompt or grant access. Check the selected pool before you start a task.
 
 Try these steps in the sidebar. On a narrow screen, open the sidebar with the button in the top bar.
 
@@ -43,7 +45,7 @@ The owner can also revoke the workspace under **Accounts** on the coordinator. R
 
 ## Verify the download
 
-For the Mac DMG and [app icons](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.7/Luma-App-Icons.zip), save [Luma-Extras-SHA256SUMS](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.7/Luma-Extras-SHA256SUMS). For all other packages, save [SHA256SUMS](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.7/SHA256SUMS) from the same release. In the folder containing the package, run the command for your system. Substitute the exact downloaded filename where needed.
+For the Mac DMG and [app icons](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.8/Luma-App-Icons.zip), save [Luma-Extras-SHA256SUMS](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.8/Luma-Extras-SHA256SUMS). For all other packages, save [SHA256SUMS](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.8/SHA256SUMS) from the same release. In the folder containing the package, run the command for your system. Substitute the exact downloaded filename where needed.
 
 **macOS**
 
@@ -108,7 +110,7 @@ Direct pairing supports shared clipboard history and files. Turn on **Clipboard*
 
 ### Encrypted Luma sync across networks
 
-Luma sync works without Tailscale. The coordinator and participating clients need internet access. The coordinator reads tasks and controls access. Use v0.6.7 on the coordinator and receiving devices for the current workspace and automatic execution features.
+Luma sync works without Tailscale. The coordinator and participating clients need internet access. The coordinator reads tasks and controls access. Use v0.6.8 on the coordinator and receiving devices for the current workspace and automatic execution features.
 
 1. **Register the coordinator.** If the owner has already connected it, skip this step. The owner signs in at [luma.kaikoh.io](https://luma.kaikoh.io), opens the [web workspace](https://luma.kaikoh.io/workspace) and chooses **Connect coordinator**. In the local dashboard, open **Machine pool → Luma sync** or **Accounts → Set up Luma sync**, paste the setup code within five minutes and choose **Connect**. Registration alone leaves the workspace unlinked.
 2. **Invite the intended account.** On the coordinator, open **Machine pool → Pair machine** and select the person’s local account. Choose **Pair app** for an installed client or **Pair web workspace** to link their portal account. Keep the one-time link private and use it within five minutes.
@@ -139,7 +141,7 @@ Clips expire after 24 hours. The coordinator keeps up to 50 items per account, u
 
 ## Install the iPhone app
 
-Choose one package and [verify its checksum](#verify-the-download) before opening or signing it. Signing changes the file’s digest. The iPhone app and widget in Luma v0.6.7 use version 1.0.5, build 6.
+Choose one package and [verify its checksum](#verify-the-download) before opening or signing it. Signing changes the file’s digest. The iPhone app and widget in Luma v0.6.8 use version 1.0.5, build 6.
 
 **Unsigned IPA** — The prebuilt arm64 package requires re-signing before installation. Use your Apple team to provision and sign both the app and the embedded widget for your iPhone. The widget identifier must equal the app identifier followed by `.quick`. Keep your signing credentials, provisioning profiles and signed copy private. See Apple’s [development device guide](https://developer.apple.com/documentation/xcode/distributing-apps-to-your-development-devices).
 
@@ -195,8 +197,8 @@ Screen control has a separate permission, off by default even for the owner. Clo
 Copy this prompt or use **Accounts → Install on another device → Copy AI prompt**. Keep credentials, invitation links, dashboard URLs and setup codes private.
 
 ```text
-Help me install Luma v0.6.7 from the public GitHub release at
-https://github.com/kaikoh95/companion-assistant/releases/tag/v0.6.7
+Help me install Luma v0.6.8 from the public GitHub release at
+https://github.com/kaikoh95/companion-assistant/releases/tag/v0.6.8
 
 Identify my operating system and CPU architecture. Confirm the matching
 macOS arm64 ZIP, Windows x64 ZIP, Linux x64 or arm64 tar.gz, Android APK

@@ -42,14 +42,65 @@ function describe(session,goal,job,self){
   return ['running',4,(agent?'Agent · ':'')+detail]
 }
 
-export function liveSessions({state,history=[],esc,icon}){
+// A resume bit in either cached history or a compact coordinator snapshot is
+// insufficient by itself. Both must describe this exact delivered turn.
+export function resumableSession({state,chat,session,online}){
+  const self=state?.self,account=state?.account?.id
+  if(online!==true || !self || !account || state.agent?.enabled!==true || !chat?.id || !session?.turnId ||
+    session.agent?.resume!==true || session.chatId!==chat.id || !Array.isArray(chat.items) ||
+    state.chatSessions?.find(s=>s.chatId===chat.id)!==session) return
+  const last=chat.items.at(-1)
+  if(last?.turnId!==session.turnId || last.phase!==session.state || last.received!==true ||
+    typeof last.text!=='string' || !last.text.trim() || typeof last.reply!=='string' || !last.reply.trim()) return
+  if(session.state==='stopped'){
+    if(session.agent?.paused!==true || last.agent?.paused!==true) return
+  }else if(!['failed','complete'].includes(session.state)) return
+  const sender=state.devices?.find(d=>d.id===self)
+  if(!sender || sender.shared || (sender.accountId && sender.accountId!==account) ||
+    (state.account.role && state.account.role!=='owner')) return
+  for(const row of [chat,last,session]){
+    if((row.self && row.self!==self) || (row.sender && row.sender!==self) ||
+      (row.accountId && row.accountId!==account) || (row.account && (row.account.id||row.account)!==account)) return
+  }
+  for(const row of [session,last]){
+    if(row.agent?.resume!==true || row.agent.pending || row.jobId || row.goalId || row.offerId) return
+    if(row.agent.steps!=null && !Array.isArray(row.agent.steps)) return
+    for(const step of row.agent.steps||[]){
+      if(!step || step.state==='running') return
+      if(!step.jobId) continue
+      const job=state.jobs?.find(j=>j.id===step.jobId)
+      if(step.state!=='done' || (job && (job.from!==self || job.status!=='done'))) return
+    }
+  }
+  const target=session.requestedTarget||session.target
+  if(!target || target!==last.target) return
+  const device=state.devices.find(d=>d.id===target)
+  if(device?.online!==true || (device.accountId && device.accountId!==account && !device.shared)) return
+  return target
+}
+
+function readySection(rows){
+  if(!rows.length) return ''
+  const group=items=>`<div class="agenda">${items.join('')}</div>`
+  const more=rows.length-3
+  return `<section class="ready-sessions" aria-labelledby="ready-heading">
+    <h3 id="ready-heading" class="heading">Ready to continue <span class="badge">${rows.length}</span></h3>
+    ${group(rows.slice(0,3))}
+    ${more>0?`<details data-key="ready-more"><summary>Show ${more} more ${more===1?'chat':'chats'}</summary>${group(rows.slice(3))}</details>`:''}</section>`
+}
+
+export function liveSessions({state,history=[],esc,icon,online,busy}){
   if(!state?.self || !state.chatSessions?.length || !history.length) return ''
   const {self}=state
-  const chats=new Map(history.map(c=>[c.id,c]))
+  const chats=new Map(),duplicate=new Set()
+  for(const chat of history){
+    if(chats.has(chat.id)) duplicate.add(chat.id)
+    chats.set(chat.id,chat)
+  }
   const jobs=new Map((state.jobs||[]).map(j=>[j.id,j]))
   const goals=new Map((state.goals||[]).map(g=>[g.id,g]))
   const devices=new Map((state.devices||[]).map(d=>[d.id,d]))
-  const rows=[],seen=new Set()
+  const rows=[],ready=[],seen=new Set()
   for(const session of state.chatSessions){
     const {chatId,agent}=session
     const chat=chats.get(chatId)
@@ -57,6 +108,22 @@ export function liveSessions({state,history=[],esc,icon}){
     // from local storage before rendering this panel.
     if(!chat || seen.has(chatId) || (session.self && session.self!==self) || (chat.self && chat.self!==self)) continue
     seen.add(chatId)
+    const destination=resumableSession({state,chat,session,online})
+    if(destination && !duplicate.has(chatId) && !busy?.(chat)){
+      const device=devices.get(destination)
+      const machine=[device.shared && short(device.accountName,24),short(device.name,44)].filter(Boolean).join(' · ')
+      const title=short(chat.title,72)||'Agent task'
+      const [label,symbol,tint]=session.state==='stopped'?['Paused','Pause','violet']:
+        session.state==='failed'?['Interrupted','History','amber']:['Verified','CircleCheck','teal']
+      const info=label+' · '+(machine||'Original machine')
+      ready.push(`<button class="ready-chat" type="button" id="ready-${esc(chatId)}" data-do="chat"
+        data-id="${esc(chatId)}" data-checkpoint="${esc(session.turnId)}" aria-label="${esc('Open chat for review, '+title+'. '+info)}">
+        <span class="tile ${tint}" aria-hidden="true">${icon(symbol)}</span>
+        <span class="flex live-copy"><span class="live-name cut" dir="auto">${esc(title)}</span>
+          <span class="live-info meta" dir="auto">${esc(info)}</span></span>
+        <span class="ready-open">Open chat</span>${icon('ChevronRight')}</button>`)
+      continue
+    }
     if(!['running','queued','waiting','review','failed'].includes(session.state)) continue
     const goal=goals.get(session.goalId)
     const step=goal?.steps?.[goal.index]
@@ -80,11 +147,12 @@ export function liveSessions({state,history=[],esc,icon}){
       <span class="live-info meta" dir="auto">${esc(info)}</span></span>
       <span class="live-state ${phase}">${label}</span>${icon('ChevronRight')}</button>`})
   }
-  if(!rows.length) return ''
+  const shelf=readySection(ready)
+  if(!rows.length) return shelf
   rows.sort((a,b)=>a.priority-b.priority)
   const group=items=>`<div class="agenda">${items.map(r=>r.markup).join('')}</div>`
   return `<section class="live-sessions" aria-labelledby="live-heading">
     <h3 id="live-heading" class="heading">Work in progress <span class="badge" aria-live="polite" aria-atomic="true">${rows.length}</span></h3>
     ${group(rows.slice(0,4))}
-    ${rows.length>4?`<details data-key="live-more"><summary>Show ${rows.length-4} more ${rows.length===5?'conversation':'conversations'}</summary>${group(rows.slice(4))}</details>`:''}</section>`
+    ${rows.length>4?`<details data-key="live-more"><summary>Show ${rows.length-4} more ${rows.length===5?'conversation':'conversations'}</summary>${group(rows.slice(4))}</details>`:''}</section>`+shelf
 }

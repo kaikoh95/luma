@@ -33,7 +33,7 @@ const dir=mkdtempSync(join(tmpdir(),'luma-agent-ui-'))
 const originalFetch=globalThis.fetch
 const content='Meeting notes · 東京\n<script>test.only()</script>\n'
 const requests=[],actions=[],unexpected=[],errors=[]
-let scans=0,app,browser,corrupt=false,legacy=true,checkReply
+let scans=0,app,browser,corrupt=false,legacy=true,checkReply,fileReply,fileState
 const think=async(input,args,signal)=>{
   if(args[0]==='--check') return {available:true}
   if(args[0]!=='--agent') return {action:'chat',reply:'Ordinary answer'}
@@ -95,6 +95,12 @@ try{
     const req=route.request(),url=new URL(req.url())
     if(url.origin!==origin){unexpected.push('Unexpected browser request');return route.abort()}
     if(url.pathname==='/v1/ask') requests.push(req.postDataJSON())
+    if(url.pathname==='/v1/state' && fileState){
+      const response=await route.fetch(),json=await response.json()
+      if(fileState==='disabled') json.agent.enabled=false
+      if(fileState==='other') json.account.id='other'
+      return route.fulfill({response,json})
+    }
     if(url.pathname==='/v1/agent'){
       const data=req.postDataJSON()
       actions.push(data)
@@ -104,9 +110,10 @@ try{
         return route.fulfill({response,json})
       }
       if(data.op==='check' && checkReply) return route.fulfill({json:await checkReply(data)})
+      if(fileReply && ['read','files'].includes(data.op)) return fileReply(data,route)
       if(corrupt && data.op==='read'){
         const response=await route.fetch()
-        return route.fulfill({response,json:{...await response.json(),text:'Changed bytes'}})
+        return route.fulfill({response,json:{...await response.json(),text:corrupt==='digest'?'Z'+content.slice(1):'Changed bytes'}})
       }
     }
     return route.continue()
@@ -128,6 +135,7 @@ try{
     Array.from(document.querySelectorAll('dialog[open],#composer,.agent-trace')).every(e=>e.scrollWidth<=e.clientWidth+1))
   await page.goto(origin+'/#token='+app.token)
   await page.waitForSelector('#agent-intro')
+  assert.ok(await page.isHidden('#chat-files'))
   assert.equal(scans,0)
   assert.equal(await page.getAttribute('#agent-toggle','aria-pressed'),'false')
   assert.equal(await page.locator('[data-do="mac-permissions"]').count(),0)
@@ -483,6 +491,124 @@ try{
   await see('#toast','This file changed')
   assert.deepEqual(await page.evaluate(()=>window.copied),[content])
   corrupt=false
+  {
+    // A normal follow-up leaves files from earlier Agent turns available, even
+    // with the model disabled. Nothing is listed or read during navigation.
+    const thread=requests.at(-1).chatId
+    const files=()=>actions.filter(a=>a.op==='files')
+    const reads=()=>actions.filter(a=>a.op==='read')
+    const readCount=reads().length
+    await page.click('#agent-toggle')
+    await send('What are some interesting facts about owls?')
+    await see('.chat-turn:last-child','Ordinary answer')
+    assert.equal(requests.at(-1).agent,undefined)
+    assert.equal(requests.at(-1).chatId,thread)
+    fileState='disabled'
+    await page.evaluate(()=>dispatchEvent(new Event('focus')))
+    await page.locator('#agent-toggle[title="Set up Agent"]').waitFor()
+    const write=(name,text)=>app.hub.agent.tools.run({self:'mac',chatId:thread},'files.write',{name,text})
+    await write('Résumé 2.md','Synthetic text')
+    await write('Data.csv','')
+    await page.fill('#input','Review these files later')
+    await page.locator('#input').evaluate(el=>el.setSelectionRange(2,7,'backward'))
+    const before=await cursor()
+    assert.equal(files().length,0)
+    await page.setViewportSize({width:320,height:740})
+    await page.locator('#chat-files').press('Enter')
+    await see('#file-status','3 files')
+    assert.ok(await fits())
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'file-search')
+    const list=page.locator('#file-list bdi')
+    assert.deepEqual(await list.allTextContents(),['brief.md','Data.csv','Résumé 2.md'])
+    assert.deepEqual(files(),[{op:'files',chatId:thread}])
+    await page.fill('#file-search','RESUME')
+    assert.deepEqual(await list.allTextContents(),['Résumé 2.md'])
+    await page.fill('#file-search','Synthetic text')
+    await see('#file-status','No filenames')
+    await page.keyboard.press('Escape')
+    assert.equal(await list.count(),3)
+    await write('Résumé 10.md','New file')
+    await page.fill('#file-search','résumé')
+    await page.click('#file-refresh')
+    await see('#file-status','2 of 4 files')
+    assert.deepEqual(await list.allTextContents(),['Résumé 2.md','Résumé 10.md'])
+    assert.equal(reads().length,readCount)
+    await page.fill('#file-search','Data.csv')
+    assert.ok(await page.locator('#file-list [data-file=copy]').isDisabled())
+    await page.locator('#file-list [data-file=open]').press('Space')
+    await see('.file-empty','empty')
+    assert.ok(await page.isDisabled('#agent-copy-preview'))
+    await page.click('.file-back')
+    await page.fill('#file-search','brief')
+    await page.locator('#file-list [data-file=open]').press('Enter')
+    await see('.agent-preview pre','Meeting notes')
+    assert.equal(await page.locator('.agent-preview script').count(),0)
+    assert.equal(await page.textContent('.agent-preview pre'),content)
+    assert.ok(await fits())
+    await page.click('#agent-copy-preview')
+    assert.deepEqual(await page.evaluate(()=>window.copied),[content,content])
+    await page.click('.file-back')
+    assert.equal(await page.inputValue('#file-search'),'brief')
+    assert.equal(await page.evaluate(()=>document.activeElement.dataset.file),'open')
+    await page.click('#file-list [data-file=download]')
+    await see('#modal-error','File saved')
+    assert.deepEqual(await page.evaluate(()=>window.nativeSave.at(-1)),{op:'saveArtifact',name:'brief.md',text:content})
+    assert.equal(await page.evaluate(()=>window.nativeSave.length),2)
+    corrupt='digest'
+    await page.click('#file-list [data-file=copy]')
+    await see('#modal-error','could not be verified')
+    assert.deepEqual(await page.evaluate(()=>window.copied),[content,content])
+    corrupt=false
+    fileReply=(_,route)=>route.fulfill({json:{files:[{name:'../untrusted.txt',size:0,sha256:'0'.repeat(64)}]}})
+    await page.click('#file-refresh')
+    await see('#file-status','Couldn’t load')
+    assert.equal(await list.count(),0)
+    fileReply=(_,route)=>route.fulfill({json:{files:[]}})
+    await page.click('#file-refresh')
+    await see('#file-status','No files in this chat')
+    fileReply=null
+    await close()
+    assert.deepEqual(await cursor(),before)
+    assert.equal(await page.inputValue('#input'),'Review these files later')
+    assert.ok(!await page.evaluate(s=>JSON.stringify(localStorage).includes(s),content))
+    for(const reason of ['close','switch','account']){
+      await page.click('#chat-files')
+      await see('#file-status','4 files')
+      let release,requested,finished
+      const started=new Promise(resolve=>requested=resolve)
+      const done=new Promise(resolve=>finished=resolve)
+      fileReply=async(data,route)=>{
+        const response=await route.fetch()
+        await new Promise(resolve=>{release=resolve;requested()})
+        await route.fulfill({response})
+        finished()
+      }
+      await page.locator('#file-list [data-file=download]').first().click()
+      await started
+      if(reason==='account'){
+        fileState='other'
+        await page.evaluate(()=>dispatchEvent(new Event('focus')))
+        await page.waitForSelector('#dialog',{state:'hidden'})
+        assert.ok(await page.isHidden('#chat-files'))
+      }else{
+        await close()
+        if(reason==='switch') await click('new')
+      }
+      release()
+      await done
+      fileReply=null
+      fileState=null
+      await page.evaluate(()=>dispatchEvent(new Event('focus')))
+      if(reason==='switch'){
+        assert.ok(await page.isHidden('#chat-files'))
+        await page.evaluate(id=>document.querySelector('#recents [data-id="'+id+'"]').click(),thread)
+      }
+      await page.waitForSelector('#chat-files')
+      assert.equal(await page.evaluate(()=>window.nativeSave.length),2)
+    }
+    await page.setViewportSize({width:1160,height:800})
+    await page.click('#agent-toggle')
+  }
   await send('Wait for a change')
   await see('#session-state','Running')
   // Use the actual coordinator counters after restoring its normal summaries.
@@ -594,7 +720,7 @@ try{
   assert.deepEqual(await page.evaluate(()=>window.grants),['open'])
   assert.deepEqual(unexpected,[])
   assert.deepEqual(errors,[])
-  console.log('PASS Coordinator · caret, focus, discovery, connection checks, native consent, default chat mode, Auto and manual steps, per-run usage, revisions, MCP, inline approval, file integrity, steering, stop and Continue')
+  console.log('PASS Coordinator · caret, focus, discovery, connection checks, native consent, default chat mode, Auto and manual steps, per-run usage, revisions, MCP, inline approval, Chat files, stale reads, file integrity, steering, stop and Continue')
 }finally{
   await browser?.close()
   app?.close()

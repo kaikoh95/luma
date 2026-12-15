@@ -186,6 +186,22 @@ export function createChats({pool,key,load,save,conditional=false}){
       return view.some(r=>r.chat===chat && r.role==='user' && r.id===id && current?.rows.includes(r)) &&
         view.some(r=>r.chat===chat && r.role==='assistant' && r.id===answer && current?.rows.includes(r))
     },
+    // A newer prompt invalidates the previous checkpoint even while its
+    // coordinator summary is in flight. Never surface an optimistic receipt.
+    latestReceipts(){
+      const prompts=new Map(),receipts=new Map()
+      for(const {chat,id,role} of view){
+        if(role==='user'){
+          prompts.set(chat,id)
+          receipts.delete(chat)
+        }else{
+          const turn=prompts.get(chat)
+          if(turn && answerId(turn)===id) receipts.set(chat,turn)
+        }
+      }
+      for(const {chat} of pending) receipts.delete(chat)
+      return receipts
+    },
     async append(chat,{role,text,target,jobId,turnId,time=Date.now()}){
       if(turnId && (typeof turnId!=='string' || !uuid.test(turnId) || turnId[14]==='8'))
         throw new TypeError('Invalid conversation turn.')

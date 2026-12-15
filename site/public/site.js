@@ -14,8 +14,15 @@ const register = byId('register-passkey')
 let busy = false
 let auth, authConfig, challenge, mode, switchToken
 let fresh = false
-// The signed-out workspace has a single local return destination.
-let workspaceLogin = location.hash === '#signin-workspace' && !location.search
+// A fixed local panel is the only sign-in return target. Never accept a
+// redirect URL or concatenate a query string from a callback or storage.
+const workspacePanels = new Set(['goals','schedules','clips','organizer','machines','activity','usage','settings'])
+const panel = value => workspacePanels.has(value) ? value : ''
+const signInHash = '#signin-workspace'
+const requestedPanel = !location.search && location.hash.startsWith(signInHash+'-') ?
+  panel(location.hash.slice(signInHash.length+1)) : ''
+let workspaceLogin = !location.search && (location.hash === signInHash || !!requestedPanel)
+let workspacePanel = requestedPanel || ''
 let challengeTime = 0
 
 // All packages remain available without JavaScript, an account or a working API.
@@ -70,7 +77,7 @@ async function session(method = 'GET', payload) {
 function showMember(user, provider) {
   if (typeof user?.email !== 'string' || !user.email) throw new Error('Missing profile')
   if (workspaceLogin) {
-    location.replace('/workspace')
+    location.replace('/workspace'+(workspacePanel?'#'+workspacePanel:''))
     return
   }
   if (dialog.open) dialog.close()
@@ -286,7 +293,8 @@ dialog.addEventListener('cancel', event => { if (busy) event.preventDefault() })
 dialog.addEventListener('close', () => {
   if (workspaceLogin && signout.hidden) {
     workspaceLogin = false
-    if (location.hash === '#signin-workspace') history.replaceState(null,'','/')
+    if (location.hash === signInHash+(workspacePanel?'-'+workspacePanel:'')) history.replaceState(null,'','/')
+    workspacePanel = ''
   }
   email.value = password.value = confirmation.value = ''
   switchToken = undefined
@@ -365,7 +373,7 @@ async function configureAccount({user, provider, nonce, supabase}) {
   }
   try {
     const { createAuth } = await import('/auth-client.js')
-    auth = createAuth(authConfig)
+    auth = createAuth(authConfig, () => workspaceLogin ? workspacePanel || 'chat' : null)
   } catch {
     if (!user) throw new Error()
     showMember(user, provider)
@@ -383,6 +391,7 @@ async function configureAccount({user, provider, nonce, supabase}) {
     }
     if (result?.accessToken) {
       workspaceLogin = result.workspace === true
+      workspacePanel = workspaceLogin ? panel(result.panel) : ''
       if (!user) return await finishLogin(result.accessToken)
       switchToken = result.accessToken
       return changeView('switch')

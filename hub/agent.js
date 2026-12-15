@@ -266,11 +266,17 @@ export class AgentRuntime{
     requireThat(this.owner(self),403,'Agent access is limited to the owner account.')
     const {op,chatId}=data
     if(op==='read'||op==='files'){
-      requireThat(checkId(chatId) && this.hub.sessions.rows.some(r=>r.self===self && r.chatId===chatId && (r.agent || r.hadAgent)),404,'Choose an agent chat.')
-      if(op==='files') return {files:await this.tools.files({self,chatId})}
-      const text=await this.tools.read({self,chatId},data.name)
+      // Saved files belong to the sender's chat even when Agent is off.
+      // Keep the original row so forgetting and recreating a chat with the
+      // same ID cannot release the previous workspace's pending result.
+      const belongs=r=>r.account==='owner' && r.self===self && r.chatId===chatId && (r.agent || r.hadAgent)
+      const row=checkId(chatId) && this.hub.sessions.rows.find(belongs)
+      requireThat(row,404,'Choose an agent chat.')
+      const {name}=data
+      const result=op==='files'?await this.tools.files({self,chatId}):await this.tools.read({self,chatId},name)
       requireThat(this.owner(self),403,'Agent access changed.')
-      return {name:data.name,text,sha256:digest(text)}
+      requireThat(this.hub.sessions.rows.includes(row) && belongs(row),404,'Choose an agent chat.')
+      return op==='files'?{files:result}:{name,text:result,sha256:digest(result)}
     }
     requireThat(this.canConfigure(self) && (self===baseId || ['describe','scan','set','check'].includes(op)),403,'Open Agent settings on the coordinator or in the owner’s linked workspace.')
     if(op==='describe') return this.describe(self)

@@ -1,5 +1,6 @@
 // This module is loaded only by the local coordinator dashboard. Discovery,
 // connector registration and every file read require a separate user action.
+import {fileList,verifyFile,validFile} from './agent-files.js'
 const groups={Workspace:'File',Analysis:'LineChart',Machines:'Laptop',Connectors:'Link2'}
 const welcomeKey='luma.agent.intro.v1'
 const count=(n,label)=>n+' '+label+(n===1?'':'s')
@@ -35,9 +36,6 @@ const permissions={
   'machines.act':'Request a supported action on a permitted machine. Review new proposals before they run.'
 }
 const description=tool=>permissions[tool.id] || tool.description.replace(/^\{[^}]*\}\s*/,'').replace(/\s*\{[^}]*\}$/,'')
-const validFile=file=>typeof file?.name==='string' && file.name.length<=96 && !file.name.includes('..') &&
-  /^[\p{L}\p{N}][\p{L}\p{N}\p{M} ._-]*\.(?:txt|md|csv|json)$/iu.test(file.name) && /^[a-f0-9]{64}$/i.test(file.sha256) &&
-  Number.isInteger(file.size) && file.size>=0 && file.size<=65536
 function loopback(value){
   const match=/^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):([0-9]{4,5})(?:\/[a-z0-9_./-]*)?$/i.exec(value)
   return match && +match[1]>=1024 && +match[1]<=65535 && !value.includes('..')
@@ -51,13 +49,16 @@ function browserDownload(name,text){
   setTimeout(()=>URL.revokeObjectURL(href),30000)
 }
 
-export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dialog,close,refresh,copy,toast,$,chat}){
-  async function download(name,text){
+export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dialog,close,refresh,copy,toast,$,chat,scope,online}){
+  async function download(name,text,valid){
     const bridge=window.webkit?.messageHandlers?.lumaMedia
     if(!bridge) return browserDownload(name,text)
     try{
-      if(await bridge.postMessage({op:'saveArtifact',name,text})) toast('File saved')
-    }catch{toast('Couldn’t save this file. Open the preview to copy its text.')}
+      if(await bridge.postMessage({op:'saveArtifact',name,text}) && valid()){
+        toast('File saved')
+        if(dialog.open) $('#modal-error').classList.add('copy-ok')
+      }
+    }catch{if(valid()) toast('Couldn’t save this file. Open the preview to copy its text.')}
   }
   let dismissed=false
   try{dismissed=localStorage.getItem(welcomeKey)==='1'}catch{}
@@ -169,26 +170,171 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       <ol>${steps.slice(earlier).map(step).join('')}</ol>
       ${files.map(file).join('')}${usage}</section>`
   }
-  async function artifact(action,id){
-    const [i,n]=id.split('/').map(Number),thread=chat()
-    const file=thread?.items[i]?.agent?.files?.[n]
-    if(!validFile(file)) throw Error('This file is no longer available.')
-    const {name,text,sha256}=await api('agent',{op:'read',chatId:thread.id,name:file.name})
-    const mismatch='This file changed. Open the latest version from this chat.'
-    if(file.name!==name || file.sha256!==sha256 || typeof text!=='string' || text.length>65536) throw Error(mismatch)
-    const bytes=new TextEncoder().encode(text)
-    const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('')
-    if(bytes.length!==file.size || digest!==file.sha256.toLowerCase()) throw Error(mismatch)
-    if(thread!==chat() || dialog.open) return
-    if(action==='agent-copy') return copy(text)
-    if(action==='agent-download') return download(name,text)
-    modal('File preview',`<section class="agent-preview"><div class="agent-line">${icon('File')}${esc(name)}</div>
-      <pre tabindex="0" dir="auto"></pre><div class="row">
+  // Only an explicit click starts a list or read. A retained Agent turn keeps
+  // the chat's files reachable after a normal reply or disabling Agent mode.
+  let viewer
+  function fileChat(){
+    const thread=chat(),s=state()
+    if(!thread?.items?.length || !s.self || !s.account?.id || !s.agent ||
+      (s.account.role && s.account.role!=='owner') || (thread.self && thread.self!==s.self)) return
+    const self=s.devices?.find(d=>d.id===s.self)
+    const row=s.chatSessions?.find(r=>r.chatId===thread.id)
+    if(!self || self.shared || (self.accountId && self.accountId!==s.account.id) ||
+      !row || (row.self && row.self!==s.self)) return
+    if(row.hadAgent || row.agent || thread.items.some(m=>m.agent)) return thread
+  }
+  function releaseFiles(){
+    viewer?.root?.remove()
+    viewer=null
+  }
+  function syncFiles(){
+    const button=$('#chat-files'),thread=fileChat()
+    if(button.hidden===!!thread) button.hidden=!thread
+    if(button.disabled===online()) button.disabled=!online()
+    if(viewer && !viewer.live()){
+      const showing=viewer.root?.isConnected && dialog.open
+      releaseFiles()
+      if(showing) close(false)
+    }
+  }
+  function startView(root){
+    const thread=fileChat(),binding=scope()
+    if(!thread || !online()) throw Error('Reconnect and open this chat again.')
+    const view={thread,root,version:0,live:(version=view.version)=>viewer===view && version===view.version &&
+      online() && binding===scope() && fileChat()===thread && (root?root.isConnected && dialog.open:!dialog.open)}
+    viewer=view
+    return view
+  }
+  function preview(view,host,file,text,back){
+    host.hidden=false
+    host.innerHTML=`<section class="agent-preview">
+      ${back?'<button class="file-back" type="button">'+icon('ChevronRight')+'Back to files</button>':''}
+      <div class="agent-line">${icon('File')}<bdi>${esc(file.name)}</bdi></div>
+      ${text?'<pre tabindex="0" dir="auto" aria-label="File contents"></pre>':'<p class="file-empty" tabindex="0">This file is empty.</p>'}
+      <div class="row">
         <button class="btn" id="agent-copy-preview" ${text?'':'disabled'}>${icon('Copy')}Copy text</button>
-        <button class="btn primary" id="agent-download-preview">${icon('Download')}Download</button></div></section>`)
-    $('.agent-preview pre').textContent=text
-    $('#agent-copy-preview').onclick=()=>copy(text).catch(()=>toast('Couldn’t copy the text.'))
-    $('#agent-download-preview').onclick=()=>download(name,text)
+        <button class="btn primary" id="agent-download-preview">${icon('Download')}Download</button>
+      </div></section>`
+    const version=view.version,valid=()=>view.live(version) && !host.hidden
+    const body=host.querySelector('pre,.file-empty')
+    if(text) body.textContent=text
+    if(back) host.querySelector('.file-back').onclick=()=>{
+      if(!valid()) return
+      view.version++
+      host.hidden=true
+      host.replaceChildren()
+      $('#modal-error').textContent=''
+      back()
+    }
+    $('#agent-copy-preview').onclick=()=>copy(text,valid).catch(()=>{if(valid()) toast('Couldn’t copy the text.')})
+    $('#agent-download-preview').onclick=()=>{if(valid()) download(file.name,text,valid)}
+    dialog.scrollTop=0
+    body.focus({preventScroll:true})
+  }
+  async function readFile(view,file,action,show){
+    const version=++view.version,valid=()=>view.live(version)
+    if(!valid() || !validFile(file)) return
+    try{
+      const result=await api('agent',{op:'read',chatId:view.thread.id,name:file.name},AbortSignal.timeout(15000))
+      if(!valid()) return
+      const text=await verifyFile(file,result)
+      if(!valid()) return
+      if(action==='copy') await copy(text,valid)
+      else if(action==='download') await download(file.name,text,valid)
+      else show(text)
+    }catch(error){
+      if(valid()) toast(error.message||'Couldn’t open this file. Refresh Chat files and try again.')
+    }
+  }
+  async function artifact(action,id){
+    if(dialog.open) return
+    const [i,n]=id.split('/').map(Number),view=startView()
+    const file=view.thread.items[i]?.agent?.files?.[n]
+    try{
+      if(!validFile(file)) throw Error('This file is no longer available.')
+      await readFile(view,file,action.slice(6),text=>{
+        modal('File preview','<div id="inline-preview"></div>')
+        const root=$('#inline-preview')
+        preview(startView(root),root,file,text)
+      })
+    }finally{if(viewer===view) releaseFiles()}
+  }
+  function chatFiles(){
+    if(dialog.open || !online() || !fileChat()) return
+    modal('Chat files',`<section id="chat-library" aria-label="Chat files">
+      <div id="file-browser">
+        <div class="file-filter">
+          <input type="search" id="file-search" maxlength="96" autocomplete="off" spellcheck="false"
+            placeholder="Search filenames" aria-label="Search filenames" aria-controls="file-list">
+          <button type="button" class="btn" id="file-refresh">${icon('RefreshCw')}Refresh</button>
+        </div>
+        <div id="file-status" role="status" aria-atomic="true"></div>
+        <ul id="file-list" aria-label="Files in this chat"></ul>
+      </div>
+      <div id="file-preview" hidden></div>
+    </section>`)
+    const view=startView($('#chat-library')),search=$('#file-search'),refresh=$('#file-refresh')
+    const browser=$('#file-browser'),list=$('#file-list'),status=$('#file-status'),host=$('#file-preview')
+    let files,loading=false
+    function draw(){
+      const visible=fileList(files,search.value)
+      status.textContent=!files.length?'No files in this chat yet.':!visible.length?'No filenames match this search.':
+        (search.value.trim()?visible.length+' of ':'')+count(files.length,'file')+' · Saved on the coordinator'
+      list.replaceChildren()
+      for(const file of visible){
+        const size=file.size<1024?count(file.size,'byte'):(file.size/1024).toFixed(1)+' KB'
+        const row=document.createElement('li')
+        const name=esc(file.name)
+        row.innerHTML=`<button type="button" data-file="open" aria-label="Open ${name}, ${size}">${icon('File')}
+            <span><bdi>${name}</bdi><small>${size}</small></span></button>
+          <button type="button" class="icon" data-file="copy" aria-label="Copy text from ${name}" title="Copy text" ${file.size?'':'disabled'}>${icon('Copy')}</button>
+          <button type="button" class="icon" data-file="download" aria-label="Download ${name}" title="Download">${icon('Download')}</button>`
+        row.onclick=async e=>{
+          const button=e.target.closest('button')
+          if(!button || button.disabled || !row.isConnected || browser.hidden || !view.live()) return
+          $('#modal-error').textContent=''
+          row.setAttribute('aria-busy','true')
+          await readFile(view,file,button.dataset.file,text=>{
+            browser.hidden=true
+            preview(view,host,file,text,()=>{browser.hidden=false;button.focus()})
+          })
+          row.removeAttribute('aria-busy')
+        }
+        list.append(row)
+      }
+    }
+    async function load(){
+      if(!view.live() || loading || browser.hidden) return
+      const version=++view.version
+      loading=true
+      refresh.setAttribute('aria-disabled','true')
+      $('#modal-error').textContent=''
+      status.textContent='Loading files…'
+      list.replaceChildren()
+      files=null
+      try{
+        const result=await api('agent',{op:'files',chatId:view.thread.id},AbortSignal.timeout(15000))
+        if(!view.live(version)) return
+        files=fileList(result.files)
+        draw()
+      }catch{
+        if(view.live(version)) status.textContent='Couldn’t load a verified file list. Check the connection and refresh.'
+      }finally{
+        loading=false
+        refresh.removeAttribute('aria-disabled')
+      }
+    }
+    search.oninput=()=>{if(files && view.live()){view.version++;draw()}}
+    search.onkeydown=e=>{
+      if(e.key==='Escape' && search.value && !e.isComposing){
+        e.preventDefault()
+        search.value=''
+        search.oninput()
+      }
+    }
+    refresh.onclick=load
+    search.focus()
+    return load()
   }
 
   let checkPending=false
@@ -513,7 +659,8 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
   function command(action,id){
     if(action==='agent-dismiss') return dismiss()
     if(action==='agent-setup') return setup()
+    if(action==='agent-files') return chatFiles()
     return artifact(action,id)
   }
-  return {controls,settingsEntry,trace,command}
+  return {controls,settingsEntry,trace,command,syncFiles,releaseFiles,hasFilesOpen:()=>!!viewer}
 }

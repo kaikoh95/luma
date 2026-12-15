@@ -51,6 +51,86 @@ async function setup(t){
   return {...f,owner,agent,settings,calls,choices}
 }
 
+async function savedChat(t){
+  const f=await setup(t)
+  const {settings,owner,choices}=f
+  const {revision}=await settings(accept((await settings({op:'describe'})).revision,{tools:['files.write']}))
+  const input=ask(),name='result.txt',text='Saved answer'
+  choices.push(step('files.write',{name,text}),finish('Done'))
+  const {session}=await owner.call('ask',input)
+  assert.equal(session.state,'complete')
+  const files={op:'files',chatId:input.chatId},read={...files,op:'read',name}
+  return {...f,session,revision,files,read,text}
+}
+
+test('linked owners can reopen their own earlier Agent files with Agent disabled',async t=>{
+  const {hub,owner,pair,settings,session,revision,files,read,text}=await savedChat(t)
+  assert.equal(session.hadAgent,true)
+  const second=await pair('owner','web')
+  const member=await pair(hub.manage({op:'create',name:'Guest'}).account.id,'web')
+  await settings({op:'set',enabled:false,revision})
+  const ordinary=async chatId=>(await owner.call('ask',{...ask(),chatId,text:'Hello',agent:false})).session
+  const other=await ordinary(randomUUID())
+  assert.equal(other.hadAgent,undefined)
+  const followUp=await ordinary(session.chatId)
+  assert.equal(followUp.hadAgent,true)
+  assert.equal(followUp.agent,undefined)
+  assert.equal((await owner.call('state')).chatSessions.find(s=>s.chatId===session.chatId).hadAgent,true)
+  assert.deepEqual((await second.call('state')).chatSessions,[])
+  assert.deepEqual((await settings(files)).files,session.agent.files)
+  const [file]=session.agent.files
+  assert.deepEqual(await settings(read),{name:file.name,sha256:file.sha256,text})
+  for(const command of [files,read]){
+    await assert.rejects(settings({...command,chatId:other.chatId}),{status:404})
+    await assert.rejects(second.call('agent',command),{status:404})
+    await assert.rejects(member.call('agent',command),denied)
+  }
+})
+
+for(const change of ['chat replaced','pairing expired','sender removed','Agent disabled','same chat updated']){
+  test('pending Chat file list and read when '+change,{timeout:5000},async t=>{
+    const {hub,owner,agent,choices,session,files,read,text}=await savedChat(t)
+    const release=Promise.withResolvers()
+    const waiting=[files,read].map(({op})=>{
+      const entered=Promise.withResolvers(),original=agent.tools[op]
+      agent.tools[op]=async(...args)=>{
+        agent.tools[op]=original
+        const value=await original(...args)
+        entered.resolve()
+        await release.promise
+        return value
+      }
+      return entered.promise
+    })
+    const request=data=>agent.handle(owner.id,data)
+    const pending=Promise.allSettled([request(files),request(read)])
+    try{
+      await Promise.all(waiting)
+      if(change==='chat replaced'){
+        await hub.sessions.handle(owner.id,{op:'forget',chatId:session.chatId})
+        choices.push(finish('Done'))
+        await hub.sessions.ask(owner.id,{...ask(),chatId:session.chatId})
+        assert.deepEqual((await request(files)).files,[])
+      }else if(change==='same chat updated'){
+        await hub.sessions.ask(owner.id,{...ask(),chatId:session.chatId,text:'Hello',agent:false})
+      }else if(change==='pairing expired') hub.clipOwner(owner.id).expiresAt=new Date(0).toISOString()
+      else if(change==='sender removed') hub.unpair(owner.id)
+      else await agent.handle('mac',{op:'set',enabled:false})
+    }finally{release.resolve()}
+    const results=await pending
+    if(change==='Agent disabled'||change==='same chat updated'){
+      assert.deepEqual(results[0].value?.files,session.agent.files)
+      assert.equal(results[1].value?.text,text)
+    }else{
+      const status=change==='chat replaced'?404:change==='sender removed'?401:403
+      for(const result of results) assert.equal(result.reason?.status,status)
+      if(change!=='chat replaced'){
+        for(const command of [files,read]) await assert.rejects(request(command),{status})
+      }
+    }
+  })
+}
+
 test('only a current owner web pairing over task sync can configure Agent remotely',async t=>{
   const {hub,owner,pair,agent,settings}=await setup(t)
   const member=hub.manage({op:'create',name:'Guest'}).account
@@ -367,6 +447,7 @@ test('a live turn shows only its own usage, replays stay free and a second turn 
     await entered.promise
     const {session}=await read(owner,input)
     assert.equal(session.state,'running')
+    assert.equal(session.hadAgent,true)
     before=session.agent.usage
     assert.equal(before.calls,1)
     assert.equal(before.input,17)

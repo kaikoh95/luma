@@ -36,6 +36,39 @@ function progressRows(state,threads,turns){
   return rows.sort((a,b)=>a.priority-b.priority)
 }
 
+export const pausedByUser=t=>t?.state==='stopped' && t.agent?.paused===true
+export function resumable(t){
+  if(t?.agent?.resume!==true || t.agent.pending || t.jobId || t.goalId || t.offerId ||
+     !(['failed','complete'].includes(t.state) || pausedByUser(t))) return false
+  const steps=t.agent.steps
+  return steps==null || (Array.isArray(steps) &&
+    steps.every(step=>step && step.state!=='running' && (!step.jobId || step.state==='done')))
+}
+
+// The latest authenticated summary and the latest committed prompt/reply
+// must agree. Never infer a checkpoint from activity, drafts or error text.
+export function readyRows(state,threads,turns,receipts){
+  if(!state?.self || state.agent?.enabled!==true || !receipts?.size ||
+     (state.account?.role && state.account.role!=='owner')) return []
+  const machines=new Map(state.devices.map(d=>[d.id,d]))
+  const rows=[]
+  for(const {id,title} of threads){
+    const t=turns.get(id)
+    if(!resumable(t) || t.chatId!==id || !t.turnId || receipts.get(id)!==t.turnId ||
+       (t.self!==undefined && t.self!==state.self) || (t.accountId && t.accountId!==state.account?.id)) continue
+    const device=machines.get(t.requestedTarget||t.target)
+    if(!device || device.platform==='web' || device.online!==true ||
+       (!device.shared && device.accountId && device.accountId!==state.account?.id)) continue
+    const machine=[device.shared && device.accountName,device.name].filter(Boolean).join(' · ')
+    const {rounds,files}=t.agent
+    const count=(n,unit)=>Number.isSafeInteger(n) && n>0?n+' '+unit+(n===1?'':'s'):''
+    const detail=[count(rounds,'round'),count(files?.length,'saved file')].filter(Boolean).join(' · ')||'Verified work'
+    const badge=pausedByUser(t)?'Paused':t.state==='failed'?'Interrupted':'Checkpoint'
+    rows.push({id,turnId:t.turnId,route:'checkpoint',title:title||'Untitled chat',machine,detail,badge})
+  }
+  return rows
+}
+
 // One row per unfinished run, even if its schedule was removed or a previous
 // draft reopened. A scheduled run has no corresponding browser chat turn.
 const runTime=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
@@ -100,7 +133,7 @@ function progressList(open,prefix,key,noun,limit){
     const text=document.createElement('span'),title=label('strong',row.title)
     title.dir='auto'
     const meta=label('small',[row.machine,row.detail].filter(Boolean).join(' · '))
-    const destination={machines:'Choose a machine',goal:'Open goal',schedule:'Open scheduled run',request:'Review device request',proposal:'Review in chat',chat:'Open chat'}[row.route]
+    const destination={machines:'Choose a machine',goal:'Open goal',schedule:'Open scheduled run',request:'Review device request',proposal:'Review in chat',checkpoint:'Review in chat',chat:'Open chat'}[row.route]
     const hint=label('span',destination)
     hint.className='sr-only'
     text.append(title,meta)
@@ -109,7 +142,7 @@ function progressList(open,prefix,key,noun,limit){
     button.dataset.status=row.badge
     button.title=destination+' · '+row.title
     button.append(text,label('span',row.badge),hint)
-    button.onclick=()=>open(row)
+    button.onclick=()=>{if(root.contains(button)) open(row)}
     li.append(button)
     return li
   }
@@ -153,11 +186,13 @@ function progressList(open,prefix,key,noun,limit){
 export function workPanel({open}){
   const chats=progressList(open,'work','chat','conversation',4)
   const scheduled=progressList(open,'scheduled','goal','run',3)
+  const ready=progressList(open,'ready','chat','conversation',3)
   return {
-    render(state,threads,turns){
+    render(state,threads,turns,checkpoints){
       chats.render(progressRows(state,threads,turns))
       scheduled.render(scheduledRows(state))
+      ready.render(checkpoints)
     },
-    reset(){chats.reset();scheduled.reset()}
+    reset(){chats.reset();scheduled.reset();ready.reset()}
   }
 }

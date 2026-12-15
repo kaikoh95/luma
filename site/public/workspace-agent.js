@@ -1,5 +1,6 @@
 // Chat activity uses only owner-authorized tools. Permission changes live
 // in the separate owner settings dialog.
+import {fileList,verifyFile} from '/agent-files.js'
 const exact=new Intl.NumberFormat()
 const compact=new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:1})
 const dollars=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:6})
@@ -19,7 +20,7 @@ function duration(ms){
   return Math.floor(ms/60000)+' min '+Math.floor(ms%60000/1000)+' s'
 }
 
-export function workspaceAgent({task,run,session,current,focus,status,typedMode,showProvider,modes=new Map()}){
+export function workspaceAgent({task,run,session,current,connected,focus,status,typedMode,showProvider,modes=new Map()}){
   const $=id=>document.getElementById(id)
   const make=(tag,text)=>{
     const element=document.createElement(tag)
@@ -40,8 +41,9 @@ export function workspaceAgent({task,run,session,current,focus,status,typedMode,
     toggle.setAttribute('aria-pressed','false')
     $('agent-description').textContent=''
     panel.replaceChildren()
-    preview.close()
-    $('agent-text').textContent=$('agent-filename').textContent=''
+    known.clear()
+    opener.hidden=true
+    closeFiles()
   }
   function controls(){
     toggle.hidden=!state?.agent?.enabled
@@ -57,36 +59,151 @@ export function workspaceAgent({task,run,session,current,focus,status,typedMode,
     controls()
     focus()
   }
-  function fileButton(file){
-    const b=make('button')
+  const opener=$('chat-files'),browser=$('chat-file-dialog'),list=$('chat-file-list')
+  const search=$('chat-file-search'),sort=$('chat-file-sort'),refresh=$('chat-file-refresh'),note=$('chat-file-status')
+  const known=new Set()
+  let files,reading
+  function message(value,warn=false){
+    note.textContent=value
+    note.classList.toggle('warn',warn)
+  }
+  function clearPreview(){
+    latestFile=null
+    $('agent-text').textContent=$('agent-filename').textContent=$('agent-copied').textContent=''
+  }
+  function closeFiles(){
+    if(!reading && !files && !latestFile && !browser.open && !preview.open && !note.textContent) return
+    reading?.abort()
+    reading=null
+    if(preview.open) preview.close()
+    clearPreview()
+    if(browser.open) browser.close()
+    files=null
+    list.replaceChildren()
+    list.removeAttribute('aria-busy')
+    search.value=''
+    sort.value='name'
+    refresh.removeAttribute('aria-disabled')
+    sort.disabled=search.disabled=false
+    message('')
+  }
+  function fileButton(file,inBrowser=false){
+    const b=make('button'),label=make('strong',file.name)
     b.type='button'
-    b.className='agent-file'
-    b.append(make('strong',file.name),make('small',new Intl.NumberFormat().format(file.size)+' bytes · Open'))
+    b.setAttribute('aria-haspopup','dialog')
+    if(inBrowser){
+      const type=make('span',file.name.split('.').at(-1).toUpperCase())
+      type.className='file-kind'
+      type.setAttribute('aria-hidden','true')
+      const text=make('span')
+      text.append(label,make('small',count(file.size,'byte')+' · Open'))
+      b.append(type,text)
+    }else{
+      b.className='agent-file'
+      b.append(label,make('small',count(file.size,'byte')+' · Open'))
+    }
     b.onclick=()=>{
-      const id=chat
-      run(async()=>{
-        const version=current()
-        const result=await task('agent',{op:'read',chatId:id,name:file.name})
-        await session()
-        version()
-        if(id!==chat || typeof result.text!=='string' || result.name!==file.name || result.sha256!==file.sha256)
-          throw new Error('The saved file changed. Refresh the chat and try again.')
-        const bytes=new TextEncoder().encode(result.text)
-        const digest=await crypto.subtle.digest('SHA-256',bytes)
-        version()
-        if(bytes.length!==file.size || Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('')!==file.sha256)
-          throw new Error('The file could not be verified.')
-        latestFile=result
-        $('agent-filename').textContent=file.name
-        $('agent-text').textContent=result.text
-        $('agent-copied').textContent=''
-        preview.showModal()
-      },false)
+      if(!b.isConnected || browser.open!==inBrowser || preview.open) return
+      void load(file)
     }
     return b
   }
+  function displayFiles(){
+    if(!files) return
+    const shown=fileList(files,search.value)
+    if(sort.value==='largest') shown.sort((a,b)=>b.size-a.size)
+    if(sort.value==='smallest') shown.sort((a,b)=>a.size-b.size)
+    list.replaceChildren(...shown.map(makeRow))
+    const total=shown.reduce((sum,file)=>sum+file.size,0)
+    message(!files.length?'No files saved in this chat yet.':!shown.length?'No files match your search.':
+      (shown.length===files.length?'':shown.length+' of ')+count(files.length,'file')+' · '+count(total,'byte'))
+  }
+  function makeRow(file){
+    const row=make('li')
+    row.append(fileButton(file,true))
+    return row
+  }
+  // Metadata is fetched only on Open or Refresh. Closing or changing scope
+  // cancels the read without blocking chat, Stop or a different workspace.
+  async function load(file){
+    if(reading || opener.hidden || preview.open) return
+    if(!connected()) return status('Reconnect before opening chat files.',true)
+    const id=chat,turn=active.turnId,self=state.self,check=current(),fromList=browser.open,prior=note.textContent
+    const operation=reading=new AbortController(),{signal}=operation
+    const valid=()=>{
+      try{check()}catch{return false}
+      return id===chat && turn===active?.turnId && self===state?.self && connected() && !opener.hidden
+    }
+    const live=()=>reading===operation && valid() && browser.open===fromList
+    if(!file){files=null;list.replaceChildren()}
+    if(fromList){
+      list.setAttribute('aria-busy','true')
+      refresh.setAttribute('aria-disabled','true')
+      search.disabled=sort.disabled=!!file
+      message(file?'Checking file…':'Loading files…')
+    }
+    let verifying=false
+    try{
+      await session(false,signal)
+      if(!live()) return
+      const result=await task('agent',file?{op:'read',chatId:id,name:file.name}:{op:'files',chatId:id},undefined,signal)
+      if(!live()) return
+      await session(false,signal)
+      if(!live()) return
+      verifying=true
+      if(!file){
+        files=fileList(result?.files)
+        displayFiles()
+        return
+      }
+      const text=await verifyFile(file,result)
+      if(!live()) return
+      latestFile={name:file.name,text,valid}
+      $('agent-filename').textContent=file.name
+      $('agent-text').textContent=text
+      $('agent-text').scrollTop=0
+      $('agent-copied').textContent=''
+      if(fromList) message(prior)
+      preview.showModal()
+    }catch(error){
+      if(!live()) return
+      if(error.status===403){
+        closeFiles()
+        status('Chat files are no longer available for this account.',true)
+        return
+      }
+      const reason=verifying?error.message:file?'Could not open this file. Refresh Chat files and try again.':
+        error.status===404?'There are no files available for this chat.':'Could not load chat files. Refresh to try again.'
+      if(!fromList) return status(reason,true)
+      files=null
+      list.replaceChildren()
+      message(reason,true)
+      refresh.focus()
+    }finally{
+      if(reading===operation){
+        if(!live()) closeFiles()
+        else{
+          reading=null
+          list.removeAttribute('aria-busy')
+          refresh.removeAttribute('aria-disabled')
+          sort.disabled=search.disabled=false
+        }
+      }
+    }
+  }
+  opener.onclick=event=>{
+    if(opener.hidden || reading || preview.open || browser.open) return
+    if(!connected()) return status('Reconnect before opening chat files.',true)
+    browser.showModal()
+    if(!event.detail || matchMedia('(pointer:fine)').matches) search.focus({preventScroll:true})
+    void load()
+  }
+  search.oninput=sort.onchange=displayFiles
+  refresh.onclick=()=>{if(browser.open) void load()}
+  $('chat-file-close').onclick=closeFiles
+  browser.addEventListener('close',()=>{if(!browser.open) closeFiles()})
   $('agent-download').onclick=()=>{
-    if(!latestFile) return
+    if(!preview.open || !latestFile?.valid()) return
     const a=make('a')
     a.download=latestFile.name
     a.href=URL.createObjectURL(new Blob([latestFile.text],{type:'text/plain;charset=utf-8'}))
@@ -94,15 +211,15 @@ export function workspaceAgent({task,run,session,current,focus,status,typedMode,
     setTimeout(()=>URL.revokeObjectURL(a.href),30000)
   }
   $('agent-copy').onclick=async()=>{
-    if(!latestFile) return
-    try{await navigator.clipboard.writeText(latestFile.text);$('agent-copied').textContent='Copied'}
-    catch{$('agent-copied').textContent='Select the text to copy.'}
+    const file=latestFile
+    if(!preview.open || !file?.valid()) return
+    let outcome='Copied'
+    try{await navigator.clipboard.writeText(file.text)}
+    catch{outcome='Select the text to copy.'}
+    if(file===latestFile && preview.open && file.valid()) $('agent-copied').textContent=outcome
   }
   $('agent-close').onclick=()=>preview.close()
-  preview.addEventListener('close',()=>{
-    latestFile=null
-    $('agent-text').textContent=$('agent-filename').textContent=''
-  })
+  preview.addEventListener('close',()=>{if(!preview.open) clearPreview()})
   function usage(detail,agent,live){
     const {usage:u,rounds,autoSteps,maxSteps}=agent
     const interrupted=['stopped','failed'].includes(active?.state)
@@ -161,15 +278,24 @@ export function workspaceAgent({task,run,session,current,focus,status,typedMode,
     if(estimated || (u.external && u.unpriced<u.external)) box.append(make('p','~ marks estimates.'+(u.external?' Provider bills may differ.':'')))
     title.after(box)
   }
-  function render(snapshot,id,turn){
-    const sameTurn=chat===id && active?.turnId===turn?.turnId
+  function render(snapshot,id,turn,retained=false){
+    const sameOwner=state?.self===snapshot?.self && state?.account?.id===snapshot?.account?.id
+    const sameTurn=sameOwner && chat===id && active?.turnId===turn?.turnId
+    if(!sameOwner) known.clear()
+    const own=retained && id && snapshot?.self && snapshot.agent && snapshot.account?.role==='owner' &&
+      turn?.turnId && turn.chatId===id && (turn.self===undefined || turn.self===snapshot.self)
+    if(own && (turn.agent || turn.hadAgent===true)) known.add(id)
+    opener.hidden=!own || !known.has(id)
+    if(!sameTurn || opener.hidden || JSON.stringify(active?.agent?.files)!==JSON.stringify(turn?.agent?.files)){
+      if(reading || browser.open || preview.open || latestFile) closeFiles()
+    }
     state=snapshot
     active=turn
     chat=id
     controls()
     const agent=turn?.agent
     const job=agent?.pending && state?.jobs.find(j=>j.id===agent.pending && j.from===state.self && j.status==='pending')
-    const key=JSON.stringify([id,turn?.turnId,turn?.state,agent?.provider,agent?.steps,agent?.files,job?.id,job?.status,job?.canReview,job?.approvedUntil])
+    const key=JSON.stringify([id,turn?.turnId,turn?.state,opener.hidden,agent?.provider,agent?.steps,agent?.files,job?.id,job?.status,job?.canReview,job?.approvedUntil])
     const working=['running','queued'].includes(turn?.state)
     const live=working || turn?.state==='waiting'
     if(rendered===key){
@@ -229,13 +355,14 @@ export function workspaceAgent({task,run,session,current,focus,status,typedMode,
       card.append(cancel)
       panel.append(card)
     }
-    if(agent.files?.length){
-      const files=make('div')
-      files.className='agent-files'
-      files.append(...agent.files.map(fileButton))
-      panel.append(files)
+    if(!opener.hidden && agent.files?.length){
+      const buttons=make('div')
+      buttons.className='agent-files'
+      try{buttons.append(...fileList(agent.files).map(file=>fileButton(file)))}
+      catch{buttons.textContent='File list unavailable. Open Chat files to refresh.'}
+      panel.append(buttons)
     }
     if(focused) [...panel.querySelectorAll('summary,button')].find(el=>el.textContent===focused)?.focus({preventScroll:true})
   }
-  return {selected,controls,reset,render,activate:()=>modes.set(chat,true),forget:id=>modes.delete(id)}
+  return {selected,controls,reset,render,closeFiles,activate:()=>modes.set(chat,true),forget:id=>{modes.delete(id);known.delete(id)}}
 }

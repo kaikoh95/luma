@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {liveSessions} from '../web/live-sessions.js'
+import {liveSessions,resumableSession} from '../web/live-sessions.js'
 import icons from '../web/icons.js'
 import {ChatSessions} from '../hub/sessions.js'
 
@@ -97,4 +97,62 @@ test('text and accessible labels escape untrusted names and step titles and igno
   assert.match(html,/&lt;tool&gt;/)
   assert.match(html,/&lt;script&gt;/)
   assert.equal(render(sessions,{},[{id:'x',title,self:'other'}]),'')
+})
+
+function checkpoint(id='mine',phase='stopped'){
+  const agent={resume:true,paused:phase==='stopped',steps:[{state:'done',detail:'Private observation'}]}
+  const session=row(id,phase,{target:'phone',requestedTarget:'mac',agent,detail:'Private status'})
+  const item={phase,agent:structuredClone(agent),turnId:session.turnId,received:true,target:'mac',
+    text:'Private prompt',reply:'Private receipt'}
+  const chat={id,title:'Title '+id,items:[item]}
+  const state={self:'mac',account:{id:'owner',role:'owner'},agent:{enabled:true},
+    devices:devices.map(d=>({...d,accountId:d.shared?'guest':'owner'})),chatSessions:[session]}
+  return {state,session,chat,item,online:true}
+}
+
+test('resumable rows have a separate count and open just the original conversation for review',()=>{
+  const entries=['stopped','failed','complete','failed'].map((phase,i)=>checkpoint('r'+i,phase))
+  const {state}=entries[0]
+  state.chatSessions=[...entries.map(e=>e.session),row('busy')]
+  const history=[...entries.map(e=>e.chat),{id:'busy',title:'Still working'}]
+  const html=liveSessions({state,history,esc,icon,online:true})
+  assert.match(html,/Work in progress <span[^>]*>1<\/span>/)
+  assert.match(html,/Ready to continue <span[^>]*>4<\/span>/)
+  assert.match(html,/Paused · Studio/)
+  assert.match(html,/Interrupted · Studio/)
+  assert.match(html,/Verified · Studio/)
+  assert.doesNotMatch(html,/Private|continue-agent|approve|Pocket/)
+  assert.deepEqual(ids(html),['busy','r0','r1','r2','r3'])
+  assert.equal((html.match(/data-do="chat"/g)||[]).length,5)
+  assert.match(html,/data-key="ready-more"><summary>Show 1 more chat/)
+  assert.equal(resumableSession(entries[0]),'mac')
+  assert.doesNotMatch(liveSessions({state,history,esc,icon,online:true,busy:()=>true}),/Ready to continue/)
+})
+
+test('ordinary Stop, mismatched sender, stale turn, unconfirmed receipt and unavailable target cannot be continued',()=>{
+  for(const mutate of [
+    f=>f.online=false,f=>f.state.agent.enabled=false,f=>f.session.agent.resume=false,f=>f.item.agent.resume=false,
+    f=>f.item.agent.paused=false,f=>f.session.agent.paused=false,f=>f.item.phase='running',
+    f=>f.chat.self='other',f=>f.session.self='phone',f=>f.item.sender='phone',f=>f.item.accountId='other',
+    f=>f.state.account.id='other',f=>f.state.account.role='member',f=>f.state.devices[0].online=false,
+    f=>f.state.devices.shift(),f=>f.item.target='phone',f=>f.item.received=false,f=>f.item.text=' ',f=>f.item.reply='',
+    f=>f.item.turnId='older',f=>f.chat.items.push({phase:'checking'}),f=>f.session.agent.pending='job',
+    f=>f.item.agent.pending='job',f=>f.item.agent.steps[0].state='running',f=>f.session.jobId='j',
+    f=>{f.item.agent.steps[0].jobId='j';f.state.jobs=[{id:'j',from:'mac',status:'pending'}]},
+    f=>f.state.chatSessions.unshift(row(f.chat.id,'complete'))
+  ]){
+    const f=checkpoint()
+    mutate(f)
+    assert.equal(resumableSession(f),undefined,String(mutate))
+    assert.doesNotMatch(liveSessions({...f,history:[f.chat],esc,icon}),/Ready to continue/,String(mutate))
+  }
+  const f=checkpoint()
+  assert.equal(liveSessions({...f,history:[],esc,icon}),'')
+  assert.equal(liveSessions({...f,history:[f.chat,f.chat],esc,icon}),'')
+  f.chat.title='<b>Résumé</b>'
+  f.state.devices[0].name='<script>'
+  const only=liveSessions({...f,history:[f.chat],esc,icon})
+  assert.match(only,/&lt;b&gt;Résumé/)
+  assert.match(only,/&lt;script&gt;/)
+  assert.doesNotMatch(only,/Work in progress|<script>|Private|<details/)
 })

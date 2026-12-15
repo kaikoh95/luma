@@ -23,6 +23,81 @@ const think=async({text},args,signal)=>{
     },{once:true})
   })
 }
+// Exercise dashboard navigation with a frozen clock and a synthetic terminal
+// receipt feed. Opening a row must never issue any mutation or status request.
+async function checkpointShelf(browser,origin){
+  const page=await browser.newPage({offline:true,viewport:{width:1100,height:770},reducedMotion:'reduce',serviceWorkers:'block'})
+  page.setDefaultTimeout(5000)
+  page.on('pageerror',e=>errors.push(e.message))
+  await page.route('**/*',route=>{
+    const url=new URL(route.request().url()),name=url.pathname.slice(1)||'index.html'
+    if(url.origin===origin && /^[a-z.-]+\.(?:html|css|js|woff2|png)$/.test(name)) return route.fulfill({path:'web/'+name})
+    extra.push('Unexpected dashboard network request')
+    return route.abort()
+  })
+  await page.clock.install({time:new Date('2026-01-02T10:00:00Z')})
+  await page.clock.pauseAt(new Date('2026-01-02T10:00:01Z'))
+  await page.addInitScript(()=>{
+    const agent={resume:true,paused:true,steps:[{state:'done',title:'Checked'}]}
+    const chats=Array.from({length:5},(_,i)=>({id:'r'+i,title:'Saved work '+i,target:'mac',agentMode:true,
+      items:[{text:'Original prompt',reply:'Private receipt',target:'mac',assigned:'mac',phase:'stopped',received:true,turnId:'t'+i,agent}]}))
+    localStorage.setItem('chats',JSON.stringify(chats))
+    const state={self:'mac',account:{id:'owner',role:'owner'},devices:[{id:'mac',accountId:'owner',name:'Desk',online:true,capabilities:[]}],
+      agent:{enabled:true,name:'Fixture'},profile:{},goals:[],jobs:[],notes:[],timers:[],schedules:[],clips:[],addresses:[],
+      chatSessions:chats.map((c,i)=>({chatId:c.id,turnId:'t'+i,target:'mac',agent,state:'stopped'}))}
+    const fixture=window.shelf={state,writes:[],reads:0}
+    window.fetch=async(path,init)=>{
+      if(path!=='/v1/state' || init.method!=='GET'){fixture.writes.push(path);throw Error('Unexpected request')}
+      fixture.reads++
+      if(fixture.offline) throw Error('Synthetic disconnection')
+      return Response.json(state)
+    }
+  })
+  const tick=()=>page.clock.runFor(2100)
+  const activity=()=>page.evaluate(()=>document.querySelector('nav [data-do=activity]').click())
+  await page.goto(origin+'/#token=fixture')
+  await page.locator('#recents [data-id=r4]').click()
+  await page.fill('#input','Keep my draft')
+  await page.locator('#input').evaluate(el=>el.setSelectionRange(2,6,'backward'))
+  await activity()
+  const shelf=page.locator('.ready-sessions')
+  assert.equal(await shelf.locator('.badge').textContent(),'5')
+  assert.equal(await page.locator('.live-sessions').count(),0)
+  assert.doesNotMatch(await shelf.innerText(),/Private receipt|Original prompt/)
+  await page.setViewportSize({width:320,height:740})
+  await shelf.locator('summary').press('Space')
+  await page.focus('#ready-r4')
+  await page.evaluate(()=>{window.row=document.activeElement})
+  await tick()
+  assert.ok(await page.evaluate(()=>row.isConnected && document.activeElement===row && shelf.reads===2))
+  await page.evaluate(()=>{shelf.state.devices[0].name='A very long machine name '.repeat(4)})
+  await tick()
+  assert.ok(await page.evaluate(()=>{
+    const content=document.getElementById('content')
+    return document.activeElement.id==='ready-r4' && document.querySelector('[data-key=ready-more]').open &&
+      content.scrollWidth<=content.clientWidth+1
+  }))
+  await page.keyboard.press('Enter')
+  assert.equal(await page.evaluate(()=>history.state.chat),'r4')
+  assert.deepEqual(await page.locator('#input').evaluate(el=>[el.value,el.selectionStart,el.selectionEnd,el.selectionDirection]),
+    ['Keep my draft',2,6,'backward'])
+  assert.equal(await page.locator('[data-do=continue-agent]').count(),1)
+  assert.ok(await page.locator('#dialog').isHidden())
+  await activity()
+  await page.evaluate(()=>{shelf.offline=true})
+  await tick()
+  assert.equal(await shelf.count(),0)
+  await page.evaluate(()=>{shelf.offline=false})
+  await tick()
+  assert.equal(await shelf.count(),1)
+  // A simultaneous clear in another window can precede its storage event.
+  await page.evaluate(()=>{localStorage.removeItem('chats');document.querySelector('#ready-r0').click()})
+  assert.equal(await page.locator('#page').innerText(),'Dashboard')
+  assert.equal(await shelf.count(),0)
+  assert.deepEqual(await page.evaluate(()=>shelf.writes),[])
+  await page.close()
+}
+
 let app,browser,drop=false
 try{
   app=await start({dir,releaseDir:dir,port:0,lanPort:0,hosts:()=>[],execute:null,sample:()=>({cores:4}),
@@ -212,6 +287,7 @@ try{
   await idle()
   assert.ok(aborted.includes(orphan))
   assert.equal(new Set(asks.map(a=>a.turnId)).size,asks.length)
+  await checkpointShelf(browser,origin)
   assert.deepEqual(errors,[])
   assert.deepEqual(extra,[])
   await page.close()

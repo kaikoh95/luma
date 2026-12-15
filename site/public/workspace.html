@@ -56,7 +56,7 @@
     <img src="/orb.png" alt="" width="84" height="84">
     <h1>Your Luma workspace</h1>
     <p>Sign in to open your machine pools and conversations.</p>
-    <a class="primary" href="/#signin-workspace">Sign in to your workspace <i data-icon="arrow"></i></a>
+    <a class="primary" id="workspace-login" href="/#signin-workspace">Sign in to your workspace <i data-icon="arrow"></i></a>
   </div>
 
   <section id="connect" aria-labelledby="connect-title" hidden>
@@ -181,6 +181,7 @@
           </form>
           <div id="quick" aria-label="Suggested messages"></div>
           <div class="chat-foot">
+            <button class="quiet" id="chat-files" type="button" aria-haspopup="dialog" aria-controls="chat-file-dialog" hidden><i data-icon="note"></i>Chat files</button>
             <button class="quiet" id="chat-usage" data-nav="usage"><i data-icon="sparkles"></i><span id="chat-meter"></span></button>
           </div>
         </div>
@@ -213,6 +214,12 @@
           <h2 id="scheduled-title">Scheduled work <span id="scheduled-count"></span></h2>
           <ul id="scheduled-list"></ul>
           <details id="scheduled-more" hidden><summary></summary><ul></ul></details>
+        </section>
+        <section class="progress-panel" id="ready-progress" aria-labelledby="ready-title" hidden>
+          <h2 id="ready-title">Ready to continue <span id="ready-count"></span></h2>
+          <p>Open a chat to review the work. Continue prepares an editable follow-up.</p>
+          <ul id="ready-list"></ul>
+          <details id="ready-more" hidden><summary></summary><ul></ul></details>
         </section>
         <h2 class="work-history">Recent requests</h2>
         <div id="jobs"></div>
@@ -342,6 +349,29 @@
           <button id="agent-save" type="submit" hidden>Save Agent settings</button>
         </footer>
       </form>
+    </dialog>
+    <dialog id="chat-file-dialog" aria-labelledby="chat-file-title" aria-describedby="chat-file-help">
+      <header>
+        <h2 id="chat-file-title">Chat files</h2>
+        <button type="button" class="icon" id="chat-file-close" aria-label="Close chat files"><i data-icon="close"></i></button>
+      </header>
+      <p id="chat-file-help">Text files saved by Agent in this chat. Open a file to read its contents.</p>
+      <div class="file-options">
+        <label class="file-query">
+          <i data-icon="search"></i><span class="sr-only">Find a file</span>
+          <input id="chat-file-search" type="search" placeholder="Find a file" maxlength="96" autocomplete="off" spellcheck="false">
+        </label>
+        <select id="chat-file-sort" aria-label="Sort files">
+          <option value="name">Name A–Z</option>
+          <option value="largest">Largest first</option>
+          <option value="smallest">Smallest first</option>
+        </select>
+      </div>
+      <div class="row">
+        <span id="chat-file-status" role="status" aria-atomic="true"></span>
+        <button type="button" id="chat-file-refresh" class="quiet"><i data-icon="refresh"></i>Refresh</button>
+      </div>
+      <ul id="chat-file-list" aria-label="Files in this chat"></ul>
     </dialog>
     <dialog id="agent-preview" aria-labelledby="agent-filename">
       <header><h2 id="agent-filename"></h2><button class="minor" type="button" id="agent-close">Close</button></header>

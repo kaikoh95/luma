@@ -4,7 +4,7 @@ import {quickActions} from '/workspace-actions.js'
 import {automations} from '/workspace-automations.js'
 import {clipboardPanel} from '/workspace-clips.js'
 import {organizer} from '/workspace-organizer.js'
-import {workPanel} from '/workspace-progress.js'
+import {workPanel,pausedByUser,resumable,readyRows} from '/workspace-progress.js'
 import {view} from '/workspace-view.js'
 import {createChats} from '/workspace-chat.js'
 import {accountKey,openPools,exchange,linkPool,invitation,legacyAccess,removeLegacy} from '/workspace-pools.js'
@@ -101,7 +101,7 @@ $('ask').addEventListener('click',e=>{
   if(!e.target.closest('textarea,button,input,select,label,a')) focusEditor()
 })
 $('send').addEventListener('mousedown',e=>{if(e.button===0 && document.activeElement===editor) e.preventDefault()})
-const agent=workspaceAgent({task,run,session,status,typedMode,showProvider,modes:chatModes,focus:focusEditor,current:()=>{
+const agent=workspaceAgent({task,run,session,status,typedMode,showProvider,modes:chatModes,focus:focusEditor,connected:currentHistory,current:()=>{
   const version=generation
   return ()=>current(version)
 }})
@@ -115,6 +115,7 @@ const agentPreferences=agentSettings({task,session,run,status,
     agentPreferences.render(latest)
     agent.controls()
     paintTurn()
+    if(chats) drawProgress(chats.list())
   }
 })
 const palette=quickActions({...options,history:()=>chats,
@@ -135,7 +136,13 @@ const palette=quickActions({...options,history:()=>chats,
 $('command-palette').onclick=()=>palette.open()
 if(!/Mac|iPhone|iPad/.test(navigator.platform)) $('action-shortcut').textContent='Ctrl /'
 const automation=automations(options),clipboard=clipboardPanel(options),organize=organizer(options)
-const work=workPanel({open:({id,route,goalId,jobId})=>{
+const work=workPanel({open:({id,route,goalId,jobId,turnId})=>{
+  if(route==='checkpoint'){
+    if(working) return status('Finish the current request before opening a conversation.',true)
+    if(!checkpoints().some(row=>row.id===id && row.turnId===turnId))
+      return status('This checkpoint changed. Refresh and review the chat.',true)
+    return showChat(id)
+  }
   if(route==='request'){
     if(working || !latest?.self || turns.get(id)?.jobId!==jobId) return
     const request=latest.jobs.find(j=>j.id===jobId && j.from===latest.self && j.status==='pending' && j.canReview)
@@ -169,6 +176,7 @@ const work=workPanel({open:({id,route,goalId,jobId})=>{
   }
 }})
 document.querySelector('.workspace').addEventListener('workspacepage',({detail})=>{
+  if(detail!=='chat') agent.closeFiles()
   // One set of review controls, reachable from chat and the Machine pool.
   if(detail==='machines') $('machines').before($('offers'))
   else if($('offers').previousElementSibling!==$('agent-log')) $('agent-log').after($('offers'))
@@ -183,6 +191,14 @@ document.querySelector('.workspace').addEventListener('workspacepage',({detail})
 let changes
 try{changes=new BroadcastChannel('luma.workspace.sessions')}catch{}
 
+// Carry only the current named panel to sign-in. Never copy the URL, a
+// pairing link, a pool identifier or a chat draft into the sign-in flow.
+function signInLink(){
+  const page=view.route()
+  $('workspace-login').href='/#signin-workspace'+(page==='chat'?'':'-'+page)
+}
+window.addEventListener('hashchange',signInLink)
+signInLink()
 function lostSession(){
   account=binding=key=null
   available=false
@@ -228,6 +244,7 @@ function health(){
     refresh.title='Refresh workspace · '+bar.title
   }
   $('send').disabled=working || !online || recheck || !latest || failures>0
+  hideStaleCheckpoints()
   if(!document.hidden && lastSync) healthTimer=setTimeout(health,elapsed<60?1000:15000)
 }
 function cancelRead(){
@@ -286,6 +303,7 @@ function reset(keepDrafts=false){
   $('desk').hidden=true
   $('connect').hidden=!account || !available
   $('signin').hidden=!!account
+  if(!account) signInLink()
   $('headline').textContent='Your machine pool'
   $('ticket').value=$('text').value=$('link').value=$('reply').textContent=''
   $('ticket').hidden=$('copy').hidden=true
@@ -809,10 +827,6 @@ function render(state){
 }
 
 const canPause=t=>t?.agent?.canPause===true && !t.agent.pending && ['queued','running'].includes(t.state)
-const pausedByUser=t=>t?.state==='stopped' && t.agent?.paused===true
-function resumable(t){
-  return t?.agent?.resume===true && !t.agent.pending && (['failed','complete'].includes(t.state) || pausedByUser(t))
-}
 function resumeProblem(t,draft){
   if(!peer || peer.expires<=Date.now() || latest?.self!==peer.id || !online || recheck || failures)
     return 'Reconnect to verify this checkpoint.'
@@ -827,6 +841,8 @@ function resumeProblem(t,draft){
   if(!chats?.hasReceipt(chatId,t.turnId)) return 'Continue needs the original prompt and reply in this chat.'
   if(assistance?.session || screenDraft) return 'Finish the screen session before continuing.'
   if(!$('target').value || $('target').value!==(t.requestedTarget||t.target)) return 'Select the original machine to continue this task.'
+  if(!latest.devices.some(d=>d.id===$('target').value && d.online===true && d.platform!=='web'))
+    return 'Reconnect the original machine to continue this task.'
   if(draft && (!agent.selected() || steering)) return 'Use Agent mode to continue, or cancel the continuation.'
   return ''
 }
@@ -983,28 +999,17 @@ function openUsageChat(source,id){
 function drawChats(){
   if(!chats) return
   const pinned=feed.scrollHeight-feed.clientHeight-feed.scrollTop<80
-  agent.render(latest,chatId,turns.get(chatId))
+  const source=chats,threads=source.list()
+  agent.render(latest,chatId,turns.get(chatId),threads.some(t=>t.id===chatId))
   paintTurn()
   for(const t of turns.values()) void recoverTurn(t)
-  const source=chats,threads=source.list()
-  work.render(latest,threads,turns)
+  drawProgress(threads)
   // A transcript refresh or deletion can change the titles independently
   // of the counters. Only use the current pool's history, before drafts.
   if(latest && peer && latest.self===peer.id){
     const permitted=!staleHistory && peer.expires>Date.now()
     view.sessions(latest.metrics?.sessions,permitted?threads:[],chatId,id=>openUsageChat(source,id))
   }
-  // A blank conversation has no encrypted history entry yet. Keep a link to
-  // its composer in this pool and tab without copying draft content into
-  // search, the sidebar, device requests or the shared transcript.
-  const sent=new Set(threads.map(c=>c.id))
-  const local=[]
-  for(const id of drafts.keys()) if(!sent.has(id)){
-    const device=latest?.devices.find(d=>d.id===destinations.get(id))
-    const name=device?.name||'This tab'
-    local.push({id,title:'Unsent draft'+(local.length?' '+(local.length+1):'')+' · '+name})
-  }
-  view.recent([...local.reverse(),...threads],turns,chatId,showChat)
   palette.sync()
   const jobs=new Map(latest?.jobs.filter(j=>j.from===peer?.id).map(j=>[j.id,j]))
   view.chat(chats.messages(chatId).map(row=>{
@@ -1017,6 +1022,34 @@ function drawChats(){
   }))
   if(pinned && $('transcript').childElementCount) feed.scrollTop=feed.scrollHeight
   if($('clear-chat')) $('clear-chat').disabled=!threads.some(t=>t.id===chatId)
+}
+function currentHistory(){
+  return chats && peer && available && latest?.self===peer.id && peer.expires>Date.now() &&
+    online && !paused && !recheck && !failures && !staleHistory && Date.now()-Math.min(lastSync,lastHistory)<20000
+}
+function checkpoints(threads){
+  return currentHistory()?readyRows(latest,threads||chats.list(),turns,chats.latestReceipts()):[]
+}
+function hideStaleCheckpoints(){
+  if(!chats || currentHistory()) return
+  agent.closeFiles()
+  if(!$('ready-progress').hidden) drawProgress(chats.list())
+}
+function drawProgress(threads){
+  const rows=checkpoints(threads)
+  work.render(latest,threads,turns,rows)
+  const onHold=new Set(rows.filter(row=>row.badge==='Paused').map(row=>row.id))
+  // A blank conversation has no encrypted history entry yet. Keep a link to
+  // its composer in this pool and tab without copying draft content into
+  // search, the sidebar, device requests or the shared transcript.
+  const sent=new Set(threads.map(c=>c.id))
+  const local=[]
+  for(const id of drafts.keys()) if(!sent.has(id)){
+    const device=latest?.devices.find(d=>d.id===destinations.get(id))
+    const name=device?.name||'This tab'
+    local.push({id,title:'Unsent draft'+(local.length?' '+(local.length+1):'')+' · '+name})
+  }
+  view.recent([...local.reverse(),...threads],turns,chatId,showChat,onHold)
 }
 function startMode(id){
   if(latest.agent?.enabled && latest.agent.startInAgent===true && !assistance?.session && !latest.assistance?.session)
@@ -1110,6 +1143,7 @@ function historySynced(){
 }
 function historyError(error){
   staleHistory=true
+  hideStaleCheckpoints()
   historyAfter=retryAt(error,++historyFailures)||Date.now()+Math.min(30000,2500*2**Math.min(historyFailures-1,4))
   status('Chat history is waiting to sync.',true)
 }
@@ -1538,6 +1572,7 @@ changes?.addEventListener('message',event=>{
 })
 function pause(){
   paused=true
+  hideStaleCheckpoints()
   cancelRead()
   clearTimeout(healthTimer)
   clearScreen()

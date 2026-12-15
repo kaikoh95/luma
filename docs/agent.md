@@ -83,6 +83,8 @@ Look for **Paused** in the conversation before closing the app. If the next acti
 
 ### Continue an incomplete task
 
+Open **Dashboard → Ready to continue** on the coordinator or [Activity → Ready to continue](https://luma.kaikoh.io/workspace#activity) in your linked web workspace. Each entry opens a conversation for review. Checkpoints are separate from running work. The list only includes available machines and the latest confirmed turn from a chat retained on this client. If an entry disappears, check that you are in the original pool and that the machine is online.
+
 When Luma can safely reuse verified work, **Continue** appears on the latest incomplete Agent turn. For example, a task might save a table and reach its step limit before writing the summary. Check the saved file and receipts first.
 
 If the coordinator restarts while a model is planning the next step, Luma can keep the last verified checkpoint. A timeout or provider quota error can also leave one. Reopening the app does not submit another prompt. Wait for the original prompt and result to sync. A missing prompt, an unconfirmed write or an action awaiting a receipt prevents recovery through this path. Stopping a run deliberately ends it.
@@ -97,7 +99,9 @@ The coordinator brings forward the original goal, earlier follow-ups and retaine
 
 Agent saves UTF-8 text in the coordinator’s private profile under `agent-workspaces`. Each chat can hold 16 flat `.txt`, `.md`, `.csv` or `.json` files, up to 64 KiB each and 256 KiB total. The coordinator reads each saved file back and checks its SHA-256 digest. This verifies storage integrity. Review the content for accuracy before using it.
 
-On the coordinator dashboard or in the linked web workspace, select a file to preview, copy or download it. Return through the same pairing and chat. Another installation on the owner account has its own workspace. Browsers using the same linked pool share that web pairing.
+Open **Chat files** on the coordinator dashboard or in the linked web workspace to find files from earlier turns. This works after returning to ordinary chat or turning Agent off. Search by filename and choose **Refresh** for recent edits. Opening the list requests names, sizes and checksums only. Select a file to request its contents. Luma checks the downloaded text against the size and SHA-256 checksum in the list before showing, copying or saving it. If it changed, refresh the list before opening it again. These actions do not ask the model to run.
+
+Select a file to preview, copy or download it. Return through the same pairing and chat. Another installation on the owner account has its own workspace. Browsers using the same linked pool share that web pairing.
 
 The model can receive recent conversation context, machine identifiers, file names, tool descriptions and excerpts of tool results. These can include note text, file content and device receipts. Keep secrets out of prompts and connected sources. Best-effort redaction when saving files cannot prevent earlier processing by a model.
 

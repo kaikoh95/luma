@@ -1,5 +1,13 @@
 # Build verification · 15 December 2026
 
+## Version 0.6.8
+
+Node 24 passed 368 coordinator and shared module tests and 66 portal service tests. Browser checks followed a link to each of eight workspace panels. Password and Google PKCE fixtures returned to Settings and Usage respectively. The linked workspace opened a confirmed paused task from Activity by keyboard and required a reviewed message before continuing.
+
+An encrypted relay test found a saved report after an ordinary chat reply and a reload. It verified the file without starting another turn and preserved an unsent draft. Separate cases cover a changed file, a revoked grant, forgetting and recreating a chat, and switching accounts during a read. The desktop browser test used a stand-in for the native Save dialog.
+
+Five isolated installer tests cover update, concurrent deployment, preflight failure, rollback and a failed restore. The tests replace service commands with local fixtures and check that unrelated folders and state survive. Five build wrapper tests and fourteen packaging tests also passed.
+
 ## Version 0.6.7
 
 Node 24 passed 353 coordinator and shared module tests and 66 portal service tests. In a linked browser test, a model response arrived after Pause. The usage report updated from one call to two while the late answer stayed out of chat. Only sending the reviewed follow-up started a new turn.

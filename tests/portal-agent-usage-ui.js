@@ -1,7 +1,8 @@
 // From the project root, run node tests/portal-agent-usage-ui.js.
 // No login, server, provider or model. All requests use local source files.
 import assert from 'node:assert/strict'
-import {existsSync} from 'node:fs'
+import {existsSync,readFileSync} from 'node:fs'
+import {createHash} from 'node:crypto'
 import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright'
 
@@ -11,20 +12,23 @@ page.setDefaultTimeout(3500)
 const errors=[]
 page.on('pageerror',e=>errors.push(e.message))
 page.on('console',m=>{if(m.type()==='error') errors.push(m.text())})
-const html=`<!doctype html><html lang="en"><title>Agent test</title>
+const markup=readFileSync(new URL('../site/public/workspace.html',import.meta.url),'utf8')
+const footer=markup.match(/<div class="chat-foot">[\s\S]*?<\/div>/)[0]
+const dialogs=markup.match(/<dialog id="(?:chat-file-dialog|agent-preview)"[\s\S]*?<\/dialog>/g).join('')
+const html=`<!doctype html><html lang="en"><meta charset="utf-8"><title>Agent test</title>
   <link rel="stylesheet" href="/workspace.css">
   <main id="chat"><div id="chat-feed">
   <section id="agent-log" aria-label="Agent activity" hidden></section></div>
-  <div hidden><button id="agent-mode"></button><p id="agent-description"></p>
-    <dialog id="agent-preview"><button id="agent-copy"></button><button id="agent-download"></button>
-      <button id="agent-close"></button><pre id="agent-text"></pre><h2 id="agent-filename"></h2></dialog></div>
-  </main></html>`
+  <div hidden><button id="agent-mode"></button><p id="agent-description"></p></div>
+  ${footer}</main>${dialogs}</html>`
 const origin='https://portal.test'
 await page.route('**/*',route=>{
   const url=new URL(route.request().url())
   if(url.origin===origin){
     if(url.pathname==='/') return route.fulfill({contentType:'text/html',body:html})
     if(url.pathname==='/inter.woff2') return route.fulfill({path:'site/public/inter.woff2'})
+    if(url.pathname==='/agent-files.js')
+      return route.fulfill({path:fileURLToPath(new URL('../web/agent-files.js',import.meta.url))})
     if(['/workspace.css','/workspace-agent.js'].includes(url.pathname)){
       return route.fulfill({path:fileURLToPath(new URL('../site/public'+url.pathname,import.meta.url))})
     }
@@ -50,13 +54,136 @@ async function checkLayout(width){
   })
   assert.deepEqual(issues,[])
 }
+async function checkFiles(){
+  const metadata=(name,text)=>({name,size:Buffer.byteLength(text),sha256:createHash('sha256').update(text).digest('hex')})
+  const body='Report ☕\n<em>Plain text</em>',report=metadata('Résumé 2.md',body)
+  const files=[metadata('Résumé 10.md','Draft'),report,metadata('Empty.txt',''),metadata('data.json','{}')]
+  const show=props=>page.evaluate(props=>window.conversation(props),props)
+  const calls=()=>page.evaluate(()=>mock.calls)
+  const open=page.locator('#chat-files'),browser=page.locator('#chat-file-dialog')
+  const rows=page.locator('#chat-file-list button'),search=page.locator('#chat-file-search')
+  const feedback=page.locator('#chat-file-status'),preview=page.locator('#agent-preview')
+  const refresh=page.locator('#chat-file-refresh')
+  const names=()=>rows.locator('strong').allTextContents()
+  const file=rows.filter({hasText:report.name})
+  await page.evaluate(({files,report,body})=>{
+    window.mock={calls:[],files,result:{...report,text:body}}
+    Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{mock.copied=text}}})
+    for(const item of document.querySelectorAll('[data-icon]')){
+      const icon=document.createElementNS('http://www.w3.org/2000/svg','svg')
+      icon.setAttribute('aria-hidden','true')
+      item.replaceWith(icon)
+    }
+  },{files,report,body})
+  await show({hadAgent:false})
+  assert(await open.isHidden())
+  await show({role:'member'})
+  assert(await open.isHidden())
+  await show({retained:false})
+  assert(await open.isHidden())
+  // The current turn is a regular chat, and Agent is now disabled.
+  await show()
+  assert(await open.isVisible())
+  assert.deepEqual(await calls(),[])
+  await open.press('Enter')
+  await page.waitForSelector('#chat-file-search:focus')
+  await file.waitFor()
+  assert.deepEqual(await names(),['data.json','Empty.txt','Résumé 2.md','Résumé 10.md'])
+  assert.match(await text(file),new RegExp(report.size+' bytes'))
+  await search.fill('none')
+  assert.match(await text(feedback),/No files match/)
+  await search.fill('resume')
+  await page.selectOption('#chat-file-sort','smallest')
+  assert.deepEqual(await names(),['Résumé 10.md','Résumé 2.md'])
+  assert.deepEqual(await calls(),[{op:'files',chatId:'retained'}])
+  for(const width of [320,1140]){
+    await page.setViewportSize({width,height:690})
+    assert(await browser.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth))
+    assert.deepEqual(await page.evaluate(async()=>(await axe.run('#chat-file-dialog',{
+      runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}})).violations.map(v=>v.id)),[])
+  }
+  await file.press('Enter')
+  await preview.waitFor()
+  assert.deepEqual((await calls()).at(-1),{op:'read',chatId:'retained',name:report.name})
+  assert.equal(await page.textContent('#agent-text'),body)
+  assert.equal(await preview.locator('em').count(),0)
+  await page.click('#agent-copy')
+  assert.equal(await page.evaluate(()=>mock.copied),body)
+  const event=page.waitForEvent('download')
+  await page.click('#agent-download')
+  const download=await event
+  assert.equal(download.suggestedFilename(),report.name)
+  assert.equal(readFileSync(await download.path(),'utf8'),body)
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('#chat-file-list button:focus')
+  assert.equal(await search.inputValue(),'resume')
+  await page.evaluate(()=>mock.result.sha256='0'.repeat(64))
+  await file.click()
+  await feedback.filter({hasText:'This file changed'}).waitFor()
+  assert(await preview.isHidden())
+  assert.equal(await rows.count(),0)
+  await page.evaluate(()=>mock.fail=true)
+  await refresh.click()
+  await feedback.filter({hasText:'Could not load'}).waitFor()
+  assert(!/Private fixture/.test(await text(browser)))
+  await page.evaluate(()=>{mock.fail=false;mock.files=[{...mock.files[0],name:'invalid/name'}]})
+  await refresh.click()
+  await feedback.filter({hasText:'could not be verified'}).waitFor()
+  assert.equal(await rows.count(),0)
+  await page.evaluate(()=>mock.files=[])
+  await refresh.click()
+  await feedback.filter({hasText:'No files saved'}).waitFor()
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('#chat-files:focus')
+  // Even if a delayed transport ignores cancellation, neither the list nor
+  // a verified preview can follow the user to a different chat, turn or pool.
+  await page.evaluate(({files,report})=>Object.assign(mock,{files,hold:true,result:{...mock.result,...report}}),{files,report})
+  const release=()=>page.evaluate(()=>{mock.hold=false;mock.release();mock.release=null})
+  await open.click()
+  await page.waitForFunction(()=>mock.release)
+  await show({chat:'other'})
+  await release()
+  assert(await browser.isHidden())
+  assert.equal(await rows.count(),0)
+  await open.click()
+  await file.waitFor()
+  await page.evaluate(()=>mock.hold=true)
+  await file.click()
+  await page.waitForFunction(()=>mock.release)
+  await show({chat:'other',turnId:'new'})
+  await release()
+  assert(await preview.isHidden() && await browser.isHidden())
+  assert.equal(await page.textContent('#agent-text'),'')
+  await show({inline:true})
+  const inline=page.locator('#agent-log .agent-file').filter({hasText:report.name})
+  await inline.click()
+  await preview.waitFor()
+  await page.evaluate(()=>{window.pool='new';mock.copied=null})
+  await page.click('#agent-copy')
+  assert.equal(await page.evaluate(()=>mock.copied),null)
+  await page.evaluate(()=>window.reset())
+  assert.equal(await page.textContent('#agent-text'),'')
+  assert(await preview.isHidden() && await open.isHidden())
+  console.log('Chat files passed explicit loading, later chat turns, search, keyboard, accessibility, copy, download and stale responses.')
+}
 try{
   await page.goto(origin)
   await page.addScriptTag({path:fileURLToPath(import.meta.resolve('axe-core'))})
   await page.evaluate(async()=>{
     const {workspaceAgent}=await import('/workspace-agent.js')
     const unexpected=()=>{throw new Error('Rendering must never send a task')}
-    const panel=workspaceAgent({task:unexpected,run:unexpected,typedMode:()=>'',showProvider:()=>{}})
+    const task=async(op,data)=>{
+      if(!window.mock || op!=='agent') unexpected()
+      mock.calls.push(data)
+      if(mock.hold) await new Promise(resolve=>mock.release=resolve)
+      if(mock.fail) throw new Error('Private fixture diagnostic')
+      if(data.op==='files') return {files:mock.files}
+      if(data.op==='read') return mock.result
+      unexpected()
+    }
+    const panel=workspaceAgent({task,run:unexpected,typedMode:()=>'',showProvider:()=>{},session:async()=>{},
+      connected:()=>true,current:()=>{const pool=window.pool;return ()=>{if(pool!==window.pool) throw Error()}},
+      status:value=>{window.message=value}})
     const snapshot={devices:[{id:'mac',name:'Studio'}],self:'web',agent:{enabled:true},
       jobs:[{id:'1',from:'web',target:'mac',status:'pending',canReview:true,summary:'Save note',value:'Rain'}]}
     window.paint=(usage,{turnId='first',state='running',chat='work',...props})=>{
@@ -65,6 +192,11 @@ try{
       panel.render(snapshot,chat,{turnId,state,agent})
     }
     window.reset=panel.reset
+    window.conversation=({chat='retained',turnId='regular',role='owner',hadAgent=true,retained=true,inline=false}={})=>{
+      const turn={chatId:chat,turnId,state:'complete',hadAgent}
+      if(inline) turn.agent={steps:[],files:mock.files}
+      panel.render({...snapshot,account:{id:role,role},agent:{enabled:false}},chat,turn,retained)
+    }
   })
   await render(undefined)
   assert.equal(await brief.count(),0,'Older coordinators have no turn-level usage')
@@ -118,6 +250,7 @@ try{
   assert(!await details.evaluate(el=>el.open))
   await page.evaluate(()=>window.reset())
   assert.equal(await details.count(),0)
+  await checkFiles()
   assert.deepEqual(errors,[])
   console.log('Portal Agent usage passed live, final, legacy, unknown, keyboard and narrow-screen checks.')
 }finally{

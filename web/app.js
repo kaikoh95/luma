@@ -1,6 +1,6 @@
 import {modelPicker,providerBadge} from './model-settings.js'
 import {agentPanel} from './agent.js'
-import {liveSessions} from './live-sessions.js'
+import {liveSessions,resumableSession} from './live-sessions.js'
 import {readChats,mergeChats} from './chat-history.js'
 import {poolPanel} from './pool.js'
 import {ownerScreens,overlays,screenPath,parsePage,writeRoute} from './routes.js'
@@ -239,10 +239,12 @@ async function readState() {
     if(reread) return
     if(online || !routed) toast(e.message)
     online=false
+    agent.syncFiles()
     sections.delete('privacy')
     $('#privacy').innerHTML=icon('WifiOff')+'Disconnected'
     $('#privacy').classList.add('offline')
-    if(view==='chat' && $('#content .agent-continue, #session-bar [data-do=pause-turn]')) render()
+    if((view==='chat' && $('#content .agent-continue, #session-bar [data-do=pause-turn]')) ||
+      (view==='activity' && $('#ready-heading'))) render()
     else validateResume?.()
     if(!routed){
       main.dataset.view='list'
@@ -411,23 +413,15 @@ const avatar=(()=>{
   mark.querySelector('.face').removeAttribute('style')
   return mark.outerHTML
 })()
+const chatBusy=chat=>submitting.has(chat) || !!activeTurn(chat)
 function checkpoint(){
-  const last=current?.items.at(-1)
-  // A compact state update can arrive before the full terminal receipt. Never
-  // offer to continue a placeholder recovered after history was cleared.
-  if(!online || view!=='chat' || !last?.agent?.resume || !last.received || last.agent.pending ||
-    !last.text?.trim() || !last.reply?.trim() || !state.agent?.enabled || !state.self || !state.account?.id ||
-    !historyList.includes(current) || locked() || visibleTurn()) return
+  if(view!=='chat' || !current || !historyList.includes(current) || chatBusy(current)) return
   const session=state.chatSessions?.find(s=>s.chatId===current.id)
-  if(!session || session.turnId!==last.turnId || session.agent?.resume!==true || session.agent.pending || session.state!==last.phase) return
-  if(session.state==='stopped'){
-    if(session.agent.paused!==true || last.agent.paused!==true) return
-  }else if(!['complete','failed'].includes(session.state)) return
-  const destination=session.requestedTarget||session.target
+  const destination=resumableSession({state,session,chat:current,online})
+  if(!destination) return
   const device=targetDevice(destination)
-  if(last.target!==destination || !device?.online) return
   const scope=JSON.stringify([scopeOf(state),state.agent,session.updatedAt,device.name,device.accountId,device.accountName])
-  return {turnId:last.turnId,target:destination,scope,revision:state.agent.revision}
+  return {turnId:session.turnId,target:destination,scope,revision:state.agent.revision}
 }
 function chatTurn(msg,i,job,activeGoal,files,canContinue){
   const progress=msg.detail || ({sending:'Sending…',checking:'Checking with the coordinator…',running:'Working in the background…',queued:'Queued on the coordinator.',waiting:'Waiting for a result.',stopped:'Stopped.',failed:'This request could not finish.',complete:'Complete.',review:'Ready for your review.'})[msg.phase]
@@ -606,7 +600,7 @@ function pagePatch(){
   }
   const replace=changed('page',[view,data])
   if(view==='activity'){
-    const live=liveSessions({state,history:historyList,esc,icon})
+    const live=liveSessions({state,history:historyList,esc,icon,online,busy:chatBusy})
     const {live:scheduled,next}=schedules.agenda()
     const updateLive=changed('work',live)
     const updateScheduled=changed('scheduled',scheduled)
@@ -698,6 +692,7 @@ function render(scroll=false) {
   const waiting=pending().length
   renderRail(waiting)
   renderControls()
+  agent.syncFiles()
   const warning=['chat','home'].includes(view)?pool.warning(target):''
   if(changed('alerts',[view,warning,state.linkedMac?.pending,waiting,state.timers])){
     $('#alerts').innerHTML=warning+(state.linkedMac?.pending?`<div class="alert">${icon('Inbox')}${state.linkedMac.pending} on linked coordinator<span class="flex"></span><button data-do="link-open">Review ${icon('ChevronRight')}</button></div>`:'')+(waiting && !['activity','goals','chat'].includes(view)?
@@ -1111,8 +1106,9 @@ function clearPicker(){
   picker?.destroy()
   picker=null
 }
-window.addEventListener('pagehide',()=>{if(picker || validateResume) close(false)})
+window.addEventListener('pagehide',()=>{if(picker || validateResume || agent.hasFilesOpen()) close(false)})
 function modal(title,html){
+  agent.releaseFiles()
   validateResume=null
   clearPicker()
   if(!dialog.open) returnToComposer=['home','chat'].includes(view)?{position:selection(),view,chat:current}:null
@@ -1123,7 +1119,7 @@ function modal(title,html){
 function close(sync=true){
   validateResume=null
   clearPicker()
-  $('.agent-preview')?.remove()
+  agent.releaseFiles()
   if(sync && overlays.includes(parsePage(location.pathname)?.screen))
     writeRoute(screenPath(view==='chat'?'home':view),true,view==='chat'?{chat:current?.id}:null)
   if(invite){
@@ -1298,11 +1294,12 @@ async function createInvite(browser=false,cloud=false){
     ${button('copy-invite',icon('Copy')+'Copy pairing link','primary')}</div>`)
   updateTimers()
 }
-async function copy(value){
-  if(!value) return
+async function copy(value,valid=()=>true){
+  if(!value || !valid()) return
   try {
     await navigator.clipboard.writeText(value)
   } catch {
+    if(!valid()) return
     const el=document.createElement('textarea')
     el.value=value
     ;(dialog.open?dialog:document.body).append(el)
@@ -1312,6 +1309,7 @@ async function copy(value){
     el.remove()
     if(!ok) throw new Error('Copy failed. Allow clipboard access first.')
   }
+  if(!valid()) return
   if(dialog.open) {$('#modal-error').textContent='Copied';$('#modal-error').classList.add('copy-ok')}
   else toast('Copied')
 }
@@ -1333,7 +1331,7 @@ function draft(key){
   input.focus()
   adjust()
 }
-async function command(action,id=''){
+async function command(action,id='',checkpointId){
   if(action==='continue-agent') return continueAgent(id)
   if(action==='agent-toggle'){
     if(!state.agent?.enabled) return agent.command('agent-setup')
@@ -1394,6 +1392,13 @@ async function command(action,id=''){
     case 'pause-turn':await interruptTurn(id,'pause');break
     case 'stop-turn':await interruptTurn(id,'stop');break
     case 'pool': case 'usage': case 'accounts': case 'schedules': case 'new': case 'activity': case 'goals': case 'notes': case 'clipboard': case 'chat':
+      if(action==='chat' && checkpointId){
+        if(view!=='activity' || !resumeHistory()) return
+        const chats=historyList.filter(c=>c.id===id)
+        const session=state.chatSessions?.find(s=>s.chatId===id)
+        if(chats.length!==1 || session?.turnId!==checkpointId || chatBusy(chats[0]) ||
+          !resumableSession({state,chat:chats[0],session,online})) return toast('This checkpoint is no longer available.')
+      }
       navigate(action,id)
       if(action==='clipboard' && handlers?.lumaMedia) $('#search')?.focus()
       break
@@ -1558,7 +1563,7 @@ document.addEventListener('click',async event=>{
   const action=button.dataset.do
   const disable=!['target','sidebar','stop-turn','pause-turn'].includes(action)
   if(disable) button.disabled=true
-  try { await command(action,button.dataset.id) }
+  try { await command(action,button.dataset.id,button.dataset.checkpoint) }
   catch(e) {toast(e.message);await refresh()}
   finally {if(disable) button.disabled=false}
 })
@@ -1627,7 +1632,7 @@ const pool=poolPanel({...ui,owner:true,api,resolved(id,result){
   }
 }})
 const assist=assistancePanel({...ui,api,owner:true})
-const agent=agentPanel({...ui,api,copy,chat:()=>view==='chat'?current:null})
+const agent=agentPanel({...ui,api,copy,chat:()=>view==='chat'?current:null,scope:()=>scopeOf(state),online:()=>online})
 const destinationCommand=destinations({...ui,api})
 const connections=connectionControls({...ui,api,copy,createInvite})
 const people=accountsPanel({...ui,connections}),schedules=schedulesPanel(ui),media=mediaPanel(ui)

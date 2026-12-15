@@ -35,6 +35,8 @@ test('portal versions the shared usage chart together with its importer and styl
   assert.match(await get('/usage-chart.js'+version),/usageChart/)
   assert.ok((await get('/workspace-view.js'+version)).includes('/usage-search.js'+version))
   assert.match(await get('/usage-search.js'+version),/sessionSearch/)
+  assert.ok((await get('/workspace-agent.js'+version)).includes('/agent-files.js'+version))
+  assert.match(await get('/agent-files.js'+version),/verifyFile/)
   assert.ok((await get('/usage-chart.css'+version)).length>50)
 })
 

@@ -52,15 +52,15 @@ function el(tag,content,cls){
 const pages={chat:'Companion',goals:'Goals',schedules:'Schedules',clips:'Clipboard',organizer:'Notes & timers',machines:'Machine pool',activity:'Activity',usage:'Usage',settings:'Settings'}
 const panels=[...root.querySelectorAll('[data-page]')]
 let active='chat',devices=[],selectedChat,usageKey='',deviceKey='',chatKey='',recentKey=''
-function recent(threads,turns,chatId,showChat){
+function recent(threads,turns,chatId,showChat,paused){
   const list=$('recent-chats')
-  const items=threads.map(({id,title})=>[id,title||'Untitled chat',['running','waiting','queued'].includes(turns.get(id)?.state)])
+  const items=threads.map(({id,title})=>[id,title||'Untitled chat',['running','waiting','queued'].includes(turns.get(id)?.state),paused.has(id)])
   const key=JSON.stringify([chatId,items])
   if(key===recentKey) return
   recentKey=key
   const existing=new Map(Array.from(list.children,node=>[node.dataset.chat,node]))
   const focused=list.contains(document.activeElement)?document.activeElement:null
-  items.forEach(([id,title,busy],index)=>{
+  items.forEach(([id,title,busy,onHold],index)=>{
     const item=existing.get(id)||el('button')
     existing.delete(id)
     if(!item.dataset.chat){
@@ -68,9 +68,14 @@ function recent(threads,turns,chatId,showChat){
       item.dataset.chat=id
       item.onclick=()=>showChat(id)
     }
-    if(item.title!==title) item.title=item.textContent=title
+    if(item.title!==title || item.hasAttribute('data-paused')!==onHold){
+      item.title=title
+      item.toggleAttribute('data-paused',onHold)
+      if(onHold) item.replaceChildren(el('span',title,'cut'),el('span','Paused','badge'))
+      else item.textContent=title
+    }
     item.toggleAttribute('data-running',busy)
-    if(busy) item.setAttribute('aria-label',title+' · Working')
+    if(busy || onHold) item.setAttribute('aria-label',title+(onHold?' · Paused':' · Working'))
     else item.removeAttribute('aria-label')
     if(chatId===id) item.setAttribute('aria-current','page')
     else item.removeAttribute('aria-current')

@@ -297,7 +297,7 @@ aside button.settings.selected{background:var(--mint);border-radius:12px;color:v
 .agent-settings>svg:last-child{margin-left:auto}
 .agent-settings small,.agent-tool small,.agent-server small{display:block;font-size:12.5px;font-weight:430;color:var(--dim);line-height:1.5}
 .agent-settings:hover,.agent-group summary:hover,#agent-servers summary:hover,.agent-file:hover{background:var(--paper)}
-dialog:has(#agent-config,.agent-preview){width:min(600px,calc(100vw - 28px));scroll-padding-block:22px 125px}
+dialog:has(#agent-config,.agent-preview,#chat-library){width:min(600px,calc(100vw - 28px));scroll-padding-block:22px 125px}
 .agent-line{display:flex;align-items:center;gap:8px;min-width:0}
 #agent-config{color:var(--ink);overflow-wrap:anywhere}
 #agent-config p{font-size:13px;line-height:1.45;margin-top:7px}
@@ -400,8 +400,41 @@ dialog:has(#agent-config,.agent-preview){width:min(600px,calc(100vw - 28px));scr
 .agent-file small{color:var(--dim);white-space:nowrap}
 .agent-preview .agent-line{color:var(--ink);font-size:14px;overflow-wrap:anywhere}
 .agent-preview pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:52dvh;background:var(--paper);color:var(--ink);border-radius:14px;padding:15px;overflow:auto;font-size:13px;line-height:1.6}
+#chat-files{min-height:34px;flex:none;border-radius:20px;padding:6px 11px;gap:6px;background:var(--mint);color:var(--ink);font-size:13px}
+#chat-files svg{width:16px;color:var(--teal)}
+#chat-files:hover{box-shadow:inset 0 0 0 1px var(--teal)}
+#chat-files:disabled{opacity:.6}
+.file-filter{display:flex;align-items:stretch;gap:8px}
+.file-filter #file-search{min-width:0;background:var(--paper)}
+.file-filter .btn{gap:6px;padding-inline:13px}
+.file-filter .btn svg{width:15px}
+.file-filter .btn[aria-disabled=true]{cursor:progress}
+#file-status{padding:14px 0 9px;font-size:13px;color:var(--ink)}
+#file-list{margin:0;padding:0;list-style:none;max-height:50dvh;overflow:auto;scrollbar-width:thin}
+#file-list li{display:flex;align-items:center;gap:5px;padding:5px 6px 5px 0;border-top:1px solid var(--line)}
+#file-list li:hover{background:var(--paper)}
+#file-list li[aria-busy=true]{opacity:.65}
+#file-list [data-file=open]{min-height:48px;padding:6px 8px;flex:1;min-width:0;justify-content:flex-start;text-align:start;color:var(--ink);font-weight:550}
+#file-list [data-file=open] svg{color:var(--teal)}
+#file-list bdi,.agent-preview bdi{overflow-wrap:anywhere;min-width:0}
+#file-list small{display:block;color:var(--dim);font-size:12px;font-weight:440;font-variant-numeric:tabular-nums}
+#file-list .icon{width:38px;height:38px;flex:none}
+#file-list .icon:disabled{opacity:.4}
+#file-list button:focus-visible{outline-offset:-2px;border-radius:9px}
+.file-back{min-height:38px;gap:4px;margin:0 0 10px;font-size:13px;font-weight:550;color:var(--teal)}
+.file-back svg{transform:rotate(180deg);width:15px}
+.file-empty{margin:14px 0;padding:16px;background:var(--paper);border-radius:12px}
+.agent-preview pre:focus-visible,.file-back:focus-visible,.file-empty:focus-visible{outline:2px solid var(--teal);outline-offset:1px}
+@media(max-width:520px){
+  #chat-files>span,header:has(#chat-files:not([hidden])) .divider{display:none}
+  #chat-files{width:34px;padding-inline:0}
+  header:has(#chat-files:not([hidden])){gap:6px}
+  .agent-preview .row{flex-wrap:wrap}
+  .agent-preview .row .btn{flex:1}
+  .file-filter .btn{padding-inline:9px}
+}
 @media(max-width:460px){
-  dialog:has(#agent-config,.agent-preview) #modal{padding:16px}
+  dialog:has(#agent-config,.agent-preview,#chat-library) #modal{padding:16px}
   #agent-config #agent-manual{width:100%;justify-content:space-between}
   #agent-config :is(#agent-limit,#agent-provider){font-size:16px}
   #agent-config #agent-limit{padding-block:7px}

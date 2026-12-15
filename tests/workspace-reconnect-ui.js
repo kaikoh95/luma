@@ -79,7 +79,7 @@ async function intercept(route,login=binding){
     row.history={revision:p.revision+1,box:p.box}
     return respond({revision:row.history.revision})
   }
-  if(['/assist.js','/usage-chart.js','/usage-chart.css','/usage-search.js'].includes(url.pathname)) return route.fulfill({path:'web'+url.pathname})
+  if(['/assist.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/agent-files.js'].includes(url.pathname)) return route.fulfill({path:'web'+url.pathname})
   const path=url.pathname==='/workspace'?'workspace.html':url.pathname.slice(1)
   assert.match(path,/^[a-z0-9.-]+$/)
   return route.fulfill({path:'site/public/'+path})
@@ -265,6 +265,100 @@ async function concurrentProfiles(){
   assert.equal(main.count.transcript,priorHistory)
   console.log('PASS Independent cooldowns, immediate Stop, session and pool verification, no replay after a lost approval.')
   await main.profile.close()
+}
+async function readyFixture(){
+  const row=await createPool('Activity fixture'),{hub}=row.source
+  const chats=createChats({pool:row.id,key:await crypto.subtle.importKey('raw',key,'AES-GCM',false,['encrypt','decrypt']),
+    load:async()=>row.history,save:async({revision,box})=>(row.history={revision:revision+1,box})})
+  const turns=[],controls=[],agent={enabled:true,name:'Local model',provider:'current',maxSteps:8,tools:[]}
+  async function add(text,state,extra={},save=true){
+    const chatId=randomUUID(),turnId=randomUUID()
+    await chats.append(chatId,{role:'user',turnId,text})
+    if(save) await chats.append(chatId,{role:'assistant',turnId,text:'Review saved work.'})
+    const turn={chatId,turnId,state,target:'mac',updatedAt:new Date().toISOString(),detail:'Internal session text',
+      agent:{provider:agent.name,rounds:3,resume:true,steps:[],files:[],...extra}}
+    turns.unshift(turn)
+    return turn
+  }
+  await add('Actually running','running',{resume:false},false)
+  await add('Ordinary stop','stopped')
+  await add('Approval pending','failed',{pending:randomUUID()})
+  await add('Other sender','failed').then(t=>t.self='foreign')
+  await add('Earlier checkpoint','complete')
+  await add('Verified report for the quarterly review','failed')
+  const interrupted=await add('Interrupted work','failed')
+  const paused=await add('My paused report','stopped',{paused:true})
+  const state=hub.state.bind(hub)
+  hub.state=id=>({...state(id),agent,chatSessions:turns})
+  hub.sessions.ask=()=>{controls.push('ask');return {}}
+  hub.sessions.handle=(id,data)=>{
+    if(data.op!=='status') controls.push(data.op)
+    return {session:turns.find(t=>t.turnId===data.turnId),result:{reply:'Confirmed after reconnect.'}}
+  }
+  const client=await signedInProfile(),{tab}=client
+  const ready=tab.locator('#ready-progress'),badges=tab.locator('#recent-chats [data-paused]')
+  const open=async()=>tab.click('#rail [data-nav=activity]')
+  const refresh=async()=>{await tab.evaluate(()=>document.querySelector('#refresh').click());await client.fresh()}
+  const review=id=>ready.locator('[data-chat="'+id+'"]')
+  const draft=()=>tab.locator('#text').evaluate(el=>[el.value,el.selectionStart,el.selectionEnd,el.selectionDirection])
+  assert.equal(await badges.count(),1)
+  assert.equal(await badges.getAttribute('aria-label'),'My paused report · Paused')
+  await tab.fill('#text','Keep the earlier draft')
+  await tab.locator('#text').evaluate(el=>el.setSelectionRange(5,13,'backward'))
+  const before=await draft()
+  await open()
+  assert.equal(await tab.textContent('#work-count'),'1')
+  assert.equal(await tab.textContent('#ready-count'),'4')
+  assert.equal(await ready.locator('button:visible').count(),3)
+  assert.deepEqual(await ready.locator('button').evaluateAll(items=>items.map(b=>b.dataset.status)),
+    ['Paused','Interrupted','Interrupted','Checkpoint'])
+  assert(!/Internal session|Other sender|Ordinary stop|Approval pending/.test(await ready.textContent()))
+  const first=review(paused.chatId)
+  await first.evaluate(button=>{button.focus();window.savedButton=button})
+  await refresh()
+  assert(await first.evaluate(button=>button===window.savedButton && button===document.activeElement))
+  await review(interrupted.chatId).press('Enter')
+  await tab.waitForSelector('#text:focus')
+  assert.equal(await tab.inputValue('#text'),'')
+  await tab.fill('#text','Other draft')
+  await open()
+  await first.press('Enter')
+  assert.deepEqual(await draft(),before)
+  assert.equal(await tab.textContent('#agent-continue'),'Continue')
+  await open()
+  await tab.setViewportSize({width:320,height:700})
+  await ready.locator('summary').press('Enter')
+  await tab.keyboard.press('Tab')
+  assert.equal(await tab.textContent('#ready-more button:focus strong'),'Earlier checkpoint')
+  assert(await ready.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth))
+  // A new receipt is painted optimistically in chat before it is committed.
+  // It cannot become a checkpoint link while that save is in flight.
+  const waiting=await add('Held receipt','failed',{},false)
+  const held=client.hold('saveTranscript')
+  await refresh()
+  await held.ready
+  assert.equal(await review(waiting.chatId).count(),0)
+  held.resume()
+  await review(waiting.chatId).waitFor()
+  paused.agent.resume=false
+  await refresh()
+  assert.equal(await badges.count(),0)
+  assert.equal(await first.count(),0)
+  await tab.evaluate(()=>window.savedButton.click())
+  assert(await ready.isVisible())
+  await client.profile.setOffline(true)
+  await ready.waitFor({state:'hidden'})
+  assert.equal(await ready.locator('button').count(),0)
+  await client.profile.setOffline(false)
+  await client.fresh()
+  await ready.waitFor()
+  pools.delete(row.id)
+  await tab.evaluate(()=>window.dispatchEvent(new Event('online')))
+  await tab.waitForSelector('#connect:visible')
+  assert.equal(await ready.locator('button').count(),0)
+  assert.deepEqual(controls,[])
+  await client.profile.close()
+  console.log('PASS Ready to continue is confirmed, separate, keyboard accessible, review-only and scoped to this pool.')
 }
 async function pauseFixture(){
   const row=await createPool('Pause fixture'),{hub}=row.source
@@ -701,6 +795,7 @@ try{
   assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length,document.cookie]),[0,0,''])
   await resumeFixture()
   await pauseFixture()
+  await readyFixture()
   await concurrentProfiles()
   assert.deepEqual(errors,[])
   console.log('PASS Offline, resumed tab, conditional sync, receipt recovery, draft isolation, revocation and stale reads.')

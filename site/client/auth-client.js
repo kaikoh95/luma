@@ -10,7 +10,7 @@ const verifierPattern=/^[A-Za-z0-9._~-]{43,128}(?:\/recovery)?$/
 
 // Only the single-use PKCE verifier may survive navigation. Email links often
 // open in another tab. Google always comes back to the tab that started sign-in.
-function verifiers(project){
+function verifiers(project,returnPanel){
   const key='luma.auth.pkce.'+project
   const area=google=>google?sessionStorage:localStorage
   function expire(store,saved,delay){
@@ -22,11 +22,11 @@ function verifiers(project){
     try{
       const store=area(google), saved=store.getItem(key)
       if(!saved) return
-      const {value,expires,workspace}=JSON.parse(saved), remaining=expires-Date.now()
+      const {value,expires,workspace,panel}=JSON.parse(saved), remaining=expires-Date.now()
       if(typeof value==='string' && verifierPattern.test(value) &&
          Number.isSafeInteger(expires) && remaining>0 && remaining<=lifetime){
         expire(store,saved,remaining)
-        return {value,workspace:workspace===true}
+        return {value,workspace:workspace===true,panel}
       }
       store.removeItem(key)
     }catch{ /* Missing or disabled storage cannot complete a redirect. */ }
@@ -41,8 +41,10 @@ function verifiers(project){
     save(google,value){
       if(typeof value!=='string' || !verifierPattern.test(value)) throw new Error()
       const store=area(google)
-      // Carry only a fixed destination alongside the one-time verifier.
-      const saved=JSON.stringify({value,expires:Date.now()+lifetime,workspace:location.hash==='#signin-workspace'})
+      // A local panel name travels with this one-time verifier. It never
+      // enters the provider URL. Password recovery has its own destination.
+      const panel=value.endsWith('/recovery')?null:returnPanel()
+      const saved=JSON.stringify({value,expires:Date.now()+lifetime,workspace:!!panel,panel:panel||undefined})
       store.setItem(key,saved)
       expire(store,saved,lifetime)
     },
@@ -54,7 +56,7 @@ function verifiers(project){
   }
 }
 
-export function createAuth(config){
+export function createAuth(config,returnPanel=()=>location.hash==='#signin-workspace'?'chat':null){
   const {url,publishableKey,google,email,passkeys}=config||{}
   const allowSignup=email===true && config.signup!==false
   const allowRecovery=email===true && config.recovery!==false
@@ -63,7 +65,7 @@ export function createAuth(config){
      location.origin+'/'!==home || location.pathname!=='/' || !globalThis.crypto?.subtle)
     throw new Error(unavailable)
 
-  const project=new URL(url), pkce=verifiers(project.hostname)
+  const project=new URL(url), pkce=verifiers(project.hostname,returnPanel)
   const memory=new Map()
   let busy=false, recovering=false, signedInUntil=0, redirect=null
   // auth-js only uses a supplied storage adapter with persistSession enabled.
@@ -162,7 +164,7 @@ export function createAuth(config){
           recovering=true
           return {recovery:true}
         }
-        return {...success(data),workspace:saved.workspace}
+        return {...success(data),workspace:saved.workspace,panel:saved.panel}
       })
     },
     setPassword:password=>attempt(allowRecovery && recovering,'Could not update your password. Try a stronger password or request a new link.',async()=>{

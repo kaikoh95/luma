@@ -12,15 +12,27 @@ export LUMA_CLOUDFLARED="$(command -v cloudflared)"
 test -x /usr/bin/sandbox-exec
 test -s "$base/tunnel.json"
 mkdir -p "$data" "$agents"
+[[ ! -L "$base/.deploy.lock" && ! -L "$base/app" && ( ! -e "$base/app" || -d "$base/app" ) ]]
+exec 9>>"$base/.deploy.lock"
+lockf -t 0 9 || { echo "A portal installation is already running." >&2; exit 1; }
+# One transaction at a time. A forced shutdown may leave the only copy
+# of the old app here. Never reuse or remove an unclaimed transaction.
+stage="$base/build.pending"
+mkdir "$stage" || { echo "Cannot create the portal staging directory. Check build.pending before retrying." >&2; exit 1; }
+retain=false
+cleanup_stage() {
+    if ! $retain; then rm -rf -- "$stage"; fi
+}
+trap cleanup_stage EXIT
+trap 'exit 1' INT TERM HUP
 if [[ -f "$base/google-client-id" ]]; then cp "$base/google-client-id" "$data/google-client-id"; fi
 if [[ ! -f "$base/supabase.json" ]]; then test -s "$data/google-client-id"; fi
-stage="$(mktemp -d "$base/build.XXXXXXXX")"
 app="$stage/app"
 mkdir -p "$app/site/lib" "$app/site/public" "$stage/agents" "$stage/old"
 cp -X scripts/portal-{web,tunnel}.sb "$app/"
 cp -X site/lib/*.js "$app/site/lib/"
 cp -X site/{server.js,package.json,package-lock.json} "$app/site/"
-cp -X site/public/* web/assist.js web/usage-chart.js web/usage-chart.css web/usage-search.js "$app/site/public/"
+cp -X site/public/* web/assist.js web/usage-chart.js web/usage-chart.css web/usage-search.js web/agent-files.js "$app/site/public/"
 cp -X "$node" "$app/node"
 export PATH="$(dirname "$node"):$PATH"
 if [[ -f "$base/supabase.json" ]]; then
@@ -100,26 +112,43 @@ reload_service() {
 }
 check_portal() {
     curl -q -fsS --max-time 4 --unix-socket "$data/portal.sock" -H 'X-Forwarded-Proto: https' -H 'CF-Connecting-IP: 127.0.0.1' \
-      http://luma.kaikoh.io/api/session | "$node" -e 'process.stdin.once("data",s=>{const p=JSON.parse(s);if(!(p.clientId||p.supabase)||!p.nonce) process.exit(1)})'
+      http://luma.kaikoh.io/api/session | "$node" -e 'const p=JSON.parse(require("node:fs").readFileSync(0,"utf8"));if(!(p.clientId||p.supabase)||!p.nonce) process.exit(1)'
+}
+restore_config() {
+    local saved="$1" path="$2"
+    if [[ -f "$stage/old/$saved" ]]; then
+        cp "$stage/old/$saved" "$path" || restore_failed=true
+    else
+        rm -f "$path" || restore_failed=true
+    fi
 }
 rollback() {
-    trap - ERR INT TERM
+    trap - ERR
+    trap '' INT TERM HUP
     set +e
+    restore_failed=false
     if [[ -d "$stage/old/app" ]]; then
-        if [[ -d "$base/app" ]]; then mv "$base/app" "$stage/failed"; fi
-        mv "$stage/old/app" "$base/app"
+        if [[ -d "$base/app" ]]; then mv "$base/app" "$stage/failed" || restore_failed=true; fi
+        if ! $restore_failed; then mv "$stage/old/app" "$base/app" || restore_failed=true; fi
+    elif [[ ! -d "$app" && -d "$base/app" ]]; then
+        mv "$base/app" "$stage/failed" || restore_failed=true
     fi
     for label in "$web" "$tunnel"; do
-        if [[ -f "$stage/old/$label.plist" ]]; then cp "$stage/old/$label.plist" "$agents/"
-        else rm -f "$agents/$label.plist"; fi
+        restore_config "$label.plist" "$agents/$label.plist"
     done
-    if [[ -f "$stage/old/cloudflared.yml" ]]; then cp "$stage/old/cloudflared.yml" "$base/"; fi
-    reload_service "$web"
-    if $restart_tunnel; then reload_service "$tunnel"; fi
-    echo "Portal start failed. Restored previous configuration. See the private service logs." >&2
+    restore_config cloudflared.yml "$base/cloudflared.yml"
+    reload_service "$web" || restore_failed=true
+    if $restart_tunnel; then reload_service "$tunnel" || restore_failed=true; fi
+    if $restore_failed; then
+        echo "Portal recovery incomplete. Inspect build.pending and the private service logs." >&2
+    else
+        retain=false
+        echo "Portal start failed. Restored previous configuration. See the private service logs." >&2
+    fi
     exit 1
 }
-trap rollback ERR INT TERM
+retain=true
+trap rollback ERR INT TERM HUP
 if [[ -d "$base/app" ]]; then mv "$base/app" "$stage/old/app"; fi
 mv "$app" "$base/app"
 cp "$stage/cloudflared.yml" "$base/"
@@ -136,7 +165,6 @@ if $restart_tunnel; then
     sleep 3
     launchctl print "$domain/$tunnel" | grep 'state = running' >/dev/null
 fi
-trap - ERR INT TERM
-mv "$stage/old" "$base/previous-$(date +%Y%m%d-%H%M%S)-${stage##*.}"
-rm -rf -- "$stage"
+trap - ERR INT TERM HUP
+retain=false
 echo "Portal ready. Service available while this Mac is awake and logged in."
