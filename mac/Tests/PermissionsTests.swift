@@ -6,6 +6,7 @@ import Foundation
 @MainActor
 struct PermissionTests {
     static func main() async {
+        windowPlacement()
         var seen = false
         var checks: [MacPermission] = []
         var prompts: [MacPermission.Prompt] = []
@@ -94,6 +95,23 @@ struct PermissionTests {
         setupStatus(restart)
         await timers()
         print("Passed simulated Mac permissions, setup status, explicit requests, revocation and timer delivery.")
+    }
+
+    static func windowPlacement() {
+        let screen = NSRect(x: 0, y: 0, width: 1512, height: 858)
+        let main = NSRect(x: 8, y: 8, width: 1496, height: 842)
+        let expected = NSRect(x: 453, y: 8, width: 606, height: 842)
+        precondition(PermissionGuide.placement(for: main, visible: screen, width: 606) == expected)
+        let smaller = NSRect(x: 70, y: 42, width: 900, height: 622)
+        let resized = PermissionGuide.placement(for: smaller, visible: screen, width: 540)
+        precondition(resized.height == smaller.height && resized.maxY == smaller.maxY)
+        precondition(resized.midX == smaller.midX && resized.width == 540)
+        let second = NSRect(x: -1350, y: 74, width: 1280, height: 700)
+        for origin in [NSPoint(x: -1600, y: 300), NSPoint(x: -300, y: -200)] {
+            let host = NSRect(origin: origin, size: main.size)
+            let setup = PermissionGuide.placement(for: host, visible: second, width: 606)
+            precondition(second.contains(setup) && setup.height == second.height && setup.width == 606)
+        }
     }
 
     static func setupStatus(_ state: PermissionGuideState) {

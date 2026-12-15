@@ -6,6 +6,8 @@ Closing the window keeps your Mac available to paired devices. **Luma → Quit L
 
 ## First launch
 
+The setup window matches the height of the main Luma window. Scroll the cards to review all permissions. The tabs and bottom controls stay visible.
+
 Use the **Before you leave this Mac** reminder or **Luma → Mac permissions…** to check the app and installed helper. Use the request buttons for the permissions you want. After approving them in System Settings, return to Luma and choose **Check again**. An updated ad-hoc signed build may require fresh approval.
 
 | Permission | When to allow it |

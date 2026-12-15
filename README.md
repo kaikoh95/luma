@@ -2,7 +2,7 @@
 
 Luma uses the apps, AI assistants, models and tools already available on your computers. Ask it to open a site, turn meeting notes into a checklist or run a routine across your machines. Choose a **Mac, Windows PC or Linux computer** as your coordinator.
 
-[Download v0.6.31](https://github.com/kaikoh95/luma/releases/tag/v0.6.31) · [Installation guide and AI prompt](docs/install.md) · [Luma portal](https://luma.kaikoh.io) · [Self-host the portal](docs/self-hosting.md) · [Watch the walkthrough](docs/Luma-preview.mp4) · [Build checks and known gaps](docs/verification.md)
+[Download v0.6.32](https://github.com/kaikoh95/luma/releases/tag/v0.6.32) · [Installation guide and AI prompt](docs/install.md) · [Luma portal](https://luma.kaikoh.io) · [Self-host the portal](docs/self-hosting.md) · [Watch the walkthrough](docs/Luma-preview.mp4) · [Build checks and known gaps](docs/verification.md)
 
 ## Your machines and your data
 
@@ -64,15 +64,15 @@ Open **Agent settings → Models by feature** to see what this coordinator can u
 4. Install Luma on another device. On trusted Wi-Fi, open **Accounts → Pair device** on the coordinator, select your account and the reachable address, then choose **Create pairing code**. Scan or paste the one-use invitation in the receiving app within five minutes.
 5. Select your new device under the message box. Send `Note bring the tickets`. With both devices on your account, Luma can save the note immediately. Check the receipt on the sender. On a phone, open the [web workspace](https://luma.kaikoh.io/workspace). The iOS and Android apps are coming soon.
 
-| Platform | v0.6.31 package | First launch |
+| Platform | v0.6.32 package | First launch |
 | --- | --- | --- |
-| Apple silicon Mac | [Mac installer](https://github.com/kaikoh95/luma/releases/download/v0.6.31/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.31/Luma-macOS-arm64.zip) | Open the DMG, drag Luma to Applications, eject the disk and open Luma. The [menu bar](mac/README.md) keeps the coordinator running when you close its window. |
-| Windows x64 | [Windows ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.31/Luma-Windows-x64.zip) | Extract the entire ZIP. Open `Luma.exe` and choose **Start coordinator**. To receive [native Windows actions](windows/README.md), pair the app with the chosen coordinator. |
-| Linux desktop | [x64 archive](https://github.com/kaikoh95/luma/releases/download/v0.6.31/Luma-Linux-x64.tar.gz) · [arm64 archive](https://github.com/kaikoh95/luma/releases/download/v0.6.31/Luma-Linux-arm64.tar.gz) | Extract the archive. In its folder run `./Luma.sh` as your regular user. Keep the terminal open. |
+| Apple silicon Mac | [Mac installer](https://github.com/kaikoh95/luma/releases/download/v0.6.32/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.32/Luma-macOS-arm64.zip) | Open the DMG, drag Luma to Applications, eject the disk and open Luma. The [menu bar](mac/README.md) keeps the coordinator running when you close its window. |
+| Windows x64 | [Windows ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.32/Luma-Windows-x64.zip) | Extract the entire ZIP. Open `Luma.exe` and choose **Start coordinator**. To receive [native Windows actions](windows/README.md), pair the app with the chosen coordinator. |
+| Linux desktop | [x64 archive](https://github.com/kaikoh95/luma/releases/download/v0.6.32/Luma-Linux-x64.tar.gz) · [arm64 archive](https://github.com/kaikoh95/luma/releases/download/v0.6.32/Luma-Linux-arm64.tar.gz) | Extract the archive. In its folder run `./Luma.sh` as your regular user. Keep the terminal open. |
 | iOS and Android | Coming soon | Use the [web workspace](https://luma.kaikoh.io/workspace) in a mobile browser. |
 | Browser | [Encrypted web workspace](https://luma.kaikoh.io/workspace) | Link a pool once. Sign in to the same account in any browser to use your authorized machines and continue recent web chats. |
 
-These are development packages. The Mac app has an ad hoc signature without Apple notarization, and Windows is unsigned. Use [additional checksums](https://github.com/kaikoh95/luma/releases/download/v0.6.31/Luma-Extras-SHA256SUMS) for the Mac disk image and the [icon pack](https://github.com/kaikoh95/luma/releases/download/v0.6.31/Luma-App-Icons.zip). Check the other packages in [SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.31/SHA256SUMS). If the operating system blocks a build, stop and verify it with the publisher.
+These are development packages. The Mac app has an ad hoc signature without Apple notarization, and Windows is unsigned. Use [additional checksums](https://github.com/kaikoh95/luma/releases/download/v0.6.32/Luma-Extras-SHA256SUMS) for the Mac disk image and the [icon pack](https://github.com/kaikoh95/luma/releases/download/v0.6.32/Luma-App-Icons.zip). Check the other packages in [SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.32/SHA256SUMS). If the operating system blocks a build, stop and verify it with the publisher.
 
 On a Mac, enable [launch at login and automatic recovery](docs/mac-login.md) to keep a coordinator available after you log back in. The [portal monitor](docs/portal-monitor.md) runs separately on the portal host.
 

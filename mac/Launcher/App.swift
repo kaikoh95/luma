@@ -324,6 +324,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenPrimary]
         window.center()
         window.setFrameAutosaveName("LumaDashboard")
+        permissions.attach(to: window)
         web = Dashboard.webView(frame: frame, timers: bridge, clipboard: clipboard)
         web.navigationDelegate = self
         web.uiDelegate = self

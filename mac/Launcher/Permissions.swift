@@ -233,7 +233,7 @@ final class PermissionGuideState: ObservableObject {
 }
 
 @MainActor
-final class PermissionGuide {
+final class PermissionGuide: NSObject {
     private let state = PermissionGuideState(access: .system)
     weak var hub: Hub? {
         didSet {
@@ -249,6 +249,35 @@ final class PermissionGuide {
     private var window: NSWindow?
     private var offeredAlerts = false
     private var checkedAtLaunch = false
+
+    func attach(to dashboard: NSWindow) {
+        let center = NotificationCenter.default
+        center.removeObserver(self)
+        self.dashboard = dashboard
+        for name in [NSWindow.didResizeNotification, NSWindow.didChangeScreenNotification] {
+            center.addObserver(self, selector: #selector(dashboardResized(_:)), name: name, object: dashboard)
+        }
+    }
+
+    @objc private func dashboardResized(_ notification: Notification) {
+        guard let window, window.isVisible else { return }
+        fit(window)
+    }
+
+    static func placement(for dashboard: NSRect, visible: NSRect, width: CGFloat) -> NSRect {
+        let width = min(width, visible.width)
+        let height = min(dashboard.height, visible.height)
+        let left = min(max(floor(dashboard.midX - width / 2), visible.minX), visible.maxX - width)
+        let top = min(max(dashboard.maxY, visible.minY + height), visible.maxY)
+        return NSRect(x: left, y: top - height, width: width, height: height)
+    }
+
+    private func fit(_ panel: NSWindow) {
+        guard let dashboard, let screen = dashboard.screen ?? NSScreen.main else { return }
+        let frame = Self.placement(for: dashboard.frame, visible: screen.visibleFrame, width: panel.frame.width)
+        panel.maxSize = NSSize(width: screen.visibleFrame.width, height: frame.height)
+        if panel.frame != frame { panel.setFrame(frame, display: panel.isVisible) }
+    }
 
     var navigate: ((DashboardNavigation.Destination) -> Void)?
     var notificationAccessChanged: (() -> Void)? {
@@ -295,7 +324,6 @@ final class PermissionGuide {
         item.layoutAttribute = .bottom
         item.automaticallyAdjustsSize = false
         item.view = strip
-        self.dashboard = dashboard
         banner = item
         dashboard.addTitlebarAccessoryViewController(item)
     }
@@ -305,7 +333,6 @@ final class PermissionGuide {
             dashboard.removeTitlebarAccessoryViewController(at: index)
         }
         banner = nil
-        dashboard = nil
     }
 
     func refreshIfVisible() {
@@ -319,7 +346,7 @@ final class PermissionGuide {
         state.showTools = false
         dismissBanner()
         if window == nil {
-            let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 606, height: 716),
+            let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 606, height: 600),
                                  styleMask: [.titled, .closable, .miniaturizable, .resizable],
                                  backing: .buffered, defer: false)
             panel.title = "Mac permissions & setup"
@@ -327,17 +354,21 @@ final class PermissionGuide {
             panel.isRestorable = false
             panel.tabbingMode = .disallowed
             panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-            panel.contentMinSize = NSSize(width: 440, height: 370)
-            panel.contentView = NSHostingView(rootView: PermissionPanel(state: state,
+            let content = NSHostingView(rootView: PermissionPanel(state: state,
                 navigate: { [weak self, weak panel] destination in
                     panel?.close()
                     self?.navigate?(destination)
                 }, close: { [weak panel] in panel?.close() }))
-            panel.center()
+            // AppKit owns the frame. SwiftUI must not promote the height of all
+            // permission cards to a window minimum when the probe completes.
+            content.sizingOptions = []
+            panel.contentView = content
+            panel.contentMinSize = NSSize(width: 440, height: 370)
             window = panel
         }
         if NSApp.isHidden { NSApp.unhideWithoutActivation() }
         if window?.isMiniaturized == true { window?.deminiaturize(nil) }
+        if let window { fit(window) }
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate()
         refreshIfVisible()
@@ -395,8 +426,9 @@ private struct PermissionPanel: View {
                     Text("AI & devices").tag(true)
                 }.labelsHidden().pickerStyle(.segmented)
             }
-            .padding(.horizontal, 22).padding(.top, 16).padding(.bottom, 6)
-            ScrollView {
+            .padding(.horizontal, 22).padding(.top, 16).padding(.bottom, 12)
+            Divider()
+            ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 12) {
                     if state.showTools {
                         tools
@@ -408,8 +440,12 @@ private struct PermissionPanel: View {
                         Text(state.settingsHint ?? "If macOS asks you to restart Luma, quit and reopen the app.")
                             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
-                }.padding(.horizontal, 22).padding(.vertical, 10)
-            }.id(state.showTools ? "tools" : state.alertsFirst ? "alerts" : "screen")
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 22).padding(.vertical, 12)
+            }
+            .scrollIndicators(.visible)
+            .frame(minHeight: 0, maxHeight: .infinity)
+            .id(state.showTools ? "tools" : state.alertsFirst ? "alerts" : "screen")
             Divider()
             HStack {
                 if !state.showTools {
