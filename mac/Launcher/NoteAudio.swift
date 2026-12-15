@@ -6,7 +6,7 @@ import WebKit
 /// The isolated script records trusted user actions only. Page scripts can't
 /// arm the check, call a native message handler or pass us any audio bytes.
 @MainActor
-final class NoteAudio: NSObject, WKDownloadDelegate, NSOpenSavePanelDelegate {
+final class NoteAudio: NSObject, WKDownloadDelegate, NSOpenSavePanelDelegate, WKScriptMessageHandler {
     static let page = LocalServer.origin.appendingPathComponent("notes")
     private static let prefix = page.absoluteString + "#note/"
     enum FileKind: String { case transcript, text }
@@ -65,7 +65,11 @@ final class NoteAudio: NSObject, WKDownloadDelegate, NSOpenSavePanelDelegate {
             const current = token => !!token?.node.deref()?.isConnected &&
                 (location.href === token.href || (token.href === prefix + 'new' && editor()))
             const body = 'main[data-page="notes"] .note-page .note-editor .ne-body'
-            const fileOption = '[role="option"][data-command="file"]'
+            const commandOption = '[role="option"]:is([data-command="file"],[data-command="screen"])'
+            const setup = globalThis.webkit?.messageHandlers?.lumaMeetingSetup
+            if (setup) document.addEventListener('DOMContentLoaded', () => {
+                document.documentElement.dataset.lumaMeeting = 'available'
+            }, {once:true})
             const menu = '.ne-commands[role="listbox"]'
             const textPicker = 'input.ne-file[type=file]:enabled'
             const pickerValid = token => {
@@ -85,7 +89,12 @@ final class NoteAudio: NSObject, WKDownloadDelegate, NSOpenSavePanelDelegate {
             }
             function insert(option) {
                 if (!option?.getClientRects().length || option.closest('[hidden],[inert]') ||
-                    !option.matches(body + ' > ' + menu + ' > ' + fileOption)) return
+                    !option.matches(body + ' > ' + menu + ' > ' + commandOption)) return
+                if (option.dataset?.command === 'screen') {
+                    const recorder = option.closest('.ne-body')?.querySelector('.note-recorder')
+                    if (['idle','unavailable'].includes(recorder?.dataset.state)) setup?.postMessage('setup')
+                    return
+                }
                 arm(option.closest('.ne-body')?.querySelector(':scope > ' + textPicker), 'text')
             }
             document.addEventListener('keydown', event => {
@@ -97,7 +106,7 @@ final class NoteAudio: NSObject, WKDownloadDelegate, NSOpenSavePanelDelegate {
                     document.hidden || !document.hasFocus() || !editor() || field !== document.activeElement ||
                     !field.matches?.(body + ' > :is(.ne-rich[contenteditable], textarea.ne-draft:enabled)')) return
                 const list = field.parentElement.querySelector(':scope > ' + menu)
-                const option = list?.querySelector(fileOption + '[aria-selected="true"]')
+                const option = list?.querySelector(commandOption + '[aria-selected="true"]')
                 if (option?.id && list.id && field.getAttribute('aria-controls') === list.id &&
                     field.getAttribute('aria-activedescendant') === option.id) insert(option)
             }, true)
@@ -109,7 +118,7 @@ final class NoteAudio: NSObject, WKDownloadDelegate, NSOpenSavePanelDelegate {
                 }
                 if (!event.isTrusted || document.hidden || (location.href !== base && !editor())) return
                 armed = pick = null
-                const option = event.target.closest?.(fileOption)
+                const option = event.target.closest?.(commandOption)
                 if (option && editor() && event.button === 0 && !event.defaultPrevented && document.hasFocus()) {
                     insert(option)
                     return
@@ -182,12 +191,26 @@ final class NoteAudio: NSObject, WKDownloadDelegate, NSOpenSavePanelDelegate {
     private var suffix: String?
     private var generation = 0
     var onChange: (() -> Void)?
+    var openMeeting: (() -> Void)?
+
+    // Only opens native setup. The source picker, consent and Start
+    // controls stay in the native window and are never exposed to the page.
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "lumaMeetingSetup", message.body as? String == "setup",
+              let view = message.webView, !active, !view.isLoading, Self.isEditor(view.url),
+              accepts(view, message.frameInfo) else { return }
+        openMeeting?()
+    }
+
     private(set) var active = false {
         didSet { if oldValue != active { onChange?() } }
     }
 
     func install(in view: WKWebView, window: NSWindow) {
         web = view
+        if #available(macOS 15, *), openMeeting != nil {
+            view.configuration.userContentController.add(self, contentWorld: world, name: "lumaMeetingSetup")
+        }
         let script = WKUserScript(source: Self.gestures, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world)
         view.configuration.userContentController.addUserScript(script)
         route = view.observe(\.url, options: [.old, .new]) { [weak self] _, change in

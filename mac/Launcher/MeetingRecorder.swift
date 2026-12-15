@@ -273,11 +273,13 @@ final class MeetingRecorder: NSObject, ObservableObject, MeetingControl, NSWindo
 
     func close() { setup?.performClose(nil) }
 
+    var canReview: Bool { saved && options.hasAudio && recordedFile != nil }
+
     func review() {
-        guard foreground, saved, !options.video, let destination else { return }
+        guard foreground, canReview, let destination else { return }
         guard canUse() else { warning = "End screen assistance and Notes recording first."; return }
         guard let recordedFile, (try? LocalRecording(destination)) == recordedFile else {
-            warning = "Choose an unchanged M4A of up to 64 MB from the Luma menu bar icon under Transcribe Recording."
+            warning = "Choose an unchanged recording with audio, up to 64 MB, from Transcribe Recording in the Luma menu."
             return
         }
         close()
@@ -468,10 +470,10 @@ final class MeetingRecorder: NSObject, ObservableObject, MeetingControl, NSWindo
         control?.orderOut(nil)
         control = nil
         resetPicker()
-        saved = success
-        if #available(macOS 26, *), success, audioOnly, let destination {
+        if #available(macOS 26, *), success, options.hasAudio, let destination {
             recordedFile = try? LocalRecording(destination)
         }
+        saved = success
         if !success {
             warning = (audioOnly && issue == .save ? MeetingIssue.audio : issue).rawValue
             destination = nil
@@ -586,8 +588,11 @@ private struct MeetingSetup: View {
             if recorder.saved {
                 Label("Recording saved", systemImage: "checkmark.circle.fill").font(.title2.bold())
                 Text(recorder.destination?.lastPathComponent ?? "Saved on this Mac").lineLimit(2)
-                if #available(macOS 26, *), !recorder.options.video {
-                    Text("Review this audio for on-device transcription. Up to 2 hours and 64 MB. You’ll choose the language and confirm permission first.")
+                if #available(macOS 26, *), recorder.canReview {
+                    Text("Review the audio on this Mac. Choose a language and confirm permission before transcription.")
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                } else if #available(macOS 26, *), recorder.options.hasAudio {
+                    Text("For transcription, choose a local recording up to 64 MB in the Luma menu.")
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             } else { settings }
@@ -599,7 +604,7 @@ private struct MeetingSetup: View {
                 Spacer()
                 Button(recorder.saved ? "Done" : "Cancel") { recorder.close() }.keyboardShortcut(.cancelAction)
                 if recorder.saved {
-                    if #available(macOS 26, *), !recorder.options.video {
+                    if #available(macOS 26, *), recorder.canReview {
                         Button("Review for Transcription…") { recorder.review() }.buttonStyle(.borderedProminent)
                     }
                 } else {

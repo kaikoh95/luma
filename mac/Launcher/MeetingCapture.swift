@@ -7,6 +7,7 @@ struct MeetingOptions: Equatable {
     var system = false
     var microphone = false
     var valid: Bool { video || system }
+    var hasAudio: Bool { system || microphone }
     var suffix: String { video ? "mp4" : "m4a" }
     var summary: String {
         [video ? "Screen" : nil, system ? "System audio" : nil, microphone ? "Mic" : nil]

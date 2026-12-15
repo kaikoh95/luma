@@ -334,6 +334,9 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             injectionTime: .atDocumentStart, forMainFrameOnly: true, in: handoffWorld))
         web.configuration.userContentController.addUserScript(WKUserScript(source: WorkPreviewPicker.gesture,
             injectionTime: .atDocumentStart, forMainFrameOnly: true, in: WorkPreviewPicker.world))
+        #if compiler(>=6.0)
+        audio.openMeeting = { [weak self] in self?.meeting?.openSetup() }
+        #endif
         audio.install(in: web, window: window)
         NotificationCenter.default.addObserver(self, selector: #selector(cancelTranscription(_:)),
             name: NSWindow.willCloseNotification, object: window)

@@ -358,7 +358,9 @@ try{
   assert.deepEqual(await terminalCalls(),expected)
   await page.evaluate(()=>{fixture.rejectTerminal=false;fixture.holdFrame=true})
   await button('Refresh').click()
-  await button('Attach').press('Enter')
+  // A refresh can briefly leave the previous disabled row mounted. Wait
+  // for an actionable button before checking cancellation of a late frame.
+  await button('Attach').click()
   await page.waitForFunction(()=>fixture.pendingFrame)
   await set({disconnect:true})
   await closed()

@@ -72,8 +72,13 @@ try{
   await click('[data-do=edit-note]:visible')
   await drafts.waitFor()
   assert(await drafts.evaluate(e=>document.activeElement===e && e.hasAttribute('data-quiet-focus')))
+  // Moving the caret keeps pointer focus quiet. Tabbing to the next
+  // control and back restores the keyboard focus indicator.
   await drafts.press('ArrowLeft')
-  assert(await drafts.evaluate(e=>!e.hasAttribute('data-quiet-focus')))
+  assert(await drafts.evaluate(e=>e.hasAttribute('data-quiet-focus')))
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Shift+Tab')
+  assert(await drafts.evaluate(e=>document.activeElement===e && !e.hasAttribute('data-quiet-focus')))
   await drafts.fill('Field guide review\nWe agreed to review the draft on Tuesday. Mira will prepare the map.')
   await click('.ne-write summary')
   assert.equal(calls.length,0)

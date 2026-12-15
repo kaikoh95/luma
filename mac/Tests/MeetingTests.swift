@@ -19,7 +19,9 @@ private struct MeetingTests {
 
     static func policy() throws {
         var options = MeetingOptions()
-        precondition(options.video && !options.system && !options.microphone)
+        precondition(options.video && !options.system && !options.microphone && !options.hasAudio)
+        precondition(MeetingOptions(video: true, system: true, microphone: false).hasAudio)
+        precondition(MeetingOptions(video: true, system: false, microphone: true).hasAudio)
         precondition(options.summary == "Screen" && options.suffix == "mp4")
         func ready(_ foreground: Bool = true, _ source: Bool = true, _ consent: Bool = true, _ mic: Bool = false) -> Bool {
             options.canStart(foreground: foreground, selected: source, consent: consent, micAllowed: mic)

@@ -873,6 +873,12 @@ function noteCommands(root,rich,draft,{id,announce,blocked,pause,resume,write}){
   let query,field,frame,selected=0,matches=[],request,choosing=false
   const transcript=root.querySelector('.note-source')
   const record=mode=>{
+    if(mode==='screen' && document.documentElement.dataset.lumaMeeting==='available'){
+      const state=root.querySelector('.note-recorder')?.dataset.state
+      if(!['idle','unavailable'].includes(state)) announce('Finish the current recording first.',true)
+      else announce('Choose a source in Record Meeting or Screen. You can also open it from the Luma menu bar icon.')
+      return
+    }
     const button=root.querySelector('[data-nr="'+mode+'"]')
     if(!button.hidden && !button.disabled && button.getClientRects().length) button.click()
     else announce('Check the recorder below for supported sources or finish the current recording.',true)
@@ -986,6 +992,7 @@ function noteCommands(root,rich,draft,{id,announce,blocked,pause,resume,write}){
       const item=document.createElement('div'),symbol=document.createElement('span')
       item.id=id+'-'+i
       if(title==='Insert text file') item.dataset.command='file'
+      if(title==='Record screen') item.dataset.command='screen'
       item.setAttribute('role','option')
       symbol.setAttribute('aria-hidden','true')
       symbol.textContent=icon

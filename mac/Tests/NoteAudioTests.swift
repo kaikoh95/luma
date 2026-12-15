@@ -56,6 +56,8 @@ struct NoteAudioTests {
         js.evaluateScript("""
             let tick = 0, click, keydown, consent = false, timeout
             const setTimeout = fn => timeout = fn
+            let setups = 0
+            globalThis.webkit = {messageHandlers:{lumaMeetingSetup:{postMessage(s){ if (s === 'setup') setups++ }}}}
             const performance = {now: () => tick}, location = {href: '\(NoteAudio.page.absoluteString)'}
             const document = {hidden: false, hasFocus: () => true, addEventListener: (name, callback) => {
                 if (name === 'click') click = callback
@@ -76,7 +78,7 @@ struct NoteAudioTests {
                 click({isTrusted: trusted, target:{closest: s => s.includes('button.ns-pick') ? button : null}})
                 inputClick(file)
             }
-            const body = {querySelector: s => s.includes('input.ne-file') ? picker : menu}
+            const body = {querySelector: s => s.includes('input.ne-file') ? picker : s === '.note-recorder' ? root : menu}
             const picker = {...file, parentElement:body,
                 matches: s => s === 'input[type=file]' || s.includes('input.ne-file')}
             const item = {id:'choice', shown:true,
@@ -141,6 +143,11 @@ struct NoteAudioTests {
         for change in ["{isTrusted:false}", "{key:'Escape'}", "{ctrlKey:true}", "{isComposing:true}", "{repeat:true}"] {
             expect("enter(\(change)); inputClick(picker); checkNoteAction('pick')", false)
         }
+        expect("item.dataset = {command:'screen'}; root.dataset.state='idle'; command(false); enter({repeat:true}); setups===0", true)
+        expect("enter(); setups===1", true)
+        expect("command(); setups===2", true)
+        expect("root.dataset.state='recording'; command(); setups===2", true)
+        expect("delete item.dataset; root.dataset.state='setup'; setups===2", true)
         expect("menu.selected=false; enter(); inputClick(picker); checkNoteAction('pick')", false)
         expect("menu.selected=true; field.choice='other'; enter(); inputClick(picker); checkNoteAction('pick')", false)
         expect("item.shown=false; command(); inputClick(picker); checkNoteAction('pick')", false)

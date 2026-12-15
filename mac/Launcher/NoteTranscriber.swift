@@ -24,8 +24,8 @@ final class NoteTranscriber {
             let panel = NSOpenPanel()
             panel.title = "Transcribe Recording"
             panel.prompt = "Review"
-            panel.message = "Choose audio stored on this Mac, up to 2 hours and 64 MB. You’ll review the language and permission before transcription."
-            panel.allowedContentTypes = [.audio]
+            panel.message = "Choose local audio or an MP4 with sound, up to 2 hours and 64 MB. You’ll review the language and permission before transcription."
+            panel.allowedContentTypes = [.audio, .mpeg4Movie]
             panel.canChooseDirectories = false
             panel.canChooseFiles = true
             panel.allowsMultipleSelection = false
@@ -81,10 +81,10 @@ final class NoteTranscriber {
 }
 
 enum RecordingIssue: String, Error {
-    case local = "Choose a regular audio file saved locally on this Mac. Move a copy out of cloud storage or shared folders first."
+    case local = "Choose a recording saved locally on this Mac. Move a copy out of cloud storage or shared folders first."
     case changed = "The recording changed. Close this window and choose the file again."
     case length = "Choose a recording up to 2 hours long and 64 MB in size."
-    case format = "This recording couldn’t be read. Try an unprotected mono or stereo M4A, MP3 or WAV file."
+    case format = "This recording couldn’t be read. Choose a recording with mono or stereo audio, such as M4A, MP4, MP3 or WAV."
     case missing = "No installed speech language is available for this recording. Luma only uses installed languages. You can still type or paste a transcript into Notes."
     case empty = "No speech was recognized. Check the recording and try the language spoken in it."
     case textLimit = "This transcript is too large to review here. Try a shorter recording."
@@ -241,7 +241,9 @@ private enum LocalSpeech {
         guard SpeechTranscriber.isAvailable, await SpeechTranscriber.installedLocales.contains(language)
         else { throw RecordingIssue.missing }
         let transcriber = SpeechTranscriber(locale: language, preset: .transcription)
-        guard await AssetInventory.status(forModules: [transcriber]) == .installed else { throw RecordingIssue.missing }
+        // installedLocales is authoritative for this recognizer. On macOS
+        // 26.0 an installed, working locale can still report .supported in
+        // AssetInventory. Never start an asset download from this path.
         try Task.checkCancellation()
         guard try LocalRecording(recording.url) == recording else { throw RecordingIssue.changed }
         let file = try AVAudioFile(forReading: recording.url)
