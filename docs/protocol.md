@@ -223,6 +223,6 @@ On supported hosts, an eligible list entry includes a short-lived opaque `ref`. 
 
 - `terminalAttach` joins one existing session. `terminalDetach` disconnects only Luma’s client.
 - `terminalFrame` returns the active pane’s plain text and cursor, capped at 512 columns, 256 rows and 12 KiB of JSON. A clipped view sets `clipped:true`.
-- `terminalInput` requires `input` with the displayed `pane` and either a supported `key` or one line of printable `text` up to 512 UTF-8 bytes. A pane change or synchronized input blocks typing. Never replay uncertain input. Refresh the view first.
+- `terminalInput` requires `input` with the displayed `pane` and either a supported `key` or a printable `text` fragment up to 512 UTF-8 bytes. Adjacent characters can share a packet. Enter, Return and other named keys are sent separately. The relay and client validate the same key set, including navigation, F1–F12, Backtab, Control and Meta combinations. A pane change or synchronized input blocks typing. Never replay uncertain input. Refresh the view first.
 
 These controls are for a human viewer. They are unavailable to Agent and scheduled tasks. See [access and interaction](install.md#attach-to-an-existing-tmux-session).

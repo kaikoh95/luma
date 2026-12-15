@@ -23,14 +23,26 @@ const stale=()=>failure('This tmux session changed. Refresh the session list.',4
 const changed=()=>failure('The pane changed or input is unavailable. Refresh the terminal before typing.',409)
 const denied=()=>failure('Terminal access ended. Request access again.',403)
 const unavailable=()=>failure('Lost the tmux connection. Check the session before trying again.')
-const invalid=()=>failure('Send one supported key or one line of text up to 512 bytes.',400)
+const invalid=()=>failure('Send one supported key or printable text up to 512 bytes.',400)
 const pid=value=>/^[1-9]\d{0,9}$/.test(value) && +value>1 && +value<=2147483647
 const paneID=/^%(?:0|[1-9]\d{0,9})$/
 const sessionFormat='#{session_id}/#{session_created}/#{pid}/#{version}'
 const ownerFormat='#{pid}/#{client_pid}/#{session_id}/#{session_created}'
 const paneFormat=ownerFormat+'/#{pane_id}/#{pane_width}/#{pane_height}'
 const cursorFormat='#{cursor_x}/#{cursor_y}/#{cursor_flag}'
-const known=new Set(['Enter','Tab','BSpace','Escape','Up','Down','Left','Right','Home','End','Delete','C-c','C-d','C-l'])
+// Share the exact vocabulary with both local and relayed request validation.
+// Never interpolate modifier labels or raw key names supplied by a client.
+const known=new Set(['Enter','Tab','BTab','BSpace','Escape','Home','End','Delete','Insert','PageUp','PageDown'])
+for(const arrow of ['Up','Down','Left','Right']){
+  for(const prefix of ['','C-','M-','S-','C-M-','C-S-','M-S-','C-M-S-']) known.add(prefix+arrow)
+}
+for(const letter of 'abcdefghijklmnopqrstuvwxyz'){
+  for(const prefix of ['C-','M-','C-M-']) known.add(prefix+letter)
+  known.add('M-'+letter.toUpperCase())
+}
+for(const digit of '0123456789') known.add('M-'+digit)
+for(let n=1;n<=12;n++) known.add('F'+n)
+export const terminalKey=name=>known.has(name)
 const nonprinting=/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/u
 
 // The only user-controlled bytes in the protocol are two-digit hex literals
@@ -38,7 +50,7 @@ const nonprinting=/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/u
 function encode(event){
   if(!event || Object.keys(event).length!==2 || !Object.hasOwn(event,'pane') ||
     typeof event.pane!=='string' || !paneID.test(event.pane)) throw invalid()
-  if(Object.hasOwn(event,'key') && known.has(event.key)) return event.key
+  if(Object.hasOwn(event,'key') && terminalKey(event.key)) return event.key
   const text=event.text
   if(!Object.hasOwn(event,'text') || typeof text!=='string' || !text || text.length>512 ||
     Buffer.byteLength(text)>512 || !text.isWellFormed() || nonprinting.test(text)) throw invalid()

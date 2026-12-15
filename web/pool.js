@@ -121,7 +121,7 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
         hint:'Enter runs the current line. Detach leaves the session and other clients running.'
       }:{hint:sessionId?'To attach, ask the owner to allow tmux in a new screen session.':
         state().assistance?.session?'Finish screen sharing before attaching locally.':'Install tmux 3.4 or later to attach inside Luma.'}
-      if(active()) entry.view=sessionView({host,load,active,machine:device(target).name,close,terminal,inline:true})
+      if(active()) entry.view=sessionView({host,load,active,machine:device(target).name,platform:device(target).platform,close,terminal,inline:true})
       else close()
     }catch{
       if(active()) host.textContent='Could not load sessions. Refresh Luma and try again.'

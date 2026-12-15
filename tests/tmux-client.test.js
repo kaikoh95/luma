@@ -162,7 +162,7 @@ test('only one exact framed pane receives a named key or literal printable UTF-8
   await active.frame()
   const n=f.commands.length
   for(const event of [null,{}, {pane}, {pane:7,key:'Tab'},{pane:'%07',key:'Tab'}, {pane,key:'Enter',text:'x'},
-    {pane,key:'F1'},{pane,key:'Enter\n'},{pane,key:'Enter',extra:'x'}, {pane,text:4},
+    {pane,key:'F13'},{pane,key:'M-;'},{pane,key:'C-a Enter'},{pane,key:'C-a\n'},{pane,key:'M-#'},{pane,key:'Enter\n'},{pane,key:'Enter',extra:'x'}, {pane,text:4},
     ...['','\r','\n','\t','\u001b','\u007f','\u0085','\u2028','\u202e','\ud800','界'.repeat(171)].map(text=>({pane,text}))])
     await assert.rejects(active.input(event),{status:400})
   await assert.rejects(active.input({pane:'%8',key:'Tab'}),{status:409})
@@ -172,7 +172,8 @@ test('only one exact framed pane receives a named key or literal printable UTF-8
     const hex=f.commands.at(-1).match(/send-keys -t %7 -H ((?:[\da-f]{2} )+)}/)[1].replaceAll(' ','')
     assert.equal(Buffer.from(hex,'hex').toString(),text)
   }
-  for(const key of ['Enter','Tab','BSpace','Escape','Up','Down','Left','Right','Home','End','Delete','C-c','C-d','C-l']){
+  for(const key of ['Enter','Tab','BSpace','Escape','Up','Down','Left','Right','Home','End','Delete','C-c','C-d','C-l','C-a','C-z','M-f','M-B','M-1','C-M-w',
+    'BTab','C-Left','S-Right','C-M-S-Up','Insert','PageUp','PageDown','F1','F12']){
     await active.input({pane,key})
     const sent=f.commands.at(-1)
     assert.ok(sent.includes('send-keys -t %7 '+key+' }'))

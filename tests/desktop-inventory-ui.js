@@ -336,9 +336,28 @@ try{
     await page.keyboard.press('Control+1')
     assert.equal(new URL(page.url()).pathname,'/advanced')
     await terminal.press('ArrowUp')
-    await inventory.locator('.sv-input').fill('Sample')
-    await button('Send text').click()
-    expected.push(call('terminalInput',{pane:'%7',key:'Up'}),call('terminalInput',{pane:'%7',text:'Sample'}))
+    await terminal.pressSequentially('Sample')
+    const toggle=inventory.locator('.sv-keyboard-toggle'),keyA=inventory.locator('.sv-keyboard [data-char="a"]')
+    assert.equal(await toggle.getAttribute('aria-expanded'),'false')
+    assert(await keyA.isHidden())
+    await button('Show keyboard').press('Enter')
+    assert.equal(await toggle.getAttribute('aria-expanded'),'true')
+    assert.equal(await inventory.locator('.sv-layout option:checked').textContent(),remote?'Linux · Auto':'Mac · Auto')
+    assert.equal(await inventory.locator('[data-key=Enter]').innerText(),remote?'Enter':'Return')
+    assert.equal(await inventory.locator('[data-mod=Alt]').innerText(),remote?'Alt':'Option')
+    await keyA.click()
+    assert(await inventory.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+    await toggle.click()
+    assert(await keyA.isHidden())
+    await terminal.press('ArrowLeft')
+    await page.waitForFunction(()=>fixture.terminals.at(-1)?.data.input?.key==='Left')
+    // The queue may coalesce adjacent printable keys. Verify all packet
+    // destinations and the exact concatenated text between special keys.
+    expected.push(call('terminalInput',{pane:'%7',key:'Up'}))
+    const chunks=(await terminalCalls()).slice(expected.length,-1).map(c=>c.data.input.text)
+    assert.equal(chunks.join(''),'Samplea')
+    for(const text of chunks) expected.push(call('terminalInput',{pane:'%7',text}))
+    expected.push(call('terminalInput',{pane:'%7',key:'Left'}))
     assert.deepEqual(await terminalCalls(),expected)
     await button('Detach').press('Enter')
     await button('Attach').waitFor()
@@ -347,7 +366,7 @@ try{
     assert.equal((await calls()).length,loadCount+2)
     expected.push(call('terminalDetach'))
     assert.deepEqual(await terminalCalls(),expected)
-    assert(!await page.evaluate(value=>[value,'Synthetic output','synthetic-label'].some(s=>
+    assert(!await page.evaluate(value=>[value,'Synthetic output','synthetic-label','Sample'].some(s=>
       JSON.stringify([sessionStorage,localStorage]).includes(s)),ref))
   }
   // A rejected reference must not replay on state updates or fall back to the local endpoint.

@@ -10,9 +10,9 @@ const printable=s=>typeof s==='string' && !/[\p{Cc}\p{Cs}\p{Bidi_Control}\p{Zl}\
 const line=s=>typeof s==='string' && s.length>0 && s.length<=512 && printable(s) && bytes(s)<=512
 const icon=d=>'<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+d+'"/></svg>'
 const special={Enter:'Enter',Tab:'Tab',Backspace:'BSpace',Escape:'Escape',ArrowUp:'Up',ArrowDown:'Down',
-  ArrowLeft:'Left',ArrowRight:'Right',Home:'Home',End:'End',Delete:'Delete','Ctrl C':'C-c','Ctrl D':'C-d','Ctrl L':'C-l'}
+  ArrowLeft:'Left',ArrowRight:'Right',Home:'Home',End:'End',Delete:'Delete',Insert:'Insert',PageUp:'PageUp',PageDown:'PageDown'}
 const glyph={Backspace:'⌫',ArrowUp:'↑',ArrowDown:'↓',ArrowLeft:'←',ArrowRight:'→'}
-const limit='Use one line of plain text, up to 512 UTF-8 bytes.'
+const limit='Paste printable text without line breaks, up to 512 UTF-8 bytes.'
 
 function frameOK(f){
   return typeof f?.pane==='string' && /^%(?:0|[1-9]\d{0,9})$/.test(f.pane) &&
@@ -22,7 +22,7 @@ function frameOK(f){
     f.lines.every(s=>printable(s) && s.length<=2048) && bytes(JSON.stringify(f))<=12288
 }
 
-export function sessionView({host,load,active,machine,close,terminal}){
+export function sessionView({host,load,active,machine,platform,close,terminal}){
   const root=document.createElement('section')
   root.className='session-view'
   root.setAttribute('aria-label','tmux sessions')
@@ -51,20 +51,32 @@ export function sessionView({host,load,active,machine,close,terminal}){
       <div class="sv-terminal" hidden>
         <div class="sv-bar"><bdi></bdi><span class="sv-grid"></span><button type="button" class="sv-detach" hidden>Detach</button></div>
         <pre tabindex="0" role="region" aria-label="Terminal output and keyboard" aria-live="off" dir="ltr"></pre>
-        <div class="sv-keys" role="group" aria-label="Terminal keys"></div>
-        <div class="sv-compose">
-          <input class="sv-input" type="text" placeholder="Type one line…" aria-label="Terminal text"
-            autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send">
-          <button type="button" class="sv-send">Send text</button>
+        <div class="sv-tools">
+          <button type="button" class="sv-keyboard-toggle">${icon('M3 5h18v14H3zM6 9h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M6 12h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M8 15h8')}<span>Keyboard</span></button>
+          <button type="button" class="sv-native" aria-pressed="false">Device keyboard</button>
+          <textarea class="sv-type" aria-label="Type directly in terminal" tabindex="-1" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="enter" rows="1"></textarea>
         </div>
-        <div class="sv-help">Focus the output to type directly. Tab moves focus. In the field, Enter sends the line and presses Enter. Avoid secrets.</div>
+        <fieldset class="sv-controls" aria-label="Terminal controls">
+          <div class="sv-keys" role="group" aria-label="Terminal keys"></div>
+          <div class="sv-keyboard" hidden>
+            <div class="sv-choice">
+              <div class="sv-modes" role="group" aria-label="Key group"></div>
+              <select class="sv-layout" aria-label="Keyboard layout">
+                <option value="">Auto</option><option value="macos">Mac</option><option value="windows">Windows</option><option value="linux">Linux</option>
+              </select>
+            </div>
+            <div class="sv-mods" role="group" aria-label="Modifiers for next key"></div>
+            <div class="sv-letters"></div>
+          </div>
+        </fieldset>
+        <div class="sv-help">Type directly. Enter can run commands. Avoid secrets.</div>
         <div class="sv-feedback" role="status" aria-atomic="true"></div>
       </div>
     </div>`
   const get=q=>root.querySelector(q)
   const total=get('.sv-totals strong'),counts=get('.sv-totals span'),refresh=get('.sv-refresh'),request=get('.sv-request')
-  const search=get('input'),filters=[...root.querySelectorAll('[aria-pressed]')],list=get('ul'),status=get('.sv-bottom span'),time=get('time')
-  const panel=get('.sv-terminal'),output=get('pre'),keys=get('.sv-keys'),field=get('.sv-input'),send=get('.sv-send')
+  const search=get('input'),filters=[...root.querySelectorAll('.sv-find [aria-pressed]')],list=get('ul'),status=get('.sv-bottom span'),time=get('time')
+  const panel=get('.sv-terminal'),output=get('pre')
   const grid=get('.sv-grid'),feedback=get('.sv-feedback'),detach=get('.sv-detach'),label=get('.sv-bar bdi')
   const events=new AbortController(),{signal}=events
   const interactive=['attached','attach','detach','frame','input'].every(k=>typeof terminal?.[k]==='function')
@@ -72,6 +84,7 @@ export function sessionView({host,load,active,machine,close,terminal}){
   let filter=0,rows=[],notice='',loading=true,ref,pane,timer,busy=false,action,blocked=false
   let revision=0,frameDue=false,focusNext,lastFrame,paused=false,listedAt=0,afterRead=''
   const queue=[]
+  const input=keyboard({panel,output,feedback,platform,enqueue,signal})
   const view={dispose:()=>finish(false),sync}
   function finish(notify=true){
     if(signal.aborted) return
@@ -96,7 +109,8 @@ export function sessionView({host,load,active,machine,close,terminal}){
     clearTimeout(timer)
     queue.length=0
     pane=lastFrame=undefined
-    output.textContent=field.value=grid.textContent=feedback.textContent=label.textContent=''
+    input.reset()
+    output.textContent=grid.textContent=feedback.textContent=label.textContent=''
     frameDue=false
     paused=false
   }
@@ -106,9 +120,7 @@ export function sessionView({host,load,active,machine,close,terminal}){
     for(const button of root.querySelectorAll('.sv-attach,.sv-detach'))
       button.setAttribute('aria-disabled',String(loading || !!action || blocked))
     const locked=!pane || !!action || loading || blocked || paused
-    field.disabled=locked
-    send.disabled=locked || !field.value
-    for(const button of keys.children) button.disabled=locked
+    input.lock(locked)
   }
   function display(){
     const query=fold(search.value.trim())
@@ -267,7 +279,7 @@ export function sessionView({host,load,active,machine,close,terminal}){
     const {x,y,lines,cols,rows,pane:next}=frame
     if(pane && pane!==next){
       queue.length=0
-      field.value=''
+      input.reset()
       feedback.textContent='The active pane changed. Check it before typing.'
     }
     pane=next
@@ -338,55 +350,7 @@ export function sessionView({host,load,active,machine,close,terminal}){
     void pump()
     return true
   }
-  function compose(enter){
-    const text=field.value
-    if(text && !line(text)){feedback.textContent=limit;return}
-    if(enqueue(...(text?[{text}]:[]),...(enter?[{key:'Enter'}]:[]))) field.value=''
-    controls()
-  }
-  for(const [name,key] of Object.entries(special)){
-    const button=document.createElement('button')
-    button.type='button'
-    button.textContent=glyph[name]||name
-    button.setAttribute('aria-label',name)
-    button.title=name
-    button.onclick=()=>enqueue({key})
-    keys.append(button)
-  }
   root.onkeydown=e=>e.stopPropagation()
-  panel.onkeydown=e=>{
-    e.stopPropagation()
-    if(e.isComposing || e.keyCode===229) return
-    if(e.target===field){
-      if(e.key==='Enter'){e.preventDefault();if(!e.repeat) compose(true)}
-      return
-    }
-    if(e.target!==output || e.key==='Tab' || e.altKey || e.metaKey) return
-    const ctrl=e.ctrlKey?'Ctrl '+e.key.toUpperCase():null
-    if(ctrl==='Ctrl C' && !window.getSelection().isCollapsed) return
-    const key=Object.hasOwn(special,ctrl||e.key)?special[ctrl||e.key]:null
-    if(!key && (ctrl || [...e.key].length!==1 || !line(e.key))) return
-    e.preventDefault()
-    if(!e.repeat) enqueue(key?{key}:{text:e.key})
-  }
-  output.onpaste=e=>{
-    e.preventDefault()
-    feedback.textContent='Paste one line into the text field first.'
-    field.focus()
-  }
-  field.onpaste=e=>{
-    const text=e.clipboardData?.getData('text/plain')
-    if(!line(text) || !line(field.value.slice(0,field.selectionStart)+text+field.value.slice(field.selectionEnd))){
-      e.preventDefault()
-      feedback.textContent=limit
-    }
-  }
-  field.ondrop=e=>e.preventDefault()
-  field.oninput=()=>{
-    feedback.textContent=field.value && !line(field.value)?limit:''
-    controls()
-  }
-  send.onclick=()=>compose(false)
   detach.onclick=()=>change('detach',ref)
   refresh.onclick=()=>{
     if(!syncRef() || action || loading) return
@@ -420,4 +384,229 @@ export function sessionView({host,load,active,machine,close,terminal}){
   window.addEventListener('offline',()=>finish(),{signal})
   queueMicrotask(sync)
   return view
+}
+
+// A terminal receives characters and terminal keys. macOS Command, Windows
+// and Super belong to the desktop. The viewer OS never selects the layout.
+function keyboard({panel,output,feedback,platform,enqueue,signal}){
+  const get=q=>panel.querySelector(q)
+  const toggle=get('.sv-keyboard-toggle'),deck=get('.sv-keyboard'),strip=get('.sv-keys')
+  const field=get('.sv-type'),native=get('.sv-native'),layout=get('.sv-layout')
+  const mode=get('.sv-modes'),letters=get('.sv-letters'),mods=get('.sv-mods')
+  const names={macos:'Mac',linux:'Linux',windows:'Windows'}
+  const automatic=Object.hasOwn(names,platform)?platform:''
+  layout.options[0].textContent=automatic?names[automatic]+' · Auto':'Auto'
+  const armed=new Set()
+  let page='abc',locked=true,composing=false
+  const mac=()=>(layout.value||automatic)==='macos'
+  const action=(parent,name,handler)=>{
+    const button=document.createElement('button')
+    button.type='button'
+    button.textContent=name
+    button.onclick=()=>{
+      if(locked || signal.aborted || !button.isConnected || button.closest('[hidden]')) return
+      handler()
+    }
+    parent.append(button)
+    return button
+  }
+  const chars=(row,values)=>{
+    for(const value of values){
+      const button=action(row,value,()=>send(value))
+      button.dataset.char=value
+    }
+  }
+  function key(parent,name,label=glyph[name]||name){
+    const button=action(parent,label,()=>send(name))
+    button.setAttribute('aria-label',name)
+    button.title=name
+    if(name==='PageUp' || name==='PageDown'){
+      button.textContent=name==='PageUp'?'PgUp':'PgDn'
+      button.setAttribute('aria-label',button.textContent+(name==='PageUp'?' · Page up':' · Page down'))
+    }
+    button.dataset.key=name
+    return button
+  }
+  function setExpanded(show){
+    toggle.setAttribute('aria-expanded',String(show))
+    toggle.setAttribute('aria-label',show?'Hide keyboard':'Show keyboard')
+    toggle.title=toggle.getAttribute('aria-label')
+    toggle.querySelector('span').textContent=show?'Hide':'Keyboard'
+    deck.hidden=!show
+    armed.clear()
+    if(show && !letters.children.length) draw()
+    else update()
+  }
+  function update(){
+    for(const el of mods.children){
+      el.setAttribute('aria-pressed',String(armed.has(el.dataset.mod)))
+    }
+    const upper=armed.has('Shift')
+    for(const el of letters.querySelectorAll('[data-char]')){
+      const value=upper?el.dataset.char.toUpperCase():el.dataset.char
+      if(el.textContent!==value) el.textContent=value
+    }
+    for(const el of mode.children) el.setAttribute('aria-pressed',String(el.dataset.page===page))
+    const enter=strip.querySelector('[data-key=Enter]')
+    enter.textContent=mac()?'Return':'Enter'
+    enter.setAttribute('aria-label',enter.textContent)
+    const alt=mods.querySelector('[data-mod=Alt]')
+    alt.textContent=mac()?'Option':'Alt'
+    alt.title=mac()?'Option sends terminal Meta':'Alt sends terminal Meta'
+  }
+  function draw(){
+    letters.replaceChildren()
+    const row=()=>{
+      const el=document.createElement('div')
+      letters.append(el)
+      return el
+    }
+    if(page==='abc'){
+      for(const values of ['qwertyuiop','asdfghjkl','zxcvbnm']) chars(row(),values)
+      const bottom=row()
+      chars(bottom,'-/')
+      key(bottom,' ','Space').setAttribute('aria-label','Space')
+      chars(bottom,'.,')
+    }else if(page==='symbols'){
+      for(const values of ['1234567890','!@#$%^&*()','-_+=[]{}<>',"/\\|~\x60:;\"'",'.,?']) chars(row(),values)
+    }else{
+      const travel=row()
+      for(const name of ['Home','End','PageUp','PageDown']) key(travel,name)
+      const edit=row()
+      for(const name of ['Insert','Delete','Shift+Tab']) key(edit,name)
+      for(const offset of [0,6]){
+        const bank=row()
+        for(let n=1;n<=6;n++) key(bank,'F'+(n+offset))
+      }
+    }
+    update()
+  }
+  for(const name of ['Escape','Tab','Backspace','Enter','ArrowLeft','ArrowDown','ArrowUp','ArrowRight'])
+    key(strip,name)
+  for(const name of ['Ctrl','Alt','Shift']){
+    const button=action(mods,name,()=>{
+      if(armed.has(name)) armed.delete(name)
+      else armed.add(name)
+      update()
+    })
+    button.dataset.mod=name
+  }
+  for(const [id,label] of [['abc','ABC'],['symbols','123 / #'],['fn','Fn']]){
+    action(mode,label,()=>{if(page!==id){page=id;draw()}}).dataset.page=id
+  }
+
+  function send(value,event){
+    if(locked || signal.aborted) return
+    const ctrl=armed.has('Ctrl') || event?.ctrlKey,alt=armed.has('Alt') || event?.altKey
+    const shift=armed.has('Shift') || event?.shiftKey
+    const prefix=(ctrl?'C-':'')+(alt?'M-':'')
+    let packet
+    if(/^Arrow(Left|Right|Up|Down)$/.test(value)){
+      packet={key:prefix+(shift?'S-':'')+special[value]}
+    }else if(/^[A-Za-z]$/.test(value) && prefix){
+      packet={key:prefix+(shift && !ctrl?value.toUpperCase():value.toLowerCase())}
+    }else if(/^[0-9]$/.test(value) && prefix==='M-') packet={key:prefix+value}
+    else if(!prefix){
+      if(value==='Shift+Tab' || (value==='Tab' && shift)) packet={key:'BTab'}
+      else if(Object.hasOwn(special,value) && !shift) packet={key:special[value]}
+      else if(/^F([1-9]|1[0-2])$/.test(value) && !shift) packet={key:value}
+      else if([...value].length===1 && line(value))
+        packet={text:armed.has('Shift') && /[a-z]/.test(value)?value.toUpperCase():value}
+    }
+    if(armed.size){armed.clear();update()}
+    if(packet) enqueue(packet)
+    else feedback.textContent='That combination is unavailable in this terminal.'
+  }
+  function literal(text){
+    if(!line(text)){feedback.textContent=limit;return}
+    if(armed.size && [...text].length===1) send(text)
+    else if(armed.size){armed.clear();update();feedback.textContent='Modifiers cleared. Paste again.'}
+    else enqueue({text})
+  }
+  toggle.onclick=()=>{
+    if(locked) return
+    const show=deck.hidden
+    setExpanded(show)
+    if(show) deck.scrollIntoView({block:'nearest'})
+  }
+  layout.onchange=()=>{armed.clear();update()}
+  // Use the user's installed keyboard for IME and dictation. The textarea
+  // never holds a draft. Keep a sentinel so Backspace works on touch devices.
+  const marker='\u200b'
+  function prime(){
+    field.value=marker
+    field.setSelectionRange(1,1)
+  }
+  native.onpointerdown=e=>{if(document.activeElement===field) e.preventDefault()}
+  native.onclick=()=>{
+    if(locked) return
+    if(document.activeElement===field){output.focus();return}
+    setExpanded(false)
+    prime()
+    field.focus({preventScroll:true})
+    output.scrollIntoView({block:'nearest'})
+  }
+  field.onfocus=()=>native.setAttribute('aria-pressed','true')
+  field.onblur=()=>{
+    native.setAttribute('aria-pressed','false')
+    field.value=''
+    composing=false
+  }
+  field.addEventListener('compositionstart',()=>{composing=true},{signal})
+  field.addEventListener('compositionend',e=>{
+    if(!composing) return
+    composing=false
+    if(e.data && document.activeElement===field) literal(e.data)
+    prime()
+  },{signal})
+  field.onbeforeinput=e=>{
+    if(e.isComposing || composing) return
+    const name={deleteContentBackward:'Backspace',deleteContentForward:'Delete',insertLineBreak:'Enter',insertParagraph:'Enter'}[e.inputType]
+    if(name && e.cancelable){e.preventDefault();send(name)}
+  }
+  field.oninput=e=>{
+    if(e.isComposing || composing) return
+    const text=field.value.replace(/^\u200b/,'')
+    prime()
+    if(locked || document.activeElement!==field || e.inputType==='insertCompositionText') return
+    if(e.inputType==='deleteContentBackward') send('Backspace')
+    else if(e.inputType==='insertLineBreak' || e.inputType==='insertParagraph') send('Enter')
+    else if(text) literal(text)
+  }
+  panel.onkeydown=e=>{
+    e.stopPropagation()
+    if(e.isComposing || e.keyCode===229 || composing || e.metaKey || e.getModifierState('AltGraph')) return
+    if(e.target!==output && e.target!==field) return
+    if(e.key==='Tab') return // Keep keyboard navigation possible.
+    if(e.ctrlKey && !e.altKey && (e.key.toLowerCase()==='v' ||
+        e.key.toLowerCase()==='c' && !window.getSelection().isCollapsed)) return
+    const named=Object.hasOwn(special,e.key) || /^F([1-9]|1[0-2])$/.test(e.key)
+    if(!named && ([...e.key].length!==1 || !line(e.key))) return
+    if(!named && e.target===field && !e.altKey && !e.ctrlKey) return
+    e.preventDefault()
+    if(!e.repeat || /^(Arrow|Backspace|Delete)/.test(e.key)) send(e.key,e)
+  }
+  field.onpaste=output.onpaste=e=>{
+    e.preventDefault()
+    if(!locked && !composing) literal(e.clipboardData?.getData('text/plain'))
+  }
+  field.ondrop=output.ondrop=e=>e.preventDefault()
+  setExpanded(false)
+  return {
+    lock(value){
+      if(value===locked && toggle.disabled===value) return
+      locked=value
+      if(value) this.reset()
+      toggle.disabled=field.disabled=native.disabled=get('.sv-controls').disabled=value
+    },
+    reset(){
+      field.blur()
+      field.value=''
+      armed.clear()
+      layout.value=''
+      page='abc'
+      letters.replaceChildren()
+      setExpanded(false)
+    }
+  }
 }

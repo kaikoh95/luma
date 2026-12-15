@@ -838,7 +838,7 @@ async function mountInventory(device,live){
     const terminal=live?{remote:true,attach:ref=>command('terminalAttach',ref),detach:ref=>command('terminalDetach',ref),
       attached:()=>active()?assistance.session.terminalRef:undefined,
       frame:ref=>command('terminalFrame',ref),input:(ref,input)=>command('terminalInput',ref,input)}:undefined
-    const view=sessionView({host,inline:true,active,load,close,machine:device.name,terminal})
+    const view=sessionView({host,inline:true,active,load,close,machine:device.name,platform:device.platform,terminal})
     if(active()) inventory.view=view
     else view.dispose()
   }catch{

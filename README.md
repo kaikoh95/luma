@@ -48,7 +48,7 @@ In either chat mode the owner can type `/tools` to check the coordinator version
 
 [Write notes and record meetings](docs/notes.md) in the local dashboard and your owner workspace. Edit formatted text on a dedicated page, review a speaker-labelled transcript and ask a model about a selection. With permission, save microphone audio, shared sound or screen video locally. Turn a reviewed checklist item into a goal or scheduled Agent task.
 
-In **Advanced**, the pool owner can select a Mac or Linux machine to see its tmux sessions. Choose **Attach** to view and type in the active pane inside Luma. **Detach** leaves the session running. A linked desktop needs an approved screen session to show its list. Remote typing requires [tmux access](docs/install.md#attach-to-an-existing-tmux-session).
+In **Advanced**, the pool owner can select a Mac or Linux machine to see its tmux sessions. Choose **Attach** to view the active pane and type directly. **Keyboard** opens the touch keys in the app or browser. **Detach** leaves the session running. A linked desktop needs an approved screen session to show its list. Remote typing requires [tmux access](docs/install.md#attach-to-an-existing-tmux-session).
 
 [Review verified results](docs/agent.md#check-what-was-delivered) as Agent saves named files, runs calculations or receives machine receipts. Open the file to check the work.
 

@@ -1,17 +1,16 @@
 import {randomBytes} from 'node:crypto'
 import {baseId} from './coordinator.js'
 import {Problem,requireThat} from './core.js'
-import {openTerminal} from './tmux-client.js'
+import {openTerminal,terminalKey} from './tmux-client.js'
 
 export const terminalOp=op=>op==='terminalAttach' || op==='terminalDetach' || op==='terminalFrame' || op==='terminalInput'
 const validPane=value=>typeof value==='string' && /^%(?:0|[1-9]\d{0,9})$/.test(value)
 const printable=value=>typeof value==='string' && value.isWellFormed() && !/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/u.test(value)
-const keys=new Set(['Enter','Tab','BSpace','Escape','Up','Down','Left','Right','Home','End','Delete','C-c','C-d','C-l'])
 // Only one explicit user gesture for the active pane. Never accept tmux syntax,
 // target names, byte sequences, or a batch of commands from the viewer.
 export function terminalInput(input){
   return !!input && validPane(input.pane) && Object.keys(input).length===2 &&
-    (Object.hasOwn(input,'text')?printable(input.text) && input.text.length>0 && Buffer.byteLength(input.text)<=512:keys.has(input.key))
+    (Object.hasOwn(input,'text')?printable(input.text) && input.text.length>0 && Buffer.byteLength(input.text)<=512:terminalKey(input.key))
 }
 // A paired desktop supplies display data only. Never forward arbitrary fields
 // from its response, even when the transport and session are authenticated.

@@ -224,7 +224,7 @@ for(const coordinator of [true,false]) await portalFixture(async({page,hub,cloud
       return {ok:true,frame}
     }
     requests.push(data)
-    if(data.op==='terminalInput' && data.input.key) sent.resolve()
+    if(data.op==='terminalInput' && data.input.key==='Left') sent.resolve()
     if(stale) return {ok:false}
     if(held){held.started.resolve();await held.release.promise}
     if(data.op==='terminalAttach') session={...grant,terminalRef:ref}
@@ -237,7 +237,8 @@ for(const coordinator of [true,false]) await portalFixture(async({page,hub,cloud
   await page.fill('#text','Keep this draft')
   const advanced=page.locator('#rail [data-nav=advanced]'),picker=page.locator('#advanced-machine')
   const list=page.locator('#advanced section.session-view'),button=name=>list.getByRole('button',{name,exact:true})
-  const label=list.getByText('private-only'),output=list.locator('.sv-terminal pre'),input=list.locator('.sv-input')
+  const label=list.getByText('private-only'),output=list.locator('.sv-terminal pre')
+  const toggle=list.locator('.sv-keyboard-toggle'),keyA=list.locator('.sv-keyboard [data-char="a"]')
   const sessions=page.locator('#live-assist [data-do=assist-terminal]'),detach=page.locator('#live-assist [data-do=assist-detach]')
   await advanced.click()
   if(!coordinator) await picker.selectOption(target)
@@ -299,19 +300,31 @@ for(const coordinator of [true,false]) await portalFixture(async({page,hub,cloud
   await refresh()
   assert.equal(reads.length,count+1) // A single list update after attach, none on a normal state refresh.
   assert(frames>=1)
-  await input.fill('sample-input')
-  await button('Send text').click()
-  await page.waitForFunction(()=>!document.querySelector('.sv-input').value)
+  await output.pressSequentially('sample-input')
+  assert.equal(await toggle.getAttribute('aria-expanded'),'false')
+  assert(await keyA.isHidden())
+  const press=button=>coordinator?button.click():button.tap()
+  await press(button('Show keyboard'))
+  assert.equal(await toggle.getAttribute('aria-expanded'),'true')
+  const shift=list.locator('[data-mod=Shift]')
+  await press(shift)
+  assert.equal(await shift.getAttribute('aria-pressed'),'true')
+  await press(keyA)
+  assert.equal(await shift.getAttribute('aria-pressed'),'false')
+  await press(keyA)
+  await checkLayout()
   await output.press('ArrowLeft')
   await Promise.race([sent.promise,new Promise((_,reject)=>setTimeout(()=>reject(Error('Input was not delivered')),3000).unref())])
+  const chunks=requests.slice(1,-1).map(r=>r.input.text)
+  assert.equal(chunks.join(''),'sample-inputAa')
   assert.deepEqual(requests,[{op:'terminalAttach',id,target,ref},
-    {op:'terminalInput',id,target,ref,input:{pane:frame.pane,text:'sample-input'}},
+    ...chunks.map(text=>({op:'terminalInput',id,target,ref,input:{pane:frame.pane,text}})),
     {op:'terminalInput',id,target,ref,input:{pane:frame.pane,key:'Left'}}])
+  const sentCount=requests.length,oldKey=await keyA.elementHandle()
   assert.equal(await page.inputValue('#text'),'Keep this draft')
   assert.equal(history().revision,revision)
   assert(!await page.evaluate(()=>/private-only|private-frame|sample-input/.test(JSON.stringify([localStorage,sessionStorage]))))
   if(coordinator){
-    await input.fill('unsent terminal input')
     await page.evaluate(()=>{
       Object.defineProperty(document,'hidden',{configurable:true,value:true})
       document.dispatchEvent(new Event('visibilitychange'))
@@ -328,13 +341,16 @@ for(const coordinator of [true,false]) await portalFixture(async({page,hub,cloud
     await page.click('#sidebar-close')
   }
   await output.filter({hasText:'private-frame'}).waitFor()
-  assert.equal(await input.inputValue(),'')
-  assert.equal(requests.length,3)
+  assert.equal(await toggle.getAttribute('aria-expanded'),'false')
+  assert(await keyA.isHidden())
+  await oldKey.evaluate(key=>key.click())
+  assert.equal(requests.length,sentCount)
   await page.evaluate(()=>location.hash='chat')
   await list.waitFor({state:'detached'})
   assert(!await page.evaluate(()=>/private-frame|private-only/.test(document.body.textContent)))
   await sessions.press('Enter')
-  await output.waitFor()
+  // The initial panel is visible before the fresh listing unlocks Detach.
+  await output.filter({hasText:'private-frame'}).waitFor()
   assert.equal(new URL(page.url()).hash,'#advanced')
   assert.equal(await picker.inputValue(),target)
   assert.equal(await page.locator('dialog[open]').count(),0)
@@ -347,7 +363,7 @@ for(const coordinator of [true,false]) await portalFixture(async({page,hub,cloud
   }
   await detach.waitFor({state:'detached'})
   assert.deepEqual(requests.at(-1),{op:'terminalDetach',id,target,ref})
-  assert.equal(requests.length,4)
+  assert.equal(requests.length,sentCount+1)
   assert(reads.filter(r=>r.target===target).every(r=>r.countOnly===false && r.sessionId===(coordinator?undefined:id)))
   if(coordinator){
     await sessions.click()
@@ -362,5 +378,5 @@ for(const coordinator of [true,false]) await portalFixture(async({page,hub,cloud
     await refresh()
     assert.equal(await list.count(),0)
   }
-})
+},{hasTouch:!coordinator})
 console.log('Passed inline portal sessions, exact screen access, scoped terminal input and stale-session rejection.')
