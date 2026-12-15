@@ -6,7 +6,7 @@ import {randomBytes,createHash} from 'node:crypto'
 import {existsSync,readFileSync,writeFileSync,mkdirSync,lstatSync,unlinkSync} from 'node:fs'
 import {join} from 'node:path'
 import {pathToFileURL} from 'node:url'
-import {gzipSync,brotliCompressSync} from 'node:zlib'
+import {gzipSync,brotliCompressSync,constants as zlib} from 'node:zlib'
 import {tasks} from './lib/tasks.js'
 import {identity,publicSupabase} from './lib/auth.js'
 
@@ -63,7 +63,9 @@ function assets(supabase){
     const files={identity:bytes}
     if(entry.pdf) files.gzip=gzipSync(bytes,{level:3})
     else if(bytes.length>800 && !['png','webp','woff2','ico'].includes(type)){
-      files.br=brotliCompressSync(bytes)
+      // Compression runs before the portal starts listening. Bound startup
+      // work so a busy host can accept requests within the readiness window.
+      files.br=brotliCompressSync(bytes,{params:{[zlib.BROTLI_PARAM_QUALITY]:4}})
       files.gzip=gzipSync(bytes)
     }
     // Only a request for the exact current public code revision can be
