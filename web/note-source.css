@@ -40,7 +40,7 @@
   padding:11px 13px;scroll-margin-block:15px
 }
 .note-source textarea::placeholder{color:var(--ns-muted);opacity:1}
-.note-source :is(summary,textarea,pre,button,select):focus-visible{
+.note-source :is(textarea,pre,button,select):focus-visible{
   outline:2px solid var(--ns-accent);outline-offset:2px
 }
 .note-source :is(.ns-line,.ns-nav,.ns-actions){display:flex;align-items:center;gap:8px;min-width:0}

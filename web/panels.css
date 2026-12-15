@@ -205,7 +205,7 @@ dialog:has(.schedule-fields){width:min(548px,calc(100vw - 24px));scroll-padding-
 select#target{min-width:0;flex-shrink:1}
 
 #live-assist:empty{display:none}
-#live-assist{margin:0 auto 6px;width:min(100% - 32px,740px);background:var(--surface,#fff);border-radius:18px;overflow:auto;max-height:51dvh;flex:none;box-shadow:0 2px 14px #14362b10;border:1px solid var(--line)}
+#live-assist{margin:0 auto 6px;width:min(100% - 2 * var(--gutter,16px),var(--col,100%));background:var(--surface,#fff);border-radius:18px;overflow:auto;max-height:51dvh;flex:none;box-shadow:0 2px 14px #14362b10;border:1px solid var(--line)}
 #live-assist.expanded{position:absolute;inset:6px;z-index:6;max-height:100%;width:auto;margin:0}
 .live-bar,.live-tools{display:flex;align-items:center;gap:8px;padding:8px 12px;font-size:13px}
 .live-bar{background:var(--mint);color:var(--teal);position:sticky;top:0;z-index:1}

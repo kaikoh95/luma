@@ -39,7 +39,11 @@ dialog:has(.note-editor)>div{padding:22px}
 .note-editor .ne-btn:disabled{opacity:.56;cursor:default}
 .note-editor .ne-btn:hover:enabled{border-color:currentColor}
 .note-editor .ne-primary:hover:enabled{background:#075d51;border-color:transparent}
-.note-editor :is(.ne-btn,summary,.ne-consent input,.ne-choices input):focus-visible{outline:2px solid var(--ne-focus);outline-offset:2px}
+.note-editor :is(.ne-btn,.ne-consent input,.ne-choices input):focus-visible{outline:2px solid var(--ne-focus);outline-offset:2px}
+/* The summary sits inside horizontal padding. Follow the rounded disclosure
+   itself, and leave its controls with their own focus rings once inside. */
+.note-editor details:has(>summary:focus-visible){outline:2px solid var(--ne-focus);outline-offset:2px}
+.note-editor details:has(>summary:focus-visible)>summary{outline:none}
 .note-editor .ne-write{margin-top:10px;padding:0 14px;border:1px solid var(--ne-line);border-radius:16px}
 .note-editor .ne-write summary{
   list-style:none;cursor:pointer;display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;
@@ -181,7 +185,7 @@ dialog:has(.note-editor)>div{padding:22px}
 @media(max-height:540px){.note-editor .ne-rich{min-height:118px}}
 /* The library stays mounted so the query, keyboard focus and page survive. */
 :is(#content,#organizer):has(>.note-page)>:not(.note-page){display:none!important}
-.note-page{margin:0 auto 32px;width:min(100%,780px);min-width:0;animation:ne-enter .22s ease-out}
+.note-page{margin:0 auto 32px;width:100%;min-width:0;animation:ne-enter .22s ease-out}
 .note-page .ne-body{min-width:0}
 .note-page .ne-head{margin-block:4px 22px}
 .note-page .ne-sync{font-size:12px;display:inline-flex;align-items:center;gap:6px;color:var(--ne-copy)}

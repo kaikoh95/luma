@@ -51,6 +51,12 @@ try{
   await page.reload()
   await page.locator('#advanced-machine').waitFor()
   assert.equal(await page.locator('dialog.session-view').count(),0)
+  await page.setViewportSize({width:1494,height:800})
+  const width=async selector=>{
+    const box=await page.locator(selector).boundingBox()
+    assert(box.width>1150 && box.x>235 && box.x<276,JSON.stringify(box))
+  }
+  await width('.session-view')
   await page.evaluate(()=>window.lumaNavigate('accounts'))
   await click('dest-edit')
   await page.selectOption('#dest-action','note')
@@ -58,6 +64,8 @@ try{
   await click('dest-save')
   await page.waitForSelector('dialog',{state:'hidden'})
   await click('new')
+  await width('#composer')
+  await page.setViewportSize({width:1160,height:800})
   const ask=async text=>{
     await page.fill('#input',text)
     await Promise.all([page.waitForResponse(mac+'/v1/ask'),page.click('#send')])

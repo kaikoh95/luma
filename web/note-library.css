@@ -28,7 +28,7 @@
   background:var(--nl-paper);color:var(--nl-dim);box-shadow:0 2px 5px #112d2105
 }
 .note-library .nl-search>svg{width:18px;height:18px}
-.note-library .nl-search:focus-within{outline:2px solid var(--nl-accent);outline-offset:1px}
+.note-library .nl-search:has(>.nl-query:focus-visible){outline:2px solid var(--nl-accent);outline-offset:1px}
 .note-library input.nl-query{
   min-width:0;flex:1;width:100%;padding:6px 2px;border:none;appearance:none;background:transparent;
   font:inherit;font-size:15px;letter-spacing:-.016em;color:var(--nl-ink);caret-color:var(--nl-accent);

@@ -2,7 +2,7 @@
 :root{
   --run-orb:url('/orb.webp');
   --ink:#222724;--dim:#69726c;--copy:#536059;--line:#e4e9e4;--teal:#087e71;--mint:#e9f6f1;
-  --paper:#f7f8f6;--rail:235px;--col:684px;--gap:clamp(16px,3.4vw,42px);
+  --paper:#f7f8f6;--rail:235px;--col:1440px;--gap:clamp(16px,2.25vw,36px);
   font:14px Inter,-apple-system,BlinkMacSystemFont,sans-serif;color:var(--ink);letter-spacing:-.018em;
   -webkit-font-smoothing:antialiased;background:#fff
 }
@@ -212,7 +212,7 @@ label{font-size:13px;font-weight:540}
 #chat-usage svg{width:14px;height:14px}
 #chat:has(#transcript:empty) .chat-foot>:not(#preview-open){display:none}
 
-.page{width:min(760px,100% - 2 * var(--gap));margin:clamp(12px,5vh,56px) auto 56px}
+.page{width:min(var(--col),100% - 2 * var(--gap));margin:clamp(12px,5vh,56px) auto 56px}
 .page-title{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px}
 .page-title span{font-size:13px;color:var(--dim)}
 .page>p{font-size:15px;margin-bottom:24px}

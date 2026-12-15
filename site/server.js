@@ -11,6 +11,12 @@ import {tasks} from './lib/tasks.js'
 import {identity,publicSupabase} from './lib/auth.js'
 
 const origin='https://luma.kaikoh.io'
+// Page links are public navigation only. Drop the path on redirect and
+// never accept forwarded URLs, command names, account IDs or login parameters.
+const screens=new Map(['chat','chats','goals','schedules','workflows','activity','advanced','settings',
+  'usage','machines','organizer','clips'].map(name=>['/workspace/'+name,name]))
+for(const [alias,page] of Object.entries({home:'chat',pool:'machines',clipboard:'clips',notes:'organizer'}))
+  screens.set('/workspace/'+alias,page)
 const mime={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8',txt:'text/plain; charset=utf-8',xml:'application/xml',png:'image/png',webp:'image/webp',ico:'image/x-icon',woff2:'font/woff2',webmanifest:'application/manifest+json'}
 // Discover only the static imports of the workspace at startup. The
 // browser can request them in the same round trip as the entry script.
@@ -121,7 +127,7 @@ export function portal({clientId,secret,dir,keys,trustTunnel=false,supabase:opti
     headers(res,path==='/',supabase,path==='/workspace')
     if(req.headers.host!==new URL(origin).host) return fail(404)
     if(trustTunnel && req.headers['x-forwarded-proto']!=='https'){
-      if(req.headers['x-forwarded-proto']==='http' && req.method==='GET' && pages.has(path)){
+      if(req.headers['x-forwarded-proto']==='http' && req.method==='GET' && (pages.has(path) || path===req.url && screens.has(path))){
         res.setHeader('Location',origin+path)
         return fail(308)
       }
@@ -149,7 +155,13 @@ export function portal({clientId,secret,dir,keys,trustTunnel=false,supabase:opti
         req.clientAddress=ip
         return await (path==='/api/session'?auth:inbox)(req,res)
       }
-      if(!['GET','HEAD'].includes(req.method)||!pages.has(path)) return fail(404)
+      if(!['GET','HEAD'].includes(req.method)) return fail(404)
+      if(path===req.url && screens.has(path)){
+        res.setHeader('Cache-Control','no-store')
+        res.setHeader('Location','/workspace#'+screens.get(path))
+        return fail(302)
+      }
+      if(!pages.has(path)) return fail(404)
       const {type,files,versioned,pdf}=pages.get(path)
       if(pdf) res.setHeader('Content-Security-Policy',"default-src 'none'; frame-ancestors 'none'; base-uri 'none'")
       const accept=String(req.headers['accept-encoding']||'').split(',').map(s=>s.trim())

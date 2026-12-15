@@ -114,6 +114,10 @@ function recommend() {
     byId('build-note').textContent = 'Use Luma in your browser. No installation needed.'
     return
   }
+  if (platform.startsWith('linux-')) {
+    byId('open-app').hidden = true
+    byId('member-home').querySelector('.caption').hidden = true
+  }
   const file = byId(platform)
   link.href = file.href
   link.querySelector('span').textContent = 'Download for ' + file.querySelector('strong').textContent

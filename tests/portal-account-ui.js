@@ -663,7 +663,7 @@ try {
   await page.click('#signout')
   await page.waitForSelector('#signin:visible')
   // Signed-out hash navigation carries only a recognized panel name.
-  for(const section of ['','goals','schedules','clips','organizer','machines','activity','usage','settings'])
+  for(const section of ['','chats','goals','schedules','workflows','clips','organizer','machines','advanced','activity','usage','settings'])
     await signedOut(page,section)
   await page.click('#signin a')
   await page.waitForSelector('#auth-dialog[open]')

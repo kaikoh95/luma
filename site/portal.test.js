@@ -27,6 +27,20 @@ test('portal versions appearance, usage charts and their shared assets together'
     req.on('error',reject)
     req.end()
   })
+  const nav=path=>new Promise((resolve,reject)=>{
+    const req=request({host:'127.0.0.1',port:listener.address().port,path,headers:{Host:new URL(site).host}},res=>{
+      res.resume()
+      resolve([res.statusCode,res.headers.location])
+    })
+    req.on('error',reject)
+    req.end()
+  })
+  const paths={chat:'chat',home:'chat',chats:'chats',goals:'goals',schedules:'schedules',workflows:'workflows',
+    activity:'activity',notes:'organizer',clipboard:'clips',pool:'machines',advanced:'advanced',settings:'settings',usage:'usage'}
+  for(const [path,panel] of Object.entries(paths))
+    assert.deepEqual(await nav('/workspace/'+path),[302,'/workspace#'+panel])
+  for(const path of ['advanced?command=go','run','pair','//example.org','notes/private','%61dvanced'])
+    assert.deepEqual(await nav('/workspace/'+path),[404,undefined])
   const page=await get('/workspace')
   const version=page.match(/src="\/workspace\.js(\?v=[a-f0-9]+)"/)[1]
   for(const markup of [page,await get('/'),await get('/privacy')]){

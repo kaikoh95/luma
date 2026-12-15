@@ -28,7 +28,7 @@ luma-appearance .luma-palette{box-sizing:border-box;background:var(--choice-bg);
     content:attr(data-hotkey);margin-inline-start:auto;font-size:11px;font-weight:520;white-space:nowrap;color:var(--dim,#53635e)
   }
 }
-.chat-library{--cl-ink:var(--ink,#24332e);--cl-dim:var(--dim,#54625e);--cl-line:var(--line,#dce4e0);--cl-bg:var(--surface,#fff);--cl-soft:var(--mint,#dbf4e9);--cl-accent:var(--teal,#08745d);width:100%;min-width:0;color:var(--cl-ink)}
+.chat-library{--cl-ink:var(--ink,#24332e);--cl-dim:var(--dim,#54625e);--cl-line:var(--line,#dce4e0);--cl-bg:var(--surface,#fff);--cl-soft:var(--mint,#dbf4e9);--cl-accent:var(--teal,#08745d);min-width:0;color:var(--cl-ink)}
 .chat-library .cl-top,.chat-library .cl-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:16px}
 .chat-library .cl-top h2{font-size:26px;letter-spacing:-.8px;font-weight:620;margin:0}
 .chat-library button.cl-new{display:inline-flex;align-items:center;gap:6px;background:#126654;color:white;border:none;border-radius:12px;font-size:14px;min-height:40px;padding:8px 14px}
@@ -51,3 +51,18 @@ luma-appearance .luma-palette{box-sizing:border-box;background:var(--choice-bg);
 .chat-library [data-state=busy] .cl-state{padding:5px 9px;background:var(--cl-soft);color:var(--cl-ink)}
 .chat-library [data-state=attention] .cl-state{padding:5px 9px;background:#fff1d7;color:#794c0c}
 .chat-library .cl-empty{padding:24px 0;font-size:14px;color:var(--cl-dim)}
+
+/* Keep a single focus indicator on the visible boundary of a disclosure.
+   A focused control inside an open panel still owns its own ring. */
+:is(#app,.workspace,#agent-config,dialog) details:not([open]):has(>summary:focus-visible){
+  outline:2px solid var(--teal,#087e71);outline-offset:2px
+}
+:is(#app,.workspace,#agent-config,dialog) details:not([open]):has(>summary:focus-visible)>summary{
+  outline:none
+}
+:is(#app,.workspace,dialog) details[open]>summary:focus-visible{
+  outline-offset:-2px
+}
+@media(forced-colors:active){
+  :is(#app,.workspace,#agent-config,dialog) details:has(>summary:focus-visible){outline-color:Highlight}
+}

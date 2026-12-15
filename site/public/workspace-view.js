@@ -79,6 +79,20 @@ function el(tag,content,cls){
 }
 
 const pages={chat:'Companion',chats:'Chats',goals:'Goals',schedules:'Schedules',workflows:'Workflows',clips:'Clipboard',organizer:'Notes & timers',machines:'Machine pool',activity:'Activity',usage:'Usage',advanced:'Advanced',settings:'Settings'}
+// Hand off just the named screen. Each app opens its own account and
+// pairing. Never pass the workspace URL, a chat, note, or pairing data.
+const nativePages={chat:'home',chats:'chats',goals:'goals',schedules:'schedules',workflows:'workflows',activity:'activity',
+  clips:'clipboard',organizer:'notes',machines:'pool',advanced:'advanced',usage:'usage',settings:'settings'}
+const nativeLink=$('open-desktop')
+const windows=/Windows NT/i.test(navigator.userAgent)
+const mac=/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints<2
+function appLink(page){
+  const supported=(mac || windows && !['advanced','workflows','activity'].includes(page)) &&
+    !navigator.userAgentData?.mobile && !/\bMobile\b/i.test(navigator.userAgent)
+  nativeLink.hidden=!supported
+  if(supported) nativeLink.href='luma://open/'+nativePages[page]
+  else nativeLink.removeAttribute('href')
+}
 const panels=[...root.querySelectorAll('[data-page]')]
 let active='chat',selectedChat,usageKey='',deviceKey='',chatKey='',recentKey=''
 let library,libraryRows=[],openThread
@@ -165,6 +179,7 @@ function go(page,update=true){
   if(update && !$('desk').hidden && route()!==page)
     history.pushState(null,'',location.pathname+location.search+(page==='chat'?'':'#'+page))
   active=page
+  appLink(page)
   if(page==='chats') displayLibrary()
   else if(library){$('chat-library').replaceChildren();library=null}
   $('page').textContent=pages[page]
@@ -197,7 +212,7 @@ $('account-button').addEventListener('keydown',event=>{
   if(event.key!=='ArrowDown') return
   event.preventDefault()
   account(true)
-  $('account-panel').querySelector($('desk').hidden || !$('connect').hidden?'a':'button').focus()
+  $('account-panel').querySelector($('desk').hidden || !$('connect').hidden?'a:not(.linked)':'button').focus()
 })
 $('account').addEventListener('focusout',event=>{
   if(event.relatedTarget && !$('account').contains(event.relatedTarget)) account(false)

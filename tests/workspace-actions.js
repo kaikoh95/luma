@@ -10,10 +10,35 @@ await portalFixture(async({page,cloud,settled})=>{
     if(['catalog','ask','approve','resolve'].includes(request.op)) unexpected.push(request.op)
     return handle(self,request,signal)
   }
+  await page.addInitScript(()=>{
+    Object.defineProperty(navigator,'userAgent',{value:'Mozilla/5.0 (Macintosh) Desktop'})
+    Object.defineProperty(navigator,'maxTouchPoints',{value:1})
+  })
   await page.goto(site+'/workspace')
   await settled()
   const input=page.locator('#text'),usage=page.locator('#rail [data-nav=usage]')
   const account=page.locator('#account-button'),menu=page.locator('#account-panel')
+  const native=page.locator('#open-desktop')
+  await page.setViewportSize({width:1494,height:800})
+  const wide=async selector=>{
+    const el=page.locator(selector)
+    await el.waitFor()
+    const box=await el.boundingBox()
+    assert(box.width>1150 && box.x>235 && box.x<276,selector+' '+JSON.stringify(box))
+  }
+  await wide('#ask')
+  for(const [pageName,screen] of Object.entries({advanced:'advanced',workflows:'workflows',organizer:'notes',clips:'clipboard',
+      machines:'pool',goals:'goals',schedules:'schedules',activity:'activity',usage:'usage',settings:'settings',chats:'chats',chat:'home'})){
+    await page.click('#rail [data-nav='+pageName+']')
+    const section=page.locator('[data-page='+pageName+']')
+    await section.waitFor()
+    if(pageName!=='chat') await wide('[data-page='+pageName+']')
+    await account.click()
+    assert(await native.isVisible())
+    assert.equal(await native.getAttribute('href'),'luma://open/'+screen)
+    await page.keyboard.press('Escape')
+    await settled()
+  }
   await input.fill('An unsent draft')
   await input.evaluate(input=>input.setSelectionRange(3,9,'backward'))
   const selection=()=>input.evaluate(el=>[el.value,el.selectionStart,el.selectionEnd,el.selectionDirection])

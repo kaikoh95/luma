@@ -111,6 +111,25 @@ async function exercise(portal){
   }
   await rich.evaluate(el=>el.closest('.note-editor').parentElement.classList.remove('note-page'))
   await page.setViewportSize(portal?{width:320,height:660}:{width:1000,height:820})
+  for(const selector of ['.note-source','.ne-write']){
+    const card=dialog.locator(selector),summary=card.locator('summary')
+    const ring=()=>summary.evaluate(el=>{
+      const outer=getComputedStyle(el.parentElement)
+      return [outer.outlineStyle,getComputedStyle(el).outlineStyle,parseFloat(outer.borderRadius)>0]
+    })
+    await summary.focus()
+    await page.keyboard.press('Shift+Tab')
+    await page.keyboard.press('Tab')
+    assert.deepEqual(await ring(),['solid','none',true],selector+' focus follows the closed card')
+    await page.keyboard.press('Enter')
+    assert(await card.evaluate(el=>el.open))
+    assert.deepEqual(await ring(),['solid','none',true],selector+' has only one ring when open')
+    await page.keyboard.press('Tab')
+    assert(await card.evaluate(el=>el.contains(document.activeElement) && getComputedStyle(el).outlineStyle==='none' &&
+      getComputedStyle(document.activeElement).outlineStyle!=='none'))
+    await summary.click()
+    assert.deepEqual(await ring(),['none','none',true],selector+' pointer activation leaves no outline')
+  }
   await richMount(originalRich)
   assert(await rich.evaluate(el=>document.activeElement===el))
   assert.equal(await rich.locator('strong').textContent(),'agenda')
