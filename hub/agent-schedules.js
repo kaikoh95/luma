@@ -2,6 +2,7 @@
 // The fixed owner, destination and reviewed provider follow the schedule.
 // The coordinator creates the chat and turn IDs, never the browser.
 import {randomUUID} from 'node:crypto'
+import {isDeepStrictEqual} from 'node:util'
 import {requireThat} from './core.js'
 import {deviceSequence} from './agent-actions.js'
 import {routeCommand} from './planner.js'
@@ -11,12 +12,14 @@ const targetChanged='Select an installed machine on your own account.'
 const destination='Use only the selected machine in this task.'
 const receipt={queued:'Queued',running:'Running',failed:'Needs attention',complete:'Complete',stopped:'Stopped'}
 
+export function pauseForReview(schedule){
+  if(schedule.status==='active') schedule.status='paused'
+  delete schedule.waitingForChat
+  schedule.needsConsent=true
+}
+
 export function invalidateSchedules(hub){
-  for(const s of hub.data.schedules) if(s.template?.mode==='agent'){
-    if(s.status==='active') s.status='paused'
-    delete s.waitingForChat
-    s.needsConsent=true
-  }
+  for(const s of hub.data.schedules) if(s.template?.mode==='agent') pauseForReview(s)
 }
 
 function configuration(hub,owner){
@@ -24,8 +27,34 @@ function configuration(hub,owner){
   requireThat(current?.canSchedule && current.canConfigure && hub.sessions && !hub.sessions.closed,
     403,'Only the owner can schedule Agent tasks from this coordinator or a linked workspace.')
   requireThat(current.enabled,409,'Enable Agent in settings first.')
-  const {name,external,autoSteps,maxSteps,tools}=current
-  return {revision:current.revision,agent:{name,external,autoSteps,maxSteps,tools:[...tools]}}
+  const {name,external,autoSteps,modelLed,tools}=current
+  requireThat(autoSteps===true && modelLed===true && Array.isArray(tools) && tools.length && tools.every(id=>typeof id==='string' && id) &&
+    new Set(tools).size===tools.length,409,review)
+  return {revision:current.revision,agent:{name,external,autoSteps,modelLed,tools:[...tools]}}
+}
+
+// Automatic grants never used the old slider value. Compare the exact set
+// of tools, including connector IDs, without changing the reviewed snapshot.
+// A manual limit or a different tool set always needs a fresh decision.
+function sameGrant(saved,current){
+  if(saved?.autoSteps!==true || !Array.isArray(saved.tools)) return false
+  const normalize=({maxSteps,modelLed=true,tools,...grant})=>({...grant,modelLed,tools:[...tools].sort()})
+  return isDeepStrictEqual(normalize(saved),normalize(current))
+}
+
+// Surface incompatible grants before their next due time. A migration
+// never rewrites the reviewed permissions, shifts an occurrence or runs it.
+export function reconcileAgentSchedules(hub){
+  let changed=false
+  for(const s of hub.data.schedules){
+    if(s.template?.mode!=='agent' || s.needsConsent && s.status!=='active') continue
+    try{
+      if(!s.needsConsent && !s.autoRun && sameGrant(s.template.agent,configuration(hub,s.owner).agent)) continue
+    }catch{ /* This owner or model is no longer available. */ }
+    pauseForReview(s)
+    changed=true
+  }
+  if(changed) hub.save()
 }
 
 function checkDestination(hub,owner,template){
@@ -55,7 +84,7 @@ export function agentTemplate(hub,owner,input,existing){
 export function checkAgentSchedule(hub,schedule){
   const {owner,template,needsConsent}=schedule
   const {agent}=configuration(hub,owner)
-  requireThat(!needsConsent && !schedule.autoRun && JSON.stringify(template.agent)===JSON.stringify(agent),409,review)
+  requireThat(!needsConsent && !schedule.autoRun && sameGrant(template.agent,agent),409,review)
   return checkDestination(hub,owner,template)
 }
 

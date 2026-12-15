@@ -9,6 +9,8 @@ import {start} from '../hub/server.js'
 const dir=mkdtempSync(join(tmpdir(),'luma-ui-'))
 const app=await start({dir,catalog,port:0,lanPort:0,hosts:()=>[{host:'127.0.0.1',name:'Test'}],
   execute:async()=>({ok:true,result:'App opened.'}),think:async(payload,args)=>args[0]==='--check'?{available:true}:args[0]==='--outline'?{commands:['Note Hello','Set a 25 minute timer']}:{reply:'A local answer.'}})
+// Exercise regular Chat and its local review flow with the owner's explicit opt-out.
+app.hub.data.agentSettings={...app.hub.agent.settings(),startInAgent:false}
 app.hub.data.profile.name='Alex'
 app.hub.manage({op:'rename',accountId:'owner',name:'Alex'})
 const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})

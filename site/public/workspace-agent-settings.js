@@ -2,8 +2,8 @@
 // management stays on the computer that stores the credentials.
 const $=id=>document.getElementById(id)
 const count=(n,label)=>n+' '+label+(n===1?'':'s')
-export const stepLabel=a=>a.autoSteps?'Auto steps':'Up to '+count(a.maxSteps||8,'step')
-const validLimit=n=>Number.isInteger(n) && n>=2 && n<=20
+const connector=t=>t.id.startsWith('mcp.')
+const reason=p=>p.detail||p.reason||(p.available?'':'Check setup on the coordinator and scan again.')
 const permission={
   'files.list':'See filenames, sizes and checksums in this chat.',
   'files.write':'Create or replace text, Markdown, CSV and JSON files up to 64 KiB each.',
@@ -13,7 +13,7 @@ const permission={
   'files.verify':'Compare a chat file with its recorded checksum.',
   'math.calculate':'Calculate with decimals, parentheses, powers and remainders.',
   'data.query':'Filter, sort and summarize CSV or JSON. Save results as a new table.',
-  'machines.act':'Request a supported machine action. Review new proposals before they run.'
+  'machines.act':'Request an action on an authorized device and check the receipt.'
 }
 function node(tag,text){
   const el=document.createElement(tag)
@@ -44,7 +44,7 @@ function checkMetrics({elapsedMs,usage:u}){
 
 export function agentSettings({task,session,run,status,saved}){
   const dialog=$('agent-config'),form=$('agent-form'),options=$('agent-options')
-  const enabled=$('agent-enabled'),picker=$('agent-provider'),limit=$('agent-limit'),auto=$('agent-auto')
+  const enabled=$('agent-enabled'),picker=$('agent-provider')
   const start=$('agent-start')
   const check=$('agent-check'),connection=$('agent-connection'),output=$('agent-check-result')
   const save=$('agent-save'),reload=$('agent-reload'),scan=$('agent-scan'),feedback=$('agent-feedback')
@@ -120,7 +120,7 @@ export function agentSettings({task,session,run,status,saved}){
   }
   function render(state){
     const a=state.agent
-    if(state.account?.id!=='owner' || !state.self || a?.canConfigure!==true){
+    if(state.account?.id!=='owner' || state.account.role!=='owner' || !state.self || a?.canConfigure!==true){
       if(owner) reset()
       return
     }
@@ -131,43 +131,38 @@ export function agentSettings({task,session,run,status,saved}){
     const host=state.devices.find(d=>d.id===coordinator?.id)
     const hostLabel=host?'Coordinator · '+host.name:'Owner account'
     if($('agent-coordinator').textContent!==hostLabel) $('agent-coordinator').textContent=hostLabel
-    const summary=a.enabled?[a.name,a.external?'External':'',count(a.tools?.length||0,'tool'),stepLabel(a),
-      a.startInAgent?'Agent for new chats':''].filter(Boolean).join(' · '):
-      'Agent is off. Choose a model and the tools it can use for the owner account.'
+    const summary=a.enabled?[a.name,a.external?'External':'','Automatic progress',
+      a.startInAgent!==false?'Agent for new chats':''].filter(Boolean).join(' · '):
+      'Agent is off. Choose a provider and review built-in tools for the owner account.'
     if($('agent-summary').textContent!==summary) $('agent-summary').textContent=summary
     if(dialog.open && (!busy || checking) && !stale && descriptor && a.revision!=null && a.revision!==descriptor.revision) changed()
   }
   function values(){
-    return {enabled:enabled.checked,provider:picker.value,autoSteps:auto.checked,maxSteps:limit.valueAsNumber,
-      ...(typeof descriptor?.startInAgent==='boolean' && enabled.checked?{startInAgent:start.checked}:{}),
-      tools:fields('input:checked:not(:disabled)').map(el=>el.value)}
+    const extras=new Set(fields('input:checked').map(el=>el.value))
+    const tools=descriptor.catalog.filter(t=>t.available && (!connector(t)||extras.has(t.id))).map(t=>t.id)
+    return {enabled:enabled.checked,provider:picker.value,autoSteps:true,
+      ...(descriptor.modelLed===true?{}:{maxSteps:8}),
+      ...(enabled.checked?{startInAgent:start.checked}:{}),tools}
   }
   function counts(){
-    $('agent-count').textContent=values().tools.length+' selected'
-    for(const part of fields('details')){
-      const all=part.querySelectorAll('input'),checked=part.querySelectorAll('input:checked:not(:disabled)')
-      part.querySelector('summary small').textContent=checked.length+' / '+all.length
-    }
+    const extras=catalog.querySelector('.agent-extras summary small')
+    if(extras) extras.textContent=fields('input:checked').length+' selected'
   }
   function explain(){
     const p=provider(),worker=p?.kind==='worker'
     explainCheck(p)
-    $('agent-start-option').hidden=!enabled.checked || typeof descriptor.startInAgent!=='boolean'
+    $('agent-start-option').hidden=!enabled.checked
     $('agent-start-info').textContent='Existing chats and drafts keep their mode. You can switch to Chat before sending.'+
       (start.checked && p?.external?' New Agent messages go to '+p.name+'. Provider charges may apply.':'')
     const info=$('agent-provider-info')
     info.classList.toggle('problem',!p?.available)
-    info.textContent=p?[p.available?'Available':'Unavailable',p.detail].filter(Boolean).join(' · '):
+    info.textContent=p?[p.available?'Available':'Unavailable',reason(p)].filter(Boolean).join(' · '):
       'Choose a provider. If one is missing, start it on the coordinator and scan again.'
     for(const button of $('agent-found').querySelectorAll('button')){
       button.disabled=button.value===picker.value
       button.textContent=button.disabled?'Selected':'Choose'
       button.setAttribute('aria-label',button.textContent+' '+descriptor.providers.find(p=>p.id===button.value).name)
     }
-    limit.hidden=limit.disabled=auto.checked
-    $('agent-step-info').textContent=auto.checked?
-      'Auto keeps working while it makes progress, with no fixed time limit. Provider charges can continue while chat is closed. You can pause or stop the task.':
-      'Choose a limit from 2 to 20 steps per task. Agent can finish sooner.'
     $('agent-worker').hidden=!worker
     $('agent-worker-label').textContent=worker?'I allow '+p.name+' to use its native tools in the dedicated workspace.':''
     $('agent-consent-label').textContent='I allow '+(p?.name||'this provider')+' to receive my request, recent messages and tool results. Provider charges may apply.'
@@ -178,35 +173,60 @@ export function agentSettings({task,session,run,status,saved}){
     counts()
   }
   function tools(selected,expanded){
-    const groups=new Map()
-    for(const tool of descriptor.catalog){
-      const label=tool.group||'Other'
+    const groups=new Map(),extras=descriptor.catalog.filter(connector)
+    const builtins=descriptor.catalog.filter(t=>!connector(t))
+    $('agent-count').textContent=builtins.filter(t=>t.available).length+' available'
+    catalog.replaceChildren()
+    for(const tool of builtins){
+      const label=tool.available?(tool.group||'Other'):'Unavailable here'
       if(!groups.has(label)) groups.set(label,[])
       groups.get(label).push(tool)
     }
-    catalog.replaceChildren()
-    for(const [label,items] of groups){
-      const group=node('details'),summary=node('summary',label)
+    function section(label,optional=false){
+      const group=node('details'),summary=node('summary')
       group.dataset.group=label
-      group.open=expanded?expanded.has(label):!catalog.childElementCount
-      summary.append(node('small'))
+      group.open=expanded?expanded.has(label):optional
+      summary.append(node('span',label),node('small'))
       group.append(summary)
+      catalog.append(group)
+      return group
+    }
+    function info(tool){
+      const name=node('span',tool.name)
+      const detail=description(tool)
+      if(detail) name.append(node('small',detail))
+      if(tool.detail || !tool.available) name.append(node('small',reason(tool)))
+      return name
+    }
+    if(!builtins.length) catalog.append(node('p','No built-in tools found. Scan the coordinator to check again.'))
+    for(const [label,items] of groups){
+      const group=section(label),list=node('ul')
+      const preview=node('small',items.map(t=>t.name).join(', '))
+      group.querySelector('summary>small').textContent=count(items.length,'tool')
+      group.querySelector('summary>span').append(preview)
+      if(!items[0].available) group.className='agent-unavailable'
       for(const tool of items){
-        const field=node('input'),name=node('span',tool.name)
+        const row=node('li')
+        row.append(info(tool))
+        list.append(row)
+      }
+      group.append(list)
+    }
+    if(extras.length){
+      const group=section('Optional MCP connectors',true)
+      group.className='agent-extras'
+      group.append(node('p','Choose the read-only connector tools Agent may use. Their results may go to your provider.'))
+      for(const tool of extras){
+        const field=node('input'),row=node('label')
         field.type='checkbox'
         field.value=tool.id
         field.disabled=!tool.available
         field.checked=tool.available && selected.includes(tool.id)
-        name.append(node('small',description(tool)))
-        if(tool.detail || !tool.available) name.append(node('small',tool.detail||'Unavailable'))
-        const row=node('label')
         row.className='agent-check'
-        row.append(field,name)
+        row.append(field,info(tool))
         group.append(row)
       }
-      catalog.append(group)
     }
-    if(!groups.size) catalog.append(node('p','No tools are available. Scan the coordinator to check again.'))
   }
   function discovery(data){
     const found=$('agent-found'),{apps=[],servers=[],scannedAt}=data.discovery||{}
@@ -219,7 +239,7 @@ export function agentSettings({task,session,run,status,saved}){
       for(const entry of items){
         const row=node('li'),title=node('div',entry.name)
         const state=selectable?entry.available?'Available':entry.detected?'Detected only':'Unavailable':entry.detected?'Detected':'Not detected'
-        title.append(node('small',[state,entry.detail].filter(Boolean).join(' · ')))
+        title.append(node('small',[state,selectable?reason(entry):entry.detail].filter(Boolean).join(' · ')))
         row.append(title)
         if(selectable && entry.available){
           const choose=node('button','Choose')
@@ -237,7 +257,8 @@ export function agentSettings({task,session,run,status,saved}){
       }
       found.append(node('h3',label),list)
     }
-    for(const [kind,name] of [['model','Local models'],['worker','Native agents · External'],['cli','Command-line tools']])
+    for(const [kind,name] of [['current','Current model'],['saved','Saved providers'],['model','Local models'],
+      ['worker','Native agents · External'],['cli','Command-line tools']])
       group(name,data.providers.filter(p=>p.kind===kind),true)
     group('Desktop apps',apps.filter(app=>app.detected))
     group('Model servers',servers)
@@ -251,7 +272,7 @@ export function agentSettings({task,session,run,status,saved}){
     checkStatus()
     const initial=draft||data
     enabled.checked=initial.enabled
-    start.checked=initial.startInAgent===true
+    start.checked=initial.startInAgent!==false
     picker.replaceChildren(new Option('Choose a provider',''))
     for(const p of data.providers){
       const option=new Option(optionLabel(p),p.id)
@@ -261,8 +282,6 @@ export function agentSettings({task,session,run,status,saved}){
     const selected=data.providers.find(p=>p.id===initial.provider)
     // Discovery must never silently select a newly installed worker.
     picker.value=selected && (draft || initial.enabled || selected.kind!=='worker')?selected.id:''
-    auto.checked=initial.autoSteps===true
-    limit.value=validLimit(initial.maxSteps)?initial.maxSteps:8
     discovery(data)
     tools(initial.tools,expanded)
     clearConsent()
@@ -281,7 +300,7 @@ export function agentSettings({task,session,run,status,saved}){
     const live=()=>version===generation && !!owner && dialog.open
     const scanning=data.op==='scan',saving=data.op==='set',testing=data.op==='check'
     if(testing && !canCheck()) return
-    const draft=scanning?values():null
+    const draft=scanning?{...values(),startInAgent:start.checked}:null
     const expanded=scanning?new Set(fields('details[open]').map(el=>el.dataset.group)):null
     busy=true
     if(testing){
@@ -336,7 +355,7 @@ export function agentSettings({task,session,run,status,saved}){
       if(saving){
         saved(result)
         close()
-        status(!result.enabled?'Agent disabled.':result.startInAgent?'New chats will start in Agent mode.':
+        status(!result.enabled?'Agent disabled.':result.startInAgent!==false?'New chats will start in Agent mode.':
           'Agent settings saved. Choose Agent in a chat to use it.')
         return
       }
@@ -371,12 +390,9 @@ export function agentSettings({task,session,run,status,saved}){
     const data=values(),p=provider()
     if(data.enabled){
       if(!p?.available) return issue('Choose an available model or assistant.',picker)
-      if(!data.autoSteps && !validLimit(data.maxSteps)) return issue('Enter a whole number from 2 to 20.',limit)
-      if(!data.tools.length || data.tools.length>32) return issue('Choose 1 to 32 available tools.',catalog.querySelector('summary')||scan)
       if(p.kind==='worker' && !workerConsent.checked) return issue('Confirm native tool access for this agent.',workerConsent)
       if(!consent.checked) return issue('Confirm provider access and possible charges.',consent)
     }
-    if(!validLimit(data.maxSteps)) data.maxSteps=8
     void request({op:'set',revision:descriptor.revision,...data,consent:data.enabled,
       ...(data.enabled && p.kind==='worker'?{workerConsent:true}:{})})
   }

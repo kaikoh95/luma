@@ -1,7 +1,8 @@
 // This module is loaded only by the local coordinator dashboard. Discovery,
 // connector registration and every file read require a separate user action.
 import {fileList,previewTable,verifyFile,validFile,prepareImport,importRequest,verifyImport,agentChecks} from './agent-files.js'
-const groups={Workspace:'File',Analysis:'LineChart',Machines:'Laptop',Connectors:'Link2'}
+const groups={Workspace:'File',Analysis:'LineChart',Machines:'Laptop',Coordinator:'Layers3'}
+const connector=tool=>tool.id.startsWith('mcp.')
 const welcomeKey='luma.agent.intro.v1'
 const count=(n,label)=>n+' '+label+(n===1?'':'s')
 const numeric=n=>Number.isSafeInteger(n) && n>=0?n:0
@@ -14,12 +15,8 @@ function modelTime(ms){
   if(ms>=3600000) return Math.floor(ms/3600000)+' hr '+Math.floor(ms%3600000/60000)+' min'
   return Math.floor(ms/60000)+' min '+Math.floor(ms%60000/1000)+' s'
 }
-const validLimit=n=>Number.isInteger(n) && n>=2 && n<=20
-const limit=n=>validLimit(n)?n:8
-// A saved numeric limit from an older coordinator stays manual.
-const automatic=a=>a.autoSteps===true || (a.autoSteps==null && !validLimit(a.maxSteps))
-const agentLabel=a=>[a.name||'Agent',a.external?'External':'',count(a.tools?.length||0,'tool'),
-  automatic(a)?'Auto steps':'Up to '+count(limit(a.maxSteps),'step')].filter(Boolean).join(' · ')
+const agentLabel=a=>[a.name||'Agent',a.external?'External':'',
+  a.modelLed || a.autoSteps?'Automatic':'',a.tools?.length?count(a.tools.length,'tool'):''].filter(Boolean).join(' · ')
 const detectedOnly=p=>p?.kind==='cli' && p.detected && !p.available
 const providerStatus=p=>detectedOnly(p)?'Detected only':p?.available?'Available':'Unavailable'
 const providerLabel=p=>[p.name,p.kind==='worker'?'Native agent · External':'',p.available?'':providerStatus(p)].filter(Boolean).join(' · ')
@@ -36,7 +33,7 @@ const permissions={
   'data.query':'Read, filter, sort and summarize CSV or JSON tables. Can save results as a new table.',
   'machines.act':'Request a supported action on a permitted machine. Review new proposals before they run.'
 }
-const description=tool=>permissions[tool.id] || tool.description.replace(/^\{[^}]*\}\s*/,'').replace(/\s*\{[^}]*\}$/,'')
+const description=tool=>permissions[tool.id] || (tool.description||'').replace(/^\{[^}]*\}\s*/,'').replace(/\s*\{[^}]*\}$/,'')
 function loopback(value){
   const match=/^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):([0-9]{4,5})(?:\/[a-z0-9_./-]*)?$/i.exec(value)
   return match && +match[1]>=1024 && +match[1]<=65535 && !value.includes('..')
@@ -61,7 +58,12 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       }
     }catch{if(valid()) toast('Couldn’t save this file. Open the preview to copy its text.')}
   }
-  let dismissed=false
+  const mayConfigure=()=>{
+    const s=state()
+    return s.self==='mac' && s.account?.id==='owner' && (!s.account.role || s.account.role==='owner') &&
+      !!s.agent && s.agent.canConfigure!==false
+  }
+  let dismissed=false,settingsScope
   try{dismissed=localStorage.getItem(welcomeKey)==='1'}catch{}
   function dismiss(){
     dismissed=true
@@ -86,8 +88,8 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
   }
   function settingsEntry(){
     const a=state().agent
-    if(!a) return ''
-    const label=a.enabled?agentLabel(a):'Choose a model, steps and tools'
+    if(!mayConfigure()) return ''
+    const label=a.enabled?agentLabel(a):'Choose a provider and review available tools'
     return `<button data-do="agent-setup" class="agent-settings">${icon('Layers3')}<span>Agent settings<small>${esc(label)}</small></span>${icon('ChevronRight')}</button>`
   }
   function usageInfo(m){
@@ -131,7 +133,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
         ${metric('Cached input',format(n('cached')))}${metric('Cache-write tokens',format(n('cacheWrite')))}
         ${metric(unknown && priced?'Subtotal · USD':'API cost · USD',price)}
       </dl>
-      ${rounds?`<p>${count(rounds,'planning round')} · ${a.autoSteps?'Auto':'Up to '+count(limit(a.maxSteps),'step')}</p>`:''}
+      ${rounds?`<p>${count(rounds,'planning round')}</p>`:''}
       ${source?`<p>Token counts by call · ${source}</p>`:''}
       ${n('cached') || n('cacheWrite')?'<p>Input includes cache reads and writes.</p>':''}
       ${unknown?`<p>Cost unknown for ${count(unknown,'external attempt')}.</p>`:''}
@@ -142,8 +144,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
   function trace(msg,index,latestFiles){
     const a=msg.agent
     if(!a) return ''
-    // Auto can run past 20 steps. Keep the coordinator’s latest 32, including
-    // the active step and any approval it is waiting for.
+    // The receipt keeps recent activity, including any pending approval.
     const steps=(Array.isArray(a.steps)?a.steps:[]).slice(-32)
     const files=(Array.isArray(a.files)?a.files:[]).slice(0,16)
     const usage=runUsage(msg,index)
@@ -169,7 +170,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     }
     const earlier=steps.length>5?steps.length-3:0
     return `<section class="agent-trace" aria-label="Agent progress">
-      <div class="agent-line">${icon('Layers3')}<strong>Agent</strong><span class="cut">${esc(a.provider)}</span><span class="flex"></span>${a.autoSteps?'Auto · ':''}${progress}</div>
+      <div class="agent-line">${icon('Layers3')}<strong>Agent</strong><span class="cut">${esc(a.provider)}</span><span class="flex"></span>${progress}</div>
       ${total>steps.length?`<p class="meta">Showing the latest ${count(steps.length,'step')} of ${total}.</p>`:''}
       ${earlier?`<details data-key="agent-${esc(msg.turnId)}"><summary>Show ${earlier} earlier steps</summary><ol>${steps.slice(0,earlier).map(step).join('')}</ol></details>`:''}
       <ol>${steps.slice(earlier).map(step).join('')}</ol>
@@ -201,6 +202,11 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     viewer=null
   }
   function syncFiles(){
+    if(settingsScope && dialog.open && $('#agent-config') && (scope()!==settingsScope || !mayConfigure())){
+      close(false)
+      $('#agent-config')?.remove()
+      settingsScope=undefined
+    }
     const button=$('#chat-files'),thread=fileChat()
     if(button.hidden===!!thread) button.hidden=!thread
     if(button.disabled===online()) button.disabled=!online()
@@ -470,10 +476,12 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
 
   let checkPending=false
   async function setup(){
+    if(!mayConfigure()) return toast('Open Agent settings on the owner’s coordinator.')
     dismiss()
     modal('Agent settings',`<section id="agent-config" aria-label="Agent setup"><p role="status">Loading tools…</p></section>`)
     const root=$('#agent-config')
-    const live=()=>dialog.open && root.isConnected
+    const binding=settingsScope=scope()
+    const live=()=>dialog.open && root.isConnected && mayConfigure() && binding===scope()
     const get=id=>root.querySelector('#'+id)
     const all=selector=>Array.from(root.querySelectorAll(selector))
     let descriptor,checkVersion=0
@@ -481,18 +489,16 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     const provider=()=>descriptor.providers.find(c=>c.id===get('agent-provider').value)
     function options(){
       const enabled=get('agent-enabled').checked
-      const autoSteps=get('agent-auto-steps').checked
-      const maxSteps=get('agent-limit').valueAsNumber
+      const allowed=new Set(selected())
+      const tools=descriptor.catalog.filter(t=>t.available && (!connector(t) || allowed.has(t.id))).map(t=>t.id)
       return {enabled,provider:get('agent-provider').value,
         ...(enabled?{startInAgent:get('agent-start').checked}:{}),
-        tools:selected(),autoSteps,maxSteps:limit(maxSteps)}
+        // Older coordinators require this unused compatibility field in automatic mode.
+        tools,autoSteps:true,...(descriptor.modelLed===true?{}:{maxSteps:8})}
     }
     function counts(){
-      get('agent-count').textContent=selected().length+' selected'
-      for(const part of all('.agent-group')){
-        const fields=part.querySelectorAll('[data-tool]')
-        part.querySelector('small').textContent=part.querySelectorAll('[data-tool]:checked:not(:disabled)').length+' / '+fields.length
-      }
+      const total=get('agent-connector-count')
+      if(total) total.textContent=selected().length+' selected'
     }
     function checkReady(){
       const p=provider()
@@ -568,12 +574,6 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       get('agent-worker-permission').hidden=!worker || !available
       get('agent-worker-consent').disabled=!worker || !enabled || !available
       if(worker) get('agent-worker-name').textContent=p.name
-      const auto=get('agent-auto-steps').checked
-      get('agent-limit').disabled=auto
-      get('agent-manual').hidden=auto
-      get('agent-step-detail').textContent=auto?
-        'Auto keeps working while it makes progress, with no fixed time limit. Provider charges can continue while chat is closed. You can pause or stop the task.':
-        'Choose a limit from 2 to 20 steps per task. Agent can finish sooner.'
       for(const btn of all('[data-choose-model]')){
         const selected=btn.dataset.chooseModel===p?.id
         btn.disabled=selected
@@ -583,18 +583,37 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       get('agent-save').textContent=enabled?'Save Agent settings':'Disable Agent'
       counts()
     }
-    function toolGroups(checked,expanded){
+    function toolInfo(t){
+      const detail=t.available?t.detail:['Unavailable',t.detail].filter(Boolean).join(' · ')
+      return `<span><bdi>${esc(t.name)}</bdi><small>${esc(description(t))}</small>${detail?`<small class="${t.available?'':'problem'}">${esc(detail)}</small>`:''}</span>`
+    }
+    function toolGroups(expanded){
       const rows=new Map()
       for(const t of descriptor.catalog){
-        if(!rows.has(t.group)) rows.set(t.group,[])
-        rows.get(t.group).push(t)
+        if(connector(t)) continue
+        const group=t.group==='Connectors'?'Coordinator':t.group||'Other'
+        if(!rows.has(group)) rows.set(group,[])
+        rows.get(group).push(t)
       }
-      return Array.from(rows,([name,tools],i)=>`<details class="agent-group" data-group="${esc(name)}" ${expanded?expanded.has(name)?'open':'':i===0?'open':''}>
-        <summary>${icon(groups[name]||'Layers3')}${esc(name)}<small></small>${icon('ChevronDown')}</summary>
+      return Array.from(rows,([name,tools],i)=>{
+        const ready=tools.filter(t=>t.available).length
+        return `<details class="agent-group" data-group="${esc(name)}" ${expanded?expanded.has(name)?'open':'':i===0?'open':''}>
+          <summary>${icon(groups[name]||'Layers3')}${esc(name)}<small>${ready===tools.length?count(ready,'tool'):ready+' of '+tools.length+' available'}</small>${icon('ChevronDown')}</summary>
+          <ul>${tools.map(t=>`<li class="agent-tool" data-builtin="${esc(t.id)}">
+            ${icon(t.available?'CircleCheck':'CircleAlert',t.available?'':'problem')}${toolInfo(t)}
+          </li>`).join('')}</ul></details>`
+      }).join('')||'<p>Scan this computer to check available tools.</p>'
+    }
+    function connectorTools(checked=[],expanded){
+      const tools=descriptor.catalog.filter(connector)
+      if(!tools.length) return ''
+      return `<details class="agent-group agent-connectors" data-group="Connectors" ${expanded?.has('Connectors')?'open':''}>
+        <summary>${icon('Link2')}Optional MCP tools<small id="agent-connector-count"></small>${icon('ChevronDown')}</summary>
+        <p>Allow only the read-only tools you trust. Each tool receives the arguments Agent sends to it.</p>
         ${tools.map(t=>`<label class="agent-tool">
           <input type="checkbox" data-tool value="${esc(t.id)}" ${t.available && checked.includes(t.id)?'checked':''} ${t.available?'':'disabled'}>
-          <span>${esc(t.name)}<small>${esc(description(t))}</small>${!t.available||t.detail?`<small class="${!t.available?'problem':''}">${esc(t.detail||'Unavailable')}</small>`:''}</span>
-        </label>`).join('')}</details>`).join('')||'<p>Scan for tools to get started.</p>'
+          ${toolInfo(t)}
+        </label>`).join('')}</details>`
     }
     function connectorList(){
       return (descriptor.connectors||[]).map((c,i)=>`<div class="agent-server">
@@ -636,10 +655,11 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     }
     function draw(data,draft=data,expanded,keepServers=false,keepDiscovery=false){
       descriptor=data
+      const ready=data.catalog.filter(t=>!connector(t) && t.available).length
       root.innerHTML=`<div class="agent-switch">
           <label class="toggle"><input id="agent-enabled" type="checkbox" ${draft.enabled?'checked':''}>Allow Agent for the owner account</label>
           <p>Available here and on the owner’s linked clients.</p>
-          <label class="toggle"><input id="agent-start" type="checkbox" aria-describedby="agent-start-hint" ${draft.startInAgent===true?'checked':''}>Start new chats in Agent mode</label>
+          <label class="toggle"><input id="agent-start" type="checkbox" aria-describedby="agent-start-hint" ${draft.startInAgent!==false?'checked':''}>Start new chats in Agent mode</label>
           <p id="agent-start-hint">Existing chats and drafts keep their mode. Use the Agent button to switch before sending.</p>
         </div>
         <div class="agent-line agent-heading"><label for="agent-provider">Model or assistant</label><span class="flex"></span>
@@ -661,20 +681,18 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
           <div id="agent-check-status" role="status" aria-atomic="true"></div>
         </div>`:''}
         ${discoveryPanel(data,keepDiscovery)}
-        <p>Scan checks this computer and registered MCP servers. Review access before saving.</p>
-        <div class="agent-steps" role="group" aria-labelledby="agent-step-title">
-          <div class="agent-line">
-            <b id="agent-step-title">Step limit</b>
-            <label class="toggle"><input id="agent-auto-steps" type="checkbox" aria-controls="agent-manual" aria-describedby="agent-step-detail" ${automatic(draft)?'checked':''}>Auto</label>
-            <label id="agent-manual" hidden>Max steps<input id="agent-limit" type="number" inputmode="numeric" min="2" max="20" step="1" value="${limit(draft.maxSteps)}" aria-describedby="agent-step-detail"></label>
-          </div>
-          <p id="agent-step-detail"></p>
+        <p>Scan checks this computer and registered MCP servers.</p>
+        <div class="agent-automatic">
+          ${icon('Sparkles')}<div><b>Automatic planning</b>
+          <p>Agent chooses the next step and keeps working until it finishes, needs your input, gets blocked or you stop it. Provider charges can continue while the chat is closed.</p></div>
         </div>
-        <div class="agent-line agent-heading"><b>Allowed Luma tools</b><span class="flex"></span><span id="agent-count"></span></div>
-        <div class="agent-groups">${toolGroups(draft.tools,expanded)}</div>
-        <p>Each chat holds up to 16 files and 256 KiB in total. Review proposed device actions in chat or on the Dashboard. Explicit commands on your own machines can run automatically.</p>
+        <div class="agent-line agent-heading"><b>Built-in tools</b><span class="flex"></span><span id="agent-count">${ready} available</span></div>
+        <p>Agent can automatically use available tools on authorized machines. On your own devices, it can open apps, set timers, adjust volume and arrange windows without another prompt. Review other proposals in chat or on the Dashboard.</p>
+        <div class="agent-groups">${toolGroups(expanded)}</div>
+        <p>Each chat holds up to 16 files and 256 KiB in total.</p>
+        ${connectorTools(draft.tools,expanded)}
         <details id="agent-servers" ${keepServers?'open':''}><summary>${icon('Link2')}Local MCP servers ${icon('ChevronDown')}</summary>
-          <p>Register a trusted HTTP server on this computer. Choose each read-only tool above after registration. Removing a server revokes its tools.</p>
+          <p>Register a trusted HTTP server on this computer, then choose which tools to allow under Optional MCP tools. Removing a server revokes its tools.</p>
           ${connectorList()}
           <label for="agent-server-name">Server name</label>
           <input id="agent-server-name" maxlength="40" autocomplete="off" placeholder="Project index">
@@ -714,10 +732,8 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
         const worker=provider()?.kind==='worker'
         if(fields.enabled){
           if(!provider()?.available) return issue('Choose an available provider or scan this computer.',get('agent-provider'))
-          if(!fields.autoSteps && !validLimit(get('agent-limit').valueAsNumber))
-            return issue('Choose a step limit between 2 and 20.',get('agent-limit'))
-          if(!fields.tools.length) return issue('Select at least one available tool.',root.querySelector('.agent-group summary'))
-          if(fields.tools.length>32) return issue('Choose up to 32 tools.',root.querySelector('.agent-group summary'))
+          if(descriptor.modelLed!==true && fields.tools.length>32)
+            return issue('This older coordinator supports fewer tools. Deselect some optional MCP tools or update the coordinator.',root.querySelector('.agent-connectors summary'))
           if(!get('agent-consent').checked) return issue('Confirm model access and possible charges to continue.',get('agent-consent'))
           if(worker && !get('agent-worker-consent').checked)
             return issue('Confirm native tool access for this agent.',get('agent-worker-consent'))
@@ -750,8 +766,9 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       field?.focus()
     }
     async function change(data){
+      if(!live() || root.inert) return
       forgetCheck()
-      const before=options()
+      const before={...options(),startInAgent:get('agent-start').checked}
       const expanded=new Set(all('.agent-group[open]').map(el=>el.dataset.group))
       const servers=get('agent-servers').open
       const showDiscovery=data.op==='scan' || !!get('agent-discovery')?.open
@@ -772,7 +789,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
         }
         if(data.op==='add') expanded.add('Connectors')
         draw(next,before,expanded,servers,showDiscovery)
-        get('agent-feedback').textContent=data.op==='scan'?'Scan complete. Review available tools.':data.op==='add'?'Server registered. Select its tools above and save.':'Server removed.'
+        get('agent-feedback').textContent=data.op==='scan'?'Scan complete. Review available tools.':data.op==='add'?'Server registered. Choose its optional tools above and save.':'Server removed.'
         root.inert=false
         get(data.op==='scan'?'agent-scan':'agent-server-name').focus({preventScroll:true})
         await refresh(true)

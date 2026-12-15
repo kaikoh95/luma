@@ -252,6 +252,11 @@ const respond=(route,json,status=200)=>route.fulfill({status,json,headers:{
 }})
 async function agentPreferences(page){
   const runtime=hub.hub.agent,settings=()=>hub.hub.data.agentSettings
+  const handle=runtime.handle,saves=[]
+  runtime.handle=function(self,data,...args){
+    if(data.op==='set' && self!=='mac') saves.push(structuredClone(data))
+    return handle.call(this,self,data,...args)
+  }
   const setup=async()=>{
     await page.click('#agent-setup')
     await page.waitForSelector('#agent-options:enabled:visible')
@@ -282,17 +287,17 @@ async function agentPreferences(page){
   await page.fill('#text',draft)
   await page.click('#rail [data-nav=settings]')
   await setup()
-  assert(!await start.isChecked())
-  assert(await page.isChecked('#agent-auto'))
-  assert(await page.isHidden('#agent-limit'))
+  assert(await start.isChecked())
+  const limited='#agent-auto,#agent-limit,#agent-catalog input:not([value^="mcp."])'
+  assert.equal(await page.locator(limited).count(),0)
+  assert.match(await page.textContent('#agent-config'),/Automatic progress[\s\S]*authorized machines/)
+  const workspace=page.locator('#agent-catalog details[data-group="Workspace"]')
+  await workspace.locator('summary').press('Enter')
+  assert.match(await workspace.innerText(),/checksums in this chat/)
+  assert.equal(await page.textContent('#agent-count'),runtime.state('mac').tools.length+' available')
   assert.match(await page.textContent('#agent-scanned'),/Last checked/)
   assert.equal(await page.locator('#agent-config input:is([type=text],[type=url],[type=password])').count(),0)
   await accessibility(page,'agent-settings')
-  await page.uncheck('#agent-auto')
-  await page.fill('#agent-limit','21')
-  await page.click('#agent-save')
-  assert(await page.isVisible('#agent-limit:focus'))
-  await page.fill('#agent-limit','6')
   await start.check()
   await page.check('#agent-consent')
   const turnsBefore=hub.hub.data.chatRuns.length
@@ -307,7 +312,7 @@ async function agentPreferences(page){
   await result.filter({hasText:'Connected.'}).waitFor()
   assert.match(await result.textContent(),/ms.*~[\d,]+ tokens.*\$0\.00 USD/)
   assert(await check.evaluate(el=>document.activeElement===el))
-  assert.equal(await page.inputValue('#agent-limit'),'6')
+  assert(await workspace.locator('ul').isVisible())
   assert(await start.isChecked())
   assert(await page.isChecked('#agent-consent'))
   assert.deepEqual(checksSent,[{id:'current',plan:synthetic}])
@@ -320,7 +325,7 @@ async function agentPreferences(page){
   await page.locator('#agent-feedback').filter({hasText:'Scan complete'}).waitFor()
   assert(!await page.isChecked('#agent-consent'))
   assert(await start.isChecked())
-  assert.equal(await page.inputValue('#agent-limit'),'6')
+  assert(await workspace.locator('ul').isVisible())
   assert(await page.isVisible('#agent-scan:focus'))
   assert.equal(await page.inputValue('#agent-provider'),'current')
   await page.getByRole('button',{name:'Choose Codex agent'}).click()
@@ -345,8 +350,9 @@ async function agentPreferences(page){
   await save()
   assert.equal(settings().provider,'worker:codex')
   assert.equal(settings().workerConsent,true)
-  assert.equal(settings().maxSteps,6)
-  assert.equal(settings().autoSteps,false)
+  assert.equal(saves.at(-1).autoSteps,true)
+  assert(!('maxSteps' in saves.at(-1)))
+  assert.deepEqual(saves.at(-1).tools,(await runtime.describe('mac')).catalog.filter(t=>t.available && !t.id.startsWith('mcp.')).map(t=>t.id))
   assert.equal(settings().startInAgent,true)
   await page.setViewportSize({width:1340,height:850})
   await page.locator('#agent-summary').filter({hasText:'Agent for new chats'}).waitFor()
@@ -385,23 +391,22 @@ async function agentPreferences(page){
   assert(await page.isHidden('#agent-start-option'))
   await save()
   assert.equal(settings().enabled,false)
-  assert(!settings().startInAgent)
+  assert.equal(settings().startInAgent,true)
   await setup()
   assert.equal(await page.inputValue('#agent-provider'),'')
   await page.check('#agent-enabled')
-  assert(!await start.isChecked())
+  assert.equal(await start.isChecked(),runtime.state('mac').startInAgent)
   await page.selectOption('#agent-provider','current')
-  await page.check('#agent-auto')
   await page.check('#agent-consent')
   // An independent owner changes settings while this draft is open.
-  await runtime.handle('mac',{op:'set',provider:'current',enabled:true,tools:['files.list'],maxSteps:4,consent:true})
+  await runtime.handle('mac',{op:'set',provider:'current',enabled:true,tools:['files.list'],startInAgent:false,autoSteps:true,consent:true})
   await page.click('#agent-save')
   await page.waitForSelector('#agent-reload:enabled:visible')
   assert(await page.isDisabled('#agent-save'))
-  assert.equal(settings().maxSteps,4)
+  assert.equal(settings().startInAgent,false)
   await page.click('#agent-reload')
   await page.waitForSelector('#agent-options:enabled:visible')
-  assert.equal(await page.inputValue('#agent-limit'),'4')
+  assert(!await start.isChecked())
   await pendingCheck(async()=>runtime.invalidate())
   await page.waitForSelector('#agent-reload:enabled:visible')
   assert.equal(await result.textContent(),'')
@@ -410,16 +415,10 @@ async function agentPreferences(page){
   await page.waitForSelector('#agent-options:enabled:visible')
   assert.equal(checksSent.length,3)
   console.log('Agent checks use one synthetic prompt and keep drafts, dismiss stale results and disclose external charges.')
-  const files=page.locator('#agent-catalog input[value="files.list"]')
-  await files.uncheck()
-  await page.click('#agent-save')
-  assert.match(await page.textContent('#agent-feedback'),/1 to 32/)
-  await files.check()
-  await page.fill('#agent-limit','2')
+  assert.equal(await page.locator(limited).count(),0)
   await page.check('#agent-consent')
-  await page.check('#agent-auto')
-  assert(!await page.isChecked('#agent-consent'))
   await start.check()
+  assert(!await page.isChecked('#agent-consent'))
   await page.check('#agent-consent')
   await save()
   assert.equal(settings().autoSteps,true)
@@ -436,8 +435,6 @@ async function agentPreferences(page){
   await page.click('#rail [data-nav=settings]')
   await setup()
   await start.uncheck()
-  await page.uncheck('#agent-auto')
-  await page.fill('#agent-limit','2')
   await page.check('#agent-consent')
   await save()
   assert(!settings().startInAgent)
@@ -448,14 +445,40 @@ async function agentPreferences(page){
     for(const legacy of [true,false]){
       runtime.describe=async self=>{
         const data=await describe.call(runtime,self)
-        if(legacy) delete data.canCheck
-        else data.providers.find(p=>p.id===data.provider).available=false
+        if(legacy){
+          delete data.canCheck
+          delete data.modelLed
+          delete data.startInAgent
+          data.catalog.push({id:'mcp.example',name:'Look up a fixture',available:true},
+            {id:'mcp.offline',name:'Offline connector',available:false},
+            {id:'shortcuts.unsupported',name:'Unsupported action',available:false,detail:'Requires a different machine.'})
+        }else Object.assign(data.providers.find(p=>p.id===data.provider),{available:false,detail:'Start the fixture provider.'})
         return data
       }
       await setup()
       assert(await page.isHidden('#agent-connection'))
-      await page.keyboard.press('Escape')
-      await page.waitForSelector('#agent-setup:focus')
+      if(legacy){
+        assert(await start.isChecked())
+        await start.uncheck()
+        const extra=page.locator('#agent-catalog input[value="mcp.example"]')
+        assert(!await extra.isChecked())
+        assert(await page.isDisabled('#agent-catalog input[value="mcp.offline"]'))
+        assert.equal(await page.locator(limited).count(),0)
+        await page.check('#agent-consent')
+        await extra.press('Space')
+        assert(!await page.isChecked('#agent-consent'))
+        await page.check('#agent-consent')
+        await save()
+        const request=saves.at(-1)
+        assert.equal(request.maxSteps,8)
+        assert.equal(request.autoSteps,true)
+        assert.equal(request.startInAgent,false)
+        assert.deepEqual(request.tools,[...runtime.builtinIds,'mcp.example'])
+      }else{
+        assert.match(await page.textContent('#agent-provider-info'),/Unavailable.*Start the fixture provider/)
+        await page.keyboard.press('Escape')
+        await page.waitForSelector('#agent-setup:focus')
+      }
     }
     assert.equal(checksSent.length,3)
   }finally{runtime.describe=describe}
@@ -470,7 +493,7 @@ async function agentPreferences(page){
   await page.waitForSelector('#agent-setup:visible')
   await page.click('#rail [data-nav=chat]')
   await page.click('#agent-mode')
-  await page.locator('#agent-description').filter({hasText:'Up to 2 steps'}).waitFor()
+  await page.locator('#agent-description').filter({hasText:'Automatic progress'}).waitFor()
   await page.fill('#text','Review the saved files')
   await page.click('#send')
   await page.waitForSelector('#agent-continue:visible')
@@ -537,7 +560,8 @@ async function agentPreferences(page){
   await page.click('#rail [data-nav=chat]')
   console.log('Verified Pause through the relay, late usage without a late answer, and one explicit continuation.')
   await page.click('#agent-mode')
-  console.log('Verified owner Agent settings, worker consent, Auto, stale saves, disable, focus and explicit Continue.')
+  runtime.handle=handle
+  console.log('Verified Agent settings, worker consent, built-ins, stale saves, disable, focus and explicit Continue.')
 }
 try {
   let grantType
@@ -630,6 +654,8 @@ try {
   assert.equal(hub.hub.data.shares.length,0)
   assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length,document.cookie]),[0,0,''])
   await accessibility(page,'phone')
+  assert.equal(await page.getAttribute('#agent-mode','aria-pressed'),'true')
+  await page.click('#agent-mode')
   await page.fill('#text','What can you do?')
   await page.click('#send')
   await page.waitForSelector('#transcript .message.assistant',{timeout:10000})
@@ -698,6 +724,8 @@ try {
   await fresh.click('#command-palette')
   await fresh.keyboard.press('Escape')
   await fresh.waitForSelector('#quick-actions[open]',{state:'detached'})
+  assert.equal(await fresh.getAttribute('#agent-mode','aria-pressed'),'true')
+  await fresh.click('#agent-mode')
   await fresh.fill('#text','Note the account workspace test')
   await fresh.press('#text','Enter')
   await fresh.waitForSelector('#ask:not([aria-busy])')
@@ -764,7 +792,7 @@ try {
   await fresh.waitForSelector('#ask:not([aria-busy])')
   assert((await selection())[0])
   assert.match(await fresh.textContent('#agent-log .agent-brief'),/tokens.*\$0\.00.*model time/)
-  assert.match(await fresh.textContent('#agent-log .agent-usage'),/2 rounds \(Auto\).*2 model calls/)
+  assert.match(await fresh.textContent('#agent-log .agent-usage'),/2 rounds.*2 model calls/)
   await fresh.click('#agent-log .agent-file')
   await fresh.waitForSelector('#agent-preview[open]')
   assert.equal(await fresh.textContent('#agent-text'),'My report')
@@ -830,7 +858,7 @@ try {
   await fresh.click('#agent-mode')
   await warning.filter({hasText:'Other provider'}).waitFor()
   hub.hub.ai.info=normal
-  await hub.hub.agent.handle('mac',{op:'set',provider:'claude',enabled:true,tools:['files.read'],maxSteps:6,consent:true})
+  await hub.hub.agent.handle('mac',{op:'set',provider:'claude',enabled:true,tools:['files.read'],startInAgent:false,consent:true})
   await fresh.click('#refresh')
   await model.filter({hasText:'Apple Intelligence'}).waitFor()
   assert(await warning.isHidden())

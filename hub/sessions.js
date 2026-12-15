@@ -2,6 +2,7 @@
 // The coordinator outlives a browser tab. It never replays an uncertain
 // operation after restart. Only typed actions reach authorized machines.
 import {randomUUID,createHash} from 'node:crypto'
+import {sessionFollowUp} from './observations.js'
 import {AsyncLocalStorage} from 'node:async_hooks'
 import {baseId} from './coordinator.js'
 import {Problem,requireThat} from './core.js'
@@ -188,7 +189,7 @@ export class ChatSessions {
         try{canResume=this.hub.agent?.state(row.self)?.enabled===true}catch{}
       }
       const {checks}=row.agent
-      agent={provider,maxSteps,pending,autoSteps:!!autoSteps,rounds,usage:runUsage(row.agent.usage),
+      agent={provider,...(row.agent.modelLed?{modelLed:true}:{maxSteps}),pending,autoSteps:!!autoSteps,rounds,usage:runUsage(row.agent.usage),
         ...(checks?{checks:compact?{total:checks.total,verified:checks.verified}:checks}:{}),
         live:true,serial:this.events.serial(row),
         ...(Number.isSafeInteger(row.agent.stepCount)?{stepCount:row.agent.stepCount}:{}),
@@ -409,8 +410,8 @@ export class ChatSessions {
     const typed=prefix?text.trim().slice(prefix[0].length):text
     const refresh=!resumeTurnId && !scheduled && !steer && target===baseId && prior?.target===target &&
       prior.state==='complete' && privateRead(prior) && prior.liveQuery &&
-      /^(?:(?:can|could|would) you )?(?:please )?(?:refresh|recheck|check again|refresh the list|check once more|show me again)[?!.]*$/i.test(typed.trim())
-    const query=refresh?prior.liveQuery:typed
+      sessionFollowUp(typed,prior.liveQuery)
+    const query=refresh||typed
     const recent=thread.slice(0,4).reverse().map(r=>'User: '+r.text+'\nLuma: '+
       (privateRead(r)?'Live session details omitted.':r.reply||r.detail)).join('\n')
     const history=!thread.some(privateRead) && typeof input.context==='string' && input.context.trim()?input.context:recent

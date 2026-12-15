@@ -16,7 +16,7 @@ await page.route('**/*',route=>{
   if(origin==='https://portal.test'){
     if(pathname==='/workspace.js') return route.fulfill({body:'',contentType:'text/javascript'})
     if(pathname==='/workspace') return route.fulfill({path:'site/public/workspace.html'})
-    if(['/workspace-view.js','/workspace.css','/usage-search.js','/usage-report.js','/table-preview.css','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js','/agent-files.js','/schedule-time.js'].includes(pathname) || /^\/usage-chart\.(js|css)$/.test(pathname)){
+    if(['/workspace-view.js','/workspace.css','/usage-search.js','/usage-report.js','/table-preview.css','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js','/agent-files.js','/session-view.js','/session-view.css','/schedule-time.js'].includes(pathname) || /^\/usage-chart\.(js|css)$/.test(pathname)){
       const dir=pathname.startsWith('/workspace')?'site/public':'web'
       return route.fulfill({path:fileURLToPath(new URL('../'+dir+pathname,import.meta.url))})
     }

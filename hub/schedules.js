@@ -5,7 +5,7 @@ import { requireThat } from './core.js'
 import {checkPlan} from './destinations.js'
 import {inFlight,activeRun,runDescription} from './run-history.js'
 import {canAutomate} from './requests.js'
-import {agentTemplate,checkAgentSchedule,agentInFlight,scheduleTurn} from './agent-schedules.js'
+import {agentTemplate,checkAgentSchedule,agentInFlight,scheduleTurn,pauseForReview,reconcileAgentSchedules} from './agent-schedules.js'
 export {unattended} from './requests.js'
 
 const iso=t=>new Date(t).toISOString()
@@ -40,7 +40,10 @@ function cleanStep(s) {
   return {kind,title,text,action,value,target,state:'queued',detail:''}
 }
 export class Schedules {
-  constructor(hub){this.hub=hub}
+  constructor(hub){
+    this.hub=hub
+    reconcileAgentSchedules(hub)
+  }
   handle(input,owner=baseId,now=Date.now()){
     const {op,id,goalId,firstAt,cadence,timeZone,minutes}=input
     const {goals,schedules}=this.hub.data
@@ -169,9 +172,7 @@ export class Schedules {
       if(s.status!=='active' || Date.parse(s.nextAt)>now) continue
       if(s.template.mode==='agent'){
         try{checkAgentSchedule(this.hub,s)}catch{
-          s.status='paused'
-          delete s.waitingForChat
-          s.needsConsent=true
+          pauseForReview(s)
           changed=true
           continue
         }

@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="/workspace-clips.css">
 <link rel="stylesheet" href="/workspace-organizer.css">
 <link rel="stylesheet" href="/workspace-agent-settings.css">
+<link rel="stylesheet" href="/session-view.css">
 <link rel="stylesheet" href="/usage-chart.css">
 <link rel="stylesheet" href="/table-preview.css">
   <link rel="stylesheet" href="/note-editor.css">
@@ -353,15 +354,17 @@
               <div id="agent-found"></div>
               <p>Scan checks supported apps, local models, command-line tools and registered connectors. Set up connections and credentials on the coordinator.</p>
             </details>
-            <div class="agent-heading">
-              <span id="agent-limit-label">Step limit</span>
-              <label class="agent-check"><input type="checkbox" id="agent-auto" aria-label="Auto steps" aria-describedby="agent-step-info">Auto</label>
-              <input type="number" id="agent-limit" min="2" max="20" step="1" inputmode="numeric" aria-labelledby="agent-limit-label" aria-describedby="agent-step-info">
+            <div class="agent-flow">
+              <i data-icon="sparkles"></i>
+              <div>
+                <h3>Automatic progress</h3>
+                <p>Agent keeps working until the task is done, it’s blocked or you stop it. You can pause after a verified step. External providers may keep charging while the chat is closed.</p>
+              </div>
             </div>
-            <p id="agent-step-info"></p>
-            <div class="agent-heading"><h3>Allowed tools</h3><span id="agent-count" role="status"></span></div>
+            <div class="agent-heading"><h3>Built-in tools</h3><span id="agent-count" role="status"></span></div>
+            <p class="agent-policy">Agent can use all available built-in tools on authorized machines. On your own devices it can open apps, set timers, adjust volume and arrange windows without another prompt. Review other proposals in chat or Activity.</p>
             <div id="agent-catalog"></div>
-            <p>Each chat can hold 16 files totaling 256 KiB. Explicit commands on your own machines can run automatically. Review new proposals in chat or Activity.</p>
+            <p>Each chat can hold 16 files totaling 256 KiB. Explicit commands on your own machines can run automatically.</p>
             <div id="agent-permissions">
               <div id="agent-worker" hidden>
                 <p>This agent can use its native tools in a dedicated workspace under the coordinator’s policy. It gains no extra machine access. If it’s unavailable, the task stops.</p>

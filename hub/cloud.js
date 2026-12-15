@@ -2,6 +2,7 @@
 // general file access or account administration. Screen sessions require local consent.
 import {createCipheriv,createDecipheriv,createHash,randomBytes,randomUUID} from 'node:crypto'
 import {windowsApps} from './planner.js'
+import {sessionInventory} from './session-inventory.js'
 import {handleOrganizer} from './organizer.js'
 import {outline} from './outline.js'
 import {handleClips} from './remote-clips.js'
@@ -77,7 +78,7 @@ export async function cloudExchange(peer,path,body,send=service){
 
 const batchSize=8,capacity=24
 const retryDelay=attempt=>Math.min(15000,300*2**Math.min(attempt,6))
-const shortRead=({op,data})=>['resources','state','clips','catalog'].includes(op) ||
+const shortRead=({op,data})=>['resources','state','clips','catalog','inventory'].includes(op) ||
   (op==='organizer' && (data.op==='list'||data.op==='draft')) ||
   (op==='sessions' && (data.op==='status'||data.op==='watch')) || (op==='assist' && data.op==='frame')
 // Serialize changes from a pairing. Independent chats have their own worker
@@ -300,6 +301,8 @@ export class CloudTasks {
       case 'state': {
         if(data.report) try{hub.pool.record(self,data.report)}catch{ /* best effort */ }
         const state=hub.state(self)
+        if(state.browserSession && state.account.id==='owner' && ['macos','linux'].includes(hub.hostPlatform))
+          state.browserSession={...state.browserSession,inventoryV1:true}
         const visible=state.jobs.filter((j,n)=>n<18 || ['pending','running'].includes(j.status))
         const jobs=state.browserSession?hub.reviewJobs(self,visible):visible
         return workspaceSnapshot({...state,intelligence:hub.ai?.info(self),clipSync:false,clips:[],jobs,metrics:metrics.view(self),pool:hub.pool.state(self),assistance:assistance.status(self)},data)
@@ -313,6 +316,7 @@ export class CloudTasks {
       case 'ask': return hub.sessions.ask(self,data)
       case 'agent': return hub.agent.handle(self,data)
       case 'sessions': return hub.sessions.handle(self,data,{signal})
+      case 'inventory': return sessionInventory(hub,self,data,signal)
       case 'catalog': {
         requireThat(hub.clipOwner(self)?.platform==='web',403,'Open your web workspace to search installed apps.')
         const d=hub.device(data.target,self)

@@ -77,7 +77,7 @@ try{
   await page.locator('#schedule-task').waitFor()
   assert.deepEqual(await page.locator('#schedule-machine option').evaluateAll(items=>items.map(i=>i.value)),['mac','second'])
   assert.equal(await page.inputValue('#schedule-machine'),'mac')
-  assert.match(await page.locator('#schedule-agent').innerText(),/Auto steps/)
+  assert.match(await page.locator('#schedule-agent').innerText(),/Model-led/)
   assert.match(await page.locator('.schedule-grant').innerText(),/Local connector · abc12345/)
   assert.match(await page.locator('#schedule-disclosure').innerText(),/charges/)
   await page.fill('#schedule-task','Agent: ')

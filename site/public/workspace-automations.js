@@ -71,11 +71,11 @@ const agentTask=s=>s.template?.mode==='agent'
 const running=turn=>['queued','running','waiting'].includes(turn?.state)
 const toolNames={'files.list':'List files','files.write':'Save text','files.edit':'Edit text','files.read':'Read text',
   'files.search':'Search files','files.verify':'Verify files','math.calculate':'Calculate','data.query':'Query tables',
-  'machines.inspect':'Inspect machines','machines.act':'Propose machine actions'}
+  'machines.inspect':'Check paired machines','machines.act':'Run a device action','apps.search':'Find installed apps',
+  'notes.search':'Search Luma notes','schedules.list':'Check schedules','shortcuts.list':'Discover Apple Shortcuts'}
 function agentSummary(agent){
-  const steps=agent.autoSteps?'Auto steps':'Up to '+count(agent.maxSteps,'step')
   const tools=agent.tools.map(id=>id.startsWith('mcp.')?'Local connector · '+id.slice(4,12):toolNames[id]||id)
-  return div('auto-agent-summary',element('strong','',agent.name),detail((agent.external?'External':'Local')+' · '+steps),
+  return div('auto-agent-summary',element('strong','',agent.name),detail((agent.external?'External':'Local')+' · Automatic progress'),
     detail('Tools · '+tools.join(', ')))
 }
 const repeatLabel=s=>s.cadence==='interval'?'Every '+(s.minutes%60===0?count(s.minutes/60,'hour'):count(s.minutes,'minute')):repeats[s.cadence]

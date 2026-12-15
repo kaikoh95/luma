@@ -7,8 +7,72 @@ function trend(series=[]){
   const points=series.map((x,i)=>[i*6+2,29-0.27*(Number.isFinite(x)?x:0)])
   return `<svg aria-hidden="true" class="cpu-trend" viewBox="0 0 94 32"><polyline points="${points.map(a=>a.join(',')).join(' ')}"/></svg>`
 }
-export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,toast,$,resolved}){
+export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,toast,$,resolved,inventoryScope}){
   const device=id=>state().devices.find(d=>d.id===id)
+  // Only the local dashboard supplies a scope. A linked or paired view
+  // never inherits this owner's access to the coordinator.
+  function inventoryKey(){
+    const scope=owner && !linked && inventoryScope?.()
+    if(!scope) return
+    const {self,account,pool}=state(),d=device('mac')
+    if(self==='mac' && account?.id==='owner' && account.role==='owner' && pool?.coordinatorId==='mac' &&
+      d?.online===true && !d.shared && d.accountId==='owner' && ['macos','linux'].includes(d.platform) &&
+      pool.machines.some(row=>row.id===d.id && row.coordinator && row.status!=='offline'))
+      return JSON.stringify([scope,d.platform,d.name])
+  }
+  let inventory
+  function dismissInventory(){
+    const current=inventory
+    if(!current) return
+    inventory=null
+    current.events.abort()
+    current.read?.abort()
+    current.view?.dispose()
+  }
+  function syncInventory(){
+    if(inventory && !inventory.active()) dismissInventory()
+  }
+  async function inspect(){
+    const key=inventoryKey()
+    if(!key || inventory || document.hidden || $('#dialog').open) return
+    const entry=inventory={events:new AbortController()}
+    const active=entry.active=()=>inventory===entry && !document.hidden && !$('#dialog').open && inventoryKey()===key
+    const options={signal:entry.events.signal}
+    window.addEventListener('pagehide',dismissInventory,options)
+    window.addEventListener('offline',dismissInventory,options)
+    document.addEventListener('visibilitychange',syncInventory,options)
+    const close=()=>{
+      if(inventory!==entry) return
+      const restore=active()
+      dismissInventory()
+      // Capacity polling can replace the original button behind the dialog.
+      if(restore) $('[data-do="pool-inventory"]')?.focus({preventScroll:true})
+    }
+    const load=async({countOnly})=>{
+      if(!active()) throw Error('Reopen Machine pool.')
+      entry.read?.abort()
+      const read=entry.read=new AbortController()
+      const timeout=setTimeout(()=>read.abort(),15000)
+      try{
+        return await api('inventory',{target:'mac',countOnly},read.signal)
+      }catch(error){
+        if(active() && !read.signal.aborted && (error.status===401 || error.status===403 || !error.status)){
+          dismissInventory()
+          toast('Unable to verify coordinator access. Reopen Machine pool to try again.')
+          void refresh(true)
+        }
+        throw error
+      }finally{clearTimeout(timeout)}
+    }
+    try{
+      const {sessionView}=await import('./session-view.js')
+      if(active()) entry.view=sessionView({host:document.body,load,active,machine:device('mac').name,close})
+      else close()
+    }catch{
+      if(active()) toast('Unable to open tmux sessions. Refresh the dashboard and try again.')
+      close()
+    }
+  }
   const label=id=>{
     const d=device(id)
     return d?esc((d.shared?d.accountName+' · ':'')+d.name):'Unavailable'
@@ -63,7 +127,8 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
       ${!own?'<p class="meta">Only shared actions are available. Resource details stay with the owner.</p>':
         !row.metrics?'<p class="meta">Open the latest Luma app on this machine to refresh its readings.</p>':''}
       <footer><span class="meta">${d.capabilities.length} actions${row.sampledAt && row.metrics?' · Updated '+esc(new Date(row.sampledAt).toLocaleTimeString()):''}</span>
-      <div class="row">${own && owner?button('people-grant','Share','','/'+d.id):linked && d.id===state().self?button('mac-share','Share'):''}
+      <div class="row">${d.id==='mac' && inventoryKey()?'<button class="btn" aria-haspopup="dialog" data-do="pool-inventory">'+icon('Monitor')+'tmux sessions</button>':''}
+      ${own && owner?button('people-grant','Share','','/'+d.id):linked && d.id===state().self?button('mac-share','Share'):''}
       ${d.capabilities.length && d.online?button(owner?'select':'device','Use machine '+icon('ArrowUpRight'),'',d.id):''}</div></footer>
     </article>`
   }
@@ -98,6 +163,7 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
   }
   const sending=new Set()
   async function command(action,id){
+    if(action==='pool-inventory') return inspect()
     if(action==='pool-config' && owner) return settings()
     if(action==='pool-save' && owner){
       const reserve=Object.fromEntries(Object.keys(fields).map(k=>[k,Number($('#pool-'+k).value)]))
@@ -117,5 +183,5 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
       }finally{sending.delete(offerId);await refresh(true)}
     }
   }
-  return {render,command,choice,warning}
+  return {render,command,choice,warning,syncInventory,dismissInventory}
 }

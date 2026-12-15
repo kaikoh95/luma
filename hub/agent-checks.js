@@ -51,5 +51,5 @@ export function checkSummary(keys,proofs){
 // A named sequence can contain the same tool several times. Each step
 // earns its own check only after the destination returns a receipt.
 export function actionChecks(total,verified){
-  return {total,verified,items:Array.from({length:total},(_,i)=>({kind:'action',verified:i<verified}))}
+  return {total,verified,items:Array.from({length:Math.min(total,8)},(_,i)=>({kind:'action',verified:i<verified}))}
 }

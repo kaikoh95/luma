@@ -2,7 +2,7 @@ export const discoveryStep='On the coordinator, open Settings → Agent settings
 export const permissionStep='Review permissions on each device and grant only what you need. On Mac, open Settings → Mac permissions for notifications, Accessibility or Screen Recording. Pairing does not approve system prompts.'
 export const assistantSetup=[
   discoveryStep,
-  'Report available models separately from detected apps and tools. Show me which ones may send data outside this machine or incur charges. Let me choose the provider and tools. Leave sign-in, operating system prompts and Agent consent to me. Never read or copy tokens, credentials or configuration secrets. Do not start models or submit a test prompt without asking.',
+  'Report available models separately from detected apps and tools. Show me which ones may send data outside this machine or incur charges. Show me the built-in tools and explain that Agent can keep working and using tokens until it finishes or stops. Let me choose the provider and optional connector tools. Leave sign-in, operating system prompts and Agent consent to me. Never read or copy tokens, credentials or configuration secrets. Do not start models or submit a test prompt without asking.',
   'After I save Agent settings, show me how to use Check connection. It sends one fixed prompt to the saved provider and may incur charges. Leave this button to me.',
   permissionStep
 ]

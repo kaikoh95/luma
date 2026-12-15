@@ -1,5 +1,13 @@
 # Build verification · 15 December 2026
 
+## Version 0.6.19
+
+Model-led Agent tests used a saved two-step limit, a partial tool list and 56 consecutive decisions. Every decision saw the full built-in catalog. A 40-action sequence delivered all 40 verified results exactly once. A separate run failed on action 75, preserved the error in both the immediate reply and history and sent no later actions. Tests also covered cancellation, restart recovery, stale settings, denied member access, shared-device revocation, external provider consent, connector selection and schedule migration. All machine actions in these cases used fixtures.
+
+The session view passed tests on the desktop dashboard and encrypted owner workspace. The initial request reads totals only. Names require a separate request. Tests used synthetic labels and covered closing, changing pages, going offline, changing accounts, revoking access, canceling a delayed request and reordering results. Opening the machine pool alone did not trigger a read. No label went into a local chat, retained workspace history or browser storage.
+
+Browser checks covered 320-pixel layouts, keyboard navigation, filtering, partial replies, focus recovery, accessibility and clean disposal. No test attached to a terminal or read pane contents.
+
 ## Version 0.6.18
 
 All 519 coordinator and shared tests, 67 portal service tests, 15 packaging tests and 10 retention and wrapper tests passed. The full browser suite caught a mismatch between visible filter counts and accessible button names. Both now use the same text. The full rerun and the focused regression test with WCAG 2.1 A checks passed.

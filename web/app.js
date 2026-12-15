@@ -70,7 +70,7 @@ function followRun(){
 let agentDraft=false,agentSetupQueued=false
 // Sample the owner's preference only when creating a fresh composer. Polling
 // settings must never change the mode of an existing chat or draft.
-const newChatMode=()=>state.agent?.enabled===true && state.agent.startInAgent===true
+const newChatMode=()=>state.agent?.enabled===true && state.agent.startInAgent!==false
 const agentMode=()=>!!state.agent?.enabled && (view==='chat'?!!current?.agentMode:view==='home' && agentDraft)
 const locked=()=>view==='chat' && (submitting.has(current) || ['sending','checking'].includes(visibleTurn()?.phase))
 let routed=false
@@ -268,7 +268,7 @@ async function readState() {
     sections.delete('privacy')
     $('#privacy').innerHTML=icon('WifiOff')+'Disconnected'
     $('#privacy').classList.add('offline')
-    if(outboundReview || view==='schedules' || $('#content [data-do=review-outbound]') ||
+    if(outboundReview || view==='pool' || view==='schedules' || $('#content [data-do=review-outbound]') ||
       (view==='chat' && $('#content .agent-continue, #session-bar [data-do=pause-turn]')) ||
       (view==='activity' && $('#ready-heading'))) render()
     else validateResume?.()
@@ -901,7 +901,7 @@ function pagePatch(){
       state.goals.filter(g=>!['complete','cancelled'].includes(g.state)).length,state.notes.length,state.lanProblem];break
     case 'goals': data=[state.goals,state.jobs,names,state.unattended,state.jobs.map(canReview),[...approving]];break
     case 'notes': data=scopeOf(state);break
-    case 'pool': data=[state.pool,state.devices,state.cloud?.enabled,!!state.linkedMac];break
+    case 'pool': data=[state.pool,state.devices,state.cloud?.enabled,!!state.linkedMac,online,scopeOf(state),state.account?.role];break
     case 'usage': data=scopeOf(state);break
     case 'schedules': data=[state.schedules,names,state.devices.map(d=>d.online),state.canSkipNext,
       state.agent,scopeOf(state),online,state.account?.role,state.chatSessions?.map(s=>[s.chatId,s.turnId,s.scheduleId,s.state,ownerRow(s),s.agent?.pending,s.agent?.paused,s.agent?.resume]),
@@ -987,6 +987,7 @@ function recoverFocus(node){
   next?.focus({preventScroll:true})
 }
 function render(scroll=false) {
+  pool.syncInventory()
   assist.status()
   const was=main.dataset.page
   const focused=was===view?document.activeElement:null
@@ -1385,7 +1386,7 @@ async function ask(message,fromComposer=false,resume=null){
   }
   const chat=current,item={text,target:destination,turnId:crypto.randomUUID(),phase:'sending'}
   if(useAgent && !resume) chat.agentMode=true
-  const context=chat.items.slice(-3).filter(m=>m.text).map(m=>'Human: '+m.text+(m.reply?'\nLuma: '+m.reply:'')).join('\n')
+  const context=chat.items.slice(-3).filter(m=>m.text).map(m=>'Human: '+m.text+(m.reply?'\nLuma: '+m.reply:'')).join('\n').slice(-1300).replace(/^[\uDC00-\uDFFF]/,'')
   if(prior) statusRequests.delete(prior)
   chat.target=target
   chat.items.push(item)
@@ -1435,6 +1436,7 @@ function clearPicker(){
 window.addEventListener('pagehide',()=>{if(picker || validateResume || outboundReview || agent.hasFilesOpen()) close(false)})
 function modal(title,html){
   noteRemoval=undefined
+  pool.dismissInventory()
   agent.releaseFiles()
   outboundReview=null
   validateResume=null
@@ -1513,7 +1515,7 @@ function actionPalette(){
   extra('Machine pool','Layers3','Capacity and machine choices',()=>navigate('pool'))
   extra('Usage','Sparkles','AI tokens and costs by chat',()=>navigate('usage'))
   extra('AI settings','Settings','Local models, Ollama, GPT, Claude, Gemini and Grok',settings)
-  if(state.agent) extra('Agent settings','Layers3','Choose a provider, Auto or manual steps, tools and local MCP servers',()=>agent.command('agent-setup'))
+  if(state.agent) extra('Agent settings','Layers3','Choose a provider, see built-in tools and connect local MCP servers',()=>agent.command('agent-setup'))
   extra('Dashboard','History','Check devices and approvals',()=>navigate('activity'))
   extra('New chat','SquarePen','Start fresh',()=>navigate('new'))
   if(device.capabilities.includes('launch')){
@@ -1983,7 +1985,9 @@ document.addEventListener('pointermove',e=>{
   $('.art .face').style.transform=`translate(${7*dx/weight}px,${6*dy/weight}px)`
 })
 const ui={state:()=>state,button,small,esc,icon,modal,confirmModal,close,post,toast,$,actions,listTitle,deviceIcon,pairForm,deviceName,navigate,when,goalForm,empty,withAI,handlers,token,refresh,dialog}
-const pool=poolPanel({...ui,owner:true,api,resolved(id,result){
+const pool=poolPanel({...ui,owner:true,api,
+  inventoryScope:()=>online && view==='pool' && location.pathname===screenPath('pool') && scopeOf(state),
+  resolved(id,result){
   const chat=historyList.find(c=>c.items.some(m=>m.offerId===id))
   const msg=chat?.items.find(m=>m.offerId===id)
   if(msg){

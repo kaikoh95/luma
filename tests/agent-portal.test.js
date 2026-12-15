@@ -308,7 +308,7 @@ test('portal discovery reveals approved display fields, excludes connector inter
   assert.equal(tool.available,true)
   assert.match(tool.description,/read-only/i)
   const selected=await settings(accept(view.revision,{tools:[tool.id]}))
-  assert.deepEqual(selected.tools,[tool.id])
+  assert.deepEqual(selected.tools,[...view.tools,tool.id])
   for(const body of [view,selected,await settings({op:'describe'}),await owner.call('state')]){
     const json=JSON.stringify(body)
     assert.doesNotMatch(json,/privateFixture|127\.0\.0\.1|inputSchema/)
@@ -324,7 +324,7 @@ test('native selection requires fresh settings and both consents, ignoring extra
   assert.equal(view.autoSteps,true)
   assert.ok(view.providers.some(p=>p.id==='worker:codex' && p.kind==='worker' && p.available && p.external))
   for(const data of [{workerConsent:false},{workerConsent:undefined},{workerConsent:1},{consent:false},
-    {provider:'worker:claude',available:true},{autoSteps:'yes'},{tools:[]},{tools:['not-a-tool']},{maxSteps:21}]){
+    {provider:'worker:claude',available:true},{autoSteps:'yes'},{tools:{}},{tools:['not-a-tool']},{maxSteps:-1}]){
     await assert.rejects(settings(accept(view.revision,data)),{status:400})
   }
   await assert.rejects(settings(accept(undefined)),stale)
@@ -333,7 +333,7 @@ test('native selection requires fresh settings and both consents, ignoring extra
     machineAccess:true,autoApprove:true,external:false,connectors:{extra:'no'},endpoint,flags:['extra']}))
   assert.notEqual(saved.revision,view.revision)
   assert.deepEqual(hub.data.agentSettings,{provider:'worker:codex',enabled:true,name:'Codex agent',
-    tools:['math.calculate'],connectors:{},autoSteps:false,maxSteps:17,workerConsent:true})
+    tools:view.tools,connectors:{},autoSteps:true,modelLed:true,startInAgent:true,workerConsent:true})
   assert.equal(saved.external,true)
   assert.equal(calls.length,0)
   for(const op of [accept(view.revision),{op:'set',revision:view.revision,enabled:false}])
@@ -346,7 +346,7 @@ test('native selection requires fresh settings and both consents, ignoring extra
   assert.equal(calls.length,0)
 })
 
-test('selected native planner uses only granted tools and attributes measured usage to the sender',async t=>{
+test('selected native planner sees built-ins and respects review and attributes measured usage to the sender',async t=>{
   const {settings,owner,hub,calls,choices,pair,wire}=await setup(t)
   const {revision}=await settings({op:'scan'})
   await settings(accept(revision))
@@ -356,7 +356,7 @@ test('selected native planner uses only granted tools and attributes measured us
   assert.equal(reply.session.agent.autoSteps,true)
   assert.equal(reply.reply,'The difference is 42.')
   assert.deepEqual(calls.map(c=>c.id),['worker:codex','worker:codex'])
-  assert.deepEqual(calls[0].task.availableTools.map(([id])=>id),['math.calculate'])
+  assert.deepEqual(calls[0].task.availableTools.map(([id])=>id),hub.agent.state('mac').tools)
   assert.match(calls[1].task.observations,/42/)
   assert.equal((await owner.call('ask',input)).reply,reply.reply)
   assert.equal(calls.length,2)
@@ -379,9 +379,12 @@ test('selected native planner uses only granted tools and attributes measured us
   assert.doesNotMatch(JSON.stringify(metrics),/90-48|Compute the difference/)
   assert.doesNotMatch(JSON.stringify(wire),/worker:codex|math\.calculate|Compute the difference/)
   choices.push(step('machines.act',{command:'Note synthetic'}),finish('No access'))
-  const rejected=await owner.call('ask',{...ask(),tools:['machines.act'],autoApprove:true})
-  assert.equal(rejected.session.state,'failed')
-  assert.deepEqual(hub.data.jobs,[])
+  const waiting=await owner.call('ask',{...ask(),tools:['machines.act'],autoApprove:true,background:true})
+  assert.equal(waiting.session.state,'running')
+  const [job]=hub.data.jobs
+  assert.equal(job.status,'pending')
+  assert.equal(job.approvedUntil,undefined)
+  await hub.resolve('mac',job.id,{status:'declined'})
   assert.deepEqual(hub.data.notes,[])
 })
 
@@ -487,7 +490,7 @@ test('owner chooses the initial mode across linked browsers without changing the
   const {owner,pair,settings,choices,calls,hub}=await setup(t)
   const other=await pair('owner','web')
   const initial=await settings({op:'describe'})
-  assert.equal(initial.startInAgent,false)
+  assert.equal(initial.startInAgent,true)
   await assert.rejects(settings(accept(initial.revision,{startInAgent:1})),{status:400})
   await assert.rejects(settings(accept(initial.revision,{startInAgent:true,consent:false})),{status:400})
   const saved=await settings(accept(initial.revision,{startInAgent:true}))
@@ -500,9 +503,12 @@ test('owner chooses the initial mode across linked browsers without changing the
   await other.call('ask',ask())
   assert.equal(calls.length,1)
   const disabled=await settings({op:'set',enabled:false,revision:saved.revision})
-  assert.equal(disabled.startInAgent,false)
+  assert.equal(disabled.startInAgent,true)
   const old=await settings(accept(disabled.revision))
-  assert.equal(old.startInAgent,false)
+  assert.equal(old.startInAgent,true)
+  const regular=await settings(accept(old.revision,{startInAgent:false}))
+  assert.equal(regular.startInAgent,false)
+  assert.equal(hub.agent.state('mac').startInAgent,false)
 })
 
 test('Agent and Chat share fresh live checks over the encrypted owner link, including private follow-up context',async t=>{
@@ -592,6 +598,24 @@ test('a short Refresh follows only the most recent actual read on the same sende
   assert.equal(reads,3)
   assert.equal(calls.length,3)
   assert.doesNotMatch(JSON.stringify(calls),/live result/)
+})
+
+test('counts, names and attachment questions always use a fresh read and retain the intended subset',async t=>{
+  const {hub,settings,owner,calls}=await setup(t)
+  await settings(accept((await settings({op:'describe'})).revision))
+  const chat=ask(),seen=[]
+  hub.readTmux=async({filter,countOnly})=>{
+    seen.push([filter,countOnly])
+    return {text:'Live result '+seen.length}
+  }
+  for(const [index,text] of ['Is tmux running?','Show me the current session list','Which ones are detached?',
+    'How many?','What are their names?','Refresh','List attached sessions'].entries()){
+    const response=await owner.call('ask',{...ask(),agent:index%2===0,chatId:chat.chatId,text})
+    assert.equal(response.reply,'Live result '+(index+1))
+  }
+  assert.deepEqual(seen,[['all',true],['all',false],['detached',false],['detached',true],
+    ['detached',false],['detached',false],['attached',false]])
+  assert.equal(calls.length,0)
 })
 
 test('regular Chat rejects a live terminal check paired with an unrelated machine action',async t=>{

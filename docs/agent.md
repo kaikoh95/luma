@@ -5,12 +5,12 @@ Agent lets the coordinator work through a task in chat. A model picks a tool, Lu
 ## Try a small task
 
 1. Open **Companion** on the coordinator. Choose **Agent** beside the composer. If setup opens, follow the steps below. Check the model name before you send.
-2. With **Calculate** and **Save text** enabled, try `Use the calculator to find 18% of 120. Save the calculation and result in tip.md.`
+2. Try `Use the calculator to find 18% of 120. Save the calculation and result in tip.md.`
 3. Look for a calculation of 21.6 and a verified save. Open **tip.md** to check the contents. **Download** saves a separate copy on your device.
 
 In the linked web workspace, choose **Agent** in a chat. On a paired app you can start a message with `Agent: `, as in `Agent: Use the calculator to find 18% of 120`. Check the selected mode for follow-up messages. In a client that uses the prefix, include it again to steer with another Agent task.
 
-New chats start in regular mode by default. Turn on **Start new chats in Agent mode** in Agent settings to use the selected agent in new conversations. This option does not change existing drafts, grant tools or approve new actions. During a [supervised screen session](control.md), the web workspace handles screen instructions separately. End screen sharing before trying the example above. Agent tools do not grant screen access. For a [reviewed button press](control.md#click-a-named-button), select the Mac coordinator and request control. Ask the person at the Mac to allow reviewed steps. Type `Agent: click "Compose"` using the exact title in the foreground app. Review the proposed press before confirming. Background agents and schedules cannot click buttons.
+When Agent is enabled, new desktop and web chats start in Agent mode by default. Clear **Start new chats in Agent mode** to prefer regular chat. Existing drafts keep their mode. During a [supervised screen session](control.md), the web workspace handles screen instructions separately. End screen sharing before trying the example above. Agent tools do not grant screen access. For a [reviewed button press](control.md#click-a-named-button), select the Mac coordinator and request control. Ask the person at the Mac to allow reviewed steps. Type `Agent: click "Compose"` using the exact title in the foreground app. Review the proposed press before confirming. Background agents and schedules cannot click buttons.
 
 For an exact transfer of a calculator result, try `Calculate (45 + 22) × 8 and save the result to total.txt`. When the request contains just a literal arithmetic expression and an optional new text, Markdown or JSON filename, Luma can use **Calculate** and **Save text** directly with no model call. It checks the saved bytes against the calculator output. Choose a new filename to keep an existing file intact. Arithmetic uses floating-point numbers. Rounding instructions, formatted reports and multi-part tasks still use the model.
 
@@ -19,6 +19,12 @@ For an exact transfer of a calculator result, try `Calculate (45 + 22) × 8 and 
 Use [Notes](notes.md) to record a conversation with permission, collect timestamps and review AI suggestions. Notes uses the coordinator’s writing model and keeps previews separate from chat and Agent actions.
 
 ## Check a machine directly
+
+On a Mac or Linux coordinator, open **Machine pool** and select **tmux sessions** on the coordinator card. This also works in its linked owner web workspace. The first check reads totals only. **Show names** requests a fresh list. Search within the displayed names and filter by attachment status. **Refresh** repeats the check with your current disclosure choice. A session with several clients counts once.
+
+In Chat or Agent, try **Is tmux running?** for counts. Then ask **Which ones are detached?**, **How many?** or **What are their names?** The follow-up uses the last verified check in this chat and requests a new result. A different machine, account or intervening topic breaks that link.
+
+The view shows up to 48 names. If a session changes while the list loads, Luma reports a partial result. Close the view to clear the list. Changing accounts or hiding the page clears it too. These checks stay out of the conversation and use no AI tokens. They never attach to a session or retrieve terminal output.
 
 Select your Mac or Linux coordinator and ask **What tmux sessions are running right now?** A new message makes one live check of the default server. A network retry of the same turn replays its result. The reply includes up to 48 session names with window counts and attachment status. These checks require the coordinator owner’s account. They work from the linked web workspace and paired apps in either chat mode. The name list stays out of progress events and Luma omits the result from subsequent model context in that conversation. Luma does not read panes, send keystrokes, accept shell commands or list sessions for a schedule.
 
@@ -30,11 +36,11 @@ Ask **Show CPU usage** for a live resource reading on your selected machine or *
 
 The pool owner can configure Agent on the coordinator or in an owner-linked web workspace. Check the pool and coordinator name before saving. The choice applies to **all clients linked to this pool’s owner account**. A member account cannot use or configure Agent even if the owner shares a machine.
 
-With no saved Agent settings, an enabled local model makes Agent available with **Auto steps**, workspace and analysis tools, machine inspection and device actions. Existing manual limits remain in place. An external model requires a separate Agent selection and confirmation.
+An enabled local model makes Agent available by default. Choosing an external model for Agent requires confirmation. The provider can receive excerpts of tool results, including notes and machine details.
 
 1. On the coordinator, open **Settings → Agent settings** and expand **On this computer**. In the portal, open **Workspace settings → Configure Agent** and expand **On the coordinator**. Check the last scan time. After installing a client or starting a model server, choose **Scan this computer** or **Scan coordinator**. Both check the computer hosting Luma. Discovery does not send a chat prompt or verify a provider account.
 2. Turn on **Allow Agent for the owner account**. Choose a model or assistant. A **Native agent · External** choice requires separate consent for its planning tools. Add credentials, model endpoints and trusted servers on the coordinator.
-3. Set the [step limit](#choose-a-step-limit) and select 1–32 available Luma tools. Start with the permissions needed for the task. Review what the provider can receive, confirm access and choose **Save Agent settings**.
+3. Review all available built-ins. Choose any additional tools from registered MCP servers you trust. Review what the provider can receive, confirm access and choose **Save Agent settings**.
 4. Reopen Agent settings and choose **Check connection** if you want a live test. This sends one fixed prompt to the enabled, saved provider. It includes no chats, files or Luma tools. An external provider may charge for the check. Luma requests cancellation after 20 seconds and never retries automatically.
 
 A successful check means the model replied in the format Agent needs. It does not test individual tools or machine permissions. If the check fails, verify the sign-in or model on the coordinator and scan again. **Usage** lists each check under **Provider check**. Missing token counts and unknown prices can occur even when a provider charges for a request.
@@ -72,12 +78,15 @@ Alerts require a secure browser with notification and Web Locks support. A sleep
 
 Chat and Agent turns share the coordinator’s model one call at a time. Waiting chats get their turn in order. A busy model no longer causes another chat to time out after one minute. Stop or steer a queued turn from the conversation.
 
-In Auto, if a provider explicitly rejects a planning request with HTTP 429 and asks for a wait of up to 120 seconds, Luma can retry that decision twice. Chat shows the delay. Other chats can use the model during the wait. The retry never repeats a tool call or sends a machine command. Each attempt appears in usage, and the provider may charge for attempts. A missing delay, partial response, reported usage or timeout rules out automatic retry. With a manual limit, Luma always leaves the decision to retry to you.
+If a provider explicitly rejects a planning request with HTTP 429 and asks for a wait of up to 120 seconds, Luma can retry that decision twice. Chat shows the delay. Other chats can use the model during the wait. The retry never repeats a tool call or sends a machine command. Each attempt appears in usage, and the provider may charge for attempts. A missing delay, partial response, reported usage or timeout rules out automatic retry.
 
-### Choose a step limit
+### How a run finishes
 
-- **Auto** can go beyond 20 steps. Luma checks for progress, repeated actions and missing deliverables. A run has no fixed time limit. Repeated failures or stalled progress can pause the task. Calls to a paid provider can continue in the background until completion or Stop. Individual provider requests and device handoffs still have timeouts.
-- For a predictable maximum, clear **Auto** and choose **2–20** steps. A step is one planning decision. Luma reserves the last one for the answer, so a limit of four permits up to three Luma tool calls. A correction can use a step. The limit applies to one turn and does not cap tokens, provider charges or internal planning by a native client.
+The selected model can use all available built-in tools on each decision. Luma verifies requested saves, calculations and device receipts before reporting completion. It continues while there is useful work, with no fixed step count or overall time limit. The activity view keeps the latest 32 attempts and counts the entire run. Individual provider requests and device handoffs have timeouts. A missing permission, unavailable service, repeated action or lack of progress can interrupt a run. Check the receipts before you continue.
+
+**Paid providers can keep charging while the browser is closed.** Use **Stop** to cancel pending work. Check Usage for the calls already made.
+
+On upgrade, Agent ignores previous manual step limits and selections of built-in tools. Saved provider choices, explicit regular-chat preferences and disabled Agent settings persist. Schedules with an old manual limit or a different set of tools pause for a fresh review. Local MCP servers still require explicit permission for each tool.
 
 ### Available providers
 
@@ -97,7 +106,7 @@ On the coordinator or in the linked owner workspace, open **Schedules → Schedu
 
 1. Give the task a name. Describe a self-contained result, for example `Check the available machines and write a short capacity report in capacity.md`.
 2. Choose a machine you own. Agent runs on the coordinator. The selected machine is the only destination for device actions and app lookup. Every machine action from a scheduled Agent needs review. For previously approved fixed steps, use a regular routine.
-3. Choose the first run, time zone and repeat frequency. Review the provider, tool list and Auto or manual step limit. External providers can receive task data and tool results. Every occurrence can incur charges, even when the browser is closed. Confirm access and save.
+3. Choose the first run, time zone and repeat frequency. Review the provider and tool list. External providers can receive task data and tool results. Every occurrence can incur charges, even when the browser is closed. Confirm access and save.
 4. Open a run from its schedule or **Work in progress**. The conversation shows the original instruction, live activity, final response and usage for that run. Opening it never submits the task again. **Stop** ends the current turn. **Pause schedule** stops future occurrences. Removing a schedule leaves work already in progress alone.
 
 Keep the coordinator awake and online. A missed period produces at most one catch-up run. If the same schedule is already running, its next occurrence is skipped. If six chats are busy, a due task waits for space. The oldest due time gets priority. If the coordinator restarts during work, the interrupted turn needs review. Luma never replays it automatically.
@@ -108,12 +117,12 @@ Changing Agent settings, connections or tools can pause a schedule. Use **Edit**
 
 ## What the tools can do
 
-| Group | Access when selected |
+| Group | What Agent can use |
 | --- | --- |
 | Workspace | List, save, edit, search, read and verify text files belonging to this sender and chat. Agent has no general file browser or terminal. |
 | Analysis | Calculate arithmetic expressions or filter, sort and summarize a CSV or flat JSON table. **Query a table** can also create a new CSV or JSON result. |
 | Machines | Inspect permitted devices and their reported resources or request a supported action on an online device. |
-| Connectors | Search supported application names on an online machine you own, search the coordinator’s Luma notes, list this sender’s schedules, or discover Shortcut names on a Mac coordinator. Each permission is separate. Trusted local servers can add tools here. |
+| Connectors | Search supported application names on an online machine you own, search the coordinator’s Luma notes, list this sender’s schedules, or discover Shortcut names on a Mac coordinator. The owner can also enable tools from trusted local servers individually. |
 
 ### Add a local connector
 
@@ -121,7 +130,7 @@ On the coordinator, use **Local MCP servers** in Agent settings to register a Mo
 
 Confirm trust and choose **Register server**. Review the discovered tools under **Connectors**, select the ones you want and save Agent settings. Registration alone grants no tool permission. Luma accepts only tools marked read-only with supported flat input fields. **The server itself must honor that declaration.** It receives the arguments sent to it and can use its own connections and access rights.
 
-You can register up to six servers. A changed tool description, schema or annotation requires a fresh scan and approval. Removing a server revokes its tools. If no selected tools remain, Agent turns off. Review the remaining selections before saving again.
+You can register up to six servers. A changed tool description, schema or annotation requires a fresh scan and approval. Removing a server revokes its tools. The built-ins remain available.
 
 ## Review progress and device actions
 
@@ -130,12 +139,12 @@ Open **Dashboard → Work in progress** on the coordinator or **Activity → Wor
 Watch the step list and check **Activity** for the destination and receipt. Android and Windows show the latest three steps. Each approved tool can run during the task without another prompt, subject to device review rules.
 
 - An eligible action that matches your explicit request and chosen destination can run immediately on a machine in your account. This includes the coordinator itself in Agent mode.
-- A newly proposed action needs review. Check the exact machine and arguments. Use the review control in chat when offered or review the request on its destination. Shared devices require a grant and review. Apple Shortcuts always require review.
-- In Auto, an unapproved device request can wait for a person for up to 24 hours. A granted handoff still expires after one minute if unclaimed. Luma waits up to four minutes for a receipt after handoff. A manually limited turn has a four-minute budget for both approval and receipt. A missing, declined or failed receipt interrupts progress. A successful receipt describes what the device confirmed. For example, opening a web link confirms a handoff to a browser.
+- Agent can also choose app launches, timers, volume and window controls on your own eligible machines. Other new requests, such as a model-generated URL or note, need review. Check the exact machine and arguments. Use the review control in chat when offered or review the request on its destination. Shared devices require a grant and review. Apple Shortcuts always require review.
+- An unapproved device request can wait for a person for up to 24 hours. A granted handoff still expires after one minute if unclaimed. Luma waits up to four minutes for a receipt after handoff. A missing, declined or failed receipt interrupts progress. A successful receipt describes what the device confirmed. For example, opening a web link confirms a handoff to a browser.
 
 ### Work across machines
 
-Try `On Studio, open Calendar then on Desk PC, set a 5 minute timer` with names that match your devices. Enable **Run a device action** in Agent settings. Luma checks both destinations, installed capabilities and saved routing rules before starting a fully recognized list. Lists can contain up to eight actions within the chosen step budget. Put a free-form note or other text last. Each action needs review, and the next request is sent only after the previous device reports success. If the second device becomes unavailable, the first result stays in chat. The list stops without automatically replaying it.
+Try `On Studio, open Calendar then on Desk PC, set a 5 minute timer` with names that match your devices. Luma checks both destinations, installed capabilities and saved routing rules before starting a fully recognized list. Put a free-form note or other text last. Luma sends the next request only after the previous device reports success. If the second device becomes unavailable, the first result stays in chat. The list stops without automatically replaying it.
 
 If you choose a remote device for an open-ended task, Agent uses that selection for device actions and app searches. A provider cannot replace a selected remote device with a different one. You can explicitly name a destination in the request. The coordinator still runs the model and holds chat files. A device action reaches the chosen machine through the existing authorized connection. Check the exact proposal in chat or Activity before approving. Someone else’s machine requires that owner’s grant and review.
 
@@ -151,7 +160,7 @@ Look for **Paused** in the conversation before closing the app. If the next acti
 
 Open **Dashboard → Ready to continue** on the coordinator or [Activity → Ready to continue](https://luma.kaikoh.io/workspace#activity) in your linked web workspace. Each entry opens a conversation for review. Checkpoints are separate from running work. The list only includes available machines and the latest confirmed turn from a chat retained on this client. If an entry disappears, check that you are in the original pool and that the machine is online.
 
-When Luma can safely reuse verified work, **Continue** appears on the latest incomplete Agent turn. For example, a task might save a table and reach its step limit before writing the summary. Check the saved file and receipts first.
+When Luma can safely reuse verified work, **Continue** appears on the latest incomplete Agent turn. For example, a task might save a table and lose the connection to its provider before writing the summary. Check the saved file and receipts first.
 
 If the coordinator restarts while a model is planning the next step, Luma can keep the last verified checkpoint. A timeout or provider quota error can also leave one. Reopening the app does not submit another prompt. Wait for the original prompt and result to sync. A missing prompt, an unconfirmed write or an action awaiting a receipt prevents recovery through this path. Stopping a run deliberately ends it.
 

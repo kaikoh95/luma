@@ -6,7 +6,7 @@ import {site} from '../hub/cloud.js'
 import {portalFixture} from './portal-outbound-ui.js'
 
 await portalFixture(async({page,hub,cloud,web,desk,settled,refresh,open,chatId,history,chats})=>{
-  const settings={enabled:true,name:'Test model',provider:'current',external:true,autoSteps:true,maxSteps:8,
+  const settings={enabled:true,name:'Test model',provider:'current',external:true,autoSteps:true,modelLed:true,
     tools:['files.read','math.calculate','mcp.12345678hidden'],revision:randomUUID(),canConfigure:true,canSchedule:true}
   let owner=true,wrongTurn=false,waiting
   const state=hub.state.bind(hub),handle=cloud.handle.bind(cloud)
@@ -15,7 +15,7 @@ await portalFixture(async({page,hub,cloud,web,desk,settled,refresh,open,chatId,h
   hub.agent.authorize=()=>settings
   hub.agent.run=async(self,{text},turn)=>{
     launched.push({self,text,id:turn.chatId})
-    turn.agent={provider:settings.name,steps:[],files:[],maxSteps:8,stepCount:0,
+    turn.agent={provider:settings.name,steps:[],files:[],stepCount:0,
       usage:{calls:1,measured:1,input:100,output:30,missingUsage:0,external:1,unpriced:0,cost:0.005}}
     if(launched.length===1) await new Promise(resolve=>hub.sessions.active.get(turn).signal.addEventListener('abort',resolve,{once:true}))
     return {reply:'A verified report.'}
@@ -66,6 +66,7 @@ await portalFixture(async({page,hub,cloud,web,desk,settled,refresh,open,chatId,h
   owner=false
   await refresh()
   assert.equal(await start.count(),0)
+  assert(await page.locator('#agent-management').evaluate(el=>el.hidden))
   owner=true
   await refresh()
   await start.press('Enter')
@@ -87,7 +88,7 @@ await portalFixture(async({page,hub,cloud,web,desk,settled,refresh,open,chatId,h
   await page.selectOption('#schedule-zone','UTC')
   await page.selectOption('#schedule-repeat','weekly')
   assert.equal(await dialog.locator('.auto-slots time').count(),3)
-  assert.match(await dialog.innerText(),/Test model[\s\S]*External · Auto steps[\s\S]*Read text, Calculate, Local connector · 12345678[\s\S]*charges[\s\S]*offline[\s\S]*require review/)
+  assert.match(await dialog.innerText(),/Test model[\s\S]*External · Automatic progress[\s\S]*Read text, Calculate, Local connector · 12345678[\s\S]*charges[\s\S]*offline[\s\S]*require review/)
   assert.doesNotMatch(await dialog.innerText(),/12345678hidden/)
   await layout(dialog)
   assert.equal(await consent.isChecked(),false)
@@ -191,7 +192,6 @@ await portalFixture(async({page,hub,cloud,web,desk,settled,refresh,open,chatId,h
   await button(card,'Edit').click()
   await consent.check()
   settings.revision=randomUUID()
-  settings.autoSteps=false
   settings.name='Updated model'
   schedule.status='paused'
   schedule.needsConsent=true
@@ -205,7 +205,7 @@ await portalFixture(async({page,hub,cloud,web,desk,settled,refresh,open,chatId,h
   for(const label of ['Resume','Run now']) assert.equal(await button(card,label).count(),0)
   await button(card,'Edit').click()
   assert.equal(await dialog.locator('#schedule-prompt,#schedule-target,literal').count(),0)
-  assert.match(await dialog.innerText(),/Updated model[\s\S]*Up to 8 steps/)
+  assert.match(await dialog.innerText(),/Updated model[\s\S]*Automatic progress/)
   assert.equal(await consent.isChecked(),false)
   await consent.check()
   await button(dialog,'Save changes').click()

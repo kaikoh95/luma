@@ -102,6 +102,8 @@ let app,browser,drop=false
 try{
   app=await start({dir,releaseDir:dir,port:0,lanPort:0,hosts:()=>[],execute:null,sample:()=>({cores:4}),
     think,providerKey:null,providerFetch:async()=>{throw Error('No remote AI')}})
+  // Regular Chat exercises its own background model and receiver workflow.
+  app.hub.data.agentSettings={...app.hub.agent.settings(),startInAgent:false}
   const phone=app.hub.pair({code:app.hub.createInvite().code,name:'Test phone',platform:'ios',capabilities:['note','timer']})
   const origin='http://127.0.0.1:'+app.port
   browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})

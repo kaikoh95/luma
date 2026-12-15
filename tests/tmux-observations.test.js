@@ -27,7 +27,9 @@ test('explicit listing phrases work in both chat modes without treating terminal
     'Only show detached tmux sessions','Refresh the tmux list','Give me a list of my active terminal sessions',
     'Show all of my tmux sessions, please','What tmux sessions are running right now on the coordinator?',
     'List tmux sessions with their window counts and attachment status',
-    'List attached and detached tmux sessions','What tmux sessions are there?','Check detached sessions in tmux'])
+    'List attached and detached tmux sessions','Is tmux running?','What are the tmux sessions?',
+    'What sessions are running in tmux?','List out current tmux sessions','Please check my tmux sessions and tell me their names',
+    'List all current tmux sessions with names and status','Show me tmux session names and which ones are attached','What tmux sessions are there?','Check detached sessions in tmux'])
     assert.equal(readIntent(prompt),'tmux',prompt)
   for(const prompt of ['tmux','open tmux','tmux open','tmux ls --help','tmux attach','run tmux ls','tmux ls; echo hi',
     'show my tmux sessions and attach','kill terminal sessions','send keys to terminal','Read terminal output',

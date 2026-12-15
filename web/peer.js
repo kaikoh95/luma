@@ -47,7 +47,18 @@ function conversationID(){
   bytes[8]=(bytes[8]&63)|128
   return Array.from(bytes,n=>n.toString(16).padStart(2,'0')).join('').replace(/^(.{8})(.{4})(.{4})(.{4})/,'$1-$2-$3-$4-')
 }
-let chatId=conversationID(),steering=null
+let chatId=conversationID(),steering=null,agentMode=false
+const canUseAgent=()=>data?.account?.id==='owner' && data.account.role==='owner' && data.agent?.enabled===true
+const defaultAgent=()=>canUseAgent() && data.agent.startInAgent!==false
+// Keep the mode in this tab only. Polls must never redirect a draft to Agent.
+$('#target').insertAdjacentHTML('afterend',`<button type="button" id="agent-toggle" aria-pressed="false" hidden>${icon('Layers3')}Agent</button>`)
+const agentToggle=$('#agent-toggle')
+agentToggle.onclick=()=>{
+  if(!canUseAgent() || busy) return
+  agentMode=!agentMode
+  turnBar()
+  input.focus()
+}
 const running=turn=>['running','queued','waiting'].includes(turn?.state)
 const scope=s=>[s.self,s.account.id,s.pool?.coordinatorId,s.pool?.id,s.account.role]
 const own=t=>data && t && (t.self===undefined || t.self===data.self) &&
@@ -112,10 +123,20 @@ function turnBar(){
   const steer=$('[data-do="steer-turn"]')
   steer.setAttribute('aria-pressed',String(!!steering))
   steer.textContent=steering?'Keep working':'Steer'
-  const notice=$('#provider-notice')
-  const ai=data.intelligence
-  notice.hidden=!(ai?.enabled && ai.local===false)
-  notice.textContent=notice.hidden?'':ai.name+' receives prompts and recent context. Provider charges may apply.'
+  agentToggle.hidden=!canUseAgent()
+  agentToggle.disabled=busy
+  agentToggle.setAttribute('aria-pressed',String(agentMode))
+  if(agentMode) agentToggle.setAttribute('aria-describedby','provider-notice')
+  else agentToggle.removeAttribute('aria-describedby')
+  agentToggle.title=agentMode?'Return to regular chat':'Use Agent in this chat'
+  const notice=$('#provider-notice'),ai=data.intelligence
+  const summary=agentMode?(data.agent.name||'Agent')+(data.agent.external?
+    ' · External. This provider receives prompts and tool results. Charges may apply.':
+    ' · Agent plans automatically using built-in tools on authorized machines.'):
+    ai?.enabled && ai.local===false?ai.name+' receives prompts and recent context. Provider charges may apply.':''
+  notice.hidden=!summary
+  if(notice.textContent!==summary) notice.textContent=summary
+  input.placeholder=target?(agentMode?'Give Agent a task…':'Ask Luma anything…'):'Ask the owner for device access'
 }
 let data, target='mac', view='home', messages=[], busy=false, timer, generation=0, fingerprint=''
 const device=id=>data.devices.find(d=>d.id===id)
@@ -151,6 +172,9 @@ function reset() {
   generation++
   chatId=conversationID()
   steering=null
+  agentMode=false
+  agentToggle.hidden=$('#provider-notice').hidden=true
+  $('#provider-notice').textContent=''
   data=null;assist.status();messages=[];target='mac';view='home';fingerprint=''
   dialog.close()
   input.value=''
@@ -187,9 +211,11 @@ async function refresh(force=false) {
     fingerprint=stamp
     const initial=!data
     data=next
+    if(!canUseAgent()) agentMode=false
     if(initial){
       view=readView()
       const live=data.chatSessions?.find(t=>own(t) && running(t))
+      agentMode=live?!!live.agent && canUseAgent():defaultAgent()
       if(live){
         chatId=live.chatId
         target=live.requestedTarget||live.target
@@ -277,7 +303,6 @@ function render() {
   $('#devices').innerHTML=machines(data).map(d=>`<button data-do="device" data-id="${esc(d.id)}" aria-pressed="${d.id===target}">${icon(d.platform==='web'?'Globe':['macos','windows','linux'].includes(d.platform)?'Laptop':'Smartphone')}<span class="cut">${deviceName(d.id)}</span><i class="dot ${d.online?'online':''}"></i></button>`).join('')
   $('#target').innerHTML=options()
   $('#target').disabled=!machines(data).length || !!data.assistance?.session
-  $('#input').placeholder=target?'Ask Luma anything…':'Ask the owner for device access'
   $('#quick').innerHTML=permissions().slice(0,2).map((k,i)=>button('draft',icon(actions[k][0],i?'amber':'violet')+actions[k][1],'',k)).join('')+button('new-goal',icon('Sparkles','teal')+'Start a goal')
   $('#send').disabled=busy||!input.value.trim()
   const search=$('#search')?.value||'', focused=$('#search')===document.activeElement
@@ -305,7 +330,7 @@ function render() {
 function navigate(next) {
   $('#app').classList.remove('nav-open')
   if(next==='new' && (busy || activeTurn())) return toast('Finish or stop this task before starting a new chat here.')
-  if(next==='new') {assist.changeChat();receipts.clear();chatId=conversationID();messages=[];input.value='';next='home'}
+  if(next==='new') {assist.changeChat();receipts.clear();chatId=conversationID();messages=[];input.value='';agentMode=defaultAgent();next='home'}
   view=next
   writeRoute(screenPath(next==='chat'?'home':next,linked),false,next==='chat'?{chat:true}:null)
   render()
@@ -336,6 +361,7 @@ $('#composer').onsubmit=async e=>{
   e.preventDefault()
   const text=input.value.trim()
   if(!text||busy) return
+  const useAgent=agentMode && canUseAgent()
   const prior=activeTurn(),turnId=conversationID(),previousTurnId=steering
   if(prior && !steering) return toast('Choose Steer to change this task, or stop it first.')
   const msg={text,turnId,reply:'Thinking…'}
@@ -347,6 +373,10 @@ $('#composer').onsubmit=async e=>{
     const reply=await assist.chat(text)
     if(!messages.includes(msg)) return
     if(reply) msg.reply=reply
+    else if(useAgent && !canUseAgent()){
+      msg.reply='Agent is unavailable. Check the coordinator before sending again.'
+      input.value=text
+    }
     else if(target==='mac' && screenOnly()){
       msg.reply='This selection allows screen requests only. Use the monitor button to connect.'
       input.value=text
@@ -355,6 +385,7 @@ $('#composer').onsubmit=async e=>{
       input.value=text
     } else {
       const {session,...answer}=await api('ask',{text,target:target||data.self,chatId,advise:true,
+        ...(useAgent?{agent:true}:{}),
         ...(Array.isArray(data.chatSessions)?{turnId,background:true}:{}),
         ...(previousTurnId?{steer:true,previousTurnId}:{})})
       if(!messages.includes(msg)) return

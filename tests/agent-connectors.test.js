@@ -231,7 +231,7 @@ test('only the coordinator can register, approve and revoke a connector, with ex
   const approve={op:'set',enabled:true,provider:'current',tools:[id],maxSteps:4}
   await assert.rejects(runtime.handle('mac',approve),error(400))
   const enabled=await runtime.handle('mac',{...approve,consent:true})
-  assert.deepEqual(enabled.tools,[id])
+  assert.deepEqual(enabled.tools,[...found.tools,id])
   f.tools=[{...tool,description:'Changed'}]
   await runtime.handle('mac',{op:'scan'})
   await assert.rejects(runtime.handle('mac',{...approve,consent:true}),error(400))
@@ -262,8 +262,9 @@ test('removing one server preserves the other consent and new chats contact only
   assert.ok(b.calls.length>counts[1])
   await approve(ids)
   const remaining=await runtime.handle('mac',{op:'remove',id:description.connectors[0].id})
-  assert.deepEqual(remaining.tools,[ids[1]])
+  assert.deepEqual(remaining.tools,[...description.tools,ids[1]])
   assert.equal(remaining.enabled,true)
   const empty=await runtime.handle('mac',{op:'remove',id:description.connectors[1].id})
-  assert.equal(empty.enabled,false)
+  assert.equal(empty.enabled,true)
+  assert.deepEqual(empty.tools,description.tools)
 })

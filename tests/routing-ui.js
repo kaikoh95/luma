@@ -7,6 +7,8 @@ import assert from 'node:assert/strict'
 const dir=mkdtempSync(join(tmpdir(),'luma-links-'))
 const app=await start({dir,port:0,lanPort:0,releaseDir:dir,browserOrigin:'loopback',
   hosts:()=>[],execute:null,think:async(_input,args)=>args[0]==='--check'?{available:true}:{action:'chat',reply:'Here is a test response.'}})
+// Ordinary Chat and Agent both honor pins. Keep regular usage assertions here.
+app.hub.data.agentSettings={...app.hub.agent.settings(),startInAgent:false}
 app.hub.data.profile.name='Alex'
 app.hub.manage({op:'rename',accountId:'owner',name:'Alex'})
 const mac='http://127.0.0.1:'+app.port

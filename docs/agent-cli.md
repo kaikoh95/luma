@@ -2,7 +2,7 @@
 
 On the coordinator, open **Settings → Agent settings → On this computer**. In a linked owner browser, open **Workspace settings → Configure Agent → On the coordinator**. Both views describe the computer hosting the pool. Check the last scan time, then choose **Scan this computer** or **Scan coordinator** after installing a client or starting a server.
 
-Turn on **Allow Agent for the owner account**, choose an available provider, select **Auto** or a 2–20 step limit and grant the Luma tools the task needs. Review the permissions and choose **Save Agent settings**. This choice applies to [Agent tasks](agent.md) on the coordinator and clients linked to the owner account. Regular chat and writing goals keep their existing model. Manage credentials, endpoints and connector registration on the coordinator.
+Turn on **Allow Agent for the owner account**, choose an available provider and review the built-in tools. Choose any additional trusted MCP tools. Review the permissions and choose **Save Agent settings**. This choice applies to [Agent tasks](agent.md) on the coordinator and clients linked to the owner account. Regular chat and writing goals keep their existing model. Manage credentials, endpoints and connector registration on the coordinator.
 
 ## Desktop apps
 
@@ -48,7 +48,7 @@ Selecting a native agent requires **two permissions**. Confirm that the named cl
 
 Each planning request runs in a fresh temporary directory with a restricted Mac policy. It permits the client’s own sign-in resources and scoped planning work. Ordinary user documents, child-process launches and Apple events are outside that grant. Luma accepts a structured decision and checks it against the currently allowed tools. **Luma handles chat-file changes and machine actions**, including any required approval and receipt. The portal cannot supply an executable, shell command, custom flags or a working directory.
 
-A native planning call can take up to two minutes. If verification fails, the client becomes unavailable or the response cannot be validated, check the task and its receipts. Luma does not silently switch providers or relax the policy. Start with a small task using only **Calculate**, then review the result before granting additional tools.
+A native planning call can take up to two minutes. If verification fails, the client becomes unavailable or the response cannot be validated, check the task and its receipts. Luma does not silently switch providers or relax the policy. Start with a small calculation and review the result and usage receipt.
 
 ## Using Claude Code for text only
 

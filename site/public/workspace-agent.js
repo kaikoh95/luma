@@ -1,5 +1,4 @@
-// Chat activity uses only owner-authorized tools. Permission changes live
-// in the separate owner settings dialog.
+// Providers and optional connectors are managed in the owner settings dialog.
 import {fileList,previewTable,verifyFile,prepareImport,importRequest,verifyImport,syncChecks} from '/agent-files.js'
 const exact=new Intl.NumberFormat()
 const compact=new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:1})
@@ -76,7 +75,7 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     toggle.hidden=!state?.agent?.enabled
     const use=selected(),typed=typedMode()
     toggle.setAttribute('aria-pressed',String(use))
-    toggle.title=typed?'Remove the command prefix to switch modes':use?'Switch to Chat':'Work through this task with approved tools'
+    toggle.title=typed?'Remove the command prefix to switch modes':use?'Switch to Chat':'Let Agent work through this task automatically'
     toggle.disabled=!!typed || ['queued','waiting','running'].includes(active?.state)
     if(state) showProvider(state,use,typed)
   }
@@ -424,9 +423,9 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
   $('agent-close').onclick=()=>preview.close()
   preview.addEventListener('close',()=>{if(!preview.open) clearPreview()})
   function usage(detail,agent,live){
-    const {usage:u,rounds,autoSteps,maxSteps}=agent
+    const {usage:u,rounds}=agent
     const interrupted=['stopped','failed'].includes(active?.state)
-    const key=JSON.stringify([u,rounds,autoSteps,maxSteps,live,interrupted])
+    const key=JSON.stringify([u,rounds,live,interrupted])
     if(usageKey===key) return
     usageKey=key
     detail.querySelector('.agent-brief')?.remove()
@@ -466,8 +465,7 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     }
     const info=[
       tokens>0 && amount(tokens)+(u.missingUsage?' tokens (partial)':' tokens'),
-      Number.isSafeInteger(rounds) && (autoSteps?count(rounds,'round')+' (Auto)':
-        maxSteps?exact.format(rounds)+' of '+maxSteps+' rounds':count(rounds,'round')),
+      Number.isSafeInteger(rounds) && count(rounds,'round'),
       count(u.calls,'model call'),u.external && count(u.external,'external attempt'),
       u.measured && exact.format(u.measured)+' reported',estimated && exact.format(estimated)+' estimated',
       u.failed && count(u.failed,'failed attempt'),u.unavailable && exact.format(u.unavailable)+' unavailable',

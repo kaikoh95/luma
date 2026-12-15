@@ -45,6 +45,9 @@ async function setup(t,respond=()=>finish){
 async function create(call,text=prompt,target='mac'){
   const {self,agent}=await call('state')
   assert(agent.enabled && agent.canConfigure && agent.canSchedule && agent.revision)
+  assert.equal(agent.modelLed,true)
+  assert.equal(agent.autoSteps,true)
+  assert(!('maxSteps' in agent))
   const task={op:'createAgent',name,prompt:text,target,revision:agent.revision,consent:true,
     cadence:'once',minutes:0,firstAt:new Date(Date.now()+60000).toISOString(),timeZone:'UTC'}
   assert((await call('schedules',task)).ok)
@@ -61,8 +64,8 @@ async function create(call,text=prompt,target='mac'){
   assert.equal(s.template.brief,text)
   assert.equal(s.template.target,target)
   assert.deepEqual(s.template.steps,[])
-  const {external,autoSteps,maxSteps,tools}=agent
-  assert.deepEqual(s.template.agent,{name:agent.name,external,autoSteps,maxSteps,tools})
+  const {external,tools}=agent
+  assert.deepEqual(s.template.agent,{name:agent.name,external,autoSteps:true,modelLed:true,tools})
   return s
 }
 

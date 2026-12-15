@@ -139,6 +139,138 @@ test('changes to Agent permissions pause future work and require a fresh review'
   assert.equal(calls.length,1)
 })
 
+test('automatic schedule grants compare actual tools, not ordering or an unused numeric setting',async t=>{
+  const {make,action,tick,drain,calls,sessions}=setup(t,n=>n<=21?
+    {tool:'math.calculate',input:{expression:n+' * 7'}}:finish)
+  const s=make({autoSteps:false,maxSteps:2,tools:['math.calculate']})
+  const {name,external,tools,autoSteps}=s.template.agent
+  assert.equal(autoSteps,true)
+  assert(tools.includes('machines.act'))
+  // Simulate an earlier serializer and an unused limit retained by an old UI.
+  s.template.agent={tools:[...tools].reverse(),external,autoSteps,name,maxSteps:2}
+  const original=structuredClone(s.template.agent)
+  action(s,'pause')
+  action(s,'resume')
+  tick(due)
+  await drain()
+  assert.equal(s.lastResult,'Complete')
+  assert.equal(calls.length,22)
+  assert(calls.every(call=>call.mode==='auto' && !('remaining' in call)))
+  assert.equal(sessions.rows[0].agent.stepCount,21)
+  assert.deepEqual(s.template.agent,original,'Checking the grant cannot rewrite it')
+})
+
+test('manual grants and missing, substituted or additional tools require explicit schedule review',async t=>{
+  const {make,hub,action,tick,drain,calls}=setup(t)
+  const s=make(),original=structuredClone(s.template.agent)
+  const fewer=original.tools.slice(1)
+  for(const changed of [
+    {autoSteps:false,maxSteps:20},{autoSteps:undefined},{name:'Different provider'},{external:!original.external},
+    {tools:fewer},{tools:[...fewer,fewer[0]]},{tools:[...fewer,'mcp.other']},{tools:[...original.tools,'mcp.old']}
+  ]){
+    s.template.agent={...original,...changed}
+    assert.throws(()=>action(s,'run'),{status:409})
+  }
+  s.template.agent={...original,tools:fewer}
+  tick(due)
+  assert.equal(s.status,'paused')
+  assert.equal(s.needsConsent,true)
+  assert.deepEqual(s.history,[])
+  assert.deepEqual(calls,[])
+  assert.deepEqual(hub.data.jobs,[])
+  s.template.agent=original
+  for(const op of ['run','resume']) assert.throws(()=>action(s,op),{status:409})
+  const edit={...timing,revision:hub.agent.revision}
+  assert.throws(()=>action(s,'edit',edit),{status:409})
+  action(s,'edit',{...edit,consent:true})
+  assert.equal(s.status,'paused')
+  action(s,'resume')
+  tick(due)
+  await drain()
+  assert.equal(calls.length,1)
+})
+
+test('old settings enable every available built-in and only explicitly granted connectors on new schedules',async t=>{
+  const {make,hub,action,tick,calls,drain}=setup(t)
+  const id=randomUUID(),name='Fixture server'
+  const linked=Array.from({length:40},(_,i)=>'mcp.'+String(i).padStart(24,'0'))
+  const catalog=[...linked,'mcp.unselected','mcp.unbound'].map(id=>({id,name:id,description:'Test'}))
+  hub.data.agentConnectors.push({id,name})
+  hub.agent.cache={services:[{id,name,catalog}]}
+  hub.agent.fetcher=async()=>assert.fail('Use the fixture catalog only')
+  const connectors=Object.fromEntries([...linked,'mcp.unselected'].map(tool=>[tool,id]))
+  connectors['mcp.removed']=randomUUID()
+  hub.data.agentSettings={enabled:true,provider:'current',name:model.name,autoSteps:false,maxSteps:2,
+    tools:['math.calculate',...linked,'mcp.unbound','mcp.removed'],connectors}
+  const builtins=hub.agent.catalog([]).filter(t=>t.available).map(t=>t.id)
+  const tools=[...builtins,...linked]
+  const s=make()
+  assert.deepEqual(s.template.agent.tools,tools)
+  assert.equal(s.template.agent.modelLed,true)
+  assert.equal(s.template.agent.autoSteps,true)
+  assert(!('maxSteps' in s.template.agent))
+  action(s,'pause')
+  s.template.agent.tools.reverse()
+  action(s,'resume')
+  tick(due)
+  await drain()
+  assert.deepEqual(calls[0].availableTools.map(([tool])=>tool),tools)
+  // Replacing one connector with another is a scope change even at the
+  // same count and without a model change.
+  delete connectors[linked[0]]
+  hub.data.agentSettings.tools.push('mcp.unselected')
+  tick(due+step)
+  assert.equal(s.needsConsent,true)
+  assert.equal(s.status,'paused')
+  assert.equal(calls.length,1)
+})
+
+test('startup reconciles old schedules before they are due without widening grants or replaying work',async t=>{
+  const {make,hub,restart,action,drain}=setup(t)
+  const manual=make({name:'Old cap'}),limited=make({name:'Old subset'}),auto=make({name:'Old auto'})
+  const paused=make({name:'Already paused'}),revoked=make({name:'Pending consent'})
+  action(limited,'run')
+  await drain()
+  action(paused,'pause')
+  for(const s of hub.data.schedules){
+    delete s.template.agent.modelLed
+    s.template.agent.maxSteps=7
+    s.template.agent.tools.reverse()
+  }
+  manual.template.agent.autoSteps=false
+  limited.template.agent.tools.pop()
+  limited.waitingForChat=true
+  revoked.needsConsent=true
+  hub.save()
+  const copy=restart(),restored=s=>copy.hub.data.schedules.find(x=>x.id===s.id)
+  for(const original of [manual,limited,revoked]){
+    const s=restored(original)
+    assert.equal(s.status,'paused')
+    assert.equal(s.needsConsent,true)
+    assert.equal(s.waitingForChat,undefined)
+    assert.equal(s.nextAt,original.nextAt)
+    assert.deepEqual(s.history,original.history)
+    assert.deepEqual(s.template,original.template)
+    for(const op of ['run','resume']) assert.throws(()=>copy.action(s,op),{status:409})
+  }
+  assert.deepEqual(restored(auto),auto)
+  assert.deepEqual(restored(paused),paused)
+  assert.equal(copy.calls.length,0)
+  assert.equal(copy.hub.data.jobs.length,0)
+  copy.tick(due)
+  await copy.drain()
+  assert.equal(copy.calls.length,1)
+  assert.equal(restored(auto).lastResult,'Complete')
+  assert.equal(restored(limited).history.length,1)
+  copy.action(restored(manual),'edit',{...timing,revision:copy.hub.agent.revision,consent:true})
+  const reviewed=restored(manual)
+  assert.equal(reviewed.status,'paused')
+  assert.equal(reviewed.needsConsent,false)
+  assert.equal(reviewed.template.agent.modelLed,true)
+  assert.equal(reviewed.template.agent.autoSteps,true)
+  assert(!('maxSteps' in reviewed.template.agent))
+})
+
 test('a removed destination pauses before sending any model input or machine request',t=>{
   const {make,hub,tick,calls}=setup(t)
   const target=hub.pair({code:hub.createInvite('owner').code,name:'Phone',platform:'android',capabilities:['note']}).deviceId

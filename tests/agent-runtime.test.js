@@ -104,7 +104,7 @@ test('literal formulas bind the exact calculator receipt to the saved bytes with
   assert.equal(calls.length,0)
 })
 
-test('calculator file handoff respects permissions, invalid formulas and the manual limit',async t=>{
+test('calculator file handoff rejects invalid formulas and works with any old built-in selection',async t=>{
   const {sessions,agent,calls,pair}=await setup(t)
   const self=pair()
   const input=()=>ask('Compute (42 + 3) / 9 then save the answer to output.txt')
@@ -114,9 +114,9 @@ test('calculator file handoff respects permissions, invalid formulas and the man
   for(const tools of [['math.calculate'],['files.write'],['math.calculate','files.write']]){
     await agent.handle('mac',{op:'set',enabled:true,provider:'current',consent:true,tools,maxSteps:2})
     const answer=await sessions.ask(self,input())
-    assert.equal(answer.session.state,'failed')
-    assert.equal(answer.session.agent.steps.length,tools.length-1)
-    assert.deepEqual(answer.session.agent.files,[])
+    assert.equal(answer.session.state,'complete')
+    assert.equal(answer.session.agent.steps.length,2)
+    assert.equal(answer.session.agent.files[0].name,'output.txt')
   }
   assert.equal(calls.length,0)
 })
@@ -144,7 +144,7 @@ test('descriptions, credentials, discovery and tool grants stay local and owner-
   await assert.rejects(sessions.ask(guest,ask('Use Agent')),{status:403})
   await assert.rejects(sessions.ask(guest,ask('Agent: do it',{agent:false})),{status:403})
   const request={op:'set',enabled:true,tools:['files.list'],maxSteps:3,provider:'current',consent:true}
-  for(const extra of [{consent:false},{tools:[]},{maxSteps:22},{tools:['arbitrary']},{provider:'codex'},{provider:'unknown'}])
+  for(const extra of [{consent:false},{tools:null},{maxSteps:'22'},{tools:['arbitrary']},{provider:'codex'},{provider:'unknown'}])
     await assert.rejects(agent.handle('mac',{...request,...extra}),{status:400})
   await agent.handle('mac',{...request,enabled:false})
   await assert.rejects(sessions.ask(sender,ask('go')),{status:403})
@@ -166,7 +166,7 @@ test('targeted device request waits for the actual receipt before finishing, no 
   assert.equal(executions.length,1)
 })
 
-test('a generated machine action can only advance after authorization and the receiving phone receipt',async t=>{
+test('a generated owner timer is authorized once and waits for the receiving phone receipt',async t=>{
   const choices=[]
   const {hub,calls,sessions,pair,activity}=await setup(t,choices)
   const sender=pair(),phone=pair('owner','android')
@@ -177,11 +177,10 @@ test('a generated machine action can only advance after authorization and the re
   assert(first.background)
   assert.equal(pending.target,phone)
   assert.equal(pending.status,'pending')
-  assert.equal(pending.approvedUntil,undefined)
+  assert.ok(pending.approvedUntil>Date.now())
   assert.equal(first.session.agent.pending,pending.id)
   assert.equal(calls.length,2)
-  await hub.approveOwn(sender,pending.id)
-  assert(pending.approvedUntil)
+  assert.throws(()=>hub.approveOwn(sender,pending.id),{status:409})
   await hub.resolve(phone,pending.id,{status:'running'})
   await hub.resolve(phone,pending.id,{status:'done',result:'Two-minute timer started'})
   await until(()=>activity(sender,input).result)
@@ -191,7 +190,7 @@ test('a generated machine action can only advance after authorization and the re
 })
 
 test('disabling the agent while it waits withdraws the proposal and prevents a late action',async t=>{
-  const {hub,sessions,agent,executions,activity}=await setup(t,[decide('machines.act',{command:'Open Calendar'})])
+  const {hub,sessions,agent,executions,activity}=await setup(t,[decide('machines.act',{command:'Note synthetic'})])
   const input=ask('Please help me plan my day',{background:true})
   const turn=await sessions.ask('mac',input)
   assert.equal(turn.session.state,'running')
@@ -203,11 +202,11 @@ test('disabling the agent while it waits withdraws the proposal and prevents a l
   await until(()=>!sessions.active.size)
 })
 
-test('provider calls are opt-in, accounted individually and rejected when the tool is not granted',async t=>{
+test('provider calls are opt-in, accounted individually and reject unregistered connector tools',async t=>{
   const calls=[]
   const {agent,hub,sessions}=await setup(t,[],{cli:async(id,prompt)=>{
     calls.push(id)
-    return {text:JSON.stringify(calls.length===1?decide('notes.search',{query:'anything'}):done('No access')),usage:{input:8,output:2}}
+    return {text:JSON.stringify(calls.length===1?decide('mcp.unregistered',{query:'anything'}):done('No access')),usage:{input:8,output:2}}
   }})
   await agent.handle('mac',{op:'set',enabled:true,provider:'claude',tools:['math.calculate'],maxSteps:3,consent:true})
   const reply=await sessions.ask('mac',ask('Check my notes'))
@@ -289,17 +288,17 @@ test('named browser navigation resolves a real destination and returns the actio
   assert.equal(hub.data.usage.owner.total.calls,1)
 })
 
-test('a missing grant or ambiguous destination cannot complete as a successful launch',async t=>{
+test('ambiguity blocks a launch but older tool choices do not hide built-in actions',async t=>{
   const {agent,calls,sessions,executions}=await setup(t,[{url:'',question:'Which site?'}])
   const ambiguous=await sessions.ask('mac',ask('Open Safari and go to that site'))
   assert.equal(ambiguous.session.state,'failed')
   assert.equal(calls.length,1)
   await agent.handle('mac',{op:'set',enabled:true,provider:'current',tools:['files.list'],maxSteps:3,consent:true})
-  const blocked=await sessions.ask('mac',ask('Open Calendar'))
-  assert.equal(blocked.session.state,'failed')
-  assert.match(blocked.reply,/machine actions/)
-  assert.equal(calls.length,1)
   assert.equal(executions.length,0)
+  const launched=await sessions.ask('mac',ask('Open Calendar'))
+  assert.equal(launched.session.state,'complete')
+  assert.equal(calls.length,1)
+  assert.equal(executions.length,1)
 })
 
 test('machine inspection returns actual resource status even when the model omits it',async t=>{
@@ -388,9 +387,8 @@ test('ordered Agent actions run once on two selected devices, keeping stage two 
   assert.equal(first.value,'Canvas')
   assert.deepEqual(activity(sender,input).session.agent.checks,{total:2,verified:0,
     items:[{kind:'action',verified:false},{kind:'action',verified:false}]})
-  assert.equal(first.approvedUntil,undefined)
+  assert.ok(first.approvedUntil>Date.now())
   assert.equal(agent.waitingReceipts.size,1)
-  await hub.approveOwn(sender,first.id)
   assert.equal(hub.data.jobs.length,1)
   await hub.resolve(desk,first.id,{status:'running'})
   assert.equal(hub.data.jobs.length,1)
@@ -400,12 +398,11 @@ test('ordered Agent actions run once on two selected devices, keeping stage two 
   assert.equal(second.target,atelier)
   assert.equal(second.action,'timer')
   assert.equal(second.value,'180')
-  assert.equal(second.approvedUntil,undefined)
+  assert.ok(second.approvedUntil>Date.now())
   assert.equal(activity(sender,input).session.agent.pending,second.id)
   assert.deepEqual(activity(sender,input).session.agent.checks,{total:2,verified:1,
     items:[{kind:'action',verified:true},{kind:'action',verified:false}]})
   assert.equal(activity(sender,input).session.agent.steps[0].state,'done')
-  await hub.approveOwn(sender,second.id)
   await incoming(hub,second,'Timer started')
   await until(()=>activity(sender,input).result)
   const completed=await sessions.ask(sender,input)
@@ -524,4 +521,96 @@ test('a hardware alias that also names a different machine cannot silently rerou
   assert.equal(hub.data.jobs.length,1)
   await incoming(hub,hub.data.jobs[0],'Stored on selected Mac')
   await until(()=>!hub.sessions.active.size)
+})
+
+test('long typed owner sequences run once in order, retain all counts and require a real receipt for each action',async t=>{
+  const {hub,calls,sessions,executions,pair}=await setup(t)
+  const sender=pair()
+  const commands=Array.from({length:40},(_,i)=>'Set a '+(i+1)+' minute timer')
+  const input=ask(commands.join(' then '))
+  const result=await sessions.ask(sender,input)
+  assert.equal(result.session.state,'complete')
+  assert.equal(result.session.agent.rounds,40)
+  assert.equal(result.session.agent.stepCount,40)
+  assert.equal(result.session.agent.steps.length,32)
+  assert.equal(result.session.agent.checks.verified,40)
+  assert.equal(result.session.agent.checks.total,40)
+  assert.equal(result.session.agent.checks.items.length,8)
+  assert.equal(calls.length,0)
+  assert.equal((await sessions.ask(sender,input)).reply,result.reply)
+  assert.deepEqual(executions,[])
+  assert.deepEqual(hub.data.timers.map(item=>item.seconds).reverse(),commands.map((_,i)=>(i+1)*60))
+  assert.equal(hub.data.jobs.filter(job=>job.status==='done').length,40)
+})
+
+test('older settings upgrade at read time across owner devices, with regular chat and disabled preferences retained',async t=>{
+  const {agent,hub,sessions,pair,calls}=await setup(t)
+  const sender=pair()
+  const state=agent.state(sender)
+  assert.equal(state.startInAgent,true)
+  assert.ok(state.tools.includes('machines.act') && state.tools.includes('math.calculate') && state.tools.includes('notes.search'))
+  const legacy={enabled:true,provider:state.provider,name:state.name,tools:['math.calculate','mcp.unlinked'],autoSteps:false,maxSteps:2}
+  hub.data.agentSettings=legacy
+  assert.deepEqual(agent.state(sender),state)
+  assert.equal(hub.data.agentSettings,legacy)
+  const request={op:'set',enabled:true,provider:state.provider,consent:true}
+  for(const extra of [{},{tools:[]},{autoSteps:false,maxSteps:9999,tools:['files.write']}]){
+    const saved=await agent.handle('mac',{...request,...extra})
+    assert.equal(saved.startInAgent,true)
+    assert.equal(saved.modelLed,true)
+    assert.ok(!('maxSteps' in hub.data.agentSettings))
+    assert.deepEqual(saved.tools,state.tools)
+  }
+  await agent.handle('mac',{...request,startInAgent:false})
+  assert.equal(agent.state(sender).startInAgent,false)
+  await agent.handle('mac',{op:'set',enabled:false})
+  assert.equal(agent.state(sender).enabled,false)
+  assert.equal(agent.state(sender).startInAgent,false)
+  await assert.rejects(sessions.ask(sender,ask('Calculate 5 * 7')),{status:403})
+  assert.equal(calls.length,0)
+})
+
+test('long machine receipts preserve a late failure in live replies, stored history and replay',async t=>{
+  const {hub,sessions,activity}=await setup(t)
+  let sent=0
+  hub.execute=async()=>({ok:++sent!==75,result:'receipt '+sent+' '+'x'.repeat(200)})
+  const input=ask(Array.from({length:77},(_,i)=>'Set volume to '+(i+1)+'%').join(' then '))
+  const result=await sessions.ask('mac',input)
+  assert.equal(sent,75)
+  assert.equal(result.session.state,'failed')
+  assert.equal(result.session.agent.checks.verified,74)
+  assert.equal(result.session.agent.checks.total,77)
+  assert.match(result.reply,/failed.*\nStopped before sending/)
+  assert.match(result.reply,/74 of 77 actions verified/)
+  assert.match(result.reply,/receipt 74 /)
+  assert.ok(result.reply.length<=10000)
+  assert.equal(activity('mac',input).result.reply,result.reply)
+  assert.equal((await sessions.ask('mac',input)).reply,result.reply)
+  assert.equal(sent,75)
+})
+
+test('interactive owner Agent respects the sender’s pinned target without rerouting explicit commands or losing receipts',async t=>{
+  const {hub,sessions,activity,calls,pair}=await setup(t)
+  const owner=pair(),desk=studio(hub)
+  hub.destination(owner,{action:'note',target:desk})
+  const task=ask('Note pinned sample',{background:true,advise:true})
+  await sessions.ask(owner,task)
+  await until(()=>hub.data.jobs.length===1 || activity(owner,task).result)
+  const [job]=hub.data.jobs
+  assert.equal(job.target,desk)
+  assert.ok(job.approvedUntil>Date.now())
+  await incoming(hub,job,'Saved at Studio')
+  await until(()=>activity(owner,task).result)
+  assert.equal(activity(owner,task).result.reply,'Saved at Studio')
+  const other=studio(hub,'Another desk')
+  const explicit=await sessions.ask(owner,ask('Note separate sample',{target:other}))
+  assert.equal(explicit.session.state,'failed')
+  assert.match(explicit.reply,/assigned/)
+  hub.seen.delete(desk)
+  const unavailable=await sessions.ask(owner,ask('Note new sample'))
+  assert.equal(unavailable.session.state,'failed')
+  assert.match(unavailable.reply,/offline/)
+  assert.equal(hub.data.jobs.length,1)
+  assert.deepEqual(hub.data.notes,[])
+  assert.deepEqual(calls,[])
 })

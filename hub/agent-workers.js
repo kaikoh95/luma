@@ -13,7 +13,7 @@ const names=Object.keys(workerNames)
 const runner='/usr/bin/sandbox-exec'
 const off='Native agent unavailable. Check its installation and sign-in on the Mac, then scan again.'
 const invalid='The native agent could not return a verified decision. No new Luma action was dispatched.'
-const setup='Compatible installation. Sign-in hasn’t been checked. Uses the CLI’s own sign-in and native planning tools in a temporary workspace. Device and file actions use the Luma tools you select. Provider charges may apply.'
+const setup='Compatible installation. Sign-in hasn’t been checked. Uses the CLI’s own sign-in and native planning tools in a temporary workspace. Luma handles device and file actions on the coordinator. Provider charges may apply.'
 const geminiSetup='Sign in to a separate Gemini profile on the Mac. In Terminal, run mkdir -p -m 700 "$HOME/.luma-gemini" && cd "$HOME/.luma-gemini" && HOME="$PWD" gemini then sign in with Google, exit and scan again.'
 const claudeSignature='=anchor apple generic and identifier "com.anthropic.claude-code" and certificate leaf[subject.OU] = "Q6L2SF6YDW"'
 const codexSignature='=anchor apple generic and identifier "codex" and certificate leaf[subject.OU] = "2DC432GLL2"'

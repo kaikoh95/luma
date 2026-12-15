@@ -1,5 +1,5 @@
 import {workspaceAgent,actionDetails,actionNames} from '/workspace-agent.js'
-import {agentSettings,stepLabel} from '/workspace-agent-settings.js'
+import {agentSettings} from '/workspace-agent-settings.js'
 import {quickActions} from '/workspace-actions.js'
 import {automations} from '/workspace-automations.js'
 import {clipboardPanel} from '/workspace-clips.js'
@@ -171,9 +171,9 @@ const options={task,run,go:view.go,status,chatId:()=>chatId}
 const agentPreferences=agentSettings({task,session,run,status,
   // New Chat is available immediately after Save, even if the following
   // state read is slow. Keep the disclosure in sync with that saved model.
-  saved({enabled,startInAgent,provider,name,external,tools,maxSteps,autoSteps,revision}){
+  saved({enabled,startInAgent,provider,name,external,tools,modelLed,revision}){
     if(!latest?.agent?.canConfigure) return
-    latest.agent={...latest.agent,enabled,startInAgent,provider,name,external,tools,maxSteps,autoSteps,revision}
+    latest.agent={...latest.agent,enabled,startInAgent,provider,name,external,tools,modelLed,revision}
     agentPreferences.render(latest)
     agent.controls()
     paintTurn()
@@ -241,6 +241,7 @@ const work=workPanel({open:({id,route,goalId,jobId,turnId,scheduleId})=>{
 document.querySelector('.workspace').addEventListener('workspacepage',({detail})=>{
   followRun()
   if(outbound && outbound.page!==detail) outbound.close()
+  if(detail!=='machines') clearInventory()
   if(detail!=='chat') agent.closeFiles()
   // One set of review controls, reachable from chat and the Machine pool.
   if(detail==='machines') $('machines').before($('offers'))
@@ -280,6 +281,7 @@ function status(value,warn=false){
 // Only changes of connection state are announced. Relative age and the
 // unambiguous local timestamp update independently of assistive announcements.
 function health(){
+  if(inventory && (!online || failures || !inventory.active())) clearInventory()
   clearTimeout(healthTimer)
   if(live && !watchedTurn()) followRun()
   if(progress) elapsedRun()
@@ -321,6 +323,7 @@ function cancelRead(){
   clearTimeout(timer)
 }
 function reset(keepDrafts=false){
+  clearInventory()
   live?.stop()
   if(progress) showProgress()
   outbound?.close()
@@ -480,6 +483,47 @@ async function task(op,data={},id,stop){
     if(version===generation && !stop?.aborted && (error.status===401 || (op==='state' && error.status===403)))
       invalidate(revoked)
     throw error
+  }
+}
+// A one-off owner view. Keep names out of chat, machine cards and their
+// background refresh cycle. Dropping the view also cancels the relay request.
+let inventory
+function inventoryDevice(){
+  if(!latest?.browserSession?.inventoryV1 || latest.account?.id!=='owner' ||
+     !(Date.parse(latest.browserSession.expiresAt)>Date.now())) return
+  return latest.devices.find(d=>d.id==='mac' && !d.shared && d.online && ['macos','linux'].includes(d.platform))
+}
+function clearInventory(){
+  const previous=inventory
+  inventory=undefined
+  previous?.controller.abort()
+  previous?.dialog?.dispose()
+}
+async function openInventory(){
+  const device=inventoryDevice()
+  if(!device || !online || !peer || inventory || document.querySelector('dialog[open]')) return
+  const scope=generation,controller=new AbortController()
+  const active=()=>inventory?.controller===controller && generation===scope && !!peer && online &&
+    !document.hidden && !$('machines').closest('[hidden]') && inventoryDevice()?.name===device.name
+  const close=()=>{
+    if(inventory?.controller!==controller) return
+    clearInventory()
+    $('machines').querySelector('[data-inventory]')?.focus({preventScroll:true})
+  }
+  const load=async({countOnly})=>{
+    if(!active()) throw Error('Reopen the machine pool.')
+    return task('inventory',{target:device.id,countOnly},undefined,controller.signal)
+  }
+  inventory={controller,active}
+  try{
+    const {sessionView}=await import('/session-view.js')
+    if(!active()) return close()
+    const dialog=sessionView({host:document.body,active,load,close,machine:device.name})
+    if(active()) inventory.dialog=dialog
+    else dialog.dispose()
+  }catch{
+    if(active()) status('Could not load the session list. Refresh the workspace and try again.',true)
+    close()
   }
 }
 function notice(message=''){
@@ -779,7 +823,7 @@ function showProvider(state,useAgent,typed){
     button.setAttribute('aria-label',title)
   }
   button.classList.toggle('external',!!external)
-  const agentText=useAgent?(external?'Agent':engine)+' · '+stepLabel(state.agent):
+  const agentText=useAgent?(external?'Agent':engine)+' · Automatic progress':
     typed==='screen'?'Mac screen command · Kept out of chat history':''
   hint.hidden=!agentText
   if(hint.textContent!==agentText) hint.textContent=agentText
@@ -1001,7 +1045,7 @@ function renderSettings(state,devices,name){
   if(state.agent?.enabled){
     const ai=providerInfo(state,true)
     agentSettings.textContent='In Agent mode, '+(ai.external?ai.disclosure:ai.engine+' runs on the coordinator.')+
-      ' Agent uses only tools the owner allows.'+(state.agent.canConfigure?'':' Change its permissions in Agent settings on the coordinator.')
+      ' Agent can use built-in tools on authorized machines and any enabled connectors.'+(state.agent.canConfigure?'':' Change its permissions in Agent settings on the coordinator.')
   }else agentSettings.textContent=''
   const parent=$('destinations')
   const pins=new Map((state.destinations||[]).map(p=>[p.action,p.target]))
@@ -1104,6 +1148,13 @@ function render(state){
       }
       card.append(select)
     }
+    if(d===inventoryDevice()){
+      const check=node('button','tmux sessions')
+      check.className='minor'
+      check.dataset.inventory=''
+      check.onclick=openInventory
+      card.append(check)
+    }
     machineNodes.push(card)
     if(d.online && d.capabilities.length) options.push(new Option(name(d.id),d.id))
   }
@@ -1117,7 +1168,9 @@ function render(state){
   }
   if(!own.length) grants.push(node('p','Your machines are private to your account.'))
   $('grants').replaceChildren(...grants)
+  const refocusInventory=document.activeElement?.hasAttribute('data-inventory')
   $('machines').replaceChildren(...(machineNodes.length?machineNodes:[node('p','Ask your pool owner to share a machine with this account.')]))
+  if(refocusInventory) $('machines').querySelector('[data-inventory]')?.focus({preventScroll:true})
   if(previous && !options.some(option=>option.value===previous)){
     const missing=new Option('Choose a machine','')
     missing.disabled=true
@@ -1476,7 +1529,7 @@ function drawProgress(threads){
   view.recent([...local.reverse(),...threads],turns,chatId,showChat,onHold)
 }
 function startMode(id){
-  if(latest.agent?.enabled && latest.agent.startInAgent===true && !assistance?.session && !latest.assistance?.session)
+  if(latest.account?.role==='owner' && latest.agent?.enabled && latest.agent.startInAgent!==false && !assistance?.session && !latest.assistance?.session)
     chatModes.set(id,true)
 }
 function blankChat(){

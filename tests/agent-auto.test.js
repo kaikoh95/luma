@@ -6,6 +6,7 @@ import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {setTimeout as delay} from 'node:timers/promises'
 import {start} from '../hub/server.js'
+import {ProviderError} from '../hub/providers.js'
 
 const call=(tool,input={})=>({tool,input:JSON.stringify(input),answer:''})
 const calculate=n=>call('math.calculate',{expression:String(n)+' * 7'})
@@ -72,19 +73,21 @@ test('Auto passes 20 rounds, verifies an early deliverable after log compaction 
   assert.equal(hub.data.usage.owner.total.calls,49)
 })
 
-test('manual final round cannot run a tool, and Continue uses a verified sender, target and prior turn',async t=>{
+test('legacy limits cannot hide tools, and Continue uses a verified sender, target and prior turn',async t=>{
   const {run,prompts,pair,sessions,hub}=await fixture(t,n=>n===1?calculate(n):
-    n<=3?call('files.write',{name:'results.md',text:'Verified result'}):done(),{autoSteps:false})
+    n===2?Promise.reject(new ProviderError('Temporary provider issue',429)):n===3?call('files.write',{name:'results.md',text:'Verified result'}):done(),{autoSteps:false})
   const input=ask('Use the calculator and create results.md')
   const first=await run(input)
   assert.equal(first.session.state,'failed')
-  assert.equal(first.session.agent.autoSteps,false)
+  assert.equal(first.session.agent.autoSteps,true)
+  assert.equal(first.session.agent.modelLed,true)
+  assert.ok(!('maxSteps' in first.session.agent))
   assert.equal(first.session.agent.resume,true)
   assert.equal(first.session.agent.checkpoint,undefined)
   assert.equal(first.session.agent.files.length,0)
-  assert.match(first.reply,/step limit/)
-  assert.deepEqual(prompts.map(p=>p.remaining),[2,1])
-  assert.deepEqual(prompts[1].availableTools,[])
+  assert.doesNotMatch(first.reply,/step limit/i)
+  assert.deepEqual(prompts.map(p=>p.round),[1,2])
+  assert.ok(prompts.every(p=>!('remaining' in p) && p.availableTools.some(([id])=>id==='apps.search')))
   const continuation=resume(input),phone=pair(),member=pair(hub.manage({op:'create',name:'Member'}).account.id)
   for(const extra of [{chatId:randomUUID()},{resumeTurnId:randomUUID()},{target:phone}])
     await assert.rejects(run({...continuation,...extra}),{status:409})
@@ -172,14 +175,9 @@ test('a paraphrased machine action cannot run again after log eviction or on a n
   const {run,status,hub,executions}=await fixture(t,n=>n===1?call('machines.act',{command:'Open Calendar'}):
     n<=36?calculate(n):call('machines.act',{machine:'mac',command:'Launch Calendar'}))
   const input=ask('Help me plan my day',{background:true})
-  const first=await run(input)
-  assert.ok(first.background)
-  const job=hub.data.jobs[0]
-  assert.equal(job.status,'pending')
-  assert.equal(first.session.agent.resume,false)
-  assert.equal(executions.length,0)
-  await hub.approveOwn('mac',job.id)
+  await run(input)
   await until(()=>status(input).result)
+  assert.equal(hub.data.jobs[0].status,'done')
   const paused=status(input)
   assert.equal(paused.session.state,'failed')
   assert.equal(paused.session.agent.resume,true)
@@ -312,4 +310,20 @@ test('preview is bounded, never repeats unsafe names, and ignores model or clien
   assert.equal(session.agent.checks.items.length,8)
   assert.deepEqual(session.agent.checks.items[0],{kind:'save',verified:false})
   assert.equal((await run(ask('Review these ideas'))).session.agent.checks,undefined)
+})
+
+test('migrated two-step settings let the owner model choose every tool on all 56 decisions',async t=>{
+  const {run,agent,hub,prompts}=await fixture(t,n=>n<55?calculate(n):n===55?
+    call('files.write',{name:'finish.txt',text:'Saved beyond the old limit'}):done())
+  const {name,provider,tools}=agent.state('mac')
+  hub.data.agentSettings={enabled:true,name,provider,autoSteps:false,maxSteps:2,tools:['math.calculate']}
+  const result=await run(ask('Use the calculator and save finish.txt'))
+  assert.equal(result.session.state,'complete')
+  assert.equal(result.session.agent.stepCount,55)
+  assert.equal(result.session.agent.checks.verified,2)
+  assert.equal(prompts.length,56)
+  for(const prompt of prompts){
+    assert.ok(!('remaining' in prompt))
+    assert.deepEqual(prompt.availableTools.map(([id])=>id),tools)
+  }
 })

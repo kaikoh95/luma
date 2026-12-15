@@ -29,6 +29,10 @@ test('portal versions the shared usage chart together with its importer and styl
   })
   const page=await get('/workspace')
   const version=page.match(/src="\/workspace\.js(\?v=[a-f0-9]+)"/)[1]
+  assert.ok(page.includes('/session-view.css'+version))
+  assert.ok((await get('/workspace.js'+version)).includes('/session-view.js'+version))
+  assert.match(await get('/session-view.js'+version),/function sessionView/)
+  assert.match(await get('/session-view.css'+version),/session-view/)
   assert.ok(page.includes('/usage-chart.css'+version))
   assert.ok((await get('/workspace.js'+version)).includes('/workspace-view.js'+version))
   assert.ok((await get('/workspace.js'+version)).includes('/run-stream.js'+version))

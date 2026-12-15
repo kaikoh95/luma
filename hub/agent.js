@@ -11,7 +11,7 @@ import {invalidateSchedules} from './agent-schedules.js'
 import {browserMention,wantsNavigation} from './navigation.js'
 import {eligible,matchesIntent,separateSteps} from './requests.js'
 import {plan,routeCommand,windowsApps} from './planner.js'
-import {checkTarget} from './destinations.js'
+import {checkTarget,routing} from './destinations.js'
 import {deviceSequence,verifyDeviceStep} from './agent-actions.js'
 import {ProviderError} from './providers.js'
 import {runUsage} from './metrics.js'
@@ -54,7 +54,7 @@ const system=[
 ].join(' ')
 const builtins=[
   ['machines.inspect','Check paired machines','{} List permitted machines, resources and supported actions.'],
-  ['machines.act','Run a device action','{command,machine?} One command such as Open Calendar, Note hello, Set a 5 minute timer, Open Safari and go to https://example.org/. Use a listed device ID. New proposals require review.'],
+  ['machines.act','Run a device action','{command,machine?} One command such as Open Calendar, Note hello, Set a 5 minute timer, Open Safari and go to https://example.org/. Use a listed device ID. Wait for the receipt. Some requests need review.'],
   ['apps.search','Find installed apps','{query,machine?} Search application and browser names on your own machine.'],
   ['notes.search','Search Luma notes','{query} Find matching text in the owner’s Luma notes.'],
   ['schedules.list','Check schedules','{} List this sender’s scheduled goals and next run times.'],
@@ -109,12 +109,23 @@ function addStep(session,step){
   session.steps.push(step)
 }
 
+// Preserve the outcome in both the immediate response and persisted history.
+// Individual device receipts remain in Activity even when chat needs a summary.
+function sequenceReply(receipts,total,failure){
+  const end=failure?[safe(failure,500),'Stopped before sending any further actions.']:[]
+  const text=[...receipts,...end].join('\n')
+  if(text.length<=10000) return text
+  const summary=receipts.length+' of '+total+' actions verified. Latest receipts below. See Activity for earlier actions.'
+  return [...end,summary,...receipts.slice(-16)].join('\n')
+}
+
 export class AgentRuntime{
   constructor(hub,metrics,{scanCLI=discoverCLI,scanApps=scanCLI===discoverCLI?discoverApps:async()=>[],
     scanWorkers=scanCLI===discoverCLI?discoverWorkers:async()=>[],worker=workerComplete,
     cli=cliComplete,fetcher=fetch,tools=agentTools(dirname(hub.file)),receiptTimeout,checkTimeout=20000}={}){
     Object.assign(this,{hub,metrics,scanCLI,scanApps,scanWorkers,worker,cli,fetcher,tools,receiptTimeout,checkTimeout})
     this.entries=hub.data.agentConnectors??=[]
+    this.builtinIds=this.catalog([]).filter(t=>t.available).map(t=>t.id)
     this.epoch=0
     this.revision=randomUUID()
     this.running=new Set()
@@ -138,11 +149,17 @@ export class AgentRuntime{
     if(Object.hasOwn(cliNames,provider)) return {name:cliNames[provider],provider:provider==='gemini'?'geminiCLI':provider,enabled:true,local:false}
     return this.hub.ai.agentModel(provider)
   }
+  // Built-ins follow this coordinator's current capabilities. A saved list
+  // from an older client cannot hide new tools or authorize an MCP server.
   settings(){
-    if(this.hub.data.agentSettings) return this.hub.data.agentSettings
-    const model=this.model('current')
-    return {enabled:!!(model?.local && model.enabled),provider:'current',name:model?.name,maxSteps:8,autoSteps:true,
-      tools:[...this.tools.catalog.map(t=>t.id),'machines.inspect','machines.act']}
+    const saved=this.hub.data.agentSettings
+    const model=saved?null:this.model('current')
+    const {maxSteps,tools=[],connectors={},startInAgent=true,...config}=saved||
+      {enabled:!!(model?.local && model.enabled),provider:'current',name:model?.name}
+    const linked=Object.fromEntries(Object.entries(connectors).filter(([id,server])=>
+      id.startsWith('mcp.') && tools.includes(id) && this.entries.some(entry=>entry.id===server)))
+    return {...config,startInAgent,modelLed:true,autoSteps:true,connectors:linked,
+      tools:[...this.builtinIds,...Object.keys(linked)]}
   }
   canConfigure(self){
     if(self===baseId) return true
@@ -152,14 +169,14 @@ export class AgentRuntime{
   }
   state(self){
     if(!this.owner(self)) return
-    const {enabled,provider,tools,maxSteps,name,autoSteps,workerConsent,startInAgent}=this.settings()
+    const {enabled,provider,tools,name,workerConsent,startInAgent}=this.settings()
     let model
     try{model=this.model(provider)}catch{}
     const allowed=!Object.hasOwn(workerNames,provider) || (workerConsent===true &&
       (!this.cache || this.cache.workers.some(item=>item.id===provider && item.available)))
     const ready=!!(enabled && allowed && model?.enabled && model.name===name),canConfigure=this.canConfigure(self)
-    return {enabled:ready,startInAgent:ready && startInAgent===true,provider,name:model?.name||name||'Unavailable',
-      external:model?.local===false,tools,maxSteps,autoSteps:autoSteps===true,canConfigure,canImport:ready && canConfigure,
+    return {enabled:ready,startInAgent:startInAgent===true,provider,name:model?.name||name||'Unavailable',
+      external:model?.local===false,tools,modelLed:true,autoSteps:true,canConfigure,canImport:ready && canConfigure,
       ...(canConfigure?{revision:this.revision,canSchedule:true}:{})}
   }
   async scan(){
@@ -316,7 +333,7 @@ export class AgentRuntime{
       if(op==='scan'){await this.scan();return await this.describe(self)}
       requireThat(['add','remove','set'].includes(op),400,'Choose a valid operation.')
       if(op==='set'){
-        const {enabled,provider,tools,maxSteps,consent,autoSteps=false,startInAgent=false,revision}=data
+        const {enabled,provider,tools=[],maxSteps,consent,autoSteps=true,startInAgent=true,revision}=data
         const validate=()=>{
           requireThat(this.canConfigure(self),403,'Your access to Agent settings changed.')
           requireThat((self===baseId && revision===undefined) || revision===this.revision,409,'Settings changed. Reopen Agent settings to review them.')
@@ -330,14 +347,18 @@ export class AgentRuntime{
           requireThat(selected && consent===true,400,'Choose an available provider and confirm access.')
           const native=Object.hasOwn(workerNames,provider)
           requireThat(!native || data.workerConsent===true,400,'Review and confirm native agent access.')
-          requireThat(typeof autoSteps==='boolean' && Number.isSafeInteger(maxSteps) && maxSteps>=2 && maxSteps<=20 && Array.isArray(tools) &&
-            tools.length>0 && tools.length<=32 && new Set(tools).size===tools.length &&
-            tools.every(id=>available.catalog.some(t=>t.available && t.id===id)),400,'Choose 1–32 available tools and 2–20 steps.')
+          // Accept well-formed legacy controls without reinstating their limits.
+          const ids=new Set(available.catalog.filter(t=>t.available).map(t=>t.id))
+          requireThat(typeof autoSteps==='boolean' && (maxSteps===undefined || (Number.isSafeInteger(maxSteps) && maxSteps>0)) &&
+            Array.isArray(tools) && tools.length<=ids.size && new Set(tools).size===tools.length &&
+            tools.every(id=>ids.has(id)),400,'Choose available tools and refresh any changed connectors.')
+          const chosen=new Set(tools)
           const connectors={}
-          for(const entry of this.cache.services) for(const tool of entry.catalog) if(tools.includes(tool.id)) connectors[tool.id]=entry.id
-          this.hub.data.agentSettings={enabled,provider,name:this.model(provider).name,tools:[...tools],maxSteps,autoSteps,connectors,
-            ...(startInAgent?{startInAgent:true}:{}),...(native?{workerConsent:true}:{})}
-        }else this.hub.data.agentSettings={...this.settings(),enabled:false,startInAgent:false}
+          for(const entry of this.cache.services) for(const tool of entry.catalog) if(chosen.has(tool.id)) connectors[tool.id]=entry.id
+          this.hub.data.agentSettings={enabled,provider,name:this.model(provider).name,
+            tools:[...this.builtinIds,...Object.keys(connectors)],connectors,startInAgent,modelLed:true,autoSteps:true,
+            ...(native?{workerConsent:true}:{})}
+        }else this.hub.data.agentSettings={...this.settings(),enabled:false}
       }else{
         if(this.scanning) await this.scanning
         if(op==='add'){
@@ -369,7 +390,7 @@ export class AgentRuntime{
   }
   authorize(self){
     const info=this.state(self)
-    requireThat(info?.enabled,403,'Choose an available provider and tools in Agent settings.')
+    requireThat(info?.enabled,403,'Choose an available provider in Agent settings.')
     return info
   }
   cancelCheck(self){
@@ -433,7 +454,7 @@ export class AgentRuntime{
       try{
         return await this.callModel(self,settings,prompt,check,signal)
       }catch(error){
-        if(!session.autoSteps || attempt>=2 || !(error instanceof ProviderError) ||
+        if(attempt>=2 || !(error instanceof ProviderError) ||
           error.status!==429 || error.usage || !retryLabel(error.retrySeconds)) throw error
         session.retrySeconds=error.retrySeconds
         try{
@@ -511,7 +532,7 @@ export class AgentRuntime{
   receiptsChanged(){
     for(const observe of this.waitingReceipts.values()) observe()
   }
-  async waitForReceipt(job,signal,auto){
+  async waitForReceipt(job,signal){
     if(job.status!=='pending' && job.status!=='running') return
     signal?.throwIfAborted()
     await new Promise(resolve=>{
@@ -521,7 +542,7 @@ export class AgentRuntime{
         signal?.removeEventListener('abort',wake)
         resolve()
       }
-      let reviewing=auto && job.status==='pending' && !job.approvedUntil
+      let reviewing=job.status==='pending' && !job.approvedUntil
       let timer=setTimeout(wake,reviewing?this.reviewTimeout:this.receiptTimeout)
       this.waitingReceipts.set(job,()=>{
         if(job.status!=='pending' && job.status!=='running') return wake()
@@ -543,6 +564,7 @@ export class AgentRuntime{
     try{
       for(const item of items) verifyDeviceStep(hub,row.self,item)
       for(const item of items){
+        if(receipts.length) await delay(0,undefined,{signal})
         check()
         verifyDeviceStep(hub,row.self,item)
         const index=++session.rounds
@@ -556,12 +578,12 @@ export class AgentRuntime{
         session.checks=actionChecks(items.length,receipts.length)
         step=null
       }
-      return {reply:receipts.join('\n'),engine,job:null}
+      return {reply:sequenceReply(receipts,items.length),engine,job:null}
     }catch(error){
       check()
       const message=error instanceof Problem?error.message:'The receiving machine could not confirm this action.'
       if(step) Object.assign(step,{state:'failed',detail:safe(message)})
-      return {failed:true,engine,job:null,reply:[...receipts,message,'Stopped before sending any further actions.'].join('\n')}
+      return {failed:true,engine,job:null,reply:sequenceReply(receipts,items.length,message)}
     }
   }
   async act(row,step,input,check,signal,sequence=false){
@@ -579,8 +601,15 @@ export class AgentRuntime{
     requireThat(!row.agent.steps.some(s=>s.actionKey===identity),409,'This action was already attempted. Check Activity before repeating it.')
     const intent=routeCommand(row.agent.goal,devices,requestedTarget)
     if(row.scheduleId) requireThat(device.id===requestedTarget && !device.shared,403,'Check the scheduled machine.')
-    const direct=!row.scheduleId && !sequence && !intent.error && intent.selected===device.id && eligible(target,action,true) &&
-      matchesIntent(intent.message,action,device,devices)
+    // A typed sequence has already been parsed, pinned and revalidated.
+    // In free-form work, run local controls on owned machines immediately.
+    // A generated destination or payload still needs review before export.
+    const pinned=requestedTarget===baseId && intent.selected===baseId && intent.message===row.agent.goal &&
+      hub.data.destinations.some(rule=>rule.sender===self && rule.action===action.action && rule.target===device.id)
+    const literal=sequence || (!intent.error && (intent.selected===device.id || pinned) &&
+      matchesIntent(intent.message,action,device,devices))
+    const localControl=['launch','timer','volume','window'].includes(action.action)
+    const direct=!row.scheduleId && eligible(target,action,true) && (literal || localControl)
     check()
     const {job}=hub.enqueue(self,target,input.command,action)
     step.actionKey=identity
@@ -591,7 +620,7 @@ export class AgentRuntime{
     const update=detail=>{hub.sessions.mark(row,'running',detail);hub.save()}
     update(direct?'Waiting for '+device.name:'Review the proposed action in Activity')
     if(direct) await hub.runAuthorized(self,target,job)
-    await this.waitForReceipt(job,signal,row.agent.autoSteps)
+    await this.waitForReceipt(job,signal)
     check()
     if(job.status==='pending' || job.status==='running'){
       if(job.status==='pending') hub.resolve(self,job.id,{status:'cancelled'}).catch(()=>{})
@@ -605,7 +634,7 @@ export class AgentRuntime{
   async run(self,{text,context,advise},row,prior){
     const {hub}=this
     const settings=this.authorize(self),epoch=this.epoch,signal=hub.sessions.signal()
-    const autoSteps=settings.autoSteps===true,checkpoint=prior?.checkpoint
+    const checkpoint=prior?.checkpoint
     const followUp=prior?text:undefined
     if(prior) text=prior.goal
     const earlier=checkpoint?.followUps||[]
@@ -618,7 +647,7 @@ export class AgentRuntime{
       requireThat(epoch===this.epoch && current.provider===settings.provider && current.name===settings.name,409,'Agent permissions changed. Start a fresh turn.')
     }
     const progress=detail=>{check();hub.sessions.mark(row,'running',detail);hub.save()}
-    row.agent={goal:text,startedAt:new Date(Date.now()).toISOString(),stepCount:0,steps:[],files:[],provider:settings.name,maxSteps:settings.maxSteps,autoSteps,rounds:0,
+    row.agent={goal:text,startedAt:new Date(Date.now()).toISOString(),stepCount:0,steps:[],files:[],provider:settings.name,modelLed:true,autoSteps:true,rounds:0,
       usage:this.metrics.startRun(self,row.chatId)}
     const session=row.agent
     this.running.add(row)
@@ -664,34 +693,38 @@ export class AgentRuntime{
       if(sequence?.steps){
         if(row.scheduleId && sequence.steps.some(item=>item.machine!==row.requestedTarget))
           return fail('Use only the selected machine in a scheduled task.')
-        if(!tools.some(t=>t.id==='machines.act')) return fail('Enable machine actions in Agent settings before running these steps.')
-        if(sequence.steps.length>8 || (!autoSteps && sequence.steps.length>settings.maxSteps))
-          return fail('Split this list into shorter requests before starting. The current limit is '+(autoSteps?8:Math.min(8,settings.maxSteps))+' actions.')
         return await this.sequence(row,sequence.steps,check,signal)
       }
       const intent=prior?{selected:checkpoint?.destination||row.requestedTarget,message:text}:routeCommand(text,devices,row.requestedTarget)
       if(intent.error) return fail(intent.error)
-      const destination=hub.device(intent.selected,self)
+      let destination=hub.device(intent.selected,self)
       if(row.scheduleId) requireThat(destination.id===row.requestedTarget && !destination.shared,403,'Check the scheduled machine.')
-      const bound=!!(row.scheduleId || checkpoint?.bound || destination.id!==baseId || row.requestedTarget!==baseId || intent.message!==text)
+      const explicit=!!(row.scheduleId || checkpoint?.bound || destination.id!==baseId || row.requestedTarget!==baseId || intent.message!==text)
       const single=!prior && separateSteps(intent.message).length===1 && !/[\r\n]/.test(intent.message)
-      const command=single && plan(intent.message,destination,devices)
+      // Apply the sender's pin to a fresh literal command, just as in Chat.
+      // Never move a named target, continuation or scheduled task.
+      const route=single && !explicit && hub.data.destinations.some(rule=>rule.sender===self) && routing(hub,self,destination)
+      let command
+      try{
+        command=single && (route?route.parse(intent.message):plan(intent.message,destination,devices))
+        if(route && command?.action) destination=route.choose(command.action)
+      }catch(error){
+        if(error.destination) return fail(error.message)
+        throw error
+      }
       const typed=command?.action
+      const bound=explicit || destination.id!==baseId
       const navigate=single && !typed && /^(?:(?:can|could|would) you )?(?:please )?(?:open|visit|launch|browse|take me to|go to|navigate to|load)\s/i.test(intent.message) &&
         wantsNavigation(intent.message,destination)
       const action=!!(typed || navigate)
       const calculation=!prior && !action && calculationPlan(intent.message)
-      if(calculation && (!tools.some(t=>t.id==='math.calculate') || (calculation.name && !tools.some(t=>t.id==='files.write'))))
-        return fail('Enable Calculate'+(calculation.name?' and Save text':'')+' in Agent settings for this request.')
       if(calculation?.name && session.files.some(f=>f.name===calculation.name))
         return fail('This file already exists. Choose a new name or request an edit.')
       const inspection=!prior && !action && /^(?:(?:can|could|would) you )?(?:please )?(?:list|show|check|which|how|what)\b/i.test(text) &&
         /\b(?:connected|paired|my)\s+(?:devices|machines|computers)\b/i.test(text)
-      if(action && !tools.some(t=>t.id==='machines.act')) return fail('Enable machine actions in Agent settings before running this command.')
-      if(inspection && !tools.some(t=>t.id==='machines.inspect')) return fail('Enable machine inspection in Agent settings to see current device information.')
       // Suggest another machine only for a single explicit action. An
       // in-progress workflow must not migrate mid-step or leave a second job.
-      if(typed && advise===true && intent.message===text && eligible(destination,command,true) && destination.online){
+      if(typed && advise===true && destination.id===intent.selected && intent.message===text && eligible(destination,command,true) && destination.online){
         check()
         const target=checkTarget(hub,self,destination.id,typed)
         const choice=hub.pool?.offer(self,target,text,command)
@@ -750,7 +783,9 @@ export class AgentRuntime{
         if(session.pending || session.steps.some(s=>s.state==='running'||(s.jobId && s.state!=='done'))) return
         // Keep prior steering intact or decline another continuation. Never
         // resurrect an old instruction by dropping a later restriction.
-        if(JSON.stringify(followUps).length>4000) return
+        // Keep the full replay guard for the live run. Never truncate it
+        // into a checkpoint that could allow a repeated effect on recovery.
+        if(JSON.stringify(followUps).length>4000 || effects.size*67>128*1024) return
         return {initial,machine,inspect,destination:destination.id,bound,proofs:evidence(),effects:[...effects],followUps,
           required:[...required],
           recent:[...(checkpoint?.recent||[]),...completed()].slice(-4)}
@@ -784,38 +819,32 @@ export class AgentRuntime{
       const observe=entry=>{
         observations=((observations?observations+'\n':'')+JSON.stringify(entry)).slice(-maxHistory)
       }
-      const verified=()=>{
-        if(incomplete().length) return blocked()
-        const lines=completed()
-        resumable()
-        return {engine,reply:'Verified work\n'+lines.join('\n')+'\n\nI stopped before repeating a step. You can continue from these results.',job:null}
-      }
       if(prior) rememberBoundary()
-      for(let index=0;autoSteps || index<settings.maxSteps;index++){
+      const availableTools=tools.map(t=>[t.id,t.description])
+      for(let index=0;;index++){
         // Even a fast in-process provider must yield to Stop and revocation.
-        if(autoSteps && index) await delay(0,undefined,{signal})
+        if(index) await delay(0,undefined,{signal})
         check()
-        const last=!autoSteps && index===settings.maxSteps-1
         session.rounds=index+1
         const goal=JSON.stringify({goal:text,followUp,...(earlier.length?{earlierFollowUps:earlier}:{}),selectedMachine:destination.id,
           ...(tools.some(t=>t.id==='machines.act')?{destination:{
             platform:destination.platform,actions:destination.capabilities,online:destination.online,
             ...(bound?{scope:'Use only selectedMachine for device actions and app lookup.'}:{})}}:{}),
           previousMessages:context.slice(apple?-580:-1300),
-          availableTools:last?[]:tools.map(t=>[t.id,t.description]),
+          availableTools,
           outstanding:incomplete(),files:session.files.map(f=>f.name),observations,
           completed:session.steps.filter(s=>s.state==='done').map(s=>s.title+' '+s.detail).slice(-6),
           ...(prior || session.rounds>6?{verified:evidence().map(s=>s.saved||s.title+' '+s.detail),
             continued:!!prior,previousWork:checkpoint?.recent}:{}),
-          ...(autoSteps?{mode:'auto',round:session.rounds}:{remaining:settings.maxSteps-index}),
-          action:last?'Finish now with verified results and any incomplete parts.':stalled?'No new evidence. Finish or choose a different approach.':
+          mode:'auto',round:session.rounds,
+          action:stalled?'No new evidence. Finish or choose a different approach.':
             index>0 || prior?'If completed, choose tool finish. Do not repeat a step. Otherwise choose the next tool.':'Choose a tool or finish.'})
-        const planning='Planning step '+session.rounds+(autoSteps?' · Auto':' of '+settings.maxSteps)
+        const planning='Planning step '+session.rounds
         progress(planning)
         let step,tool
         try{
-          const requiredMath=apple && !last && !prior && incomplete()[0]?.startsWith('Use math.calculate') && tools.some(t=>t.id==='math.calculate')
-          const repair=apple && !last && !prior && (errors || proofs.has('math.calculate')) && incomplete()[0]?.match(/^Create or update (.+) in the workspace\.$/)
+          const requiredMath=apple && !prior && incomplete()[0]?.startsWith('Use math.calculate') && tools.some(t=>t.id==='math.calculate')
+          const repair=apple && !prior && (errors || proofs.has('math.calculate')) && incomplete()[0]?.match(/^Create or update (.+) in the workspace\.$/)
           const requiredFile=repair && !session.files.some(f=>f.name===repair[1]) && tools.some(t=>t.id==='files.write')?repair[1]:undefined
           // Unambiguous commands use the same planner, ACL and receipt path as
           // manual requests. A model's answer cannot stand in for execution.
@@ -823,7 +852,6 @@ export class AgentRuntime{
           if(index===0 && typed) decision={tool:'machines.act',input:{machine:destination.id,command:intent.message}}
           else if(index===0 && inspection) decision={tool:'machines.inspect',input:{}}
           else if(calculation){
-            if(last) return pause('The step limit was reached. Review completed work before continuing.')
             decision=index===0?{tool:'math.calculate',input:{expression:calculation.expression}}:
               {tool:'files.write',input:{name:calculation.name,text:measured}}
           }
@@ -837,7 +865,7 @@ export class AgentRuntime{
           tool=decision.tool
           if(tool==='finish'){
             if(incomplete().length){
-              if(last || ++errors>2) return blocked()
+              if(++errors>2) return blocked()
               observe({incomplete:incomplete(),instruction:'Use the required tool before finishing. Do not claim success yet.'})
               progress('Checking missing deliverables')
               continue
@@ -849,7 +877,6 @@ export class AgentRuntime{
             const reply=(measured?measured+'\n\n':'')+decision.answer+(details.length?'\n\nSaved and verified · '+details.join(', '):'')
             return {reply,engine,job:null}
           }
-          if(last) return pause('The step limit was reached. Review completed work before continuing.')
           const spec=tools.find(t=>t.id===tool)
           requireThat(spec,400,'Choose a tool from availableTools.')
           const {input}=decision
@@ -864,7 +891,7 @@ export class AgentRuntime{
           const effect=write || tool==='machines.act'
           // Reading again after a write is useful. Replaying a write with
           // a fresh digest or a paraphrased device command is not.
-          const revision=autoSteps && !write && (tool.startsWith('files.') || tool==='data.query')?
+          const revision=!write && (tool.startsWith('files.') || tool==='data.query')?
             session.files.filter(f=>!input.name||input.name===f.name).map(version):undefined
           let fingerprint=digest(JSON.stringify([tool,Object.keys(input).sort()
             .filter(k=>!write || k!=='sha256').map(k=>[k,input[k]]),revision]))
@@ -876,14 +903,11 @@ export class AgentRuntime{
           const repeated=effects.has(fingerprint)||seen.has(fingerprint)||
             (tool==='files.write' && !input.sha256 && proofs.has('file:'+input.name))
           if(repeated){
-            if(!autoSteps && !prior && !errors && completed().length) return verified()
             if(effect || ++stalled>=2) return pause('I stopped before repeating a step. Review the results and choose how to continue.')
             observe({tool,error:'This step already ran. Use the result or choose a different approach.'})
             continue
           }
-          if(effect && effects.size>=1024)
-            return fail('This task has too many changes to safely track. Review Activity and saved files before starting a new task.')
-          if((autoSteps || prior) && write){
+          if(write){
             const file=session.files.find(f=>f.name===input.name)
             let next
             if(tool==='files.write' && typeof input.text==='string') next=input.text
@@ -929,15 +953,13 @@ export class AgentRuntime{
               return {reply:measured+details,engine:{type:'command',name:'Calculator'},job:null}
             }
           }
-          if(autoSteps){
-            // A parade of differently worded searches with identical
-            // evidence must not keep an unattended task alive.
-            const key=digest(JSON.stringify([tool,result.text]))
-            if(effect || !results.has(key)) stalled=0
-            else stalled++
-            recent(results,key)
-            if(stalled>=3) return pause('I stopped because the last steps added no new information. Review the results before continuing.')
-          }
+          // A parade of differently worded searches with identical
+          // evidence must not keep an unattended task alive.
+          const key=digest(JSON.stringify([tool,result.text]))
+          if(effect || !results.has(key)) stalled=0
+          else stalled++
+          recent(results,key)
+          if(stalled>=3) return pause('I stopped because the last steps added no new information. Review the results before continuing.')
           errors=0
           if(action && tool==='machines.act' && !incomplete().length && (typed || (apple && navigate)))
             return {reply:step.detail,engine:typed?{type:'command',name:'Device action'}:engine,job:null}
@@ -950,12 +972,11 @@ export class AgentRuntime{
           if(!step && session.recovery && (e instanceof ProviderError || e instanceof Problem) &&
             [401,402,408,429,500,502,503,504,529].includes(e.status)) return pause(message)
           if(calculation || e instanceof ProviderError || ![400,422].includes(e.status) || step?.jobId) return fail(message)
-          if(++errors>2 || last) return pause(message)
+          if(++errors>2) return pause(message)
           observe({tool:safe(tool,60),error:message})
           progress('Reviewing a failed step')
         }
       }
-      return pause('Step limit reached. Review the completed steps and continue in this chat.')
     }finally{this.running.delete(row)}
   }
 }

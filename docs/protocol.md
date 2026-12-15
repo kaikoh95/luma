@@ -14,7 +14,7 @@ The coordinator dashboard creates a one-use QR/paste string, valid for 5 minutes
 
 ## Authorization and claims
 
-The coordinator derives the sender and account from the authenticated device. A supported, matched, direct request on the same account may run immediately. In regular chat, a local dashboard’s direct requests on its own coordinator still require approval. Agent can run an eligible action on the coordinator when the action and destination match the owner’s explicit instruction. Shared actions require a grant and individual review. Apple Shortcuts always require review. Screen control has a separate session protocol.
+The coordinator derives the sender and account from the authenticated device. A supported, matched, direct request on the same account may run immediately. In regular chat, a local dashboard’s direct requests on its own coordinator still require approval. Interactive Agent turns may also run validated app launches, timers, volume changes and window controls on eligible owner machines. Shared actions require a grant and individual review. Apple Shortcuts always require review. Screen control has a separate session protocol.
 
 A newly authorized remote job carries `accountRun:true`, `fromAccountId` and a one-minute `approvedUntil` deadline in Unix milliseconds. Only the coordinator issues these fields. A receiving client checks the following before automatic execution.
 
@@ -28,7 +28,7 @@ A restart clears pending automatic approvals. An expired approval leaves the job
 
 ## Agent tasks
 
-See the [Agent guide](agent.md) for setup and examples. The coordinator authenticates every call. Only clients on its owner account receive `state.agent` and can start an Agent turn. Treat an absent object or `enabled:false` as unavailable. When present it contains `enabled`, `provider`, `name`, `external`, `maxSteps` and the selected tool IDs in `tools`. Show the provider and external-processing notice before sending. A paired owner client cannot change these settings.
+See the [Agent guide](agent.md) for setup and examples. The coordinator authenticates every call. Only clients on its owner account receive `state.agent` and can start an Agent turn. Treat an absent object or `enabled:false` as unavailable. When present it contains `enabled`, `provider`, `name`, `external`, `modelLed:true`, `autoSteps:true`, `startInAgent` and the available built-ins plus approved connector IDs in `tools`. Show the provider and external-processing notice before sending. Only the coordinator and linked owner workspace can configure these settings.
 
 ### Configure on the coordinator
 
@@ -38,9 +38,9 @@ POST `/v1/agent` from the authenticated local dashboard. Each operation below re
 | --- | --- |
 | `describe` | Load discovery results, scanning on first use. |
 | `scan` | Refresh installed clients, local models and registered MCP tool catalogs. Scanning grants no permissions. |
-| `set` | Supply `enabled:true`, an available `provider`, 1–32 distinct available tool IDs in `tools`, integer `maxSteps` from 2 to 20 and explicit `consent:true`. Send `enabled:false` to disable. |
+| `set` | Supply `enabled:true`, an available `provider`, and explicit `consent:true`. Provide distinct available tool IDs in `tools` to include approved MCP tools. Built-ins are always available. `startInAgent` defaults to true. Legacy `maxSteps` and `autoSteps` values cannot impose a step count. Native planning also needs `workerConsent:true`. Include the current `revision` on the linked web workspace. Send `enabled:false` to disable. |
 | `add` | Register a trusted local MCP server with unique `name` and `endpoint`, plus `consent:true`. Up to six servers. Select and approve tools separately with `set`. |
-| `remove` | Supply the saved connector `id`. Revokes that server’s tools and disables Agent if no selected tools remain. |
+| `remove` | Supply the saved connector `id`. Revokes that server’s tools. |
 
 The initial default allows an enabled local current model, eight decisions, workspace and analysis tools, `machines.inspect` and `machines.act`. A saved selection can use `current`, a discovered `local:<model>` (Ollama), `lmstudio:<model>` or `llamacpp:<model>`, a configured `saved:<provider>` or an available CLI ID. [CLI discovery](agent-cli.md) can also return unavailable entries. Saving a setting, adding a connector or removing one stops active Agent turns. Each model call is metered in the originating chat. The final decision is reserved for finishing.
 
@@ -61,13 +61,13 @@ POST `/v1/ask` with the normal session fields and `agent:true`. A leading `Agent
 }
 ```
 
-Use `state.chatSessions` for progress and POST `/v1/sessions` with `op:"status"`, `chatId` and `turnId` for a specific turn. An Agent session includes `agent.provider` (display name), `agent.maxSteps`, `agent.steps`, `agent.files` and optional `agent.pending` (job ID). Steps contain `title`, `detail`, `state` (`running`, `done` or `failed`) and optional `target` and `jobId`. Older summaries can omit file metadata and include only the last step. Request full status before displaying an older turn. The visible tool list can be shorter than the number of model decisions.
+Use `state.chatSessions` for progress and POST `/v1/sessions` with `op:"status"`, `chatId` and `turnId` for a specific turn. An Agent session includes `agent.provider` (display name), `agent.modelLed`, `agent.rounds`, `agent.stepCount`, `agent.steps`, `agent.files` and optional `agent.pending` (job ID). Steps contain `title`, `detail`, `state` (`running`, `done` or `failed`) and optional `target` and `jobId`. Older summaries can omit file metadata and include only the last step. Request full status before displaying an older turn. The visible tool list can be shorter than the number of model decisions.
 
 For a turn advertising `agent.live`, a client can send `{"op":"watch","chatId":"…","turnId":"…","after":0}` to the same sessions endpoint. Start at zero and use the returned `cursor` on the next read. A response includes the authorized session summary, public progress events, the cursor and `ended`. A current read waits up to nine seconds. A heartbeat may contain no events. Only the latest 32 progress events live in memory on the coordinator. Discard packets for the wrong conversation, turn or account. A changed coordinator can reset the cursor. Recover from the ordinary session summary. Use the existing status request for the authoritative final reply.
 
 The owner dashboard can POST an empty JSON object to `/v1/jobs/{id}/approve` for a different machine when the original outgoing request has `canReview`. The portal uses its encrypted approve operation. Neither accepts replacement arguments. A successful handoff still needs a receipt.
 
-An Agent turn can stay `running` during device review. Match a pending job by its ID, sender and status. Reuse the normal review and receipt flow. Supported explicit same-account actions may run immediately. New proposals need review. The coordinator checks saved destinations and waits up to four minutes for a receipt after handoff. Auto permits an unapproved job to wait for a reviewer until normal job expiry, up to 24 hours. No grant duration changes. A failed or interrupted Agent turn withdraws pending work. A claimed action may still finish. A restart marks interrupted Agent work failed without replaying it.
+An Agent turn can stay `running` during device review. Match a pending job by its ID, sender and status. Reuse the normal review and receipt flow. Supported explicit same-account actions may run immediately. Generated actions outside the interactive controls listed above require review, as do actions from scheduled Agent turns. The coordinator checks saved destinations and waits up to four minutes for a receipt after handoff. Luma permits an unapproved job to wait for a reviewer until normal job expiry, up to 24 hours. No grant duration changes. A failed or interrupted Agent turn withdraws pending work. A claimed action may still finish. A restart marks interrupted Agent work failed without replaying it.
 
 Use the same exact-turn Stop and Steer calls as other background chats. To continue with Agent when steering, include `agent:true` or the prefix again. An idempotent retry must preserve the sender, chat ID, turn ID, text, target and Agent mode. A conflict returns 409.
 

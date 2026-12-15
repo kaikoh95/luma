@@ -36,9 +36,10 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
   function permissions(a){
     const tools=(a.tools||[]).map(id=>Object.hasOwn(toolNames,id)?toolNames[id]:
       id.startsWith('mcp.')?'Local connector · '+id.slice(4,12):id)
+    const planning=a.modelLed?'Model-led':a.autoSteps?'Auto steps':'Up to '+esc(a.maxSteps)+' steps'
     return `<section class="schedule-grant" aria-label="Agent permissions">
       <div>${icon('Layers3')}<bdi>${esc(a.name)}</bdi><span>${a.external?'External':'Local'}</span></div>
-      <p>${a.autoSteps?'Auto steps':'Up to '+esc(a.maxSteps)+' steps'} · ${tools.length} tool${tools.length===1?'':'s'}</p>
+      <p>${planning} · ${tools.length} tool${tools.length===1?'':'s'}</p>
       ${tools.length?`<p class="grant-tools">${tools.map(esc).join(' · ')}</p>`:''}
     </section>`
   }
@@ -363,7 +364,7 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
   function agentForm(existing,fields,setZones,description){
     if(!canSchedule() || existing && !owner(existing)) throw new Error('Review Agent settings before scheduling a task.')
     const account=scope(),agent=state().agent,fixed=existing?.template.target,choices=targets(fixed)
-    const grant=a=>JSON.stringify([a.revision,a.name,a.external,a.maxSteps,a.autoSteps,a.tools])
+    const grant=a=>JSON.stringify([a.revision,a.name,a.external,a.modelLed,a.autoSteps,a.autoSteps?null:a.maxSteps,[...(a.tools||[])].sort()])
     const version=s=>s && JSON.stringify([s.id,s.name,s.template,s.status,s.nextAt,s.cadence,s.minutes,s.timeZone,s.needsConsent])
     const machine=fixed||'mac'
     if(!choices.some(d=>d.id===machine)) throw new Error('Reconnect the scheduled machine before editing this task.')

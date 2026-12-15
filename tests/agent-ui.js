@@ -15,8 +15,9 @@ const panel=agentPanel({esc:value=>String(value),icon:()=>''})
 const renderUsage=usage=>panel.trace({turnId:'old',phase:'complete',agent:{provider:'Synthetic',usage,rounds:1}},0,new Map())
 assert.equal(renderUsage(undefined),'')
 assert.equal(renderUsage({calls:'bad'}),'')
-const old=panel.trace({agent:{steps:[{state:'done',title:'Old action'}]}},0,new Map())
+const old=panel.trace({agent:{maxSteps:8,autoSteps:false,steps:[{state:'done',title:'Old action'}]}},0,new Map())
 assert.match(old,/Old action/)
+assert.doesNotMatch(old,/Up to|Step limit|Max steps/)
 const longRun=panel.trace({phase:'complete',agent:{stepCount:83,elapsedMs:11880000,usage:{calls:7},
   steps:Array.from({length:32},()=>({state:'done',title:'Checked'}))}},0,new Map())
 assert.match(longRun,/83 steps/)
@@ -45,6 +46,7 @@ const think=async(input,args,signal)=>{
   if(args[0]!=='--agent') return {action:'chat',reply:'Ordinary answer'}
   const {goal,observations,continued,followUp}=JSON.parse(input.text)
   if(continued) return {tool:'finish',input:'{}',answer:'Finished from verified results · '+followUp}
+  if(goal==='Large reply') return {tool:'finish',input:'{}',answer:'文'.repeat(7000)+'🌟'+'a'.repeat(1299)}
   if(goal==='Keep my progress') return {tool:'math.calculate',input:'{"expression":"14+2"}'}
   if(goal==='Wait for a change'){
     await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}))
@@ -88,6 +90,9 @@ try{
   app=await start({dir,releaseDir:dir,port:0,lanPort:0,hosts:()=>[],execute:null,think,providerKey:null,providerFetch,
     agentOptions,sample:()=>({cores:4})})
   app.hub.data.profile.name='Alex'
+  // An owner who opted out retains regular chat as the default.
+  app.hub.data.agentSettings={...app.hub.agent.settings(),startInAgent:false}
+  const builtins=app.hub.agent.catalog([]).filter(t=>t.available).map(t=>t.id)
   const origin='http://127.0.0.1:'+app.port
   browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
   const page=await browser.newPage({viewport:{width:1160,height:800},reducedMotion:'reduce'})
@@ -115,11 +120,19 @@ try{
     if(url.pathname==='/v1/agent'){
       const data=req.postDataJSON()
       actions.push(data)
-      if(data.op==='scan' && legacy){
+      if(data.op==='scan'){
         const response=await route.fetch(),json=await response.json()
-        delete json.canCheck
+        if(legacy){
+          delete json.canCheck
+          delete json.modelLed
+          delete json.startInAgent
+          Object.assign(json,{autoSteps:false,maxSteps:15,tools:['files.list']})
+        }
+        json.catalog.push({id:'unavailable.test',name:'Offline tool',group:'Workspace',available:false,
+          description:'Read a sample.',detail:'Needs <b>another platform</b>.'})
         return route.fulfill({response,json})
       }
+      if(data.op==='set' && legacy) return route.fulfill({json:{ok:true}})
       if(data.op==='check' && checkReply) return route.fulfill({json:await checkReply(data)})
       if(fileReply && ['read','files','import'].includes(data.op)) return fileReply(data,route)
       if(corrupt && data.op==='read'){
@@ -152,9 +165,18 @@ try{
   assert.equal(await page.locator('[data-do="mac-permissions"]').count(),0)
   await page.evaluate(()=>window.dispatchEvent(new CustomEvent('lumaAgentSetup')))
   await page.waitForSelector('#agent-discovery')
-  assert.ok(!await page.isChecked('#agent-start'))
+  assert.ok(await page.isChecked('#agent-start'))
+  const automatic=async()=>{
+    assert.equal(await page.locator('#agent-auto-steps,#agent-limit,#agent-config input[type=number],.agent-groups input').count(),0)
+    assert.doesNotMatch(await page.innerText('#agent-config'),/Up to \d+ steps|Step limit|Max steps|manual steps/i)
+    await see('.agent-automatic','Automatic planning')
+    assert.match(await page.innerText('#agent-config'),/automatically use available tools on authorized machines/)
+    assert.equal(await page.locator('[data-builtin="notes.search"],[data-builtin="files.list"]').count(),2)
+    assert.match(await page.innerText('[data-builtin="unavailable.test"]'),/Unavailable.*Needs <b>another platform<\/b>/)
+    assert.equal(await page.locator('[data-builtin="unavailable.test"] b').count(),0)
+  }
+  await automatic()
   assert.equal(await page.locator('#agent-check').count(),0)
-  legacy=false
   await page.click('#agent-discovery summary')
   await see('#agent-discovery','Codex Desktop')
   await see('#agent-discovery','Detected only')
@@ -165,7 +187,16 @@ try{
   assert.equal(await page.inputValue('#agent-provider'),'lmstudio:sample-model')
   assert.equal(await page.isChecked('#agent-consent'),false)
   assert.ok(await fits())
-  await close()
+  // Earlier coordinators require a numeric compatibility field even in automatic mode.
+  await page.selectOption('#agent-provider','current')
+  await page.check('#agent-consent')
+  await page.click('#agent-save')
+  await page.waitForSelector('#dialog',{state:'hidden'})
+  const compatibility=actions.at(-1)
+  assert.ok(compatibility.autoSteps && compatibility.startInAgent && compatibility.maxSteps===8)
+  assert.deepEqual(compatibility.tools,builtins)
+  actions.length=0
+  legacy=false
   // Synthetic worker providers. The actual coordinator handles revision and scope checks.
   await page.setViewportSize({width:355,height:720})
   await open()
@@ -175,14 +206,14 @@ try{
   assert.ok(await check.isVisible())
   assert.equal(await check.getAttribute('aria-describedby'),'agent-check-note')
   assert.match(await page.innerText('#agent-check-note'),/one synthetic prompt.*no chats, files or Luma tools.*20 seconds.*charges/i)
-  await page.uncheck('#agent-auto-steps')
-  await page.fill('#agent-limit','13')
+  await automatic()
+  assert.ok(!await page.isChecked('#agent-start'))
   await page.check('#agent-consent')
   await check.click()
   await see('#agent-check-status','Connected')
   assert.deepEqual(checks(),[{op:'check',revision:app.hub.agent.revision,provider:'current',consent:true}])
   assert.match(await page.innerText('#agent-check-status small'),/ms · ~[\d,]+ tokens · \$0.00/)
-  assert.equal(await page.inputValue('#agent-limit'),'13')
+  assert.ok(!await page.isChecked('#agent-start'))
   assert.ok(await page.isChecked('#agent-consent'))
   assert.equal(requests.length,0)
   assert.equal(app.hub.sessions.list('mac').length,0)
@@ -222,12 +253,7 @@ try{
   await page.uncheck('#agent-enabled')
   assert.ok(!await check.isVisible())
   await page.check('#agent-enabled')
-  await page.fill('#agent-limit','8')
-  await page.check('#agent-auto-steps')
-  assert.ok(await page.isChecked('#agent-auto-steps'))
-  assert.ok(await page.isHidden('#agent-limit'))
-  assert.ok(await page.isDisabled('#agent-limit'))
-  await see('#agent-step-detail','no fixed time limit')
+  await automatic()
   await page.click('#agent-discovery summary')
   await see('#agent-discovery','Native agents')
   await page.click('[data-choose-model="worker:codex"]')
@@ -248,13 +274,12 @@ try{
   await page.selectOption('#agent-provider','worker:codex')
   assert.ok(!await page.isChecked('#agent-worker-consent'))
   assert.ok(!await page.isChecked('#agent-consent'))
-  await page.uncheck('#agent-auto-steps')
-  await page.fill('#agent-limit','21')
   await page.check('#agent-consent')
   await page.check('#agent-worker-consent')
-  await page.check('#agent-auto-steps')
+  await page.check('#agent-start')
   assert.ok(!await page.isChecked('#agent-worker-consent'))
   assert.ok(!await page.isChecked('#agent-consent'))
+  await page.uncheck('#agent-start')
   await page.check('#agent-consent')
   await page.check('#agent-worker-consent')
   const stale=app.hub.agent.revision
@@ -273,12 +298,13 @@ try{
   await page.waitForSelector('#dialog',{state:'hidden'})
   const saved=actions.at(-1)
   assert.equal(saved.autoSteps,true)
-  assert.equal(saved.maxSteps,8)
+  assert.equal(Object.hasOwn(saved,'maxSteps'),false)
+  assert.deepEqual(saved.tools,builtins)
   assert.equal(saved.revision,revised)
   assert.ok(saved.consent && saved.workerConsent && saved.tools.length)
   const disabling=app.hub.agent.revision
   await page.click('#privacy')
-  await see('.agent-settings','Auto steps')
+  await see('.agent-settings','Automatic')
   await see('.agent-settings','External')
   await page.click('.agent-settings')
   await page.uncheck('#agent-enabled')
@@ -372,6 +398,12 @@ try{
   await page.press('#input','Enter')
   await see('.answer','Agent finished Keep this Agent draft')
   assert.ok(requests.at(-1).agent)
+  await send('Large reply')
+  await see('.answer','文'.repeat(24))
+  await send('Follow this lengthy result')
+  await see('.answer','Agent finished Follow this lengthy result')
+  assert.equal(requests.at(-1).context,'a'.repeat(1299))
+  assert.ok(requests.at(-1).agent)
   actions.length=0
   await click('new')
   await mode(false)
@@ -407,28 +439,37 @@ try{
   const connector=page.locator('input[data-tool][value^="mcp."]')
   assert.equal(await connector.count(),1)
   assert.equal(await connector.isChecked(),false)
-  await connector.check()
-  await page.uncheck('#agent-auto-steps')
-  await page.fill('#agent-limit','21')
+  // Registering a server alone must not authorize any of its tools.
   await page.check('#agent-consent')
   await page.click('#agent-save')
-  await see('#agent-feedback','between 2 and 20')
-  await page.fill('#agent-limit','8')
+  await page.waitForSelector('#dialog',{state:'hidden'})
+  assert.deepEqual(actions.at(-1).tools,builtins)
+  assert.deepEqual(app.hub.agent.state('mac').tools,builtins)
+  actions.length=0
+  await open()
+  await page.click('.agent-connectors summary')
+  assert.ok(!await connector.isChecked())
+  await page.check('#agent-consent')
+  await connector.check()
+  assert.ok(!await page.isChecked('#agent-consent'))
+  await see('#agent-connector-count','1 selected')
   await page.click('#agent-save')
   await see('#agent-feedback','Confirm model access')
   assert.ok(await fits())
   await page.check('#agent-consent')
   await page.click('#agent-save')
   await page.waitForSelector('#dialog',{state:'hidden'})
-  assert.ok(actions.find(a=>a.op==='set').tools.some(t=>t.startsWith('mcp.')))
-  assert.equal(actions.find(a=>a.op==='set').autoSteps,false)
-  assert.equal(actions.find(a=>a.op==='set').startInAgent,false)
-  assert.equal(actions.find(a=>a.op==='set').maxSteps,8)
-  assert.ok(!actions.find(a=>a.op==='set').workerConsent)
+  const configured=actions.find(a=>a.op==='set')
+  assert.deepEqual(configured.tools.slice(0,-1),builtins)
+  assert.match(configured.tools.at(-1),/^mcp\./)
+  assert.equal(configured.autoSteps,true)
+  assert.equal(configured.startInAgent,false)
+  assert.equal(Object.hasOwn(configured,'maxSteps'),false)
+  assert.ok(!configured.workerConsent)
   assert.equal(await page.getAttribute('#agent-toggle','aria-pressed'),'false')
   await page.click('#agent-toggle')
   assert.ok((await cursor())[0])
-  await see('#agent-config-label','Up to 8 steps')
+  await see('#agent-config-label','Automatic')
   // Simulate changing usage independently of step changes on the existing
   // state poll. The normal coordinator still runs the task and approvals.
   const sessions=app.hub.sessions,summary=sessions.summary
@@ -820,8 +861,8 @@ try{
   assert.ok(await fits())
   await open()
   assert.ok(await fits())
-  assert.ok(!await page.isChecked('#agent-auto-steps'))
-  assert.ok(await page.isVisible('#agent-limit'))
+  await automatic()
+  assert.ok(await connector.isChecked())
   await page.click('#agent-servers summary')
   await page.click('[data-remove]')
   await page.click('[data-remove]')
@@ -864,7 +905,7 @@ try{
   assert.deepEqual(await page.evaluate(()=>window.grants),['open'])
   assert.deepEqual(unexpected,[])
   assert.deepEqual(errors,[])
-  console.log('PASS Coordinator · caret, focus, discovery, connection checks, native consent, default chat mode, Auto and manual steps, per-run usage, revisions, MCP, inline approval, Chat files, stale reads, file integrity, steering, stop and Continue')
+  console.log('PASS Coordinator · caret, focus, discovery, connection checks, native consent, default chat mode, automatic tools, per-run usage, revisions, MCP, inline approval, Chat files, stale reads, file integrity, steering, stop and Continue')
 }finally{
   await browser?.close()
   app?.close()

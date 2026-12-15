@@ -365,17 +365,13 @@ dialog:has(#agent-config,.agent-preview,#chat-library){width:min(600px,calc(100v
 .agent-switch p{margin-left:24px}
 .agent-heading{margin:14px 0 6px;flex-wrap:wrap}
 #agent-config .agent-heading label,.agent-heading b{font-size:14px;font-weight:580}
-#agent-worker-info,.agent-steps{background:var(--paper);border:1px solid var(--line);border-radius:15px;padding:12px 14px;margin-top:12px;font-size:14px}
-#agent-worker-info b,.agent-steps b{font-weight:580}
-#agent-config :is(#agent-worker-info,.agent-steps) p{color:var(--dim);margin-top:4px}
+#agent-worker-info,.agent-automatic{background:var(--paper);border:1px solid var(--line);border-radius:15px;padding:12px 14px;margin-top:12px;font-size:14px}
+#agent-worker-info b,.agent-automatic b{font-weight:580}
+#agent-config :is(#agent-worker-info,.agent-automatic) p{color:var(--dim);margin-top:4px}
 #agent-worker-info{border-inline-start:3px solid var(--teal)}
 #agent-config #agent-worker-permission{border-top:1px solid var(--line);margin-top:11px;padding-top:11px}
-#agent-config .agent-steps .agent-line{flex-wrap:wrap;gap:6px 16px;min-height:36px}
-#agent-step-title{margin-inline-end:auto}
-#agent-config .agent-steps label{cursor:pointer;align-items:center;min-height:36px}
-#agent-config #agent-auto-steps{margin:0}
-#agent-config #agent-manual{display:flex;gap:8px}
-#agent-config #agent-limit{width:70px;padding-inline:8px}
+.agent-automatic{display:flex;align-items:flex-start;gap:10px}
+.agent-automatic>svg,.agent-tool>svg{width:16px;height:16px;flex:none;color:var(--teal);margin-top:2px}
 #agent-provider{min-width:0;text-overflow:ellipsis}
 .agent-check{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) auto;column-gap:14px}
 #agent-config .agent-check p{margin-top:10px;color:var(--dim);font-size:12.5px}
@@ -392,7 +388,10 @@ dialog:has(#agent-config,.agent-preview,#chat-library){width:min(600px,calc(100v
 }
 #agent-config :is(#agent-count,#agent-provider-info){font-size:12.5px;color:var(--teal)}
 #agent-config .problem,#agent-config #agent-provider-info.problem{color:var(--error,#a03535)}
-.agent-groups{border:1px solid var(--line);border-radius:15px;overflow:hidden}
+.agent-groups,.agent-connectors{margin-top:10px;border:1px solid var(--line);border-radius:15px;overflow:hidden}
+.agent-group ul{margin:0;padding:0;list-style:none}
+#agent-config .agent-connectors p{margin:0 14px 8px}
+#agent-config .agent-group summary:focus-visible{outline-offset:-3px}
 .agent-group+.agent-group{border-top:1px solid var(--line)}
 #agent-config summary{display:flex;list-style:none;cursor:pointer;font-size:13.5px;font-weight:540;align-items:center;gap:10px;padding:12px 14px}
 #agent-config summary::-webkit-details-marker{display:none}
@@ -400,9 +399,11 @@ dialog:has(#agent-config,.agent-preview,#chat-library){width:min(600px,calc(100v
 #agent-config summary svg{color:var(--teal);width:16px;height:16px}
 #agent-config summary svg:last-child{color:var(--dim);width:14px}
 #agent-config details[open] summary svg:last-child{transform:rotate(180deg)}
-#agent-config label.agent-tool{display:flex;align-items:flex-start;gap:10px;padding:7px 15px 9px;cursor:pointer}
+#agent-config .agent-tool{display:flex;align-items:flex-start;gap:10px;padding:7px 15px 9px;font-size:13px;font-weight:530}
+#agent-config label.agent-tool{cursor:pointer}
+#agent-config li.agent-tool bdi{font-weight:550}
 #agent-config label.agent-tool:has(input:disabled){cursor:default;color:var(--dim)}
-#agent-config label.agent-tool:last-child{padding-bottom:14px}
+#agent-config .agent-tool:last-child{padding-bottom:14px}
 #agent-servers{margin:10px 0 15px;border-block:1px solid var(--line);font-size:13px}
 #agent-servers summary{padding-inline:2px}
 #agent-servers summary svg:last-child{margin-left:auto}
@@ -518,9 +519,7 @@ dialog:has(#agent-config,.agent-preview,#chat-library){width:min(600px,calc(100v
 }
 @media(max-width:460px){
   dialog:has(#agent-config,.agent-preview,#chat-library) #modal{padding:16px}
-  #agent-config #agent-manual{width:100%;justify-content:space-between}
-  #agent-config :is(#agent-limit,#agent-provider){font-size:16px}
-  #agent-config #agent-limit{padding-block:7px}
+  #agent-config #agent-provider{font-size:16px}
   #agent-config .agent-heading{gap:5px}
   #agent-config .agent-heading .model-link{font-size:12px}
   .agent-trace{padding:12px}

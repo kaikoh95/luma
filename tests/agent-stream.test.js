@@ -334,13 +334,13 @@ test('Stop during a server-requested wait prevents any further call', {timeout:2
 })
 
 for(const autoSteps of [true,false]){
-  test('repeated rejection is bounded and accounted for in '+(autoSteps?'Auto':'manual mode'),async t=>{
+  test('repeated rejection is bounded and accounted for in '+(autoSteps?'Auto':'a migrated manual setting'),async t=>{
     const {hub,sessions}=open(t)
     hub.data.agentSettings={...hub.agent.settings(),autoSteps}
     hub.ai.agentCompletion=async(_,prompt)=>limited(prompt)
     const result=await sessions.ask('mac',ask())
     assert.equal(result.session.state,'failed')
-    assert.equal(result.session.agent.usage.calls,autoSteps?3:1)
+    assert.equal(result.session.agent.usage.calls,3)
     assert.equal(hub.thinking,false)
     assert.equal(hub.data.jobs.length,0)
   })

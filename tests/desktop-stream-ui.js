@@ -8,7 +8,7 @@ const origin='http://127.0.0.1:19384'
 const errors=[]
 const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
 
-async function open(mode,live=true){
+async function open(mode,live=true,agentCase){
   const desktop=mode==='desktop',linked=mode==='linked'
   const page=await browser.newPage({offline:true,serviceWorkers:'block',reducedMotion:'reduce',
     viewport:desktop?{width:1110,height:800}:{width:320,height:720}})
@@ -28,7 +28,7 @@ async function open(mode,live=true){
   })
   await page.clock.install({time:new Date('2026-05-04T10:00:00Z')})
   await page.clock.pauseAt(new Date('2026-05-04T10:00:01Z'))
-  await page.addInitScript(({desktop,linked,live})=>{
+  await page.addInitScript(({desktop,linked,live,agentCase})=>{
     const self=desktop?'mac':'viewer',base=linked?'/v1/linked/':'/v1/'
     if(linked || desktop) sessionStorage.setItem('luma','offline')
     const device={accountId:'owner',accountName:'Ada',shared:false,online:true,capabilities:['note']}
@@ -47,7 +47,15 @@ async function open(mode,live=true){
         ...earlier,{text:'Agent: check the table',turnId:'run',phase:'queued',target:'mac'}
       ]},{id:'another',title:'Another chat',items:[{text:'Hello',reply:'Welcome',received:true}]}]))
     }
-    const f=window.fixture={data,turn,watch:[],operations:[],hidden:false}
+    if(agentCase){
+      if(agentCase==='member') Object.assign(data.account,{id:'other',role:'member'})
+      else data.account.role='owner'
+      Object.assign(data.agent,{modelLed:true,external:true,name:'Agent provider'})
+      data.intelligence={enabled:true,local:false,name:'Chat provider'}
+      if(agentCase==='resume') data.agent.startInAgent=false
+      else data.chatSessions=[]
+    }
+    const f=window.fixture={data,turn,watch:[],operations:[],asks:[],hidden:false}
     Object.defineProperty(document,'hidden',{get:()=>f.hidden})
     f.hide=hidden=>{f.hidden=hidden;document.dispatchEvent(new Event('visibilitychange'))}
     f.push=(cursor,text,ended=false,index=f.watch.length-1,accountId='owner')=>{
@@ -63,6 +71,7 @@ async function open(mode,live=true){
       const body=JSON.parse(init.body||'{}')
       if(!desktop && path===base+'ask' && f.answer){
         f.operations.push('ask')
+        f.asks.push(body)
         const session={self,accountId:data.account.id,state:'complete',chatId:body.chatId,turnId:body.turnId,
           ...f.answer.session}
         if(!f.mismatch) data.chatSessions=[session]
@@ -90,7 +99,7 @@ async function open(mode,live=true){
       }
       throw Error('Unexpected session operation')
     }
-  },{desktop,linked,live})
+  },{desktop,linked,live,agentCase})
   await page.goto(origin+(linked?'/linked':'/'))
   if(desktop) await page.locator('#recents [data-id=conversation]').click()
   if(live) await page.locator('.run-progress').waitFor()
@@ -285,6 +294,65 @@ async function peerReceipts(mode){
   await page.close()
 }
 
+async function peerAgent(mode){
+  const {page}=await open(mode,false,'new')
+  const toggle=page.locator('#agent-toggle'),draft=page.locator('#input')
+  const selected=async value=>assert.equal(await toggle.getAttribute('aria-pressed'),String(value))
+  const change=async enabled=>{
+    await page.evaluate(enabled=>{
+      fixture.data.agent.startInAgent=enabled
+      fixture.data.account.name='Owner '+enabled
+      fixture.hide(false)
+    },enabled)
+    await page.clock.runFor(100)
+    await page.locator('#privacy').filter({hasText:'Owner '+enabled}).waitFor({state:'attached'})
+  }
+  const send=async(text,agent)=>{
+    await page.evaluate(reply=>fixture.answer={reply},'Reply to '+text)
+    await draft.press('Enter')
+    await page.clock.runFor(100)
+    await page.getByText('Reply to '+text,{exact:true}).waitFor()
+    assert.deepEqual(await page.evaluate(()=>{const m=fixture.asks.at(-1);return [m.text,m.agent===true]}),[text,agent])
+  }
+  await toggle.waitFor()
+  await selected(true)
+  assert.match(await page.locator('#provider-notice').textContent(),/Agent provider.*External.*Charges/)
+  assert(await page.locator('#composer').evaluate(node=>node.scrollWidth<=node.clientWidth+1))
+  await draft.fill('Keep this task')
+  await change(false)
+  await selected(true)
+  await send('Keep this task',true)
+  await page.locator('.mobile-new').click()
+  await selected(false)
+  await toggle.press('Enter')
+  await selected(true)
+  await draft.fill('Regular draft')
+  await toggle.click()
+  await change(true)
+  await selected(false)
+  assert.match(await page.locator('#provider-notice').textContent(),/Chat provider/)
+  await send('Regular draft',false)
+  await page.locator('.mobile-new').click()
+  await selected(true)
+  await draft.fill('Unsent')
+  await page.evaluate(()=>{fixture.data.agent.enabled=false;fixture.hide(false)})
+  await page.clock.runFor(100)
+  await toggle.waitFor({state:'hidden'})
+  assert.equal(await draft.inputValue(),'Unsent')
+  assert.deepEqual(await page.evaluate(()=>fixture.operations),['ask','ask'])
+  assert.deepEqual(await page.evaluate(()=>[localStorage.length,Object.keys(sessionStorage)]),[0,mode==='linked'?['luma']:[]])
+  await page.close()
+  const resumed=await open(mode,false,'resume')
+  await resumed.page.locator('#session-bar').waitFor()
+  assert.equal(await resumed.page.locator('#agent-toggle').getAttribute('aria-pressed'),'true')
+  await resumed.page.close()
+  const member=await open(mode,false,'member')
+  await member.page.locator('#input').waitFor()
+  assert.ok(await member.page.locator('#agent-toggle').isHidden())
+  assert.doesNotMatch(await member.page.locator('#provider-notice').textContent(),/Agent provider/)
+  await member.page.close()
+}
+
 async function lateReceipt(){
   const {page}=await open('direct')
   await page.evaluate(()=>{
@@ -323,7 +391,8 @@ try{
   await page.close()
   for(const mode of ['desktop','direct','linked']) await exercise(mode)
   for(const mode of ['direct','linked']) await peerReceipts(mode)
+  for(const mode of ['direct','linked']) await peerAgent(mode)
   await lateReceipt()
   assert.deepEqual(errors,[])
-  console.log('PASS Agent stream · desktop, direct browser, linked Mac, focus, scroll, elapsed time, verification checks, revocation and scoped final receipts')
+  console.log('PASS Agent stream · desktop, direct browser, linked Mac, owner defaults, disclosures, focus, scroll, elapsed time, verification checks, revocation and scoped final receipts')
 }finally{await browser.close()}

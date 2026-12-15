@@ -4,6 +4,7 @@ import {MachinePool} from './pool.js'
 import {systemSampler} from './resources.js'
 import {baseId,platformFor} from './coordinator.js'
 import {hostStatus} from './host-status.js'
+import {sessionInventory} from './session-inventory.js'
 import {localSnapshot} from './state-sync.js'
 import http from 'node:http'
 import {AgentRuntime} from './agent.js'
@@ -297,6 +298,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     }
     if (!get && path==='/v1/destinations') return hub.destination(self,data)
     if(!get && local && path==='/v1/cloud') return cloud.setup(data)
+    if(!get && local && path==='/v1/inventory') return sessionInventory(hub,self,data)
     if (!get && path==='/v1/resources') {
       requireThat(!browser && !local,403,'Only paired machines can report capacity.')
       return pool.record(self,data)

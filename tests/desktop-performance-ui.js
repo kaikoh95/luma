@@ -47,7 +47,7 @@ async function open(native){
       devices:[{id:'mac',name:'Fixture Mac',platform:'macos',online:true,capabilities:['note','timer']}],
       metrics:{sessions:chats.map(chat=>({id:chat.id,here:true,category:'Chat',calls:2,input:20,updatedAt:now}))},
       pool:{machines:[{id:'mac',status:'ready',series:[]}],offers:[],reserve:{cpu:15,memory:15,disk:15}},
-      chatSessions:sessions,agent:{enabled:true,name:'Fixture',tools:[],maxSteps:12},
+      chatSessions:sessions,agent:{enabled:true,name:'Fixture',tools:[],modelLed:true,startInAgent:false},
       appCatalog:{apps:items(1000,i=>'App '+i)},canThink:true,unattended:['note','timer']
     }
     const metrics={reads:0,writes:0,inFlight:0,peak:0,turns:0,waiting:0,maxWaiting:0,clips:[],timers:[],posts:0}
@@ -795,7 +795,7 @@ try{
     document.activeElement.selectionDirection
   ]),[true,false,true,80,'input',2,6,'backward'])
   assert.match(await page.locator('.agent-trace').innerText(),/Checking the latest change/)
-  assert.match(await page.locator('.agent-trace').innerText(),/Auto · 32 steps/)
+  assert.match(await page.locator('.agent-trace').innerText(),/32 steps/)
   assert.match(await page.locator('.meter').innerText(),/99 tokens/)
   assert.match(await page.locator('#live-assist').innerText(),/Test device/)
   assert.equal(await page.locator('#count').innerText(),'1')

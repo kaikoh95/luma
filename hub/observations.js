@@ -53,14 +53,17 @@ export async function tmuxSnapshot({run=execute,installed=existsSync,filter='all
   if(!valid()) return failure(accessChanged)
   const all=raw===''?[]:inventory(raw)
   if(!all) return failure('I couldn’t verify the tmux session list. Ask for a fresh check.')
-  const checked=new Date().toISOString().slice(0,19).replace('T',' ')+' UTC'
+  const checkedAt=new Date().toISOString()
+  const checked=checkedAt.slice(0,19).replace('T',' ')+' UTC'
   const source=(label(deviceName)||'Coordinator')+' · Default server · '+checked
-  if(!all.length) return {text:'No active tmux sessions on the default server.\n'+source}
+  if(!all.length) return {text:'No active tmux sessions on the default server.\n'+source,
+    inventory:{checkedAt,total:0,attached:0,...(countOnly?{}:{sessions:[]})}}
   const rows=filter==='all'?all:all.filter(row=>row.attached===(filter==='attached'))
   const attached=rows.filter(row=>row.attached).length
   const title=rows.length+' tmux session'+(rows.length===1?'':'s')+' · '+attached+' attached'
   const lines=[title,(rows.length-attached)+' detached'+(filter==='all'?'':' · '+filter+' only')+' · '+source]
-  if(countOnly || !rows.length) return {text:lines.join('\n')}
+  const snapshot={checkedAt,total:rows.length,attached}
+  if(countOnly || !rows.length) return {text:lines.join('\n'),inventory:snapshot}
 
   // Fixed, print-only lookup by validated numeric ID. Verify the same ID,
   // creation time and counters again before associating a name with a row.
@@ -78,12 +81,15 @@ export async function tmuxSnapshot({run=execute,installed=existsSync,filter='all
   await Promise.all(Array.from({length:Math.min(4,selected.length)},worker))
   if(!valid()) return failure(accessChanged)
   const partial=names.filter(Boolean).length!==selected.length
+  const sessions=[]
   selected.forEach(({windows,attached},index)=>{
-    if(names[index]) lines.push('• '+names[index]+' · '+windows+' window'+(windows===1?'':'s')+' · '+(attached?'attached':'detached'))
+    if(!names[index]) return
+    sessions.push({name:names[index],windows,attached})
+    lines.push('• '+names[index]+' · '+windows+' window'+(windows===1?'':'s')+' · '+(attached?'attached':'detached'))
   })
   if(rows.length>limit) lines.push((partial?'Limited to':'Showing')+' the first '+limit+' sessions.')
   if(partial) lines.push('Some sessions changed or could not be read. Ask for a fresh list.')
-  return {text:lines.join('\n'),failed:partial}
+  return {text:lines.join('\n'),failed:partial,inventory:{...snapshot,sessions,...(partial?{partial:true}:{})}}
 }
 
 // Keep the text interface used by the standalone package check.
@@ -99,7 +105,10 @@ function sessionQuery(request){
     .replace(/ (?:on|from|in) (?:(?:my|the|this|our) )?(?:(?:mac|linux) coordinator|mac|macbook|linux|computer|machine|coordinator|base|host)$/,'')
     .replace(when,'')
     .replace(/ (?:with|and) (?:their )?(?:window counts?(?: and (?:attachment|attached) status)?|(?:attachment|attached) status)$/,'')
+    .replace(/ (?:with|including|and(?: show(?: me)?| tell(?: me)?)?) (?:their )?(?:names?(?: and (?:attachment )?status)?|which (?:ones )?are attached)$/,'')
     .replace(/^only (show|list) /,'$1 only ')
+    .replace(/^list out /,'list ')
+  if(/^is tmux (?:still )?(?:running|active)$/.test(text)) return {filter:'all',countOnly:true}
   const countOnly=/\b(?:counts?|how many|number of|vs)\b|^(?:are there|do i have any)\b/.test(text)
   const lead=/^(?:check|recheck|refresh|show|list|inspect|get|give|tell|display|find|retrieve|fetch|count)(?: me| us)? /.exec(text)
   if(lead) text=text.slice(lead[0].length)
@@ -109,7 +118,7 @@ function sessionQuery(request){
     .replace(/^(?:the |a )?(?:number|count|list|names?|status) of /,'')
     .replace(/^all of /,'all ')
     .replace(/ (?:do i have|i have|are there|(?:which |that )?are|is)(?= |$)/,'')
-    .replace(/\bsessions? (?:in|on) tmux\b/,'tmux sessions')
+    .replace(/\bsessions? (?:(?:running|active|open) )?(?:in|on) tmux\b/,'tmux sessions')
     .replace(/\b(?:attached (?:and|vs) detached|detached (?:and|vs) attached)\b/,'').replace(/ +/g,' ').trim()
   // "open tmux" is a command. "Which tmux sessions are open?" is a read.
   if(!/^(?:(?:just|only|my|our|the|all|any|current|currently|active|running|available|live|existing|attached|detached) )*(?:(?:tmux(?: terminal)?|terminal) sessions?|tmux (?:list|status|counts?))(?: (?:list|status|names?|counts?|currently|still|active|running|open|attached|detached|only|available))*$/.test(text)) return
@@ -123,7 +132,8 @@ function selection(message){
     .replace(/[?!.]+$/,'').trim().replace(/\s+/g,' ')
   if(/^(?:note|copy|remind|save|write|explain|draft)\b/.test(request)) return
   if(/\b(?:tmux|terminals?)\b/.test(request)){
-    if(/^(?:what(?:'s|’s| is| are) (?:a |an |the )?(?:(?:attached|detached) )?(?:tmux|terminal)(?: sessions?)?$|what does |how (?:do|can|does|to) |why )/.test(request)) return
+    const explicitList=/^what are the (?:(?:attached|detached) )?(?:tmux|terminal) sessions$/.test(request)
+    if(!explicitList && /^(?:what(?:'s|’s| is| are) (?:a |an |the )?(?:(?:attached|detached) )?(?:tmux|terminal)(?: sessions?)?$|what does |how (?:do|can|does|to) |why )/.test(request)) return
     const query=sessionQuery(request)
     if(query) return {kind:'tmux',...query}
     if(/\btmux\b/.test(request) || /\bterminal (?:sessions?|commands?|output|contents?|panes?|history)\b/.test(request) ||
@@ -133,6 +143,22 @@ function selection(message){
   if(/^(?:what (?:ai|model)(?: is (?:running|this|powering (?:you|chat))| are you using)?|which model|who powers (?:you|chat)|ai status|model status)$/.test(request)) return {kind:'model'}
 }
 export function readIntent(message){return selection(message)?.kind}
+
+// Resolve short conversational follow-ups only after a verified read in
+// this exact chat. A bare refresh preserves any earlier filter and privacy.
+export function sessionFollowUp(message,prior){
+  const request=message.trim().toLowerCase().replace(/[?!.]+$/,'').replace(/\s+/g,' ')
+    .replace(/^(?:(?:can|could|would) you )?(?:please )?/,'')
+  if(/^(?:refresh|recheck|check again|refresh the list|check once more|show me again|refresh the session list)$/.test(request)) return prior
+  const subject=selection(prior)
+  if(subject?.kind!=='tmux') return
+  const list=(subject.filter==='all'?'':subject.filter+' ')+'tmux sessions'
+  if(/^(?:what are their names|(?:show|list|give)(?: me)? (?:their names|the (?:current )?session list|the names))$/.test(request))
+    return 'List '+list
+  const filter=/^(?:which (?:ones )?are |(?:show(?: me)?|list) (?:only )?(?:the )?)(attached|detached)(?: ones| sessions)?$/.exec(request)
+  if(filter) return 'List '+filter[1]+' tmux sessions'
+  if(/^(?:how many|how many are there|(?:(?:show|give) me )?just the counts?)$/.test(request)) return 'Count '+list
+}
 export function observe(hub,self,device,message,{timing,readTmux=tmuxSnapshot}={}){
   const {kind,filter,countOnly}=selection(message)||{}
   if(!kind) return
