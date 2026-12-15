@@ -14,7 +14,7 @@ const origin='https://luma.kaikoh.io'
 const mime={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8',txt:'text/plain; charset=utf-8',xml:'application/xml',png:'image/png',ico:'image/x-icon',woff2:'font/woff2',webmanifest:'application/manifest+json'}
 function assets(supabase){
   const pages=new Map(),source=new Map(),revision=createHash('sha256')
-  const shared=['assist.js','usage-chart.js','usage-chart.css','usage-search.js','agent-files.js']
+  const shared=['assist.js','usage-chart.js','usage-chart.css','usage-search.js','agent-files.js','schedule-time.js']
   for(const file of ['index.html','site.js','site.css','auth.css',...(supabase?['auth-client.js']:[]),'privacy.html','privacy.css','workspace.html','workspace.js','workspace-view.js','workspace-agent.js','workspace-progress.js','workspace-chat.js','workspace-pools.js','workspace.css',
     ...['automations','clips','organizer','actions','agent-settings'].flatMap(part=>['workspace-'+part+'.js','workspace-'+part+'.css']),'orb.png','social.png','favicon.ico',
     'icon-96.png','icon-192.png','icon-512.png','apple-touch-icon.png','inter.woff2','manifest.webmanifest','robots.txt','sitemap.xml',...shared]){
@@ -31,7 +31,7 @@ function assets(supabase){
   for(const [path,entry] of source) {
     const {type}=entry
     let bytes=entry.bytes
-    if(type==='html'||path==='/site.js'||path==='/workspace.js'||path==='/workspace-view.js'||path==='/workspace-agent.js'){
+    if(type==='html'||path==='/site.js'||path==='/workspace.js'||path==='/workspace-view.js'||path==='/workspace-agent.js'||path==='/workspace-automations.js'){
       const text=bytes.toString('utf8').replace(/(["'])(\/[a-z-]+\.(?:js|css))\1/g,
         (original,quote,url)=>source.has(url)?quote+url+'?v='+version+quote:original)
       bytes=Buffer.from(text)

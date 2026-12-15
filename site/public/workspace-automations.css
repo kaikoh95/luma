@@ -103,7 +103,13 @@
 .auto-preview .auto-steps{margin-top:9px}
 .auto-preview .auto-step:last-child{padding-bottom:0}
 .auto-dialog .auto-preview[role=status]{background:#edf8f3;color:#156651}
-.auto-dialog .auto-preview[role=status] small{margin-top:3px}
+.auto-dialog .auto-preview[role=status] small{margin-top:3px;color:#455f57}
+.auto-dialog .auto-preview[role=status] strong{display:block;text-wrap:balance}
+.auto-slots{margin:10px 0 0;padding-inline-start:19px;font-size:13px;font-variant-numeric:tabular-nums}
+.auto-slots li+li{border-top:1px solid #d3e8df;margin-top:7px;padding-top:7px}
+.auto-slots time,.auto-slots li::marker{font-weight:550}
+.auto-slots li strong{display:block;margin-bottom:2px}
+.auto-slots time,.auto-slots small{text-wrap:balance}
 .auto-dialog .auto-policy{margin-top:10px}
 .auto-dialog form>.auto-actions{justify-content:flex-end;margin-top:19px}
 .auto-dialog form>.auto-actions:empty{display:none}

@@ -268,7 +268,7 @@ export class Hub {
     return {self,account,accounts:this.data.accounts,devices,destinations:destinations(this,self),
       ...(this.sessions?{chatSessions:this.sessions.list(self)}:{}),
       ...(this.agent?{agent:this.agent.state(self)}:{}),
-      unattended:[...unattended],canAutoRun:true,
+      unattended:[...unattended],canAutoRun:true,canSkipNext:true,
       shares:this.data.shares.filter(s=>devices.some(d=>d.id===s.deviceId && !d.shared)),
       clipSync,clips:clipSync?this.data.clips.filter(c=>c.accountId===account.id):[],
       schedules:this.data.schedules.filter(s=>s.owner===self),

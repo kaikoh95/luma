@@ -1,5 +1,13 @@
 # Build verification · 15 December 2026
 
+## Version 0.6.9
+
+Node 24 passed 380 coordinator and shared module tests and 66 portal service tests. Schedule previews matched the next three coordinator slots for 10,032 schedules across 418 runtime time zones. Separate tests cover both occurrences of a repeated hour, a missing hour, the half-hour transition on Lord Howe Island, local weekends, a weekday clock change in Cairo and preservation of the original local time when renaming.
+
+Desktop and web form tests include keyboard use and 320-pixel layouts. An encrypted relay check cancelled a skip, confirmed a second review, then reloaded the schedule. The approval stayed intact and no run was recorded. Server cases cover duplicate submissions, competing edits, active work, pause, restart, manual runs and consecutive skips.
+
+A browser test holds a synthetic screen refresh while a previously approved sharing session is active. The review button is unavailable during the refresh. Releasing it sends no input. A new click after the refresh sends the reviewed step once. No real screen or keyboard is involved.
+
 ## Version 0.6.8
 
 Node 24 passed 368 coordinator and shared module tests and 66 portal service tests. Browser checks followed a link to each of eight workspace panels. Password and Google PKCE fixtures returned to Settings and Usage respectively. The linked workspace opened a confirmed paused task from Activity by keyboard and required a reviewed message before continuing.

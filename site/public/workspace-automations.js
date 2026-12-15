@@ -1,4 +1,6 @@
 // The workspace controller owns sessions and delivery. This view owns no credentials.
+import {calendar,occurrences,schedulePreview} from '/schedule-time.js'
+
 const element=(tag,cls,...children)=>{
   const node=document.createElement(tag)
   if(cls) node.className=cls
@@ -68,23 +70,24 @@ const repeatLabel=s=>s.cadence==='interval'?'Every '+(s.minutes%60===0?count(s.m
 const calendarDay=(day,offset)=>new Date(Date.parse(day+'T00:00Z')+offset*86400000).toISOString().slice(0,10)
 const weekday=day=>new Date(day+'T00:00Z').getUTCDay()
 
-// Convert a chosen wall clock in an IANA zone, independently of the browser's zone.
-// Offsets on either side distinguish the repeated hour and reject spring-forward gaps.
-function calendar(timeZone){
-  const formatter=new Intl.DateTimeFormat('en-CA',{timeZone,hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})
-  return instant=>{
-    const p=Object.fromEntries(formatter.formatToParts(new Date(instant)).map(({type,value})=>[type,value]))
-    return p.year+'-'+p.month+'-'+p.day+'T'+p.hour+':'+p.minute
+function slotList(slots,timeZone,labels){
+  const seconds=slots.some(iso=>Date.parse(iso)%60000)
+  const format=timeZone=>new Intl.DateTimeFormat(undefined,{timeZone,weekday:'short',month:'short',day:'numeric',
+    year:'numeric',hour:'numeric',minute:'2-digit',second:seconds?'2-digit':undefined,timeZoneName:'short'})
+  const primary=format(timeZone),local=timeZone===zone?null:format(zone)
+  const list=element('ol','auto-slots')
+  for(const [i,iso] of slots.entries()){
+    const instant=new Date(iso)
+    const at=element('time','',primary.format(instant))
+    at.dateTime=iso
+    list.append(element('li','',labels?element('strong','',labels[i]):null,at,local?detail('Your time · '+local.format(instant)):null))
   }
+  return list
 }
-function occurrences(wall,local){
-  const naive=Date.parse(wall+'Z')
-  if(!Number.isFinite(naive)) return []
-  const offsets=new Set([-86400000,0,86400000].map(delta=>{
-    const sample=naive+delta
-    return Date.parse(local(sample)+'Z')-sample
-  }))
-  return [...offsets].map(offset=>naive-offset).filter(ms=>local(ms)===wall).sort((a,b)=>a-b)
+function plannedRuns(timing,existing){
+  const slots=schedulePreview(timing,existing)
+  const heading=slots.length===1?'Planned run':'Next '+slots.length+' planned runs'
+  return [element('strong','',heading+' · '+repeatLabel(timing)),detail(timing.timeZone),slotList(slots,timing.timeZone)]
 }
 
 export function automations({task,run,go,status,chatId}){
@@ -93,7 +96,7 @@ export function automations({task,run,go,status,chatId}){
   dialog.setAttribute('aria-labelledby','auto-title')
   dialog.addEventListener('keydown',e=>e.stopPropagation())
   document.body.append(dialog)
-  let state,version=0,busy=false,snapshot='',currentForm
+  let state,version=0,busy=false,snapshot='',currentForm,skipTimer
   const starting=new Set()
   const filters={goals:'all',schedules:'all'}
   const limits={goals:12,schedules:12}
@@ -124,7 +127,7 @@ export function automations({task,run,go,status,chatId}){
   }
 
   function close(){
-    const scheduleId=currentForm?.dataset.confirmRun
+    const scheduleId=currentForm?.dataset.confirmRun||currentForm?.dataset.confirmSkip
     currentForm=null
     if(dialog.open) dialog.close()
     dialog.replaceChildren()
@@ -408,7 +411,10 @@ export function automations({task,run,go,status,chatId}){
       const picker=select(zones.map(id=>[id,id===zone?id+' · Local':id]),tz)
       const local=calendar(tz)
       const raw=editing?preset.nextAt:preset.firstAt
-      const future=Date.parse(raw)>Date.now()
+      // The form displays minutes. Preserve finer precision from the saved
+      // schedule on a rename, including the second occurrence of a fold.
+      const original=Date.parse(raw),saved=Math.floor(original/60000)*60000
+      const future=original>Date.now()
       const initial=local(future?raw:Math.ceil((Date.now()+3600000)/900000)*900000)
       let day=preset.needsTime && preset.date || initial.slice(0,10)
       if(Number.isInteger(preset.day) && preset.day>0 && preset.day<=7)
@@ -426,11 +432,14 @@ export function automations({task,run,go,status,chatId}){
       const repeatedRow=field('This time occurs twice',repeated,'schedule-occurrence','Choose which occurrence starts the schedule.')
       const summary=div('auto-preview')
       summary.setAttribute('role','status')
+      summary.setAttribute('aria-atomic','true')
       const {holder,toggle}=policy(goal,editing?preset.autoRun===true:true)
       const save=submit(editing?(finished?'Save and reactivate':'Save changes'):'Create schedule')
+      let lastPreview
       const update=()=>{
         minutes.disabled=intervalRow.hidden=cadence.value!=='interval'
         if(!picker.value){
+          lastPreview=null
           summary.replaceChildren(text(zoneWarning))
           save.disabled=true
           return
@@ -438,32 +447,39 @@ export function automations({task,run,go,status,chatId}){
         const local=calendar(picker.value)
         date.min=local(Date.now()).slice(0,10)
         const wall=date.value+'T'+time.value
-        const exact=date.value && time.value && occurrences(wall,local)
-        const options=exact||[]
+        const options=date.value && time.value?occurrences(wall,local):[]
         repeated.disabled=repeatedRow.hidden=options.length<2
-        const selected=repeated.value
-        repeated.replaceChildren(...options.map((ms,n)=>new Option((n?'Second':'First')+' · '+when(ms,'UTC')+' UTC',String(ms))))
-        if(options.includes(Number(selected))) repeated.value=selected
-        else if(options.includes(Date.parse(raw))) repeated.value=String(Date.parse(raw))
-        const first=Number(repeated.value)
-        summary.replaceChildren()
+        if(options.length!==repeated.length || options.some((ms,i)=>String(ms)!==repeated.options[i].value)){
+          const selected=repeated.value
+          repeated.replaceChildren(...options.map((ms,n)=>new Option((n?'Second':'First')+' · '+when(ms,'UTC')+' UTC',String(ms))))
+          if(options.includes(Number(selected))) repeated.value=selected
+          else if(options.includes(saved)) repeated.value=String(saved)
+        }
+        const selected=Number(repeated.value),first=selected===saved?original:selected
         const issues=!date.value || !time.value?'Choose a date and start time.':
           !options.length?'That time does not exist in this time zone. Choose another time.':
           first<=Date.now()?'Choose a future date and time.':
           !minutes.disabled && !minutes.validity.valid?'Enter an interval of 5 to 10,080 whole minutes.':''
         save.disabled=!!issues
         if(issues){
-          summary.append(text(issues))
+          lastPreview=null
+          summary.replaceChildren(text(issues))
           return
         }
-        let next=first
-        if(cadence.value==='weekdays' && [0,6].includes(weekday(date.value))){
-          const monday=calendarDay(date.value,weekday(date.value)===6?2:1)
-          next=occurrences(monday+'T'+time.value,local)[0]||first
+        const timing={firstAt:new Date(first).toISOString(),cadence:cadence.value,timeZone:picker.value,
+          minutes:minutes.disabled?0:Number(minutes.value)}
+        // A native picker can fire both input and change. Announce a valid preview only once.
+        const key=JSON.stringify(timing)
+        if(key===lastPreview) return timing
+        try{
+          summary.replaceChildren(...plannedRuns(timing,editing?preset:null))
+          lastPreview=key
+          return timing
+        }catch{
+          lastPreview=null
+          summary.replaceChildren(text('Couldn’t calculate the planned runs. Check the start time and time zone.'))
+          save.disabled=true
         }
-        summary.append(element('strong','',repeatLabel({cadence:cadence.value,minutes:Number(minutes.value)})+' · '+when(next,picker.value)),
-          detail(picker.value+(picker.value!==zone?' · '+when(next)+' in your time zone':'')))
-        return new Date(first).toISOString()
       }
       for(const control of [date,time,picker,cadence,minutes,repeated]) control.oninput=control.onchange=update
       update()
@@ -472,12 +488,11 @@ export function automations({task,run,go,status,chatId}){
         field('Time zone',picker,'schedule-zone'),repeatedRow,field('Repeat',cadence,'schedule-repeat'),intervalRow,summary,holder)
       footer.append(save)
       return ()=>{
-        const firstAt=update()
-        if(!firstAt) return
+        const timing=update()
+        if(!timing) return
         if(!name.value.trim()) throw new Error('Name this schedule.')
         const op=editing?{op:'edit',id:preset.id}:{op:'create',goalId:goal.id}
-        perform('schedules',{...op,name:name.value.trim(),firstAt,cadence:cadence.value,timeZone:picker.value,
-          minutes:minutes.disabled?0:Number(minutes.value),autoRun:toggle.checked},()=>{
+        perform('schedules',{...op,name:name.value.trim(),...timing,autoRun:toggle.checked},()=>{
           filters.schedules='all'
           paint()
           show('schedules',editing?preset.id:null)
@@ -516,6 +531,39 @@ export function automations({task,run,go,status,chatId}){
     confirm('Run “'+s.name+'” now?',message,'Run now',()=>scheduleAction(s,'run'))
     currentForm.dataset.confirmRun=s.id
     currentForm.runSnapshot=JSON.stringify(s)
+  }
+  const canSkip=s=>state?.canSkipNext===true && s?.status==='active' && ['interval','daily','weekly','weekdays'].includes(s.cadence) &&
+    Date.parse(s.nextAt)>Date.now()
+  function confirmSkip(s){
+    if(busy) return
+    if(!canSkip(s)) return paint()
+    const {id,name,nextAt,timeZone}=s
+    let following
+    try{following=schedulePreview({...s,firstAt:nextAt},s)[1]}
+    catch{return status('Couldn’t verify the following slot. Check the schedule before skipping.',true)}
+    const timing=item=>JSON.stringify([item.name,item.timeZone,item.firstAt,item.nextAt,item.cadence,item.minutes])
+    const reviewed=timing(s)
+    modal('Skip the next run?','Any run in progress is unaffected. The schedule will continue from the following slot.',(body,footer)=>{
+      body.append(div('auto-preview',element('strong','',name),detail(timeZone),slotList([nextAt,following],timeZone,['Skip this slot','Following slot'])))
+      const send=submit('Skip next run')
+      footer.append(button('Cancel',close),send)
+      const form=currentForm
+      form.dataset.confirmSkip=id
+      form.checkSkip=()=>{
+        if(form!==currentForm || send.disabled) return false
+        const latest=state.schedules.find(item=>item.id===id)
+        if(canSkip(latest) && timing(latest)===reviewed) return true
+        send.disabled=true
+        form.querySelector('.auto-error').textContent='This schedule changed or the slot is due. Close this dialog and check the latest times.'
+        return false
+      }
+      return ()=>{
+        if(busy || !form.checkSkip()) return
+        // A lost response is ambiguous. Require a fresh review even on failure.
+        send.disabled=true
+        perform('schedules',{op:'skip',id,expectedNextAt:nextAt,expectedFollowingAt:following},()=>status('Next slot skipped. The schedule remains active.'))
+      }
+    })
   }
   function runLabel(goal){
     if(goal.state!=='active') return goal.state==='review'?'Ready for review':goalLabels[goal.state]
@@ -576,6 +624,7 @@ export function automations({task,run,go,status,chatId}){
     const card=element('article','auto-card',div('auto-bar',pill(scheduleLabels[s.status],s.status),detail(repeatLabel(s)+' · '+s.timeZone)),
       element('h2','',s.name),next?div('auto-when',element('strong','',label+' · '+when(next,s.timeZone)),
         s.timeZone!==zone?detail(when(next)+' your time'):null):null,
+      s.skippedSlot?detail('Last skipped slot · '+when(s.skippedSlot,s.timeZone)+' · '+s.timeZone):null,
       text(template.mode==='write'?'Writing · Results saved in Goals':s.autoRun?'Automatic for eligible steps on your machines':'Approval on the receiving machines'),
       latest?runPanel(s,latest,history.find(h=>h.id===latest.id)):s.lastResult?detail('Last result · '+s.lastResult):null,plan)
     card.dataset.id=s.id
@@ -583,6 +632,7 @@ export function automations({task,run,go,status,chatId}){
     const buttons=actions()
     if(starting.has(s.id)) buttons.append(detail('Starting run…'))
     else if(!inFlight) buttons.append(button('Run now',()=>confirmRun(s),latest?.state==='review'?'minor':''))
+    if(canSkip(s)) buttons.append(button('Skip next',()=>confirmSkip(s)))
     if(!finished) buttons.append(button(active?'Pause':'Resume',()=>scheduleAction(s,active?'pause':'resume')))
     buttons.append(button('Edit',()=>timingForm(template,s,true)))
     buttons.append(button('Delete',()=>confirm('Delete this schedule?','Future runs and schedule history will be removed. Any current run can still finish.','Delete schedule',()=>scheduleAction(s,'remove'),true),'auto-danger'))
@@ -688,6 +738,10 @@ export function automations({task,run,go,status,chatId}){
   }
   function paint(){
     if(!state) return
+    clearTimeout(skipTimer)
+    const deadline=Math.min(...state.schedules.filter(canSkip).map(s=>Date.parse(s.nextAt)))
+    if(Number.isFinite(deadline)) skipTimer=setTimeout(paint,Math.min(2147483647,deadline-Date.now()+1))
+    currentForm?.checkSkip?.()
     page(goals,'goals',state.goals)
     page(schedules,'schedules',state.schedules)
   }
@@ -695,7 +749,8 @@ export function automations({task,run,go,status,chatId}){
     if(state && state.self!==next.self) reset()
     const mine=item=>item.owner===next.self
     state={self:next.self,accountId:next.account?.id,devices:next.devices||[],goals:(next.goals||[]).filter(mine),schedules:(next.schedules||[]).filter(mine),
-      jobs:next.jobs||[],destinations:next.destinations||[],canThink:next.canThink===true,canAutoRun:next.canAutoRun===true,unattended:next.unattended}
+      jobs:next.jobs||[],destinations:next.destinations||[],canThink:next.canThink===true,canAutoRun:next.canAutoRun===true,
+      canSkipNext:next.canSkipNext===true,unattended:next.unattended}
     const signature=JSON.stringify({...state,
       devices:state.devices.map(({id,name,shared,accountName,platform,online,capabilities})=>[id,name,shared,accountName,platform,online,capabilities]),
       jobs:state.jobs.map(({id,from,status,accountRun,approvedUntil})=>[id,from,status,accountRun,!!approvedUntil])})
@@ -718,6 +773,7 @@ export function automations({task,run,go,status,chatId}){
   }
   function reset(){
     version++
+    clearTimeout(skipTimer)
     busy=false
     state=null
     snapshot=''

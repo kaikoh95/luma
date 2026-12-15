@@ -12,6 +12,7 @@ const day = 1440 * minute
 const now = Date.parse('2027-03-01T00:00:00.000Z')
 const first = now + 30*minute
 const iso = value => new Date(value).toISOString()
+const skip = s => ({op:'skip',id:s.id,expectedNextAt:s.nextAt,expectedFollowingAt:nextTime(s,Date.parse(s.nextAt))})
 function fixture(t, options={}) {
   const dir = mkdtempSync(join(tmpdir(),'luma-schedules-'))
   t.after(() => rmSync(dir,{force:true,recursive:true}))
@@ -64,18 +65,127 @@ test('creating schedules validates cadence, dates, intervals, names and zones', 
 })
 
 test('only the creating device controls its schedules and unpairing removes them', t => {
-  const {hub,plan,create,act,phone} = fixture(t)
+  const {hub,plan,create,act,phone,schedules} = fixture(t)
   const owner = phone('Phone A'), other = phone('Phone B')
   const source = plan('Note tea',owner)
   const s = create(source,{},owner)
   assert.equal(hub.state(owner).schedules.length,1)
+  assert.equal(hub.state(owner).canSkipNext,true)
   for (const viewer of ['mac',other]) {
     assert.deepEqual(hub.state(viewer).schedules,[])
     assert.throws(() => create(source,{},viewer), {status:404})
+    assert.throws(() => schedules.handle(skip(s),viewer,now), {status:404})
     for (const op of ['run','pause','resume','remove']) assert.throws(() => act(s,op,now,viewer), {status:404})
   }
   hub.unpair(owner)
   assert.deepEqual(hub.data.schedules,[])
+})
+
+test('Skip next advances one slot across clock changes without creating a run', t => {
+  const {hub,plan,create,schedules} = fixture(t)
+  assert.equal(hub.state('mac').canSkipNext,true)
+  const goal=plan()
+  for (const [cadence,from,to] of [
+    ['interval','2027-03-14T06:59Z','2027-03-14T07:04Z'],
+    ['daily','2027-03-13T07:30Z','2027-03-14T07:30Z'],
+    ['weekdays','2027-03-12T14:00Z','2027-03-15T13:00Z'],
+    ['weekly','2027-10-31T05:30Z','2027-11-07T05:30Z']
+  ]) {
+    const s=create(goal,{firstAt:iso(from),cadence,timeZone:'America/New_York',minutes:5})
+    const before=structuredClone(s)
+    assert.deepEqual(schedules.handle(skip(s),'mac',now),{ok:true})
+    assert.deepEqual(s,{...before,skippedSlot:iso(from),nextAt:iso(to)})
+  }
+  assert.equal(hub.data.goals.length,1)
+  assert.deepEqual(hub.data.jobs,[])
+})
+
+test('Skip next is a single sender-scoped decision, even for simultaneous requests and stale retries', async t => {
+  const {hub,plan,create,schedules,act} = fixture(t)
+  const s=create(plan()),once=create(plan(),{cadence:'once'}),original=skip(s)
+  const paused=create(plan())
+  act(paused,'pause')
+  const before=structuredClone(hub.data)
+  const save=t.mock.method(hub,'save')
+  for (const request of [
+    skip(once),skip(paused),{...original,expectedNextAt:undefined},{...original,expectedFollowingAt:undefined},
+    {...original,expectedNextAt:iso(first+minute)},{...original,expectedFollowingAt:iso(first+day+minute)}
+  ]) assert.throws(()=>schedules.handle(request,'mac',now),{status:409})
+  for(const time of [first,first+1]) assert.throws(()=>schedules.handle(original,'mac',time),{status:409})
+  assert.deepEqual(hub.data,before)
+  assert.equal(save.mock.callCount(),0)
+  // Same next slot, different following slot since the user reviewed it.
+  schedules.handle({op:'edit',id:s.id,firstAt:s.nextAt,cadence:'weekly',name:s.name,timeZone:s.timeZone},'mac',now)
+  assert.throws(()=>schedules.handle(original,'mac',now),{status:409})
+  const confirmed=skip(s)
+  const results=await Promise.allSettled([confirmed,confirmed].map(async request=>schedules.handle(request,'mac',now)))
+  assert.deepEqual(results.map(r=>r.reason?.status??r.value.ok),[true,409])
+  assert.throws(()=>schedules.handle(confirmed,'mac',now),{status:409})
+  assert.equal(save.mock.callCount(),2) // One edit and one skip.
+  assert.equal(s.nextAt,iso(first+7*day))
+})
+
+test('multiple skips persist through pause, restart, manual runs and a later resume', async t => {
+  const {plan,create,schedules,act,reopen}=fixture(t)
+  const s=create(plan(),{cadence:'interval',minutes:30})
+  schedules.handle(skip(s),'mac',now)
+  const second=skip(s)
+  schedules.handle(second,'mac',now)
+  act(s,'pause')
+  const restored=reopen(),saved=restored.hub.data.schedules[0]
+  assert.equal(saved.skippedSlot,iso(first+30*minute))
+  restored.act(saved,'run')
+  await restored.goals.tick()
+  assert.equal(saved.history[0].manual,true)
+  assert.equal(saved.status,'paused')
+  restored.act(saved,'resume')
+  assert.throws(()=>restored.schedules.handle(second,'mac',now),{status:409})
+  assert.equal(saved.nextAt,iso(first+60*minute))
+  restored.schedules.tick(first+30*minute)
+  assert.equal(saved.history.length,1)
+  restored.schedules.tick(first+60*minute)
+  assert.equal(saved.history.length,2)
+  assert.equal(saved.history[0].scheduledAt,iso(first+60*minute))
+  assert.equal(saved.skippedSlot,iso(first+30*minute))
+  restored.act(saved,'pause',first+61*minute)
+  restored.act(saved,'resume',first+125*minute)
+  assert.equal(saved.nextAt,iso(first+150*minute))
+})
+
+test('skipping a future slot leaves current work and its pending approval intact', async t => {
+  const {hub,goals,plan,phone,create,schedules}=fixture(t)
+  const owner=phone('Phone')
+  const s=create(plan('Note tea',owner,'mac'),{autoRun:false},owner)
+  schedules.tick(first)
+  await goals.tick()
+  assert.equal(hub.data.jobs[0].status,'pending')
+  const expected=structuredClone(hub.data)
+  Object.assign(expected.schedules[0],{skippedSlot:iso(first+day),nextAt:iso(first+2*day)})
+  schedules.handle({...skip(s),autoRun:true},owner,first+1)
+  assert.deepEqual(hub.data,expected)
+  schedules.tick(first+day)
+  assert.equal(s.history[0].skippedAt,undefined)
+})
+
+test('rename retains the skipped slot and DST anchor, while a timing edit can reinstate the slot', t=>{
+  const {plan,create,schedules,act}=fixture(t)
+  const s=create(plan(),{firstAt:'2027-03-13T07:30:00.000Z',timeZone:'America/New_York'})
+  const original=s.firstAt
+  schedules.handle(skip(s),'mac',now)
+  act(s,'pause')
+  const edit={op:'edit',id:s.id,name:'New name',cadence:s.cadence,timeZone:s.timeZone}
+  schedules.handle({...edit,firstAt:s.nextAt},'mac',now)
+  assert.equal(s.firstAt,original)
+  assert.equal(s.skippedSlot,original)
+  act(s,'resume')
+  assert.equal(s.nextAt,'2027-03-14T07:30:00.000Z')
+  assert.equal(skip(s).expectedFollowingAt,'2027-03-15T06:30:00.000Z')
+  schedules.handle({...edit,firstAt:original},'mac',now)
+  assert.equal(s.nextAt,original)
+  assert.equal(s.skippedSlot,undefined)
+  schedules.handle(skip(s),'mac',now)
+  schedules.handle({...edit,firstAt:s.nextAt,cadence:'weekly'},'mac',now)
+  assert.equal(s.skippedSlot,undefined)
 })
 
 test('automatic execution is limited to eligible steps on the same account', async t => {

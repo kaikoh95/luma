@@ -58,6 +58,17 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
     tick()
   }
   const feedback=text=>{if($('#live-feedback')) $('#live-feedback').textContent=text}
+  // A refresh can outlive the user's click. Keep the review visibly
+  // unavailable until we have the new frame. Never queue a click for later.
+  function reviewState(){
+    const run=$('[data-do="assist-run"]')
+    if(!run) return
+    const busy=pending || sending || !latest || Date.now()-latest>5000
+    run.setAttribute('aria-disabled',String(busy))
+    run.style.cursor=busy?'progress':''
+    if(busy) run.setAttribute('aria-describedby','live-feedback')
+    else run.removeAttribute('aria-describedby')
+  }
   async function tick(){
     const s=session()
     if(!s) return
@@ -68,36 +79,45 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
       if(bridge) send('heartbeat').catch(()=>{})
       return
     }
-    if(document.hidden) return
+    // An immediate refresh on opening can coincide with the interval.
+    // Leave the current frame in place when the interval lands too soon.
+    if(document.hidden || (latest && Date.now()-latest>=0 && Date.now()-latest<400)) return
     pending=true
+    reviewState()
     try {
       const {image}=await send('frame')
       if(active!==s.id || !$('#live-frame')) return
       if(!latest) feedback(s.agent?'Click to control or type “Agent: scroll down” in chat.':'Click to control. Agent steps are off.')
       $('#live-frame').src=image
       latest=Date.now()
-    }catch(e){if(active===s.id){feedback(e.message);toast(e.message)}}
-    finally{pending=false}
+    }catch(e){if(active===s.id){latest=null;feedback(e.message);toast(e.message)}}
+    finally{pending=false;reviewState()}
   }
   setInterval(tick,1100)
   let sending=false
   async function input(command){
     if(!active||sending) return
+    const id=active
+    if(!command && pending) return feedback('Screen updating. Review the new frame before running these steps.')
     if(!latest || Date.now()-latest>5000) return feedback('Wait for a fresh screen.')
     sending=true
+    reviewState()
     try{
       if(pending) await new Promise(r=>setTimeout(r,140))
+      if(active!==id || session()?.id!==id) return
+      if(!latest || Date.now()-latest>5000) return feedback('Wait for a fresh screen.')
       if(pending) return feedback('Screen updating. Try again.')
       pending=true
       try{
         if(command) await send('input',{input:command})
         else await send('run',{plan})
+        if(active!==id || session()?.id!==id) return
         feedback(command?'Input sent':'Steps sent. Check the screen.')
         plan=null
         $('#live-plan')?.replaceChildren()
       } finally{pending=false}
-    }catch(e){feedback(e.message)}
-    finally{sending=false}
+    }catch(e){if(active===id) feedback(e.message)}
+    finally{sending=false;reviewState()}
   }
   async function command(action,id){
     const a=state()?.assistance, s=a?.session
@@ -152,6 +172,7 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
     plan=result.plan
     $('#live-plan').innerHTML=`<ol>${result.steps.map(s=>'<li>'+esc(s)+'</li>').join('')}</ol>
       <div class="row">${button('assist-run','Run on Mac','primary',plan)}${button('assist-discard','Discard')}</div>`
+    reviewState()
     return 'Review the proposed steps below the screen. No input has been sent.'
   }
   if(owner) window.addEventListener('lumaStopAssist',()=>send('stop').catch(()=>{}).finally(()=>refresh(true)))

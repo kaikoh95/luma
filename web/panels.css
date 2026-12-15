@@ -23,7 +23,33 @@
 .run-entry{justify-content:space-between;border-top:1px solid var(--line);padding:5px;overflow-wrap:anywhere}
 .run-entry .meta{flex-shrink:0}
 .schedule-note{margin-top:10px}
-.next-run{font-weight:540}
+dialog:has(.schedule-fields){width:min(548px,calc(100vw - 24px));scroll-padding-block:18px}
+.schedule-fields{display:grid;grid-template-columns:minmax(235px,1.1fr) minmax(0,1fr);gap:0 12px}
+.schedule-fields>div{min-width:0}
+.schedule-fields #occurrence-block,#repeat-block:has(+#interval-block[hidden]){grid-column:1/-1}
+.modal-body .schedule-fields label{margin-top:12px}
+.schedule-fields select{max-width:100%;text-overflow:ellipsis}
+#schedule-preview{margin-top:16px;border-radius:14px;background:var(--paper);padding:12px 14px;color:var(--ink);font-size:13px;line-height:1.5}
+#schedule-preview.invalid{color:var(--warning,#82501e)}
+#schedule-preview table{width:100%;border-collapse:collapse;table-layout:fixed;text-align:left;font-variant-numeric:tabular-nums}
+#schedule-preview caption{text-align:left;font-weight:580;color:var(--teal);margin-bottom:3px}
+#schedule-preview th{font-weight:540;font-size:12px;padding-bottom:4px}
+#schedule-preview td{padding:4px 0 2px;border-top:1px solid var(--line)}
+#schedule-preview :is(td,th)+:is(td,th){padding-left:10px}
+@media(max-width:520px){
+  dialog:has(.schedule-fields) #modal{padding:15px}
+  .schedule-fields{grid-template-columns:minmax(0,1fr)}
+  #schedule-preview{padding:10px;font-size:12px}
+  #schedule-preview th{overflow-wrap:anywhere}
+}
+.next-run{font-weight:540;line-height:1.5;overflow-wrap:anywhere}
+.slot-time .meta,.skip-slots .meta{display:block;font-weight:420}
+.skipped-slot{margin:4px 0 10px}
+.skip-title,.skip-slots{color:var(--ink);font-weight:550}
+.skip-slots{border-radius:14px;background:var(--paper);padding:12px 14px}
+.skip-slots dt{font-size:13px;color:var(--teal)}
+.skip-slots dd{margin:2px 0 0;font-size:13px;font-weight:480;font-variant-numeric:tabular-nums}
+.skip-slots dd+dt{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
 .next-run svg{width:16px}
 .badge.muted{background:#f2f3f0;color:var(--dim)}
 .approve-steps{display:flex;align-items:center;gap:6px;margin-top:12px;font-size:13px;cursor:pointer}

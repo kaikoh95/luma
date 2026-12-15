@@ -592,7 +592,8 @@ function pagePatch(){
     case 'notes': data=[state.notes,withAI()];break
     case 'pool': data=[state.pool,state.devices,state.cloud?.enabled,!!state.linkedMac];break
     case 'usage': data=scopeOf(state);break
-    case 'schedules': data=[state.schedules,names,state.devices.map(d=>d.online),
+    case 'schedules': data=[state.schedules,names,state.devices.map(d=>d.online),state.canSkipNext,
+      state.schedules.map(s=>s.status==='active' && Date.parse(s.nextAt)>Date.now()),
       state.goals.filter(g=>g.scheduleId).map(g=>[g.id,g.scheduleId,g.state,g.target,g.index,g.steps[g.index]]),
       state.jobs.map(j=>[j.id,j.status,j.approvedUntil>Date.now()])];break
     case 'accounts': data=[state.account,state.accounts,names,state.managedDevices,state.shares,state.addresses,

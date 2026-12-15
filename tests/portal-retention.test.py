@@ -80,7 +80,7 @@ class PortalRetention(unittest.TestCase):
         self.script.write_text(source)
         for name in ("scripts/portal-web.sb", "site/public/index.html", "site/lib/auth.js",
                      "site/client/auth.js", "site/build-auth.js", "site/package.json", "site/package-lock.json",
-                     "web/assist.js", "web/usage-chart.js", "web/usage-chart.css", "web/usage-search.js", "web/agent-files.js"):
+                     "web/assist.js", "web/usage-chart.js", "web/usage-chart.css", "web/usage-search.js", "web/agent-files.js", "web/schedule-time.js"):
             path = self.root / name
             path.parent.mkdir(exist_ok=True, parents=True)
             path.write_text("fixture")

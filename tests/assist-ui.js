@@ -10,7 +10,7 @@ import {start} from '../hub/server.js'
 
 const dir=mkdtempSync(join(tmpdir(),'luma-assist-ui-'))
 const controls=[],errors=[]
-let app,browser,image,frames=0
+let app,browser,image,frames=0,holdFrame
 try {
   app=await start({dir,port:0,lanPort:0,browserOrigin:'loopback',hosts:()=>[],
     execute:null,think:null,instance:null,token:randomBytes(32).toString('base64url'),
@@ -18,6 +18,7 @@ try {
       assert.deepEqual(args,['--assist'])
       if(command.op==='frame'){
         frames++
+        if(holdFrame) await holdFrame
         return {ok:true,image,width:640,height:360}
       }
       controls.push(command)
@@ -122,6 +123,7 @@ try {
   await approve(true)
 
   // Manual input arrives as normalized coordinates, a named key and plain text.
+  await peer.locator('#live-feedback').filter({hasText:'Click to control'}).waitFor()
   await operation(peer,'input',()=>frame.click())
   assert.equal(controls[0].op,'click')
   assert.ok(Math.abs(controls[0].x-.5)<.01 && Math.abs(controls[0].y-.5)<.01)
@@ -134,6 +136,23 @@ try {
   // A plan is a preview. Only explicit confirmation can produce input.
   await operation(peer,'plan',()=>chat('Agent: scroll down'))
   await peer.getByText('Scroll down 400 pixels',{exact:true}).waitFor()
+  assert.equal(controls.length,3)
+  // During a slow frame, the reviewed button must communicate that it is
+  // unavailable. No click is queued for the next frame or another session.
+  let release
+  const seen=frames
+  holdFrame=new Promise(resolve=>{release=resolve})
+  try{
+    const review=button(peer,'assist-run')
+    await peer.waitForFunction(()=>document.querySelector('[data-do=assist-run]')?.getAttribute('aria-disabled')==='true')
+    for(let i=0;i<60 && frames===seen;i++) await peer.waitForTimeout(20)
+    assert(frames>seen)
+    assert(await review.isDisabled())
+    await review.evaluate(el=>el.click())
+    await peer.locator('#live-feedback').filter({hasText:'Screen updating'}).waitFor()
+    assert.equal(controls.length,3)
+  }finally{holdFrame=null;release()}
+  await peer.waitForFunction(()=>document.querySelector('[data-do=assist-run]')?.getAttribute('aria-disabled')==='false')
   assert.equal(controls.length,3)
   await operation(peer,'run',()=>button(peer,'assist-run').click())
   assert.deepEqual(controls[3],{op:'scroll',x:.5,y:.5,dy:400})

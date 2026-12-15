@@ -15,7 +15,9 @@ const fromMs=(ms,zone)=>Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTi
 // number of milliseconds to yesterday's run. A missed interval gets a single catch-up.
 export function nextTime(s,after) {
   const first=Date.parse(s.firstAt)
-  if(after<first && s.cadence!=='weekdays') return s.firstAt
+  // Keep a selected second occurrence on a weekday. Resolving that wall
+  // clock again would choose the first occurrence and skip the entire day.
+  if(after<first && (s.cadence!=='weekdays' || fromMs(first,s.timeZone).dayOfWeek<=5)) return s.firstAt
   if(s.cadence==='once') return ''
   if(s.cadence==='interval') {
     const period=s.minutes*60000
@@ -64,9 +66,11 @@ export class Schedules {
         minutes:cadence==='interval'?minutes:0,autoRun:autoRun===true,status:s?.status==='paused'?'paused':'active'}
       settings.nextAt=nextTime(settings,now)
       if(s){
-        // Keep the original wall-clock anchor on a rename, including across DST shifts.
+        // A rename keeps the original wall clock and any skipped slot. An
+        // explicit timing change can put a skipped date back on the calendar.
         if(s.nextAt===settings.firstAt && s.cadence===cadence && s.minutes===settings.minutes && s.timeZone===timeZone)
           settings.firstAt=s.firstAt
+        else delete s.skippedSlot
         Object.assign(s,settings)
       } else {
         requireThat(schedules.filter(s=>s.owner===owner).length<50,409,'Remove an old schedule first.')
@@ -75,10 +79,22 @@ export class Schedules {
       }
     } else {
       if(op==='remove') schedules.splice(schedules.indexOf(s),1)
-      else if(op==='pause' && s.status==='active') s.status='paused'
+      else if(op==='skip'){
+        // Compare both instants before mutating. An edit can keep the next
+        // slot while changing the one that would replace it.
+        const due=Date.parse(s.nextAt)
+        const changed='The schedule changed. Review the next run before skipping.'
+        requireThat(s.status==='active' && s.cadence!=='once' && cadenceTypes.includes(s.cadence) &&
+          due>now && s.nextAt===input.expectedNextAt,409,changed)
+        const following=nextTime(s,due)
+        requireThat(following===input.expectedFollowingAt && Date.parse(following)>due,409,changed)
+        s.skippedSlot=s.nextAt
+        s.nextAt=following
+      } else if(op==='pause' && s.status==='active') s.status='paused'
       else if(op==='resume' && s.status==='paused') {
         checkPlan(this.hub,owner,s.template)
-        const next=nextTime(s,now)
+        // Consecutive skips need only one lower bound, even after restart.
+        const next=nextTime(s,s.skippedSlot?Math.max(now,Date.parse(s.skippedSlot)):now)
         requireThat(next,409,owner===baseId?'This date has passed. Edit the start time or run it now.':'This one-time date has passed. Run it now or create a new schedule.')
         s.status='active'
         s.nextAt=next

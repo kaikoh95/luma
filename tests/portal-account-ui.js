@@ -19,6 +19,13 @@ const config={acl:true,url:provider,publishableKey:'sb_publishable_fixture_only'
 const path=mkdtempSync(join(tmpdir(),'luma-web-'))
 const app=portal({supabase:config,dir:path,secret:randomBytes(32).toString('base64url')})
 await new Promise(resolve=>app.listen(0,'127.0.0.1',resolve))
+// A coordinator, two active browser profiles and onboarding share a single
+// loopback address. Give the next group of interactions its own minute
+// when accelerated clicks would otherwise exhaust the real relay budget.
+let firstDelivery
+app.on('request',req=>{
+  if(req.url==='/api/tasks') firstDelivery??=Date.now()
+})
 const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
 const ctx=await browser.newContext({viewport:{width:392,height:830},reducedMotion:'reduce'})
 const errors=[]
@@ -763,6 +770,7 @@ try {
   assert((await selection())[0])
   console.log('Verified agent file creation, signed-in recovery and multiline caret on the web.')
   await agentPreferences(fresh)
+  if(firstDelivery) await delay(Math.max(0,firstDelivery+60100-Date.now()))
   // Change only the displayed regular chat model. The Agent still runs on the
   // local fixture and must never inherit an unrelated provider warning.
   const normal=hub.hub.ai.info
@@ -856,8 +864,28 @@ try {
   assert.equal(hub.hub.data.schedules[0].template.target,'mac')
   assert.equal(hub.hub.data.schedules[0].autoRun,true)
   await accessibility(fresh,'schedules')
+  const scheduleBeforeSkip=hub.hub.data.schedules[0]
+  const due=scheduleBeforeSkip.nextAt
+  const omit=fresh.getByRole('button',{name:'Skip next',exact:true})
+  await omit.click()
+  const reviewSkip=fresh.getByRole('button',{name:'Skip next run',exact:true})
+  await reviewSkip.waitFor()
+  await fresh.keyboard.press('Escape')
+  assert.equal(scheduleBeforeSkip.nextAt,due)
+  assert.equal(scheduleBeforeSkip.skippedSlot,undefined)
+  await omit.click()
+  await accessibility(fresh,'skip-next')
+  await reviewSkip.click()
+  await fresh.locator('#schedules').getByText(/Last skipped slot/).waitFor()
+  assert.equal(scheduleBeforeSkip.skippedSlot,due)
+  assert(Date.parse(scheduleBeforeSkip.nextAt)>Date.parse(due))
+  assert.equal(scheduleBeforeSkip.history.length,0)
+  assert.equal(scheduleBeforeSkip.autoRun,true)
+  assert.equal(scheduleBeforeSkip.status,'active')
+  console.log('Verified one explicit skip over the encrypted relay with no new run or approval change.')
   await fresh.reload()
   await fresh.waitForSelector('#schedules:visible #new-schedule')
+  await fresh.locator('#schedules').getByText(/Last skipped slot/).waitFor()
   await fresh.getByRole('button',{name:'Pause',exact:true}).waitFor()
   await fresh.click('#rail [data-nav=machines]')
   await fresh.waitForSelector('#machines article:visible')
