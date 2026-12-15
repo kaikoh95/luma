@@ -11,9 +11,11 @@ main p a{color:light-dark(#036253,#84e4cc);text-underline-offset:3px;text-decora
 .privacy-summary p:last-child{margin:0}
 footer.wrap>a:first-child{margin-right:auto;color:var(--teal);font-weight:570}
 footer p{max-width:320px;font-size:13px}
+footer .footer-links{flex-direction:column}
 footer .appearance{flex:0 1 100%;grid-template-columns:auto minmax(0,300px);align-items:center;gap:16px}
 @media(max-width:690px){
   footer.wrap{display:flex;flex-direction:column;align-items:flex-start;gap:14px}
   footer p{max-width:none}
+  footer .footer-links{width:min(100%,300px)}
   footer .appearance{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;width:min(100%,300px)}
 }

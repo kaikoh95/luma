@@ -273,11 +273,16 @@ article>button{margin:10px 5px 0 0}
   #advanced .setting button{width:100%}
 }
 .workspace-resources{display:flex;flex-wrap:wrap;align-items:center;gap:16px 34px;margin-top:32px;border-top:1px solid var(--line);padding:24px 2px 6px}
-.workspace-resources>div{flex:1 1 350px;min-width:0}
+.workspace-resources>div:first-child{flex:1 1 350px;min-width:0}
 .workspace-resources h2{font-size:15px;margin-bottom:6px}
 .workspace-resources p{font-size:13px}
 .workspace-resources p a,.setting p a,#connect .note a{color:#075f54;text-decoration:underline;text-underline-offset:3px}
-.workspace-resources .coffee-link{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:8px 15px;background:#fcf2dd;color:#724719;border-radius:24px;font-weight:560;font-size:14px}
+.workspace-resources .footer-links{display:grid;gap:10px}
+.workspace-resources .footer-links a{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:8px 15px;border-radius:24px;font-weight:560;font-size:14px}
+.workspace-resources .apps-link{background:var(--mint);color:#106859}
+.workspace-resources .apps-link:hover{background:#d8efe6;color:#084d43}
+.workspace-resources .coffee-link{background:#fcf2dd;color:#724719}
+@media(max-width:560px){.workspace-resources .footer-links{width:100%}}
 .workspace-resources .coffee-link:hover{color:#562f0f;background:#f8e6c7}
 #run-alert-toggle{margin:0;min-height:44px;background:var(--paper);color:var(--copy);padding:9px 12px}
 #run-alert-toggle:before{content:"";width:24px;height:14px;border:1px solid currentColor;border-radius:20px;background:radial-gradient(circle at 7px center,currentColor 4px,transparent 5px)}
@@ -957,6 +962,8 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   & #rail #recent-chats button:is([data-paused],[data-input]) .badge,& #waiting-input{background:var(--amber-bg);color:var(--warning);border-color:#645034}
   & #sync-health:is([data-state=offline],[data-state=retry],[data-state=stale]){color:var(--warning)}
   & #status.warn,& #resume-assist{background:var(--error-bg);color:var(--error)}
+  & .workspace-resources .apps-link{color:var(--teal)}
+  & .workspace-resources .apps-link:hover{background:#2b554c;color:#a2efd6}
   & .workspace-resources .coffee-link{background:var(--amber-bg);color:var(--warning)}
   & .workspace-resources .coffee-link:hover{background:#51402b;color:#ffebc7}
 

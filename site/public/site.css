@@ -178,8 +178,12 @@ footer .appearance {
 }
 footer .appearance:has(luma-appearance:empty) {display:none}
 footer .appearance>span {padding-inline-start:3px}
-.coffee-link {display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:8px 15px;background:#fcf2dd;color:#724719;border-radius:24px;font-weight:560}
-.coffee-link svg {width:19px;height:19px}
+.footer-links {display:flex;flex-wrap:wrap;gap:10px}
+.footer-links a {justify-content:center;gap:8px;padding:8px 15px;border-radius:24px;font-weight:560}
+.apps-link {background:#e9f6f1;color:#106859}
+.apps-link:hover {background:#d8efe6;color:#084d43}
+.coffee-link {background:#fcf2dd;color:#724719}
+.footer-links svg {width:19px;height:19px}
 .coffee-link:hover {color:#562f0f;background:#f8e6c7}
 
 @media(max-width:1080px){
@@ -252,7 +256,9 @@ footer .appearance>span {padding-inline-start:3px}
 }
 @media(max-width:560px) {
   footer.wrap {display:grid;grid-template-columns:repeat(3,auto);justify-content:space-between;gap:8px 4px}
-  footer.wrap>span,footer.wrap>.coffee-link {grid-column:1/-1;justify-self:start}
+  footer.wrap>span,footer.wrap>.footer-links {grid-column:1/-1}
+  footer.wrap>a {min-width:max-content}
+  .footer-links a {flex:1 0 auto}
 }
 @media(max-width:440px){
   .actions {flex-direction:column;gap:5px}
@@ -305,6 +311,8 @@ footer .appearance>span {padding-inline-start:3px}
   :root #signin,.primary {color:light-dark(white,#102e27);background:light-dark(#182e28,#84e4cc)}
   :root #signin:hover,.primary:hover {background:light-dark(#0a7364,#a4f3da)}
   .inner {border-color:light-dark(white,#bcffed66);box-shadow:0 0 22px light-dark(#ecfffd77,#abffed20)}
+  .apps-link {background:light-dark(#e9f6f1,#1f403a);color:light-dark(#106859,#85e2c5)}
+  .apps-link:hover {background:light-dark(#d8efe6,#2b554c);color:light-dark(#084d43,#a2efd6)}
   .coffee-link {background:light-dark(#fcf2dd,#3b3124);color:light-dark(#724719,#ffdb9e)}
   .coffee-link:hover {background:light-dark(#f8e6c7,#51402b);color:light-dark(#562f0f,#ffebc7)}
   :root #passkey-status[data-error] {color:light-dark(#973a2d,#ffbfae)}
