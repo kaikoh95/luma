@@ -22,6 +22,24 @@ async function run(tool, args, input) {
   if (input) child.stdin.write(input)
   else if (!args.includes('app.luma.CloudTaskTest')) child.stdin.end()
   for await (const line of createInterface({ input: child.stdout })) {
+    if (line.startsWith('TEST_RECOVERY_BOX ')) {
+      const pin='a'.repeat(64), token='t'.repeat(43)
+      const key=createHash('sha256').update(token).digest('hex')
+      const {op,data,token:identity}=unseal(line.slice('TEST_RECOVERY_BOX '.length),key,pin,'request')
+      assert.equal(identity,token)
+      const {chatId,turnId}=data
+      if (op==='sessions') {
+        assert.deepEqual(data,{op:'pause',chatId,turnId})
+        checkpoint={chatId,turnId}
+      } else {
+        assert.equal(op,'ask')
+        assert.notEqual(turnId,checkpoint.turnId)
+        assert.deepEqual(data,{chatId:checkpoint.chatId,turnId,agent:true,steer:false,background:true,
+          target:'mac',advise:true,text:'Only the remaining work',agentRevision:'fixture-revision',resumeTurnId:checkpoint.turnId})
+        recovered=true
+      }
+      continue
+    }
     if (line.startsWith('TEST_WATCH_BOX ')) {
       const pin = 'a'.repeat(64), token = 't'.repeat(43)
       const key = createHash('sha256').update(token).digest('hex')
@@ -72,7 +90,7 @@ async function run(tool, args, input) {
   if (code !== 0) throw new Error(tool + ' failed')
 }
 
-let app
+let app, checkpoint, recovered=false
 async function owner(path, body) {
   const response = await fetch('http://127.0.0.1:' + app.port + '/v1/' + path, {
     method: body ? 'POST':'GET',
@@ -88,11 +106,28 @@ try {
   await run('java', ['-cp',dir,'app.luma.AgentUsageTest'])
   await run('java', ['-cp',dir,'app.luma.ScreenLinkTest'])
   await run('java', ['-cp',dir,'app.luma.CloudTaskTest'])
+  assert.ok(recovered)
   // Keep the production runner and TLS route. Only the on-device language model is a fixture.
+  let checkpoints = 0, continuations = 0
   const think = async ({ text }, args, signal) => {
     if (args?.includes('--check')) return { available: true }
     if (args?.includes('--agent')) {
-      if (JSON.parse(text).goal === 'Compose the held greeting')
+      const request = JSON.parse(text)
+      if (request.goal === 'Prepare a checkpoint greeting') {
+        if (request.continued) {
+          assert.equal(request.followUp,'Give me just the verified number')
+          assert.ok(request.verified.some(value=>value.includes('42')))
+          continuations++
+          return {tool:'finish',input:'{}',answer:'Verified number 42'}
+        }
+        if (request.round===1) {
+          checkpoints++
+          return {tool:'math.calculate',input:'{"expression":"6*7"}',answer:''}
+        }
+        await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}))
+        return {tool:'finish',input:'{}',answer:'Should never reach the client'}
+      }
+      if (request.goal === 'Compose the held greeting')
         await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}))
       else await new Promise(resolve=>setTimeout(resolve,850))
       return {tool:'finish',input:'{}',answer:'Verified fixture answer'}
@@ -123,6 +158,8 @@ try {
   app = await start({dir:join(dir,'progress'),...options})
   const live = await owner('invite', {accountId:'owner'})
   await run('java', ['-cp', dir, 'app.luma.AgentProgressTest'], live.link + '\n')
+  assert.equal(checkpoints,1)
+  assert.equal(continuations,1)
 } finally {
   app?.close()
   await rm(dir, {recursive:true, force:true})

@@ -19,11 +19,23 @@ try {
     '-swift-version', '6', 'Tests/ProtocolSmoke.swift', 'Luma/Routing.swift', 'Luma/Actions.swift', 'Luma/Resources.swift', 'Luma/CloudTask.swift', 'Luma/Protocol.swift', 'Luma/Hub.swift', '-o', binary
   ], {cwd})
   const responses = ['Draft', 'Check the time', 'Meet at eleven']
+  const continuations = []
   server = await start({
     dir, port: 0, lanPort: 0, hosts: () => [{name: 'Test', host: '127.0.0.1'}],
     execute: null, sample: () => ({cores:4, cpuPercent:20, memoryTotalBytes:8000000000, memoryAvailableBytes:5000000000}),
     think: async (request, args, signal) => {
       if (args?.[0] === '--check') return { available: true }
+      if (args?.[0] === '--agent') {
+        const plan = JSON.parse(request.text)
+        assert.equal(plan.goal, 'List the files and wait to summarize them.')
+        if (plan.continued) {
+          continuations.push(plan.followUp)
+          return {tool:'finish', input:'{}', answer:'Checked the existing result.'}
+        }
+        if (!plan.completed.length) return {tool:'files.list', input:'{}', answer:''}
+        await new Promise(resolve => signal.addEventListener('abort', resolve, {once:true}))
+        return {tool:'finish', input:'{}', answer:'Obsolete response.'}
+      }
       if (request.text === 'Describe a covered bridge') {
         await new Promise(resolve => signal.addEventListener('abort', resolve, {once:true}))
         return {action:'chat',reply:'A stale answer'}
@@ -67,6 +79,7 @@ try {
     smoke.stdin.write(link + '\n')
   })
   assert.deepEqual(responses, [])
+  assert.deepEqual(continuations, ['Keep the summary brief.'])
   assert.deepEqual(server.hub.state('mac').notes, [])
   assert.deepEqual(server.hub.state('mac').goals, [])
 } finally {

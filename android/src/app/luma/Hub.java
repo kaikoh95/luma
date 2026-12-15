@@ -170,6 +170,14 @@ final class Hub {
         return post("/v1/sessions", new JSONObject(ChatSession.task(chat, turn, stop)));
     }
 
+    JSONObject pause(String chat, String turn) throws Exception {
+        return post("/v1/sessions", new JSONObject(ChatSession.pause(chat, turn)));
+    }
+
+    JSONObject resume(String chat, String prior, String target, String turn, String text, String revision) throws Exception {
+        return post("/v1/ask", new JSONObject(ChatSession.resume(chat, prior, target, turn, text, revision)));
+    }
+
     JSONObject watch(JSONObject request, PinnedHttps.Cancellation read) throws Exception {
         read.check();
         if (!"watch".equals(request.getString("op"))) throw new IllegalArgumentException();

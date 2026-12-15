@@ -100,6 +100,7 @@ final class ProgressWatch {
             failures = 0;
             if (changed) {
                 current.observeCount(agent.opt("stepCount"));
+                current.observePause(agent.opt("canPause"));
                 publish.accept(current);
             }
             if (current.ended()) {

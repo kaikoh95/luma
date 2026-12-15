@@ -92,7 +92,7 @@ struct DeviceShare: Codable {
     let capabilities: [String]
 }
 
-struct Device: Decodable, Identifiable {
+struct Device: Decodable, Identifiable, Equatable {
     let id: String
     let name: String
     let platform: String
@@ -359,21 +359,44 @@ struct MachinePool: Decodable {
     var offers: [PlacementOffer]
 }
 
-// A receipt needs counters only. Never retain prompts, model paths or files.
+// Never retain prompts, model paths or files in the state feed.
 struct AgentRun: Decodable, Equatable {
     let usage: RunUsage?
     let rounds: Int
     let liveCursor, stepCount, elapsedMs: Int?
     let startedAt: Date?
     let checkLabel: String?
+    let canPause, paused, resume: Bool
+    let verified: [String]
 
-    private enum CodingKeys: CodingKey { case usage, rounds, live, serial, startedAt, stepCount, elapsedMs, checks }
+    private enum CodingKeys: CodingKey {
+        case usage, rounds, live, serial, startedAt, stepCount, elapsedMs, checks
+        case canPause, paused, resume, pending, steps
+    }
+    private struct Step: Decodable {
+        let title, state: String
+        let jobId: String?
+    }
     private enum CheckKey: CodingKey { case total, verified }
 
     init(from decoder: Decoder) throws {
         let box = try? decoder.container(keyedBy: CodingKeys.self)
         usage = try? box?.decode(RunUsage.self, forKey: .usage)
         rounds = max(0, (try? box?.decode(Int.self, forKey: .rounds)) ?? 0)
+        let pausable = (try? box?.decode(Bool.self, forKey: .canPause)) == true
+        let resumable = (try? box?.decode(Bool.self, forKey: .resume)) == true
+        paused = (try? box?.decode(Bool.self, forKey: .paused)) == true
+        if let box, pausable || resumable, (!box.contains(.pending) || (try? box.decodeNil(forKey: .pending)) == true),
+           let steps = try? box.decodeIfPresent([Step].self, forKey: .steps) ?? [],
+           steps.allSatisfy({ $0.state == "done" || ($0.state == "failed" && $0.jobId == nil) }) {
+            canPause = pausable && !paused && !resumable
+            resume = resumable && !pausable
+            verified = steps.filter { $0.state == "done" }.suffix(3).map { String($0.title.prefix(100)) }
+        } else {
+            canPause = false
+            resume = false
+            verified = []
+        }
         func count(_ key: CodingKeys) -> Int? {
             guard let n = try? box?.decode(Int.self, forKey: key), (0...9_007_199_254_740_991).contains(n) else { return nil }
             return n
@@ -490,6 +513,7 @@ struct ChatSession: Decodable, Identifiable, Equatable {
     let chatId, turnId: UUID
     let state, target, detail, updatedAt: String
     let jobId, goalId: String?
+    let requestedTarget, offerId: String?
     var agent: AgentRun?
     // Live counters stay in the state feed. Updating them never requests a
     // second copy of the reply or invalidates a response in flight.
@@ -502,6 +526,11 @@ struct ChatSession: Decodable, Identifiable, Equatable {
     var planning: Bool { state == "running" || state == "queued" }
     var active: Bool { planning || state == "waiting" }
     var interrupted: Bool { state == "stopped" || state == "failed" }
+    var paused: Bool { state == "stopped" && agent?.paused == true }
+    var resumable: Bool {
+        agent?.resume == true && (paused || state == "failed" || state == "complete") &&
+        jobId == nil && goalId == nil && offerId == nil
+    }
     var title: String {
         switch state {
         case "running": "Working"
@@ -509,7 +538,7 @@ struct ChatSession: Decodable, Identifiable, Equatable {
         case "waiting": "In progress"
         case "review": "Ready to review"
         case "failed": "Needs attention"
-        case "stopped": "Stopped"
+        case "stopped": paused ? "Paused" : "Stopped"
         default: "Finished"
         }
     }
@@ -518,6 +547,41 @@ struct ChatSession: Decodable, Identifiable, Equatable {
 struct ChatStatus: Decodable {
     let session: ChatSession
     let result: Reply?
+    // This is available only on an exact status read. Never put the goal
+    // into the composer, the state feed, or the outgoing continuation.
+    let originalGoal: String?
+    private enum Key: CodingKey { case session, result, agent, goal }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: Key.self)
+        session = try fields.decode(ChatSession.self, forKey: .session)
+        result = try fields.decodeIfPresent(Reply.self, forKey: .result)
+        if session.resumable {
+            let run = try fields.nestedContainer(keyedBy: Key.self, forKey: .session)
+                .nestedContainer(keyedBy: Key.self, forKey: .agent)
+            originalGoal = try run.decodeIfPresent(String.self, forKey: .goal)
+        } else { originalGoal = nil }
+    }
+}
+
+struct AgentCheckpoint: Identifiable, Equatable {
+    let sender: String
+    let turn: ChatSession
+    let machine, previous: Device
+    let provider: AgentService
+    var id: UUID { turn.turnId }
+    static let stale = LumaError("This chat, its provider or machine changed. Review the latest status before continuing.")
+
+    func matches(_ status: ChatStatus) -> Bool {
+        // New coordinators withhold the original task if a newer turn
+        // supersedes this one. Older versions provided neither field.
+        if let goal = status.originalGoal {
+            guard goal.utf16.count <= 2000, !goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        } else if provider.runRevision != nil { return false }
+        return status.session.replyIdentity == turn && status.session.resumable &&
+        status.result?.job == nil && status.result?.goal == nil && status.result?.offerId == nil &&
+        status.result?.reply?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+    }
 }
 
 struct RunEvent: Decodable, Equatable {
@@ -549,11 +613,12 @@ struct RunPacket: Decodable {
     }
 }
 
-struct AgentService: Decodable {
+struct AgentService: Decodable, Equatable {
     let enabled: Bool
     let external: Bool?
     let name: String?
     var startInAgent: Bool?
+    var runRevision: String?
 
     static func requested(_ text: String) -> Bool {
         text.drop(while: \.isWhitespace).prefix(6).lowercased() == "agent:"
@@ -629,6 +694,26 @@ struct Snapshot: Decodable {
     var ownerAgent: AgentService? {
         guard account?.id == "owner", account?.role == "owner", agent?.enabled == true else { return nil }
         return agent
+    }
+
+    private func latestOwnerTurn(_ turn: ChatSession, sender: String) -> Bool {
+        me == sender && ownerAgent != nil &&
+        devices.contains { $0.id == sender && $0.accountId == "owner" && $0.shared == false } &&
+        chatSessions?.first(where: { $0.chatId == turn.chatId }) == turn
+    }
+
+    func canPause(_ turn: ChatSession, sender: String) -> Bool {
+        latestOwnerTurn(turn, sender: sender) && turn.planning && turn.agent?.canPause == true &&
+        turn.jobId == nil && turn.goalId == nil && turn.offerId == nil &&
+        devices.contains { $0.id == turn.target } && devices.contains { $0.id == (turn.requestedTarget ?? turn.target) }
+    }
+
+    func checkpoint(_ turn: ChatSession, sender: String) -> AgentCheckpoint? {
+        guard turn.resumable, latestOwnerTurn(turn, sender: sender), let provider = ownerAgent,
+              let machine = devices.first(where: { $0.id == (turn.requestedTarget ?? turn.target) && $0.online }),
+              let previous = devices.first(where: { $0.id == turn.target && $0.online }) else { return nil }
+        if let revision = provider.runRevision, revision.isEmpty || revision.utf16.count > 256 { return nil }
+        return AgentCheckpoint(sender: sender, turn: turn.replyIdentity, machine: machine, previous: previous, provider: provider)
     }
 
     func allowsProgress(_ turn: ChatSession, sender: String) -> Bool {

@@ -54,6 +54,7 @@ test('portal versions the shared usage chart together with its importer and styl
   assert.ok((await get('/workspace-organizer.js'+version)).includes('/note-editor.js'+version))
   assert.ok((await get('/note-editor.js'+version)).includes('/note-recorder.js'+version))
   assert.ok((await get('/workspace-organizer.js'+version)).includes('/note-library.js'+version))
+  assert.ok((await get('/workspace-organizer.js'+version)).includes('/note-lines.js'+version))
   for(const js of ['/note-editor.js','/note-library.js'])
     assert.ok((await get(js+version)).includes('/note-lines.js'+version))
   assert.match(await get('/note-lines.js'+version),/noteLines/)

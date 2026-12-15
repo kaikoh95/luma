@@ -117,7 +117,7 @@ export function automations({task,run,go,status,chatId,openScheduled}){
   const currentRun=s=>state.goals.find(g=>g.scheduleId===s.id && unfinished(g))||findGoal(s.lastGoalId)
   const agentTurn=(s,entry)=>entry && state.scheduledTurns.find(t=>t.scheduleId===s.id && t.chatId===entry.chatId && t.turnId===entry.id)
   const activeRun=s=>agentTask(s)?state.scheduledTurns.some(t=>t.scheduleId===s.id && running(t)):unfinished(currentRun(s))
-  const canScheduleAgent=()=>state.agent?.enabled===true && state.agent.canSchedule===true &&
+  const canScheduleAgent=()=>state?.agent?.enabled===true && state.agent.canSchedule===true &&
     state.agent.canConfigure===true && !!state.agent.revision
   const canStart=s=>!agentTask(s) || (canScheduleAgent() && !s.needsConsent)
   const machines=()=>state.devices.filter(d=>d.platform!=='web' && d.capabilities?.length)
@@ -313,9 +313,23 @@ export function automations({task,run,go,status,chatId,openScheduled}){
     card.append(buttons)
     return card
   }
+  function fromNote(kind,value){
+    if(busy || !state || state.accountId!=='owner' || document.querySelector('dialog[open]'))
+      throw new Error('Finish the current review and reopen the task in Notes.')
+    if(!value || !['goal','schedule'].includes(kind)) throw new Error('Choose an open task and enter the task text.')
+    if(kind==='schedule'){
+      if(!canScheduleAgent()) throw new Error('Check Agent settings before scheduling this task.')
+      if(value.length>2000) throw new Error('Shorten the Agent task to 2,000 characters.')
+      timingForm({mode:'agent',brief:value})
+    }else{
+      if(value.length>1500) throw new Error('Shorten the goal to 1,500 characters.')
+      newPlan(false,{fromNote:true,brief:value,mode:'routine'})
+    }
+    return dialog.open
+  }
   function newPlan(forSchedule=false,copy){
     const suggested=copy?.suggested
-    const title=suggested?'Review suggested actions':forSchedule?'Plan a scheduled task':copy?'Edit a copy':'New goal'
+    const title=suggested?'Review suggested actions':forSchedule?'Plan a scheduled task':copy && !copy.fromNote?'Edit a copy':'New goal'
     const description=suggested?'Review and edit the suggestions. Preview the steps before starting anything.'+
       (copy.skipped?' '+count(copy.skipped,'unsupported suggestion')+' omitted.':''):
       'Preview the steps and their destinations before anything runs. A preview is saved in Goals.'
@@ -329,6 +343,7 @@ export function automations({task,run,go,status,chatId,openScheduled}){
       const deviceRow=field('Machine',device,'goal-device')
       const hints=div('auto-hints')
       const brief=area(copy?.brief||'',1500,5,'')
+      if(copy?.fromNote) brief.autofocus=true
       const briefRow=field('Actions',brief,'goal-brief')
       const submitPlan=submit(forSchedule?'Review steps & timing':'Preview steps')
       const update=()=>{
@@ -425,7 +440,8 @@ export function automations({task,run,go,status,chatId,openScheduled}){
       const nameField=field('Schedule name',name,'schedule-name')
       let prompt,target
       if(agent && !editing){
-        prompt=area('',2000,3,'Summarize machine availability and save a short report.')
+        prompt=area(goal.brief||'',2000,3,'Summarize machine availability and save a short report.')
+        if(goal.brief) prompt.autofocus=true
         target=select(ownTargets().map(d=>[d.id,d.name]),'mac')
         body.append(field('Task',prompt,'schedule-prompt','Describe one task. Leave out secrets.'),
           div('auto-pair',nameField,field('Machine',target,'schedule-target','Online machines you own.')))
@@ -895,5 +911,5 @@ export function automations({task,run,go,status,chatId,openScheduled}){
     show(page,id)
     return true
   }
-  return {render,reset,review,locate}
+  return {render,reset,review,locate,fromNote,canScheduleAgent}
 }

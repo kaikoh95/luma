@@ -4,7 +4,7 @@ Luma is a SwiftUI client for the [Luma coordinator](../README.md). It requires i
 
 ## Device package
 
-This release uses iPhone app and widget version **1.0.8**, build **9**. The prebuilt **Luma-iOS-unsigned.ipa** contains an arm64 Release build for iOS 17 or later. Installation requires signing and provisioning **both** the app and the embedded widget with your own team. The widget identifier must be the app identifier plus `.quick`. The simplest way to run on your own phone is to open the source project in Xcode and follow the steps below. Apple explains [development device registration and distribution](https://developer.apple.com/documentation/xcode/distributing-apps-to-your-development-devices).
+This release uses iPhone app and widget version **1.0.9**, build **10**. The prebuilt **Luma-iOS-unsigned.ipa** contains an arm64 Release build for iOS 17 or later. Installation requires signing and provisioning **both** the app and the embedded widget with your own team. The widget identifier must be the app identifier plus `.quick`. The simplest way to run on your own phone is to open the source project in Xcode and follow the steps below. Apple explains [development device registration and distribution](https://developer.apple.com/documentation/xcode/distributing-apps-to-your-development-devices).
 
 The unsigned archive supports personal re-signing. It includes the light Luma icon in iPhone 2× and 3× sizes using Apple’s [bundle icon files](https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleicons/cfbundleprimaryicon/cfbundleiconfiles). For dark icons or App Store distribution, use Xcode with the full asset catalog and the appropriate signing and distribution workflow.
 
@@ -79,11 +79,15 @@ Choose **Agent** and try `Calculate the total of 14.95, 29 and 8.50. Save a brea
 
 Files Agent creates belong to the sending device and chat on the coordinator. Ask for the contents in the same chat to see them in a reply. **Steer** keeps the mode of the running task. Check the displayed provider before replacing the instructions.
 
-## Chats, Stop and Steer
+## Chats, Pause, Continue, Stop and Steer
 
 On a coordinator that supports background chats, Home shows **Chats** and **New chat**. Start a new conversation while another request is running. Select a chat to see its current step, target device or most recent reply. The coordinator keeps working if you leave the app. Return to Luma to sync progress, review a plan or receive a request on this iPhone. Earlier coordinators keep the original send-and-wait behavior.
 
 When your coordinator supports live Agent progress, the open chat shows the two most recent updates and elapsed time when available. This works over a direct connection and Luma sync. Leave Home or put Luma in the background to pause live updates. Reopen the chat to catch up. If the live connection drops, Luma uses its regular status checks.
+
+**Pause** appears between verified Agent steps when the coordinator can keep the work for later. After pausing or a recoverable interruption, open the original chat and tap **Continue**. Review the task, destination, recent verified steps and current provider. Edit the follow-up and tap **Send follow-up** when ready. Closing the review keeps your chat draft and device choice intact. Earlier coordinators may omit the original task. Check the latest result in that chat before continuing.
+
+Continue needs an online machine and current owner access. If you lose the connection while sending, check Chats and Activity before trying again. Luma never sends a follow-up automatically.
 
 **Stop** withdraws work that is still pending. **Steer** opens a separate editor. Check the destination and use **Replace task** to interrupt the current turn and send new instructions. A replacement applies only to the turn you selected. Actions already running on a machine may still finish. Check Activity before repeating them.
 

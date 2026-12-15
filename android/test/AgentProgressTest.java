@@ -43,6 +43,24 @@ public final class AgentProgressTest {
         check(run.elapsed(1767225720000L).equals("2 min elapsed"));
         check(run.elapsed(1000).isEmpty());
         check(!AgentProgress.running("waiting") && AgentProgress.running("queued"));
+        check(ChatSession.pausable("running", true) && ChatSession.pausable("queued", true));
+        check(!ChatSession.pausable("waiting", true) && !ChatSession.pausable("complete", true));
+        check(!ChatSession.pausable("running", "true") && !ChatSession.pausable("running", null));
+        check(ChatSession.resumable("stopped", true, true) && !ChatSession.resumable("stopped", true, false));
+        check(ChatSession.resumable("complete", true, null) && ChatSession.resumable("failed", true, null));
+        check(!ChatSession.resumable("running", true, true) && !ChatSession.resumable("failed", "true", true));
+        check(!ChatSession.resumable("stopped", false, true));
+        String next = ChatSession.restore(null);
+        rejected(() -> ChatSession.resume(chat, turn, "mac", turn, "Continue", ""));
+        rejected(() -> ChatSession.resume(chat, "", "mac", next, "Continue", ""));
+        for (String bad : new String[]{"", " ", "Agent: ", "x".repeat(1801), "luma://pair?test"})
+            rejected(() -> ChatSession.resume(chat, turn, "mac", next, bad, ""));
+        Map<String,Object> follow = ChatSession.resume(chat, turn, "mac", next, "Only the summary", "");
+        check(Boolean.TRUE.equals(follow.get("agent")) && Boolean.FALSE.equals(follow.get("steer")));
+        check(turn.equals(follow.get("resumeTurnId")) && next.equals(follow.get("turnId")));
+        check(!follow.containsKey("agentRevision") && !follow.containsKey("previousTurnId"));
+        check(!follow.containsKey("context") && !follow.containsKey("goal") && !follow.containsKey("result"));
+        check("Only the summary".equals(follow.get("text")) && "mac".equals(follow.get("target")));
         check(AgentProgress.sequence(null) == -1 && AgentProgress.sequence(1.5) == -1 &&
                 AgentProgress.sequence("1") == -1 && AgentProgress.sequence(Long.MAX_VALUE) == -1);
         AgentProgress.Stage stage = new AgentProgress.Stage(2, "tool", "Calculation started", "running", "mac");
@@ -58,15 +76,19 @@ public final class AgentProgressTest {
         rejected(() -> new AgentProgress.Stage(3,"tool","x".repeat(221),"running",null));
         rejected(() -> new AgentProgress.Stage(3,"tool","Stage","running","not a device"));
         check(run.accept(chat, turn, "running", true, 2, 2L, false, null, batch));
+        run.observePause(true);
+        check(run.pausable(1, false) && !run.pausable(2, false));
         check(run.request().get("after").equals(2L) && "mac".equals(run.target()));
         check(!run.accept(chat, turn, "running", true, 2, 2, false, null, new AgentProgress.Stage[0]));
         run.observe(1, null);
         check(run.label().equals("Calculation started"));
         run.observe(5, null);
+        check(!run.pausable(5, null));
         check(!run.accept(chat, turn, "running", true, 2, 2, false, null, batch) && run.label().isEmpty());
         check(run.accept(chat, turn, "complete", true, 6, 6, true, null, new AgentProgress.Stage[]{
                 new AgentProgress.Stage(6,"terminal","Agent finished","complete",null)}));
         check(run.ended() && run.label().equals("Agent finished"));
+        check(!run.pausable(5, true));
     }
 
     private static String field(String json, String key) {
@@ -82,8 +104,47 @@ public final class AgentProgressTest {
         return out.toString();
     }
 
+    private static void checkpoint(PinnedHttps client, String token, String id) throws Exception {
+        String chat = ChatSession.restore(null), turn = ChatSession.restore(null), next = ChatSession.restore(null);
+        String goal = "Prepare a checkpoint greeting";
+        String ask = packet(ChatSession.ask(goal, id, chat, turn, null, true));
+        check(client.request("/v1/ask", ask, token).status == 200);
+        String status = packet(ChatSession.task(chat, turn, false));
+        String summary = client.request("/v1/sessions", status, token).body;
+        check(summary.contains("\"canPause\":true") && summary.contains("\"state\":\"done\""));
+        String pause = packet(ChatSession.pause(chat, turn));
+        String stopped = client.request("/v1/sessions", pause, token).body;
+        check(stopped.contains("\"state\":\"stopped\"") && stopped.contains("\"paused\":true")
+                && stopped.contains("\"resume\":true") && !stopped.contains("\"canPause\":true"));
+        String review = client.request("/v1/sessions", status, token).body;
+        check(review.contains("\"result\":") && review.contains("\"resume\":true"));
+        check(review.contains("\"turnId\":\"" + turn + "\"") && review.contains("\"target\":\"" + id + "\""));
+        String state = client.request("/v1/state", null, token).body;
+        check(!state.contains(goal));
+        String revision = state.contains("\"runRevision\"") ? field(state, "runRevision") : "";
+        if (!revision.isEmpty()) check(review.contains("\"goal\":\"" + goal + "\""));
+        String edit = "Give me just the verified number";
+        check(client.request("/v1/ask", packet(ChatSession.resume(chat, turn, "mac", next, edit, revision)), token).status == 409);
+        check(client.request("/v1/ask", packet(ChatSession.resume(chat, turn, id, next, edit, "stale")), token).status == 409);
+        String request = packet(ChatSession.resume(chat, turn, id, next, edit, revision));
+        check(!request.contains(goal) && !request.contains("receipt"));
+        String result = client.request("/v1/ask", request, token).body;
+        if (result.contains("\"background\":true")) {
+            for (int i=0; i<25 && !result.contains("Verified number"); i++) {
+                Thread.sleep(50);
+                result = client.request("/v1/sessions", packet(ChatSession.task(chat, next, false)), token).body;
+            }
+        }
+        check(result.contains("Verified number") && result.contains("\"turnId\":\"" + next + "\""));
+        check(client.request("/v1/sessions", pause, token).status == 409);
+        String later = packet(ChatSession.resume(chat, turn, id, ChatSession.restore(null), edit, revision));
+        check(client.request("/v1/ask", later, token).status == 409);
+        System.out.println("PASS  Pause at verified work, explicit Agent follow-up, exact target, revision and stale checkpoint rejection.");
+    }
+
     public static void main(String[] args) throws Exception {
         packets();
+        if (args.length == 1 && args[0].equals("--packets-only")) return;
         BufferedReader input = new BufferedReader(new InputStreamReader(System.in));
         Pairing invite = Pairing.parse(input.readLine());
         PinnedHttps client = new PinnedHttps(invite.origin, invite.pin);
@@ -118,7 +179,9 @@ public final class AgentProgressTest {
         });
         System.out.println("TEST_WATCH_HELD");
         check("held".equals(input.readLine()));
-        check(client.request("/v1/sessions",packet(ChatSession.task(chat,turn,true)),token).body.contains("\"state\":\"stopped\""));
+        check(client.request("/v1/sessions",packet(ChatSession.pause(chat,turn)),token).status == 409);
+        String stop = client.request("/v1/sessions",packet(ChatSession.task(chat,turn,true)),token).body;
+        check(stop.contains("\"state\":\"stopped\"") && !stop.contains("\"resume\":true"));
         String finalEvent = end.get(4, TimeUnit.SECONDS);
         check(finalEvent.contains("Agent stopped") && finalEvent.contains("\"ended\":true"));
         String next = ChatSession.restore(null);
@@ -133,6 +196,7 @@ public final class AgentProgressTest {
         check(packet.contains("Agent finished") && packet.contains("\"ended\":true"));
         PinnedHttps.Response finalReply = client.request("/v1/sessions",packet(ChatSession.task(chat,next,false)),token);
         check(finalReply.status == 200 && finalReply.body.contains("Verified fixture answer"));
+        checkpoint(client, token, id);
         check(client.request("/v1/unpair","{}",token).status == 200);
         System.out.println("PASS  Agent stage validation, encrypted watch, pinned live reads, cancel, concurrent Stop and exact final reply.");
     }

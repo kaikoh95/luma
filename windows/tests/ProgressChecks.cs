@@ -185,15 +185,17 @@ static class ProgressChecks {
         // A held watch cannot occupy the mutation path or steer by itself.
         Check((await hub.CheckTurn(turn,true)).Session.State=="stopped");
         Check((await hub.SendTurn(state,"Explicit revision","mac",turn)).Session?.TurnId!=turn.TurnId);
-        first.Return(turn with { Agent=turn.Agent with { StepCount=50 } },2,"Calculation completed");
+        first.Return(turn with { Agent=turn.Agent with { StepCount=50,CanPause=true } },2,"Calculation completed");
         Check(!await Update() && stream.Current is { Text:"Calculation completed",Target:"pc",StepCount:50 } &&
             turn.Agent.StepLabel(stream.Current.StepCount)=="50 steps  ·  1 shown");
+        Check(hub.CanPause(state,turn,stream.Checkpoint));
         var delayed = await handler.Next();
         Check(delayed.After==2);
         var ahead = turn with { Agent=turn.Agent! with { Serial=4 } };
         Check(ahead!=turn && ahead.ToString()!=turn.ToString()); // Refresh captured Stop and Steer handlers.
         stream.Follow(hub,state with { ChatSessions=[ahead] },ahead,true);
         Check(stream.Current==null);
+        Check(!hub.CanPause(state with { ChatSessions=[ahead] },ahead,stream.Checkpoint));
         delayed.Return(turn,3,"Old label");
         var retry = await handler.Next();
         Check(retry.After==2 && !seen.Reader.TryPeek(out _));

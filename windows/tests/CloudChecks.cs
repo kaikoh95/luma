@@ -98,8 +98,16 @@ static class CloudChecks {
         mock.Mode="mismatched";
         try { await hub.CheckTurn(revised.Session!); throw new Exception("Unrelated status result accepted."); }
         catch (UserError) { }
+        mock.Mode="resume";
+        var checkpoint=await hub.State();
+        var paused=await hub.PauseTurn(checkpoint,checkpoint.Latest(hub.ChatId)!);
+        Verify(paused.Session.Paused && paused.Session.Resumable);
+        var review=await hub.ReviewContinuation(await hub.State(),paused.Session);
+        Verify(review.Goal=="Private fixture goal" && review.Route.Machine=="Fixture Mac");
+        var next=await hub.ContinueTurn(review,"New direction only");
+        Verify(next.Session?.Working==true && next.Session.TurnId!=paused.Session.TurnId);
         mock.Mode="turn";
-        Verify((await hub.CheckTurn(revised.Session!,true)).Session.State=="stopped");
+        Verify((await hub.CheckTurn(next.Session!,true)).Session.State=="stopped");
         mock.Mode="normal";
         await hub.ReportResources(new ResourceSample(6));
         await hub.SetGrant("owner",["timer"]);

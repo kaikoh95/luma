@@ -38,8 +38,21 @@ export function syntheticRelay({mode,body}){
       result={self:deviceId,account:{id:'owner',role:'owner',name:'Fixture'},
         devices:[{id:deviceId,platform:'windows',accountId:'owner',capabilities:['note','timer']}],
         jobs:[],clipSync:true,clips:[{id:'discarded'}]}
+      if(mode==='resume'){
+        result.agent={enabled:true,name:'Fixture',external:true,runRevision:'fixture-revision'}
+        result.devices.push({id:'mac',name:'Fixture Mac',online:true,accountId:'owner',platform:'macos',capabilities:['note']})
+        result.chatSessions=[turn]
+      }
       break
     case 'ask':
+      if(mode==='resume'){
+        assert.notEqual(data.turnId,turn.turnId)
+        assert.deepEqual(data,{text:'New direction only',chatId:turn.chatId,turnId:data.turnId,
+          resumeTurnId:turn.turnId,agent:true,background:true,target:'mac',agentRevision:'fixture-revision'})
+        turn={...turn,turnId:data.turnId,state:'running',detail:'Busy',agent:{provider:'Fixture'}}
+        result={background:true,session:turn}
+        break
+      }
       if(mode==='turn'){
         assert.ok(data.advise && data.background && data.target==='mac')
         assert.equal(data.agent,true)
@@ -50,7 +63,8 @@ export function syntheticRelay({mode,body}){
           assert.ok(data.steer && data.previousTurnId===turn.turnId && data.chatId===turn.chatId)
           assert.notEqual(data.turnId,turn.turnId)
         }else assert.ok(!data.steer && !data.previousTurnId)
-        turn={chatId:data.chatId,turnId:data.turnId,state:'running',detail:'Busy',target:data.target,updatedAt:new Date().toISOString()}
+        turn={chatId:data.chatId,turnId:data.turnId,state:'running',detail:'Busy',target:data.target,
+          updatedAt:new Date().toISOString(),agent:{provider:'Fixture',canPause:true}}
         result={background:true,session:turn}
         break
       }
@@ -66,6 +80,12 @@ export function syntheticRelay({mode,body}){
         break
       }
       assert.deepEqual(data,{op:data.op,chatId:turn.chatId,turnId:turn.turnId})
+      if(mode==='resume'){
+        assert.ok(['pause','status'].includes(data.op))
+        if(data.op==='pause') turn={...turn,state:'stopped',detail:'Paused',agent:{provider:'Fixture',paused:true,resume:true}}
+        result={session:data.op==='pause'?turn:{...turn,agent:{...turn.agent,goal:'Private fixture goal'}}}
+        break
+      }
       assert.ok(data.op==='stop' || data.op==='status')
       if(data.op==='stop') turn={...turn,state:'stopped',detail:'Stopped'}
       result={session:mode==='mismatched'?{...turn,turnId:randomUUID()}:turn}

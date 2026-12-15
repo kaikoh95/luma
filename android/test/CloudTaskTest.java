@@ -23,7 +23,7 @@ public final class CloudTaskTest {
             if (json.length() > 1) json.append(',');
             json.append('"').append(name).append("\":");
             Object value = fields.get(name);
-            if ("data".equals(name) || value instanceof Number) json.append(value);
+            if ("data".equals(name) || value instanceof Number || value instanceof Boolean) json.append(value);
             else json.append('"').append(value).append('"');
         }
         return json.append('}').toString();
@@ -56,6 +56,13 @@ public final class CloudTaskTest {
         Map<String,Object> taskData = ChatSession.task(ChatSession.restore(null), ChatSession.restore(null), false);
         TaskBox session = new TaskBox("/v1/sessions", pin, token, null, taskData);
         check("sessions".equals(session.fields().get("op")) && taskData.equals(session.fields().get("data")));
+        String chat = ChatSession.restore(null), turn = ChatSession.restore(null);
+        TaskBox pause = new TaskBox("/v1/sessions", pin, token, null, fixture(ChatSession.pause(chat, turn)));
+        TaskBox resume = new TaskBox("/v1/ask", pin, token, null, fixture(ChatSession.resume(chat, turn, "mac",
+                ChatSession.restore(null), "Only the remaining work", "fixture-revision")));
+        for (TaskBox item : new TaskBox[]{pause, resume}) {
+            System.out.println("TEST_RECOVERY_BOX " + item.seal(fixture(item.fields())));
+        }
         String[][] samples = {
             {"pair", "{\"name\":\"Fixture\",\"platform\":\"android\",\"capabilities\":[\"note\"],\"code\":\"" + code + "\"}"},
             {"state", "{}"}, {"state", "{\"report\":{\"cores\":4,\"autoRun\":true}}"}, {"ask", "{\"text\":\"Note Café\"}"},

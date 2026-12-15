@@ -42,7 +42,7 @@ public final class MainActivity extends Activity {
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ProgressWatch progress = new ProgressWatch(ui, this::showProgress, this::finishProgress);
-    private boolean ownerSynced;
+    private boolean ownerSynced, checkpointPending;
     private final Runnable tick = this::refresh;
     private Design d;
     private ScrollView scroll;
@@ -278,6 +278,7 @@ public final class MainActivity extends Activity {
     @Override protected void onPause() {
         active = false;
         ownerSynced = false;
+        if (chats != null) chats.busy(working, false);
         invalidateTurnRead();
         resources.pause();
         ui.removeCallbacks(tick);
@@ -374,7 +375,7 @@ public final class MainActivity extends Activity {
         if (target.isEmpty()) target = hub.id;
         usage = new UsageScreen(this, d, chatId, this::newChat);
         chats = new ChatPanel(this, d, chatId, this::name, this::openChat, this::newChat,
-                this::stopTurn, () -> { if (goals != null) goals.browse(false); });
+                this::stopTurn, this::pauseTurn, this::reviewTurn, () -> { if (goals != null) goals.browse(false); });
         d.add(card, chats.card, 0);
         modeBar = d.layout(true);
         modeBar.setBackground(d.shape(SOFT, 18, false));
@@ -740,6 +741,76 @@ public final class MainActivity extends Activity {
         work(() -> current.task(session, turn, true), response -> showTurn(response, turn));
     }
 
+    private boolean checkpointAllowed() {
+        return active && hub != null && ownerSynced && agentEnabled && !checkpointPending;
+    }
+
+    private void pauseTurn(String turn) {
+        if (working || !checkpointAllowed() || !chats.canPause() || !turn.equals(chats.id())) return;
+        Hub current = hub;
+        String chat = chatId;
+        checkpointPending = true;
+        invalidateTurnRead();
+        work(() -> current.pause(chat, turn), reply -> {
+            if (active && ownerSynced && chat.equals(chatId) && turn.equals(chats.id())) showTurn(reply, turn);
+        });
+    }
+
+    private static String requestedMachine(JSONObject turn) {
+        return turn.optString("requestedTarget", turn.optString("target"));
+    }
+
+    private void reviewTurn(String turn) {
+        if (working || !checkpointAllowed() || !chats.canResume() || !turn.equals(chats.id())) return;
+        Hub current = hub;
+        JSONObject latest = chats.selectedTurn();
+        String chat = chatId, machine = requestedMachine(latest), original = name(machine);
+        String updated = latest.optString("updatedAt"), provider = agentLabel, revision = agentRevision;
+        if (device(machine) == null || !device(machine).optBoolean("online")) {
+            toast("Reconnect the original machine to continue this task.");
+            return;
+        }
+        java.util.function.BooleanSupplier unchanged = () -> checkpointAllowed() && hub == current && chat.equals(chatId)
+                && turn.equals(chats.id()) && chats.canResume() && updated.equals(chats.selectedTurn().optString("updatedAt"))
+                && machine.equals(requestedMachine(chats.selectedTurn())) && original.equals(name(machine))
+                && device(machine) != null && device(machine).optBoolean("online")
+                && revision.equals(agentRevision) && provider.equals(agentLabel);
+        // Full receipts and the original task are only supplied on an exact status read.
+        invalidateTurnRead();
+        int reviewRead = turnRevision;
+        work(() -> current.task(chat, turn, false), reply -> {
+            if (reviewRead != turnRevision) return;
+            JSONObject status = reply.optJSONObject("session"), result = reply.optJSONObject("result");
+            JSONObject checkpoint = status == null ? null : status.optJSONObject("agent");
+            Object goal = checkpoint == null ? null : checkpoint.opt("goal");
+            if (!unchanged.getAsBoolean() || !ChatPanel.resumable(status) || !chat.equals(status.optString("chatId"))
+                    || !turn.equals(status.optString("turnId")) || !updated.equals(status.optString("updatedAt"))
+                    || !machine.equals(requestedMachine(status)) || !chats.phase().equals(status.optString("state"))
+                    || (!revision.isEmpty() && (!(goal instanceof String) || ((String)goal).trim().isEmpty()))
+                    || result == null || !(result.opt("reply") instanceof String) || result.optString("reply").isEmpty()) {
+                if (active) toast("This task changed. Check the latest chat before continuing.");
+                return;
+            }
+            chats.review(status, original, provider, agentExternal, unchanged, followUp -> {
+                if (working || !unchanged.getAsBoolean()) return;
+                String next = ChatSession.restore(null);
+                checkpointPending = true;
+                invalidateTurnRead();
+                work(() -> current.resume(chat, turn, machine, next, followUp, revision), response -> {
+                    if (!active || !ownerSynced || !chat.equals(chatId) || !turn.equals(chats.id())) return;
+                    if (!chats.accept(response.optJSONObject("session"), next)) {
+                        message("Check the latest turn before sending another request.");
+                        return;
+                    }
+                    displayedTurn = chats.signature();
+                    message(response.optBoolean("background") ? "" : response.optString("reply"));
+                    updateComposer();
+                    followProgress();
+                });
+            });
+        });
+    }
+
     private void invalidateTurnRead() {
         progress.stop();
         turnRevision++;
@@ -1099,6 +1170,7 @@ public final class MainActivity extends Activity {
         usage = null;
         chatId = null;
         modes = null;
+        checkpointPending = false;
         restoredDraftChat = null;
         modeLoaded = agentEnabled = startInAgent = false;
         agentLabel = agentRevision = "";
@@ -1144,7 +1216,7 @@ public final class MainActivity extends Activity {
 
     private void updateComposer() {
         boolean steer = chats != null && chats.active();
-        if (chats != null) chats.busy(working);
+        if (chats != null) chats.busy(working, checkpointAllowed());
         showMode();
         if (composer != null) composer.setHint(steer ? "What should I change?" : "Ask Luma anything…");
         if (character != null) character.setBusy(working || steer);
@@ -1215,7 +1287,7 @@ public final class MainActivity extends Activity {
                             && sessions != null && agent != null && Boolean.TRUE.equals(agent.opt("enabled"));
                     startInAgent = agentEnabled && Boolean.TRUE.equals(agent.opt("startInAgent"));
                     agentExternal = agentEnabled && !Boolean.FALSE.equals(agent.opt("external"));
-                    agentRevision = agentEnabled ? agent.optString("revision") : "";
+                    agentRevision = agentEnabled && agent.opt("runRevision") instanceof String ? agent.optString("runRevision") : "";
                     agentLabel = agentEnabled ? ChatSession.agentLabel(agent.optString("name"), agentExternal) : "";
                     connection.setTextColor(TEAL);
                     String account = sharing.accountName();
@@ -1225,6 +1297,8 @@ public final class MainActivity extends Activity {
                     rememberedReply = "";
                     updateTarget();
                     if (!working) {
+                        // After a lost response only a fresh list may offer a new review.
+                        checkpointPending = false;
                         chats.update(chatId, sessions);
                         if (!modeLoaded) openMode();
                         updateComposer();
@@ -1243,6 +1317,7 @@ public final class MainActivity extends Activity {
                     if (unauthorized(e)) return;
                     ownerSynced = false;
                     progress.stop();
+                    if (chats != null) chats.busy(working, false);
                     showMode();
                     goals.offline();
                     usage.offline();

@@ -55,6 +55,8 @@ Use **Chats** beside the usage count to switch to another conversation or start 
 
 While a task is queued, working or waiting, enter new instructions and tap **Steer**. Check the destination and confirm to replace the current task. **Stop** asks the coordinator to end that task. An action already running on a device may still finish. Check its receipt before sending it again. Plans and completed drafts remain available in **Goals** for review. Older coordinators keep the original Send button and usage tracking.
 
+When the coordinator has verified work and Agent is between steps, the owner can tap **Pause** to keep that progress. **Continue** opens a review of the latest eligible turn in that chat, including the original chat target, current provider, recent steps and original task when available. Review the instructions, edit the follow-up and tap **Send** to start another Agent turn. The coordinator keeps the original routing and verified work. Your message draft stays in place. After an interruption, check the latest chat before trying again. An ordinary **Stop** ends the task without offering Continue.
+
 ## Chat usage
 
 Tap **Usage so far** or **Run usage** in the Agent card for a breakdown of the latest turn. Open a different chat to see its own latest turn. Model calls, time, tokens and costs update as the coordinator reports them. Cached tokens are already part of input. Missing prices appear as unknown or as a partial total. Older coordinators may omit this breakdown.

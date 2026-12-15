@@ -340,7 +340,7 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
       <div id="schedule-preview" role="status" aria-atomic="true"></div>`
     const zones=new Set([zone,timeZone,'UTC',...(Intl.supportedValuesOf?.('timeZone')||[])])
     const setZones=()=>$('#schedule-zone').replaceChildren(...Array.from(zones,id=>new Option(id===timeZone?id+' · Local':id||'Choose a time zone',id)))
-    if(g.mode==='agent') return agentForm(editing?preset:null,fields,setZones,description)
+    if(g.mode==='agent') return agentForm(editing?preset:null,fields,setZones,description,g.brief)
     const mode=localRunMode(g,state().unattended)
     const automatic=editing?!finished && preset.autoRun:mode==='simple'
     modal(editing?'Edit schedule':'Schedule goal',`<div class="plan-preview">${steps(g)}</div>
@@ -361,7 +361,7 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
     update()
   }
   let review
-  function agentForm(existing,fields,setZones,description){
+  function agentForm(existing,fields,setZones,description,brief=''){
     if(!canSchedule() || existing && !owner(existing)) throw new Error('Review Agent settings before scheduling a task.')
     const account=scope(),agent=state().agent,fixed=existing?.template.target,choices=targets(fixed)
     const grant=a=>JSON.stringify([a.revision,a.name,a.external,a.modelLed,a.autoSteps,a.autoSteps?null:a.maxSteps,[...(a.tools||[])].sort()])
@@ -393,6 +393,7 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
     </form>`)
     setZones()
     const form=$('#schedule-agent'),dialog=$('#dialog'),task=$('#schedule-task'),name=$('#schedule-name')
+    if(!existing) task.value=brief
     const target=$('#schedule-machine'),consent=$('#schedule-agent-consent'),save=$('#schedule-agent-save')
     let timing=readTiming(existing),busy=false,sent=false,invalid=false,modified=false
     const active=()=>dialog.open && form.isConnected && review===valid
@@ -531,8 +532,9 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
     document.getElementById('schedule-'+s.id)?.focus({preventScroll:true})
     toast('Next run skipped')
   }
+  const planAgent=(brief='')=>settings('',{mode:'agent',brief},{})
   async function command(action,id){
-    if(action==='sched-agent') return settings('',{mode:'agent'},{})
+    if(action==='sched-agent') return planAgent()
     if(action==='sched-chat'){
       const schedule=visible().find(s=>isAgent(s) && s.history.some(h=>h.id===id))
       const entry=schedule?.history.find(h=>h.id===id)
@@ -597,5 +599,5 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
       else node?.focus()
     }
   }
-  return {agenda,patch,command,form,validate:()=>review?.()}
+  return {agenda,patch,command,form,canSchedule,planAgent,validate:()=>review?.()}
 }

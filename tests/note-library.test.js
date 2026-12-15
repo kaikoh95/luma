@@ -156,15 +156,43 @@ test('encrypted owner portal and local edits compete on the same version and sur
   const query={op:'list',noteFilter:'tasks',noteQuery:'release #VIOLET'}
   await assert.rejects(request({...query,accountId:'owner'},member),{status:403})
   assert.deepEqual((await request(query)).notes,JSON.parse(JSON.stringify([item])))
+  const proof={op:'draft',id:item.id,version:item.version,checkLine:1}
+  assert.deepEqual(await request(proof),{note:{id:item.id,version:item.version},openLine:1})
+  await assert.rejects(request({...proof,accountId:'owner'},member),{status:403})
   const pin=mutation(item,'pin',{pinned:true})
   const racing=request(mutation(item,'toggle',{line:1,checked:true}))
   const pinned=local(pin).notes[0]
   await assert.rejects(racing,{status:409})
+  await assert.rejects(request(proof),{status:409})
   const checked=(await request(mutation(pinned,'toggle',{line:1,checked:true}))).notes[0]
   assert.deepEqual(local({op:'draft',id:item.id}).note,checked)
+  await assert.rejects(request({...proof,version:checked.version}),{status:409})
   assert.equal((await request(query)).totalNotes,0)
   assert.doesNotMatch(JSON.stringify(f.wire),/Private memo|#VIOLET/)
   assert.deepEqual(handleOrganizer(new Hub(f.dir),'mac',{op:'list'}).notes,[checked])
   f.hub.edit({kind:'notes',id:item.id})
   await assert.rejects(request(mutation(checked,'pin',{pinned:false})),{status:404})
+})
+
+test('planning a task checks the exact open line and never returns note text or writes',()=>{
+  const source=note('one','🪴 Private heading\r\n- [ ] Review map\r\n[x] Sent\n~~~\n[ ] Example\n~~~')
+  const {call,hub,list}=memory([source])
+  const {id,version}=list().notes[0]
+  const input={op:'draft',id,version,checkLine:1}
+  assert.deepEqual(call(input),{note:{id,version},openLine:1})
+  assert.throws(()=>call(input,'member'),{status:403})
+  for(const checkLine of [0,4,5,6,-1,'1',null,true,1.01,Number.MAX_SAFE_INTEGER]){
+    assert.throws(()=>call({...input,checkLine}),{status:400})
+  }
+  assert.throws(()=>call({...input,id:undefined}),{status:400})
+  assert.throws(()=>call({...input,version:undefined}),{status:409})
+  assert.throws(()=>call({...input,checkLine:2}),{status:409})
+  source.text=source.text.replace('Review','Revise')
+  assert.throws(()=>call(input),{status:409})
+  const updated=list().notes[0]
+  source.pinned=true
+  assert.throws(()=>call({...input,version:updated.version}),{status:409})
+  hub.data.notes=[]
+  assert.throws(()=>call(input),{status:404})
+  assert.equal(hub.writes,0)
 })

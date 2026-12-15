@@ -124,6 +124,8 @@ Changing Agent settings, connections or tools can pause a schedule. Use **Edit**
 | Machines | Inspect permitted devices and their reported resources or request a supported action on an online device. |
 | Connectors | Search supported application names on an online machine you own, search the coordinator’s Luma notes, list this sender’s schedules, or discover Shortcut names on a Mac coordinator. The owner can also enable tools from trusted local servers individually. |
 
+For a long list of devices, applications, notes, schedules or Shortcuts, Agent can ask for additional pages. Progress shows the range returned and the current total. The underlying list can change between requests. For an exhaustive report, ask Agent to check every page. Note search returns a short excerpt around the first match in each note. Your selected provider can receive these excerpts.
+
 ### Add a local connector
 
 On the coordinator, use **Local MCP servers** in Agent settings to register a Model Context Protocol server you already run and trust. Enter a name and a Streamable HTTP address such as `http://127.0.0.1:8200/mcp`. Luma accepts only loopback hosts with explicit ports from 1024 to 65535. It does not start the server, import another app’s credentials or follow redirects. The owner portal can select already registered tools. Server addresses and registration controls remain on the coordinator.
@@ -152,7 +154,7 @@ If you choose a remote device for an open-ended task, Agent uses that selection 
 
 ### Pause a task
 
-On the coordinator or in the linked web chat, choose **Pause** while Agent plans its next step. This option appears after verified work, between tools. The coordinator marks the turn as paused, requests cancellation of the model call and discards any late instructions. A provider may still charge for that call.
+On the coordinator, web, Android, iPhone or Windows, choose **Pause** while Agent plans its next step. This option appears after verified work, between tools. The coordinator marks the turn as paused, requests cancellation of the model call and discards any late instructions. A provider may still charge for that call.
 
 Look for **Paused** in the conversation before closing the app. If the next action has already started, check its receipt and try again when Pause returns. When you are ready, choose **Continue**, review the follow-up and send it. You can leave a paused chat and return later, even after the coordinator restarts. **Stop** ends a running task without saving a continuation.
 
@@ -164,8 +166,8 @@ When Luma can safely reuse verified work, **Continue** appears on the latest inc
 
 If the coordinator restarts while a model is planning the next step, Luma can keep the last verified checkpoint. A timeout or provider quota error can also leave one. Reopening the app does not submit another prompt. Wait for the original prompt and result to sync. A missing prompt, an unconfirmed write or an action awaiting a receipt prevents recovery through this path. Stopping a run deliberately ends it.
 
-1. Reopen the same conversation on the coordinator or in the linked web workspace that started it. Keep the original machine selected.
-2. Choose **Continue**. The coordinator opens a separate follow-up dialog. The portal prepares an editable message in an empty composer and preserves any existing draft. Edit the message, for example `Use the saved table and write just the missing summary.`
+1. Reopen the same conversation in the app or web workspace that started it. Keep the original machine selected.
+2. Choose **Continue**. The coordinator and native apps open a separate follow-up review. Check the original task, target and provider. The portal prepares an editable message in an empty composer and preserves any existing draft. Edit the message, for example `Use the saved table and write just the missing summary.`
 3. Check the current Agent provider, tool permissions and machine. Choose **Send** to start a new turn. Opening Continue alone runs no tools.
 
 The coordinator brings forward the original goal, earlier follow-ups and retained evidence. It checks saved files again and guards against repeating verified actions. Your follow-up can refine what remains. Changing Agent settings while reviewing a continuation requires a fresh review. If an action is unresolved, the checkpoint is stale or **Continue** is absent, check **Activity** and the receiving machine before requesting more work.

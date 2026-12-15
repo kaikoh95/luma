@@ -119,6 +119,7 @@ using var hub = new Hub(new Session(origin, invite.Pin, "", ""));
 await hub.Pair(invite.Code, "Test PC");
 var initial = await hub.State();
 await ProgressChecks.Run();
+await RecoveryChecks.Run();
 await CloudChecks.Run();
 Check(initial.ThisPC.Platform == "windows" && initial.ThisPC.Name == "Test PC", "Missing Windows device.");
 Check(initial.Target("mac").Platform == "windows" && initial.Target("mac").Label == "Windows PC",

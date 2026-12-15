@@ -13,6 +13,7 @@ const icons={
 const dates=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',year:'numeric'})
 const counts=new Intl.NumberFormat()
 const mounted=new WeakMap()
+let planNumber=0
 function make(tag,style,...children){
   const node=document.createElement(tag)
   if(style) node.className='nl-'+style
@@ -40,7 +41,7 @@ function button(label,style,action,symbol){
   return node
 }
 
-export function noteLibrary(host,{load,edit,remove,copy,status}){
+export function noteLibrary(host,{load,edit,remove,copy,status,plan,canSchedule}){
   mounted.get(host)?.dispose()
   const root=make('div'),search=make('input','query')
   root.className='note-library'
@@ -63,7 +64,7 @@ export function noteLibrary(host,{load,edit,remove,copy,status}){
   root.append(make('div','search',icon('search'),search,clear),make('div','tools',filters,summary),warning,results)
   clear.hidden=empty.hidden=warning.hidden=pages.hidden=true
   host.replaceChildren(root)
-  let filter='all',page=0,disposed=false,composing=false,version=0,timer,queued,running,loaded=false
+  let filter='all',page=0,disposed=false,composing=false,version=0,timer,queued,running,loaded=false,planner
   const active=()=>!disposed && root.parentNode===host && root.isConnected
   const query=()=>search.value.trim()
   const blocked=()=>!active() || !!queued || !!running || !warning.hidden
@@ -71,6 +72,7 @@ export function noteLibrary(host,{load,edit,remove,copy,status}){
   const tabs=choices.map(([key,name])=>{
     const node=button(name,'filter',()=>{
       if(filter===key) return
+      planner?.close()
       filter=key
       page=0
       request()
@@ -87,18 +89,22 @@ export function noteLibrary(host,{load,edit,remove,copy,status}){
     const busy=!!queued || !!running
     results.setAttribute('aria-busy',String(busy))
     results.classList.toggle('nl-locked',busy || !warning.hidden)
+    syncPlan()
   }
   function searchFor(value){
+    planner?.close()
     search.value=value
     search.focus()
     page=0
     request()
   }
   function changed(){
+    planner?.close()
     page=0
     request(null,260)
   }
   search.oncompositionstart=()=>{
+    planner?.close()
     composing=true
     version++
     clearTimeout(timer)
@@ -120,6 +126,7 @@ export function noteLibrary(host,{load,edit,remove,copy,status}){
   }
   function move(step){
     if(blocked()) return
+    planner?.close()
     page+=step
     request(null,0,true)
   }
@@ -180,6 +187,144 @@ export function noteLibrary(host,{load,edit,remove,copy,status}){
   function mutate(note,change){
     if(!blocked()) request({kind:'notes',id:note.id,version:note.version,...change})
   }
+
+  function syncPlan(){planner?.sync()}
+  // A local draft for one version of one note. The caller checks that
+  // version and the signal again before displaying the next review form.
+  function openPlan(row,trigger,note,tasks){
+    if(planner?.row===row) return planner.close(true)
+    if(blocked()) return
+    planner?.close()
+    const group=make('div','planner'),pick=make('select','pick'),draft=make('textarea','proposal')
+    const size=make('span','length'),hint=make('div','next'),message=make('div','feedback')
+    const goal=button('Review goal','goal',()=>send('goal'))
+    const schedule=button('Schedule Agent task','schedule',()=>send('schedule'))
+    const cancel=button('Cancel','cancel',()=>close(true))
+    const drafts=new Map()
+    let pending,allowed,line=tasks[0].line
+    const live=()=>active() && planner?.row===row && row.contains(group)
+    const limit=1500
+    group.id='note-plan-'+(++planNumber)
+    group.setAttribute('role','group')
+    group.setAttribute('aria-label','Plan a task')
+    trigger.setAttribute('aria-controls',group.id)
+    trigger.setAttribute('aria-expanded','true')
+    for(const task of tasks){
+      pick.append(new Option('Line '+(task.line+1)+' · '+task.text,String(task.line)))
+    }
+    pick.autocomplete='off'
+    Object.assign(draft,{rows:3,maxLength:limit,autocomplete:'off',spellcheck:false,dir:'auto',value:tasks[0].text})
+    const title=make('label','field','Task text')
+    draft.id=title.htmlFor=group.id+'-text'
+    size.id=group.id+'-length'
+    hint.id=group.id+'-help'
+    draft.setAttribute('aria-describedby',size.id+' '+hint.id)
+    message.setAttribute('role','status')
+    message.setAttribute('aria-atomic','true')
+    group.append(make('label','field','Open task',pick),make('div','caption',title,size),draft,hint,
+      make('div','decide',goal,schedule,cancel),message)
+    function close(restore=false){
+      if(planner?.row!==row || !row.contains(group)) return
+      planner=undefined
+      pending?.controller.abort()
+      trigger.removeAttribute('aria-controls')
+      trigger.setAttribute('aria-expanded','false')
+      drafts.clear()
+      draft.value=''
+      group.remove()
+      if(restore && active()) trigger.focus()
+    }
+    function feedback(text,error=false){
+      message.classList.toggle('nl-problem',error)
+      message.textContent=text
+    }
+    function sync(){
+      if(!live()) return
+      const permitted=canSchedule?.()===true
+      if(!permitted && allowed){
+        if(document.activeElement===schedule) draft.focus()
+        if(pending?.kind==='schedule'){
+          pending.controller.abort()
+          pending=undefined
+          feedback('Scheduling is no longer available.',true)
+        }
+      }
+      if(allowed!==permitted){
+        allowed=permitted
+        schedule.hidden=!permitted
+        hint.textContent='Review the goal'+(permitted?' or schedule':'')+
+          ' on the next screen. This step leaves your checklist unchanged and sends nothing to AI.'
+      }
+      const invalid=!draft.value.trim() || draft.value.length>limit
+      pick.disabled=draft.readOnly=!!pending
+      size.textContent=counts.format(draft.value.length)+' / 1,500'
+      draft.setAttribute('aria-invalid',String(invalid))
+      for(const submit of [goal,schedule]) submit.setAttribute('aria-disabled',String(!!pending || blocked() || invalid))
+    }
+    function edited(){
+      feedback(draft.value.length>limit?'Shorten the text to 1,500 characters to continue.':'',true)
+      sync()
+    }
+    pick.onchange=()=>{
+      if(!live() || pending) return
+      const task=tasks.find(item=>String(item.line)===pick.value)
+      if(!task) return
+      drafts.set(line,draft.value)
+      line=task.line
+      draft.value=drafts.get(line)??task.text
+      edited()
+    }
+    draft.oninput=edited
+    function limitEdit(event,value){
+      if(value && draft.value.length-draft.selectionEnd+draft.selectionStart+value.replace(/\r\n?/g,'\n').length>limit){
+        event.preventDefault()
+        feedback('That text won’t fit. Keep the task within 1,500 characters.',true)
+      }
+    }
+    draft.onpaste=event=>limitEdit(event,event.clipboardData?.getData('text/plain'))
+    draft.onbeforeinput=event=>limitEdit(event,event.data)
+    group.onkeydown=event=>{
+      event.stopPropagation()
+      if(event.key==='Escape' && !event.isComposing){
+        event.preventDefault()
+        close(true)
+      }
+    }
+    async function send(kind){
+      if(!live() || blocked() || pending) return
+      sync()
+      if(kind==='schedule' && schedule.hidden) return feedback('Scheduling is no longer available.',true)
+      const text=draft.value.trim()
+      if(!text || draft.value.length>limit || String(line)!==pick.value) return
+      const controller=new AbortController()
+      pending={kind,controller}
+      sync()
+      if(controller.signal.aborted) return
+      feedback('Checking the note…')
+      try{
+        const opened=await plan({note,line,text,kind},controller.signal)
+        if(!live() || controller.signal.aborted) return
+        if(opened===true){
+          pending=undefined
+          close(group.contains(document.activeElement))
+          return
+        }
+        feedback('The review didn’t open. Check the task and try again.',true)
+      }catch(error){
+        if(live() && !controller.signal.aborted) feedback(error?.message||'Couldn’t review this task.',true)
+      }finally{
+        if(live() && pending?.controller===controller){
+          pending=undefined
+          sync()
+        }
+      }
+    }
+    row.append(group)
+    planner={row,close,sync}
+    edited()
+    ;(tasks.length>1?pick:draft).focus()
+  }
+
   function card(note,expanded){
     const pinned=!!note.pinned,when=new Date(note.updatedAt||note.createdAt)
     const date=make('time','date')
@@ -276,8 +421,13 @@ export function noteLibrary(host,{load,edit,remove,copy,status}){
       const foot=make('div','foot')
       for(const tag of tags) foot.append(tagButton(tag))
       if(tasks.length){
-        const open=tasks.filter(t=>!t.checked).length
-        foot.append(make('span','tasks',icon('tasks'),open?open+' open':'All done'))
+        const open=tasks.filter(t=>!t.checked)
+        foot.append(make('span','tasks',icon('tasks'),open.length?open.length+' open':'All done'))
+        if(open.length && typeof plan==='function'){
+          const prepare=button('Plan a task','plan',()=>openPlan(node,prepare,note,open))
+          prepare.setAttribute('aria-expanded','false')
+          foot.append(prepare)
+        }
       }
       node.append(foot)
     }
@@ -297,6 +447,10 @@ export function noteLibrary(host,{load,edit,remove,copy,status}){
       if(row?.dataset.version===note.version) return row
       return card(note,row?.querySelector('.nl-more')?.getAttribute('aria-expanded')==='true')
     })
+    if(planner && !order.includes(planner.row)){
+      planner.close()
+      status?.('The note changed. Review its open tasks again.',true)
+    }
     for(const row of old) if(!order.includes(row)) row.remove()
     for(const [i,row] of order.entries()) if(cards.children[i]!==row) cards.insertBefore(row,cards.children[i]||null)
     loaded=true
@@ -327,7 +481,7 @@ export function noteLibrary(host,{load,edit,remove,copy,status}){
     if(focused && focus!==document.activeElement){
       const dest=order.find(row=>row.dataset.note===focused.dataset.note)
       const row=dest||order[Math.min(order.length-1,old.indexOf(focused))]
-      const same=dest && [...dest.querySelectorAll('button,input')].find(el=>
+      const same=focus.isConnected?focus:dest && [...dest.querySelectorAll('button,input')].find(el=>
         el.className===focus.className && el.dataset.line===focus.dataset.line)
       ;(same||row||search).focus()
     }else if(focus===retry) search.focus()
@@ -336,6 +490,7 @@ export function noteLibrary(host,{load,edit,remove,copy,status}){
   function dispose(){
     if(disposed) return
     disposed=true
+    planner?.close()
     clearTimeout(timer)
     queued=null
     search.value=''
@@ -344,7 +499,7 @@ export function noteLibrary(host,{load,edit,remove,copy,status}){
     mounted.delete(host)
   }
   controls()
-  const library={dispose,update,reload,get query(){return query()},get filter(){return filter},get page(){return page}}
+  const library={dispose,update,reload,syncPlan,get query(){return query()},get filter(){return filter},get page(){return page}}
   mounted.set(host,library)
   return library
 }

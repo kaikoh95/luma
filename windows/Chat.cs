@@ -11,6 +11,7 @@ sealed partial class MainWindow {
     (Guid Chat,Guid Turn)? pendingReceipt;
     sealed record LiveFields((Guid Chat,Guid Turn) Key,Label Title,Label Step,Label Previous,Label Clock,Label? Count);
     LiveFields? liveFields;
+    Button? pauseAction;
 
     bool ViewingChat => foreground && connected && Visible && !Disposing && !IsDisposed &&
         WindowState!=FormWindowState.Minimized && page=="Companion";
@@ -39,6 +40,12 @@ sealed partial class MainWindow {
     // No timer per turn. The normal state poll also advances the minute
     // label, separately from the screen reader's polite stage announcement.
     void UpdateLiveLabels() {
+        if (pauseAction is { IsDisposed:false } pause && state!=null && hub!=null && turn!=null &&
+            Equals(pause.Tag,turn.ReceiptKey())) {
+            bool available = connected && hub.CanPause(state,turn,progress.Checkpoint);
+            if (!available && pause.Focused) feed.Controls.Find("TurnSteer",true).FirstOrDefault()?.Focus();
+            pause.Visible = available;
+        }
         if (liveFields is not {} fields || fields.Step.IsDisposed || page!="Companion" ||
             turn?.Working!=true || fields.Key!=turn.ReceiptKey() || turn.ChatId!=hub?.ChatId) return;
         var live = progress.Current;
@@ -143,6 +150,7 @@ sealed partial class MainWindow {
         if (page == "Companion")
             status.Text = next?.Active == true ? next.Detail :
                 result?.OfferId != null || result?.Job != null ? result.Reply :
+                next?.Paused==true ? "Agent paused. Review the verified work when you’re ready." :
                 next?.State is "failed" or "stopped" ? "Check the latest result." : "Luma replied.";
     }
 
@@ -170,6 +178,76 @@ sealed partial class MainWindow {
             status.Text = "Stopping this request…";
             var stopped = await hub!.CheckTurn(selected,true);
             ShowTurn(stopped.Session,stopped.Result);
+        });
+    }
+
+    // Recovery never edits the main composer or selected device. A separate,
+    // short-lived field contains the only text supplied by this client.
+    string? ReviewFollowUp(Continuation review,ChatTurn selected) {
+        var route=review.Route;
+        using var dialog = new Form { Text="Continue Agent task", ClientSize=new Size(Px(578),Px(546)),
+            FormBorderStyle=FormBorderStyle.FixedDialog, MinimizeBox=false, MaximizeBox=false,
+            StartPosition=FormStartPosition.CenterParent, Font=Font, Icon=Icon, BackColor=Cloud };
+        LabelFor(dialog,"Continue verified work",22,10,531,40,17,true);
+        string chat = route.Chat.ToString("N")[..6];
+        LabelFor(dialog,$"Chat {chat}   ·   {selected.UpdatedAt.LocalDateTime:g}   ·   Previous run with "+
+            AgentService.DisplayName(selected.Agent?.Provider),24,50,530,26,10,false,Muted);
+        LabelFor(dialog,"Original machine  ·  "+route.Machine,24,79,530,31,11,true,ReceiptInk);
+        LabelFor(dialog,route.Service.Label,24,111,530,47,10,true,
+            route.Service.External ? Color.FromArgb(143,69,24) : ReceiptInk);
+        LabelFor(dialog,"Original task",24,163,530,24,10,true);
+        Put(dialog,new TextBox { Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,BackColor=Color.White,
+            AccessibleName="Original task",Text=review.Goal?.ReplaceLineEndings() ??
+                "This coordinator does not include the original instructions. Check this chat before continuing." },
+            24,190,530,78);
+        LabelFor(dialog,"Continue starts a new turn in this chat with the original task and verified work. Agent can use authorized tools again.",
+            24,273,530,47,10,false,Muted);
+        LabelFor(dialog,"Follow-up for Agent",24,325,530,25,10,true);
+        var field = Put(dialog,new TextBox { Text="Continue from the last verified step.", Multiline=true,
+            AcceptsReturn=true, MaxLength=2000, ScrollBars=ScrollBars.Vertical, AccessibleName="Follow-up for Agent" },
+            24,353,530,103);
+        dialog.CancelButton = Btn(dialog,"Back",263,480,110,42,() => dialog.DialogResult=DialogResult.Cancel);
+        var confirm = Btn(dialog,"Continue task",385,480,169,42,() => dialog.DialogResult=DialogResult.OK,true);
+        confirm.BackColor = ReceiptInk;
+        field.TextChanged += (_,_) => confirm.Enabled = !string.IsNullOrWhiteSpace(field.Text) &&
+            !field.Text.Trim().Equals("Agent:",StringComparison.OrdinalIgnoreCase);
+        dialog.Shown += (_,_) => { field.Focus();field.SelectAll(); };
+        return dialog.ShowDialog(this)==DialogResult.OK ? field.Text : null;
+    }
+
+    async Task RecoverTurn(ChatTurn selected,bool pause) {
+        if (busy || !connected || hub==null || state==null || turn!=selected) return;
+        var owner=hub;
+        var snapshot=state;
+        var checkpoint=progress.Checkpoint;
+        await Run(async () => {
+            try {
+                if (pause) {
+                    status.Text="Pausing at the last verified step…";
+                    progress.Stop();
+                    var response=await owner.PauseTurn(snapshot,selected,checkpoint);
+                    ShowTurn(response.Session,response.Result);
+                } else {
+                    status.Text="Checking the original task…";
+                    var review=await owner.ReviewContinuation(snapshot,selected);
+                    if (hub!=owner || turn!=selected || page!="Companion" || IsDisposed) return;
+                    var follow=ReviewFollowUp(review,selected);
+                    if (follow==null) { status.Text="Review closed. No instructions sent."; return; }
+                    status.Text="Checking access before continuing…";
+                    var response=await owner.ContinueTurn(review,follow);
+                    ShowTurn(response.Session,response);
+                }
+                Draw(true);
+            } catch (Revoked) { throw; }
+            catch (Exception error) {
+                // Hide stale recovery controls until an ordinary poll reconciles
+                // this turn. A late reply is never a reason to submit again.
+                connected=false;
+                progress.Stop();
+                Draw();
+                if (error is UserError) throw;
+                throw new UserError("Couldn’t confirm the task status. Check the latest result before trying again.");
+            }
         });
     }
 
@@ -300,7 +378,7 @@ sealed partial class MainWindow {
         Label? summary = null;
         if (current.Agent is AgentProgress run) {
             if (current.State == "complete") title = "Complete";
-            if (current.State == "stopped") title = "Stopped";
+            if (current.State == "stopped") title = current.Paused ? "Paused" : "Stopped";
             title = "Agent  ·  "+title;
             destination = AgentService.DisplayName(run.Provider)+"  ·  "+destination;
             string count = run.StepLabel(), duration = current.Working ? "" : run.RunTime();
@@ -312,7 +390,8 @@ sealed partial class MainWindow {
                 card.Height += Px(26);
             }
         }
-        var heading = LabelFor(card,title,18,10,width-242,32,13,true,ReceiptInk);
+        bool workingAgent = current.Working && current.Agent!=null;
+        var heading = LabelFor(card,title,18,10,width-(workingAgent ? 338 : 242),32,13,true,ReceiptInk);
         if (current.Working && current.Agent?.Live==true) {
             LabelFor(card,destination,18,45,width-164,26,10,true);
             var elapsed = LabelFor(card,"",width-146,45,128,26,10,false,Muted);
@@ -324,7 +403,10 @@ sealed partial class MainWindow {
             stage.LiveSetting = System.Windows.Forms.Automation.AutomationLiveSetting.Polite;
         } else {
             LabelFor(card,destination,18,45,width-36,26,10,true);
-            LabelFor(card,current.Detail,18,71,width-36,49,10,false,Muted);
+            string detail = current.Detail;
+            if (current.Resumable && hub?.CanContinue(state!,current)!=true)
+                detail = "To continue, check Agent access and reconnect the original machine.";
+            LabelFor(card,detail,18,71,width-36,49,10,false,Muted);
         }
         int top = summary!=null ? 146 : 120;
         if (current.Agent?.Checks is {} checks) {
@@ -338,15 +420,31 @@ sealed partial class MainWindow {
                 step.State=="failed" ? Color.FromArgb(143,69,24) : Ink);
             line.AccessibleName = step.State+" · "+step.Title+" · "+step.Detail;
         }
-        if (current.Agent is { Usage:{ Calls: >= 0 } counts } progress)
-            RenderRunUsage(card,width,top+6+steps.Length*34,current,progress,counts);
+        if (current.Agent is { Usage:{ Calls: >= 0 } counts } receipt)
+            RenderRunUsage(card,width,top+6+steps.Length*34,current,receipt,counts);
         if (current.Active) {
+            if (workingAgent) {
+                pauseAction = Btn(card,"Pause",width-318,12,86,38,async () => await RecoverTurn(current,true));
+                pauseAction.Name = "TurnPause";
+                pauseAction.Tag = current.ReceiptKey();
+                pauseAction.BackColor = Color.White;
+                pauseAction.ForeColor = ReceiptInk;
+                pauseAction.AccessibleDescription = "Pause at a verified step. You can review and continue this task later.";
+                pauseAction.Visible = connected && hub?.CanPause(state!,current,progress.Checkpoint)==true;
+            }
             var stop = Btn(card,"Stop",width-222,12,90,38,async () => await StopTurn(current));
+            stop.AccessibleDescription = "End this request without saving a checkpoint.";
             stop.ForeColor = ReceiptInk;
             stop.Name = "TurnStop";
             var steer = Btn(card,"Steer…",width-122,12,104,38,async () => await Steer(current),true);
             steer.Name = "TurnSteer";
             stop.Tag = steer.Tag = current.ReceiptKey();
+        } else if (connected && hub?.CanContinue(state!,current)==true) {
+            var resume = Btn(card,"Continue…",width-152,12,134,38,async () => await RecoverTurn(current,false),true);
+            resume.Name = "TurnContinue";
+            resume.Tag = current.ReceiptKey();
+            resume.AccessibleDescription = "Review the task, original device, provider and follow-up before sending.";
+            resume.BackColor = ReceiptInk;
         } else if (current.GoalId != null && state?.Goals?.Any(g => g.Id == current.GoalId) == true) {
             Btn(card,"View goal",width-148,15,130,38,() => {
                 selectedGoal=current.GoalId;

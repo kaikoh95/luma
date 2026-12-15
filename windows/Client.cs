@@ -88,7 +88,8 @@ record AIService(string? Provider, string? Model, bool Enabled, bool Local) {
         }
     }
 }
-record AgentService(bool Enabled,string? Name,bool External = true,bool StartInAgent = false) {
+record AgentService(bool Enabled,string? Name,bool External = true,bool StartInAgent = false,
+    string? Provider = null,string? RunRevision = null) {
     public static string DisplayName(string? name) =>
         !string.IsNullOrWhiteSpace(name) && Regex.IsMatch(name,@"\A[\p{L}\p{N} .·_:@+-]{1,150}\z")
         ? name.Trim() : "Selected model";
@@ -97,6 +98,7 @@ record AgentService(bool Enabled,string? Name,bool External = true,bool StartInA
         ? "External AI · Task data may be shared and incur charges."
         : "Agent runs on the coordinator") + "\nAgent  ·  " + DisplayName(Name);
     public static bool Requested(string text) => text.TrimStart().StartsWith("Agent:",StringComparison.OrdinalIgnoreCase);
+    public override string ToString() => Label;
 }
 
 // A mode belongs to the open composer. Polls, edits and steering must never
@@ -189,7 +191,8 @@ sealed record AgentChecks(long Total,long Verified) {
 sealed record AgentProgress(string? Provider,int MaxSteps,AgentStep[]? Steps,
     RunUsage? Usage = null,int Rounds = 0,bool AutoSteps = false,
     bool Live = false,long? Serial = null,DateTimeOffset? StartedAt = null,
-    long? StepCount = null,long? ElapsedMs = null,AgentChecks? Checks = null) {
+    long? StepCount = null,long? ElapsedMs = null,AgentChecks? Checks = null,
+    bool CanPause = false,bool Paused = false,bool Resume = false,string? Pending = null) {
     public IEnumerable<AgentStep> Recent => (Steps ?? []).TakeLast(3);
     // A watch can advance before the next state snapshot replaces the trace.
     // Count only the rows on screen, never infer the total from a compact list.
@@ -211,13 +214,14 @@ sealed record AgentProgress(string? Provider,int MaxSteps,AgentStep[]? Steps,
     // System.Text.Json allocates a fresh array on every poll. Compare values so
     // unchanged chats don't trigger a redraw or an extra status request.
     public bool Equals(AgentProgress? other) => other != null && Provider==other.Provider &&
+        CanPause==other.CanPause && Paused==other.Paused && Resume==other.Resume && Pending==other.Pending &&
         MaxSteps==other.MaxSteps && Rounds==other.Rounds && AutoSteps==other.AutoSteps && Usage==other.Usage &&
         Live==other.Live && Serial==other.Serial && StartedAt==other.StartedAt &&
         StepCount==other.StepCount && ElapsedMs==other.ElapsedMs && Checks==other.Checks &&
         (Steps ?? []).SequenceEqual(other.Steps ?? []);
     public override int GetHashCode() => HashCode.Combine(Provider,MaxSteps,Steps?.Length ?? 0,Usage,Rounds,Serial,StepCount,(ElapsedMs,Checks));
     public override string ToString() => AgentService.DisplayName(Provider)+$"|{MaxSteps}|{Rounds}|{AutoSteps}|{Usage}|{Live}|{Serial}|{StartedAt:O}|{StepCount}|{ElapsedMs}|{Checks}|"+
-        string.Join("|",Recent.Select(s=>s.Line));
+        $"{CanPause}|{Paused}|{Resume}|{Pending!=null}|"+string.Join("|",Recent.Select(s=>s.Line));
 }
 
 record PoolMachine(string Id,ResourceSample? Metrics);
@@ -254,7 +258,11 @@ record Session(string Endpoint, string Pin, string Token, string DeviceId,
 }
 record Proposal(string Reply, Job? Job, string? OfferId = null, ChatTurn? Session = null, bool Background = false);
 record ChatTurn(Guid ChatId, Guid TurnId, string State, string Target, string Detail,
-    DateTimeOffset UpdatedAt, string? JobId = null, string? GoalId = null, AgentProgress? Agent = null, string? Self = null) {
+    DateTimeOffset UpdatedAt, string? JobId = null, string? GoalId = null, AgentProgress? Agent = null, string? Self = null,
+    string? RequestedTarget = null) {
+    public string OriginalTarget => RequestedTarget ?? Target;
+    public bool Paused => State=="stopped" && Agent?.Paused==true;
+    public bool Resumable => Agent is { Resume:true,Pending:null } && (State is "complete" or "failed" || Paused);
     public bool Working => State is "running" or "queued";
     public bool Active => Working || State == "waiting";
     public bool Interrupted => State is "stopped" or "failed";
@@ -421,6 +429,7 @@ sealed partial class Hub : IDisposable {
 
     void VerifyTurn(ChatTurn? turn,Guid chatId,Guid turnId) {
         if (ChatId != chatId || turn == null || turn.ChatId != chatId || turn.TurnId != turnId ||
+            turn.Self != null && turn.Self != Session.DeviceId ||
             turn.State is not ("running" or "queued" or "waiting" or "review" or "failed" or "complete" or "stopped"))
             throw new UserError("The chat changed. Check its status before sending again.");
     }

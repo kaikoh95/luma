@@ -93,11 +93,17 @@ When Agent is enabled for the coordinator owner, choose **Chat** or **Agent** in
 
 Review the destination and provider before sending. An external provider can receive task data and charge for usage. Agent can use available built-in tools on authorized devices. The progress card shows the latest three steps. **Steer** uses the selected mode and shows the provider for your revision. If Agent becomes unavailable with a draft open, choose **Chat** and remove any `Agent:` prefix to send it as a regular message.
 
-## Stop, steer and resume
+## Stop, steer, pause and continue
 
 When a compatible coordinator is still working, **Companion** shows the current device and progress. Choose **Stop** to interrupt this request and cancel pending work. Actions already running on a machine may still finish. Review their receipts before sending another request.
 
 For a correction, select the destination and choose **Steer…**. Edit the instructions, check the device and AI provider, then choose **Steer and send**. The coordinator stops the earlier turn if it is still active and uses the recent conversation as context. **Back** keeps the earlier request running.
+
+**Pause** appears for the owner while Agent has verified work and can safely pause between steps. The checkpoint can close as another step starts. If that happens, check the latest progress. **Stop** ends the task without making a checkpoint.
+
+Choose **Continue…** on an eligible paused or interrupted turn. Check the chat, original task when available, original machine and current Agent provider. Edit the follow-up, then choose **Continue task**. This starts a new turn using verified work held by the coordinator. Your composer draft, mode and selected device stay unchanged. An external provider may receive the earlier task and results and charge for further work.
+
+The original machine must be online and available to your account. If permissions change or a response is lost, check the latest status. Windows never sends a follow-up again automatically.
 
 You can navigate away or reopen Luma. The coordinator keeps working and the client checks for the latest result without repeating your request. Keep Luma open to receive actions on this PC. Under **Usage**, choose **Resume** or **Open chat** to return to a conversation still available for this pairing. Older coordinators support ordinary requests.
 

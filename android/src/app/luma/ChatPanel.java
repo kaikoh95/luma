@@ -7,9 +7,12 @@ import android.app.AlertDialog;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import java.util.ArrayList;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import org.json.JSONArray;
@@ -20,10 +23,11 @@ final class ChatPanel {
     final LinearLayout card;
     final Button entry;
     private final Activity activity;
+    private final Design d;
     private final Function<String,String> device;
     private final Consumer<JSONObject> select;
     private final Runnable newChat;
-    private final Button stop, goal, usage;
+    private final Button stop, pause, resume, goal, usage;
     private final TextView headline, detail, hint, steps, usageDetail;
     private String usageTurn = "", usageStamp;
     private AgentUsage receipt;
@@ -32,11 +36,14 @@ final class ChatPanel {
     private JSONObject turn;
     private AgentProgress live;
     private String chatId;
-    private AlertDialog chooser;
+    private AlertDialog chooser, review;
+    private BooleanSupplier currentReview;
+    private boolean owner;
 
     ChatPanel(Activity a, Design d, String chatId, Function<String,String> device, Consumer<JSONObject> select,
-              Runnable newChat, Consumer<String> cancel, Runnable goals) {
+              Runnable newChat, Consumer<String> cancel, Consumer<String> pauseTurn, Consumer<String> reviewTurn, Runnable goals) {
         this.activity = a;
+        this.d = d;
         this.chatId = chatId;
         this.device = device;
         this.select = select;
@@ -50,7 +57,7 @@ final class ChatPanel {
         stop = d.button("Stop", RUST, WHITE, v -> {
             if (active()) cancel.accept(id());
         });
-        stop.setContentDescription("Stop this chat task");
+        stop.setContentDescription("Stop this task without saving a checkpoint");
         d.inline(top, headline, 0, true);
         d.inline(top, stop, 8, false);
         d.add(card, top, 0);
@@ -75,8 +82,18 @@ final class ChatPanel {
         usageDetail.setBackground(d.shape(WHITE, 14, false));
         d.pad(usageDetail, 13, 11);
         d.add(card, usageDetail, 4);
-        hint = d.label("Steer replaces this task. Actions already running can still finish.", 13, MUTED, false);
+        hint = d.label("", 13, MUTED, false);
         d.add(card, hint, 6);
+        pause = d.button("Pause", TEAL, WHITE, v -> {
+            if (canPause()) pauseTurn.accept(id());
+        });
+        pause.setContentDescription("Pause Agent and keep verified work for later");
+        d.add(card, pause, 8);
+        resume = d.button("Continue", WHITE, TEAL, v -> {
+            if (canResume()) reviewTurn.accept(id());
+        });
+        resume.setContentDescription("Continue Agent task. Review verified work first.");
+        d.add(card, resume, 8);
         goal = d.button("View goals", TEAL, WHITE, v -> goals.run());
         d.add(card, goal, 9);
         entry = d.button("Chats", TEAL, MINT, v -> open());
@@ -92,6 +109,7 @@ final class ChatPanel {
 
     void progress(AgentProgress update) {
         live = update;
+        showControls();
         if (turn != null) renderStage(turn.optJSONObject("agent"));
     }
 
@@ -129,9 +147,53 @@ final class ChatPanel {
         return true;
     }
 
-    void busy(boolean working) {
+    private static JSONObject checkpoint(JSONObject summary) {
+        if (summary == null || !summary.isNull("jobId") || !summary.isNull("goalId") || !summary.isNull("offerId")) return null;
+        JSONObject agent = summary.optJSONObject("agent");
+        return agent != null && (agent.isNull("pending") || Boolean.FALSE.equals(agent.opt("pending"))) ? agent : null;
+    }
+
+    boolean canPause() {
+        JSONObject agent = checkpoint(turn);
+        if (!owner || agent == null) return false;
+        if (live != null && live.matches(chatId, id()) && AgentProgress.running(phase()))
+            return live.pausable(agent.opt("serial"), agent.opt("canPause"));
+        return ChatSession.pausable(phase(), agent.opt("canPause"));
+    }
+
+    static boolean resumable(JSONObject summary) {
+        JSONObject agent = checkpoint(summary);
+        return agent != null && ChatSession.resumable(summary.optString("state"), agent.opt("resume"), agent.opt("paused"));
+    }
+
+    boolean canResume() { return owner && resumable(turn); }
+
+    void busy(boolean working, boolean allowed) {
+        owner = allowed;
         stop.setEnabled(!working);
         entry.setEnabled(!working);
+        pause.setEnabled(!working);
+        resume.setEnabled(!working);
+        showControls();
+        if (review != null) {
+            if (!currentReview.getAsBoolean()) {
+                boolean changed = review.isShowing() && allowed;
+                review.dismiss();
+                if (changed) android.widget.Toast.makeText(activity, "The task or provider changed. Review the latest chat.",
+                        android.widget.Toast.LENGTH_LONG).show();
+            }
+            else review.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(!working);
+        }
+    }
+
+    private void showControls() {
+        boolean available = canPause();
+        pause.setVisibility(available ? View.VISIBLE : View.GONE);
+        resume.setVisibility(canResume() ? View.VISIBLE : View.GONE);
+        hint.setVisibility(active() ? View.VISIBLE : View.GONE);
+        String text = available ? "Pause keeps verified work for later. Stop ends the task. Steer replaces it."
+                : "Steer replaces this task. Actions already running can still finish.";
+        if (!text.contentEquals(hint.getText())) hint.setText(text);
     }
 
     private static String title(JSONObject summary) {
@@ -141,7 +203,9 @@ final class ChatPanel {
             case "waiting": return "Waiting";
             case "review": return "Ready for review";
             case "complete": return "Complete";
-            case "stopped": return "Stopped";
+            case "stopped":
+                JSONObject agent = summary.optJSONObject("agent");
+                return agent != null && Boolean.TRUE.equals(agent.opt("paused")) ? "Paused" : "Stopped";
             case "failed": return "Needs attention";
             default: return "Chat";
         }
@@ -158,11 +222,11 @@ final class ChatPanel {
         entry.setContentDescription("Chats, " + count + " active. Switch or start a new chat.");
         JSONObject agent = turn == null ? null : turn.optJSONObject("agent");
         card.setVisibility(turn != null && (agent != null || !"complete".equals(phase())) ? View.VISIBLE : View.GONE);
+        showControls();
         updateUsage(agent);
         if (turn == null) return;
         renderStage(agent);
         stop.setVisibility(active() ? View.VISIBLE : View.GONE);
-        hint.setVisibility(active() ? View.VISIBLE : View.GONE);
         goal.setVisibility(turn.optString("goalId").isEmpty() ? View.GONE : View.VISIBLE);
     }
 
@@ -241,7 +305,69 @@ final class ChatPanel {
         return summary.toString();
     }
 
-    void close() { if (chooser != null) chooser.dismiss(); }
+    void close() {
+        if (chooser != null) chooser.dismiss();
+        if (review != null) review.dismiss();
+    }
+
+    /** The editable instruction never comes from a receipt, file name or model. */
+    void review(JSONObject summary, String machine, String provider, boolean external,
+                BooleanSupplier current, Consumer<String> send) {
+        if (review != null || !current.getAsBoolean()) return;
+        JSONObject agent = summary.optJSONObject("agent");
+        ScrollView scroll = new ScrollView(activity);
+        LinearLayout body = d.layout(false);
+        // Start at the target and provider, even with a long original goal.
+        body.setFocusableInTouchMode(true);
+        body.setBackgroundColor(WHITE);
+        d.pad(body, 20, 15);
+        scroll.addView(body, new ScrollView.LayoutParams(MATCH, WRAP));
+        d.add(body, d.label("Chat " + chatId.substring(0, 6) + "  ·  " +
+                ChatSession.stamp(summary.optString("updatedAt")), 14, MUTED, true), 0);
+        d.add(body, d.label("Original chat target · " + machine, 16, INK, true), 9);
+        d.add(body, d.label("The coordinator keeps the original routing, including any pinned machine.", 13, MUTED, false), 4);
+        d.add(body, d.label("Current provider", 14, MUTED, true), 12);
+        d.add(body, d.label(provider, 14, external ? RUST : TEAL, true), 4);
+        Object goal = agent.opt("goal");
+        if (goal instanceof String && !((String)goal).trim().isEmpty()) {
+            d.add(body, d.label("Original task", 14, MUTED, true), 15);
+            d.add(body, d.label((String)goal, 15, INK, false), 4);
+        } else d.add(body, d.label("The coordinator keeps the original task. Continue only if you recognize this chat.", 14, RUST, false), 12);
+        TextView receipt = d.label("Previous run\n" + agentProgress(agent, null), 14, INK, false);
+        receipt.setBackground(d.shape(MINT, 14, false));
+        d.pad(receipt, 12, 10);
+        d.add(body, receipt, 12);
+        d.add(body, d.label("Your follow-up", 15, INK, true), 15);
+        EditText input = d.field("What remains to do?", 1800);
+        input.setContentDescription("Instructions for continuing this Agent task");
+        input.setSaveEnabled(false);
+        input.setMinLines(2);
+        input.setBackground(d.shape(PAPER, 12, true));
+        d.pad(input, 12, 9);
+        input.setText("Continue the original task. Use the verified work and finish only what remains.");
+        d.add(body, input, 5);
+        d.add(body, d.label("Send starts a new Agent turn in this chat. Your message draft stays untouched.", 13, MUTED, false), 9);
+        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle("Continue Agent task?")
+                .setView(scroll).setNegativeButton("Cancel", null).setPositiveButton("Send", null).create();
+        currentReview = current;
+        review = dialog;
+        dialog.setOnDismissListener(ignored -> {
+            if (review == dialog) { review = null; currentReview = null; }
+        });
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (review != dialog || !dialog.isShowing() || !current.getAsBoolean()) { dialog.dismiss(); return; }
+            String text = input.getText().toString().trim();
+            if (text.isEmpty() || ChatSession.emptyTask(text) || text.contains("luma://pair")) {
+                input.setError("Enter instructions without a pairing invitation.");
+                input.requestFocus();
+                return;
+            }
+            v.setEnabled(false);
+            dialog.dismiss();
+            send.accept(text);
+        });
+    }
 
     private void open() {
         if (!supported() || (chooser != null && chooser.isShowing())) return;

@@ -161,8 +161,8 @@ final class Hub: Sendable {
         let _: Acknowledgement = try await request("resources", body)
     }
 
-    func ask(_ text: String, target: String, chatID: UUID, turnID: UUID? = nil,
-             previousTurnID: UUID? = nil, agent: Bool = false) async throws -> Reply {
+    static func askData(_ text: String, target: String, chatID: UUID, turnID: UUID?,
+                        previousTurnID: UUID? = nil, agent: Bool, continuing checkpoint: AgentCheckpoint? = nil) throws -> [String: Any] {
         var body: [String: Any] = ["text": text, "target": target, "chatId": chatID.uuidString.lowercased(), "advise": true]
         if agent { body["agent"] = true }
         if let turnID {
@@ -174,6 +174,19 @@ final class Hub: Sendable {
             body["steer"] = true
             body["previousTurnId"] = previousTurnID.uuidString.lowercased()
         }
+        if let checkpoint {
+            guard agent, previousTurnID == nil, let turnID, turnID != checkpoint.id,
+                  chatID == checkpoint.turn.chatId, target == checkpoint.machine.id else { throw AgentCheckpoint.stale }
+            body["resumeTurnId"] = checkpoint.id.uuidString.lowercased()
+            if let revision = checkpoint.provider.runRevision { body["agentRevision"] = revision }
+        }
+        return body
+    }
+
+    func ask(_ text: String, target: String, chatID: UUID, turnID: UUID? = nil,
+             previousTurnID: UUID? = nil, agent: Bool = false, continuing checkpoint: AgentCheckpoint? = nil) async throws -> Reply {
+        let body = try Self.askData(text, target: target, chatID: chatID, turnID: turnID,
+                                    previousTurnID: previousTurnID, agent: agent, continuing: checkpoint)
         let response: Reply = try await request("ask", body)
         if let turnID {
             guard response.session?.chatId == chatID, response.session?.turnId == turnID else {
@@ -185,14 +198,17 @@ final class Hub: Sendable {
         return response
     }
 
-    func session(_ turn: ChatSession, stop: Bool = false) async throws -> ChatStatus {
+    enum Operation: String { case status, stop, pause }
+
+    func session(_ turn: ChatSession, operation: Operation = .status) async throws -> ChatStatus {
         let response: ChatStatus = try await request("sessions", [
-            "op": stop ? "stop" : "status", "chatId": turn.chatId.uuidString.lowercased(),
+            "op": operation.rawValue, "chatId": turn.chatId.uuidString.lowercased(),
             "turnId": turn.turnId.uuidString.lowercased()
         ])
         guard response.session.chatId == turn.chatId, response.session.turnId == turn.turnId else {
             throw LumaError("This chat has changed. Refresh and check its latest status.")
         }
+        if operation == .pause && !response.session.paused { throw AgentCheckpoint.stale }
         return response
     }
 

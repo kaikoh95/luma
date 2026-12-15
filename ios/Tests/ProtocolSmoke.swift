@@ -229,7 +229,7 @@ struct ProtocolSmoke {
         precondition(start.duration(to: .now) < .seconds(2))
         async let waiting = reader.watch(turn, after: replay.cursor)
         try await Task.sleep(for: .milliseconds(50))
-        let stopped = try await hub.session(turn, stop: true)
+        let stopped = try await hub.session(turn, operation: .stop)
         let update = try await waiting
         precondition(update.ended && update.session.state == "stopped")
         precondition(update.events.last?.kind == "terminal" && update.cursor > replay.cursor)
@@ -249,7 +249,119 @@ struct ProtocolSmoke {
         guard let replacement = reply.session, replacement.agent != nil else { throw LumaError("Steer lost Agent mode") }
         let old = try await hub.session(active)
         precondition(old.session.state == "stopped")
-        _ = try await hub.session(replacement, stop: true)
+        _ = try await hub.session(replacement, operation: .stop)
+    }
+
+    static func checkpointData() throws -> [String:Any] {
+        let chat = UUID(uuidString: "8f4e0d98-2b9e-4b83-9eb7-b9e1d9c33ab7")!
+        let turn = UUID(uuidString: "a45d09d2-a6fc-42ca-b95e-0a27c4c6ef29")!
+        let newID = UUID(uuidString: "7427317b-f365-4d8b-93ea-94b3c1fe77f0")!
+        let steps = #"[{"title":"Read text","state":"done"}]"#
+        func read(_ phase: String, _ flags: String, _ extra: String = "", goal: Bool = true) throws -> ChatStatus {
+            let json = """
+            {"session":{"chatId":"\(chat)","turnId":"\(turn)","state":"\(phase)","target":"phone",
+             "requestedTarget":"mac","updatedAt":"2026-01-01T00:00:00Z","detail":"Fixture",
+             "agent":{"goal":\(goal ? #""Private task""# : "null"),"steps":\(steps),\(flags)}\(extra)},"result":{"reply":"Prior work"}}
+            """
+            return try JSONDecoder().decode(ChatStatus.self, from: Data(json.utf8))
+        }
+        let fixture = """
+        {"self":"phone","devices":[
+          {"id":"phone","name":"Phone","platform":"ios","accountId":"owner","shared":false,"online":true,"capabilities":[]},
+          {"id":"mac","name":"Desktop","platform":"macos","accountId":"owner","shared":false,"online":true,"capabilities":[]}],
+         "account":{"id":"owner","name":"Test","role":"owner"},"agent":{"enabled":true,"runRevision":"fixture"},"jobs":[]}
+        """
+        func snapshot(_ json: String, _ turn: ChatSession) throws -> Snapshot {
+            var state = try JSONDecoder().decode(Snapshot.self, from: Data(json.utf8))
+            state.chatSessions = [turn]
+            return state
+        }
+        let paused = try read("stopped", #""paused":true,"resume":true"#)
+        precondition(paused.session.title == "Paused" && paused.originalGoal == "Private task")
+        precondition(paused.session.agent?.verified == ["Read text"])
+        let state = try snapshot(fixture, paused.session)
+        guard let scope = state.checkpoint(paused.session, sender: "phone") else { throw LumaError("No checkpoint") }
+        precondition(scope.matches(paused) && scope.machine.id == "mac" && scope.previous.id == "phone")
+        precondition(state.checkpoint(paused.session, sender: "other") == nil)
+        let running = try read("running", #""canPause":true"#)
+        let planning = try snapshot(fixture, running.session)
+        precondition(planning.canPause(running.session, sender: "phone") && !planning.canPause(running.session, sender: "other"))
+        precondition(!planning.canPause(paused.session, sender: "phone"))
+        precondition(planning.checkpoint(paused.session, sender: "phone") == nil)
+        for old in [try read("waiting", #""canPause":true"#), try read("running", #""canPause":true,"pending":"x""#),
+                    try read("running", #""canPause":1"#), try read("stopped", #""resume":true"#),
+                    try read("failed", #""resume":false"#), try read("complete", #""resume":true,"pending":"x""#),
+                    try read("complete", #""resume":true"#, #","offerId":"x""#)] {
+            let sample = try snapshot(fixture, old.session)
+            precondition(!sample.canPause(old.session, sender: "phone"))
+            precondition(sample.checkpoint(old.session, sender: "phone") == nil && !scope.matches(old))
+        }
+        for terminal in ["failed","complete"] {
+            let eligible = try read(terminal, #""resume":true"#)
+            let sample = try snapshot(fixture, eligible.session)
+            precondition(sample.checkpoint(eligible.session, sender: "phone") != nil)
+        }
+        for revoked in [fixture.replacingOccurrences(of: "owner", with: "member"),
+                        fixture.replacingOccurrences(of: #""enabled":true"#, with: #""enabled":false"#),
+                        fixture.replacingOccurrences(of: #""online":true"#, with: #""online":false"#),
+                        fixture.replacingOccurrences(of: #""mac""#, with: #""revoked""#)] {
+            let sample = try snapshot(revoked, paused.session)
+            precondition(sample.checkpoint(paused.session, sender: "phone") == nil)
+        }
+        var legacy = state
+        legacy.agent?.runRevision = nil
+        guard let old = legacy.checkpoint(paused.session, sender: "phone") else { throw LumaError("No legacy checkpoint") }
+        precondition(old != scope)
+        let oldStatus = try read("stopped", #""paused":true,"resume":true"#, goal: false)
+        precondition(old.matches(oldStatus) && !scope.matches(oldStatus))
+        let oldRequest = try Hub.askData("Edited follow-up", target: "mac", chatID: chat, turnID: newID, agent: true, continuing: old)
+        precondition(oldRequest["agentRevision"] == nil)
+        for bad in [try? Hub.askData("x", target: "phone", chatID: chat, turnID: newID, agent: true, continuing: scope),
+                    try? Hub.askData("x", target: "mac", chatID: UUID(), turnID: newID, agent: true, continuing: scope),
+                    try? Hub.askData("x", target: "mac", chatID: chat, turnID: turn, agent: true, continuing: scope),
+                    try? Hub.askData("x", target: "mac", chatID: chat, turnID: newID, agent: false, continuing: scope),
+                    try? Hub.askData("x", target: "mac", chatID: chat, turnID: newID, previousTurnID: turn, agent: true, continuing: scope)] {
+            precondition(bad == nil)
+        }
+        return try Hub.askData("Edited follow-up", target: "mac", chatID: chat, turnID: newID, agent: true, continuing: scope)
+    }
+
+    static func checkPause(hub: Hub, saved: Connection) async throws {
+        let chat = UUID(), task = "List the files and wait to summarize them."
+        _ = try await hub.ask(task, target: saved.id, chatID: chat, turnID: UUID(), agent: true)
+        var pausable: ChatSession?
+        for _ in 0..<30 {
+            let state = try await hub.state()
+            if let item = state.chatSessions?.first(where: { $0.chatId == chat }), state.canPause(item, sender: saved.id) {
+                pausable = item
+                break
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        guard let active = pausable else { throw LumaError("No verified work to pause.") }
+        let paused = try await hub.session(active, operation: .pause)
+        precondition(paused.session.paused && paused.session.resumable && paused.originalGoal == nil)
+        let latest = try await hub.state()
+        guard let turn = latest.chatSessions?.first(where: { $0.chatId == chat }),
+              let scope = latest.checkpoint(turn, sender: saved.id) else { throw LumaError("Missing verified checkpoint.") }
+        let status = try await hub.session(turn)
+        precondition(scope.matches(status) && status.originalGoal == task && scope.provider.runRevision != nil)
+        precondition(latest.metrics?.current(chat)?.requests == 1)
+        let id = UUID(), instructions = "Keep the summary brief."
+        _ = try await hub.ask(instructions, target: saved.id, chatID: chat, turnID: id, agent: true, continuing: scope)
+        for _ in 0..<30 {
+            let state = try await hub.state()
+            if let result = state.chatSessions?.first(where: { $0.chatId == chat }), result.turnId == id, !result.active {
+                let confirmed = try await hub.session(result)
+                precondition(confirmed.result?.reply == "Checked the existing result." && result.state == "complete")
+                precondition(state.checkpoint(turn, sender: saved.id) == nil && state.metrics?.current(chat)?.requests == 2)
+                let stale = try await hub.session(turn)
+                precondition(stale.originalGoal == nil && !scope.matches(stale))
+                return
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        throw LumaError("No continuation receipt")
     }
 
     static func checkSessions(hub: Hub, saved: Connection) async throws {
@@ -281,7 +393,7 @@ struct ProtocolSmoke {
                                        turnID: UUID(), previousTurnID: original)
             preconditionFailure("Replaced the wrong turn.")
         } catch is LumaError {}
-        let stopped = try await reopened.session(waiting, stop: true)
+        let stopped = try await reopened.session(waiting, operation: .stop)
         precondition(stopped.session.state == "stopped" && !stopped.session.active)
         precondition(stopped.result?.job?.status == "cancelled")
         let latest = try await hub.state()
@@ -575,6 +687,9 @@ struct ProtocolSmoke {
             ("state", nil), ("state", ["report":["cores":4, "autoRun":true]]), ("ask", ["text":"Note Café"]), (jobs, ["status":"running"]),
             ("sessions", ["op":"stop", "chatId":"8f4e0d98-2b9e-4b83-9eb7-b9e1d9c33ab7",
                           "turnId":"a45d09d2-a6fc-42ca-b95e-0a27c4c6ef29"]),
+            ("sessions", ["op":"pause", "chatId":"8f4e0d98-2b9e-4b83-9eb7-b9e1d9c33ab7",
+                          "turnId":"a45d09d2-a6fc-42ca-b95e-0a27c4c6ef29"]),
+            ("ask", try checkpointData()),
             ("sessions", ["op":"watch", "after":2, "chatId":"8f4e0d98-2b9e-4b83-9eb7-b9e1d9c33ab7",
                           "turnId":"a45d09d2-a6fc-42ca-b95e-0a27c4c6ef29"])
         ]
@@ -720,11 +835,12 @@ struct ProtocolSmoke {
         try checkProgressPackets()
         try await checkSessions(hub: hub, saved: saved)
         try await checkProgress(hub: hub, saved: saved)
+        try await checkPause(hub: hub, saved: saved)
         try await checkGoals(hub: hub, me: saved.id)
         try await checkSchedule(hub: hub, me: saved.id)
         try await checkPlacement(hub, me: saved.id)
         try await checkRemoteApproval(hub, me: saved.id)
         try await hub.unpair()
-        print("PASS · Live Agent replay, cancellation and stale updates, background turn recovery, deduplication, Stop and Steer, Luma sync encryption and correlation, opt-in remote approval, placement choices, CPU delta, resource cadence and pinned upload, chat usage, account totals, navigation, widget links, Tailscale address parsing, TLS pinning, account-scoped sharing and revocation, text, PNG and binary attachment transport, goals, recurring schedules, approvals, receipts, cancellation and unpair")
+        print("PASS · Live Agent replay, cancellation and stale updates, background turn recovery, deduplication, Pause, Stop, Steer and verified Continue, Luma sync encryption and correlation, opt-in remote approval, placement choices, CPU delta, resource cadence and pinned upload, chat usage, account totals, navigation, widget links, Tailscale address parsing, TLS pinning, account-scoped sharing and revocation, text, PNG and binary attachment transport, goals, recurring schedules, approvals, receipts, cancellation and unpair")
     }
 }

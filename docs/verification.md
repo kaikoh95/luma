@@ -1,5 +1,15 @@
 # Build verification · 15 December 2026
 
+## Version 0.6.21
+
+Synthetic native clients paused a verified task and reviewed the original chat, machine and provider before continuing. Fixtures covered stale settings, encrypted requests, missing permissions, previous turns and uncertain replies. Tests used the physical iPhone SDK, Android JVM fixtures and Windows cross-builds. No native device interaction was tested.
+
+Agent result tests traversed 463 uneven records in order and retrieved excerpts from all 31 matching notes across multiple model decisions. The mock model received excerpts without unrelated notes or the text outside each excerpt.
+
+The desktop and encrypted portal tests verified the same review workflow on checklist items. Only the chosen task was used for goal and schedule drafts. Reopening the form, changing a target, losing access or switching account could not carry forward prior scheduling consent. Stale, completed and deleted tasks were rejected. Older coordinator replies required matching versions and text.
+
+The short verification read returned the note identifier, version and line number, without note contents. Tests confirmed no changes to the original checklist and no saved goal or schedule from opening or canceling a review. All tests used disposable data and synthetic schedules.
+
 ## Version 0.6.20
 
 Android, iPhone and Windows mode tests covered explicit Chat choice, fresh Agent defaults, legacy coordinators and steering. Paired client tests used synthetic accounts and model responses. The iPhone checks used the physical device SDK. Windows checks ran through the cross-build and protocol fixtures. Native app behavior on those devices still needs a hands-on check.

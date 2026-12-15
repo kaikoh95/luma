@@ -32,6 +32,11 @@ export function cloudFixture(packet) {
   if (message.op === 'state' && message.data.report) data.state = {report:{cores:4,autoRun:true}}
   const watch = message.op === 'sessions' && message.data.op === 'watch'
   if (watch) data.sessions = {...data.sessions,op:'watch',after:2}
+  if (message.op === 'sessions' && message.data.op === 'pause') data.sessions.op = 'pause'
+  if (message.op === 'ask' && message.data.resumeTurnId) data.ask = {
+    text:'Edited follow-up', target:'mac', chatId:data.sessions.chatId, advise:true, background:true, agent:true,
+    turnId:'7427317b-f365-4d8b-93ea-94b3c1fe77f0', resumeTurnId:job, agentRevision:'fixture'
+  }
   if (message.op === 'pair' && message.data.platform === 'android') data.pair.platform = 'android'
   assert.ok(Object.hasOwn(data, message.op))
   assert.deepEqual(message.data, data[message.op])

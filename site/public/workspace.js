@@ -197,7 +197,11 @@ const palette=quickActions({...options,history:()=>chats,
 })
 $('command-palette').onclick=()=>palette.open()
 if(!/Mac|iPhone|iPad/.test(navigator.platform)) $('action-shortcut').textContent='Ctrl /'
-const automation=automations({...options,openScheduled}),clipboard=clipboardPanel(options),organize=organizer(options)
+const automation=automations({...options,openScheduled}),clipboard=clipboardPanel(options)
+const organize=organizer({...options,openPlan:automation.fromNote,canSchedule:automation.canScheduleAgent,
+  canPlan:()=>available && online && !paused && !wakeQueued && !recheck && !failures &&
+    peer?.expires>Date.now() && latest?.self===peer.id && latest.account?.id==='owner' && latest.account.role==='owner'
+})
 const work=workPanel({open:({id,route,goalId,jobId,turnId,scheduleId})=>{
   if(route==='scheduledChat') return openScheduled({scheduleId,id,turnId})
   if(route==='checkpoint'){

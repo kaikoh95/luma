@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 namespace Luma;
 
 sealed record RunEvent(long Seq,string Kind,string Text,string State,string? Target = null);
+readonly record struct PauseWindow((Guid Chat,Guid Turn) Key,long Serial,bool Available);
 sealed record RunPacket(ChatTurn Session,RunEvent[] Events,
     [property:JsonRequired] long Cursor,[property:JsonRequired] bool Ended);
 
@@ -56,9 +57,11 @@ sealed class RunStream(Action<bool> changed) {
         public readonly CancellationTokenSource Cancel = new();
         public long Cursor, Floor = turn.Agent!.Serial!.Value;
         public LiveStep? Step;
+        public PauseWindow? Pause;
     }
     Reader? active;
     public LiveStep? Current => active is {} reader && reader.Cursor>=reader.Floor ? reader.Step : null;
+    public PauseWindow? Checkpoint => active?.Pause;
 
     public void Stop() {
         var old = active;
@@ -102,6 +105,8 @@ sealed class RunStream(Action<bool> changed) {
                     if (!Valid()) return;
                     failures = 0;
                     if (packet.Cursor>=reader.Floor && (packet.Ended || packet.Cursor>reader.Cursor)) {
+                        reader.Pause = new(reader.Key,packet.Cursor,!packet.Ended &&
+                            packet.Session.Agent is { CanPause:true,Pending:null });
                         if (packet.Ended) {
                             reader.Step=null;
                             changed(true); // State and status own the final receipt.
@@ -122,6 +127,7 @@ sealed class RunStream(Action<bool> changed) {
                     if (!Valid()) return;
                     if (e is Revoked or UserError { Status:400 or 401 or 403 or 404 or 405 or 410 or 501 }) {
                         reader.Step = null;
+                        reader.Pause = null;
                         changed(false); // Ordinary state sync owns revocation and older coordinators.
                         return;
                     }

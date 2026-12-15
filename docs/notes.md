@@ -18,6 +18,15 @@ Pin a note to keep it above the other results. **Pinned** shows your pinned note
 
 Checking a box records progress in the note. It never creates a schedule, sends a message or starts an Agent run. Fenced code blocks stay intact.
 
+## From a checklist to a plan
+
+Open a saved note card with unfinished items. Select **Plan a task**, choose a line, then edit the proposed text. Include any necessary context from the meeting. The review form starts with only your edited task, up to 1,500 characters. Check the wording, especially names, recipients and dates.
+
+- **Review goal** opens a draft. Check the machine, choose the workflow, then preview the steps. Choose an AI option only if you want the model to see the text.
+- **Schedule Agent task** appears when the owner has enabled scheduling for Agent. Check the destination, time zone, first run, repeat interval and model access. Review the task and confirm the schedule to allow future runs.
+
+If the note changes on another device while you choose a line, refresh before continuing. Cancel to leave the task in Notes. A saved plan or schedule is independent. Editing or checking off the original line does not change a saved plan, stop a schedule or mark a run as finished. Manage each schedule from **Schedules**.
+
 ## Record with permission
 
 1. Tell everyone how the recording and any transcript will be used. Proceed only with their permission.

@@ -64,6 +64,32 @@ final class ChatSession {
         return data;
     }
 
+    static boolean pausable(String phase, Object allowed) {
+        return Boolean.TRUE.equals(allowed) && ("queued".equals(phase) || "running".equals(phase));
+    }
+
+    static boolean resumable(String phase, Object allowed, Object paused) {
+        return Boolean.TRUE.equals(allowed) && ("failed".equals(phase) || "complete".equals(phase)
+                || ("stopped".equals(phase) && Boolean.TRUE.equals(paused)));
+    }
+
+    static Map<String,Object> pause(String chat, String turn) {
+        Map<String,Object> data = task(chat, turn, false);
+        data.put("op", "pause");
+        return data;
+    }
+
+    // Only an explicitly submitted follow-up goes back. The coordinator owns
+    // the original goal, verified work and replay protection for the prior turn.
+    static Map<String,Object> resume(String chat, String prior, String target, String turn, String text, String revision) {
+        if (!valid(prior) || prior.equals(turn) || text.trim().isEmpty() || emptyTask(text) ||
+                text.length() > 1800 || text.contains("luma://pair") || target.isEmpty()) throw new IllegalArgumentException();
+        Map<String,Object> data = ask(text, target, chat, turn, null, true);
+        data.put("resumeTurnId", prior);
+        if (revision != null && !revision.isEmpty()) data.put("agentRevision", revision);
+        return data;
+    }
+
     // Match the coordinator even for shared text with a leading nonbreaking space.
     private static final Pattern PREFIX = Pattern.compile("^[\\s\\p{Z}\\uFEFF]*Agent:[\\s\\p{Z}\\uFEFF]*", Pattern.CASE_INSENSITIVE);
 

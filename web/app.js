@@ -268,7 +268,7 @@ async function readState() {
     sections.delete('privacy')
     $('#privacy').innerHTML=icon('WifiOff')+'Disconnected'
     $('#privacy').classList.add('offline')
-    if(outboundReview || view==='pool' || view==='schedules' || $('#content [data-do=review-outbound]') ||
+    if(outboundReview || view==='pool' || view==='schedules' || view==='notes' || $('#content [data-do=review-outbound]') ||
       (view==='chat' && $('#content .agent-continue, #session-bar [data-do=pause-turn]')) ||
       (view==='activity' && $('#ready-heading'))) render()
     else validateResume?.()
@@ -633,12 +633,12 @@ function dashboard(){
     <div class="heading">Recent activity</div>
     <div class="list">${finished.map(jobCard).join('')||empty('History','No finished actions yet','Receipts for requests on this machine will appear here.')}</div>`
 }
-let notebook,openingNote,noteRemoval,library,notesSeen,noteReads
+let notebook,openingNote,noteRemoval,notePlan,library,notesSeen,noteReads
 function leaveNote(){
   noteReads?.abort()
   openingNote=undefined
   notebook?.close()
-  if(noteRemoval && dialog.open) close(false)
+  if((noteRemoval || notePlan) && dialog.open) close(false)
   library?.dispose()
   library=notesSeen=noteRemoval=noteReads=undefined
   if(view==='notes') sections.delete('page')
@@ -646,10 +646,11 @@ function leaveNote(){
 window.addEventListener('pagehide',leaveNote)
 window.addEventListener('pageshow',event=>{if(event.persisted && view==='notes') void refresh(true)})
 const noteConflict=error=>error?.status===404 || error?.status===409
-function focusNote(id){
+function focusNote(id,plan=false){
   if(!id || view!=='notes' || dialog.open || document.activeElement!==document.body) return
-  const edit=$$('#note-library [data-do="edit-note"]').find(button=>button.dataset.id===id)
-  ;(edit||$('#note-library input[type="search"]'))?.focus({preventScroll:true})
+  const row=$$('#note-library [data-note]').find(card=>card.dataset.note===id)
+  const action=plan && row?.querySelector('.nl-plan') || row?.querySelector('[data-do="edit-note"]')
+  ;(action||$('#note-library input[type="search"]'))?.focus({preventScroll:true})
 }
 function sameNotes(a,b){
   // Small unchanged sections are sent in full. The larger ones reuse their
@@ -749,10 +750,52 @@ async function mountLibrary(host){
   const {signal}=noteReads=new AbortController()
   const active=()=>!signal.aborted && view==='notes' && host.isConnected && host===document.getElementById('note-library')
   try{
-    const {noteLibrary}=await import('/note-library.js')
+    const [{noteLibrary},{noteLines}]=await Promise.all([import('/note-library.js'),import('/note-lines.js')])
     if(!active()) return
     notesSeen=state.notes
+    const scope=scopeOf(state)
+    async function plan({note,line,text,kind},request){
+      const task=text.trim(),schedule=kind==='schedule',revision=state.agent?.revision
+      const changed='The note or task changed. Refresh Notes and choose an open task.'
+      const check=()=>{
+        if(!active() || request?.aborted || notebook || openingNote || dialog.open)
+          throw Error('Reopen this task in Notes.')
+        if(!online) throw Error('Reconnect to the coordinator before planning this task.')
+        if(scope!==scopeOf(state) || !ownerRow({})) throw Error('Open Notes as the coordinator owner.')
+        if(schedule && (!schedules.canSchedule() || state.agent.revision!==revision))
+          throw Error('Review Agent settings before scheduling this task.')
+      }
+      check()
+      if(!task || !['goal','schedule'].includes(kind)) throw Error('Enter a task to review.')
+      if(task.length>1500) throw Error('Shorten the task to 1,500 characters.')
+      if(!note?.id || !note.version || !noteLines(note.text).some(row=>row.line===line && !row.checked))
+        throw Error(changed)
+      // Check the saved line, never sending the edited task in a validation read.
+      const {id,version}=note,before=state.notes
+      let result
+      try{result=await api('organizer',{op:'draft',id,version,checkLine:line},request||signal)}
+      catch(error){
+        if(noteConflict(error)) throw Error(changed)
+        if(error.status===401 || error.status===403) throw Error('Open Notes as the coordinator owner.')
+        throw Error('Couldn’t verify this task. Reconnect and try again.')
+      }
+      check()
+      const saved=result?.note
+      // Older coordinators return a complete draft. The exact text and version
+      // must match the locally parsed open task before opening either form.
+      if(saved?.id!==id || saved.version!==version ||
+        (Object.hasOwn(result,'openLine')?result.openLine!==line:saved.text!==note.text)) throw Error(changed)
+      if(before!==state.notes){
+        const latest=state.notes.find(row=>row.id===id)
+        if(!latest || !sameNotes([note],[latest])) throw Error(changed)
+      }
+      if(schedule) schedules.planAgent(task)
+      else goalForm(task,'routine',state.self)
+      notePlan=id
+      return true
+    }
     const pane=library=noteLibrary(host,{
+      plan,canSchedule:schedules.canSchedule,
       load:async data=>{
         if(!active()) throw Error('Reopen Notes.')
         const snapshot=await api('organizer',data,data.op==='list'?signal:undefined)
@@ -988,6 +1031,7 @@ function recoverFocus(node){
 }
 function render(scroll=false) {
   pool.syncInventory()
+  if(notePlan && !ownerRow({})) close(false)
   assist.status()
   const was=main.dataset.page
   const focused=was===view?document.activeElement:null
@@ -1034,6 +1078,7 @@ function render(scroll=false) {
   else if(patch) content.scrollTop=old
   recoverFocus(focused)
   outboundReview?.validate()
+  library?.syncPlan()
   schedules.validate()
   validateResume?.()
   if(was!==view && !matchMedia('(prefers-reduced-motion: reduce)').matches)
@@ -1435,7 +1480,7 @@ function clearPicker(){
 }
 window.addEventListener('pagehide',()=>{if(picker || validateResume || outboundReview || agent.hasFilesOpen()) close(false)})
 function modal(title,html){
-  noteRemoval=undefined
+  noteRemoval=notePlan=undefined
   pool.dismissInventory()
   agent.releaseFiles()
   outboundReview=null
@@ -1462,6 +1507,11 @@ function close(sync=true){
   const restore=returnToComposer
   returnToComposer=null
   dialog.close()
+  if(notePlan){
+    $('#modal').replaceChildren()
+    focusNote(notePlan,true)
+    notePlan=undefined
+  }
   if(review){
     $('#modal').replaceChildren()
     const card=jobElement(review.id)

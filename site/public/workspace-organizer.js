@@ -18,7 +18,7 @@ const duration=seconds=>[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seco
 const clock=seconds=>duration(seconds).map(n=>String(n).padStart(2,'0')).join(':')
 const label=seconds=>duration(seconds).map((n,i)=>n?n+' '+['hr','min','sec'][i]:'').filter(Boolean).join(' ')
 
-export function organizer({task,run,status}){
+export function organizer({task,run,status,canPlan,openPlan,canSchedule}){
   const host=document.getElementById('organizer')
   const dialog=el('dialog','org-dialog')
   dialog.setAttribute('aria-labelledby','org-title')
@@ -27,7 +27,7 @@ export function organizer({task,run,status}){
   let current,owner=false,version=0,loadedAt,items,busy=false,pending=false,kind='notes',interval
   const now=()=>items.now+performance.now()-loadedAt
 
-  let editor,library,notesTab,timersTab
+  let editor,library,notesTab,timersTab,visit=0
   const filters=()=>library?{notePage:library.page,noteQuery:library.query,noteFilter:library.filter}:{}
   function dropLibrary(){
     library?.dispose()
@@ -62,9 +62,40 @@ export function organizer({task,run,status}){
       return value
     }
     try{
-      const {noteLibrary}=await import('/note-library.js')
+      const [{noteLibrary},{noteLines}]=await Promise.all([import('/note-library.js'),import('/note-lines.js')])
       if(!active()) return
+      const plan=async({note,line,text,kind},signal)=>{
+        const origin=visit
+        const available=()=>active() && origin===visit && !signal?.aborted && !document.hidden &&
+          !host.hidden && !dialog.open && !busy && canPlan()
+        const displayed=()=>items?.notes.find(n=>n.id===note.id && n.version===note.version)
+        const source=displayed()
+        const stale='This task changed or is no longer open. Refresh Notes and choose it again.'
+        if(!available()) throw new Error('Reconnect to the owner workspace and try again.')
+        if(!source?.version || !noteLines(source.text).some(t=>t.line===line && !t.checked)) throw new Error(stale)
+        let proof,error
+        // Never include the draft, other lines or the current search in this read.
+        await run(async()=>{
+          if(!available()) return
+          try{
+            proof=await task('organizer',{op:'draft',id:source.id,version:source.version,checkLine:line},undefined,signal)
+          }catch(e){error=e}
+        },false)
+        if(signal?.aborted) return false
+        if(!available()) throw new Error('Reopen Notes in the owner workspace and choose this task again.')
+        if(error?.status) throw error
+        if(!proof) throw new Error('Couldn’t verify this task. Refresh Notes and try again.')
+        // Earlier coordinators return the whole immutable note for a draft read.
+        if(displayed()!==source || proof.note?.id!==source.id || proof.note.version!==source.version ||
+          (proof.openLine===undefined?proof.note.text!==source.text:proof.openLine!==line))
+          throw new Error(stale)
+        // The inline task picker is removed on success. Give the native
+        // dialog a persistent focus target to restore when it closes.
+        body.querySelector('.nl-card[data-note="'+CSS.escape(source.id)+'"] .nl-plan')?.focus({preventScroll:true})
+        return openPlan(kind,text)
+      }
       library=noteLibrary(body,{load,status,
+        plan:openPlan?plan:undefined,canSchedule,
         edit:(item,event)=>note(item,event?.detail>0),
         remove:item=>remove(item,'notes'),
         copy:item=>copyNote(item,active)
@@ -352,8 +383,9 @@ export function organizer({task,run,status}){
     host.replaceChildren()
   }
   function render(state){
-    const allowed=state.account?.id==='owner'
+    const allowed=state.account?.id==='owner' && state.account.role!=='member'
     if(current===state.self && owner===allowed){
+      library?.syncPlan?.()
       if(pending && owner && !host.hidden && !busy) void open()
       return
     }
@@ -365,6 +397,7 @@ export function organizer({task,run,status}){
     if(requested && owner) void open()
   }
   function open(){
+    visit++
     if(!current) pending=true
     if(!current || !owner) return paint()
     if(busy || editor) return

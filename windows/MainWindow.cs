@@ -149,6 +149,7 @@ sealed partial class MainWindow : Form {
     void PairView(string message = "") {
         progress.Stop();
         liveFields = null;
+        pauseAction = null;
         pendingReceipt = null;
         connected = false;
         mode = new();
@@ -323,6 +324,11 @@ sealed partial class MainWindow : Form {
                 connected = false;
                 progress.Stop();
                 UpdateLiveLabels();
+                // A stale receipt remains readable while offline.
+                if (turn?.Resumable==true && feed.Controls.Find("TurnContinue",true).FirstOrDefault() is Control resume) {
+                    resume.Enabled = false;
+                    stamp = "";
+                }
             }
             if (error is HttpRequestException or TaskCanceledException) {
                 online.Text = "●  Reconnecting";
@@ -348,6 +354,7 @@ sealed partial class MainWindow : Form {
         ShowAgent();
         send.Text = turn?.Active == true ? "Steer…" : "Send  →";
         string version = $"{page}|{turn}|{auto}|{autoMedia}|{state.ClipSync}|{answer}|" +
+            $"{connected}|{turn!=null && hub?.CanContinue(state,turn)==true}|" +
             string.Join('|',state.Offers.Select(o => o.ToString())) + "|" +
             DirectoryStamp() + "|" + (page == "Usage" ? UsageStamp() : "") +
             string.Join(';',state.Jobs.Select(j => j.Id+j.Status)) + "|" +
@@ -378,13 +385,14 @@ sealed partial class MainWindow : Form {
         // card, restore focus only on the same control of the same turn.
         bool focusReceipt = page == "Companion" && turn != null && feed.ContainsFocus &&
             ReceiptToggle() is { Focused:true } toggle && Equals(toggle.Tag,turn.ReceiptKey());
-        var focusAction = page=="Companion" && turn?.Active==true && feed.ContainsFocus
-            ? new[] { "TurnStop","TurnSteer" }.FirstOrDefault(name =>
+        var focusAction = page=="Companion" && turn!=null && feed.ContainsFocus
+            ? new[] { "TurnStop","TurnSteer","TurnPause","TurnContinue" }.FirstOrDefault(name =>
                 feed.Controls.Find(name,true).Any(c=>c.Focused && Equals(c.Tag,turn.ReceiptKey()))) : null;
         var scroll = reset ? 0 : -feed.AutoScrollPosition.Y;
         feed.SuspendLayout();
         try {
             liveFields = null;
+            pauseAction = null;
             Empty(feed);
             int width = Dip(feed.Width-SystemInformation.VerticalScrollBarWidth)-8;
             if (page == "Companion") RenderActivity(width);

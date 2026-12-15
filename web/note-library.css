@@ -93,6 +93,40 @@
 .note-library .nl-tasks{display:inline-flex;align-items:center;gap:6px;margin-inline-start:auto;
   font-size:12px;font-weight:510;color:var(--nl-accent)}
 .note-library .nl-tasks svg{width:16px;height:16px}
+.note-library .nl-foot .nl-plan,.note-library .nl-decide .nl-goal{
+  background:var(--nl-tint);color:var(--nl-accent);padding-inline:12px
+}
+.note-library .nl-foot .nl-plan{font-size:12.5px;margin-inline-start:4px}
+.note-library .nl-foot .nl-plan:is(:hover,[aria-expanded=true]),.note-library .nl-decide .nl-goal:hover{
+  background:color-mix(in srgb,var(--nl-accent) 8%,var(--nl-tint));color:var(--nl-accent)
+}
+.note-library .nl-planner{
+  margin-top:12px;padding:14px;border-radius:15px;background:var(--nl-soft);border:1px solid var(--nl-line);
+  color:var(--nl-ink);min-width:0
+}
+.note-library .nl-planner .nl-field{display:block;margin:0;font-size:13px;font-weight:560;color:var(--nl-ink)}
+.note-library .nl-planner :is(select,textarea){
+  display:block;width:100%;min-width:0;margin-top:6px;padding:9px 11px;border:1px solid var(--nl-line);
+  color:var(--nl-ink);background:var(--nl-paper);border-radius:11px;line-height:1.45;
+  letter-spacing:-.01em;font-size:14px;font-weight:430;scroll-margin:18px
+}
+.note-library .nl-pick{appearance:auto;text-overflow:ellipsis}
+.note-library .nl-proposal{resize:vertical;min-height:76px;max-height:50dvh;caret-color:var(--nl-accent)}
+.note-library .nl-planner :is(select,textarea):focus-visible{outline:2px solid var(--nl-accent);outline-offset:1px}
+.note-library .nl-caption,.note-library .nl-decide{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin-top:12px}
+.note-library .nl-caption{justify-content:space-between}
+.note-library .nl-length{color:var(--nl-dim);font-size:12px;font-variant-numeric:tabular-nums}
+.note-library .nl-next,.note-library .nl-feedback:not(:empty){
+  margin-top:9px;color:var(--nl-dim);font-size:12.5px;line-height:1.5
+}
+.note-library .nl-feedback.nl-problem:not(:empty){
+  padding:8px 10px;border-radius:10px;background:var(--nl-alert);color:var(--nl-danger)
+}
+.note-library .nl-decide button{padding-inline:11px;min-height:38px}
+.note-library .nl-decide .nl-schedule{border:1px solid var(--nl-line);background:var(--nl-paper);color:var(--nl-ink)}
+.note-library .nl-decide .nl-schedule:hover{border-color:var(--nl-accent)}
+.note-library .nl-decide .nl-cancel{margin-inline-start:auto}
+.note-library .nl-decide [aria-disabled=true]{opacity:.54;cursor:default}
 .note-library .nl-pages{justify-content:center;gap:16px;margin-top:18px}
 .note-library .nl-page{border:1px solid var(--nl-line);width:40px;height:40px;border-radius:12px}
 .note-library .nl-empty{
@@ -117,4 +151,8 @@
   .note-library article.nl-card{padding:6px 14px 13px}
   .note-library .nl-task{min-height:40px;padding-block:7px}
   .note-library input.nl-query{font-size:16px}
+  .note-library .nl-foot .nl-plan{min-height:41px}
+  .note-library .nl-planner{margin-inline:-5px;padding:11px}
+  .note-library .nl-planner :is(select,textarea){font-size:16px;min-height:44px}
+  .note-library .nl-decide button{flex:1 1 148px;min-height:44px}
 }

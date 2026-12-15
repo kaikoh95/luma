@@ -9,9 +9,11 @@ struct Home: View {
     @State private var reading: Workspace.StreamScope?
     @FocusState private var focused: Bool
     @State private var steering: ChatSession?
+    @State private var continuing: AgentCheckpoint?
+    @State private var returnFocus = false
     @Environment(\.dynamicTypeSize) private var textSize
     private var stream: Workspace.StreamScope? {
-        visible && phase == .active && steering == nil && workspace.issue == nil ? workspace.streamScope : nil
+        visible && phase == .active && steering == nil && continuing == nil && workspace.issue == nil ? workspace.streamScope : nil
     }
     private var controls: AnyLayout {
         textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) :
@@ -120,6 +122,12 @@ struct Home: View {
         .sheet(item: $steering) { turn in
             SteerTurn(workspace: workspace, turn: turn)
         }
+        .sheet(item: $continuing, onDismiss: {
+            if returnFocus && workspace.chat?.active != true { focused = true }
+            returnFocus = false
+        }) { scope in
+            ContinueTurn(workspace: workspace, scope: scope)
+        }
         .refreshable { await workspace.refresh() }
         .task(id: stream) {
             feed = []
@@ -142,6 +150,22 @@ struct Home: View {
                 ChatProvider(state: workspace.snapshot, agent: turn.agent != nil)
                 progress(turn)
             } else {
+                if let scope = workspace.checkpoint {
+                    controls {
+                        Label(workspace.chat?.paused == true ? "Agent paused" : "Review Agent work",
+                              systemImage: "bookmark.fill")
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink)
+                        if !textSize.isAccessibilitySize { Spacer() }
+                        Button("Continue") {
+                            returnFocus = focused
+                            focused = false
+                            continuing = scope
+                        }.buttonStyle(.bordered).buttonBorderShape(.capsule)
+                            .disabled(workspace.working)
+                            .accessibilityHint("Review the original task and edit the follow-up before sending.")
+                    }
+                    Divider()
+                }
                 let agent = workspace.mode.usesAgent(workspace.draft)
                 let prefixed = AgentService.requested(workspace.draft)
                 if workspace.snapshot?.ownerAgent != nil || workspace.mode.selected {
@@ -218,6 +242,16 @@ struct Home: View {
                 }
             }.accessibilityElement(children: .combine)
             if live { LiveSteps(events: feed) }
+            if workspace.canPause(turn) {
+                Button {
+                    Task { await workspace.interrupt(turn, operation: .pause) }
+                } label: {
+                    Label("Pause", systemImage: "pause.fill")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }.buttonStyle(.bordered).buttonBorderShape(.capsule)
+                    .disabled(workspace.working || !workspace.online)
+                    .accessibilityHint("Keep verified work and review it later with Continue.")
+            }
             controls {
                 Button {
                     focused = false
@@ -229,14 +263,16 @@ struct Home: View {
                     .disabled(workspace.snapshot?.devices.contains(where: { $0.id == turn.target }) != true)
                     .accessibilityHint("Replace the current task with new instructions.")
                 Button(role: .destructive) {
-                    Task { await workspace.stop(turn) }
+                    Task { await workspace.interrupt(turn, operation: .stop) }
                 } label: {
                     Label("Stop", systemImage: "stop.fill")
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }.buttonStyle(.bordered).buttonBorderShape(.capsule)
                     .accessibilityHint("Stops pending work. Actions already running may still finish.")
             }.disabled(workspace.working || !workspace.online)
-            Text("Actions already running may still finish.")
+            Text(workspace.canPause(turn)
+                ? "Pause keeps verified work. Stop ends the task. Actions already running may still finish."
+                : "Actions already running may still finish.")
                 .font(.footnote).foregroundStyle(Color.muted)
         }
     }
@@ -381,6 +417,99 @@ private struct ChatProvider: View {
         } else {
             ProviderNotice(service: state?.intelligence)
         }
+    }
+}
+
+private struct ContinueTurn: View {
+    let workspace: Workspace
+    let scope: AgentCheckpoint
+    @State private var text = "Continue from the last verified step and finish the remaining work."
+    @State private var status: ChatStatus?
+    @State private var failed = false
+    @State private var submitted = false
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if submitted {
+                        ProgressView("Checking the chat and sending…")
+                    } else if failed || workspace.checkpoint != scope {
+                        Label("The task or access changed, or the coordinator is offline. Close this review and refresh the chat. Nothing was sent.",
+                              systemImage: "exclamationmark.circle").foregroundStyle(Color.ink)
+                    } else if let status {
+                        details(status)
+                        ChatProvider(state: workspace.snapshot, agent: true)
+                        Text("Follow-up instructions").font(.headline)
+                        TextField("What should Agent do next?", text: $text, axis: .vertical)
+                            .lineLimit(3...10).accessibilityLabel("Follow-up instructions").card()
+                        if text.utf16.count > 2000 {
+                            Text("Shorten your instructions to 2,000 characters.").font(.footnote).foregroundStyle(.red)
+                        }
+                        Text("Agent will use this chat’s verified work. Your draft and device selection stay unchanged.")
+                            .font(.footnote).foregroundStyle(Color.muted)
+                        Button {
+                            guard !submitted else { return }
+                            submitted = true
+                            Task {
+                                await workspace.resume(scope, receipt: status, text: text)
+                                dismiss()
+                            }
+                        } label: {
+                            Label("Send follow-up", systemImage: "arrow.up")
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                            .disabled(workspace.working || phase != .active || text.utf16.count > 2000 ||
+                                      text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    } else {
+                        ProgressView("Checking verified work…")
+                    }
+                }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
+            }.background(Color.canvas)
+                .navigationTitle("Review continuation").navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { dismiss() }.disabled(submitted)
+                    }
+                }
+        }.interactiveDismissDisabled(submitted)
+            .task {
+                do { status = try await workspace.review(scope) }
+                catch { if !Task.isCancelled { failed = true } }
+            }
+    }
+
+    private func details(_ status: ChatStatus) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(workspace.label(scope.machine.id), systemImage: scope.machine.symbol)
+                .font(.headline).foregroundStyle(Color.ink)
+            if scope.machine.id != scope.previous.id {
+                Text("Last action on \(workspace.label(scope.previous.id))").font(.subheadline)
+            }
+            if let date = try? Date(scope.turn.updatedAt, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)) {
+                Text("This chat · \(date.formatted(date: .abbreviated, time: .shortened))")
+                    .font(.footnote).foregroundStyle(Color.muted)
+            }
+            if let goal = status.originalGoal, !goal.isEmpty {
+                Text("Original task").font(.subheadline.weight(.semibold))
+                Text(verbatim: goal).textSelection(.enabled)
+            } else {
+                Text("This coordinator didn’t include the original task. Check the latest result before continuing.")
+                    .font(.footnote)
+            }
+            if let recent = status.session.agent?.verified, !recent.isEmpty {
+                Divider()
+                Text("Recent verified steps").font(.subheadline.weight(.semibold))
+                ForEach(recent.indices, id: \.self) { index in
+                    Label(recent[index], systemImage: "checkmark.circle").font(.subheadline)
+                }
+            }
+            if let reply = status.result?.reply {
+                Text(verbatim: reply).font(.footnote).foregroundStyle(Color.muted).textSelection(.enabled)
+            }
+        }.card()
     }
 }
 

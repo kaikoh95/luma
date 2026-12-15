@@ -529,17 +529,84 @@ final class Workspace {
         }
     }
 
-    func stop(_ turn: ChatSession) async {
+    func canPause(_ turn: ChatSession) -> Bool {
+        guard let sender = connection?.id, chatID == turn.chatId else { return false }
+        return snapshot?.canPause(turn, sender: sender) == true
+    }
+
+    func interrupt(_ turn: ChatSession, operation: Hub.Operation) async {
         guard !working, online, let hub, turn.active, chat?.turnId == turn.turnId, chatID == turn.chatId else { return }
+        guard operation == .stop || (operation == .pause && canPause(turn)) else {
+            issue = "The task moved on. Check its latest progress before pausing."
+            return
+        }
         revision += 1
         let start = revision
         working = true
         defer { working = false }
         do {
-            let update = try await hub.session(turn, stop: true)
+            let update = try await hub.session(turn, operation: operation)
             guard revision == start else { return }
             display(update.session, result: update.result)
         } catch { if revision == start { handle(error) } }
+    }
+
+    var checkpoint: AgentCheckpoint? {
+        guard online, let sender = connection?.id, let turn = chat,
+              displayed == turn.replyIdentity, !reply.isEmpty else { return nil }
+        return snapshot?.checkpoint(turn, sender: sender)
+    }
+
+    // Only hold an original goal in the review sheet. An ordinary state
+    // refresh or a stale sheet must never become a continuation.
+    func review(_ scope: AgentCheckpoint) async throws -> ChatStatus {
+        guard checkpoint == scope, let hub else { throw AgentCheckpoint.stale }
+        let start = revision
+        do {
+            let status = try await hub.session(scope.turn)
+            try Task.checkCancellation()
+            guard revision == start, checkpoint == scope, scope.matches(status) else { throw AgentCheckpoint.stale }
+            return status
+        } catch {
+            if revision == start && error is Hub.Unauthorized { handle(error) }
+            throw error
+        }
+    }
+
+    // Use a separate, one-shot submission. The composer, its Chat / Agent
+    // selection and the user's current machine belong to their unsent draft.
+    func resume(_ scope: AgentCheckpoint, receipt: ChatStatus, text: String) async {
+        guard !working, let hub, checkpoint == scope, scope.matches(receipt) else {
+            issue = AgentCheckpoint.stale.localizedDescription
+            return
+        }
+        revision += 1
+        let start = revision
+        working = true
+        defer { working = false }
+        var sent = false
+        do {
+            let state = try await hub.state()
+            guard revision == start else { return }
+            guard state.me == scope.sender, state.account?.id == "owner" else { throw AgentCheckpoint.stale }
+            accept(state)
+            guard checkpoint == scope, !Task.isCancelled, UIApplication.shared.applicationState == .active else {
+                throw AgentCheckpoint.stale
+            }
+            let request = try mode.request(text, in: state, replacing: receipt.session)
+            let turnID = UUID()
+            sent = true
+            let answer = try await hub.ask(request.text, target: scope.machine.id, chatID: scope.turn.chatId,
+                                           turnID: turnID, agent: true, continuing: scope)
+            guard revision == start else { return }
+            display(answer.session, result: answer)
+        } catch {
+            guard revision == start else { return }
+            if sent && !(error is Hub.Unauthorized) {
+                online = false
+                issue = "Couldn’t confirm the continuation. Refresh this chat and check Activity before trying again."
+            } else { handle(error) }
+        }
     }
 
     func send() async {

@@ -362,3 +362,28 @@ test('paired native Continue reviews only its exact latest paused goal and reche
   await agent.handle('mac',{op:'set',enabled:false})
   assert.equal(hub.state(phone).agent.runRevision,undefined)
 })
+
+test('Agent follows nextOffset for every note match and never sees private surrounding paragraphs',async t=>{
+  const samples=[]
+  const {hub,run,prompts}=await fixture(t,(n,prompt)=>{
+    if(n===1) return call('notes.search',{query:'marker'})
+    const result=JSON.parse(prompt.observations.split('\n').at(-1))
+    assert.equal(result.truncated,false)
+    const page=JSON.parse(result.result)
+    assert.equal(page.total,31)
+    assert.equal(page.offset,samples.length)
+    samples.push(...page.excerpts)
+    if(page.nextOffset!==undefined) return call('notes.search',{query:'marker',offset:page.nextOffset})
+    return done('All matching entries checked.')
+  })
+  hub.data.notes=[{text:'unrelated note'},...Array.from({length:31},(_,i)=>({
+    text:'Private beginning'+'x'.repeat(1500)+'marker-'+i+'-'+'x'.repeat(650)+'Private end'
+  }))]
+  const result=await run(ask('Which entries contain the marker?'))
+  assert.equal(result.session.state,'complete')
+  assert.equal(samples.length,31)
+  assert.ok(samples.every((text,i)=>text.includes('marker-'+i+'-')))
+  assert.doesNotMatch(JSON.stringify(prompts),/Private beginning|Private end|unrelated note/)
+  assert.ok(prompts.length>8)
+  assert.match(result.session.agent.steps.at(-1).detail,/31 of 31$/)
+})

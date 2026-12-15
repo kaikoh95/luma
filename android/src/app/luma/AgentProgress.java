@@ -10,7 +10,7 @@ final class AgentProgress {
     final String chat, turn;
     private long floor, cursor, started = -1, attempts = -1;
     private String label = "", target = "";
-    private boolean ended;
+    private boolean ended, pause;
 
     AgentProgress(String chat, String turn) {
         if (!ChatSession.valid(chat) || !ChatSession.valid(turn)) throw new IllegalArgumentException();
@@ -27,6 +27,10 @@ final class AgentProgress {
 
     boolean matches(String selected, String expected) { return chat.equals(selected) && turn.equals(expected); }
     boolean ended() { return ended; }
+    void observePause(Object value) { pause = Boolean.TRUE.equals(value); }
+    boolean pausable(Object serial, Object permission) {
+        return !ended && (cursor >= floor && cursor > sequence(serial) ? pause : Boolean.TRUE.equals(permission));
+    }
     String label() { return cursor < floor ? "" : label; }
     String target() { return cursor < floor ? "" : target; }
     void observeCount(Object count) { attempts = Math.max(attempts, sequence(count)); }

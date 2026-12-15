@@ -59,13 +59,17 @@ function library(rows,index,noteFilter,noteQuery,created){
   return {libraryV1:true,noteFilter,noteQuery,notes,notePage,totalNotes,noteCount:rows.length,pinnedCount,openTaskCount}
 }
 
-function toggle(row,{line,checked},now){
-  requireThat(Number.isSafeInteger(line) && line>=0 && typeof checked==='boolean',400,'Choose a checklist line and its new state.')
-  let task
+function checklistLine(row,line){
+  requireThat(Number.isSafeInteger(line) && line>=0,400,'Choose a valid checklist line.')
   for(const record of noteRows(row.text)){
-    if(record.line===line){task=record.task;break}
+    if(record.line===line && record.task) return record.task
+    if(record.line>=line) break
   }
-  requireThat(task,400,'Choose a checklist item outside a code block.')
+  requireThat(false,400,'Choose a checklist item outside a code block.')
+}
+function toggle(row,{line,checked},now){
+  requireThat(typeof checked==='boolean',400,'Choose a checklist line and its new state.')
+  const task=checklistLine(row,line)
   requireThat(task.checked!==checked,409,'This task is already in that state. Refresh your notes.')
   row.text=row.text.slice(0,task.index)+(checked?'x':' ')+row.text.slice(task.index+1)
   row.updatedAt=new Date(now).toISOString()
@@ -79,6 +83,15 @@ export function handleOrganizer(hub,self,data,metrics){
   if(op==='draft'){
     const note=id!==undefined && hub.data.notes.find(row=>row.id===id)
     requireThat(id===undefined || note,404,'This note is no longer available.')
+    if(data.checkLine!==undefined){
+      // A planning handoff is a read. Return proof of the displayed line,
+      // without transmitting the rest of the note a second time.
+      requireThat(note && typeof id==='string',400,'Select a saved note.')
+      requireThat(item('notes',note).version===version,409,'The note changed. Refresh and review the latest task.')
+      const task=checklistLine(note,data.checkLine)
+      requireThat(!task.checked,409,'This task is complete. Choose an open task.')
+      return {note:{id,version},openLine:data.checkLine}
+    }
     return {writing:noteWriter(hub,self),...(note?{note:item('notes',note)}:{})}
   }
   const {noteFilter='all',noteQuery=''}=data
