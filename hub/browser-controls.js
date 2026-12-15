@@ -1,0 +1,223 @@
+import {randomBytes} from 'node:crypto'
+import {Problem,requireThat} from './core.js'
+import {sensitive} from './agent-handoffs.js'
+
+const changed='The page or control changed. Inspect the current tab again.'
+const invalid='Choose a listed control and a non-sensitive value for that action.'
+const hidden=()=>({private:true,text:'',controls:[]})
+const dispose=handle=>handle?.dispose().catch(()=>{})
+const unsafe=value=>sensitive(value) ||
+  /(?::\/\/|(?:data|javascript|mailto|tel|file):|www\.|@\w|[\p{L}\d-]\.[\p{L}]{2,}\b|\b(?:\d[ -]?){9,}\b|\b\d{4,8}\b)/iu.test(value.normalize('NFKC'))
+const hasSecret=text=>sensitive(text.replace(/\s+/g,' '))
+const plain=(value,max)=>typeof value==='string' && value.length<=max && value.trim() &&
+  value.isWellFormed() && !/[\p{C}\u2028\u2029]/u.test(value) && !unsafe(value)
+
+// Static, main-document-only pass. Keep nodes, destination guards and option
+// identities in the document. Never read input values, editable text, selected
+// values, URLs as page content, or page-provided code.
+function snapshot(origin){
+  const blocked={private:true}
+  if(!document.body || location.origin!==origin) return blocked
+  const clean=s=>s.replace(/[\s\p{C}]+/gu,' ').trim()
+  const words=s=>s.normalize('NFKC').replace(/([a-z])([A-Z])/g,'$1 $2').replace(/[_\W]+/g,' ')
+  const restricted=s=>/\b(?:log ?(?:in|on|out)|sign ?(?:in|out|up)|auth(?:enticate|entication|orize)?|sso|oauth2?|register|user ?name|pass(?:word|code|key|phrase|wd)|otp|pin|2fa|mfa|verification|verify|one time|security code|(?:h|re)?captcha|challenge|turnstile|payment|billing|checkout|card ?(?:number|holder)|(?:credit|debit) card|cvv|cvc|cc (?:name|number|exp|csc)|api key|token|secret)\b/i.test(words(s))
+  const task=s=>restricted(s) || /\b(?:upload|download|choose file|attach file|pay now|place order|confirm purchase)\b/i.test(words(s))
+  if(restricted(decodeURIComponent(location.pathname)) || restricted(document.title)) return blocked
+  const omitted='script,style,template,noscript,svg,canvas,object,embed,output,datalist,[hidden],[inert],[aria-hidden="true"]'
+  const field='input,textarea,select,[contenteditable],[role="textbox"],[role="searchbox"],[role="combobox"]'
+  const candidates=[],names=new Map(),parts=[]
+  let count=0,chars=0,privatePage=false
+  const viewport=r=>r.width>0 && r.height>0 && r.right>0 && r.bottom>0 && r.left<innerWidth && r.top<innerHeight
+  const visible=(el,r)=>{
+    if(!viewport(r)) return false
+    const hit=document.elementFromPoint((Math.max(0,r.left)+Math.min(innerWidth,r.right))/2,
+      (Math.max(0,r.top)+Math.min(innerHeight,r.bottom))/2)
+    return hit && el.contains(hit)
+  }
+  const range=document.createRange()
+  function walk(node,depth){
+    if(++count>16000 || depth>96){privatePage=true;return ''}
+    if(node.nodeType===Node.TEXT_NODE){
+      if(!node.length) return ''
+      const value=clean(node.data.slice(0,8192))
+      if(!value) return ''
+      if(chars<8192){
+        range.selectNodeContents(node)
+        if(visible(node.parentElement,range.getBoundingClientRect())){
+          parts.push(value)
+          chars+=value.length
+        }
+      }
+      return value.slice(0,256)
+    }
+    if(node.nodeType!==Node.ELEMENT_NODE || node.matches(omitted)) return ''
+    const style=getComputedStyle(node)
+    if(style.display==='none' || style.visibility!=='visible' || style.opacity==='0' || style.contentVisibility==='hidden') return ''
+    const rect=node.getBoundingClientRect()
+    const isField=node.matches(field)
+    const hint=['aria-label','title','placeholder','autocomplete','id','name','type'].map(a=>node.getAttribute(a)||'').join(' ')
+    if((isField && node.type!=='hidden' && restricted(hint)) ||
+      (node.matches('iframe') && restricted(hint+' '+node.getAttribute('src'))) ||
+      /\b(?:(?:h|re|g re)?captcha|turnstile)\b/i.test(words(node.getAttribute('class')||''))){
+      privatePage=true
+      return ''
+    }
+    if(node.matches('button,summary,a[href],input,textarea,select,[role="button"]') && visible(node,rect) &&
+      !node.closest('[aria-disabled="true"],[aria-readonly="true"]') && !node.matches(':disabled,[readonly],[download]') &&
+      !node.isContentEditable && style.pointerEvents!=='none') candidates.push(node)
+    let name=''
+    if(!isField) for(const child of node.childNodes){
+      const text=walk(child,depth+1)
+      if(privatePage) return ''
+      if(text && name.length<256) name+=(name?' ':'')+text
+    }
+    if(node.matches('h1,h2,[role="heading"],legend,form,dialog,[role="dialog"]') && restricted(name+' '+hint)) privatePage=true
+    if(node.id || node.matches('label,button,summary,a,[role="button"]')) names.set(node,name)
+    return name
+  }
+  walk(document.body,0)
+  const text=parts.join('\n')
+  if(privatePage || /\b(?:verify (?:that )?you|are you (?:a )?human|not a robot|checking your browser|security check|verification code|enter (?:the |your )?code|confirm your identity|(?:log|sign) in to continue|payment (?:details|method)|card number|(?:h|re)?captcha)\b/i.test(words(text))) return blocked
+  const entries=[]
+  for(const node of candidates){
+    const attr=a=>node.getAttribute(a)||''
+    const type=node.type
+    let role
+    if(node.matches('a[href]')) role='link'
+    else if(node.matches('button,summary,input[type="button"],input[type="submit"]') ||
+      (!node.matches('label,input,textarea,select') && attr('role')==='button')) role='button'
+    else if(node.matches('textarea') || node.matches('input') && ['search','text'].includes(type)) role=type==='search'?'searchbox':'textbox'
+    else if(node.matches('select') && !node.multiple) role='combobox'
+    else if(node.matches('input') && ['radio','checkbox'].includes(type)) role=type
+    else continue
+    const labelled=attr('aria-labelledby').split(/\s+/).map(id=>names.get(document.getElementById(id))).join(' ').trim()
+    const printed=Array.from(node.labels||[],el=>names.get(el)).join(' ').trim() || names.get(node) || ''
+    const label=clean(labelled || attr('aria-label') || printed || attr('placeholder') || attr('title'))
+    if(node.matches(field) && restricted(label+' '+printed)) return blocked
+    if(!label || label.length>110 || task(label+' '+printed) || node.closest('label')?.control?.type==='file' ||
+      node.querySelector('input[type="file"]')) continue
+    const form=node.form
+    if(form?.querySelector('input[type="file"],input[type="password"]')) continue
+    const destination=role==='link'?node.href:node.hasAttribute('formaction')?node.formAction:form?.action
+    if(destination){
+      try{
+        const url=new URL(destination)
+        if(!/^https?:$/.test(url.protocol) || url.origin!==origin || url.username || url.password ||
+          task(decodeURIComponent(url.pathname+url.search+url.hash))) continue
+      }catch{continue}
+    }
+    const meta={label,role}
+    let options
+    if(role==='checkbox' || role==='radio') meta.checked=node.checked
+    if(role==='combobox'){
+      if(node.options.length>40) continue
+      options=Array.from(node.options).filter(o=>!o.matches(':disabled,[hidden]') && !o.closest('optgroup[hidden]'))
+      meta.options=options.map(o=>clean(o.label))
+      if(!options.length || new Set(meta.options).size!==options.length || meta.options.some(s=>!s || s.length>110 || task(s))) continue
+    }
+    const expanded=node.matches('summary')?node.parentElement?.open:attr('aria-expanded')
+    const signature=JSON.stringify([meta,expanded,printed,type,attr('name'),destination,form?.method,attr('formmethod'),attr('target'),attr('formtarget')])
+    entries.push({node,meta,signature,form,options})
+    if(entries.length===36) break
+  }
+  return {text,entries,document,url:location.href}
+}
+
+// A second scan must identify the same live DOM node with the same meaning,
+// form, destination, checkbox state and options. Never re-resolve by label.
+function exact({before,after,index,option}){
+  if(before.document!==document || before.url!==after.url || after.private) return null
+  const old=before.entries[index]
+  const next=after.entries.find(e=>e.node===old.node)
+  if(!next || !next.node.isConnected || next.form!==old.form || next.signature!==old.signature ||
+    old.options?.some((item,i)=>item!==next.options[i])) return null
+  return option===undefined?next.node:next.options[option]
+}
+
+export class BrowserControls {
+  #page
+  #origin
+  #generation=0
+  #snapshot
+  #refs=new Map()
+  constructor(page,expectedOrigin=new URL(page.url()).origin){
+    this.#page=page
+    this.#origin=expectedOrigin
+  }
+  clear(){
+    this.#generation++
+    this.#refs.clear()
+    dispose(this.#snapshot)
+    this.#snapshot=undefined
+  }
+  #current(generation){
+    requireThat(generation===this.#generation && !this.#page.isClosed() &&
+      new URL(this.#page.url()).origin===this.#origin,409,changed)
+  }
+  async inspect(){
+    this.clear()
+    const generation=this.#generation
+    let handle
+    try{
+      this.#current(generation)
+      handle=await this.#page.evaluateHandle(snapshot,this.#origin)
+      const view=await handle.evaluate(s=>s.private?null:{text:s.text,controls:s.entries.map(e=>e.meta)})
+      this.#current(generation)
+      if(!view || hasSecret(view.text)) return hidden()
+      const controls=[]
+      for(const [index,{label,role,options,checked}] of view.controls.entries()){
+        if(!plain(label,110) || options?.some(o=>!plain(o,110))) continue
+        const ref='c'+randomBytes(9).toString('base64url')
+        const item={role,label,...(options?{options:[...options]}:{}),...(typeof checked==='boolean'?{checked}:{})}
+        this.#refs.set(ref,{index,role,label,options})
+        controls.push({ref,...item})
+      }
+      const text=view.text.split('\n').filter(line=>!unsafe(line)).join('\n').slice(0,4800).toWellFormed()
+      this.#snapshot=handle
+      handle=undefined
+      return {text,controls,private:false}
+    }catch{throw new Problem(409,changed)}
+    finally{dispose(handle)}
+  }
+  describe(input){return this.#check(input,false)}
+  perform(input){return this.#check(input,true)}
+  async #check(input,perform){
+    const {op,ref,value}=input||{}
+    requireThat(typeof ref==='string' && ['click','fill','select'].includes(op) &&
+      Object.keys(input).every(key=>key==='op'||key==='ref'||key==='value' && op!=='click'),400,invalid)
+    const record=this.#refs.get(ref)
+    requireThat(record,409,changed)
+    const {role,label,options,index}=record
+    requireThat(op==='fill'?['textbox','searchbox'].includes(role) && plain(value,500):
+      op==='select'?role==='combobox' && options.includes(value):
+      ['button','link','checkbox','radio'].includes(role),400,invalid)
+    const generation=this.#generation
+    let after,node,choice
+    try{
+      this.#current(generation)
+      const before=this.#snapshot
+      after=await this.#page.evaluateHandle(snapshot,this.#origin)
+      const text=await after.evaluate(s=>s.private?null:s.text)
+      requireThat(text!==null && !hasSecret(text),409,changed)
+      node=await this.#page.evaluateHandle(exact,{before,after,index})
+      const element=node.asElement()
+      requireThat(element,409,changed)
+      if(op==='select') choice=await this.#page.evaluateHandle(exact,{before,after,index,option:options.indexOf(value)})
+      this.#current(generation)
+      if(!perform) return {role,label}
+      // Retire the entire snapshot before dispatch, even if the outcome is
+      // uncertain. Use Playwright's actionability checks with no force.
+      this.clear()
+      const timeout=2000
+      if(op==='click') await element.click({timeout})
+      else if(op==='fill') await element.fill(value,{timeout})
+      else {
+        requireThat(choice.asElement(),409,changed)
+        await element.selectOption(choice.asElement(),{timeout})
+      }
+    }catch{
+      if(generation===this.#generation) this.clear()
+      throw new Problem(409,changed)
+    }finally{dispose(node);dispose(choice);dispose(after)}
+  }
+}

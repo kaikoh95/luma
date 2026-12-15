@@ -55,6 +55,7 @@ await portalFixture(async({page,hub,web,cloud,open,refresh,settled,history,chatI
   const info=panel.locator('#handoff-status'),editor=page.locator('#text')
   const button=name=>panel.getByRole('button',{name,exact:true})
   const submit=button('Send answer'),approve=button('Approve'),decline=button('Decline'),resume=button('Continue')
+  const takeover=button('Take over tab'),handback=button('Hand back to agent')
   const ready=async b=>{await b.waitFor();await settled()}
   const canControl=async()=>{
     for(const id of ['session-steer','session-stop']){
@@ -115,6 +116,7 @@ await portalFixture(async({page,hub,web,cloud,open,refresh,settled,history,chatI
   const second=request('approval','Please confirm <img src=x>',{action:'Review '+ 'x'.repeat(370),machine:'Studio Mac'})
   await refresh()
   await ready(approve)
+  assert(await takeover.isHidden())
   assert.equal(await panel.locator('img,a').count(),0)
   assert.match(await panel.innerText(),/Studio Mac/)
   await checkLayout()
@@ -312,6 +314,83 @@ await portalFixture(async({page,hub,web,cloud,open,refresh,settled,history,chatI
   assert.equal(await panel.locator('a').count(),0)
   assert(!await page.evaluate(url=>[localStorage,sessionStorage,history.state].some(s=>JSON.stringify(s)?.includes(url)),website))
   assert.doesNotMatch(await page.locator('#transcript').innerText(),/example\.com/)
+  const tab={liveTab:'b95841276',machine:'Travel Mac',origin,action:'Show the next page'}
+  for(const extra of [{liveTab:'b0'},{liveTab:'b123456789'},{liveTab:[]},{website},{machine:''}]){
+    request('browser','Invalid live tab',{...tab,...extra})
+    await refresh()
+    await info.filter({hasText:'changed'}).waitFor()
+    assert(await takeover.isHidden() && await handback.isHidden())
+    assert.equal(await panel.locator('a').count(),0)
+  }
+  request('approval','Review only this tab',tab)
+  await refresh()
+  await ready(takeover)
+  assert(await approve.isEnabled())
+  await checkLayout()
+  details.liveTab='b2'
+  await takeover.press('Enter')
+  await info.filter({hasText:'changed'}).waitFor()
+  assert.equal(answers.length,7)
+  const take=request('approval','Confirm or take over',tab)
+  await refresh()
+  await ready(takeover)
+  assert.equal(await panel.locator('a').count(),0)
+  await approve.focus()
+  await page.keyboard.press('Tab')
+  assert(await takeover.evaluate(el=>el===document.activeElement))
+  await page.keyboard.press('Enter')
+  await info.filter({hasText:'Response sent'}).waitFor()
+  await settled()
+  confirm(take,'takeover')
+  const back=request('browser','Complete this step in Luma Browser',tab)
+  await refresh()
+  await ready(handback)
+  assert(await takeover.isHidden())
+  assert.match(await panel.innerText(),/Your turn in Luma Browser.*Travel Mac.*same tab.*signed-in details.*AI provider.*[Dd]ecline/s)
+  assert.equal(await panel.locator('a,textarea:visible').count(),0)
+  await canControl()
+  await checkLayout()
+  await once(handback)
+  confirm(back,'continue')
+  assert(!await page.evaluate(tab=>[localStorage,sessionStorage,history.state].some(s=>JSON.stringify(s)?.includes(tab)),tab.liveTab))
+  assert.doesNotMatch(await page.locator('#transcript').innerText(),/Travel Mac|95841276/)
+  const planning=page.locator('#session-takeover'),controls=page.locator('#chat-session')
+  delete turn.agent.handoff
+  turn.agent.canPause=true
+  turn.agent.browserControl={id:randomUUID(),tab:'b1'}
+  await refresh()
+  await ready(planning)
+  await planning.evaluate(el=>window.oldTab=el.onclick)
+  await planning.hover()
+  await page.mouse.down()
+  const replacement=randomUUID()
+  turn.agent.browserControl={id:replacement,tab:'b24'}
+  await page.locator('#refresh').evaluate(el=>el.click())
+  await settled()
+  await page.mouse.up()
+  await page.evaluate(()=>window.oldTab())
+  assert.equal(answers.length,9)
+  assert(await controls.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth))
+  assert.deepEqual(await controls.evaluate(async el=>(await axe.run(el)).violations.map(v=>v.id)),[])
+  await canControl()
+  await planning.press('Enter')
+  await planning.waitFor({state:'hidden'})
+  await settled()
+  confirm(replacement,'takeover')
+  await refresh()
+  assert(await planning.isHidden())
+  assert(!await page.evaluate(id=>[localStorage,sessionStorage].some(s=>JSON.stringify(s).includes(id)),replacement))
+  for(const bad of [{id:'wrong',tab:'b2'},{id:randomUUID(),tab:'bad'}]){
+    turn.agent.browserControl=bad
+    await refresh()
+    assert(await planning.isHidden())
+  }
+  turn.agent.browserControl={id:randomUUID(),tab:'b2'}
+  request('browser','Take over',tab)
+  await refresh()
+  await ready(handback)
+  assert(await planning.isHidden())
+  delete turn.agent.browserControl
   await page.setViewportSize({width:1160,height:820})
 
   // A newer stream packet can advertise a request before the next snapshot.
@@ -325,11 +404,11 @@ await portalFixture(async({page,hub,web,cloud,open,refresh,settled,history,chatI
   assert.match(await panel.innerText(),/Review from live progress/)
   await canControl()
   assert.equal(await editor.inputValue(),'Keep my chat draft')
-  assert.equal(answers.length,7)
+  assert.equal(answers.length,10)
   assert.equal(history().revision,saved)
   assert(!calls.includes('ask'))
   assert(!await page.evaluate(text=>[localStorage,sessionStorage].some(s=>JSON.stringify(s).includes(text)),rawAnswer))
-  console.log('Portal Agent handoffs passed exact status, private tabs, URL validation, stream, reload, keyboard, 320px, denial, isolation and one-shot responses.')
+  console.log('Portal Agent handoffs passed exact status, live tab takeover and handback, private tabs, URL validation, stream, reload, keyboard, 320px, denial, isolation and one-shot responses.')
 })
 
 // Exercise the real encrypted request and Mac approval path against a

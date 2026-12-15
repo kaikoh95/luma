@@ -1368,6 +1368,8 @@ function publicHandoffSite(value,origin){
 function agentHandoff(){
   const card=$('agent-handoff'),body=$('handoff-body'),answer=$('handoff-answer'),facts=$('handoff-facts')
   const confirm=$('handoff-confirm'),decline=$('handoff-decline'),retry=$('handoff-check'),info=$('handoff-status')
+  const takeover=$('handoff-takeover')
+  let takeTab=$('session-takeover'),takeKey
   const share=$('handoff-screen'),hint=$('handoff-screen-note'),askScreen=$('handoff-request')
   const stopScreen=$('handoff-stop'),viewScreen=$('handoff-view')
   const choices={question:['Agent has a question','Send answer','answer'],
@@ -1377,7 +1379,7 @@ function agentHandoff(){
   let active
   const ours=(row,id=chatId)=>row?.chatId===id && (!row.self || row.self===peer.id) &&
     (!row.accountId || row.accountId===latest.account.id) && row.state==='running' && !row.agent?.pending
-  function marker(id=chatId){
+  function interactiveTurn(id){
     if(!peer || !chats || !binding || !account || !available || peer.expires<=Date.now() ||
         latest?.self!==peer.id || latest.account?.id!=='owner' || latest.account.role!=='owner' ||
         latest.agent?.enabled!==true || latest.agent.canConfigure===false) return
@@ -1385,8 +1387,13 @@ function agentHandoff(){
     if(!base?.turnId || !ours(base,id)) return
     const row=progress?.session?.turnId===base.turnId && progress.session.chatId===id &&
       progress.cursor>base.agent?.serial?progress.session:base
+    if(ours(row,id) && chats.needsReply(id,row.turnId)) return row
+  }
+  function marker(id=chatId){
+    const row=interactiveTurn(id)
+    if(!row) return
     const input=waitingInput(latest,row)
-    if(!input || !chats.needsReply(id,row.turnId)) return
+    if(!input) return
     const h=row.agent.handoff
     const ref={chatId:id,turnId:row.turnId,handoffId:h.id}
     const key=JSON.stringify([generation,peer.pool,peer.id,ref,h.kind,latest.agent.revision,row.target])
@@ -1425,15 +1432,60 @@ function agentHandoff(){
   function clear(){
     active?.request?.abort()
     active=null
-    card.hidden=body.hidden=retry.hidden=true
+    card.hidden=body.hidden=retry.hidden=takeover.hidden=true
     card.removeAttribute('data-computer')
     $('handoff-title').textContent=hint.textContent=''
     share.hidden=true
     facts.replaceChildren()
     answer.value=info.textContent=$('handoff-message').textContent=$('handoff-help').textContent=''
   }
-  function reset(){clear();sent.clear()}
+  function reset(){clear();sent.clear();takeTab.hidden=true;takeTab.onclick=null;takeKey=undefined}
   const ready=()=>currentHistory() && !document.hidden && !wakeQueued && $('connect').hidden && !$('desk').hidden
+  // Only accept a current sender's live offer. Read the watch marker when
+  // newer than the snapshot, never from saved conversation contents.
+  function tabOffer(){
+    if(!ready() || feed.hidden || sharing() || latest.agent?.canConfigure!==true) return
+    const row=interactiveTurn(chatId),control=row?.agent?.browserControl
+    if(!control || row.agent.handoff || turns.get(chatId)?.agent?.handoff || row.target!=='mac' ||
+        row.scheduleId || row.jobId || !computerDevice(latest,'mac') ||
+        typeof control.id!=='string' || !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(control.id) ||
+        typeof control.tab!=='string' || !/^b[1-9]\d{0,7}$/.test(control.tab) || sent.has(control.id)) return
+    const ref={chatId,turnId:row.turnId,handoffId:control.id}
+    return {ref,key:JSON.stringify([generation,peer.pool,peer.id,ref,control.tab,latest.agent.runRevision||latest.agent.revision])}
+  }
+  function syncTakeover(){
+    const offer=tabOffer()
+    takeTab.disabled=working
+    if(offer?.key===takeKey) return
+    if(takeKey){
+      // Cancel a pending tap when the coordinator changes the offered tab.
+      if(takeTab===document.activeElement) $('session-detail').focus({preventScroll:true})
+      const next=takeTab.cloneNode(true)
+      takeTab.replaceWith(next)
+      takeTab=next
+    }
+    takeKey=offer?.key
+    takeTab.hidden=!offer
+    takeTab.onclick=offer?()=>{
+      if(working || document.querySelector('dialog[open]') || takeTab.hidden || tabOffer()?.key!==offer.key) return
+      if(takeTab===document.activeElement) $('session-detail').focus({preventScroll:true})
+      run(async()=>{
+        // run() verifies the web account. A newer turn or tab may have
+        // replaced this one during that read. Never retry a lost response.
+        if(document.querySelector('dialog[open]') || tabOffer()?.key!==offer.key) return
+        sent.add(offer.ref.handoffId)
+        if(sent.size>64) sent.delete(sent.values().next().value)
+        syncTakeover()
+        try{
+          const result=await task('sessions',{op:'respond',decision:'takeover',...offer.ref},undefined,AbortSignal.timeout(15000))
+          if(result?.ok!==true) throw Error()
+        }catch(error){
+          if(turns.get(chatId)?.turnId===offer.ref.turnId)
+            status(error.status===409?'That tab is no longer available.':'Takeover unconfirmed. Check this task before continuing.',true)
+        }
+      })
+    }:null
+  }
   const valid=item=>active===item && ready() && marker()?.key===item.key
   const computer=()=>active?.kind==='computer' || turns.get(chatId)?.agent?.handoff?.kind==='computer'
   const selected=item=>selectedMachine===item.target && $('target').value===item.target
@@ -1490,25 +1542,28 @@ function agentHandoff(){
       else link.setAttribute('href',active.details.website)
     }
     answer.readOnly=decline.disabled=busy
+    takeover.disabled=busy || takeover.hidden
     confirm.disabled=busy || (active.kind==='question' && (!answer.value.trim() || answer.value.length>1000))
     if(active.kind==='computer' && active.details && !body.hidden) guide(active,busy)
   }
   function notice(message,canRetry=false){
     const focused=card.contains(document.activeElement)
-    body.hidden=true
+    body.hidden=takeover.hidden=true
     retry.hidden=!canRetry
     facts.replaceChildren()
     share.hidden=true
     hint.textContent=''
-    if(active.kind==='computer') $('handoff-title').textContent=choices.computer[0]
+    $('handoff-title').textContent=choices[active.kind][0]
     $('handoff-message').textContent=$('handoff-help').textContent=''
     info.classList.remove('sr-only')
     info.textContent=message
     if(focused) (canRetry?retry:info).focus({preventScroll:true})
   }
   function present(item,details){
-    const {message,action,origin,machine,website}=details
+    const {message,action,origin,machine,website,liveTab}=details
     const question=item.kind==='question',guided=item.kind==='computer'
+    const returning=liveTab && item.kind==='browser'
+    if(liveTab) $('handoff-title').textContent=returning?'Your turn in Luma Browser':'Review a Luma Browser action'
     if(guided) $('handoff-title').textContent='Your turn on '+machine
     $('handoff-message').textContent=message
     const rows=guided?[['Before you continue',action]]:[['Machine',machine],['Website',origin],['Action',action]]
@@ -1527,11 +1582,14 @@ function agentHandoff(){
       'Sign in only at the device with sharing off. Agent receives your decision and never sees the screen.':
       question?
       'Your answer goes to '+provider+'. Leave out passwords, keys, verification codes and other secrets.':
+      returning?'Use this same tab on the machine shown. When you hand back, visible content, including signed-in details, may go to the selected AI provider. Close sensitive pages or decline.':
+      liveTab?'Approve this action once or take over the same tab on the machine shown and complete the step yourself.':
       website?'Open the site in a new tab. Agent can’t see or control that tab. Complete the private step yourself, then return here. Handing back shares only your decision.':
       item.kind==='browser'?'Complete the step yourself in the visible browser'+(machine?' on the machine above':'')+'. Return here and choose Continue when finished.':
       'Approve only if you recognize this request and want Agent to proceed.'
     $('handoff-response').hidden=!question
-    confirm.textContent=website?'Hand back to Agent':choices[item.kind][1]
+    takeover.hidden=!liveTab || item.kind!=='approval'
+    confirm.textContent=returning?'Hand back to agent':website?'Hand back to Agent':choices[item.kind][1]
     item.details=details
     body.hidden=false
     info.classList.add('sr-only')
@@ -1549,10 +1607,13 @@ function agentHandoff(){
     const h=row.agent?.handoff
     if(!h || h.id!==handoffId || h.kind!==item.kind || typeof h.message!=='string' ||
       !h.message.trim() || h.message.length>1000) return
-    const {message,action,origin,machine,website}=h
+    const {message,action,origin,machine,website,liveTab}=h
     if(website!==undefined && (item.kind!=='browser' || !publicHandoffSite(website,origin))) return
     for(const [field,max] of [[action,500],[origin,300],[machine,100]])
       if(field!==undefined && (typeof field!=='string' || field.length>max)) return
+    if(liveTab!==undefined && (!['approval','browser'].includes(item.kind) || website!==undefined ||
+        typeof liveTab!=='string' || !/^b[1-9]\d{0,7}$/.test(liveTab) ||
+        !machine?.trim() || !action?.trim() || !origin?.trim())) return
     if(item.kind==='computer'){
       const {machineId,canRequestScreen}=h
       if(machineId!==item.target || (row.requestedTarget||row.target)!==machineId ||
@@ -1560,10 +1621,11 @@ function agentHandoff(){
         !machine?.trim() || !action?.trim() || origin!==undefined) return
       return {message,action,machine,machineId,canRequestScreen}
     }
-    return {message,action,origin,machine,website}
+    return {message,action,origin,machine,website,liveTab}
   }
   async function check(item,decision){
     if(!item || item.request || !valid(item) || sent.has(item.key) || (decision && !item.details)) return
+    if(decision==='takeover' && (item.kind!=='approval' || !item.details.liveTab)) return
     if(item.kind==='computer' && decision==='continue' && (sharing() || !selected(item))) return
     const response=decision==='answer'?answer.value.trim():null
     if(decision==='answer' && (!response || response.length>1000)) return
@@ -1642,6 +1704,7 @@ function agentHandoff(){
     }
   }
   function sync(){
+    syncTakeover()
     if(assistance?.session && !sameScreen(assistance.session.id)) clearScreen()
     const next=!feed.hidden && marker()
     if(active && next?.key!==active.key) clear()
@@ -1689,6 +1752,7 @@ function agentHandoff(){
     }finally{stopScreen.disabled=false}
   }
   confirm.onclick=()=>{if(active && !body.hidden && !confirm.disabled) void check(active,choices[active.kind][2])}
+  takeover.onclick=()=>{if(active && !body.hidden && !takeover.hidden && !takeover.disabled) void check(active,'takeover')}
   decline.onclick=()=>{if(active && !body.hidden && !decline.disabled) void check(active,'decline')}
   retry.onclick=()=>{if(active && !retry.hidden) void check(active)}
   return {sync,reset,waiting,review,computer,screenGate,sameScreen}

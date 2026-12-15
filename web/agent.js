@@ -720,7 +720,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       const routingOpen=get('agent-routing')?.open
       const routesOpen=get('agent-routes')?.open,accessOpen=get('agent-access')?.open
       descriptor=data
-      const interactive=new Set(Array.isArray(data.interactive)?data.interactive.filter(id=>id==='askUser'||id==='browser'):[])
+      const interactive=new Set(Array.isArray(data.interactive)?data.interactive.filter(id=>id==='askUser'||id==='browser'||id==='liveBrowser'):[])
       const saved=authorized(data.tools)
       const unavailable=saved.size-data.catalog.filter(t=>t.available && saved.has(t.id)).length
       const version=typeof data.coordinatorVersion==='string'?data.coordinatorVersion.trim():''
@@ -761,6 +761,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
             <p>The model chooses its approach${data.modelLed===true?' with no fixed step cap':''}. Agent can use authorized tools automatically. Protected requests need your approval in chat or on the target device.</p>
             <p>Tools depend on your provider and each machine’s permissions. External charges may continue while chat is closed.</p>
             ${interactive.has('askUser')?'<p>Agent can ask follow-up questions. Your answers go to the provider.</p>':''}
+            ${interactive.has('liveBrowser')?'<p><strong>Live browser available</strong> · Ask Agent to use a live tab. Review clicks and text in chat or take over the tab on this computer. When you hand back, the model can see what’s on the page.</p>':''}
             ${interactive.has('browser')?'<p>With your approval, Agent can compare public pages in Luma Browser tabs on this computer. Personal tabs stay private.</p>':''}
             <p>Each chat holds up to 16 files and 256 KiB in total.</p>
           </div></div>

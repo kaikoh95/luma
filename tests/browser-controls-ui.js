@@ -1,0 +1,178 @@
+import assert from 'node:assert/strict'
+import {existsSync} from 'node:fs'
+import {after,before,test} from 'node:test'
+import {chromium} from 'playwright-core'
+import {BrowserControls} from '../hub/browser-controls.js'
+
+// All origins and interaction targets are in-memory fixtures. No profile,
+// external resources, downloads, or requests passed through to a server.
+const origin='https://task.example'
+let browser
+before(async()=>{
+  browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
+})
+after(async()=>browser?.close())
+async function fixture(t,markup){
+  const context=await browser.newContext({serviceWorkers:'block',offline:true,acceptDownloads:false})
+  t.after(()=>context.close())
+  await context.route('**/*',route=>route.fulfill({status:200,contentType:'text/html; charset=utf-8',body:markup}))
+  const page=await context.newPage()
+  await page.goto(origin+'/home')
+  const controls=new BrowserControls(page,origin)
+  const action=async(label,op='click',value)=>{
+    const entry=(await controls.inspect()).controls.find(c=>c.label===label)
+    assert.ok(entry,'Missing fixture control '+label)
+    return {op,ref:entry.ref,...(value===undefined?{}:{value})}
+  }
+  return {page,controls,action}
+}
+const stale={status:409}
+const privatePage={private:true,text:'',controls:[]}
+
+test('visible text, named controls and selection labels never expose field values, destinations or hidden content',async t=>{
+  const {controls}=await fixture(t,[
+    '<h1>Flowers</h1><p>Choose a colour</p><p>Contact https://fixture.example</p>',
+    '<a href="/some-address">Browse</a><a href="https://other.example">Other site</a>',
+    '<div><label for=q>Find plants</label><input type="search" id=q value="FIELD"></div>',
+    '<div><label>Memo<textarea>RAW</textarea></label></div>',
+    '<select aria-label="Colour"><option value="S1">Red</option><option value="S2">Blue</option><option disabled>Gray</option></select>',
+    '<input type="checkbox" checked aria-label="In stock"><label><input type="radio">Potted</label>',
+    '<button><span>Apply</span></button><input type="submit" value="SUBMIT" aria-label="Search">',
+    '<input type="hidden" value="HIDDEN"><output>EDITED</output><div contenteditable>VALUE</div>',
+    '<div hidden>HIDDEN</div><div style="opacity:0"><button>INVISIBLE</button></div>',
+    '<button aria-hidden="true">HIDDEN</button><button disabled>Unavailable</button>',
+    '<div style="position:absolute;top:1800px"><button>OFFSCREEN</button></div>'
+  ].join(''))
+  const result=await controls.inspect()
+  assert.equal(result.private,false)
+  assert.match(result.text,/Flowers\nChoose a colour/)
+  assert.doesNotMatch(JSON.stringify(result,(key,value)=>key==='ref'?undefined:value),/FIELD|RAW|S1|S2|Gray|HIDDEN|INVISIBLE|OFFSCREEN|EDITED|VALUE|SUBMIT|https:|\.example|some-address/)
+  assert.deepEqual(result.controls.map(({ref,...control})=>control),[
+    {role:'link',label:'Browse'},{role:'searchbox',label:'Find plants'},{role:'textbox',label:'Memo'},
+    {role:'combobox',label:'Colour',options:['Red','Blue']},{role:'checkbox',label:'In stock',checked:true},
+    {role:'radio',label:'Potted',checked:false},{role:'button',label:'Apply'},{role:'button',label:'Search'}
+  ])
+  assert.ok(result.controls.every(item=>item.ref.length<25))
+})
+
+test('describe is inert, fill uses plain text, select uses exact display labels, actions retire every ref',async t=>{
+  const {page,controls,action}=await fixture(t,'<input aria-label="Search">'+
+    '<select aria-label="Season"><option>Fall</option><option value="v" label="Spring">Other</option></select>'+
+    '<label><input type=checkbox>Indoor</label><button onclick="this.textContent=\'Sent\'">Send</button>')
+  const fill=await action('Search','fill','Daisies <small>')
+  assert.deepEqual(await controls.describe(fill),{label:'Search',role:'textbox'})
+  assert.equal(await page.locator('[aria-label="Search"]').inputValue(),'')
+  await controls.perform(fill)
+  assert.equal(await page.locator('[aria-label="Search"]').inputValue(),'Daisies <small>')
+  await assert.rejects(controls.perform(fill),stale)
+  const pick=await action('Season','select','Spring')
+  await assert.rejects(controls.describe({...pick,value:'v'}),{status:400})
+  await controls.perform(pick)
+  assert.equal(await page.locator('select').inputValue(),'v')
+  const click=await action('Indoor')
+  const completed=await Promise.allSettled([controls.perform(click),controls.perform(click)])
+  assert.equal(completed.filter(r=>r.status==='fulfilled').length,1)
+  assert.equal(await page.locator('input[type=checkbox]').isChecked(),true)
+  await controls.perform(await action('Send'))
+  assert.equal(await page.locator('button').textContent(),'Sent')
+})
+
+test('an exact ref cannot move to a clone, another label, changed destination, disabled or covered control',async t=>{
+  const html='<button aria-label="Next">Next</button><a href="/first">More</a>'
+  const {page,controls,action}=await fixture(t,html)
+  for(const change of [
+    el=>el.replaceWith(el.cloneNode(true)),el=>el.textContent='Proceed',el=>el.disabled=true,
+    el=>el.hidden=true,el=>el.insertAdjacentHTML('afterend','<div style="position:fixed;inset:0"></div>')
+  ]){
+    await page.setContent(html)
+    const input=await action('Next')
+    await controls.describe(input)
+    await page.locator('button').evaluate(change)
+    await assert.rejects(controls.perform(input),stale)
+  }
+  await page.setContent(html)
+  const link=await action('More')
+  await page.locator('a').evaluate(el=>el.href='/different')
+  await assert.rejects(controls.perform(link),stale)
+  assert.equal(page.url(),origin+'/home')
+})
+
+test('references die across human takeover, re-inspection, document replacement and origin changes',async t=>{
+  const {page,controls,action}=await fixture(t,'<button>Next</button>')
+  const first=await action('Next')
+  const second=await action('Next')
+  await assert.rejects(controls.describe(first),stale)
+  controls.clear()
+  await assert.rejects(controls.perform(second),stale)
+  const pending=controls.perform(await action('Next'))
+  controls.clear()
+  await assert.rejects(pending,stale)
+  const old=await action('Next')
+  await page.reload()
+  await assert.rejects(controls.describe(old),stale)
+  const same=await action('Next')
+  await page.goto('https://elsewhere.example/home')
+  await assert.rejects(controls.perform(same),stale)
+  await assert.rejects(controls.inspect(),stale)
+})
+
+test('private steps withhold all controls and text, including transitions during review',async t=>{
+  const {page,controls,action}=await fixture(t,'<button>Next</button>')
+  const pending=await action('Next')
+  await controls.describe(pending)
+  await page.evaluate(()=>document.body.insertAdjacentHTML('afterbegin','<input type=password>'))
+  await assert.rejects(controls.perform(pending),stale)
+  for(const html of [
+    '<input type=password>','<input autocomplete="one-time-code">','<input autocomplete="cc-number">',
+    '<h1>Sign in</h1>','<form><input type=email><button>Log in</button></form>',
+    '<p>Verify you are human</p>','<p>Checking your browser</p>','<div class="g-recaptcha"></div>',
+    '<h1>Payment</h1>','<input name="cardNumber">','<p>API key: synthetic</p>',
+    '<span>API</span><span>key: synthetic</span>','<input autocomplete="username">'
+  ]){
+    await page.setContent('<p>Private contents</p><button>Continue</button>'+html)
+    assert.deepEqual(await controls.inspect(),privatePage,html)
+  }
+  await page.goto(origin+'/checkout')
+  assert.deepEqual(await controls.inspect(),privatePage)
+})
+
+test('no arbitrary selectors, extra fields, sensitive writes, uploads or scripted links',async t=>{
+  const {controls,action}=await fixture(t,'<input aria-label="Query"><input type=file aria-label="Attachment">'+
+    '<a download href="/public">Save</a><a href="javascript:void(0)">Run</a><a href="mailto:user@example.test">Mail</a>'+
+    '<a href="/login">Private section</a><button>Upload</button><button>https://fixture.example</button>'+
+    '<select aria-label="Ambiguous"><option>A</option><option>A</option></select>')
+  assert.deepEqual((await controls.inspect()).controls.map(c=>c.label),['Query'])
+  const fill=await action('Query','fill','safe')
+  for(const value of ['',' ','x'.repeat(501),'password','access token','123456','4111 1111 1111 1111','https://fixture.example','a\u0000b']){
+    await assert.rejects(controls.describe({...fill,value}),{status:400})
+  }
+  for(const bad of [{op:'upload'},{op:'click'},{op:'select'},{selector:'input'},{script:'ignored'}]){
+    await assert.rejects(controls.perform({...fill,...bad}),{status:400})
+  }
+  await assert.rejects(controls.perform({...fill,ref:'input'}),stale)
+})
+
+test('large pages stay bounded and checked states and option replacements invalidate references',async t=>{
+  const {page,controls,action}=await fixture(t,'<input aria-label="Flag" type=checkbox>'+
+    '<select aria-label="Colour"><option>One</option><option>Two</option></select>')
+  const click=await action('Flag')
+  await page.locator('input').evaluate(el=>el.checked=true)
+  await assert.rejects(controls.perform(click),stale)
+  const pick=await action('Colour','select','Two')
+  await page.locator('select').evaluate(el=>el.innerHTML=el.innerHTML)
+  await assert.rejects(controls.perform(pick),stale)
+  await page.setContent('<button>Next</button>'.repeat(60)+'<div>'+('More text '.repeat(800))+'</div>')
+  const snapshot=await controls.inspect()
+  assert.equal(snapshot.controls.length,36)
+  assert.ok(snapshot.text.length>4000 && snapshot.text.length<=4800)
+})
+
+test('a site disclosure must still have the reviewed open state',async t=>{
+  const {page,controls,action}=await fixture(t,'<details><summary>About this trip</summary>Day trip</details>')
+  const show=await action('About this trip')
+  await page.locator('summary').click()
+  await assert.rejects(controls.perform(show),stale)
+  assert.match((await controls.inspect()).text,/Day trip/)
+  await controls.perform(await action('About this trip'))
+  assert.doesNotMatch((await controls.inspect()).text,/Day trip/)
+})

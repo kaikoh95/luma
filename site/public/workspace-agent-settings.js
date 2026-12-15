@@ -101,7 +101,7 @@ export function agentSettings({task,session,run,status,saved}){
     if(dialog.open) dialog.close()
     descriptor=null
     approved.textContent=''
-    approved.hidden=$('agent-questions').hidden=$('agent-browser').hidden=true
+    approved.hidden=$('agent-questions').hidden=$('agent-browser').hidden=$('agent-live-browser').hidden=true
     progress.textContent=legacyProgress
     renderCoordinator()
     busy=stale=false
@@ -296,6 +296,7 @@ export function agentSettings({task,session,run,status,saved}){
     const interactive=Array.isArray(data.interactive)?data.interactive:[]
     $('agent-questions').hidden=!interactive.includes('askUser')
     $('agent-browser').hidden=!interactive.includes('browser')
+    $('agent-live-browser').hidden=!interactive.includes('liveBrowser')
     checkStatus()
     const initial=draft||data
     enabled.checked=initial.enabled

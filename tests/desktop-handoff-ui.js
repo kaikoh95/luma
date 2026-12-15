@@ -29,6 +29,7 @@ async function open(kind,options={}){
     const handoff={...marker,message:'Private handoff <b>details</b> & next steps',...(kind==='question'?{}:{
       origin:'https://fixture.invalid',action:'Review <img src=x> '+ 'a'.repeat(62),machine:'Studio & Office'})}
     if(options.website!==undefined) Object.assign(handoff,{website:options.website,origin:options.origin||'https://example.com'})
+    if(options.liveTab!==undefined) handoff.liveTab=options.liveTab
     const row={...ids,state:'running',target:'mac',self:'mac',accountId:'owner',detail:'Waiting for you',
       agent:{provider:'Fixture',steps:[],files:[],serial:1,live:!!options.watch,...(!options.watch?{handoff:marker}:{})}}
     const data={self:'mac',account:{id:'owner',role:'owner'},agent:{enabled:true,canConfigure:true,name:'Fixture',tools:[]},
@@ -58,8 +59,8 @@ async function open(kind,options={}){
       f.activations.push([e.isTrusted,e.defaultPrevented])
       e.preventDefault()
     })
-    f.push=(serial,marker)=>{
-      const session={...row,agent:{...row.agent,serial,handoff:marker}}
+    f.push=(serial,marker,browserControl)=>{
+      const session={...row,agent:{...row.agent,serial,handoff:marker,browserControl}}
       f.watch.shift()(Response.json({session,events:[],cursor:serial,ended:false}))
     }
     window.fetch=async(path,init)=>{
@@ -222,12 +223,115 @@ async function review(kind,decline=false){
     assert.ok(await page.isHidden('#handoff-answer'))
   }
   assert.deepEqual(await responses(page),[])
+  assert.ok(await card.locator('#handoff-takeover').isHidden())
   await check(page)
   const decision=decline?'decline':kind==='approval'?'approve':'continue'
   await card.getByRole('button',{name:decline?'Decline':kind==='approval'?'Approve once':'Continue'}).click()
   assert.deepEqual(await responses(page),[{op:'respond',...ids,handoffId:'ephemeral-id',decision}])
   await page.evaluate(()=>fixture.finish())
   await page.close()
+}
+async function planningTab(){
+  const page=await open('approval',{width:320,watch:true})
+  const take=page.locator('#session-takeover'),bar=page.locator('#session-bar')
+  const id='7a20bdcf-6f6f-4ffe-befe-7a5ea6827cd9'
+  assert.ok(await take.isHidden())
+  await page.evaluate(id=>fixture.push(2,undefined,{id,tab:'b158'}),id)
+  await take.waitFor()
+  await poll(page)
+  await take.evaluate(el=>window.staleTab=el.onclick)
+  await take.hover()
+  await page.mouse.down()
+  await page.evaluate(()=>fixture.push(3,undefined,{id:'13a09dbd-fe7d-4902-a5d5-17d8a19f5fe5',tab:'b587'}))
+  await page.waitForFunction(()=>document.querySelector('#session-takeover').onclick!==window.staleTab)
+  await page.mouse.up()
+  assert.deepEqual(await responses(page),[])
+  await page.clock.runFor(750)
+  await page.evaluate(()=>fixture.push(4))
+  await take.waitFor({state:'hidden'})
+  await poll(page,()=>{
+    fixture.row.agent.serial=5
+    fixture.row.agent.browserControl={id:'11a09dbd-fe7d-4902-a5d5-17d8a19f5fe5',tab:'b1997'}
+    fixture.row.agent.canPause=true
+  })
+  await take.waitFor()
+  await page.evaluate(()=>window.staleTab())
+  assert.deepEqual(await responses(page),[])
+  assert.ok(await bar.locator('[data-do="pause-turn"]').isVisible())
+  assert.ok(await bar.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth+1))
+  await page.fill('#input','Preserved')
+  await take.press('Enter')
+  assert.deepEqual(await responses(page),[{op:'respond',...ids,decision:'takeover',handoffId:'11a09dbd-fe7d-4902-a5d5-17d8a19f5fe5'}])
+  await poll(page,()=>fixture.finish())
+  assert.ok(await take.isHidden())
+  await poll(page,()=>{
+    fixture.row.agent.browserControl={id:'22a09dbd-fe7d-4902-a5d5-17d8a19f5fe5',tab:'b2000'}
+    fixture.row.agent.handoff={id:'back',kind:'browser'}
+    Object.assign(fixture.handoff,fixture.row.agent.handoff,{liveTab:'b2000'})
+  })
+  await page.getByRole('button',{name:'Hand back to agent',exact:true}).waitFor()
+  assert.ok(await take.isHidden())
+  assert.equal(await page.inputValue('#input'),'Preserved')
+  assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(localStorage)),/browserControl|b1997|7a20bdcf|11a09dbd|22a09dbd/)
+  await check(page)
+  await page.close()
+}
+async function liveBrowser(){
+  const page=await open('approval',{liveTab:'b95308176',width:320})
+  const card=page.locator('#agent-handoff'),take=card.getByRole('button',{name:'Take over tab'})
+  const approve=card.getByRole('button',{name:'Approve once'})
+  await take.waitFor()
+  assert.ok(await approve.isEnabled())
+  assert.match(await card.innerText(),/Luma Browser.*Studio & Office.*take over the same tab/s)
+  assert.equal(await card.locator('a').count(),0)
+  await check(page)
+  await page.fill('#input','Keep this draft')
+  await approve.focus()
+  await page.keyboard.press('Tab')
+  assert.ok(await take.evaluate(el=>el===document.activeElement))
+  await page.keyboard.press('Enter')
+  await take.evaluate(el=>el.click())
+  await card.locator('#handoff-status').filter({hasText:'Sending your response'}).waitFor()
+  const expected={op:'respond',...ids,handoffId:'ephemeral-id',decision:'takeover'}
+  assert.deepEqual(await responses(page),[expected])
+  await poll(page,()=>{
+    fixture.finish()
+    const next={kind:'browser',id:'handback'}
+    fixture.row.agent.handoff=next
+    Object.assign(fixture.handoff,next)
+  })
+  const back=card.getByRole('button',{name:'Hand back to agent',exact:true})
+  await back.waitFor()
+  assert.ok(await take.isHidden())
+  assert.match(await card.innerText(),/Your turn in Luma Browser.*same tab.*signed-in details.*AI provider.*[Dd]ecline/s)
+  assert.equal(await card.locator('a,textarea:visible').count(),0)
+  await check(page)
+  await back.press('Enter')
+  await card.locator('#handoff-status').filter({hasText:'Sending your response'}).waitFor()
+  assert.deepEqual(await responses(page),[expected,{...expected,handoffId:'handback',decision:'continue'}])
+  assert.equal(await page.inputValue('#input'),'Keep this draft')
+  assert.ok(!await page.evaluate(()=>JSON.stringify(localStorage).includes('b95308176')))
+  await page.close()
+
+  const changed=await open('approval',{liveTab:'b1'})
+  await changed.evaluate(()=>{fixture.handoff.liveTab='b2'})
+  await changed.click('#handoff-takeover')
+  await changed.locator('#handoff-retry').waitFor()
+  assert.deepEqual(await responses(changed),[])
+  await changed.click('#handoff-retry')
+  await changed.click('#handoff-confirm')
+  await changed.locator('#handoff-status').filter({hasText:'Sending your response'}).waitFor()
+  assert.deepEqual(await responses(changed),[{...expected,decision:'approve'}])
+  await changed.close()
+  for(const [kind,options] of [['browser',{liveTab:'b01'}],['question',{liveTab:'b1'}],
+      ['browser',{liveTab:'b1',website:'https://example.com/'}]]){
+    const invalid=await open(kind,options)
+    assert.ok(await invalid.isHidden('#handoff-confirm'))
+    assert.ok(await invalid.isHidden('#handoff-takeover'))
+    assert.equal(await invalid.locator('#agent-handoff a').count(),0)
+    assert.deepEqual(await responses(invalid),[])
+    await invalid.close()
+  }
 }
 async function privateStep(){
   const website='https://example.com/trail/caf%C3%A9'
@@ -470,6 +574,8 @@ try{
   await question()
   await review('approval')
   await review('browser')
+  await planningTab()
+  await liveBrowser()
   await privateStep()
   await computer()
   await staleComputer()
@@ -485,5 +591,5 @@ try{
   await page.locator('#agent-handoff').waitFor({state:'detached'})
   assert.deepEqual(await responses(page),[])
   assert.deepEqual(errors,[])
-  console.log('PASS Desktop Agent handoff cards · owner scope, watch, questions, approvals, browser, manual device steps, decline, stop, stale and offline, keyboard and 320 px')
+  console.log('PASS Desktop Agent handoff cards · owner scope, watch, questions, approvals, browser, live tab takeover and handback, manual device steps, decline, stop, stale and offline, keyboard and 320 px')
 }finally{await browser.close()}

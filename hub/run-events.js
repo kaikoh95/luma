@@ -17,6 +17,12 @@ const tools=new Map(Object.entries({
 // Only the operation ID selects these labels. In particular, opening a
 // page can start with an approval wait, and a search may find no matches.
 const reader=new Map([
+  ['inspect',['Check live tab','Checking visible content','Live tab checked','Live check stopped']],
+  ['controls',['List controls','Checking available controls','Controls listed','Control check stopped']],
+  ['scroll',['Scroll page','Scrolling the page','Page scrolled','Scrolling stopped']],
+  ['click',['Click control','Reviewing a click','Control clicked','Click stopped']],
+  ['fill',['Fill field','Reviewing text entry','Field filled','Text entry stopped']],
+  ['select',['Choose option','Reviewing a selection','Option selected','Selection stopped']],
   ['open',   ['Open page','Preparing to open a page','Page opened','Page opening stopped']],
   ['read',   ['Read text','Reading page text','Page text read','Text reading stopped']],
   ['links',  ['List links','Listing page links','Page links listed','Link listing stopped']],
@@ -55,7 +61,7 @@ class Feed {
     for(const step of agent.steps){
       if(this.tools.get(step)===step.state) continue
       this.tools.set(step,step.state)
-      if(step.tool==='browser'){
+      if(step.tool==='browser'||step.tool==='liveBrowser'){
         const state=step.state==='done'?'complete':step.state
         if(state==='running' || state==='complete' || state==='failed')
           this.emit('tool',readerLabel(step).detail,state,step.target)
@@ -188,10 +194,10 @@ export class RunEvents {
     // A watch also carries a fresh public summary. Do not use a Reader
     // receipt or its original title as a second channel for page content.
     row.agent.steps.forEach((step,i)=>{
-      if(step.tool==='browser') session.agent.steps[i]={...readerLabel(step),state:step.state,
+      if(step.tool==='browser'||step.tool==='liveBrowser') session.agent.steps[i]={...readerLabel(step),state:step.state,
         ...(targetId(step.target)?{target:step.target}:{})}
     })
-    if(row.agent.steps.at(-1)?.tool==='browser')
+    if(['browser','liveBrowser'].includes(row.agent.steps.at(-1)?.tool))
       session.detail=history.at(-1)?.text||'Browser task'
     const events=history.filter(e=>e.seq>after).map(e=>({...e}))
     return {session,events,cursor,ended:!working(session.state)}

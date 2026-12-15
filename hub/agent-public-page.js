@@ -62,6 +62,20 @@ async function addresses(resolver,hostname,family){
   }
 }
 
+// The task browser connects to a vetted, literal address over TLS. It can
+// load separate public asset hosts, including a human sign-in provider.
+export async function browserAddress(hostname,resolver=new Resolver({timeout:3000,tries:1})){
+  if(typeof hostname!=='string' || hostname.length>253 || !/^[a-z0-9.-]+\.[a-z]{2,63}$/.test(hostname) ||
+    privateSuffix.test(hostname) || !hostname.split('.').every(s=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(s)))
+    throw new Error('Unavailable address')
+  try{
+    const [v4,v6]=await Promise.all([addresses(resolver,hostname,4),addresses(resolver,hostname,6)])
+    const ip=v4[0]||v6[0]
+    if(!ip) throw new Error('Unavailable address')
+    return ip
+  }finally{resolver.cancel()}
+}
+
 export async function fetchPublicPage(url,signal,{resolver,get=httpsGet}={}){
   const {hostname,pathname}=publicPage(url instanceof URL?url.href:url)
   return new Promise((resolve,reject)=>{

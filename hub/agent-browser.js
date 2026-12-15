@@ -1,6 +1,7 @@
 import {existsSync} from 'node:fs'
 import {join} from 'node:path'
 import {Problem,requireThat} from './core.js'
+import {desktopEnvironment,openBrowserWindow} from './browser-window.js'
 import {publicPage,fetchPublicPage} from './agent-public-page.js'
 
 // Only an installed, visible browser. Never look for a debug port, import a
@@ -9,11 +10,13 @@ export function installedBrowser(platform=process.platform,env=process.env,exist
   const paths=platform==='darwin'?[
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
     '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
-    '/Applications/Chromium.app/Contents/MacOS/Chromium'
-  ]:platform==='win32'?[env.ProgramFiles,env['ProgramFiles(x86)']].filter(Boolean)
+    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    ...(env.HOME?['Google Chrome','Microsoft Edge','Chromium'].map(name=>
+      join(env.HOME,'Applications',name+'.app','Contents','MacOS',name)):[])
+  ]:platform==='win32'?[env.ProgramFiles,env['ProgramFiles(x86)'],env.LOCALAPPDATA].filter(Boolean)
     .flatMap(dir=>['Google/Chrome/Application/chrome.exe','Microsoft/Edge/Application/msedge.exe'].map(file=>join(dir,file))):
     platform==='linux' && (env.DISPLAY || env.WAYLAND_DISPLAY)?
-      ['/usr/bin/google-chrome','/usr/bin/chromium','/usr/bin/microsoft-edge']:[]
+      ['/usr/bin/google-chrome','/usr/bin/chromium','/usr/bin/microsoft-edge','/usr/bin/google-chrome-stable','/usr/bin/chromium-browser','/snap/bin/chromium']:[]
   return paths.find(exists)
 }
 
@@ -97,7 +100,7 @@ function reveal(document,{offset,length,links}){
 
 async function launch(executablePath){
   const {chromium}=await import('playwright-core')
-  return chromium.launch({executablePath,headless:false,chromiumSandbox:true,timeout:15000})
+  return chromium.launch({executablePath,env:desktopEnvironment(),headless:false,chromiumSandbox:true,timeout:15000})
 }
 
 export async function openReader(path,signal,start=launch,initialTab='t1'){
@@ -204,5 +207,5 @@ export async function openReader(path,signal,start=launch,initialTab='t1'){
   }
 }
 
-export const browserSupport={detect:installedBrowser,fetch:fetchPublicPage,
+export const browserSupport={detect:installedBrowser,fetch:fetchPublicPage,live:openBrowserWindow,
   open:(path,signal,initialTab)=>openReader(path,signal,launch,initialTab)}

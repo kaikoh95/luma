@@ -173,6 +173,7 @@ export class ChatSessions {
   summary(row,compact=false){
     // Revalidation may close a revoked handoff and change the row's stamp.
     const handoff=this.handoffs.view(row)
+    const browserControl=this.handoffs.browserControl(row)
     const {chatId,turnId,updatedAt,jobId,goalId}=row
     let {target,state,detail}=row
     const {job,goal}=this.references(row)
@@ -208,7 +209,7 @@ export class ChatSessions {
       }
       const {checks}=row.agent
       agent={provider,...(row.agent.modelLed?{modelLed:true}:{maxSteps}),pending,autoSteps:!!autoSteps,rounds,usage:runUsage(row.agent.usage),
-        ...(handoff?{handoff}:{}),
+        ...(handoff?{handoff}:{}),...(browserControl?{browserControl}:{}),
         ...(checks?{checks:compact?{total:checks.total,verified:checks.verified}:checks}:{}),
         live:true,serial:this.events.serial(row),
         ...(Number.isSafeInteger(row.agent.stepCount)?{stepCount:row.agent.stepCount}:{}),

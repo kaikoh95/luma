@@ -620,6 +620,13 @@ progress.high{--fill:#d99c42}
 }
 #chat-session button{min-height:36px;padding:5px 11px;border:1px solid #c9dfd4;border-radius:14px;background:white;color:#174839;font-size:13px;cursor:pointer}
 #chat-session button:hover,#session-steer[aria-pressed=true]{background:#d3e9df}
+#chat-session #session-takeover{background:#146553;color:white;border-color:transparent}
+#chat-session #session-takeover:hover{background:#105745}
+@media(max-width:540px){
+  #chat-session:has(#session-takeover:not([hidden])) #session-detail,
+  #chat-session #session-takeover{flex-basis:100%}
+  #chat-session:has(#session-takeover:not([hidden])) button{min-height:44px;flex-grow:1}
+}
 #chat-session #session-pause{gap:6px;background:#daf2e9;border-color:#9dcfbf;color:#105c4e}
 #chat-session #session-pause:hover{background:#c9e9dd}
 #session-pause:before,#chat-session[data-paused] #session-detail:before{content:'';display:inline-block;width:7px;height:10px;border-inline:2px solid currentColor;background:none;border-radius:0}

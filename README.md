@@ -28,7 +28,9 @@ Choose **Agent** beside the chat input on the coordinator or [linked web workspa
 
 To [analyze a local file](docs/agent.md#add-a-file-to-an-agent-chat), open **Chat files → Add file** in a completed Agent chat. Review a TXT, Markdown, CSV or JSON file up to 16 KiB and choose **Add to chat**. Your next Agent request can use the copy. Keep sensitive information out of files shared with external providers.
 
-[Answer questions in chat](docs/agent.md#answer-a-live-question) or [review a public page](docs/agent.md#read-a-public-page) with Luma Browser. Your selected model can continue the same task once you respond.
+**[Work together in a live tab](docs/agent.md#work-in-a-live-tab).** Choose the coordinator in an owner Agent chat, then ask Luma to use a live browser tab. Review clicks, text entry and selections in chat. Choose **Take over tab** to handle a step on that computer and **Hand back to agent** to continue on the updated page. The selected model can see visible content after handback. Luma uses a fresh window of installed Chrome, Edge or Chromium. No extension or separate agent browser account is needed.
+
+You can also [answer questions in chat](docs/agent.md#answer-a-live-question) or [compare public pages](docs/agent.md#read-a-public-page) using the text reader.
 
 [Ask Agent about a file](docs/agent.md#ask-about-a-saved-file) from a verified preview. Review the editable question before sending it. Try asking for totals by team in a new CSV.
 
@@ -89,6 +91,8 @@ Luma sync and direct Wi-Fi work without Tailscale. Both web workspaces can reque
 **Use your pools in another browser.** Paste the web invitation in the workspace and choose **Link pool**. For a previously saved pairing, choose **Link existing pool to my account** in the original browser. To connect more pools, choose **Settings → Link another pool**. Whenever you sign in with the same verified identity, select a pool and an authorized machine. Links expire with the coordinator’s registration, within 30 days. [Setup and access controls](docs/install.md#return-to-your-web-workspace)
 
 To connect another desktop dashboard, use **Accounts → Join another coordinator** and paste an app invitation. **Open linked workspace** shows that account’s requests separately. A linked computer reports its supported actions and may supply app and browser names for routing. A linked browser can send requests and review results. Only installed machines receive device actions.
+
+**Requests work in both directions.** From a paired computer, try `Check CPU on the coordinator`. From the coordinator, try `On Studio, check memory` using the other computer’s name. Device actions return their receipt to the requesting chat. The coordinator still runs the model and checks the sender’s permissions. Pairing a different account does not grant control over its devices.
 
 [Connection walkthrough](docs/install.md#connect-another-device) · [Self-hosting](docs/self-hosting.md) · [Install page](docs/screens/installer.png) · [Browser on a phone](docs/screens/browser-phone.png)
 

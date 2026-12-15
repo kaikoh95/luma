@@ -2,6 +2,10 @@
 
 ## Version 0.6.29
 
+- A live Codex provider in a temporary owner workspace used five calls to open an isolated Chromium tab, fill a field, click a button, hand the page to a test user and read the updated heading. The site, account and review decisions were synthetic. The test never used a real login.
+- Browser checks cover replacement of controls during review, cancellation, a private screen, a premature handback, a takeover during planning, network restrictions and cleanup. A visible browser on a Mac loaded the public Luma homepage, scrolled to Common questions and expanded the requested answer. Tests cannot establish compatibility with every site.
+- Linked chat tests check a request to the coordinator by role, a resource check on another computer, return receipts and missing destinations. Windows checks exercise protocol and application logic on the build machine. The native Windows desktop was not run.
+
 - Temporary portal and coordinator profiles verify that new encrypted access details and chat snapshots persist only on the coordinator. Tests cover cross-account rejection, simultaneous claims, revision conflicts, a lost migration acknowledgement, an offline pool and removal.
 - Custom-domain checks exercise a disposable checkout and verify that a build for another portal cannot reuse the original registration. The [self-hosting guide](self-hosting.md) includes a Mac and Cloudflare Tunnel example.
 - Machine pool contrast tests sample actual backgrounds in light and dark mode. Portal checks cover support and privacy links at desktop and phone widths.

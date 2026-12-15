@@ -209,7 +209,8 @@
                   autocorrect="off" spellcheck="false" aria-describedby="handoff-message handoff-help"></textarea>
               </div>
               <div class="row">
-                <button id="handoff-confirm" type="button" aria-describedby="handoff-message handoff-facts"></button>
+                <button id="handoff-confirm" type="button" aria-describedby="handoff-message handoff-facts handoff-help"></button>
+                <button id="handoff-takeover" type="button" class="minor" aria-describedby="handoff-message handoff-facts handoff-help" hidden>Take over tab</button>
                 <button id="handoff-decline" type="button" class="minor">Decline</button>
               </div>
             </div>
@@ -221,10 +222,11 @@
           <p id="agent-description" hidden></p>
           <p id="external-model" role="status" hidden></p>
           <div id="chat-session" hidden>
-            <span id="session-detail" role="status"></span>
+            <span id="session-detail" role="status" tabindex="-1"></span>
             <button id="session-goal" class="minor" type="button" hidden>View goal</button>
             <button id="session-schedule" class="minor" type="button" aria-haspopup="dialog" hidden>Review schedule</button>
             <button id="agent-continue" class="minor" type="button" hidden>Continue</button>
+            <button id="session-takeover" class="minor" type="button" title="Pause Agent to use the current Luma Browser tab on the coordinator" hidden>Take over tab</button>
             <button id="session-steer" class="minor" type="button" aria-pressed="false">Steer</button>
             <button id="session-pause" class="minor" type="button" aria-label="Pause Agent and keep verified work for Continue" title="Pause at the last verified step and continue later." hidden>Pause</button>
             <button id="session-stop" class="minor" type="button" aria-label="Stop without a continuation" title="End this task without a continuation. Started actions may still finish.">Stop</button>
@@ -421,6 +423,7 @@
                   <p id="agent-policy">Agent can use authorized tools automatically. Protected requests need your approval in chat or on the target device.</p>
                   <p>Tools depend on your provider and each machine’s permissions. External charges may continue while chat is closed.</p>
                   <p id="agent-questions" hidden>Agent can ask follow-up questions. Your answers go to the provider. Leave out secrets.</p>
+                  <p id="agent-live-browser" hidden><strong>Live browser available</strong> · Ask Agent to use a live tab. Review clicks and text in chat or take over the tab on the coordinator. When you hand back, the model can see what’s on the page.</p>
                   <p id="agent-browser" hidden>With your approval, Agent can compare public pages in Luma Browser tabs on the coordinator. Personal tabs stay private.</p>
                   <p>Each chat can hold 16 files totaling 256 KiB.</p>
                 </div>

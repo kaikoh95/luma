@@ -36,6 +36,7 @@ const manualAction='Do this yourself. Keep private information off screen and en
 export class AgentHandoffs {
   #turns=new WeakMap()
   #pending=new Map()
+  #offers=new WeakMap()
   constructor(sessions){this.sessions=sessions}
   bind(row,info){
     if(!info?.canConfigure || !info.runRevision || row.scheduleId || row.account!=='owner') return
@@ -46,6 +47,7 @@ export class AgentHandoffs {
   }
   release(row){
     this.#turns.delete(row)
+    this.#offers.delete(row)
     this.#pending.get(row)?.finish()
   }
   #check(row){
@@ -99,6 +101,13 @@ export class AgentHandoffs {
       requireThat(plain(value,max),400,'Use short, plain-text request details.')
       prompt[key]=value
     }
+    if(input.liveTab!==undefined){
+      requireThat((kind==='approval'||kind==='browser') && typeof input.liveTab==='string' &&
+        /^b[1-9]\d{0,7}$/.test(input.liveTab) && origin && action && machine && !website &&
+        target.id===baseId && !target.shared && target.online && publicPage(origin).origin===origin,
+        400,'Check the live tab on your coordinator.')
+      prompt.liveTab=input.liveTab
+    }
     if(website!==undefined){
       const invalid='Choose a public page on the site under review.'
       requireThat(kind==='browser' && origin,400,invalid)
@@ -148,12 +157,36 @@ export class AgentHandoffs {
       this.sessions.hub.assistance?.status(row.self)?.canRequest===true
     return result
   }
+  // Between browser operations, the owner can take control even while a
+  // model is thinking. Each offer expires before its decision is processed.
+  offer(row,tab,take){
+    const offer={id:randomUUID(),tab,take}
+    this.#offers.set(row,offer)
+    return ()=>this.#offers.delete(row)
+  }
+  browserControl(row){
+    const offer=this.#offers.get(row)
+    if(offer && row.state==='running' && !this.has(row)){
+      try{
+        const target=this.#check(row)
+        if(target.id===baseId && target.online && !target.shared) return {id:offer.id,tab:offer.tab}
+      }catch{/* This workspace is no longer allowed to take over. */}
+    }
+  }
   respond(row,data){
     const {handoffId,decision,answer}=data
+    if(decision==='takeover' && handoffId && this.browserControl(row)?.id===handoffId){
+      requireThat(Object.keys(data).every(k=>['op','chatId','turnId','handoffId','decision'].includes(k)),400,expired)
+      const offer=this.#offers.get(row)
+      this.#offers.delete(row)
+      offer.take()
+      return {ok:true}
+    }
     const entry=this.#current(row)
     requireThat(entry && entry.id===handoffId,409,expired)
     requireThat(Object.keys(data).every(k=>['op','chatId','turnId','handoffId','decision','answer'].includes(k)) &&
-      (decision==='decline' || decision===decisions.get(entry.kind)) &&
+      (decision==='decline' || decision===decisions.get(entry.kind) ||
+        (decision==='takeover' && entry.kind==='approval' && !!entry.prompt.liveTab)) &&
       (decision==='answer' || !Object.hasOwn(data,'answer')),400,'Choose a response for this request.')
     // Only the host sees pending and live sessions belonging to other senders.
     if(entry.kind==='computer' && entry.prompt.machineId===baseId && decision==='continue')

@@ -191,7 +191,7 @@ export class AgentRuntime{
       ...(canConfigure?{revision:this.revision,canSchedule:true}:{})}
   }
   interactive(){
-    return ['askUser','computer',...(this.browser.detect()?['browser']:[])]
+    return ['askUser','computer',...(this.browser.detect()?['browser',...(this.browser.live?['liveBrowser']:[])]:[])]
   }
   // Read the exact account grant. A status question must never start
   // discovery, contact a provider or enumerate private connector metadata.
@@ -212,7 +212,7 @@ export class AgentRuntime{
     const access=String(actions)+' supported device action'+(actions===1?'':'s')
     return ['Agent · '+current.name+' · Luma '+releaseTag,
       'The model chooses its next step. There is no fixed step count or total run timer. Stop or steer in chat.',
-      ...(current.canConfigure?['Live chat · Ask follow-up questions · Hand a step to you'+(device.id===baseId && this.browser.detect()?' · Manage and compare public tabs in Luma Browser':'')]:[]),
+      ...(current.canConfigure?['Live chat · Ask follow-up questions · Hand a step to you'+(device.id===baseId && this.browser.detect()?' · Compare public pages and review live browser actions in Luma Browser':'')]:[]),
       count+' built-in tool'+(count===1?'':'s')+' · '+additional+' approved MCP tool'+(additional===1?'':'s'),
       ...[...groups].map(([name,list])=>name+' · '+list.join(', ')),
       ...(additional?['Connector availability is checked when Agent connects.']:[]),
@@ -818,7 +818,8 @@ export class AgentRuntime{
       const typed=command?.action
       const bound=explicit || destination.id!==baseId
       const research=!!(!typed && /\b(?:read|review|summari[sz]e|compare|extract|analy[sz]e|research|report|describe|explain|check|tell me|look for|find out)\b/i.test(intent.message.replace(/https?:\/\/\S+/gi,'')))
-      const navigate=single && !typed && !research && /^(?:(?:can|could|would) you )?(?:please )?(?:open|visit|launch|browse|take me to|go to|navigate to|load)\s/i.test(intent.message) &&
+      const interactiveSite=/\b(?:(?:luma|live|interactive) browser|click|scroll|select|fill|hand ?off|hand (?:it|control) (?:back|over)|take over|interact|submit)\b/i.test(intent.message.replace(/https?:\/\/\S+/gi,''))
+      const navigate=single && !typed && !research && !interactiveSite && /^(?:(?:can|could|would) you )?(?:please )?(?:open|visit|launch|browse|take me to|go to|navigate to|load)\s/i.test(intent.message) &&
         wantsNavigation(intent.message,destination)
       const action=!!(typed || navigate)
       const calculation=!prior && !action && calculationPlan(intent.message)
@@ -956,6 +957,14 @@ export class AgentRuntime{
           action:stalled?'No new evidence. Finish or choose a different approach.':
             index>0 || prior?'If completed, choose tool finish. Do not repeat a step. Otherwise choose the next tool.':'Choose a tool or finish.'})
         const planning='Planning step '+session.rounds
+        let takeover
+        const active=live?.live?.activeId
+        const release=active && hub.sessions.handoffs.offer(row,active,()=>{
+          // Stop considering the model's in-flight decision immediately.
+          // A human can change the page before the model even responds.
+          takeover=live.run('liveBrowser',{op:'handoff'},maxObservation)
+          takeover.catch(()=>{}) // observed below, even on an early decline
+        })
         progress(planning)
         let step,tool
         try{
@@ -977,9 +986,14 @@ export class AgentRuntime{
               (suggested?' routes entries are [ref,kind,name,provider,optional description]. Use the preferredRoute if relevant. A Luma skill supplies guidance, never permission. Provider routes require an owner handoff through that provider. Do not substitute another integration or claim completion without evidence.':'')
             const prompt={system:suggest?guidance+' '+draftReply:guidance,user:goal,format:agentSchema,...(requiredFile?{requiredFile}:{}),...(requiredMath?{requiredMath:true}:{})}
             if(apple && navigate && index===0) Object.assign(prompt,{navigate:true,user:intent.message,browser:browserMention(intent.message,destination.browsers),machine:destination.id})
-            const output=await this.planStep(self,settings,prompt,check,session,progress,planning,signal)
+            let output
+            try{
+              output=await this.planStep(self,settings,prompt,check,session,progress,planning,signal)
+            }catch(error){
+              if(!takeover) throw error
+            }finally{release?.()}
             check()
-            decision=decode(output.text)
+            decision=takeover?{tool:'liveBrowser',input:{op:'handoff'}}:decode(output.text)
           }
           tool=decision.tool
           if(tool==='scheduleDraft'){
@@ -1020,6 +1034,7 @@ export class AgentRuntime{
           // Reading again after a write is useful. Replaying a write with
           // a fresh digest or a paraphrased device command is not.
           const revision=tool==='browser' && input.op!=='open'?live.tabs.revision:
+            tool==='liveBrowser' && input.op!=='open'?live.live.revision:
             !write && (tool.startsWith('files.') || tool==='data.query')?
             session.files.filter(f=>!input.name||input.name===f.name).map(version):undefined
           let fingerprint=digest(JSON.stringify([tool,Object.keys(input).sort()
@@ -1054,15 +1069,15 @@ export class AgentRuntime{
           }
           recent(seen,fingerprint)
           delete session.recovery
-          const title=tool==='browser' && readerTitle(input.op)
+          const title=(tool==='browser'||tool==='liveBrowser') && readerTitle(input.op)
           step={tool,title:title||spec.name,detail:'',state:'running',...(title?{browserOp:input.op}:{})}
           addStep(session,step)
           progress(step.title+' · Step '+(index+1))
-          const result=tool==='route'?await suggested.run(live,input,maxObservation):
+          const result=takeover?await takeover:tool==='route'?await suggested.run(live,input,maxObservation):
             interaction?await live.run(tool,input,maxObservation):
             await this.perform(row,step,tool,decision.input,check,signal,services,required,maxObservation)
           check()
-          if(tool==='browser' && result.reviewed) Object.assign(step,{browserOp:'handoff',title:readerTitle('handoff')})
+          if((tool==='browser'||tool==='liveBrowser') && result.reviewed) Object.assign(step,{browserOp:'handoff',title:readerTitle('handoff')})
           if(live && tool==='machines.act') live.opened(hub.device(step.target,self),result.actionKind)
           if(inspection && result.summary) measured=result.summary
           if(result.artifact){

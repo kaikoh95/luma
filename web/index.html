@@ -72,6 +72,7 @@
               <p id="session-hint">Send a change to replace this task. Actions already running can still finish.</p></div>
             <span class="sr-agent" id="pause-help">Keep verified work. Choose Continue later to review and send follow-up instructions.</span>
             <span class="sr-agent" id="stop-help">End this task without a Continue option. Actions already running can still finish.</span>
+            <button type="button" class="btn" id="session-takeover" title="Pause Agent to use the current Luma Browser tab on the coordinator" hidden>Take over tab</button>
             <template id="pause-control">
               <button type="button" class="btn" data-do="pause-turn" aria-describedby="pause-help" title="Pause and keep verified work for later">Pause</button>
             </template>
@@ -121,6 +122,7 @@
         <div id="handoff-site"></div>
         <div class="handoff-actions">
           <button class="btn primary" type="button" id="handoff-confirm" aria-describedby="handoff-message"></button>
+          <button class="btn" type="button" id="handoff-takeover" aria-describedby="handoff-message handoff-hint" hidden>Take over tab</button>
           <button class="btn" type="button" id="handoff-decline">Decline</button>
         </div>
       </div>
