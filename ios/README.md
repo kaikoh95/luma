@@ -1,10 +1,12 @@
 # Luma for iPhone
 
+**iOS is coming soon.** Use the [web workspace](https://luma.kaikoh.io/workspace) on your phone. The instructions below are for developers building from source.
+
 Luma is a SwiftUI client for the [Luma coordinator](../README.md). It requires iOS 17 or later. The Xcode project includes the app, Shortcuts support and a WidgetKit extension. It has no third-party Swift dependencies.
 
-## Device package
+## Development build
 
-This release uses iPhone app and widget version **1.0.9**, build **10**. The prebuilt **Luma-iOS-unsigned.ipa** contains an arm64 Release build for iOS 17 or later. Installation requires signing and provisioning **both** the app and the embedded widget with your own team. The widget identifier must be the app identifier plus `.quick`. The simplest way to run on your own phone is to open the source project in Xcode and follow the steps below. Apple explains [development device registration and distribution](https://developer.apple.com/documentation/xcode/distributing-apps-to-your-development-devices).
+The source project uses iPhone app and widget version **1.0.9**, build **10**. Running `./package-ipa.sh` locally creates **Luma-iOS-unsigned.ipa** with an arm64 Release build for iOS 17 or later. Installation requires signing and provisioning **both** the app and the embedded widget with your own team. The widget identifier must be the app identifier plus `.quick`. The simplest way to run on your own phone is to open the source project in Xcode and follow the steps below. Apple explains [development device registration and distribution](https://developer.apple.com/documentation/xcode/distributing-apps-to-your-development-devices).
 
 The unsigned archive supports personal re-signing. It includes the light Luma icon in iPhone 2× and 3× sizes using Apple’s [bundle icon files](https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleicons/cfbundleprimaryicon/cfbundleiconfiles). For dark icons or App Store distribution, use Xcode with the full asset catalog and the appropriate signing and distribution workflow.
 

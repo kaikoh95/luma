@@ -72,3 +72,108 @@ export function passages(text){
   pages.push({start,end:text.length})
   return pages
 }
+
+// Imports are text-only. Use the supplied speaker labels and clocks, never
+// infer a speaker from identifiers, word order or a list of participants.
+export const transcriptLimit=160000
+const maxFile=2*1024*1024
+const tooLong='The transcript limit is 160,000 characters. Nothing was added.'
+const invalidText=/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\uD800-\uDFFF]/u
+const badCaptions='Check the caption times and cue text, or paste the transcript as plain text.'
+const badJSON='Use a JSON array or a segments or utterances list with text, optional speaker and optional start and end times in seconds.'
+const clockPattern=/^(?:(\d{1,5}):)?([0-5]\d):([0-5]\d)(?:[.,](\d{1,3}))?$/
+
+function clockMs(value){
+  const match=clockPattern.exec(value)
+  if(!match) return NaN
+  const [,h=0,m,s,fraction='']=match
+  return ((+h*60 + +m)*60 + +s)*1000 + Number(fraction.padEnd(3,'0'))
+}
+function speakerLabel(value){
+  const name=String(value).trim()
+  return name?name+(/[:：]$/.test(name)?' ':': '):''
+}
+// Decode caption escapes only after interpreting the source's cue tags.
+// Leave unrecognised markup as literal text. Never use an HTML parser.
+function captionText(body){
+  const entities={amp:'&',lt:'<',gt:'>',nbsp:'\u00a0',quot:'"',apos:"'"}
+  return body.replace(/<([^<>\n]{1,512})>/g,(all,tag,at)=>{
+    const label=/^v(?:\.[^. \t]+)*[ \t]+(.+)$/i.exec(tag)
+    if(label) return (at && body[at-1]!=='\n'?'\n':'')+speakerLabel(label[1])
+    if(!Number.isNaN(clockMs(tag))) return '['+tag+']'
+    if(/^br\s*\/?$/i.test(tag)) return '\n'
+    return /^\/?(?:v|c|i|b|u|ruby|rt|lang|font)(?:[. \t].*)?$/i.test(tag)?'':all
+  }).replace(/&(amp|lt|gt|nbsp|quot|apos);/g,(_,key)=>entities[key]).trim()
+}
+function captions(raw,add){
+  const blocks=raw.trim().split(/\n[ \t]*\n/)
+  for(const [i,block] of blocks.entries()){
+    const lines=block.trim().split('\n')
+    if(!i && /^WEBVTT(?:[ \t]|$)/.test(lines[0])){
+      lines.shift()
+      if(!lines.some(line=>line.includes('-->'))) continue
+    }
+    if(!lines[0] || /^(?:NOTE(?:[ \t]|$)|STYLE$|REGION$)/.test(lines[0])) continue
+    // Cue identifiers (including SRT counters) are not speaker identities.
+    const k=lines[0].includes('-->')?0:1
+    const timing=/^(\S+)[ \t]+-->[ \t]+(\S+)(?:[ \t]+.*)?$/.exec(lines[k]?.trim())
+    if(!timing || !(clockMs(timing[2])>=clockMs(timing[1]))) throw Error(badCaptions)
+    const body=lines.slice(k+1).join('\n')
+    if(/(?:^|\n)[ \t]*\d[\d:.,]{1,20}[ \t]+-->/.test(body)) throw Error(badCaptions)
+    const words=captionText(body)
+    if(!words) throw Error(badCaptions)
+    add('['+timing[1]+' – '+timing[2]+'] '+words)
+  }
+}
+
+function segmentTime(segment,key){
+  const millis=segment[key+'_ms'],seconds=segment[key]
+  if(millis==null && seconds==null) return null
+  if(millis!=null && seconds!=null) throw Error(badJSON)
+  const value=millis??seconds
+  if(typeof value==='string' && Number.isFinite(clockMs(value))) return value
+  if(typeof value!=='number' && !(typeof value==='string' && /^\d+(?:\.\d+)?$/.test(value))) throw Error(badJSON)
+  const ms=Math.round(Number(value)*(millis!=null?1:1000))
+  if(value<0 || !Number.isSafeInteger(ms) || ms>=360000000000) throw Error(badJSON)
+  const two=n=>String(Math.floor(n)).padStart(2,'0')
+  return [two(ms/3600000),two(ms/60000%60),two(ms/1000%60)].join(':')+(ms%1000?'.'+String(ms%1000).padStart(3,'0'):'')
+}
+function segments(raw,add){
+  let data
+  try{data=JSON.parse(raw)}catch{throw Error(badJSON)}
+  const rows=Array.isArray(data)?data:data?.segments??data?.utterances
+  if(!Array.isArray(rows) || !rows.length) throw Error(badJSON)
+  for(const row of rows){
+    const words=row?.text??row?.transcript
+    if(typeof words!=='string' || !words.trim()) throw Error(badJSON)
+    const who=row.speaker??row.speaker_label??row.speaker_id??''
+    if(typeof who!=='string' && !Number.isSafeInteger(who) || /[\r\n]/.test(who)) throw Error(badJSON)
+    const start=segmentTime(row,'start'),end=segmentTime(row,'end')
+    if(end && (!start || clockMs(end)<clockMs(start))) throw Error(badJSON)
+    const when=start?'['+start+(end?' – '+end:'')+'] ':''
+    add(when+speakerLabel(who)+words.trim().replace(/\r\n?/g,'\n'))
+  }
+}
+export async function importTranscript(file){
+  const kind=/\.(txt|vtt|srt|json)$/i.exec(file?.name)?.[1].toLowerCase()
+  if(!kind) throw Error('Choose a TXT, VTT, SRT or JSON transcript.')
+  if(file.size>maxFile) throw Error('Choose a transcript of 2 MiB or less.')
+  let raw
+  try{raw=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()).replace(/\r\n?/g,'\n')}
+  catch{throw Error('Couldn’t read the file. Choose a UTF-8 text export.')}
+  if(invalidText.test(raw)) throw Error('Choose a plain UTF-8 transcript without binary data.')
+  const lines=[]
+  let length=0
+  function add(line){
+    length+=line.length+(lines.length?1:0)
+    if(length>transcriptLimit) throw Error(tooLong)
+    if(invalidText.test(line)) throw Error('Check the text and speaker labels in the transcript.')
+    lines.push(line)
+  }
+  if(kind==='txt') add(raw)
+  else if(kind==='json') segments(raw,add)
+  else captions(raw,add)
+  const result=lines.join('\n')
+  if(!result.trim()) throw Error('No transcript text was found in this file.')
+  return result
+}

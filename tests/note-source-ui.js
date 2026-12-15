@@ -1,4 +1,4 @@
-// No clipboard, files, real transcripts, writing service or network requests.
+// Generated text and in-memory files. No real transcripts or external services.
 import assert from 'node:assert/strict'
 import {existsSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
@@ -68,6 +68,8 @@ async function exercise(portal){
   assert.equal(await field.count(),0)
   assert.deepEqual(await calls(),[0,0,0,false])
   await toggle.press('Space')
+  await page.keyboard.press('Tab')
+  assert(await button('Import transcript').evaluate(el=>el===document.activeElement))
   await page.keyboard.press('Tab')
   assert(await field.evaluate(el=>el===document.activeElement))
   const input='[00:12] Mira: Next point.\n\n'.repeat(400)+'<img src=x> 🪴\n'
@@ -206,6 +208,76 @@ async function exercise(portal){
   await page.evaluate(()=>{f.stale.click();f.pane.dispose();f.pane.dispose()})
   assert.deepEqual(await calls(),[3,3,edits+2,false])
   assert.equal(await page.locator('.ne-source').textContent(),'')
+  await page.evaluate(()=>f.mount(true))
+  await toggle.press('Enter')
+  const pick=async(name,raw)=>{
+    const chosen=page.waitForEvent('filechooser')
+    await page.locator('.ns-pick').press('Enter')
+    const picker=await chosen
+    assert.equal(picker.isMultiple(),false)
+    await picker.setFiles({name,mimeType:'text/plain',buffer:Buffer.from(raw)})
+  }
+  await layout(320)
+  const vtt='WEBVTT\r\n\r\n00:01.500 --> 00:03.210\r\n<v Mira>Plan &amp; review <img src=x></v>'
+  const cleaned='[00:01.500 – 00:03.210] Mira: Plan & review <img src=x>'
+  await pick('private-file.VTT',vtt)
+  await button('Undo import').waitFor()
+  assert.equal(await field.inputValue(),cleaned)
+  assert.equal(await preview.textContent(),cleaned)
+  assert.equal(await dialog.locator('img').count(),0)
+  assert.equal(await dialog.locator('input[type=file]').inputValue(),'')
+  assert.doesNotMatch(await dialog.innerText(),/private-file/)
+  assert.deepEqual(await calls(),[3,3,edits+3,true])
+  await layout(320)
+  await select(1,5)
+  const priorImport=await state()
+  await pick('more.json',JSON.stringify({segments:[{speaker:'Alex',start:72.25,text:'Next.'}]}))
+  const joined=cleaned+'\n[00:01:12.250] Alex: Next.'
+  await button('Append file').waitFor()
+  assert.equal(await field.inputValue(),joined)
+  await button('Undo import').click()
+  assert.deepEqual(await state(),priorImport)
+  await button('Redo import').click()
+  assert.equal(await field.inputValue(),joined)
+  await pick('invalid.json','{"private"')
+  await button('Append file').waitFor()
+  assert.match(await status.textContent(),/segments/)
+  assert.doesNotMatch(await status.textContent(),/private/)
+  assert.equal(await field.inputValue(),joined)
+  await pick('long.txt','x'.repeat(160000))
+  await button('Append file').waitFor()
+  assert.match(await status.textContent(),/160,000/)
+  assert.equal(await field.inputValue(),joined)
+  assert.deepEqual((await calls()).slice(0,2),[3,3])
+  await field.fill(joined+' Edited.')
+  await add.click()
+  assert.equal(await page.evaluate(()=>f.notes.at(-1)),joined+' Edited.')
+  await select(0,cleaned.length)
+  await stage.click()
+  assert.deepEqual(await page.evaluate(()=>f.staged.at(-1)),{text:cleaned,label:'Selection'})
+  // A late local read must neither overwrite an edit nor cross note scopes.
+  await page.evaluate(()=>{
+    const original=File.prototype.arrayBuffer
+    File.prototype.arrayBuffer=async function(){
+      const gate=Promise.withResolvers()
+      f.release=gate.resolve
+      await gate.promise
+      return original.call(this)
+    }
+  })
+  await pick('pending.txt','Later')
+  await button('Reading file…').waitFor()
+  await field.fill('Keep my edits.')
+  await page.evaluate(()=>f.release())
+  await button('Append file').waitFor()
+  assert.equal(await field.inputValue(),'Keep my edits.')
+  await pick('pending.txt','Old scope')
+  await button('Reading file…').waitFor()
+  await page.evaluate(()=>{f.mount(false);f.release()})
+  await toggle.click()
+  assert.equal(await field.inputValue(),'')
+  assert.deepEqual((await calls()).slice(0,2),[4,4])
+  await page.evaluate(()=>f.pane.dispose())
   assert.deepEqual(await page.evaluate(()=>[sessionStorage.length,localStorage.length]),[0,0])
   await page.close()
 }
@@ -213,5 +285,5 @@ try{
   await exercise(false)
   await exercise(true)
   assert.deepEqual(errors,[])
-  console.log('PASS transcript pane · exact passages, selections, 160k cap, privacy, lifecycle, keyboard, axe and 320px')
+  console.log('PASS transcript pane · local file import, append, undo, stale reads, passages, selections, limits, privacy, keyboard, axe and 320px')
 }finally{await browser.close()}

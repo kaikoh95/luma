@@ -4,7 +4,7 @@ import {mkdtempSync,rmSync,existsSync,mkdirSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import assert from 'node:assert/strict'
-import {start} from '../hub/server.js'
+import {start} from './apple-fixture.js'
 
 const dir=mkdtempSync(join(tmpdir(),'luma-ui-'))
 const app=await start({dir,catalog,port:0,lanPort:0,hosts:()=>[{host:'127.0.0.1',name:'Test'}],

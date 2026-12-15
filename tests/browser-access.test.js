@@ -163,9 +163,11 @@ test('expired, revoked and disconnected browsers lose access and leave the devic
   }
 })
 
-test('install page and four published packages are available before pairing, with accurate SHA-256 metadata',async t=>{
+test('install page publishes only desktop packages before pairing, with accurate SHA-256 metadata',async t=>{
   const {releaseDir,browser,mac,request,local}=await fixture(t)
-  const builds={macos:'Luma-macOS-arm64.zip',windows:'Luma-Windows-x64.zip',android:'Luma-Android-debug.apk',ios:'Luma-iOS-source.zip'}
+  const builds={macos:'Luma-macOS-arm64.zip',windows:'Luma-Windows-x64.zip'}
+  const old=['Luma-Android-debug.apk','Luma-iOS-source.zip','Luma-iOS-unsigned.ipa']
+  for(const name of old) writeFileSync(join(releaseDir,name),'unpublished')
   const bytes=Object.fromEntries(Object.keys(builds).map((key,i)=>[key,Buffer.alloc(65537+i,0xf0+i)]))
   for(const [platform,name] of Object.entries(builds)) writeFileSync(join(releaseDir,name),bytes[platform])
   writeFileSync(join(releaseDir,'draft.zip'),'not a published build')
@@ -174,13 +176,14 @@ test('install page and four published packages are available before pairing, wit
     assert.match(page.headers['content-type'],/^text\/html/)
     assert.match(page.bytes.toString(),/Install Luma/)
     const manifest=(await request(origin,'/releases/manifest.json')).json
-    assert.equal(manifest.files.length,4)
+    assert.equal(manifest.files.length,2)
+    for(const name of old) await request(origin,'/releases/'+name,{status:404})
     for(const [platform,name] of Object.entries(builds)){
       const file=manifest.files.find(f=>f.platform===platform)
       assert.deepEqual(file,{name,platform,url:'/releases/'+name,size:bytes[platform].length,sha256:digest(bytes[platform])})
       const pkg=await request(origin,file.url)
       assert.equal(pkg.headers['content-disposition'],'attachment; filename="'+name+'"')
-      assert.equal(pkg.headers['content-type'],platform==='android'?'application/vnd.android.package-archive':'application/zip')
+      assert.equal(pkg.headers['content-type'],'application/zip')
       assert.equal(Number(pkg.headers['content-length']),file.size)
       assert.ok(pkg.bytes.equals(bytes[platform]))
       assert.equal(digest(pkg.bytes),file.sha256)
@@ -188,13 +191,13 @@ test('install page and four published packages are available before pairing, wit
     await request(origin,'/releases/draft.zip',{status:404})
   }
   // A release update changes the manifest without restarting the hub.
-  const replacement=Buffer.from('updated android package')
-  writeFileSync(join(releaseDir,builds.android),replacement)
-  rmSync(join(releaseDir,builds.ios))
+  const replacement=Buffer.from('updated desktop package')
+  writeFileSync(join(releaseDir,builds.windows),replacement)
+  rmSync(join(releaseDir,builds.macos))
   const updated=(await request(browser,'/releases/manifest.json')).json.files
-  assert.equal(updated.length,3)
-  assert.equal(updated.find(f=>f.platform==='android').sha256,digest(replacement))
-  await request(browser,'/releases/'+builds.ios,{status:404})
+  assert.equal(updated.length,1)
+  assert.equal(updated.find(f=>f.platform==='windows').sha256,digest(replacement))
+  await request(browser,'/releases/'+builds.macos,{status:404})
   await request(browser,'/v1/state',{status:401})
   assert.equal((await local('state')).managedDevices.length,0)
 })

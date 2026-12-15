@@ -5,7 +5,7 @@ import {mkdtempSync,rmSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {setTimeout as delay} from 'node:timers/promises'
-import {start} from '../hub/server.js'
+import {start} from './apple-fixture.js'
 const decide=(tool,input={})=>({tool,input:JSON.stringify(input),answer:''})
 const done=answer=>({tool:'finish',input:'{}',answer})
 const ask=(text,extra={})=>({text,agent:true,chatId:randomUUID(),turnId:randomUUID(),target:'mac',...extra})

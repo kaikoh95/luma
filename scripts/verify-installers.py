@@ -19,8 +19,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = json.loads((ROOT / "package.json").read_text())["version"]
-MAIN = {"Luma-" + n for n in ("macOS-arm64.zip", "Windows-x64.zip", "Linux-x64.tar.gz",
-                             "Linux-arm64.tar.gz", "Android-debug.apk", "iOS-unsigned.ipa", "iOS-source.zip")}
+MAIN = {"Luma-macOS-arm64.zip", "Luma-Windows-x64.zip", "Luma-Linux-x64.tar.gz", "Luma-Linux-arm64.tar.gz"}
 EXTRA = {"Luma-App-Icons.zip", "Luma-macOS-arm64.dmg"}
 CHECKS = {"SHA256SUMS": MAIN, "Luma-Extras-SHA256SUMS": EXTRA}
 
@@ -39,10 +38,17 @@ def digest(path):
 
 
 def verify_hashes(folder):
+    require({p.name for p in folder.iterdir()} == MAIN | EXTRA | CHECKS.keys(), "Unexpected release contents")
     for manifest, expected in CHECKS.items():
-        entries = (folder / manifest).read_text().splitlines()
-        hashes = {filename: value for value, filename in (line.split() for line in entries)}
-        require(len(entries) == len(expected) and hashes.keys() == expected, "Unexpected entries in " + manifest)
+        path = folder / manifest
+        require(not path.is_symlink() and path.is_file() and path.stat().st_size <= 2048, "Invalid " + manifest)
+        entries = path.read_text("ascii").splitlines()
+        hashes = {}
+        for line in entries:
+            match = re.fullmatch(r"([a-f0-9]{64})  ([A-Za-z0-9.-]+)", line)
+            require(match and match[2] in expected and match[2] not in hashes, "Invalid entry in " + manifest)
+            hashes[match[2]] = match[1]
+        require(hashes.keys() == expected, "Unexpected entries in " + manifest)
         for name, value in hashes.items():
             path = folder / name
             require(not path.is_symlink() and path.is_file() and digest(path) == value, "Checksum mismatch for " + name)
@@ -110,6 +116,7 @@ def smoke(folder):
             require(digest(folder / rel) == digest(file), "Stale file " + str(rel))
     env = {k: v for k, v in os.environ.items() if not k.startswith(("NODE_", "LUMA_"))}
     with tempfile.TemporaryDirectory() as home:
+        env["HOME"] = home
         subprocess.run(["node", "--input-type=module", "-e", SMOKE, home], check=True, cwd=folder, env=env, timeout=25)
 
 
@@ -152,44 +159,8 @@ def check(name, root):
         for binary in ("MacOS/Luma", "Resources/node"):
             subprocess.run(["lipo", app / "Contents" / binary, "-verify_arch", "arm64"], check=True)
         smoke(app / "Contents/Resources")
-    elif name.endswith(".ipa"):
-        app = root / "Payload/Luma.app"
-        stamps = []
-        for bundle in (app, app / "PlugIns/LumaQuick.appex"):
-            info = plistlib.loads((bundle / "Info.plist").read_bytes())
-            stamps.append((info["CFBundleShortVersionString"], info["CFBundleVersion"]))
-            require(info["CFBundleSupportedPlatforms"] == ["iPhoneOS"], "Expected device SDK build")
-            exe = bundle / info["CFBundleExecutable"]
-            require(exe.stat().st_mode & 0o111, "Missing iPhone executable bit")
-            subprocess.run(["lipo", exe, "-verify_arch", "arm64"], check=True)
-        require(stamps[0] == stamps[1], "Widget and app versions differ")
-        project = (ROOT / "ios/Luma.xcodeproj/project.pbxproj").read_text()
-        version, build = stamps[0]
-        for setting, value in (("MARKETING_VERSION", version), ("CURRENT_PROJECT_VERSION", build)):
-            declared = set(re.findall(r"^\s*" + setting + r"\s*=\s*([\d.]+);", project, re.M))
-            require(declared == {value}, "iPhone archive differs from project " + setting)
-        guide = (ROOT / "docs/install.md").read_text()
-        require(f"version {version}, build {build}." in guide, "Update the iPhone version in the installation guide")
-    elif name.endswith("source.zip"):
-        base = root / "ios"
-        require((base / "package-ipa.sh").stat().st_mode & 0o111, "Missing packaging script executable bit")
-        for file in base.rglob("*"):
-            if file.is_file():
-                require(digest(file) == digest(ROOT / file.relative_to(root)), "Stale iOS source")
     elif name.endswith("Icons.zip"):
         require({p.name for p in root.iterdir()} == {"Luma.icns", "Luma.ico", "Luma.png"}, "Incomplete icon pack")
-
-
-def android(path):
-    env = dict(os.environ)
-    env.setdefault("JAVA_HOME", "/Applications/Android Studio.app/Contents/jbr/Contents/Home")
-    sdk = Path(env.get("ANDROID_HOME") or env.get("ANDROID_SDK_ROOT") or Path.home() / "Library/Android/sdk")
-    tools = sdk / "build-tools/35.0.0"
-    subprocess.run([tools / "zipalign", "-c", "4", path], check=True, env=env)
-    subprocess.run([tools / "apksigner", "verify", path], check=True, env=env)
-    out = subprocess.check_output([tools / "aapt2", "dump", "badging", path], text=True, env=env)
-    for value in ("package: name='app.luma'", "versionName='" + VERSION + "'", "launchable-activity: name='app.luma.MainActivity'"):
-        require(value in out, "Check APK manifest and launcher")
 
 
 def main():
@@ -205,8 +176,6 @@ def main():
             with tempfile.TemporaryDirectory() as temp:
                 unpack(path, Path(temp))
                 check(name, Path(temp))
-            if name.endswith(".apk"):
-                android(path)
         print("Verified", name, flush=True)
 
 

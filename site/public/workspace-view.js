@@ -130,10 +130,14 @@ function dismiss(){
   account(false)
   if(compact.matches) sidebar(false)
 }
-const route=()=>Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1):'chat'
+const route=()=>/^#organizer\/note\/(new|[a-f0-9-]{36})$/i.test(location.hash)?'organizer':Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1):'chat'
 window.addEventListener('popstate',()=>{if(!$('desk').hidden) go(route(),false)})
 function go(page,update=true){
   if(!Object.hasOwn(pages,page)) return
+  if(active==='organizer' && (page!=='organizer' || !update || location.hash.startsWith('#organizer/note/'))){
+    if(!window.dispatchEvent(new Event('luma-leave-note',{cancelable:true}))) return
+    if(update && page==='organizer') history.replaceState(null,'',location.pathname+location.search+'#organizer')
+  }
   dismiss()
   if(page!==active) root.querySelector('.stage').scrollTop=0
   if(update && !$('desk').hidden && route()!==page)

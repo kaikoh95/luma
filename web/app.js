@@ -25,7 +25,7 @@ const input=$('#input'), dialog=$('#dialog'), content=$('#content'), main=$('mai
 const handlers=window.webkit?.messageHandlers
 const token = new URLSearchParams(location.hash.slice(1)).get('token') || sessionStorage.getItem('luma')
 if(token) sessionStorage.setItem('luma',token)
-if(location.hash) history.replaceState(null,'',location.pathname)
+if(location.hash && !(location.pathname==='/notes' && /^#note\/(new|[a-f0-9-]{36})$/i.test(location.hash))) history.replaceState(null,'',location.pathname)
 let state={profile:{},devices:[],jobs:[],timers:[],notes:[],goals:[],clips:[],addresses:[]}
 let view='home',target='mac',current=null,toastTimer,online=false,invite=null
 const submitting=new Set(),statusRequests=new WeakMap(),drafts=new Map()
@@ -677,59 +677,46 @@ function sameNotes(a,b){
 async function editNote(id,pointer){
   if(view!=='notes' || notebook || openingNote || dialog.open || !noteReads) return
   const attempt=openingNote={},signal=noteReads.signal
+  const active=()=>!signal.aborted && view==='notes' && (openingNote===attempt || notebook===attempt)
   try{
-    const [{noteEditor},{note,writing}]=await Promise.all([
+    const [{notePage},data]=await Promise.all([
       import('/note-editor.js'),api('organizer',{op:'draft',id:id||undefined},signal)])
-    if(signal.aborted || view!=='notes' || dialog.open || openingNote!==attempt) return
-    if(id && (note?.id!==id || !note.version)) throw Error('Reopen this note from the current list.')
-    const pane=document.createElement('dialog'),content=document.createElement('div')
-    pane.setAttribute('aria-label',note?'Edit note':'New note')
-    pane.append(content)
-    main.append(pane)
-    pane.showModal()
-    let editor
-    const finish=()=>{
-      if(notebook!==attempt) return
-      notebook=undefined
-      editor?.dispose()
-      pane.close()
-      pane.remove()
-      if(!signal.aborted) focusNote(id)
-    }
-    attempt.close=finish
+    if(!active() || dialog.open) return
+    if(id && (data.note?.id!==id || !data.note.version)) throw Error('Reopen this note from the current list.')
     notebook=attempt
-    pane.addEventListener('close',finish)
-    pane.addEventListener('keydown',event=>event.stopPropagation())
-    pane.addEventListener('cancel',event=>{event.preventDefault();editor?.requestClose()})
-    pane.addEventListener('click',event=>{if(event.target===pane) editor?.requestClose()})
-    try{
-      editor=noteEditor(content,{text:note?.text||'',writing,close:finish,
-        generate:options=>api('organizer',{...options,op:'insights'}),
-        save:async text=>{
-          const action=note?{op:'edit',id:note.id,version:note.version}:{op:'create'}
-          let saved
-          try{saved=await api('organizer',{...noteFilters(),...action,kind:'notes',text})}
-          catch(error){
-            if(notebook===attempt && noteConflict(error)){
-              void library?.reload()
-              throw Error(error.message+' Your draft is still here. Copy it before closing.')
-            }
-            throw error
-          }
-          if(notebook===attempt){
-            library?.update(saved)
-            toast('Note saved.')
-          }
+    attempt.editor=notePage(content,{...data,pointer,filters:noteFilters,
+      request:(options,endpoint='organizer')=>{
+        if(!active()) throw Error('Reopen this workspace before saving.')
+        return api(endpoint,options)
+      },
+      refresh:result=>library?.update(result),
+      closed:(nextId,saved)=>{
+        if(notebook!==attempt) return
+        notebook=undefined
+        if(saved){
+          toast('Note saved.')
+          if(data.autosave) void Promise.resolve(library?.reload()).then(()=>focusNote(nextId))
           void refresh(true)
         }
-      })
-      if(pointer) pane.querySelector('.ne-draft:focus')?.toggleAttribute('data-quiet-focus',true)
-    }catch(error){finish();throw error}
+        focusNote(id)
+      }
+    })
+    attempt.close=()=>attempt.editor.dispose()
   }catch(error){
+    if(notebook===attempt) notebook=undefined
     if(signal.aborted || openingNote!==attempt) return
     if(noteConflict(error)) void library?.reload()
     throw error
   }finally{if(openingNote===attempt) openingNote=undefined}
+}
+const linkedNote=()=>/^#note\/(new|[a-f0-9-]{36})$/i.exec(location.hash)?.[1]
+function openLinkedNote(){
+  const id=linkedNote()
+  if(!id || view!=='notes' || notebook || !library) return
+  void editNote(id==='new'?undefined:id,false).catch(error=>{
+    if(view==='notes' && linkedNote()===id) history.replaceState(null,'',location.pathname)
+    toast(error.message)
+  })
 }
 function notes(){
   return listTitle('Notes',button('edit-note',icon('Plus')+'New note','primary'))+
@@ -826,6 +813,7 @@ async function mountLibrary(host){
     })
     host.removeAttribute('aria-busy')
     await pane.reload()
+    if(active()) openLinkedNote()
   }catch{
     if(!active()) return
     library?.dispose()
@@ -839,7 +827,7 @@ async function mountLibrary(host){
   }
 }
 const goalStatus={planned:'Ready to start',active:'In progress',blocked:'Needs help',review:'Ready to review',complete:'Complete',cancelled:'Stopped'}
-function withAI(){return state.canThink && state.profile.intelligence}
+function withAI(){return state.canThink && (state.intelligence?.enabled ?? state.profile.intelligence)}
 function stepTarget(g,s,i){
   if(s.kind!=='action' || state.devices.length<2 && !s.target) return ''
   const id=s.target||g.target
@@ -1394,6 +1382,17 @@ function render(scroll=false) {
 }
 const sheets=new Map([['install','link-access'],['tailscale','link-guide'],['join','link-mac'],['pair','pair'],['settings','settings']])
 async function restoreRoute(){
+  if(notebook?.editor){
+    if(location.pathname==='/notes' && linkedNote()===notebook.editor.id) return
+    if(notebook.editor.dirty){
+      history.pushState(null,'','/notes')
+      notebook.editor.restore()
+      notebook.editor.requestClose()
+      return
+    }
+    notebook.close()
+    notebook=undefined
+  }
   const route=parsePage(location.pathname)
   const chat=history.state?.chat
   if(dialog.open) close(false)
@@ -1404,6 +1403,7 @@ async function restoreRoute(){
     return command(sheets.get(screen))
   }
   navigate(screen,null,false)
+  if(screen==='notes') openLinkedNote()
 }
 window.addEventListener('popstate',()=>{if(online) restoreRoute().catch(e=>toast(e.message))})
 function requestAgentSetup(){
@@ -1436,6 +1436,10 @@ function focusComposer(position){
   }
 }
 function navigate(next,id,push=true) {
+  if(notebook?.editor){
+    notebook.editor.requestClose()
+    if(notebook) return
+  }
   openingSchedule++
   $('#app').classList.remove('nav-open')
   $('#target-menu').hidden=true
@@ -1887,8 +1891,8 @@ function actionPalette(){
   extra('Accounts','UsersRound','Link or share a device',()=>navigate('accounts'))
   extra('Machine pool','Layers3','Capacity and machine choices',()=>navigate('pool'))
   extra('Usage','Sparkles','AI tokens and costs by chat',()=>navigate('usage'))
-  extra('AI settings','Settings','Local models, Ollama, GPT, Claude, Gemini and Grok',settings)
-  if(state.agent) extra('Agent settings','Layers3','Choose a provider, see built-in tools and connect local MCP servers',()=>agent.command('agent-setup'))
+  if(state.agent) extra('Agent settings','Layers3','Models by feature, skills and connectors',()=>agent.command('agent-setup'))
+  extra('AI settings','Settings','Manual AI provider settings',settings)
   extra('Dashboard','History','Check devices and approvals',()=>navigate('activity'))
   extra('New chat','SquarePen','Start fresh',()=>navigate('new'))
   if(device.capabilities.includes('launch')){
@@ -1940,8 +1944,8 @@ function actionPalette(){
   box.focus()
 }
 function settings(){
-  modal('Settings',`<section class="model-settings" aria-label="AI settings"></section>
-    ${agent.settingsEntry()}
+  modal('Settings',`${agent.settingsEntry()}
+    <section class="model-settings" aria-label="AI settings"></section>
     ${handlers?.lumaPermissions?`<button class="agent-settings permissions-entry" data-do="mac-permissions">${icon('ShieldCheck')}<span>Mac permissions<small>Review access for this Mac and choose what to allow</small></span>${icon('ChevronRight')}</button>`:''}
     <div class="profile-fields"><div>
     <label for="name">Your first name</label><input id="name" maxlength="40" value="${esc(state.profile.name)}"></div>
@@ -1980,7 +1984,7 @@ function clipSettings(){
     <div class="row">${button('save-clips','Save','primary')}${state.clipSync?button('clear-clips','Clear shared clips','danger'):''}</div>`)
 }
 function goalForm(brief='',mode='',destination=target,forSchedule=false){
-  const ai=state.canThink && state.profile.intelligence
+  const ai=state.canThink && (state.intelligence?.enabled ?? state.profile.intelligence)
   modal(forSchedule?'Plan a scheduled task':'New goal',`<input type="hidden" id="for-schedule" value="${forSchedule?'yes':'no'}"><label for="mode">Workflow</label>
     <select id="mode">${ai?'<option value="write">Write, review and revise with AI</option><option value="suggest">Plan actions with AI</option>':''}<option value="routine">Run actions in sequence</option></select>
     <div id="brief-prompt"></div>

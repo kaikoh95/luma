@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="/workspace-clips.css">
 <link rel="stylesheet" href="/workspace-organizer.css">
 <link rel="stylesheet" href="/workspace-agent-settings.css">
+<link rel="stylesheet" href="/agent-routing.css">
 <link rel="stylesheet" href="/session-view.css">
 <link rel="stylesheet" href="/usage-chart.css">
 <link rel="stylesheet" href="/table-preview.css">
@@ -303,8 +304,7 @@
             <h2>How chat works</h2>
             <p id="ai-description"></p>
             <p id="agent-settings" hidden></p>
-            <p>Choose a machine in chat to run actions there. Direct requests to your own paired machines can run immediately. Shared machines, unverified suggestions and sensitive actions can still need review.</p>
-            <p>Try “Check my tmux sessions” on a Mac or Linux coordinator, “Show CPU usage” on a paired machine, or “Every day at 9 am, set a 10 minute timer” to draft a schedule.</p>
+            <p>Choose a machine in chat. Direct requests on your own devices can run immediately. Shared machines and sensitive actions may need approval.</p>
           </div>
         </article>
         <article class="setting" id="agent-management" hidden>
@@ -312,7 +312,7 @@
           <div>
             <h2>Agent settings</h2>
             <p id="agent-summary"></p>
-            <button id="agent-setup" class="minor" type="button" aria-haspopup="dialog" aria-controls="agent-config">Configure Agent</button>
+            <button id="agent-setup" class="minor" type="button" aria-haspopup="dialog" aria-controls="agent-config">Models by feature</button>
           </div>
         </article>
         <article class="setting" id="run-alert-settings" hidden>
@@ -372,7 +372,7 @@
           <fieldset id="agent-options" hidden>
             <legend class="sr-only">Owner permissions</legend>
             <label class="agent-enable">
-              <span>Allow Agent for the owner account<small>Applies on the coordinator and the owner’s linked clients.</small></span>
+              <span>Allow Agent for the owner account<small>Includes your linked devices.</small></span>
               <input id="agent-enabled" type="checkbox" role="switch">
             </label>
             <label id="agent-start-option" class="agent-check" hidden>
@@ -393,21 +393,28 @@
             <details id="agent-discovery">
               <summary><span>On the coordinator<small id="agent-scanned"></small></span></summary>
               <div id="agent-found"></div>
-              <p>Scan checks supported apps, local models, command-line tools and registered connectors. Set up connections and credentials on the coordinator.</p>
+              <p>Scanning checks apps, assistants, model servers and registered connectors. Manage connections on the coordinator.</p>
             </details>
             <div class="agent-flow">
               <i data-icon="sparkles"></i>
               <div>
-                <h3>Automatic progress</h3>
-                <p>Agent keeps working until the task is done, it’s blocked or you stop it. You can pause after a verified step. External providers may keep charging while the chat is closed.</p>
+                <h3 id="agent-plan-heading"></h3>
+                <p id="agent-route-info"></p>
               </div>
             </div>
-            <div class="agent-heading agent-access"><h3>Capabilities and permissions</h3><span id="agent-mcp-count" hidden></span></div>
-            <p class="agent-policy">Agent works on authorized machines. What it can do depends on the machine, provider and permissions. Explicit commands on your own machines can run automatically. Protected requests appear in chat for review.</p>
-            <p class="agent-policy" id="agent-questions" hidden>Agent can ask follow-up questions in chat. Your answers go to the selected provider. Leave out secrets.</p>
-            <p class="agent-policy" id="agent-browser" hidden>With your approval, Agent can open, compare and search public pages in separate Luma Browser tabs on the coordinator. Your personal tabs stay private.</p>
-            <div id="agent-catalog"></div>
-            <p>Each chat can hold 16 files totaling 256 KiB.</p>
+            <details id="agent-access">
+              <summary><span>Tools and permissions</span><span id="agent-mcp-count" hidden></span></summary>
+              <div class="agent-flow">
+                <div>
+                  <p id="agent-policy">Agent can use authorized tools automatically. Protected requests need your approval in chat or on the target device.</p>
+                  <p>Tools depend on your provider and each machine’s permissions. External charges may continue while chat is closed.</p>
+                  <p id="agent-questions" hidden>Agent can ask follow-up questions. Your answers go to the provider. Leave out secrets.</p>
+                  <p id="agent-browser" hidden>With your approval, Agent can compare public pages in Luma Browser tabs on the coordinator. Personal tabs stay private.</p>
+                  <p>Each chat can hold 16 files totaling 256 KiB.</p>
+                </div>
+              </div>
+              <div id="agent-catalog"></div>
+            </details>
             <div id="agent-permissions">
               <div id="agent-worker" hidden>
                 <p>This agent can use its native tools in a dedicated workspace under the coordinator’s policy. It gains no extra machine access. If it’s unavailable, the task stops.</p>

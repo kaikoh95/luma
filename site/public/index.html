@@ -47,14 +47,12 @@
       "operatingSystem": [
         "macOS",
         "Windows",
-        "Linux",
-        "iOS",
-        "Android"
+        "Linux"
       ],
       "description": "Give Luma a multi-step task in chat. It can work across devices you authorize, from opening apps on your laptop to saving a report. Follow each step as it happens.",
       "downloadUrl": "https://luma.kaikoh.io/#downloads",
       "installUrl": "https://luma.kaikoh.io/#setup",
-      "sameAs": "https://github.com/kaikoh95/companion-assistant",
+      "sameAs": "https://github.com/kaikoh95/luma",
       "offers": {
         "@type": "Offer",
         "price": "0",
@@ -158,7 +156,7 @@
       <div class="intro" id="public-home">
         <div class="eyebrow"><span class="signal"></span>Luma Companion</div>
         <h1>One AI agent <br><em>across your devices.</em></h1>
-        <p>Give Luma a multi-step task in chat. From your phone, ask it to open Notes on your Mac and start a 25-minute timer. You choose which devices it can use.</p>
+        <p>Give Luma a multi-step task in chat. From your phone’s browser, ask it to open Notes on your Mac and start a 25-minute timer. You choose which devices it can use.</p>
         <div class="actions">
           <a class="primary" id="recommended" href="#downloads"><svg aria-hidden="true"><use href="#download"/></svg><span>Choose a download</span></a>
           <a class="text-link" id="all-platforms" href="#downloads">All platforms <svg aria-hidden="true"><use href="#arrow"/></svg></a>
@@ -206,36 +204,34 @@
         </div>
       </div>
       <div class="builds">
-        <a id="macos" class="build" href="https://github.com/kaikoh95/companion-assistant/releases/latest/download/Luma-macOS-arm64.dmg">
+        <a id="macos" class="build" href="https://github.com/kaikoh95/luma/releases/latest/download/Luma-macOS-arm64.dmg">
           <span class="platform teal"><svg aria-hidden="true"><use href="#laptop"/></svg></span>
           <span><strong>macOS</strong><small>Apple silicon · macOS 14+</small></span>
           <svg aria-hidden="true"><use href="#download"/></svg>
         </a>
-        <a id="windows" class="build" href="https://github.com/kaikoh95/companion-assistant/releases/latest/download/Luma-Windows-x64.zip">
+        <a id="windows" class="build" href="https://github.com/kaikoh95/luma/releases/latest/download/Luma-Windows-x64.zip">
           <span class="platform blue"><svg aria-hidden="true"><use href="#desktop"/></svg></span>
           <span><strong>Windows</strong><small>x64 · Unsigned ZIP</small></span>
           <svg aria-hidden="true"><use href="#download"/></svg>
         </a>
-        <a id="android" class="build" href="https://github.com/kaikoh95/companion-assistant/releases/latest/download/Luma-Android-debug.apk">
-          <span class="platform green"><svg aria-hidden="true"><use href="#mobile"/></svg></span>
-          <span><strong>Android</strong><small>Android 8+ · Development APK</small></span>
-          <svg aria-hidden="true"><use href="#download"/></svg>
-        </a>
-        <a id="ios" class="build" href="https://github.com/kaikoh95/companion-assistant/releases/latest/download/Luma-iOS-unsigned.ipa">
-          <span class="platform pink"><svg aria-hidden="true"><use href="#phone"/></svg></span>
-          <span><strong>iPhone</strong><small>iOS 17+ · Unsigned IPA · Re-sign to install</small></span>
-          <svg aria-hidden="true"><use href="#download"/></svg>
-        </a>
-        <a id="linux-x64" class="build" href="https://github.com/kaikoh95/companion-assistant/releases/latest/download/Luma-Linux-x64.tar.gz">
+        <a id="linux-x64" class="build" href="https://github.com/kaikoh95/luma/releases/latest/download/Luma-Linux-x64.tar.gz">
           <span class="platform amber"><svg aria-hidden="true"><use href="#terminal"/></svg></span>
           <span><strong>Linux x64</strong><small>Intel or AMD · Desktop Linux</small></span>
           <svg aria-hidden="true"><use href="#download"/></svg>
         </a>
-        <a id="linux-arm64" class="build" href="https://github.com/kaikoh95/companion-assistant/releases/latest/download/Luma-Linux-arm64.tar.gz">
+        <a id="linux-arm64" class="build" href="https://github.com/kaikoh95/luma/releases/latest/download/Luma-Linux-arm64.tar.gz">
           <span class="platform violet"><svg aria-hidden="true"><use href="#terminal"/></svg></span>
           <span><strong>Linux Arm64</strong><small>Arm processors · Desktop Linux</small></span>
           <svg aria-hidden="true"><use href="#download"/></svg>
         </a>
+        <div id="ios" class="build soon">
+          <span class="platform pink"><svg aria-hidden="true"><use href="#phone"/></svg></span>
+          <span><strong>iOS</strong><small>Coming soon</small></span>
+        </div>
+        <div id="android" class="build soon">
+          <span class="platform green"><svg aria-hidden="true"><use href="#mobile"/></svg></span>
+          <span><strong>Android</strong><small>Coming soon</small></span>
+        </div>
       </div>
     </section>
 
@@ -245,7 +241,7 @@
       <ol>
         <li><h3>Pick a computer</h3><p>Install Luma on a Mac, Windows PC or Linux computer. This is your coordinator. Keep it awake with Luma running so it can carry out tasks.</p></li>
         <li><h3>Choose your AI</h3><p>On the coordinator, open <strong>Settings → Agent settings</strong>. Choose a model, review what it can access and save. Start a chat in Agent mode.</p></li>
-        <li><h3>Connect your phone</h3><p>On the same Wi-Fi, open <strong>Accounts → Pair device</strong> on the coordinator. Scan the code in the phone app and confirm the device name.</p></li>
+        <li><h3>Open your workspace</h3><p>Sign in to the <a href="/workspace">web workspace</a> on your phone or computer and connect your coordinator.</p></li>
       </ol>
     </section>
 
@@ -264,8 +260,7 @@
             <dt>Mac</dt><dd>On an Apple silicon Mac with macOS 14 or later, open the DMG and drag Luma to Applications. The app has an ad hoc signature and no Apple notarization.</dd>
             <dt>Windows</dt><dd>On an x64 PC, extract the whole ZIP. Keep the coordinator folder beside the unsigned <code>Luma.exe</code>. Open it and choose <strong>Start coordinator</strong>.</dd>
             <dt>Linux</dt><dd>Choose x64 for Intel or AMD, or Arm64 for Arm. Extract the archive and run <code>./Luma.sh</code> as a regular user. Keep the terminal open. Desktop Linux needs glibc 2.28 or later and xdg-open.</dd>
-            <dt>Android</dt><dd>On Android 8 or later, open the development APK and review the installation prompt.</dd>
-            <dt>iPhone</dt><dd>The IPA is unsigned. On iOS 17 or later, you must provision and re-sign both the app and widget with your Apple team before installing.</dd>
+            <dt>iOS &amp; Android</dt><dd>Native apps are coming soon. Use the <a href="/workspace">web workspace</a> in your mobile browser.</dd>
           </dl>
         </details>
         <details id="setup-assistant">
@@ -276,19 +271,20 @@
             <span id="setup-copy-status" role="status"></span>
             <details id="setup-guide">
               <summary>Read setup prompt</summary>
-              <pre id="setup-prompt" tabindex="0" aria-label="Installation prompt">Help me install Luma v0.6.27 from the public GitHub release at
-https://github.com/kaikoh95/companion-assistant/releases/tag/v0.6.27
+              <pre id="setup-prompt" tabindex="0" aria-label="Installation prompt">Help me install Luma v0.6.28 from the public GitHub release at
+https://github.com/kaikoh95/luma/releases/tag/v0.6.28
 
 Choose the installer for my operating system and processor. Use the Apple
-silicon DMG, Windows x64 ZIP, Linux x64 or Arm64 archive, Android APK
-or unsigned iPhone IPA. Explain any signing requirements first.
+silicon DMG, Windows x64 ZIP, or Linux x64 or Arm64 archive.
+On a phone, open https://luma.kaikoh.io/workspace in a browser.
+The iOS and Android apps are coming soon. Explain signing requirements first.
 Ask before downloading, extracting or replacing files. Verify the file
 against the integrity information published with the release.
 Stop if verification fails or my operating system warns me.
 
 On Mac, open the DMG, drag Luma to Applications, then eject the disk image.
 On Windows keep the complete extracted folder. On Linux run Luma.sh as a
-regular user. On iPhone I will provision and sign the app and widget.
+regular user.
 Let me review permissions and keep system protections enabled.
 
 Help me choose a computer to run tasks or join one I already use.
@@ -296,7 +292,10 @@ On that computer open Settings → Agent settings → Scan this computer.
 Check which installed apps, Codex, Gemini, Claude tools and
 Ollama, LM Studio or llama.cpp models are available. Tell me what each
 provider can access and what it might cost. Let me choose the provider
-and connectors. Do not send a test prompt without asking.
+and connectors. Review any existing skills and their provider routes. Show me Models by feature and help me choose Chat,
+Agent and Notes separately on each coordinator. Show me which computer
+runs the model and which one performs an action. Leave Apple Intelligence
+off unless I choose it. Do not send a test prompt without asking.
 
 Show me how to pair devices on private Wi-Fi or with encrypted Luma sync
 at https://luma.kaikoh.io. I will enter the invitation myself.

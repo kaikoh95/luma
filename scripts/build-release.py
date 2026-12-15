@@ -6,7 +6,6 @@ from contextvars import ContextVar
 import ctypes
 import fcntl
 import hashlib
-import json
 import os
 from pathlib import Path, PurePosixPath
 import platform
@@ -23,16 +22,16 @@ ROOT = Path(__file__).resolve().parents[1]
 MAC = "Luma-macOS-arm64.zip"
 WIN = "Luma-Windows-x64.zip"
 PORTABLE = {WIN, "Luma-Linux-x64.tar.gz", "Luma-Linux-arm64.tar.gz"}
-ANDROID = "Luma-Android-debug.apk"
-IOS_SOURCE = "Luma-iOS-source.zip"
-IOS = {IOS_SOURCE, "Luma-iOS-unsigned.ipa"}
-CORE = {MAC, ANDROID} | PORTABLE | IOS
+CORE = {MAC} | PORTABLE
+# Only an intact prior managed release may retire these files on exchange.
+PREVIOUS_MOBILE = {"Luma-Android-debug.apk", "Luma-iOS-source.zip", "Luma-iOS-unsigned.ipa"}
+RETIRED_LINKS = tuple(name.encode("ascii") for name in PREVIOUS_MOBILE)
 EXTRA = {"Luma-App-Icons.zip", "Luma-macOS-arm64.dmg"}
 MANIFESTS = {"SHA256SUMS": CORE, "Luma-Extras-SHA256SUMS": EXTRA}
 WINDOWS_INPUTS = {"Luma.exe", "README.md", "Desktop-LICENSE.txt", "Runtime-LICENSE.txt", "Third-party-notices.txt"}
 ASSETS = {"web/inter.woff2", "web/orb.png", "web/favicon.png", "web/inter-LICENSE.txt", "web/lucide-LICENSE.txt"}
 SOURCES = ASSETS | {"package.json", "package-lock.json", "mac/build.sh", "mac/ProviderKey.swift",
-                    "scripts/verify-installers.py", "docs/install.md",
+                    "scripts/verify-installers.py",
                     "mac/Launcher/Info.plist", "mac/Launcher/Luma.entitlements",
                     "hub/Intelligence.swift", "site/public/icon-512.png",
                     "windows/Luma.ico", "web/luma.icns", "scripts/package-coordinator.py", "scripts/package-downloads.py"}
@@ -66,27 +65,30 @@ def digest(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def checksums(folder, allow_legacy=False, rebuilding=False):
+def checksums(folder, allow_legacy=False):
     files = {p.name for p in directory(folder).iterdir()}
-    if allow_legacy and "Luma-AI-prompt.txt" in files:
-        normal(folder / "Luma-AI-prompt.txt", MIB)
-        files.remove("Luma-AI-prompt.txt")
-    expected = CORE | EXTRA | MANIFESTS.keys()
-    require(files == expected or (rebuilding and files == expected - {ANDROID}), "Expected exactly the fixed release files")
     result = {}
-    for manifest, names in MANIFESTS.items():
+    prompt = "Luma-AI-prompt.txt"
+    if allow_legacy and prompt in files:
+        result[prompt] = digest(normal(folder / prompt, MIB))
+        files.remove(prompt)
+    expected = CORE | EXTRA | MANIFESTS.keys()
+    manifests = MANIFESTS
+    if allow_legacy and files == expected | PREVIOUS_MOBILE:
+        expected |= PREVIOUS_MOBILE
+        manifests = {**MANIFESTS, "SHA256SUMS": CORE | PREVIOUS_MOBILE}
+    require(files == expected, "Expected exactly the fixed release files")
+    for manifest, names in manifests.items():
         lines = normal(folder / manifest, 2048).read_text("ascii").splitlines()
         entries = {}
         for line in lines:
             match = re.fullmatch(r"([a-f0-9]{64})  ([A-Za-z0-9.-]+)", line)
             require(match and match[2] in names and match[2] not in entries, "Invalid or duplicate checksum entry")
             entries[match[2]] = match[1]
-        require(entries.keys() == names or (rebuilding and entries.keys() == names - {ANDROID}),
-                "Unexpected checksums in " + manifest)
-        for name in names & files:
+        require(entries.keys() == names, "Unexpected checksums in " + manifest)
+        for name, value in entries.items():
             result[name] = digest(folder / name)
-            if not (rebuilding and name == ANDROID):
-                require(result[name] == entries[name], "Checksum mismatch: " + name)
+            require(result[name] == value, "Checksum mismatch: " + name)
     return result
 
 
@@ -176,10 +178,7 @@ def workspace(lock):
 def command(argv, cwd, timeout=60, capture=False):
     # Do not pass profile settings, login tokens or runtime injection options to builds.
     env = {k: os.environ[k] for k in ("HOME", "PATH", "LANG", "LC_ALL", "TMPDIR", "DEVELOPER_DIR",
-                                     "LUMA_NODE", "UV_CACHE_DIR", "JAVA_HOME") if k in os.environ}
-    studio = Path("/Applications/Android Studio.app/Contents/jbr/Contents/Home")
-    if "JAVA_HOME" not in env and (studio / "bin/java").is_file():
-        env["JAVA_HOME"] = str(studio)
+                                     "LUMA_NODE", "UV_CACHE_DIR") if k in os.environ}
     env.update(COPYFILE_DISABLE="1", GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0",
                npm_config_userconfig=os.devnull, UV_NO_CONFIG="1")
     active = ACTIVE.get()
@@ -236,12 +235,6 @@ def snapshot(work, commit):
             "Remove local accounting and private files from Git before building")
     runtime = ASSETS | {p for p in paths if RUNTIME.fullmatch(p)}
     selected = SOURCES | runtime | {p for p in paths if re.fullmatch(r"mac/(Action|Launcher)/[^/.][^/]*\.swift", p)}
-    # Keep only tracked device inputs. The iPhone packager checks its own
-    # source allowlist before writing a public archive.
-    mobile = {p for p in paths if p.startswith("ios/") and p != "ios/.gitignore"}
-    require(all(not PRIVATE.search(p.lower()) and not any(part.startswith(".") for part in Path(p).parts)
-                for p in mobile), "Unexpected iPhone project input")
-    selected |= mobile
     source = work / "source"
     source.mkdir()
     archive = work / "source.tar"
@@ -293,10 +286,8 @@ def required(name):
     if name in PORTABLE:
         prefix = name.removesuffix(".tar.gz") + "/"
         return prefix + "coordinator/", {prefix + n for n in ("Luma.sh", "README.txt", "Luma.png")}
-    return "", {"Luma-Android-debug.apk": {"AndroidManifest.xml", "classes.dex"},
-                "Luma-iOS-source.zip": {"ios/Luma.xcodeproj/project.pbxproj", "ios/Luma/LumaApp.swift"},
-                "Luma-iOS-unsigned.ipa": {"Payload/Luma.app/Luma", "Payload/Luma.app/PlugIns/LumaQuick.appex/LumaQuick"},
-                "Luma-App-Icons.zip": {"Luma.icns", "Luma.ico", "Luma.png"}}[name]
+    require(name == "Luma-App-Icons.zip", "Unexpected release archive")
+    return "", {"Luma.icns", "Luma.ico", "Luma.png"}
 
 
 def verify_archive(path, source=None, runtime=()):
@@ -327,6 +318,8 @@ def verify_archive(path, source=None, runtime=()):
         require(key not in seen and len(seen) < 4096 and str(member) == name and not member.is_absolute()
                 and ".." not in member.parts and "\\" not in name and ":" not in name and not PRIVATE.search(key),
                 "Unexpected, duplicate or private path in " + path.name)
+        require(not key.endswith((".apk", ".ipa")) and member.name not in PREVIOUS_MOBILE,
+                "Unexpected mobile package in " + path.name)
         seen.add(key)
         size += length
         require(length <= 160*MIB and size <= 384*MIB, "Archive exceeds release size bounds")
@@ -335,12 +328,15 @@ def verify_archive(path, source=None, runtime=()):
         needed.discard(name)
         if source and prefix and (name.startswith((prefix + "web/", prefix + "hub/")) or path.name == MAC):
             require(name in compare, "Unexpected packaged source in " + path.name)
+        public_text = name.startswith((prefix + "web/", prefix + "hub/")) or key.endswith((".md", ".txt"))
         sha, last = hashlib.sha256(), b""
         with stream:
             while chunk := stream.read(MIB):
                 sha.update(chunk)
                 window = last + chunk
                 require(not any(s in window for s in markers), "Possible private data in " + path.name)
+                if public_text:
+                    require(not any(s in window for s in RETIRED_LINKS), "Retired mobile link in " + path.name)
                 last = window[-512:]
         if name in compare:
             require(compare.pop(name) == sha.hexdigest(), "Stale packaged file: " + name)
@@ -360,8 +356,8 @@ def verify_archive(path, source=None, runtime=()):
     require(not needed and not compare, "Missing release contents in " + path.name)
 
 
-def verify(folder, source=None, runtime=(), old=False):
-    hashes = checksums(folder, allow_legacy=old)
+def verify(folder, source=None, runtime=()):
+    hashes = checksums(folder)
     for name in sorted(CORE | {"Luma-App-Icons.zip"}):
         verify_archive(folder / name, source, runtime)
         print("Verified", name, flush=True)
@@ -369,59 +365,10 @@ def verify(folder, source=None, runtime=(), old=False):
     return hashes
 
 
-def check_android(apk, source):
-    version = json.loads((source / "package.json").read_text())["version"]
-    sdk = Path(os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or Path.home() / "Library/Android/sdk")
-    tools = sdk / "build-tools" / (os.environ.get("BUILD_TOOLS") or "35.0.0")
-    command([tools / "zipalign", "-c", "4", apk], source)
-    command([tools / "apksigner", "verify", apk], source)
-    info = command([tools / "aapt2", "dump", "badging", apk], source, capture=True).decode("utf8")
-    require(info.startswith("package: name='app.luma' ") and f"versionName='{version}'" in info.splitlines()[0]
-            and "launchable-activity: name='app.luma.MainActivity'" in info, "Check Android package, version and launcher")
-
-
-def ios_matches(archive, inputs):
-    with zipfile.ZipFile(normal(archive)) as bundle:
-        entries = bundle.infolist()
-        if len(entries) != len(inputs) or set(bundle.namelist()) != inputs.keys():
-            return False
-        for entry in entries:
-            size, sha = inputs[entry.filename]
-            if entry.file_size != size or hashlib.sha256(bundle.read(entry)).hexdigest() != sha:
-                return False
-    return True
-
-
-def stage_ios(source, current, hashes, stage):
-    # A matching version string alone cannot detect a source change. Reuse
-    # both artifacts together only if every committed source byte matches.
-    inputs = {p.relative_to(source).as_posix(): (normal(p, 16 * MIB).stat().st_size, digest(p))
-              for p in directory(source / "ios").rglob("*") if p.is_file()}
-    require("ios/package-ipa.sh" in inputs and "ios/Tools/Package.py" in inputs, "Missing iPhone build inputs")
-    if ios_matches(current / IOS_SOURCE, inputs):
-        for name in IOS:
-            shutil.copyfile(current / name, stage / name)
-            require(digest(stage / name) == hashes[name], "Mobile input changed: " + name)
-        print("Reused verified iPhone source and unsigned IPA", flush=True)
-    else:
-        # --release writes under the isolated snapshot, never the live set.
-        command(["/bin/bash", "ios/package-ipa.sh", "--release"], source, timeout=900)
-        made = directory(source / "releases")
-        require({p.name for p in made.iterdir()} == IOS and ios_matches(made / IOS_SOURCE, inputs),
-                "iPhone source archive differs from committed inputs. Check the packaging allowlist")
-        for name in IOS:
-            normal(made / name).replace(stage / name)
-        print("Rebuilt iPhone source and unsigned device IPA", flush=True)
-    return {name: digest(stage / name) for name in IOS}
-
-
-def build(work, current, hashes, commit):
+def build(work, commit):
     source, runtime = snapshot(work, commit)
     stage = work / "release"
     stage.mkdir()
-    shutil.copyfile(normal(ROOT / "android/build/Luma-debug.apk"), stage / ANDROID)
-    check_android(stage / ANDROID, source)
-    mobile = stage_ios(source, current, hashes, stage)
     command(["/bin/bash", "mac/build.sh", "--bundle"], source, timeout=900)
     command(["/usr/bin/zip", "-Xqry", stage / MAC, "Luma.app"], source / "mac/bin", timeout=180)
     package_coordinator(source)
@@ -433,10 +380,7 @@ def build(work, current, hashes, commit):
     for name in EXTRA | {"Luma-Extras-SHA256SUMS"}:
         normal(extras / name).replace(stage / name)
     staged = verify(stage, source, runtime)
-    require(all(mobile[n] == staged[n] for n in IOS), "iOS package changed during build")
-    # Check the staged installers against this same commit before exchanging
-    # the directories. A bad mobile version or coordinator smoke test must
-    # never displace the known-good download set.
+    # Smoke-test this commit before the atomic directory exchange.
     command([sys.executable, "scripts/verify-installers.py", stage], source, timeout=300)
     return stage, staged
 
@@ -475,10 +419,10 @@ def refresh(check_only=False):
         except BlockingIOError:
             raise ValueError("Another release build is already running") from None
         commit = head()
-        old = checksums(current, allow_legacy=True, rebuilding=True)
+        old = checksums(current, allow_legacy=True)
         with workspace(lock) as scratch:
-            stage, new = build(scratch, current, old, commit)
-            require(head() == commit and checksums(current, allow_legacy=True, rebuilding=True) == old,
+            stage, new = build(scratch, commit)
+            require(head() == commit and checksums(current, allow_legacy=True) == old,
                     "The checkout or current releases changed during packaging")
             if check_only:
                 print("Staged build verified. Keeping existing releases.")
@@ -499,7 +443,7 @@ def main():
     args = parser.parse_args()
     require(sys.platform == "darwin" and platform.machine() == "arm64", "Use an Apple silicon Mac")
     if args.verify_only:
-        verify(ROOT / "releases", old=True)
+        verify(ROOT / "releases")
     else:
         refresh(args.check_only)
 

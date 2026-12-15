@@ -121,9 +121,10 @@ h2+p {margin-top:10px}
 .downloads {border-top:1px solid var(--line);padding:54px 0 78px}
 .builds {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}
 .build {display:flex;align-items:center;gap:17px;padding:24px 20px;background:#fff;border:1px solid var(--line);border-radius:21px;box-shadow:0 2px 4px #2e453903}
-.build:hover {transform:translateY(-3px);box-shadow:0 12px 32px #31584d10;border-color:#a9c9bb}
+a.build:hover {transform:translateY(-3px);box-shadow:0 12px 32px #31584d10;border-color:#a9c9bb}
 .build>svg {margin-left:auto;color:var(--soft);width:19px}
-.build:hover>svg {color:var(--teal)}
+a.build:hover>svg {color:var(--teal)}
+.build.soon {background:transparent;border-style:dashed;cursor:default}
 .build strong {display:block;font-size:18px;letter-spacing:-.038em}
 .build small {display:block;font-size:13px;color:var(--soft);letter-spacing:-.016em;margin-top:2px;text-wrap:balance}
 .platform {width:47px;height:47px;display:grid;place-items:center;border-radius:15px;flex:none}

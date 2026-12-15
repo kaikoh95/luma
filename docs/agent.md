@@ -48,7 +48,7 @@ For a Mac coordinator, enable screen requests for your account under **Accounts*
 
 ## Write without a chat
 
-Use [Notes](notes.md) to record a conversation with permission, collect timestamps and review AI suggestions. Notes uses the coordinator’s writing model and keeps previews separate from chat and Agent actions.
+Use [Notes](notes.md) to record a conversation with permission, collect timestamps and review AI suggestions. Choose a writing model separately for each coordinator. A preview only proposes text, even if the selected model also supports Agent tasks.
 
 ## Check a machine directly
 
@@ -71,6 +71,16 @@ In an owner chat, type `/tools` or ask `What tools can you use?`. This reads the
 New coordinator versions let the model decide how long a task needs. There is no fixed step count. A repeated action or a missing receipt can still pause a task. Stop and Steer stay available while Agent works.
 
 A dot on the account menu means the web workspace has an update. Choose **Open latest workspace** to start a new tab. Unsent drafts stay in the original tab. Agent settings show which version the coordinator runs. Updating the browser leaves the installed coordinator unchanged.
+
+## Skills and connectors
+
+In **Agent settings → Skills & connectors**, check the provider next to each name. A scan can find supported skill folders, plug-ins and MCP settings installed for your user account. Review the label and enable only the routes you want to share with your selected Agent provider. An installation alone does not prove sign-in or access.
+
+- **Luma skill** saves reusable writing or workflow instructions on this coordinator. Add a short name and plain instructions. For example, add a Weekly brief skill and ask Agent to use it on a report. Never store secrets in a skill.
+- **Via another AI** identifies the assistant that owns the skill or connection. Luma prepares a request and waits in chat. Review it in that assistant and return a non-sensitive result. This route does not import the other assistant’s account or send the request automatically.
+- **Direct MCP** tools use a server the owner registered on the coordinator. Approve the specific compatible tools before use.
+
+For names shared by multiple providers, specify the provider in the request. Owner routes are separate from scheduled work and shared machines. Disabling a route in Luma does not uninstall anything from the other AI.
 
 ## Choose the model and tools
 

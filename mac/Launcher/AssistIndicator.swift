@@ -11,6 +11,8 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
     private var stopTask: Task<Void, Never>?
     private var panel: NSPanel?
     private let menuItem = NSMenuItem(title: "Stop Sharing", action: nil, keyEquivalent: "")
+    var active: Bool { !menuItem.isHidden }
+    var onStart: (() -> Void)?
 
     func install(in web: WKWebView, menu: NSMenu) {
         dashboard = web
@@ -41,6 +43,7 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
 
     private func show() {
         guard panel == nil else { return }
+        if !active { onStart?() }
         menuItem.isHidden = false
         guard let area = NSScreen.screens.first?.visibleFrame else { return }
         let frame = NSRect(x: area.maxX - 181, y: area.maxY - 56, width: 161, height: 38)

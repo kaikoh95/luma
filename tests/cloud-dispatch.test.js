@@ -7,7 +7,7 @@ import {mkdtempSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
-import {start} from '../hub/server.js'
+import {start} from './apple-fixture.js'
 import {seal,unseal,service} from '../hub/cloud.js'
 
 const hash=s=>createHash('sha256').update(s).digest('hex')

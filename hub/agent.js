@@ -5,6 +5,8 @@ import {promisify} from 'node:util'
 import {setTimeout as delay} from 'node:timers/promises'
 import {baseId} from './coordinator.js'
 import {browserSupport} from './agent-browser.js'
+import {noteWriter} from './note-writing.js'
+import {FeatureRoutes} from './feature-routes.js'
 import {LiveTurn,afterReading,interactiveInstructions} from './agent-live.js'
 import {releaseTag} from '../web/release.js'
 import {Problem,requireThat} from './core.js'
@@ -126,10 +128,12 @@ function sequenceReply(receipts,total,failure){
 }
 
 export class AgentRuntime{
-  constructor(hub,metrics,{scanCLI=discoverCLI,scanApps=scanCLI===discoverCLI?discoverApps:async()=>[],
+  constructor(hub,metrics,{scanInstalled=async()=>[],scanCLI=discoverCLI,scanApps=scanCLI===discoverCLI?discoverApps:async()=>[],
     scanWorkers=scanCLI===discoverCLI?discoverWorkers:async()=>[],worker=workerComplete,
     cli=cliComplete,fetcher=fetch,browser=browserSupport,tools=agentTools(dirname(hub.file)),receiptTimeout,checkTimeout=20000}={}){
     Object.assign(this,{hub,metrics,browser,scanCLI,scanApps,scanWorkers,worker,cli,fetcher,tools,receiptTimeout,checkTimeout})
+    this.scanInstalled=scanInstalled
+    this.featureRoutes=new FeatureRoutes(hub)
     this.entries=hub.data.agentConnectors??=[]
     this.builtinIds=this.catalog([]).filter(t=>t.available).map(t=>t.id)
     this.epoch=0
@@ -221,7 +225,7 @@ export class AgentRuntime{
     return this.scanning
   }
   async find(){
-    const [clients,apps,models,services,workers]=await Promise.all([
+    const [clients,apps,models,services,workers,installed]=await Promise.all([
       this.scanCLI().catch(()=>[]),
       this.scanApps().catch(()=>[]),
       this.hub.ai.discoverServers?.().catch(()=>null),
@@ -230,8 +234,9 @@ export class AgentRuntime{
           const catalog=await listConnector(entry,{fetcher:this.fetcher})
           return {...entry,catalog,detail:catalog.length+' eligible read-only tools'}
         }catch{return {...entry,catalog:[],detail:'Unavailable. Check the local server and scan again.'}}
-      })),this.scanWorkers().catch(()=>[])
+      })),this.scanWorkers().catch(()=>[]),this.scanInstalled().catch(()=>[])
     ])
+    this.featureRoutes.discover(installed)
     this.cache={clients,workers,models:models?.providers||[],services,
       discovery:{apps,servers:models?.servers||[],scannedAt:new Date().toISOString()}}
   }
@@ -275,6 +280,21 @@ export class AgentRuntime{
     if(configured && (selection!=='current'|| !this.model(selection)?.local || configured.name!==this.model(selection)?.name))
       configured.enabled=false
   }
+  featureModels(self,selected,providers){
+    const host=this.hub.device(baseId,self),current=this.hub.ai.info?.(self)
+    if(!current) return
+    const writer=noteWriter(this.hub,self)
+    const describe=(name,external)=>name+' · '+(external?'External':'Local')
+    const chatChoices=providers.filter(p=>p.available && ['saved','cli','model','worker'].includes(p.kind))
+      .map(({id,kind,name,external})=>({id,kind,name,external:!!external}))
+    const match=current.route && chatChoices.find(p=>p.id===current.route && p.name===current.name)
+    return {host:host.name,platform:host.platform,chatProvider:current.route||'default',chatChoices,
+      canSetChat:!!this.hub.ai.setChat,chat:current.route && !match?'Unavailable · Choose a model':
+        current.enabled?describe(current.name,!current.local):'Built-in commands',
+      agent:selected.enabled?describe(selected.name,selected.external):'Off',
+      notes:writer.unavailable?'Saved model unavailable':writer.name?describe(writer.name,writer.external):'Choose in Notes',
+      scheduled:selected.enabled?'Approved Agent tasks · '+selected.name:'No active Agent provider'}
+  }
   async describe(self=baseId){
     if(!this.cache) await this.scan()
     const {clients,workers,models,services,discovery}=this.cache
@@ -303,11 +323,13 @@ export class AgentRuntime{
     requireThat(revision===this.revision,409,'Settings changed. Reopen Agent settings to review them.')
     const coordinatorVersion=releaseTag.slice(1)
     const interactive=this.interactive()
-    const view={...selected,interactive,coordinatorVersion,revision,canCheck:true,providers,discovery,catalog}
+    const routing=this.featureModels(self,selected,providers)
+    const routes=this.featureRoutes.view()
+    const view={...selected,interactive,routing,routes,coordinatorVersion,revision,canCheck:true,providers,discovery,catalog}
     if(self===baseId) return {...view,connectors:services.map(({catalog,...entry})=>entry)}
     // Send only display values. Connector addresses, schemas, executable
     // paths and provider configuration always stay on the coordinator.
-    return {...selected,interactive,coordinatorVersion,revision,canCheck:true,connectors:[],
+    return {...selected,interactive,routing,routes,coordinatorVersion,revision,canCheck:true,connectors:[],
       providers:providers.map(({id,name,kind,service,detected,available,external,detail})=>
         ({id,name,kind,service,detected,available,external,detail})),
       catalog:catalog.map(({id,name,description,group,available,detail})=>({id,name,group,available,detail,
@@ -362,13 +384,37 @@ export class AgentRuntime{
       requireThat(this.hub.sessions.rows.includes(row) && belongs(row),404,'Choose an agent chat.')
       return op==='files'?{files:result}:{name,text:result,sha256:digest(result)}
     }
-    requireThat(this.canConfigure(self) && (self===baseId || ['describe','scan','set','check'].includes(op)),403,'Open Agent settings on the coordinator or in the owner’s linked workspace.')
+    requireThat(this.canConfigure(self) && (self===baseId || ['describe','scan','set','check','setChat','routes'].includes(op)),403,'Open Agent settings on the coordinator or in the owner’s linked workspace.')
     if(op==='describe') return this.describe(self)
     requireThat(!this.changing,409,'Agent settings are being updated.')
     if(op==='check') return this.checkConnection(self,data)
     this.changing=true
     try{
       if(op==='scan'){await this.scan();return await this.describe(self)}
+      if(op==='routes'){
+        requireThat(data.revision===this.revision && this.canConfigure(self),409,'Reopen Agent settings and review access.')
+        this.featureRoutes.update(data)
+        // Routes belong only to interactive owner turns. Let unrelated
+        // schedules finish under their original, separate grants.
+        for(const task of this.running) if(!task.scheduleId && task.agent?.steps.some(step=>step.tool==='route'))
+          this.hub.sessions.stop(task)
+        this.hub.save()
+        return await this.describe(self)
+      }
+      if(op==='setChat'){
+        allowedKeys(data,['op','provider','revision','consent','workerConsent'])
+        const options=(await this.describe(self)).routing
+        requireThat(this.canConfigure(self) && data.revision===this.revision,409,'Reopen Agent settings and review the selected model.')
+        const choice=options.chatChoices.find(c=>c.id===data.provider)
+        requireThat(options.canSetChat && data.consent===true && (data.provider==='default' || choice) &&
+          (choice?.kind!=='worker' || data.workerConsent===true),400,'Choose an available Chat model and review access.')
+        this.hub.ai.setChat(choice,this.metrics)
+        // Basic chat preferences do not invalidate running Agent turns or
+        // their scheduled grants. Retire stale settings and writer consent.
+        this.cancelCheck()
+        this.revision=randomUUID()
+        return await this.describe(self)
+      }
       requireThat(['add','remove','set'].includes(op),400,'Choose a valid operation.')
       if(op==='set'){
         const {enabled,provider,tools=[],maxSteps,consent,autoSteps=true,startInAgent=true,revision}=data
@@ -884,19 +930,21 @@ export class AgentRuntime{
       const available=pairs(tools)
       if(settings.canConfigure && !row.scheduleId && !destination.shared)
         live=new LiveTurn(hub,row,destination,this.browser,check,signal)
+      const choices=live && this.featureRoutes.turn(text)
       for(let index=0;;index++){
         // Even a fast in-process provider must yield to Stop and revocation.
         if(index) await delay(0,undefined,{signal})
         check()
         session.rounds=index+1
-        const interactive=live?.options()||[]
+        const suggested=choices && !live.version?choices:undefined
+        const interactive=[...(live?.options()||[]),...(suggested?.options||[])]
         const availableTools=live?.version?available.filter(([id])=>afterReading(id)):available
         const goal=JSON.stringify({goal:text,followUp,...(earlier.length?{earlierFollowUps:earlier}:{}),selectedMachine:destination.id,
           ...(tools.some(t=>t.id==='machines.act')?{destination:{
             platform:destination.platform,actions:destination.capabilities,online:destination.online,
             ...(bound?{scope:'Use only selectedMachine for device actions and app lookup.'}:{})}}:{}),
           previousMessages:context.slice(apple?-580:-1300),
-          availableTools,...(interactive.length?{interactive:pairs(interactive)}:{}),
+          ...suggested?.context,availableTools,...(interactive.length?{interactive:pairs(interactive)}:{}),
           outstanding:incomplete(),files:session.files.map(f=>f.name),observations,
           completed:session.steps.filter(s=>s.state==='done').map(s=>s.title+' '+s.detail).slice(-6),
           ...(prior || session.rounds>6?{verified:evidence().map(s=>s.saved||s.title+' '+s.detail),
@@ -922,7 +970,8 @@ export class AgentRuntime{
           }
           else{
             const suggest=canDraft && !session.stepCount
-            const guidance=interactive.length?instructions+' '+interactiveInstructions:instructions
+            const guidance=(interactive.length?instructions+' '+interactiveInstructions:instructions)+
+              (suggested?' routes entries are [ref,kind,name,provider,optional description]. Use the preferredRoute if relevant. A Luma skill supplies guidance, never permission. Provider routes require an owner handoff through that provider. Do not substitute another integration or claim completion without evidence.':'')
             const prompt={system:suggest?guidance+' '+draftReply:guidance,user:goal,format:agentSchema,...(requiredFile?{requiredFile}:{}),...(requiredMath?{requiredMath:true}:{})}
             if(apple && navigate && index===0) Object.assign(prompt,{navigate:true,user:intent.message,browser:browserMention(intent.message,destination.browsers),machine:destination.id})
             const output=await this.planStep(self,settings,prompt,check,session,progress,planning,signal)
@@ -1006,7 +1055,8 @@ export class AgentRuntime{
           step={tool,title:title||spec.name,detail:'',state:'running',...(title?{browserOp:input.op}:{})}
           addStep(session,step)
           progress(step.title+' · Step '+(index+1))
-          const result=interaction?await live.run(tool,input,maxObservation):
+          const result=tool==='route'?await suggested.run(live,input,maxObservation):
+            interaction?await live.run(tool,input,maxObservation):
             await this.perform(row,step,tool,decision.input,check,signal,services,required,maxObservation)
           check()
           if(tool==='browser' && result.reviewed) Object.assign(step,{browserOp:'handoff',title:readerTitle('handoff')})

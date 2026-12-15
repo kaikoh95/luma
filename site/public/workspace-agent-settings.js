@@ -1,5 +1,6 @@
 // Only use provider and tool IDs supplied by this coordinator. Connection
 // management stays on the computer that stores the credentials.
+import {agentRouting,agentRoutes,orderedProviders,providerLabel} from '/agent-routing.js'
 const $=id=>document.getElementById(id)
 const count=(n,label)=>n+' '+label+(n===1?'':'s')
 const connector=t=>t.id.startsWith('mcp.')
@@ -21,7 +22,6 @@ function node(tag,text){
   return el
 }
 const description=t=>permission[t.id]||String(t.description||'').replace(/^\{[^}]*\}\s*/,'').replace(/\s*\{[^}]*\}$/,'')
-const optionLabel=p=>[p.name,p.kind==='worker'?'Native agent · External':p.external?'External':'',p.available?'':'Unavailable'].filter(Boolean).join(' · ')
 const usd=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:8})
 function checkMetrics({elapsedMs,usage:u}){
   const items=[]
@@ -49,7 +49,7 @@ export function agentSettings({task,session,run,status,saved}){
   const check=$('agent-check'),connection=$('agent-connection'),output=$('agent-check-result')
   const save=$('agent-save'),reload=$('agent-reload'),scan=$('agent-scan'),feedback=$('agent-feedback')
   const catalog=$('agent-catalog'),consent=$('agent-consent'),workerConsent=$('agent-worker-consent')
-  const approved=$('agent-mcp-count'),progress=form.querySelector('.agent-flow p')
+  const approved=$('agent-mcp-count'),progress=$('agent-policy')
   const legacyProgress=progress.textContent
   const fields=selector=>[...catalog.querySelectorAll(selector)]
   const provider=()=>descriptor?.providers.find(p=>p.id===picker.value)
@@ -108,11 +108,13 @@ export function agentSettings({task,session,run,status,saved}){
     form.reset()
     form.removeAttribute('aria-busy')
     picker.replaceChildren()
+    $('agent-routing')?.remove()
+    $('agent-routes')?.remove()
     catalog.replaceChildren()
     $('agent-found').replaceChildren()
-    for(const id of ['provider-info','scanned','worker-label','consent-label','start-info','check-hint']) $('agent-'+id).textContent=''
+    for(const id of ['provider-info','scanned','worker-label','consent-label','start-info','check-hint','plan-heading','route-info']) $('agent-'+id).textContent=''
     save.hidden=reload.hidden=options.hidden=true
-    $('agent-discovery').open=false
+    $('agent-discovery').open=$('agent-access').open=false
     message('')
   }
   function reset(){
@@ -145,9 +147,9 @@ export function agentSettings({task,session,run,status,saved}){
     const coordinator=state.pool?.machines?.find(m=>m.coordinator)
     hostName=state.devices.find(d=>d.id===coordinator?.id)?.name
     renderCoordinator()
-    const summary=a.enabled?[a.name,a.external?'External':'','Automatic progress',
+    const summary=a.enabled?[a.name,a.external?'External':'',
       a.startInAgent!==false?'Agent for new chats':''].filter(Boolean).join(' · '):
-      'Agent is off. Choose a provider and review permissions for the owner account.'
+      'Discover the AI on your coordinator and choose where to use it.'
     if($('agent-summary').textContent!==summary) $('agent-summary').textContent=summary
     if(dialog.open && (!busy || checking) && !stale && descriptor && a.revision!=null && a.revision!==descriptor.revision) changed()
   }
@@ -166,8 +168,11 @@ export function agentSettings({task,session,run,status,saved}){
     const p=provider(),worker=p?.kind==='worker'
     explainCheck(p)
     $('agent-start-option').hidden=!enabled.checked
-    $('agent-start-info').textContent='Existing chats and drafts keep their mode. You can switch to Chat before sending.'+
+    $('agent-start-info').textContent='Existing chats and drafts keep their mode.'+
       (start.checked && p?.external?' New Agent messages go to '+p.name+'. Provider charges may apply.':'')
+    $('agent-plan-heading').textContent=p?.available?'Default Agent · '+p.name:'Choose an available model'
+    const host=descriptor.routing?.host||hostName||'Your coordinator'
+    $('agent-route-info').textContent=host+' coordinates the work. Actions run on your selected machine. Stop or steer in chat.'
     const info=$('agent-provider-info')
     info.classList.toggle('problem',!p?.available)
     info.textContent=p?[p.available?'Available':'Unavailable',reason(p)].filter(Boolean).join(' · '):
@@ -276,18 +281,18 @@ export function agentSettings({task,session,run,status,saved}){
     }
     for(const [kind,name] of [['current','Current model'],['saved','Saved providers'],['model','Local models'],
       ['worker','Native agents · External'],['cli','Command-line tools']])
-      group(name,data.providers.filter(p=>p.kind===kind),true)
+      group(name,orderedProviders(data.providers.filter(p=>p.kind===kind)),true)
     group('Desktop apps',apps.filter(app=>app.detected))
     group('Model servers',servers)
     if(!found.childElementCount) found.append(node('p','No additional providers detected.'))
   }
-  function populate(data,draft,expanded){
+  function populate(data,draft,expanded,chatSaved=false,routesSaved=false){
     if(!Array.isArray(data?.providers) || !Array.isArray(data.catalog) || !Array.isArray(data.tools) ||
         (!Number.isSafeInteger(data.revision) && !(typeof data.revision==='string' && data.revision))) return false
-    if(draft && descriptor.revision!==data.revision){changed();return false}
+    if(draft && !chatSaved && !routesSaved && descriptor.revision!==data.revision){changed();return false}
     descriptor=data
     renderCoordinator()
-    progress.textContent=data.modelLed===true?'The model chooses how to approach each task. There is no fixed step budget. '+legacyProgress:legacyProgress
+    progress.textContent=data.modelLed===true?'The model chooses its approach with no fixed step cap. '+legacyProgress:legacyProgress
     const interactive=Array.isArray(data.interactive)?data.interactive:[]
     $('agent-questions').hidden=!interactive.includes('askUser')
     $('agent-browser').hidden=!interactive.includes('browser')
@@ -296,14 +301,20 @@ export function agentSettings({task,session,run,status,saved}){
     enabled.checked=initial.enabled
     start.checked=initial.startInAgent!==false
     picker.replaceChildren(new Option('Choose a provider',''))
-    for(const p of data.providers){
-      const option=new Option(optionLabel(p),p.id)
+    for(const p of orderedProviders(data.providers)){
+      const option=new Option(providerLabel(p),p.id)
       option.disabled=!p.available
       picker.append(option)
     }
     const selected=data.providers.find(p=>p.id===initial.provider)
     // Discovery must never silently select a newly installed worker.
     picker.value=selected && (draft || initial.enabled || selected.kind!=='worker')?selected.id:''
+    const open=$('agent-routing')?.open,routesOpen=$('agent-routes')?.open
+    $('agent-routing')?.remove()
+    $('agent-routes')?.remove()
+    const anchor=options.querySelector('.agent-enable')
+    agentRouting(anchor,data,request,open,chatSaved)
+    agentRoutes(anchor,data,request,routesOpen)
     discovery(data)
     tools(initial.tools,expanded)
     clearConsent()
@@ -317,13 +328,15 @@ export function agentSettings({task,session,run,status,saved}){
     field?.focus()
   }
   async function request(data){
-    if(!owner || !dialog.open || busy) return
+    if(!owner || !dialog.open || busy || (stale && data.op!=='describe')) return
     const version=generation
     const live=()=>version===generation && !!owner && dialog.open
-    const scanning=data.op==='scan',saving=data.op==='set',testing=data.op==='check'
+    const scanning=data.op==='scan',saving=data.op==='set',testing=data.op==='check',chat=data.op==='setChat'
+    const routes=data.op==='routes'
+    const chatScan=scanning && document.activeElement===$('agent-chat-scan')
     if(testing && !canCheck()) return
-    const draft=scanning?{...values(),startInAgent:start.checked}:null
-    const expanded=scanning?new Set(fields('details[open]').map(el=>el.dataset.group)):null
+    const draft=scanning||chat||routes?{...values(),startInAgent:start.checked}:null
+    const expanded=draft?new Set(fields('details[open]').map(el=>el.dataset.group)):null
     busy=true
     if(testing){
       checking=new AbortController()
@@ -331,7 +344,7 @@ export function agentSettings({task,session,run,status,saved}){
       checkStatus('Checking connection…')
     }else form.setAttribute('aria-busy','true')
     options.disabled=save.disabled=reload.disabled=true
-    message(testing?'':scanning?'Scanning the coordinator…':saving?'Saving…':'Loading settings…')
+    message(testing?'':scanning?'Scanning the coordinator…':chat?'Saving Chat model…':routes?'Saving routes…':saving?'Saving…':'Loading settings…')
     let result,error
     try{
       await run(async()=>{
@@ -341,7 +354,7 @@ export function agentSettings({task,session,run,status,saved}){
           await session()
           if(live()) result=reply
         }catch(e){error=e}
-      },saving)
+      },saving||chat||routes)
       if(!live()) return
       if(error?.status===403){
         reset()
@@ -366,11 +379,19 @@ export function agentSettings({task,session,run,status,saved}){
         }
         return
       }
-      if(!populate(result,draft,expanded)){
+      if(chat && result?.routing?.chatProvider!==data.provider ||
+        routes && (!Array.isArray(result?.routes?.items) || !result.routes.revision)){
+        stale=true
+        clearConsent()
+        reload.hidden=false
+        message((routes?'Routing changes':'Chat model')+' not confirmed. Reload to check before trying again.',true)
+        return
+      }
+      if(!populate(result,draft,expanded,chat,routes)){
         if(!stale){
           reload.hidden=false
-          if(saving) stale=true
-          message(saving?'Save wasn’t confirmed. Reload to check before trying again.':'Couldn’t load settings. Check the coordinator and try again.',true)
+          if(saving || chat || routes) stale=true
+          message(stale?'Save wasn’t confirmed. Reload to check before trying again.':'Couldn’t load settings. Check the coordinator and try again.',true)
         }
         return
       }
@@ -381,7 +402,12 @@ export function agentSettings({task,session,run,status,saved}){
           'Agent settings saved. Choose Agent in a chat to use it.')
         return
       }
-      $('agent-discovery').open=scanning
+      if(chat || routes){
+        saved(result)
+        message(routes?'Routing saved.':'Chat model saved. Agent settings are unchanged.')
+        return
+      }
+      $('agent-discovery').open=scanning && !chatScan
       message(scanning?'Scan complete. Review the available tools.':'')
     }finally{
       if(live()){
@@ -392,11 +418,16 @@ export function agentSettings({task,session,run,status,saved}){
         options.disabled=stale
         reload.disabled=false
         if(descriptor) explain()
-        if(!reload.hidden) reload.focus()
+        if(!reload.hidden){
+          if(chat && $('agent-chat-saved')) $('agent-chat-saved').textContent=''
+          reload.focus()
+        }
         else if(testing){
           if(document.activeElement===document.body) check.focus({preventScroll:true})
         }
-        else if(scanning) scan.focus({preventScroll:true})
+        else if(chat) $('agent-chat-provider')?.focus({preventScroll:true})
+        else if(routes) $('agent-routes')?.querySelector('summary')?.focus({preventScroll:true})
+        else if(scanning) (chatScan && $('agent-chat-scan') || scan).focus({preventScroll:true})
         else $('agent-config-title').focus({preventScroll:true})
       }
     }

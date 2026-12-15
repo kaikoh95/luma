@@ -158,7 +158,7 @@ try{
       return r.fulfill({json:signedIn?{user:{name:'Alex',email},sync:true,binding,
         ...(pools?{poolKey:account().key}:{})}:{user:null}})
     }
-    if(['/assist.js','/run-stream.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/agent-files.js','/session-view.js','/session-view.css','/schedule-time.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css','/note-source.css','/note-source.js','/note-passages.js','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js'].includes(url.pathname)) return r.fulfill({path:'web'+url.pathname})
+    if(['/assist.js','/run-stream.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/agent-files.js','/agent-routing.js','/agent-routing.css','/session-view.js','/session-view.css','/schedule-time.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css','/note-source.css','/note-source.js','/note-passages.js','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js','/note-rich.js'].includes(url.pathname)) return r.fulfill({path:'web'+url.pathname})
     if(url.pathname==='/api/tasks'){
       return tasks(r).catch(e=>{errors.push(e.message);return r.fulfill({status:500,json:{error:'Fixture failed'}})})
     }

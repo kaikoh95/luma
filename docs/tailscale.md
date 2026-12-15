@@ -31,8 +31,7 @@ For a native app, select your platform and download the build. Expand the filena
 
 - **Second Mac** — Unzip Luma and move it to your Applications folder. Open **Accounts → Join another Mac**.
 - **Windows** — Extract the ZIP and open `Luma.exe`.
-- **Android** — Open the APK in Downloads and review the installer.
-- **iPhone** — Download the iOS source on a Mac. Open `ios/Luma.xcodeproj` in Xcode, select your signing team for the app and widget, then run Luma on the phone. For immediate access without Xcode, use the browser.
+- **iOS and Android** — Native apps are coming soon. Use the [web workspace](https://luma.kaikoh.io/workspace) on your phone.
 - **Browser** — Skip the download and request a browser invite.
 
 ## 3. Pair privately

@@ -205,7 +205,50 @@ test('invalid store contents or mismatched saved metadata fail closed, preservin
   }
 })
 
-test('a member uses only the default model even with a shared destination and an owner-configured provider',async t=>{
+test('Apple availability, regular chat selection and a separate authoring choice are independent',async t=>{
+  const dir=directory(t),calls=[]
+  const native=async(input,args)=>{
+    calls.push({input,args})
+    return {reply:'Written locally',usage:{input:10,output:3}}
+  }
+  const {ai,change,hub,chat}=fixture(dir,transport(),null,native)
+  const descriptor=await change({op:'describe'})
+  assert.equal(descriptor.provider,'commands')
+  assert.equal(descriptor.defaultProvider,'commands')
+  assert.equal(descriptor.appleAvailable,true)
+  assert.equal(descriptor.enabled,false)
+  assert.equal(ai.agentModel('current').enabled,false)
+  assert.equal(hub.state('mac').canThink,false)
+  hub.edit({kind:'profile',name:'Fixture',intelligence:true})
+  assert.equal(ai.ready('mac'),false,'The legacy profile flag never grants a provider')
+  assert.equal(hub.think,null)
+  assert.deepEqual(calls,[])
+  assert.equal(ai.agentModel('apple').enabled,true)
+  const task={write:true,user:'Synthetic passage',system:'Summarize this passage.'}
+  await assert.rejects(ai.agentCompletion('apple',task,undefined,'guest'),problem(403))
+  assert.deepEqual(await ai.agentCompletion('apple',task,undefined,'mac'),
+    {text:'Written locally',usage:{input:10,output:3}})
+  assert.deepEqual(calls,[{input:{text:task.system+'\n\n'+task.user,context:'',capabilities:[]},args:['--write']}])
+  assert.equal(hub.think,null,'A writing request cannot opt regular chat into Apple')
+  const unavailable=fixture(dir,transport(),null,null)
+  assert.equal(unavailable.ai.info().appleAvailable,false)
+  assert.equal(unavailable.ai.agentModel('apple'),undefined)
+  await assert.rejects(unavailable.change({op:'set',provider:'apple'}),problem(409))
+  await assert.rejects(change({op:'set',provider:'apple',apiKey:fixtureKey}),problem(400))
+  await change({op:'set',provider:'apple',enabled:true})
+  assert.equal((await chat('mac')).reply,'Written locally')
+  assert.equal(fixture(dir,transport(),null,native).ai.info().provider,'apple')
+  assert.equal(fixture(dir).ai.info().provider,'commands','Missing Apple runtime cannot route to another provider')
+  await change(custom)
+  assert.equal(fixture(dir,transport(),null,native).ai.info().provider,custom.provider)
+  const reset=await change({op:'remove',provider:custom.provider})
+  assert.equal(reset.provider,'commands')
+  assert.equal(reset.enabled,false)
+  assert.equal(fixture(dir,transport(),null,native).ai.info().provider,'commands')
+  assert.equal(calls.length,2)
+})
+
+test('members stay on built-in commands when an owner chooses an external model',async t=>{
   const dir=directory(t),fetcher=transport(answer,answer)
   const {ai,change,hub,pair,chat,metrics}=fixture(dir,fetcher,null,apple)
   const member=hub.manage({op:'create',name:'Member'}).account.id
@@ -217,10 +260,11 @@ test('a member uses only the default model even with a shared destination and an
     assert.deepEqual(ai.rates(id),rates)
     assert.equal((await chat(id)).reply,answer.message.content)
   }
-  assert.equal(ai.info(guest).provider,'apple')
+  assert.equal(ai.info(guest).provider,'commands')
+  assert.equal(ai.enabled(guest),false)
   assert.equal(ai.rates(guest),undefined)
-  assert.equal((await hub.ask(guest,{target:'mac',...prompt})).reply,'Default model')
-  assert.equal((await hub.think(prompt,['--write'],{owner:guest})).reply,'Default model')
+  assert.notEqual((await hub.ask(guest,{target:'mac',...prompt})).reply,'Default model')
+  assert.deepEqual(await hub.think(prompt,['--write'],{owner:guest}),{available:false})
   assert.equal(metrics.view(guest).total.external,0)
   assert.equal(metrics.view(owner).total.external,2)
   sanitized([ai.info(guest),hub.state(guest),metrics.view(guest),metrics.view(owner)])
@@ -281,16 +325,18 @@ test('provider errors and a reflected fixture key stay out of replies, account u
 test('switching to classic local Ollama drops external credentials and restores the default after reset',async t=>{
   const tags={models:[{name:'tiny',size:1024},{name:'local:3b',size:2000000},{name:'remote',size:2000000,remote_model:'hosted'}]}
   const fetcher=transport(tags,tags,answer)
-  const {ai,hub,change,chat}=fixture(directory(t),fetcher,null,apple)
+  const dir=directory(t)
+  const {ai,hub,change,chat}=fixture(dir,fetcher,null,apple)
   await change(custom)
   const local=await change({op:'set',provider:'ollama',model:'local:3b'})
   assert.equal(local.local,true)
+  assert.deepEqual(fixture(dir,transport(),null,apple).ai.info(),local)
   assert.equal(ai.rates('mac'),undefined)
   assert.equal((await chat('mac')).reply,answer.message.content)
   assert.deepEqual(fetcher.calls.map(c=>c.url),['tags','tags','chat'].map(p=>'http://127.0.0.1:11434/api/'+p))
   for(const call of fetcher.calls) assert.equal(call.headers.has('authorization'),false)
-  assert.equal((await change({op:'set',model:''})).provider,'apple')
-  assert.equal((await chat('mac')).reply,'Default model')
+  assert.equal((await change({op:'set',model:''})).provider,'commands')
+  assert.equal(hub.think,null)
   assert.equal(hub.data.profile.aiProvider,undefined)
   assert.equal(hub.data.profile.aiModel,undefined)
   assert.equal((await change({op:'describe'})).configs[custom.provider].hasKey,true)

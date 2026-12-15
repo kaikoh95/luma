@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {randomUUID} from 'node:crypto'
 import assert from 'node:assert/strict'
-import {start} from '../hub/server.js'
+import {start} from './apple-fixture.js'
 import {handleOrganizer} from '../hub/organizer.js'
 
 const dir=mkdtempSync(join(tmpdir(),'luma-notes-'))
@@ -65,7 +65,7 @@ try{
   }
   const root=page.locator('main[data-page=notes] .note-editor')
   const click=selector=>page.locator(selector).first().click()
-  const drafts=root.locator('.ne-draft')
+  const drafts=root.locator('.ne-rich'),source=root.locator('.ne-draft')
   await page.goto(origin+'/#token='+app.token)
   await page.waitForSelector('#target svg')
   await click('[data-do=notes]:visible')
@@ -78,6 +78,10 @@ try{
   await click('.ne-write summary')
   assert.equal(calls.length,0)
   if(process.env.LUMA_SHOTS) await page.screenshot({path:join(process.env.LUMA_SHOTS,'note-editor.png')})
+  assert.equal(await page.locator('.ne-provider').inputValue(),'')
+  await page.selectOption('.ne-provider','apple')
+  await click('.ne-pin')
+  await root.locator('.ne-model-state').filter({hasText:/Default for Notes/}).waitFor()
   await page.check('.ne-consent input')
   await click('.ne-generate')
   await root.locator('.ne-result textarea').waitFor()
@@ -85,7 +89,7 @@ try{
   assert.equal(calls.length,1)
   assert.equal(app.hub.data.chatRuns.length,0)
   await click('.ne-append')
-  const saved=await drafts.inputValue()
+  const saved=await source.inputValue()
   assert.match(saved,/Action items/)
   await click('.ne-save')
   await page.waitForSelector('main .nl-card')
@@ -98,7 +102,7 @@ try{
   await poll()
   assert.equal(loads(),baseline,'small unchanged notes should not reload with the dashboard')
   await click('[data-do=edit-note][data-id]:not([data-id=""])')
-  assert.equal(await drafts.inputValue(),saved)
+  assert.equal(await source.inputValue(),saved)
   await page.setViewportSize({width:320,height:650})
   assert(await root.evaluate(n=>n.scrollWidth<=n.clientWidth+1))
   if(process.env.LUMA_SHOTS) await page.screenshot({path:join(process.env.LUMA_SHOTS,'note-phone.png')})
@@ -107,7 +111,7 @@ try{
   app.hub.save()
   await click('.ne-save')
   await root.getByText(/changed on another device/).waitFor()
-  assert.equal(await drafts.inputValue(),'An unsaved correction')
+  assert.equal(await source.inputValue(),'An unsaved correction')
   assert.equal(app.hub.data.notes[0].text,'Updated from the other device')
   await page.keyboard.press('Escape')
   await click('.ne-accept')
@@ -148,7 +152,7 @@ try{
   }
   const pencil=i=>card(i).getByRole('button',{name:'Edit',exact:true})
   await pencil(10).press('Enter')
-  assert.equal(await drafts.inputValue(),rows[10].text)
+  assert.equal(await source.inputValue(),rows[10].text)
   const edited='Reviewed #orion\n[ ] One more call'
   await drafts.fill(edited)
   await click('.ne-save')
@@ -163,12 +167,12 @@ try{
 
   // A note removed elsewhere cannot be resurrected by saving an open draft.
   await pencil(10).click()
-  assert.equal(await drafts.inputValue(),edited)
+  assert.equal(await source.inputValue(),edited)
   await drafts.fill('My private correction')
   app.hub.edit({kind:'notes',id:rows[10].id})
   await click('.ne-save')
   await root.getByText(/no longer exists.*draft is still here/).waitFor()
-  assert.equal(await drafts.inputValue(),'My private correction')
+  assert.equal(await source.inputValue(),'My private correction')
   await page.keyboard.press('Escape')
   await click('.ne-accept')
   await root.waitFor({state:'detached'})
@@ -226,6 +230,52 @@ try{
   await root.waitFor({state:'detached'})
   assert.equal(await page.locator('.note-recorder').count(),0)
   assert.equal(await page.evaluate(()=>/Mira will prepare|private correction|#orion/i.test(JSON.stringify([localStorage,sessionStorage]))),false)
+  // The writer is a real page. Autosave runs without a preview and returns
+  // an ID even if this note would be outside the current library filter.
+  await click('[data-do=edit-note]:visible')
+  await drafts.fill('Map for Mira')
+  assert.equal(await page.locator('dialog[open]').count(),0)
+  const checkpoint=delay('create')
+  await checkpoint.ready
+  await drafts.fill('Map for Mira and Ren')
+  await checkpoint.release()
+  await root.locator('.ne-sync').filter({hasText:/^Saved$/}).waitFor()
+  const created=app.hub.data.notes.filter(n=>n.text.startsWith('Map for Mira'))
+  assert.equal(created.length,1)
+  assert.equal(created[0].text,'Map for Mira and Ren')
+  assert(page.url().endsWith('/notes#note/'+created[0].id))
+  await page.reload()
+  await drafts.waitFor()
+  assert.equal(await source.inputValue(),created[0].text)
+  await drafts.evaluate(node=>{
+    const text=node.querySelector('*')?.firstChild||node.firstChild
+    const walker=document.createTreeWalker(node,NodeFilter.SHOW_TEXT)
+    const leaf=walker.nextNode()
+    const range=new Range()
+    range.setStart(leaf,8)
+    range.setEnd(leaf,12)
+    const sel=getSelection()
+    sel.removeAllRanges()
+    sel.addRange(range)
+  })
+  await root.locator('.ne-highlight:enabled').click()
+  assert.equal(await page.getByLabel('Selected note text').inputValue(),'Mira')
+  await root.getByLabel('Custom',{exact:true}).check()
+  await root.locator('.ne-instructions').fill('Summarize this word.')
+  await page.check('.ne-consent input')
+  await click('.ne-generate')
+  await root.locator('.ne-replace:enabled').click()
+  assert((await source.inputValue()).includes('Map for Decision'))
+  const request=requests.findLast(item=>item.op==='insights')
+  assert.equal(request.text,'Mira')
+  assert.equal(request.provider,'apple')
+  assert.equal(request.instructions,'Summarize this word.')
+  assert(!JSON.stringify(request).includes('and Ren'))
+  await click('.ne-undo')
+  assert.equal(await source.inputValue(),created[0].text)
+  await click('.ne-reset')
+  await click('.ne-save')
+  await root.waitFor({state:'detached'})
   assert.deepEqual(errors,[])
   console.log('Desktop Notes passed consent, search, pagination, delayed responses, edit and delete conflicts, navigation and 320px checks.')
 }finally{

@@ -48,11 +48,11 @@ Luma checks the foreground Mac app with macOS Accessibility. The button title go
 
 Use standard native app windows. Luma declines named presses when the button is ambiguous, obscured or disabled, the app contains web content or secure fields in that window, or the window is a dialog or too complex to verify. Never use remote control for passwords, authentication or permission prompts. If you lose the connection after pressing a button, check the result before retrying.
 
-Only a hub Mac can share its main display in this build. A browser on another device or a linked Mac can control it. Windows, iOS and Android receive their supported app actions and have no live screen-sharing host. Full-screen video, audio, multi-display control and unattended screen sessions are outside this build.
+Only a hub Mac can share its main display in this build. A browser on another device or a linked Mac can control it. Windows supports app actions. On iOS and Android, use the web workspace until the native apps are available. Full-screen video, audio, multi-display control and unattended screen sessions are outside this build.
 
 ## Chat metrics
 
-Use **Usage** for lifetime totals since tracking began and up to 250 recent sessions on your Luma account. The Mac and web app also show a meter beneath the chat. On Android open **••• → Usage**. On iPhone look on Home. On Windows use the sidebar.
+Use **Usage** for lifetime totals since tracking began and up to 250 recent sessions on your Luma account. The Mac and web app also show a meter beneath the chat. On Windows use the sidebar.
 
 Built-in commands can use zero model calls. Luma uses reported provider counts where available and estimates other calls from serialized input and output sizes. Estimates can omit hidden instructions and schema overhead. Apple Intelligence and local Ollama run on the coordinator with no per-call API charge. Configure rates to estimate external fees. Unknown prices are flagged. Hardware, electricity and hosting costs are excluded. See [AI and background chats](ai.md). Session records contain identifiers and counters. Chat titles in the dashboard come from local history. Conversation metrics cover runtime use of Luma only.
 
@@ -63,8 +63,9 @@ Built-in commands can use zero model calls. Luma uses reported provider counts w
 | Goals, schedules, activity, clipboard or usage | `/goals`, `/schedules`, `/activity`, `/clipboard`, `/usage` |
 | Local owner screens | `/accounts`, `/notes`, `/settings`, `/pair`, `/join`, `/setup`, `/setup/tailscale` |
 | Second Mac workspace | `/linked/goals`, `/linked/usage` |
-| Platform downloads | `/install/macos`, `/install/windows`, `/install/android`, `/install/ios` |
-| Expanded setup | `/install/ios/tailscale` or `/install/tailscale` |
+| Platform downloads | `/install/macos`, `/install/windows`, `/install/linux-x64`, `/install/linux-arm64` |
+| Coming soon | `/install/ios`, `/install/android` |
+| Expanded setup | `/install/macos/tailscale` or `/install/tailscale` |
 | Installed app | `luma://open/home`, `luma://open/goals`, `luma://open/schedules`, `luma://open/clipboard`, `luma://open/usage`, `luma://open/pair` |
 
 Keep the original hub address when sharing a browser path. Browser history, reload and sign-in preserve the requested screen. Windows users opt in under **Settings → Enable links**. App routes are navigation only. Never put a private invitation in a navigation link.

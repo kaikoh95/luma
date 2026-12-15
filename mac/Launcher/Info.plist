@@ -8,8 +8,8 @@
     <key>CFBundleExecutable</key><string>Luma</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-    <key>CFBundleVersion</key><string>39</string>
-    <key>CFBundleShortVersionString</key><string>0.6.27</string>
+    <key>CFBundleVersion</key><string>40</string>
+    <key>CFBundleShortVersionString</key><string>0.6.28</string>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>
@@ -22,7 +22,9 @@
     <key>LSMultipleInstancesProhibited</key><true/>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Record audio for a note when you choose Start recording. Recording can continue while you use another app.</string>
+    <string>Record your voice for a note or include your microphone in a recording you start. Recording can continue while you use another app.</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>Include sound from your chosen source in a local meeting or screen recording when you select system audio.</string>
     <key>NSLocalNetworkUsageDescription</key>
     <string>Connect your paired devices on this local network to exchange requests and results.</string>
     <key>NSAppTransportSecurity</key>

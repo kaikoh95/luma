@@ -1,5 +1,15 @@
 # Build verification · 15 December 2026
 
+## Version 0.6.28
+
+- Synthetic user directories and provider fixtures verify that discovery returns labels only. Tests exercise opt-in sharing, stale revisions, provider handoffs, skill loading, revocation and rejection of a different account.
+- Distribution checks cover the four desktop download links and mobile availability notices. Mobile source and protocol tests remain in the repository.
+
+- Independent Linux, Windows and Mac coordinator fixtures discover different model catalogs. Tests change Chat, restart, check defaults, deny member changes and reject stale consent. A simulated model sees only selected note text and custom instructions.
+- Desktop and linked web tests cover full-page editing, Markdown and rich text, delayed autosave acknowledgements, conflicts, reload by ID, keyboard navigation, 320px layouts and a11y checks. A second write must use the version acknowledged by the first.
+- Synthetic media streams exercise shared audio, microphone mixing, video, an interrupted picker, browser Stop and streamed writes. Mac tests cover capture lifecycle, destinations and audio mixing. These tests do not capture a personal screen, microphone or live meeting.
+- Local transcript fixtures cover UTF-8 text, VTT, SRT and labelled JSON, timestamps, literal content, bounded imports and undo.
+
 ## Version 0.6.27
 
 - A live Agent turn can pause between two supported operations for an owner to complete one manual device step. Tests verify the original chat and selected device, refusal, cancellation, offline and replaced devices, revocation, and continued execution after hand-back.

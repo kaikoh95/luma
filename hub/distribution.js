@@ -4,9 +4,9 @@ import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { requireThat } from './core.js'
 
-const names={macos:'Luma-macOS-arm64.zip',windows:'Luma-Windows-x64.zip',android:'Luma-Android-debug.apk',ios:'Luma-iOS-source.zip'}
+const names={macos:'Luma-macOS-arm64.zip',windows:'Luma-Windows-x64.zip'}
 
-// Only the four published binaries/source archives can leave the installation folder.
+// Serve only the current desktop archives, even if an older install left more files behind.
 export function downloads(directory) {
   const cache=new Map()
   async function item(platform){
@@ -27,8 +27,8 @@ export function downloads(directory) {
     if(path==='/releases/manifest.json') return {files:(await Promise.all(Object.keys(names).map(item))).filter(Boolean)}
     const platform=Object.keys(names).find(k=>path==='/releases/'+names[k])
     const file=platform && await item(platform)
-    requireThat(file,404,'That build is not available on this Mac.')
-    res.writeHead(200,{'Content-Type':platform==='android'?'application/vnd.android.package-archive':'application/zip',
+    requireThat(file,404,'That build is not available on this coordinator.')
+    res.writeHead(200,{'Content-Type':'application/zip',
       'Content-Length':file.size,'Content-Disposition':'attachment; filename="'+file.name+'"',
       'Content-Security-Policy':"default-src 'none'; sandbox"})
     await pipeline(createReadStream(join(directory,file.name)),res)

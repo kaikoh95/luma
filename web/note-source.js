@@ -1,6 +1,6 @@
-import {passages} from '/note-passages.js'
+import {passages,importTranscript,transcriptLimit as limit} from '/note-passages.js'
 
-const limit=160000,excerptLimit=4500
+const excerptLimit=4500
 const editors=new WeakMap()
 const count=n=>n.toLocaleString()
 let sequence=0
@@ -17,7 +17,15 @@ export function noteSource(host,{insert,review,canReview,blocked,invalidate}){
       <span>Review a transcript</span><span class="ns-local" aria-hidden="true">Local only</span>
     </summary>
     <div class="ns-main">
-      <p class="ns-privacy" id="${id}-privacy">The transcript stays in this tab until you close the editor. Only text you insert goes into the note.</p>
+      <p class="ns-privacy" id="${id}-privacy">Import or paste text to review it in this tab. Only text you insert goes into the note. Speaker labels come from the transcript.</p>
+      <div class="ns-import">
+        <input type="file" hidden accept=".txt,.vtt,.srt,.json" autocomplete="off">
+        <button type="button" class="ns-pick" aria-describedby="${id}-formats">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3M12 4v11m-5-5 5 5 5-5"/></svg>
+          <span>Import transcript</span>
+        </button>
+        <p id="${id}-formats">TXT, VTT, SRT or JSON <span>UTF-8 · Up to 2 MiB</span></p>
+      </div>
       <textarea aria-label="Transcript" aria-describedby="${id}-privacy ${id}-help" rows="5" dir="auto"
         autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" writingsuggestions="false"
         placeholder="Paste a plain text transcript here…"></textarea>
@@ -55,9 +63,10 @@ export function noteSource(host,{insert,review,canReview,blocked,invalidate}){
   const field=root.querySelector('textarea'),select=root.querySelector('select'),preview=root.querySelector('pre')
   const status=root.querySelector('[role=status]'),main=get('main'),confirm=get('confirm')
   const add=get('add'),stage=get('review'),clear=get('clear'),undo=get('undo'),prev=get('prev'),next=get('next')
+  const pick=get('pick'),fileInput=root.querySelector('input[type=file]')
   const writing=canReview===true && typeof review==='function'
   stage.hidden=get('consent').hidden=!writing
-  let text='',parts=[],index=0,disposed=false,busy,choice,before,batch
+  let text='',parts=[],index=0,disposed=false,busy,choice,before,batch,reading
   const current=()=>!disposed && root.parentNode===host && root.isConnected
   const locked=()=>!current() || !root.open || !!blocked?.()
   function tell(message='',error=false){
@@ -133,6 +142,45 @@ export function noteSource(host,{insert,review,canReview,blocked,invalidate}){
     return true
   }
   undo.onclick=()=>restore(batch?.undone)
+  function resetImport(){
+    if(reading){reading=undefined;pick.disabled=false}
+    if(fileInput.value) fileInput.value=''
+    const label=pick.querySelector('span'),value=text?'Append file':'Import transcript'
+    if(label.textContent!==value) label.textContent=value
+  }
+  pick.onclick=event=>{
+    if(!event.isTrusted || reading || locked() || main.inert || field.value!==text) return
+    fileInput.click()
+  }
+  fileInput.onchange=async()=>{
+    const file=fileInput.files[0]
+    fileInput.value=''
+    if(!file || reading || locked() || main.inert || field.value!==text) return
+    const request=reading={}
+    pick.disabled=true
+    pick.querySelector('span').textContent='Reading file…'
+    try{
+      const imported=await importTranscript(file)
+      if(reading!==request || locked() || main.inert || text!==field.value) return
+      // Keep the original transcript intact, including any selection. The
+      // current import is one reversible edit, just like a large paste.
+      const prior=snapshot(),join=text && !text.endsWith('\n')?'\n':''
+      const offset=text.length+join.length
+      if(offset+imported.length>limit) return tooLong()
+      field.value=text+join+imported
+      field.setSelectionRange(offset,offset)
+      batch={before:prior,after:snapshot(),undone:false,imported:true}
+      change(offset)
+      batch.after.index=index
+      field.focus()
+      tell((offset?'Appended':'Imported')+' '+count(imported.length)+' characters. Review the text before inserting it.')
+    }catch(error){
+      if(reading===request && !locked() && !main.inert)
+        tell(error.name==='Error'?error.message:'Couldn’t import the transcript. Try pasting plain text.',true)
+    }finally{
+      if(reading===request) resetImport()
+    }
+  }
   field.onkeydown=event=>{
     if(!(event.metaKey || event.ctrlKey) || event.altKey || event.isComposing) return
     const key=event.key.toLowerCase()
@@ -179,7 +227,7 @@ export function noteSource(host,{insert,review,canReview,blocked,invalidate}){
     before=[field.selectionStart,field.selectionEnd,field.selectionDirection]
     if(event.data && (kind==='insertText' || kind==='insertFromPaste')) incoming(event,event.data)
   }
-  function change(){
+  function change(at){
     if(!current()) return
     if(locked() || main.inert || field.value.length>limit){
       field.value=text
@@ -191,12 +239,13 @@ export function noteSource(host,{insert,review,canReview,blocked,invalidate}){
     before=null
     if(text===field.value) return
     text=field.value
+    resetImport()
     undo.hidden=!batch || text!==(batch.undone?batch.before:batch.after).value
-    undo.textContent=batch?.undone?'Redo paste':'Undo paste'
+    undo.textContent=(batch?.undone?'Redo ':'Undo ')+(batch?.imported?'import':'paste')
     choice=undefined
     const prior=parts.length
     parts=passages(text)
-    index=Math.max(0,Math.min(index,parts.length-1))
+    index=Number.isInteger(at)?parts.findIndex(part=>at<part.end):Math.max(0,Math.min(index,parts.length-1))
     if(prior!==parts.length){
       const manual=new Option('Selected text','selection')
       manual.disabled=manual.hidden=true
@@ -236,6 +285,7 @@ export function noteSource(host,{insert,review,canReview,blocked,invalidate}){
   }
   clear.onclick=()=>{
     if(locked() || !text || main.inert) return
+    resetImport()
     main.inert=true
     confirm.hidden=false
     get('keep').focus()
@@ -259,6 +309,7 @@ export function noteSource(host,{insert,review,canReview,blocked,invalidate}){
     }
   }
   root.ontoggle=()=>{
+    if(!root.open) resetImport()
     if(!root.open && !confirm.hidden){
       main.inert=false
       confirm.hidden=true
@@ -267,6 +318,7 @@ export function noteSource(host,{insert,review,canReview,blocked,invalidate}){
   function dispose(){
     if(disposed) return
     disposed=true
+    resetImport()
     field.value=text=preview.textContent=''
     choice=before=batch=undefined
     parts=[]

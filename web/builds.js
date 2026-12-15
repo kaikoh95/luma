@@ -42,31 +42,14 @@ export const platforms = {
     verify: 'Check that Luma.exe opens. Let me choose whether to host or join.'
   },
   'linux-x64':linuxBuild('x64'),
-  'linux-arm64':linuxBuild('arm64'),
-  android: {
-    title: 'Android', requirements: 'Android 8.0 or later · Development APK', action: 'Download APK',
-    destination: 'the Downloads folder on my Android 8.0 or newer device, then the Android system package installer',
-    steps: [
-      'Save the development APK in Downloads. Open the file and review the app details in the Android installer.',
-      'Confirm installation yourself, then open Luma. Stop if Android blocks the app.'
-    ],
-    verify: 'Guide me through the on-device installer. I will confirm installation myself. Verify that Luma opens to its phone pairing screen.'
-  },
-  ios: {
-    title: 'iOS', requirements: 'iOS 17+ · Source project for Xcode 26.1+ on Mac', action: 'Get source ZIP',
-    destination: 'a new ~/Developer/Luma folder on my Mac with Xcode 26.1 or later, for my iPhone running iOS 17 or later',
-    steps: [
-      'Unzip the source on a Mac. Open ios/Luma.xcodeproj in Xcode and choose your signing team for both the app and widget.',
-      'Select your iPhone as the destination and run the Luma scheme. Review signing and device prompts yourself.'
-    ],
-    verify: 'I will handle Apple sign-in, signing and device confirmations myself. Verify that the Luma scheme builds and opens on my iPhone at its pairing screen.'
-  }
+  'linux-arm64':linuxBuild('arm64')
 }
+export const comingSoon={android:'Android',ios:'iOS'}
 
 export function valid(file) {
   return file && Object.hasOwn(platforms, file.platform) && !platforms[file.platform].publicOnly &&
     typeof file.name === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,100}$/.test(file.name) &&
-    file.name.endsWith(file.platform === 'android' ? '.apk' : '.zip') &&
+    file.name === (file.platform==='macos'?'Luma-macOS-arm64.zip':'Luma-Windows-x64.zip') &&
     file.url === '/releases/' + file.name && Number.isSafeInteger(file.size) && file.size > 0 &&
     typeof file.sha256 === 'string' && /^[0-9a-f]{64}$/i.test(file.sha256)
 }

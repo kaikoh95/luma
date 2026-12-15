@@ -15,13 +15,24 @@ struct NoteAudioTests {
         precondition(NoteAudio.allowed(page: notes, frame: home, main: true))
         precondition(NoteAudio.allowed(page: notes, frame: notes, main: true))
         precondition(!NoteAudio.allowed(page: notes, frame: notes, main: false))
+        precondition(!NoteAudio.isEditor(notes))
+        for id in ["new", UUID().uuidString, UUID().uuidString.lowercased()] {
+            let editor = URL(string: notes.absoluteString + "#note/" + id)
+            precondition(NoteAudio.isEditor(editor))
+            precondition(NoteAudio.allowed(page: editor, frame: home, main: true))
+            precondition(!NoteAudio.allowed(page: editor, frame: home, main: false))
+            precondition(!NoteAudio.allowed(page: editor, frame: home.appendingPathComponent("linked/notes"), main: true))
+        }
         for url in [nil, home.appendingPathComponent("linked"), home.appendingPathComponent("linked/notes"),
                     home.appendingPathComponent("install"), URL(string: "http://127.0.0.1:9000/notes"),
                     URL(string: "http://other@127.0.0.1:9043/notes"), URL(string: "https://example.invalid/notes")] {
             precondition(!NoteAudio.allowed(page: url, frame: notes, main: true))
             precondition(!NoteAudio.allowed(page: notes, frame: url, main: true))
         }
-        for path in ["", "settings", "notes/", "notes?q=1", "notes#link", "%6Eotes"] {
+        for path in ["", "settings", "notes/", "notes?q=1", "notes#link", "%6Eotes", "notes#note/",
+                     "notes#note/%6Eew", "notes#note/new/", "notes#note/new?x", "notes#note/other",
+                     "notes?q=1#note/new", "notes#note/00000000000000000000000000000000",
+                     "linked/notes#note/new", "notes#organizer/note/new"] {
             precondition(!NoteAudio.allowed(page: URL(string: home.absoluteString + path), frame: home, main: true))
         }
 
@@ -36,7 +47,7 @@ struct NoteAudioTests {
         precondition(stale == .deny && hidden == .deny && noClick == .deny)
         checkControls()
         try checkDownload()
-        print("Passed Notes origin, foreground microphone prompts, trusted gestures, capture and audio save policy.")
+        print("Passed Notes editor routes, transcript import policy, trusted controls, microphone and audio saving.")
     }
 
     static func checkControls() {
@@ -50,7 +61,13 @@ struct NoteAudioTests {
                 querySelector: s => s === 'audio' ? {src:'matching'} : consent}
             function tap(nr, trusted = true) {
                 const button = {dataset:{nr},closest: () => root}
-                click({isTrusted: trusted, target:{closest: () => button}})
+                click({isTrusted: trusted, target:{closest: s => s.includes('[data-nr]') ? button : null}})
+            }
+            const file = {isConnected: true, multiple: false}
+            function choose(trusted = true) {
+                const input = {querySelector: () => file}
+                const button = {closest: s => s === '.ns-import' ? input : null}
+                click({isTrusted: trusted, target:{closest: s => s.includes('button.ns-pick') ? button : null}})
             }
             """)
         js.evaluateScript(NoteAudio.gestures)
@@ -73,6 +90,25 @@ struct NoteAudioTests {
         expect("checkNoteAction('save','matching')", false)
         expect("tap('download'); tick+=5001; checkNoteAction('save','matching')", false)
         expect("tap('download'); location.href='other'; checkNoteAction('save','matching')", false)
+        let url = NoteAudio.page.absoluteString
+        let id = UUID().uuidString
+        expect("location.href='\(url)'; choose(); checkNoteAction('pick')", false)
+        expect("location.href='\(url)#note/new'; choose(false); checkNoteAction('pick')", false)
+        expect("choose(); tick+=5001; checkNoteAction('pick')", false)
+        expect("file.multiple=true; choose(); checkNoteAction('pick')", false)
+        expect("file.multiple=false; choose(); checkNoteAction('pick')", true)
+        expect("file.isConnected=false; checkNoteAction('picked')", false)
+        expect("file.isConnected=true; choose(); checkNoteAction('pick')", true)
+        expect("location.href='\(url)#note/\(id)'; checkNoteAction('picked')", true)
+        expect("checkNoteAction('picked')", false)
+        expect("choose(); checkNoteAction('pick')", true)
+        expect("location.href='\(url)#note/new'; checkNoteAction('picked')", false)
+        expect("root.dataset.state='setup'; tap('start'); root.dataset.state='recording'; checkNoteAction('capture')", true)
+        expect("location.href='\(url)#note/\(id)'; checkNoteAction('active')", true)
+        expect("root.isConnected=false; checkNoteAction('active')", false)
+        expect("root.isConnected=true; root.dataset.state='ready'; tap('download'); checkNoteAction('save','matching')", true)
+        expect("tap('download'); location.href='\(url)#note/new'; checkNoteAction('save','matching')", false)
+        expect("location.href='\(url)#note/new?x'; choose(); checkNoteAction('pick')", false)
     }
 
     static func checkDownload() throws {
@@ -100,5 +136,20 @@ struct NoteAudioTests {
         let link = folder.appendingPathComponent("broken.m4a")
         try fm.createSymbolicLink(at: link, withDestinationURL: folder.appendingPathComponent("missing"))
         precondition(!NoteAudio.newFile(link, ext: "m4a"))
+        precondition(!NoteAudio.transcriptFile(url))
+        for suffix in ["txt", "vtt", "SRT", "json", "csv", "md"] {
+            let target = folder.appendingPathComponent("transcript." + suffix)
+            try Data("Test".utf8).write(to: target)
+            precondition(NoteAudio.transcriptFile(target) == !["csv", "md"].contains(suffix))
+        }
+        let large = folder.appendingPathComponent("large.json")
+        try Data(count: 2 * 1024 * 1024).write(to: large)
+        precondition(NoteAudio.transcriptFile(large))
+        try Data(count: 2 * 1024 * 1024 + 1).write(to: large)
+        precondition(!NoteAudio.transcriptFile(large))
+        let symlink = folder.appendingPathComponent("link.txt")
+        try fm.createSymbolicLink(at: symlink, withDestinationURL: folder.appendingPathComponent("transcript.txt"))
+        precondition(!NoteAudio.transcriptFile(symlink))
+        precondition(!NoteAudio.transcriptFile(URL(string: "https://example.invalid/f.txt")!))
     }
 }

@@ -7,7 +7,7 @@ import {chromium} from 'playwright'
 
 const origin='https://recorder.test',errors=[]
 const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
-const page=await browser.newPage({locale:'en-US',reducedMotion:'reduce',viewport:{width:720,height:800},serviceWorkers:'block'})
+const page=await browser.newPage({locale:'en-US',offline:true,reducedMotion:'reduce',viewport:{width:720,height:800},serviceWorkers:'block'})
 page.setDefaultTimeout(4500)
 page.on('pageerror',error=>errors.push(error.message))
 await page.route('**/*',async route=>{
@@ -17,9 +17,10 @@ await page.route('**/*',async route=>{
       <!doctype html><html lang="en"><meta charset="utf-8"><title>Test notes</title>
       <link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/panels.css">
       <link rel="stylesheet" href="/appearance.css"><link rel="stylesheet" href="/note-recorder.css">
+      <link rel="stylesheet" href="/note-editor.css">
       <style>body{display:block;height:auto;overflow:auto;margin:0}main{max-width:650px;padding:16px}form{display:block}</style>
       <body><main data-page="notes"><form><div id="host"></div></form></main></body></html>`})
-    if(['/app.css','/panels.css','/appearance.css','/note-recorder.css','/note-recorder.js','/inter.woff2'].includes(url.pathname))
+    if(['/app.css','/panels.css','/appearance.css','/note-recorder.css','/note-editor.css','/note-recorder.js','/inter.woff2'].includes(url.pathname))
       return route.fulfill({path:fileURLToPath(new URL('../web'+url.pathname,import.meta.url))})
   }
   errors.push('Unexpected request')
@@ -32,17 +33,24 @@ await page.addInitScript(()=>{
   const now=performance.now.bind(performance)
   Object.defineProperty(performance,'now',{value:()=>now()+f.offset})
   f.advance=ms=>{f.offset+=ms;document.dispatchEvent(new Event('visibilitychange'))}
+  window.showSaveFilePicker=undefined
+  f.track=kind=>{
+    const track={kind,enabled:true,stopped:false,readyState:'live',stop(){this.stopped=true;this.readyState='ended'}}
+    f.tracks.push(track)
+    return track
+  }
   Object.defineProperty(navigator,'mediaDevices',{value:{async getUserMedia(options){
     f.attempts.push(options)
     if(f.access==='denied') throw new DOMException('Private microphone','NotAllowedError')
     if(f.access==='wait') await new Promise(resolve=>f.allow=resolve)
-    const track={enabled:true,stopped:false,readyState:'live',stop(){this.stopped=true;this.readyState='ended'}}
-    f.tracks.push(track)
+    const track=f.track('audio')
+    f.voice=track
     return {getTracks:()=>[track],getAudioTracks:()=>[track]}
   }}})
   window.MediaRecorder=f.Recorder=class {
-    constructor(){
-      this.mimeType='audio/mp4;codecs=mp4a.40.2'
+    constructor(stream,options){
+      this.stream=stream
+      this.mimeType=options?.mimeType||'audio/mp4;codecs=mp4a.40.2'
       this.state='inactive'
       f.recorders.push(this)
     }
@@ -68,7 +76,7 @@ await page.addInitScript(()=>{
     get processLocally(){return !f.blockLocal && this.local}
     set processLocally(v){this.local=v}
     start(track){
-      if(!this.processLocally || track!==f.tracks.at(-1) || !track.enabled || !f.checks.length) throw Error('Unexpected speech source')
+      if(!this.processLocally || track!==f.voice || !track.enabled || !f.checks.length) throw Error('Unexpected speech source')
       f.recognition.push(this)
     }
     result(...texts){this.onresult({results:texts.map(transcript=>[{transcript}])})}
@@ -127,6 +135,66 @@ const discard=async()=>{
   assert.equal(await busy(),false)
   assert.equal(await page.evaluate(()=>fixture.urls.size),0)
 }
+function installDisplay(){
+  const f=fixture
+  Object.assign(f,{holdFinal:false,blockLocal:false,pack:'available',displays:[],mixes:[],echo:0,files:[]})
+  window.MediaStream=class{
+    constructor(tracks){this.tracks=tracks}
+    getTracks(){return this.tracks}
+    getAudioTracks(){return this.tracks.filter(track=>track.kind==='audio')}
+    getVideoTracks(){return this.tracks.filter(track=>track.kind==='video')}
+  }
+  navigator.mediaDevices.getDisplayMedia=async options=>{
+    f.displays.push(options)
+    if(f.displayAccess==='deny') throw new DOMException('Private screen','NotAllowedError')
+    if(f.displayAccess==='wait') await new Promise(resolve=>f.releasePicker=resolve)
+    const tracks=[f.track('video')]
+    if(options.audio && !f.noSound) tracks.push(f.track('audio'))
+    return f.display=new MediaStream(tracks)
+  }
+  window.AudioContext=class {
+    constructor(){
+      this.state='running'
+      this.destination={}
+      this.connections=[]
+      f.mixes.push(this)
+    }
+    node(){
+      return {connect:to=>{if(to===this.destination) f.echo++;this.connections.push(to)},disconnect(){}}
+    }
+    createAnalyser(){return {...this.node(),getByteTimeDomainData:values=>values.fill(f.quiet?128:145)}}
+    createGain(){return {...this.node(),gain:{}}}
+    createMediaStreamSource(stream){return {...this.node(),stream}}
+    createMediaStreamDestination(){return this.output={...this.node(),stream:new MediaStream([f.track('audio')])}}
+    async close(){this.state='closed'}
+  }
+  MediaRecorder.isTypeSupported=mime=>mime.endsWith('/webm')
+  window.showSaveFilePicker=async options=>{
+    if(f.cancelFile) throw new DOMException('Cancelled','AbortError')
+    const file={name:options.suggestedName,size:f.existing||0,writes:[],closed:false,aborted:false}
+    f.files.push(file)
+    return {
+      async getFile(){return {name:file.name,size:file.size}},
+      async createWritable(){
+        if(f.holdWriter) await new Promise(resolve=>f.releaseWriter=resolve)
+        return {
+          async write(data){if(f.fullDisk) throw Error('Private path');file.writes.push(data.size)},
+          async close(){file.size=file.writes.reduce((n,v)=>n+v,0);file.closed=true},
+          async abort(){file.aborted=true}
+        }
+      }
+    }
+  }
+  mount()
+}
+const screenSetup=async(...options)=>{
+  await click('screen')
+  for(const option of options) await click(option)
+  await click('consent')
+}
+const clean=async()=>{
+  assert(await page.evaluate(()=>fixture.tracks.every(t=>t.stopped) && fixture.mixes.every(m=>m.state==='closed')))
+}
 try{
   await page.goto(origin)
   await page.addScriptTag({path:fileURLToPath(import.meta.resolve('axe-core/axe.min.js'))})
@@ -144,6 +212,8 @@ try{
   await layout(320)
   await control('record').press('Enter')
   assert(await control('consent').evaluate(el=>document.activeElement===el))
+  assert(!await control('screen').isVisible())
+  assert.match(await root.innerText(),/Screen recording needs a supported desktop browser/)
   assert.match(await root.innerText(),/continue when you switch tabs/)
   assert(await control('start').isDisabled())
   await layout(320,'dark')
@@ -224,7 +294,7 @@ try{
   assert.equal(await position(),recorded)
   await audio.evaluate(el=>{fixture.ranges=[[0,3],[6,15]];el.dispatchEvent(new Event('progress'))})
   assert(await control('jump').isDisabled())
-  assert.match(await root.innerText(),/outside the available audio/)
+  assert.match(await root.innerText(),/outside the available recording/)
   await control('timestamps').selectOption('8')
   assert(!await control('jump').isDisabled())
   await audio.evaluate(el=>{fixture.ranges=[];el.dispatchEvent(new Event('durationchange'))})
@@ -352,6 +422,7 @@ try{
     rec.chunk(64*1024*1024)
   })
   await state('ready')
+  assert.match(await root.innerText(),/last part was too large/)
   await click('download')
   assert.match(await page.evaluate(()=>fixture.downloads.at(-1)[0]),/\.webm$/)
   assert.equal(await page.evaluate(()=>fixture.downloads.at(-1)[2]),2)
@@ -395,10 +466,179 @@ try{
   await click('start')
   await page.evaluate(()=>document.querySelector('#host').replaceChildren())
   assert(await page.evaluate(()=>fixture.tracks.every(t=>t.stopped)))
+
+  // Video stays opt-in. Starting in a tab with audio disabled must never
+  // silently turn the microphone on, nor begin playback or download.
+  const before=await count()
+  await page.evaluate(installDisplay)
+  await layout(320)
+  await control('screen').press('Enter')
+  assert(await control('video').evaluate(el=>document.activeElement===el && el.checked))
+  assert(!await control('live').isVisible())
+  assert.match(await root.innerText(),/Video only.*No sound/)
+  assert.match(await root.innerText(),/64 MiB or 2 hours/)
+  assert(await control('start').isDisabled())
+  await layout(320,'dark')
+  await click('consent')
+  await click('video')
+  assert(!await control('consent').isChecked())
+  await click('consent')
+  assert(await control('start').isDisabled())
+  await click('video')
+  await click('consent')
+  await control('start').evaluate(button=>button.click())
+  assert.equal(await page.evaluate(()=>fixture.displays.length),0)
+  await control('start').press('Enter')
+  await state('recording')
+  assert.equal(await count(),before)
+  assert.equal(await page.evaluate(()=>fixture.displays[0].audio),false)
+  assert.deepEqual(await page.evaluate(()=>fixture.recorders.at(-1).stream.getTracks().map(t=>t.kind)),['video'])
+  await advance(16000)
+  await click('mark')
+  await page.evaluate(()=>fixture.display.getVideoTracks()[0].onended())
+  await state('ready')
+  await clean()
+  assert.match(await root.innerText(),/Screen sharing ended/)
+  assert(await root.locator('video[controls]').isVisible())
+  assert(!await audio.isVisible())
+  await click('jump')
+  assert.equal(await root.locator('video').evaluate(el=>el.currentTime),Number((await stamps())[0].slice(3)))
+  await layout(320)
+  await click('download')
+  assert.match(await page.evaluate(()=>fixture.downloads.at(-1)[0]),/^Luma-screen-.*\.webm$/)
+  await discard()
+
+  // Audio-only mixing keeps the picture out and the microphone separate
+  // for optional local dictation. No node connects to speakers.
+  await screenSetup('shared','mic','video','live')
+  assert.match(await root.innerText(),/left out of the file/)
+  await layout(320)
+  await click('start')
+  await state('recording')
+  assert.equal(await count(),before+1)
+  assert(await page.evaluate(()=>{
+    const mix=fixture.mixes.at(-1),tracks=fixture.recorders.at(-1).stream.getTracks()
+    return fixture.displays.at(-1).audio && tracks.length===1 && tracks[0]===mix.output.stream.getTracks()[0] &&
+      mix.connections.filter(to=>to===mix.output).length===2 && !fixture.echo
+  }))
+  await page.evaluate(()=>{fixture.recognition.at(-1).result('Microphone transcript');fixture.quiet=true})
+  assert.equal(await draft.inputValue(),'Microphone transcript')
+  await advance(9100)
+  assert.match(await root.innerText(),/No shared sound detected/)
+  await layout(320,'dark')
+  await click('pause')
+  assert(await page.evaluate(()=>fixture.tracks.every(t=>t.stopped || !t.enabled)))
+  await click('pause')
+  await page.evaluate(()=>fixture.quiet=false)
+  await advance(2000)
+  assert(!await root.locator('.nr-warning').isVisible())
+  await click('stop')
+  await state('ready')
+  await clean()
+  assert(await audio.isVisible())
+  assert(!await root.locator('video').isVisible())
+  await discard()
+
+  await page.evaluate(()=>fixture.noSound=true)
+  await screenSetup('shared')
+  await click('start')
+  await state('recording')
+  assert.match(await root.innerText(),/This video is silent/)
+  await click('stop')
+  await state('ready')
+  assert.match(await root.innerText(),/This video is silent/)
+  await discard()
+  await screenSetup('shared','video')
+  await click('start')
+  await state('idle')
+  assert.match(await root.innerText(),/No shared audio was provided/)
+  assert.equal(await count(),before+1)
+  await clean()
+
+  await page.evaluate(()=>{fixture.noSound=false;fixture.displayAccess='deny'})
+  await screenSetup('mic')
+  await click('start')
+  await state('idle')
+  assert.equal(await count(),before+1)
+  assert.match(await root.innerText(),/cancelled or unavailable/)
+  assert.doesNotMatch(await root.innerText(),/Private screen/)
+  await page.evaluate(()=>fixture.displayAccess='wait')
+  await screenSetup('shared','mic')
+  await click('start')
+  await state('asking')
+  await click('cancel')
+  await page.evaluate(()=>fixture.releasePicker())
+  await clean()
+  assert.equal(await count(),before+1)
+  await page.evaluate(()=>{fixture.displayAccess='yes';fixture.access='wait'})
+  await screenSetup('mic')
+  await click('start')
+  await state('asking')
+  await page.evaluate(()=>{fixture.display.getVideoTracks()[0].onended();fixture.allow()})
+  await state('idle')
+  await clean()
+  await page.evaluate(()=>fixture.access='yes')
+
+  // File writes are ordered and bounded by pending bytes instead of total
+  // duration. Simulate >64 MiB without allocating a large media buffer.
+  const downloads=await page.evaluate(()=>fixture.downloads.length)
+  await screenSetup('shared','mic')
+  await control('file').evaluate(el=>el.click())
+  assert.equal(await page.evaluate(()=>fixture.files.length),0)
+  await page.evaluate(()=>fixture.existing=1)
+  await click('file')
+  assert.match(await root.innerText(),/new, empty/)
+  await page.evaluate(()=>fixture.existing=0)
+  await click('file')
+  assert.match(await root.innerText(),/Saving to a new file/)
+  await click('start')
+  await state('recording')
+  for(const size of [31,35]) await page.evaluate(n=>fixture.recorders.at(-1).ondataavailable({data:{size:n*1024*1024}}),size)
+  await state('recording')
+  await click('stop')
+  await state('ready')
+  await clean()
+  const file=await page.evaluate(()=>fixture.files.at(-1))
+  assert(file.closed && !file.aborted)
+  assert.deepEqual(file.writes,[31*1024*1024,35*1024*1024,120])
+  assert.match(await root.innerText(),/Saved to your file/)
+  assert(!await control('download').isVisible())
+  assert.equal(await page.evaluate(()=>fixture.downloads.length),downloads)
+  await discard()
+
+  await page.evaluate(()=>fixture.fullDisk=true)
+  await prepare()
+  await click('file')
+  await click('start')
+  await page.evaluate(()=>fixture.recorders.at(-1).chunk())
+  await state('idle')
+  assert.match(await root.innerText(),/Couldn’t save/)
+  assert.doesNotMatch(await root.innerText(),/Private path/)
+  assert(await page.evaluate(()=>fixture.files.at(-1).aborted))
+  await clean()
+  await page.evaluate(()=>{fixture.fullDisk=false;fixture.holdWriter=true})
+  await screenSetup('shared','mic')
+  await click('file')
+  await click('start')
+  await state('asking')
+  await page.evaluate(()=>{recorder.dispose();fixture.releaseWriter()})
+  await clean()
+  assert(await page.evaluate(()=>fixture.files.at(-1).aborted))
+  await page.evaluate(()=>{window.AudioContext=window.webkitAudioContext=undefined;mount()})
+  await screenSetup('shared','mic')
+  assert.match(await root.innerText(),/Mixing is unavailable/)
+  assert(await control('start').isDisabled())
+  await click('mic')
+  await click('consent')
+  await click('start')
+  await state('recording')
+  assert.deepEqual(await page.evaluate(()=>fixture.recorders.at(-1).stream.getTracks().map(t=>t.kind)),['video','audio'])
+  await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')))
+  await clean()
   await page.evaluate(()=>{window.MediaRecorder=undefined;mount()})
   await state('unavailable')
   assert.equal(await control('record').isVisible(),false)
   assert.deepEqual(await page.evaluate(()=>[fixture.installs,fixture.submits,fixture.urls.size,fixture.plays]),[0,0,0,0])
   assert.deepEqual(errors,[])
-  console.log('Note recorder passed consent, local speech, timestamp jumps, rewind, speed, playback errors, pause, caps, races, 320px, keyboard and axe.')
+  console.log('Note recorder passed consent, dictation, timestamps, review, display capture, sound mixing, stop, saving, caps, races, 320px, keyboard and axe.')
 }finally{await browser.close()}

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {passages} from '../web/note-passages.js'
+import {passages,importTranscript} from '../web/note-passages.js'
 
 const graphemes=new Intl.Segmenter('und',{granularity:'grapheme'})
 function verify(text,{whole=true}={}){
@@ -85,4 +85,58 @@ test('long transcripts remain contiguous, deterministic and bounded even with de
   // A single grapheme can exceed the editor limit. Keep every code point.
   const huge='x'+'\u0301'.repeat(length-1)
   assert.equal(verify(huge,{whole:false}).length,36)
+})
+
+const read=(extension,text)=>importTranscript(new File([text],'generated.'+extension))
+test('caption import keeps real VTT speaker labels, cue ranges and inline times',async()=>{
+  const vtt=[
+    '\uFEFFWEBVTT - Test', 'Language: en', '',
+    'NOTE This metadata is not a speaker', '',
+    'STYLE', '::cue {opacity:1}', '',
+    'cue-7', '00:01:02.345 --> 00:01:05.100 align:start',
+    '<v.color1 Mia &amp; Lee><i>Meet</i> here.</v><v Sam>On <00:01:04.500> it.</v>', '',
+    '00:08.000 --> 00:09.110','<v 王小月>好。','&lt;v Unknown&gt;','',
+    '00:09.120 --> 00:12.040','No label here.'
+  ].join('\r\n')
+  assert.equal(await read('VTT',vtt),[
+    '[00:01:02.345 – 00:01:05.100] Mia & Lee: Meet here.',
+    'Sam: On [00:01:04.500] it.',
+    '[00:08.000 – 00:09.110] 王小月: 好。','<v Unknown>',
+    '[00:09.120 – 00:12.040] No label here.'
+  ].join('\n'))
+  const srt='1\n00:00:00,125 --> 00:00:02,312\n[Guest] <b>First</b>\nagain.\n\n2\n00:00:02,400 --> 00:00:03,222\nMira: Next.'
+  assert.equal(await read('srt',srt),'[00:00:00,125 – 00:00:02,312] [Guest] First\nagain.\n[00:00:02,400 – 00:00:03,222] Mira: Next.')
+})
+
+test('plain meeting exports are preserved without speaker guesses or HTML parsing',async()=>{
+  const exports=['00:02:11\tLee:\tCheck notes.\r\n00:02:12\tUnattributed.',
+    'Mira Chen (00:14)\nThe first point.\n\nSpeaker 2 00:30\nNext.',
+    '  [00:03] 说话人 1：你好！\rSpeaker 02: 🪴\n<img src=x> &amp;\n']
+  for(const raw of exports) assert.equal(await read('txt',raw),raw.replace(/\r\n?/g,'\n'))
+  assert.equal((await read('txt','A'.repeat(160000))).length,160000)
+})
+
+test('JSON segments accept explicit labels and seconds, millisecond or clock fields',async()=>{
+  const rows=[{speaker:'Mira',start:0,end:7.125,text:'First.'},
+    {speaker_id:0,start_ms:7265010,end_ms:7266230,transcript:'Next.'},
+    {speaker_label:'SPEAKER_02',start:'01:05',text:'Okay.'},
+    {text:'Unlabeled.'}]
+  for(const data of [rows,{segments:rows},{utterances:rows}]){
+    const raw=await read('json',JSON.stringify(data))
+    assert.equal(raw,'[00:00:00 – 00:00:07.125] Mira: First.\n[02:01:05.010 – 02:01:06.230] 0: Next.\n[01:05] SPEAKER_02: Okay.\nUnlabeled.')
+  }
+})
+
+test('reject malformed data and physical and text limits without returning partial or private content',async()=>{
+  for(const [ext,raw] of [
+    ['txt','\n\t'],['txt','x\u0000y'],['txt','a'.repeat(160001)],['txt',new Uint8Array([255,254])],
+    ['mp4','video'],['vtt','WEBVTT\n\n00:10.000 --> 00:11.500\nFirst\n\nMissing cue'],
+    ['srt','1\n00:10,000 --> 00:09,000\nInvalid'],['vtt','WEBVTT\n\n00:61.000 --> 01:20.000\nBad'],
+    ['json','{"private"'],['json','{"segments":[]}'],['json','[{"text":"First."},{}]'],
+    ['json','[{"text":"Hello","speaker":{"name":"private"}}]'],['json','[{"text":"Time","start":-1}]'],
+    ['json',JSON.stringify([{text:'valid'},{text:'a'.repeat(160000)}])],
+    ['json',JSON.stringify([{text:'bad\u0000'}])]
+  ]) await assert.rejects(read(ext,raw),error=>!error.message.includes('private'))
+  await assert.rejects(importTranscript({name:'large.vtt',size:2*1024*1024+1,arrayBuffer(){throw Error('read')}}),/2 MiB/)
+  await assert.rejects(importTranscript({name:'denied.txt',size:2,arrayBuffer(){throw Error('private path')}}),/UTF-8/)
 })

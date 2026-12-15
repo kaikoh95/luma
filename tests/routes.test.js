@@ -1,7 +1,8 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {ownerScreens,sharedScreens,screenPath,parsePage,installerPath,installerPlatforms} from '../web/routes.js'
-import {privateInstaller,onboardingPrompt,setupText} from '../web/tailscale-setup.js'
+import {privateInstaller,onboardingPrompt,setupText,setupSteps,networkPrompt,installerURL} from '../web/tailscale-setup.js'
+import {packages,releasePrompt} from '../web/release.js'
 
 test('each dashboard destination has one page and no route can run actions',()=>{
   for(const s of ownerScreens){
@@ -20,15 +21,33 @@ test('setup links contain only verified-format private numeric origins and canon
   for(const host of ['100.64.0.0','100.127.255.255','100.99.2.123']){
     const origin='http://'+host+':9443'
     assert.equal(privateInstaller(origin),origin+'/install')
-    const options={origin,platform:'android',audience:'guest'}
+    const options={origin,platform:'windows',audience:'guest'}
     const prompt=onboardingPrompt(options)
-    assert.ok(prompt.includes(origin+'/install/android'))
+    assert.ok(prompt.includes(origin+'/install/windows'))
     assert.ok(prompt.includes('private share'))
-    assert.ok(setupText(options).includes('Android'))
+    assert.ok(setupText(options).includes('Windows'))
     assert.match(prompt,/SHA-256/)
   }
   for(const origin of ['http://127.0.0.1:9043','http://100.63.255.255:9443','http://100.128.0.1:9443','http://100.66.09.1:9443','http://100.66.300.1:9443','http://100.66.1.4:9443#join=secret','https://host.test','http://100.66.1.4:9443/path','http://100.66.1.4:9443@host.test']){
     assert.equal(privateInstaller(origin),'')
     assert.ok(!onboardingPrompt({origin}).includes(origin))
+  }
+})
+
+test('old phone links open a status page without an installer URL or setup prompt',()=>{
+  const origin='http://100.64.0.1:9443'
+  for(const platform of ['ios','android']){
+    const path='/install/'+platform
+    const options={platform,origin}
+    assert.equal(installerPath(platform,true),path)
+    for(const suffix of ['','/tailscale']) for(const peer of [false,true])
+      assert.deepEqual(parsePage(path+suffix,peer),{page:'install',platform,guide:false})
+    assert.equal(installerURL(origin,platform),'')
+    assert.equal(packages[platform],undefined)
+    assert.equal(releasePrompt(platform),'')
+    assert.equal(setupText(options),'')
+    assert.deepEqual(setupSteps(options),[])
+    assert.equal(networkPrompt(options),'')
+    assert.equal(onboardingPrompt(options),'')
   }
 })

@@ -118,22 +118,34 @@ function parseAnswer(text,format){
 
 export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStore(dirname(hub.file),keychain)}={}){
   const profile=hub.data.profile
-  const fallback=apple?'apple':'commands'
+  // A positive --check only means Apple is available. Older profiles have
+  // intelligence:true even if the owner has never selected a provider.
+  const appleAvailable=typeof apple==='function'
   const owner=self=>self===baseId || hub.data.devices.some(d=>d.id===self && d.accountId==='owner' &&
     (d.platform!=='web' || Date.parse(d.expiresAt)>Date.now()))
-  const selected=self=>external(profile.aiProvider) ? (owner(self)?profile.aiProvider:fallback)
-    :profile.ollama?'ollama':fallback
-  const ready=(self=baseId)=>selected(self)!=='commands'
-  const enabled=(self=baseId)=>ready(self) && !!profile.intelligence
+  const selected=self=>external(profile.aiProvider) ? (owner(self)?profile.aiProvider:'commands')
+    :profile.aiProvider==='apple' && appleAvailable?'apple':profile.ollama?'ollama':'commands'
+  // The installed coordinator owns the preference. Never read a provider
+  // from a turn or from a device action. A changed connection stays offline
+  // until the owner explicitly selects it again.
+  const chatRoute=self=>owner(self)?hub.data.chatRoute:undefined
   function info(self=baseId){
+    const route=chatRoute(self)
+    if(!route) return baseInfo(self)
+    return {provider:route.provider,name:route.name,model:route.model,local:route.local,
+      route:route.id,base:baseInfo(self),enabled:true,defaultProvider:'commands',appleAvailable}
+  }
+  const ready=(self=baseId)=>!!chatRoute(self) || selected(self)!=='commands'
+  const enabled=(self=baseId)=>!!chatRoute(self) || (ready(self) && !!profile.intelligence)
+  function baseInfo(self=baseId){
     const provider=selected(self),local=!external(provider)
     const model=provider==='ollama'?profile.ollama:local?undefined:profile.aiModel
     const name=!local?labels[provider]+' · '+model:provider==='ollama'?'Ollama · '+model:
       provider==='apple'?'Apple Intelligence':'Built-in commands'
-    return {name,provider,model,enabled:enabled(self),local,defaultProvider:fallback}
+    return {name,provider,model,enabled:provider!=='commands' && !!profile.intelligence,local,defaultProvider:'commands',appleAvailable}
   }
-  function rates(self=baseId){
-    const provider=selected(self)
+  function rates(self=baseId,base=false){
+    const provider=!base && chatRoute(self)?chatRoute(self).provider:selected(self)
     try{return external(provider)?store.all()[provider]?.rates:undefined}catch{return undefined}
   }
   function describe(){
@@ -142,7 +154,7 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
       if(!external(id)) continue
       configs[id]={model:item.model,endpoint:item.endpoint,hasKey:!!item.sealed,rates:item.rates}
     }
-    return {...info(),configs,storage:store.method}
+    return {...baseInfo(),configs,storage:store.method}
   }
   const classic=model=>({provider:'ollama',model,endpoint:localEndpoint,local:true})
   async function connection(id,{model,endpoint,apiKey}){
@@ -178,10 +190,54 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
       throw new Problem(503,'Couldn’t load the model list. Check your connection or enter a model ID.')
     }
   }
+  function setChat(choice,metrics){
+    idle()
+    requireThat(!saving,409,'Wait for the current provider change.')
+    if(!choice) delete hub.data.chatRoute
+    else{
+      const model=hub.agent.model(choice.id)
+      requireThat(model?.enabled && model.name===choice.name && choice.id!=='current' &&
+        model.local===!choice.external,409,'Check the selected model and try again.')
+      hub.data.chatRoute={id:choice.id,provider:model.provider,kind:choice.kind,local:!!model.local,
+        ...(model.model?{model:model.model}:{}),name:model.name}
+    }
+    hub.save()
+    metrics.install(engine())
+  }
+  async function routed(route,input,mode,self,signal){
+    const mismatch='Your Chat model is unavailable. Scan the coordinator and choose a model in Agent settings.'
+    function check(){
+      const model=hub.agent.model(route.id)
+      requireThat(chatRoute(self)===route && model?.enabled && model.name===route.name &&
+        model.model===route.model && model.provider===route.provider && model.local===route.local,409,mismatch)
+    }
+    check()
+    const prompt=requestFor(input,mode)
+    let answer,wrapped=false
+    if(route.kind==='worker'){
+      // A regular chat is one completion. Do not interpret an Agent decision
+      // or give a worker a device catalogue, grant, or tool dispatch loop.
+      if(!prompt.format){
+        wrapped=true
+        prompt.format=object({reply:string})
+        prompt.system+=' Return only a JSON object with the reply string.'
+      }
+      answer=await hub.agent.worker(route.id,prompt,signal)
+    }else if(route.kind==='cli') answer=await hub.agent.cli(route.id,prompt,signal)
+    else answer=await agentCompletion(route.id,prompt,signal,self)
+    check()
+    const result=parseAnswer(answer.text,prompt.format)
+    return {...result,...(wrapped?{action:'chat'}:{}),usage:answer.usage,reportedCost:answer.reportedCost}
+  }
   async function generate(input,args=[],job,self=job?.owner||baseId){
     if(!enabled(self)) return {available:false}
     const provider=selected(self)
     const signal=hub.sessions?.signal()||hub.sessions?.goals.get(job?.id)?.signal
+    const route=chatRoute(self)
+    if(route){
+      try{return await routed(route,input,args[0],self,signal)}
+      catch(error){return {error:'The selected Chat model could not finish. Check Agent settings on this coordinator.',usage:error?.usage}}
+    }
     if(provider==='apple') return apple(input,args,signal)
     let usage
     try{
@@ -207,7 +263,8 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
   // Agent sessions can select an already authorized model without changing
   // ordinary chat or the model used by other accounts and schedules.
   function agentModel(id){
-    if(id==='current') return {...info(),rates:rates()}
+    if(id==='current') return {...baseInfo(),rates:rates(baseId,true)}
+    if(id==='apple' && appleAvailable) return {provider:'apple',name:'Apple Intelligence',local:true,enabled:true}
     if(typeof id!=='string') return
     const compatible=serverModel(id)
     if(compatible) return compatible
@@ -225,6 +282,14 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
     const selected=agentModel(id)
     requireThat(selected?.enabled,409,'Choose an available provider in Agent settings.')
     if(selected.provider==='apple'){
+      if(prompt.write===true){
+        // The native writing helper takes instructions and content in text.
+        // It never receives the Agent tool schema for a writing request.
+        const text=[prompt.system,prompt.user].filter(Boolean).join('\n\n')
+        const result=await apple({text,context:'',capabilities:[]},['--write'],signal)
+        requireThat(typeof result?.reply==='string' && result.reply.trim(),502,'Apple Intelligence could not finish this draft.')
+        return {text:result.reply,...(result.usage?{usage:result.usage}:{})}
+      }
       if(prompt.navigate){
         const result=await apple({text:prompt.user,context:'',capabilities:[]},['--navigate'],signal)
         const url=webURL(result?.url)
@@ -272,6 +337,12 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
           hub.save()
           return info()
         }
+      }else if(provider==='apple' || provider==='commands'){
+        requireThat(!model && !data.apiKey && !data.endpoint,400,'This option does not use a model ID, key or endpoint.')
+        if(provider==='apple'){
+          requireThat(appleAvailable,409,'Apple Intelligence is unavailable on this computer.')
+          active=provider
+        }
       }else if(provider==='ollama'){
         requireThat(typeof model==='string' && (!model || (modelName(model) && (await catalog(classic())).includes(model))),400,'Choose an installed local model.')
         local=model
@@ -290,13 +361,14 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
       delete profile.aiProvider
       delete profile.aiModel
       if(local) profile.ollama=local
-      if(active) Object.assign(profile,{aiProvider:active,aiModel:model})
-      profile.intelligence=!!engine() && (op==='remove'?profile.intelligence!==false:data.enabled!==false)
+      if(active) profile.aiProvider=active
+      if(external(active)) profile.aiModel=model
+      profile.intelligence=selected(baseId)!=='commands' && (op==='remove'?profile.intelligence!==false:data.enabled!==false)
       hub.agent?.providerChanged(provider,true)
       hub.save()
       metrics.install(engine())
       return info()
     }finally{saving=false}
   }
-  return {info,settings,engine,enabled,ready,rates,agentModel,agentCompletion,discoverServers:()=>discoverServers(fetcher)}
+  return {info,settings,engine,enabled,ready,rates,setChat,agentModel,agentCompletion,discoverServers:()=>discoverServers(fetcher)}
 }

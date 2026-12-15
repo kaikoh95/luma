@@ -5,7 +5,7 @@ import {existsSync,mkdtempSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {chromium} from 'playwright'
-import {start} from '../hub/server.js'
+import {start} from './apple-fixture.js'
 
 const dir=mkdtempSync(join(tmpdir(),'luma-desktop-sessions-'))
 const slow='What should I plan for a free day?',resume='Which colors go well with blue?',orphan='How do clouds form?'

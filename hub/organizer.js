@@ -1,5 +1,5 @@
 import {createHash,randomUUID} from 'node:crypto'
-import {noteWriter,previewNote} from './note-writing.js'
+import {noteWriter,previewNote,selectNoteWriter} from './note-writing.js'
 import {requireThat} from './core.js'
 import {noteRows,noteSearch} from '../web/note-lines.js'
 
@@ -79,6 +79,7 @@ export function handleOrganizer(hub,self,data,metrics){
   requireThat(hub.identity(self).id==='owner',403,'Only the pool owner can manage the coordinator’s notes and timers.')
   requireThat(data && typeof data==='object' && !Array.isArray(data),400,'Choose an organizer action.')
   const {kind,op,id,text,seconds,version}=data
+  if(op==='selectWriter') return selectNoteWriter(hub,self,data)
   if(op==='insights') return previewNote(hub,self,data,metrics)
   if(op==='draft'){
     const note=id!==undefined && hub.data.notes.find(row=>row.id===id)
@@ -92,7 +93,7 @@ export function handleOrganizer(hub,self,data,metrics){
       requireThat(!task.checked,409,'This task is complete. Choose an open task.')
       return {note:{id,version},openLine:data.checkLine}
     }
-    return {writing:noteWriter(hub,self),...(note?{note:item('notes',note)}:{})}
+    return {autosave:true,writing:noteWriter(hub,self),...(note?{note:item('notes',note)}:{})}
   }
   const {noteFilter='all',noteQuery=''}=data
   requireThat(['all','pinned','tasks'].includes(noteFilter),400,'Choose all notes, pinned notes or open tasks.')
@@ -100,6 +101,22 @@ export function handleOrganizer(hub,self,data,metrics){
   const notePage=pageIndex(data.notePage)
   let timerPage=pageIndex(data.timerPage)
   const now=Date.now()
+  const checkpoint=data.checkpoint===true
+  if(checkpoint){
+    requireThat(kind==='notes' && (op==='create'||op==='edit'),400,'Choose a note to save.')
+    requireThat(typeof text==='string' && text.isWellFormed() && text.trim() && text.length<=5000,400,'Write a note of up to 5,000 characters.')
+    if(op==='create'){
+      // Preserve one identity across retries if the reply was lost. Never
+      // infer the new ID from a filtered or concurrently reordered list.
+      requireThat(typeof data.draftId==='string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(data.draftId),
+        400,'Reopen the editor to start a new note.')
+      const prior=hub.data.notes.find(row=>row.id===data.draftId)
+      if(prior){
+        requireThat(prior.text===text,409,'This item changed on another device. Check the saved copy before continuing.')
+        return {saved:item('notes',prior)}
+      }
+    }
+  }
   if(op!=='list'){
     requireThat(kind==='notes' || kind==='timers',400,'Choose notes or timers.')
     requireThat(['create','edit','remove'].includes(op) || (kind==='notes' && ['pin','toggle'].includes(op)),400,'Choose a supported organizer action.')
@@ -107,6 +124,7 @@ export function handleOrganizer(hub,self,data,metrics){
     const index=op==='create'?-1:rows.findIndex(row=>row.id===id)
     if(op!=='create'){
       requireThat(typeof id==='string' && index>=0,404,'This item no longer exists. Refresh the organizer.')
+      if(checkpoint && rows[index].text===text && typeof version==='string') return {saved:item('notes',rows[index])}
       requireThat(version===item(kind,rows[index]).version,409,'This item changed on another device. Refresh and check it before continuing.')
     }
     if(op==='remove') rows.splice(index,1)
@@ -119,8 +137,9 @@ export function handleOrganizer(hub,self,data,metrics){
     else if(kind==='notes'){
       requireThat(typeof text==='string' && text.trim() && text.length<=5000,400,'Write a note of up to 5,000 characters.')
       const time=new Date(now).toISOString()
-      if(op==='edit') Object.assign(rows[index],{text:text.trim(),updatedAt:time})
-      else rows.unshift({id:randomUUID(),text:text.trim(),createdAt:time})
+      const value=checkpoint?text:text.trim()
+      if(op==='edit') Object.assign(rows[index],{text:value,updatedAt:time})
+      else rows.unshift({id:checkpoint?data.draftId:randomUUID(),text:value,createdAt:time})
     }else{
       requireThat(Number.isInteger(seconds) && seconds>=1 && seconds<=86400,400,'Choose a timer between one second and 24 hours.')
       // Restart with a new ID so the native notification is cancelled and replaced.
@@ -129,9 +148,10 @@ export function handleOrganizer(hub,self,data,metrics){
       timerPage=0
     }
     hub.save()
+    if(checkpoint) return {saved:item('notes',rows[op==='create'?0:index])}
   }
   const notes=library(hub.data.notes,notePage,noteFilter,noteQuery.trim(),op==='create' && kind==='notes')
   const timers=page(hub.data.timers,timerPage,'timers')
-  return {now,writing:noteWriter(hub,self),pageSize:size,...notes,
+  return {now,autosave:true,writing:noteWriter(hub,self),pageSize:size,...notes,
     timers:timers.items,timerPage:timers.index,totalTimers:hub.data.timers.length}
 }

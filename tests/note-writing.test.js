@@ -5,8 +5,14 @@ const {exchange}=await import('../site/public/workspace-pools.js')
 delete globalThis.location
 import {fixture} from './cloud-fixture.js'
 import {handleOrganizer} from '../hub/organizer.js'
+import {localModels} from '../hub/intelligence.js'
+import {noteWriter,selectNoteWriter} from '../hub/note-writing.js'
+import {Hub} from '../hub/core.js'
 
 const thought='Team violet chose Tuesday. [02:12] The map needs a new caption.'
+const instructions='Rewrite as a friendly three-line invitation.'
+const select=(provider,extra)=>({op:'insights',mode:'custom',text:thought,instructions,consent:true,
+  provider:provider.id,revision:provider.revision,...extra})
 async function setup(t){
   const f=await fixture()
   t.after(f.close)
@@ -143,4 +149,264 @@ test('library search and draft reads keep write receipts available, pin and chec
   assert.equal(next.totalNotes,0)
   assert.equal(next.pinnedCount,1)
   assert.equal(next.openTaskCount,0)
+})
+
+test('exact writer consent covers custom directions and preserves the original plain text transport',async t=>{
+  const {hub,send,local,profile,calls,preview}=await setup(t)
+  const [provider]=profile.providers
+  assert.equal(profile.provider,'current')
+  assert.equal(profile.canCustomize,true)
+  assert.equal(provider.revision,profile.revision)
+  assert.equal((await local({op:'draft'})).writing.revision,profile.revision)
+  for(const instructions of [undefined,null,'','  ','x'.repeat(1001),'\u0000','\ud800'])
+    await assert.rejects(send(select(provider,{instructions})),{status:400})
+  for(const invalid of [{consent:false},{endpoint:'https://example.invalid/'},{tools:['files.read']},{key:'fixture'}])
+    await assert.rejects(send(select(provider,invalid)),{status:400})
+  for(const id of ['__proto__','local:unknown','worker:codex','saved:openai',null])
+    await assert.rejects(send({...preview,provider:id}),{status:409})
+  assert.deepEqual(calls,[])
+  await send(select(provider))
+  await send({...preview,instructions})
+  assert.match(calls[0].input.text,/friendly three-line invitation/)
+  assert.match(calls[1].input.text,/overview/)
+  assert.match(calls[1].input.text,/friendly three-line invitation/)
+  assert.deepEqual(calls[0].args,['--write'])
+  assert.deepEqual(calls[0].input.capabilities,[])
+  assert.doesNotMatch(JSON.stringify(hub.data),/friendly three-line|Team violet/)
+})
+
+test('only saved or discovered text routes can be chosen per preview, with exact metrics and no global change',async t=>{
+  const {hub,send,metrics,wire,local}=await setup(t)
+  const calls=[],secret='synthetic-key-not-a-real-credential',url='https://unlisted.invalid/api/'
+  const configs={openai:{model:'writer-4',sealed:'private-wrapper',rates:{input:2,output:4}},
+    'ollama-custom':{model:'remote-2',endpoint:url}}
+  const store={all:()=>configs,open:async()=>secret}
+  const fetcher=async(path,{body})=>{
+    calls.push({path,body:body && JSON.parse(body)})
+    if(path==='http://127.0.0.1:11434/api/tags')
+      return Response.json({models:[{name:'small:1b',size:4000000}]})
+    if(path==='http://127.0.0.1:11434/api/chat')
+      return Response.json({done:true,message:{content:'Local edit'},prompt_eval_count:17,eval_count:4})
+    if(path==='http://127.0.0.1:1234/v1/models')
+      return Response.json({object:'list',data:[{id:'study',object:'model'}]})
+    if(path==='http://127.0.0.1:1234/v1/chat/completions')
+      return Response.json({choices:[{message:{content:'Studio edit'}}]})
+    if(path==='https://api.openai.com/v1/responses')
+      return Response.json({output_text:'External edit',usage:{input_tokens:10,output_tokens:4}})
+    assert.fail('unexpected endpoint')
+  }
+  hub.ai=localModels(hub,null,{store,fetcher})
+  metrics.install(hub.ai.engine())
+  const before=structuredClone(hub.data.profile),initial=hub.think
+  hub.agent.cache={clients:[],workers:[],models:[
+    {id:'local:small:1b',available:true},{id:'lmstudio:study',available:true},
+    {id:'local:hidden',available:false},{id:'http://wrong.invalid',available:true}]}
+  const {writing}=await send({op:'list'})
+  const [model,external,custom,studio]=writing.providers
+  assert.deepEqual(writing.providers.map(row=>row.id),['local:small:1b','saved:openai','saved:ollama-custom','lmstudio:study'])
+  assert.equal(writing.provider,model.id)
+  assert(!model.external && external.external && studio.external && custom.external)
+  assert.equal(new Set(writing.providers.map(row=>row.revision)).size,4)
+  assert.deepEqual(writing,(await local({op:'draft'})).writing)
+  assert.doesNotMatch(JSON.stringify(writing),/private-wrapper|synthetic-key|unlisted\.invalid|rates|endpoint":/)
+  await assert.rejects(send(select(model,{provider:external.id})),{status:409})
+  await assert.rejects(send(select(external,{consent:false})),{status:400})
+  await assert.rejects(send(select(external,{provider:undefined})),{status:409})
+  assert.equal(calls.length,0)
+  assert.equal((await send(select(external))).text,'External edit')
+  assert.equal((await send(select(model))).text,'Local edit')
+  assert.equal((await send(select(studio))).text,'Studio edit')
+  for(const {body} of calls.filter(row=>row.body)){
+    assert.match(JSON.stringify(body),/friendly three-line invitation/)
+    assert.equal(body.tools,undefined)
+    assert.equal(body.capabilities,undefined)
+  }
+  const {total,sessions}=metrics.view('mac')
+  assert.equal(total.calls,3)
+  assert.equal(total.measured,2)
+  assert.equal(total.external,2)
+  assert.equal(total.cost,36/1e6)
+  assert.equal(total.unpriced,1)
+  assert.deepEqual(total.models.map(m=>m.provider).sort(),['lmstudio','ollama','openai'])
+  assert(sessions.every(row=>row.category==='Notes'))
+  assert.deepEqual(hub.data.profile,before)
+  assert.equal(hub.think,initial)
+  assert.doesNotMatch(JSON.stringify([wire,hub.data]),/private-wrapper|synthetic-key|unlisted\.invalid|friendly three-line|Team violet|External edit/)
+  const count=calls.length
+  hub.agent.providerChanged('openai',false)
+  await assert.rejects(send(select(external)),{status:409})
+  const again=(await send({op:'draft'})).writing.providers[0]
+  hub.agent.cache.models=[]
+  await assert.rejects(send(select(again)),{status:409})
+  assert.equal(calls.length,count)
+})
+
+test('native planners require fresh dedicated consent and may return only a strictly shaped preview',async t=>{
+  const {hub,send,owner,metrics,calls,wire}=await setup(t)
+  const id='worker:codex',invocations=[]
+  const cache=hub.agent.cache={models:[],clients:[{id:'claude',available:true},{id:'codex',available:false}],
+    workers:[{id,available:true},{id:'worker:claude',available:false},{id:'unknown',available:true}]}
+  hub.data.agentSettings={enabled:true,provider:id,name:'Codex agent',workerConsent:true,tools:[]}
+  let value='{"text":"Preview in Markdown"}'
+  hub.agent.worker=async(key,prompt)=>{
+    invocations.push({key,prompt})
+    return {text:value,usage:{input:22,output:8}}
+  }
+  hub.agent.cli=async(key,prompt)=>{
+    invocations.push({key,prompt})
+    return {text:'Text-only edit',usage:{input:4,output:1}}
+  }
+  const {writing}=await send({op:'draft'})
+  const [native,cli,apple]=writing.providers
+  assert.deepEqual(writing.providers.map(item=>item.id),[id,'claude','current'])
+  assert.equal(writing.provider,id)
+  assert(native.external && cli.external && !apple.external)
+  assert.equal(native.kind,'worker')
+  assert.equal(cli.kind,'cli')
+  for(const workerConsent of [false,'true',undefined]) await assert.rejects(send(select(native,{workerConsent})),{status:400})
+  const request=select(native,{workerConsent:true})
+  await assert.rejects(send({...request,provider:cli.id}),{status:409})
+  await assert.rejects(send({...request,consent:false}),{status:400})
+  assert.equal(invocations.length,0)
+  assert.deepEqual(await send(request),{text:'Preview in Markdown',model:'Codex agent'})
+  const {key,prompt}=invocations[0]
+  assert.equal(key,id)
+  assert.equal(prompt.format.additionalProperties,false)
+  assert.deepEqual(prompt.format.required,['text'])
+  assert.deepEqual(Object.keys(prompt.format.properties),['text'])
+  assert.deepEqual(Object.keys(prompt).sort(),['format','system','user'])
+  assert.match(prompt.user,/friendly three-line/)
+  for(value of ['plain text','{}','["text"]','{"text":""}','{"text":"no","tool":"timer"}','{"text":42}',JSON.stringify({text:'x'.repeat(5001)})])
+    await assert.rejects(send(request),{status:422})
+  assert.equal((await send(select(cli))).text,'Text-only edit')
+  assert.equal(invocations.at(-1).key,'claude')
+  assert.equal(invocations.at(-1).prompt.format,undefined)
+  assert.equal(calls.length,0)
+  const usage=metrics.view(owner.id)
+  assert.equal(usage.total.calls,9)
+  assert.equal(usage.total.external,9)
+  assert.equal(usage.total.failed,7)
+  assert.equal(usage.total.measured,9)
+  assert.equal(usage.total.models.find(m=>m.provider==='codex').input,176)
+  assert.doesNotMatch(JSON.stringify([wire,hub.data]),/friendly three-line|Team violet|Preview in Markdown|Text-only edit/)
+  assert.equal(hub.data.chatRuns.length+hub.data.jobs.length+hub.data.notes.length,0)
+  hub.agent.cache={...cache}
+  await assert.rejects(send(request),{status:409})
+  assert.equal(invocations.length,9)
+})
+
+test('disabled settings hide choices unless an enabled Agent remains, and revoked in-flight tools cannot deliver',async t=>{
+  const {hub,send,metrics}=await setup(t)
+  const started=Promise.withResolvers(),done=Promise.withResolvers()
+  hub.agent.cache={clients:[{id:'claude',available:true}],workers:[],models:[]}
+  hub.agent.cli=async()=>{started.resolve();return done.promise}
+  hub.data.profile.intelligence=false
+  assert.equal((await send({op:'list'})).writing.enabled,false)
+  hub.data.agentSettings={enabled:true,provider:'claude',name:'Claude Code'}
+  const {writing}=await send({op:'draft'})
+  assert.equal(writing.provider,'claude')
+  const pending=send(select(writing.providers[0]))
+  await started.promise
+  hub.agent.cache.clients=[]
+  done.resolve({text:'Private in-flight answer'})
+  await assert.rejects(pending,{status:409})
+  assert.equal(metrics.view('mac').total.calls,1)
+  assert.doesNotMatch(JSON.stringify(hub.data),/Private in-flight/)
+})
+
+test('pinning an exact writer persists only the display identity, grants no consent and never substitutes a replacement',async t=>{
+  const {f,hub,send,owner,calls,profile,preview,metrics}=await setup(t)
+  hub.data.pool={name:'Art studio'}
+  const member=await f.pair(hub.manage({op:'create',name:'Member'}).account.id,'web')
+  const device=await f.pair('owner','android')
+  const worker={id:'worker:codex',available:true}
+  hub.agent.cache={models:[],clients:[],workers:[worker]}
+  hub.agent.worker=async()=>assert.fail('Preference must never start a provider.')
+  const before=structuredClone(hub.data.profile)
+  const list=async()=>(await send({op:'draft'})).writing
+  const info=await list(),native=info.providers.find(item=>item.kind==='worker')
+  assert.equal(info.coordinator,'Art studio')
+  assert.equal(info.preferred,'auto')
+  const pin={op:'selectWriter',provider:native.id,revision:native.revision}
+  const choose=(data,self=owner.id)=>selectNoteWriter(hub,self,data).writing
+  for(const other of [member.id,device.id]) assert.throws(()=>choose(pin,other),{status:403})
+  for(const bad of [{provider:'unknown'},{revision:undefined},{revision:profile.revision}])
+    assert.throws(()=>choose({...pin,...bad}),{status:409})
+  assert.throws(()=>choose({...pin,instructions}),{status:400})
+  assert.throws(()=>choose({...pin,consent:true}),{status:400})
+  const selected=choose(pin)
+  assert.equal(selected.provider,native.id)
+  assert.equal(selected.preferred,native.id)
+  assert.equal(selected.preferredName,native.name)
+  assert.equal(selected.unavailable,false)
+  assert.deepEqual(hub.data.noteWriterPreference,{provider:native.id,name:native.name,external:true})
+  const loaded=new Hub(f.dir)
+  assert.deepEqual(loaded.data.noteWriterPreference,hub.data.noteWriterPreference)
+  assert.deepEqual(hub.data.profile,before)
+  assert.deepEqual(selected,noteWriter(hub,'mac'))
+  await assert.rejects(send(select(native)),{status:400})
+  await assert.rejects(send(preview),{status:409})
+  worker.available=false
+  const missing=await list()
+  assert(missing.unavailable && missing.enabled)
+  assert.equal(missing.preferred,native.id)
+  assert.equal(missing.provider,undefined)
+  assert.equal(missing.revision,undefined)
+  assert.equal(missing.name,undefined)
+  await assert.rejects(send(select(native,{workerConsent:true})),{status:409})
+  assert.equal(metrics.view('mac').total.requests,0)
+  assert.equal(calls.length,0)
+  const reset=choose({op:'selectWriter',provider:'auto'},'mac')
+  assert.equal(reset.provider,'current')
+  assert.equal(reset.preferred,'auto')
+  assert.equal(reset.unavailable,false)
+  assert.equal(hub.data.noteWriterPreference,undefined)
+  assert.equal((new Hub(f.dir)).data.noteWriterPreference,undefined)
+  choose({provider:'current',revision:reset.revision})
+  hub.ai.info=()=>({enabled:true,local:false,provider:'openai',name:'Different provider'})
+  assert.equal((await list()).unavailable,true)
+  assert.equal((await list()).provider,undefined)
+  assert.equal((await list()).preferredName,'House writer')
+})
+
+test('Apple is a distinct optional text-only writer. Auto never opts in or requires a chat engine',async t=>{
+  const {hub,send,metrics,calls,owner}=await setup(t)
+  const original=hub.ai.agentModel
+  const apple={enabled:true,local:true,provider:'apple',name:'Apple Intelligence'}
+  const invocations=[]
+  hub.ai.info=()=>({enabled:false,provider:'commands',local:true})
+  metrics.install(null)
+  const empty=(await send({op:'list'})).writing
+  assert.equal(empty.enabled,false)
+  assert.equal(empty.canCustomize,true)
+  hub.ai.agentModel=id=>id==='apple'?apple:original(id)
+  hub.ai.agentCompletion=async(id,prompt,signal,self)=>{
+    invocations.push({id,prompt,self})
+    return {text:'Local-only result',usage:{input:4,output:3}}
+  }
+  const info=(await send({op:'draft'})).writing
+  assert.equal(info.preferred,'auto')
+  assert.equal(info.provider,undefined)
+  assert.equal(info.revision,undefined)
+  const [option]=info.providers
+  assert.equal(option.id,'apple')
+  assert.equal(option.external,false)
+  await assert.rejects(send(select(option,{provider:undefined})),{status:409})
+  const selected=selectNoteWriter(hub,'mac',{provider:'apple',revision:option.revision})
+  assert.equal(selected.writing.name,apple.name)
+  await assert.rejects(send(select(option,{consent:false})),{status:400})
+  assert(!invocations.length)
+  const result=await send(select(option))
+  assert.equal(result.text,'Local-only result')
+  assert.equal(invocations.length,1)
+  assert.equal(invocations[0].id,'apple')
+  assert.equal(invocations[0].self,owner.id)
+  assert.equal(invocations[0].prompt.write,true)
+  assert.equal(invocations[0].prompt.format,undefined)
+  assert.equal(calls.length,0)
+  const usage=metrics.view(owner.id)
+  assert.deepEqual(usage.sessions.map(({category,here,external,model})=>({category,here,external,model})),
+    [{category:'Notes',here:true,external:0,model:apple.name}])
+  assert.equal(metrics.view('mac').sessions[0].here,false)
+  assert.equal(hub.think,null)
 })

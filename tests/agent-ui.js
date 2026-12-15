@@ -6,7 +6,7 @@ import {existsSync,mkdtempSync,readFileSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {chromium} from 'playwright'
-import {start} from '../hub/server.js'
+import {start} from './apple-fixture.js'
 import {agentPanel} from '../web/agent.js'
 import {releaseTag} from '../web/release.js'
 
@@ -179,9 +179,13 @@ try{
   const automatic=async()=>{
     assert.equal(await page.locator('#agent-auto-steps,#agent-limit,#agent-config input[type=number],.agent-groups input').count(),0)
     assert.doesNotMatch(await page.innerText('#agent-config'),/Up to \d+ steps|Step limit|Max steps|manual steps/i)
-    await see('.agent-automatic','Automatic planning')
-    const plan=await page.innerText('.agent-automatic')
-    assert.match(plan,/model chooses how to approach/)
+    await see('.agent-automatic','Actions run on your selected machine')
+    assert.doesNotMatch(await page.innerText('#agent-config'),/What Agent can use/)
+    const access=page.locator('#agent-access')
+    assert(!await access.evaluate(el=>el.open))
+    await access.locator(':scope > summary').press('Enter')
+    const plan=await access.innerText()
+    assert.match(plan,/model chooses its approach/)
     assert.doesNotMatch(await page.innerText('#agent-config'),/built-in tools|\d+ tools available|adjust volume/i)
     if(legacy){
       assert.equal(await page.locator('#agent-version').count(),0)
@@ -191,12 +195,13 @@ try{
       assert.match(plan,/no fixed step cap/)
       assert.equal(plan.includes('follow-up questions'),interactive.includes('askUser'))
       assert.equal(/With your approval.*public pages.*Luma Browser tabs on this computer/.test(plan),interactive.includes('browser'))
-      await see('#agent-config','Protected requests appear in chat for review')
+      await see('#agent-config','Protected requests need your approval')
     }
     assert.match(await page.innerText('#agent-config'),/depend on your provider and each machine’s permissions/)
     assert.equal(await page.locator('[data-builtin="notes.search"],[data-builtin="files.list"]').count(),2)
     assert.match(await page.innerText('[data-builtin="unavailable.test"]'),/Unavailable.*Needs <b>another platform<\/b>/)
     assert.equal(await page.locator('[data-builtin="unavailable.test"] b').count(),0)
+    await access.locator(':scope > summary').press('Enter')
   }
   await automatic()
   assert.equal(await page.locator('#agent-count').count(),0)
@@ -209,6 +214,7 @@ try{
   await page.check('#agent-consent')
   await page.click('[data-choose-model="lmstudio:sample-model"]')
   assert.equal(await page.inputValue('#agent-provider'),'lmstudio:sample-model')
+  assert.match(await page.innerText('#agent-plan-heading'),/sample-model/i)
   assert.equal(await page.isChecked('#agent-consent'),false)
   assert.ok(await fits())
   // Earlier coordinators require a numeric compatibility field even in automatic mode.
@@ -442,7 +448,7 @@ try{
   assert.equal(await page.inputValue('#agent-provider'),'current')
   app.hub.data.profile.name='Alex'
   await page.waitForResponse(r=>r.url()===origin+'/v1/state')
-  assert.equal(await page.locator('#agent-config details[open]').count(),1)
+  assert(!await page.locator('#agent-access').evaluate(el=>el.open))
   assert.equal(await page.locator('#agent-provider option[value="codex"]').count(),0)
   await page.selectOption('#agent-provider','worker:claude')
   await page.click('#agent-save')

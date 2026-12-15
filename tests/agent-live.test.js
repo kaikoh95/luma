@@ -5,7 +5,7 @@ import {mkdtempSync,readFileSync,rmSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {setTimeout as delay} from 'node:timers/promises'
-import {start} from '../hub/server.js'
+import {start} from './apple-fixture.js'
 import {Problem} from '../hub/core.js'
 
 const call=(tool,input={})=>({tool,input:JSON.stringify(input),answer:''})
@@ -286,4 +286,72 @@ test('a declined guided step terminates all remaining machine actions',async t=>
   assert.match(final.reply,/declined/i)
   assert.equal(f.prompts.length,1)
   assert.equal(f.actions.length,0)
+})
+
+test('a named Luma skill loads on demand, without putting its instructions in discovery',async t=>{
+  const f=await setup(t,[call('route',{ref:'r1'})])
+  const agent=f.hub.agent
+  const add={op:'routes',revision:f.settings.revision,routeRevision:f.settings.routes.revision,action:'add',
+    name:'Weekly brief',kind:'skill',via:'Luma',detail:'Use three concise sections.'}
+  await assert.rejects(agent.handle('mac',add),e=>e.status===400)
+  const saved=await agent.handle('mac',{...add,consent:true})
+  assert.equal(saved.routes.items.length,1)
+  assert(!JSON.stringify(saved).includes(add.detail))
+  await assert.rejects(agent.handle('mac',{...add,consent:true}),e=>e.status===409)
+  const reply=await f.run('Use Weekly brief on my text')
+  assert.equal(reply.session.state,'complete')
+  assert.equal(f.prompts[0].preferredRoute,'r1')
+  assert.deepEqual(f.prompts[0].routes,[['r1','skill','Weekly brief','Luma']])
+  assert(!JSON.stringify(f.prompts[0]).includes(add.detail))
+  assert(JSON.stringify(f.prompts[1]).includes(add.detail))
+  assert.equal(f.actions.length,0)
+  const item=saved.routes.items[0]
+  const update={op:'routes',revision:saved.revision,routeRevision:saved.routes.revision,id:item.id}
+  const disabled=await agent.handle('mac',{...update,action:'disable'})
+  assert(!disabled.routes.items[0].enabled)
+  assert(!agent.featureRoutes.turn('Weekly brief'))
+  const removed=await agent.handle('mac',{...update,action:'remove',routeRevision:disabled.routes.revision})
+  assert.deepEqual(removed.routes.items,[])
+})
+
+test('installed connections stay private and disabled until approved. Owner handoff names their provider',async t=>{
+  const f=await setup(t,[call('route',{ref:'r1',request:'Find the review date for the map.'})])
+  const agent=f.hub.agent
+  agent.scanInstalled=async()=>[
+    {kind:'connector',name:'Atlas',via:'Codex',privateValue:'excluded marker'},
+    {kind:'connector',name:'Atlas',via:'Gemini'},
+    {kind:'mcp',name:'https://private.example/',via:'Codex'}]
+  const view=await agent.handle('mac',{op:'scan'})
+  assert.equal(view.routes.items.length,2)
+  assert(!JSON.stringify(view).includes('excluded marker'))
+  assert(!agent.featureRoutes.turn('Atlas'))
+  const [item]=view.routes.items.filter(row=>row.via==='Codex')
+  const enable={op:'routes',revision:view.revision,routeRevision:view.routes.revision,id:item.id,action:'enable'}
+  await assert.rejects(agent.handle('mac',enable),e=>e.status===400)
+  await agent.handle('mac',{...enable,consent:true})
+  const result=f.run('Use Atlas via Codex to check our review date')
+  const card=await f.prompt('question')
+  assert.match(card.message,/Atlas through Codex/)
+  assert(!JSON.stringify(f.prompts[0]).includes('Gemini'))
+  assert.equal(f.actions.length,0)
+  f.respond(card,'answer','Thursday')
+  assert.equal((await result).session.state,'complete')
+  assert(JSON.stringify(f.prompts[1]).includes('ownerReported'))
+  assert(!f.disk().includes('Thursday'))
+  agent.scanInstalled=async()=>[]
+  const latest=await agent.handle('mac',{op:'scan'})
+  assert.equal(latest.routes.items.length,0)
+  assert(!agent.featureRoutes.turn('Atlas'))
+})
+
+test('routes reject credentials and new approvals from other accounts',async t=>{
+  const f=await setup(t,[])
+  const agent=f.hub.agent
+  const guest=f.hub.manage({op:'create',name:'Guest'}).account
+  const id=f.hub.pair({code:f.hub.createInvite(guest.id).code,name:'Test',platform:'android',capabilities:['note']}).deviceId
+  const add={op:'routes',action:'add',consent:true,revision:f.settings.revision,routeRevision:f.settings.routes.revision,
+    name:'Research',kind:'connector',via:'Gemini'}
+  await assert.rejects(agent.handle(id,add),e=>e.status===403)
+  for(const fields of [{detail:'Enter your password'}, {name:'../hidden'}, {via:'Luma'}, {endpoint:'other'}])
+    await assert.rejects(agent.handle('mac',{...add,...fields}),e=>e.status===400)
 })

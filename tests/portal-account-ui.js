@@ -11,7 +11,7 @@ import {fileURLToPath} from 'node:url'
 import {setTimeout as delay} from 'node:timers/promises'
 import {chromium} from 'playwright'
 import {portal} from '../site/server.js'
-import {start} from '../hub/server.js'
+import {start} from './apple-fixture.js'
 import {cloudExchange} from '../hub/cloud.js'
 
 const host='https://luma.kaikoh.io'
@@ -291,15 +291,17 @@ async function agentPreferences(page){
   assert(await start.isChecked())
   const limited='#agent-auto,#agent-limit,#agent-catalog input:not([value^="mcp."])'
   assert.equal(await page.locator(limited).count(),0)
-  assert.match(await page.textContent('#agent-config'),/Automatic progress[\s\S]*authorized machines/)
+  assert.match(await page.textContent('#agent-route-info'),/coordinates the work.*selected machine/)
+  const permissions=page.locator('#agent-access>summary')
+  assert(!await page.isVisible('#agent-policy'))
+  await permissions.press('Enter')
   const workspace=page.locator('#agent-catalog details[data-group="Workspace"]')
   await workspace.locator('summary').press('Enter')
   assert.match(await workspace.innerText(),/checksums in this chat/)
   const version=(await runtime.describe('mac')).coordinatorVersion
   assert.match(version,/^\d+\.\d+\.\d+$/)
   assert((await page.textContent('#agent-coordinator')).startsWith('Coordinator v'+version))
-  assert.match(await page.textContent('.agent-flow'),/model chooses.*no fixed step budget/)
-  assert.match(await page.innerText('#agent-config'),/machine, provider and permissions.*Protected requests appear in chat/)
+  assert.match(await page.textContent('#agent-policy'),/model chooses.*no fixed step cap.*Protected requests/)
   assert.equal(await page.locator('#agent-count,#agent-catalog details:not(.agent-extras) summary>small').count(),0)
   assert.equal(await page.locator('#agent-catalog li').count(),runtime.builtinIds.length)
   assert.equal(await page.textContent('#agent-mcp-count'),'0 MCP tools approved')
@@ -337,6 +339,7 @@ async function agentPreferences(page){
   assert(await page.isVisible('#agent-scan:focus'))
   assert.equal(await page.inputValue('#agent-provider'),'current')
   await page.getByRole('button',{name:'Choose Codex agent'}).click()
+  assert.match(await page.innerText('#agent-plan-heading'),/Codex agent/)
   assert(await page.isHidden('#agent-check'))
   assert.match(await page.textContent('#agent-check-hint'),/Save this provider/)
   assert.equal(await result.textContent(),'')
@@ -474,12 +477,14 @@ async function agentPreferences(page){
       }
       await setup()
       assert(await page.isHidden('#agent-connection'))
+      assert(!await page.isVisible('#agent-policy'))
+      await permissions.press('Enter')
       assert.equal(await page.locator('#agent-count').count(),0)
       assert.equal(await page.isVisible('#agent-questions'),!legacy)
       assert.equal(await page.isVisible('#agent-browser'),!legacy)
       if(legacy){
         assert.doesNotMatch(await page.textContent('#agent-coordinator'),/ v\d/)
-        assert.doesNotMatch(await page.textContent('.agent-flow'),/no fixed step budget/)
+        assert.doesNotMatch(await page.textContent('#agent-policy'),/no fixed step cap/)
         assert(await start.isChecked())
         await start.uncheck()
         const extra=page.locator('#agent-catalog input[value="mcp.example"]')

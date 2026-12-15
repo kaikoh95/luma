@@ -1,21 +1,19 @@
-# Install Luma v0.6.27
+# Install Luma v0.6.28
 
 Choose a Mac, Windows PC or Linux computer as your **coordinator**. It keeps account permissions, routes requests and stores results. Keep it awake with Luma running while you use the other devices. You can start with just that computer.
 
-[Public release](https://github.com/kaikoh95/companion-assistant/releases/tag/v0.6.27) · [Checksum list](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.27/SHA256SUMS) · [Web workspace](https://luma.kaikoh.io/workspace) · [AI installation prompt](#ask-an-ai-assistant-for-help)
+[Public release](https://github.com/kaikoh95/luma/releases/tag/v0.6.28) · [Checksum list](https://github.com/kaikoh95/luma/releases/download/v0.6.28/SHA256SUMS) · [Web workspace](https://luma.kaikoh.io/workspace) · [AI installation prompt](#ask-an-ai-assistant-for-help)
 
 ## Choose your package
 
 Download the matching named asset from the release. **Verify it before extracting or opening it.** Public downloads work without signing in or connecting to a VPN.
 
-| Computer or phone | Download | Requirements |
+| Computer | Download | Requirements |
 | --- | --- | --- |
-| [Mac](../mac/README.md) | [Luma-macOS-arm64.dmg](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.27/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.27/Luma-macOS-arm64.zip) | Apple silicon, macOS 14 or later |
-| [Windows](../windows/README.md) | [Luma-Windows-x64.zip](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.27/Luma-Windows-x64.zip) | Windows x64 |
-| Linux x64 | [Luma-Linux-x64.tar.gz](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.27/Luma-Linux-x64.tar.gz) | Desktop Linux, `uname -m` returns `x86_64` |
-| Linux arm64 | [Luma-Linux-arm64.tar.gz](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.27/Luma-Linux-arm64.tar.gz) | Desktop Linux, `uname -m` returns `aarch64` |
-| [Android](../android/README.md) | [Luma-Android-debug.apk](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.27/Luma-Android-debug.apk) | Android 8 or later |
-| [iPhone](../ios/README.md) | [Unsigned IPA](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.27/Luma-iOS-unsigned.ipa) · [Xcode source ZIP](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.27/Luma-iOS-source.zip) | iOS 17 or later. [Re-signing required for the IPA](#install-the-iphone-app). |
+| [Mac](../mac/README.md) | [Luma-macOS-arm64.dmg](https://github.com/kaikoh95/luma/releases/download/v0.6.28/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.28/Luma-macOS-arm64.zip) | Apple silicon, macOS 14 or later |
+| [Windows](../windows/README.md) | [Luma-Windows-x64.zip](https://github.com/kaikoh95/luma/releases/download/v0.6.28/Luma-Windows-x64.zip) | Windows x64 |
+| Linux x64 | [Luma-Linux-x64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.28/Luma-Linux-x64.tar.gz) | Desktop Linux, `uname -m` returns `x86_64` |
+| Linux arm64 | [Luma-Linux-arm64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.28/Luma-Linux-arm64.tar.gz) | Desktop Linux, `uname -m` returns `aarch64` |
 
 Linux packages need kernel 4.18+, glibc 2.28+ and `xdg-open` for automatic browser launch. Desktop packages include their runtimes. The [local build guide](../README.md#build-and-test) covers building from source.
 
@@ -45,7 +43,7 @@ The owner can also revoke the workspace under **Accounts** on the coordinator. R
 
 ## Verify the download
 
-For the Mac DMG and [app icons](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.27/Luma-App-Icons.zip), save [Luma-Extras-SHA256SUMS](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.27/Luma-Extras-SHA256SUMS). For all other packages, save [SHA256SUMS](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.27/SHA256SUMS) from the same release. In the folder containing the package, run the command for your system. Substitute the exact downloaded filename where needed.
+For the Mac DMG and [app icons](https://github.com/kaikoh95/luma/releases/download/v0.6.28/Luma-App-Icons.zip), save [Luma-Extras-SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.28/Luma-Extras-SHA256SUMS). For all other packages, save [SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.28/SHA256SUMS) from the same release. In the folder containing the package, run the command for your system. Substitute the exact downloaded filename where needed.
 
 **macOS**
 
@@ -65,7 +63,6 @@ Get-FileHash -Algorithm SHA256 .\Luma-Windows-x64.zip
 sha256sum Luma-Linux-x64.tar.gz
 ```
 
-For Android, verify the APK with a trusted checksum tool or on a computer before transferring it. Compare the complete digest with the line for that exact filename. Stop if a file or checksum is missing, the results differ or the operating system blocks installation. These development builds include an ad hoc signed Mac app without Apple notarization, an unsigned Windows executable and a development-signed Android APK. Keep system protections enabled.
 
 ## Start your coordinator
 
@@ -79,15 +76,15 @@ Keep the private owner dashboard URL on this computer. It can authorize local ac
 
 Open **Settings → Agent settings** on your coordinator. The setup panel checks this computer when it opens. Expand **On this computer** to see results or select **Scan this computer** to refresh them. This inventory belongs to the coordinator. The web portal and other clients can use the configured Agent through their authorized pairing.
 
-- Review installed desktop apps and command-line tools. A detected Codex or Gemini CLI is informational. A compatible Claude Code installation can supply text generation after you approve it. Desktop app sign-ins remain separate.
+- Review compatible desktop apps, model servers and command-line tools. A detected installation may still require sign-in, a local model or an update. A supported native agent asks for additional consent before using its CLI account. Availability depends on the coordinator.
 - Start the local server for your chosen model, then scan again. Luma checks the standard local model lists for Ollama, LM Studio and llama.cpp. Start or load the intended model in that service if its list is empty. A service running on your computer may forward prompts to a remote provider.
 - Choose a model for Agent, review its built-in tools and possible charges, then save. Confirm the provider shown beside the composer before sending a task. See [Agent setup](agent.md) for details. Ordinary chat has a separate model selection.
 
 ## Choose a local model
 
-Luma checks for Apple Intelligence when a supported Mac coordinator starts. If it is available, it is the default for AI chat, writing and plan suggestions. Other coordinators start with **Built-in commands**. You can pair devices, run supported commands and check live readings without a model.
+On a new coordinator, Chat starts with **Built-in commands**. You can pair devices and check live readings immediately. Apple Intelligence is an optional choice on supported Macs. A model already selected for Agent stays separate. Open **Agent settings → Models by feature** on the coordinator or its owner portal to choose a discovered Chat provider. Use **Writing tools** inside Notes for a separate preference.
 
-To use an existing local Ollama installation on a Mac, Windows or Linux coordinator, start Ollama there with a model already installed. Open the coordinator’s **Settings → AI provider → On this computer**, choose **Check Ollama**, select a model, enable AI and choose **Save settings**. The choice applies to every client using that coordinator. Luma checks the local service at `127.0.0.1` on port `11434`. It does not download models. If the service or selected model is unavailable, choose the default in Settings.
+To use an existing local Ollama installation on a Mac, Windows or Linux coordinator, start Ollama there with a model already installed. Open the coordinator’s **Settings → AI provider → On this computer**, choose **Refresh list**, select a model, enable AI and choose **Save settings**. The choice applies to every client using that coordinator. Luma checks the local service at `127.0.0.1` on port `11434`. It does not download models. If the service or selected model is unavailable, choose the default in Settings.
 
 Ask `What model are you using?` in **Companion** to verify the selection. Try `Give me three ideas for a picnic lunch` to test conversational replies. Verify generated facts and read each proposed action before starting an AI plan. Local models have no per-call API charge. **Usage** uses reported token counts when available and marks estimates.
 
@@ -110,7 +107,7 @@ Direct pairing supports shared clipboard history and files. Turn on **Clipboard*
 
 ### Encrypted Luma sync across networks
 
-Luma sync works without Tailscale. The coordinator and participating clients need internet access. The coordinator reads tasks and controls access. Use v0.6.27 on the coordinator and receiving devices for the current workspace and automatic execution features.
+Luma sync works without Tailscale. The coordinator and participating clients need internet access. The coordinator reads tasks and controls access. Use v0.6.28 on the coordinator and receiving devices for the current workspace and automatic execution features.
 
 1. **Register the coordinator.** If the owner has already connected it, skip this step. The owner signs in at [luma.kaikoh.io](https://luma.kaikoh.io), opens the [web workspace](https://luma.kaikoh.io/workspace) and chooses **Connect coordinator**. In the local dashboard, open **Machine pool → Luma sync** or **Accounts → Set up Luma sync**, paste the setup code within five minutes and choose **Connect**. Registration alone leaves the workspace unlinked.
 2. **Invite the intended account.** On the coordinator, open **Machine pool → Pair machine** and select the person’s local account. Choose **Pair app** for an installed client or **Pair web workspace** to link their portal account. Keep the one-time link private and use it within five minutes.
@@ -139,30 +136,22 @@ Use [Tailscale](tailscale.md) when you want a direct private connection across n
 
 Clips expire after 24 hours. The coordinator keeps up to 50 items per account, up to 32 MiB per attachment and 256 MiB of attachments in total per account. Granting a different account permission to request actions on a machine leaves this history private. Automatic capture on a desktop can include sensitive material. Check the capture switches before copying private text or files.
 
-## Install the iPhone app
+## On your phone
 
-Choose one package and [verify its checksum](#verify-the-download) before opening or signing it. Signing changes the file’s digest. The iPhone app and widget in Luma v0.6.27 use version 1.0.9, build 10.
-
-**Unsigned IPA** — The prebuilt arm64 package requires re-signing before installation. Use your Apple team to provision and sign both the app and the embedded widget for your iPhone. The widget identifier must equal the app identifier followed by `.quick`. Keep your signing credentials, provisioning profiles and signed copy private. See Apple’s [development device guide](https://developer.apple.com/documentation/xcode/distributing-apps-to-your-development-devices).
-
-**Xcode source ZIP** — For a guided build on a Mac, unzip the source and open `ios/Luma.xcodeproj` in Xcode 26.1 or later. Choose your signing team for both targets. If prompted, choose a unique app identifier and append `.quick` for the widget. Select your iPhone and run the **Luma** scheme. The private installer serves this source ZIP directly when available. Its IPA link goes to GitHub.
+**iOS and Android apps are coming soon.** Open the [web workspace](https://luma.kaikoh.io/workspace) on your phone and select your linked coordinator.
 
 ## Open the receiving app
 
 - **Windows** — Paste the app invitation into the connection screen and choose **Connect to coordinator**. Use a recognizable PC name. Minimize Luma to keep receiving work.
 - **A second desktop dashboard** — Choose **Accounts → Join another coordinator**. Name the machine and paste its app invitation. Use **Open linked workspace** to see that account’s requests. Your local dashboard and data stay separate.
-- **Android** — Open the verified APK in Downloads, review the installer and confirm installation yourself. Open Luma and paste or scan the app invitation.
-- **iPhone** — Open the signed app and scan or paste the invitation. Check the coordinator address, then tap **Pair iPhone**. See the [iPhone guide](../ios/README.md) for widgets and Shortcuts.
 
-Keep phone apps in the foreground for new requests. If an action times out, check the destination and its activity before sending again. A handoff receipt confirms that the operating system accepted a request. A receiving app may still need input.
+If an action times out, check the destination and its activity before sending again. A handoff receipt confirms that the operating system accepted a request. A receiving app may still need input.
 
 | Target | Capabilities and limits |
 | --- | --- |
 | Mac with native helpers | Installed apps and browsers, notes, timers, maps, clipboard writes, volume and window positioning. Moving windows can require Accessibility permission. Each Apple Shortcut needs review. |
 | Windows or Linux coordinator | Luma notes and timers. Windows app launching and window positioning require the separately paired Windows client. |
 | Windows native client | Notes, timers, HTTPS links, maps, clipboard writes and window positioning. App launches are limited to Notepad, Calculator, Paint, Explorer, Edge and Settings. |
-| iPhone | Notes, timer notifications, HTTPS links, Apple Maps, text copy and undated Reminders. Allow the relevant iOS permissions. |
-| Android | Notes and clipboard writes, plus Clock, maps and browser handoffs when supported by installed apps. The receiving app may ask for confirmation. |
 | Browser | Send commands and inspect receipts. An approved Mac session can also provide supervised screen control. Install a native client to receive device actions. |
 
 ## Permissions and approvals
@@ -187,8 +176,6 @@ When Luma suggests a less busy machine, its **Approve & run** option for notes a
 | --- | --- |
 | Desktop coordinator | **Machine pool → Settings → Accept approved notes and timers** |
 | Windows companion | **Account & sharing → Approved notes and timers → Turn on** |
-| iPhone | **Devices → Remote approval → Run approved notes and timers** |
-| Android | **••• → Remote approval → Turn on** |
 
 Screen control has a separate permission, off by default even for the owner. Close private windows first. Leave agent steps off unless you intend to permit them. See [screen control and usage](control.md) for session details.
 
@@ -197,19 +184,20 @@ Screen control has a separate permission, off by default even for the owner. Clo
 Copy this prompt or use **Accounts → Install on another device → Copy AI prompt**. Keep credentials, invitation links, dashboard URLs and setup codes private.
 
 ```text
-Help me install Luma v0.6.27 from the public GitHub release at
-https://github.com/kaikoh95/companion-assistant/releases/tag/v0.6.27
+Help me install Luma v0.6.28 from the public GitHub release at
+https://github.com/kaikoh95/luma/releases/tag/v0.6.28
 
 Choose the installer for my operating system and processor. Use the Apple
-silicon DMG, Windows x64 ZIP, Linux x64 or Arm64 archive, Android APK
-or unsigned iPhone IPA. Explain any signing requirements first.
+silicon DMG, Windows x64 ZIP, or Linux x64 or Arm64 archive.
+On a phone, open https://luma.kaikoh.io/workspace in a browser.
+The iOS and Android apps are coming soon. Explain signing requirements first.
 Ask before downloading, extracting or replacing files. Verify the file
 against the integrity information published with the release.
 Stop if verification fails or my operating system warns me.
 
 On Mac, open the DMG, drag Luma to Applications, then eject the disk image.
 On Windows keep the complete extracted folder. On Linux run Luma.sh as a
-regular user. On iPhone I will provision and sign the app and widget.
+regular user.
 Let me review permissions and keep system protections enabled.
 
 Help me choose a computer to run tasks or join one I already use.
@@ -217,7 +205,10 @@ On that computer open Settings → Agent settings → Scan this computer.
 Check which installed apps, Codex, Gemini, Claude tools and
 Ollama, LM Studio or llama.cpp models are available. Tell me what each
 provider can access and what it might cost. Let me choose the provider
-and connectors. Do not send a test prompt without asking.
+and connectors. Review any existing skills and their provider routes. Show me Models by feature and help me choose Chat,
+Agent and Notes separately on each coordinator. Show me which computer
+runs the model and which one performs an action. Leave Apple Intelligence
+off unless I choose it. Do not send a test prompt without asking.
 
 Show me how to pair devices on private Wi-Fi or with encrypted Luma sync
 at https://luma.kaikoh.io. I will enter the invitation myself.

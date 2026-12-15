@@ -1,8 +1,10 @@
 # Luma for Android
 
+**Android is coming soon.** Use the [web workspace](https://luma.kaikoh.io/workspace) on your phone. The instructions below are for developers building from source.
+
 Luma runs on Android 8.0 or later. Connect over private Wi-Fi, Tailscale or a Luma sync invitation. The coordinator stores requests and their history. The phone polls in the foreground about every three seconds on direct connections and every eight seconds for Luma sync.
 
-## Install and pair
+## Install and pair a local development build
 
 1. Open `build/Luma-debug.apk` on your Android device or run `adb -s <device> install -r build/Luma-debug.apk` for a chosen development device. This is a locally signed development build.
 2. The coordinator owner creates a one-use invitation for your Luma account. For a new member, create a separate account first. Never use an owner invitation for a member. Open the QR with a camera that supports custom links and select **Luma**. You can also paste the entire `luma://pair?…` link into Luma. Keep the invitation private.

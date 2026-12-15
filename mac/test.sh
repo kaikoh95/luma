@@ -65,6 +65,8 @@ fi
 "$tmp/note-audio-tests"
 "${compiler[@]}" Launcher/NoteTranscriber.swift Tests/NoteTranscriberTests.swift -o "$tmp/note-transcriber-tests"
 "$tmp/note-transcriber-tests"
+"${compiler[@]}" Launcher/NoteTranscriber.swift Launcher/MeetingCapture.swift Launcher/MeetingRecorder.swift Tests/MeetingTests.swift -o "$tmp/meeting-tests"
+(cd "$tmp" && ./meeting-tests)
 "${compiler[@]}" Launcher/Hub.swift Launcher/Navigation.swift Launcher/TimerBridge.swift Launcher/Permissions.swift Tests/PermissionsTests.swift -o "$tmp/permission-tests"
 "$tmp/permission-tests"
 codesign --verify --deep --strict bin/Luma.app

@@ -1,5 +1,5 @@
 import {chromium} from 'playwright'
-import {start} from '../hub/server.js'
+import {start} from './apple-fixture.js'
 import {existsSync,mkdirSync,mkdtempSync,rmSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
@@ -30,6 +30,9 @@ try{
   await page.goto(mac+'/setup/tailscale#token='+app.token)
   await page.locator('#setup-platform').waitFor()
   await page.selectOption('#setup-platform','ios')
+  assert.match(await page.innerText('#guide-body'),/iOS · Coming soon/)
+  assert(await page.isHidden('[data-do="link-prompt"]'))
+  await page.selectOption('#setup-platform','windows')
   await page.selectOption('#setup-audience','guest')
   await shot('setup')
   assert.equal(new URL(page.url()).hash,'')
@@ -67,17 +70,20 @@ try{
   await shot('usage')
   await page.goto(mac+'/install/macos')
   await page.locator('#copy-prompt').waitFor()
-  assert.match(await page.locator('#download').getAttribute('href'),/github\.com\/kaikoh95\/companion-assistant\/releases\/download\//)
+  assert.match(await page.locator('#download').getAttribute('href'),/github\.com\/kaikoh95\/luma\/releases\/download\//)
   assert.doesNotMatch(await page.locator('#prompt').textContent(),/Tailscale|127\.0\.0\.1|#join=/)
   await shot('installer')
   const origin=new URL(app.browserURL).origin
   await page.goto(origin+'/install/android/tailscale')
-  await page.locator('#tailscale-guide[open]').waitFor()
+  await page.getByText('Coming soon',{exact:true}).waitFor()
+  assert(await page.isHidden('#tailscale-guide'))
+  assert.equal(await page.locator('#download').getAttribute('href'),null)
   assert.equal(await page.locator('[data-platform="android"]').getAttribute('aria-pressed'),'true')
   await page.click('[data-platform="windows"]')
-  assert.equal(path(),'/install/windows/tailscale')
+  assert.equal(path(),'/install/windows')
   await page.goBack()
   await page.waitForSelector('[data-platform="android"][aria-pressed="true"]')
+  assert(await page.isHidden('#copy-prompt'))
   const invite=await (await fetch(mac+'/v1/browser/invite',{method:'POST',headers:{Authorization:'Bearer '+app.token,'Content-Type':'application/json'},body:JSON.stringify({accountId:'owner'})})).json()
   await page.goto(origin+'/usage'+new URL(invite.link).hash)
   await page.fill('#name','Test browser')

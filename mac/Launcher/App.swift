@@ -54,6 +54,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     private let audio = NoteAudio()
     private let handoffWorld = WKContentWorld.world(name: "LumaBrowserLink")
     private let transcriber = NoteTranscriber()
+    private var meeting: MeetingControl?
     private let permissions = PermissionGuide()
     private let clipboard = ClipboardBridge()
     private let hotKey = HotKey()
@@ -123,7 +124,12 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         }
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        meeting?.finishBeforeQuit() == true ? .terminateLater : .terminateNow
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        meeting?.stop()
         transcriber.cancel()
         audio.stop()
         routes.detach()
@@ -171,6 +177,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         recordingItem.isHidden = true
         audio.onChange = { [weak self] in
             guard let self else { return }
+            if self.audio.active { self.meeting?.stop() }
             self.recordingItem.isHidden = !self.audio.active
             self.item.button?.image = self.audio.active
                 ? NSImage(systemSymbolName: "mic.fill", accessibilityDescription: "Notes microphone in use")?
@@ -223,10 +230,25 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         app.addItem(.separator())
         app.addItem(withTitle: "Quit Luma", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let file = submenu("File")
+        #if compiler(>=6.0)
+        if #available(macOS 15, *) {
+            meeting = MeetingRecorder(file: file, menu: statusMenu, canUse: { [weak self] in
+                guard let self else { return false }
+                return !self.sharing.active && !self.audio.active
+            }, transcribe: { [weak self] url in
+                guard let self, !self.sharing.active, !self.audio.active else { return }
+                self.show()
+                self.transcriber.open(from: self.window, recording: url)
+            })
+            sharing.onStart = { [weak self] in self?.meeting?.stop() }
+        }
         if #available(macOS 26.0, *) {
             file.addItem(withTitle: "Transcribe Recording…", action: #selector(transcribeNote), keyEquivalent: "").target = self
+        }
+        if #available(macOS 15, *) {
             file.addItem(.separator())
         }
+        #endif
         file.addItem(withTitle: "Show Luma", action: #selector(openDashboard), keyEquivalent: "1").target = self
         file.addItem(withTitle: "Open Web Dashboard", action: #selector(openBrowser), keyEquivalent: "").target = self
         file.addItem(.separator())
@@ -553,24 +575,48 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
               !parameters.allowsMultipleSelection, !parameters.allowsDirectories,
               ChatFilePicker.allows(frame: frame.request.url, page: webView.url, main: frame.isMainFrame)
         else { completionHandler(nil); return }
+        if webView.url?.path == "/notes" {
+            Task { @MainActor in
+                guard await audio.transcriptGesture(webView, frame: frame, selected: false), importPanel == nil
+                else { completionHandler(nil); return }
+                chooseFile(in: webView, frame: frame, transcript: true, completion: completionHandler)
+            }
+        } else {
+            chooseFile(in: webView, frame: frame, transcript: false, completion: completionHandler)
+        }
+    }
+
+    private func chooseFile(in webView: WKWebView, frame: WKFrameInfo, transcript: Bool,
+                            completion: @escaping ([URL]?) -> Void) {
         let panel = NSOpenPanel()
-        panel.title = "Add a file to this chat"
-        panel.message = "Choose a UTF-8 text file up to 16 KiB. Review it in Luma before adding a copy."
+        panel.title = transcript ? "Import a transcript" : "Add a file to this chat"
+        panel.message = transcript
+            ? "Choose one UTF-8 TXT, VTT, SRT or JSON file up to 2 MiB. Review the transcript locally before inserting text."
+            : "Choose a UTF-8 text file up to 16 KiB. Review it in Luma before adding a copy."
         panel.prompt = "Review"
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = false
         panel.resolvesAliases = false
-        panel.allowedContentTypes = ["txt", "md", "json", "csv"].compactMap { UTType(filenameExtension: $0) }
+        let extensions = transcript ? NoteAudio.transcriptTypes : ["txt", "md", "json", "csv"]
+        panel.allowedContentTypes = extensions.compactMap { UTType(filenameExtension: $0) }
         importPanel = panel
         panel.beginSheetModal(for: window) { [weak self, weak webView] response in
-            guard let self, self.importPanel === panel else { completionHandler(nil); return }
+            guard let self, self.importPanel === panel else { completion(nil); return }
             self.importPanel = nil
-            guard response == .OK, self.hub?.ready == true, self.web === webView,
-                  ChatFilePicker.allows(frame: frame.request.url, page: webView?.url, main: frame.isMainFrame),
-                  let url = panel.url, ChatFilePicker.isDocument(url)
-            else { completionHandler(nil); return }
-            completionHandler([url])
+            guard response == .OK, self.hub?.ready == true, let webView, self.web === webView,
+                  ChatFilePicker.allows(frame: frame.request.url, page: webView.url, main: frame.isMainFrame),
+                  panel.urls.count == 1, let url = panel.url
+            else { completion(nil); return }
+            guard transcript else {
+                completion(webView.url?.path != "/notes" && ChatFilePicker.isDocument(url) ? [url] : nil)
+                return
+            }
+            Task { @MainActor in
+                guard await self.audio.transcriptGesture(webView, frame: frame, selected: true),
+                      NoteAudio.transcriptFile(url) else { completion(nil); return }
+                completion([url])
+            }
         }
     }
 

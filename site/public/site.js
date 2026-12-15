@@ -59,15 +59,19 @@ function recommend() {
     byId('all-platforms').hidden = true
     return
   }
+  if (platform === 'ios' || platform === 'android') {
+    link.href = '/workspace'
+    link.querySelector('span').textContent = 'Open web workspace'
+    link.querySelector('use').setAttribute('href','#arrow')
+    byId('build-note').textContent = (platform === 'ios' ? 'iOS' : 'Android') + ' app coming soon'
+    return
+  }
   const file = byId(platform)
   link.href = file.href
-  link.querySelector('span').textContent = platform === 'ios' ? 'Download unsigned IPA' :
-    'Download for ' + file.querySelector('strong').textContent
+  link.querySelector('span').textContent = 'Download for ' + file.querySelector('strong').textContent
   const requirements = {
     macos: 'Apple silicon · macOS 14 or later',
     windows: 'Windows x64 · Unsigned ZIP',
-    android: 'Android 8 or later · Development APK',
-    ios: 'iOS 17+ · Re-sign the app and widget before installing',
     'linux-x64': 'Linux x64 · Coordinator archive',
     'linux-arm64': 'Linux Arm64 · Coordinator archive'
   }

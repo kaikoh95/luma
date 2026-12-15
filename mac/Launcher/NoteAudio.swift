@@ -8,41 +8,88 @@ import WebKit
 @MainActor
 final class NoteAudio: NSObject, WKDownloadDelegate, NSOpenSavePanelDelegate {
     static let page = LocalServer.origin.appendingPathComponent("notes")
+    private static let prefix = page.absoluteString + "#note/"
+    static let transcriptTypes = ["txt", "vtt", "srt", "json"]
+
+    static func isEditor(_ url: URL?) -> Bool {
+        guard let raw = url?.absoluteString, raw.hasPrefix(prefix) else { return false }
+        let id = String(raw.dropFirst(prefix.count))
+        return id == "new" || (id.count == 36 && UUID(uuidString: id) != nil)
+    }
+
+    static func isNotes(_ url: URL?) -> Bool { url == page || isEditor(url) }
+
+    static func transcriptFile(_ url: URL) -> Bool {
+        guard url.isFileURL, (url.host ?? "").isEmpty, !url.hasDirectoryPath,
+              url.user == nil, url.password == nil, url.port == nil, url.query == nil, url.fragment == nil,
+              !url.path.utf8.contains(0), transcriptTypes.contains(url.pathExtension.lowercased()) else { return false }
+        var file = stat()
+        guard lstat(url.path, &file) == 0, file.st_mode & S_IFMT == S_IFREG,
+              (1...2 * 1024 * 1024).contains(file.st_size),
+              let values = try? url.resourceValues(forKeys: [.isAliasFileKey]) else { return false }
+        return values.isAliasFile != true
+    }
+
     static let gestures = """
         (() => {
-            let start, save
+            let start, save, active, pick, opened
+            const base = '\(page.absoluteString)', prefix = base + '#note/'
+            const editor = () => location.href.startsWith(prefix) &&
+                /^(?:new|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12})$/.test(location.href.slice(prefix.length))
+            const current = token => !!token?.node.deref()?.isConnected &&
+                (location.href === token.href || (token.href === prefix + 'new' && editor()))
             document.addEventListener('click', event => {
-                if (!event.isTrusted || location.href !== '\(page.absoluteString)' || document.hidden) return
+                if (!event.isTrusted || document.hidden || (location.href !== base && !editor())) return
+                const trigger = editor() && event.target.closest?.('main[data-page="notes"] .note-page .ns-import button.ns-pick:enabled')
+                if (trigger && !trigger.hidden && !trigger.closest('[inert]')) {
+                    const input = trigger.closest('.ns-import')?.querySelector('input[type=file]:enabled')
+                    if (input && !input.multiple) pick = {node: new WeakRef(input), href: location.href, until: performance.now() + 5000}
+                    return
+                }
                 const button = event.target.closest?.('button[data-nr]:enabled')
                 const root = button?.closest('main[data-page="notes"] .note-recorder')
                 if (!root || button.hidden) return
                 if (button.dataset.nr === 'start' && root.dataset.state === 'setup' &&
                     root.querySelector('input[data-nr="consent"]:checked')) {
-                    start = {node: new WeakRef(root), until: performance.now() + 120000}
+                    start = {node: new WeakRef(root), href: location.href, until: performance.now() + 120000}
                 }
                 if (button.dataset.nr === 'download' && root.dataset.state === 'ready') {
-                    save = {node: new WeakRef(root), url: root.querySelector('audio')?.src, until: performance.now() + 5000}
+                    save = {node: new WeakRef(root), href: location.href, url: root.querySelector('audio')?.src, until: performance.now() + 5000}
                 }
             }, true)
             globalThis.checkNoteAction = (action, url) => {
-                if (action === 'clear' || location.href !== '\(page.absoluteString)') {
-                    start = save = null
+                if (action === 'clear' || (location.href !== base && !editor())) {
+                    start = save = active = pick = opened = null
                     return false
                 }
+                if (action === 'pick') {
+                    const intent = pick
+                    pick = opened = null
+                    if (document.hidden || !editor() || !current(intent) || performance.now() > intent.until) return false
+                    opened = intent
+                    return true
+                }
+                if (action === 'picked') {
+                    const intent = opened
+                    opened = null
+                    return !document.hidden && editor() && current(intent)
+                }
+                if (action === 'active') return current(active) || current(start)
                 if (action === 'save') {
                     const intent = save, root = intent?.node.deref()
                     save = null
-                    return !!root?.isConnected && root.dataset.state === 'ready' &&
+                    return current(intent) && root.dataset.state === 'ready' &&
                         intent.url === url && performance.now() <= intent.until
                 }
                 const root = start?.node.deref()
-                if (!root?.isConnected || performance.now() > start.until) return false
+                if (!current(start) || performance.now() > start.until) return false
                 const state = root.dataset.state
                 if (action === 'prompt' && !start.prompted && state === 'asking') {
                     start.prompted = true
                     return true
                 }
                 if (action === 'capture' && ['asking','recording','paused'].includes(state)) {
+                    active = start
                     start = null
                     return true
                 }
@@ -55,6 +102,7 @@ final class NoteAudio: NSObject, WKDownloadDelegate, NSOpenSavePanelDelegate {
     weak var hub: Hub?
     private var route: NSKeyValueObservation?
     private var mic: NSKeyValueObservation?
+    private var approvedBlob: URL?
     private var download: WKDownload?
     private var destination: NSSavePanel?
     private var suffix: String?
@@ -68,9 +116,20 @@ final class NoteAudio: NSObject, WKDownloadDelegate, NSOpenSavePanelDelegate {
         web = view
         let script = WKUserScript(source: Self.gestures, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world)
         view.configuration.userContentController.addUserScript(script)
-        route = view.observe(\.url, options: .new) { [weak self] _, change in
+        route = view.observe(\.url, options: [.old, .new]) { [weak self] _, change in
             MainActor.assumeIsolated {
-                if change.newValue != Self.page { self?.stop() }
+                guard let self, change.oldValue != change.newValue else { return }
+                // A new note gets a permanent ID on first autosave. Only a
+                // recorder still mounted in that editor can follow the change.
+                if (change.oldValue ?? nil)?.absoluteString == Self.prefix + "new",
+                   Self.isEditor(change.newValue ?? nil) {
+                    guard self.active else { return }
+                    let stamp = self.generation
+                    Task { @MainActor in
+                        let valid = await self.take("active")
+                        if !valid && stamp == self.generation { self.stop() }
+                    }
+                } else { self.stop() }
             }
         }
         mic = view.observe(\.microphoneCaptureState) { [weak self] _, _ in
@@ -94,13 +153,13 @@ final class NoteAudio: NSObject, WKDownloadDelegate, NSOpenSavePanelDelegate {
     static func allowed(page: URL?, frame: URL?, main: Bool) -> Bool {
         // The main frame request can still refer to the original owner
         // document after the dashboard uses history.pushState to open Notes.
-        main && page == Self.page && DashboardNavigation.isDashboard(frame) && !LocalServer.linked(frame)
+        main && isNotes(page) && DashboardNavigation.isDashboard(frame) && !LocalServer.linked(frame)
     }
 
     private var foreground: Bool {
         guard let web, let window = web.window else { return false }
         return NSApp.isActive && window.isKeyWindow && window.isVisible && !window.isMiniaturized &&
-            window.attachedSheet == nil && hub?.ready == true && web.url == Self.page
+            window.attachedSheet == nil && hub?.ready == true && Self.isNotes(web.url)
     }
 
     private func accepts(_ view: WKWebView, _ frame: WKFrameInfo) -> Bool {
@@ -109,11 +168,17 @@ final class NoteAudio: NSObject, WKDownloadDelegate, NSOpenSavePanelDelegate {
     }
 
     private func take(_ action: String, url: URL? = nil) async -> Bool {
-        guard let web, web.url == Self.page else { return false }
+        guard let web, Self.isNotes(web.url) else { return false }
         let stamp = generation
         let result = try? await web.callAsyncJavaScript("return globalThis.checkNoteAction?.(action, url) === true",
             arguments: ["action": action, "url": url?.absoluteString ?? ""], contentWorld: world)
         return stamp == generation && result as? Bool == true
+    }
+
+    func transcriptGesture(_ view: WKWebView, frame: WKFrameInfo, selected: Bool) async -> Bool {
+        guard !view.isLoading, Self.isEditor(view.url), accepts(view, frame),
+              await take(selected ? "picked" : "pick") else { return false }
+        return !view.isLoading && Self.isEditor(view.url) && accepts(view, frame)
     }
 
     func permission(_ view: WKWebView, origin: WKSecurityOrigin, frame: WKFrameInfo,
@@ -144,15 +209,16 @@ final class NoteAudio: NSObject, WKDownloadDelegate, NSOpenSavePanelDelegate {
             guard let self, stamp == self.generation else { return }
             let allowed = await self.take("capture")
             guard stamp == self.generation else { return }
-            if !allowed || self.hub?.ready != true || web.url != Self.page { self.stop() }
+            if !allowed || self.hub?.ready != true || !Self.isNotes(web.url) { self.stop() }
         }
     }
 
     func stop() {
         generation += 1
+        approvedBlob = nil
         destination?.cancel(nil)
         if let web {
-            if web.url == Self.page {
+            if Self.isNotes(web.url) {
                 web.evaluateJavaScript("globalThis.checkNoteAction?.('clear')", in: nil, in: world, completionHandler: nil)
             }
             if web.microphoneCaptureState != .none { web.setMicrophoneCaptureState(.none, completionHandler: nil) }
@@ -167,14 +233,18 @@ final class NoteAudio: NSObject, WKDownloadDelegate, NSOpenSavePanelDelegate {
     }
 
     func allowDownload(_ view: WKWebView, action: WKNavigationAction) async -> Bool {
-        let url = action.request.url
-        guard action.shouldPerformDownload, Self.isLocalBlob(url), download == nil,
-              accepts(view, action.sourceFrame), await take("save", url: url) else { return false }
-        return download == nil && accepts(view, action.sourceFrame)
+        guard let url = action.request.url, action.shouldPerformDownload, Self.isLocalBlob(url),
+              download == nil, accepts(view, action.sourceFrame), await take("save", url: url),
+              download == nil, accepts(view, action.sourceFrame) else { return false }
+        // WebKit delivers the transfer in a later callback. A switch to
+        // another editor invalidates the original gesture in the meantime.
+        approvedBlob = url
+        return true
     }
 
     func beginDownload(_ view: WKWebView, action: WKNavigationAction, transfer: WKDownload) {
         guard download == nil, transfer.webView === view, Self.isLocalBlob(action.request.url),
+              action.request.url == approvedBlob,
               action.request.url == transfer.originalRequest?.url, accepts(view, action.sourceFrame)
         else { transfer.cancel(nil); return }
         download = transfer
@@ -199,10 +269,11 @@ final class NoteAudio: NSObject, WKDownloadDelegate, NSOpenSavePanelDelegate {
 
     func download(_ transfer: WKDownload, decideDestinationUsing response: URLResponse,
                   suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
-        guard download === transfer, foreground, let window = web?.window,
+        guard download === transfer else { completionHandler(nil); return }
+        guard foreground, let window = web?.window, response.url == approvedBlob,
               response.url == transfer.originalRequest?.url, let ext = Self.audioExtension(response),
               let contentType = UTType(filenameExtension: ext)
-        else { download = nil; completionHandler(nil); return }
+        else { approvedBlob = nil; download = nil; completionHandler(nil); return }
         let panel = NSSavePanel()
         panel.title = "Save note recording"
         panel.message = "Choose a new name for this recording. Existing files will stay unchanged."
@@ -213,9 +284,10 @@ final class NoteAudio: NSObject, WKDownloadDelegate, NSOpenSavePanelDelegate {
         suffix = ext
         destination = panel
         panel.beginSheetModal(for: window) { [weak self] result in
-            defer { self?.destination = nil; self?.suffix = nil }
+            defer { self?.destination = nil; self?.suffix = nil; self?.approvedBlob = nil }
             guard let self, self.download === transfer, result == .OK, self.hub?.ready == true,
-                  self.web?.url == Self.page, let url = panel.url, Self.newFile(url, ext: ext)
+                  self.approvedBlob == response.url, Self.isNotes(self.web?.url),
+                  let url = panel.url, Self.newFile(url, ext: ext)
             else { self?.download = nil; completionHandler(nil); return }
             completionHandler(url)
         }
@@ -245,6 +317,7 @@ final class NoteAudio: NSObject, WKDownloadDelegate, NSOpenSavePanelDelegate {
     func download(_ transfer: WKDownload, didFailWithError error: Error, resumeData: Data?) {
         guard transfer === download else { return }
         download = nil
+        approvedBlob = nil
         guard foreground, let window = web?.window else { return }
         let alert = NSAlert()
         alert.messageText = "Recording couldn’t be saved"

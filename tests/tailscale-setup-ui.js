@@ -12,10 +12,10 @@ import {start} from '../hub/server.js'
 const root=mkdtempSync(join(tmpdir(),'luma-setup-ui-'))
 const releaseDir=join(root,'releases')
 const privateOrigin='http://100.99.99.4:9443'
-const builds={macos:'Luma-macOS-arm64.zip',windows:'Luma-Windows-x64.zip',android:'Luma-Android-debug.apk',ios:'Luma-iOS-source.zip'}
-const ipa='Luma-iOS-unsigned.ipa'
+const builds={macos:'Luma-macOS-arm64.zip',windows:'Luma-Windows-x64.zip'}
+const phones={ios:'iOS',android:'Android'}
 const linux={'linux-x64':'Luma-Linux-x64.tar.gz','linux-arm64':'Luma-Linux-arm64.tar.gz'}
-const release='https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.27/'
+const release='https://github.com/kaikoh95/luma/releases/download/v0.6.28/'
 const digest=name=>createHash('sha256').update(name).digest('hex')
 let browser,app
 try {
@@ -84,7 +84,7 @@ try {
     assert.ok(!/luma:\/\/|#(?:join|token)=|data:image|authorization:|bearer\s+[\w-]+|cookie:|tskey-|\bundefined\b/i.test(prompt),
       'Expected setup guidance without authentication data')
     if(github){
-      assert.match(prompt,/https:\/\/github.com\/kaikoh95\/companion-assistant\/releases\//)
+      assert.match(prompt,/https:\/\/github.com\/kaikoh95\/luma\/releases\//)
       assert.match(prompt,/SHA256SUMS/)
       assert.doesNotMatch(prompt,/127\.0\.0\.1|100\.99\.99\.4|Tailscale/i)
       return prompt
@@ -109,14 +109,20 @@ try {
     await action('accounts').click()
     await action('link-access').click()
     const publicPrompt=await copy(action('link-release-prompt'),true)
-    for(const file of Object.values({...builds,...linux,ipa})) assert.ok(publicPrompt.includes(release+file))
-    assert.match(publicPrompt,/re-sign.*widget/i)
+    for(const file of Object.values({...builds,...linux})) assert.ok(publicPrompt.includes(release+file))
+    assert.doesNotMatch(publicPrompt,/iOS|Android|IPA\b|APK\b|Xcode/i)
     assert.match(publicPrompt,/Start coordinator/)
     assert.match(publicPrompt,/\.\/Luma\.sh/)
     await action('link-guide').click()
     const panel=page.locator('#dialog')
     await action('link-prompt').waitFor()
     assert.match(await panel.innerText(),/Tailscale/i)
+    for(const [platform,title] of Object.entries(phones)){
+      await page.selectOption('#setup-platform',platform)
+      assert.equal(await page.innerText('#guide-body'),title+' · Coming soon')
+      assert.equal(await action('link-prompt').count()+await action('link-steps').count(),0)
+    }
+    await page.selectOption('#setup-platform','')
     await checkWidth(390)
     const prompt=await copy(action('link-prompt'))
     assert.doesNotMatch(prompt,/127\.0\.0\.1|localhost|0\.0\.0\.0/)
@@ -136,30 +142,7 @@ try {
         assert.ok(prompt.includes(name),'Prompt includes '+name)
       const publicFile=origin===mac || platform in linux
       const download=page.locator('#download')
-      const selectedName=publicFile && platform==='ios'?ipa:name
-      assert.equal(await download.getAttribute('href'),(publicFile?release:'/releases/')+selectedName)
-      assert.equal(await page.locator('#ios-options').isVisible(),platform==='ios')
-      if(platform==='ios'){
-        const alternate=page.locator('#ios-alternate')
-        assert.equal(await alternate.getAttribute('href'),release+(publicFile?name:ipa))
-        assert.match(await alternate.getAttribute('rel'),/noreferrer/)
-        assert.equal(await page.locator('#ios-checksums').isVisible(),!publicFile)
-        assert.equal(await page.locator('#ios-checksums').getAttribute('href'),release+'SHA256SUMS')
-        assert.match(await page.locator('#steps').innerText(),/widget/i)
-        if(publicFile){
-          assert.match(await download.innerText(),/unsigned IPA/i)
-          assert.match(await page.locator('#requirements').innerText(),/re-signing required/i)
-          assert.match(await alternate.innerText(),/Xcode source ZIP/i)
-          assert.ok(prompt.includes(release+ipa) && prompt.includes(release+name))
-          assert.match(prompt,/re-sign.*widget/i)
-        }else{
-          assert.match(await alternate.innerText(),/IPA.*re-signing required/i)
-          assert.match(await download.innerText(),/source ZIP/i)
-          assert.ok(!prompt.includes(ipa),'Private prompts use only the private source ZIP')
-        }
-        await checkWidth(320)
-        await checkWidth(390)
-      }
+      assert.equal(await download.getAttribute('href'),(publicFile?release:'/releases/')+name)
       if(publicFile) assert.ok(prompt.includes(release+'SHA256SUMS'))
       else {
         assert.ok(prompt.includes(digest(name)),platform+' checksum')
@@ -181,8 +164,23 @@ try {
         assert.doesNotMatch(prompt,/127\.0\.0\.1|localhost/)
       }
     }
+    for(const [platform,title] of Object.entries(phones)){
+      await page.click('[data-platform="'+platform+'"]')
+      assert.equal(await page.innerText('#build'),'Luma for '+title)
+      assert.equal(await page.innerText('#recommended'),'Coming soon')
+      assert.equal(await page.locator('main a[href]').count(),1,'Only Open Luma remains')
+      for(const id of ['download','copy-prompt','steps','assistant','tailscale-guide','copy-link','availability']){
+        assert(await page.isHidden('#'+id),id+' hidden for '+platform)
+      }
+      assert.equal(await page.innerText('#prompt'),'')
+      assert.equal(await page.textContent('#setup-text'),'')
+      await checkWidth(320)
+    }
+    await page.click('[data-platform="windows"]')
+    await page.locator('#copy-prompt').waitFor()
+    assert.equal(await page.getAttribute('#download','href'),(origin===mac?release:'/releases/')+builds.windows)
   }
-  // The public site recommends the IPA even when sign-in is unavailable.
+  // Mobile visitors can use the web workspace while the apps are pending.
   const phone=await browser.newPage({userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)',
     viewport:{width:390,height:844},reducedMotion:'reduce',serviceWorkers:'block'})
   phone.on('pageerror',e=>errors.push(e.message))
@@ -201,17 +199,21 @@ try {
   await phone.addInitScript(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>window.copiedPrompt=text}}))
   await phone.goto(landing)
   await phone.waitForSelector('#unavailable')
-  const installers={...builds,...linux,ios:ipa,macos:'Luma-macOS-arm64.dmg'}
-  const latest='https://github.com/kaikoh95/companion-assistant/releases/latest/download/'
+  const installers={...builds,...linux,macos:'Luma-macOS-arm64.dmg'}
+  const latest='https://github.com/kaikoh95/luma/releases/latest/download/'
   const assertHome=async()=>{
     const links=await phone.locator('#downloads a').evaluateAll(items=>items.map(a=>[a.id,a.href]))
-    assert.equal(links.length,6)
+    assert.equal(links.length,4)
     assert.deepEqual(Object.fromEntries(links),Object.fromEntries(Object.entries(installers).map(([id,name])=>[id,latest+name])))
     assert.doesNotMatch(await phone.locator('#downloads').innerText(),/checksum|source|icons|Tailscale|GitHub|setup prompt/i)
     assert.equal(await phone.locator('a[href*="SHA256"],a[href*="source.zip"],a[href*="App-Icons"],a[href*="arm64.zip"]').count(),0)
     assert.match(await phone.locator('#windows').innerText(),/unsigned/i)
-    assert.match(await phone.locator('#android').innerText(),/development/i)
-    assert.match(await phone.locator('#ios').innerText(),/unsigned IPA.*re-sign/i)
+    for(const id of Object.keys(phones)){
+      const card=phone.locator('#downloads div.soon#'+id)
+      assert.match(await card.innerText(),/Coming soon/i)
+      assert.equal(await card.locator('a,button,[tabindex]').count(),0)
+    }
+    assert.equal(await phone.locator('a[href$=".ipa"],a[href$=".apk"],a[href*="iOS-source"]').count(),0)
     assert.ok(await phone.locator('#faq #copy-setup').isHidden())
   }
   const fits=async width=>{
@@ -233,7 +235,7 @@ try {
   await fits(320)
   await phone.click('#setup a[href="#installation"]')
   await phone.waitForSelector('#installation[open]')
-  assert.match(await phone.locator('#installation').innerText(),/ad hoc.*notarization.*unsigned.*re-sign.*widget/s)
+  assert.match(await phone.locator('#installation').innerText(),/ad hoc.*notarization.*unsigned.*coming soon.*web workspace/is)
   await phone.locator('#setup-assistant > summary').press('Enter')
   await phone.waitForSelector('#copy-setup')
   await phone.locator('#setup-guide > summary').press('Space')
@@ -246,19 +248,18 @@ try {
   assert.equal(copied,(await phone.locator('#setup-prompt').textContent()).trim())
   assert.match(copied,/Scan this computer/)
   assert.match(copied,/Ollama, LM Studio or llama.cpp/)
-  assert.match(copied,/DMG.*widget/s)
-  assert.doesNotMatch(copied,/Tailscale|source ZIP/i)
-  assert.ok(copied.includes('v0.6.27'))
+  assert.match(copied,/DMG.*Windows.*Linux.*coming soon/is)
+  assert.doesNotMatch(copied,/Tailscale|source ZIP|\.ipa\b|\.apk\b|Xcode/i)
+  assert.ok(copied.includes('v0.6.28'))
   await phone.evaluate(()=>{navigator.clipboard.writeText=async()=>{throw Error('denied')}})
   await phone.click('#copy-setup')
   assert.ok(await phone.locator('#setup-prompt').isVisible())
   assert.ok((await phone.evaluate(()=>getSelection().toString())).includes('Scan this computer'))
   assert.ok(await phone.locator('#setup-prompt:focus').count())
-  for(const selector of ['#recommended','#ios']){
-    assert.equal(await phone.locator(selector).getAttribute('href'),latest+ipa)
-    assert.match(await phone.locator(selector).innerText(),/unsigned IPA/i)
-  }
-  assert.match(await phone.locator('#build-note').innerText(),/re-sign.*widget/i)
+  assert.equal(await phone.getAttribute('#recommended','href'),'/workspace')
+  assert.match(await phone.innerText('#recommended'),/Open web workspace/)
+  assert.ok(await phone.isVisible('#all-platforms'))
+  assert.match(await phone.innerText('#build-note'),/iOS app coming soon/i)
   signedIn=true
   await phone.goto(landing+'/?member')
   await phone.waitForSelector('#member-home')
@@ -271,7 +272,7 @@ try {
   assert.deepEqual(errors,[])
   assert.equal(app.browserURL,'')
   assert.equal(app.hub.data.devices.length,0)
-  console.log('PASS Six homepage installers, Agent intro, FAQ prompt, sign-in, keyboard, axe and mobile. Private setup, signing, Linux, links and clipboard fallback passed.')
+  console.log('PASS Four desktop installers, mobile Coming soon, Agent intro, FAQ prompt, sign-in, keyboard, axe and mobile. Private setup, signing, Linux, links and clipboard fallback passed.')
 } finally {
   await browser?.close()
   app?.close()

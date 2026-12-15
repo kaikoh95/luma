@@ -10,7 +10,7 @@ const tools=new Map(Object.entries({
   'files.list':'List files','files.write':'Save text','files.edit':'Edit text',
   'files.read':'Read text','files.search':'Search files','files.verify':'Verify file',
   'math.calculate':'Calculation','data.query':'Table query','machines.act':'Device action',
-  'askUser':'Question','waitForUser':'Browser review','computer':'Computer review',
+  'route':'Skill or connector','askUser':'Question','waitForUser':'Browser review','computer':'Computer review',
   'machines.inspect':'Machine check','apps.search':'App search','notes.search':'Note search',
   'schedules.list':'Schedule check','shortcuts.list':'Shortcut search'
 }))

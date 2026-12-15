@@ -1,9 +1,9 @@
 """Offline release tests using only disposable directories and synthetic payloads."""
 from contextlib import contextmanager
 import importlib.util
-import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -12,9 +12,17 @@ import zipfile
 
 sys.dont_write_bytecode = True
 script = Path(__file__).resolve().parents[1] / "scripts/build-release.py"
-spec = importlib.util.spec_from_file_location("build_release", script)
-release = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(release)
+
+
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+release = load("build_release", script)
+installer = load("verify_installers", script.with_name("verify-installers.py"))
 
 
 def fixture(folder, payload):
@@ -25,6 +33,15 @@ def fixture(folder, payload):
     extra = "".join(f"{release.digest(folder / n)}  {n}\n" for n in sorted(release.EXTRA))
     (folder / "Luma-Extras-SHA256SUMS").write_text(extra)
     return release.checksums(folder)
+
+
+def previous_fixture(folder):
+    fixture(folder, b"old")
+    with (folder / "SHA256SUMS").open("a") as manifest:
+        for name in ("Luma-Android-debug.apk", "Luma-iOS-source.zip", "Luma-iOS-unsigned.ipa"):
+            (folder / name).write_bytes(b"previous " + name.encode())
+            manifest.write(f"{release.digest(folder / name)}  {name}\n")
+    return release.checksums(folder, allow_legacy=True)
 
 
 @contextmanager
@@ -50,66 +67,86 @@ class ReleaseTests(unittest.TestCase):
         entitlements = plistlib.loads((script.parent.parent / "mac/Launcher/Luma.entitlements").read_bytes())
         self.assertEqual(entitlements, {"com.apple.security.device.audio-input": True})
 
-
-    def ios_fixture(self, root):
-        source, current, stage = (root / name for name in ("source", "releases", "stage"))
-        (source / "ios/Tools").mkdir(parents=True)
-        stage.mkdir()
-        fixture(current, b"old")
-        for name in ("ios/package-ipa.sh", "ios/Tools/Package.py", "ios/Chat.swift"):
-            (source / name).write_text("abc")
-
-        def archive(folder):
-            with zipfile.ZipFile(folder / release.IOS_SOURCE, "w") as z:
-                for path in (source / "ios").rglob("*"):
-                    if path.is_file():
-                        z.write(path, path.relative_to(source))
-
-        archive(current)
-        release.write_core(current)
-        return source, current, stage, release.checksums(current), archive
-
-    def test_ios_reuses_verified_pair_only_with_matching_sources(self):
+    def test_only_desktop_assets_in_both_release_and_installer_verification(self):
+        expected = {"SHA256SUMS": {"Luma-macOS-arm64.zip", "Luma-Windows-x64.zip",
+                                   "Luma-Linux-arm64.tar.gz", "Luma-Linux-x64.tar.gz"},
+                    "Luma-Extras-SHA256SUMS": {"Luma-macOS-arm64.dmg", "Luma-App-Icons.zip"}}
+        self.assertEqual(release.MANIFESTS, expected)
+        self.assertEqual(installer.CHECKS, expected)
         with checkout() as root:
-            source, current, stage, hashes, _ = self.ios_fixture(root)
-            with patch.object(release, "command") as run:
-                mobile = release.stage_ios(source, current, hashes, stage)
-                run.assert_not_called()
-            self.assertEqual(mobile, {name: hashes[name] for name in release.IOS})
-            (current / "Luma-iOS-unsigned.ipa").write_bytes(b"changed")
-            with self.assertRaisesRegex(ValueError, "Mobile input changed"):
-                release.stage_ios(source, current, hashes, stage)
+            folder = root / "releases"
+            fixture(folder, b"desktop")
+            self.assertEqual(len(list(folder.iterdir())), 8)
+            installer.verify_hashes(folder)
+            for manifest in expected:
+                path = folder / manifest
+                saved = path.read_text()
+                path.write_text(saved + saved.splitlines(keepends=True)[0])
+                for verify in (release.checksums, installer.verify_hashes):
+                    with self.assertRaises(ValueError):
+                        verify(folder)
+                path.write_text(saved)
+            (folder / "unexpected.txt").write_bytes(b"keep")
+            for verify in (release.checksums, installer.verify_hashes):
+                with self.assertRaises(ValueError):
+                    verify(folder)
 
-    def test_ios_rebuild_is_device_only_and_isolated_from_live_artifacts(self):
+    def test_snapshot_does_not_copy_device_projects(self):
         with checkout() as root:
-            source, current, stage, hashes, archive = self.ios_fixture(root)
-            (source / "ios/Chat.swift").write_text("def")
+            inputs = {"ios/package-ipa.sh", "ios/Luma/App.swift", "android/src/Luma.kt",
+                      "hub/server.js", "web/app.js", "mac/Launcher/App.swift"}
+            with patch.object(release, "git", return_value="\0".join(inputs).encode()), \
+                    patch.object(release, "command", side_effect=InterruptedError) as archive:
+                with self.assertRaises(InterruptedError):
+                    release.snapshot(root, "commit")
+            files = archive.call_args.args[0]
+            self.assertEqual(set(files[files.index("--") + 1:]), release.SOURCES |
+                             {"hub/server.js", "web/app.js", "mac/Launcher/App.swift"})
+            self.assertFalse(any(str(p).startswith(("ios/", "android/")) for p in files))
 
-            def build(argv, cwd, **kwargs):
-                self.assertEqual(argv, ["/bin/bash", "ios/package-ipa.sh", "--release"])
-                self.assertEqual(cwd, source)
-                made = source / "releases"
-                made.mkdir()
-                archive(made)
-                (made / "Luma-iOS-unsigned.ipa").write_bytes(b"device")
-
-            with patch.object(release, "command", side_effect=build):
-                mobile = release.stage_ios(source, current, hashes, stage)
-            self.assertTrue(all(mobile[name] != hashes[name] for name in release.IOS))
-            self.assertEqual(release.checksums(current), hashes)
-
-    def test_ios_rejects_an_outdated_source_allowlist(self):
+    def test_prior_full_release_must_be_complete_and_verified_for_migration(self):
         with checkout() as root:
-            source, current, stage, hashes, archive = self.ios_fixture(root)
-            made = source / "releases"
-            made.mkdir()
-            archive(made)
-            (made / "Luma-iOS-unsigned.ipa").write_bytes(b"device")
-            (source / "ios/New.swift").write_text("new")
-            with patch.object(release, "command"), self.assertRaisesRegex(ValueError, "allowlist"):
-                release.stage_ios(source, current, hashes, stage)
-            self.assertEqual(list(stage.iterdir()), [])
-            self.assertEqual(release.checksums(current), hashes)
+            folder = root / "releases"
+            original = previous_fixture(folder)
+            self.assertEqual(len(original), 9)
+            for verify in (release.checksums, installer.verify_hashes):
+                with self.assertRaises(ValueError):
+                    verify(folder)
+            for name in original:
+                path = folder / name
+                data = path.read_bytes()
+                path.write_bytes(b"tampered")
+                with self.assertRaisesRegex(ValueError, "Checksum mismatch"):
+                    release.checksums(folder, allow_legacy=True)
+                path.unlink()
+                with self.assertRaises(ValueError):
+                    release.checksums(folder, allow_legacy=True)
+                path.write_bytes(data)
+            release.write_core(folder)
+            with self.assertRaisesRegex(ValueError, "Unexpected checksums"):
+                release.checksums(folder, allow_legacy=True)
+
+    @unittest.skipUnless(sys.platform == "darwin", "Darwin atomic directory exchange")
+    def test_verified_migration_is_atomic_and_only_retires_expected_files(self):
+        with checkout() as root:
+            folder = root / "releases"
+            previous_fixture(folder)
+            (folder / "Luma-AI-prompt.txt").write_bytes(b"prior")
+            old = release.checksums(folder, allow_legacy=True)
+
+            def candidate(work, commit):
+                stage = work / "release"
+                return stage, fixture(stage, b"new")
+
+            with patch.object(release, "head", return_value="main"), patch.object(release, "build", candidate):
+                release.refresh(check_only=True)
+                self.assertEqual(release.checksums(folder, allow_legacy=True), old)
+                release.refresh()
+            self.assertEqual(len(release.checksums(folder)), 6)
+            installer.verify_hashes(folder)
+            self.assertEqual(len(list(folder.iterdir())), 8)
+            work = root / "tmp" / release.WORK
+            self.assertEqual(list(work.iterdir()), [work / release.MARKER])
 
     def test_head_rejects_other_branches_and_dirty_or_untracked_sources(self):
         for branch, status in [(b"work", b""), (b"main", b"?? new.js\0"), (b"main", b"M  changed.js\0")]:
@@ -117,17 +154,23 @@ class ReleaseTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     release.head()
 
-    def test_only_the_old_android_hash_may_be_superseded(self):
+    def test_recheck_before_exchange_includes_retiring_mobile_files(self):
         with checkout() as root:
             folder = root / "releases"
-            original = fixture(folder, b"old")
-            (folder / release.ANDROID).write_bytes(b"rebuilt")
-            with self.assertRaises(ValueError):
-                release.checksums(folder)
-            self.assertEqual(release.checksums(folder, rebuilding=True)[release.MAC], original[release.MAC])
-            (folder / "Luma-iOS-unsigned.ipa").write_bytes(b"modified")
-            with self.assertRaises(ValueError):
-                release.checksums(folder, rebuilding=True)
+            previous_fixture(folder)
+            changed = folder / "Luma-Android-debug.apk"
+
+            def candidate(work, commit):
+                changed.write_bytes(b"new data")
+                stage = work / "release"
+                return stage, fixture(stage, b"new")
+
+            with patch.object(release, "head", return_value="main"), patch.object(release, "build", candidate), \
+                    patch.object(release, "swap") as exchange:
+                with self.assertRaisesRegex(ValueError, "Checksum mismatch"):
+                    release.refresh()
+                exchange.assert_not_called()
+            self.assertEqual(changed.read_bytes(), b"new data")
 
     def test_archive_checks_members_and_private_data(self):
         with checkout() as root:
@@ -140,17 +183,50 @@ class ReleaseTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     release.verify_archive(package)
 
-    def test_apk_uses_build_tools_and_checks_package_launcher_and_version(self):
+    def test_desktop_archive_rejects_embedded_mobile_packages_and_stale_download_links(self):
         with checkout() as root:
-            (root / "package.json").write_text(json.dumps({"version": "1.2.3"}))
-            valid = b"package: name='app.luma' versionCode='5' versionName='1.2.3'\nlaunchable-activity: name='app.luma.MainActivity'"
-            with patch.object(release, "command", side_effect=[None, None, valid]) as cmd:
-                release.check_android(root / release.ANDROID, root)
-                self.assertEqual([args.args[0][0].name for args in cmd.call_args_list], ["zipalign", "apksigner", "aapt2"])
-            for bad in (b"app.luma", b"1.2.3", b"MainActivity"):
-                with patch.object(release, "command", side_effect=[None, None, valid.replace(bad, b"other")]):
-                    with self.assertRaises(ValueError):
-                        release.check_android(root / release.ANDROID, root)
+            package = root / release.WIN
+            prefix, required = release.required(release.WIN)
+            for name, payload in [("old.apk", b"unused"), ("other.ipa", b"unused"),
+                                  ("Luma-iOS-source.zip", b"unused"),
+                                  (prefix + "web/release.js", b"/download/Luma-iOS-unsigned.ipa"),
+                                  ("README.md", b"download/Luma-Android-debug.apk")]:
+                with zipfile.ZipFile(package, "w") as archive:
+                    for entry in required - {name}:
+                        archive.writestr(entry, b"placeholder")
+                    archive.writestr(name, payload)
+                with self.assertRaisesRegex(ValueError, "mobile"):
+                    release.verify_archive(package)
+
+    def test_private_staging_only_copies_verified_mac_and_windows_zips(self):
+        with checkout() as root:
+            packages = root / "releases"
+            fixture(packages, b"desktop")
+            stage = root / "scripts/stage-installers.sh"
+            stage.parent.mkdir()
+            stage.write_bytes(script.with_name(stage.name).read_bytes())
+            home = root / "synthetic home"
+            destination = home / "Installers"
+            destination.mkdir(parents=True)
+            keep = destination / "unrelated"
+            keep.write_bytes(b"keep")
+
+            def run():
+                return subprocess.run(["/bin/bash", stage], cwd=root, capture_output=True, timeout=10,
+                                      env={"HOME": str(home), "LUMA_HOME": str(home), "PATH": "/usr/bin:/bin"})
+
+            windows = packages / release.WIN
+            data = windows.read_bytes()
+            windows.write_bytes(b"invalid")
+            self.assertNotEqual(run().returncode, 0)
+            self.assertEqual(list(destination.iterdir()), [keep])
+            windows.write_bytes(data)
+            result = run()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual({item.name for item in destination.iterdir()}, {release.MAC, release.WIN, keep.name})
+            self.assertEqual(keep.read_bytes(), b"keep")
+            for name in (release.MAC, release.WIN):
+                self.assertEqual(release.digest(packages / name), release.digest(destination / name))
 
     def test_failed_and_check_only_builds_keep_previous_set_and_release_lock(self):
         with checkout() as root:

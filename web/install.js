@@ -1,9 +1,9 @@
-import {releasePage,releasePrompt,assetRoot,packages,iosSource,publicPlatforms} from './release.js'
+import {releasePage,releasePrompt,assetRoot,packages} from './release.js'
 import icons from './icons.js'
 
 const $ = id => document.getElementById(id)
-import {platforms,valid,discoveryStep,permissionStep} from './builds.js'
-import {setupSteps,setupText,privacy,troubleshooting,onboardingPrompt,installerURL,privateInstaller} from './tailscale-setup.js'
+import {platforms,valid,discoveryStep,permissionStep,comingSoon} from './builds.js'
+import {setupSteps,setupText,privacy,troubleshooting,onboardingPrompt,installerURL,privateInstaller,tailscaleDownload} from './tailscale-setup.js'
 import {parsePage,installerPath,writeRoute} from './routes.js'
 function detect() {
   const ua = navigator.userAgent
@@ -24,20 +24,14 @@ const guide = $('tailscale-guide')
 function readPath(){
   const route=parsePage(location.pathname)
   selected=route?.platform || recommended || 'macos'
-  guide.open=!!route?.guide
+  guide.open=!!route?.guide && !Object.hasOwn(comingSoon,selected)
 }
 readPath()
 const local = location.hostname === '127.0.0.1'
 const tailnet = !!privateInstaller(location.origin)
 const choices = document.querySelectorAll('[data-platform]')
-let files = null, failed = false, feedbackTimer
+let files = null, failed = false, feedbackTimer, loading=false
 if (location.hash || location.search) history.replaceState(null, '', location.pathname)
-$('public-sums').href=assetRoot+'SHA256SUMS'
-if(local){
-  document.querySelector('.subtitle').textContent='Download from GitHub. Pair privately on your Wi-Fi.'
-  $('ai-info').textContent='Covers the download, checksums, AI discovery, permissions and private pairing.'
-  guide.hidden=!guide.open
-}
 
 function drawIcon(element, name) {
   element.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">' + icons[name] + '</svg>'
@@ -45,49 +39,60 @@ function drawIcon(element, name) {
 for (const icon of document.querySelectorAll('[data-icon]')) drawIcon(icon, icon.dataset.icon)
 
 function render() {
-  const publicBuild=local || platforms[selected].publicOnly
-  const platform=(publicBuild?publicPlatforms:platforms)[selected]
-  $('ios-options').hidden=selected!=='ios'
-  $('ios-checksums').hidden=!!publicBuild
-  $('ios-checksums').href=assetRoot+'SHA256SUMS'
-  $('ios-alternate').href=assetRoot+(publicBuild?iosSource:packages.ios)
-  $('ios-alternate').querySelector('span').textContent=publicBuild?'Xcode source ZIP':'GitHub IPA · Re-signing required'
+  const upcoming=Object.hasOwn(comingSoon,selected)
+  const platform=platforms[selected]
+  const title=upcoming?comingSoon[selected]:platform.title
+  document.title=(upcoming?'Luma for ':'Install Luma for ')+title
+  for (const choice of choices) choice.setAttribute('aria-pressed', String(choice.dataset.platform === selected))
+  $('build').textContent='Luma for '+title
+  $('recommended').hidden=!upcoming && selected!==recommended
+  $('recommended').textContent=upcoming?'Coming soon':'For this device'
+  $('steps').hidden=upcoming
+  $('steps').replaceChildren()
+  $('preview').open=$('manual-link').open=$('verify').open=false
+  $('manual-link').hidden=$('setup-text').hidden=true
+  $('download').removeAttribute('href')
+  $('download').removeAttribute('download')
+  for(const id of ['feedback','prompt','setup-text','checksum','file','link-text']) $(id).textContent=''
+  guide.hidden=upcoming || local && !guide.open
+  if(upcoming){
+    guide.open=false
+    document.querySelector('.subtitle').textContent='Available now for macOS, Windows and Linux.'
+    $('requirements').textContent='You can use Luma in your browser today.'
+    for(const id of ['local','private','availability','download','verify','assistant','installed']) $(id).hidden=true
+    for(const id of ['public-sums','tailscale-link','native-link']) $(id).removeAttribute('href')
+    $('connection-steps').replaceChildren()
+    $('connection-help').textContent=''
+    return
+  }
+  const publicBuild=local || platform.publicOnly
+  $('tailscale-link').href=tailscaleDownload
+  $('public-sums').href=assetRoot+'SHA256SUMS'
   $('local').hidden=!publicBuild
   $('private').hidden=!!publicBuild
-  if(!local) {
-    document.querySelector('.subtitle').textContent=publicBuild?'Linux builds are available from GitHub. Pair privately with your coordinator.':'Use Tailscale to reach your coordinator’s downloads.'
-    $('ai-info').textContent=publicBuild?'Covers the download, checksums, AI discovery, permissions and private pairing.':'Includes Tailscale, download verification and installation.'
-  }
+  document.querySelector('.subtitle').textContent=local?'Download from GitHub. Pair privately on your Wi-Fi.':
+    publicBuild?'Linux builds are available from GitHub. Pair privately with your coordinator.':'Use Tailscale to reach your coordinator’s downloads.'
+  $('ai-info').textContent=publicBuild?'Covers the download, checksums, AI discovery, permissions and private pairing.':'Includes Tailscale, download verification and installation.'
   const file = files?.find(item => item.platform === selected)
   const options={platform:selected,origin:location.origin,file}
-  document.title='Install Luma for '+platform.title
   $('connection-steps').replaceChildren(...setupSteps(options).slice(0,2).map(s=>{
     const item=document.createElement('li')
     item.textContent=s
     return item
   }))
   $('connection-help').textContent=troubleshooting+' '+privacy
-  $('setup-text').hidden=true
   $('setup-text').textContent=setupText(options)
   $('native-link').href='luma://open/'+(selected==='macos'?'join':'pair')
   $('native-link').hidden=selected!==recommended || !!platform.publicOnly
   $('copy-link').hidden=!tailnet && !local
-  $('manual-link').hidden=true
   $('link-text').textContent=installerURL(location.origin,selected)
   $('installed').hidden=selected!==recommended && !tailnet && !local
-  for (const choice of choices) choice.setAttribute('aria-pressed', String(choice.dataset.platform === selected))
-  $('build').textContent = 'Luma for ' + platform.title
   $('requirements').textContent = platform.requirements
-  $('recommended').hidden = selected !== recommended
   $('availability').hidden = Boolean(file)
   $('retry').hidden = files === null
   $('message').textContent = failed ? 'Couldn’t load downloads. Check the connection to your coordinator.' :
     files === null ? 'Checking the coordinator for downloads…' : 'The coordinator doesn’t have the ' + platform.title + ' build yet.'
   $('download').hidden = $('assistant').hidden = $('verify').hidden = !file
-  $('preview').open = $('verify').open = false
-  $('feedback').textContent = ''
-  $('download').removeAttribute('href')
-  $('prompt').textContent = $('checksum').textContent = $('file').textContent = ''
   const steps = [...platform.steps,permissionStep,discoveryStep]
   if (platform.publicOnly) {
     steps.push('To join an existing coordinator, choose Accounts → Join another coordinator and paste your private invitation.')
@@ -124,14 +129,16 @@ function render() {
 }
 
 async function load() {
+  if(loading) return render()
   failed = false
   files = null
   render()
-  if(local) return
+  if(local || Object.hasOwn(comingSoon,selected)) return
   if (!tailnet) {
     $('message').textContent = 'Open the coordinator’s private install link over Tailscale.'
     return
   }
+  loading=true
   try {
     const response = await fetch('/releases/manifest.json', {
       credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10000)
@@ -143,6 +150,7 @@ async function load() {
     failed = true
     files = []
   }
+  loading=false
   render()
 }
 
@@ -197,16 +205,18 @@ async function copy(id, description) {
   feedbackTimer = setTimeout(() => { $('feedback').textContent = '' }, 3000)
 }
 
+const update=()=>files===null?load():render()
 for (const button of choices) button.addEventListener('click', () => {
   if (selected === button.dataset.platform) return
   selected = button.dataset.platform
   writeRoute(installerPath(selected,guide.open))
-  render()
+  update()
 })
 guide.addEventListener('toggle',()=>{
+  if(Object.hasOwn(comingSoon,selected)) return
   if(!!parsePage(location.pathname)?.guide!==guide.open) writeRoute(installerPath(selected,guide.open))
 })
-window.addEventListener('popstate',()=>{readPath();render()})
+window.addEventListener('popstate',()=>{readPath();update()})
 $('copy-link').addEventListener('click',()=>copy('link-text','Platform link'))
 $('copy-steps').addEventListener('click',()=>copy('setup-text','Instructions'))
 $('retry').addEventListener('click', load)

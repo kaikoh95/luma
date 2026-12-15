@@ -44,14 +44,18 @@ async function exercise(apple){
     })
     const open=async()=>{
       await page.click('#privacy')
-      await page.waitForSelector('#local-model')
+      assert(await page.locator('#model-manual').isVisible())
+      assert(await page.locator('#local-model').isHidden())
+      assert.match(await page.innerText('#dialog [data-do="agent-setup"]'),/Models by feature/)
+      await page.locator('#model-manual>summary').press('Enter')
+      await page.waitForSelector('#model-provider:enabled')
     }
     const save=async()=>{
       await page.click('[data-do=save-settings]')
       await page.locator('#dialog').waitFor({state:'hidden'})
     }
     const find=async match=>{
-      await page.getByRole('button',{name:'Check Ollama'}).click()
+      await page.getByRole('button',{name:'Refresh list'}).click()
       await page.locator('#model-status').filter({hasText:match}).waitFor()
     }
     const ask=async reply=>{
@@ -59,15 +63,18 @@ async function exercise(apple){
       await page.press('#input','Enter')
       await page.getByText(reply,{exact:true}).last().waitFor()
     }
-    const model=page.getByRole('combobox',{name:'Local model'})
+    const model=page.getByRole('combobox',{name:'Ollama model'})
     await page.goto(origin+'/#token='+app.token)
     await page.waitForSelector('#target svg')
     await open()
     assert.equal(await model.inputValue(),'')
-    assert.equal(await page.isChecked('#ai'),apple)
-    assert.equal(await page.isDisabled('#ai'),!apple)
-    const fallback=apple?'Apple Intelligence':'Built-in commands'
-    assert.ok((await page.locator('#local-model option').first().textContent()).includes(fallback))
+    assert.equal(await page.isChecked('#ai'),false)
+    assert.equal(await page.isDisabled('#ai'),true)
+    assert.equal(await page.locator('#model-provider option[value=apple]').count(),Number(apple))
+    assert.match(await page.locator('#local-model option').first().textContent(),/Built-in commands/)
+    assert.match(await page.innerText('#model-agent-path'),/Agent settings.*Models by feature/)
+    assert.equal(app.hub.ai.info().provider,'commands')
+    assert.equal(app.hub.ai.info().appleAvailable,apple)
     assert.deepEqual(calls,[])
     empty=true
     await find('No installed local models')
@@ -120,14 +127,31 @@ async function exercise(apple){
     await save()
     assert.equal(calls.length,beforeReset,'Reset works without contacting Ollama')
     assert.equal(app.hub.data.profile.ollama,undefined)
-    assert.equal(app.hub.data.profile.intelligence,apple)
+    assert.equal(app.hub.data.profile.intelligence,false)
+    assert.equal(app.hub.ai.info().provider,'commands')
     if(apple){
+      await open()
+      await page.selectOption('#model-provider','apple')
+      assert.equal(await page.isChecked('#ai'),true)
+      assert.ok(await page.isHidden('#local-fields'))
+      assert.ok(await page.isHidden('#provider-fields'))
+      assert.equal(app.hub.ai.info().provider,'commands','Selection alone makes no change')
+      await save()
+      assert.equal(app.hub.ai.info().provider,'apple')
+      assert.ok(app.hub.ai.info().enabled)
       await ask('Apple fixture')
       assert.match(await page.locator('.answer-label').last().innerText(),/Apple Intelligence/)
       assert.match(await page.locator('.meter').innerText(),/2 AI calls · ~\d+ tokens/)
       await page.click('.meter')
       await page.locator('.usage-info').filter({hasText:'1 of 2 calls reported counts'}).waitFor()
       assert.match(await page.locator('.usage-summary strong').first().textContent(),/^~/)
+      await open()
+      assert.equal(await page.inputValue('#model-provider'),'apple')
+      await page.selectOption('#model-provider','local')
+      assert.ok(await page.isDisabled('#ai'))
+      await save()
+      assert.equal(app.hub.ai.info().provider,'commands')
+      assert.equal(app.hub.think,null)
     }else{
       assert.equal(await page.textContent('#privacy'),'Local mode')
       await open()
@@ -146,5 +170,5 @@ async function exercise(apple){
 try{
   await exercise(true)
   await exercise(false)
-  console.log('PASS Local AI settings · Apple and command defaults, discovery, opt-out, busy and offline recovery, measured and estimated usage')
+  console.log('PASS Local AI settings · command default, optional Apple, discovery, opt-out, busy and offline recovery, measured and estimated usage')
 }finally{await browser.close()}

@@ -104,3 +104,149 @@ dialog:has(.note-editor)>div{padding:22px}
 .note-editor .ne-passage-title{margin:0;color:var(--ne-accent);font-weight:560}
 .note-editor .ne-passage textarea{min-width:0;max-width:100%;background:var(--ne-surface);color:var(--ne-text)}
 .note-editor .ne-passage .ne-btn{justify-self:start}
+
+/* Rich and Markdown views edit the same single note. */
+.note-editor .ne-tools{
+  display:flex;align-items:center;flex-wrap:wrap;gap:3px;min-width:0;
+  padding:6px;margin:0;background:var(--ne-soft);border:1px solid var(--ne-line);
+  border-radius:16px 16px 0 0;border-bottom:none;color:var(--ne-copy)
+}
+.note-editor .ne-tools button{
+  display:grid;place-items:center;padding:0;min-width:34px;height:34px;
+  border:1px solid transparent;border-radius:9px;cursor:pointer;background:transparent;
+  font-family:inherit;font-weight:500;font-size:16px;line-height:1;color:inherit
+}
+.note-editor .ne-tools [data-format=heading]{font-weight:650}
+.note-editor .ne-tools [data-format=bold]{font-weight:800}
+.note-editor .ne-tools [data-format=italic]{font:italic 600 18px Georgia,serif}
+.note-editor .ne-tools [data-format=code]{font:550 13px ui-monospace,monospace}
+.note-editor .ne-tools [data-format=quote]{font-size:21px;line-height:1;padding-top:6px}
+.note-editor .ne-tools [data-format=bullet]{font-size:0}
+.note-editor .ne-tools [data-format=bullet]::after{
+  content:'';width:17px;height:15px;
+  background:radial-gradient(circle at 2px 50%,currentColor 1.4px,transparent 1.5px) 0 0/5px 5px repeat-y,
+    linear-gradient(transparent 1.75px,currentColor 1.75px 3.25px,transparent 3.25px) 6px 0/11px 5px repeat-y
+}
+.note-editor .ne-tools :is([data-format=undo],[data-format=redo]){font-size:19px}
+.note-editor .ne-tools [data-format=source]{margin-inline-start:auto;font-size:12px;font-weight:560;padding-inline:9px}
+.note-editor .ne-tools button:disabled{opacity:.45;cursor:default}
+.note-editor .ne-tools button:hover:enabled{background:var(--ne-surface);color:var(--ne-accent)}
+.note-editor .ne-tools [aria-pressed=true]{background:var(--ne-tint);color:var(--ne-accent);border-color:var(--ne-line)}
+.note-editor .ne-tools button:focus-visible{outline:2px solid var(--ne-focus);outline-offset:1px}
+.note-editor .ne-tools~textarea.ne-draft{
+  font-family:ui-monospace,monospace;line-height:1.6;border-radius:0 0 16px 16px
+}
+.note-editor .ne-rich{
+  position:relative;display:block;width:100%;min-width:0;box-sizing:border-box;min-height:164px;max-height:48dvh;
+  background:var(--ne-surface);color:var(--ne-text);border:1px solid var(--ne-line);border-radius:0 0 16px 16px;
+  font-size:16px;line-height:1.6;letter-spacing:-.012em;caret-color:var(--ne-focus);text-align:start;
+  padding:15px 16px;outline:none;cursor:text;user-select:text;-webkit-user-select:text;white-space:pre-wrap;
+  overflow-wrap:anywhere;overflow-y:auto;scroll-margin-block:14px;scroll-padding-block:10px;tab-size:4
+}
+.note-editor .ne-rich[data-empty]::before{content:attr(aria-placeholder);position:absolute;inset:15px 16px auto;color:var(--ne-copy);pointer-events:none}
+.note-editor .ne-rich:focus{outline:2px solid var(--ne-focus);outline-offset:1px}
+@media(pointer:fine){.note-editor .ne-rich[data-quiet-focus]:focus{outline:none}}
+.note-editor .ne-line{margin:0;position:relative;min-height:1.6em}
+.note-editor .ne-line strong{font-weight:710;color:inherit}
+.note-editor .ne-line em{font-style:italic}
+.note-editor .ne-line[data-block=heading]{
+  font-size:1.21em;letter-spacing:-.035em;font-weight:660;line-height:1.4;min-height:1.4em;padding-block:4px
+}
+.note-editor .ne-line[data-level="1"]{font-size:1.4em}
+.note-editor .ne-line:is([data-block=fence],[data-block=quote]),.note-editor .ne-line code{background:var(--ne-soft)}
+.note-editor .ne-line[data-block=fence],.note-editor .ne-line code{font: .9em/1.65 ui-monospace,monospace;color:var(--ne-accent);padding-inline:5px;white-space:pre-wrap}
+.note-editor .ne-line code{border-radius:5px;padding-block:2px}
+.note-editor .ne-line[data-block=quote]{border-inline-start:3px solid var(--ne-focus);color:var(--ne-copy);padding-inline:12px}
+.note-editor .ne-line:is([data-block=bullet],[data-block=task]){padding-inline-start:1.55em}
+.note-editor .ne-line[data-indent]{margin-inline-start:1em}
+.note-editor .ne-line[data-marker]::before{
+  content:attr(data-marker);position:absolute;inset-inline-start:0;min-width:1.3em;text-align:center;color:var(--ne-accent);font-variant-numeric:tabular-nums
+}
+.note-editor .ne-line[data-block=task]::before{
+  content:'';position:absolute;inset-block-start:.3em;inset-inline-start:0;width:1em;height:1em;
+  border:1.6px solid var(--ne-accent);border-radius:5px;text-align:center;color:var(--ne-surface);line-height:1
+}
+.note-editor .ne-line[data-checked=true]{text-decoration:line-through;color:var(--ne-copy)}
+.note-editor .ne-line[data-checked=true]::before{content:'✓';background:var(--ne-accent)}
+@container note (max-width:430px){
+  .note-editor .ne-tools{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:2px}
+  .note-editor .ne-tools button{min-width:0;height:36px}
+  .note-editor .ne-tools [data-format=source]{grid-column:4 / -1;width:auto}
+  .note-editor .ne-rich{padding-inline:12px}
+}
+@media(max-height:540px){.note-editor .ne-rich{min-height:118px}}
+/* The library stays mounted so the query, keyboard focus and page survive. */
+:is(#content,#organizer):has(>.note-page)>:not(.note-page){display:none!important}
+.note-page{margin:0 auto 32px;width:min(100%,780px);min-width:0;animation:ne-enter .22s ease-out}
+.note-page .ne-body{min-width:0}
+.note-page .ne-head{margin-block:4px 22px}
+.note-page .ne-sync{font-size:12px;display:inline-flex;align-items:center;gap:6px;color:var(--ne-copy)}
+.note-page .ne-sync:not(:empty)::before{content:"";width:6px;height:6px;border-radius:100%;background:currentColor}
+.note-page .ne-sync.ne-error{color:var(--ne-error)}
+.note-page .ne-head .ne-title{letter-spacing:-.03em;font-weight:600}
+.note-page .note-editor :is(.ne-rich,textarea.ne-draft){min-height:clamp(175px,33vh,430px);line-height:1.7;padding:clamp(14px,3.5cqw,28px)}
+.note-page .note-editor .ne-boundary{margin-block:12px 20px}
+.note-page .ne-foot{margin-top:24px}
+.note-page .ne-confirm{margin-bottom:30px}
+.note-page .ne-cancel{margin-inline-end:auto}
+@keyframes ne-enter{from{opacity:.5;transform:translateY(5px)}}
+@media(prefers-reduced-motion:reduce){.note-page{animation:none}}
+@container note (max-width:430px){
+  .note-page .ne-head{gap:8px;margin-block:0 14px}
+  .note-page .ne-head .ne-title{font-size:18px}
+  .note-page .ne-icon{width:30px;height:30px}
+  .note-page .ne-count{font-size:11px}
+  .note-page .ne-sync{font-size:11px}
+  .note-page .ne-head .ne-copy-note{order:2}
+}
+
+/* Capture choices and local playback stay within the recorder, even in a narrow sheet. */
+.note-recorder .nr-sources,.note-recorder .nr-storage,.note-recorder .nr-tracks{
+  display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;min-width:0
+}
+.note-recorder .nr-capture{
+  min-inline-size:0;margin:10px 0 6px;padding:7px 12px 11px;
+  background:var(--nr-surface);border:1px solid var(--nr-line);border-radius:13px
+}
+.note-recorder .nr-capture legend{
+  color:var(--nr-strong);padding:0 5px;font-size:13px;line-height:1.4;font-weight:600
+}
+.note-recorder .nr-tracks{margin:4px 0;gap:0 16px}
+.note-recorder .nr-tracks label{gap:7px}
+.note-recorder .nr-storage{
+  margin:10px 0 6px;border-radius:12px;background:var(--nr-tint);padding:10px 12px
+}
+.note-recorder .nr-storage-help{flex:1 1 190px;color:var(--nr-strong)}
+.note-recorder .nr-storage button{color:var(--nr-strong);min-height:38px}
+.note-recorder .nr-unsupported{margin-top:6px}
+.note-recorder .nr-warning{
+  margin-top:10px;border-radius:10px;padding:8px 11px;
+  color:var(--nr-hot);background:var(--nr-blush);font-weight:520
+}
+.note-recorder video{
+  display:block;width:100%;max-width:100%;max-height:min(40vh,380px);object-fit:contain;
+  aspect-ratio:16/9;border-radius:12px;background:#0c1716
+}
+.note-recorder video:focus-visible{outline:2px solid var(--nr-strong);outline-offset:2px}
+@container recorder (max-width:440px){
+  .note-recorder .nr-sources{width:100%;gap:6px}
+  .note-recorder .nr-sources button[data-nr]{width:auto;flex:1 1 0;min-width:0;padding-inline:5px}
+  .note-recorder .nr-storage button[data-nr]{width:100%;min-height:44px}
+  .note-recorder .nr-tracks{gap:0 12px}
+  .note-recorder .nr-tracks label{flex:auto}
+}
+.note-editor .ne-providers{display:grid;gap:10px;min-width:0}
+.note-editor .ne-providers select,.note-editor .ne-instruct textarea{
+  flex:1;min-width:0;width:100%;min-height:42px;max-width:100%;font:inherit;border:1px solid var(--ne-line);
+  padding:9px 12px;border-radius:12px;background:var(--ne-surface);color:var(--ne-text)
+}
+.note-editor .ne-instruct{display:grid;gap:6px;min-width:0;font-size:13px}
+.note-editor .ne-instruct textarea{box-sizing:border-box;resize:vertical;line-height:1.5;min-height:70px;font-size:16px}
+.note-editor .ne-model-state,.note-editor .ne-sync{overflow-wrap:anywhere}
+.note-editor .ne-highlight:not(:disabled){color:var(--ne-accent);background:var(--ne-tint)}
+@container note (max-width:445px){
+  .note-editor .ne-providers select{flex:1 0 100%;font-size:16px}
+  .note-editor .ne-head .ne-sync{max-width:100%}
+}
+.note-page .note-editor .ne-back{display:grid;place-items:center;width:38px;min-width:38px;min-height:38px;padding:0;border-radius:13px}
+.note-page .ne-back svg{width:19px;height:19px;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;fill:none}

@@ -549,3 +549,7 @@ dialog:has(#agent-config,.agent-preview,#chat-library){width:min(600px,calc(100v
 #agent-discovery .scan-dot.ready{background:var(--teal);border-color:var(--teal)}
 #agent-discovery .model-link{align-self:center;min-height:36px}
 #agent-discovery .model-link:disabled{opacity:1;cursor:default;color:var(--dim)}
+
+.agent-settings+.model-settings{margin-top:10px}
+#model-manual>summary{font-size:13px;font-weight:530;cursor:pointer}
+#model-manual[open]>summary{margin-bottom:10px}

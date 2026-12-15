@@ -11,6 +11,7 @@ import {AgentRuntime} from './agent.js'
 import {importBodyLimit} from './agent-tools.js'
 import {ChatSessions} from './sessions.js'
 import {handleOrganizer} from './organizer.js'
+import {installedRoutes} from './installed-routes.js'
 import { Metrics } from './metrics.js'
 import { Assistance } from './assist.js'
 import {releasePage} from '../web/release.js'
@@ -81,21 +82,21 @@ function listen(server,port,host) {
     server.listen(port,host,()=>{server.off('error',fail);resolve(server.address().port)})
   })
 }
-async function body(req,{allowImport=false,emptyOnly=false}={}) {
+async function body(req,{allowImport=false,allowNote=false,emptyOnly=false}={}) {
   const json=emptyOnly?/^application\/json(?:\s*;|$)/i:/^application\/json\b/i
   requireThat(json.test(req.headers['content-type']||''),415,'Please send JSON.')
   let raw='',size=0
   req.setEncoding('utf8')
   for await (const part of req) {
     size+=Buffer.byteLength(part)
-    requireThat(size<=(allowImport?importBodyLimit:16384),413,'Message too long.')
+    requireThat(size<=(allowImport?importBodyLimit:allowNote?20480:16384),413,'Message too long.')
     raw+=part
   }
   let value
   try { value=JSON.parse(raw||'{}') } catch { throw new Problem(400,'Invalid JSON.') }
   requireThat(value && typeof value==='object' && !Array.isArray(value),400,'Expected an object.')
   if(emptyOnly) requireThat(size>0 && !Object.keys(value).length,400,'Review the original request without changes.')
-  requireThat(size<=16384 || (allowImport && value.op==='import'),413,'Message too long.')
+  requireThat(size<=16384 || (allowNote && value.op==='insights') || (allowImport && value.op==='import'),413,'Message too long.')
   return value
 }
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css',
@@ -106,7 +107,7 @@ const security={
   'Cross-Origin-Resource-Policy':'same-origin'
 }
 
-export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatform=platformFor(),sample=systemSampler(dir),cloudSend,
+export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatform=platformFor(),sample=systemSampler(dir),cloudSend,discoverOnLaunch=false,
   providerKey=helper('credentials'),providerFetch=fetch,agentOptions,
   port=9043,lanPort=9044,browserOrigin,releaseDir,token=process.env.LUMA_MAC_TOKEN||secret(),instance=process.env.LUMA_MAC_INSTANCE,
   hosts=interfaces,execute=helper('action'),assistAdapter=execute,think=helper('intelligence'),catalog}={}) {
@@ -132,7 +133,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   const linked=new LinkedMac(dir,hub)
   const goals=new Goals(hub)
   hub.goalRunner=goals
-  hub.agent=new AgentRuntime(hub,metrics,agentOptions)
+  hub.agent=new AgentRuntime(hub,metrics,{...(discoverOnLaunch?{scanInstalled:installedRoutes}:{}),...agentOptions})
   const sessions=hub.sessions=new ChatSessions(hub,metrics)
   const schedules=new Schedules(hub)
   const cloud=new CloudTasks(hub,{metrics,goals,schedules,assistance},cloudSend)
@@ -241,7 +242,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if(!get && path==='/v1/clips') return hub.files.upload(hub,self,req)
     if(get && /^\/v1\/clips\/[a-f0-9-]{36}$/.test(path)) return hub.files.download(hub,self,path.split('/')[3],res)
     const approval=local && !get && /^\/v1\/jobs\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/approve$/.exec(path)
-    const data=get?{}:await body(req,{allowImport:local && path==='/v1/agent',emptyOnly:!!approval})
+    const data=get?{}:await body(req,{allowImport:local && path==='/v1/agent',allowNote:local && path==='/v1/organizer',emptyOnly:!!approval})
     if(approval) return hub.approveOwn(self,approval[1],{outboundOnly:true})
     if (pair) {
       requireThat(!hub.invite?.cloudPin,403,'Create a direct invite first.')
@@ -389,6 +390,9 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   },1000)
   worker.unref()
   cloud.start()
+  // Real application launches warm the local model catalogue in parallel
+  // with first paint. Neither a credential nor a prompt is required.
+  if(discoverOnLaunch) void hub.agent.scan().catch(()=>{})
   const cleanup=setInterval(reconcile,10000)
   cleanup.unref()
   return {hub,port,token,cloud,get browserURL(){return browsers.origin},close(){assistance.stop();sessions.close();cloud.close();browsers.close();clearInterval(sampling);clearInterval(watchPeer);clearInterval(worker);clearInterval(cleanup);closed=true;for(const host of networks.keys())closeLan(host);local.close();local.closeIdleConnections()}}
@@ -405,7 +409,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
     let stop
     if(desktop && ['win32','linux'].includes(process.platform)){
       const {launchCoordinator}=await import('./portable.js')
-      const result=await launchCoordinator({dir:process.env.LUMA_HOME||defaultHome(),start,open:openDashboard})
+      const result=await launchCoordinator({dir:process.env.LUMA_HOME||defaultHome(),start:options=>start({...options,discoverOnLaunch:true}),open:openDashboard})
       if(result.status==='started'){
         stop=result.close
         console.log(running)
@@ -416,7 +420,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
         process.exitCode=1
       }
     }else{
-      const app=await start()
+      const app=await start({discoverOnLaunch:true})
       stop=()=>app.close()
       if(mac){
         process.stdin.resume()

@@ -4,7 +4,7 @@ import {existsSync,mkdtempSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {chromium} from 'playwright'
-import {start} from '../hub/server.js'
+import {start} from './apple-fixture.js'
 
 const dir=mkdtempSync(join(tmpdir(),'luma-scheduled-ui-'))
 let app,browser,mode='hold',override,wrongStatus=false

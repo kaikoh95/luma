@@ -2,7 +2,9 @@
 
 On your coordinator, open **Notes**. In the linked owner web workspace, open **Notes & timers**. Choose **New note** or **Edit** on a saved note. You can type while recording, paste a transcript or write without a microphone. Saving text updates the coordinator. A note can hold 5,000 characters.
 
-If another device saves an edit first, your draft stays open and Luma refuses to overwrite the newer version. Copy your changes before reopening the latest version.
+If another device saves an edit first, your draft stays open and Luma refuses to overwrite the newer version. Choose **Save a copy** to retain both versions.
+
+Each editor has a dedicated page. Use headings, emphasis, lists, quotes and checkboxes, or switch to **Markdown** for source editing. Check **Saved** before leaving. Text autosaves after a short pause. Use Command or Control + S to save immediately. A link to a saved note contains its ID and still requires owner access to that pool. If offline, keep the page open and reconnect. Unsaved text cannot be recovered from browser storage after closing the page.
 
 ## Find a note
 
@@ -30,15 +32,21 @@ If the note changes on another device while you choose a line, refresh before co
 ## Record with permission
 
 1. Tell everyone how the recording and any transcript will be used. Proceed only with their permission.
-2. Choose **Record audio**. Confirm permission and choose **Start recording**. Grant the microphone prompt only if you intend to record. This records the microphone. It may miss sound from a call played through headphones.
+2. Choose **Record audio** for your microphone. On a supported browser, choose **Record screen** for a tab, window or display. Pick any supported combination of screen video, shared audio and microphone. To capture a meeting without video, turn off screen video and choose shared audio. Enable audio in the browser picker too. A tab or system source can capture playback even with headphones. Availability depends on the operating system, browser and selected source. Confirm permission, then start recording.
 3. Choose **Insert timestamp** to mark a point in the note. You can also pause and resume. Capture can continue while using another app or tab, but a browser or device may suspend it.
-4. Choose **Stop recording** and play it back. Choose **Download audio** to keep your own copy before closing. A recording ends at two hours or 64 MiB, whichever comes first. Some browsers can reach the size limit earlier.
+4. Choose **Stop recording** and review the result. Save a copy before leaving. In-memory capture stops near 64 MiB or after two hours. On supported browsers **Choose save file** streams to a new local file for up to two hours. Stop the recording to finalize the file.
 
 During playback, select an inserted timestamp and choose **Jump**. Use **Back 10 seconds** to replay a detail or adjust **Speed**. Seeking depends on the playable range of the recording. Playback never starts automatically. The marker list belongs to this take and clears when you discard it. Any timestamps inserted into saved note text remain as text.
 
 **Only the note text is saved to the coordinator.** The audio and draft transcript are temporary. Discarding or leaving the editor, signing out, reloading or changing pools can remove them. Downloaded files stay on the device where you saved them. Closing the Mac window stops capture. No camera or screen permission is needed.
 
+### Record in the Mac app
+
+On macOS 15 or later, choose **File → Record Meeting or Screen…**. Pick a window, app or display, decide whether to include system audio or your microphone, and choose a new file. The floating control and Luma menu can stop recording. Screen video saves as MP4 and audio-only recording as M4A. Hiding the app stops native capture. Screen control is a separate permission.
+
 ## Use a transcript
+
+Choose **Import transcript** for a UTF-8 TXT, WebVTT, SRT or supported JSON export up to 2 MiB and 160,000 characters. A labelled transcript can retain speaker labels and source times. The importer does not infer identities from voices. Review names and edit mistakes. **Undo import** restores the previous text before further edits.
 
 - The optional **Live transcript on this device** setting requires a supported browser and an installed speech language pack. Luma uses local processing only. An unavailable pack or a failed recognition request leaves recording and typing available. Review the text, select the section you want and choose **Insert transcript**.
 - On macOS 26 or later, try **File → Transcribe Recording…** in Luma. Select an audio file you have permission to use and an installed speech language. Review the text before copying the part you want into a note. This depends on the Mac’s speech support and the format of the recording. Luma does not install language packs automatically.
@@ -56,7 +64,7 @@ Changing the transcript clears your staged excerpt and consent. Keep names and d
 
 ## Use the writing tools
 
-Expand **Writing tools** in the note. Check the model and whether it is local or external. The coordinator’s AI provider for writing is separate from its Agent settings.
+Expand **Writing tools**. Check the displayed coordinator and model. Choose **Scan for models** to refresh its list. Choose a provider for this preview or **Make default for Notes** on that coordinator. **Follow Agent** restores automatic preference. External providers and native CLI accounts can incur charges.
 
 | Tool | What to review |
 | --- | --- |
@@ -64,7 +72,8 @@ Expand **Writing tools** in the note. Check the model and whether it is local or
 | Action items | Commitments, with people and dates only where stated |
 | Decisions | Agreements, reasons and unresolved issues |
 | Tidy up | A clearer version of the original wording |
+| Custom | Your own request for the selected text, note or excerpt |
 
-Check whether the preview will use the current note or a transcript excerpt. Confirm and select **Generate preview**. The displayed model receives only the chosen text. Luma excludes audio, unrelated transcript text, other notes and chat history. External providers may charge or retain inputs. Model attempts appear under **Notes** in Usage. You can keep editing while the preview is generated.
+Highlight text and choose **Ask AI about selection**, use the full note or select a transcript excerpt. Add instructions if needed. Confirm and select **Generate preview**. The displayed model receives the chosen text and instructions. Luma excludes audio, unrelated transcript text, other notes and chat history. External providers may charge or retain inputs. Model attempts appear under **Notes** in Usage. You can keep editing while the preview is generated.
 
-Check names, numbers, assignments and deadlines against the original. Edit the preview or select part of it. Append or insert what you want to keep. You can undo an insertion, discard the preview or copy it. Choose **Save note** to commit the text. Generated tasks do not create reminders, send messages or run actions.
+Check names, numbers, assignments and deadlines against the original. Edit the preview or select part of it. Append, insert or replace the original selection. If you edit the note during generation, select the passage again before replacing it. You can undo an insertion, discard the preview or copy it. Choose **Save note** to commit the text. Generated tasks do not create reminders, send messages or run actions.

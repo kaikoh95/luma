@@ -83,7 +83,7 @@ class PortalRetention(unittest.TestCase):
                      "web/assist.js", "web/session-view.js", "web/session-view.css", "web/run-stream.js", "web/usage-chart.js", "web/usage-chart.css", "web/usage-search.js", "web/agent-files.js", "web/note-editor.js", "web/note-editor.css",
                      "web/note-source.js", "web/note-source.css", "web/note-passages.js",
                      "web/note-recorder.js", "web/note-recorder.css",
-                     "web/note-lines.js", "web/note-library.js", "web/note-library.css", "web/schedule-time.js", "web/usage-report.js", "web/table-preview.js", "web/table-data.js", "web/table-preview.css"):
+                     "web/agent-routing.js", "web/agent-routing.css", "web/note-rich.js", "web/note-lines.js", "web/note-library.js", "web/note-library.css", "web/schedule-time.js", "web/usage-report.js", "web/table-preview.js", "web/table-data.js", "web/table-preview.css"):
             path = self.root / name
             path.parent.mkdir(exist_ok=True, parents=True)
             path.write_text("fixture")

@@ -13,10 +13,14 @@ final class NoteTranscriber {
     private var sheet: NSWindow?
     private var stop: (() -> Void)?
 
-    func open(from window: NSWindow) {
+    func open(from window: NSWindow, recording: URL? = nil) {
         guard picker == nil, sheet == nil, window.attachedSheet == nil else { return }
         #if compiler(>=6.2)
         if #available(macOS 26, *), SpeechTranscriber.isAvailable {
+            if let recording {
+                prepare(recording, in: window)
+                return
+            }
             let panel = NSOpenPanel()
             panel.title = "Transcribe Recording"
             panel.prompt = "Review"
@@ -31,20 +35,7 @@ final class NoteTranscriber {
                 guard let self, let panel, self.picker === panel else { return }
                 self.picker = nil
                 guard result == .OK, panel.urls.count == 1, let url = panel.url, let window else { return }
-                let job = RecordingJob()
-                let review = RecordingSheet(job: job, name: url.lastPathComponent) { [weak self] in self?.cancel() }
-                let sheet = NSWindow(contentViewController: NSHostingController(rootView: review))
-                sheet.title = "Transcribe Recording"
-                sheet.styleMask = [.titled]
-                sheet.isReleasedWhenClosed = false
-                sheet.isRestorable = false
-                self.sheet = sheet
-                self.stop = { job.cancel() }
-                window.beginSheet(sheet) { [weak self, weak sheet] _ in
-                    guard let sheet, self?.sheet === sheet else { return }
-                    self?.cancel()
-                }
-                job.prepare(url)
+                self.prepare(url, in: window)
             }
             return
         }
@@ -57,6 +48,26 @@ final class NoteTranscriber {
             if self?.sheet === sheet { self?.sheet = nil }
         }
     }
+
+    #if compiler(>=6.2)
+    @available(macOS 26, *)
+    private func prepare(_ url: URL, in window: NSWindow) {
+        let job = RecordingJob()
+        let review = RecordingSheet(job: job, name: url.lastPathComponent) { [weak self] in self?.cancel() }
+        let sheet = NSWindow(contentViewController: NSHostingController(rootView: review))
+        sheet.title = "Transcribe Recording"
+        sheet.styleMask = [.titled]
+        sheet.isReleasedWhenClosed = false
+        sheet.isRestorable = false
+        self.sheet = sheet
+        stop = { job.cancel() }
+        window.beginSheet(sheet) { [weak self, weak sheet] _ in
+            guard let sheet, self?.sheet === sheet else { return }
+            self?.cancel()
+        }
+        job.prepare(url)
+    }
+    #endif
 
     func cancel() {
         let panel = picker, review = sheet

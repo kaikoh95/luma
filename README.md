@@ -2,7 +2,7 @@
 
 Luma is an animated companion for computers, phones and browsers. Ask it to open a site, save a note or run a routine across your devices. Choose a **Mac, Windows PC or Linux computer** to coordinate your machines. That computer manages your accounts, permissions, requests and results.
 
-[Download v0.6.27](https://github.com/kaikoh95/companion-assistant/releases/tag/v0.6.27) · [Installation guide and AI prompt](docs/install.md) · [Luma portal](https://luma.kaikoh.io) · [Watch the walkthrough](docs/Luma-preview.mp4) · [Build checks and known gaps](docs/verification.md)
+[Download v0.6.28](https://github.com/kaikoh95/luma/releases/tag/v0.6.28) · [Installation guide and AI prompt](docs/install.md) · [Luma portal](https://luma.kaikoh.io) · [Watch the walkthrough](docs/Luma-preview.mp4) · [Build checks and known gaps](docs/verification.md)
 
 ![Luma running on a Mac](docs/screens/welcome.png)
 
@@ -24,7 +24,7 @@ Open [**Dashboard → Work in progress**](docs/screens/work-in-progress.png) on 
 
 In either chat mode the owner can type `/tools` to check the coordinator version, built-ins and approved connector count without a model call. The pool owner can open **Settings → Agent settings** on the coordinator or **Workspace settings → Configure Agent** in a linked owner browser. Choose a provider and review the built-in tools. New Agent chats use all available built-ins. The model keeps working while it makes progress, with no preset number of steps. Each provider call can incur charges even when the browser is closed. These choices apply across the owner’s linked clients. [Set up tools and review access](docs/agent.md).
 
-[Take notes and record audio](docs/notes.md) in the local dashboard and your owner workspace. Search by words or #tags, pin notes, review a meeting brief and tick off action items. Jump back to marked moments while reviewing a recording. Review long transcripts one passage at a time. Turn one open checklist item into a goal or scheduled Agent task after review.
+[Write notes and record meetings](docs/notes.md) in the local dashboard and your owner workspace. Edit formatted text on a dedicated page, review a speaker-labelled transcript and ask a model about a selection. With permission, save microphone audio, shared sound or screen video locally. Turn a reviewed checklist item into a goal or scheduled Agent task.
 
 See the Mac or Linux coordinator’s current tmux counts in **Machine pool**. Choose **Show names** when you need the live list. [Check a machine](docs/agent.md#check-a-machine-directly).
 
@@ -34,7 +34,7 @@ See the Mac or Linux coordinator’s current tmux counts in **Machine pool**. Ch
 
 Try `Every Monday at 8:10 am UTC, summarize my meeting notes` in Agent chat and choose **Review schedule**. You can also [schedule an Agent task](docs/agent.md#schedule-agent-tasks) from **Schedules** on the coordinator or in your linked owner workspace. Each run gets a fresh chat, its own files and a usage receipt. Choose a machine, review the current provider and tools, then confirm the timing. Machine actions from scheduled chats wait for review.
 
-Follow [live progress in chat](docs/agent.md#follow-a-long-running-task) from the desktop, web portal, linked Mac, iPhone, Android or Windows app. For example, try `On Studio, open Calendar then on Desk PC, set a 5 minute timer` in Agent mode. Use names from your own pool. Luma checks the list first and waits for each machine’s receipt before sending the next action. Eligible commands on your own devices can run immediately.
+Follow [live progress in chat](docs/agent.md#follow-a-long-running-task) from the desktop, web portal, linked Mac or Windows app. For example, try `On Studio, open Calendar then on Desk PC, set a 5 minute timer` in Agent mode. Use names from your own pool. Luma checks the list first and waits for each machine’s receipt before sending the next action. Eligible commands on your own devices can run immediately.
 
 Scan the coordinator for installed assistants and models served by Ollama, LM Studio and llama.cpp. On a compatible Mac, you can separately authorize a [native agent](docs/agent-cli.md#native-agents-on-mac) to plan with its own command-line client. Luma checks and carries out permitted device and chat-file actions. Discovery cannot confirm the provider account is signed in.
 
@@ -46,16 +46,15 @@ Scan the coordinator for installed assistants and models served by Ollama, LM St
 4. Install Luma on another device. On trusted Wi-Fi, open **Accounts → Pair device** on the coordinator, select your account and the reachable address, then choose **Create pairing code**. Scan or paste the one-use invitation in the receiving app within five minutes.
 5. Select your new device under the message box. Send `Note bring the tickets`. With both devices on your account, Luma can save the note immediately. Check the receipt on the sender. Keep mobile clients open while they receive work.
 
-| Platform | v0.6.27 package | First launch |
+| Platform | v0.6.28 package | First launch |
 | --- | --- | --- |
-| Apple silicon Mac | [Mac installer](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.27/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.27/Luma-macOS-arm64.zip) | Open the DMG, drag Luma to Applications, eject the disk and open Luma. The [menu bar](mac/README.md) keeps the coordinator running when you close its window. |
-| Windows x64 | [Windows ZIP](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.27/Luma-Windows-x64.zip) | Extract the entire ZIP. Open `Luma.exe` and choose **Start coordinator**. To receive [native Windows actions](windows/README.md), pair the app with the chosen coordinator. |
-| Linux desktop | [x64 archive](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.27/Luma-Linux-x64.tar.gz) · [arm64 archive](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.27/Luma-Linux-arm64.tar.gz) | Extract the archive. In its folder run `./Luma.sh` as your regular user. Keep the terminal open. |
-| Android 8+ | [Development APK](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.27/Luma-Android-debug.apk) | Review the installer, open Luma and pair your phone. See [widgets and sharing](android/README.md). |
-| iOS 17+ | [Unsigned IPA](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.27/Luma-iOS-unsigned.ipa) · [Xcode source ZIP](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.27/Luma-iOS-source.zip) | Re-sign and provision the app and widget before installing the IPA. You can also build from source on a Mac with Xcode 26.1+. See [iPhone setup](docs/install.md#install-the-iphone-app). |
+| Apple silicon Mac | [Mac installer](https://github.com/kaikoh95/luma/releases/download/v0.6.28/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.28/Luma-macOS-arm64.zip) | Open the DMG, drag Luma to Applications, eject the disk and open Luma. The [menu bar](mac/README.md) keeps the coordinator running when you close its window. |
+| Windows x64 | [Windows ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.28/Luma-Windows-x64.zip) | Extract the entire ZIP. Open `Luma.exe` and choose **Start coordinator**. To receive [native Windows actions](windows/README.md), pair the app with the chosen coordinator. |
+| Linux desktop | [x64 archive](https://github.com/kaikoh95/luma/releases/download/v0.6.28/Luma-Linux-x64.tar.gz) · [arm64 archive](https://github.com/kaikoh95/luma/releases/download/v0.6.28/Luma-Linux-arm64.tar.gz) | Extract the archive. In its folder run `./Luma.sh` as your regular user. Keep the terminal open. |
+| iOS and Android | Coming soon | Use the [web workspace](https://luma.kaikoh.io/workspace) in a mobile browser. |
 | Browser | [Encrypted web workspace](https://luma.kaikoh.io/workspace) | Link a pool once. Sign in to the same account in any browser to use your authorized machines and continue recent web chats. |
 
-These are development packages. The Mac app has an ad hoc signature without Apple notarization, Windows is unsigned, and Android uses a development key. Use [additional checksums](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.27/Luma-Extras-SHA256SUMS) for the Mac disk image and the [icon pack](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.27/Luma-App-Icons.zip). Check the other packages in [SHA256SUMS](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.27/SHA256SUMS). If the operating system blocks a build, stop and verify it with the publisher.
+These are development packages. The Mac app has an ad hoc signature without Apple notarization, and Windows is unsigned. Use [additional checksums](https://github.com/kaikoh95/luma/releases/download/v0.6.28/Luma-Extras-SHA256SUMS) for the Mac disk image and the [icon pack](https://github.com/kaikoh95/luma/releases/download/v0.6.28/Luma-App-Icons.zip). Check the other packages in [SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.28/SHA256SUMS). If the operating system blocks a build, stop and verify it with the publisher.
 
 On a Mac, enable [launch at login and automatic recovery](docs/mac-login.md) to keep a coordinator available after you log back in. The [portal monitor](docs/portal-monitor.md) runs separately on the portal host.
 
@@ -106,9 +105,9 @@ See the [workspace guide](docs/install.md#return-to-your-web-workspace) for sign
 
 ## Chat and live checks
 
-Ask `What model are you using?` to check the coordinator. Supported Macs default to [Apple Intelligence](https://developer.apple.com/documentation/foundationmodels/generating-content-and-performing-tasks-with-foundation-models) when available. Any coordinator can use an [already installed local Ollama model](docs/install.md#choose-a-local-model). In **Settings → AI provider**, you can also connect GPT, Claude, Gemini, Grok or a custom Ollama endpoint. Without a model, built-in commands and live checks still work.
+Open **Settings → Agent settings → Models by feature** to see which coordinator runs Chat, Agent, Notes and scheduled work. Luma discovers compatible software on each Mac, Windows or Linux coordinator. Choose providers separately and open another pool to use its coordinator. See [AI setup](docs/ai.md). Apple Intelligence is optional on supported Macs. Built-in commands and live checks work without a model.
 
-Each chat runs on the coordinator, even after you close a web tab. Steer a running chat or stop unfinished work. Try `On my Mac, open Calendar then on my Android, set a 5 minute timer`. Check each destination and start the plan. See [AI and background chats](docs/ai.md) for provider setup, pricing, retention and cancellation limits.
+Each chat runs on the coordinator, even after you close a web tab. Steer a running chat or stop unfinished work. Try `On my Mac, open Calendar then on my Windows PC, set a 5 minute timer`. Check each destination and start the plan. See [AI and background chats](docs/ai.md) for provider setup, pricing, retention and cancellation limits.
 
 On a Mac or Linux coordinator running tmux, the owner can select the coordinator and ask `Check my tmux sessions`. Luma lists session names, window counts and attachment status on the default tmux server under the same OS user. This read-only check runs directly. Luma cannot inspect panes or send shell commands.
 
@@ -134,7 +133,7 @@ On a Mac or Linux coordinator running tmux, the owner can select the coordinator
 ## What to try
 
 - **⌥ Space** toggles the Mac window when the shortcut is available. **⌘ K** starts a conversation. **⌘ /** opens Quick actions. Type part of an app name, navigate with the arrow keys, then press Return. **⌘ ,** opens Settings.
-- **Open Safari on my Mac**, **Set volume to 30%**, **Tile window left**, **On my iPhone, remind me to call Lee**, **Send https://example.org to my phone**. If several devices match, use the destination picker. Window positioning requires Accessibility permission. A named Apple Shortcut can run multiple actions, so inspect it before approving.
+- **Open Safari on my Mac**, **Set volume to 30%**, **Tile window left**, **On my Mac, open Reminders**, **Send https://example.org to my phone**. If several devices match, use the destination picker. Window positioning requires Accessibility permission. A named Apple Shortcut can run multiple actions, so inspect it before approving.
 - **Dashboard** shows paired devices, active requests, recent receipts and open goals for this machine. The menu bar badge counts pending Mac requests. Phone clients check for work in the foreground. Reopen the client after returning from another app.
 - Under **Goals → New goal → Run actions in sequence**, enter one action per line. Try `Note Start focus block` followed by `Set a 25 minute timer`. Check the plan and press **Approve plan**. In the dashboard or portal, choose a compatible destination for each step before starting. The app waits for each receipt before advancing. Starting a timer completes its action immediately.
 - **Plan actions with AI** on coordinators with AI enabled proposes editable commands. Try *Prepare for 20 minutes of focus. Open Notes, turn the volume down to 20% and start a timer.* Review the list for missing or incorrect actions before starting. Built-in commands work even when the model is off.
@@ -166,7 +165,7 @@ The built-in parser handles common commands first. The coordinator’s selected 
 
 ## Privacy and limits
 
-- A Mac coordinator with native helpers supports Mac actions and supervised screen sessions. Windows and Linux coordinators provide Luma notes and timers. Pair the Windows app separately for Windows actions. Mobile clients poll while open. iPhone supports undated reminders, Android hands timers to Clock, and either system may ask for permissions. [See platform limits](docs/install.md#open-the-receiving-app).
+- A Mac coordinator with native helpers supports Mac actions and supervised screen sessions. Windows and Linux coordinators provide Luma notes and timers. Pair the Windows app separately for Windows actions.
 
 - The owner dashboard runs on the coordinator at loopback port 9043. Its private launch URL grants owner access. Keep it on that computer. Use the paired workspace for another browser.
 - Direct apps connect over HTTPS on TCP port 9044 and verify the certificate fingerprint in the invitation. If an address changes, reconnect or issue a fresh invitation. Optional Tailscale browser access uses port 9443. Anyone your network allows to reach that port can fetch staged downloads. Account access requires an invitation.

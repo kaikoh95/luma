@@ -2,13 +2,24 @@
 
 Start in **Companion**. Choose a machine and ask `What model are you using?`. The coordinator runs the conversation and checks the action against the destination’s current capabilities. The chosen machine receives the relevant action. It does not need its own model.
 
-## Pick a model
+## Models by feature
+
+Each Mac, Windows or Linux coordinator checks its own compatible installations when Luma starts. Choose a pool in the owner portal, then open **Settings → Agent settings → Models by feature**. Scan again after installing software or starting a model server. Discovery checks availability. It does not submit a test prompt or prove a provider account can run a task.
+
+- **Chat** can use a discovered model, a saved connection or a compatible CLI. Confirm the provider and any external charges separately. Reset returns Chat to that coordinator’s local AI provider settings, including any authorized external connection there.
+- **Agent** has its own model, tools, connector choices and start mode. Saving a Chat model does not authorize Agent.
+- **Notes** follows a compatible Agent provider when possible. Use **Writing tools → Make default for Notes** to choose another one for this coordinator. A missing preference requires review. Each preview needs confirmation.
+- **Schedules** use the approved configuration for the workflow. Review scheduled work again after changing Agent permissions.
+
+The action destination and model host are separate. A paired device can receive actions without running a model. To run inference on another computer, start its coordinator and choose that pool in the portal. Pairing a phone or another account’s device does not grant access to its provider account.
+
+## Manual AI provider
 
 Open **Settings → AI provider** on the computer hosting the pool. Only the local coordinator dashboard can change credentials, endpoints and rates. In the web workspace, the model name beside the composer opens a description of the current choice.
 
 | Choice | Setup |
 | --- | --- |
-| On this computer | Use Apple Intelligence when available. For local Ollama, start your installed service on port 11434 and choose **Check Ollama**. Select an installed local model. |
+| On this computer | Built-in commands work without AI. On supported Macs you can select Apple Intelligence explicitly. For local Ollama, start your installed service on port 11434 and choose **Refresh list**. Select an installed local model. |
 | OpenAI · GPT, Anthropic · Claude, Google · Gemini, xAI · Grok | Enter a provider API key in its password field. Select **Find models** or type an exact model ID. Use a text model that supports the requested operation. |
 | Ollama · Custom server | Enter a server the coordinator can reach. A bare address uses the native API. A path ending in `/v1` uses compatible chat completions. Enter the exact model tag or discover it. |
 | Built-in commands | Turn AI off. Explicit supported commands, resource checks and device pairing continue to work. |

@@ -30,16 +30,25 @@ function connection(raw){
 export function modelPicker({root,api,dialog,icon,state,refresh}){
   const el=id=>root.querySelector('#'+id)
   const snapshot=()=>{
-    const {profile,intelligence={},canThink}=state()
+    const {profile,intelligence:live={},canThink}=state()
+    const intelligence=live.base||live
     const provider=intelligence.provider||(profile.ollama?'ollama':'commands')
     return {provider,model:intelligence.model||(provider==='ollama'?profile.ollama:'')||'',enabled:!!(canThink&&profile.intelligence)}
   }
   let initial=snapshot(),configs={},revision=0,disposed=false,pricesEdited=false
   const live=()=>!disposed && dialog.open && root.isConnected
-  const apple=state().intelligence?.defaultProvider==='apple'
-  const fallback=apple?'Apple Intelligence':'Built-in commands'
+  const explicit=typeof state().intelligence?.appleAvailable==='boolean'
+  const apple=state().intelligence?.appleAvailable===true
+  const legacyApple=!explicit && state().intelligence?.defaultProvider==='apple'
+  const fallback=legacyApple?'Apple Intelligence':'Built-in commands'
+  const initialChoice=()=>external(initial.provider) || apple && initial.provider==='apple'?initial.provider:'local'
   const read=data=>api('intelligence',data)
-  root.innerHTML=`<div class="row"><label for="model-provider">AI provider</label>
+  const discovery=state().agent?.canConfigure===true
+  root.innerHTML=`<details id="model-manual" ${discovery?'':'open'}>
+    <summary>Manual AI provider <span class="meta" id="model-current"></span></summary>
+    <p id="model-agent-path" ${discovery?'':'hidden'}>To use an AI you already have, open Agent settings and choose Models by feature.</p>
+    ${state().intelligence?.route?'<p class="setup-notice">Chat uses a separate model. Reset it in Models by feature to use this provider.</p>':''}
+    <div class="row"><label for="model-provider">AI provider</label>
       <button type="button" class="model-link" id="forget-provider" hidden>Forget provider</button></div>
     <select id="model-provider"><option value="local">On this computer</option></select>
     <div id="forget-confirm" hidden>
@@ -47,8 +56,8 @@ export function modelPicker({root,api,dialog,icon,state,refresh}){
       <button type="button" id="forget-no" class="btn">Cancel</button></div>
     </div>
     <div id="local-fields">
-      <div class="row"><label for="local-model">Local model</label>
-        <button type="button" class="model-link" id="find-models" aria-controls="local-model model-status">${icon('RefreshCw')}Check Ollama</button></div>
+      <div class="row"><label for="local-model">Ollama model</label>
+        <button type="button" class="model-link" id="find-models" aria-controls="local-model model-status">${icon('RefreshCw')}Refresh list</button></div>
       <select id="local-model" aria-describedby="model-status"></select>
     </div>
     <div id="provider-fields" hidden>
@@ -71,12 +80,13 @@ export function modelPicker({root,api,dialog,icon,state,refresh}){
       <div class="price-fields">${Object.entries(prices).map(([key,title])=>`<div>
         <label for="rate-${key}">${title}</label><input id="rate-${key}" type="number" min="0" max="1000000" step="any" inputmode="decimal" placeholder="Unset"></div>`).join('')}</div>
     </details>
-    <label class="toggle"><input type="checkbox" id="ai">Use AI for chat, writing and requests</label>
+    <label class="toggle"><input type="checkbox" id="ai">Use AI for regular chat, writing and requests</label>
     <p id="model-scope"></p>
     <div id="model-approval" hidden>
       <label class="toggle"><input type="checkbox" id="model-consent"><span id="consent-copy"></span></label>
     </div>
-    <p id="model-error" role="alert"></p>`
+    <p id="model-error" role="alert"></p></details>`
+  const manual=el('model-manual')
   const provider=el('model-provider'),local=el('local-model'),find=el('find-models')
   const model=el('provider-model'),endpoint=el('provider-endpoint'),key=el('provider-key')
   const discover=el('discover-models'),available=el('available-models')
@@ -88,6 +98,7 @@ export function modelPicker({root,api,dialog,icon,state,refresh}){
   const storedKey=()=>current()?.hasKey && (!custom() || address()===current().endpoint)
   const rate=k=>el('rate-'+k)
   const rates=()=>Object.fromEntries(Object.keys(prices).filter(k=>rate(k).value!=='').map(k=>[k,Number(rate(k).value)]))
+  if(apple) provider.add(new Option('Apple Intelligence · On device','apple'))
   for(const [id,[title]] of Object.entries(providers)) provider.add(new Option(title,id))
   function clearError(){
     error.textContent=''
@@ -95,6 +106,7 @@ export function modelPicker({root,api,dialog,icon,state,refresh}){
   }
   function fail(field,message){
     clearError()
+    manual.open=true
     const ref=field.closest('label')||field
     ref.after(error)
     field.setAttribute('aria-invalid','true')
@@ -122,7 +134,12 @@ export function modelPicker({root,api,dialog,icon,state,refresh}){
     clearError()
     consent.checked=false
     el('model-approval').hidden=!needsConsent()
-    if(!external(provider.value)) return
+    if(!external(provider.value)){
+      el('model-scope').textContent=ai.disabled?'Built-in commands work without a model. Choose a provider to add AI.':
+        'The selected AI runs on this coordinator. Turn it off for built-in commands only.'
+      return
+    }
+    el('model-scope').textContent='Applies to your account’s linked devices and automated tasks. Requests may include installed app names for matching. Guests use built-in commands.'
     const secure=!custom() || connection(address())?.secure
     key.disabled=!secure
     key.placeholder=!secure?'Requires HTTPS or loopback':storedKey()?'Saved on coordinator · leave blank to reuse':custom()?'Optional for this server':'Enter your API key'
@@ -138,8 +155,11 @@ export function modelPicker({root,api,dialog,icon,state,refresh}){
   }
   function switchProvider(){
     resetList()
-    const remote=external(provider.value),saved=current()
-    el('local-fields').hidden=remote
+    const active=initial.provider==='apple'?'Apple Intelligence':initial.provider==='commands'?fallback:
+      providers[initial.provider]?.[0]||providerBadge(initial)
+    el('model-current').textContent='· '+active+(!initial.enabled && initial.provider!=='commands'?' (off)':'')
+    const remote=external(provider.value),saved=current(),native=provider.value==='apple'
+    el('local-fields').hidden=remote || native
     el('provider-fields').hidden=pricing.hidden=!remote
     el('endpoint-field').hidden=!custom()
     forget.hidden=!remote || !saved
@@ -152,12 +172,11 @@ export function modelPicker({root,api,dialog,icon,state,refresh}){
     pricesEdited=false
     const selected=initial.provider==='ollama'?initial.model:''
     options([],selected)
-    ai.disabled=!remote && !apple && !selected
-    ai.checked=remote?provider.value===initial.provider?initial.enabled:true:external(initial.provider)?!ai.disabled:initial.enabled
-    if(!remote) status.textContent='Check for models installed on this coordinator. Luma never downloads models.'
+    ai.disabled=!remote && !native && !legacyApple && !selected
+    ai.checked=!ai.disabled && (provider.value===initialChoice()?initial.enabled:true)
+    if(native) status.textContent='Apple Intelligence is available on this Mac. Save settings to use it for regular chat.'
+    else if(!remote) status.textContent='Ollama lists installed models on this computer.'
     else el('consent-copy').textContent='I agree to send prompts and recent context to '+(custom()?'this Ollama server':providers[provider.value][0])+' and accept possible API charges.'
-    el('model-scope').textContent=remote?'Applies to your account’s linked devices and automated tasks. Requests may include installed app names for matching. Guests stay local.':
-      'AI runs on this coordinator. Turn it off to use built-in commands only.'
     update()
   }
   function credentials(){
@@ -206,8 +225,8 @@ export function modelPicker({root,api,dialog,icon,state,refresh}){
   provider.onchange=switchProvider
   local.onchange=()=>{
     local.title=local.selectedOptions[0].text
-    ai.disabled=!apple && !local.value
-    ai.checked=!external(initial.provider) && local.value===(initial.provider==='ollama'?initial.model:'')?initial.enabled:!ai.disabled
+    ai.disabled=!legacyApple && !local.value
+    ai.checked=!ai.disabled && (initialChoice()==='local' && local.value===(initial.provider==='ollama'?initial.model:'')?initial.enabled:true)
     update()
   }
   ai.onchange=update
@@ -240,7 +259,7 @@ export function modelPicker({root,api,dialog,icon,state,refresh}){
       delete configs[id]
       provider.selectedOptions[0].text=providers[id][0]
       initial=snapshot()
-      provider.value=external(initial.provider)?initial.provider:'local'
+      provider.value=initialChoice()
       switchProvider()
       status.textContent=providers[id][0]+' settings removed.'
     }catch{if(live()) fail(forget,'Couldn’t forget this provider. Check the coordinator and try again.')}
@@ -251,11 +270,13 @@ export function modelPicker({root,api,dialog,icon,state,refresh}){
     clearError()
     const selected=provider.value,remote=external(selected),enabled=ai.checked
     const prior=initial.provider==='ollama'?initial.model:''
-    const changed=remote?needsConsent():external(initial.provider)||prior!==local.value
+    const changed=remote?needsConsent():selected!==initialChoice() || selected==='local' && prior!==local.value
     if((changed || enabled!==initial.enabled) && JSON.stringify(initial)!==JSON.stringify(snapshot()))
       return fail(provider,'The active model changed. Reopen Settings to review it.')
     if(!changed) return {intelligence:ai.disabled || enabled===initial.enabled?undefined:enabled}
     let data={op:'set',enabled,model:local.value}
+    if(selected==='apple') data={op:'set',provider:'apple',enabled}
+    else if(selected==='local' && !local.value && explicit) data={op:'set',provider:'commands',enabled:false}
     if(remote){
       const settings=credentials()
       if(!settings) return false
@@ -282,12 +303,16 @@ export function modelPicker({root,api,dialog,icon,state,refresh}){
       if(!live()) return false
       discover.disabled=find.disabled=false
       if(remote) return fail(model,'Couldn’t save this provider. Check your settings and try again when current tasks finish.')
-      status.textContent=err.message==='Wait for the current AI task to finish.'?err.message:'Ollama is unavailable. Check the installed models or choose the default.'
-      local.focus()
+      manual.open=true
+      status.textContent=err.message==='Wait for the current AI task to finish.'?err.message:
+        selected==='apple'?'Apple Intelligence is unavailable. Check this Mac’s settings or choose another provider.':
+          'Ollama is unavailable. Check the installed models or choose the default.'
+      if(selected==='apple') provider.focus()
+      else local.focus()
       return false
     }finally{root.inert=false}
   }
-  provider.value=external(initial.provider)?initial.provider:'local'
+  provider.value=initialChoice()
   provider.disabled=true
   switchProvider()
   if(external(initial.provider)) root.inert=true

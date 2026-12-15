@@ -101,6 +101,7 @@ export function organizer({task,run,status,canPlan,openPlan,canSchedule}){
         copy:item=>copyNote(item,active)
       })
       library.update(items)
+      openLinked()
     }catch{
       if(active()){
         dropLibrary()
@@ -110,6 +111,7 @@ export function organizer({task,run,status,canPlan,openPlan,canSchedule}){
     }
   }
   function close(){
+    opening=undefined
     editor?.dispose()
     editor=undefined
     dialog.removeAttribute('aria-label')
@@ -125,7 +127,7 @@ export function organizer({task,run,status,canPlan,openPlan,canSchedule}){
     if(editor && event.target===dialog) editor.requestClose()
   })
   window.addEventListener('pagehide',close)
-  new MutationObserver(()=>{if(host.hidden && dialog.open) close()}).observe(host,{attributes:true,attributeFilter:['hidden']})
+  new MutationObserver(()=>{if(host.hidden && (dialog.open||editor||opening)) close()}).observe(host,{attributes:true,attributeFilter:['hidden']})
   function form(title,description,children,caption,build,{danger=false}={}){
     const h=el('h2','',title)
     h.id='org-title'
@@ -148,44 +150,75 @@ export function organizer({task,run,status,canPlan,openPlan,canSchedule}){
   function adapter(item){
     return item?{op:'edit',id:item.id,version:item.version}:{op:'create'}
   }
-  async function note(item,pointer){
-    const scope=version
-    let noteEditor
-    try{({noteEditor}=await import('/note-editor.js'))}
-    catch{if(scope===version) status('Could not open the note editor. Reload and try again.',true);return}
-    if(!owner || scope!==version || host.hidden || busy || dialog.open) return
-    const body=el('div')
-    const current=()=>scope===version && owner && dialog.open && body.isConnected && !host.hidden
-    const requestDraft=async data=>{
-      let value,error
-      await run(async()=>{
-        if(!current()) return
-        try{value=await task('organizer',data)}
-        catch(e){error=e;throw e}
-      },false)
-      if(error) throw error
-      if(!current() || !value) throw new Error('Reconnect to this workspace and try again.')
-      return value
+  const noteId=()=>/^#organizer\/note\/(new|[a-f0-9-]{36})$/i.exec(location.hash)?.[1]
+  let opening
+  async function note(item,pointer,linked){
+    if(editor || opening || !owner || host.hidden || busy || dialog.open) return
+    const scope=version,ticket=opening={}
+    const current=()=>scope===version && owner && !host.hidden && (opening===ticket || editor===ticket.editor && !!editor)
+    let queue=Promise.resolve()
+    const request=(data,endpoint='organizer')=>{
+      // Keep the portal’s session and pairing checks for every read and
+      // write. Coalesce saves in the editor, serialize them with previews.
+      const next=queue.then(async()=>{
+        let value,error
+        if(!current()) throw new Error('Reopen Notes in this workspace.')
+        await run(async()=>{
+          if(!current()) return
+          try{value=await task(endpoint,data)}
+          catch(e){error=e;throw e}
+        },false)
+        if(error) throw error
+        if(!current() || !value) throw new Error('Reconnect to this workspace and try again.')
+        return value
+      })
+      queue=next.catch(()=>{})
+      return next
     }
-    dialog.removeAttribute('aria-labelledby')
-    dialog.setAttribute('aria-label',item?'Edit note':'New note')
-    dialog.replaceChildren(body)
-    dialog.showModal()
-    editor=noteEditor(body,{text:item?.text||'',writing:items?.writing,close,
-      generate:options=>requestDraft({...options,op:'insights'}),
-      save:async text=>{
-        const result=await requestDraft({notePage:items?.notePage||0,timerPage:items?.timerPage||0,
-          ...filters(),...adapter(item),kind:'notes',text})
-        if(!current()) return
-        items=result
-        loadedAt=performance.now()
-        pending=false
-        displayChanges()
-        status('Note saved.')
+    try{
+      const {notePage}=await import('/note-editor.js')
+      if(!current() || dialog.open) return
+      const id=item?.id || (linked!=='new'?linked:undefined)
+      const data=items?.autosave || linked?await request({op:'draft',id}):{note:item,writing:items?.writing}
+      if(!current() || (linked && noteId()!==linked)) return
+      if(id && (data.note?.id!==id || !data.note.version)) throw Error('Refresh Notes to open this note.')
+      editor=ticket.editor=notePage(host,{...data,pointer,portal:true,request,
+        filters:()=>({notePage:items?.notePage||0,timerPage:items?.timerPage||0,...filters()}),
+        refresh:result=>{
+          items=result
+          loadedAt=performance.now()
+          pending=false
+        },
+        closed:(id,saved)=>{
+          if(editor!==ticket.editor) return
+          editor=undefined
+          if(saved && data.autosave){
+            if(library) void library.reload()
+            else void requestList()
+          }else if(saved) displayChanges()
+          if(saved) status('Note saved.')
+        }
+      })
+    }catch(e){
+      if(current()){
+        if(linked && noteId()===linked) history.replaceState(null,'',location.pathname+location.search+'#organizer')
+        status(e.message||'Could not open the note editor. Reload and try again.',true)
       }
-    })
-    if(pointer) body.querySelector('.ne-draft:focus')?.toggleAttribute('data-quiet-focus',true)
+    }finally{if(opening===ticket) opening=undefined}
   }
+  const requestList=()=>request({op:'list'})
+  function openLinked(){
+    const target=noteId()
+    if(target && !host.hidden && items && owner && !editor && !busy) void note(undefined,false,target)
+  }
+  window.addEventListener('luma-leave-note',event=>{
+    if(!editor || host.hidden) return
+    if(editor.dirty){
+      event.preventDefault()
+      editor.restore()
+      editor.requestClose()
+    }else close()
+  })
   function timer(item){
     const controls=['Hours','Minutes','Seconds'].map((name,index)=>{
       const control=el('input')
@@ -248,6 +281,7 @@ export function organizer({task,run,status,canPlan,openPlan,canSchedule}){
         host.removeAttribute('aria-busy')
         if(!started && !items) pending=true
         if(!items) paint()
+        else openLinked()
       }
     }
   }
@@ -402,6 +436,7 @@ export function organizer({task,run,status,canPlan,openPlan,canSchedule}){
     if(!current || !owner) return paint()
     if(busy || editor) return
     pending=false
+    if(noteId() && items) return openLinked()
     if(library) return library.reload()
     const load=request({op:'list'})
     if(!items) paint()

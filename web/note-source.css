@@ -26,6 +26,13 @@
 .note-source p,.note-source .ns-count,.note-source .ns-range{
   font-size:12.5px;line-height:1.5;margin:0;color:var(--ns-muted);font-variant-numeric:tabular-nums
 }
+.note-source .ns-import{display:flex;align-items:center;flex-wrap:wrap;gap:7px 14px;margin-top:11px}
+.note-source .ns-import .ns-pick{
+  color:var(--ns-accent);background:var(--ns-tint);border-color:transparent;gap:7px
+}
+.note-source .ns-pick svg{width:17px;height:17px;flex:none}
+.note-source .ns-import p{font-size:12px;line-height:1.45}
+.note-source .ns-import p span{display:block}
 .note-source textarea[aria-label]{
   display:block;min-width:0;width:100%;min-height:104px;max-height:60dvh;resize:vertical;margin:10px 0 0;
   font:inherit;font-size:16px;line-height:1.5;letter-spacing:-.01em;caret-color:var(--ns-accent);
@@ -74,6 +81,9 @@
 .note-source .ns-confirm .ns-actions{justify-content:flex-end}
 .note-source .ns-main[inert]{display:none}
 @container source (max-width:410px){
+  .note-source .ns-import{gap:6px 10px}
+  .note-source .ns-import button{min-height:44px;flex:auto}
+  .note-source .ns-import p{flex:auto}
   .note-source .ns-actions button{flex:1 1 auto;min-height:44px}
   .note-source .ns-nav button{height:44px}
   .note-source .ns-nav select{font-size:14px;min-height:44px;padding-inline:5px}
