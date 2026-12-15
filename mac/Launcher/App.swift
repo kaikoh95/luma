@@ -164,6 +164,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if openingFromMenu { return false }
         show()
         return false
     }
@@ -358,29 +359,50 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     // AppKit can restore the previous application when a status menu closes.
     // Defer activation until tracking ends and only then present a sheet or route.
     private enum MenuRequest { case show, history, schedules, record, transcribe, activity }
+    private var pendingMenu: MenuRequest?
+    private var openingFromMenu = false
     private func fromStatus(_ request: MenuRequest) {
-        DispatchQueue.main.async { [weak self] in
+        pendingMenu = request
+        guard !openingFromMenu else { return }
+        openingFromMenu = true
+        Task { @MainActor [weak self] in
             guard let self else { return }
-            if let modal = NSApp.modalWindow {
-                NSApp.activate()
-                modal.makeKeyAndOrderFront(nil)
-                return
+            // Under cooperative activation the menu can dismiss and unhide
+            // our window without transferring focus. Ask Launch Services to
+            // reopen this exact running bundle, just like its Dock icon.
+            if !NSApp.isActive || NSApp.isHidden || !window.isKeyWindow {
+                let config = NSWorkspace.OpenConfiguration()
+                config.activates = true
+                config.createsNewApplicationInstance = false
+                _ = try? await NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: config)
             }
-            switch request {
-            case .show: self.show(self.pending > 0 ? .review : nil)
-            case .history: self.show(.history)
-            case .schedules: self.show(.schedules)
-            case .activity: self.showCoordinator(.screen(.activity))
-            case .record:
-                self.show()
-                guard self.window.attachedSheet == nil else { return }
-                self.meeting?.openSetup()
-            case .transcribe:
-                self.show()
-                guard self.window.attachedSheet == nil else { return }
-                if self.audio.active { NSSound.beep(); return }
-                self.transcriber.open(from: self.window)
-            }
+            openingFromMenu = false
+            guard let action = pendingMenu else { return }
+            pendingMenu = nil
+            presentFromMenu(action)
+        }
+    }
+
+    private func presentFromMenu(_ request: MenuRequest) {
+        if let modal = NSApp.modalWindow {
+            NSApp.activate()
+            modal.makeKeyAndOrderFront(nil)
+            return
+        }
+        switch request {
+        case .show: show(pending > 0 ? .review : nil)
+        case .history: show(.history)
+        case .schedules: show(.schedules)
+        case .activity: showCoordinator(.screen(.activity))
+        case .record:
+            show()
+            guard window.attachedSheet == nil else { return }
+            meeting?.openSetup()
+        case .transcribe:
+            show()
+            guard window.attachedSheet == nil else { return }
+            if audio.active { NSSound.beep(); return }
+            transcriber.open(from: window)
         }
     }
 

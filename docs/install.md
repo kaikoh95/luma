@@ -1,8 +1,8 @@
-# Install Luma v0.6.35
+# Install Luma v0.6.36
 
 Choose a Mac, Windows PC or Linux computer as your **coordinator**. It keeps account permissions, routes requests and stores results. Keep it awake with Luma running while you use the other devices. You can start with just that computer.
 
-[Public release](https://github.com/kaikoh95/luma/releases/tag/v0.6.35) · [Checksum list](https://github.com/kaikoh95/luma/releases/download/v0.6.35/SHA256SUMS) · [Web workspace](https://luma.kaikoh.io/workspace) · [AI installation prompt](#ask-an-ai-assistant-for-help)
+[Public release](https://github.com/kaikoh95/luma/releases/tag/v0.6.36) · [Checksum list](https://github.com/kaikoh95/luma/releases/download/v0.6.36/SHA256SUMS) · [Web workspace](https://luma.kaikoh.io/workspace) · [AI installation prompt](#ask-an-ai-assistant-for-help)
 
 ## Choose your package
 
@@ -10,10 +10,10 @@ Download the matching named asset from the release. **Verify it before extractin
 
 | Computer | Download | Requirements |
 | --- | --- | --- |
-| [Mac](../mac/README.md) | [Luma-macOS-arm64.dmg](https://github.com/kaikoh95/luma/releases/download/v0.6.35/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.35/Luma-macOS-arm64.zip) | Apple silicon, macOS 14 or later |
-| [Windows](../windows/README.md) | [Luma-Windows-x64.zip](https://github.com/kaikoh95/luma/releases/download/v0.6.35/Luma-Windows-x64.zip) | Windows x64 |
-| Linux x64 | [Luma-Linux-x64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.35/Luma-Linux-x64.tar.gz) | Desktop Linux, `uname -m` returns `x86_64` |
-| Linux arm64 | [Luma-Linux-arm64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.35/Luma-Linux-arm64.tar.gz) | Desktop Linux, `uname -m` returns `aarch64` |
+| [Mac](../mac/README.md) | [Luma-macOS-arm64.dmg](https://github.com/kaikoh95/luma/releases/download/v0.6.36/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.36/Luma-macOS-arm64.zip) | Apple silicon, macOS 14 or later |
+| [Windows](../windows/README.md) | [Luma-Windows-x64.zip](https://github.com/kaikoh95/luma/releases/download/v0.6.36/Luma-Windows-x64.zip) | Windows x64 |
+| Linux x64 | [Luma-Linux-x64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.36/Luma-Linux-x64.tar.gz) | Desktop Linux, `uname -m` returns `x86_64` |
+| Linux arm64 | [Luma-Linux-arm64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.36/Luma-Linux-arm64.tar.gz) | Desktop Linux, `uname -m` returns `aarch64` |
 
 Linux packages need kernel 4.18+, glibc 2.28+ and `xdg-open` for automatic browser launch. Desktop packages include their runtimes. The [local build guide](../README.md#build-and-test) covers building from source.
 
@@ -43,7 +43,7 @@ The owner can also revoke the workspace under **Accounts** on the coordinator. R
 
 ## Verify the download
 
-For the Mac DMG and [app icons](https://github.com/kaikoh95/luma/releases/download/v0.6.35/Luma-App-Icons.zip), save [Luma-Extras-SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.35/Luma-Extras-SHA256SUMS). For all other packages, save [SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.35/SHA256SUMS) from the same release. In the folder containing the package, run the command for your system. Substitute the exact downloaded filename where needed.
+For the Mac DMG and [app icons](https://github.com/kaikoh95/luma/releases/download/v0.6.36/Luma-App-Icons.zip), save [Luma-Extras-SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.36/Luma-Extras-SHA256SUMS). For all other packages, save [SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.36/SHA256SUMS) from the same release. In the folder containing the package, run the command for your system. Substitute the exact downloaded filename where needed.
 
 **macOS**
 
@@ -127,7 +127,7 @@ You can [run the web portal on your own Mac](self-hosting.md). The guide uses a 
 
 ### Encrypted Luma sync across networks
 
-Luma sync works without Tailscale. The coordinator and participating clients need internet access. The coordinator reads tasks and controls access. Use v0.6.35 on the coordinator and receiving devices for the current workspace and automatic execution features.
+Luma sync works without Tailscale. The coordinator and participating clients need internet access. The coordinator reads tasks and controls access. Use v0.6.36 on the coordinator and receiving devices for the current workspace and automatic execution features.
 
 1. **Your computer.** In the desktop dashboard choose **Sign in**. Check the account and compare the code in your browser. The computer appears under **Signed-in computers**. Choose **Pair this workspace** on the computer and confirm in the browser to use its machines. Already paired through a setup code? Sign in on the computer with the same verified account to keep the existing link. For manual setup use **Connect coordinator** in the [web workspace](https://luma.kaikoh.io/workspace) and **Use a one-time coordinator code** in the app.
 2. **Another person.** On the coordinator open **Accounts → Add pool member**. Use **Pair device** on that member’s row. Choose **Pair web workspace** and send them the one-use link privately. The first verified account to redeem it claims the link. They sign in to their own workspace and choose **Link pool**. Use **Share device** to grant only the machines and actions you intend. A member can also pair an installed app with a separate **Pair app** invitation. Keep owner invitations for yourself.
@@ -212,8 +212,8 @@ Screen control has a separate permission, off by default even for the owner. Clo
 Copy this prompt or use **Accounts → Install on another device → Copy AI prompt**. Keep credentials, invitation links, dashboard URLs and setup codes private.
 
 ```text
-Help me install Luma v0.6.35 from the public GitHub release at
-https://github.com/kaikoh95/luma/releases/tag/v0.6.35
+Help me install Luma v0.6.36 from the public GitHub release at
+https://github.com/kaikoh95/luma/releases/tag/v0.6.36
 
 Choose the installer for my operating system and processor. Use the Apple
 silicon DMG, Windows x64 ZIP, or Linux x64 or Arm64 archive.
