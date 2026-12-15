@@ -4,6 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {fixture} from './cloud-fixture.js'
+import {ProviderError} from '../hub/providers.js'
 
 const endpoint='http://127.0.0.1:8100/privateFixture'
 const ask=()=>({agent:true,target:'mac',chatId:randomUUID(),turnId:randomUUID(),text:'Compute the difference'})
@@ -12,6 +13,7 @@ const accept=(revision,extra={})=>({op:'set',revision,enabled:true,provider:'wor
 const step=(tool,input={},answer='')=>({text:JSON.stringify({tool,input:JSON.stringify(input),answer}),
   usage:{input:17,output:4,cached:3}})
 const finish=answer=>step('finish',{},answer)
+const probe=({revision,provider})=>({op:'check',provider,revision,consent:true})
 const denied={status:403},stale={status:409}
 async function setup(t){
   const f=await fixture()
@@ -61,7 +63,9 @@ test('only a current owner web pairing over task sync can configure Agent remote
   assert.equal(hub.state(direct).agent.canConfigure,false)
   assert.equal((await memberWeb.call('state')).agent,undefined)
   const {revision}=await settings({op:'describe'})
-  for(const data of [{op:'describe'},{op:'scan'},accept(revision),{op:'set',enabled:false,revision}]){
+  assert.equal((await owner.call('state')).agent.revision,revision)
+  assert.equal((await native.call('state')).agent.revision,undefined)
+  for(const data of [{op:'describe'},{op:'scan'},accept(revision),{op:'set',enabled:false,revision},probe({revision,provider:'current'})]){
     const extra={...data,self:owner.id,accountId:'owner',platform:'web',canConfigure:true}
     for(const peer of [memberWeb,native]) await assert.rejects(peer.call('agent',extra),denied)
     await assert.rejects(agent.handle(direct,extra),denied)
@@ -71,6 +75,140 @@ test('only a current owner web pairing over task sync can configure Agent remote
   await assert.rejects(agent.handle(owner.id,accept(revision)),denied)
   await assert.rejects(settings({op:'scan'}))
   assert.equal(hub.data.agentSettings,undefined)
+})
+
+test('a connection check requires an enabled saved selection, current revision and explicit consent',async t=>{
+  const {settings,agent,calls,hub}=await setup(t)
+  const before=await settings({op:'describe'})
+  assert.equal(before.canCheck,true)
+  const saved=await settings(accept(before.revision))
+  const input=probe(saved)
+  for(const invalid of [{consent:undefined},{consent:1},{consent:false},{text:'other'},{chatId:randomUUID()},{tools:[]}]){
+    await assert.rejects(settings({...input,...invalid}),{status:400})
+  }
+  for(const other of [{revision:before.revision},{revision:undefined},{provider:'worker:claude'},{provider:'current'}])
+    await assert.rejects(settings({...input,...other}),stale)
+  hub.thinking=true
+  await assert.rejects(agent.handle('mac',input),{status:429})
+  hub.thinking=false
+  const off=await settings({op:'set',enabled:false,revision:saved.revision})
+  await assert.rejects(settings(probe(off)),stale)
+  assert.equal(calls.length,0)
+  assert.equal(hub.data.usage.owner?.total.requests||0,0)
+})
+
+test('the linked owner can check the model once without sending chat context or acting on its reply',async t=>{
+  const {settings,owner,hub,agent,calls,choices}=await setup(t)
+  const saved=await settings(accept((await settings({op:'describe'})).revision))
+  const original=structuredClone(hub.data.agentSettings)
+  const marker='privateFixtureSensitive'
+  choices.push(finish(marker),step('machines.act',{command:marker}),{text:marker})
+  const success=await settings(probe(saved))
+  assert.equal(success.ok,true)
+  assert.equal(success.provider,saved.provider)
+  assert.equal(success.revision,saved.revision)
+  assert.ok(Number.isInteger(success.elapsedMs) && success.elapsedMs>=0)
+  assert.equal(success.usage.calls,1)
+  assert.equal(success.usage.requests,1)
+  assert.equal(success.usage.input,17)
+  assert.equal(success.usage.output,4)
+  assert.equal(success.usage.cached,3)
+  assert.equal(success.usage.unpriced,1)
+  assert.equal(calls.length,1)
+  const {metrics}=await owner.call('state')
+  assert.equal(metrics.sessions.length,1)
+  assert.equal(metrics.sessions[0].here,true)
+  assert.equal(metrics.sessions[0].category,'Provider check')
+  assert.equal(metrics.total.calls,1)
+  const action=await agent.handle('mac',probe(saved))
+  const malformed=await settings(probe(saved))
+  for(const result of [action,malformed]){
+    assert.equal(result.ok,false)
+    assert.match(result.message,/format/)
+  }
+  assert.deepEqual(hub.data.agentSettings,original)
+  assert.equal(hub.data.jobs.length,0)
+  assert.equal(hub.sessions.rows.length,0)
+  assert.equal(calls.length,3)
+  for(const c of calls){
+    assert.equal(c.id,saved.provider)
+    assert.deepEqual(c.task,{goal:'Finish now with the answer Ready.',availableTools:[]})
+  }
+  assert.ok(!JSON.stringify([hub.data.usage,success,action,malformed]).includes(marker))
+})
+
+test('provider errors expose only actionable fixed messages, with measured charges retained',async t=>{
+  const {settings,choices,calls}=await setup(t)
+  const saved=await settings(accept((await settings({op:'describe'})).revision))
+  for(const [code,pattern] of [[401,/sign in/i],[429,/limit/i],[502,/verify/i],[503,/scan/i]]){
+    choices.push(()=>{throw new ProviderError('privateFixture',code,{input:3,output:11})})
+    const result=await settings(probe(saved))
+    assert.equal(result.ok,false)
+    assert.match(result.message,pattern)
+    assert.doesNotMatch(JSON.stringify(result),/privateFixture/)
+    assert.equal(result.usage.measured,1)
+    assert.equal(result.usage.failed,1)
+    assert.equal(result.usage.input+result.usage.output,14)
+  }
+  assert.equal(calls.length,4)
+})
+
+test('the coordinator interrupts a stalled check and allows a fresh manual check',async t=>{
+  const {settings,agent,calls,choices,hub}=await setup(t)
+  const saved=await settings(accept((await settings({op:'describe'})).revision))
+  agent.checkTimeout=25
+  choices.push(()=>new Promise((resolve,reject)=>calls.at(-1).signal.addEventListener('abort',()=>reject(Error('stopped')))))
+  const result=await settings(probe(saved))
+  assert.equal(result.ok,false)
+  assert.match(result.message,/timed out/)
+  assert.equal(calls[0].signal.aborted,true)
+  assert.equal(hub.thinking,false)
+  assert.equal(result.usage.missingUsage,1)
+  choices.push(finish('yes'))
+  assert.equal((await settings(probe(saved))).ok,true)
+  assert.equal(calls.length,2)
+})
+
+test('concurrent checks in the same portal pairing reject duplicates and let a permission change through',async t=>{
+  const {settings,calls,choices,hub,agent}=await setup(t)
+  const saved=await settings(accept((await settings({op:'describe'})).revision))
+  const started=Promise.withResolvers()
+  agent.checkTimeout=1200
+  choices.push(()=>new Promise(resolve=>{
+    calls[0].signal.addEventListener('abort',()=>resolve(finish('late')))
+    started.resolve()
+  }))
+  const rejected=assert.rejects(settings(probe(saved)),stale)
+  await started.promise
+  await assert.rejects(settings(probe(saved)),{status:429})
+  await settings({op:'set',enabled:false,revision:saved.revision})
+  await rejected
+  assert.equal(calls.length,1)
+  assert.equal(hub.data.usage.owner.total.calls,1)
+  assert.equal(hub.thinking,false)
+})
+
+test('a competing check, provider change, unpair or shutdown never yields a stale success',async t=>{
+  for(const action of ['settings','unpair','close']){
+    const {settings,agent,calls,choices,owner,hub}=await setup(t)
+    const saved=await settings(accept((await settings({op:'describe'})).revision))
+    const started=Promise.withResolvers()
+    choices.push(()=>new Promise(resolve=>{
+      calls[0].signal.addEventListener('abort',()=>resolve(finish('late')))
+      started.resolve()
+    }))
+    const waiting=agent.handle(owner.id,probe(saved))
+    await started.promise
+    await assert.rejects(agent.handle('mac',probe(saved)),{status:429})
+    if(action==='settings') await agent.handle('mac',{op:'set',enabled:false})
+    if(action==='unpair') hub.unpair(owner.id)
+    if(action==='close') hub.sessions.close()
+    await assert.rejects(waiting)
+    assert.equal(calls[0].signal.aborted,true)
+    assert.equal(hub.thinking,false)
+    assert.equal(calls.length,1)
+    assert.equal(hub.data.usage.owner.total.calls,1)
+  }
 })
 
 test('portal discovery reveals approved display fields, excludes connector internals and forbids registration changes',async t=>{

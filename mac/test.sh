@@ -1,7 +1,48 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-if [[ ! -x bin/luma-action || ! -x bin/Luma.app/Contents/MacOS/Luma ]]; then ./build.sh; fi
+test_app_is_current() {
+    local app=bin/Luma.app/Contents resource=bin/Luma.app/Contents/Resources
+    local src key expected sdk
+    [[ -x "$app/MacOS/Luma" && -x bin/luma-action && -x bin/luma-credentials ]] || return 1
+    for src in build.sh Launcher Launcher/Info.plist Launcher/*.swift; do
+        [[ ! "$src" -nt "$app/MacOS/Luma" ]] || return 1
+    done
+    for src in Action Action/*.swift; do
+        [[ ! "$src" -nt bin/luma-action ]] || return 1
+    done
+    [[ ! ProviderKey.swift -nt bin/luma-credentials ]] || return 1
+    if [[ -f ../hub/Intelligence.swift ]]; then
+        sdk=$(xcrun --sdk macosx --show-sdk-path) || return 1
+        if [[ -d "$sdk/System/Library/Frameworks/FoundationModels.framework" ]]; then
+            [[ -x bin/luma-intelligence && ! ../hub/Intelligence.swift -nt bin/luma-intelligence ]] || return 1
+        fi
+    fi
+    # An app copied from an archive can be newer than the checked-out sources.
+    [[ -f "$app/Info.plist" ]] || return 1
+    for key in CFBundleShortVersionString CFBundleVersion; do
+        expected=$(plutil -extract "$key" raw -o - Launcher/Info.plist) || return 1
+        [[ "$expected" == "$(plutil -extract "$key" raw -o - "$app/Info.plist")" ]] || return 1
+    done
+    if [[ -e ../web/luma.icns || -e "$resource/luma.icns" ]]; then
+        cmp -s ../web/luma.icns "$resource/luma.icns" || return 1
+    fi
+    # Development apps load hub and web directly from the checkout. A bundled
+    # app carries a frozen copy, so check its inputs before reusing it.
+    if [[ -x "$resource/node" ]]; then
+        [[ ! ../package.json -nt "$app/MacOS/Luma" && ! ../package-lock.json -nt "$app/MacOS/Luma" ]] || return 1
+        for src in ../hub/*.js ../web/*.js ../web/*.css ../web/*.html ../web/favicon.png ../web/orb.png \
+            ../web/inter.woff2 ../web/inter-LICENSE.txt ../web/lucide-LICENSE.txt; do
+            cmp -s "$src" "$resource/${src#../}" || return 1
+        done
+        for src in "$resource"/hub/*.js "$resource"/web/*.js "$resource"/web/*.css "$resource"/web/*.html; do
+            [[ -f "../${src#"$resource"/}" ]] || return 1
+        done
+    else
+        [[ -s "$resource/node-path" && -x "$(<"$resource/node-path")" ]] || return 1
+    fi
+}
+if ! test_app_is_current; then ./build.sh; fi
 tmp="$(mktemp -d "$PWD/bin/LumaTests.XXXXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 compiler=(xcrun swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5 -parse-as-library)

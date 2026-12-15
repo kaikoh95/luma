@@ -27,7 +27,7 @@ const dir=mkdtempSync(join(tmpdir(),'luma-agent-ui-'))
 const originalFetch=globalThis.fetch
 const content='Meeting notes · 東京\n<script>test.only()</script>\n'
 const requests=[],actions=[],unexpected=[],errors=[]
-let scans=0,app,browser,corrupt=false
+let scans=0,app,browser,corrupt=false,legacy=true,checkReply
 const think=async(input,args,signal)=>{
   if(args[0]==='--check') return {available:true}
   if(args[0]!=='--agent') return {action:'chat',reply:'Ordinary answer'}
@@ -92,6 +92,12 @@ try{
     if(url.pathname==='/v1/agent'){
       const data=req.postDataJSON()
       actions.push(data)
+      if(data.op==='scan' && legacy){
+        const response=await route.fetch(),json=await response.json()
+        delete json.canCheck
+        return route.fulfill({response,json})
+      }
+      if(data.op==='check' && checkReply) return route.fulfill({json:await checkReply(data)})
       if(corrupt && data.op==='read'){
         const response=await route.fetch()
         return route.fulfill({response,json:{...await response.json(),text:'Changed bytes'}})
@@ -122,6 +128,8 @@ try{
   await page.evaluate(()=>window.dispatchEvent(new CustomEvent('lumaAgentSetup')))
   await page.waitForSelector('#agent-discovery')
   assert.ok(!await page.isChecked('#agent-start'))
+  assert.equal(await page.locator('#agent-check').count(),0)
+  legacy=false
   await page.click('#agent-discovery summary')
   await see('#agent-discovery','Codex Desktop')
   await see('#agent-discovery','Detected only')
@@ -136,6 +144,61 @@ try{
   // Synthetic worker providers. The actual coordinator handles revision and scope checks.
   await page.setViewportSize({width:355,height:720})
   await open()
+  const check=page.getByRole('button',{name:'Check connection',exact:true})
+  const checks=()=>actions.filter(a=>a.op==='check')
+  assert.equal(checks().length,0)
+  assert.ok(await check.isVisible())
+  assert.equal(await check.getAttribute('aria-describedby'),'agent-check-note')
+  assert.match(await page.innerText('#agent-check-note'),/one synthetic prompt.*no chats, files or Luma tools.*20 seconds.*charges/i)
+  await page.uncheck('#agent-auto-steps')
+  await page.fill('#agent-limit','13')
+  await page.check('#agent-consent')
+  await check.click()
+  await see('#agent-check-status','Connected')
+  assert.deepEqual(checks(),[{op:'check',revision:app.hub.agent.revision,provider:'current',consent:true}])
+  assert.match(await page.innerText('#agent-check-status small'),/ms · ~[\d,]+ tokens · \$0.00/)
+  assert.equal(await page.inputValue('#agent-limit'),'13')
+  assert.ok(await page.isChecked('#agent-consent'))
+  assert.equal(requests.length,0)
+  assert.equal(app.hub.sessions.list('mac').length,0)
+  app.hub.thinking=true
+  try{
+    await check.click()
+    await see('#agent-check-status','busy')
+  }finally{app.hub.thinking=false}
+  const failure=data=>({provider:data.provider,revision:data.revision,ok:false,
+    message:'Provider <b>unavailable</b>',elapsedMs:380,
+    usage:{calls:1,input:29,output:2,measured:1,external:1,unpriced:1,cost:0}})
+  checkReply=failure
+  await check.click()
+  await see('#agent-check-status','Provider <b>unavailable</b>')
+  assert.equal(await page.locator('#agent-check-status b').count(),0)
+  assert.ok(await page.isVisible('#agent-check-status.problem'))
+  assert.equal(await page.innerText('#agent-check-status small'),'380 ms · 31 tokens · Cost unknown')
+  assert.ok(await fits())
+  checkReply=data=>({...failure(data),revision:'stale',message:'Old result'})
+  await check.click()
+  await see('#agent-check-status','settings changed')
+  const late=Promise.withResolvers()
+  checkReply=async data=>{await late.promise;return failure(data)}
+  await check.click()
+  await see('#agent-check-status','Checking the saved provider')
+  assert.ok(await check.isDisabled())
+  await check.evaluate(el=>el.click())
+  await page.selectOption('#agent-provider','worker:codex')
+  await see('#agent-check-first','Save this provider')
+  assert.ok(!await check.isVisible())
+  await page.selectOption('#agent-provider','current')
+  late.resolve()
+  await page.waitForSelector('#agent-check:enabled')
+  assert.equal(await page.innerText('#agent-check-status'),'')
+  assert.equal(checks().length,5)
+  checkReply=undefined
+  await page.uncheck('#agent-enabled')
+  assert.ok(!await check.isVisible())
+  await page.check('#agent-enabled')
+  await page.fill('#agent-limit','8')
+  await page.check('#agent-auto-steps')
   assert.ok(await page.isChecked('#agent-auto-steps'))
   assert.ok(await page.isHidden('#agent-limit'))
   assert.ok(await page.isDisabled('#agent-limit'))
@@ -153,6 +216,7 @@ try{
   assert.ok(!actions.some(a=>a.op==='set'))
   await page.check('#agent-worker-consent')
   await page.selectOption('#agent-provider','worker:claude')
+  assert.ok(!await check.isVisible())
   await page.click('#agent-save')
   await see('#agent-feedback','Choose an available provider')
   assert.ok(!actions.some(a=>a.op==='set'))
@@ -524,7 +588,7 @@ try{
   assert.deepEqual(await page.evaluate(()=>window.grants),['open'])
   assert.deepEqual(unexpected,[])
   assert.deepEqual(errors,[])
-  console.log('PASS Coordinator · caret, focus, discovery, native consent, default chat mode, Auto and manual steps, per-run usage, revisions, MCP, inline approval, file integrity, steering, stop and Continue')
+  console.log('PASS Coordinator · caret, focus, discovery, connection checks, native consent, default chat mode, Auto and manual steps, per-run usage, revisions, MCP, inline approval, file integrity, steering, stop and Continue')
 }finally{
   await browser?.close()
   app?.close()

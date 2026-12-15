@@ -31,6 +31,13 @@
 #agent-scan svg{width:15px;height:15px}
 #agent-provider,#agent-limit{border:1px solid #ccd8d2;border-radius:12px;background:white;min-width:0;min-height:44px;padding:10px;font-size:15px;text-overflow:ellipsis;width:100%}
 #agent-limit{width:82px}
+#agent-connection{display:flex;align-items:center;gap:9px 13px;flex-wrap:wrap;background:#f5f9f7;padding:11px 13px;margin-top:10px;border:1px solid #e1ece6;border-radius:14px}
+#agent-form #agent-check-hint{margin:0;flex:1 1 220px}
+#agent-form #agent-check{min-height:38px;padding:8px 12px;background:#e1f1e9;border-radius:10px;flex:none}
+#agent-form #agent-check:hover{background:#d6eae0}
+#agent-check-result{flex-basis:100%;padding-top:9px;border-top:1px solid #dae7e0;color:#196151;line-height:1.45;font-size:13px;font-weight:550;font-variant-numeric:tabular-nums}
+#agent-check-result:empty{display:none}
+#agent-check-result.problem{color:#963522}
 #agent-form :is(select,button,input,summary):focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 #agent-form .agent-check{display:flex;align-items:flex-start;gap:11px;line-height:1.45;cursor:pointer;font-size:13.5px}
 #agent-form #agent-start-option{padding:13px 14px;margin-top:13px;background:#f1f8f5;border-radius:13px}
@@ -61,6 +68,7 @@
   #agent-form{--pad:16px;max-height:96dvh}
   #agent-form header,#agent-form footer{padding-block:9px}
   #agent-form button,#agent-form .agent-heading .agent-check{min-height:44px}
+  #agent-form #agent-check{flex:auto;min-height:44px}
   #agent-form #agent-dismiss{width:44px}
   #agent-config-title{font-size:18px}
   #agent-provider,#agent-limit{font-size:16px}

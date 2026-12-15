@@ -22,16 +22,36 @@ function node(tag,text){
 }
 const description=t=>permission[t.id]||String(t.description||'').replace(/^\{[^}]*\}\s*/,'').replace(/\s*\{[^}]*\}$/,'')
 const optionLabel=p=>[p.name,p.kind==='worker'?'Native agent · External':p.external?'External':'',p.available?'':'Unavailable'].filter(Boolean).join(' · ')
+const usd=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:8})
+function checkMetrics({elapsedMs,usage:u}){
+  const items=[]
+  if(Number.isFinite(elapsedMs) && elapsedMs>=0) items.push(Math.round(elapsedMs).toLocaleString()+' ms')
+  if(u && (u.calls || u.failed || u.unpriced)){
+    const total=u.input+u.output
+    if(u.missingUsage && !total) items.push('Tokens unknown')
+    else if(Number.isSafeInteger(total) && total>=0){
+      const estimate=u.calls>(u.measured||0)+(u.missingUsage||0)
+      items.push((estimate?'~':'')+total.toLocaleString()+' tokens'+(u.missingUsage?' + unknown':''))
+    }
+    if(u.unpriced && u.unpriced>=u.external) items.push('Cost unknown')
+    else if(Number.isFinite(u.cost) && u.cost>=0){
+      const amount=u.cost && u.cost<1e-8?'<$0.00000001':(u.external?'~':'')+usd.format(u.cost)
+      items.push(amount+' USD'+(u.unpriced?' + unknown':''))
+    }
+  }
+  return items.join(' · ')
+}
 
 export function agentSettings({task,session,run,status,saved}){
   const dialog=$('agent-config'),form=$('agent-form'),options=$('agent-options')
   const enabled=$('agent-enabled'),picker=$('agent-provider'),limit=$('agent-limit'),auto=$('agent-auto')
   const start=$('agent-start')
+  const check=$('agent-check'),connection=$('agent-connection'),output=$('agent-check-result')
   const save=$('agent-save'),reload=$('agent-reload'),scan=$('agent-scan'),feedback=$('agent-feedback')
   const catalog=$('agent-catalog'),consent=$('agent-consent'),workerConsent=$('agent-worker-consent')
   const fields=selector=>[...catalog.querySelectorAll(selector)]
   const provider=()=>descriptor?.providers.find(p=>p.id===picker.value)
-  let owner,descriptor,busy=false,stale=false,generation=0
+  let owner,descriptor,busy=false,stale=false,generation=0,checking
 
   function message(value,problem=false){
     feedback.textContent=value
@@ -40,8 +60,34 @@ export function agentSettings({task,session,run,status,saved}){
   function clearConsent(){
     consent.checked=workerConsent.checked=false
   }
+  function canCheck(){
+    return !stale && descriptor?.canCheck===true && descriptor.enabled && enabled.checked &&
+      descriptor.provider===picker.value && provider()?.available
+  }
+  function checkStatus(text='',problem=false,metrics=''){
+    output.textContent=text
+    output.classList.toggle('problem',problem)
+    if(metrics) output.append(node('small',metrics))
+  }
+  function explainCheck(p){
+    const ready=canCheck()
+    connection.hidden=stale || descriptor.canCheck!==true || !enabled.checked || !p?.available
+    check.hidden=!ready
+    check.disabled=busy || !ready
+    if(!ready) checkStatus()
+    const text=connection.hidden?'':!ready?'Save this provider before checking its connection.':
+      'Sends one synthetic prompt without chats, files or Luma tools. Allow up to 20 seconds.'+
+      (p.external?' External provider charges may apply.':'')
+    const hint=$('agent-check-hint')
+    if(hint.textContent!==text) hint.textContent=text
+  }
   function close(){
     generation++
+    checking?.abort()
+    checking=null
+    check.removeAttribute('aria-busy')
+    connection.hidden=check.hidden=true
+    checkStatus()
     if(dialog.open) dialog.close()
     descriptor=null
     busy=stale=false
@@ -50,7 +96,7 @@ export function agentSettings({task,session,run,status,saved}){
     picker.replaceChildren()
     catalog.replaceChildren()
     $('agent-found').replaceChildren()
-    for(const id of ['provider-info','scanned','count','worker-label','consent-label','start-info']) $('agent-'+id).textContent=''
+    for(const id of ['provider-info','scanned','count','worker-label','consent-label','start-info','check-hint']) $('agent-'+id).textContent=''
     save.hidden=reload.hidden=options.hidden=true
     $('agent-discovery').open=false
     message('')
@@ -64,6 +110,9 @@ export function agentSettings({task,session,run,status,saved}){
   }
   function changed(){
     stale=true
+    checking?.abort()
+    connection.hidden=check.hidden=true
+    checkStatus()
     clearConsent()
     reload.hidden=false
     options.disabled=save.disabled=true
@@ -86,7 +135,7 @@ export function agentSettings({task,session,run,status,saved}){
       a.startInAgent?'Agent for new chats':''].filter(Boolean).join(' · '):
       'Agent is off. Choose a model and the tools it can use for the owner account.'
     if($('agent-summary').textContent!==summary) $('agent-summary').textContent=summary
-    if(dialog.open && !busy && !stale && descriptor && a.revision!=null && a.revision!==descriptor.revision) changed()
+    if(dialog.open && (!busy || checking) && !stale && descriptor && a.revision!=null && a.revision!==descriptor.revision) changed()
   }
   function values(){
     return {enabled:enabled.checked,provider:picker.value,autoSteps:auto.checked,maxSteps:limit.valueAsNumber,
@@ -102,6 +151,7 @@ export function agentSettings({task,session,run,status,saved}){
   }
   function explain(){
     const p=provider(),worker=p?.kind==='worker'
+    explainCheck(p)
     $('agent-start-option').hidden=!enabled.checked || typeof descriptor.startInAgent!=='boolean'
     $('agent-start-info').textContent='Existing chats and drafts keep their mode. You can switch to Chat before sending.'+
       (start.checked && p?.external?' New Agent messages go to '+p.name+'. Provider charges may apply.':'')
@@ -198,6 +248,7 @@ export function agentSettings({task,session,run,status,saved}){
         (!Number.isSafeInteger(data.revision) && !(typeof data.revision==='string' && data.revision))) return false
     if(draft && descriptor.revision!==data.revision){changed();return false}
     descriptor=data
+    checkStatus()
     const initial=draft||data
     enabled.checked=initial.enabled
     start.checked=initial.startInAgent===true
@@ -228,19 +279,24 @@ export function agentSettings({task,session,run,status,saved}){
     if(!owner || !dialog.open || busy) return
     const version=generation
     const live=()=>version===generation && !!owner && dialog.open
-    const scanning=data.op==='scan',saving=data.op==='set'
+    const scanning=data.op==='scan',saving=data.op==='set',testing=data.op==='check'
+    if(testing && !canCheck()) return
     const draft=scanning?values():null
     const expanded=scanning?new Set(fields('details[open]').map(el=>el.dataset.group)):null
     busy=true
-    form.setAttribute('aria-busy','true')
+    if(testing){
+      checking=new AbortController()
+      check.setAttribute('aria-busy','true')
+      checkStatus('Checking connection…')
+    }else form.setAttribute('aria-busy','true')
     options.disabled=save.disabled=reload.disabled=true
-    message(scanning?'Scanning the coordinator…':saving?'Saving…':'Loading settings…')
+    message(testing?'':scanning?'Scanning the coordinator…':saving?'Saving…':'Loading settings…')
     let result,error
     try{
       await run(async()=>{
         if(!live()) return
         try{
-          const reply=await task('agent',data)
+          const reply=await task('agent',data,undefined,checking?.signal)
           await session()
           if(live()) result=reply
         }catch(e){error=e}
@@ -251,8 +307,22 @@ export function agentSettings({task,session,run,status,saved}){
         status('Agent settings are unavailable for this account.',true)
         return
       }
-      if(error?.status===409){
+      if(error?.status===409 || (testing && result && (result.provider!==data.provider || result.revision!==data.revision))){
         changed()
+        return
+      }
+      if(testing){
+        // A check returns a receipt, never a replacement form. Keep local
+        // edits, disclosure choices, open tool groups and scroll position.
+        if(!canCheck()) return
+        if(error?.status===429){
+          checkStatus('The model or connection is busy. Try again shortly.',true)
+        }else if(typeof result?.ok!=='boolean'){
+          checkStatus('No confirmed result. Check your coordinator before trying again.',true)
+        }else{
+          const text=typeof result.message==='string' && result.message.trim().slice(0,220)
+          checkStatus(text || (result.ok?'Connection verified.':'Connection failed.'),!result.ok,checkMetrics(result))
+        }
         return
       }
       if(!populate(result,draft,expanded)){
@@ -275,11 +345,16 @@ export function agentSettings({task,session,run,status,saved}){
     }finally{
       if(live()){
         busy=false
+        checking=null
+        check.removeAttribute('aria-busy')
         form.removeAttribute('aria-busy')
         options.disabled=stale
         reload.disabled=false
         if(descriptor) explain()
         if(!reload.hidden) reload.focus()
+        else if(testing){
+          if(document.activeElement===document.body) check.focus({preventScroll:true})
+        }
         else if(scanning) scan.focus({preventScroll:true})
         else $('agent-config-title').focus({preventScroll:true})
       }
@@ -312,6 +387,9 @@ export function agentSettings({task,session,run,status,saved}){
     void request({op:'describe'})
   }
   scan.onclick=()=>request({op:'scan'})
+  check.onclick=()=>{
+    if(canCheck()) void request({op:'check',provider:descriptor.provider,revision:descriptor.revision,consent:true})
+  }
   reload.onclick=()=>request({op:'describe'})
   $('agent-dismiss').onclick=close
   dialog.addEventListener('close',()=>{if(!dialog.open && (busy || descriptor)) close()})

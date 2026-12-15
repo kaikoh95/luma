@@ -205,6 +205,7 @@ export class ChatSessions {
     this.prune(old)
   }
   remove(self){
+    this.hub.agent?.cancelCheck?.(self)
     for(const row of this.rows) if(row.self===self){
       this.active.get(row)?.abort()
       if(row.goalId) this.stopWriting(row.goalId)
@@ -215,6 +216,7 @@ export class ChatSessions {
   }
   close(){
     this.closed=true
+    this.hub.agent?.cancelCheck?.()
     for(const c of [...this.active.values(),...this.goals.values()]) c.abort()
   }
   handle(self,{chatId,turnId,op}){

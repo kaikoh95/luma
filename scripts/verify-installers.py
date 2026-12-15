@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import plistlib
+import re
 import stat
 import subprocess
 import tarfile
@@ -158,6 +159,13 @@ def check(name, root):
             require(exe.stat().st_mode & 0o111, "Missing iPhone executable bit")
             subprocess.run(["lipo", exe, "-verify_arch", "arm64"], check=True)
         require(stamps[0] == stamps[1], "Widget and app versions differ")
+        project = (ROOT / "ios/Luma.xcodeproj/project.pbxproj").read_text()
+        version, build = stamps[0]
+        for setting, value in (("MARKETING_VERSION", version), ("CURRENT_PROJECT_VERSION", build)):
+            declared = set(re.findall(r"^\s*" + setting + r"\s*=\s*([\d.]+);", project, re.M))
+            require(declared == {value}, "iPhone archive differs from project " + setting)
+        guide = (ROOT / "docs/install.md").read_text()
+        require(f"version {version}, build {build}." in guide, "Update the iPhone version in the installation guide")
     elif name.endswith("source.zip"):
         base = root / "ios"
         require((base / "package-ipa.sh").stat().st_mode & 0o111, "Missing packaging script executable bit")

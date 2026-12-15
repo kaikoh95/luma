@@ -82,6 +82,9 @@ const shortRead=({op,data})=>['resources','state','clips','catalog'].includes(op
 // Serialize changes from a pairing. Independent chats have their own worker
 // and turn IDs. Never put Stop or a device receipt behind a turn awaiting it.
 function lane({op,data,id},self){
+  // Checks take the model slot immediately or fail busy. Never queue a
+  // second paid prompt, or make a settings change wait to cancel the first.
+  if(op==='agent' && data.op==='check') return
   if(shortRead({op,data}) || op==='unpair' || (op==='sessions' && data.op==='stop') ||
     (op==='assist' && data.op==='stop') || (op==='ask' && data.steer===true)) return
   if(['resolve','approve'].includes(op) && uuid.test(id)) return self+':job:'+id

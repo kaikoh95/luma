@@ -305,6 +305,11 @@
             </div>
             <select id="agent-provider" aria-describedby="agent-provider-info"></select>
             <p id="agent-provider-info"></p>
+            <div id="agent-connection" hidden>
+              <small id="agent-check-hint"></small>
+              <button type="button" id="agent-check" class="minor" aria-describedby="agent-check-hint" hidden>Check connection</button>
+              <div id="agent-check-result" role="status" aria-atomic="true"></div>
+            </div>
             <details id="agent-discovery">
               <summary><span>On the coordinator<small id="agent-scanned"></small></span></summary>
               <div id="agent-found"></div>

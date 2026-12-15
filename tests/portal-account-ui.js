@@ -70,10 +70,17 @@ const pairedTurns=new Map([
   ['Which colors would work well?','Try teal and soft amber.']
 ])
 const resumeAsk='How does rain fall?',delayed=new Map(),cancelled=[]
+const checksSent=[]
+let holdCheck
 const think=async({text},args,signal)=>{
   if(args[0]==='--check') return {available:true}
   if(args[0]==='--agent'){
     const plan=JSON.parse(text)
+    if(plan.goal==='Finish now with the answer Ready.'){
+      checksSent.push({id:'current',plan})
+      if(holdCheck){holdCheck.entered.resolve();await holdCheck.release.promise}
+      return {tool:'finish',input:'{}',answer:'Ready'}
+    }
     if(plan.goal==='Review the saved files'){
       if(plan.continued) return {tool:'finish',input:'{}',answer:'Follow-up confirmed.'}
       return {tool:'files.list',input:'{}',answer:''}
@@ -93,7 +100,10 @@ const hub=await start({dir:mkdtempSync(join(path,'hub-')),port:0,lanPort:0,hosts
   agentOptions:{
     scanCLI:async()=>[{id:'claude',name:'Claude Code',available:true,detail:'Simulated assistant'}],
     scanWorkers:async()=>[{id:'worker:codex',kind:'worker',external:true,name:'Codex agent',detected:true,available:true,detail:'Synthetic native provider'}],
-    worker:async()=>{throw new Error('No worker should run while configuring the workspace.')},
+    worker:async(id,prompt)=>{
+      checksSent.push({id,plan:JSON.parse(prompt.user)})
+      throw new Error('Private fixture worker diagnostics')
+    },
     cli:async(id,prompt)=>{
       assert.equal(id,'claude')
       cliTurns.push(JSON.parse(prompt.user).goal)
@@ -230,6 +240,21 @@ async function agentPreferences(page){
   const draft='Keep my current draft in Chat'
   const mode=()=>page.getAttribute('#agent-mode','aria-pressed')
   const start=page.getByRole('checkbox',{name:'Start new chats in Agent mode'})
+  const check=page.getByRole('button',{name:'Check connection'})
+  const result=page.locator('#agent-check-result')
+  const synthetic={goal:'Finish now with the answer Ready.',availableTools:[]}
+  async function pendingCheck(inspect){
+    const gate=holdCheck={entered:Promise.withResolvers(),release:Promise.withResolvers()}
+    try{
+      await check.focus()
+      await page.keyboard.press('Enter')
+      assert(await Promise.race([gate.entered.promise.then(()=>true),delay(5500,false,{ref:false})]))
+      await inspect()
+    }finally{
+      gate.release.resolve()
+      holdCheck=null
+    }
+  }
   await page.fill('#text',draft)
   await page.click('#rail [data-nav=settings]')
   await setup()
@@ -246,6 +271,27 @@ async function agentPreferences(page){
   await page.fill('#agent-limit','6')
   await start.check()
   await page.check('#agent-consent')
+  const turnsBefore=hub.hub.data.chatRuns.length
+  assert.equal(checksSent.length,0)
+  assert.match(await page.textContent('#agent-check-hint'),/one synthetic prompt.*chats, files or Luma tools.*20 seconds/)
+  await pendingCheck(async()=>{
+    assert(await check.isDisabled())
+    assert(await page.isDisabled('#agent-save'))
+    assert.match(await result.textContent(),/Checking connection/)
+    await check.evaluate(button=>button.click())
+  })
+  await result.filter({hasText:'Connected.'}).waitFor()
+  assert.match(await result.textContent(),/ms.*~[\d,]+ tokens.*\$0\.00 USD/)
+  assert(await check.evaluate(el=>document.activeElement===el))
+  assert.equal(await page.inputValue('#agent-limit'),'6')
+  assert(await start.isChecked())
+  assert(await page.isChecked('#agent-consent'))
+  assert.deepEqual(checksSent,[{id:'current',plan:synthetic}])
+  hub.hub.thinking=true
+  try{
+    await check.click()
+    await result.filter({hasText:'busy'}).waitFor()
+  }finally{hub.hub.thinking=false}
   await page.click('#agent-scan')
   await page.locator('#agent-feedback').filter({hasText:'Scan complete'}).waitFor()
   assert(!await page.isChecked('#agent-consent'))
@@ -254,6 +300,9 @@ async function agentPreferences(page){
   assert(await page.isVisible('#agent-scan:focus'))
   assert.equal(await page.inputValue('#agent-provider'),'current')
   await page.getByRole('button',{name:'Choose Codex agent'}).click()
+  assert(await page.isHidden('#agent-check'))
+  assert.match(await page.textContent('#agent-check-hint'),/Save this provider/)
+  assert.equal(await result.textContent(),'')
   assert.match(await page.textContent('#agent-worker'),/dedicated workspace/)
   await page.setViewportSize({width:320,height:670})
   assert(await page.locator('.agent-scroll').evaluate(el=>el.scrollWidth<=el.clientWidth+1))
@@ -296,7 +345,19 @@ async function agentPreferences(page){
   await page.click('#rail [data-nav=settings]')
   await setup()
   assert(await start.isChecked())
+  assert.match(await page.textContent('#agent-check-hint'),/External provider charges may apply/)
+  await page.setViewportSize({width:320,height:670})
+  await check.click()
+  await result.filter({hasText:'Cost unknown'}).waitFor()
+  assert.match(await result.textContent(),/ms.*Tokens unknown/)
+  assert.doesNotMatch(await result.textContent(),/Private fixture|\$0\.00/)
+  assert.deepEqual(checksSent,[{id:'current',plan:synthetic},{id:'worker:codex',plan:synthetic}])
+  assert.equal(hub.hub.data.chatRuns.length,turnsBefore)
+  assert(await page.locator('.agent-scroll').evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+  await accessibility(page,'agent-check-phone')
+  await page.setViewportSize({width:1340,height:850})
   await page.uncheck('#agent-enabled')
+  assert(await page.isHidden('#agent-connection'))
   assert(await page.isHidden('#agent-start-option'))
   await save()
   assert.equal(settings().enabled,false)
@@ -317,6 +378,14 @@ async function agentPreferences(page){
   await page.click('#agent-reload')
   await page.waitForSelector('#agent-options:enabled:visible')
   assert.equal(await page.inputValue('#agent-limit'),'4')
+  await pendingCheck(async()=>runtime.invalidate())
+  await page.waitForSelector('#agent-reload:enabled:visible')
+  assert.equal(await result.textContent(),'')
+  assert(await page.isDisabled('#agent-save'))
+  await page.click('#agent-reload')
+  await page.waitForSelector('#agent-options:enabled:visible')
+  assert.equal(checksSent.length,3)
+  console.log('Agent checks use one synthetic prompt and keep drafts, dismiss stale results and disclose external charges.')
   const files=page.locator('#agent-catalog input[value="files.list"]')
   await files.uncheck()
   await page.click('#agent-save')
@@ -350,9 +419,22 @@ async function agentPreferences(page){
   assert(!settings().startInAgent)
   console.log('Agent defaults apply to new chats only, preserve drafts and screen commands, and disclose the external provider.')
   await page.setViewportSize({width:1340,height:850})
-  await setup()
-  await page.keyboard.press('Escape')
-  await page.waitForSelector('#agent-setup:focus')
+  const describe=runtime.describe
+  try{
+    for(const legacy of [true,false]){
+      runtime.describe=async self=>{
+        const data=await describe.call(runtime,self)
+        if(legacy) delete data.canCheck
+        else data.providers.find(p=>p.id===data.provider).available=false
+        return data
+      }
+      await setup()
+      assert(await page.isHidden('#agent-connection'))
+      await page.keyboard.press('Escape')
+      await page.waitForSelector('#agent-setup:focus')
+    }
+    assert.equal(checksSent.length,3)
+  }finally{runtime.describe=describe}
   await setup()
   const permission=runtime.canConfigure
   runtime.canConfigure=()=>false

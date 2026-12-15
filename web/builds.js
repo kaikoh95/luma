@@ -3,6 +3,7 @@ export const permissionStep='Review permissions on each device and grant only wh
 export const assistantSetup=[
   discoveryStep,
   'Report available models separately from detected apps and tools. Show me which ones may send data outside this machine or incur charges. Let me choose the provider and tools. Leave sign-in, operating system prompts and Agent consent to me. Never read or copy tokens, credentials or configuration secrets. Do not start models or submit a test prompt without asking.',
+  'After I save Agent settings, show me how to use Check connection. It sends one fixed prompt to the saved provider and may incur charges. Leave this button to me.',
   permissionStep
 ]
 function linuxBuild(arch){

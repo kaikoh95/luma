@@ -1,5 +1,11 @@
 # Build verification · 15 December 2026
 
+## Version 0.6.2
+
+Node 24 passed 325 coordinator tests and 65 portal service tests. The provider check tests cover the saved model and owner grants, quota and sign-in errors, invalid responses, use of reported counts, interruption, a second tab and coordinator shutdown. They verify that a response suggesting an action cannot create a machine job.
+
+The Apple silicon desktop tests passed with a rebuilt development app. The Windows build passed protocol tests on the Mac and the Android package passed signature verification. Four isolated script tests exercise local build behavior. The release verifier compares the iPhone app and widget versions to the Xcode project and [installation guide](install.md).
+
 ## Version 0.6.1
 
 Node 24 passed 319 coordinator tests and 65 portal service tests. The run-usage tests verify a partial turn, replay of the completed request, the next turn in the same chat, older saved history and access from a different sender. Browser fixtures cover unknown costs, partial costs, estimated tokens, keyboard focus and mobile displays. Native tests check sign-in and provider-limit messages using simulated responses.

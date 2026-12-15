@@ -88,11 +88,8 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     const label=a.enabled?agentLabel(a):'Choose a model, steps and tools'
     return `<button data-do="agent-setup" class="agent-settings">${icon('Layers3')}<span>Agent settings<small>${esc(label)}</small></span>${icon('ChevronRight')}</button>`
   }
-  // This is the turn's own snapshot. A chat can contain several unrelated runs.
-  function runUsage(msg,index){
-    const a=msg.agent,m=a.usage
-    if(!m || !Number.isSafeInteger(m.calls) || m.calls<0) return ''
-    const live=['sending','checking','queued','running','waiting'].includes(msg.phase)
+  function usageInfo(m){
+    if(!m || !Number.isSafeInteger(m.calls) || m.calls<0) return null
     const n=key=>numeric(m[key]),format=value=>digits.format(value)
     const total=n('input')+n('output'),missing=n('missingUsage'),unknown=n('unpriced')
     const estimated=Math.max(0,m.calls+n('unavailable')-n('measured')-missing)
@@ -103,6 +100,15 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     const shortCost=!priced?'Cost unknown':(cost>0 && cost<1e-6?'Under $0.000001':
       (n('external')?'~':'')+shortUSD.format(cost))+(unknown?' + unknown':'')
     const noCalls=!m.calls && !missing && !n('failed')
+    return {n,format,total,missing,unknown,estimated,tokens,cost,priced,shortCost,noCalls}
+  }
+  // This is the turn's own snapshot. A chat can contain several unrelated runs.
+  function runUsage(msg,index){
+    const a=msg.agent,m=a.usage
+    const usage=usageInfo(m)
+    if(!usage) return ''
+    const {n,format,total,missing,unknown,estimated,tokens,cost,priced,shortCost,noCalls}=usage
+    const live=['sending','checking','queued','running','waiting'].includes(msg.phase)
     const rounds=numeric(a.rounds)
     const summary=noCalls?(live?'No completed calls yet':'No model calls'):
       tokens+' · '+shortCost+' · '+modelTime(n('ms'))+' model time'
@@ -181,6 +187,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     $('#agent-download-preview').onclick=()=>download(name,text)
   }
 
+  let checkPending=false
   async function setup(){
     dismiss()
     modal('Agent settings',`<section id="agent-config" aria-label="Agent setup"><p role="status">Loading tools…</p></section>`)
@@ -188,7 +195,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     const live=()=>dialog.open && root.isConnected
     const get=id=>root.querySelector('#'+id)
     const all=selector=>Array.from(root.querySelectorAll(selector))
-    let descriptor
+    let descriptor,checkVersion=0
     const selected=()=>all('[data-tool]:checked:not(:disabled)').map(el=>el.value)
     const provider=()=>descriptor.providers.find(c=>c.id===get('agent-provider').value)
     function options(){
@@ -206,12 +213,71 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
         part.querySelector('small').textContent=part.querySelectorAll('[data-tool]:checked:not(:disabled)').length+' / '+fields.length
       }
     }
+    function checkReady(){
+      const p=provider()
+      return descriptor.canCheck===true && !!descriptor.revision && descriptor.enabled===true &&
+        get('agent-enabled').checked && p?.available===true && p.id===descriptor.provider
+    }
+    function refreshCheck(){
+      const button=get('agent-check')
+      if(!button) return
+      const ready=checkReady()
+      button.hidden=get('agent-check-note').hidden=!ready
+      get('agent-check-first').hidden=ready || !get('agent-enabled').checked || !provider()?.available
+    }
+    function forgetCheck(){
+      checkVersion++
+      get('agent-check-status')?.replaceChildren()
+    }
+    async function checkConnection(){
+      if(!live() || root.inert || !checkReady()) return
+      const button=get('agent-check'),status=get('agent-check-status')
+      const show=(message,problem=false)=>{
+        status.classList.toggle('problem',problem)
+        status.textContent=message
+      }
+      if(checkPending) return show('A connection check is already running.',true)
+      const revision=descriptor.revision,id=descriptor.provider,version=++checkVersion
+      const current=()=>live() && version===checkVersion && button.isConnected && checkReady()
+      checkPending=true
+      button.disabled=true
+      button.setAttribute('aria-busy','true')
+      show('Checking the saved provider…')
+      try{
+        const result=await api('agent',{op:'check',provider:id,revision,consent:true},AbortSignal.timeout(25000))
+        if(!current()) return
+        if(result?.revision!==revision || result.provider!==id)
+          return show('Agent settings changed. Scan this computer again before checking.',true)
+        if(typeof result.ok!=='boolean' || typeof result.message!=='string' || !result.message.trim())
+          return show('The coordinator returned an incomplete result.',true)
+        show(result.message,!result.ok)
+        const usage=usageInfo(result.usage),parts=[]
+        if(Number.isSafeInteger(result.elapsedMs) && result.elapsedMs>=0)
+          parts.push(digits.format(result.elapsedMs)+' ms')
+        if(usage && !usage.noCalls) parts.push(usage.tokens,usage.shortCost)
+        if(parts.length){
+          const metrics=document.createElement('small')
+          metrics.textContent=parts.join(' · ')
+          status.append(metrics)
+        }
+      }catch(error){
+        if(current()) show(error.status===429?'The provider is busy. Try again when it’s free.':
+          error.status===409?'Agent settings changed. Scan this computer again before checking.':
+          error.status===408 || error.name==='TimeoutError'?'The check timed out. The provider may still charge for the request.':
+          'Couldn’t confirm the connection. Check the saved provider and its availability.',true)
+      }finally{
+        checkPending=false
+        button.disabled=false
+        button.removeAttribute('aria-busy')
+      }
+    }
     function explain(){
       const p=provider()
       const available=p?.available
       const worker=p?.kind==='worker'
       const enabled=get('agent-enabled').checked
       get('agent-start').disabled=!enabled
+      refreshCheck()
       const detail=get('agent-provider-info')
       detail.textContent=providerStatus(p)+(p?.detail?' · '+p.detail:'')
       detail.classList.toggle('problem',!available)
@@ -307,6 +373,12 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
           <p>This agent can use its native tools in a dedicated workspace under this machine’s policy. It gains no additional machine access. If unavailable, the task stops.</p>
         </div>
         <button class="model-link" id="agent-ai-link" type="button" data-do="settings">Change the current model in Settings ${icon('ArrowUpRight')}</button>
+        ${data.canCheck===true && data.revision?`<div class="agent-check">
+          <p id="agent-check-first" hidden>Save this provider first to check its connection.</p>
+          <p id="agent-check-note" hidden>Sends one synthetic prompt to the saved provider. Uses no chats, files or Luma tools. Allow up to 20 seconds. External charges may apply.</p>
+          <button type="button" class="btn" id="agent-check" aria-describedby="agent-check-note" hidden>Check connection</button>
+          <div id="agent-check-status" role="status" aria-atomic="true"></div>
+        </div>`:''}
         ${discoveryPanel(data,keepDiscovery)}
         <p>Scan checks this computer and registered MCP servers. Review access before saving.</p>
         <div class="agent-steps" role="group" aria-labelledby="agent-step-title">
@@ -340,6 +412,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       if(!data.providers.some(p=>p.id===draft.provider)) get('agent-provider').selectedIndex=-1
       explain()
       root.oninput=e=>{
+        if(e.target.id==='agent-provider' || e.target.id==='agent-enabled') forgetCheck()
         if(!e.target.closest('#agent-permission,#agent-servers')){
           get('agent-consent').checked=get('agent-worker-consent').checked=false
         }
@@ -353,6 +426,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
         select.dispatchEvent(new Event('input',{bubbles:true}))
         select.focus()
       }
+      if(get('agent-check')) get('agent-check').onclick=checkConnection
       get('agent-scan').onclick=()=>change({op:'scan'})
       get('agent-save').onclick=()=>{
         const fields=options()
@@ -395,6 +469,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       field?.focus()
     }
     async function change(data){
+      forgetCheck()
       const before=options()
       const expanded=new Set(all('.agent-group[open]').map(el=>el.dataset.group))
       const servers=get('agent-servers').open

@@ -10,6 +10,7 @@ import {eligible,matchesIntent,separateSteps} from './requests.js'
 import {plan,routeCommand,windowsApps} from './planner.js'
 import {checkTarget} from './destinations.js'
 import {ProviderError} from './providers.js'
+import {runUsage} from './metrics.js'
 import {discoverCLI,cliComplete} from './agent-cli.js'
 import {workerNames,discoverWorkers,workerComplete} from './agent-workers.js'
 import {discoverApps} from './agent-installations.js'
@@ -22,6 +23,21 @@ const object=input=>input && typeof input==='object' && !Array.isArray(input)
 const cliNames={claude:'Claude Code',codex:'Codex CLI',gemini:'Gemini CLI'}
 const agentSchema={type:'object',properties:{tool:{type:'string'},input:{type:'string'},answer:{type:'string'}},
   required:['tool','input','answer'],additionalProperties:false}
+// This is a single model turn. Never build a chat, enumerate tools, forward
+// browser-supplied text, or act on the response, even if it looks like a plan.
+const connectionPrompt=()=>({
+  system:'This is a connection check. Use no tools. Return only {"tool":"finish","input":"{}","answer":"Ready"}.',
+  user:JSON.stringify({goal:'Finish now with the answer Ready.',availableTools:[]}),format:agentSchema
+})
+function checkFailure(error,native){
+  const status=error instanceof ProviderError || error instanceof Problem?error.status:0
+  if(status===401 || status===403) return native?'Sign in to the CLI on the coordinator and try again.':
+    'Check the saved provider credentials and model access on the coordinator.'
+  if(status===402 || status===429) return 'The provider limit was reached. Check your available credits or try again later.'
+  if(status===404 || status===503) return 'The selected provider is unavailable. Scan the coordinator again.'
+  if(status===408) return 'The provider timed out. Check that the model is running and try again.'
+  return 'Couldn’t verify this connection. Check the provider on the coordinator and try again.'
+}
 const system=[
   'You are Luma. Resolve the user’s task by taking one step at a time. Pick EXACTLY one available tool per step.',
   'Return {tool, input, answer}. input is a JSON object serialized as a string. For example {"tool":"math.calculate","input":"{\\"expression\\":\\"5*23\\"}","answer":""}.',
@@ -91,8 +107,8 @@ function requirements(text,initial,machine,inspection){
 export class AgentRuntime{
   constructor(hub,metrics,{scanCLI=discoverCLI,scanApps=scanCLI===discoverCLI?discoverApps:async()=>[],
     scanWorkers=scanCLI===discoverCLI?discoverWorkers:async()=>[],worker=workerComplete,
-    cli=cliComplete,fetcher=fetch,tools=agentTools(dirname(hub.file)),receiptTimeout=240000}={}){
-    Object.assign(this,{hub,metrics,scanCLI,scanApps,scanWorkers,worker,cli,fetcher,tools,receiptTimeout})
+    cli=cliComplete,fetcher=fetch,tools=agentTools(dirname(hub.file)),receiptTimeout=240000,checkTimeout=20000}={}){
+    Object.assign(this,{hub,metrics,scanCLI,scanApps,scanWorkers,worker,cli,fetcher,tools,receiptTimeout,checkTimeout})
     this.entries=hub.data.agentConnectors??=[]
     this.epoch=0
     this.revision=randomUUID()
@@ -130,9 +146,10 @@ export class AgentRuntime{
     try{model=this.model(provider)}catch{}
     const allowed=!Object.hasOwn(workerNames,provider) || (workerConsent===true &&
       (!this.cache || this.cache.workers.some(item=>item.id===provider && item.available)))
-    const ready=!!(enabled && allowed && model?.enabled && model.name===name)
+    const ready=!!(enabled && allowed && model?.enabled && model.name===name),canConfigure=this.canConfigure(self)
     return {enabled:ready,startInAgent:ready && startInAgent===true,provider,name:model?.name||name||'Unavailable',
-      external:model?.local===false,tools,maxSteps,autoSteps:autoSteps===true,canConfigure:this.canConfigure(self)}
+      external:model?.local===false,tools,maxSteps,autoSteps:autoSteps===true,canConfigure,
+      ...(canConfigure?{revision:this.revision}:{})}
   }
   async scan(){
     if(this.scanning) return this.scanning
@@ -174,6 +191,7 @@ export class AgentRuntime{
     return catalog
   }
   invalidate(){
+    this.cancelCheck()
     this.epoch++
     this.revision=randomUUID()
     for(const row of this.running) this.hub.sessions.stop(row)
@@ -181,6 +199,7 @@ export class AgentRuntime{
     for(const [id,offer] of this.hub.pool?.offers||[]) if(offer.agent) this.hub.pool.offers.delete(id)
   }
   providerChanged(provider,current){
+    this.cancelCheck()
     this.revision=randomUUID()
     const selection=this.settings().provider
     if(!(current && selection==='current') && selection!=='saved:'+provider) return
@@ -217,11 +236,11 @@ export class AgentRuntime{
         detail:'Selected model unavailable. Start its server, then scan again.'})
     const catalog=this.catalog(services)
     requireThat(revision===this.revision,409,'Settings changed. Reopen Agent settings to review them.')
-    const view={...selected,revision,providers,discovery,catalog}
+    const view={...selected,revision,canCheck:true,providers,discovery,catalog}
     if(self===baseId) return {...view,connectors:services.map(({catalog,...entry})=>entry)}
     // Send only display values. Connector addresses, schemas, executable
     // paths and provider configuration always stay on the coordinator.
-    return {...selected,revision,connectors:[],
+    return {...selected,revision,canCheck:true,connectors:[],
       providers:providers.map(({id,name,kind,service,detected,available,external,detail})=>
         ({id,name,kind,service,detected,available,external,detail})),
       catalog:catalog.map(({id,name,description,group,available,detail})=>({id,name,group,available,detail,
@@ -239,9 +258,10 @@ export class AgentRuntime{
       requireThat(this.owner(self),403,'Agent access changed.')
       return {name:data.name,text,sha256:digest(text)}
     }
-    requireThat(this.canConfigure(self) && (self===baseId || ['describe','scan','set'].includes(op)),403,'Open Agent settings on the coordinator or in the owner’s linked workspace.')
+    requireThat(this.canConfigure(self) && (self===baseId || ['describe','scan','set','check'].includes(op)),403,'Open Agent settings on the coordinator or in the owner’s linked workspace.')
     if(op==='describe') return this.describe(self)
     requireThat(!this.changing,409,'Agent settings are being updated.')
+    if(op==='check') return this.checkConnection(self,data)
     this.changing=true
     try{
       if(op==='scan'){await this.scan();return await this.describe(self)}
@@ -303,7 +323,50 @@ export class AgentRuntime{
     requireThat(info?.enabled,403,'Choose an available provider and tools in Agent settings.')
     return info
   }
-  async callModel(self,settings,prompt,check){
+  cancelCheck(self){
+    if(this.checking && (self===undefined || this.checking.self===self)) this.checking.controller.abort()
+  }
+  async checkConnection(self,data){
+    const {provider,revision,consent}=data,{hub,metrics}=this
+    requireThat(consent===true && Object.keys(data).every(k=>['op','provider','revision','consent'].includes(k)),
+      400,'Confirm one connection check for the saved provider.')
+    const validate=()=>{
+      requireThat(!hub.sessions.closed && this.canConfigure(self),403,'Access to Agent settings changed.')
+      const info=this.state(self)
+      requireThat(this.revision===revision && info?.enabled && info.provider===provider,
+        409,'Save the selected provider or reload Agent settings before checking.')
+      return info
+    }
+    const settings=validate()
+    requireThat(!this.checking && !hub.thinking,429,'The model is busy. Try again shortly.')
+    const controller=new AbortController(),start=performance.now(),id=randomUUID()
+    this.checking={self,controller}
+    const timer=setTimeout(()=>controller.abort(),this.checkTimeout)
+    try{
+      return await metrics.track(self,id,'Provider check',async()=>{
+        const counts=metrics.startRun(self,id)
+        let ok=false,message
+        try{
+          const output=await this.callModel(self,settings,connectionPrompt(),validate,controller.signal)
+          try{ok=decode(output.text).tool==='finish'}catch{}
+          message=ok?'Connected. The model returned an Agent response.':
+            'The model replied, but its response didn’t match the Agent format. Try another model.'
+        }catch(error){
+          message=checkFailure(error,Object.hasOwn(workerNames,provider) || Object.hasOwn(cliNames,provider))
+        }
+        validate()
+        if(controller.signal.aborted){
+          ok=false
+          message='The connection check timed out. Check that the model is running and try again.'
+        }
+        return {provider,revision,ok,message,elapsedMs:Math.round(performance.now()-start),usage:runUsage(counts)}
+      })
+    }finally{
+      clearTimeout(timer)
+      this.checking=null
+    }
+  }
+  async callModel(self,settings,prompt,check,signal=this.hub.sessions.signal()){
     const {hub}=this
     if(hub.thinking) await hub.sessions.waitForModel()
     check()
@@ -311,7 +374,6 @@ export class AgentRuntime{
     const model=this.model(settings.provider)
     hub.thinking=true
     try{
-      const signal=hub.sessions.signal()
       return await this.metrics.agent(self,model,prompt,()=>Object.hasOwn(workerNames,settings.provider)?
         this.worker(settings.provider,prompt,signal):Object.hasOwn(cliNames,settings.provider)?
         this.cli(settings.provider,prompt,signal):hub.ai.agentCompletion(settings.provider,prompt,signal,self))
