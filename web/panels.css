@@ -20,6 +20,35 @@
 .plan-line svg{color:var(--teal);width:15px}
 .schedule-details{margin:14px 0 4px}
 .schedule-details summary{font-size:13px;font-weight:520;cursor:pointer;color:var(--teal);margin-bottom:8px}
+#schedule-agent-launch{margin-inline-start:auto;background:var(--surface,#fff);color:var(--teal);border:1px solid var(--line)}
+#schedule-agent-launch:hover{box-shadow:inset 0 0 0 1px var(--teal)}
+#schedule-agent :is(textarea,input,select){max-width:100%;min-width:0}
+#schedule-agent textarea{display:block}
+#schedule-agent textarea[readonly]{background:var(--paper)}
+#schedule-agent :is(h3,label){margin-top:12px}
+#schedule-agent h3{font-size:14px;color:var(--ink);font-weight:600}
+#schedule-agent label.toggle{cursor:pointer;align-items:flex-start;line-height:1.5}
+#schedule-agent label.toggle input{margin:2px 0 0}
+#schedule-agent .row{margin-top:16px}
+#schedule-agent #task-hint{margin-top:4px}
+#schedule-agent #task-hint.problem,.schedule-warning{color:var(--warning,#875315)}
+.schedule-warning{margin-top:8px;font-size:13px}
+.schedule-destination{display:grid;grid-template-columns:minmax(235px,1.1fr) minmax(0,1fr);gap:0 12px}
+.schedule-destination select{text-overflow:ellipsis}
+.schedule-grant{border-radius:14px;padding:12px 14px;background:var(--mint);font-size:13px;margin:8px 0 10px;color:var(--ink);line-height:1.5;overflow-wrap:anywhere}
+.schedule-grant>div,.scheduled-agent-meta{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;font-weight:560;color:var(--teal)}
+.schedule-grant>div span{margin-inline-start:auto;font-size:12px}
+.schedule-grant p{margin:5px 0 0}
+.schedule-grant .grant-tools{border-top:1px solid var(--line);padding-top:6px}
+.scheduled-agent-meta{font-size:13px;margin-top:10px;overflow-wrap:anywhere}
+.scheduled-prompt{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;font-size:14px;margin:10px 0}
+.agent-entry{flex-wrap:wrap;line-height:1.5}
+.agent-entry .flex{min-width:0;flex-basis:152px}
+@media(max-width:520px){
+  .schedule-destination{grid-template-columns:minmax(0,1fr)}
+  #schedule-agent-launch,.agent-entry .btn{width:100%}
+  #schedule-agent .btn,.agent-entry .btn{min-height:44px}
+}
 .run-entry{justify-content:space-between;border-top:1px solid var(--line);padding:5px;overflow-wrap:anywhere}
 .run-entry .meta{flex-shrink:0}
 .schedule-note{margin-top:10px}

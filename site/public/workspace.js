@@ -194,8 +194,9 @@ const palette=quickActions({...options,history:()=>chats,
 })
 $('command-palette').onclick=()=>palette.open()
 if(!/Mac|iPhone|iPad/.test(navigator.platform)) $('action-shortcut').textContent='Ctrl /'
-const automation=automations(options),clipboard=clipboardPanel(options),organize=organizer(options)
-const work=workPanel({open:({id,route,goalId,jobId,turnId})=>{
+const automation=automations({...options,openScheduled}),clipboard=clipboardPanel(options),organize=organizer(options)
+const work=workPanel({open:({id,route,goalId,jobId,turnId,scheduleId})=>{
+  if(route==='scheduledChat') return openScheduled({scheduleId,id,turnId})
   if(route==='checkpoint'){
     if(working) return status('Finish the current request before opening a conversation.',true)
     if(!checkpoints().some(row=>row.id===id && row.turnId===turnId))
@@ -1171,6 +1172,47 @@ function interruptTurn(op,event){
 }
 $('session-stop').onclick=event=>interruptTurn('stop',event)
 $('session-pause').onclick=event=>interruptTurn('pause',event)
+// The coordinator starts a separate chat for each run. Only an explicit
+// Open chat may bring its prompt and receipt into encrypted browser history.
+async function openScheduled({id,turnId,scheduleId}){
+  if(working) return status('Finish the current request before opening a conversation.',true)
+  const version=generation,source=chats,page=location.hash
+  const unavailable='This scheduled chat is no longer available in this workspace.'
+  const valid=t=>t?.chatId===id && (!t.self || t.self===peer.id) &&
+    (!t.accountId || t.accountId===latest.account.id)
+  const scoped=()=>version===generation && chats===source && !document.hidden && page===location.hash &&
+    currentHistory() && latest.account?.role==='owner'
+  if(!scoped()) return status('Refresh the workspace before opening this chat.',true)
+  if(assistance?.session) return status('Finish screen control before opening a scheduled chat.',true)
+  const schedule=latest.schedules.find(s=>s.id===scheduleId),row=turns.get(id)
+  if(!id || !turnId || !scheduleId || !valid(row) || (schedule && (schedule.owner!==peer.id ||
+    schedule.template?.mode!=='agent' || !schedule.history?.some(h=>h.id===turnId && h.chatId===id))))
+    return status(unavailable,true)
+  // Follow-up turns replace the coordinator summary. Never substitute an
+  // earlier turn for the current one or reinsert a prompt above later work.
+  if(row.turnId!==turnId){
+    if(schedule && source.messages(id).length) return showChat(id)
+    return status(unavailable,true)
+  }
+  if(row.scheduleId!==scheduleId) return status(unavailable,true)
+  let verified=false
+  await run(async()=>{
+    if(!scoped()) return
+    const {session:t,scheduledPrompt,result}=await task('sessions',{op:'status',chatId:id,turnId})
+    await session()
+    if(!scoped()) return
+    if(!valid(t) || t.turnId!==turnId || t.scheduleId!==scheduleId || turns.get(id)?.turnId!==turnId ||
+       typeof scheduledPrompt!=='string' || !scheduledPrompt.trim() || [...scheduledPrompt].length>2000 ||
+       (row.requestedTarget||row.target)!==(t.requestedTarget||t.target)) throw new Error(unavailable)
+    turns.set(id,t)
+    if(!source.messages(id).length)
+      await append('user',scheduledPrompt,latest.devices.find(d=>d.id===(t.requestedTarget||t.target))?.name,undefined,turnId,id)
+    if(!scoped() || !source.messages(id).length) return
+    if(!inFlight(t)) await recordResult(t,result)
+    verified=true
+  },false)
+  if(verified && scoped() && turns.get(id)?.turnId===turnId) showChat(id)
+}
 function openUsageChat(source,id){
   if(working) return status('Finish the current request before opening a conversation.',true)
   if(!peer || source!==chats || peer.expires<=Date.now() || latest?.self!==peer.id || staleHistory ||

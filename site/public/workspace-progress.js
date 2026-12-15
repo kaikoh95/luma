@@ -6,7 +6,20 @@ function progressRows(state,threads,turns){
   const jobs=new Map(state.jobs.map(j=>[j.id,j]))
   const goals=new Map(state.goals.map(g=>[g.id,g]))
   const rows=[]
-  for(const {id,title} of threads){
+  // A scheduled Agent run has no encrypted conversation until the owner
+  // opens it. Use its public schedule name here, never the task prompt.
+  const scheduled=[]
+  if(state.account?.role==='owner'){
+    const known=new Set(threads.map(thread=>thread.id))
+    for(const [id,t] of turns){
+      if(!t.scheduleId || !t.turnId || t.chatId!==id || known.has(id) ||
+         (t.accountId && t.accountId!==state.account.id) || !['queued','running','waiting'].includes(t.state)) continue
+      const s=state.schedules?.find(item=>item.id===t.scheduleId)
+      if(s && (s.owner!==state.self || s.template?.mode!=='agent')) continue
+      scheduled.push({id,title:s?.name||t.scheduleName||'Scheduled Agent task',scheduleId:t.scheduleId})
+    }
+  }
+  for(const {id,title,scheduleId} of [...threads,...scheduled]){
     const t=turns.get(id)
     if(!t || (t.self && t.self!==state.self) || !['queued','running','waiting','review','failed'].includes(t.state)) continue
     const goal=goals.get(t.goalId),step=goal?.steps[goal.index]
@@ -30,7 +43,8 @@ function progressRows(state,threads,turns){
       pending?(job.canReview?'Review in Activity':'Review on the destination'):
       blocked?(step?.title||'Goal needs attention'):
       agent && t.state==='running' && action?.title?'Agent · '+action.title:t.detail
-    rows.push({id,title:title||'Untitled chat',machine,detail,priority,badge,route,goalId:goal?.id,jobId:job?.id})
+    rows.push({id,title:title||'Untitled chat',machine,detail,priority,badge,route,goalId:goal?.id,jobId:job?.id,
+      ...(scheduleId?{route:'scheduledChat',scheduleId,turnId:t.turnId}:{})})
   }
   // The encrypted conversation list is already newest first within each priority.
   return rows.sort((a,b)=>a.priority-b.priority)
@@ -69,8 +83,8 @@ export function readyRows(state,threads,turns,receipts){
   return rows
 }
 
-// One row per unfinished run, even if its schedule was removed or a previous
-// draft reopened. A scheduled run has no corresponding browser chat turn.
+// One row per unfinished goal, even if its schedule was removed or a previous
+// draft reopened. Scheduled Agent chats live in Work in progress above.
 const runTime=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
 export function scheduledRows(state,now=Date.now()){
   if(!state?.self) return []
@@ -133,7 +147,7 @@ function progressList(open,prefix,key,noun,limit){
     const text=document.createElement('span'),title=label('strong',row.title)
     title.dir='auto'
     const meta=label('small',[row.machine,row.detail].filter(Boolean).join(' · '))
-    const destination={machines:'Choose a machine',goal:'Open goal',schedule:'Open scheduled run',request:'Review device request',proposal:'Review in chat',checkpoint:'Review in chat',chat:'Open chat'}[row.route]
+    const destination={machines:'Choose a machine',goal:'Open goal',schedule:'Open scheduled run',scheduledChat:'Open chat',request:'Review device request',proposal:'Review in chat',checkpoint:'Review in chat',chat:'Open chat'}[row.route]
     const hint=label('span',destination)
     hint.className='sr-only'
     text.append(title,meta)

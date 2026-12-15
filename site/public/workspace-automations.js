@@ -1,5 +1,6 @@
 // The workspace controller owns sessions and delivery. This view owns no credentials.
 import {calendar,occurrences,schedulePreview} from '/schedule-time.js'
+import {runReceipt} from '/usage-report.js'
 
 const element=(tag,cls,...children)=>{
   const node=document.createElement(tag)
@@ -66,6 +67,17 @@ const titleFor=goal=>concise(goal.brief).slice(0,60).trim()
 const canSchedule=goal=>['planned','complete','review'].includes(goal.state)
 const terminal=goal=>['complete','cancelled'].includes(goal.state)
 const unfinished=goal=>['active','blocked'].includes(goal?.state)
+const agentTask=s=>s.template?.mode==='agent'
+const running=turn=>['queued','running','waiting'].includes(turn?.state)
+const toolNames={'files.list':'List files','files.write':'Save text','files.edit':'Edit text','files.read':'Read text',
+  'files.search':'Search files','files.verify':'Verify files','math.calculate':'Calculate','data.query':'Query tables',
+  'machines.inspect':'Inspect machines','machines.act':'Propose machine actions'}
+function agentSummary(agent){
+  const steps=agent.autoSteps?'Auto steps':'Up to '+count(agent.maxSteps,'step')
+  const tools=agent.tools.map(id=>id.startsWith('mcp.')?'Local connector · '+id.slice(4,12):toolNames[id]||id)
+  return div('auto-agent-summary',element('strong','',agent.name),detail((agent.external?'External':'Local')+' · '+steps),
+    detail('Tools · '+tools.join(', ')))
+}
 const repeatLabel=s=>s.cadence==='interval'?'Every '+(s.minutes%60===0?count(s.minutes/60,'hour'):count(s.minutes,'minute')):repeats[s.cadence]
 const calendarDay=(day,offset)=>new Date(Date.parse(day+'T00:00Z')+offset*86400000).toISOString().slice(0,10)
 const weekday=day=>new Date(day+'T00:00Z').getUTCDay()
@@ -90,7 +102,7 @@ function plannedRuns(timing,existing){
   return [element('strong','',heading+' · '+repeatLabel(timing)),detail(timing.timeZone),slotList(slots,timing.timeZone)]
 }
 
-export function automations({task,run,go,status,chatId}){
+export function automations({task,run,go,status,chatId,openScheduled}){
   const goals=document.getElementById('goals'),schedules=document.getElementById('schedules')
   const dialog=element('dialog','auto-dialog')
   dialog.setAttribute('aria-labelledby','auto-title')
@@ -103,7 +115,13 @@ export function automations({task,run,go,status,chatId}){
   const findGoal=id=>state.goals.find(g=>g.id===id)
   // A previously reviewed draft can be reopened, even after a newer run.
   const currentRun=s=>state.goals.find(g=>g.scheduleId===s.id && unfinished(g))||findGoal(s.lastGoalId)
+  const agentTurn=(s,entry)=>entry && state.scheduledTurns.find(t=>t.scheduleId===s.id && t.chatId===entry.chatId && t.turnId===entry.id)
+  const activeRun=s=>agentTask(s)?state.scheduledTurns.some(t=>t.scheduleId===s.id && running(t)):unfinished(currentRun(s))
+  const canScheduleAgent=()=>state.agent?.enabled===true && state.agent.canSchedule===true &&
+    state.agent.canConfigure===true && !!state.agent.revision
+  const canStart=s=>!agentTask(s) || (canScheduleAgent() && !s.needsConsent)
   const machines=()=>state.devices.filter(d=>d.platform!=='web' && d.capabilities?.length)
+  const ownTargets=()=>machines().filter(d=>d.online && d.shared===false && d.accountId===state.accountId)
   const machine=id=>machines().find(d=>d.id===id)
   const machineName=d=>(d.shared?d.accountName+' · ':'')+d.name+(d.online?'':' · Offline')
   const destination=id=>machine(id)?machineName(machine(id)):'Unavailable machine'
@@ -395,13 +413,25 @@ export function automations({task,run,go,status,chatId}){
     })
   }
   function timingForm(goal,preset={},editing=false){
-    if(!goal || (!editing && !canSchedule(goal))) return status('Preview or finish this goal first.',true)
+    const agent=goal?.mode==='agent'?state.agent:null
+    if(goal?.mode==='agent' && !canScheduleAgent()) return status('Check Agent settings before scheduling a task.',true)
+    if(!goal || (!editing && !agent && !canSchedule(goal))) return status('Preview or finish this goal first.',true)
     const finished=editing && preset.status==='finished'
-    modal(editing?'Edit schedule':'Schedule goal',
+    modal(editing?'Edit schedule':agent?'Schedule Agent task':'Schedule goal',
       finished?'Choose a new start to reactivate this schedule.':editing?'Changes affect future runs only.'+(preset.status==='paused'?' This schedule will stay paused.':''):
+        agent?'Each run starts a new chat with its own files. Keep the coordinator running.':
         'Check the destinations and start time. This schedule will keep its own copy of the plan.',(body,footer)=>{
-      const preview=div('auto-preview',element('strong','',goal.brief),stepList(goal,true))
-      const name=input('text',editing?preset.name:titleFor(goal),{maxLength:60})
+      const name=input('text',editing?preset.name:agent?'':titleFor(goal),{maxLength:60})
+      const nameField=field('Schedule name',name,'schedule-name')
+      let prompt,target
+      if(agent && !editing){
+        prompt=area('',2000,3,'Summarize machine availability and save a short report.')
+        target=select(ownTargets().map(d=>[d.id,d.name]),'mac')
+        body.append(field('Task',prompt,'schedule-prompt','Describe one task. Leave out secrets.'),
+          div('auto-pair',nameField,field('Machine',target,'schedule-target','Online machines you own.')))
+        name.placeholder='Weekly machine report'
+      }else body.append(div('auto-preview',element('strong','',goal.brief),
+        agent?detail('Machine · '+destination(goal.target)):stepList(goal,true)))
       let tz=preset.timeZone||zone,zoneWarning=''
       try{calendar(tz)}catch{
         zoneWarning='Your browser cannot display '+tz+'. Choose a supported time zone before saving.'
@@ -433,7 +463,18 @@ export function automations({task,run,go,status,chatId}){
       const summary=div('auto-preview')
       summary.setAttribute('role','status')
       summary.setAttribute('aria-atomic','true')
-      const {holder,toggle}=policy(goal,editing?preset.autoRun===true:true)
+      const {holder,toggle}=agent?{holder:div('auto-policy auto-agent'),toggle:input('checkbox','')}:policy(goal,editing?preset.autoRun===true:true)
+      if(agent){
+        const terms=text(agent.external?
+          'Each run can send your task and tool results to this provider and incur charges, even while you’re offline. Machine actions always require review.':
+          'Runs continue while you’re away. Machine actions always require review.')
+        terms.id='schedule-terms'
+        toggle.setAttribute('aria-describedby',terms.id)
+        holder.append(agentSummary(agent),terms,element('label','auto-check',toggle,agent.external?
+          'I authorize these Agent runs and any provider charges.':'Allow this task to use the model and tools above on this schedule.'))
+        // A changed task, destination or cadence needs a fresh decision.
+        body.addEventListener('input',event=>{if(event.target!==toggle) toggle.checked=false})
+      }
       const save=submit(editing?(finished?'Save and reactivate':'Save changes'):'Create schedule')
       let lastPreview
       const update=()=>{
@@ -483,16 +524,34 @@ export function automations({task,run,go,status,chatId}){
       }
       for(const control of [date,time,picker,cadence,minutes,repeated]) control.oninput=control.onchange=update
       update()
-      body.append(preview,field('Schedule name',name,'schedule-name'),
-        div('auto-pair',field('Start date',date,'schedule-date'),field('Start time',time,'schedule-time')),
-        field('Time zone',picker,'schedule-zone'),repeatedRow,field('Repeat',cadence,'schedule-repeat'),intervalRow,summary,holder)
+      if(!nameField.parentElement) body.append(nameField)
+      body.append(div('auto-pair',field('Start date',date,'schedule-date'),field('Start time',time,'schedule-time')))
+      const zoneField=field('Time zone',picker,'schedule-zone'),repeatField=field('Repeat',cadence,'schedule-repeat')
+      if(agent) body.append(div('auto-pair',zoneField,repeatField),repeatedRow)
+      else body.append(zoneField,repeatedRow,repeatField)
+      body.append(intervalRow,summary,holder)
       footer.append(save)
       return ()=>{
         const timing=update()
         if(!timing) return
         if(!name.value.trim()) throw new Error('Name this schedule.')
-        const op=editing?{op:'edit',id:preset.id}:{op:'create',goalId:goal.id}
-        perform('schedules',{...op,name:name.value.trim(),...timing,autoRun:toggle.checked},()=>{
+        const op=editing?{op:'edit',id:preset.id}:agent?{op:'createAgent'}:{op:'create',goalId:goal.id}
+        if(agent){
+          if(!canScheduleAgent() || state.agent.revision!==agent.revision ||
+            (editing && !state.schedules.some(s=>s.id===preset.id && JSON.stringify(s)===JSON.stringify(preset))))
+            throw new Error('Agent settings or this schedule changed. Reopen the editor to review them.')
+          if(!editing){
+            op.target=target.value
+            op.prompt=prompt.value.trim().replace(/^agent\s*:\s*/i,'')
+            if(!op.prompt) throw new Error('Describe the task for Agent.')
+            if(!ownTargets().some(d=>d.id===op.target)) throw new Error('Choose one of your online machines.')
+          }
+          if(!toggle.checked) throw new Error('Confirm the Agent runs and possible charges.')
+          op.revision=agent.revision
+          op.consent=true
+          toggle.checked=false
+        }else op.autoRun=toggle.checked
+        perform('schedules',{...op,name:name.value.trim(),...timing},()=>{
           filters.schedules='all'
           paint()
           show('schedules',editing?preset.id:null)
@@ -513,14 +572,16 @@ export function automations({task,run,go,status,chatId}){
         state.schedules=state.schedules.filter(item=>item.id!==s.id)
         paint()
       }
-      status(({pause:'Schedule paused.',resume:'Schedule resumed.',remove:'Schedule deleted.',run:'Run started. Follow its progress in Goals.'})[op])
+      status(({pause:'Schedule paused.',resume:'Schedule resumed.',remove:'Schedule deleted.',
+        run:agentTask(s)?'Agent run started. Open its chat to follow progress.':'Run started. Follow its progress in Goals.'})[op])
     })
   }
   function checkRun(){
     const id=currentForm?.dataset.confirmRun
     if(!id || busy) return false
     const s=state.schedules.find(item=>item.id===id)
-    if(s && !starting.has(id) && !unfinished(currentRun(s)) && JSON.stringify(s)===currentForm.runSnapshot) return true
+    if(s && !starting.has(id) && !activeRun(s) && canStart(s) && JSON.stringify(s)===currentForm.runSnapshot &&
+      (!agentTask(s) || state.agent.revision===currentForm.agentRevision)) return true
     currentForm.querySelector('[type=submit]').disabled=true
     currentForm.querySelector('.auto-error').textContent='This schedule changed. Close this dialog and check the current run.'
     return false
@@ -528,7 +589,9 @@ export function automations({task,run,go,status,chatId}){
   function confirmRun(s){
     const message=s.cadence!=='once'?'This starts an extra run without changing the repeat time.':
       s.status==='finished'?'This starts another run. No future runs will be scheduled.':'This will use the one-time run.'
-    confirm('Run “'+s.name+'” now?',message,'Run now',()=>scheduleAction(s,'run'))
+    const warning=agentTask(s)?' A new chat will use '+s.template.agent.name+' on '+destination(s.template.target)+'. Provider charges may apply.':''
+    confirm('Run “'+s.name+'” now?',message+warning,'Run now',()=>scheduleAction(s,'run'))
+    if(agentTask(s)) currentForm.agentRevision=state.agent?.revision
     currentForm.dataset.confirmRun=s.id
     currentForm.runSnapshot=JSON.stringify(s)
   }
@@ -602,39 +665,68 @@ export function automations({task,run,go,status,chatId}){
     body.append(...timingNotes(entry,s.timeZone))
     return div('auto-current '+goal.state,body,runShortcut(goal))
   }
+  function chatShortcut(s,entry,history=false){
+    const b=button('Open chat',()=>{
+      if(schedules.contains(b)) openScheduled({scheduleId:s.id,id:entry.chatId,turnId:entry.id})
+    },history?'quiet':'')
+    b.dataset.run=entry.id
+    b.setAttribute('aria-label','Open chat · '+s.name+' · '+when(entry.at,s.timeZone))
+    return b
+  }
+  function chatLabel(s,entry){
+    const t=agentTurn(s,entry)
+    return t?.pending?'Waiting for review':t?.paused?'Paused':
+      ({queued:'Queued',running:'Running',waiting:'Waiting',complete:'Complete',stopped:'Stopped',failed:'Needs attention'})[t?.state]||entry.result
+  }
+  function currentChat(s,entry){
+    const turn=agentTurn(s,entry),tone=turn?.pending?'review':running(turn)?'active':turn?.state==='failed'?'blocked':''
+    const info=div('auto-run-info',div('auto-run-heading',pill(chatLabel(s,entry),tone),
+      detail((entry.manual?'Manual run':'Started')+' · '+when(entry.at,s.timeZone))),...timingNotes(entry,s.timeZone))
+    const receipt=runReceipt(entry)
+    if(receipt) info.append(detail(receipt))
+    if(running(turn)) info.append(detail('Open the chat to follow progress, review actions or stop this run.'))
+    return div('auto-current '+tone,info,chatShortcut(s,entry))
+  }
   function scheduleCard(s){
     const active=s.status==='active',finished=s.status==='finished'
-    const latest=currentRun(s)
-    const inFlight=unfinished(latest)
+    const agent=agentTask(s)
     const history=s.history||[]
+    const latest=agent?history.find(h=>h.id===s.lastGoalId && h.chatId):currentRun(s)
+    const inFlight=activeRun(s)
     const template=s.template
-    const plan=element('details','auto-plan',element('summary','',count(template.steps.length,'step')+' · '+count(history.length,'recent run')),
-      stepList(template,true))
+    const plan=element('details','auto-plan',element('summary','',(agent?'Agent task':count(template.steps.length,'step'))+' · '+count(history.length,'recent run')),
+      ...(agent?[text(template.brief),agentSummary(template.agent)]:[stepList(template,true)]))
     if(history.length){
       plan.append(element('strong','auto-log-title','Run history'))
       for(const run of history){
-        const goal=findGoal(run.id),current=goal && goal===latest
+        const goal=!agent && findGoal(run.id),current=agent?run===latest:goal && goal===latest
+        const receipt=agent && runReceipt(run)
         plan.append(div('auto-run',div('',detail((run.manual?'Manual · ':'')+when(run.at,s.timeZone)),
-          element('span','',goal?runLabel(goal):run.result),...(current?[]:timingNotes(run,s.timeZone))),
-          goal && !current?runShortcut(goal,true):null))
+          element('span','',agent?chatLabel(s,run):goal?runLabel(goal):run.result),receipt?detail(receipt):null,...(current?[]:timingNotes(run,s.timeZone))),
+          agent && run.chatId?chatShortcut(s,run,true):goal && !current?runShortcut(goal,true):null))
       }
     }
-    const label=active?(inFlight?'Next scheduled time':'Next run'):'Last start'
+    const waiting=agent && active && s.waitingForChat===true
+    const label=waiting?'Due · Waiting for a chat slot':active?(inFlight?'Next scheduled time':'Next run'):'Last start'
     const next=active?s.nextAt:finished && !latest?s.lastAt:null
     const card=element('article','auto-card',div('auto-bar',pill(scheduleLabels[s.status],s.status),detail(repeatLabel(s)+' · '+s.timeZone)),
       element('h2','',s.name),next?div('auto-when',element('strong','',label+' · '+when(next,s.timeZone)),
         s.timeZone!==zone?detail(when(next)+' your time'):null):null,
       s.skippedSlot?detail('Last skipped slot · '+when(s.skippedSlot,s.timeZone)+' · '+s.timeZone):null,
-      text(template.mode==='write'?'Writing · Results saved in Goals':s.autoRun?'Automatic for eligible steps on your machines':'Approval on the receiving machines'),
-      latest?runPanel(s,latest,history.find(h=>h.id===latest.id)):s.lastResult?detail('Last result · '+s.lastResult):null,plan)
+      text(agent?'Agent · '+destination(template.target)+' · '+template.agent.name:
+        template.mode==='write'?'Writing · Results saved in Goals':s.autoRun?'Automatic for eligible steps on your machines':'Approval on the receiving machines'),
+      agent && !canStart(s)?div('auto-current blocked',text(canScheduleAgent()?
+        'Agent settings changed. Edit this schedule to review and authorize future runs.':
+        'Scheduling is unavailable. Check Agent settings on the coordinator.')):null,
+      latest?(agent?currentChat(s,latest):runPanel(s,latest,history.find(h=>h.id===latest.id))):s.lastResult?detail('Last result · '+s.lastResult):null,plan)
     card.dataset.id=s.id
     card.tabIndex=-1
     const buttons=actions()
     if(starting.has(s.id)) buttons.append(detail('Starting run…'))
-    else if(!inFlight) buttons.append(button('Run now',()=>confirmRun(s),latest?.state==='review'?'minor':''))
+    else if(!waiting && !inFlight && canStart(s)) buttons.append(button('Run now',()=>confirmRun(s),latest?.state==='review'?'minor':''))
     if(canSkip(s)) buttons.append(button('Skip next',()=>confirmSkip(s)))
-    if(!finished) buttons.append(button(active?'Pause':'Resume',()=>scheduleAction(s,active?'pause':'resume')))
-    buttons.append(button('Edit',()=>timingForm(template,s,true)))
+    if(!finished && (active || canStart(s))) buttons.append(button(active?'Pause':'Resume',()=>scheduleAction(s,active?'pause':'resume')))
+    if(!agent || canScheduleAgent()) buttons.append(button('Edit',()=>timingForm(template,s,true)))
     buttons.append(button('Delete',()=>confirm('Delete this schedule?','Future runs and schedule history will be removed. Any current run can still finish.','Delete schedule',()=>scheduleAction(s,'remove'),true),'auto-danger'))
     card.append(buttons)
     return card
@@ -661,7 +753,8 @@ export function automations({task,run,go,status,chatId}){
     let replacement
     if(before && card){
       if(old===before) replacement=card
-      else if(old.dataset.run) replacement=[...card.querySelectorAll('[data-run]')].find(el=>el.dataset.run===old.dataset.run)
+      else if(old.dataset.run) replacement=[...card.querySelectorAll('[data-run]')].find(el=>el.dataset.run===old.dataset.run &&
+        (!el.closest('details')===!old.closest('details')))
       else if(old.matches('summary,input')){
         const controls=el=>[...el.querySelectorAll(old.localName)]
         replacement=controls(card)[controls(before).indexOf(old)]
@@ -683,7 +776,13 @@ export function automations({task,run,go,status,chatId}){
     heading.tabIndex=-1
     const newButton=button(isGoal?'New goal':'New schedule',isGoal?()=>newPlan():addSchedule,'')
     newButton.id=isGoal?'new-goal':'new-schedule'
-    const intro=div('page-title',heading,newButton)
+    const addAgent=!isGoal && canScheduleAgent()?button('Schedule Agent task',()=>timingForm({mode:'agent'})):null
+    if(addAgent){
+      addAgent.id='schedule-agent'
+      addAgent.setAttribute('aria-label',addAgent.textContent)
+      addAgent.setAttribute('aria-haspopup','dialog')
+    }
+    const intro=div('page-title',heading,addAgent?actions(addAgent,newButton):newButton)
     const description=text(isGoal?'Preview a plan, check the destination for each step and follow the results.':
       'Keep the coordinator running. After sleep, Luma catches up once and skips overlapping runs.')
     const content=div('auto-list')
@@ -726,6 +825,7 @@ export function automations({task,run,go,status,chatId}){
       if(!rows.length){
         empty.append(element('h2','',isGoal?'Start with a simple plan':'Pick a plan and a time'),
           text(isGoal?'Try a 25 minute focus timer or combine several actions in a routine.':
+            addAgent?'Start a fresh Agent chat on each run or schedule a goal, action or routine. Choose a single run or a repeat pattern.':
             'Schedule one action, a multi-step routine or an existing goal. Choose a single run or a repeat pattern.'))
         if(!isGoal && state.goals.length) empty.append(button('View goals',()=>show('goals')))
       }else empty.append(text('Nothing in this view yet.'),button('Show all',()=>show(name)))
@@ -746,9 +846,14 @@ export function automations({task,run,go,status,chatId}){
     page(schedules,'schedules',state.schedules)
   }
   function render(next){
-    if(state && state.self!==next.self) reset()
+    if(state && (state.self!==next.self || state.accountId!==next.account?.id)) reset()
     const mine=item=>item.owner===next.self
-    state={self:next.self,accountId:next.account?.id,devices:next.devices||[],goals:(next.goals||[]).filter(mine),schedules:(next.schedules||[]).filter(mine),
+    const owner=next.account?.role==='owner'
+    const scheduledTurns=owner?(next.chatSessions||[]).filter(t=>t.scheduleId && (!t.self || t.self===next.self) &&
+      (!t.accountId || t.accountId===next.account.id)).map(({chatId,turnId,state,scheduleId,agent})=>
+        ({chatId,turnId,state,scheduleId,pending:!!agent?.pending,paused:!!agent?.paused})):[]
+    state={self:next.self,accountId:next.account?.id,devices:next.devices||[],goals:(next.goals||[]).filter(mine),
+      schedules:(next.schedules||[]).filter(s=>mine(s) && (owner || !agentTask(s))),agent:owner?next.agent:null,scheduledTurns,
       jobs:next.jobs||[],destinations:next.destinations||[],canThink:next.canThink===true,canAutoRun:next.canAutoRun===true,
       canSkipNext:next.canSkipNext===true,unattended:next.unattended}
     const signature=JSON.stringify({...state,

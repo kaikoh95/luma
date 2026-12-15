@@ -1,5 +1,13 @@
 # Build verification · 15 December 2026
 
+## Version 0.6.14
+
+Node 24 passed 476 coordinator and shared tests, 67 portal tests, 14 release tests and 10 wrapper and retention cases. The native Mac tests, iPhone host suite, Android protocol checks and cross-built Windows tests used synthetic actions and local fixtures.
+
+Scheduled Agent tests verified owner-only creation, encrypted web delivery, exact-turn recovery, usage after follow-ups and restart, consent changes, device removal, missed slots and a task waiting behind six busy chats. The test PC received one reviewed note and returned one receipt. In another case 81 automatic runs preserved the original personal chat. A held action never ran after Stop.
+
+Desktop and portal browser checks covered a 320-pixel layout, keyboard access, confirmation, draft retention, reopening active and completed runs, stale scope, removal and receipts. No real recurrence was enabled on the host.
+
 ## Version 0.6.13
 
 Node 24 passed 460 coordinator and shared tests, 67 portal tests, 14 packaging tests and 10 wrapper and retention cases. A held model, four waiting chats and a simulated three-hour jump exercised first-in, first-out scheduling, cancellation at handoff, shutdown and independent usage. The rate limit fixture wrote one file, delayed a rejected planning request and let a second chat finish during the delay. Tests also covered Stop during the delay, retry exhaustion, malformed responses, usage and manual limits.

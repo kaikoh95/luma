@@ -265,7 +265,7 @@ async function readState() {
     sections.delete('privacy')
     $('#privacy').innerHTML=icon('WifiOff')+'Disconnected'
     $('#privacy').classList.add('offline')
-    if(outboundReview || $('#content [data-do=review-outbound]') ||
+    if(outboundReview || view==='schedules' || $('#content [data-do=review-outbound]') ||
       (view==='chat' && $('#content .agent-continue, #session-bar [data-do=pause-turn]')) ||
       (view==='activity' && $('#ready-heading'))) render()
     else validateResume?.()
@@ -686,6 +686,51 @@ function openSession(scope,entry){
   }
   navigate('chat',match.row.id)
 }
+// Scheduled Agent runs begin without a local user message. Show a temporary
+// dashboard link, and only fetch the original task when its owner opens it.
+const ownerRow=(s,data=state)=>data.self==='mac' && data.account?.id==='owner' &&
+  (!data.account.role || data.account.role==='owner') && s && (!s.self || s.self===data.self) && (!s.owner || s.owner===data.self) &&
+  (!s.sender || s.sender===data.self) && (!s.accountId || s.accountId===data.account.id) &&
+  (!s.account || (s.account.id||s.account)===data.account.id)
+const scheduledRow=(s,data=state)=>ownerRow(s,data) && s.scheduleId && s.chatId && s.turnId
+function dashboardChats(){
+  const known=new Set(historyList.map(c=>c.id))
+  const extra=(state.chatSessions||[]).filter(s=>scheduledRow(s) && !known.has(s.chatId) && activePhase(s.state))
+  return extra.length?[...historyList,...extra.map(s=>({id:s.chatId,title:s.scheduleName||'Scheduled Agent task',items:[]}))]:historyList
+}
+function retainedChat(chatId,turnId){
+  return historyList.find(chat=>chat.id===chatId && ownerRow(chat) &&
+    chat.items.some(item=>item.turnId===turnId && ownerRow(item)))
+}
+let openingSchedule=0
+async function openScheduled(chatId,turnId,scheduleId){
+  const unavailable=()=>toast('This scheduled chat is no longer available.')
+  const latest=()=>state.chatSessions?.find(s=>s.chatId===chatId)
+  const matches=row=>scheduledRow(row) && row.chatId===chatId && row.turnId===turnId && row.scheduleId===scheduleId
+  if(!online || !resumeHistory()) return
+  const before=latest()
+  if(!ownerRow(before)) return unavailable()
+  // A follow-up may already be the latest turn. Keep the whole conversation.
+  if(retainedChat(chatId,turnId) || retainedChat(chatId,before.turnId)) return navigate('chat',chatId)
+  if(!matches(before) || historyList.some(c=>c.id===chatId)) return unavailable()
+  const ticket=++openingSchedule,scope=scopeOf(state)
+  const {session,scheduledPrompt,result}=await api('sessions',{op:'status',chatId,turnId},AbortSignal.timeout(15000))
+  if(ticket!==openingSchedule || dialog.open || !online || scope!==scopeOf(state) || !resumeHistory()) return
+  const currentRow=latest()
+  if(!ownerRow(currentRow)) return unavailable()
+  if(retainedChat(chatId,turnId) || retainedChat(chatId,currentRow.turnId)) return navigate('chat',chatId)
+  if(!matches(session) || !matches(currentRow) || historyList.some(c=>c.id===chatId) ||
+     typeof scheduledPrompt!=='string' || !scheduledPrompt.trim() || scheduledPrompt.length>2000 ||
+     (!activePhase(session.state) && !result) ||
+     (activePhase(session.state) && !activePhase(currentRow.state))) return unavailable()
+  const target=session.requestedTarget||session.target
+  const item={turnId,text:scheduledPrompt,target}
+  const chat={id:chatId,title:session.scheduleName||'Scheduled Agent task',target,agentMode:true,items:[item]}
+  if(!receiveTurn(chat,item,session,result)) return unavailable()
+  historyList.unshift(chat)
+  persist()
+  navigate('chat',chatId)
+}
 // Only the visible page needs a comparison. Keep pool telemetry and the
 // complete clipboard out of chat snapshots, and vice versa.
 function pagePatch(){
@@ -713,6 +758,7 @@ function pagePatch(){
     case 'pool': data=[state.pool,state.devices,state.cloud?.enabled,!!state.linkedMac];break
     case 'usage': data=scopeOf(state);break
     case 'schedules': data=[state.schedules,names,state.devices.map(d=>d.online),state.canSkipNext,
+      state.agent,scopeOf(state),online,state.account?.role,state.chatSessions?.map(s=>[s.chatId,s.turnId,s.scheduleId,s.state,ownerRow(s),s.agent?.pending,s.agent?.paused,s.agent?.resume]),
       state.schedules.map(s=>s.status==='active' && Date.parse(s.nextAt)>Date.now()),
       state.goals.filter(g=>g.scheduleId).map(g=>[g.id,g.scheduleId,g.state,g.target,g.index,g.steps[g.index]]),
       state.jobs.map(j=>[j.id,j.status,j.approvedUntil>Date.now()])];break
@@ -721,7 +767,7 @@ function pagePatch(){
   }
   const replace=changed('page',[view,data])
   if(view==='activity'){
-    const live=liveSessions({state,history:historyList,esc,icon,online,busy:chatBusy})
+    const live=liveSessions({state,history:dashboardChats(),esc,icon,online,busy:chatBusy})
     const {live:scheduled,next}=schedules.agenda()
     const updateLive=changed('work',live)
     const updateScheduled=changed('scheduled',scheduled)
@@ -833,6 +879,7 @@ function render(scroll=false) {
   else if(patch) content.scrollTop=old
   recoverFocus(focused)
   outboundReview?.validate()
+  schedules.validate()
   validateResume?.()
   if(was!==view && !matchMedia('(prefers-reduced-motion: reduce)').matches)
     content.animate([{opacity:.4,transform:'translateY(5px)'},{opacity:1,transform:'translateY(0)'}],{duration:210,easing:'ease-out'})
@@ -882,6 +929,7 @@ function focusComposer(position){
   }
 }
 function navigate(next,id,push=true) {
+  openingSchedule++
   $('#app').classList.remove('nav-open')
   $('#target-menu').hidden=true
   $('#target').setAttribute('aria-expanded','false')
@@ -1047,7 +1095,7 @@ function syncTurns(sessions){
   const summaries=new Map(sessions.map(s=>[s.chatId,s]))
   const known=new Set(historyList.map(c=>c.id))
   for(const s of sessions){
-    if(!['running','queued','waiting'].includes(s.state) || known.has(s.chatId)) continue
+    if(s.scheduleId || !['running','queued','waiting'].includes(s.state) || known.has(s.chatId)) continue
     // The local transcript may have been erased while the coordinator was busy.
     known.add(s.chatId)
     historyList.push({id:s.chatId,title:'Background task',target:s.requestedTarget||s.target,agentMode:!!s.agent,items:[]})
@@ -1057,7 +1105,7 @@ function syncTurns(sessions){
     if(submitting.has(chat)) continue
     const session=summaries.get(chat.id)
     let item=session && chat.items.findLast(msg=>msg.turnId===session.turnId)
-    if(session && !item && ['running','queued','waiting'].includes(session.state)){
+    if(session && !session.scheduleId && !item && ['running','queued','waiting'].includes(session.state)){
       item={text:'',turnId:session.turnId,target:session.target}
       chat.items.push(item)
       changedTurn(chat,item)
@@ -1526,6 +1574,10 @@ async function command(action,id='',checkpointId){
     case 'pause-turn':await interruptTurn(id,'pause');break
     case 'stop-turn':await interruptTurn(id,'stop');break
     case 'pool': case 'usage': case 'accounts': case 'schedules': case 'new': case 'activity': case 'goals': case 'notes': case 'clipboard': case 'chat':
+      if(action==='chat' && view==='activity' && !historyList.some(c=>c.id===id)){
+        const row=state.chatSessions?.find(s=>s.chatId===id)
+        if(scheduledRow(row)) return openScheduled(row.chatId,row.turnId,row.scheduleId)
+      }
       if(action==='chat' && checkpointId){
         if(view!=='activity' || !resumeHistory()) return
         const chats=historyList.filter(c=>c.id===id)
@@ -1769,7 +1821,8 @@ const assist=assistancePanel({...ui,api,owner:true})
 const agent=agentPanel({...ui,api,copy,chat:()=>view==='chat'?current:null,scope:()=>scopeOf(state),online:()=>online})
 const destinationCommand=destinations({...ui,api})
 const connections=connectionControls({...ui,api,copy,createInvite})
-const people=accountsPanel({...ui,connections}),schedules=schedulesPanel(ui),media=mediaPanel(ui)
+const people=accountsPanel({...ui,connections}),schedules=schedulesPanel({...ui,openScheduled,ownerRow,
+  scope:()=>scopeOf(state),online:()=>online}),media=mediaPanel(ui)
 window.addEventListener('focus',()=>refresh())
 document.addEventListener('visibilitychange',()=>document.hidden?schedulePoll():refresh())
 await refresh(true)

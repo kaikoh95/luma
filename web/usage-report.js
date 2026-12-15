@@ -85,3 +85,34 @@ export async function saveUsageReport(timeline,period){
     return 'started'
   }finally{setTimeout(()=>URL.revokeObjectURL(url),30000)}
 }
+
+// One scheduled turn, never the chat total. Only numeric counters from the
+// original worker are eligible. No pricing assumptions for incomplete calls.
+const runDigits=new Intl.NumberFormat()
+const runUSD=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:6})
+const counter=n=>Number.isSafeInteger(n) && n>=0
+export function runReceipt({usage,elapsedMs,stepCount}){
+  if(!usage || !counter(usage.calls)) return ''
+  const {calls,input,output,measured,missingUsage,external,unpriced,cost,unavailable}=usage
+  const fields=[]
+  if(counter(elapsedMs)){
+    const seconds=Math.floor(elapsedMs/1000),minutes=Math.floor(seconds/60)
+    fields.push(minutes>=60?Math.floor(minutes/60)+' hr '+minutes%60+' min':
+      minutes?minutes+' min '+seconds%60+' s':seconds?seconds+' s':'<1 s')
+  }
+  if(counter(stepCount)) fields.push(runDigits.format(stepCount)+(stepCount===1?' step':' steps'))
+  if(!calls && !unavailable) fields.push('No recorded model calls')
+  else if([input,output,measured,missingUsage].every(counter) && counter(input+output)){
+    const estimated=calls>measured+missingUsage
+    const amount=(estimated?'~':'')+runDigits.format(input+output)
+    fields.push(!input && !output && missingUsage?'Tokens unknown':
+      amount+(missingUsage?' + unknown tokens':input+output===1?' token':' tokens'))
+    if(!counter(external) || !counter(unpriced) || !Number.isFinite(cost) || cost<0 ||
+      (unpriced && unpriced>=external)) fields.push('Cost unknown')
+    else{
+      const subtotal=cost>0 && cost<0.000001?'Under $0.000001':(external?'~':'')+runUSD.format(cost)
+      fields.push(subtotal+(unpriced?' + unknown':''))
+    }
+  }else fields.push('Usage unavailable')
+  return fields.join(' · ')
+}

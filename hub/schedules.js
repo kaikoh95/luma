@@ -5,6 +5,7 @@ import { requireThat } from './core.js'
 import {checkPlan} from './destinations.js'
 import {inFlight,activeRun,runDescription} from './run-history.js'
 import {canAutomate} from './requests.js'
+import {agentTemplate,checkAgentSchedule,agentInFlight,scheduleTurn} from './agent-schedules.js'
 export {unattended} from './requests.js'
 
 const iso=t=>new Date(t).toISOString()
@@ -44,15 +45,20 @@ export class Schedules {
     const {op,id,goalId,firstAt,cadence,timeZone,minutes}=input
     const {goals,schedules}=this.hub.data
     this.hub.identity(owner)
-    const s=op==='create'?null:schedules.find(s=>s.id===id && s.owner===owner)
-    if(op!=='create') requireThat(s,404,'No such schedule.')
-    if(op==='create' || op==='edit'){
+    const creating=op==='create' || op==='createAgent'
+    const s=creating?null:schedules.find(s=>s.id===id && s.owner===owner)
+    if(!creating) requireThat(s,404,'No such schedule.')
+    const agent=op==='createAgent'||s?.template.mode==='agent'
+    if(creating || op==='edit'){
       // A schedule keeps a snapshot even if its original goal was later removed.
-      const goal=s?s.template:goals.find(g=>g.id===goalId && (g.owner||baseId)===owner)
+      const goal=agent?agentTemplate(this.hub,owner,input,s?.template):
+        s?s.template:goals.find(g=>g.id===goalId && (g.owner||baseId)===owner)
       requireThat(goal,404,'Goal not found.')
-      if(!s) requireThat(['planned','review','complete'].includes(goal.state),409,'Finish or preview the goal first.')
-      checkPlan(this.hub,owner,goal)
-      const eligible=canAutomate(this.hub,owner,goal)
+      if(!agent){
+        if(!s) requireThat(['planned','review','complete'].includes(goal.state),409,'Finish or preview the goal first.')
+        checkPlan(this.hub,owner,goal)
+      }
+      const eligible=!agent && canAutomate(this.hub,owner,goal)
       const autoRun=input.autoRun===undefined ? (s?s.autoRun===true:eligible) : input.autoRun
       requireThat(typeof autoRun==='boolean',400,'Choose whether actions should run automatically.')
       requireThat(typeof input.name==='string' && input.name.trim() && input.name.length<=60 && !/[\p{C}]/u.test(input.name),400,'Give your schedule a name of up to 60 characters.')
@@ -65,6 +71,7 @@ export class Schedules {
       const settings={name:input.name.trim(),firstAt:iso(Date.parse(firstAt)),cadence,timeZone,
         minutes:cadence==='interval'?minutes:0,autoRun:autoRun===true,status:s?.status==='paused'?'paused':'active'}
       settings.nextAt=nextTime(settings,now)
+      if(agent) Object.assign(settings,{template:goal,needsConsent:false})
       if(s){
         // A rename keeps the original wall clock and any skipped slot. An
         // explicit timing change can put a skipped date back on the calendar.
@@ -72,10 +79,12 @@ export class Schedules {
           settings.firstAt=s.firstAt
         else delete s.skippedSlot
         Object.assign(s,settings)
+        delete s.waitingForChat
       } else {
         requireThat(schedules.filter(s=>s.owner===owner).length<50,409,'Remove an old schedule first.')
-        const template={...(goal.chatId?{chatId:goal.chatId}:{}),brief:goal.brief,mode:goal.mode,target:goal.target,steps:goal.steps.map(cleanStep)}
-        schedules.unshift({id:randomUUID(),owner,goalId,template,...settings,lastAt:'',lastResult:'',lastGoalId:'',history:[]})
+        const origin=agent?{}:{goalId,template:{...(goal.chatId?{chatId:goal.chatId}:{}),brief:goal.brief,
+          mode:goal.mode,target:goal.target,steps:goal.steps.map(cleanStep)}}
+        schedules.unshift({id:randomUUID(),owner,...origin,...settings,lastAt:'',lastResult:'',lastGoalId:'',history:[]})
       }
     } else {
       if(op==='remove') schedules.splice(schedules.indexOf(s),1)
@@ -92,25 +101,33 @@ export class Schedules {
         s.nextAt=following
       } else if(op==='pause' && s.status==='active') s.status='paused'
       else if(op==='resume' && s.status==='paused') {
-        checkPlan(this.hub,owner,s.template)
+        if(agent) checkAgentSchedule(this.hub,s)
+        else checkPlan(this.hub,owner,s.template)
         // Consecutive skips need only one lower bound, even after restart.
         const next=nextTime(s,s.skippedSlot?Math.max(now,Date.parse(s.skippedSlot)):now)
         requireThat(next,409,owner===baseId?'This date has passed. Edit the start time or run it now.':'This one-time date has passed. Run it now or create a new schedule.')
         s.status='active'
         s.nextAt=next
       } else if(op==='run') {
-        checkPlan(this.hub,owner,s.template)
+        if(agent) checkAgentSchedule(this.hub,s)
+        else checkPlan(this.hub,owner,s.template)
         this.startRun(s,now,false)
       }
       else requireThat(false,409,'The schedule changed. Check its current state.')
     }
+    if(s && s.status!=='active') delete s.waitingForChat
     this.hub.save()
     return {ok:true}
   }
   startRun(s,now,due){
     const {goals}=this.hub.data
     const trigger=due?{scheduledAt:s.nextAt}:{manual:true}
-    requireThat(!activeRun(goals,s.id),409,'Finish or stop the current run first.')
+    const agent=s.template.mode==='agent'
+    requireThat(!(agent?agentInFlight(this.hub,s):activeRun(goals,s.id)),409,'Finish or stop the current run first.')
+    if(agent){
+      requireThat(this.hub.sessions.hasCapacity(s.owner),429,'Wait for an active chat to finish and try again.')
+      delete s.waitingForChat
+    }
     const instance={...s.template,steps:s.template.steps.map(cleanStep),owner:s.owner,id:randomUUID(),
       state:'active',index:0,createdAt:iso(now),scheduleId:s.id,scheduleName:s.name,autoRun:s.autoRun}
     const next=due || s.cadence==='once'?nextTime(s,Math.max(now,Date.parse(s.firstAt))):s.nextAt
@@ -118,9 +135,10 @@ export class Schedules {
     if(!next) s.status='finished'
     s.lastGoalId=instance.id
     s.lastAt=instance.createdAt
-    s.lastResult=runDescription(instance)
+    s.lastResult=agent?'Starting':runDescription(instance)
     s.history.unshift({id:instance.id,at:s.lastAt,result:s.lastResult,...trigger})
     s.history=s.history.slice(0,12)
+    if(agent) return scheduleTurn(this.hub,s,s.history[0])
     goals.unshift(instance)
     const retained=new Set(s.history.map(h=>h.id))
     this.hub.data.goals=goals.filter(g=>g.scheduleId!==s.id || retained.has(g.id) || inFlight(g))
@@ -136,7 +154,11 @@ export class Schedules {
       instances.set(g.id,g)
       if(inFlight(g)) busy.set(g.scheduleId,g.id)
     }
-    for(const s of schedules){
+    // Give the longest-waiting occurrence priority once a slot opens.
+    // No sorting on the normal idle path.
+    const byDue=(a,b)=>(Date.parse(a.nextAt)||Infinity)-(Date.parse(b.nextAt)||Infinity)
+    const rows=schedules.some(s=>s.waitingForChat)?schedules.slice().sort(byDue):schedules
+    for(const s of rows){
       for(const h of s.history){
         const run=instances.get(h.id)
         if(!run || run.owner!==s.owner || run.scheduleId!==s.id) continue
@@ -145,6 +167,21 @@ export class Schedules {
         if(h.id===s.lastGoalId && s.lastResult!==result){s.lastResult=result;changed=true}
       }
       if(s.status!=='active' || Date.parse(s.nextAt)>now) continue
+      if(s.template.mode==='agent'){
+        try{checkAgentSchedule(this.hub,s)}catch{
+          s.status='paused'
+          delete s.waitingForChat
+          s.needsConsent=true
+          changed=true
+          continue
+        }
+        const running=agentInFlight(this.hub,s)
+        if(running) busy.set(s.id,running.turnId)
+        else if(!this.hub.sessions.hasCapacity(s.owner)){
+          if(!s.waitingForChat){s.waitingForChat=true;changed=true}
+          continue
+        }
+      }
       if(busy.has(s.id)){
         // Record the first missed time in this batch without replaying it
         // or adding synthetic runs to the twelve-entry receipt history.

@@ -7,6 +7,7 @@ import {baseId} from './coordinator.js'
 import {Problem,requireThat} from './core.js'
 import {runUsage} from './metrics.js'
 import {RunEvents} from './run-events.js'
+import {recordAgentRun} from './agent-schedules.js'
 
 const valid=value=>typeof value==='string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
 const busy=state=>state==='queued'||state==='running'
@@ -23,6 +24,7 @@ const signature=({text,target,agent,resumeTurnId})=>createHash('sha256').update(
   resumeTurnId?[text,target,'agent',resumeTurnId]:agent?[text,target,'agent']:[text,target])).digest('hex')
 const retiredId=(self,turn)=>createHash('sha256').update('luma.turn.v1:'+self+':'+turn.toLowerCase()).digest('base64url')
 const retryWindow=24*3600000,retiredLimit=1024
+const maxConcurrent=6
 
 export class ChatSessions {
   constructor(hub,metrics,{grace=320}={}){
@@ -66,6 +68,7 @@ export class ChatSessions {
       const elapsed=Date.parse(row.updatedAt)-Date.parse(agent.startedAt)
       if(Number.isSafeInteger(elapsed) && elapsed>=0) agent.elapsedMs=elapsed
     }
+    if(row.scheduleId) recordAgentRun(this.hub,row)
   }
   signal(){return this.scope.getStore()?.controller.signal}
   check(){
@@ -194,6 +197,7 @@ export class ChatSessions {
         steps:(compact?steps.slice(-1):steps).map(({title,detail,state,target,jobId})=>({title,detail,state,target,jobId}))}
     }
     return {chatId,turnId,state,target,...(state==='review' && row.offerId?{offerId:row.offerId}:{}),
+      ...(row.scheduleId?{scheduleId:row.scheduleId,scheduleName:row.scheduleName}:{}),
       ...(agent || row.hadAgent?{hadAgent:true}:{}),...(agent?{agent}:{}),
       ...(row.requestedTarget && row.requestedTarget!==target?{requestedTarget:row.requestedTarget}:{}),updatedAt,jobId,goalId,detail:String(detail||'').slice(0,140)}
   }
@@ -324,9 +328,16 @@ export class ChatSessions {
       this.pause(row)
     }
     if(op==='stop') this.stop(row)
-    return this.status(row)
+    const status=this.status(row)
+    if(op==='status' && row.scheduleId) status.scheduledPrompt=row.text
+    return status
   }
-  async ask(self,input){
+  hasCapacity(self){
+    let count=0
+    for(const row of this.rows) if(row.self===self && busy(row.state) && ++count>=maxConcurrent) return false
+    return true
+  }
+  async ask(self,input,scheduled){
     const {chatId,background,turnId=randomUUID(),steer,previousTurnId,resumeTurnId,text,target=self}=input
     requireThat((background===undefined || typeof background==='boolean') &&
       (steer===undefined || typeof steer==='boolean'),400,'Choose a valid turn mode.')
@@ -367,13 +378,20 @@ export class ChatSessions {
       requireThat(prior && previousTurnId===prior.turnId && current(this.summary(prior).state),409,'The task changed. Check its result before steering.')
       this.stop(prior)
     }else requireThat(!prior || !(background?current(this.summary(prior).state):busy(prior.state)),409,'This chat is working. Steer it or stop the current turn.')
-    requireThat(prev.filter(r=>busy(r.state)).length<6,429,'Finish one of your active turns first.')
+    requireThat(this.hasCapacity(self),429,'Finish one of your active turns first.')
     const row={chatId,turnId,self,account,target,requestedTarget:target,signature:signature({text,target,agent,resumeTurnId}),text,updatedAt:stamp(),state:'running',detail:'Working on your request'}
+    if(scheduled) Object.assign(row,{scheduleId:scheduled.id,scheduleName:scheduled.name})
     if(agent || thread.some(r=>r.agent || r.hadAgent)) row.hadAgent=true
     // Keep only bounded conversation memory. Long-lived goals and receipts
     // have their own storage and are referenced rather than duplicated.
     const retained=new Set(prev.filter(r=>current(this.summary(r).state)||r.state==='queued'||r.state==='running'))
-    for(const prevRow of prev.slice(0,79)) retained.add(prevRow)
+    // A frequent timer must never displace an interactive chat or its
+    // workspace. Retain scheduled history in its own bounded window.
+    let regular=scheduled?80:79,automatic=scheduled?31:32
+    for(const old of prev){
+      const remaining=old.scheduleId?automatic--:regular--
+      if(remaining>0) retained.add(old)
+    }
     const old=this.rows
     this.hub.data.chatRuns=[row,...this.rows.filter(r=>r.self!==self || retained.has(r))]
     this.prune(old)

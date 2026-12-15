@@ -70,6 +70,11 @@
 .auto-policy{background:#f5f9f7;border-radius:13px;padding:12px 14px;margin-top:12px}
 .auto-policy .auto-copy{margin:0;font-size:13px}
 .auto-policy small{margin:4px 0 0 28px}
+.auto-agent-summary{overflow-wrap:anywhere;line-height:1.45;font-size:13px;margin:0 0 12px}
+.auto-plan .auto-agent-summary{margin-top:10px}
+.auto-agent-summary strong{font-weight:560}
+.auto-agent-summary small{margin:3px 0 0;color:var(--copy)}
+.auto-agent .auto-check{margin-top:12px;padding-top:11px;border-top:1px solid var(--line)}
 .auto-check{display:flex;gap:10px;cursor:pointer;align-items:center;font-size:13.5px;line-height:1.45;font-weight:530}
 .auto-check input{flex:none;width:18px;height:18px;accent-color:var(--teal);margin:0;padding:0}
 .auto-empty{border-radius:23px;border:1px solid #e0ede8;min-height:188px;display:flex;align-items:center;justify-content:center;flex-direction:column;padding:26px 22px;gap:10px;text-align:center;background:radial-gradient(ellipse at 35% 15%,#e6f8f0,transparent 68%),#fbfcfb}
@@ -141,6 +146,8 @@
   .auto-filters .auto-chip{flex:1 1 42%}
 }
 @media(max-width:450px){
+  #schedules .page-title .auto-actions{width:100%}
+  #schedules .page-title .auto-actions button{flex:auto}
   .auto-dialog .auto-pair{grid-template-columns:minmax(0,1fr);gap:0}
   .auto-dialog form>.auto-actions button{flex:1}
   .auto-card .auto-danger{margin-left:0}

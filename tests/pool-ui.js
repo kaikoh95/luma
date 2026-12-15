@@ -225,6 +225,21 @@ try{
   await guest.locator('#transcript .user').filter({hasText:'Note follow-up for Wednesday'}).waitFor()
   const screen=guest.locator('#request-screen')
   const frame=guest.locator('#live-frame')
+  // Click once, immediately after observing a new preview. A click during
+  // refresh must be discarded (covered separately in assist-ui.js).
+  async function runAfterPreview(){
+    await guest.locator('[data-do="assist-run"]').waitFor()
+    await frame.evaluate(image=>new Promise((resolve,reject)=>{
+      const changes=new MutationObserver(()=>{
+        clearTimeout(limit)
+        changes.disconnect()
+        resolve()
+      })
+      const limit=setTimeout(()=>{changes.disconnect();reject(Error('No new screen preview'))},4500)
+      changes.observe(image,{attributes:true,attributeFilter:['src']})
+    }))
+    await guest.locator('[data-do="assist-run"][aria-disabled=false]').click()
+  }
   const cmd=action=>guest.locator('[data-do="assist-'+action+'"]').click()
   const access=allow=>assistance.handle('mac',{op:'access',accountId:'owner',allow})
   async function requestScreen(agent){
@@ -293,7 +308,7 @@ try{
   assert.equal(await guest.locator('#live-plan li').count(),0)
   await guest.fill('#text','Agent: press tab')
   await guest.click('#send')
-  await cmd('run')
+  await runAfterPreview()
   await guest.locator('#live-feedback').filter({hasText:'Steps sent'}).waitFor()
   assert.deepEqual(controls[2],{op:'key',key:'tab'})
   await guest.fill('#text','click “Compose”')
@@ -303,7 +318,7 @@ try{
   await guest.selectOption('#target',pc.id)
   assert.equal(await guest.inputValue('#target'),'mac')
   assert.equal(controls.length,3)
-  await guest.locator('[data-do="assist-run"][aria-disabled=false]').click()
+  await runAfterPreview()
   await guest.locator('#live-marker').waitFor({state:'hidden'})
   await guest.locator('#live-feedback').filter({hasText:'Steps sent'}).waitFor()
   assert.deepEqual(controls[3],{op:'pressLabel',label:'Compose',signature:'c'.repeat(64)})

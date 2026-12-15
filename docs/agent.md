@@ -62,6 +62,21 @@ In Auto, if a provider explicitly rejects a planning request with HTTP 429 and a
 | Claude Code | The text-only option uses a compatible native installation on macOS or Linux. Luma disables model tools and user customizations. Administrator-managed hooks can still run. |
 | Native agents | On supported Macs, **Codex agent**, **Claude Code agent** and **Gemini agent** can use their own planning or to-do tools in a temporary workspace. Luma validates and performs the file and machine actions you permit. These options use the installed client’s provider account. See [installation requirements](agent-cli.md#native-agents-on-mac). |
 
+## Schedule Agent tasks
+
+On the coordinator or in the linked owner workspace, open **Schedules → Schedule Agent task**. Each occurrence starts a fresh Agent conversation. It uses the reviewed model and tools without borrowing files or conversation history from other chats.
+
+1. Give the task a name. Describe a self-contained result, for example `Check the available machines and write a short capacity report in capacity.md`.
+2. Choose a machine you own. Agent runs on the coordinator. The selected machine is the only destination for device actions and app lookup. Every machine action from a scheduled Agent needs review. For previously approved fixed steps, use a regular routine.
+3. Choose the first run, time zone and repeat frequency. Review the provider, tool list and Auto or manual step limit. External providers can receive task data and tool results. Every occurrence can incur charges, even when the browser is closed. Confirm access and save.
+4. Open a run from its schedule or **Work in progress**. The conversation shows the original instruction, live activity, final response and usage for that run. Opening it never submits the task again. **Stop** ends the current turn. **Pause schedule** stops future occurrences. Removing a schedule leaves work already in progress alone.
+
+Keep the coordinator awake and online. A missed period produces at most one catch-up run. If the same schedule is already running, its next occurrence is skipped. If six chats are busy, a due task waits for space. The oldest due time gets priority. If the coordinator restarts during work, the interrupted turn needs review. Luma never replays it automatically.
+
+Each schedule shows up to 12 recent occurrences. Completed run summaries report elapsed time, attempted steps, tokens and estimated cost for the original scheduled turn. Follow-ups remain separate. Missing prices and missing token counts are marked unknown. The coordinator keeps a separate window of 32 scheduled turns per sender so frequent tasks don't displace interactive chats. After a turn expires or you delete its chat, a history entry can remain without an available conversation. Save important results before they expire.
+
+Changing Agent settings, connections or tools can pause a schedule. Use **Edit** to review the new permissions, then **Resume**. A removed destination needs a new schedule. Create a new schedule to change the task or its target.
+
 ## What the tools can do
 
 | Group | Access when selected |

@@ -6,6 +6,7 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {baseId} from './coordinator.js'
 import {Problem,requireThat} from './core.js'
 import {retryLabel} from './run-events.js'
+import {invalidateSchedules} from './agent-schedules.js'
 import {browserMention,wantsNavigation} from './navigation.js'
 import {eligible,matchesIntent,separateSteps} from './requests.js'
 import {plan,routeCommand,windowsApps} from './planner.js'
@@ -179,7 +180,7 @@ export class AgentRuntime{
     const ready=!!(enabled && allowed && model?.enabled && model.name===name),canConfigure=this.canConfigure(self)
     return {enabled:ready,startInAgent:ready && startInAgent===true,provider,name:model?.name||name||'Unavailable',
       external:model?.local===false,tools,maxSteps,autoSteps:autoSteps===true,canConfigure,canImport:ready && canConfigure,
-      ...(canConfigure?{revision:this.revision}:{})}
+      ...(canConfigure?{revision:this.revision,canSchedule:true}:{})}
   }
   async scan(){
     if(this.scanning) return this.scanning
@@ -222,6 +223,7 @@ export class AgentRuntime{
   }
   invalidate(){
     this.cancelCheck()
+    invalidateSchedules(this.hub)
     this.epoch++
     this.revision=randomUUID()
     for(const row of this.running) this.hub.sessions.stop(row)
@@ -589,7 +591,8 @@ export class AgentRuntime{
     const identity=digest(JSON.stringify([device.id,action.action,action.value]))
     requireThat(!row.agent.steps.some(s=>s.actionKey===identity),409,'This action was already attempted. Check Activity before repeating it.')
     const intent=routeCommand(row.agent.goal,devices,requestedTarget)
-    const direct=!sequence && !intent.error && intent.selected===device.id && eligible(target,action,true) &&
+    if(row.scheduleId) requireThat(device.id===requestedTarget && !device.shared,403,'Check the scheduled machine.')
+    const direct=!row.scheduleId && !sequence && !intent.error && intent.selected===device.id && eligible(target,action,true) &&
       matchesIntent(intent.message,action,device,devices)
     check()
     const {job}=hub.enqueue(self,target,input.command,action)
@@ -647,6 +650,8 @@ export class AgentRuntime{
       const sequence=!prior && deviceSequence(hub,self,text,row.requestedTarget)
       if(sequence?.error) return fail(sequence.error)
       if(sequence?.steps){
+        if(row.scheduleId && sequence.steps.some(item=>item.machine!==row.requestedTarget))
+          return fail('Use only the selected machine in a scheduled task.')
         if(!tools.some(t=>t.id==='machines.act')) return fail('Enable machine actions in Agent settings before running these steps.')
         if(sequence.steps.length>8 || (!autoSteps && sequence.steps.length>settings.maxSteps))
           return fail('Split this list into shorter requests before starting. The current limit is '+(autoSteps?8:Math.min(8,settings.maxSteps))+' actions.')
@@ -655,7 +660,8 @@ export class AgentRuntime{
       const intent=prior?{selected:checkpoint?.destination||row.requestedTarget,message:text}:routeCommand(text,devices,row.requestedTarget)
       if(intent.error) return fail(intent.error)
       const destination=hub.device(intent.selected,self)
-      const bound=!!(checkpoint?.bound || destination.id!==baseId || row.requestedTarget!==baseId || intent.message!==text)
+      if(row.scheduleId) requireThat(destination.id===row.requestedTarget && !destination.shared,403,'Check the scheduled machine.')
+      const bound=!!(row.scheduleId || checkpoint?.bound || destination.id!==baseId || row.requestedTarget!==baseId || intent.message!==text)
       const single=!prior && separateSteps(intent.message).length===1 && !/[\r\n]/.test(intent.message)
       const command=single && plan(intent.message,destination,devices)
       const typed=command?.action
