@@ -105,7 +105,8 @@ export function workspaceAgent({task,run,session,current,focus,status,typedMode,
   })
   function usage(detail,agent,live){
     const {usage:u,rounds,autoSteps,maxSteps}=agent
-    const key=JSON.stringify([u,rounds,autoSteps,maxSteps,live])
+    const interrupted=['stopped','failed'].includes(active?.state)
+    const key=JSON.stringify([u,rounds,autoSteps,maxSteps,live,interrupted])
     if(usageKey===key) return
     usageKey=key
     detail.querySelector('.agent-brief')?.remove()
@@ -118,7 +119,7 @@ export function workspaceAgent({task,run,session,current,focus,status,typedMode,
     brief.className='agent-brief'
     title.append(brief)
     if(!u.calls && !u.failed && !u.missingUsage && !u.unpriced){
-      brief.textContent=live?'Waiting for model usage…':'No model calls'
+      brief.textContent=live?'Waiting for model usage…':interrupted?'No completed calls recorded':'No model calls'
       return
     }
     const estimated=Math.max(0,u.calls+(u.unavailable||0)-(u.measured||0)-(u.missingUsage||0))
@@ -147,14 +148,16 @@ export function workspaceAgent({task,run,session,current,focus,status,typedMode,
       tokens>0 && amount(tokens)+(u.missingUsage?' tokens (partial)':' tokens'),
       Number.isSafeInteger(rounds) && (autoSteps?count(rounds,'round')+' (Auto)':
         maxSteps?exact.format(rounds)+' of '+maxSteps+' rounds':count(rounds,'round')),
-      count(u.calls,'model call'),u.external && exact.format(u.external)+' external',
+      count(u.calls,'model call'),u.external && count(u.external,'external attempt'),
       u.measured && exact.format(u.measured)+' reported',estimated && exact.format(estimated)+' estimated',
-      u.failed && exact.format(u.failed)+' failed',u.missingUsage && exact.format(u.missingUsage)+' without full token counts'
+      u.failed && count(u.failed,'failed attempt'),u.unavailable && exact.format(u.unavailable)+' unavailable',
+      u.missingUsage && exact.format(u.missingUsage)+' without full token counts'
     ].filter(Boolean)
     box.append(stats,make('p',info.join(' · ')))
-    const cache=[u.cached && exact.format(u.cached)+' cached',u.cacheWrite && exact.format(u.cacheWrite)+' written to cache'].filter(Boolean)
+    const cache=[u.cached && exact.format(u.cached)+' cached',u.cacheWrite && count(u.cacheWrite,'cache-write token')].filter(Boolean)
     if(cache.length) box.append(make('p','Included in input · '+cache.join(' · ')))
-    if(u.unpriced) box.append(make('p','Cost unknown for '+count(u.unpriced,'external call')+'.'))
+    if(u.unpriced) box.append(make('p','Cost unknown for '+count(u.unpriced,'external attempt')+'.'))
+    if(interrupted) box.append(make('p','Only recorded usage is shown. A provider may still report or bill for interrupted work.'))
     if(estimated || (u.external && u.unpriced<u.external)) box.append(make('p','~ marks estimates.'+(u.external?' Provider bills may differ.':'')))
     title.after(box)
   }

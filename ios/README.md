@@ -4,7 +4,7 @@ Luma is a SwiftUI client for the [Luma coordinator](../README.md). It requires i
 
 ## Device package
 
-This release uses iPhone app and widget version **1.0.4**, build **5**. The prebuilt **Luma-iOS-unsigned.ipa** contains an arm64 Release build for iOS 17 or later. Installation requires signing and provisioning **both** the app and the embedded widget with your own team. The widget identifier must be the app identifier plus `.quick`. The simplest way to run on your own phone is to open the source project in Xcode and follow the steps below. Apple explains [development device registration and distribution](https://developer.apple.com/documentation/xcode/distributing-apps-to-your-development-devices).
+This release uses iPhone app and widget version **1.0.5**, build **6**. The prebuilt **Luma-iOS-unsigned.ipa** contains an arm64 Release build for iOS 17 or later. Installation requires signing and provisioning **both** the app and the embedded widget with your own team. The widget identifier must be the app identifier plus `.quick`. The simplest way to run on your own phone is to open the source project in Xcode and follow the steps below. Apple explains [development device registration and distribution](https://developer.apple.com/documentation/xcode/distributing-apps-to-your-development-devices).
 
 The unsigned archive supports personal re-signing. It includes the light Luma icon in iPhone 2× and 3× sizes using Apple’s [bundle icon files](https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleicons/cfbundleprimaryicon/cfbundleiconfiles). For dark icons or App Store distribution, use Xcode with the full asset catalog and the appropriate signing and distribution workflow.
 
@@ -86,6 +86,8 @@ On a coordinator that supports background chats, Home shows **Chats** and **New 
 The iPhone saves the selected chat ID alongside its pairing ID in protected local storage. It fetches the chat result when you reopen Luma without sending your request again. The coordinator retains recent chat messages for context.
 
 ## Usage
+
+Expand **Usage so far** or **Run usage** on Home or in Usage to review the selected chat’s latest Agent turn. Model calls, time, tokens and costs update as the coordinator reports them. Cached tokens are already part of input. Missing prices appear as unknown or as a partial total. Older coordinators may omit this breakdown.
 
 Open **Usage** below the Home composer to see this chat, account totals and up to 250 recent sessions. Requests count even when a command needs no AI. Usage shows measured counts when the provider reports them. The ≈ symbol marks estimates. Missing reports leave the token total partial or unavailable. External charges use the coordinator’s configured rates in USD. Unknown pricing appears as **Unknown**, or **+ unknown** beside a known subtotal. Check the provider’s bill for actual charges.
 

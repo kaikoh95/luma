@@ -17,6 +17,81 @@ struct ProviderNotice: View {
     }
 }
 
+struct RunReceipt: View {
+    let turn: ChatSession
+
+    private func metric(_ label: String, _ value: String) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(label).fixedSize()
+                Spacer(minLength: 12)
+                Text(value).fontWeight(.medium).fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(label)
+                Text(value).fontWeight(.medium)
+            }
+        }
+        .font(.subheadline).monospacedDigit()
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func details(_ run: AgentRun, _ usage: RunUsage) -> some View {
+        let missing = usage[.unpriced]
+        return VStack(alignment: .leading, spacing: 10) {
+            Divider()
+            metric("Model calls", usage[.calls].formatted())
+            metric("External attempts", usage[.external].formatted())
+            metric("Failed attempts", usage[.failed].formatted())
+            if usage[.unavailable] > 0 { metric("Unavailable", usage[.unavailable].formatted()) }
+            metric("Model time", usage[.ms].formatted() + " ms")
+            Divider()
+            metric("Input tokens", usage.tokensUnknown ? "Unknown" : usage[.input].formatted())
+            metric("Output tokens", usage.tokensUnknown ? "Unknown" : usage[.output].formatted())
+            metric("Cached input", usage[.cached].formatted())
+            metric("Cache write tokens", usage[.cacheWrite].formatted())
+            Divider()
+            metric(missing > 0 && usage.priced ? "Subtotal · USD" : "API cost · USD", usage.recordedCost(for: turn))
+            VStack(alignment: .leading, spacing: 6) {
+                if run.rounds > 0 { Text(run.roundLabel) }
+                if !usage.sourceLabel.isEmpty { Text("Token counts by call · " + usage.sourceLabel) }
+                if usage[.cached] > 0 || usage[.cacheWrite] > 0 {
+                    Text("Input includes cache reads and writes.")
+                }
+                if missing > 0 {
+                    Text("Cost unknown for " + missing.formatted() + (missing == 1 ? " external attempt." : " external attempts."))
+                }
+                if usage[.external] > 0 && usage.priced && usage[.calls] > 0 {
+                    Text("External costs are estimates. Your provider’s bill may differ.")
+                }
+            }.font(.footnote).foregroundStyle(Color.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }.foregroundStyle(Color.ink)
+    }
+
+    var body: some View {
+        if let run = turn.agent, let usage = run.usage {
+            DisclosureGroup {
+                details(run, usage)
+            } label: {
+                VStack(alignment: .leading, spacing: 5) {
+                    Label(turn.active ? "Usage so far" : "Run usage", systemImage: "chart.bar.doc.horizontal")
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink)
+                    Text(usage.summary(for: turn))
+                        .font(.footnote).monospacedDigit().foregroundStyle(Color.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .accessibilityElement(children: .combine)
+            }
+            .tint(Color.ink)
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .background(Color.foam, in: RoundedRectangle(cornerRadius: 18))
+            .id(turn.turnId)
+        }
+    }
+}
+
 struct UsageView: View {
     let workspace: Workspace
     @Environment(\.dismiss) private var dismiss
@@ -69,6 +144,7 @@ struct UsageView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
                 ProviderNotice(service: workspace.snapshot?.intelligence)
+                if let turn = workspace.chat { RunReceipt(turn: turn) }
                 if let report = workspace.snapshot?.metrics {
                     summary("This chat", totals: report.current(workspace.chatID) ?? .zero, highlighted: true)
                     Text("≈ marks estimated token counts. Partial totals have missing reports. External costs use configured rates and may differ from the provider’s bill.")
@@ -79,7 +155,7 @@ struct UsageView: View {
                         ForEach(report.sessions.sorted { $0.updatedAt > $1.updatedAt }) { entry($0) }
                     }
                 } else {
-                    Text(workspace.online ? "This coordinator isn’t reporting usage yet." : "Connect to the coordinator to see usage.")
+                    Text(workspace.online ? "Chat and account totals aren’t available yet." : "Connect to the coordinator to see usage.")
                         .foregroundStyle(Color.muted)
                 }
             }.padding(20)

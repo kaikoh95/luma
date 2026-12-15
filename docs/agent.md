@@ -122,6 +122,6 @@ Search uses the most recent 250 entries for the current pool account. It runs on
 
 ## Read the usage for one run
 
-Open **Agent activity** in the web workspace or the run’s usage details in the desktop dashboard. Counts update after each model response and cover just this turn. A continuation starts its own count. The chat totals include both turns. Opening a chat or recovering an existing turn does not repeat the model request.
+Open **Agent activity** in the web workspace or the run’s usage details in the desktop dashboard. For the selected chat’s latest Agent turn, expand **Usage so far** or **Run usage** on Android and iPhone, or choose **Details** on Windows. The iPhone also shows the breakdown in **Usage**. Counts update after each model response and cover just this turn. A continuation starts its own count. The chat totals include both turns. Opening a chat or recovering an existing turn does not repeat the model request.
 
 Model time measures calls to the model. Waiting for a device, approval or a free slot can make a task take longer. The cache breakdown is part of input. An estimate means some counts were inferred or costs came from configured rates. If a provider omits a price, Luma shows unknown spend or a known subtotal. An action routed directly to a machine may finish without a model call.

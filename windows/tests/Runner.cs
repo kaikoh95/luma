@@ -282,6 +282,56 @@ Check(!AgentService.DisplayName("https://private.invalid").Contains("private"),"
 Check(AgentService.Prepare("DRAFT")=="Agent: DRAFT" && AgentService.Prepare(" aGent: test")==" aGent: test","Agent prefix changed a draft.");
 Check(agentState.ChatSessions![0].Agent!.Recent.Single().Line.Contains("42"),"Missing Agent progress.");
 Check(agentState.ChatSessions[0]==AgentSnapshot().ChatSessions![0],"Unchanged progress should not trigger a second status request.");
+Check(agentState.ChatSessions[0].Agent!.Usage == null,"Legacy run invented usage.");
+ChatTurn WithUsage(string json) => JsonSerializer.Deserialize<Snapshot>(
+    agentJson.Replace("\"maxSteps\":8","\"maxSteps\":8,\"rounds\":3,\"autoSteps\":true,\"usage\":"+json),
+    JsonSerializerOptions.Web)!.ChatSessions!.Single();
+const string counted = """
+    {"calls":2,"measured":1,"external":2,"cost":0.000003,"input":14,"output":6,"cached":5,"cacheWrite":3,"ms":221}
+    """;
+var metered = WithUsage(counted);
+var counters = metered.Agent!.Usage!;
+Check(metered.Agent is { AutoSteps:true, Rounds:3 } && metered == WithUsage(counted) &&
+    metered.ToString() == WithUsage(counted).ToString(),"Equivalent counters changed the live receipt.");
+var tick = WithUsage(counted.Replace("221","222"));
+Check(metered != tick && metered.ToString() != tick.ToString(),"Usage-only change failed to invalidate the turn and redraw key.");
+Check(counters.Summary(true).StartsWith("≈ 20 tokens") && counters.Summary(true).Contains("221 ms") &&
+    counters.Details().Contains("Cached tokens  5") && counters.Details().Contains("Cache-write tokens  3") &&
+    counters.Details().Contains("1 estimated"),"Input caching, estimates or elapsed time was miscounted.");
+var idleUsage = WithUsage("""{"calls":0}""").Agent!.Usage!;
+Check(idleUsage.Summary(true) == "No completed calls yet" && idleUsage.Summary(false) == "No model calls",
+    "A model-free run was assigned a price.");
+var interrupted = metered with { State="stopped", Agent=metered.Agent with { Usage=idleUsage } };
+Check(interrupted.Interrupted && (interrupted with { State="failed" }).Interrupted && !metered.Interrupted &&
+    idleUsage.Summary(false,interrupted.Interrupted) == "No completed calls recorded",
+    "Stop treated an incomplete provider report as a final count.");
+var settled = tick with { State="stopped", Agent=tick.Agent! with { Steps=[] } };
+var late = interrupted.RefreshReceipt(settled);
+Check(late?.Agent?.Usage?.Ms == 222 && late.Agent.Recent.Single().Line.Contains("42") &&
+    late.ReceiptKey() == interrupted.ReceiptKey() && late != interrupted,
+    "Late counters after Stop lost the receipt or keyboard focus identity.");
+foreach (var different in new[] { settled with { TurnId=Guid.NewGuid() }, settled with { ChatId=Guid.NewGuid() } })
+    Check(interrupted.ReceiptKey()!=different.ReceiptKey() && interrupted.RefreshReceipt(different)==null,
+        "Other turns must not inherit the focused disclosure or counters.");
+Check(interrupted.RefreshReceipt(tick)==null,"A running turn replaced a stopped receipt.");
+var unknownUsage = WithUsage("""{"calls":0,"external":1,"unpriced":1,"cost":0,"failed":1,"unavailable":1,"missingUsage":1}""").Agent!.Usage!;
+Check(unknownUsage.Summary(false).Contains("Tokens unavailable") && unknownUsage.Summary(false).Contains("Cost unknown")
+    && !unknownUsage.Details().Contains("USD"),"Missing provider usage was displayed as free.");
+Check(unknownUsage.Details().Contains("Model calls  0") && unknownUsage.Details().Contains("External attempts  1") &&
+    unknownUsage.Details().Contains("Failed attempts  1") && unknownUsage.Details().Contains("Unavailable attempts  1") &&
+    unknownUsage.Details().Contains("0 estimated"),"Unavailable attempts were counted as model calls.");
+var partialUsage = WithUsage("""{"calls":2,"external":2,"unpriced":1,"cost":0.001,"input":9,"output":6,"measured":1,"missingUsage":1}""").Agent!.Usage!;
+Check(partialUsage.Summary(false).StartsWith("15 tokens · partial  ·  Est. ") &&
+    partialUsage.Summary(false).Contains("USD + unknown") && partialUsage.Details().Contains("Subtotal"),
+    "Partial turn totals hid an unpriced call.");
+Check(WithUsage("""{"calls":1,"measured":1,"input":5}""").Agent!.Usage!.Summary(false).Contains("Cost unknown"),
+    "Absent price was shown as zero.");
+Check(WithUsage("""{"calls":1,"measured":1,"input":5,"cost":0}""").Agent!.Usage!.Summary(false).Contains("USD"),
+    "A measured local run lost its zero cost.");
+var tinyCharge = WithUsage("""{"calls":1,"external":1,"input":5,"cost":0.000000005}""").Agent!.Usage!;
+Check(tinyCharge.Summary(false).Contains("< 0.000001 USD") &&
+    tinyCharge.Details().Contains($"{0.000000005m:0.00##########} USD"),
+    "A tiny charge was rounded down to zero.");
 var priced = System.Text.Json.JsonSerializer.Deserialize<Snapshot>("""
     {"Self":"pc","Devices":[],"Jobs":[],"Clips":[],"Intelligence":{"Provider":"openai","Model":"gpt-5.2","Enabled":true,"Local":false,"Name":"private"},
     "Metrics":{"Total":{"Calls":2,"External":2,"Unpriced":1,"Cost":0.002,"Input":9,"Output":6,"MissingUsage":1,"Measured":1},

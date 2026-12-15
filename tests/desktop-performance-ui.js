@@ -609,6 +609,21 @@ async function pauseAgent(){
   })
   await tick()
   assert.equal(await review.count(),1,'The provider became available after Pause')
+  await page.evaluate(()=>{
+    fixture.data.chatSessions[0].agent.usage={calls:2,measured:2,input:900,output:109,cached:400,ms:275,cost:0}
+  })
+  await tick()
+  const receipt=page.locator('.chat-turn:last-child .agent-usage')
+  assert.match(await receipt.innerText(),/1,009 tokens/)
+  await receipt.locator('summary').click()
+  await page.evaluate(()=>{
+    Object.assign(fixture.data.chatSessions[0].agent.usage,{calls:3,missingUsage:1,unpriced:1,external:1})
+  })
+  await tick()
+  assert.match(await receipt.innerText(),/1,009 tokens \+ unknown/)
+  assert.match(await receipt.innerText(),/Cost unknown/)
+  assert.equal(await receipt.evaluate(el=>el.open),true,'The receipt stays expanded on late usage')
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.chats)[0].items.at(-1).agent.usage.calls),3)
   assert.match(await page.locator('.chat-turn:last-child .agent-trace').innerText(),/Verified/,'Compact updates preserve the receipt')
   await review.click()
   await page.locator('#resume-prompt').fill('Use verified work only.')

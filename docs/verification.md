@@ -1,5 +1,13 @@
 # Build verification · 15 December 2026
 
+## Version 0.6.7
+
+Node 24 passed 353 coordinator and shared module tests and 66 portal service tests. In a linked browser test, a model response arrived after Pause. The usage report updated from one call to two while the late answer stayed out of chat. Only sending the reviewed follow-up started a new turn.
+
+The Android and iPhone protocol tests on macOS and the Windows protocol tests passed. They cover late usage, missing counts, cache tokens, small costs and partially priced external calls. The desktop test keeps the full step list and the expanded receipt during a late update. Windows keyboard focus restoration still needs testing in a Windows window. The mobile checks do not exercise a phone display.
+
+Fourteen packaging tests include reusing unchanged iPhone inputs, rebuilding the source ZIP and device IPA after a source change, and rejecting incomplete archives before swapping the releases folder. The iPhone build uses the physical device SDK without signing or a simulator.
+
 ## Version 0.6.6
 
 Node 24 passed 353 coordinator and shared module tests and 66 portal service tests. The Pause cases hold a provider open, pause at a verified boundary and then inject a late decision to write a file. The file is never created. An encrypted relay test confirms a second sender cannot pause the task. Tests also cover restart, withdrawn permissions, stale clicks, a write in progress and a first step with no verified results.

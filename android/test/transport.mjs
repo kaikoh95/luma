@@ -63,7 +63,9 @@ async function owner(path, body) {
   return response.json()
 }
 try {
-  await run('javac', ['-d',dir,'src/app/luma/AccessGuide.java','src/app/luma/Pairing.java','src/app/luma/ClipTransfer.java','src/app/luma/PinnedHttps.java','src/app/luma/ScreenLink.java','src/app/luma/ChatSession.java','src/app/luma/ResourceReading.java','src/app/luma/RemoteApproval.java','src/app/luma/TaskBox.java','test/CloudTaskTest.java','test/TransportTest.java','test/ScreenLinkTest.java'])
+  await run('javac', ['-d',dir,'src/app/luma/AccessGuide.java','src/app/luma/Pairing.java','src/app/luma/ClipTransfer.java','src/app/luma/PinnedHttps.java','src/app/luma/ScreenLink.java','src/app/luma/ChatSession.java','src/app/luma/ResourceReading.java','src/app/luma/RemoteApproval.java','src/app/luma/TaskBox.java','test/CloudTaskTest.java','test/TransportTest.java','test/ScreenLinkTest.java',
+    'src/app/luma/AgentUsage.java','test/AgentUsageTest.java'])
+  await run('java', ['-cp',dir,'app.luma.AgentUsageTest'])
   await run('java', ['-cp',dir,'app.luma.ScreenLinkTest'])
   await run('java', ['-cp',dir,'app.luma.CloudTaskTest'])
   // Keep the production runner and TLS route. Only the on-device language model is a fixture.

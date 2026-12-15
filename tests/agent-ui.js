@@ -18,6 +18,12 @@ const old=panel.trace({agent:{steps:[{state:'done',title:'Old action'}]}},0,new 
 assert.match(old,/Old action/)
 assert.doesNotMatch(old,/agent-usage/)
 assert.match(renderUsage({calls:0,cost:0}),/No model calls/)
+for(const phase of ['queued','running','stopped','failed']){
+  const receipt=panel.trace({turnId:'current',phase,agent:{provider:'Synthetic',usage:{calls:0,cost:0}}},0,new Map())
+  assert.match(receipt,/No completed calls/)
+  assert.doesNotMatch(receipt,/\$0\.00/)
+}
+assert.match(renderUsage({calls:0,failed:1,unavailable:1,missingUsage:1}),/Unavailable<\/dt><dd>1/)
 assert.match(renderUsage({calls:1,measured:1,input:8,output:5,cost:0}),/13 tokens · \$0.00/)
 assert.match(renderUsage({calls:1,missingUsage:1,external:1,unpriced:1,cost:0}),/Tokens unknown · Cost unknown/)
 assert.match(renderUsage({calls:1,input:17,external:1,cost:0.00000032}),/~17 tokens · Under \$0.000001/)
@@ -438,9 +444,9 @@ try{
   const breakdown=await usage.locator('dl div').evaluateAll(cells=>Object.fromEntries(cells.map(c=>
     [c.firstElementChild.textContent,c.lastElementChild.textContent])))
   assert.equal(breakdown['Cached input'],'12')
-  assert.equal(breakdown['Cache writes'],'4')
+  assert.equal(breakdown['Cache-write tokens'],'4')
   assert.equal(breakdown['Model time'],(2450).toLocaleString()+' ms')
-  assert.equal(breakdown['Failed calls'],'1')
+  assert.equal(breakdown['Failed attempts'],'1')
   assert.equal(breakdown['Subtotal · USD'],'$0.0125')
   await page.setViewportSize({width:355,height:720})
   assert.ok(await fits())

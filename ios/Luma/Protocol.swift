@@ -359,13 +359,124 @@ struct MachinePool: Decodable {
     var offers: [PlacementOffer]
 }
 
+// A receipt needs counters only. Never retain prompts, model paths or files.
+struct AgentRun: Decodable, Equatable {
+    let usage: RunUsage?
+    let rounds, maxSteps: Int
+    let autoSteps: Bool
+
+    private enum CodingKeys: CodingKey { case usage, rounds, maxSteps, autoSteps }
+
+    init(from decoder: Decoder) throws {
+        let box = try? decoder.container(keyedBy: CodingKeys.self)
+        usage = try? box?.decode(RunUsage.self, forKey: .usage)
+        rounds = max(0, (try? box?.decode(Int.self, forKey: .rounds)) ?? 0)
+        let limit = (try? box?.decode(Int.self, forKey: .maxSteps)) ?? 8
+        maxSteps = (2...20).contains(limit) ? limit : 8
+        autoSteps = (try? box?.decode(Bool.self, forKey: .autoSteps)) == true
+    }
+
+    var roundLabel: String {
+        rounds.formatted() + (rounds == 1 ? " planning round" : " planning rounds") +
+            (autoSteps ? " · Auto" : " · Up to \(maxSteps) steps")
+    }
+}
+
+struct RunUsage: Decodable, Equatable {
+    enum Counter: String, CodingKey {
+        case calls, failed, external, ms, input, output, measured, missingUsage
+        case cached, cacheWrite, unavailable, unpriced
+    }
+    private enum Price: CodingKey { case cost }
+    private let counts: [Counter: Int]
+    let cost: Double?
+    subscript(_ key: Counter) -> Int { counts[key] ?? 0 }
+
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: Counter.self)
+        var values = [Counter: Int]()
+        for key in box.allKeys {
+            if let n = try? box.decode(Int.self, forKey: key), (0...9_007_199_254_740_991).contains(n) {
+                values[key] = n
+            }
+        }
+        guard values[.calls] != nil else { throw LumaError("Missing model call count.") }
+        counts = values
+        let price = try decoder.container(keyedBy: Price.self)
+        if let amount = try? price.decode(Double.self, forKey: .cost), amount.isFinite, amount >= 0 {
+            cost = amount
+        } else {
+            cost = nil
+        }
+    }
+
+    var estimated: Int { max(0, self[.calls] + self[.unavailable] - self[.measured] - self[.missingUsage]) }
+    var tokensUnknown: Bool { self[.missingUsage] > 0 && self[.input] + self[.output] == 0 }
+    var tokenLabel: String {
+        if tokensUnknown { return "Tokens unknown" }
+        let total = self[.input] + self[.output]
+        return (estimated > 0 ? "≈ " : "") + total.formatted() + (total == 1 ? " token" : " tokens") +
+            (self[.missingUsage] > 0 ? " + unknown" : "")
+    }
+    var priced: Bool { cost != nil && (self[.unpriced] == 0 || (cost ?? 0) > 0) }
+    var costLabel: String {
+        guard let cost, priced else { return "Cost unknown" }
+        let amount = cost > 0 && cost < 1e-6 ? "Under $0.000001" :
+            (self[.external] > 0 ? "Est. " : "") + cost.formatted(.currency(code: "USD").precision(.fractionLength(2...6)))
+        return amount + (self[.unpriced] > 0 ? " + unknown" : "")
+    }
+    var exactCostLabel: String {
+        guard let cost, priced else { return "Unknown" }
+        return cost > 0 && cost < 1e-12 ? "Under $0.000000000001" :
+            cost.formatted(.currency(code: "USD").precision(.fractionLength(2...12)))
+    }
+    var modelTime: String {
+        let ms = self[.ms]
+        if ms < 1000 { return ms.formatted() + " ms" }
+        if ms < 60_000 {
+            return (Double(ms) / 1000).formatted(.number.precision(.fractionLength(1))) + " s"
+        }
+        return "\(ms / 60_000) min \((ms % 60_000) / 1000) s"
+    }
+    var sourceLabel: String {
+        let measured = self[.measured], missing = self[.missingUsage]
+        return [measured > 0 ? measured.formatted() + " reported" : nil,
+                estimated > 0 ? estimated.formatted() + " estimated" : nil,
+                missing > 0 ? missing.formatted() + " missing" : nil]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+    func recordedCost(for turn: ChatSession) -> String {
+        if self[.calls] == 0 && (cost ?? 0) == 0 {
+            if turn.interrupted || self[.unavailable] > 0 || self[.unpriced] > 0 { return "Unknown" }
+            if turn.active { return "Pending" }
+        }
+        return exactCostLabel
+    }
+    func summary(for turn: ChatSession) -> String {
+        if self[.calls] == 0 {
+            if turn.interrupted || self[.unavailable] > 0 || self[.failed] > 0 { return "No completed calls recorded" }
+            return turn.active ? "No completed calls yet" : "No model calls"
+        }
+        return tokenLabel + " · " + costLabel + " · " + modelTime + " model time"
+    }
+}
+
 struct ChatSession: Decodable, Identifiable, Equatable {
     let chatId, turnId: UUID
     let state, target, detail, updatedAt: String
     let jobId, goalId: String?
+    var agent: AgentRun?
+    // Live counters stay in the state feed. Updating them never requests a
+    // second copy of the reply or invalidates a response in flight.
+    var replyIdentity: Self {
+        var key = self
+        key.agent = nil
+        return key
+    }
     var id: UUID { chatId }
     var planning: Bool { state == "running" || state == "queued" }
     var active: Bool { planning || state == "waiting" }
+    var interrupted: Bool { state == "stopped" || state == "failed" }
     var title: String {
         switch state {
         case "running": "Working"

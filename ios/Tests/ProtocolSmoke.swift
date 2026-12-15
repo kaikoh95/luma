@@ -2,6 +2,59 @@ import Foundation
 
 @main
 struct ProtocolSmoke {
+    static func checkRunUsage() throws {
+        // Same chat and turn across snapshots. Counter changes never require a
+        // status read, but another turn or a terminal transition still does.
+        let chat = UUID(), turn = UUID()
+        func read(_ agent: String, phase: String = "running", id: UUID? = nil) throws -> ChatSession {
+            let body = """
+            {"chatId":"\(chat)","turnId":"\(id ?? turn)","state":"\(phase)","target":"mac",
+             "updatedAt":"2026-01-01T00:00:00Z","detail":"","agent":\(agent)}
+            """
+            return try JSONDecoder().decode(ChatSession.self, from: Data(body.utf8))
+        }
+        for bad in ["null", "false", "{}", #"{"usage":{"calls":"wrong"}}"#, #"{"usage":{"calls":-1}}"#] {
+            let old = try read(bad)
+            precondition(old.agent?.usage == nil)
+        }
+        let initial = try read(#"{"usage":{"calls":0,"cost":0}}"#)
+        precondition(initial.agent?.usage?.summary(for: initial) == "No completed calls yet")
+        precondition(initial.agent?.usage?.recordedCost(for: initial) == "Pending")
+        let local = try read(#"{"usage":{"calls":0,"cost":0}}"#, phase: "complete")
+        precondition(local.agent?.usage?.summary(for: local) == "No model calls")
+        precondition(local.agent?.usage?.recordedCost(for: local) == local.agent?.usage?.exactCostLabel)
+        for state in ["failed", "stopped"] {
+            let interrupted = try read(#"{"usage":{"calls":0,"cost":0}}"#, phase: state)
+            precondition(interrupted.agent?.usage?.summary(for: interrupted) == "No completed calls recorded")
+            precondition(interrupted.agent?.usage?.recordedCost(for: interrupted) == "Unknown")
+        }
+        let offline = try read(#"{"usage":{"calls":0,"cost":0,"unavailable":1,"external":1,"failed":1,"unpriced":1,"missingUsage":1}}"#, phase: "failed")
+        precondition(offline.agent?.usage?[.unavailable] == 1 && offline.agent?.usage?.recordedCost(for: offline) == "Unknown")
+        let newer = try read(#"{"autoSteps":true,"rounds":3,"usage":{"calls":3,"measured":1,"external":2,"failed":1,"input":20,"output":3,"cached":8,"cacheWrite":2,"missingUsage":1,"unpriced":1,"cost":0.00123456,"ms":63400}}"#)
+        guard let run = newer.agent, let partial = run.usage else { throw LumaError("Missing live usage") }
+        precondition(initial != newer && initial.replyIdentity == newer.replyIdentity)
+        precondition(run.roundLabel == "3 planning rounds · Auto")
+        precondition(partial.sourceLabel == "1 reported · 1 estimated · 1 missing")
+        precondition(partial.tokenLabel == "≈ 23 tokens + unknown")
+        precondition(partial[.failed] == 1 && partial[.cached] == 8 && partial[.cacheWrite] == 2)
+        precondition(partial.modelTime == "1 min 3 s" && partial.priced)
+        precondition(partial.costLabel.hasPrefix("Est. ") && partial.costLabel.hasSuffix(" + unknown"))
+        precondition(partial.exactCostLabel.contains("00123456"))
+        let finished = try read(#"{"maxSteps":14,"rounds":1,"usage":{"calls":1,"missingUsage":1,"unpriced":1,"cost":0,"failed":1,"ms":65}}"#, phase: "failed")
+        precondition(finished.replyIdentity != newer.replyIdentity)
+        precondition(finished.agent?.roundLabel == "1 planning round · Up to 14 steps")
+        precondition(finished.agent?.usage?.summary(for: finished) == "Tokens unknown · Cost unknown · 65 ms model time")
+        let next = try read(#"{"usage":{"calls":1,"input":1,"output":0,"measured":1,"cost":0.0000000000002,"ms":1400}}"#, id: UUID())
+        precondition(next.replyIdentity != newer.replyIdentity)
+        precondition(next.agent?.usage?.tokenLabel == "1 token")
+        precondition(next.agent?.usage?.costLabel == "Under $0.000001")
+        precondition(next.agent?.usage?.exactCostLabel == "Under $0.000000000001")
+        precondition(next.agent?.usage?.modelTime.hasSuffix(" s") == true)
+        let unknown = try read(#"{"usage":{"calls":1,"input":9223372036854775807,"ms":-8,"output":2}}"#)
+        precondition(unknown.agent?.usage?.tokenLabel == "≈ 2 tokens" && unknown.agent?.usage?.costLabel == "Cost unknown")
+        precondition(unknown.agent?.usage?.modelTime == "0 ms")
+    }
+
     static func waitFor(_ expected: String, goalID: String, on hub: Hub) async throws -> Goal {
         for _ in 0..<42 {
             let current = try await hub.state().goals?.first { $0.id == goalID }
@@ -466,6 +519,7 @@ struct ProtocolSmoke {
         precondition(priced.metrics?.total.tokenLabel == "15 tokens · partial")
         precondition(priced.metrics?.sessions.first?.totals.costLabel == "Unknown")
         precondition(priced.metrics?.sessions.first?.totals.tokenLabel == "Tokens unavailable")
+        try checkRunUsage()
         try await checkSessions(hub: hub, saved: saved)
         try await checkGoals(hub: hub, me: saved.id)
         try await checkSchedule(hub: hub, me: saved.id)

@@ -99,7 +99,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     const priced=cost!==null && (!unknown || cost>0)
     const shortCost=!priced?'Cost unknown':(cost>0 && cost<1e-6?'Under $0.000001':
       (n('external')?'~':'')+shortUSD.format(cost))+(unknown?' + unknown':'')
-    const noCalls=!m.calls && !missing && !n('failed')
+    const noCalls=!m.calls && !missing && !n('failed') && !unknown
     return {n,format,total,missing,unknown,estimated,tokens,cost,priced,shortCost,noCalls}
   }
   // This is the turn's own snapshot. A chat can contain several unrelated runs.
@@ -110,25 +110,29 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     const {n,format,total,missing,unknown,estimated,tokens,cost,priced,shortCost,noCalls}=usage
     const live=['sending','checking','queued','running','waiting'].includes(msg.phase)
     const rounds=numeric(a.rounds)
-    const summary=noCalls?(live?'No completed calls yet':'No model calls'):
+    const interrupted=['stopped','failed'].includes(msg.phase)
+    const summary=noCalls?(live?'No completed calls yet':interrupted?'No completed calls recorded':'No model calls'):
       tokens+' · '+shortCost+' · '+modelTime(n('ms'))+' model time'
     const metric=(title,value)=>`<div><dt>${title}</dt><dd>${value}</dd></div>`
     const source=[n('measured') && format(n('measured'))+' reported',estimated && format(estimated)+' estimated',
       missing && format(missing)+' missing'].filter(Boolean).join(' · ')
-    const price=priced?(cost>0 && cost<1e-12?'Under $0.000000000001':exactUSD.format(cost)):'Unknown'
+    const price=noCalls && (live || interrupted)?(live?'Pending':'Unknown'):
+      priced?(cost>0 && cost<1e-12?'Under $0.000000000001':exactUSD.format(cost)):'Unknown'
     return `<details class="agent-usage" data-key="run-usage-${esc(msg.turnId||index)}">
       <summary><span>${live?'Usage so far':'Run usage'}</span><span>${summary}</span>${icon('ChevronDown')}</summary>
       <dl>
-        ${metric('Model calls',format(m.calls))}${metric('External calls',format(n('external')))}${metric('Failed calls',format(n('failed')))}
+        ${metric('Model calls',format(m.calls))}${metric('External attempts',format(n('external')))}${metric('Failed attempts',format(n('failed')))}
+        ${n('unavailable')?metric('Unavailable',format(n('unavailable'))):''}
         ${metric('Input tokens',missing && !total?'Unknown':format(n('input')))}${metric('Output tokens',missing && !total?'Unknown':format(n('output')))}
         ${metric('Model time',format(n('ms'))+' ms')}
-        ${metric('Cached input',format(n('cached')))}${metric('Cache writes',format(n('cacheWrite')))}
+        ${metric('Cached input',format(n('cached')))}${metric('Cache-write tokens',format(n('cacheWrite')))}
         ${metric(unknown && priced?'Subtotal · USD':'API cost · USD',price)}
       </dl>
       ${rounds?`<p>${count(rounds,'planning round')} · ${a.autoSteps?'Auto':'Up to '+count(limit(a.maxSteps),'step')}</p>`:''}
       ${source?`<p>Token counts by call · ${source}</p>`:''}
       ${n('cached') || n('cacheWrite')?'<p>Input includes cache reads and writes.</p>':''}
-      ${unknown?`<p>Cost unknown for ${count(unknown,'external call')}.</p>`:''}
+      ${unknown?`<p>Cost unknown for ${count(unknown,'external attempt')}.</p>`:''}
+      ${interrupted?'<p>Only recorded usage is shown. A provider may still report or bill for interrupted work.</p>':''}
       ${n('external') && priced?'<p>External costs are estimates. Your provider’s bill may differ.</p>':''}
     </details>`
   }

@@ -856,9 +856,12 @@ function receiveTurn(chat,item,session,result){
   if(session?.agent) {
     // Older completed summaries omit files and all but the final step.
     if(!item.agent || !item.received || ['queued','running','waiting'].includes(item.phase)) item.agent=session.agent
-    // A provider may come back after we saved a paused receipt. Refresh
-    // the permission to continue without losing the full trace or files.
-    else if(typeof session.agent.resume==='boolean') item.agent.resume=session.agent.resume
+    // A provider may finalize usage after Pause or Stop. Merge only these
+    // fields so a compact summary cannot erase the full trace or files.
+    else{
+      if(typeof session.agent.resume==='boolean') item.agent.resume=session.agent.resume
+      if(session.agent.usage) item.agent.usage=session.agent.usage
+    }
   }
   item.jobId=session?.jobId||result?.job?.id
   item.goalId=session?.goalId||result?.goal?.id
@@ -917,6 +920,7 @@ function summaryChanged(item,session){
   return item.phase!==session.state || (item.detail||'')!==(session.detail||'') || item.assigned!==session.target ||
     session.jobId && item.jobId!==session.jobId || session.goalId && item.goalId!==session.goalId ||
     item.agent && typeof session.agent?.resume==='boolean' && item.agent.resume!==session.agent.resume ||
+    item.agent && session.agent?.usage && JSON.stringify(item.agent.usage)!==JSON.stringify(session.agent.usage) ||
     (!item.received || ['queued','running','waiting'].includes(session.state)) && JSON.stringify(item.agent)!==JSON.stringify(session.agent)
 }
 function syncTurns(sessions){

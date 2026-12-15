@@ -4,6 +4,7 @@ import static app.luma.Design.*;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -22,8 +23,11 @@ final class ChatPanel {
     private final Function<String,String> device;
     private final Consumer<JSONObject> select;
     private final Runnable newChat;
-    private final Button stop, goal;
-    private final TextView headline, detail, hint, steps;
+    private final Button stop, goal, usage;
+    private final TextView headline, detail, hint, steps, usageDetail;
+    private String usageTurn = "", usageStamp;
+    private AgentUsage receipt;
+    private boolean expanded;
     private JSONArray sessions;
     private JSONObject turn;
     private String chatId;
@@ -54,6 +58,21 @@ final class ChatPanel {
         steps = d.label("", 14, INK, false);
         steps.setTextIsSelectable(true);
         d.add(card, steps, 8);
+        usage = d.button("", TEAL, WHITE, v -> {
+            expanded = !expanded;
+            showUsage();
+        });
+        usage.setSingleLine(false);
+        usage.setEllipsize(null);
+        usage.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        usage.setTextSize(14);
+        d.pad(usage, 13, 10);
+        d.add(card, usage, 9);
+        usageDetail = d.label("", 14, INK, false);
+        usageDetail.setTextIsSelectable(true);
+        usageDetail.setBackground(d.shape(WHITE, 14, false));
+        d.pad(usageDetail, 13, 11);
+        d.add(card, usageDetail, 4);
         hint = d.label("Steer replaces this task. Actions already running can still finish.", 13, MUTED, false);
         d.add(card, hint, 6);
         goal = d.button("View goals", TEAL, WHITE, v -> goals.run());
@@ -131,6 +150,7 @@ final class ChatPanel {
         entry.setContentDescription("Chats, " + count + " active. Switch or start a new chat.");
         JSONObject agent = turn == null ? null : turn.optJSONObject("agent");
         card.setVisibility(turn != null && (agent != null || !"complete".equals(phase())) ? View.VISIBLE : View.GONE);
+        updateUsage(agent);
         if (turn == null) return;
         String status = title(turn) + "  ·  " + device.apply(turn.optString("target"));
         if (!status.contentEquals(headline.getText())) headline.setText(status);
@@ -144,6 +164,39 @@ final class ChatPanel {
         stop.setVisibility(active() ? View.VISIBLE : View.GONE);
         hint.setVisibility(active() ? View.VISIBLE : View.GONE);
         goal.setVisibility(turn.optString("goalId").isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    private void updateUsage(JSONObject agent) {
+        JSONObject counters = agent == null ? null : agent.optJSONObject("usage");
+        String key = counters == null ? "" : chatId + "/" + id();
+        // Keep the disclosure open across progress and completion updates,
+        // but never carry another turn's receipt into the selected chat.
+        if (!key.equals(usageTurn)) expanded = false;
+        usageTurn = key;
+        String stamp = counters == null ? "" : key + "/" + phase() + "/" + agent.optLong("rounds")
+                + "/" + agent.optBoolean("autoSteps") + "/" + agent.optInt("maxSteps") + "/" + counters;
+        if (stamp.equals(usageStamp)) return;
+        usageStamp = stamp;
+        receipt = counters == null ? null : AgentUsage.from(counters::opt, phase(),
+                agent.optLong("rounds"), agent.optBoolean("autoSteps"), agent.optInt("maxSteps"));
+        showUsage();
+    }
+
+    private void showUsage() {
+        usage.setVisibility(receipt == null ? View.GONE : View.VISIBLE);
+        usageDetail.setVisibility(receipt != null && expanded ? View.VISIBLE : View.GONE);
+        if (receipt == null) {
+            usage.setText("");
+            usage.setContentDescription(null);
+            usageDetail.setText("");
+            return;
+        }
+        String label = receipt.title + (expanded ? "  ▴" : "  ▾") + "\n" + receipt.summary;
+        if (!label.contentEquals(usage.getText())) usage.setText(label);
+        usage.setContentDescription(receipt.title + ". " + receipt.summary.replace("≈ ", "Estimated ")
+                + ". Costs in US dollars. " + (expanded ? "Hide details." : "Show details."));
+        String rows = expanded ? receipt.details : "";
+        if (!rows.contentEquals(usageDetail.getText())) usageDetail.setText(rows);
     }
 
     private String agentProgress(JSONObject agent) {

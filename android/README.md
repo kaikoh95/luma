@@ -53,6 +53,8 @@ While a task is queued, working or waiting, enter new instructions and tap **Ste
 
 ## Chat usage
 
+Tap **Usage so far** or **Run usage** in the Agent card for a breakdown of the latest turn. Open a different chat to see its own latest turn. Model calls, time, tokens and costs update as the coordinator reports them. Cached tokens are already part of input. Missing prices appear as unknown or as a partial total. Older coordinators may omit this breakdown.
+
 Tap the token count below **Goals** and **Clipboard**, or open **••• → Usage**. See requests, AI calls, input and output tokens and USD cost for the current chat and your account. The recent sessions list shows when each session last changed and whether it came from this phone. The hub keeps up to 250 recent sessions. Account totals include older usage.
 
 **New chat** gives future requests a fresh identifier while keeping the draft and activity list. The current chat identifier stays on this installation across app restarts until you start another chat or unpair. A direct command can count as a request with zero AI calls. Usage shows measured counts when the provider reports them. The ≈ symbol marks estimates. Missing reports leave the token total partial or unavailable. External charges use the coordinator’s configured rates in USD. Unknown pricing appears as **Unknown**, or **+ unknown** beside a known subtotal. Check the provider’s bill for actual charges.

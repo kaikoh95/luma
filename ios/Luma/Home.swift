@@ -46,9 +46,10 @@ struct Home: View {
                     Text(verbatim: workspace.reply).font(.subheadline).foregroundStyle(Color.ink)
                         .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 }
+                if let turn = workspace.chat { RunReceipt(turn: turn) }
                 NavigationLink(value: "usage") {
                     HStack(spacing: 8) {
-                        Label("Usage", systemImage: "chart.bar")
+                        Label("Chat usage", systemImage: "chart.bar")
                         Spacer()
                         if let metrics = workspace.snapshot?.metrics {
                             let current = metrics.current(workspace.chatID) ?? .zero

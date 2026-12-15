@@ -71,6 +71,8 @@ const pairedTurns=new Map([
 ])
 const resumeAsk='How does rain fall?',delayed=new Map(),cancelled=[]
 const checksSent=[]
+const pausePrompt='List the files and wait to summarize them.',lateDecision=Promise.withResolvers()
+let pausedSignal
 let holdCheck
 const think=async({text},args,signal)=>{
   if(args[0]==='--check') return {available:true}
@@ -84,6 +86,13 @@ const think=async({text},args,signal)=>{
     if(plan.goal==='Review the saved files'){
       if(plan.continued) return {tool:'finish',input:'{}',answer:'Follow-up confirmed.'}
       return {tool:'files.list',input:'{}',answer:''}
+    }
+    if(plan.goal===pausePrompt){
+      if(plan.continued) return {tool:'finish',input:'{}',answer:'Resumed after review.'}
+      if(!plan.completed.length) return {tool:'files.list',input:'{}',answer:''}
+      pausedSignal=signal
+      await lateDecision.promise
+      return {tool:'finish',input:'{}',answer:'Discard this obsolete answer.'}
     }
     assert.equal(plan.goal,'Make result.md')
     if(plan.files.includes('result.md')) return {tool:'finish',input:'{}',answer:'The report is ready.'}
@@ -470,6 +479,38 @@ async function agentPreferences(page){
   assert.equal(hub.hub.data.chatRuns[0].chatId,first.chatId)
   assert.equal(hub.hub.data.chatRuns[0].text,'Continue with a short summary')
   assert(await page.isHidden('#agent-continue'))
+  await page.fill('#text',pausePrompt)
+  await page.click('#send')
+  try{
+    await page.waitForSelector('#session-pause:visible')
+    await page.waitForSelector('#ask:not([aria-busy])')
+    await page.click('#session-pause')
+    await page.waitForSelector('#agent-continue:visible')
+    await page.waitForSelector('#ask:not([aria-busy])')
+    const paused=hub.hub.data.chatRuns[0]
+    assert.equal(pausedSignal.aborted,true)
+    assert.equal(paused.agent.paused,true)
+    assert.equal(paused.agent.usage.calls,1)
+    assert.equal(paused.agent.steps.length,1)
+    assert.equal(paused.state,'stopped')
+    assert.match(await page.textContent('#session-detail'),/Paused/)
+    assert.match(await page.textContent('#agent-log .agent-usage'),/1 model call/)
+  }finally{lateDecision.resolve()}
+  await page.waitForSelector('#ask:not([aria-busy])')
+  assert.equal(hub.hub.data.chatRuns[0].agent.usage.calls,2)
+  // A paused chat goes back to idle polling. Request the next ordinary
+  // snapshot explicitly so the test doesn't depend on the poll jitter.
+  await page.locator('#refresh').evaluate(el=>el.click())
+  await page.waitForFunction(()=>document.querySelector('#agent-log .agent-usage')?.textContent.includes('2 model calls'))
+  assert.doesNotMatch(await page.textContent('#transcript'),/obsolete answer/)
+  await page.click('#agent-continue')
+  assert.equal(hub.hub.data.chatRuns.length,turns+2)
+  await page.fill('#text','Finish from this checkpoint')
+  await page.click('#send')
+  await page.locator('#transcript').getByText('Resumed after review.').waitFor()
+  await page.waitForSelector('#ask:not([aria-busy])')
+  assert.equal(hub.hub.data.chatRuns.length,turns+3)
+  console.log('Verified Pause through the relay, late usage without a late answer, and one explicit continuation.')
   await page.click('#agent-mode')
   console.log('Verified owner Agent settings, worker consent, Auto, stale saves, disable, focus and explicit Continue.')
 }

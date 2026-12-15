@@ -103,14 +103,45 @@ record AgentStep(string Title,string Detail,string State,string? Target=null,str
     public string Line => Marker+"  "+Title+(string.IsNullOrWhiteSpace(Detail) ? "" : "  ·  "+Detail);
 }
 
-sealed record AgentProgress(string? Provider,int MaxSteps,AgentStep[]? Steps) {
+// The counters on one Agent turn can be much smaller than this chat's totals.
+// Cached reads and writes are already included in Input.
+sealed record RunUsage(long Calls = -1, decimal? Cost = null, long Input = 0, long Output = 0,
+    long Cached = 0, long CacheWrite = 0, long Failed = 0, long Ms = 0, long Measured = 0,
+    long MissingUsage = 0, long Unavailable = 0, long External = 0, long Unpriced = 0) {
+    public bool NoCalls => Calls == 0 && MissingUsage == 0 && Failed == 0;
+    bool Priced => Cost >= 0 && (Unpriced == 0 || Cost > 0);
+    public string Summary(bool live,bool interrupted = false) {
+        if (NoCalls) return interrupted ? "No completed calls recorded" : live ? "No completed calls yet" : "No model calls";
+        var counts = new UsageTotals(0,Calls,Input,Output,Cost ?? 0,Failed,Ms,Measured,MissingUsage,Unavailable,External,Unpriced);
+        return $"{counts.TokenLabel}  ·  {(Priced ? counts.Amount : "Cost unknown")}  ·  {Ms:N0} ms model time";
+    }
+    public string Details() {
+        long estimated = Math.Max(0,Calls+Unavailable-Measured-MissingUsage);
+        string split = MissingUsage > 0 && Input+Output == 0 ? "Input and output unknown" :
+            $"Input  {Input:N0}  ·  Output  {Output:N0}";
+        string amount = !Priced ? "Cost unknown" : (Unpriced > 0 ? "Subtotal  " : "Cost  ") +
+            (Cost is > 0 and < 0.000000000001m ? "< 0.000000000001 USD" : $"{Cost:0.00##########} USD");
+        return $"Model calls  {Calls:N0}  ·  External attempts  {External:N0}  ·  Failed attempts  {Failed:N0}\n" +
+            (Unavailable > 0 ? $"Unavailable attempts  {Unavailable:N0}  ·  Excluded from model calls\n" : "") +
+            $"Token counts  {Measured:N0} reported  ·  {estimated:N0} estimated  ·  {MissingUsage:N0} missing\n" + split +
+            (Cached > 0 || CacheWrite > 0 ? $"\nIncluded in input  ·  Cached tokens  {Cached:N0}  ·  Cache-write tokens  {CacheWrite:N0}" : "") +
+            "\n" + amount +
+            (Unpriced > 0 ? $"  ·  Unpriced external attempts  {Unpriced:N0}" : "") +
+            (Priced && External > 0 ? "\nExternal costs are estimates. Your provider’s bill may differ." : "");
+    }
+}
+
+sealed record AgentProgress(string? Provider,int MaxSteps,AgentStep[]? Steps,
+    RunUsage? Usage = null,int Rounds = 0,bool AutoSteps = false) {
     public IEnumerable<AgentStep> Recent => (Steps ?? []).TakeLast(3);
     // System.Text.Json allocates a fresh array on every poll. Compare values so
     // unchanged chats don't trigger a redraw or an extra status request.
     public bool Equals(AgentProgress? other) => other != null && Provider==other.Provider &&
-        MaxSteps==other.MaxSteps && (Steps ?? []).SequenceEqual(other.Steps ?? []);
-    public override int GetHashCode() => HashCode.Combine(Provider,MaxSteps,Steps?.Length ?? 0);
-    public override string ToString() => AgentService.DisplayName(Provider)+"|"+string.Join("|",Recent.Select(s=>s.Line));
+        MaxSteps==other.MaxSteps && Rounds==other.Rounds && AutoSteps==other.AutoSteps && Usage==other.Usage &&
+        (Steps ?? []).SequenceEqual(other.Steps ?? []);
+    public override int GetHashCode() => HashCode.Combine(Provider,MaxSteps,Steps?.Length ?? 0,Usage,Rounds,AutoSteps);
+    public override string ToString() => AgentService.DisplayName(Provider)+$"|{MaxSteps}|{Rounds}|{AutoSteps}|{Usage}|"+
+        string.Join("|",Recent.Select(s=>s.Line));
 }
 
 record PoolMachine(string Id,ResourceSample? Metrics);
@@ -149,6 +180,14 @@ record ChatTurn(Guid ChatId, Guid TurnId, string State, string Target, string De
     DateTimeOffset UpdatedAt, string? JobId = null, string? GoalId = null, AgentProgress? Agent = null) {
     public bool Working => State is "running" or "queued";
     public bool Active => Working || State == "waiting";
+    public bool Interrupted => State is "stopped" or "failed";
+    public (Guid Chat,Guid Turn) ReceiptKey() => (ChatId,TurnId);
+
+    // A final count can arrive after Stop. Keep the full step history when
+    // the state feed compacts it, without fetching the same reply again.
+    public ChatTurn? RefreshReceipt(ChatTurn? latest) =>
+        latest is { Active:false, Agent:{} summary } && Agent is {} previous && (latest with { Agent=previous }) == this
+            ? latest with { Agent=summary with { Steps=previous.Steps } } : null;
 }
 record TurnStatus(ChatTurn Session, Proposal? Result);
 record Receipt(Job Job);

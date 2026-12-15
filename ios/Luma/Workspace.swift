@@ -177,7 +177,7 @@ final class Workspace {
             if pending.text == draft { draft = "" }
             unconfirmedDraft = nil
         }
-        if state.chatSessions != nil, chat != displayed {
+        if state.chatSessions != nil, chat?.replyIdentity != displayed {
             displayed = nil
             reply = ""
         }
@@ -419,7 +419,7 @@ final class Workspace {
             rows.insert(turn, at: 0)
             snapshot?.chatSessions = rows
         }
-        displayed = turn
+        displayed = turn?.replyIdentity
         if turn?.active == true || (turn?.state == "review" && result?.offerId != nil) {
             reply = ""
         } else if let turn, turn.goalId != nil && result?.goal?.state != "planned" {
@@ -441,11 +441,11 @@ final class Workspace {
     // The state feed already includes progress. Read a completed result only once
     // per transition. An interrupted request is never re-sent on resume.
     private func recoverChat(on hub: Hub) async {
-        guard !working, let turn = chat, turn != displayed, !turn.active else { return }
+        guard !working, let turn = chat, turn.replyIdentity != displayed, !turn.active else { return }
         let start = revision
         do {
             let update = try await hub.session(turn)
-            guard revision == start, !working, !Task.isCancelled, chat == turn else { return }
+            guard revision == start, !working, !Task.isCancelled, chat?.replyIdentity == turn.replyIdentity else { return }
             display(update.session, result: update.result)
         } catch {
             guard revision == start, !Task.isCancelled else { return }

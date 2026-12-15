@@ -36,6 +36,66 @@ def checkout():
 
 
 class ReleaseTests(unittest.TestCase):
+    def ios_fixture(self, root):
+        source, current, stage = (root / name for name in ("source", "releases", "stage"))
+        (source / "ios/Tools").mkdir(parents=True)
+        stage.mkdir()
+        fixture(current, b"old")
+        for name in ("ios/package-ipa.sh", "ios/Tools/Package.py", "ios/Chat.swift"):
+            (source / name).write_text("abc")
+
+        def archive(folder):
+            with zipfile.ZipFile(folder / release.IOS_SOURCE, "w") as z:
+                for path in (source / "ios").rglob("*"):
+                    if path.is_file():
+                        z.write(path, path.relative_to(source))
+
+        archive(current)
+        release.write_core(current)
+        return source, current, stage, release.checksums(current), archive
+
+    def test_ios_reuses_verified_pair_only_with_matching_sources(self):
+        with checkout() as root:
+            source, current, stage, hashes, _ = self.ios_fixture(root)
+            with patch.object(release, "command") as run:
+                mobile = release.stage_ios(source, current, hashes, stage)
+                run.assert_not_called()
+            self.assertEqual(mobile, {name: hashes[name] for name in release.IOS})
+            (current / "Luma-iOS-unsigned.ipa").write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "Mobile input changed"):
+                release.stage_ios(source, current, hashes, stage)
+
+    def test_ios_rebuild_is_device_only_and_isolated_from_live_artifacts(self):
+        with checkout() as root:
+            source, current, stage, hashes, archive = self.ios_fixture(root)
+            (source / "ios/Chat.swift").write_text("def")
+
+            def build(argv, cwd, **kwargs):
+                self.assertEqual(argv, ["/bin/bash", "ios/package-ipa.sh", "--release"])
+                self.assertEqual(cwd, source)
+                made = source / "releases"
+                made.mkdir()
+                archive(made)
+                (made / "Luma-iOS-unsigned.ipa").write_bytes(b"device")
+
+            with patch.object(release, "command", side_effect=build):
+                mobile = release.stage_ios(source, current, hashes, stage)
+            self.assertTrue(all(mobile[name] != hashes[name] for name in release.IOS))
+            self.assertEqual(release.checksums(current), hashes)
+
+    def test_ios_rejects_an_outdated_source_allowlist(self):
+        with checkout() as root:
+            source, current, stage, hashes, archive = self.ios_fixture(root)
+            made = source / "releases"
+            made.mkdir()
+            archive(made)
+            (made / "Luma-iOS-unsigned.ipa").write_bytes(b"device")
+            (source / "ios/New.swift").write_text("new")
+            with patch.object(release, "command"), self.assertRaisesRegex(ValueError, "allowlist"):
+                release.stage_ios(source, current, hashes, stage)
+            self.assertEqual(list(stage.iterdir()), [])
+            self.assertEqual(release.checksums(current), hashes)
+
     def test_head_rejects_other_branches_and_dirty_or_untracked_sources(self):
         for branch, status in [(b"work", b""), (b"main", b"?? new.js\0"), (b"main", b"M  changed.js\0")]:
             with patch.object(release, "git", side_effect=[bytes(release.ROOT), branch, status]):

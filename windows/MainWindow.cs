@@ -356,6 +356,10 @@ sealed partial class MainWindow : Form {
             button.BackColor = name == page ? Mist : Color.White;
             button.ForeColor = name == page ? Teal : Muted;
         }
+        // Polling replaces the feed. Restore keyboard focus only when the
+        // same disclosure was focused in this chat before a live update.
+        bool focusReceipt = page == "Companion" && turn != null && feed.ContainsFocus &&
+            ReceiptToggle() is { Focused:true } toggle && Equals(toggle.Tag,turn.ReceiptKey());
         var scroll = reset ? 0 : -feed.AutoScrollPosition.Y;
         feed.SuspendLayout();
         try {
@@ -371,6 +375,7 @@ sealed partial class MainWindow : Form {
         } finally {
             feed.ResumeLayout(true);
             feed.AutoScrollPosition = new Point(0,scroll);
+            if (focusReceipt) ReceiptToggle()?.Focus();
         }
     }
 

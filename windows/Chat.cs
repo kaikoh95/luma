@@ -2,6 +2,8 @@ namespace Luma;
 
 sealed partial class MainWindow {
     ChatTurn? turn;
+    (Guid Chat,Guid Turn)? expandedUsage;
+    static readonly Color ReceiptInk = Color.FromArgb(8,121,110);
     string? restoredTarget;
     Button send = null!;
 
@@ -38,12 +40,13 @@ sealed partial class MainWindow {
     async Task RefreshChat() {
         if (hub == null || state?.ChatSessions == null) return;
         var latest = state.Latest(hub.ChatId);
-        // Older completed summaries compact their steps to one. Keep the full
-        // receipt from CheckTurn while that terminal state remains unchanged.
-        if (latest == turn || latest is { Active:false, Agent:not null } && turn != null &&
-            (latest with { Agent=turn.Agent }) == turn) {
+        if (latest == turn) {
             if (latest == null && status.Text == "Checking for the latest result…")
                 status.Text = "This chat is no longer available.";
+            return;
+        }
+        if (turn?.RefreshReceipt(latest) is {} refreshed) {
+            turn = refreshed;
             return;
         }
         if (turn == null && latest != null) restoredTarget = latest.Target;
@@ -163,6 +166,52 @@ sealed partial class MainWindow {
         });
     }
 
+    CheckBox? ReceiptToggle() => feed.Controls.Find("AgentUsage",true).OfType<CheckBox>().FirstOrDefault();
+
+    void RenderRunUsage(Surface card,int width,int top,ChatTurn current,AgentProgress run,RunUsage usage) {
+        string title = current.Active ? "Usage so far" : current.Interrupted ? "Recorded usage" : "Run usage";
+        string summary = usage.Summary(current.Active,current.Interrupted);
+        Label TextBlock(string value,int y,int available,bool bold) {
+            var label = LabelFor(card,value,18,0,available,22,10,bold,bold ? ReceiptInk : Ink);
+            label.Top = y;
+            label.AutoEllipsis = false;
+            label.MaximumSize = new Size(Px(available),0);
+            label.AutoSize = true;
+            label.AccessibleName = value.Replace("≈ ","Estimated ");
+            return label;
+        }
+        var line = TextBlock(title+"  ·  "+summary,Px(top+8),width-(usage.NoCalls ? 36 : 152),true);
+        int bottom = Math.Max(line.Bottom+Px(12),Px(top+47));
+        if (current.Interrupted) {
+            var note = TextBlock("Usage from interrupted calls may arrive later or go unreported.",bottom,width-36,false);
+            bottom = note.Bottom+Px(12);
+        }
+        card.Height = bottom;
+        if (usage.NoCalls) return;
+        string info = usage.Details();
+        if (run.Rounds > 0)
+            info += $"\nPlanning rounds  {run.Rounds:N0}  ·  " + (run.AutoSteps ? "Auto" : $"Up to {run.MaxSteps} steps");
+        var details = TextBlock(info,bottom,width-36,false);
+        var toggle = Put(card,new CheckBox {
+            Appearance=Appearance.Button,TextAlign=ContentAlignment.MiddleCenter,Cursor=Cursors.Hand,
+            Font=Face(10,true),ForeColor=Ink,BackColor=Color.White,FlatStyle=FlatStyle.Flat,
+            AccessibleName="Agent usage details",AccessibleDescription=line.AccessibleName,
+            Name="AgentUsage",Tag=current.ReceiptKey(),Checked=expandedUsage==current.ReceiptKey()
+        },width-121,top,103,36);
+        toggle.FlatAppearance.BorderColor = Teal;
+        toggle.FlatAppearance.CheckedBackColor = Color.White;
+        void Apply() {
+            toggle.Text = toggle.Checked ? "Hide details" : "Details";
+            details.Visible = toggle.Checked;
+            card.Height = toggle.Checked ? details.Bottom+Px(15) : bottom;
+        }
+        toggle.CheckedChanged += (_,_) => {
+            expandedUsage = toggle.Checked ? current.ReceiptKey() : null;
+            Apply();
+        };
+        Apply();
+    }
+
     void RenderTurn(int width,ChatTurn current) {
         var steps = current.Agent?.Recent.ToArray() ?? [];
         var card = Card(width,134+steps.Length*34);
@@ -180,7 +229,7 @@ sealed partial class MainWindow {
             destination = AgentService.DisplayName(run.Provider)+"  ·  "+destination;
             if (run.Steps is { Length: > 3 }) destination += "  ·  Latest 3 of "+run.Steps.Length+" steps";
         }
-        LabelFor(card,title,18,10,width-242,32,13,true,Teal);
+        LabelFor(card,title,18,10,width-242,32,13,true,ReceiptInk);
         LabelFor(card,destination,18,45,width-36,26,10,true);
         LabelFor(card,current.Detail,18,71,width-36,49,10,false,Muted);
         for(int i=0;i<steps.Length;i++) {
@@ -189,8 +238,10 @@ sealed partial class MainWindow {
                 step.State=="failed" ? Color.FromArgb(143,69,24) : Ink);
             line.AccessibleName = step.State+" · "+step.Title+" · "+step.Detail;
         }
+        if (current.Agent is { Usage:{ Calls: >= 0 } counts } progress)
+            RenderRunUsage(card,width,126+steps.Length*34,current,progress,counts);
         if (current.Active) {
-            Btn(card,"Stop",width-222,12,90,38,async () => await StopTurn(current));
+            Btn(card,"Stop",width-222,12,90,38,async () => await StopTurn(current)).ForeColor = ReceiptInk;
             Btn(card,"Steer…",width-122,12,104,38,async () => await Steer(current),true);
         } else if (current.GoalId != null && state?.Goals?.Any(g => g.Id == current.GoalId) == true) {
             Btn(card,"View goal",width-148,15,130,38,() => {

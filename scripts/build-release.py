@@ -24,13 +24,15 @@ MAC = "Luma-macOS-arm64.zip"
 WIN = "Luma-Windows-x64.zip"
 PORTABLE = {WIN, "Luma-Linux-x64.tar.gz", "Luma-Linux-arm64.tar.gz"}
 ANDROID = "Luma-Android-debug.apk"
-IOS = {"Luma-iOS-source.zip", "Luma-iOS-unsigned.ipa"}
+IOS_SOURCE = "Luma-iOS-source.zip"
+IOS = {IOS_SOURCE, "Luma-iOS-unsigned.ipa"}
 CORE = {MAC, ANDROID} | PORTABLE | IOS
 EXTRA = {"Luma-App-Icons.zip", "Luma-macOS-arm64.dmg"}
 MANIFESTS = {"SHA256SUMS": CORE, "Luma-Extras-SHA256SUMS": EXTRA}
 WINDOWS_INPUTS = {"Luma.exe", "README.md", "Desktop-LICENSE.txt", "Runtime-LICENSE.txt", "Third-party-notices.txt"}
 ASSETS = {"web/inter.woff2", "web/orb.png", "web/favicon.png", "web/inter-LICENSE.txt", "web/lucide-LICENSE.txt"}
 SOURCES = ASSETS | {"package.json", "package-lock.json", "mac/build.sh", "mac/ProviderKey.swift",
+                    "scripts/verify-installers.py", "docs/install.md",
                     "mac/Launcher/Info.plist", "hub/Intelligence.swift", "site/public/icon-512.png",
                     "windows/Luma.ico", "web/luma.icns", "scripts/package-coordinator.py", "scripts/package-downloads.py"}
 RUNTIME = re.compile(r"(hub/[^/.][^/]*\.js|web/[^/.][^/]*\.(js|css|html))")
@@ -230,6 +232,12 @@ def snapshot(work, commit):
     paths = git("ls-tree", "-r", "-z", "--name-only", commit).decode("utf8").split("\0")
     runtime = ASSETS | {p for p in paths if RUNTIME.fullmatch(p)}
     selected = SOURCES | runtime | {p for p in paths if re.fullmatch(r"mac/(Action|Launcher)/[^/.][^/]*\.swift", p)}
+    # Keep only tracked device inputs. The iPhone packager checks its own
+    # source allowlist before writing a public archive.
+    mobile = {p for p in paths if p.startswith("ios/") and p != "ios/.gitignore"}
+    require(all(not PRIVATE.search(p.lower()) and not any(part.startswith(".") for part in Path(p).parts)
+                for p in mobile), "Unexpected iPhone project input")
+    selected |= mobile
     source = work / "source"
     source.mkdir()
     archive = work / "source.tar"
@@ -368,15 +376,48 @@ def check_android(apk, source):
             and "launchable-activity: name='app.luma.MainActivity'" in info, "Check Android package, version and launcher")
 
 
+def ios_matches(archive, inputs):
+    with zipfile.ZipFile(normal(archive)) as bundle:
+        entries = bundle.infolist()
+        if len(entries) != len(inputs) or set(bundle.namelist()) != inputs.keys():
+            return False
+        for entry in entries:
+            size, sha = inputs[entry.filename]
+            if entry.file_size != size or hashlib.sha256(bundle.read(entry)).hexdigest() != sha:
+                return False
+    return True
+
+
+def stage_ios(source, current, hashes, stage):
+    # A matching version string alone cannot detect a source change. Reuse
+    # both artifacts together only if every committed source byte matches.
+    inputs = {p.relative_to(source).as_posix(): (normal(p, 16 * MIB).stat().st_size, digest(p))
+              for p in directory(source / "ios").rglob("*") if p.is_file()}
+    require("ios/package-ipa.sh" in inputs and "ios/Tools/Package.py" in inputs, "Missing iPhone build inputs")
+    if ios_matches(current / IOS_SOURCE, inputs):
+        for name in IOS:
+            shutil.copyfile(current / name, stage / name)
+            require(digest(stage / name) == hashes[name], "Mobile input changed: " + name)
+        print("Reused verified iPhone source and unsigned IPA", flush=True)
+    else:
+        # --release writes under the isolated snapshot, never the live set.
+        command(["/bin/bash", "ios/package-ipa.sh", "--release"], source, timeout=900)
+        made = directory(source / "releases")
+        require({p.name for p in made.iterdir()} == IOS and ios_matches(made / IOS_SOURCE, inputs),
+                "iPhone source archive differs from committed inputs. Check the packaging allowlist")
+        for name in IOS:
+            normal(made / name).replace(stage / name)
+        print("Rebuilt iPhone source and unsigned device IPA", flush=True)
+    return {name: digest(stage / name) for name in IOS}
+
+
 def build(work, current, hashes, commit):
     source, runtime = snapshot(work, commit)
     stage = work / "release"
     stage.mkdir()
     shutil.copyfile(normal(ROOT / "android/build/Luma-debug.apk"), stage / ANDROID)
     check_android(stage / ANDROID, source)
-    for name in IOS:
-        shutil.copyfile(current / name, stage / name)
-        require(digest(stage / name) == hashes[name], "Mobile input changed: " + name)
+    mobile = stage_ios(source, current, hashes, stage)
     command(["/bin/bash", "mac/build.sh", "--bundle"], source, timeout=900)
     command(["/usr/bin/zip", "-Xqry", stage / MAC, "Luma.app"], source / "mac/bin", timeout=180)
     package_coordinator(source)
@@ -388,7 +429,11 @@ def build(work, current, hashes, commit):
     for name in EXTRA | {"Luma-Extras-SHA256SUMS"}:
         normal(extras / name).replace(stage / name)
     staged = verify(stage, source, runtime)
-    require(all(hashes[n] == staged[n] for n in IOS), "iOS package changed during build")
+    require(all(mobile[n] == staged[n] for n in IOS), "iOS package changed during build")
+    # Check the staged installers against this same commit before exchanging
+    # the directories. A bad mobile version or coordinator smoke test must
+    # never displace the known-good download set.
+    command([sys.executable, "scripts/verify-installers.py", stage], source, timeout=300)
     return stage, staged
 
 
