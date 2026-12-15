@@ -2,86 +2,215 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
-<title>Web workspace · Luma Companion</title>
+<title>Workspace · Luma Companion</title>
 <link rel="icon" href="/icon-96.png">
-<link rel="stylesheet" href="/site.css">
+<link rel="preload" href="/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/workspace.css">
 <script type="module" src="/workspace.js"></script>
 </head>
 <body>
-<header><div class="wrap bar">
-  <a class="brand" href="/"><img src="/icon-96.png" alt="" width="39" height="39">Luma</a>
-  <span id="account-name"></span>
-  <a href="/" class="text-link">Account</a>
-</div></header>
-<main class="workspace">
-  <div class="eyebrow"><span class="signal"></span>Web workspace</div>
-  <h1 id="headline">Connect your devices</h1>
-  <p id="status" role="status">Checking your session…</p>
-  <div id="signin" hidden><a class="primary" href="/#signin-workspace">Sign in to your workspace</a></div>
-  <section id="connect" hidden>
-    <article>
-      <h2>Connect a coordinator</h2>
-      <p>On the computer that manages your machines, open <b>Machine pool → Luma sync</b>. Paste the one-time code there. Registration lasts up to 30 days.</p>
-      <button id="issue">Connect coordinator</button>
-      <button id="copy" hidden>Copy private code</button>
-      <input id="ticket" type="password" readonly hidden aria-label="One-time code" autocomplete="off">
-      <small id="expires"></small>
-    </article>
-    <article>
-      <h2>Join a machine pool</h2>
-      <p>On the coordinator, choose <b>Pair machine → Pair web workspace</b> for your account. Each new browser profile needs its own invitation, even when you use the same sign-in. Other owners should invite you as a separate member.</p>
-      <form id="join">
-        <label for="link">Private invitation</label>
-        <input id="link" type="password" placeholder="luma://pair?…" required autocomplete="off" maxlength="1024">
-        <label id="remember-option" class="remember-choice" hidden>
-          <input type="checkbox" id="remember" autocomplete="off">
-          <span>Remember this browser<small>Reconnect after signing in with this account. Use only on a personal device.</small></span>
-        </label>
-        <button>Join workspace</button>
-      </form>
-    </article>
-  </section>
-  <section id="desk" hidden>
-    <div class="toolbar"><h2>Machines</h2><button class="minor" id="refresh">Refresh</button><button class="minor" id="disconnect">Unpair</button></div>
-    <div id="machines"></div>
-    <header id="screen-access" hidden>
-      <div>
-        <h2>Mac screen</h2>
-        <p id="screen-help"></p>
+<div class="workspace">
+  <div class="topbar">
+    <a class="brand standalone" href="/"><img src="/orb.png" alt="" width="34" height="34">Luma</a>
+    <button type="button" class="icon linked" id="sidebar-toggle" aria-controls="rail" aria-expanded="true" aria-label="Toggle sidebar" title="Toggle sidebar"><i data-icon="panel"></i></button>
+    <span class="divider linked"></span>
+    <span class="linked" id="page">Companion</span>
+    <label class="picker linked" title="Machine pool"><i data-icon="layers"></i><select id="pool-picker" aria-label="Machine pool"></select><i data-icon="down"></i></label>
+    <span class="grow"></span>
+    <button id="resume-assist" class="linked" data-nav="chat"><i data-icon="monitor"></i>Return to Mac screen</button>
+    <p id="status" role="status">Checking your session…</p>
+    <button class="icon linked" id="refresh" title="Refresh workspace" aria-label="Refresh workspace"><i data-icon="refresh"></i></button>
+    <button class="icon mobile-new linked" id="new-mobile" title="New chat" aria-label="New chat"><i data-icon="edit"></i></button>
+    <div id="account">
+      <button id="account-button" aria-label="Account menu" title="Account menu" aria-controls="account-panel" aria-expanded="false"><i data-icon="user"></i></button>
+      <div id="account-panel" hidden>
+        <small>Signed in as</small>
+        <strong id="account-name"></strong>
+        <button class="linked" data-nav="settings"><i data-icon="settings"></i>Workspace settings</button>
+        <a href="/"><i data-icon="home"></i>Luma home</a>
+        <button id="signout"><i data-icon="logout"></i>Sign out</button>
       </div>
-      <button type="button" id="request-screen" data-do="assist-request">Request control</button>
-    </header>
+    </div>
+  </div>
+
+  <section id="load-failed" hidden>
+    <h1>Workspace unavailable</h1>
+    <p>Check your connection, then try opening your machine pools again.</p>
+    <a class="primary" href="/workspace">Try again</a>
+  </section>
+  <div id="signin" hidden>
+    <img src="/orb.png" alt="" width="84" height="84">
+    <h1>Your Luma workspace</h1>
+    <p>Sign in to open your machine pools and conversations.</p>
+    <a class="primary" href="/#signin-workspace">Sign in to your workspace <i data-icon="arrow"></i></a>
+  </div>
+
+  <section id="connect" aria-labelledby="connect-title" hidden>
+    <div class="setup-page">
+      <button type="button" class="quiet" id="back-desk" hidden><i data-icon="back"></i>Back to workspace</button>
+      <div class="intro">
+        <div class="connect-mark"><img src="/orb.png" alt="" width="64" height="64"><i data-icon="layers"></i></div>
+        <h1 id="connect-title" tabindex="-1">Connect your machines</h1>
+        <p>Link a pool once to open it when you sign in on any device.</p>
+      </div>
+      <article class="setup-step">
+        <span class="step">1</span>
+        <div>
+          <h2>Register a new coordinator <span class="tag">Owners only</span></h2>
+          <p>Already connected or joining someone else’s pool? Skip to step 2.</p>
+          <p>On the computer that manages your pool, open <b>Machine pool → Luma sync</b> and paste the one-time code.</p>
+          <div class="row">
+            <button id="issue" class="minor"><i data-icon="monitor"></i>Connect coordinator</button>
+            <button id="copy" hidden><i data-icon="copy"></i>Copy private code</button>
+          </div>
+          <input id="ticket" type="password" readonly hidden aria-label="One-time code" autocomplete="off">
+          <small id="expires"></small>
+        </div>
+      </article>
+      <article class="setup-step">
+        <span class="step">2</span>
+        <div>
+          <h2>Link a machine pool to your account</h2>
+          <p>On the coordinator, choose <b>Pair machine → Pair web workspace</b> for your account. If you’re invited, ask the owner for your own one-time link.</p>
+          <form id="join">
+            <label for="link">One-time link</label>
+            <div class="row"><input id="link" type="password" placeholder="luma://pair?…" required autocomplete="off" maxlength="1024"><button>Link pool <i data-icon="arrow"></i></button></div>
+          </form>
+        </div>
+      </article>
+      <p class="note"><i data-icon="shield"></i>Only link coordinators you trust. The pool owner chooses which machines and actions you can use.</p>
+    </div>
+  </section>
+
+  <main id="desk" hidden>
+    <button class="veil" aria-label="Close sidebar" tabindex="-1"></button>
+    <aside id="rail" aria-label="Workspace sidebar">
+      <div class="rail-brand">
+        <a class="brand" href="/"><img src="/orb.png" alt="" width="34" height="34">Luma</a>
+        <button class="icon" id="sidebar-close" aria-label="Close sidebar"><i data-icon="close"></i></button>
+      </div>
+      <nav aria-label="Workspace">
+        <button id="new-chat"><i data-icon="edit"></i>New chat<kbd id="shortcut">⌘ K</kbd></button>
+        <button data-nav="chat" aria-current="page"><i data-icon="chat"></i>Companion</button>
+        <button data-nav="machines"><i data-icon="layers"></i>Machine pool<span id="machine-count" class="badge"></span></button>
+        <button data-nav="activity"><i data-icon="history"></i>Activity<span id="pending-count" class="badge"></span></button>
+      </nav>
+      <div class="recents">
+        <div class="rail-title">Recent chats</div>
+        <div id="recent-chats"></div>
+        <small class="empty-chats">Your conversations will appear here.</small>
+      </div>
+      <div class="devices">
+        <div class="rail-title">Machines</div>
+        <div id="device-list"></div>
+      </div>
+      <div class="rail-bottom">
+        <button data-nav="usage"><i data-icon="chart"></i>Usage</button>
+        <button data-nav="settings"><i data-icon="settings"></i>Settings</button>
+      </div>
+    </aside>
+
+    <div class="stage">
+      <section data-page="chat" id="chat" aria-label="Chat">
+        <div id="chat-feed">
+          <div id="welcome">
+            <div class="art" aria-hidden="true">
+              <div class="aurora"></div>
+              <div class="orb"><img src="/orb.png" alt=""><div class="face"><span></span><em></em><span></span></div></div>
+              <b class="star s1"></b><b class="star s2"></b><b class="star s3"></b><b class="star s4"></b>
+            </div>
+            <h1 id="greeting">Hello</h1>
+            <p>What can I do for you?</p>
+          </div>
+          <div id="transcript" aria-label="Conversation" role="log" aria-live="off"></div>
+          <p id="reply" class="sr-only" role="status"></p>
+          <div id="offers"></div>
+          <div class="assisted">
+            <header id="screen-access" hidden>
+              <i data-icon="monitor"></i>
+              <div>
+                <h2>Mac screen</h2>
+                <p id="screen-help"></p>
+              </div>
+              <button type="button" id="request-screen" data-do="assist-request">Request control</button>
+            </header>
+            <p id="screen-notice" role="status" hidden></p>
+          </div>
+        </div>
+        <div id="controls">
+          <form id="ask">
+            <label for="text" class="sr-only">Message Luma</label>
+            <textarea id="text" maxlength="2000" placeholder="Ask Luma anything…" required rows="1"></textarea>
+            <div class="tools">
+              <label class="picker machine"><i data-icon="monitor"></i><select id="target" aria-label="Run on"></select><span id="no-target">No machines online</span><i data-icon="down"></i></label>
+              <span class="grow"></span>
+              <button id="send" title="Send message" aria-label="Send message"><i data-icon="up"></i></button>
+            </div>
+          </form>
+          <div id="quick" aria-label="Suggested messages"></div>
+          <div class="chat-foot">
+            <button class="quiet" id="chat-usage" data-nav="usage"><i data-icon="sparkles"></i><span id="chat-meter"></span></button>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" data-page="machines" hidden>
+        <div class="page-title"><h1>Machine pool</h1><span id="machine-summary"></span></div>
+        <p>Choose an available machine to use it in chat. Each machine controls which actions it allows.</p>
+        <div id="machines"></div>
+      </section>
+      <section class="page" data-page="activity" hidden>
+        <div class="page-title"><h1>Activity</h1></div>
+        <p>Recent requests, approvals and results from this pool.</p>
+        <div id="jobs"></div>
+      </section>
+      <section class="page" data-page="usage" hidden>
+        <div class="page-title"><h1>Usage</h1><span>Account totals · All time</span></div>
+        <div id="usage"></div>
+      </section>
+      <section class="page" data-page="settings" hidden>
+        <div class="page-title"><h1>Workspace settings</h1></div>
+        <article class="setting">
+          <i data-icon="layers"></i>
+          <div>
+            <h2 id="headline">Your machine pool</h2>
+            <p>This pool opens when you sign in. Use the pool menu at the top of your workspace to switch between linked pools.</p>
+            <button class="minor" id="link-pool"><i data-icon="plus"></i>Link another pool</button>
+          </div>
+        </article>
+        <article class="setting">
+          <i data-icon="shield"></i>
+          <div>
+            <h2>Access &amp; privacy</h2>
+            <p>The coordinator can read requests. Luma sync carries encrypted tasks and can see timing, transfer sizes and network addresses. Only machines and actions shared with your account are available.</p>
+            <p>Files and clipboard history require a direct private connection. Screen control is off by default. The Mac owner must allow requests and approve each session. Close private windows first and keep passwords and codes off the shared screen.</p>
+          </div>
+        </article>
+        <article class="setting">
+          <i data-icon="chat"></i>
+          <div>
+            <h2>Chat history</h2>
+            <p>Deleting the current conversation removes it from your synced chat history.</p>
+            <button id="clear-chat" class="destructive">Delete current chat</button>
+          </div>
+        </article>
+        <article class="setting">
+          <i data-icon="unlink"></i>
+          <div>
+            <h2>Remove this pool</h2>
+            <p>This affects access to this pool everywhere you sign in with your account.</p>
+            <button id="disconnect" class="destructive">Remove pool access for this account</button>
+          </div>
+        </article>
+      </section>
+    </div>
     <dialog id="screen-dialog" aria-labelledby="screen-title">
       <div class="toolbar"><h2 id="screen-title"></h2><button type="button" class="minor" data-do="close">Close</button></div>
       <div id="screen-dialog-content"></div>
     </dialog>
-    <p id="screen-notice" role="status" hidden></p>
-    <article>
-      <form id="ask">
-        <label for="target">Run on</label>
-        <select id="target"></select>
-        <label for="text">Message Luma</label>
-        <textarea id="text" maxlength="2000" placeholder="Set a 10 minute timer" required rows="3"></textarea>
-        <button>Send request ↗</button>
-      </form>
-      <p id="reply" aria-live="polite"></p>
-    </article>
-    <div id="offers"></div>
-    <h2>Recent requests</h2>
-    <div id="jobs"></div>
-    <div class="pairing-preference">
-      <p id="remember-note" role="status" hidden></p>
-      <button type="button" class="minor" id="remember-now" hidden>Remember this browser</button>
-      <button type="button" class="minor" id="forget">Forget this tab</button>
-    </div>
-  </section>
-  <aside><strong>What stays private</strong>
-    <p>Pairing is separate from your website sign-in. Your browser encrypts tasks before sending them through Luma sync. The service handles encrypted data and can observe connection timing, transfer sizes and network addresses. Your coordinator can read tasks. Pair only with a host you trust.</p>
-    <p>Only permitted devices appear. Files and shared clipboard history require a direct private connection. Screen control starts off. A Mac owner must allow requests for your account and approve each session on the Mac. Close private windows first. Do not enter passwords or codes. No VPN is needed for Luma sync. Pairing lasts for this signed-in tab by default. If you choose to remember this browser, Luma stores an encrypted pairing for this account for up to 30 days. Forgetting removes the local copy. Choose Unpair to revoke access on the coordinator.</p>
-  </aside>
-</main>
+  </main>
+</div>
 </body></html>

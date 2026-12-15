@@ -25,7 +25,8 @@ try{
     f.hub.pool.readings.get(pc.id).at-=2500
   }
   pulse()
-  const page=await browser.newPage({viewport:{width:1152,height:862},reducedMotion:'reduce'})
+  const page=await browser.newPage({viewport:{width:1152,height:862},reducedMotion:'reduce',serviceWorkers:'block'})
+  await page.route('**/*',r=>new URL(r.request().url()).origin===f.origin?r.continue():r.abort())
   page.on('pageerror',e=>errors.push(e.message))
   page.setDefaultTimeout(6000)
   await page.goto(f.origin+'/pool#token='+f.token)
@@ -53,11 +54,62 @@ try{
   await page.waitForFunction(()=>!document.querySelector('[data-do=pool-run]'))
   assert.equal(f.hub.data.jobs[0].target,pc.id)
   assert(f.hub.data.jobs[0].approvedUntil>Date.now())
-  const guest=await browser.newPage({viewport:{width:1072,height:1080}})
+  const guest=await browser.newPage({viewport:{width:1072,height:1080},reducedMotion:'reduce',serviceWorkers:'block'})
   guest.on('pageerror',e=>errors.push(e.message))
   guest.setDefaultTimeout(7000)
-  let binding=randomBytes(32).toString('base64url')
-  let signedIn=true,email='alex@example.org',sessionChecks=0,signOutOnFrame=false
+  const token=()=>randomBytes(32).toString('base64url')
+  const accounts=new Map()
+  let binding=token(), subject='first', email='alex@example.org'
+  let signedIn=true,sessionChecks=0,signOutOnFrame=false,poolKeyChecks=0
+  function account(){
+    if(!accounts.has(subject)) accounts.set(subject,{key:token(),pools:new Map(),receipts:new Map()})
+    return accounts.get(subject)
+  }
+  // Only the test browser and the synthetic coordinator exchange encrypted tasks.
+  // This disposable account service stores ciphertext and never opens a socket.
+  async function tasks(route){
+    const req=route.request(), b=req.postDataJSON(), login=req.headers()['x-luma-binding']
+    const reply=(json,status=200)=>route.fulfill({status,json})
+    if(!signedIn || login!==binding) return reply({},401)
+    const {pools,receipts}=account()
+    if(b.op==='pools') return reply({pools:[...pools.values()].map(row=>row.grant)})
+    if(b.op==='send'){
+      const linked=[...accounts.values()].flatMap(a=>[...a.pools.values()]).find(row=>row.pin===b.pin)
+      if(linked && !pools.has(linked.grant.id)) return reply({},403)
+      const paired=f.hub.data.devices.some(d=>d.cloudPin===b.pin && d.platform==='web')
+      const packet=await f.send(b)
+      if(paired && !linked){
+        const receipt=token()
+        receipts.set(receipt,{pin:b.pin,login})
+        return reply({...packet,receipt})
+      }
+      return reply(packet)
+    }
+    if(b.op==='link'){
+      const proof=receipts.get(b.receipt)
+      if(proof?.pin!==b.pin || proof?.login!==login) return reply({},403)
+      receipts.delete(b.receipt)
+      assert.match(b.box,/^[\w-]+$/)
+      const id=randomBytes(16).toString('hex'),expires=Date.now()+86400000
+      pools.set(id,{pin:b.pin,grant:{id,expires,box:b.box},history:{box:null,revision:0}})
+      return reply({id,expires})
+    }
+    const row=pools.get(b.id)
+    if(!row) return reply({},403)
+    if(b.op==='leave'){
+      pools.delete(b.id)
+      return reply({ok:true})
+    }
+    if(b.op==='transcript') return reply(row.history)
+    if(b.op==='saveTranscript'){
+      if(b.revision!==row.history.revision) return reply({},409)
+      assert.match(b.box,/^[\w-]+$/)
+      assert.ok(b.box.length<=131072)
+      row.history={box:b.box,revision:b.revision+1}
+      return reply({revision:row.history.revision})
+    }
+    throw Error('Unexpected account request: '+b.op)
+  }
   const controls=[]
   const assistance=f.cloud.services.assistance
   heartbeat=setInterval(()=>{
@@ -93,41 +145,71 @@ try{
     if(url.origin!==site) return r.abort()
     if(url.pathname==='/api/session'){
       sessionChecks++
-      assert.equal(r.request().headers()['x-luma-workspace'],'1')
-      return r.fulfill({json:signedIn?{user:{name:'Alex',email},sync:true,binding}:{user:null}})
+      if(r.request().method()==='DELETE'){
+        signedIn=false
+        return r.fulfill({json:{ok:true}})
+      }
+      const headers=r.request().headers()
+      assert.equal(headers['x-luma-workspace'],'1')
+      const pools=headers['x-luma-pools']==='1'
+      if(pools) poolKeyChecks++
+      return r.fulfill({json:signedIn?{user:{name:'Alex',email},sync:true,binding,
+        ...(pools?{poolKey:account().key}:{})}:{user:null}})
     }
     if(url.pathname==='/assist.js') return r.fulfill({path:'web/assist.js',contentType:'text/javascript'})
     if(url.pathname==='/api/tasks'){
-      const b=r.request().postDataJSON()
-      return r.fulfill({json:await f.send(b)})
+      return tasks(r).catch(e=>{errors.push(e.message);return r.fulfill({status:500,json:{error:'Fixture failed'}})})
     }
     const path=url.pathname==='/workspace'?'workspace.html':url.pathname.slice(1)
     if(!/^[a-z0-9.-]+$/.test(path)) return r.abort()
     return r.fulfill({path:'site/public/'+path})
   })
   await guest.goto(site+'/workspace')
+  const nav=async page=>{
+    await guest.locator('#rail [data-nav="'+page+'"]').click()
+    await guest.locator('[data-page="'+page+'"]').waitFor()
+  }
   const {link}=await f.cloud.invite('owner',true)
   await guest.fill('#link',link)
   await guest.click('#join button')
   await guest.locator('#desk:visible').waitFor()
+  await nav('machines')
   await guest.locator('#machines article').first().waitFor()
-  assert.deepEqual(await guest.locator('#machines strong').allTextContents(),['Studio','Desk PC'])
+  assert.equal(account().pools.size,1)
+  assert.deepEqual(await guest.locator('#machines article > strong').allTextContents(),['Studio','Desk PC'])
+  assert(await guest.locator('#machines progress').count()>=3)
+  await guest.getByRole('button',{name:'Chat on Studio'}).click()
   assert.deepEqual(await guest.locator('#target option').allTextContents(),['Studio','Desk PC'])
   await guest.fill('#text','Note follow-up for Wednesday')
-  await guest.selectOption('#target','mac')
-  await guest.click('#ask button')
+  assert.equal(await guest.inputValue('#target'),'mac')
+  await guest.click('#send')
   await guest.locator('#offers button').first().waitFor()
   await guest.evaluate(()=>window.scrollTo(0,0))
   await guest.waitForFunction(()=>window.scrollY===0)
-  assert((await guest.locator('body > header').boundingBox()).y>=0)
+  assert((await guest.locator('.topbar').boundingBox()).y>=0)
   await shot(guest,'workspace')
   await guest.setViewportSize({width:1072,height:850})
   await guest.getByRole('button',{name:'Approve & run on Desk PC'}).click()
+  await guest.locator('#offers article').waitFor({state:'detached'})
+  await nav('activity')
   await guest.locator('#jobs article').first().waitFor()
   assert.equal(f.hub.data.jobs[0].target,pc.id)
   assert(f.hub.data.jobs[0].approvedUntil>Date.now())
+  const linked=[...account().pools.values()][0]
+  assert(linked.history.revision>=3)
+  const initialKey=account().key
+  await guest.click('#account-button')
+  await guest.click('#signout')
+  await guest.locator('#signin').waitFor()
+  assert.equal(signedIn,false)
+  assert.equal(account().pools.size,1)
+  signedIn=true
+  binding=token()
   await guest.reload()
-  await guest.locator('#jobs article').first().waitFor()
+  await guest.locator('#jobs article').first().waitFor({state:'attached'})
+  assert.equal(initialKey,account().key)
+  assert(poolKeyChecks>=2)
+  await guest.locator('#transcript .user').filter({hasText:'Note follow-up for Wednesday'}).waitFor()
   const screen=guest.locator('#request-screen')
   const frame=guest.locator('#live-frame')
   const cmd=action=>guest.locator('[data-do="assist-'+action+'"]').click()
@@ -161,8 +243,8 @@ try{
   await shot(guest,'workspace-screen-phone')
   await guest.setViewportSize({width:1072,height:850})
   await guest.fill('#text','Agent: press tab')
-  await guest.click('#ask button')
-  await guest.locator('#reply').filter({hasText:'agent steps enabled'}).waitFor()
+  await guest.click('#send')
+  await guest.locator('#screen-notice').filter({hasText:'agent steps enabled'}).waitFor()
   assert.equal(controls.length,0)
   const beforeClick=sessionChecks
   await frame.click({position:{x:50,y:40}})
@@ -182,7 +264,7 @@ try{
 
   await requestScreen(true)
   await guest.fill('#text','Agent: scroll down then press tab')
-  await guest.click('#ask button')
+  await guest.click('#send')
   await guest.locator('[data-do=assist-run]').waitFor()
   assert.equal(await guest.locator('#live-plan li').count(),2)
   assert.equal(controls.length,2)
@@ -191,7 +273,7 @@ try{
   await cmd('discard')
   assert.equal(await guest.locator('#live-plan li').count(),0)
   await guest.fill('#text','Agent: press tab')
-  await guest.click('#ask button')
+  await guest.click('#send')
   await cmd('run')
   await guest.locator('#live-feedback').filter({hasText:'Steps sent'}).waitFor()
   assert.deepEqual(controls[2],{op:'key',key:'tab'})
@@ -202,14 +284,18 @@ try{
   await screen.waitFor()
   assert(await screen.isDisabled())
   await guest.fill('#text','What can you do?')
-  await guest.click('#ask button')
-  await guest.waitForFunction(()=>document.querySelector('#text').value==='')
+  await guest.click('#send')
+  await guest.waitForFunction(()=>document.querySelector('#text').value==='' && !document.querySelector('#send').disabled)
   await guest.reload()
-  await guest.locator('#jobs article').first().waitFor()
+  await guest.locator('#jobs article').first().waitFor({state:'attached'})
+  await guest.locator('#transcript .user').filter({hasText:'What can you do?'}).waitFor()
+  assert(!/Agent:|Fixture/.test(await guest.locator('#transcript').innerText()))
+  await nav('settings')
   guest.once('dialog',d=>d.accept())
   await guest.click('#disconnect')
   await guest.locator('#connect:visible').waitFor()
   assert.equal(f.hub.data.devices.length,1)
+  assert.equal(account().pools.size,0)
   await access(true)
   const inviteAgain=await f.cloud.invite('owner',true)
   await guest.fill('#link',inviteAgain.link)
@@ -217,7 +303,7 @@ try{
   await requestScreen(true)
   await cmd('type')
   await guest.fill('#live-text','Discard me')
-  binding=randomBytes(32).toString('base64url')
+  binding=token()
   await cmd('send')
   await guest.locator('#signin').waitFor()
   assert.equal(await frame.count(),0)
@@ -227,17 +313,27 @@ try{
   await assistance.handle('mac',{op:'stop'})
   const reconnect=async()=>{
     await guest.reload()
-    const invite=await f.cloud.invite('owner',true)
-    await guest.fill('#link',invite.link)
-    await guest.click('#join button')
     await screen.waitFor()
+    assert.equal(account().pools.size,1)
+    assert.equal(await guest.locator('#transcript .message').count(),0)
   }
   await reconnect()
   email='mira@example.org'
   await screen.click()
   await guest.locator('#signin').waitFor()
   assert.equal(assistance.status('mac').session,null)
+  // A different verified subject sharing the first user's display email must
+  // still have an empty workspace and a different account key.
+  subject='second'
   email='alex@example.org'
+  binding=token()
+  await guest.reload()
+  await guest.locator('#connect:visible').waitFor()
+  assert.equal(account().pools.size,0)
+  assert.notEqual(account().key,initialKey)
+  assert.equal(await guest.locator('#desk').isVisible(),false)
+  subject='first'
+  binding=token()
   await reconnect()
   await requestScreen(false)
   signOutOnFrame=true
@@ -246,5 +342,5 @@ try{
   assert.equal(await guest.locator('#desk').isVisible(),false)
   assert.equal(controls.length,3)
   assert.deepEqual(errors,[])
-  console.log('PASS Pool settings, responsive meters, encrypted workspace, renewal, explicit execution handoff, Mac consent, manual controls, reviewed agent steps, revocation and session binding')
+  console.log('PASS Pool settings, responsive meters, account-linked pools, encrypted chat restore, execution handoff, Mac consent, manual controls, reviewed steps, revocation, sign-out and subject isolation')
 }finally{clearInterval(heartbeat);await browser.close();f.close()}

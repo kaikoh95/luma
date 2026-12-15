@@ -274,7 +274,13 @@ async function finishLogin(accessToken) {
   byId('member-title').focus({preventScroll:true})
 }
 
-signin.addEventListener('click', () => changeView('login'))
+signin.addEventListener('click', () => {
+  if(!location.hash && !location.search){
+    workspaceLogin=true
+    history.replaceState(null,'','/#signin-workspace')
+  }
+  changeView('login')
+})
 byId('auth-close').addEventListener('click', () => dialog.close())
 dialog.addEventListener('cancel', event => { if (busy) event.preventDefault() })
 dialog.addEventListener('close', () => {
@@ -349,7 +355,7 @@ async function configureAccount({user, provider, nonce, supabase}) {
   challengeTime = Date.now()
   const faq = byId('google-questions')
   faq.querySelector('summary').textContent = 'Do I need to sign in?'
-  faq.querySelector('p').textContent = 'You can download and pair on a private network without signing in. Sign in to register a coordinator for Luma sync or use the web workspace. Pair each app or browser separately. Signing in alone grants no device access.'
+  faq.querySelector('p').textContent = 'You can download and pair on a private network without signing in. Sign in to register a coordinator for Luma sync or use the web workspace. Link a pool to your account once. On another browser, sign in with that account to see your authorized machines. Install and pair the app on each machine that will perform work.'
   const privacy = byId('privacy').querySelector('p')
   privacy.textContent = privacy.textContent.replace('Google account identifier', 'account identifier from Supabase')
   if (!authConfig.google && !authConfig.email && !authConfig.passkeys) {

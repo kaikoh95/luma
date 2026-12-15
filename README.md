@@ -21,7 +21,7 @@ Luma is an animated companion for computers, phones and browsers. Ask it to open
 | Linux desktop | [x64 archive](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-Linux-x64.tar.gz) · [arm64 archive](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-Linux-arm64.tar.gz) | Extract the archive. In its folder run `./Luma.sh` as your regular user. Keep the terminal open. |
 | Android 8+ | [Development APK](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-Android-debug.apk) | Review the installer, open Luma and pair your phone. See [widgets and sharing](android/README.md). |
 | iOS 17+ | [Xcode project](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-iOS-source.zip) | On a Mac with Xcode 26.1+, sign the app and widget and run the Luma scheme on your iPhone. See [iPhone setup](ios/README.md). |
-| Browser | [Encrypted web workspace](https://luma.kaikoh.io/workspace) | Sign in and accept a separate web workspace invitation. The private owner dashboard opens locally on the coordinator. |
+| Browser | [Encrypted web workspace](https://luma.kaikoh.io/workspace) | Link a pool once. Sign in to the same account in any browser to use your authorized machines and continue recent web chats. |
 
 These are development packages. The Mac app has an ad hoc signature without Apple notarization, Windows is unsigned, and Android uses a development key. Use [additional checksums](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-Extras-SHA256SUMS) for the Mac disk image and the [icon pack](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-App-Icons.zip). Check the other packages in [SHA256SUMS](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/SHA256SUMS). If the operating system blocks a build, stop and verify it with the publisher.
 
@@ -29,15 +29,17 @@ On a Mac, enable [launch at login and automatic recovery](docs/mac-login.md) to 
 
 ## Choose a connection
 
-**Signing in alone grants no device access.** Public GitHub downloads require neither an account nor a VPN. Local pairing works without a website login. Your coordinator issues separate invitations for installed apps and browser workspaces.
+**New portal accounts start with no device access.** Public GitHub downloads require neither an account nor a VPN. Local pairing works without a website login. The coordinator owner chooses what each person can use.
 
 | Connection | When to use it | How to connect |
 | --- | --- | --- |
 | Direct private Wi-Fi | Installed apps on a trusted network, including full clipboard history and file transfer | Choose the coordinator’s reachable Wi-Fi address under **Accounts → Pair device**. |
-| Luma sync | Encrypted tasks, machine availability and results across networks | Sign in with Google on the [self-hosted portal](https://luma.kaikoh.io/workspace), choose **Connect coordinator**, and enter the setup code under **Accounts → Set up Luma sync**. Create a new **Pair app** or **Pair web workspace** invitation for each client. |
+| Luma sync | Encrypted tasks, machine availability and web chats across networks | On the [portal](https://luma.kaikoh.io/workspace), choose **Connect coordinator**. Enter the setup code under **Accounts → Set up Luma sync** on the coordinator. Use **Pair app** for each installation or **Pair web workspace** once per pool link. |
 | Optional Tailscale | Direct connections across networks, including shared clips, files and private browser profiles | Use the coordinator’s Tailscale address for an installed app. For a private browser, enable private web access and use **Link browser**. Follow the [Tailscale guide](docs/tailscale.md). |
 
 Luma sync and direct Wi-Fi work without Tailscale. Direct and encrypted web workspaces can request a supervised session on an eligible Mac coordinator. Shared clipboard history and file transfer require a direct connection. A typed `Copy hello` command is an explicit request to write text on the chosen machine.
+
+**Use your pools in another browser.** Paste the web invitation in the workspace and choose **Link pool**. For a previously saved pairing, choose **Link existing pool to my account** in the original browser. To connect more pools, choose **Settings → Link another pool**. Whenever you sign in with the same verified identity, select a pool and an authorized machine. Links expire with the coordinator’s registration, within 30 days. [Setup and access controls](docs/install.md#return-to-your-web-workspace)
 
 To connect another desktop dashboard, use **Accounts → Join another coordinator** and paste an app invitation. **Open linked workspace** shows that account’s requests separately. A linked computer reports its supported actions and may supply app and browser names for routing. A linked browser can send requests and review results. Only installed machines receive device actions.
 
@@ -97,6 +99,8 @@ Writing runs use [Apple’s on-device Foundation Models](https://developer.apple
 - The owner dashboard runs on the coordinator at loopback port 9043. Its private launch URL grants owner access. Keep it on that computer. Use the paired workspace for another browser.
 - Direct apps connect over HTTPS on TCP port 9044 and verify the certificate fingerprint in the invitation. If an address changes, reconnect or issue a fresh invitation. Optional Tailscale browser access uses port 9443. Anyone your network allows to reach that port can fetch staged downloads. Account access requires an invitation.
 - Luma sync encrypts messages between paired clients and the coordinator. The portal can see routing identifiers, network addresses, timing and message sizes. The coordinator can read your work. Keep its host account, private setup codes and device invitations secure. Check activity after a timeout before sending an action again.
+- The portal stores encrypted access details and up to 128 KiB of encoded recent web chats per pool link. Its server can derive your account key when you sign in. Trust the portal and identity provider with that access. Installed app chats and clipboard history stay separate.
+- **Sign out** ends only the current login. **Settings → Remove pool access for this account** revokes the selected link in every browser and deletes its synced chats. The coordinator owner can also revoke the workspace from **Accounts**.
 - The coordinator keeps accounts, full requests, receipts, goals, notes and synced clips on disk. The computer’s administrator can read them. Default storage is `~/Library/Application Support/Luma` on macOS, `%LOCALAPPDATA%\Luma\Hub` on Windows and `$XDG_DATA_HOME/luma` or `~/.local/share/luma` on Linux. Keep the directory private and out of release packages.
 - Granting actions to another account leaves your clipboard history private. Automatic desktop capture can include sensitive text and the entire contents of eligible copied files. Pause it before copying private material. Disabling sync hides existing history. Delete clips to remove them from synced history. Saved copies, requests, notes or goals may retain the content.
 - Clearing local history removes the chat list and finished local receipts. Notes, timers, clips and goals have separate controls. Unpair a lost installation under **Accounts**. Its goals and schedules are removed from the coordinator. Local notes may remain on the device.
@@ -109,6 +113,10 @@ Use Node.js 22.18 or newer. From this folder, `npm ci` installs locked dependenc
 npm ci
 npm test
 npm run test:ui
+npm ci --prefix site --include=dev --ignore-scripts
+npm --prefix site run build
+node --test site/*.test.js
+node tests/portal-account-ui.js
 ./mac/build.sh --bundle
 ./mac/test.sh --web
 node tests/navigation-smoke.js

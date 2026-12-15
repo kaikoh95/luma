@@ -1,10 +1,30 @@
 # Portal accounts with Supabase
 
-Supabase Auth is optional. Without `supabase.json`, the [Mac portal installer](self-hosting.md#choose-portal-sign-in) uses direct Google sign-in. Both modes issue an encrypted, HttpOnly website cookie valid for up to eight hours. **Device access always requires a separate coordinator invitation and permissions.**
+Supabase Auth is optional. Without `supabase.json`, the [Mac portal installer](self-hosting.md#choose-portal-sign-in) uses direct Google sign-in. Both modes issue an encrypted, HttpOnly website cookie valid for up to eight hours. New accounts have no machine access.
+
+## What follows the account
+
+The owner uses **Connect coordinator** to register each coordinator. A separate **Pair web workspace** invitation links a machine pool to a verified portal identity. Use **Settings → Link another pool** to add more. To migrate a saved browser pairing, choose **Link existing pool to my account** in the original browser. An expired grant requires a fresh invitation.
+
+Any browser signed in to the same identity can open those pools, use authorized machines and continue recent web chats. The identity includes the provider, project where applicable and user ID. Matching email addresses cannot transfer a grant. Keep this distinction in mind when switching between direct Google and Google through Supabase.
+
+The portal derives the account key at login and can decrypt the stored access details and recent chat history. Each pool link holds up to 128 KiB of encoded encrypted messages across all threads. Installed app chats and clipboard history stay separate.
+
+Sign-out ends the current login. **Remove pool access for this account** revokes the selected link across browsers and deletes its portal transcript. The link expires with coordinator registration after at most 30 days. The coordinator owner can revoke it sooner.
+
+## Database access checks
+
+The hosted configuration uses a second access check in Supabase. This requires a live session and its own unexpired, unrevoked row in `luma.pool_access`. The portal also checks its local coordinator-approved grant on every linked request. Adding a database row alone grants no access. Only the coordinator decides whether to allow the requested operation.
+
+1. Apply the [schema migration](../supabase/migrations/202612150001_luma_pool_access.sql) once. It creates the schema and will stop if that name is already taken. The only external references are Supabase Auth identities and sessions.
+2. In **Data API → Settings**, add `luma` to the [exposed schemas](https://supabase.com/docs/guides/api/using-custom-schemas), preserving existing selections. Leave the extra search path unchanged. Check that anonymous users cannot read the table and that [row-level security](https://supabase.com/docs/guides/database/postgres/row-level-security) is enabled.
+3. Set `"acl": true` in the server configuration before linking pools. With this setting, missing authentication, database errors and mismatched identities all deny access. Existing sessions need a fresh sign-in. A non-ACL registry entry alone will be invisible until relinked. Do not disable this setting on a live ACL deployment, because Supabase revocations would cease to apply.
+4. The portal uses the signed-in person's short-lived access token, protected by encrypted HttpOnly cookies bound to the same login. The session lasts until that token expires or eight hours, whichever comes first. Luma never receives a refresh token on the server.
+5. To revoke access, use the workspace or the coordinator. Administrators can mark a grant revoked in the database to deny future linked requests. Coordinator removal takes effect locally even if an old database row remains. Expired rows are cleaned up on the next registration for the account.
 
 ## Configure a project
 
-Use a dedicated Supabase project for an independent account pool. Auth users and provider settings apply across the project. Creating a database schema does not isolate accounts. Luma uses [Supabase Auth](https://supabase.com/docs/guides/auth/managing-user-data) without creating application tables. Review existing project access before enabling a shared project.
+Use a dedicated Supabase project for an independent account pool. Auth users and provider settings apply across the project. Creating a database schema does not isolate accounts. Luma uses [Supabase Auth](https://supabase.com/docs/guides/auth/managing-user-data) for identity. With database access checks enabled, application records are confined to the `luma` schema. Review existing project access before enabling a shared project.
 
 1. In [URL Configuration](https://supabase.com/docs/guides/auth/redirect-urls), use `https://luma.kaikoh.io/` for the Site URL. Allow the exact redirects `https://luma.kaikoh.io/` and `https://luma.kaikoh.io/?auth=recovery`. Preserve the redirect destination in confirmation and reset emails.
 2. For email and password, enable the email provider and **Confirm Email**. Disabling confirmation implicitly marks emails as confirmed. Set **Allow new users to sign up** according to the project’s registration policy. Leave anonymous login off. See [Auth settings](https://supabase.com/docs/guides/auth/general-configuration).
@@ -19,6 +39,7 @@ Save the following template as `~/Library/Application Support/LumaPortal/supabas
 {
   "url": "https://<project-ref>.supabase.co",
   "publishableKey": "sb_publishable_<replace-with-public-key>",
+  "acl": true,
   "email": true,
   "signup": false,
   "recovery": false,
@@ -35,7 +56,7 @@ This example allows existing confirmed users to sign in with a password. Enable 
 
 ## Verify and roll back
 
-1. Save the previous provider settings privately. Run the [installation checks](self-hosting.md#test-and-deploy), including `./scripts/check-portal-macos.sh`, then `./scripts/portal-macos.sh`. Repeat installation after configuration changes.
+1. Save the previous provider settings privately. Run the [installation checks](self-hosting.md#test-and-deploy), including `./scripts/check-portal-macos.sh` and `node tests/portal-account-ui.js`, then `./scripts/portal-macos.sh`. Repeat installation after configuration changes.
 2. In a fresh browser profile, check which buttons appear and test each enabled method. Complete Google in the initiating tab. Open the newest confirmation or reset link in the same browser profile within 30 minutes. To test passkeys, choose **Add a passkey** immediately after signing in, then sign out and sign back in with it.
-3. Confirm the workspace has no device access before pairing. Luma checks a fresh access token with the configured project and requires a matching confirmed email and user ID. Passwords go directly to Supabase. The portal receives no refresh token. Existing direct Google cookies retain their original expiry. Luma keeps identities separate by provider, project and user ID, even for identical email addresses.
-4. To roll back, restore the previous `supabase.json` or move it aside and restore the public `google-client-id` for direct Google. Rerun the installer and verify sign-in in a fresh browser. A session from another Supabase project will require a new sign-in. Leave the portal key and routing registry intact. Revoke device grants on the coordinator separately.
+3. Test a new account and a linked account in separate browser profiles. Luma verifies a fresh access token with the configured project and requires a matching confirmed email and user ID. Passwords go directly to Supabase. The portal receives no refresh token. The browser must sign in again after enabling database access checks.
+4. Before changing authentication modes, revoke active coordinator grants. To roll back, restore the previous provider settings and keep database access checks enabled on ACL deployments. Rerun the installer and verify sign-in in a fresh browser. Keep the portal key, registry and transcripts together. Changing providers leaves the previous identity’s grants in place until revoked or expired. Issue new invitations for a new identity and revoke superseded grants on the coordinator.

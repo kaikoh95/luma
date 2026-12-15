@@ -5,6 +5,8 @@ import {createRemoteJWKSet, decodeJwt, decodeProtectedHeader, EncryptJWT, jwtDec
 // that accepts a website session or an identity provider token as a machine grant.
 const google=createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'))
 const session='__Host-luma', challenge='__Host-luma-challenge'
+const aclCookies=['__Host-luma-acl','__Host-luma-acl-1','__Host-luma-acl-2']
+const partSize=3500
 const lifetime=8*3600, ttl=600
 const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
 
@@ -21,7 +23,7 @@ function settings({clientId,secret,supabase}){
   const key=Buffer.from(secret||'','base64url'), project=publicSupabase(supabase)
   const enabled=key.length===32 && (supabase==null ?
     /^\d+-[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/.test(clientId) : !!project)
-  return {key,project,enabled}
+  return {key,project,enabled,acl:supabase?.acl===true}
 }
 function namespace(project){return 'supabase:'+new URL(project.url).hostname.split('.')[0]+':'}
 // Domain separation keeps the browser wrapping key independent of session
@@ -33,6 +35,12 @@ function rememberKey(key,origin,project,active){
   return createHmac('sha256',root)
     .update(JSON.stringify([origin,project.url+'/auth/v1',subject])).digest('base64url')
 }
+// A pool follows the verified account across fresh sign-ins. Keep this key
+// separate from browser-only storage, cookie encryption and routing proofs.
+function poolKey(key,origin,sub){
+  return createHmac('sha256',key).update('luma.workspace.pools.v1')
+    .update(JSON.stringify([origin,sub])).digest('base64url')
+}
 
 function cookie(name,value='',seconds=0){
   return `${name}=${value}; Max-Age=${seconds}; HttpOnly; Secure; Path=/; SameSite=Lax`
@@ -42,16 +50,17 @@ function field(req,name){
 }
 function reply(res,status,json){res.statusCode=status;res.end(JSON.stringify(json))}
 
-async function decryptCookie(req,name,key,origin){
-  const token=field(req,name)
-  if(!token||token.length>3800) return
+async function decryptCookie(req,name,key,origin,parts=1){
+  if(!Number.isInteger(parts) || parts<1 || parts>aclCookies.length) return
+  const chunks=name===aclCookies[0]?aclCookies.slice(0,parts).map(k=>field(req,k)):[field(req,name)]
+  if(chunks.some(c=>!c||c.length>3800)) return
   try{
-    return (await jwtDecrypt(token,key,{keyManagementAlgorithms:['dir'],contentEncryptionAlgorithms:['A256GCM'],
+    return (await jwtDecrypt(chunks.join(''),key,{keyManagementAlgorithms:['dir'],contentEncryptionAlgorithms:['A256GCM'],
       issuer:origin,audience:name,requiredClaims:['iat','exp']})).payload
   }catch{return}
 }
 
-async function activeSession(req,{key,project,enabled},origin){
+async function activeSession(req,{key,project,enabled,acl},origin){
   if(!enabled) return
   const active=await decryptCookie(req,session,key,origin)
   if(typeof active?.sub!=='string' || !active.sub || active.sub.length>255) return
@@ -59,14 +68,27 @@ async function activeSession(req,{key,project,enabled},origin){
     if(!project || !active.sub.startsWith(namespace(project)) ||
        !uuid.test(active.sub.slice(namespace(project).length))) return
   }else if((active.provider && active.provider!=='google') || active.sub.startsWith('supabase:')) return
-  // Legacy Google profiles have no provider field. Honor their original expiry
-  // and binding without linking them to a new identity by email.
+  if(acl){
+    if(active.provider!=='supabase' || !Number.isInteger(active.parts) ||
+       typeof active.binding!=='string' || !/^[\w-]{43}$/.test(active.binding)) return
+    const proof=await decryptCookie(req,aclCookies[0],key,origin,active.parts)
+    if(!proof || proof.sub!==active.sub || proof.binding!==active.binding || proof.exp!==active.exp ||
+       typeof proof.jwt!=='string' || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(proof.jwt)) return
+    return {...active,jwt:proof.jwt}
+  }
+  // Legacy Google profiles are eligible only on portals without Supabase ACLs.
   return active
 }
 
 // Never accept a provider token or a challenge cookie as a website session.
 export async function signedInSubject(req,options){
   return (await activeSession(req,settings(options),options.origin))?.sub
+}
+
+export async function workspaceSession(req,options){
+  const s=await activeSession(req,settings(options),options.origin)
+  if(typeof s?.binding==='string' && /^[\w-]{43}$/.test(s.binding))
+    return {sub:s.sub,binding:s.binding,expires:s.exp*1000,...(options.supabase?.acl===true?{jwt:s.jwt}:{})}
 }
 
 async function supabaseLogin(body,nonce,project){
@@ -104,9 +126,9 @@ async function supabaseLogin(body,nonce,project){
 export function identity({clientId,secret,supabase,sync=false,keys=google,origin='https://luma.kaikoh.io'}){
   const config=settings({clientId,secret,supabase})
   const {key,project,enabled}=config
-  const seal=(payload,purpose,seconds)=>new EncryptJWT(payload)
+  const seal=(payload,purpose,seconds,until=Math.floor(Date.now()/1000)+seconds)=>new EncryptJWT(payload)
     .setProtectedHeader({alg:'dir',enc:'A256GCM'}).setIssuer(origin).setAudience(purpose)
-    .setIssuedAt().setExpirationTime(Math.floor(Date.now()/1000)+seconds).encrypt(key)
+    .setIssuedAt().setExpirationTime(until).encrypt(key)
   const read=(req,name)=>decryptCookie(req,name,key,origin)
   const profile=({email,name})=>({name,email})
   return async function handler(req,res){
@@ -118,7 +140,8 @@ export function identity({clientId,secret,supabase,sync=false,keys=google,origin
        (req.headers['sec-fetch-site'] && !['same-origin','none'].includes(req.headers['sec-fetch-site'])) ||
        ((req.method!=='GET' || req.headers.origin!==undefined) && req.headers.origin!==origin)) return error(403,'Use the Luma website.')
     if(req.method==='DELETE'){
-      res.setHeader('Set-Cookie',[cookie(session),cookie(challenge)])
+      const clear=config.acl || field(req,aclCookies[0]) ? aclCookies.map(name=>cookie(name)) : []
+      res.setHeader('Set-Cookie',[cookie(session),cookie(challenge),...clear])
       return reply(res,200,{ok:true})
     }
     if(!enabled) return req.method==='GET'?reply(res,200,{user:null}):error(503,'Sign-in is unavailable.')
@@ -126,12 +149,15 @@ export function identity({clientId,secret,supabase,sync=false,keys=google,origin
       const active=await activeSession(req,config,origin)
       if(active){
         const workspace=req.headers['x-luma-workspace']==='1'
-        const remember=workspace && sync && req.headers['x-luma-remember']==='1' &&
+        const bound=workspace && sync &&
           (req.headers['sec-fetch-site']==='same-origin' || req.headers.origin===origin) &&
-          project && active.provider==='supabase' && typeof active.binding==='string' && /^[\w-]{43}$/.test(active.binding)
+          typeof active.binding==='string' && /^[\w-]{43}$/.test(active.binding)
+        const remember=bound && req.headers['x-luma-remember']==='1' && project && active.provider==='supabase'
+        const pools=bound && req.headers['x-luma-pools']==='1'
         return reply(res,200,{user:profile(active),
           ...(project?{provider:active.provider||'google',supabase:project}:{}),
           ...(workspace?{binding:active.binding,sync}:{}),
+          ...(pools?{poolKey:poolKey(key,origin,active.sub)}:{}),
           ...(remember?{rememberKey:rememberKey(key,origin,project,active)}:{})})
       }
       let {nonce}=await read(req,challenge)||{}
@@ -139,7 +165,8 @@ export function identity({clientId,secret,supabase,sync=false,keys=google,origin
         nonce=randomBytes(32).toString('base64url')
         res.setHeader('Set-Cookie',cookie(challenge,await seal({nonce},challenge,ttl),ttl))
       }
-      return reply(res,200,{user:null,nonce,...(project?{supabase:project}:{clientId})})
+      return reply(res,200,{user:null,nonce,...(project?{supabase:project}:{clientId}),
+        ...(config.acl && field(req,session)?{reauth:true}:{})})
     }
     if(req.method!=='POST') return error(405,'Unsupported method.')
     if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')) return error(415,'Send JSON.')
@@ -148,8 +175,27 @@ export function identity({clientId,secret,supabase,sync=false,keys=google,origin
       const {nonce}=await read(req,challenge)||{}
       if(!nonce) return error(401,'Refresh the page and try again.')
       const complete=async account=>{
-        const token=await seal({...account,binding:randomBytes(32).toString('base64url')},session,lifetime)
-        res.setHeader('Set-Cookie',[cookie(challenge),cookie(session,token,lifetime)])
+        const binding=randomBytes(32).toString('base64url')
+        if(config.acl){
+          // The access token was verified by the pinned project above. Only
+          // its encrypted envelope is split, with the count sealed in the
+          // profile. Both cookies must authenticate the same login and expiry.
+          if(account.provider!=='supabase') throw new Error()
+          const jwt=req.body.accessToken, now=Math.floor(Date.now()/1000)
+          const until=Math.min(now+lifetime,decodeJwt(jwt).exp), age=until-now
+          if(!Number.isSafeInteger(age) || age<=0) throw new Error()
+          const encrypted=await seal({sub:account.sub,binding,jwt},aclCookies[0],age,until)
+          const pieces=Array.from({length:Math.ceil(encrypted.length/partSize)},
+            (_,i)=>encrypted.slice(i*partSize,(i+1)*partSize))
+          if(pieces.length>aclCookies.length) throw new Error()
+          const token=await seal({...account,binding,parts:pieces.length},session,age,until)
+          if(token.length>3800 || token.length+encrypted.length>13000) throw new Error()
+          const proof=aclCookies.map((name,i)=>cookie(name,pieces[i],pieces[i]?age:0))
+          res.setHeader('Set-Cookie',[cookie(session,token,age),...proof,cookie(challenge)])
+        }else{
+          const token=await seal({...account,binding},session,lifetime)
+          res.setHeader('Set-Cookie',[cookie(challenge),cookie(session,token,lifetime)])
+        }
         return reply(res,200,{user:profile(account),...(project?{provider:account.provider,supabase:project}:{})})
       }
       if(project) return await complete(await supabaseLogin(req.body,nonce,project))

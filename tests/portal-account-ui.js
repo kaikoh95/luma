@@ -10,16 +10,29 @@ import {join} from 'node:path'
 import {chromium} from 'playwright'
 import {portal} from '../site/server.js'
 import {start} from '../hub/server.js'
+import {cloudExchange} from '../hub/cloud.js'
 
 const host='https://luma.kaikoh.io'
 const provider='https://fixtureproject.supabase.co'
-const config={url:provider,publishableKey:'sb_publishable_fixture_only',google:true,passkeys:true,email:true}
+const config={acl:true,url:provider,publishableKey:'sb_publishable_fixture_only',google:true,passkeys:true,email:true}
 const path=mkdtempSync(join(tmpdir(),'luma-web-'))
 const app=portal({supabase:config,dir:path,secret:randomBytes(32).toString('base64url')})
 await new Promise(resolve=>app.listen(0,'127.0.0.1',resolve))
 const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
 const ctx=await browser.newContext({viewport:{width:392,height:830},reducedMotion:'reduce'})
 const errors=[]
+const axeFindings=[]
+async function accessibility(page,screen){
+  await page.waitForTimeout(100)
+  const results=await page.evaluate(async()=>{
+    const {violations}=await window.axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}})
+    return violations.map(v=>[v.id,v.nodes.slice(0,8).map(n=>n.target.join(' '))])
+  })
+  if(results.length) axeFindings.push([screen,results])
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
+  if(process.env.LUMA_SHOTS) await page.screenshot({path:join(process.env.LUMA_SHOTS,screen+'.png')})
+}
+let probe
 const cloudSend=payload=>new Promise((resolve,reject)=>{
   const req=request({hostname:'127.0.0.1',port:app.address().port,path:'/api/tasks',method:'POST',
     headers:{host:new URL(host).host,'content-type':'application/json'}},res=>{
@@ -36,16 +49,35 @@ const cloudSend=payload=>new Promise((resolve,reject)=>{
 })
 const hub=await start({dir:mkdtempSync(join(path,'hub-')),port:0,lanPort:0,hosts:()=>[],execute:null,think:null,
   cloudSend,sample:()=>({cpuPercent:7})})
-const user={id:randomUUID(),aud:'authenticated',role:'authenticated',is_anonymous:false,
+let user={id:randomUUID(),aud:'authenticated',role:'authenticated',is_anonymous:false,
   user_metadata:{name:'Cleo'},email:'cleo@example.test',email_confirmed_at:new Date().toISOString()}
 const b64=data=>Buffer.from(JSON.stringify(data)).toString('base64url')
 const now=Math.floor(Date.now()/1000)
-const access=[b64({alg:'ES256'}),b64({...user,sub:user.id,session_id:randomUUID(),iss:provider+'/auth/v1',iat:now,exp:now+3600}),'fixture'].join('.')
+const makeAccess=()=>[b64({alg:'ES256'}),b64({...user,sub:user.id,session_id:randomUUID(),iss:provider+'/auth/v1',iat:now,exp:now+3600}),'fixture'].join('.')
+let access=makeAccess()
 let checks=0
+const members=new Map()
 const nativeFetch=globalThis.fetch
 globalThis.fetch=async(url,init)=>{
-  assert.equal(url,provider+'/auth/v1/user')
   assert.equal(init.headers.Authorization,'Bearer '+access)
+  if(url.startsWith(provider+'/rest/v1/pool_access?')){
+    assert.equal(init.headers['Accept-Profile'],'luma')
+    assert.equal(init.headers['Content-Profile'],'luma')
+    if(init.method==='POST'){
+      const row=JSON.parse(init.body)
+      assert.deepEqual(Object.keys(row).sort(),['expires_at','grant_id'])
+      members.set(row.grant_id,{...row,user:user.id})
+      return Response.json([row],{status:201})
+    }
+    if(init.method==='PATCH'){
+      const id=new URL(url).searchParams.get('grant_id').slice(3)
+      assert.equal(members.get(id)?.user,user.id)
+      members.delete(id)
+      return Response.json([{grant_id:id}])
+    }
+    return Response.json([...members.values()].filter(m=>m.user===user.id))
+  }
+  assert.equal(url,provider+'/auth/v1/user')
   checks++
   return Response.json(user)
 }
@@ -66,7 +98,7 @@ async function proxy(route,r,url){
       res.on('data',chunk=>chunks.push(chunk))
       res.on('end',()=>{
         const h={...res.headers}
-        if(h['set-cookie']) h['set-cookie']=h['set-cookie'].find(x=>x.startsWith('__Host-luma='))||h['set-cookie'][0]
+        if(h['set-cookie']) h['set-cookie']=h['set-cookie'].join('\n')
         resolve({status:res.statusCode,headers:h,body:Buffer.concat(chunks)})
       })
     })
@@ -79,7 +111,7 @@ const respond=(route,json,status=200)=>route.fulfill({status,json,headers:{
   'access-control-allow-origin':host,'access-control-allow-headers':'*','access-control-allow-methods':'POST, OPTIONS, GET, PUT'
 }})
 try {
-  await ctx.route('**/*',async route=>{
+  const intercept=async route=>{
     const r=route.request(), url=new URL(r.url())
     if(url.origin===host) return proxy(route,r,url)
     if(url.origin!==provider || !url.pathname.startsWith('/auth/v1/')){
@@ -110,8 +142,10 @@ try {
     if(name==='user') return respond(route,user)
     errors.push(name)
     await route.abort()
-  })
-  const page=await ctx.newPage()
+  }
+  await ctx.addInitScript({path:'node_modules/axe-core/axe.min.js'})
+  await ctx.route('**/*',intercept)
+  const page=probe=await ctx.newPage()
   page.setDefaultTimeout(5500)
   page.on('pageerror',e=>errors.push(e.message))
   page.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(0,150))})
@@ -143,7 +177,8 @@ try {
   await page.waitForSelector('#connect:visible')
   assert.equal(checks,2)
   assert(!await page.isVisible('#desk'))
-  assert(!await page.isChecked('#remember'))
+  assert.equal(await page.locator('#remember').count(),0)
+  await accessibility(page,'setup')
   await page.click('#issue')
   await page.waitForSelector('#copy:visible')
   const ticket=await page.inputValue('#ticket')
@@ -151,38 +186,123 @@ try {
   const {link}=await hub.cloud.invite('owner',true)
   await page.fill('#link',link)
   await page.click('#join button')
-  await page.waitForSelector('#machines article')
+  await page.waitForSelector('#target option',{state:'attached',timeout:11000})
+  assert.equal(members.size,1)
   assert.equal(hub.hub.data.devices.length,1)
   assert.equal(hub.hub.data.shares.length,0)
-  assert.equal(await page.evaluate(()=>localStorage.length),0)
-  await page.reload()
-  await page.waitForSelector('#machines article')
-  await page.click('#remember-now')
-  await page.getByText('Forget this browser',{exact:true}).waitFor()
-  assert.equal(await page.evaluate(()=>localStorage.length),1)
-  // A fresh session after a Google redirect recovers only the saved pairing.
-  await ctx.clearCookies()
-  await page.reload()
-  await page.click('#signin a')
-  await page.click('#auth-google')
-  await page.waitForURL(host+'/workspace')
-  await page.waitForSelector('#machines article')
+  assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length,document.cookie]),[0,0,''])
+  await accessibility(page,'phone')
+  await page.fill('#text','What can you do?')
+  await page.click('#send')
+  await page.waitForSelector('#transcript .message.assistant',{timeout:10000})
+  await page.waitForSelector('#ask:not([aria-busy])')
+  assert.equal(hub.hub.data.jobs.length,0)
+  const original=await page.locator('#transcript .message.assistant .body').first().textContent()
+  assert.ok(original)
+  const other=await browser.newContext({viewport:{width:1340,height:850},reducedMotion:'reduce'})
+  await other.addInitScript({path:'node_modules/axe-core/axe.min.js'})
+  await other.route('**/*',intercept)
+  const fresh=await other.newPage()
+  fresh.setDefaultTimeout(8500)
+  fresh.on('pageerror',e=>errors.push(e.message))
+  async function google(){
+    await fresh.goto(host+'/workspace')
+    await fresh.click('#signin a')
+    await fresh.click('#auth-google')
+    await fresh.waitForURL(host+'/workspace')
+  }
+  await google()
+  await fresh.waitForSelector('#target option',{state:'attached'})
   assert.equal(checks,3)
   assert.equal(hub.hub.data.devices.length,1)
-  const reopen=await ctx.newPage()
-  reopen.setDefaultTimeout(6000)
-  await reopen.goto(host+'/workspace')
-  await reopen.waitForSelector('#machines article')
-  await reopen.click('#forget')
+  assert.equal(await fresh.locator('#transcript .message.assistant .body').first().textContent(),original)
+  assert.equal(await fresh.inputValue('#target'),'mac')
+  assert.equal(await fresh.locator('#recent-chats button').count(),1)
+  assert.deepEqual(await fresh.evaluate(()=>[localStorage.length,sessionStorage.length,document.cookie]),[0,0,''])
+  await accessibility(fresh,'desktop')
+  await fresh.click('#new-chat')
+  await accessibility(fresh,'welcome')
+  await fresh.fill('#text','Note the account workspace test')
+  await fresh.press('#text','Enter')
+  await fresh.waitForSelector('#ask:not([aria-busy])')
+  await fresh.waitForSelector('#transcript .message.assistant')
+  assert.equal(hub.hub.data.jobs[0]?.target,'mac')
+  assert.equal(hub.hub.data.jobs[0]?.status,'pending')
+  await fresh.click('#rail [data-nav=machines]')
+  await fresh.waitForSelector('#machines article:visible')
+  await accessibility(fresh,'machines')
+  await fresh.click('#rail [data-nav=activity]')
+  await fresh.waitForSelector('#jobs article:visible')
+  await accessibility(fresh,'activity')
+  await fresh.click('#rail [data-nav=usage]')
+  await fresh.waitForSelector('#usage details')
+  await accessibility(fresh,'usage')
+  await fresh.click('#rail [data-nav=settings]')
+  await fresh.waitForSelector('#disconnect:visible')
+  console.log('Two independent profiles share one grant, synced chats and a machine-specific pending job.')
+  await accessibility(fresh,'settings')
+  await fresh.focus('#account-button')
+  await fresh.keyboard.press('Enter')
+  await fresh.waitForSelector('#account-panel:visible')
+  await fresh.keyboard.press('Escape')
+  assert(await fresh.locator('#account-button').evaluate(el=>el===document.activeElement))
+  await fresh.click('#account-button')
+  await fresh.click('#signout')
+  await fresh.waitForSelector('#signin a')
+  await page.reload()
+  await page.waitForSelector('#target option',{state:'attached'})
+  assert.equal(await page.locator('#recent-chats button').count(),2)
+  const owner=user,ownerAccess=access
+  user={...owner,id:randomUUID()}
+  access=makeAccess()
+  await google()
+  await fresh.waitForSelector('#connect:visible')
+  assert.equal(await fresh.locator('#machines article').count(),0)
+  assert.equal(await fresh.locator('#transcript .message').count(),0)
+  await other.close()
+  user=owner
+  access=ownerAccess
+  members.clear()
+  await page.reload()
   await page.waitForSelector('#connect:visible')
+  assert.equal(await page.locator('#machines article').count(),0)
+  assert.equal(await page.locator('#transcript .message').count(),0)
+  // Recreate the previous release's remembered record in this disposable profile.
+  const oldLink=new URL((await hub.cloud.invite('owner',true)).link).searchParams
+  const pin=oldLink.get('pin')
+  const linked=await cloudExchange({pin},'pair',Buffer.from(JSON.stringify({
+    code:oldLink.get('code'),name:'Web workspace',platform:'web',capabilities:[]
+  })),cloudSend)
+  await page.evaluate(async peer=>{
+    const storage='luma.workspace.remember.v1'
+    const {rememberKey}=await (await fetch('/api/session',{headers:{'X-Luma-Workspace':'1','X-Luma-Remember':'1'}})).json()
+    const bytes=Uint8Array.from(atob(rememberKey.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0))
+    const key=await crypto.subtle.importKey('raw',bytes,'AES-GCM',false,['encrypt'])
+    const text=new TextEncoder(),iv=crypto.getRandomValues(new Uint8Array(12))
+    const enc=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:text.encode(storage+'|'+location.origin)},
+      key,text.encode(JSON.stringify({peer,expires:Date.now()+60000})))
+    const box=btoa(String.fromCharCode(...iv,...new Uint8Array(enc))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
+    localStorage.setItem(storage,box)
+  },{id:linked.deviceId,token:linked.token,pin})
+  await page.reload()
+  await page.waitForSelector('#legacy-link button')
+  assert.equal(members.size,0)
+  await page.click('#legacy-link button')
+  await page.waitForSelector('#target option',{state:'attached'})
+  assert.equal(members.size,1)
+  assert.equal(hub.hub.data.devices.length,2)
   assert.equal(await page.evaluate(()=>localStorage.length),0)
-  assert.equal(hub.hub.data.notes.length,0)
-  assert.equal(hub.hub.data.jobs.length,0)
+  console.log('The prior saved browser grant migrated without creating another device.')
   await hub.cloud.setup({disable:true})
-  console.log('Passed live local pairing, tab reload, opt-in browser storage and cross-tab removal.')
+  console.log('Same-email different user denied, and ACL removal blocks the original user.')
   assert.deepEqual(errors,[])
-  console.log('Passed email registration, confirmation, sign-out, password login and unpaired workspace with the built Supabase client and real portal handlers.')
+  assert.deepEqual(axeFindings,[])
+  console.log('Accessibility checks passed for setup, mobile chat and desktop workspace pages.')
+ } catch(error) {
+  console.error('Fixture status',await probe?.locator('#status').textContent({timeout:600}).catch(()=>'-'))
+  throw error
 } finally {
+  if(axeFindings.length) console.error(JSON.stringify(axeFindings))
   if(errors.length) console.error(errors)
   globalThis.fetch=nativeFetch
   await browser.close()

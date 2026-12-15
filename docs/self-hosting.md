@@ -11,11 +11,11 @@ The server, website, coordinator and published clients expect the exact origin `
 | Role | Authority |
 | --- | --- |
 | Portal operator | Runs the website, protects its cookie and routing key, and maintains the tunnel. The service can observe addresses, routing relationships, timing and message sizes. |
-| Signed-in portal user | Gets a website session and can generate a one-use coordinator setup code. **Signing in alone grants no device access, machine management or screen control.** |
-| Coordinator owner | Enters the setup code locally, creates Luma accounts, issues separate app or browser invitations and chooses which actions to share. The coordinator reads requests and enforces access. |
+| Signed-in portal user | Gets a website session and can generate a one-use coordinator setup code. A new account has no machine access. Later sign-ins restore existing pool links and recent web chats in any browser. |
+| Coordinator owner | Enters the setup code locally, creates Luma accounts, issues app and workspace invitations and chooses which actions to share. The coordinator reads requests and enforces access. |
 | Paired app or web workspace | Can request actions allowed for its Luma account. A destination can require local review. Screen assistance requires an eligible Mac, permission for that account and approval on the Mac for each session. |
 
-Paired clients and the coordinator encrypt task contents before sending them. The portal handles opaque messages. A browser user still trusts the operator to serve the correct workspace JavaScript. Protect deployment access accordingly. Shared clipboard history and file transfer require a direct connection.
+Paired clients and the coordinator encrypt tasks for delivery. The portal also stores encrypted workspace access details and recent web chats. It derives an account key from its private root key, portal origin and verified identity. **Operators must protect both the deployment and the key.** The server can derive the decryption key during a login and serves the browser code. Users depend on the portal and identity provider to protect their data. Installed app chats stay separate. Shared clipboard history and file transfer require a direct connection.
 
 ## Prepare the host
 
@@ -53,7 +53,7 @@ npm --prefix site run build
 bash -n scripts/portal-macos.sh
 ./scripts/check-portal-macos.sh
 node --check site/server.js
-node --test site/auth.test.js site/supabase.test.js site/tasks.test.js site/portal.test.js tests/cloud.test.js
+node --test site/*.test.js tests/cloud.test.js
 node tests/portal-account-ui.js
 ```
 
@@ -63,7 +63,12 @@ The web agent uses the portal directory’s private `state` folder as `LUMA_PORT
 
 The installer leaves DNS to the administrator. Pass the portal configuration and exact tunnel UUID to the DNS command, then check the destination in Cloudflare. A default cloudflared configuration may point to an unrelated tunnel. When the local check passes, [route only the exact hostname](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/routing-to-tunnel/dns/) to the dedicated tunnel. During migration, coordinate the cutover with the previous host. Avoid wildcard routes and parallel portal instances.
 
-**Verify the public service separately.** Open [the homepage](https://luma.kaikoh.io) in a fresh browser profile, sign in and open [Web workspace](https://luma.kaikoh.io/workspace). Before pairing, confirm the profile has no machine access. Use **Connect coordinator**, enter the code in the test coordinator’s **Luma sync** panel, then issue a separate **Pair web workspace** invitation for a test account. Join the workspace and verify only the intended machines appear. Use **Unpair** to remove the test browser.
+**Verify the public service separately.** Use a designated test account with no previous grants.
+
+1. Sign in and open the [web workspace](https://luma.kaikoh.io/workspace). Choose **Connect coordinator** and enter the code in the test coordinator’s **Luma sync** panel. Confirm registration alone leaves the account without machines.
+2. On the coordinator, issue a **Pair web workspace** invitation for the test account. Choose **Link pool** on the portal and verify only authorized machines appear. No desktop update is needed for existing Luma sync installations.
+3. Send a harmless chat message. Sign in to the same verified account in a second browser. Check that the selected pool and recent chat are available without another invitation. Confirm a different account cannot see either.
+4. Choose **Settings → Remove pool access for this account** on the test pool. Refresh both browsers and verify the link and its transcript are gone.
 
 If startup fails, inspect `web.log` and `tunnel.log` privately under the portal directory. The installer rejects socket paths of 104 bytes or more. If the web startup check times out, the installer attempts to restore the previous application. A successful socket check verifies only local startup. For public errors also check DNS, tunnel status, the exact host and the provider’s redirects. See [account verification and rollback](portal-accounts.md#verify-and-roll-back).
 
@@ -78,20 +83,22 @@ The portal’s web and tunnel agents start at macOS login. The optional [portal 
 | Website session | Encrypted, Secure, HttpOnly cookie, up to 8 hours |
 | Setup code and pending route | 5 minutes each. A setup code works once. |
 | Coordinator registration | 30 days. Activated routes expire with their registration. |
+| Web workspace | Up to 16 pool links per portal identity |
+| Web chat history | 128 KiB of encrypted, base64url-encoded data per link, shared by all chats. Oldest messages drop off first. |
 | Coordinators and routes | 128 coordinators, 64 routes per coordinator, 2,048 routes total |
 | In-flight tasks | 24 per coordinator, 256 total, up to 8 per receive |
 | Encrypted request and reply | 32 KiB and 768 KiB respectively, measured after base64url encoding |
 | Waits | Send waits up to 38 seconds. Receive waits up to 39 seconds. Coordinators with paired clients keep an outbound request open while idle. |
 
-The server caps connections at 512. Rate limits include six setup codes per portal identity per hour and 150 sends per route per minute. Back off on HTTP 429. The portal keeps unredeemed codes, waiting connections, task payloads, replies and counters in memory only.
+The server caps connections at 512. Rate limits include six setup codes per portal identity per hour and 150 sends per route per minute. Back off on HTTP 429. Delivery queues and unredeemed codes live in memory. The web workspace saves conversation history separately on disk.
 
 ## Back up, migrate and revoke
 
-- **Back up state together.** Protect `state/cookie.key`, `state/tasks.json` and the active provider settings (`supabase.json` or `google-client-id`) in an encrypted backup. The server creates the key on first start. The registry appears after registration and contains keyed credential hashes, routing relationships and expiry times. The key protects sessions and derives those hashes. Store the dedicated tunnel credential separately. Skip the socket, logs and staged application copies. Back up coordinator data independently.
+- **Back up state together.** Protect `state/cookie.key`, `state/tasks.json`, `state/transcripts/` and the active provider settings (`supabase.json` or `google-client-id`) in an encrypted backup. The registry includes keyed credential hashes, routes, account links, encrypted access details and expiry times. The transcript directory contains encrypted snapshots. Restoring mismatched files can lose access or restore deleted conversations. Store the tunnel credential separately. Skip the socket, logs and staged application copies. Back up coordinator data independently.
 - **Migrate from another portal address.** Update clients to builds that use this origin. After reviewing outstanding work, disconnect the old sync registration. Sign in again, register the coordinator and issue fresh invitations. Links from other origins cannot be reused.
 - **Move to another Mac.** Drain active work. Stop both old agents with the commands below, then take a final backup. Restore the matching state files on the new host before first launch, with private directories and owner-only files. Install the same provider settings and dedicated tunnel credential, run the installer and verify the public service. Keep the previous host offline to prevent split delivery. An old registry backup may restore withdrawn grants, so reconcile revocations before reconnecting.
-- **Remove access.** Use **Unpair** in the workspace or remove the device on the coordinator. Sign-out ends the current session. A remembered browser stores an encrypted copy for the next sign-in by that same user. Forgetting a browser removes the local copy. **Disconnect sync** on the coordinator unpairs its sync clients and removes their pending work, goals and schedules. Direct pairings stay connected.
-- **Replace compromised credentials.** Stop the affected agents first. Replace a compromised tunnel credential through Cloudflare and update the private input before rerunning the installer. For a portal key compromise, retire the key and registry together. A fresh key invalidates prior sessions and routing proofs. Reconnect coordinators and issue new invitations. Never publish credentials, invitation links, private logs or backups.
+- **Remove access.** Sign-out ends the current login only. A user can remove a pool for their account in workspace Settings. The owner can revoke the workspace in **Accounts** on the coordinator. Removing a link or letting it expire revokes it across browsers and deletes the corresponding portal transcript. **Disconnect sync** unpairs the coordinator’s sync clients and removes their pending work, goals and schedules. Direct pairings stay connected.
+- **Replace compromised credentials.** Stop the affected agents first. Replace a compromised tunnel credential through Cloudflare and update the private input before rerunning the installer. For a portal key compromise, retire the key, registry and transcripts together. A fresh key invalidates prior sessions and routing proofs and cannot unlock old transcripts. Reconnect coordinators and issue new invitations. Never publish credentials, invitation links, private logs or backups.
 
 To stop the agents for maintenance in the logged-in user’s session, run the following commands. Rerun the installer to bring them back. For permanent retirement also remove their LaunchAgent definitions and withdraw the dedicated DNS route.
 

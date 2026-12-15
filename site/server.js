@@ -14,7 +14,7 @@ const origin='https://luma.kaikoh.io'
 const mime={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8',txt:'text/plain; charset=utf-8',xml:'application/xml',png:'image/png',ico:'image/x-icon',woff2:'font/woff2',webmanifest:'application/manifest+json'}
 function assets(supabase){
   const pages=new Map(),source=new Map(),revision=createHash('sha256')
-  for(const file of ['index.html','site.js','site.css','auth.css',...(supabase?['auth-client.js']:[]),'privacy.html','privacy.css','workspace.html','workspace.js','workspace.css','orb.png','social.png','favicon.ico',
+  for(const file of ['index.html','site.js','site.css','auth.css',...(supabase?['auth-client.js']:[]),'privacy.html','privacy.css','workspace.html','workspace.js','workspace-view.js','workspace-chat.js','workspace-pools.js','workspace.css','orb.png','social.png','favicon.ico',
     'icon-96.png','icon-192.png','icon-512.png','apple-touch-icon.png','inter.woff2','manifest.webmanifest','robots.txt','sitemap.xml','assist.js']){
     const path=file==='index.html'?'/':file==='privacy.html'?'/privacy':file==='workspace.html'?'/workspace':'/'+file
     const type=file.split('.').at(-1)
@@ -70,7 +70,8 @@ export function portal({clientId,secret,dir,keys,trustTunnel=false,supabase:opti
   const supabase=options==null?null:publicSupabase(options)
   if(options!=null&&(!supabase||!(supabase.google||supabase.email||supabase.passkeys)))
     throw new Error('Check the Supabase URL, publishable key and enabled sign-in methods.')
-  const settings={clientId,secret,dir,origin,keys,sync:true,supabase}
+  if(options?.acl!==undefined && typeof options.acl!=='boolean') throw Error('Invalid access configuration')
+  const settings={clientId,secret,dir,origin,keys,sync:true,supabase:options?.acl?{...supabase,acl:true}:supabase}
   const auth=identity(settings),inbox=tasks(settings)
   const pages=assets(supabase)
   const byIP=new Map()

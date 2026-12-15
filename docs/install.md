@@ -19,11 +19,19 @@ Download the matching named asset from the release. **Verify it before extractin
 
 Linux packages need kernel 4.18+, glibc 2.28+ and `xdg-open` for automatic browser launch. Desktop packages include their runtimes. The [local build guide](../README.md#build-and-test) covers building from source.
 
-## Use your own browser again
+## Return to your web workspace
 
-Pairing normally lasts for the current tab and sign-in session. In a Supabase workspace, select **Remember this browser** on a private computer to save an encrypted pairing in that browser profile. Reopen the [workspace](https://luma.kaikoh.io/workspace) and sign in with the same account. Each new browser profile needs its own invitation. Saved pairings and coordinator registrations last up to 30 days and can end sooner if you disconnect or revoke access.
+After you [link a pool once](#encrypted-luma-sync-across-networks), open the [workspace](https://luma.kaikoh.io/workspace) in any browser and sign in with the same verified account. Select a pool at the top, then choose an authorized machine under **Run on**. You can continue a conversation from **Recent chats** without another invitation. Direct Google sign-in and a Supabase login with the same email are separate identities.
 
-Signing out ends the web session. **Forget this browser** clears the saved copy locally. **Unpair** also asks the coordinator to revoke access. On a lost device, revoke the browser from **Accounts** on the coordinator.
+If an older browser has a saved pairing, open the workspace there and choose **Link existing pool to my account**. This makes the pool available everywhere you sign in with that account. If the old pairing expired, request a new web invitation.
+
+| What you want | What to do |
+| --- | --- |
+| End this login | Choose **Sign out**. Other logins, linked pools and chats remain. |
+| Delete one conversation | Open it in **Recent chats**, then choose **Settings → Delete current chat**. It disappears across browsers. Machine activity and usage remain. |
+| Remove a pool everywhere | Choose **Settings → Remove pool access for this account**. This deletes the selected link’s synced chats and asks the coordinator to cancel pending work, goals and schedules. If it is offline, confirm cancellation with the owner. |
+
+The owner can also revoke the workspace under **Accounts** on the coordinator. Removing a pool leaves installed apps, other pool links and completed work on machines intact.
 
 ## Verify the download
 
@@ -59,7 +67,7 @@ Keep the private owner dashboard URL on this computer. It can authorize local ac
 
 ## Connect another device
 
-Choose one connection method for each installation. **A portal login, network connection or download alone grants no device access.** Each app or browser profile needs a one-use invitation for a specific account. Add a separate account for each person before pairing. Only link to a coordinator whose administrator you trust.
+Choose one connection method for each installation. **A new portal account starts with no machine access.** Use a separate coordinator account for each person. Pair each installed app separately. A hosted web workspace needs one invitation per pool link. Only link to a coordinator whose administrator you trust.
 
 ### Direct Wi-Fi
 
@@ -72,14 +80,16 @@ Direct pairing supports shared clipboard history and files. Turn on **Clipboard*
 
 ### Encrypted Luma sync across networks
 
-Luma sync works without Tailscale. The coordinator and participating clients need internet access. The [self-hosted Luma portal](https://luma.kaikoh.io) handles encrypted messages. The coordinator reads tasks and controls access. The portal can see routing identifiers, network addresses, timing and message sizes.
+Luma sync works without Tailscale. The coordinator and participating clients need internet access. The coordinator reads tasks and controls access. Existing desktop builds can register and issue invitations without an upgrade.
 
-1. **Connect the coordinator once.** Sign in with Google at [luma.kaikoh.io](https://luma.kaikoh.io), open the [web workspace](https://luma.kaikoh.io/workspace) and choose **Connect coordinator**. In the local dashboard, open **Accounts → Set up Luma sync**, paste the short-lived coordinator code and choose **Connect**.
-2. **Invite a client separately.** In **Machine pool → Pair machine**, select the intended account. Choose **Pair app** for an installed client or **Pair web workspace** for a browser. Use the new private invitation within five minutes.
-3. **Join from the receiving device.** Enter an app invitation in Luma. For a web workspace, sign in to the portal on the intended browser profile, paste its web invitation under **Join a machine pool** and choose **Join workspace**. A browser can send requests and see results. Installed devices receive the actions.
-4. **Verify access.** Check the displayed account, destination name and allowed requests. A member sees other accounts’ machines only after the owner shares them. A newly created account may have an empty device list.
+1. **Register the coordinator.** If the owner has already connected it, skip this step. The owner signs in at [luma.kaikoh.io](https://luma.kaikoh.io), opens the [web workspace](https://luma.kaikoh.io/workspace) and chooses **Connect coordinator**. In the local dashboard, open **Machine pool → Luma sync** or **Accounts → Set up Luma sync**, paste the setup code within five minutes and choose **Connect**. Registration alone leaves the workspace unlinked.
+2. **Invite the intended account.** On the coordinator, open **Machine pool → Pair machine** and select the person’s local account. Choose **Pair app** for an installed client or **Pair web workspace** to link their portal account. Keep the one-time link private and use it within five minutes.
+3. **Link the pool.** For an app invitation, paste it into the receiving app. For a web invitation, sign in as the intended user, paste it under **Link a machine pool to your account** and choose **Link pool**. To add another pool, use **Settings → Link another pool** with its own invitation.
+4. **Verify access.** Check the pool, account, machine and allowed requests. Other accounts’ machines stay private until the owner shares specific actions. A browser sends requests and reads results. Only installed machines receive actions.
 
-Use the exact portal origin `https://luma.kaikoh.io`. If a previous invitation used a different portal, request a fresh one. Coordinator registration lasts up to 30 days. Check **Manage Luma sync** for expiry. By default the workspace keeps its encrypted pairing in the signed-in tab. On a private device you can [remember a browser profile](#use-your-own-browser-again). Choose **Unpair** to remove the browser from the coordinator. **Disconnect sync** unpairs cloud clients and removes their pending work, goals and schedules. Direct pairings remain connected.
+Pool links expire with coordinator registration, which lasts up to 30 days. Check **Manage Luma sync** on the coordinator. Until expiry or revocation, [sign in on another browser](#return-to-your-web-workspace) to use your linked pools. **Disconnect sync** on the coordinator removes its sync clients and their pending work, goals and schedules. Direct pairings stay connected.
+
+The portal stores encrypted pool access and recent web conversations, up to 128 KiB of encoded chat history per linked pool across all its threads. Older messages drop off first. The portal can derive your account key when you sign in, so use a portal and identity provider you trust. Installed app chats and local clipboard history remain separate.
 
 Shared clipboard history and file transfers require a direct connection. An explicit `Copy welcome home` request can still send those words as an action. A paired encrypted web workspace can request a supervised session on an eligible Mac coordinator. See [permissions and approvals](#permissions-and-approvals). Hosting your own portal deployment is covered in [self-hosting](self-hosting.md).
 

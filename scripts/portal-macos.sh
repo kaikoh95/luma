@@ -72,7 +72,7 @@ import {portal} from './site/server.js'
 import {existsSync, readFileSync} from 'node:fs'
 import {randomBytes} from 'node:crypto'
 const supabase=existsSync('site/supabase.json')?JSON.parse(readFileSync('site/supabase.json','utf8')):undefined
-if(supabase!==undefined && (!supabase||Object.keys(supabase).some(k=>!['url','publishableKey','google','email','passkeys','signup','recovery'].includes(k))))
+if(supabase!==undefined && (!supabase||Object.keys(supabase).some(k=>!['url','publishableKey','google','email','passkeys','signup','recovery','acl'].includes(k))))
   throw Error('Use only the public Supabase settings in supabase.json')
 portal({dir:process.env.LUMA_PORTAL_DATA,supabase,secret:randomBytes(32).toString('base64url')}).close()
 JS

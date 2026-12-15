@@ -1,0 +1,159 @@
+// One encrypted snapshot per authorized pool. The caller owns the transport
+// and supplies the account key. Only unsaved additions survive a rebase.
+const utf8=new TextEncoder(), reader=new TextDecoder('utf-8',{fatal:true})
+const maxBox=128*1024, maxPlaintext=maxBox*3/4-12-16
+const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
+const chatId=id=>typeof id==='string' && /^[\w-]{1,128}$/.test(id)
+const validTime=n=>Number.isSafeInteger(n) && n>=0 && n<=8640000000000000
+const string=(s,n)=>typeof s==='string' && s.length<=2*n && [...s].length<=n
+const valid=row=>row && chatId(row.chat) && typeof row.id==='string' && uuid.test(row.id) &&
+  (row.role==='user' || row.role==='assistant') && validTime(row.time) &&
+  string(row.text,row.role==='user'?2000:12000) && !!row.text.trim() &&
+  (row.target===undefined || string(row.target,160)) &&
+  Object.keys(row).every(k=>['chat','id','role','text','time','target'].includes(k))
+const invalid=()=>new Error('The saved conversation history could not be verified.')
+const conflict=()=>Object.assign(new Error('Conversation changed. Review it and try again.'),{status:409})
+function encode(bytes){
+  let s=''
+  for(let i=0;i<bytes.length;i+=4096) s+=String.fromCharCode(...bytes.subarray(i,i+4096))
+  return btoa(s).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
+}
+const format=rows=>JSON.stringify({v:1,rows})
+const overhead=utf8.encode(format([])).length
+
+// Count actual UTF-8 JSON bytes, including escaping, before encryption. Each
+// row fits by itself. Prune whole messages globally and preserve tied ordering.
+function newest(rows){
+  rows.sort((a,b)=>a.time-b.time)
+  let size=overhead
+  for(let i=rows.length-1;i>=0;i--){
+    size+=utf8.encode(JSON.stringify(rows[i])).length+(i===rows.length-1?0:1)
+    if(size>maxPlaintext) return rows.slice(i+1)
+  }
+  return rows
+}
+
+export function createChats({pool,key,load,save}){
+  if(typeof pool!=='string' || !/^(?:[a-f0-9]{32}){1,2}$/i.test(pool) ||
+     key?.algorithm?.name!=='AES-GCM' || !key.usages?.includes('encrypt') || !key.usages.includes('decrypt') ||
+     typeof load!=='function' || typeof save!=='function') throw new TypeError('Invalid conversation settings.')
+  const cipher=(iv,revision)=>({name:'AES-GCM',iv,tagLength:128,
+    additionalData:utf8.encode('luma.workspace.chat.v1:'+pool+':'+revision)})
+  let current, pending=[], view=[], tail=Promise.resolve()
+  function queue(work){
+    const result=tail.then(work)
+    tail=result.catch(()=>{})
+    return result
+  }
+  async function seal(rows,revision){
+    const iv=crypto.getRandomValues(new Uint8Array(12))
+    const data=await crypto.subtle.encrypt(cipher(iv,revision),key,utf8.encode(format(rows)))
+    const packet=new Uint8Array(12+data.byteLength)
+    packet.set(iv)
+    packet.set(new Uint8Array(data),12)
+    const box=encode(packet)
+    if(box.length>maxBox) throw invalid()
+    return box
+  }
+  async function open(box,revision){
+    if(revision===0 && box===null) return []
+    if(!revision || typeof box!=='string' || box.length>maxBox || !/^[\w-]+$/.test(box)) throw invalid()
+    try{
+      const bytes=Uint8Array.from(atob(box.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0))
+      if(bytes.length<=28 || encode(bytes)!==box) throw invalid()
+      const data=await crypto.subtle.decrypt(cipher(bytes.subarray(0,12),revision),key,bytes.subarray(12))
+      const snapshot=JSON.parse(reader.decode(data)), ids=new Set()
+      if(snapshot?.v!==1 || !Array.isArray(snapshot.rows) || Object.keys(snapshot).length!==2) throw invalid()
+      let time=0
+      for(const row of snapshot.rows){
+        if(!valid(row) || row.time<time || ids.has(row.id)) throw invalid()
+        ids.add(row.id)
+        time=row.time
+      }
+      return snapshot.rows
+    }catch{throw invalid()}
+  }
+  function update(){
+    view=newest([...(current?.rows||[]),...pending])
+  }
+  async function pull(){
+    const {revision,box}=await load()
+    if(!Number.isSafeInteger(revision) || revision<0 || revision<(current?.revision||0)) throw invalid()
+    if(current?.revision===revision){
+      if(current.box!==box) throw invalid()
+      return
+    }
+    const rows=await open(box,revision)
+    const stored=new Map(rows.map(row=>[row.id,row]))
+    // A successful write may have lost its acknowledgement during a disconnect.
+    pending=pending.filter(row=>{
+      const saved=stored.get(row.id)
+      if(saved && JSON.stringify(saved)!==JSON.stringify(row)) throw invalid()
+      return !saved
+    })
+    current={revision,box,rows}
+    update()
+  }
+  async function sync(removing){
+    let known=removing && current ? new Set(view.map(row=>row.id)) : null
+    for(let attempt=0;attempt<4;attempt++){
+      await pull()
+      const {revision,rows}=current
+      let next=view
+      if(removing){
+        // Never silently erase a message a different browser just added.
+        if(known && rows.some(row=>row.chat===removing && !known.has(row.id))) throw conflict()
+        known??=new Set(view.map(row=>row.id))
+        next=rows.filter(row=>row.chat!==removing)
+        if(next.length===rows.length){
+          pending=pending.filter(row=>row.chat!==removing)
+          update()
+          return
+        }
+      }else if(!pending.length) return
+      if(revision>=Number.MAX_SAFE_INTEGER) throw invalid()
+      const box=await seal(next,revision+1)
+      let reply
+      try{reply=await save({revision,box})}
+      catch(error){
+        if(error?.status!==409) throw error
+        if(attempt===3) throw conflict()
+        continue
+      }
+      if(reply?.revision!==revision+1) throw invalid()
+      current={revision:revision+1,box,rows:next}
+      pending=removing ? pending.filter(row=>row.chat!==removing) : []
+      update()
+      return
+    }
+  }
+  return {
+    refresh:()=>queue(()=>sync()),
+    async append(chat,{role,text,target,time=Date.now()}){
+      const row={chat,id:crypto.randomUUID(),role,text,time,...(target===undefined?{}:{target})}
+      if(!valid(row)) throw new TypeError('Invalid conversation message.')
+      return queue(()=>{
+        pending=newest([...pending,row])
+        update()
+        return sync()
+      })
+    },
+    messages(chat){
+      return view.filter(row=>row.chat===chat).map(({id,chat,...message})=>message)
+    },
+    list(){
+      const threads=new Map()
+      for(const {chat,text,role,time} of view){
+        const old=threads.get(chat)
+        const title=old?.user ? old.title : [...text.trim().replace(/\s+/g,' ')].slice(0,64).join('')
+        threads.delete(chat)
+        threads.set(chat,{id:chat,title,time,user:old?.user || role==='user'})
+      }
+      return [...threads.values()].reverse().map(({user,...entry})=>entry)
+    },
+    async clear(chat){
+      if(!chatId(chat)) throw new TypeError('Invalid conversation ID.')
+      return queue(()=>sync(chat))
+    }
+  }
+}
