@@ -33,7 +33,8 @@ WINDOWS_INPUTS = {"Luma.exe", "README.md", "Desktop-LICENSE.txt", "Runtime-LICEN
 ASSETS = {"web/inter.woff2", "web/orb.png", "web/favicon.png", "web/inter-LICENSE.txt", "web/lucide-LICENSE.txt"}
 SOURCES = ASSETS | {"package.json", "package-lock.json", "mac/build.sh", "mac/ProviderKey.swift",
                     "scripts/verify-installers.py", "docs/install.md",
-                    "mac/Launcher/Info.plist", "hub/Intelligence.swift", "site/public/icon-512.png",
+                    "mac/Launcher/Info.plist", "mac/Launcher/Luma.entitlements",
+                    "hub/Intelligence.swift", "site/public/icon-512.png",
                     "windows/Luma.ico", "web/luma.icns", "scripts/package-coordinator.py", "scripts/package-downloads.py"}
 RUNTIME = re.compile(r"(hub/[^/.][^/]*\.js|web/[^/.][^/]*\.(js|css|html))")
 PRIVATE = re.compile(r"(^|/)(\.git|\.ds_store|__macosx|\.env(?:\.[^/]*)?|\.npmrc|\.netrc|xcuserdata|secrets|attachments|"

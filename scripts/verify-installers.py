@@ -145,6 +145,10 @@ def check(name, root):
         info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
         require(info["CFBundleShortVersionString"] == VERSION and not info.get("LSUIElement"), "Expected desktop Mac build")
         subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True)
+        signed = subprocess.check_output(["codesign", "-d", "--entitlements", "-", "--xml", app])
+        require(plistlib.loads(signed) == {"com.apple.security.device.audio-input": True},
+                "Check microphone access in the signed Mac bundle")
+        require(info.get("NSMicrophoneUsageDescription", "").strip(), "Missing microphone permission message")
         for binary in ("MacOS/Luma", "Resources/node"):
             subprocess.run(["lipo", app / "Contents" / binary, "-verify_arch", "arm64"], check=True)
         smoke(app / "Contents/Resources")

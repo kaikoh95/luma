@@ -2,7 +2,7 @@
 
 ## Version 0.6.17
 
-Node 24 passed 510 coordinator and shared tests and 67 portal service tests. Fourteen release checks and ten retention and wrapper checks passed. Android compiled and passed transport tests. Windows passed the cross-build checks. The Mac launcher and iPhone protocol tests ran on Apple silicon without a mobile simulator.
+Node 24 passed 510 coordinator and shared tests and 67 portal service tests. Fifteen release checks and ten retention and wrapper checks passed. Android compiled and passed transport tests. Windows passed the cross-build checks. The Mac launcher and iPhone protocol tests ran on Apple silicon without a mobile simulator.
 
 The owner editor tests cover reviewed AI suggestions, provider changes, account changes, denied permission, selected text, editing conflicts, keyboard navigation, accessibility and 320-pixel layouts. A local Apple Intelligence preview of a synthetic meeting produced action items, recorded a usage entry and created no saved note.
 

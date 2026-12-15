@@ -36,6 +36,14 @@ def checkout():
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_mac_signing_inputs(self):
+        import plistlib
+        for path in ("mac/Launcher/Info.plist", "mac/Launcher/Luma.entitlements"):
+            self.assertIn(path, release.SOURCES)
+        entitlements = plistlib.loads((script.parent.parent / "mac/Launcher/Luma.entitlements").read_bytes())
+        self.assertEqual(entitlements, {"com.apple.security.device.audio-input": True})
+
+
     def ios_fixture(self, root):
         source, current, stage = (root / name for name in ("source", "releases", "stage"))
         (source / "ios/Tools").mkdir(parents=True)
