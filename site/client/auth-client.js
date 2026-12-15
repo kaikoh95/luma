@@ -123,9 +123,14 @@ export function createAuth(config,returnPanel=()=>location.hash==='#signin-works
   return {
     google:()=>attempt(google===true,'Google sign-in could not start. Try again.',async()=>{
       begin(true)
-      const data=result(await client.signInWithOAuth({provider:'google',options:{redirectTo:home,skipBrowserRedirect:true}}))
+      // Signing out of Luma leaves Google signed in. Always let the visitor
+      // choose which Google account to use on the next explicit sign-in.
+      const data=result(await client.signInWithOAuth({provider:'google',options:{
+        redirectTo:home,skipBrowserRedirect:true,queryParams:{prompt:'select_account'}
+      }}))
       const destination=new URL(data.url)
       if(destination.origin!==project.origin || destination.pathname!=='/auth/v1/authorize' ||
+         destination.searchParams.get('prompt')!=='select_account' ||
          destination.searchParams.get('redirect_to')!==home ||
          destination.searchParams.get('code_challenge_method')!=='s256') throw new Error()
       location.assign(destination.href)
