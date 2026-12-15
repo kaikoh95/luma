@@ -158,7 +158,7 @@ try{
       return r.fulfill({json:signedIn?{user:{name:'Alex',email},sync:true,binding,
         ...(pools?{poolKey:account().key}:{})}:{user:null}})
     }
-    if(['/assist.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/agent-files.js','/schedule-time.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css'].includes(url.pathname)) return r.fulfill({path:'web'+url.pathname})
+    if(['/assist.js','/run-stream.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/agent-files.js','/schedule-time.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css'].includes(url.pathname)) return r.fulfill({path:'web'+url.pathname})
     if(url.pathname==='/api/tasks'){
       return tasks(r).catch(e=>{errors.push(e.message);return r.fulfill({status:500,json:{error:'Fixture failed'}})})
     }

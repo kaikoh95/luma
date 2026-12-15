@@ -1,0 +1,125 @@
+// Loaded on demand only for coordinators that advertise live Agent turns.
+// A watch response can update this view, never the transcript or an action.
+import {runStream} from './run-stream.js'
+
+const digits=new Intl.NumberFormat()
+export function chatProgress({content,read,finish}){
+  let key,slot,devices,latest,panel,ended=false,announcement,started,clock
+  // Refresh only the time label on a minute boundary, outside the live region.
+  function elapsed(){
+    clearTimeout(clock)
+    if(!panel?.isConnected || document.hidden || !Number.isFinite(started)) return
+    const ms=Math.max(0,Date.now()-started)
+    const minutes=Math.floor(ms/60000)
+    const hours=minutes>=60?digits.format(Math.floor(minutes/60))+' hr':''
+    const rest=minutes%60?digits.format(minutes%60)+' min':''
+    const text=[hours,rest].filter(Boolean).join(' ') || 'Under 1 min'
+    const time=panel.querySelector('time')
+    if(time.textContent!==text){
+      time.dateTime='PT'+minutes+'M'
+      time.textContent=text
+    }
+    clock=setTimeout(elapsed,60000-ms%60000)
+  }
+  const stream=runStream({
+    read,finish,
+    update(payload){
+      if(payload.ended){
+        ended=true
+        clear()
+        return
+      }
+      latest=payload
+      draw()
+    }
+  })
+  function clear(){
+    document.removeEventListener('visibilitychange',elapsed)
+    clearTimeout(clock)
+    started=undefined
+    clearTimeout(announcement)
+    announcement=null
+    panel?.remove()
+    if(slot?.classList.contains('bubble')) slot.hidden=false
+    panel=slot=devices=latest=null
+  }
+  function stop(){
+    stream.stop()
+    clear()
+    key=null
+    ended=false
+  }
+  function follow(session,scope,placeholder,targets){
+    if(!session || !placeholder?.isConnected) return stop()
+    const identity=JSON.stringify([scope,session.chatId,session.turnId])
+    if(key!==identity){stop();key=identity}
+    stream.follow(session)
+    if(ended) return
+    slot=placeholder
+    devices=targets
+    // State refreshes and watches may arrive in either order. Keep the newest
+    // stage attached even if an ordinary state read recreated the answer.
+    if(!latest || session.agent.serial>latest.cursor){
+      latest={session,cursor:session.agent.serial,events:[]}
+    }
+    draw()
+  }
+  function draw(){
+    if(!slot?.isConnected || !latest) return
+    const pinned=content.scrollHeight-content.clientHeight-content.scrollTop<64
+    const top=content.scrollTop
+    if(!panel){
+      panel=document.createElement('section')
+      panel.className='run-progress'
+      panel.setAttribute('aria-label','Live Agent progress')
+      panel.innerHTML='<div class="run-progress-head"><span></span><bdi></bdi></div>'+
+        '<p dir="auto"></p><ol aria-label="Previous updates"></ol><small><time aria-live="off"></time><span></span></small>'+
+        '<span class="sr-agent" role="status" aria-live="polite" aria-atomic="true"></span>'
+    }
+    const {session,events}=latest
+    const event=events.at(-1)
+    const stage=event?.text || session.detail || 'Working on your request'
+    const target=event?.target || session.target
+    const device=devices.find(d=>d.id===target)
+    const name=device?[device.shared && device.accountName,device.name].filter(Boolean).join(' · '):'Device unavailable'
+    function show(selector,text){
+      const node=panel.querySelector(selector)
+      if(node.textContent!==text) node.textContent=text
+    }
+    show('.run-progress-head span',session.state==='queued'?'Agent queued':'Live progress')
+    show('bdi',name)
+    show('p',stage)
+    const recent=[...new Set(events.slice(0,-1).reverse().map(e=>e.text).filter(s=>s && s!==stage))].slice(0,2)
+    const list=panel.querySelector('ol')
+    if(recent.length!==list.children.length || recent.some((s,i)=>s!==list.children[i].textContent)){
+      list.replaceChildren(...recent.map(text=>{
+        const item=document.createElement('li')
+        item.dir='auto'
+        item.textContent=text
+        return item
+      }))
+    }
+    const calls=session.agent.usage?.calls
+    show('small span',Number.isSafeInteger(calls) && calls>0?digits.format(calls)+' model call'+(calls===1?'':'s'):'')
+    if(slot.previousElementSibling!==panel){
+      if(slot.classList.contains('bubble')) slot.hidden=true
+      slot.before(panel)
+    }
+    const start=Date.parse(session.agent.startedAt)
+    if(Number.isFinite(start) && started!==start){
+      started=start
+      document.addEventListener('visibilitychange',elapsed)
+      elapsed()
+    }
+    // Coalesce short bursts and do not announce meter or heartbeat changes.
+    const spoken=panel.querySelector('[role=status]')
+    if(!announcement && spoken.textContent!==stage+' · '+name){
+      announcement=setTimeout(()=>{
+        announcement=null
+        show('[role=status]',panel.querySelector('p').textContent+' · '+panel.querySelector('bdi').textContent)
+      },850)
+    }
+    content.scrollTop=pinned?content.scrollHeight:top
+  }
+  return {follow,stop}
+}

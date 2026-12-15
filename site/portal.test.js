@@ -31,6 +31,8 @@ test('portal versions the shared usage chart together with its importer and styl
   const version=page.match(/src="\/workspace\.js(\?v=[a-f0-9]+)"/)[1]
   assert.ok(page.includes('/usage-chart.css'+version))
   assert.ok((await get('/workspace.js'+version)).includes('/workspace-view.js'+version))
+  assert.ok((await get('/workspace.js'+version)).includes('/run-stream.js'+version))
+  assert.match(await get('/run-stream.js'+version),/function runStream/)
   assert.ok((await get('/workspace-view.js'+version)).includes('/usage-chart.js'+version))
   assert.match(await get('/usage-chart.js'+version),/usageChart/)
   assert.ok((await get('/workspace-view.js'+version)).includes('/usage-search.js'+version))

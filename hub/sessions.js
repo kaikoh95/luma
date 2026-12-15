@@ -7,6 +7,7 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {baseId} from './coordinator.js'
 import {Problem,requireThat} from './core.js'
 import {runUsage} from './metrics.js'
+import {RunEvents} from './run-events.js'
 
 const valid=value=>typeof value==='string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
 const busy=state=>state==='queued'||state==='running'
@@ -31,6 +32,7 @@ export class ChatSessions {
     this.grace=grace
     this.scope=new AsyncLocalStorage()
     this.active=new Map()
+    this.events=new RunEvents(this)
     this.goals=new Map()
     this.closed=false
     hub.data.chatRuns??=[]
@@ -155,6 +157,8 @@ export class ChatSessions {
         try{canResume=this.hub.agent?.state(row.self)?.enabled===true}catch{}
       }
       agent={provider,maxSteps,pending,autoSteps:!!autoSteps,rounds,usage:runUsage(row.agent.usage),
+        live:true,serial:this.events.serial(row),
+        ...(typeof row.agent.startedAt==='string'?{startedAt:row.agent.startedAt}:{}),
         ...(wasPaused?{paused:true}:{}),...(this.canPause(row)?{canPause:true}:{}),
         resume:canResume,files:compact?[]:files,
         steps:(compact?steps.slice(-1):steps).map(({title,detail,state,target,jobId})=>({title,detail,state,target,jobId}))}
@@ -229,6 +233,7 @@ export class ChatSessions {
   prune(oldRows,remember=true){
     const retained=new Set(this.rows)
     const discarded=oldRows.filter(row=>!retained.has(row))
+    if(discarded.length) this.events.notify()
     if(remember) this.retire(discarded)
     for(const row of discarded) if(row.offerId) this.hub.pool?.offers.delete(row.offerId)
     if(!this.hub.agent) return
@@ -257,10 +262,15 @@ export class ChatSessions {
   }
   close(){
     this.closed=true
+    this.events.notify()
     this.hub.agent?.cancelCheck?.()
     for(const c of [...this.active.values(),...this.goals.values()]) c.abort()
   }
-  handle(self,{chatId,turnId,op}){
+  handle(self,{chatId,turnId,op,after},{signal}={}){
+    if(op==='watch'){
+      requireThat(valid(chatId) && valid(turnId) && Number.isSafeInteger(after) && after>=0,400,'Choose a turn and progress cursor.')
+      return this.events.watch(self,chatId,turnId,after,signal)
+    }
     this.hub.maintain()
     const account=this.hub.identity(self).id
     requireThat(valid(chatId) && (turnId===undefined||valid(turnId)),400,'Choose a chat session.')

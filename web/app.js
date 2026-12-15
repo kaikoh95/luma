@@ -48,6 +48,24 @@ function changedTurn(chat,item){
 }
 const activeTurn=chat=>chat && watch(chat).active
 const visibleTurn=()=>view==='chat'?activeTurn(current):null
+let progress,loadingProgress
+function followRun(){
+  const turn=visibleTurn()
+  const session=turn && state.chatSessions?.find(s=>s.chatId===current.id && s.turnId===turn.turnId)
+  if(!online || session?.agent?.live!==true || !['running','queued'].includes(session.state) ||
+    (session.self && session.self!==state.self)) return progress?.follow(null)
+  if(!progress){
+    loadingProgress??=import('./chat-progress.js').then(({chatProgress})=>{
+      progress=chatProgress({content,read:(body,signal)=>api('sessions',body,signal),finish:()=>refresh(true)})
+      followRun()
+    }).catch(()=>{}) // Ordinary state and receipt polling still work on older installations.
+    return
+  }
+  // A pending device action replaces the usual answer bubble. Keep that
+  // proposal fully visible, with its own controls, alongside the live entry.
+  const anchor=rows.get(turn)?.node.querySelector('.answer>div>:is(.bubble,.job)')
+  progress.follow(session,scopeOf(state),anchor,state.devices)
+}
 let agentDraft=false,agentSetupQueued=false
 // Sample the owner's preference only when creating a fresh composer. Polling
 // settings must never change the mode of an existing chat or draft.
@@ -192,7 +210,10 @@ async function readState() {
     online=true
     const activeGoals=new Set(state.goals.filter(g=>g.state==='active').map(g=>g.id))
     const finished=updated.goals.some(g=>g.state==='review' && activeGoals.has(g.id))
-    if(scopeOf(updated)!==scopeOf(state)) drafts.delete(homeDraft)
+    if(scopeOf(updated)!==scopeOf(state)){
+      progress?.stop()
+      drafts.delete(homeDraft)
+    }
     state=updated
     if(!state.agent?.enabled){
       agentDraft=false
@@ -239,11 +260,13 @@ async function readState() {
     if(reread) return
     if(online || !routed) toast(e.message)
     online=false
+    progress?.stop()
     agent.syncFiles()
     sections.delete('privacy')
     $('#privacy').innerHTML=icon('WifiOff')+'Disconnected'
     $('#privacy').classList.add('offline')
-    if((view==='chat' && $('#content .agent-continue, #session-bar [data-do=pause-turn]')) ||
+    if(outboundReview || $('#content [data-do=review-outbound]') ||
+      (view==='chat' && $('#content .agent-continue, #session-bar [data-do=pause-turn]')) ||
       (view==='activity' && $('#ready-heading'))) render()
     else validateResume?.()
     if(!routed){
@@ -392,20 +415,117 @@ function renderControls(){
   $('#send').disabled=locked() || !input.value.trim()
   $('#send').innerHTML=locked()?icon('RefreshCw','spin'):icon('ArrowUp')
 }
+const approving=new Set()
+let outboundReview
+function canReview(job){
+  if(!online || state.self!=='mac' || !state.account?.id || job?.canReview!==true ||
+    job.from!=='mac' || job.target==='mac' || job.status!=='pending' || job.approvedUntil || approving.has(job.id) ||
+    typeof job.value!=='string' || !job.value || !Object.hasOwn(actions,job.action) || job.action==='shortcut') return false
+  const device=targetDevice(job.target)
+  return device?.online===true && !device.shared && device.accountId===state.account.id &&
+    device.capabilities.includes(job.action)
+}
+const jobElement=id=>$$('#content .job[data-job]').find(node=>node.dataset.job===id)
+function reviewOutbound(id){
+  const find=()=>state.jobs.find(j=>j.id===id)
+  const job=find()
+  if(!canReview(job)) return toast('This request is no longer available to review here.')
+  const scope=scopeOf(state)
+  const device=targetDevice(job.target)
+  const matches=()=>{
+    const next=find(),destination=targetDevice(job.target)
+    return canReview(next) && next.target===job.target && next.createdAt===job.createdAt &&
+      next.action===job.action && next.value===job.value && next.summary===job.summary &&
+      destination.name===device.name && destination.platform===device.platform
+  }
+  modal('Review request',`<section id="outbound-review">
+    <div class="outbound-target">${deviceIcon(device)}<div>Destination<bdi>${esc(device.name)}</bdi></div></div>
+    <div class="outbound-label">Action</div>
+    <div class="outbound-action">${tile(job.action)}<div><b>${actions[job.action][2]}</b><div dir="auto">${esc(job.summary)}</div></div></div>
+    <div class="outbound-label" id="outbound-label">Exact value${job.action==='timer'?' in seconds':job.action==='volume'?' in percent':''}</div>
+    <pre id="outbound-value" dir="auto" tabindex="0" aria-labelledby="outbound-label"></pre>
+    <p id="outbound-hint" role="status">The destination can run this once without another prompt. Wait for its receipt to confirm it ran.</p>
+    <div class="row"><button type="button" class="btn primary" id="outbound-confirm" aria-describedby="outbound-hint">
+      <span>Approve &amp; run on <bdi>${esc(device.name)}</bdi></span></button>${button('close','Back')}</div>
+  </section>`)
+  // Setting the text node directly preserves CRLF and leading newlines too.
+  $('#outbound-value').textContent=job.value
+  const confirm=$('#outbound-confirm'),hint=$('#outbound-hint'),back=$('#outbound-review [data-do=close]')
+  let sent=false,stale=false
+  const mounted=()=>outboundReview?.validate===validate && dialog.open && confirm.isConnected
+  function invalidate(message){
+    stale=true
+    confirm.disabled=true
+    confirm.textContent='Approval unavailable'
+    hint.textContent=message
+    if(document.activeElement===document.body) back.focus({preventScroll:true})
+    return false
+  }
+  function validate(){
+    if(!mounted()) return false
+    if(scope!==scopeOf(state)){
+      close(false)
+      toast('Your account changed. Reopen the request to review it.')
+      return false
+    }
+    if(stale) return false
+    if(sent) return true
+    if(!online) return invalidate('Disconnected. Reopen this review after reconnecting.')
+    return matches() || invalidate('The request or destination changed. Close and review its latest status.')
+  }
+  outboundReview={id,validate}
+  confirm.onclick=async()=>{
+    if(confirm.disabled || !validate()) return
+    if(document.activeElement===confirm) back.focus({preventScroll:true})
+    confirm.disabled=true
+    confirm.textContent='Checking request…'
+    hint.textContent='Checking the latest request and device access…'
+    // A dismissal, failed read, or change in either party cancels this check.
+    await refresh(true)
+    if(!validate()) return
+    sent=true
+    approving.add(id)
+    confirm.textContent='Sending approval…'
+    hint.textContent='Sending this approval once. Closing this window won’t cancel it.'
+    back.textContent='Close'
+    render()
+    let problem
+    try{
+      await api('jobs/'+encodeURIComponent(id)+'/approve',{},AbortSignal.timeout(15000))
+    }catch(error){
+      problem=error.status && error.status<500?error.message:
+        'Couldn’t confirm delivery. Check the destination before approving again.'
+    }
+    await refresh(true)
+    approving.delete(id)
+    render()
+    if(!mounted()) return
+    if(problem) return invalidate(problem)
+    close()
+    const latest=find()
+    toast(latest?.status==='pending' && latest.approvedUntil>Date.now()?
+      'Approved. Waiting for the device receipt.':'Approval sent. Check the latest status.')
+  }
+}
 function jobCard(job){
   if(!job) return '<p class="meta">Receipt no longer available.</p>'
   const [symbol,status]=badges[job.status]
   const origin=job.fromDeviceName && job.from!=='mac'?esc(job.fromAccountName+' · '+job.fromDeviceName):deviceName(job.from)
   const route=job.from===job.target?deviceName(job.target):origin+' → '+deviceName(job.target)
   const approval=job.status==='pending' && job.target==='mac'
+  const sending=approving.has(job.id),review=canReview(job)
+  const reviewButton=review?`<button class="btn primary" aria-haspopup="dialog" data-do="review-outbound" data-id="${esc(job.id)}">
+    ${icon('ShieldCheck')}<span>Review on <bdi>${deviceName(job.target)}</bdi></span></button>`:''
   const controls=approval?button('run','Approve & run','primary',job.id)+button('decline','Decline','',job.id):
-    job.status==='pending' && job.from==='mac'?button('cancel','Cancel request','',job.id):
+    job.status==='pending' && job.from==='mac' && !sending?reviewButton+button('cancel','Cancel request','',job.id):
     job.status==='done' && job.from==='mac' && targetDevice(job.target)?button('sched-job',icon('CalendarClock')+'Schedule','',job.id):''
-  return `<article class="job"><div class="job-head">${tile(job.action)}<div class="meta">${route}<br>${when(job.createdAt)}</div>
+  const hint=job.approvedUntil>Date.now()?'Approved. Waiting for a receipt from the destination.':
+    sending?'Sending approval…':review?'Review here or on the destination.':'Open Luma on the destination to review this request.'
+  return `<article class="job" data-job="${esc(job.id)}" tabindex="-1"><div class="job-head">${tile(job.action)}<div class="meta">${route}<br>${when(job.createdAt)}</div>
     <span class="status ${job.status}">${icon(symbol)}${status}</span></div><h3 dir="auto">${esc(job.summary)}</h3>
     ${job.result?'<div class="result">'+esc(job.result)+'</div>':''}
     ${approval && job.action==='shortcut'?'<div class="result">Review the named shortcut before running. It can perform multiple actions.</div>':''}
-    ${!approval && job.status==='pending'?`<div class="result">${job.approvedUntil>Date.now()?'Approved. Waiting for a receipt from the destination.':'Open Luma on the destination to review this request.'}</div>`:''}
+    ${!approval && job.status==='pending'?`<div class="result">${hint}</div>`:''}
     ${controls?'<div class="row">'+controls+'</div>':''}</article>`
 }
 const avatar=(()=>{
@@ -453,7 +573,7 @@ function chatPatch(names){
     const job=jobs.get(msg.jobId||msg.agent?.pending)
     const goal=goals.get(msg.goalId)
     const canContinue=!!resumable && resumable.turnId===msg.turnId && i===current.items.length-1
-    const key=JSON.stringify([versions.get(msg),job,goal?.state,offers.get(msg.offerId),canContinue,
+    const key=JSON.stringify([versions.get(msg),job,canReview(job),approving.has(job?.id),goal?.state,offers.get(msg.offerId),canContinue,
       files(msg).map(f=>latestFiles.get(f?.name))])
     const row=rows.get(msg)
     if(!fresh && !devicesChanged && row?.key===key) return
@@ -586,9 +706,9 @@ function pagePatch(){
   let data
   switch(view){
     case 'clipboard': data=[state.clipSync,state.account?.name,state.clips,names,withAI()];break
-    case 'activity': data=[state.jobs,state.devices,state.goals.filter(g=>!g.scheduleId),
+    case 'activity': data=[state.jobs,state.devices,online,scopeOf(state),[...approving],state.goals.filter(g=>!g.scheduleId),
       state.goals.filter(g=>!['complete','cancelled'].includes(g.state)).length,state.notes.length,state.lanProblem];break
-    case 'goals': data=[state.goals,state.jobs,names,state.unattended];break
+    case 'goals': data=[state.goals,state.jobs,names,state.unattended,state.jobs.map(canReview),[...approving]];break
     case 'notes': data=[state.notes,withAI()];break
     case 'pool': data=[state.pool,state.devices,state.cloud?.enabled,!!state.linkedMac];break
     case 'usage': data=scopeOf(state);break
@@ -657,7 +777,8 @@ function pagePatch(){
 function recoverFocus(node){
   if(!node || node.isConnected || dialog.open) return
   let next
-  if(node.id) next=document.getElementById(node.id)
+  if(node.dataset.job) next=jobElement(node.dataset.job)
+  else if(node.id) next=document.getElementById(node.id)
   else if(node.dataset.do) next=$$('[data-do]').find(el=>el.dataset.do===node.dataset.do &&
     el.dataset.id===node.dataset.id && el.getClientRects().length)
   else if(node.matches('summary')){
@@ -707,9 +828,11 @@ function render(scroll=false) {
     for(const checkbox of $$('.approve-steps input')) checkbox.checked=checked.has(checkbox.id)
     for(const d of $$('#content details[data-key]')) if(details.has(d.dataset.key)) d.open=details.get(d.dataset.key)
   }
+  followRun()
   if(scroll || follow) content.scrollTop=view==='chat'?content.scrollHeight:0
   else if(patch) content.scrollTop=old
   recoverFocus(focused)
+  outboundReview?.validate()
   validateResume?.()
   if(was!==view && !matchMedia('(prefers-reduced-motion: reduce)').matches)
     content.animate([{opacity:.4,transform:'translateY(5px)'},{opacity:1,transform:'translateY(0)'}],{duration:210,easing:'ease-out'})
@@ -1107,9 +1230,10 @@ function clearPicker(){
   picker?.destroy()
   picker=null
 }
-window.addEventListener('pagehide',()=>{if(picker || validateResume || agent.hasFilesOpen()) close(false)})
+window.addEventListener('pagehide',()=>{if(picker || validateResume || outboundReview || agent.hasFilesOpen()) close(false)})
 function modal(title,html){
   agent.releaseFiles()
+  outboundReview=null
   validateResume=null
   clearPicker()
   if(!dialog.open) returnToComposer=['home','chat'].includes(view)?{position:selection(),view,chat:current}:null
@@ -1118,6 +1242,8 @@ function modal(title,html){
   if(!dialog.open) dialog.showModal()
 }
 function close(sync=true){
+  const review=outboundReview
+  outboundReview=null
   validateResume=null
   clearPicker()
   agent.releaseFiles()
@@ -1130,6 +1256,12 @@ function close(sync=true){
   const restore=returnToComposer
   returnToComposer=null
   dialog.close()
+  if(review){
+    $('#modal').replaceChildren()
+    const card=jobElement(review.id)
+    const next=card?.querySelector('[data-do=review-outbound]') || card
+    if(next) return next.focus({preventScroll:true})
+  }
   if(restore && restore.view===view && restore.chat===current && restore.position.value===input.value) focusComposer(restore.position)
 }
 function confirmModal(title,description,action,label,id){
@@ -1333,6 +1465,7 @@ function draft(key){
   adjust()
 }
 async function command(action,id='',checkpointId){
+  if(action==='review-outbound') return reviewOutbound(id)
   if(action==='continue-agent') return continueAgent(id)
   if(action==='agent-toggle'){
     if(!state.agent?.enabled) return agent.command('agent-setup')

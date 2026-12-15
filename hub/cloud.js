@@ -2,7 +2,6 @@
 // general file access or account administration. Screen sessions require local consent.
 import {createCipheriv,createDecipheriv,createHash,randomBytes,randomUUID} from 'node:crypto'
 import {windowsApps} from './planner.js'
-import {eligible} from './requests.js'
 import {handleOrganizer} from './organizer.js'
 import {outline} from './outline.js'
 import {handleClips} from './remote-clips.js'
@@ -79,7 +78,7 @@ export async function cloudExchange(peer,path,body,send=service){
 const batchSize=8,capacity=24
 const retryDelay=attempt=>Math.min(15000,300*2**Math.min(attempt,6))
 const shortRead=({op,data})=>['resources','state','clips','catalog'].includes(op) ||
-  (op==='sessions' && data.op==='status') || (op==='assist' && data.op==='frame')
+  (op==='sessions' && (data.op==='status'||data.op==='watch')) || (op==='assist' && data.op==='frame')
 // Serialize changes from a pairing. Independent chats have their own worker
 // and turn IDs. Never queue Pause, Stop or a receipt behind a waiting turn.
 function lane({op,data,id},self){
@@ -260,7 +259,7 @@ export class CloudTasks {
         data=await this.ordered(self,msg,()=>{
           requireThat(live() && paired(),401,'Your device is no longer paired.')
           requireThat(Date.now()-msg.at<60000 && performance.now()-received<32000,409,'This request expired while waiting.')
-          const result=this.handle(self,msg)
+          const result=this.handle(self,msg,signal)
           if(msg.op==='unpair'){
             leaving=true
             this.leaving.add(pin)
@@ -294,18 +293,14 @@ export class CloudTasks {
       }
     }
   }
-  handle(self,{op,data,id}){
+  handle(self,{op,data,id},signal){
     const hub=this.hub,{metrics,goals,schedules,assistance}=this.services
     switch(op){
       case 'state': {
         if(data.report) try{hub.pool.record(self,data.report)}catch{ /* best effort */ }
         const state=hub.state(self)
-        const jobs=state.jobs.filter((j,n)=>n<18 || ['pending','running'].includes(j.status))
-          .map(job=>{
-            if(job.status!=='pending' || job.from!==self || job.approvedUntil) return job
-            const own=state.devices.find(d=>d.id===job.target && !d.shared && d.online)
-            return own && eligible(hub.device(own.id,self),job,true)?{...job,canReview:true}:job
-          })
+        const visible=state.jobs.filter((j,n)=>n<18 || ['pending','running'].includes(j.status))
+        const jobs=state.browserSession?hub.reviewJobs(self,visible):visible
         return workspaceSnapshot({...state,intelligence:hub.ai?.info(self),clipSync:false,clips:[],jobs,metrics:metrics.view(self),pool:hub.pool.state(self),assistance:assistance.status(self)},data)
       }
       case 'assist': {
@@ -316,7 +311,7 @@ export class CloudTasks {
       }
       case 'ask': return hub.sessions.ask(self,data)
       case 'agent': return hub.agent.handle(self,data)
-      case 'sessions': return hub.sessions.handle(self,data)
+      case 'sessions': return hub.sessions.handle(self,data,{signal})
       case 'catalog': {
         requireThat(hub.clipOwner(self)?.platform==='web',403,'Open your web workspace to search installed apps.')
         const d=hub.device(data.target,self)

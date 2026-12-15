@@ -1,0 +1,193 @@
+// Offline state and held reads exercise actual desktop, direct and linked UI.
+import assert from 'node:assert/strict'
+import {existsSync} from 'node:fs'
+import {fileURLToPath} from 'node:url'
+import {chromium} from 'playwright'
+
+const origin='http://127.0.0.1:19384'
+const errors=[]
+const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
+
+async function open(mode,live=true){
+  const desktop=mode==='desktop',linked=mode==='linked'
+  const page=await browser.newPage({offline:true,serviceWorkers:'block',reducedMotion:'reduce',
+    viewport:desktop?{width:1110,height:800}:{width:320,height:720}})
+  page.setDefaultTimeout(5000)
+  page.on('pageerror',e=>errors.push(e.message))
+  const assets=[]
+  await page.route('**/*',route=>{
+    const url=new URL(route.request().url())
+    const name=['/','/linked'].includes(url.pathname)?desktop?'index.html':'peer.html':url.pathname.slice(1)
+    if(url.origin!==origin || !/^[a-z.-]+\.(?:html|css|js|woff2|png)$/.test(name)){
+      errors.push('Unexpected network request')
+      return route.abort()
+    }
+    assets.push(name)
+    return route.fulfill({path:fileURLToPath(new URL('../web/'+name,import.meta.url))})
+  })
+  await page.clock.install({time:new Date('2026-05-04T10:00:00Z')})
+  await page.clock.pauseAt(new Date('2026-05-04T10:00:01Z'))
+  await page.addInitScript(({desktop,linked,live})=>{
+    const self=desktop?'mac':'viewer',base=linked?'/v1/linked/':'/v1/'
+    if(linked || desktop) sessionStorage.setItem('luma','offline')
+    const device={accountId:'owner',accountName:'Ada',shared:false,online:true,capabilities:['note']}
+    const agent={live,serial:1,provider:'Fixture',steps:[],files:[],usage:{calls:1,output:7},
+      ...(desktop?{startedAt:new Date(Date.now()-3599000).toISOString()}:{})}
+    const turn={chatId:'conversation',turnId:'run',target:'mac',detail:'Starting the task',state:'queued',agent}
+    const job={id:'pending',from:'mac',target:'tablet',action:'note',summary:'Save a note',value:'Demo',status:'pending',canReview:true}
+    const data={self,account:{id:'owner',name:'Ada'},profile:{},accounts:[],jobs:[job],timers:[],goals:[],
+      schedules:[],notes:[],managedDevices:[],shares:[],addresses:[],clips:[],chatSessions:[turn],
+      pool:{machines:[],offers:[],reserve:{}},agent:{enabled:true,name:'Fixture',tools:[]},
+      devices:[{...device,id:'mac',platform:'macos',name:'Studio Mac'},{...device,id:'tablet',name:'Tablet & Desk',platform:'ios'},
+        ...(!desktop?[{...device,id:self,name:'Viewer',platform:linked?'macos':'web'}]:[])]}
+    if(desktop){
+      const earlier=Array.from({length:20},(_,i)=>({text:'Previous '+i,reply:'Original answer '+i,phase:'complete',received:true}))
+      localStorage.setItem('chats',JSON.stringify([{id:'conversation',title:'Live demo',target:'mac',items:[
+        ...earlier,{text:'Agent: check the table',turnId:'run',phase:'queued',target:'mac'}
+      ]},{id:'another',title:'Another chat',items:[{text:'Hello',reply:'Welcome',received:true}]}]))
+    }
+    const f=window.fixture={data,turn,watch:[],operations:[],hidden:false}
+    Object.defineProperty(document,'hidden',{get:()=>f.hidden})
+    f.hide=hidden=>{f.hidden=hidden;document.dispatchEvent(new Event('visibilitychange'))}
+    f.push=(cursor,text,ended=false,index=f.watch.length-1)=>{
+      const state=ended?'complete':'running'
+      const session={...turn,state,detail:'Public status',agent:{...agent,serial:cursor,
+        usage:{calls:cursor,output:12},steps:[{title:'Fixture',detail:'Internal step detail'}]}}
+      if(ended) data.chatSessions=[session]
+      const events=[{seq:cursor,kind:'tool',state,text,target:'tablet'}]
+      f.watch[index].reply({ok:true,json:async()=>({session,events,cursor,ended})})
+    }
+    window.fetch=async(path,init)=>{
+      if(path===base+'state' && init.method==='GET') return f.signedOut?Response.json({},{status:401}):Response.json(data)
+      const body=JSON.parse(init.body||'{}')
+      if(path!==base+'sessions' || init.method!=='POST'){
+        f.operations.push('unexpected')
+        throw Error('Unexpected operation')
+      }
+      f.operations.push(body.op)
+      if(body.op==='watch'){
+        // Resolve even cancelled reads on demand, to simulate a late packet.
+        return new Promise(reply=>f.watch.push({body,reply,signal:init.signal}))
+      }
+      if(body.op==='status') return Response.json({session:data.chatSessions[0],result:{reply:'Verified final receipt'}})
+      throw Error('Unexpected session operation')
+    }
+  },{desktop,linked,live})
+  await page.goto(origin+(linked?'/linked':'/'))
+  if(desktop) await page.locator('#recents [data-id=conversation]').click()
+  if(live) await page.locator('.run-progress').waitFor()
+  await page.clock.runFor(40)
+  return {page,assets}
+}
+
+async function exercise(mode){
+  const {page,assets}=await open(mode)
+  const desktop=mode==='desktop'
+  assert(assets.includes('chat-progress.js') && assets.includes('run-stream.js'))
+  const card=page.locator('.run-progress')
+  const stage=card.locator('p')
+  const count=()=>page.evaluate(()=>fixture.watch.length)
+  const tick=(ms=300)=>page.clock.runFor(ms)
+  assert.equal(await count(),1)
+  assert.deepEqual(await page.evaluate(()=>fixture.watch[0].body),{op:'watch',turnId:'run',chatId:'conversation',after:0})
+  assert.equal(await card.locator('time').textContent(),desktop?'59 min':'')
+  assert.equal(await card.locator('[role=status][aria-live=polite]').count(),1)
+  assert.equal(await card.locator('time[aria-live=off]').count(),1)
+  const control=page.locator(desktop?'#session-bar [data-do=stop-turn]':'#session-bar [data-do=steer-turn]')
+  await control.focus()
+  await page.evaluate(()=>{
+    const f=fixture
+    f.node=document.querySelector('.run-progress')
+    f.focus=document.activeElement
+    f.top=document.querySelector('#content').scrollTop=70
+    f.push(2,'Reading <b>data</b>')
+  })
+  await tick()
+  assert.equal(await stage.textContent(),'Reading <b>data</b>')
+  assert.equal(await stage.locator('b').count(),0)
+  assert.equal(await card.locator('bdi').innerText(),'Tablet & Desk')
+  assert.equal(await card.locator('small span').innerText(),'2 model calls')
+  assert.equal(await page.locator('.answer:has(.run-progress) .bubble:visible').count(),0)
+  assert.equal(await page.locator('.answer:has(.run-progress)').count(),1)
+  assert(await page.evaluate(()=>fixture.focus===document.activeElement && fixture.node.isConnected &&
+    !localStorage.getItem('chats')?.includes('Reading <b>') && !document.body.innerText.includes('Internal step detail')))
+  if(desktop) assert.equal(await page.locator('#content').evaluate(el=>el.scrollTop),70)
+  assert.equal(await page.evaluate(()=>fixture.watch.at(-1).body.after),2)
+  await page.evaluate(()=>fixture.push(3,'Comparing totals'))
+  await tick(800)
+  assert.equal(await stage.innerText(),'Comparing totals')
+  assert.equal(await card.locator('[role=status]').textContent(),'Comparing totals · Tablet & Desk')
+  assert.equal(await card.locator('time').textContent(),desktop?'1 hr':'')
+  assert.equal(await card.locator('ol li').count(),1)
+  assert(await page.evaluate(()=>['#content','.run-progress'].every(s=>{
+    const el=document.querySelector(s)
+    return el.scrollWidth<=el.clientWidth+1
+  })))
+  await page.evaluate(()=>fixture.hide(true))
+  assert(await page.evaluate(()=>fixture.watch.at(-1).signal.aborted))
+  const hidden=await count()
+  await tick(1000)
+  assert.equal(await count(),hidden)
+  await page.evaluate(()=>fixture.hide(false))
+  await tick()
+  assert.equal(await count(),hidden+1)
+  assert.equal(await stage.innerText(),'Comparing totals','A slower state refresh cannot roll the live label back')
+  if(desktop){
+    // The same Agent turn can now require a decision. Its job card takes
+    // the place of the reply bubble, and must coexist with live progress.
+    await page.evaluate(()=>{
+      fixture.turn.state='running'
+      fixture.turn.agent.pending='pending'
+      window.dispatchEvent(new Event('focus'))
+    })
+    await tick()
+    const review=page.locator('[data-do=review-outbound]')
+    assert(await page.locator('.answer:has(.run-progress) .job').isVisible())
+    assert.equal(await count(),hidden+1,'A replacement card did not create another watcher')
+    await review.click()
+    await page.locator('#outbound-confirm').focus()
+    await page.evaluate(()=>fixture.push(4,'Reviewing totals'))
+    await tick()
+    assert.equal(await page.evaluate(()=>fixture.watch.at(-1).body.after),4)
+    assert(await page.evaluate(()=>document.activeElement.id==='outbound-confirm'))
+    await page.keyboard.press('Escape')
+    await page.evaluate(()=>{delete fixture.turn.agent.pending})
+    await page.locator('#recents [data-id=another]').click()
+    assert(await page.evaluate(()=>fixture.watch.at(-1).signal.aborted))
+    await page.evaluate(()=>fixture.push(5,'Late update from old chat'))
+    await tick()
+    assert.equal(await card.count(),0)
+    assert.doesNotMatch(await page.locator('#content').innerText(),/Late update|Comparing totals/)
+    await page.locator('#recents [data-id=conversation]').click()
+    await tick()
+    await page.evaluate(()=>fixture.push(6,'Resumed'))
+    await tick()
+    assert.equal(await stage.innerText(),'Resumed')
+  }
+  if(mode==='direct'){
+    await page.evaluate(()=>{fixture.signedOut=true;fixture.hide(true);fixture.hide(false)})
+    await tick()
+    assert.equal(await card.count(),0)
+    assert(await page.locator('#connect').isVisible())
+  }else{
+    await page.evaluate(()=>fixture.push(7,'Complete',true))
+    await tick()
+    await page.getByText('Verified final receipt',{exact:true}).waitFor()
+    assert.equal(await card.count(),0)
+    const operations=await page.evaluate(()=>fixture.operations)
+    assert.deepEqual(operations.filter(op=>op!=='watch'),['status'])
+    const total=await count()
+    await tick(4000)
+    assert.equal(await count(),total)
+  }
+  await page.close()
+}
+try{
+  const legacy=await open('desktop',false)
+  assert(!legacy.assets.includes('chat-progress.js') && !legacy.assets.includes('run-stream.js'))
+  assert.equal(await legacy.page.evaluate(()=>fixture.watch.length),0)
+  await legacy.page.close()
+  for(const mode of ['desktop','direct','linked']) await exercise(mode)
+  assert.deepEqual(errors,[])
+  console.log('PASS Agent stream · desktop, direct browser, linked Mac, focus, scroll, elapsed time, revocation and final receipts')
+}finally{await browser.close()}

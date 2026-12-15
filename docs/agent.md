@@ -29,9 +29,15 @@ A successful check means the model replied in the format Agent needs. It does no
 
 To turn it off, clear the owner-account switch and choose **Disable Agent**. Saving settings or registering or removing a server stops running Agent tasks. Actions already sent to a device can still finish. If another owner client saved changes while the portal was open, choose **Reload settings** and review the latest permissions before saving.
 
+### Follow a long-running task
+
+On the desktop, in a direct paired browser or in the linked workspace, open the chat that started the run. While Agent is working, the chat shows the current stage, elapsed time, machine and recent progress. The coordinator sends these updates as work changes. When you return, the chat can catch up on missed changes. The final answer arrives when Luma verifies the turn. This is a stream of activity. Model reasoning, raw tool arguments and partial drafts stay out of it.
+
+Keep the coordinator awake and online. You can close the browser without cancelling a run. **Stop** cancels work that has not started. **Pause** is available at verified boundaries. **Steer** replaces unfinished work with new instructions. If the coordinator restarts, check the last confirmed work before using **Continue**. A missing receipt means the action could have run. Check the destination before retrying.
+
 ### Choose a step limit
 
-- **Auto** can go beyond 20 steps. Luma checks for progress, repeated actions and missing deliverables. It can pause when a step keeps failing, the work stops progressing or the turn reaches 30 minutes. You can stop sooner. A device or provider can have a shorter timeout.
+- **Auto** can go beyond 20 steps. Luma checks for progress, repeated actions and missing deliverables. A run has no fixed time limit. Repeated failures or stalled progress can pause the task. Calls to a paid provider can continue in the background until completion or Stop. Individual provider requests and device handoffs still have timeouts.
 - For a predictable maximum, clear **Auto** and choose **2–20** steps. A step is one planning decision. Luma reserves the last one for the answer, so a limit of four permits up to three Luma tool calls. A correction can use a step. The limit applies to one turn and does not cap tokens, provider charges or internal planning by a native client.
 
 ### Available providers
@@ -71,7 +77,13 @@ Watch the step list and check **Activity** for the destination and receipt. Andr
 
 - An eligible action that matches your explicit request and chosen destination can run immediately on a machine in your account. This includes the coordinator itself in Agent mode.
 - A newly proposed action needs review. Check the exact machine and arguments. Use the review control in chat when offered or review the request on its destination. Shared devices require a grant and review. Apple Shortcuts always require review.
-- Luma waits up to four minutes for a device receipt. A missing, declined or failed receipt interrupts progress. A successful receipt describes what the device confirmed. For example, opening a web link confirms a handoff to a browser.
+- In Auto, an unapproved device request can wait for a person for up to 24 hours. A granted handoff still expires after one minute if unclaimed. Luma waits up to four minutes for a receipt after handoff. A manually limited turn has a four-minute budget for both approval and receipt. A missing, declined or failed receipt interrupts progress. A successful receipt describes what the device confirmed. For example, opening a web link confirms a handoff to a browser.
+
+### Work across machines
+
+Try `On Studio, open Calendar then on Desk PC, set a 5 minute timer` with names that match your devices. Enable **Run a device action** in Agent settings. Luma checks both destinations, installed capabilities and saved routing rules before starting a fully recognized list. Lists can contain up to eight actions within the chosen step budget. Put a free-form note or other text last. Each action needs review, and the next request is sent only after the previous device reports success. If the second device becomes unavailable, the first result stays in chat. The list stops without automatically replaying it.
+
+If you choose a remote device for an open-ended task, Agent uses that selection for device actions and app searches. A provider cannot replace a selected remote device with a different one. You can explicitly name a destination in the request. The coordinator still runs the model and holds chat files. A device action reaches the chosen machine through the existing authorized connection. Check the exact proposal in chat or Activity before approving. Someone else’s machine requires that owner’s grant and review.
 
 **Stop** withdraws pending work. **Steer** replaces the unfinished task with new instructions. Neither undoes completed changes. An action already running can still finish. After an interruption or coordinator restart, check Activity and the workspace before repeating a request.
 

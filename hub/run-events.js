@@ -1,0 +1,148 @@
+// A short replay window for the visible chat. The persisted turn remains the
+// source of truth. Never copy user input, step details, connector labels,
+// machine names, responses or errors into this feed.
+import {baseId} from './coordinator.js'
+import {requireThat} from './core.js'
+
+const working=state=>state==='running'||state==='queued'
+const tools=new Map(Object.entries({
+  'files.list':'List files','files.write':'Save text','files.edit':'Edit text',
+  'files.read':'Read text','files.search':'Search files','files.verify':'Verify file',
+  'math.calculate':'Calculation','data.query':'Table query','machines.act':'Device action',
+  'machines.inspect':'Machine check','apps.search':'App search','notes.search':'Note search',
+  'schedules.list':'Schedule check','shortcuts.list':'Shortcut search'
+}))
+const progress=new Set(['Preparing the workspace','Checking missing deliverables',
+  'Checking the result','Reviewing a failed step','Planning your request'])
+const targetId=value=>value===baseId || (typeof value==='string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value))
+
+class Feed {
+  serial=0
+  events=[]
+  tools=new WeakMap()
+  emit(kind,text,state,target){
+    if(this.events.length===32) this.events.shift()
+    this.events.push({seq:++this.serial,kind,text,state,...(targetId(target)?{target}:{})})
+  }
+  record(row,hub){
+    const {state,agent}=row
+    if(this.ended) return
+    for(const step of agent.steps){
+      if(this.tools.get(step)===step.state) continue
+      this.tools.set(step,step.state)
+      const name=tools.get(step.tool)||'Tool'
+      if(step.state==='running') this.emit('tool',step.tool==='machines.act'?'Preparing device action':name+' started','running',step.target)
+      if(step.state==='done') this.emit('tool',name+' completed','complete',step.target)
+      if(step.state==='failed') this.emit('tool',name+' stopped','failed',step.target)
+    }
+    if(!working(state)){
+      this.ended=true
+      if(row.offerId) this.emit('terminal','Choose a machine in Machine pool','review')
+      else if(state==='complete') this.emit('terminal','Agent finished','complete')
+      else if(state==='stopped') this.emit('terminal',agent.paused?'Agent paused':'Agent stopped','stopped')
+      else this.emit('terminal','Agent needs attention','failed')
+      return
+    }
+    // A pending action can change independently of the planner's last step.
+    // A receipt is still visible here before the waiting worker resumes.
+    const job=agent.pending && hub.data.jobs.find(j=>j.id===agent.pending && j.from===row.self)
+    if(job){
+      // Enqueue persists before the Agent binds its step and decides whether
+      // a direct request already has approval. Avoid a phantom review prompt.
+      const step=agent.steps.at(-1)
+      if(job.status==='pending' && !job.approvedUntil && step?.tool==='machines.act' &&
+        (!step.jobId || (this.jobId!==job.id && row.detail?.startsWith('Waiting for ')))) return
+      this.jobId=job.id
+      const key=job.id+job.status+!!job.approvedUntil
+      if(this.job===key) return
+      this.job=key
+      const target=job.target
+      if(job.status==='pending') this.emit('job',job.approvedUntil?'Approved. Waiting for the machine':'Waiting for approval','waiting',target)
+      else if(job.status==='running') this.emit('job','Running on the machine','running',target)
+      else if(job.status==='done') this.emit('job','Receipt received','complete',target)
+      else this.emit('job','Device action stopped','failed',target)
+      return
+    }
+    const label=state==='queued'?'Waiting for the model':
+      progress.has(row.detail)?row.detail:
+      Number.isSafeInteger(agent.rounds) && agent.rounds>0 && row.detail?.startsWith('Planning step ')?
+        'Planning step '+agent.rounds:undefined
+    if(label && label!==this.label) this.emit('progress',label,state)
+    this.label=label
+  }
+}
+
+export class RunEvents {
+  feeds=new WeakMap()
+  readers=new Set()
+  constructor(sessions){this.sessions=sessions}
+  serial(row){return this.feeds.get(row)?.serial||0}
+  saved(){
+    // Observe every committed transition, even when no client is listening.
+    // Only active workers need tracking. Old rows fall out with chat history.
+    for(const row of this.sessions.active.keys()) if(row.agent){
+      if(!this.feeds.has(row)) this.feeds.set(row,new Feed())
+      this.feeds.get(row).record(row,this.sessions.hub)
+    }
+    this.notify()
+  }
+  notify(){
+    for(const reader of this.readers) reader.check()
+  }
+  async watch(self,chatId,turnId,after,signal){
+    const sessions=this.sessions,{hub}=sessions
+    hub.maintain()
+    const account=hub.identity(self).id
+    const row=sessions.rows.find(r=>r.self===self && r.account===account && r.chatId===chatId && r.turnId===turnId)
+    requireThat(row?.agent,404,'Agent turn unavailable.')
+    const sender=hub.clipOwner(self)
+    const authorize=()=>{
+      requireThat(!signal?.aborted && !sessions.closed,409,'Progress stream closed.')
+      requireThat(sender===hub.clipOwner(self) && hub.identity(self).id===account && hub.agent?.owner?.(self),
+        403,'Agent access changed.')
+      requireThat(sessions.rows.includes(row) && row.self===self && row.account===account &&
+        row.chatId===chatId && row.turnId===turnId && row.agent,404,'Agent turn unavailable.')
+      const devices=hub.devices(self)
+      const allowed=(id,action)=>devices.some(d=>d.id===id && (!action || d.capabilities.includes(action)))
+      requireThat(allowed(row.target) && (!row.requestedTarget || allowed(row.requestedTarget)),403,'Machine access changed.')
+      for(const step of row.agent.steps){
+        const job=step.jobId && hub.data.jobs.find(j=>j.id===step.jobId && j.from===self)
+        if(step.target) requireThat(allowed(step.target,job?.action),403,'Machine access changed.')
+      }
+      const pending=row.agent.pending||row.jobId
+      if(pending){
+        const job=hub.data.jobs.find(j=>j.id===pending && j.from===self)
+        requireThat(job && allowed(job.target,job.action),403,'Machine access changed.')
+      }
+    }
+    authorize()
+    if(working(row.state) && this.serial(row)===after){
+      requireThat(this.readers.size<8 && [...this.readers].filter(r=>r.self===self).length<4,
+        429,'Too many progress streams. Try again shortly.')
+      let denied
+      await new Promise(resolve=>{
+        const finish=()=>{
+          clearTimeout(timer)
+          this.readers.delete(reader)
+          signal?.removeEventListener('abort',finish)
+          resolve()
+        }
+        const reader={self,check:()=>{
+          try{
+            authorize()
+            if(working(row.state) && this.serial(row)===after) return
+          }catch(error){denied=error}
+          finish()
+        }}
+        const timer=setTimeout(finish,9000)
+        this.readers.add(reader)
+        signal?.addEventListener('abort',finish,{once:true})
+      })
+      if(denied) throw denied
+      authorize()
+    }
+    const session=sessions.summary(row),cursor=session.agent.serial
+    const events=this.feeds.get(row)?.events.filter(e=>e.seq>after).map(e=>({...e}))||[]
+    return {session,events,cursor,ended:!working(session.state)}
+  }
+}

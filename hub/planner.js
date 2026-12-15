@@ -132,7 +132,10 @@ export function routeCommand(message,devices,selected) {
   if(!prefix && !suffix && !link) return {message,selected}
   const label=(prefix?.[1] || suffix?.[2] || link[2]).trim().toLowerCase()
   const aliases={linux:['linux'],mac:['macos'],macbook:['macos'],iphone:['ios'],android:['android'],windows:['windows'],pc:['windows'],phone:['ios','android']}
-  const matches=devices.filter(d=>['base','coordinator','hub'].includes(label)?d.id===baseId:Object.hasOwn(aliases,label)?aliases[label].includes(d.platform):d.name.toLowerCase()===label)
+  const machines=devices.filter(d=>d.platform!=='web')
+  const matches=machines.filter(d=>['base','coordinator','hub'].includes(label)?d.id===baseId:Object.hasOwn(aliases,label)?aliases[label].includes(d.platform):d.name.toLowerCase()===label)
+  if(machines.some(d=>d.name.toLowerCase()===label && !matches.includes(d)))
+    return {error:'A machine name conflicts with this device type. Choose the exact destination in the picker and omit the name.'}
   if(matches.length!==1) return {error:matches.length?'More than one device matches. Choose a destination and leave its name out of the request.':'I can’t find that device. Choose a paired device or create a new pairing.'}
   return {message:prefix?.[2] || suffix?.[1] || link[1],selected:matches[0].id}
 }

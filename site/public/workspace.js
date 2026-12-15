@@ -1,4 +1,4 @@
-import {workspaceAgent} from '/workspace-agent.js'
+import {workspaceAgent,actionDetails,actionNames} from '/workspace-agent.js'
 import {agentSettings,stepLabel} from '/workspace-agent-settings.js'
 import {quickActions} from '/workspace-actions.js'
 import {automations} from '/workspace-automations.js'
@@ -14,7 +14,7 @@ const dialog=$('screen-dialog')
 const previewText='Ask Luma anything…'
 const signInError='Sign in to open your web workspace.'
 const screenError='Screen session ended. Check access on the Mac before reconnecting.'
-let lastRequests=''
+let lastRequests='',outbound
 let peer,account,binding,key,pools=[],chats,chatId,latest,working=false,timer,available=false
 let generation=0, refreshID=0, screen, assistance, dismissed='', expiry, freshness, nextFrameAt=0
 let online=navigator.onLine!==false, refreshRead, recheck=false, grantTimer, healthTimer
@@ -87,6 +87,61 @@ editor.addEventListener('input',()=>{
   refreshMode()
 })
 const feed=$('chat')
+let live,liveLoading,progress
+// A watch can paint coordinator-authored stage labels only. It cannot
+// replace a receipt, publish model output, or change any approval controls.
+function watchedTurn(){
+  const t=turns.get(chatId)
+  if(t?.agent?.live===true && ['running','queued'].includes(t.state) && !feed.hidden && !document.hidden &&
+     currentHistory() && latest.account.role==='owner' && t.chatId===chatId && (!t.self || t.self===peer.id) &&
+     (!t.accountId || t.accountId===latest.account.id) && chats.needsReply(chatId,t.turnId)) return t
+}
+function elapsedRun(){
+  const el=$('live-elapsed'),stamp=progress?.session.agent.startedAt
+  const minutes=Math.floor((Date.now()-Date.parse(stamp))/60000)
+  const label=minutes>=0?(minutes?minutes+' min':'<1 min')+' elapsed':''
+  if(el.textContent===label) return
+  el.textContent=label
+  el.hidden=!label
+  if(label) el.dateTime='PT'+minutes+'M'
+  else el.removeAttribute('datetime')
+}
+function showProgress(update){
+  const t=watchedTurn()
+  if(update && (t?.turnId!==update.session.turnId || t.chatId!==update.session.chatId ||
+     update.cursor<t.agent.serial || (progress?.session.turnId===t.turnId && update.cursor<progress.cursor))) return
+  progress=update
+  elapsedRun()
+  const panel=$('chat-live'),last=update?.events.at(-1)
+  panel.hidden=!last
+  const machine=last && latest.devices.find(d=>d.id===(last.target||t.target))
+  const previous=last && update.events.findLast(e=>e.seq<last.seq && e.kind==='tool' && e.text!==last.text)
+  const set=(id,text)=>{if($(id).textContent!==text) $(id).textContent=text}
+  set('live-machine',last?['Agent',machine?.name].filter(Boolean).join(' · '):'')
+  set('live-stage',last?last.text:'')
+  set('live-previous',previous?'Earlier · '+previous.text:'')
+  $('live-previous').hidden=!previous
+}
+function followRun(){
+  const t=watchedTurn()
+  if(progress && (t?.turnId!==progress.session.turnId || t.chatId!==progress.session.chatId)) showProgress()
+  if(live) return live.follow(t||null)
+  if(!t || liveLoading) return
+  liveLoading=import('/run-stream.js').then(({runStream})=>{
+    live=runStream({
+      read:(data,signal)=>task('sessions',data,undefined,signal),
+      update:showProgress,interval:1300,
+      finish:payload=>{
+        if(progress!==payload || !watchedTurn()) return
+        // A full state read started before this event may still be in flight.
+        if(working){wakeQueued=true;return}
+        cancelRead()
+        void refreshState()
+      }
+    })
+    followRun()
+  }).catch(()=>{}) // Normal state sync and Stop remain available.
+}
 let follow=true
 feed.addEventListener('scroll',()=>{
   follow=feed.scrollHeight-feed.clientHeight-feed.scrollTop<80
@@ -104,7 +159,7 @@ $('ask').addEventListener('click',e=>{
   if(!e.target.closest('textarea,button,input,select,label,a')) focusEditor()
 })
 $('send').addEventListener('mousedown',e=>{if(e.button===0 && document.activeElement===editor) e.preventDefault()})
-const agent=workspaceAgent({task,run,session,status,typedMode,showProvider,modes:chatModes,focus:focusEditor,connected:currentHistory,current:()=>{
+const agent=workspaceAgent({task,run,session,status,typedMode,showProvider,reviewAction,modes:chatModes,focus:focusEditor,connected:currentHistory,current:()=>{
   const version=generation
   return ()=>current(version)
 }})
@@ -179,6 +234,8 @@ const work=workPanel({open:({id,route,goalId,jobId,turnId})=>{
   }
 }})
 document.querySelector('.workspace').addEventListener('workspacepage',({detail})=>{
+  followRun()
+  if(outbound && outbound.page!==detail) outbound.close()
   if(detail!=='chat') agent.closeFiles()
   // One set of review controls, reachable from chat and the Machine pool.
   if(detail==='machines') $('machines').before($('offers'))
@@ -219,6 +276,8 @@ function status(value,warn=false){
 // unambiguous local timestamp update independently of assistive announcements.
 function health(){
   clearTimeout(healthTimer)
+  if(live && !watchedTurn()) followRun()
+  if(progress) elapsedRun()
   const bar=$('sync-health'),label=$('sync-label'),age=$('sync-age'),refresh=$('refresh')
   bar.hidden=!peer
   refresh.setAttribute('aria-busy',String(!!refreshRead))
@@ -257,6 +316,9 @@ function cancelRead(){
   clearTimeout(timer)
 }
 function reset(keepDrafts=false){
+  live?.stop()
+  if(progress) showProgress()
+  outbound?.close()
   generation++
   cancelRead()
   clearTimeout(grantTimer)
@@ -445,6 +507,101 @@ function button(parent,label,action,minor=true){
   if(minor) el.className='minor'
   el.onclick=()=>run(action)
   parent.append(el)
+}
+// The coordinator holds immutable proposals. Bind a manual decision to the
+// original sender, pool, job, destination, and (for an Agent) its live turn.
+function reviewAction(job,turn,decline=false){
+  if(working || outbound || !latest || !peer || document.querySelector('dialog[open]')) return
+  const version=generation,source=peer,owner=latest.account.id,origin=chatId
+  const page=turn?'chat':'activity'
+  const pending=state=>state.chatSessions?.find(t=>t.agent?.pending===job.id)
+  const context=turn||pending(latest)
+  const destination=latest.devices.find(d=>d.id===job.target)
+  function proof(state){
+    if(!state || version!==generation || peer!==source || state.self!==source.id || state.account.id!==owner ||
+      !available || !online || paused || failures || recheck || document.hidden || peer.expires<=Date.now() ||
+      (turn && (chatId!==origin || origin!==turn.chatId || staleHistory || !chats?.needsReply(origin,turn.turnId)))) return
+    const request=state.jobs.find(j=>j.id===job.id),device=state.devices.find(d=>d.id===request?.target)
+    if(!request || request.from!==source.id || request.status!=='pending' || request.approvedUntil ||
+       (request.fromAccountId && request.fromAccountId!==owner) || request.target!==job.target) return
+    if(!decline && (request.canReview!==true || !device?.online || device.shared!==false || device.platform==='web' ||
+       device.accountId!==owner || !device.capabilities?.includes(request.action) || typeof request.value!=='string')) return
+    const row=pending(state)
+    if(row || context){
+      if(!row || !context || row.chatId!==context.chatId || row.turnId!==context.turnId || !inFlight(row) ||
+         state.chatSessions.some(t=>t!==row && t.agent?.pending===job.id) ||
+         (row.self && row.self!==source.id) || (row.accountId && row.accountId!==owner)) return
+      const step=row.agent.steps.find(item=>item.jobId===request.id)
+      if(!decline && (!state.agent?.enabled || state.account.role!=='owner' || !step || step.target!==request.target || step.state!=='running')) return
+    }
+    return JSON.stringify([request.id,request.createdAt,request.action,request.value,request.summary,device?.name,
+      row?.chatId,row?.turnId,row?.updatedAt,row?.agent.provider,row && state.agent?.revision])
+  }
+  const original=proof(latest)
+  const changed='This request changed. Check the current proposal before reviewing it again.'
+  if(!original) return status(changed,true)
+  // Keep regular Activity requests on their existing one-shot confirmation
+  // path. Only Agent proposals have a live step to recheck before approval.
+  if(!context){
+    if(!confirm('Run on '+destination.name+'?\n\n'+job.summary+(job.summary?.includes(job.value)?'':'\n\n'+job.value))) return
+    return run(()=>{
+      if(proof(latest)!==original) return status(changed,true)
+      return task('approve',{},job.id)
+    })
+  }
+  const modal=node('dialog'),title=node('h2',decline?'Decline this action?':'Confirm this action')
+  modal.className='outbound-review'
+  title.id='outbound-title'
+  title.tabIndex=-1
+  modal.setAttribute('aria-labelledby',title.id)
+  const controls=node('div'),cancel=node('button','Cancel'),send=node('button',decline?'Decline action':'Approve & run on '+destination.name)
+  const message=node('p',decline?'This cancels only the pending request.':'This allows one run. The machine will send a receipt when it finishes.')
+  message.setAttribute('role','status')
+  controls.className='outbound-buttons'
+  cancel.className='minor'
+  controls.append(cancel,send)
+  modal.append(title,actionDetails(job,destination),message,controls)
+  let submitted=false
+  const close=()=>{
+    if(outbound?.close!==close) return
+    outbound=null
+    modal.close()
+    modal.remove()
+  }
+  const valid=()=>outbound?.close===close && modal.open && proof(latest)===original
+  const check=()=>{
+    if(!submitted && !valid()){close();status(changed,true)}
+  }
+  outbound={close,page,check}
+  cancel.onclick=close
+  modal.onclose=close
+  send.onclick=async()=>{
+    if(working || send.disabled || submitted || !valid()) return check()
+    send.disabled=true
+    message.textContent='Checking the latest request…'
+    await run(async()=>{
+      if(!valid()) return check()
+      const snapshot=await task('state')
+      await session()
+      current(version)
+      if(!valid()) return check()
+      render(snapshot)
+      if(!valid()) return check()
+      submitted=true
+      cancel.disabled=true
+      message.textContent=decline?'Declining…':'Sending approval…'
+      try{
+        await (decline?task('resolve',{status:'cancelled'},job.id):task('approve',{},job.id))
+        if(valid()) status(decline?'Request declined.':'Approved. Waiting for the machine’s receipt.')
+      }catch{
+        if(valid()) status('Decision unconfirmed. Checking Activity for the latest status.',true)
+      }finally{close()}
+    })
+    if(outbound?.close===close) close()
+  }
+  document.body.append(modal)
+  modal.showModal()
+  title.focus()
 }
 const screenName=()=>latest?.devices.find(d=>d.id==='mac')?.name||'Coordinator Mac'
 const screenSelected=()=>$('target').value==='mac' || (!$('target').length && !selectedMachine)
@@ -653,8 +810,6 @@ function renderSettings(state,devices,name){
   const key=JSON.stringify([state.destinations,devices.map(d=>[d.id,name(d.id),d.capabilities])])
   if(parent.dataset.key===key) return
   parent.dataset.key=key
-  const actionNames={open_url:'Open link',browse:'Browse',launch:'Open app',maps:'Maps',timer:'Timer',note:'Note',
-    volume:'Volume',window:'Window',clipboard:'Copy text',reminder:'Reminder',shortcut:'Shortcut'}
   const actions=new Set([...devices.flatMap(d=>d.capabilities),...pins.keys()])
   const selected=document.activeElement?.dataset?.action
   parent.replaceChildren(...[...actions].sort().map(action=>{
@@ -812,11 +967,10 @@ function render(state){
       else if(j.status==='pending') el.append(node('p',j.approvedUntil?'Approved. Waiting for the machine to respond.':
         j.canReview?'Review the proposed action here or on the destination.':'Waiting for review on the destination.'))
       if(j.status==='pending' && j.from===peer.id && j.canReview){
-        button(el,'Run on '+name(j.target),async()=>{
-          if(!confirm('Run this exact action on '+name(j.target)+'?\n\n'+j.summary)) return
-          const result=await task('approve',{},j.id)
-          status(result.reply||'Sent to the machine.')
-        },false)
+        const approve=node('button','Run on '+name(j.target))
+        approve.setAttribute('aria-haspopup','dialog')
+        approve.onclick=()=>{if(approve.isConnected) reviewAction(j)}
+        el.append(approve)
       }
       if(j.status==='done' && j.from===peer.id) button(el,'Turn into schedule',async()=>{
         const {goal}=await task('goals',{op:'fromJob',id:j.id})
@@ -851,6 +1005,7 @@ function render(state){
     same?.focus({preventScroll:true})
   }
   status(staleHistory?'Chat history is waiting to sync.':'',staleHistory)
+  outbound?.check()
   health()
 }
 
@@ -1048,6 +1203,7 @@ function drawChats(){
     const text=job.result || (job.status==='pending' && job.approvedUntil?row.text:job.summary||note)
     return {...row,target:[row.target,note].filter(Boolean).join(' · '),text}
   }))
+  followRun()
   if(pinned && $('transcript').childElementCount) feed.scrollTop=feed.scrollHeight
   if($('clear-chat')) $('clear-chat').disabled=!threads.some(t=>t.id===chatId)
 }
@@ -1091,6 +1247,7 @@ function blankChat(){
 }
 function showChat(id,page='chat'){
   if(working || !chats) return
+  outbound?.close()
   keepDraft()
   id??=blankChat()
   if(assistance?.session && id!==chatId){
@@ -1180,6 +1337,7 @@ function historySynced(){
 }
 function historyError(error){
   staleHistory=true
+  followRun()
   hideStaleCheckpoints()
   historyAfter=retryAt(error,++historyFailures)||Date.now()+Math.min(30000,2500*2**Math.min(historyFailures-1,4))
   status('Chat history is waiting to sync.',true)
@@ -1612,6 +1770,7 @@ changes?.addEventListener('message',event=>{
 })
 function pause(event){
   paused=true
+  followRun()
   if(event?.type==='pagehide') agent.closeFiles()
   hideStaleCheckpoints()
   cancelRead()

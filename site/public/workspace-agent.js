@@ -20,7 +20,33 @@ function duration(ms){
   return Math.floor(ms/60000)+' min '+Math.floor(ms%60000/1000)+' s'
 }
 
-export function workspaceAgent({task,run,session,current,connected,focus,status,typedMode,showProvider,modes=new Map()}){
+export const actionNames={open_url:'Open link',browse:'Browse',launch:'Open app',maps:'Maps',timer:'Timer',note:'Note',
+  volume:'Volume',window:'Window',clipboard:'Copy text',reminder:'Reminder',shortcut:'Shortcut'}
+
+// Use the full, literal proposal. A shortened summary is never the approval payload.
+export function actionDetails(job,device){
+  const facts=document.createElement('dl')
+  facts.className='outbound-facts'
+  const operation={timer:'Timer (seconds)',volume:'Volume (%)'}[job.action]||actionNames[job.action]||job.action
+  for(const [label,value] of [['Destination',device?.name||'Unavailable'],['Operation',operation||'Action'],
+    ['Proposed value',job.value]]){
+    const pair=document.createElement('div'),term=document.createElement('dt'),description=document.createElement('dd')
+    term.textContent=label
+    const content=document.createElement(label==='Proposed value'?'pre':'bdi')
+    content.textContent=value
+    if(content.localName==='pre'){
+      content.tabIndex=0
+      content.dir='auto'
+      content.setAttribute('aria-label',label)
+    }
+    description.append(content)
+    pair.append(term,description)
+    facts.append(pair)
+  }
+  return facts
+}
+
+export function workspaceAgent({task,run,session,current,connected,focus,status,typedMode,showProvider,reviewAction,modes=new Map()}){
   const $=id=>document.getElementById(id)
   const make=(tag,text)=>{
     const element=document.createElement(tag)
@@ -473,10 +499,16 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     if(picking?.suspended) void resumePicker()
     controls()
     const agent=turn?.agent
-    const job=agent?.pending && state?.jobs.find(j=>j.id===agent.pending && j.from===state.self && j.status==='pending')
-    const key=JSON.stringify([id,turn?.turnId,turn?.state,opener.hidden,agent?.provider,agent?.steps,agent?.files,job?.id,job?.status,job?.canReview,job?.approvedUntil])
     const working=['running','queued'].includes(turn?.state)
     const live=working || turn?.state==='waiting'
+    const step=agent?.pending && agent.steps.find(s=>s.jobId===agent.pending)
+    const scoped=!reviewAction || (own && step?.state==='running' && (!turn.accountId || turn.accountId===snapshot.account.id))
+    const job=scoped && live && agent?.pending && state?.jobs.find(j=>j.id===agent.pending && j.from===state.self &&
+      (!reviewAction || step.target===j.target) &&
+      ['pending','running'].includes(j.status) && (!j.fromAccountId || j.fromAccountId===state.account?.id))
+    const device=job && state.devices.find(d=>d.id===job.target)
+    const key=JSON.stringify([id,turn?.turnId,turn?.state,opener.hidden,agent?.provider,agent?.steps,agent?.files,
+      job && [job.id,job.target,job.status,job.action,job.summary,job.value,job.canReview,job.approvedUntil,device?.name,device?.online]])
     if(rendered===key){
       if(agent) usage(panel.querySelector('details'),agent,live)
       return
@@ -499,7 +531,7 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
       panel.querySelectorAll(':scope > :not(details)').forEach(el=>el.remove())
     }else{
       detail.append(title)
-      detail.open=working
+      detail.open=working && !agent.live
       panel.append(detail)
     }
     usage(detail,agent,live)
@@ -515,23 +547,34 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     if(steps.length) detail.append(list)
     else detail.append(make('p',working?'Waiting for the first step…':
       agent.usage?.calls===0?'No steps ran.':'This turn used the model directly.'))
-    if(job && !job.approvedUntil){
-      const device=state.devices.find(d=>d.id===job.target)
+    if(job){
+      const waiting=job.status==='running' || !!job.approvedUntil
       const card=make('div')
       card.className='agent-request'
-      card.append(make('strong','Review on '+(device?.name||'the destination')),make('p',job.summary),make('pre',job.value))
-      if(job.canReview){
-        const confirm=make('button','Approve this action')
-        confirm.onclick=()=>run(async()=>{
-          await task('approve',{},job.id)
-          status('Action approved. Waiting for the machine.')
-        })
-        card.append(confirm)
+      card.tabIndex=-1
+      card.setAttribute('role','group')
+      card.setAttribute('aria-label','Proposed Agent action')
+      const heading=make('strong',waiting?'Waiting for the machine’s receipt':job.canReview?'Review this action':'Review on the destination')
+      heading.setAttribute('role','status')
+      card.append(heading,actionDetails(job,device))
+      if(waiting) card.classList.add('awaiting')
+      else{
+        const buttons=make('div')
+        buttons.className='outbound-buttons'
+        if(job.canReview===true){
+          const approve=make('button','Approve this action')
+          approve.type='button'
+          approve.setAttribute('aria-haspopup','dialog')
+          approve.onclick=()=>{if(approve.isConnected && chat===id && active?.turnId===turn.turnId) reviewAction?.(job,active)}
+          buttons.append(approve)
+        }
+        const decline=make('button','Decline')
+        decline.type='button'
+        decline.className='minor'
+        decline.onclick=()=>{if(decline.isConnected && chat===id && active?.turnId===turn.turnId) reviewAction?.(job,active,true)}
+        buttons.append(decline)
+        card.append(buttons)
       }
-      const cancel=make('button','Decline')
-      cancel.className='minor'
-      cancel.onclick=()=>run(()=>task('resolve',{status:'cancelled'},job.id))
-      card.append(cancel)
       panel.append(card)
     }
     if(!opener.hidden && agent.files?.length){

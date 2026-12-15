@@ -49,6 +49,22 @@ function conversationID(){
 let chatId=conversationID(),steering=null
 const running=turn=>['running','queued','waiting'].includes(turn?.state)
 const activeTurn=()=>data?.chatSessions?.find(t=>t.chatId===chatId && running(t))
+let progress,loadingProgress,chatMarkup
+function followRun(){
+  const session=view==='chat' && activeTurn()
+  if(!data || session?.agent?.live!==true || !['running','queued'].includes(session.state) ||
+    (session.self && session.self!==data.self)) return progress?.follow(null)
+  if(!progress){
+    loadingProgress??=import('./chat-progress.js').then(({chatProgress})=>{
+      progress=chatProgress({content,read:(body,signal)=>api('sessions',body,signal),finish:()=>refresh(true)})
+      followRun()
+      if(data) turnBar()
+    }).catch(()=>{}) // Older coordinators continue using ordinary status polling.
+    return
+  }
+  const reply=Array.from(content.querySelectorAll('[data-reply]')).find(n=>n.dataset.reply===session.turnId)
+  progress.follow(session,[data.self,data.account.id,data.pool?.coordinatorId],reply,data.devices)
+}
 const pending=new Set()
 async function checkTurns(){
   if(!data?.chatSessions) return
@@ -70,8 +86,13 @@ function turnBar(){
   const turn=activeTurn()
   if(!turn || steering!==turn.turnId) steering=null
   $('#session-bar').hidden=!turn
-  $('#session-state').textContent=turn?[turn.detail,device(turn.target)?.name].filter(Boolean).join(' · '):''
-  $('#session-hint').textContent=!turn?'':steering?'Sending will replace unfinished steps. Started actions may still finish.':'This task continues on the coordinator.'
+  // Leave step announcements to the live entry. The controls also have a
+  // status region, so don't announce unchanged content on each state read.
+  const live=view==='chat' && progress && turn?.agent?.live && ['queued','running'].includes(turn.state)
+  const title=turn?[live?'Agent task':turn.detail,device(turn.target)?.name].filter(Boolean).join(' · '):''
+  const hint=!turn?'':steering?'Sending will replace unfinished steps. Started actions may still finish.':'This task continues on the coordinator.'
+  if($('#session-state').textContent!==title) $('#session-state').textContent=title
+  if($('#session-hint').textContent!==hint) $('#session-hint').textContent=hint
   const steer=$('[data-do="steer-turn"]')
   steer.setAttribute('aria-pressed',String(!!steering))
   steer.textContent=steering?'Keep working':'Steer'
@@ -108,6 +129,8 @@ function toast(message) {
   timer=setTimeout(()=>$('#toast').hidden=true,3500)
 }
 function reset() {
+  progress?.stop()
+  chatMarkup=null
   generation++
   chatId=conversationID()
   steering=null
@@ -122,17 +145,18 @@ function reset() {
   $('#pair').disabled=false
   $('#app').className=''
 }
-async function api(path,body) {
+async function api(path,body,signal) {
   const headers=body?{'Content-Type':'application/json'}:{}
   if(linked) headers.Authorization='Bearer '+token
   const response=await fetch(base+path,{method:body?'POST':'GET',credentials:'same-origin',redirect:'error',cache:'no-store',
-    headers,body:body?JSON.stringify(body):undefined})
+    signal,headers,body:body?JSON.stringify(body):undefined})
+  if(signal?.aborted) throw signal.reason
   if((response.status===401 && path!=='pair') || (linked && path==='state' && response.status===409)) {
     reset()
     throw new Error(linked?'Machine disconnected.':'Connect this browser with a new invite.')
   }
   const result=await response.json()
-  if(!response.ok) throw new Error(result.error||'Could not complete the request.')
+  if(!response.ok) throw Object.assign(new Error(result.error||'Could not complete the request.'),{status:response.status})
   return result
 }
 async function refresh(force=false) {
@@ -140,7 +164,7 @@ async function refresh(force=false) {
   try {
     const next=await api('state')
     if(request!==generation) return
-    if(data && data.self!==next.self) reset()
+    if(data && (data.self!==next.self || data.account.id!==next.account.id)) reset()
     const stamp=JSON.stringify(next)
     if(!force && fingerprint===stamp) return
     fingerprint=stamp
@@ -184,6 +208,7 @@ async function refresh(force=false) {
       $('#pair').disabled=false
       if(request===generation) $('#pair-error').textContent=e.message
     } else {
+      progress?.stop()
       fingerprint=''
       $('#privacy').classList.add('offline')
       $('#privacy').textContent='Offline'
@@ -241,9 +266,21 @@ function render() {
   const search=$('#search')?.value||'', focused=$('#search')===document.activeElement
   const opened=Array.from(content.querySelectorAll('.usage-row[open]'),item=>item.dataset.key)
   $('#alerts').innerHTML=['chat','home'].includes(view)?pool.warning(target):''
-  content.innerHTML=view==='pool'?pool.render():view==='usage'?usagePage({metrics:data.metrics,id:chatId,esc,icon}):view==='clipboard'?media.render():view==='goals'?goals():view==='schedules'?schedules():
+  const keep=view==='chat' && !!chatMarkup
+  const top=content.scrollTop,pinned=content.scrollHeight-content.clientHeight-top<64
+  const focus=keep && content.contains(document.activeElement)?document.activeElement:null
+  const html=view==='pool'?pool.render():view==='usage'?usagePage({metrics:data.metrics,id:chatId,esc,icon}):view==='clipboard'?media.render():view==='goals'?goals():view==='schedules'?schedules():
     view==='activity'?listTitle('Requests')+(data.jobs.length?'<div class="list">'+data.jobs.map(jobCard).join('')+'</div>':empty('Inbox','No requests yet','Incoming actions and sent requests appear here.')):
     view==='chat'?'<div class="chat">'+messages.map(message).join('')+'</div>'+chatMeter(data.metrics,chatId,icon):''
+  if(!keep || html!==chatMarkup) content.innerHTML=html
+  chatMarkup=view==='chat'?html:null
+  followRun()
+  if(keep) content.scrollTop=pinned?content.scrollHeight:top
+  if(focus?.dataset.do && !focus.isConnected){
+    const next=Array.from(content.querySelectorAll('[data-do]')).find(el=>
+      el.dataset.do===focus.dataset.do && el.dataset.id===focus.dataset.id)
+    next?.focus({preventScroll:true})
+  }
   for(const item of content.querySelectorAll('.usage-row')) item.open=opened.includes(item.dataset.key)
   media.prune()
   if($('#search')) {$('#search').value=search;media.search();if(focused) $('#search').focus()}
@@ -273,7 +310,7 @@ function jobCard(j) {
 }
 function message(m) {
   const job=data.jobs.find(j=>j.id===m.job?.id)
-  return `<div class="user bubble">${esc(m.text)}</div><div class="answer"><img class="avatar" src="/orb.png" alt="Luma"><div><div class="bubble">${esc(m.reply)}</div>${pool.choice(m.offerId)}${job?jobCard(job):''}${m.goal?button('goals','Review plan','primary'):''}</div></div>`
+  return `<div class="user bubble">${esc(m.text)}</div><div class="answer"><img class="avatar" src="/orb.png" alt="Luma"><div><div class="bubble" data-reply="${esc(m.turnId)}">${esc(m.reply)}</div>${pool.choice(m.offerId)}${job?jobCard(job):''}${m.goal?button('goals','Review plan','primary'):''}</div></div>`
 }
 input.oninput=()=>$('#send').disabled=busy||!input.value.trim()
 input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('#composer').requestSubmit()}}

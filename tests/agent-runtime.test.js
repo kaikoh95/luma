@@ -363,3 +363,157 @@ test('Agent handoff respects an explicitly named machine, cancellation and later
   assert.throws(()=>hub.pool.decide(owner,{id:second.offerId,target:phone,approve:true}),{status:409})
   assert.equal(hub.data.jobs.length,1)
 })
+
+function studio(hub,name='Studio',account='owner'){
+  return hub.pair({code:hub.createInvite(account).code,name,platform:'macos',capabilities:['note','timer','launch'],
+    catalog:{apps:['Canvas'],browsers:[]}}).deviceId
+}
+const chain='On Studio, open Canvas then on Atelier, set a 3 minute timer'
+const incoming=async(hub,job,result)=>{
+  await hub.resolve(job.target,job.id,{status:'running'})
+  await hub.resolve(job.target,job.id,{status:'done',result})
+}
+
+test('ordered Agent actions run once on two selected devices, keeping stage two private until a verified receipt',async t=>{
+  const {hub,agent,calls,sessions,executions,activity,pair}=await setup(t)
+  const sender=pair(),desk=studio(hub),atelier=studio(hub,'Atelier')
+  const input=ask(chain,{background:true})
+  const started=await sessions.ask(sender,input)
+  assert.equal(started.background,true)
+  const [first]=hub.data.jobs
+  assert.equal(hub.data.jobs.length,1)
+  assert.equal(first.target,desk)
+  assert.equal(first.value,'Canvas')
+  assert.equal(first.approvedUntil,undefined)
+  assert.equal(agent.waitingReceipts.size,1)
+  await hub.approveOwn(sender,first.id)
+  assert.equal(hub.data.jobs.length,1)
+  await hub.resolve(desk,first.id,{status:'running'})
+  assert.equal(hub.data.jobs.length,1)
+  await hub.resolve(desk,first.id,{status:'done',result:'Canvas launched'})
+  await until(()=>hub.data.jobs.length===2)
+  const [second]=hub.data.jobs
+  assert.equal(second.target,atelier)
+  assert.equal(second.action,'timer')
+  assert.equal(second.value,'180')
+  assert.equal(second.approvedUntil,undefined)
+  assert.equal(activity(sender,input).session.agent.pending,second.id)
+  assert.equal(activity(sender,input).session.agent.steps[0].state,'done')
+  await hub.approveOwn(sender,second.id)
+  await incoming(hub,second,'Timer started')
+  await until(()=>activity(sender,input).result)
+  const completed=await sessions.ask(sender,input)
+  assert.equal(completed.session.state,'complete')
+  assert.deepEqual(completed.session.agent.steps.map(s=>s.target),[desk,atelier])
+  assert.equal(completed.reply,'Studio · Canvas launched\nAtelier · Timer started')
+  assert.equal(hub.data.jobs.length,2)
+  assert.equal(agent.waitingReceipts.size,0)
+  assert.deepEqual(executions,[])
+  assert.deepEqual(calls,[])
+})
+
+test('preflight prevents partial lists, duplicate commands, inactive machines and conflicting destinations',async t=>{
+  const {hub,sessions,calls}=await setup(t)
+  const a=studio(hub),b=studio(hub,'Atelier')
+  const reject=async(text,pattern)=>{
+    const outcome=await sessions.ask('mac',ask(text))
+    assert.equal(outcome.session.state,'failed')
+    assert.match(outcome.reply,pattern)
+    assert.deepEqual(hub.data.jobs,[])
+  }
+  await reject('On Studio, open Canvas then on Studio, launch Canvas',/twice/)
+  await reject('On Studio, open Canvas then on Atelier, open Unknown',/installed/)
+  await reject('On Studio, open Canvas then on Lost, open Canvas',/find/)
+  hub.seen.delete(b)
+  await reject(chain,/offline/)
+  hub.seen.set(b,Date.now())
+  hub.destination('mac',{action:'timer',target:a})
+  await reject(chain,/assigned/)
+  assert.deepEqual(calls,[])
+})
+
+for(const kind of ['stop','revoke','decline','failed','unpaired','timeout','change pin','changed catalog']){
+  test('Agent device sequence cancels later requests after '+kind,async t=>{
+    const {hub,agent,sessions,activity,calls}=await setup(t,[],kind==='timeout'?{receiptTimeout:180}:{})
+    const a=studio(hub),b=studio(hub,'Atelier')
+    const input=ask(kind==='changed catalog'?'On Studio, open Canvas then on Atelier, open Canvas':chain)
+    const response=sessions.ask('mac',input)
+    await until(()=>agent.waitingReceipts.size===1)
+    const [job]=hub.data.jobs
+    if(kind==='stop') activity('mac',input,'stop')
+    if(kind==='revoke') await agent.handle('mac',{op:'set',enabled:false})
+    if(kind==='decline') await hub.resolve(a,job.id,{status:'declined'})
+    if(kind==='failed'){
+      await hub.resolve(a,job.id,{status:'running'})
+      await hub.resolve(a,job.id,{status:'failed',result:'App unavailable'})
+    }
+    if(kind==='unpaired') hub.unpair(a)
+    if(kind==='change pin'){
+      hub.destination('mac',{action:'timer',target:a})
+      await incoming(hub,job,'Opened')
+    }
+    if(kind==='changed catalog'){
+      hub.data.devices.find(d=>d.id===b).catalog.apps=[]
+      await incoming(hub,job,'Opened')
+    }
+    const {session}=await response
+    assert(['stopped','failed'].includes(session.state))
+    assert.equal(agent.waitingReceipts.size,0)
+    assert.equal(hub.data.jobs.length,1)
+    assert.notEqual(job.status,'pending')
+    assert.equal(session.agent.resume,false)
+    assert.deepEqual(calls,[])
+  })
+}
+
+test('shared machine is separately opted in and its owner can withdraw a queued sequence',async t=>{
+  const {hub,sessions,agent}=await setup(t)
+  const account=hub.manage({op:'create',name:'Team member'}).account.id
+  const desk=studio(hub,'Studio',account)
+  studio(hub,'Atelier')
+  const share=capabilities=>hub.share(desk,{deviceId:desk,accountId:'owner',capabilities})
+  assert.equal((await sessions.ask('mac',ask(chain))).session.state,'failed')
+  assert.deepEqual(hub.data.jobs,[])
+  share(['launch'])
+  const run=sessions.ask('mac',ask(chain))
+  await until(()=>agent.waitingReceipts.size===1)
+  const [job]=hub.data.jobs
+  assert.throws(()=>hub.approveOwn('mac',job.id),{status:403})
+  assert.equal(hub.state('mac').jobs[0].canReview,undefined)
+  share([])
+  assert.equal((await run).session.state,'failed')
+  assert.equal(job.status,'cancelled')
+  assert.equal(hub.data.jobs.length,1)
+  assert.equal(agent.waitingReceipts.size,0)
+})
+
+test('a generated action cannot override a selected remote device or introduce a shared one',async t=>{
+  const choices=[]
+  const {hub,sessions,calls}=await setup(t,choices)
+  const desk=studio(hub),other=studio(hub,'Second')
+  const account=hub.manage({op:'create',name:'Member'}).account.id
+  const shared=studio(hub,'Third',account)
+  hub.share(shared,{deviceId:shared,accountId:'owner',capabilities:['note']})
+  for(const [target,machine] of [[desk,'mac'],[desk,other],['mac',shared]]){
+    choices.push(decide('machines.act',{machine,command:'Note private project text'}))
+    const response=await sessions.ask('mac',ask('Prepare a short brief',{target}))
+    assert.equal(response.session.state,'failed')
+    assert.equal(calls.at(-1).selectedMachine,target)
+    assert.equal(hub.data.jobs.length,0)
+  }
+})
+
+test('a hardware alias that also names a different machine cannot silently reroute a job',async t=>{
+  const {hub,pair,sessions}=await setup(t)
+  const desk=studio(hub,'Phone')
+  pair('owner','android')
+  const blocked=await sessions.ask('mac',ask('On Phone, Note test message'))
+  assert.equal(blocked.session.state,'failed')
+  assert.match(blocked.reply,/conflicts/)
+  assert.deepEqual(hub.data.jobs,[])
+  const chosen=await sessions.ask('mac',ask('Note test message',{target:desk,background:true}))
+  assert.equal(chosen.session.target,desk)
+  assert.equal(hub.data.jobs.length,1)
+  await incoming(hub,hub.data.jobs[0],'Stored on selected Mac')
+  await until(()=>!hub.sessions.active.size)
+})

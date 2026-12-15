@@ -218,7 +218,7 @@ try{
   assert.ok(await page.isChecked('#agent-auto-steps'))
   assert.ok(await page.isHidden('#agent-limit'))
   assert.ok(await page.isDisabled('#agent-limit'))
-  await see('#agent-step-detail','30 minutes')
+  await see('#agent-step-detail','no fixed time limit')
   await page.click('#agent-discovery summary')
   await see('#agent-discovery','Native agents')
   await page.click('[data-choose-model="worker:codex"]')

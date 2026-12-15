@@ -77,6 +77,8 @@ export class Hub {
     writeFileSync(tmp,JSON.stringify(this.data),{mode:0o600})
     renameSync(tmp,this.file)
     this.files.prune(this.data.clips)
+    this.agent?.receiptsChanged?.()
+    this.sessions?.events?.saved()
   }
   maintain() {
     let dirty = false
@@ -259,7 +261,7 @@ export class Hub {
       delete job.approvedUntil
       delete job.accountRun
     }
-    const visible=jobs.filter(j=>involved(j,self))
+    const visible=jobs.filter(j=>involved(j,self)).filter((j,i)=>i<100 || active(j))
     const account=this.identity(self)
     // Native clients use this list directly for their destination picker.
     // Session management remains in managedDevices on the host.
@@ -273,7 +275,8 @@ export class Hub {
       clipSync,clips:clipSync?this.data.clips.filter(c=>c.accountId===account.id):[],
       schedules:this.data.schedules.filter(s=>s.owner===self),
       goals:this.data.goals.filter(goal=>(goal.owner||baseId)===self),
-      canThink:this.ai?(self===baseId?this.ai.ready(self):this.ai.enabled(self)):!!this.think && (self===baseId || profile.intelligence),jobs:visible.filter((j,i)=>i<100 || active(j)),
+      canThink:this.ai?(self===baseId?this.ai.ready(self):this.ai.enabled(self)):!!this.think && (self===baseId || profile.intelligence),
+      jobs:self===baseId?this.reviewJobs(self,visible):visible,
       ...(self!==baseId && this.clipOwner(self).platform==='web'?{browserSession:{expiresAt:this.clipOwner(self).expiresAt}}:{}),
       ...(self===baseId?{notes,timers,profile,appCatalog:this.catalog,windowsApps,macCatalogs:Object.fromEntries(this.data.devices.filter(d=>d.catalog && d.accountId===account.id).map(d=>[d.id,d.catalog])),
         managedDevices:this.data.devices.map(({id,accountId,name,platform,host,expiresAt,cloudPin})=>({id,accountId,name,platform,host,expiresAt,...(cloudPin?{cloud:true}:{})}))}: {})}
@@ -422,17 +425,33 @@ export class Hub {
     if(!eligible(target,proposal,!step) || !matchesIntent(intent,proposal,target,this.devices(self))) return queued
     return this.runAuthorized(self,target,job)
   }
+  reviewTarget(self,job) {
+    const target=checkTarget(this,self,job.target,job.action)
+    requireThat(target.online && eligible(target,job,true),403,'Review this action on the receiving machine.')
+    return target
+  }
+  // Compute the hint for this sender's view only. A stale pin or lost grant
+  // must hide the button without hiding the original proposal or its receipt.
+  reviewJobs(self,jobs) {
+    return jobs.map(job=>{
+      if(job.from!==self || job.target===self || job.status!=='pending' || job.approvedUntil) return job
+      try {this.reviewTarget(self,job)}
+      catch(error){
+        if(error instanceof Problem) return job
+        throw error
+      }
+      return {...job,canReview:true}
+    })
+  }
   // A manual review from the originating account can release only the
   // immutable proposal already held by the coordinator. No replacement
   // arguments, cross-account review, or shortcut execution.
-  approveOwn(self,id) {
+  approveOwn(self,id,{outboundOnly=false}={}) {
     this.maintain()
-    const job=this.data.jobs.find(j=>j.id===id && j.from===self)
+    const job=this.data.jobs.find(j=>j.id===id && j.from===self && (!outboundOnly || j.target!==self))
     requireThat(job,404,'Request not found.')
     requireThat(job.status==='pending' && !job.approvedUntil,409,'This request has already been handled.')
-    const target=checkTarget(this,self,job.target,job.action)
-    requireThat(target.online && eligible(target,job,true),403,'Review this action on the receiving machine.')
-    return this.runAuthorized(self,target,job)
+    return this.runAuthorized(self,this.reviewTarget(self,job),job)
   }
   async runAuthorized(self,target,job){
     if(target.id===baseId){

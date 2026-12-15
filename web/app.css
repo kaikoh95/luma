@@ -118,6 +118,25 @@ main[data-view=home] #controls{margin-bottom:0}
 .answer>div{flex:1;min-width:0}
 .answer .bubble{padding-top:2px}
 .answer .job{margin-top:10px}
+.run-progress{min-width:0;position:relative;border:1px solid var(--line);border-radius:16px;
+  padding:13px 15px;background:linear-gradient(115deg,color-mix(in srgb,var(--mint) 65%,transparent),transparent);
+  line-height:1.5;overflow-wrap:anywhere}
+.run-progress-head{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:3px 10px;font-size:12px}
+.run-progress-head span{display:inline-flex;align-items:center;gap:8px;font-weight:600;color:var(--teal)}
+.run-progress-head span::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+@media(prefers-reduced-motion:no-preference){
+  .run-progress-head span::before{animation:run-breathe 2s ease-in-out infinite}
+  @keyframes run-breathe{50%{box-shadow:0 0 0 4px color-mix(in srgb,var(--teal) 14%,transparent)}}
+}
+.run-progress-head bdi{min-width:0;font-weight:530}
+.run-progress p{margin-top:6px;font-size:15px;font-weight:530}
+.run-progress ol{margin:7px 0 0;padding:0;list-style:none;font-size:13px}
+.run-progress li{padding-inline-start:12px;border-inline-start:2px solid var(--line)}
+.run-progress li+li{padding-top:3px}
+.run-progress small{display:block;margin-top:10px;font-size:12px;font-variant-numeric:tabular-nums}
+.run-progress time:not(:empty)+span:not(:empty)::before{content:" · "}
+.run-progress ol:empty,.run-progress small:has(time:empty+span:empty){display:none}
+@media(max-width:480px){.run-progress{padding:11px 12px}.run-progress li+li{display:none}}
 .job,.note{padding:17px;border:1px solid var(--line);border-radius:18px;background:white;box-shadow:0 2px 7px #132b2005;min-width:0}
 .job-head{display:flex;align-items:center;gap:11px;margin-bottom:9px}
 .tile{width:34px;height:34px;display:inline-grid;place-items:center;border-radius:11px;flex-shrink:0}
@@ -136,6 +155,26 @@ main[data-view=home] #controls{margin-bottom:0}
 .btn.danger{color:#a03535;background:#fff1ee}
 .btn:disabled{opacity:.55}
 .job .row,.modal-body>.row{margin-top:16px}
+.job [data-do=review-outbound],#outbound-review .btn{white-space:normal;overflow-wrap:anywhere;max-width:100%;min-height:40px}
+.job [data-do=review-outbound]>span,#outbound-confirm>span{min-width:0}
+.job[data-job]:focus-visible,#outbound-value:focus-visible{outline:2px solid var(--teal);outline-offset:3px}
+dialog:has(#outbound-review){width:min(470px,calc(100vw - 32px))}
+.outbound-target,.outbound-action{display:flex;gap:11px;align-items:center;color:var(--ink)}
+.outbound-target{border-radius:14px;padding:12px 14px;background:var(--mint);font-size:12px}
+.outbound-target svg{width:22px;height:22px;color:var(--teal)}
+.outbound-target bdi{display:block;font-size:16px;font-weight:590}
+.outbound-label{font-size:13px;font-weight:550;margin:17px 0 6px;color:var(--ink)}
+.outbound-action{align-items:flex-start}
+.outbound-action b{font-weight:560}
+.outbound-action [dir=auto]{white-space:pre-wrap;font-size:13px}
+#outbound-value{background:var(--paper);border:1px solid var(--line);color:var(--ink);border-radius:12px;padding:12px;margin:0;
+  font:13px/1.55 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:min(28dvh,230px);tab-size:4}
+#outbound-hint{color:var(--ink);font-size:13px;margin:14px 0}
+#outbound-confirm{flex:1}
+@media(max-width:440px){
+  #outbound-review .btn{flex:1 0 100%;min-height:44px}
+  .job [data-do=review-outbound]{width:100%}
+}
 h2{letter-spacing:-.04em;font-weight:580;font-size:26px}
 .list-title{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:12px 0 22px}
 .list{display:grid;gap:11px;grid-template-columns:minmax(0,1fr)}

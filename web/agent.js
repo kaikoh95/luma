@@ -567,7 +567,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       get('agent-limit').disabled=auto
       get('agent-manual').hidden=auto
       get('agent-step-detail').textContent=auto?
-        'Agent stops when it finishes, stops making progress, or reaches 30 minutes. You can stop it at any time.':
+        'Auto keeps working while it makes progress, with no fixed time limit. Provider charges can continue while chat is closed. You can pause or stop the task.':
         'Choose a limit from 2 to 20 steps per task. Agent can finish sooner.'
       for(const btn of all('[data-choose-model]')){
         const selected=btn.dataset.chooseModel===p?.id

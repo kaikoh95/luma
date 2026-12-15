@@ -77,8 +77,9 @@ function listen(server,port,host) {
     server.listen(port,host,()=>{server.off('error',fail);resolve(server.address().port)})
   })
 }
-async function body(req,allowImport=false) {
-  requireThat(/^application\/json\b/i.test(req.headers['content-type']||''),415,'Please send JSON.')
+async function body(req,{allowImport=false,emptyOnly=false}={}) {
+  const json=emptyOnly?/^application\/json(?:\s*;|$)/i:/^application\/json\b/i
+  requireThat(json.test(req.headers['content-type']||''),415,'Please send JSON.')
   let raw='',size=0
   req.setEncoding('utf8')
   for await (const part of req) {
@@ -89,6 +90,7 @@ async function body(req,allowImport=false) {
   let value
   try { value=JSON.parse(raw||'{}') } catch { throw new Problem(400,'Invalid JSON.') }
   requireThat(value && typeof value==='object' && !Array.isArray(value),400,'Expected an object.')
+  if(emptyOnly) requireThat(size>0 && !Object.keys(value).length,400,'Review the original request without changes.')
   requireThat(size<=16384 || (allowImport && value.op==='import'),413,'Message too long.')
   return value
 }
@@ -200,7 +202,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       if(get && path.startsWith('/releases/')) return packages(path,res)
       const page=get && parsePage(path,browser)
       const filePath=page?'/'+page.page+'.html':path
-      const assets=['routes.js','pool.js','pool.css','release.js','destinations.js','assist.js','metrics.js','tailscale-setup.js','builds.js','peer.html','peer.js','peer.css','favicon.png','install.html','install.css','install.js','app.css','panels.css','appearance.js','appearance.css','icons.js','orb.png','inter.woff2','media.js']
+      const assets=['routes.js','pool.js','pool.css','release.js','destinations.js','assist.js','chat-progress.js','run-stream.js','metrics.js','tailscale-setup.js','builds.js','peer.html','peer.js','peer.css','favicon.png','install.html','install.css','install.js','app.css','panels.css','appearance.js','appearance.css','icons.js','orb.png','inter.woff2','media.js']
       if (get && (path==='/' || /^\/[\w.-]+\.(?:html|css|js|svg|woff2|png|webp)$/.test(filePath))) {
         const name=filePath==='/'?'index.html':filePath.slice(1)
         requireThat(!browser || assets.includes(name),404,'File not found.')
@@ -233,7 +235,9 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     }
     if(!get && path==='/v1/clips') return hub.files.upload(hub,self,req)
     if(get && /^\/v1\/clips\/[a-f0-9-]{36}$/.test(path)) return hub.files.download(hub,self,path.split('/')[3],res)
-    const data=get?{}:await body(req,local && path==='/v1/agent')
+    const approval=local && !get && /^\/v1\/jobs\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/approve$/.exec(path)
+    const data=get?{}:await body(req,{allowImport:local && path==='/v1/agent',emptyOnly:!!approval})
+    if(approval) return hub.approveOwn(self,approval[1],{outboundOnly:true})
     if (pair) {
       requireThat(!hub.invite?.cloudPin,403,'Create a direct invite first.')
       if(browser) return browsers.pair(data,req,res)
@@ -305,7 +309,15 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if (!get && path==='/v1/goals') return goals.handle(data,self)
     if (!get && path==='/v1/agent') return hub.agent.handle(self,data)
     if (!get && path==='/v1/ask') return sessions.ask(self,data)
-    if (!get && path==='/v1/sessions') return sessions.handle(self,data)
+    if (!get && path==='/v1/sessions'){
+      if(data.op!=='watch') return sessions.handle(self,data)
+      const controller=new AbortController()
+      const cancel=()=>controller.abort()
+      res.once('close',cancel)
+      if(res.destroyed) cancel()
+      try{return await sessions.handle(self,data,{signal:controller.signal})}
+      finally{res.off('close',cancel)}
+    }
     if (!get && /^\/v1\/jobs\/[\w-]+\/resolve$/.test(path)) return hub.resolve(self,path.split('/')[3],data)
     if (!get && path==='/v1/unpair') {
       const result=hub.unpair(local?data.id:self)

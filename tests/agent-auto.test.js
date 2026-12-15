@@ -190,19 +190,22 @@ test('a paraphrased machine action cannot run again after log eviction or on a n
   assert.equal(hub.data.jobs.length,1)
 })
 
-test('Auto deadline prevents a late tool dispatch and leaves the verified work resumable',async t=>{
+test('Auto continues after 30 minutes and hours of useful progress, then verifies the final result',async t=>{
+  const started=Date.now()
+  let now=started
+  t.mock.method(Date,'now',()=>now)
   const {run}=await fixture(t,n=>{
-    if(n===1) return calculate(n)
-    const expired=Date.now()+31*60_000
-    t.mock.method(Date,'now',()=>expired)
-    return call('files.write',{name:'late.md',text:'Too late'})
+    now+=31*60_000
+    if(n<5) return calculate(n)
+    if(n===5) return call('files.write',{name:'report.md',text:'Verified result'})
+    return done('Saved report.md')
   })
-  const result=await run(ask('Use the calculator then create late.md'))
-  assert.equal(result.session.state,'failed')
-  assert.match(result.reply,/Auto stopped after 30 minutes/)
-  assert.equal(result.session.agent.resume,true)
-  assert.equal(result.session.agent.files.length,0)
-  assert.equal(result.session.agent.steps.length,1)
+  const result=await run(ask('Use the calculator then create report.md'))
+  assert(now-started>3*60*60_000)
+  assert.equal(result.session.state,'complete')
+  assert.equal(result.session.agent.files[0].name,'report.md')
+  assert.equal(result.session.agent.steps.length,5)
+  assert(Number.isFinite(Date.parse(result.session.agent.startedAt)))
 })
 
 for(const stop of ['Stop','Revocation'])

@@ -9,6 +9,7 @@ import {browserMention,wantsNavigation} from './navigation.js'
 import {eligible,matchesIntent,separateSteps} from './requests.js'
 import {plan,routeCommand,windowsApps} from './planner.js'
 import {checkTarget} from './destinations.js'
+import {deviceSequence,verifyDeviceStep} from './agent-actions.js'
 import {ProviderError} from './providers.js'
 import {runUsage} from './metrics.js'
 import {discoverCLI,cliComplete} from './agent-cli.js'
@@ -121,12 +122,17 @@ function requirements(text,initial,machine,inspection){
 export class AgentRuntime{
   constructor(hub,metrics,{scanCLI=discoverCLI,scanApps=scanCLI===discoverCLI?discoverApps:async()=>[],
     scanWorkers=scanCLI===discoverCLI?discoverWorkers:async()=>[],worker=workerComplete,
-    cli=cliComplete,fetcher=fetch,tools=agentTools(dirname(hub.file)),receiptTimeout=240000,checkTimeout=20000}={}){
+    cli=cliComplete,fetcher=fetch,tools=agentTools(dirname(hub.file)),receiptTimeout,checkTimeout=20000}={}){
     Object.assign(this,{hub,metrics,scanCLI,scanApps,scanWorkers,worker,cli,fetcher,tools,receiptTimeout,checkTimeout})
     this.entries=hub.data.agentConnectors??=[]
     this.epoch=0
     this.revision=randomUUID()
     this.running=new Set()
+    this.waitingReceipts=new Map()
+    // Unreviewed proposals can wait for a person until normal job expiry.
+    // Issued approvals retain their separate, short authorization lifetime.
+    this.reviewTimeout=receiptTimeout??24*60*60_000
+    this.receiptTimeout=receiptTimeout??240_000
     this.importing=new Set()
     this.cache=null
   }
@@ -489,7 +495,63 @@ export class AgentRuntime{
     if(tool==='machines.act') return this.act(row,step,input,check,signal)
     throw new Problem(400,'Unknown tool.')
   }
-  async act(row,step,input,check,signal){
+  // A completed receipt wakes its own turn after Hub.save has committed.
+  // No polling during approval, and no post-Stop wakeup or implicit retries.
+  receiptsChanged(){
+    for(const observe of this.waitingReceipts.values()) observe()
+  }
+  async waitForReceipt(job,signal,auto){
+    if(job.status!=='pending' && job.status!=='running') return
+    signal?.throwIfAborted()
+    await new Promise(resolve=>{
+      const wake=()=>{
+        clearTimeout(timer)
+        this.waitingReceipts.delete(job)
+        signal?.removeEventListener('abort',wake)
+        resolve()
+      }
+      let reviewing=auto && job.status==='pending' && !job.approvedUntil
+      let timer=setTimeout(wake,reviewing?this.reviewTimeout:this.receiptTimeout)
+      this.waitingReceipts.set(job,()=>{
+        if(job.status!=='pending' && job.status!=='running') return wake()
+        if(reviewing && (job.approvedUntil || job.status==='running')){
+          reviewing=false
+          clearTimeout(timer)
+          timer=setTimeout(wake,this.receiptTimeout)
+        }
+      })
+      signal?.addEventListener('abort',wake,{once:true})
+    })
+  }
+  async sequence(row,items,check,signal){
+    const {hub}=this,session=row.agent
+    const engine={type:'command',name:'Device actions'}
+    const receipts=[]
+    let step
+    try{
+      for(const item of items) verifyDeviceStep(hub,row.self,item)
+      for(const item of items){
+        check()
+        verifyDeviceStep(hub,row.self,item)
+        const index=++session.rounds
+        step={tool:'machines.act',title:index+' of '+items.length+' · '+item.name,
+          target:item.machine,state:'running',detail:'Preparing the action'}
+        session.steps.push(step)
+        await this.act(row,step,{command:item.command,machine:item.machine},check,signal,true)
+        check()
+        step.state='done'
+        receipts.push(item.name+' · '+step.detail)
+        step=null
+      }
+      return {reply:receipts.join('\n'),engine,job:null}
+    }catch(error){
+      check()
+      const message=error instanceof Problem?error.message:'The receiving machine could not confirm this action.'
+      if(step) Object.assign(step,{state:'failed',detail:safe(message)})
+      return {failed:true,engine,job:null,reply:[...receipts,message,'Stopped before sending any further actions.'].join('\n')}
+    }
+  }
+  async act(row,step,input,check,signal,sequence=false){
     const {hub}=this
     const {self,requestedTarget}=row
     allowedKeys(input,['command','machine'])
@@ -503,7 +565,7 @@ export class AgentRuntime{
     const identity=digest(JSON.stringify([device.id,action.action,action.value]))
     requireThat(!row.agent.steps.some(s=>s.actionKey===identity),409,'This action was already attempted. Check Activity before repeating it.')
     const intent=routeCommand(row.agent.goal,devices,requestedTarget)
-    const direct=!intent.error && intent.selected===device.id && eligible(target,action,true) &&
+    const direct=!sequence && !intent.error && intent.selected===device.id && eligible(target,action,true) &&
       matchesIntent(intent.message,action,device,devices)
     check()
     const {job}=hub.enqueue(self,target,input.command,action)
@@ -515,16 +577,12 @@ export class AgentRuntime{
     const update=detail=>{hub.sessions.mark(row,'running',detail);hub.save()}
     update(direct?'Waiting for '+device.name:'Review the proposed action in Activity')
     if(direct) await hub.runAuthorized(self,target,job)
-    const end=Date.now()+this.receiptTimeout
-    while(['pending','running'].includes(job.status)){
-      check()
-      if(Date.now()>end){
-        if(job.status==='pending') hub.resolve(self,job.id,{status:'cancelled'}).catch(()=>{})
-        throw new Problem(408,'The receipt timed out. Check Activity before retrying.')
-      }
-      await delay(300,undefined,{signal})
-    }
+    await this.waitForReceipt(job,signal,row.agent.autoSteps)
     check()
+    if(job.status==='pending' || job.status==='running'){
+      if(job.status==='pending') hub.resolve(self,job.id,{status:'cancelled'}).catch(()=>{})
+      throw new Problem(408,'The receipt timed out. Check Activity before retrying.')
+    }
     delete row.agent.pending
     requireThat(job.status==='done',409,'The machine returned '+job.status+'. Check Activity before continuing.')
     step.detail=safe(job.result||action.summary)
@@ -540,22 +598,18 @@ export class AgentRuntime{
     const followUps=prior && earlier.at(-1)!==followUp?[...earlier,followUp]:earlier
     const instructions=prior?system.replace('The latest goal is the only instruction.',
       'The user’s latest followUp has priority. Respect earlierFollowUps in order. Continuing does not undo prior restrictions. Continue the original goal only where compatible. Do not repeat verified work. Never perform a superseded action. If outstanding conflicts with followUp, explain what remains instead of forcing the old task.'):system
-    const deadline=Date.now()+30*60_000
-    const expired=new Problem(408,'Auto stopped after 30 minutes. Review the completed work before continuing.')
     const check=()=>{
       hub.sessions.check()
       const current=this.authorize(self)
       requireThat(epoch===this.epoch && current.provider===settings.provider && current.name===settings.name,409,'Agent permissions changed. Start a fresh turn.')
-      if(autoSteps && Date.now()>=deadline) throw expired
     }
     const progress=detail=>{check();hub.sessions.mark(row,'running',detail);hub.save()}
-    row.agent={goal:text,steps:[],files:[],provider:settings.name,maxSteps:settings.maxSteps,autoSteps,rounds:0,
+    row.agent={goal:text,startedAt:new Date().toISOString(),steps:[],files:[],provider:settings.name,maxSteps:settings.maxSteps,autoSteps,rounds:0,
       usage:this.metrics.startRun(self,row.chatId)}
     const session=row.agent
     this.running.add(row)
     const engine={name:settings.name,type:'model'}
     const fail=reply=>({reply,failed:true,engine,job:null})
-    let pause=fail
     try{
       progress('Preparing the workspace')
       const services=await this.servicesFor(this.settings())
@@ -566,9 +620,18 @@ export class AgentRuntime{
       session.files=await this.tools.files(workspace)
       let observations=''
       const devices=hub.devices(self)
-      const intent=prior?{selected:row.requestedTarget,message:text}:routeCommand(text,devices,row.requestedTarget)
+      const sequence=!prior && deviceSequence(hub,self,text,row.requestedTarget)
+      if(sequence?.error) return fail(sequence.error)
+      if(sequence?.steps){
+        if(!tools.some(t=>t.id==='machines.act')) return fail('Enable machine actions in Agent settings before running these steps.')
+        if(sequence.steps.length>8 || (!autoSteps && sequence.steps.length>settings.maxSteps))
+          return fail('Split this list into shorter requests before starting. The current limit is '+(autoSteps?8:Math.min(8,settings.maxSteps))+' actions.')
+        return await this.sequence(row,sequence.steps,check,signal)
+      }
+      const intent=prior?{selected:checkpoint?.destination||row.requestedTarget,message:text}:routeCommand(text,devices,row.requestedTarget)
       if(intent.error) return fail(intent.error)
       const destination=hub.device(intent.selected,self)
+      const bound=!!(checkpoint?.bound || destination.id!==baseId || row.requestedTarget!==baseId || intent.message!==text)
       const single=!prior && separateSteps(intent.message).length===1 && !/[\r\n]/.test(intent.message)
       const command=single && plan(intent.message,destination,devices)
       const typed=command?.action
@@ -630,7 +693,7 @@ export class AgentRuntime{
         // Keep prior steering intact or decline another continuation. Never
         // resurrect an old instruction by dropping a later restriction.
         if(JSON.stringify(followUps).length>4000) return
-        return {initial,machine,inspect,proofs:evidence(),effects:[...effects],followUps,
+        return {initial,machine,inspect,destination:destination.id,bound,proofs:evidence(),effects:[...effects],followUps,
           recent:[...(checkpoint?.recent||[]),...completed()].slice(-4)}
       }
       const resumable=()=>{
@@ -642,7 +705,7 @@ export class AgentRuntime{
       const rememberBoundary=()=>{
         if(!calculation && (proofs.size || completed().length)) session.recovery=snapshot()
       }
-      pause=reason=>{
+      const pause=reason=>{
         resumable()
         const recent=completed().slice(-4)
         return fail([reason,...(recent.length?['Recent verified work',...recent]:[])].join('\n'))
@@ -676,6 +739,9 @@ export class AgentRuntime{
         const last=!autoSteps && index===settings.maxSteps-1
         session.rounds=index+1
         const goal=JSON.stringify({goal:text,followUp,...(earlier.length?{earlierFollowUps:earlier}:{}),selectedMachine:destination.id,
+          ...(tools.some(t=>t.id==='machines.act')?{destination:{
+            platform:destination.platform,actions:destination.capabilities,online:destination.online,
+            ...(bound?{scope:'Use only selectedMachine for device actions and app lookup.'}:{})}}:{}),
           previousMessages:context.slice(apple?-580:-1300),
           availableTools:last?[]:tools.map(t=>[t.id,t.description]),
           outstanding:incomplete(),files:session.files.map(f=>f.name),observations,
@@ -727,6 +793,13 @@ export class AgentRuntime{
           const spec=tools.find(t=>t.id===tool)
           requireThat(spec,400,'Choose a tool from availableTools.')
           const {input}=decision
+          if(tool==='machines.act' || tool==='apps.search'){
+            // Apply the same destination before deduplication, app lookup and dispatch.
+            if(input.machine===undefined) input.machine=destination.id
+            requireThat(!bound || input.machine===destination.id,409,'The proposed machine differs from the selected destination. Choose another machine to change it.')
+            if(tool==='machines.act' && input.machine!==destination.id)
+              requireThat(!hub.device(input.machine,self).shared,403,'Select a shared machine explicitly before proposing an action there.')
+          }
           const write=tool==='files.write'||tool==='files.edit'||(tool==='data.query' && input.saveAs!==undefined)
           const effect=write || tool==='machines.act'
           // Reading again after a write is useful. Replaying a write with
@@ -823,9 +896,6 @@ export class AgentRuntime{
         }
       }
       return pause('Step limit reached. Review the completed steps and continue in this chat.')
-    }catch(error){
-      if(error!==expired) throw error
-      return pause(expired.message)
     }finally{this.running.delete(row)}
   }
 }

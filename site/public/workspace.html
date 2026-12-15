@@ -148,6 +148,14 @@
             <p>What can I do for you?</p>
           </div>
           <div id="transcript" aria-label="Conversation" role="log" aria-live="off"></div>
+          <div id="chat-live" hidden>
+            <img src="/orb.png" alt="" width="30" height="30">
+            <div>
+              <div class="live-heading"><span id="live-machine"></span><time id="live-elapsed" hidden></time></div>
+              <p id="live-stage" role="status" aria-live="polite" aria-atomic="true"></p>
+              <small id="live-previous" hidden></small>
+            </div>
+          </div>
           <p id="reply" class="sr-only" role="status"></p>
           <section id="agent-log" aria-label="Agent activity" hidden></section>
           <div id="offers"></div>

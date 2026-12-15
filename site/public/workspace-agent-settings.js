@@ -166,7 +166,7 @@ export function agentSettings({task,session,run,status,saved}){
     }
     limit.hidden=limit.disabled=auto.checked
     $('agent-step-info').textContent=auto.checked?
-      'Agent stops when it finishes, stops making progress or reaches 30 minutes. You can stop it at any time.':
+      'Auto keeps working while it makes progress, with no fixed time limit. Provider charges can continue while chat is closed. You can pause or stop the task.':
       'Choose a limit from 2 to 20 steps per task. Agent can finish sooner.'
     $('agent-worker').hidden=!worker
     $('agent-worker-label').textContent=worker?'I allow '+p.name+' to use its native tools in the dedicated workspace.':''

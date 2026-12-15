@@ -1,5 +1,13 @@
 # Build verification · 15 December 2026
 
+## Version 0.6.12
+
+Node 24 passed 453 hub and shared tests and 67 portal tests. The release suite passed 14 cases, plus 10 wrapper and portal retention cases. The Windows protocol tests ran under the Mac SDK. The phone checks used host-side protocol fixtures.
+
+Auto finished a task after more than three simulated hours of progress, saving the expected file. Other cases covered Stop, revocation, repeated work, a failed receipt, a changed app catalog and an offline destination. A two-device fixture kept the second request off its target until the first receipt arrived. A separate sender review sent only the exact ID and an empty JSON object.
+
+An encrypted fixture exercised four concurrent update readers and Stop. Desktop, direct browser, linked Mac and portal tests checked chat switching, missed updates, stale results, elapsed time, controls during a pending request, retention of the draft and final reply, and 320-pixel layouts. These tests used simulated device data.
+
 ## Version 0.6.11
 
 Node 24 passed 422 coordinator and shared tests and 67 portal tests. Release checks passed 14 packaging cases and 10 build and portal retention cases. A simultaneous desktop relaunch test held one browser opening across two requests and a fallback poll.

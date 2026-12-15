@@ -21,7 +21,7 @@ The pool owner can open **Settings → Agent settings** on the coordinator or **
 
 **Scan coordinator** checks software on the computer hosting Luma. On supported Macs, a [native agent](agent-cli.md#native-agents-on-mac) can plan with Codex, Claude Code or Gemini using its own sign-in. It requires separate consent for native planning tools in a temporary workspace. Luma validates file and device actions against your grants. Discovery cannot verify provider account access.
 
-**Auto** allows progress beyond 20 steps and stops when the task finishes, progress stalls or the 30-minute limit is reached. Clear **Auto** to choose 2–20 steps per turn. Steps and billable model requests can differ. See [Agent setup](agent.md#choose-a-step-limit) and [usage limits](agent-cli.md#usage-and-limits).
+**Auto** allows progress beyond 20 steps with no fixed time limit on the whole run. You can leave chat and come back to [live progress](agent.md#follow-a-long-running-task). The coordinator must stay awake and connected. Provider costs can accrue in the background. Luma stops on completion, lost permission or stalled progress. Clear **Auto** to choose 2–20 steps per turn. Steps and billable model requests can differ. See [Agent setup](agent.md#choose-a-step-limit) and [usage limits](agent-cli.md#usage-and-limits).
 
 ### Connect an Ollama endpoint
 
