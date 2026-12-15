@@ -15,7 +15,17 @@ export const ownerRow=(s,data)=>data.self==='mac' && data.account?.id==='owner' 
   (!s.sender || s.sender===data.self) && (!s.accountId || s.accountId===data.account.id) &&
   (!s.account || (s.account.id||s.account)===data.account.id)
 
-const requests={question:'Agent has a question',approval:'Agent needs approval',browser:'Your turn in the browser'}
+const requests={question:'Agent has a question',approval:'Agent needs approval',browser:'Your turn in the browser',
+  computer:'Your turn on a device'}
+// A manual step follows the assigned device, even when it differs from the
+// original chat destination. Never use the current composer selection.
+export function manualDevice(state,row,last){
+  if(state.agent?.canConfigure!==true || row.scheduleId || row.goalId || row.jobId || row.agent?.pending ||
+     !row.target || !last || last.received || last.target!==(row.requestedTarget||row.target)) return
+  const device=state.devices?.find(d=>d.id===row.target)
+  if(device?.online===true && !device.shared && device.accountId==='owner' &&
+     ['macos','linux','windows','ios','android'].includes(device.platform)) return device
+}
 // Only copy the marker from a pending handoff. Its contents belong exclusively
 // to the owner’s exact status read after they enter that conversation.
 export function waitingChats({state,history=[],online}){
@@ -33,6 +43,7 @@ export function waitingChats({state,history=[],online}){
     const chat=chats.get(chatId),last=chat?.items?.at(-1)
     if(!ownerRow(row,state) || !ownerRow(chat,state) || !ownerRow(last,state) ||
        last.phase!=='running' || last.turnId!==turnId || last.received) continue
+    if(h.kind==='computer' && !manualDevice(state,row,last)) continue
     const time=Date.parse(row.updatedAt)
     waiting.push({chatId,turnId,id:h.id,kind:h.kind,label:requests[h.kind],since:Number.isFinite(time)?time:null})
   }
@@ -144,7 +155,7 @@ export function liveSessions({state,history=[],esc,icon,online,busy}){
       const request=attention[index],machine=short(devices.get(session.target)?.name,44)
       const time=request.since===null?'':new Date(request.since).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})
       const info=[machine,time?'Waiting since '+time:'Waiting for your input'].filter(Boolean).join(' · ')
-      const symbol={question:'MessageSquareText',approval:'ShieldCheck',browser:'Globe'}[request.kind]
+      const symbol={question:'MessageSquareText',approval:'ShieldCheck',browser:'Globe',computer:'Monitor'}[request.kind]
       rows.push({priority:index-attention.length,markup:`<button class="live-session" type="button" id="live-${esc(chatId)}"
         data-do="chat" data-id="${esc(chatId)}" ${requestAttributes(request,esc)}
         aria-label="${esc('Open chat, '+request.label+'. '+info)}">

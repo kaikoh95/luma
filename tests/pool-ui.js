@@ -229,14 +229,17 @@ try{
   // refresh must be discarded (covered separately in assist-ui.js).
   async function runAfterPreview(){
     await guest.locator('[data-do="assist-run"]').waitFor()
-    await frame.evaluate(image=>new Promise((resolve,reject)=>{
-      const changes=new MutationObserver(()=>{
+    // An unchanged frame no longer rewrites img.src. Observe the end of
+    // the next frame check, including the lightweight unchanged response.
+    await guest.locator('[data-do="assist-run"]').evaluate(button=>new Promise((resolve,reject)=>{
+      const changes=new MutationObserver(records=>{
+        if(!records.some(r=>r.oldValue==='true') || button.getAttribute('aria-disabled')!=='false') return
         clearTimeout(limit)
         changes.disconnect()
         resolve()
       })
-      const limit=setTimeout(()=>{changes.disconnect();reject(Error('No new screen preview'))},4500)
-      changes.observe(image,{attributes:true,attributeFilter:['src']})
+      const limit=setTimeout(()=>{changes.disconnect();reject(Error('No verified screen refresh'))},4500)
+      changes.observe(button,{attributes:true,attributeOldValue:true,attributeFilter:['aria-disabled']})
     }))
     await guest.locator('[data-do="assist-run"][aria-disabled=false]').click()
   }

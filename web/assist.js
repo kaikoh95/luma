@@ -6,7 +6,7 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
   main.querySelector('header').after(host)
   const bridge=owner ? handlers?.lumaAssist : undefined
   let active='',signature='',pending=false,latest=null,plan=null,revision=0
-  let resize,expires,sending=false
+  let resize,expires,sending=false,frameTag='',nextRead=0
   const wrongMachine='Choose the Mac coordinator for screen control. Your selected machine cannot share its screen.'
   const session=()=>state()?.assistance?.session
   const send=(op,extra={})=>{
@@ -45,6 +45,8 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
     const id=s?.active?s.id:''
     if(active!==id){
       active=id
+      frameTag=''
+      nextRead=0
       latest=null
       clearPlan()
       bridge?.postMessage({active:!!active})
@@ -120,19 +122,29 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
     }
     // An immediate refresh on opening can coincide with the interval.
     // Leave the current frame in place when the interval lands too soon.
-    if(document.hidden || (latest && Date.now()-latest>=0 && Date.now()-latest<400)) return
+    if(document.hidden || sending || performance.now()<nextRead || (latest && Date.now()-latest>=0 && Date.now()-latest<400)) return
     pending=true
     reviewState()
     try {
-      const {image}=await send('frame')
-      if(active!==s.id || !$('#live-frame')) return
-      if(!latest) feedback(s.agent?'Click to control or try Agent: click “Compose” in chat.':'Click to control. Agent steps are off.')
-      $('#live-frame').src=image
+      const seen=latest?frameTag:''
+      const frame=await send('frame',{frameTag:seen})
+      const picture=$('#live-frame')
+      if(active!==s.id || !picture || !selected() || session()?.id!==s.id) return
+      const unchanged=seen && frame.unchanged===true && seen===frame.frameTag && !frame.image && picture.complete && picture.naturalWidth
+      if(!unchanged){
+        if(typeof frame.image!=='string' || !frame.image.startsWith('data:image/jpeg;base64,'))
+          throw new Error('The screen changed. Refreshing the view.')
+        if(!latest) feedback(s.agent?'Click to control or try Agent: click “Compose” in chat.':'Click to control. Agent steps are off.')
+        picture.src=frame.image
+        frameTag=typeof frame.frameTag==='string' && /^[a-f0-9-]{36}$/i.test(frame.frameTag)?frame.frameTag:''
+      }
       latest=Date.now()
-    }catch(e){if(active===s.id){latest=null;feedback(e.message);toast(e.message)}}
+      // Avoid starving approved input with overlapping frame requests.
+      nextRead=performance.now()+(unchanged?950:420)
+    }catch(e){if(active===s.id){latest=null;frameTag='';nextRead=performance.now()+975;feedback(e.message);toast(e.message)}}
     finally{pending=false;reviewState()}
   }
-  setInterval(tick,1100)
+  setInterval(tick,owner?1100:500)
   async function input(command){
     if(!active||sending) return
     const id=active,review=plan
@@ -158,6 +170,7 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
           await send('run',{plan:review.id,chatId:review.chat})
         }
         if(active!==id || session()?.id!==id) return
+        nextRead=0
         feedback(command?'Input sent':'Steps sent. Check the screen.')
       } finally{pending=false}
     }catch(e){if(active===id) feedback(e.message)}

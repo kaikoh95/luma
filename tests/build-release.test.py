@@ -36,6 +36,13 @@ def checkout():
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_private_files_in_git_block_release_even_outside_build_inputs(self):
+        for name in ("Usage.md", "log/USAGE.md.part", "other-costs.md", "scripts/usage.py",
+                     ".env.local", "setup/signing.key", "mac/credentials.json"):
+            with self.subTest(name=name), patch.object(release, "git", return_value=name.encode()):
+                with self.assertRaisesRegex(ValueError, "private files"):
+                    release.snapshot(None, "HEAD")
+
     def test_mac_signing_inputs(self):
         import plistlib
         for path in ("mac/Launcher/Info.plist", "mac/Launcher/Luma.entitlements"):

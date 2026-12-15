@@ -22,7 +22,7 @@ let lastSync=0, failures=0, wakeQueued=false, paused=false
 let fastThrough=0,stateAfter=0,lastHistory=0,historyAfter=0,historyFailures=0,historyWrites=0
 const revoked='This pool has expired or its owner removed access.'
 const poolDrafts=new Map()
-let initiatedScreen,loadingChats=false,staleHistory=false,selectedMachine=''
+let initiatedScreen,manualScreen,loadingChats=false,staleHistory=false,selectedMachine=''
 const turns=new Map(),destinations=new Map(),recovering=new Set()
 let steering,continuation
 const followUp='Continue from the last verified step and finish the remaining work.'
@@ -353,7 +353,7 @@ function reset(keepDrafts=false){
   lastSync=failures=0
   fastThrough=stateAfter=lastHistory=historyAfter=historyFailures=historyWrites=0
   dismissed=''
-  latestAccess=initiatedScreen=latest=chats=peer=null
+  latestAccess=initiatedScreen=manualScreen=latest=chats=peer=null
   runAlerts.reset()
   health()
   status('')
@@ -720,7 +720,11 @@ function renderScreen(next){
     clearTimeout(freshness)
     closeDialog()
   }
-  assistance=next
+  // A person controls a guided screen. Even if the Mac offers reviewed
+  // Agent steps, this session stays manual until it ends.
+  if(live && !handoff.sameScreen(live.id)) return clearScreen()
+  if(live && handoff.computer() && live.id!==manualScreen?.id) manualScreen={id:live.id}
+  assistance=live && live.id===manualScreen?.id?{...next,session:{...live,agent:false}}:next
   if(live) refreshMode()
   clearTimeout(expiry)
   if(live){
@@ -729,7 +733,7 @@ function renderScreen(next){
   $('screen-access').hidden=!!live
   screenChoice()
   if(live){
-    const placeholder=live.active && live.agent?'Try Agent: click “Compose” or Agent: scroll down':previewText
+    const placeholder=live.active && assistance.session.agent?'Try Agent: click “Compose” or Agent: scroll down':previewText
     if(editor.placeholder!==placeholder) editor.placeholder=placeholder
   }
   screen.status()
@@ -739,12 +743,15 @@ const operations=new Set(['request','frame','input','plan','run','discard','stop
 async function screenAPI(path,data){
   const current=peer, identity=binding, email=account?.email, live=assistance?.session
   const id=live?.id, op=data.op
+  const guided=op==='request' && handoff.screenGate()
   if(!current || !identity || path!=='assist' || !operations.has(op)) throw new Error(screenError)
   function valid(){
     if(document.hidden || !available || !assistance?.canRequest || current!==peer ||
         identity!==binding || email!==account?.email) return false
     if(op!=='stop' && (!screenSelected() || data.target!=='mac')) return false
-    if(op==='request') return !assistance.session
+    if(op==='request') return !assistance.session && (guided?guided.valid():!handoff.computer())
+    if(op!=='stop' && !handoff.sameScreen(id)) return false
+    if((op==='plan'||op==='run') && (id===manualScreen?.id || handoff.computer())) return false
     const s=assistance.session
     return s && s.id===id && id===data.id && s.sender===current.id && s.until>Date.now() &&
       (op==='stop' || (s.active && (!['run','plan'].includes(op) || s.agent)))
@@ -768,7 +775,9 @@ async function screenAPI(path,data){
     if(op!=='stop' && !valid()) throw new Error(screenError)
     if(op==='frame'){
       nextFrameAt=performance.now()+425
-      if(typeof result.image!=='string' || result.image.length>650000 || !result.image.startsWith('data:image/jpeg;base64,'))
+      const unchanged=result.unchanged===true && !result.image && typeof data.frameTag==='string' &&
+        result.frameTag===data.frameTag && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(data.frameTag)
+      if(!unchanged && (typeof result.image!=='string' || result.image.length>650000 || !result.image.startsWith('data:image/jpeg;base64,')))
         throw new Error('Screen image unavailable.')
       clearTimeout(freshness)
       freshness=setTimeout(()=>{
@@ -777,7 +786,11 @@ async function screenAPI(path,data){
         notice('Screen updates paused. Refresh to check the connection.')
       },12000)
     }
-    if(op==='request'){initiatedScreen=result.session?.id;renderScreen(result)}
+    if(op==='request'){
+      initiatedScreen=result.session?.id
+      if(initiatedScreen && guided) manualScreen={id:initiatedScreen,key:guided.key}
+      renderScreen(result)
+    }
     return result
   }catch(error){
     if(current===peer && id===assistance?.session?.id &&
@@ -888,14 +901,20 @@ function showProvider(state,useAgent,typed){
 }
 // State and watch events contain routing markers only. Project safe fields
 // explicitly, so even a detailed status never enters alerts or the sidebar.
-const inputLabels={question:'Question',approval:'Approval',browser:'Browser'}
+const inputLabels={question:'Question',approval:'Approval',browser:'Browser',computer:'Your turn'}
+function computerDevice(state,id){
+  if(state.agent?.canConfigure!==true) return
+  return state.devices?.find(d=>d.id===id && d.online===true && !d.shared && d.accountId===state.account.id &&
+    d.platform!=='web')
+}
 function waitingInput(state,t){
   const h=t?.agent?.handoff
   if(!h || t.state!=='running' || t.agent.pending || !t.chatId || !t.turnId ||
     state?.self!==peer?.id || state?.account?.id!=='owner' || state.account.role!=='owner' ||
     state.agent?.enabled!==true || state.agent.canConfigure===false ||
     (t.self && t.self!==state.self) || (t.accountId && t.accountId!==state.account.id) ||
-    typeof h.id!=='string' || !h.id || h.id.length>128 || !Object.hasOwn(inputLabels,h.kind)) return
+    typeof h.id!=='string' || !h.id || h.id.length>128 || !Object.hasOwn(inputLabels,h.kind) ||
+    (h.kind==='computer' && ((t.requestedTarget||t.target)!==t.target || !computerDevice(state,t.target)))) return
   return {id:t.chatId,turnId:t.turnId,handoffId:h.id,label:inputLabels[h.kind],generation}
 }
 // The opt-in and active lock live in this document only. No preference,
@@ -1348,7 +1367,10 @@ function publicHandoffSite(value,origin){
 function agentHandoff(){
   const card=$('agent-handoff'),body=$('handoff-body'),answer=$('handoff-answer'),facts=$('handoff-facts')
   const confirm=$('handoff-confirm'),decline=$('handoff-decline'),retry=$('handoff-check'),info=$('handoff-status')
+  const share=$('handoff-screen'),hint=$('handoff-screen-note'),askScreen=$('handoff-request')
+  const stopScreen=$('handoff-stop'),viewScreen=$('handoff-view')
   const choices={question:['Agent has a question','Send answer','answer'],
+    computer:['Your turn','Hand back to Agent','continue'],
     approval:['Review before proceeding','Approve','approve'],browser:['Take over in the browser','Continue','continue']}
   const sent=new Set()
   let active
@@ -1403,12 +1425,53 @@ function agentHandoff(){
     active?.request?.abort()
     active=null
     card.hidden=body.hidden=retry.hidden=true
+    card.removeAttribute('data-computer')
+    $('handoff-title').textContent=hint.textContent=''
+    share.hidden=true
     facts.replaceChildren()
     answer.value=info.textContent=$('handoff-message').textContent=$('handoff-help').textContent=''
   }
   function reset(){clear();sent.clear()}
   const ready=()=>currentHistory() && !document.hidden && !wakeQueued && $('connect').hidden && !$('desk').hidden
   const valid=item=>active===item && ready() && marker()?.key===item.key
+  const computer=()=>active?.kind==='computer' || turns.get(chatId)?.agent?.handoff?.kind==='computer'
+  const selected=item=>selectedMachine===item.target && $('target').value===item.target
+  const sharing=()=>assistance?.session || latest?.assistance?.session
+  function canShare(item){
+    return item?.kind==='computer' && item.details?.canRequestScreen===true && item.target==='mac' &&
+      selected(item) && screen && !sharing() && assistance?.available && assistance.canRequest===true &&
+      latest.assistance?.canRequest===true && computerDevice(latest,item.target)?.platform==='macos'
+  }
+  // Consumed synchronously by the existing assist request. Recheck the same
+  // handoff and selection after session verification, before dispatch.
+  function screenGate(){
+    const item=active,ticket=item?.screenTicket
+    if(!ticket) return
+    item.screenTicket=null
+    return {key:item.key,valid:()=>item.request===ticket && valid(item) && !working && canShare(item)}
+  }
+  function sameScreen(id){
+    return !manualScreen?.key || manualScreen.id!==id ||
+      (marker()?.key===manualScreen.key && selectedMachine==='mac' && $('target').value==='mac')
+  }
+  function guide(item,busy){
+    const live=sharing(),local=assistance?.session,matched=selected(item),eligible=canShare(item)
+    const status=live?local?
+      (local.active?'Sharing is on. Stop sharing before handing back.':'Waiting for approval on the Mac. Cancel the request to work at the device instead.'):
+      'End the screen session on the Mac before handing back.':
+      !matched?'Select '+item.details.machine+' in the machine picker to hand back this task.':
+      eligible?'Optional · Request up to five minutes of screen control. Someone at the Mac must approve.':''
+    if(hint.textContent!==status) hint.textContent=status
+    askScreen.hidden=!eligible
+    askScreen.disabled=busy || askScreen.hidden
+    viewScreen.hidden=!local?.active
+    stopScreen.hidden=!local
+    const label=local?.active?'Stop sharing':'Cancel request'
+    if(stopScreen.textContent!==label) stopScreen.textContent=label
+    share.hidden=!status
+    confirm.disabled=busy || !matched || !!live
+    decline.disabled=busy || !!local
+  }
   function siteLink(item,website){
     const link=$('handoff-site-template').content.firstElementChild.cloneNode(true)
     link.onclick=link.onauxclick=event=>{
@@ -1427,12 +1490,16 @@ function agentHandoff(){
     }
     answer.readOnly=decline.disabled=busy
     confirm.disabled=busy || (active.kind==='question' && (!answer.value.trim() || answer.value.length>1000))
+    if(active.kind==='computer' && active.details && !body.hidden) guide(active,busy)
   }
   function notice(message,canRetry=false){
     const focused=card.contains(document.activeElement)
     body.hidden=true
     retry.hidden=!canRetry
     facts.replaceChildren()
+    share.hidden=true
+    hint.textContent=''
+    if(active.kind==='computer') $('handoff-title').textContent=choices.computer[0]
     $('handoff-message').textContent=$('handoff-help').textContent=''
     info.classList.remove('sr-only')
     info.textContent=message
@@ -1440,9 +1507,11 @@ function agentHandoff(){
   }
   function present(item,details){
     const {message,action,origin,machine,website}=details
-    const question=item.kind==='question'
+    const question=item.kind==='question',guided=item.kind==='computer'
+    if(guided) $('handoff-title').textContent='Your turn on '+machine
     $('handoff-message').textContent=message
-    for(const [label,value] of [['Machine',machine],['Website',origin],['Action',action]]){
+    const rows=guided?[['Before you continue',action]]:[['Machine',machine],['Website',origin],['Action',action]]
+    for(const [label,value] of rows){
       if(!value) continue
       const entry=node('dd',value)
       entry.dir='auto'
@@ -1453,7 +1522,9 @@ function agentHandoff(){
       facts.append(node('dt',label),entry)
     }
     const provider=latest.agent.name||'the selected provider'
-    $('handoff-help').textContent=question?
+    $('handoff-help').textContent=guided?
+      'Sign in only at the device with sharing off. Agent receives your decision and never sees the screen.':
+      question?
       'Your answer goes to '+provider+'. Leave out passwords, keys, verification codes and other secrets.':
       website?'Open the site in a new tab. Agent can’t see or control that tab. Complete the private step yourself, then return here. Handing back shares only your decision.':
       item.kind==='browser'?'Complete the step yourself in the visible browser'+(machine?' on the machine above':'')+'. Return here and choose Continue when finished.':
@@ -1463,7 +1534,7 @@ function agentHandoff(){
     item.details=details
     body.hidden=false
     info.classList.add('sr-only')
-    info.textContent=choices[item.kind][0]+'. Your response is needed.'
+    info.textContent=$('handoff-title').textContent+'. Your response is needed.'
     controls()
     followTail()
   }
@@ -1481,10 +1552,18 @@ function agentHandoff(){
     if(website!==undefined && (item.kind!=='browser' || !publicHandoffSite(website,origin))) return
     for(const [field,max] of [[action,500],[origin,300],[machine,100]])
       if(field!==undefined && (typeof field!=='string' || field.length>max)) return
+    if(item.kind==='computer'){
+      const {machineId,canRequestScreen}=h
+      if(machineId!==item.target || (row.requestedTarget||row.target)!==machineId ||
+        computerDevice(latest,machineId)?.name!==machine || typeof canRequestScreen!=='boolean' ||
+        !machine?.trim() || !action?.trim() || origin!==undefined) return
+      return {message,action,machine,machineId,canRequestScreen}
+    }
     return {message,action,origin,machine,website}
   }
   async function check(item,decision){
     if(!item || item.request || !valid(item) || sent.has(item.key) || (decision && !item.details)) return
+    if(item.kind==='computer' && decision==='continue' && (sharing() || !selected(item))) return
     const response=decision==='answer'?answer.value.trim():null
     if(decision==='answer' && (!response || response.length>1000)) return
     const request=item.request=new AbortController()
@@ -1493,7 +1572,7 @@ function agentHandoff(){
     const focus=decision && card.contains(document.activeElement)
     retry.hidden=true
     info.classList.remove('sr-only')
-    info.textContent=decision?'Checking your response…':'Checking the request…'
+    info.textContent=decision==='screen'?'Checking screen access…':decision?'Checking your response…':'Checking the request…'
     controls()
     try{
       const details=await exact(item,request.signal)
@@ -1506,6 +1585,20 @@ function agentHandoff(){
       if(!decision) return present(item,details)
       if(working || (response && answer.value.trim()!==response))
         return notice('The chat changed. Review the request again.',true)
+      if(decision==='screen'){
+        if(!canShare(item)) return notice('Screen access changed. Check the task again.',true)
+        item.screenTicket=request
+        await screen.command('assist-request')
+        if(current()){
+          info.textContent=''
+          if(focus && assistance?.session) stopScreen.focus({preventScroll:true})
+        }
+        return
+      }
+      if(item.kind==='computer' && decision==='continue' && (sharing() || !selected(item))){
+        info.textContent='Check the selected computer and stop sharing before handing back.'
+        return
+      }
       // Reserve the ID before dispatch. A lost acknowledgement must never
       // replay a private answer, even after switching away and coming back.
       sent.add(item.key)
@@ -1521,6 +1614,18 @@ function agentHandoff(){
       notice(decision==='decline'?'Request declined.':'Response sent. Waiting for Agent.')
     }catch(error){
       if(!same()) return
+      if(decision==='screen'){
+        notice('Screen access could not be confirmed. Check the Mac before continuing.',true)
+        void refreshState(true)
+        return
+      }
+      if(error.status===409 && item.kind==='computer' && decision==='continue'){
+        // A different sender can be sharing the Mac. A definite refusal
+        // permits a fresh review, never an automatic retry.
+        sent.delete(item.key)
+        item.details=null
+        return notice('Agent couldn’t continue. End any screen session on the Mac, then review this step again.',true)
+      }
       if([401,403,404,409,410].includes(error.status)){
         item.details=null
         answer.value=''
@@ -1536,6 +1641,7 @@ function agentHandoff(){
     }
   }
   function sync(){
+    if(assistance?.session && !sameScreen(assistance.session.id)) clearScreen()
     const next=!feed.hidden && marker()
     if(active && next?.key!==active.key) clear()
     if(!next) return
@@ -1552,16 +1658,39 @@ function agentHandoff(){
     if(working) return
     active??=next
     active.suspended=false
+    card.toggleAttribute('data-computer',next.kind==='computer')
     card.hidden=false
     $('handoff-title').textContent=choices[next.kind][0]
     if(sent.has(next.key)) return notice('Response attempted. Checking the latest task status.')
     void check(active)
   }
   answer.oninput=controls
+  askScreen.onclick=event=>{
+    if(event.isTrusted && !askScreen.disabled && !body.hidden && canShare(active)) void check(active,'screen')
+  }
+  viewScreen.onclick=()=>{
+    const bar=$('live-assist')?.querySelector('.live-bar')
+    if(!bar || !assistance?.session?.active || active?.kind!=='computer' || !valid(active)) return
+    follow=false
+    bar.tabIndex=-1
+    bar.focus({preventScroll:true})
+    bar.scrollIntoView({block:'start'})
+  }
+  stopScreen.onclick=async event=>{
+    const item=active
+    if(!event.isTrusted || item?.kind!=='computer' || !screen || !assistance?.session || stopScreen.disabled) return
+    stopScreen.disabled=true
+    try{
+      await screen.command('assist-stop')
+      if(valid(item) && !confirm.disabled) confirm.focus({preventScroll:true})
+    }catch{
+      if(active===item) notice('Check the Mac to confirm sharing has stopped.',true)
+    }finally{stopScreen.disabled=false}
+  }
   confirm.onclick=()=>{if(active && !body.hidden && !confirm.disabled) void check(active,choices[active.kind][2])}
   decline.onclick=()=>{if(active && !body.hidden && !decline.disabled) void check(active,'decline')}
   retry.onclick=()=>{if(active && !retry.hidden) void check(active)}
-  return {sync,reset,waiting,review}
+  return {sync,reset,waiting,review,computer,screenGate,sameScreen}
 }
 
 const canPause=t=>t?.agent?.canPause===true && !t.agent.pending && ['queued','running'].includes(t.state)
@@ -1945,6 +2074,8 @@ function showChat(id,page='chat'){
   keepDraft()
   id??=blankChat()
   if(assistance?.session && id!==chatId){
+    if(manualScreen?.key && manualScreen.id===assistance.session.id)
+      return notice('Stop screen control before switching chats.')
     const destination=destinations.get(id)||turns.get(id)?.requestedTarget||turns.get(id)?.target
     if(destination && destination!=='mac'){
       notice('Stop screen control before opening a chat on another machine.')
@@ -2216,7 +2347,7 @@ async function refreshState(verify=false){
         return prior?.turnId!==t.turnId || (inFlight(prior) && prior.state!==t.state &&
           !['queued','running'].includes(t.state) && chats.needsReply(t.chatId,t.turnId))
       })
-      if(!assistance?.session && snapshot.self===peer.id) void syncChats(false,verify || recheck || !!failures || changed)
+      if((!assistance?.session || handoff.computer()) && snapshot.self===peer.id) void syncChats(false,verify || recheck || !!failures || changed)
       render(snapshot)
     }
   }catch(e){

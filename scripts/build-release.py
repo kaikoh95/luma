@@ -231,6 +231,9 @@ def snapshot(work, commit):
     # Only committed build inputs can enter the snapshot, including when a
     # checkout contains ignored profiles or local Swift / JS overrides.
     paths = git("ls-tree", "-r", "-z", "--name-only", commit).decode("utf8").split("\0")
+    require(not any(re.search(r"(^|/)(?:usage\.md(?:\..*)?|usage\.py|[^/]*costs?\.md)$", p, re.I)
+                    or PRIVATE.search(p.lower()) and p != ".env.example" for p in paths),
+            "Remove local accounting and private files from Git before building")
     runtime = ASSETS | {p for p in paths if RUNTIME.fullmatch(p)}
     selected = SOURCES | runtime | {p for p in paths if re.fullmatch(r"mac/(Action|Launcher)/[^/.][^/]*\.swift", p)}
     # Keep only tracked device inputs. The iPhone packager checks its own

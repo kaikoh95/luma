@@ -1,5 +1,5 @@
 import {baseId} from './coordinator.js'
-import {randomUUID} from 'node:crypto'
+import {randomUUID,createHash} from 'node:crypto'
 import {requireThat} from './core.js'
 
 const point=n=>Number.isFinite(n) && n>=0 && n<=1
@@ -197,6 +197,18 @@ export class Assistance {
         if(op==='frame'){
           requireThat(typeof result.image==='string' && result.image.length<650000 && result.image.startsWith('data:image/jpeg;base64,'),502,'Screen image unavailable.')
           s.frameAt=this.now()
+          // Keep a private fingerprint for one live session only. Return a
+          // random tag so viewers cannot compare screens across sessions.
+          if(data.frameTag!==undefined){
+            const fingerprint=createHash('sha256').update(result.image).digest('hex')
+            const same=fingerprint===s.fingerprint
+            if(!same){
+              s.fingerprint=fingerprint
+              s.frameTag=randomUUID()
+            }
+            if(same && s.frameTag===data.frameTag) return {unchanged:true,frameTag:s.frameTag}
+            return {image:result.image,frameTag:s.frameTag}
+          }
           return {image:result.image}
         }
         if(controls.length>1) await new Promise(done=>setTimeout(done,350))

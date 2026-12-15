@@ -127,7 +127,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   const ai=hub.ai=localModels(hub,think,{keychain:providerKey,fetcher:providerFetch})
   hub.think=ai.engine()
   const metrics=new Metrics(hub)
-  const assistance=new Assistance(hub,assistAdapter)
+  const assistance=hub.assistance=new Assistance(hub,assistAdapter)
   const packages=downloads(releaseDir|| (existsSync(join(root,'releases'))?join(root,'releases'):join(dir,'Installers')))
   const linked=new LinkedMac(dir,hub)
   const goals=new Goals(hub)

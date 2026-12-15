@@ -36,6 +36,16 @@ async function open(kind,options={}){
       clips:[],chatSessions:[row],pool:{machines:[],offers:[],reserve:{}},
       devices:[{id:'mac',platform:'macos',name:'Studio',accountId:'owner',online:true,capabilities:['note']}]}
     if(options.member) data.account={id:'guest',role:'member'}
+    if(kind==='computer'){
+      if(options.mobile){
+        row.requestedTarget='mac'
+        row.target='mobile'
+        data.devices.push({id:'mobile',platform:'android',name:'Pocket & Office',accountId:'owner',online:true,capabilities:['note']})
+      }
+      delete handoff.origin
+      Object.assign(handoff,{machineId:row.target,machine:data.devices.at(-1).name,canRequestScreen:false,
+        action:'Agent receives only your choice.'})
+    }
     if(!localStorage.chats) localStorage.chats=JSON.stringify([
       {id:ids.chatId,title:'Fixture',target:'mac',agentMode:true,items:[{text:'Work on a sample',turnId:ids.turnId,phase:'running',target:'mac'}]},
       {id:'other',title:'Another chat',items:[{text:'Hello',reply:'Welcome',received:true}]}])
@@ -102,7 +112,7 @@ async function check(page){
   }))
   assert.ok(snapshot.fit)
   assert.deepEqual(snapshot.unexpected,[])
-  assert.doesNotMatch(snapshot.storage,/Private handoff|private answer|ephemeral-id|fixture\.invalid|example\.com/)
+  assert.doesNotMatch(snapshot.storage,/Private handoff|private answer|ephemeral-id|fixture\.invalid|example\.com|Agent receives only|canRequestScreen/)
 }
 async function priority(start){
   const page=await open('question',{width:320,start})
@@ -270,6 +280,97 @@ async function privateStep(){
   }
   await site.close()
 }
+async function computer(){
+  const page=await open('computer',{width:320,start:'home',mobile:true})
+  assert.equal(await page.innerText('.handoff-jump [role=status]'),'Your turn on a device')
+  await page.evaluate(()=>document.querySelector('nav [data-do=activity]').click())
+  const queued=page.locator('#work-panel [data-handoff][data-kind=computer]')
+  await queued.waitFor()
+  assert.match(await queued.innerText(),/Pocket & Office/)
+  assert.doesNotMatch(await queued.innerText(),/Private handoff|Agent receives only/)
+  assert.deepEqual(await page.evaluate(()=>fixture.requests),[])
+  await queued.focus()
+  await page.keyboard.press('Enter')
+  const card=page.getByRole('region',{name:'Your turn on Pocket & Office'})
+  await card.waitFor()
+  assert.deepEqual(await page.evaluate(()=>fixture.requests),[{op:'status',...ids}])
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'agent-handoff')
+  assert.match(await card.innerText(),/Private handoff <b>details<\/b>/)
+  assert.match(await card.innerText(),/Agent receives only your choice/)
+  assert.match(await card.innerText(),/does not share your screen.*Sign in only on the device.*passwords and codes/)
+  assert.equal(await card.locator('b,img,a').count(),0)
+  assert.equal(await card.getByRole('textbox').count(),0)
+  assert.equal(await card.getByRole('button').count(),2)
+  assert.equal(await page.context().pages().length,1)
+  await check(page)
+  const draft=page.locator('#input'),resume=card.getByRole('button',{name:'Hand back to Agent'})
+  await draft.fill('Keep this draft')
+  await resume.focus()
+  await poll(page,()=>{fixture.row.agent.serial++})
+  assert.ok(await resume.evaluate(el=>document.activeElement===el))
+  await poll(page,()=>{fixture.offline=true})
+  assert.ok(await resume.isDisabled())
+  assert.ok(await card.getByRole('button',{name:'Decline'}).isDisabled())
+  await poll(page,()=>{fixture.offline=false})
+  assert.deepEqual(await responses(page),[])
+  await resume.focus()
+  await page.keyboard.press('Enter')
+  assert.ok(await resume.isDisabled())
+  await resume.evaluate(el=>el.click())
+  assert.deepEqual(await responses(page),[{op:'respond',...ids,handoffId:'ephemeral-id',decision:'continue'}])
+  await page.evaluate(()=>fixture.finish())
+  await page.getByText('Response received. Waiting for Agent…').waitFor()
+  assert.equal(await draft.inputValue(),'Keep this draft')
+  assert.ok(await page.locator('#handoff-confirm').isHidden())
+  await check(page)
+  await page.close()
+
+  const declined=await open('computer')
+  const review=declined.getByRole('region',{name:'Your turn on Studio'})
+  await review.waitFor()
+  await declined.clock.resume()
+  assert.deepEqual(await declined.evaluate(async()=>(await axe.run('#agent-handoff')).violations.map(v=>v.id)),[])
+  await review.getByRole('button',{name:'Decline'}).click()
+  assert.deepEqual(await responses(declined),[{op:'respond',...ids,handoffId:'ephemeral-id',decision:'decline'}])
+  await declined.evaluate(()=>fixture.finish())
+  await check(declined)
+  await declined.close()
+}
+async function staleComputer(){
+  const page=await open('computer')
+  await page.locator('#handoff-confirm').waitFor()
+  await poll(page,()=>{fixture.offline=true})
+  await poll(page,()=>{fixture.original={...fixture.handoff};fixture.handoff.machineId='mobile';fixture.offline=false})
+  const retry=page.locator('#handoff-retry')
+  for(const patch of [{canRequestScreen:true},{machine:''},{action:''},{origin:'https://example.com'},
+    {website:'https://example.com/'},{mismatch:{target:'other'}},{mismatch:{requestedTarget:'other'}}]){
+    await retry.waitFor()
+    assert.ok(await page.isHidden('#handoff-confirm'))
+    await page.evaluate(({mismatch,...change})=>{
+      fixture.mismatch=mismatch
+      Object.assign(fixture.handoff,{origin:undefined,website:undefined},fixture.original,change)
+    },patch)
+    await retry.click()
+  }
+  await retry.waitFor()
+  assert.ok(await page.isHidden('#handoff-confirm'))
+  assert.deepEqual(await responses(page),[])
+  await check(page)
+  await page.close()
+
+  const stale=await open('computer',{hold:true})
+  await poll(stale,()=>{fixture.data.agent.canConfigure=false})
+  await stale.evaluate(()=>{fixture.release();fixture.hold=false})
+  await stale.clock.runFor(50)
+  assert.equal(await stale.locator('#agent-handoff').count(),0)
+  await poll(stale,()=>{fixture.data.agent.canConfigure=true})
+  await stale.locator('#handoff-confirm').waitFor()
+  await poll(stale,()=>{fixture.data.devices[0].shared=true})
+  assert.equal(await stale.locator('#agent-handoff').count(),0)
+  assert.deepEqual(await responses(stale),[])
+  await check(stale)
+  await stale.close()
+}
 async function invalidSites(){
   const page=await open('browser',{website:'https://different.example.com/'})
   for(const website of [
@@ -370,6 +471,8 @@ try{
   await review('approval')
   await review('browser')
   await privateStep()
+  await computer()
+  await staleComputer()
   await invalidSites()
   for(const kind of ['approval','question','browser']) await review(kind,true)
   await stale()
@@ -382,5 +485,5 @@ try{
   await page.locator('#agent-handoff').waitFor({state:'detached'})
   assert.deepEqual(await responses(page),[])
   assert.deepEqual(errors,[])
-  console.log('PASS Desktop Agent handoff cards · owner scope, watch, questions, approvals, browser, private steps, decline, stop, stale and offline, keyboard and 320 px')
+  console.log('PASS Desktop Agent handoff cards · owner scope, watch, questions, approvals, browser, manual device steps, decline, stop, stale and offline, keyboard and 320 px')
 }finally{await browser.close()}

@@ -1,6 +1,6 @@
 import {modelPicker,providerBadge} from './model-settings.js'
 import {agentPanel} from './agent.js'
-import {liveSessions,resumableSession,ownerRow as belongsToOwner,waitingChats,requestAttributes} from './live-sessions.js'
+import {liveSessions,resumableSession,ownerRow as belongsToOwner,waitingChats,requestAttributes,manualDevice} from './live-sessions.js'
 import {readChats,mergeChats} from './chat-history.js'
 import {localReader} from './local-snapshot.js'
 import {poolPanel} from './pool.js'
@@ -909,6 +909,7 @@ const responding=new Set()
 const handoffKinds={
   question:['Agent has a question','Send answer','answer','Your answer goes to the Agent provider. Never share passwords, keys, verification codes or other secrets.'],
   approval:['Review this action','Approve once','approve','Approve only if you recognize this action and its destination.'],
+  computer:['Your turn on a device','Hand back to Agent','continue','Do this step yourself. This request does not share your screen or give Agent control. Sign in only on the device. Keep passwords and codes out of chat. Hand back when you’re ready.'],
   browser:['Your turn in the browser','Continue','continue','Complete this step yourself in the visible browser window. Continue when you’re done.']
 }
 // Only the canonical, public address from the exact owner status response.
@@ -948,7 +949,10 @@ function handoffRequest(pulse){
   }
   const marker=handoffPulse?handoffPulse.marker:row.agent.handoff
   if(!marker || !Object.hasOwn(handoffKinds,marker.kind) || typeof marker.id!=='string' || !marker.id) return
-  return {chatId,turnId,handoffId:marker.id,kind:marker.kind,key:JSON.stringify([scope,marker.id,marker.kind])}
+  const device=marker.kind==='computer'?manualDevice(state,row,item):null
+  if(marker.kind==='computer' && !device) return
+  return {chatId,turnId,handoffId:marker.id,kind:marker.kind,device,
+    key:JSON.stringify([scope,marker.id,marker.kind,device?.id,device?.name])}
 }
 function clearHandoff(){
   handoff?.dispose()
@@ -968,7 +972,7 @@ function syncHandoff(pulse){
   }
   handoff?.sync()
 }
-function handoffCard({chatId,turnId,handoffId,kind,key}){
+function handoffCard({chatId,turnId,handoffId,kind,key,device}){
   const card=$('#handoff-card').content.firstElementChild.cloneNode(true)
   const get=name=>card.querySelector('#handoff-'+name)
   const field=get('answer'),confirm=get('confirm'),decline=get('decline'),retry=get('retry')
@@ -976,7 +980,10 @@ function handoffCard({chatId,turnId,handoffId,kind,key}){
   const currentCard=()=>handoff?.node===card && key===handoffRequest()?.key
   const validAnswer=()=>!!field.value.trim() && field.value.length<=1000
   let read,phase='new',reviewed,website,nextOpen=0
-  get('heading').innerHTML=icon(kind==='browser'?'Globe':kind==='approval'?'ShieldCheck':'Sparkles')+title
+  const heading=get('heading')
+  const symbol=device?deviceIcon(device):icon(kind==='browser'?'Globe':kind==='approval'?'ShieldCheck':'Sparkles')
+  heading.innerHTML=symbol+title
+  if(device) confirm.setAttribute('aria-describedby','handoff-message handoff-hint')
   get('hint').textContent=hint
   get('question').hidden=kind!=='question'
   confirm.textContent=label
@@ -1020,7 +1027,7 @@ function handoffCard({chatId,turnId,handoffId,kind,key}){
     phase=next
     get('body').hidden=!reviewed || ['changed','sent'].includes(next)
     get('status').classList.toggle('sr-agent',next==='ready')
-    get('status').textContent=next==='ready'?title:text
+    get('status').textContent=next==='ready'?heading.textContent:text
     retry.hidden=!['changed','error'].includes(next)
     update()
     if(pinned && card.isConnected){
@@ -1034,6 +1041,7 @@ function handoffCard({chatId,turnId,handoffId,kind,key}){
     reviewed=null
     website=undefined
     hideLink()
+    if(device) heading.innerHTML=symbol+title
     get('message').textContent=''
     card.querySelector('dl').replaceChildren()
   }
@@ -1055,16 +1063,28 @@ function handoffCard({chatId,turnId,handoffId,kind,key}){
          h?.id!==handoffId || h.kind!==kind || typeof h.message!=='string' || !h.message.trim() || h.message.length>1000 ||
          [['origin',300],['action',500],['machine',100]].some(([k,max])=>h[k]!==undefined && (typeof h[k]!=='string' || h[k].length>max))) return changed()
       if(h.website!==undefined && (kind!=='browser' || !handoffSite(h.website,h.origin))) return changed()
-      const identity=JSON.stringify([h.message,h.machine,h.origin,h.action,h.website])
+      if(device && (h.machineId!==device.id || h.canRequestScreen!==false || h.origin!==undefined ||
+        !h.machine?.trim() || !h.action?.trim() ||
+        manualDevice(state,session,visibleTurn())?.id!==device.id)) return changed()
+      const identity=JSON.stringify([h.message,h.machine,h.origin,h.action,h.website,h.machineId])
       if(reviewed && reviewed!==identity) return changed()
       reviewed=identity
       website=h.website
       confirm.textContent=website?'Hand back to Agent':label
       get('hint').textContent=website?'Check the address yourself. Complete any private step in your own browser. Agent cannot see that browser or use your session. Never share passwords or codes in chat. Hand back to Agent only when ready.':hint
       get('message').textContent=h.message
+      if(device){
+        const caption=document.createElement('span'),name=document.createElement('bdi')
+        name.textContent=h.machine
+        caption.append('Your turn on ',name)
+        heading.innerHTML=symbol
+        heading.append(caption)
+      }
       const details=card.querySelector('dl')
       details.replaceChildren()
-      for(const [label,value] of [['Machine',h.machine],website?['Website',website]:['Origin',h.origin],['Action',h.action]]){
+      const fields=device?[['Privacy',h.action]]:
+        [['Machine',h.machine],website?['Website',website]:['Origin',h.origin],['Action',h.action]]
+      for(const [label,value] of fields){
         if(!value) continue
         const term=document.createElement('dt'),item=document.createElement('dd')
         term.textContent=label
@@ -1598,7 +1618,7 @@ function syncTurns(sessions){
     const session=summaries.get(chat.id)
     let item=session && chat.items.findLast(msg=>msg.turnId===session.turnId)
     if(session && !session.scheduleId && !item && ['running','queued','waiting'].includes(session.state)){
-      item={text:'',turnId:session.turnId,target:session.target}
+      item={text:'',turnId:session.turnId,target:session.requestedTarget||session.target}
       chat.items.push(item)
       changedTurn(chat,item)
       changed=true

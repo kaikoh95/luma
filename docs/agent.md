@@ -40,6 +40,12 @@ Check the full address before choosing **Open site**. Use your own browser for s
 
 To open a site in an installed browser directly, ask for that browser on an authorized machine. If Agent pauses for you there, choose **Continue** in chat when ready. Scheduled tasks and native peer chats do not offer live questions or Luma Browser.
 
+### Finish a device step yourself
+
+Choose one of your online devices in an owner Agent chat. If Agent needs you to do something in person, it can pause on that device. Read the request, check the machine and finish the step there. Choose **Hand back to Agent** in the original chat to resume. Decline anything unexpected. Your decision tells the model to continue. It cannot see your screen or verify that private step.
+
+For a Mac coordinator, enable screen requests for your account under **Accounts**. A signed-in web workspace can then offer **Request screen** on the waiting card. Someone at the Mac reviews the request. Use **View screen** to reach the controls. Stop sharing before you hand back. This session stays manual. For reviewed Agent input, start an ordinary screen session with Agent steps enabled by the Mac owner. Review the proposed action in the live view before running it.
+
 ## Write without a chat
 
 Use [Notes](notes.md) to record a conversation with permission, collect timestamps and review AI suggestions. Notes uses the coordinator’s writing model and keeps previews separate from chat and Agent actions.

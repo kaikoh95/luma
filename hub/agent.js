@@ -187,7 +187,7 @@ export class AgentRuntime{
       ...(canConfigure?{revision:this.revision,canSchedule:true}:{})}
   }
   interactive(){
-    return ['askUser',...(this.browser.detect()?['browser']:[])]
+    return ['askUser','computer',...(this.browser.detect()?['browser']:[])]
   }
   // Read the exact account grant. A status question must never start
   // discovery, contact a provider or enumerate private connector metadata.
@@ -208,7 +208,7 @@ export class AgentRuntime{
     const access=String(actions)+' supported device action'+(actions===1?'':'s')
     return ['Agent · '+current.name+' · Luma '+releaseTag,
       'The model chooses its next step. There is no fixed step count or total run timer. Stop or steer in chat.',
-      ...(current.canConfigure?['Live chat · Ask follow-up questions'+(device.id===baseId && this.browser.detect()?' · Manage and compare public tabs in Luma Browser':'')]:[]),
+      ...(current.canConfigure?['Live chat · Ask follow-up questions · Hand a step to you'+(device.id===baseId && this.browser.detect()?' · Manage and compare public tabs in Luma Browser':'')]:[]),
       count+' built-in tool'+(count===1?'':'s')+' · '+additional+' approved MCP tool'+(additional===1?'':'s'),
       ...[...groups].map(([name,list])=>name+' · '+list.join(', ')),
       ...(additional?['Connector availability is checked when Agent connects.']:[]),

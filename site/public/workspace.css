@@ -622,6 +622,18 @@ progress.high{--fill:#d99c42}
 #agent-handoff header{display:flex;align-items:center;gap:9px;color:#145849}
 #agent-handoff h2{font-size:16px}
 #agent-handoff header svg{background:#d8f1e6;border-radius:9px;padding:6px;width:30px;height:30px}
+#agent-handoff[data-computer] header> :first-child,#agent-handoff:not([data-computer]) header> :nth-child(2),
+#chat-feed:has(#agent-handoff[data-computer]) #screen-access{display:none}
+#agent-handoff[data-computer] #handoff-facts{display:block;padding:0;border:0;background:none;color:#415c52;font-size:13px}
+#agent-handoff[data-computer] #handoff-facts dt{font-weight:610;color:#16483d}
+#handoff-screen{margin-top:14px;display:flex;gap:10px 6px;align-items:center;flex-wrap:wrap;padding:12px;border:1px solid #c9e5da;border-radius:14px;background:white}
+#handoff-screen-note{flex:1 1 265px;font-size:13px;color:#415c52;line-height:1.5}
+#handoff-screen button{background:#e1f4ec;color:#115746}
+#handoff-screen button:hover{background:#d0eddf}
+#handoff-screen #handoff-stop{background:#fff0eb;color:#883829}
+#handoff-screen #handoff-stop:hover{background:#fce3dc}
+#handoff-screen button:disabled,#agent-handoff button:disabled{cursor:default}
+@media(max-width:540px){#handoff-screen button{flex:1 0 auto;padding-inline:8px}}
 #handoff-message{font-size:15px;margin:11px 0;color:var(--ink);white-space:pre-wrap}
 #handoff-facts:not(:empty){display:grid;grid-template-columns:auto 1fr;gap:6px 13px;background:white;border-radius:12px;border:1px solid var(--line);padding:12px;line-height:1.55;font-size:13px;margin:12px 0}
 #handoff-facts:empty,#handoff-status:empty{display:none}

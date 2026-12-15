@@ -138,6 +138,33 @@ test('current owner requests come first, oldest first, without prompt, site or s
   assert.deepEqual(ids(liveSessions(args)),['other'])
 })
 
+test('manual device waits show only the owner’s available device and a link to the exact chat',()=>{
+  const {state,chat,item,session}=checkpoint('manual','running')
+  state.agent.canConfigure=true
+  item.received=false
+  session.agent={handoff:{kind:'computer',id:'marker',message:'Private task',action:'Private instructions'}}
+  const args={state,history:[chat],esc,icon,online:true}
+  for(const platform of ['ios','android','macos','windows','linux']){
+    state.devices[1].platform=platform
+    const html=liveSessions(args)
+    assert.match(html,/Your turn on a device/)
+    assert.match(html,/Pocket/)
+    assert.match(html,/data-kind="computer"/)
+    assert.doesNotMatch(html,/Private|Studio|respond|decline/i)
+  }
+  for(const change of [
+    s=>s.agent.canConfigure=false,s=>s.agent.enabled=false,s=>s.account.id='guest',
+    s=>s.devices[1].online=false,s=>s.devices[1].accountId='guest',s=>s.devices[1].shared=true,
+    s=>s.devices[1].platform='web',s=>s.chatSessions[0].requestedTarget='other',
+    s=>s.chatSessions[0].target='unknown',s=>s.chatSessions[0].sender='another'
+  ]){
+    const copy=structuredClone(state)
+    change(copy)
+    assert.deepEqual(waitingChats({...args,state:copy}),[])
+    assert.equal(liveSessions({...args,state:copy}),'')
+  }
+})
+
 test('resumable rows have a separate count and open just the original conversation for review',()=>{
   const entries=['stopped','failed','complete','failed'].map((phase,i)=>checkpoint('r'+i,phase))
   const {state}=entries[0]

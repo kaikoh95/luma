@@ -6,12 +6,14 @@ import {join} from 'node:path'
 import test from 'node:test'
 import {setImmediate as yieldLoop} from 'node:timers/promises'
 import {Hub,Problem} from '../hub/core.js'
+import {Assistance} from '../hub/assist.js'
 import {AgentRuntime} from '../hub/agent.js'
 import {Metrics} from '../hub/metrics.js'
 import {ChatSessions} from '../hub/sessions.js'
 import {fixture} from './cloud-fixture.js'
 
 const question={kind:'question',message:'Which synthetic-marker?\nChoose a colour.'}
+const manual=machineId=>({kind:'computer',machineId,message:'Select synthetic-marker in the document.'})
 const input=()=>({chatId:randomUUID(),turnId:randomUUID(),target:'mac',background:true,agent:true,text:'Help choose a colour'})
 const status=({chatId,turnId})=>({op:'status',chatId,turnId})
 const reply=(turn,decision,extra)=>({...status(turn),op:'respond',handoffId:turn.agent.handoff.id,decision,...extra})
@@ -24,7 +26,7 @@ function worker(hub,prompt=question,signal){
   const {sessions}=hub,outcome=Promise.withResolvers()
   hub.agent.run=async(self,{text},row)=>{
     if(text==='Steer') return {reply:'Replacement'}
-    const step={tool:prompt.kind==='question'?'askUser':'browser',state:'running',title:'Review'}
+    const step={tool:prompt.kind==='question'?'askUser':prompt.kind==='computer'?'computer':'browser',state:'running',title:'Review'}
     row.agent={steps:[step],files:[],provider:model.name,rounds:1,startedAt:new Date(Date.now()).toISOString()}
     sessions.mark(row,'running','Planning step 1')
     hub.save()
@@ -280,6 +282,127 @@ test('website requires a matching origin and a public HTTPS page on a browser ha
     assert.equal(error.status,400)
     assert.equal(session.agent.handoff,undefined)
     safe([error.message,session,hub.data])
+  }
+})
+
+test('manual steps are private to one live owner review, with a current name and no free-form answers',async t=>{
+  const {hub,sessions,pair}=open(t)
+  const self=pair(),target=pair('owner','windows'),prompt=manual(target)
+  const handle=data=>sessions.handle(self,data),ask={...input(),target}
+  const outcome=worker(hub,prompt),{session}=await sessions.ask(self,ask)
+  const marker=session.agent.handoff
+  assert.deepEqual(marker,{id:marker.id,kind:'computer'})
+  const exact=()=>handle(status(session)).session.agent.handoff
+  const first=exact()
+  assert.match(first.action,/end screen sharing/i)
+  assert.deepEqual(first,{...marker,...prompt,machine:'Fixture',action:first.action,canRequestScreen:false})
+  hub.clipOwner(target).name='Study PC'
+  assert.equal(exact().machine,'Study PC')
+  assert.throws(()=>sessions.handle(pair(),status(session)),{status:404})
+  assert.throws(()=>sessions.handle('mac',reply(session,'continue')),{status:404})
+  for(const invalid of [{decision:'approve'},{decision:'answer',answer:'No'},{answer:''},{machineId:target}])
+    assert.throws(()=>handle(reply(session,'continue',invalid)),{status:400})
+  const watch=()=>handle({...status(session),op:'watch',after:0})
+  const packet=await watch()
+  assert.deepEqual(packet.session.agent.handoff,marker)
+  assert.deepEqual(hub.state(self).chatSessions[0].agent.handoff,marker)
+  assert.deepEqual(handle({op:'status',chatId:ask.chatId}).session.agent.handoff,marker)
+  hub.save()
+  safe([packet,hub.state(self),await sessions.ask(self,ask),hub.data,readFileSync(hub.file,'utf8')])
+  assert.deepEqual(handle(reply(session,'continue')),{ok:true})
+  assert.throws(()=>handle(reply(session,'continue')),{status:409})
+  assert.deepEqual(await outcome,{decision:'continue'})
+  await yieldLoop()
+  assert.equal(exact(),undefined)
+  safe([hub.data,await watch(),handle(status(session)),readFileSync(hub.file,'utf8')])
+})
+
+test('screen access stays opt-in and another sender’s pending or live session blocks only handback',async t=>{
+  const {hub,sessions,pair,handle}=open(t)
+  const self=pair(),other=pair(),target=pair('owner','macos')
+  // Only exercise the in-memory request lifecycle, never screen or input APIs.
+  const assistance=hub.assistance=new Assistance(hub,()=>assert.fail('unexpected adapter call'))
+  const grant=allow=>assistance.handle('mac',{op:'access',accountId:'owner',allow})
+  const owner=data=>sessions.handle(self,data)
+  const outcome=worker(hub,manual('mac')),{session}=await sessions.ask(self,input())
+  const allowed=()=>owner(status(session)).session.agent.handoff.canRequestScreen
+  assert.equal(allowed(),false)
+  await grant(true)
+  assert.equal(allowed(),true)
+  await grant(false)
+  assert.equal(allowed(),false)
+  await grant(true)
+  assert.equal(assistance.session,null)
+  const {session:{id}}=await assistance.handle(other,{op:'request',target:'mac'})
+  assert.equal(assistance.status(self).session,null)
+  const resume=()=>owner(reply(session,'continue'))
+  assert.throws(resume,{status:409})
+  await assistance.handle('mac',{op:'approve',id})
+  assert.throws(resume,{status:409})
+  assert.equal(assistance.session.active,true)
+  assert.equal(owner(status(session)).session.agent.handoff.id,session.agent.handoff.id)
+  await assistance.handle(other,{op:'stop',id})
+  assert.deepEqual(resume(),{ok:true})
+  assert.deepEqual(await outcome,{decision:'continue'})
+  const local=worker(hub,manual('mac')),next=await sessions.ask('mac',input())
+  assert.equal(handle(status(next.session)).session.agent.handoff.canRequestScreen,false)
+  await assistance.handle(self,{op:'request',target:'mac'})
+  assert.throws(()=>handle(reply(next.session,'continue')),{status:409})
+  assert.deepEqual(handle(reply(next.session,'decline')),{ok:true})
+  assert.equal((await local).status,409)
+  assert.equal(assistance.session.sender,self)
+  assistance.stop()
+  const remote=worker(hub,manual(target)),paired=await sessions.ask(self,{...input(),target})
+  assert.equal(owner(status(paired.session)).session.agent.handoff.canRequestScreen,false)
+  owner(reply(paired.session,'continue'))
+  assert.deepEqual(await remote,{decision:'continue'})
+})
+
+test('computer review refuses sensitive instructions, elevated work and supplied machine or action labels',async t=>{
+  const {hub,sessions}=open(t)
+  const unsafe=['Read the 6-digit code','Type the password','Disable security checks','Change privacy settings',
+    'Launch Terminal','Open PowerShell','Run a shell script','Open the command prompt','Run sudo','Start iTerm2',
+    'Grant disk access','Sign‑in to the account','Paste a recovery key','Type the pass phrase',
+    'Use the verification link','Verify your identity','Finish the CAPTCHA','Solve reCAPTCHA','Share the API key',
+    'Enter 123456','Read the one-time token','Use two-factor authentication','Use your ＰＩＮ','Type your pass\u200bword']
+  for(const invalid of [...unsafe.map(message=>({message})),{machine:'Incorrect'},{action:'Run'},{origin:'Injected'},
+    {machineId:null},{website:'https://example.com/'},{message:'A'.repeat(1001)}]){
+    const outcome=worker(hub,{...manual('mac'),...invalid})
+    const {session}=await sessions.ask('mac',input())
+    assert.equal((await outcome).status,400)
+    assert.equal(session.agent.handoff,undefined)
+    safe(hub.data)
+  }
+})
+
+test('computer review is limited to an online original device with unchanged ownership and identity',async t=>{
+  const {hub,sessions,pair,handle}=open(t)
+  const member=hub.manage({op:'create',name:'Member'}).account.id,shared=pair(member,'android')
+  hub.share(shared,{deviceId:shared,accountId:'owner',capabilities:['note']})
+  const web=pair(),offline=pair('owner','linux')
+  hub.seen.delete(offline)
+  for(const [target,machineId,code] of [[shared,shared,403],[web,web,403],['mac',web,403],[offline,offline,409]]){
+    const outcome=worker(hub,manual(machineId))
+    const {session}=await sessions.ask('mac',{...input(),target})
+    assert.equal((await outcome).status,code)
+    assert.equal(session.agent.handoff,undefined)
+  }
+  for(const change of ['offline','replace','account','unpair','original','reroute']){
+    const target=pair('owner','android')
+    const outcome=worker(hub,manual(target)),{session}=await sessions.ask('mac',{...input(),target})
+    assert.equal(session.agent.handoff.kind,'computer')
+    if(change==='offline') hub.seen.delete(target)
+    if(change==='replace') hub.data.devices=hub.data.devices.map(d=>d.id===target?{...d}:d)
+    if(change==='account') hub.clipOwner(target).accountId=member
+    if(change==='unpair') hub.unpair(target)
+    if(change==='original') sessions.rows[0].requestedTarget='mac'
+    if(change==='reroute') sessions.rows[0].target='mac'
+    assert.throws(()=>handle(reply(session,'continue')),{status:409})
+    assert.equal((await outcome).status,409)
+    if(change==='offline') hub.seen.set(target,Date.now())
+    assert.equal(handle(status(session)).session.agent.handoff,undefined)
+    assert.throws(()=>handle(reply(session,'continue')),{status:409})
+    await yieldLoop()
   }
 })
 

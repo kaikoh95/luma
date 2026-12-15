@@ -62,7 +62,7 @@ test('live follow-up resumes the same model turn without storing prompt or raw a
   const result=f.run()
   const item=await f.prompt('question')
   assert.equal(item.message,'Choose a marker colour?')
-  assert.deepEqual(f.settings.interactive,['askUser','browser'])
+  assert.deepEqual(f.settings.interactive,['askUser','computer','browser'])
   assert(f.prompts[0].interactive.some(([id])=>id==='askUser'))
   assert.throws(()=>f.respond(item,'answer','Verification code 778812'),{status:400})
   f.respond(item,'answer','Celadon fixture')
@@ -140,7 +140,7 @@ test('no browser capability on another target or headless host, no interactive p
   f.browser.detect=()=>undefined
   await f.run(undefined,{turnId:randomUUID()})
   await f.run(undefined,{turnId:randomUUID()},{id:randomUUID(),name:'Scheduled task'})
-  assert.deepEqual(f.prompts.map(p=>p.interactive?.map(([id])=>id)),[['askUser'],['askUser'],undefined])
+  assert.deepEqual(f.prompts.map(p=>p.interactive?.map(([id])=>id)),[['askUser','computer'],['askUser','computer'],undefined])
 })
 
 
@@ -254,4 +254,36 @@ test('site refusal transfers to a human once, closes task tabs and prevents furt
   assert.match(f.prompts[1].observations,/Public page unavailable/)
   assert.deepEqual(f.prompts[1].interactive,undefined)
   assert(!f.prompts[1].availableTools.some(([id])=>id==='machines.act'))
+})
+
+test('model-led machine actions bracket a hands-on step while personal input and screen stay private',async t=>{
+  const task=call('computer',{instruction:'Set the preferred display layout and review the margins.'})
+  const f=await setup(t,[call('machines.act',{command:'Open Calendar'}),task,call('math.calculate',{expression:'23*9'}),finish])
+  const result=f.run('Prepare the workspace, let me review it, then verify the numbers')
+  const item=await f.prompt('computer')
+  assert.equal(f.actions.length,1)
+  assert.equal(item.machineId,'mac')
+  assert.equal(item.canRequestScreen,false)
+  assert.match(item.message,/margins/)
+  assert.doesNotMatch(f.disk(),/margins|display layout/)
+  assert.throws(()=>f.respond(item,'answer','anything'),{status:400})
+  f.respond(item,'continue')
+  const final=await result
+  assert.equal(final.session.state,'complete')
+  assert.equal(final.session.agent.stepCount,3)
+  assert.match(f.prompts[2].observations,/not verified/)
+  assert.match(f.prompts[3].observations,/207/)
+  assert.doesNotMatch(JSON.stringify(final),/margins|display layout/)
+  assert.equal(f.actions.length,1)
+})
+
+test('a declined guided step terminates all remaining machine actions',async t=>{
+  const f=await setup(t,[call('computer',{instruction:'Review the selected document.'}),call('machines.act',{command:'Open Calendar'})])
+  const result=f.run('Help review a document')
+  const item=await f.prompt('computer')
+  f.respond(item,'decline')
+  const final=await result
+  assert.match(final.reply,/declined/i)
+  assert.equal(f.prompts.length,1)
+  assert.equal(f.actions.length,0)
 })

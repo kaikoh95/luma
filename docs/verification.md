@@ -1,5 +1,12 @@
 # Build verification · 15 December 2026
 
+## Version 0.6.27
+
+- A live Agent turn can pause between two supported operations for an owner to complete one manual device step. Tests verify the original chat and selected device, refusal, cancellation, offline and replaced devices, revocation, and continued execution after hand-back.
+- Desktop and portal tests cover waiting cards, keyboard navigation and a 320px viewport. The portal uses a synthetic Mac display and a disposable account. Pending requests and active shares block continuation until released. No personal display was captured.
+- Screen tests verify that a stale frame tag or new session receives a fresh image. A match can return a small acknowledgement. Controls still require a recent frame.
+- A release now rejects tracked accounting files and sensitive paths, even outside the packaging list.
+
 ## Version 0.6.26
 
 The isolated Chromium suite checked two visible documents in one browser context, tab selection, closing a tab, reloading a page, stale references, safe text highlights and abort cleanup. Synthetic sessions compared pages, turned back and paused for a private step. A simulated access refusal stopped public requests without automatically retrying.

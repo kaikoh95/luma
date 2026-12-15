@@ -185,7 +185,7 @@
             <p id="screen-notice" role="status" hidden></p>
           </div>
           <section id="agent-handoff" aria-labelledby="handoff-title" hidden>
-            <header><i data-icon="chat"></i><h2 id="handoff-title" tabindex="-1"></h2></header>
+            <header><i data-icon="chat"></i><i data-icon="monitor"></i><h2 id="handoff-title" tabindex="-1"></h2></header>
             <div id="handoff-body" hidden>
               <p id="handoff-message" dir="auto"></p>
               <template id="handoff-site-template">
@@ -195,6 +195,12 @@
               </template>
               <dl id="handoff-facts"></dl>
               <p id="handoff-help"></p>
+              <div id="handoff-screen" hidden>
+                <p id="handoff-screen-note" role="status"></p>
+                <button id="handoff-request" type="button" aria-describedby="handoff-screen-note" hidden>Request screen</button>
+                <button id="handoff-view" type="button" aria-controls="live-assist" hidden>View screen</button>
+                <button id="handoff-stop" type="button" aria-describedby="handoff-screen-note" hidden>Stop sharing</button>
+              </div>
               <div id="handoff-response" hidden>
                 <label for="handoff-answer">Your answer</label>
                 <textarea id="handoff-answer" rows="3" maxlength="1000" dir="auto" autocomplete="off"

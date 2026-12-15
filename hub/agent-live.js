@@ -7,6 +7,8 @@ const question={id:'askUser',name:'Ask a question',
   description:'{question} Wait for a missing non-sensitive preference in this chat. Never request secrets, codes, credentials or site verification answers.'}
 const browser={id:'browser',name:'Luma Browser',
   description:'{op:"open",url} Open a new visible Luma Browser tab with approval. Public HTTPS only, no parameters. {op:"tabs"} list task tabs. {op:"switch"|"close",tab} use exact tab id. On active tab use {op:"read"|"links",offset?}, {op:"find",query,offset?}, {op:"follow",ref,newTab?}, {op:"back"}. {op:"handoff",url?} let the person review the current or user-provided address privately, then resume. No form filling, login, scripts or access to personal tabs.'}
+const computer={id:'computer',name:'Hand over a step',
+  description:'{instruction} Pause for the owner to handle one manual step on the selected device. Use machines.act for supported actions. Never request terminal input, sign-ins, secrets, permission changes or verification here. The owner decides how to perform the step. You cannot see their screen.'}
 const manual={id:'waitForUser',name:'Wait for browser input',
   description:'{} Pause for the user to finish a step in the browser just opened with machines.act. You cannot see or verify their private activity.'}
 const keys=(input,fields)=>requireThat(Object.keys(input).every(key=>fields.includes(key)),400,'Unexpected interactive arguments.')
@@ -24,11 +26,12 @@ export class LiveTurn{
   constructor(hub,row,device,support,check,signal){
     Object.assign(this,{hub,row,device,support,check,signal})
     this.path=device.id===baseId && !device.shared && device.online && support.detect()
+    this.guided=device.id===row.requestedTarget && row.target===device.id && device.platform!=='web' && !device.shared && device.online
     this.tabs=new ReaderTabs(support,this.path,signal,check)
   }
   get version(){return this.tabs.version || (this.blocked?1:0)}
   options(){
-    return [...(this.version?[]:[question]),...(this.path && !this.blocked?[browser]:[]),...(this.manual && !this.version?[manual]:[])]
+    return [...(this.version?[]:[question]),...(this.guided && !this.version?[computer]:[]),...(this.path && !this.blocked?[browser]:[]),...(this.manual && !this.version?[manual]:[])]
   }
   opened(device,kind){
     if(['open_url','browse'].includes(kind) && !device.shared) this.manual=device
@@ -47,6 +50,13 @@ export class LiveTurn{
       keys(input,['question'])
       const {answer}=await this.ask({kind:'question',message:input.question})
       return {text:answer,detail:'Received your answer'}
+    }
+    if(tool==='computer'){
+      keys(input,['instruction'])
+      this.check()
+      await this.hub.sessions.handoffs.request(this.row,{kind:'computer',message:input.instruction,machineId:this.device.id},this.signal)
+      this.check()
+      return {text:'The owner handed the task back. Their private action is not verified. Continue the remaining work and verify supported operations with receipts.',detail:'You handed the task back'}
     }
     if(tool==='waitForUser'){
       keys(input,[])
