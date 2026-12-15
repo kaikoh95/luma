@@ -2,7 +2,9 @@
 
 [Build and test](../README.md#build-and-test) · [First device](#first-live-device-check) · [Release checks](../scripts/build-release.md)
 
-## Version 0.6.37
+## Version 0.6.38
+
+- Choose a workflow and a note with `@`. Check the exact copies in the sent message. Test a machine change and disconnection before sending.
 
 - Test chats, goals, schedules and workflow edits in both the app and web workspace.
 - Check the portal at 320 and 390 pixels, then at desktop width. Open a page link and reload it. Confirm the keyboard focus ring follows the control.

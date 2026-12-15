@@ -1,10 +1,10 @@
 import {calendar,occurrences,schedulePreview,wallTime} from './schedule-time.js'
 import {runReceipt} from './usage-report.js'
 
-import {workflowPicker} from './workflows.js'
+import {workflowPicker,mentionField,markReferences,promptLimit,referencePrompt} from './workflows.js'
 
 export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,close,post,toast,$,listTitle,when,deviceName,navigate,
-  online,scope,openScheduled,ownerRow,refresh}) {
+  online,scope,openScheduled,ownerRow,refresh,references}) {
   const cadences={once:'Once',daily:'Every day',weekdays:'Weekdays',weekly:'Every week',interval:'At an interval'}
   const timeZone=Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC'
   const desc=s=>s.cadence==='interval'?'Every '+s.minutes+' min':cadences[s.cadence]
@@ -88,7 +88,7 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
   function agentBody(s,ctx){
     const run=s.history.find(h=>h.id===s.lastGoalId)||s.history[0]
     const a=s.template.agent
-    const prompt=`<p class="scheduled-prompt" dir="auto">${esc(s.template.brief)}</p>`
+    const prompt='<p class="scheduled-prompt" dir="auto"></p>'
     const note=!canSchedule()?(!online()?'Reconnect to manage this task.':'Enable Agent to schedule another run.'):
       s.needsConsent?'Agent settings changed. Review the provider in Edit before running again.':''
     return `<div class="scheduled-agent-meta">${icon('Layers3')}<bdi>Agent · ${esc(a.name)}</bdi> · ${deviceName(s.template.target)}</div>
@@ -105,7 +105,7 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
     const ready=canSchedule() && !s.needsConsent
     return `<article id="schedule-${esc(s.id)}" tabindex="-1" aria-labelledby="schedule-title-${esc(s.id)}" class="goal scheduled">
       <div class="row"><span class="badge ${active?'':'muted'}">${status}</span><span class="meta">${desc(s)} · ${esc(s.timeZone)}</span><div class="flex"></div>${small('sched-remove','Trash2','Remove schedule',s.id)}</div>
-      <h3 id="schedule-title-${esc(s.id)}">${esc(s.name)}</h3>
+      <h3 id="schedule-title-${esc(s.id)}"></h3>
       ${waiting(s)?`<div class="next-run schedule-warning" role="status">${icon('Hourglass')}Due · Waiting for a chat slot</div>`:
         active && Number.isFinite(Date.parse(s.nextAt))?`<div class="next-run">${icon('Clock3')}<span>${inFlight?'Next slot':'Next run'} · ${slotTime(s.nextAt,s.timeZone)}</span></div>`:''}
       ${Number.isFinite(Date.parse(s.skippedSlot))?`<p class="meta skipped-slot">Last skipped slot · ${slotTime(s.skippedSlot,s.timeZone)}</p>`:''}
@@ -127,11 +127,17 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
     let changed=false
     const cards=schedules.map(s=>{
       const id='schedule-'+s.id,node=before.get(id),markup=card(s,ctx)
-      if(node && stamps.get(node)===markup){before.delete(id);return node}
+      const old=stamps.get(node)
+      if(old?.markup===markup && old.name===s.name && old.brief===s.template.brief){before.delete(id);return node}
       const template=document.createElement('template')
       template.innerHTML=markup
       const entry=template.content.firstElementChild
-      stamps.set(entry,markup)
+      const prompt=entry.querySelector('.scheduled-prompt'),heading=entry.querySelector('h3')
+      prompt.textContent=s.template.brief
+      heading.textContent=s.name
+      markReferences(prompt)
+      markReferences(heading)
+      stamps.set(entry,{markup,name:s.name,brief:s.template.brief})
       changed=true
       return entry
     })
@@ -241,8 +247,8 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
     agentForm({existing,fields,setZones,description,brief,draft,suggestion})
   }
   let review
-  function agentGoal(brief=''){
-    agentForm({goal:true,brief})
+  function agentGoal(brief='',originalTarget){
+    agentForm({goal:true,brief,suggestion:{originalTarget}})
   }
   function agentForm({goal=false,existing,fields,setZones,description,brief='',draft,suggestion}){
     const allowed=goal?canGoal:canSchedule
@@ -251,7 +257,12 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
     const grant=a=>JSON.stringify([a.revision,a.provider,a.name,a.external,a.modelLed,a.autoSteps,a.autoSteps?null:a.maxSteps,[...(a.tools||[])].sort()])
     const version=s=>s && JSON.stringify([s.id,s.name,s.template,s.status,s.nextAt,s.cadence,s.minutes,s.timeZone,s.needsConsent])
     const originalGrant=grant(agent),originalSchedule=version(existing)
-    const machine=fixed||draft?.timing.target||suggestion?.target||'mac'
+    const originalTarget=suggestion?.originalTarget||suggestion?.target
+    // Repeat the recorded destination by ID. A name in the prompt is never
+    // sufficient to bind a different device or a replacement with the same name.
+    const repeatMachine=!existing && !draft && originalTarget &&
+      referencePrompt(brief) && /@Machine\[[^\]\r\n]+\] →\n/u.test(brief)
+    const machine=repeatMachine?originalTarget:fixed||draft?.timing.target||suggestion?.target||'mac'
     if(!choices.some(d=>d.id===machine)) throw new Error('Reconnect the requested machine and try again.')
     const action=goal?'Start goal':existing?existing.status==='finished'?'Save and reactivate':'Save changes':'Create schedule'
     const promptId=goal?'brief':'schedule-task',deviceId=goal?'goal-device':'schedule-machine'
@@ -262,13 +273,13 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
       <label for="${promptId}">${goal?'What should Agent achieve?':'What should Agent do?'}</label>
       <textarea id="${promptId}" rows="${goal||existing||draft?3:2}" maxlength="2000" dir="auto" required aria-describedby="task-hint"
         ${existing?'readonly':''} placeholder="${goal?'Compare my meeting notes and identify open decisions.':'Summarize this week’s notes and draft a short update.'}"></textarea>
-      <p class="meta" id="task-hint"></p>
+      <p class="meta" id="task-hint" role="status"></p>
       ${goal?'':fields}
       ${goal?'':`<details id="schedule-options" class="schedule-details" ${existing||draft?'open':''}>
         <summary>Run on <bdi id="selected-machine"></bdi> · More options</summary>`}
-      <label for="${deviceId}">${draft?'Machine from chat':'Machine'}</label>
-      <select id="${deviceId}" ${existing||draft?'disabled':''}>
-        ${choices.map(d=>`<option value="${esc(d.id)}" ${d.id===machine?'selected':''}>${esc(d.name)}${d.online?'':' · Offline'}</option>`).join('')}
+      <label for="${deviceId}">${draft?'Machine from chat':repeatMachine?'Machine from the original task':'Machine'}</label>
+      <select id="${deviceId}" ${existing||draft||repeatMachine?'disabled':''}>
+        ${choices.filter(d=>!repeatMachine || d.id===machine).map(d=>`<option value="${esc(d.id)}" ${d.id===machine?'selected':''}>${esc(d.name)}${d.online?'':' · Offline'}</option>`).join('')}
       </select>
       ${goal?'':`<div class="schedule-destination">
           <div><label for="schedule-name">Schedule name</label><input id="schedule-name" maxlength="60" value="${esc(existing?.name)}" placeholder="Use the task title"></div>
@@ -282,13 +293,21 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
         <button type="button" class="btn" data-do="close">Cancel</button></div>
     </form>`)
     const form=$('#'+panel),dialog=$('#dialog'),task=$('#'+promptId),name=$('#schedule-name')
-    task.value=existing?.template.brief||brief
-    if(!existing && !draft) task.labels[0].before(workflowPicker(state().workflows,task))
-    setZones?.()
     const target=$('#'+deviceId),save=$('#'+panel+'-save')
+    task.value=existing?.template.brief||brief
+    if(!draft) task.maxLength=promptLimit(task.value)
+    // A saved task or a chat draft already has a reviewed prompt. Never
+    // resolve its literal text against the current workspace catalog.
+    let mentions
+    if(!existing && !draft){
+      task.labels[0].before(workflowPicker(state().workflows,task))
+      mentions=mentionField(task,{references,machine:target})
+      task.after(mentions.element)
+    }
+    setZones?.()
     const requestId=goal?crypto.randomUUID():undefined
     let timing,busy=false,sent=false,invalid=false,modified=false
-    const active=()=>dialog.open && form.isConnected && review===valid
+    const active=()=>dialog.open && form.isConnected && review===check
     const block=message=>{
       const moveFocus=[save,document.body].includes(document.activeElement)
       invalid=true
@@ -312,42 +331,56 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
       const device=targets(fixed).find(d=>d.id===target.value)
       const source=existing && visible().find(s=>s.id===existing.id)
       if(!allowed() || originalGrant!==grant(state().agent) || originalSchedule!==version(source) ||
-        !device || fixed && target.value!==fixed || !choices.some(d=>d.id===device.id && d.name===device.name && d.platform===device.platform)){
+        !device || (fixed || repeatMachine) && target.value!==machine || !choices.some(d=>d.id===device.id && d.name===device.name && d.platform===device.platform)){
         block(goal?'The machine or Agent settings changed. Reopen the goal before starting.':
           'The machine, schedule or Agent settings changed. Close and review the current settings before saving.')
         return false
       }
       return true
     }
-    review=valid
+    function check(){
+      if(valid() && !sent && !busy) mentions?.refresh()
+    }
+    review=check
     dialog.addEventListener('close',()=>{
-      if(review===valid) review=null
+      mentions?.dispose()
+      if(review===check) review=null
       form.remove()
       if(!sent && !draft && !goal && !dialog.open && document.activeElement===document.body){
         const anchor=existing?document.getElementById('schedule-'+existing.id)?.querySelector('[data-do=sched-edit]'):$('#schedule-new')
         anchor?.focus({preventScroll:true})
       }
     },{once:true})
-    const promptText=()=>task.value.trim().replace(/^agent\s*:\s*/i,'').trim()
+    const promptText=value=>value.trim().replace(/^agent\s*:\s*/i,'').trim()
     function update(event){
       if(!valid()) return
       if(busy && event) modified=true
       if(!goal && (!event || event.target===target)) $('#selected-machine').textContent=target.selectedOptions[0].text
       if(!goal && (!event || event.target.closest('.schedule-fields') || event.target.id==='schedule-zone'))
         timing=readTiming(existing)
-      const text=promptText()
+      let text='',error=''
+      try{
+        const expanded=mentions?mentions.read():task.value
+        const limit=draft?2000:promptLimit(expanded)
+        if(expanded.length>limit || task.value.length>task.maxLength)
+          error=limit>2000?'Use up to 10,000 characters including references.':'Use up to 2,000 characters.'
+        text=promptText(expanded)
+      }catch(e){error=e.message||'Check the references in the task.'}
       if(!goal && !draft && !existing) task.rows=task.value.length>85 || task.value.includes('\n')?4:2
-      const error=task.value.length>2000?'Use up to 2,000 characters.':text.includes('\0')?'Remove unsupported characters.':
+      error||=text.includes('\0')?'Remove unsupported characters.':
         task.value.trim() && (!text || /^agent\s*:/i.test(text))?'Enter the task after Agent.':''
       const badName=!!name && (name.value.length>60 || /[\p{C}]/u.test(name.value))
       task.setAttribute('aria-invalid',String(!!error))
       name?.setAttribute('aria-invalid',String(badName))
-      $('#task-hint').textContent=error || (badName?'Choose a name of up to 60 plain characters.':
+      const hint=$('#task-hint'),message=error || (badName?'Choose a name of up to 60 plain characters.':
         existing?'Task and machine stay fixed.':'Leave out secrets and passwords.')
-      $('#task-hint').classList.toggle('problem',!!error || badName)
+      if(hint.textContent!==message) hint.textContent=message
+      hint.classList.toggle('problem',!!error || badName)
       save.disabled=busy || !goal && !timing || !text || !!error || badName
+      return error?'':text
     }
     form.oninput=update
+    target.onchange=update
     // Changing a field or choosing a workflow never implicitly starts work.
     form.onkeydown=e=>{
       if(e.key==='Enter' && e.target.tagName==='INPUT' && !e.isComposing) e.preventDefault()
@@ -355,10 +388,9 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
     form.onsubmit=async event=>{
       event.preventDefault()
       if(event.submitter!==save || busy || !valid() || save.disabled) return
-      update()
-      if(save.disabled) return
-      const prompt=promptText()
-      const title=name?.value.trim() || prompt.replace(/\s+/g,' ').replace(/[\p{C}]/gu,'').slice(0,60).replace(/[\uD800-\uDBFF]$/,'').trim() || 'Agent task'
+      const prompt=update()
+      if(save.disabled || !prompt) return
+      const title=name?.value.trim() || promptText(task.value).split('\n\nLuma references\n',1)[0].replace(/\s+/g,' ').replace(/[\p{C}]/gu,'').slice(0,60).replace(/[\uD800-\uDBFF]$/,'').trim() || 'Agent task'
       const change=goal?{op:'createAgent',brief:prompt,target:target.value,revision:agent.revision,requestId}:
         {op:existing?'edit':'createAgent',...(existing?{id:existing.id}:{prompt,target:target.value,...(draft?{draft:draft.ref}:{})}),
           name:title,...timing,revision:agent.revision,consent:true,useDevicePolicy:true}
@@ -369,7 +401,10 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
       catch{if(active()) block('Reconnect and review the current settings before trying again.');return}
       if(draft && active() && !draft.reconcile()) return block('Could not verify this chat. Reopen it before saving.')
       if(!valid()) return
-      if(modified || !goal && !readTiming(existing)){
+      // A late refresh or a change while checking must never submit a
+      // different expansion than the one reviewed when the user clicked.
+      mentions?.refresh()
+      if(modified || prompt!==update() || !goal && !timing){
         busy=false
         save.textContent=action
         update()
@@ -414,11 +449,14 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
     const request=skipSlots(s)
     if(!request) throw new Error('Review the latest schedule before skipping a run.')
     const slot=iso=>`<dd>${slotTime(iso,s.timeZone)}<span class="meta">${wallTime(iso,'UTC').replace('T',' ')} UTC</span></dd>`
-    modal('Skip the next run?',`<p class="skip-title">${esc(s.name)}</p>
+    modal('Skip the next run?',`<p class="skip-title"></p>
       <dl class="skip-slots"><dt>Skip this slot${s.timeZone===timeZone?' · '+esc(timeZone):''}</dt>${slot(request.expectedNextAt)}
         <dt>Following slot</dt>${slot(request.expectedFollowingAt)}</dl>
       <p>Work already in progress will continue. The schedule stays active for future runs.</p>
       <div class="row">${button('sched-skip-confirm','Skip next','primary',s.id)}${button('close','Cancel')}</div>`)
+    const title=$('#dialog .skip-title')
+    title.textContent=s.name
+    markReferences(title)
     const confirm=$('#dialog [data-do=sched-skip-confirm]')
     skipReviews.set(confirm,{request,name:s.name,zone:s.timeZone})
   }

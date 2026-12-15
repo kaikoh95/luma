@@ -133,6 +133,7 @@ dialog:has(.note-editor)>div{padding:22px}
 }
 .note-editor .ne-tools :is([data-format=undo],[data-format=redo]){font-size:19px}
 .note-editor .ne-tools [data-format=source]{margin-inline-start:auto;font-size:12px;font-weight:560;padding-inline:9px}
+.note-editor .ne-tools [data-format=workflow]{background:var(--ne-tint);color:var(--ne-accent);font-size:12px;font-weight:600;padding-inline:9px}
 .note-editor .ne-tools button:disabled{opacity:.45;cursor:default}
 .note-editor .ne-tools button:hover:enabled{background:var(--ne-surface);color:var(--ne-accent)}
 .note-editor .ne-tools [aria-pressed=true]{background:var(--ne-tint);color:var(--ne-accent);border-color:var(--ne-line)}
@@ -181,6 +182,13 @@ dialog:has(.note-editor)>div{padding:22px}
   .note-editor .ne-tools button{min-width:0;height:36px}
   .note-editor .ne-tools [data-format=source]{grid-column:4 / -1;width:auto}
   .note-editor .ne-rich{padding-inline:12px}
+}
+@container note (max-width:530px){
+  .note-editor .ne-tools:has([data-format=workflow]){display:grid;grid-template-columns:repeat(14,minmax(0,1fr));gap:2px}
+  .note-editor .ne-tools:has([data-format=workflow]) button{grid-column:span 2;min-width:0;height:36px}
+  .note-editor .ne-tools:has([data-format=workflow]) :is([data-format=source],[data-format=workflow]){
+    grid-column:span 5;margin:0;padding:0
+  }
 }
 @media(max-height:540px){.note-editor .ne-rich{min-height:118px}}
 /* The library stays mounted so the query, keyboard focus and page survive. */

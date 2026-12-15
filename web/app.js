@@ -1,4 +1,4 @@
-import {workflowLibrary} from './workflows.js'
+import {workflowLibrary,referenceSource,mentionField,referenceReceipt,promptLimit} from './workflows.js'
 import {modelPicker,providerBadge} from './model-settings.js'
 import {agentPanel} from './agent.js'
 import {liveSessions,resumableSession,ownerRow as belongsToOwner,waitingChats,requestAttributes,manualDevice} from './live-sessions.js'
@@ -85,6 +85,21 @@ let agentDraft=false,agentSetupQueued=false
 // settings must never change the mode of an existing chat or draft.
 const newChatMode=()=>state.agent?.enabled===true && state.agent.startInAgent!==false
 const agentMode=()=>!!state.agent?.enabled && (view==='chat'?!!current?.agentMode:view==='home' && agentDraft)
+const references=referenceSource(()=>state,(query,signal)=>api('organizer',query,signal))
+const chatRefs=mentionField(input,{references,buttonHost:$('#composer .flex'),
+  enabled:()=>!!state.agent?.enabled && ['home','chat'].includes(view),
+  machine:{
+    current:()=>target,
+    allows:id=>!!targetDevice(id) && (state.assistance?.session?.hosting!==false || state.assistance.session.target===id),
+    select:id=>{
+      target=id
+      delete input.dataset.reviewTarget
+      if(view==='chat' && current){current.target=id;persist()}
+      render()
+    }
+  }
+})
+input.after(chatRefs.element)
 const locked=()=>view==='chat' && (submitting.has(current) || ['sending','checking'].includes(visibleTurn()?.phase))
 let routed=false
 let historyList=[],historyBase=''
@@ -227,7 +242,8 @@ async function readState() {
       tmuxReceipts=new WeakMap()
       leaveNote()
       progress?.stop()
-      drafts.delete(homeDraft)
+      drafts.clear()
+      chatRefs.restore()
     }
     state=updated
     if(!state.agent?.enabled){
@@ -831,6 +847,7 @@ function chatPatch(names){
         node.innerHTML=markup
         if(outputs) node.append(outputs.node)
       }
+      if(msg.text?.includes('@')) referenceReceipt(node.querySelector('.user.bubble'))
       if(decision) decisionCard(node.querySelector('.job'),decision)
       const bubble=node.querySelector('.answer .bubble')
       if(bubble && msg.reply){
@@ -1019,7 +1036,7 @@ async function editNote(id,pointer){
     if(!active() || dialog.open) return
     if(id && (data.note?.id!==id || !data.note.version)) throw Error('Reopen this note from the current list.')
     notebook=attempt
-    attempt.editor=notePage(content,{...data,pointer,filters:noteFilters,
+    attempt.editor=notePage(content,{...data,references,pointer,filters:noteFilters,
       request:(options,endpoint='organizer')=>{
         if(!active()) throw Error('Reopen this workspace before saving.')
         return api(endpoint,options)
@@ -1649,7 +1666,7 @@ async function openScheduled(chatId,turnId,scheduleId,agentGoalId){
   if(retainedChat(chatId,turnId) || retainedChat(chatId,currentRow.turnId)) return navigate('chat',chatId)
   const prompt=agentGoalId?goalPrompt:scheduledPrompt
   if(!matches(session) || !matches(currentRow) || historyList.some(c=>c.id===chatId) ||
-     typeof prompt!=='string' || !prompt.trim() || prompt.length>2000 ||
+     typeof prompt!=='string' || !prompt.trim() || prompt.length>promptLimit(prompt) ||
      (!activePhase(session.state) && !result) ||
      (activePhase(session.state) && !activePhase(currentRow.state))) return unavailable()
   const target=session.requestedTarget||session.target
@@ -1790,6 +1807,11 @@ function pagePatch(){
     if(view==='clipboard' && state.clipSync && $('#clip-results')) return media.sync()
     content.innerHTML=view==='advanced'?data:({pool:pool.render,notes,goals,clipboard:media.render,accounts:people.render})[view]?.()||''
     media.prune()
+    if(view==='goals') for(const title of content.querySelectorAll('.goal h3')){
+      referenceReceipt(title)
+      const references=title.querySelector('.lm-receipt')
+      if(references) title.after(references)
+    }
     if(view==='clipboard') media.search()
     if(view==='notes') void mountLibrary($('#note-library'))
   }
@@ -1859,6 +1881,7 @@ function render(scroll=false) {
   $('#app').classList.toggle('plain',localStorage.getItem('plain')==='true')
   $('#app').classList.toggle('thinking',['sending','checking','queued','running'].includes(visibleTurn()?.phase))
   const waiting=pending().length,attention=needsInput()
+  chatRefs.refresh()
   renderRail(waiting,attention)
   renderControls()
   agent.syncFiles()
@@ -1954,7 +1977,7 @@ window.lumaNavigate=screen=>{
   return true
 }
 function selection(){
-  return {value:input.value,start:input.selectionStart,end:input.selectionEnd,direction:input.selectionDirection,scroll:input.scrollTop}
+  return {value:input.value,refs:chatRefs.snapshot(),start:input.selectionStart,end:input.selectionEnd,direction:input.selectionDirection,scroll:input.scrollTop}
 }
 function focusComposer(position){
   if(dialog.open || !['home','chat'].includes(view) || $('#app').classList.contains('nav-open')) return
@@ -2003,6 +2026,7 @@ function navigate(next,id,push=true) {
     position=drafts.get(homeDraft)
     drafts.delete(homeDraft)
     input.value=position?.value||''
+    chatRefs.restore(position?.refs)
     if(position){
       agentDraft=!!state.agent?.enabled && position.agent
       const valid=targetDevice(position.target)
@@ -2016,6 +2040,7 @@ function navigate(next,id,push=true) {
     const dst=current?.target||current?.items.at(-1)?.target||'mac'
     position=drafts.get(id)
     input.value=position?.value||''
+    chatRefs.restore(position?.refs)
     if(targetDevice(dst)){
       target=dst
       delete input.dataset.reviewTarget
@@ -2057,6 +2082,7 @@ $('#composer').addEventListener('click',e=>{
   if(!e.target.closest('button,textarea,label,input,select')) focusComposer()
 })
 function adjust(){
+  chatRefs.refresh()
   sizeComposer()
   $('#send').disabled=locked() || !input.value.trim()
 }
@@ -2226,6 +2252,9 @@ function continueAgent(id){
     <textarea id="resume-prompt" rows="4" maxlength="2000" aria-describedby="resume-scope" dir="auto">Continue the task from the verified results. Finish the remaining work.</textarea>
     <div class="row"><button class="btn primary" id="resume-send" type="button">Send</button>${button('close','Cancel')}</div>`)
   const prompt=$('#resume-prompt'),send=$('#resume-send')
+  const followUp=mentionField(prompt,{references})
+  prompt.after(followUp.element)
+  dialog.addEventListener('close',()=>followUp.dispose(),{once:true})
   let checking=false
   const valid=()=>{
     if(validateResume!==valid || !dialog.open || !send.isConnected) return false
@@ -2252,10 +2281,12 @@ function continueAgent(id){
   prompt.select()
   send.onclick=async()=>{
     if(checking || !valid()) return
-    const message=prompt.value.trim()
+    let message
+    try{message=followUp.read().trim()}catch(e){$('#modal-error').textContent=e.message;return}
     if(!message) return
     checking=true
     prompt.readOnly=true
+    followUp.refresh()
     send.disabled=true
     send.textContent='Checking…'
     // A restart, a new turn in another window or Cancel during this read
@@ -2267,8 +2298,19 @@ function continueAgent(id){
   }
 }
 async function ask(message,fromComposer=false,resume=null){
-  const text=message.trim()
+  let text=message.trim()
   if(!text) return
+  if(fromComposer && !resume){
+    try{
+      const expanded=chatRefs.read().trim()
+      if(expanded!==text){
+        if(!agentMode() && !/^agent:/i.test(text)) return toast('Switch to Agent to send this reference.')
+        if(state.assistance?.session?.hosting===false && /^(?:agent|control mac)\s*:/i.test(text))
+          return toast('Use Agent mode without a screen command to send references.')
+        text=expanded
+      }
+    }catch(e){return toast(e.message)}
+  }
   const destination=resume?.target||target
   if((!resume && input.dataset.reviewTarget) || !targetDevice(destination)) return toast('Choose a destination before sending this draft.')
   const share=state.assistance?.session
@@ -2831,8 +2873,8 @@ async function command(action,id='',checkpointId,pointer=false){
       const goal=state.goals.find(g=>g.id===id && g.owner===state.self && g.mode==='agent')
       if(!goal) return toast('This goal has changed. Refresh Goals.')
       if(action==='goal-chat') return openScheduled(goal.chatId,goal.turnId,undefined,goal.id)
-      if(action==='goal-schedule') return schedules.planAgent(goal.brief,undefined,{target:goal.currentTarget||goal.target})
-      return schedules.agentGoal(goal.brief)
+      if(action==='goal-schedule') return schedules.planAgent(goal.brief,undefined,{target:goal.currentTarget||goal.target,originalTarget:goal.target})
+      return schedules.agentGoal(goal.brief,goal.target)
     }
     case 'review-schedule':return reviewSchedule(id)
     case 'plan-time':{
@@ -2981,7 +3023,7 @@ function fileDraft(thread,name){
 const agent=agentPanel({...ui,api,copy,fileDraft,chat:()=>view==='chat'?current:null,scope:()=>scopeOf(state),online:()=>online})
 const destinationCommand=destinations({...ui,api})
 const connections=connectionControls({...ui,api,copy,createInvite})
-const people=accountsPanel({...ui,connections}),schedules=schedulesPanel({...ui,openScheduled,ownerRow,
+const people=accountsPanel({...ui,connections}),schedules=schedulesPanel({...ui,references,openScheduled,ownerRow,
   scope:()=>scopeOf(state),online:()=>online}),media=mediaPanel({...ui,api})
 window.addEventListener('focus',()=>refresh())
 document.addEventListener('visibilitychange',()=>document.hidden?schedulePoll():refresh())

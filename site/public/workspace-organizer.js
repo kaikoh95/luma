@@ -18,7 +18,7 @@ const duration=seconds=>[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seco
 const clock=seconds=>duration(seconds).map(n=>String(n).padStart(2,'0')).join(':')
 const label=seconds=>duration(seconds).map((n,i)=>n?n+' '+['hr','min','sec'][i]:'').filter(Boolean).join(' ')
 
-export function organizer({recordingKey,task,run,status,canPlan,openPlan,canSchedule}){
+export function organizer({references,recordingKey,task,run,status,canPlan,openPlan,canSchedule}){
   const host=document.getElementById('organizer')
   const dialog=el('dialog','org-dialog')
   dialog.setAttribute('aria-labelledby','org-title')
@@ -183,7 +183,7 @@ export function organizer({recordingKey,task,run,status,canPlan,openPlan,canSche
       const recovery=await recordingKey?.()
       if(!current() || (linked && noteId()!==linked)) return
       if(id && (data.note?.id!==id || !data.note.version)) throw Error('Refresh Notes to open this note.')
-      editor=ticket.editor=notePage(host,{...data,recordingKey:recovery,pointer,portal:true,request,
+      editor=ticket.editor=notePage(host,{...data,references,recordingKey:recovery,pointer,portal:true,request,
         filters:()=>({notePage:items?.notePage||0,timerPage:items?.timerPage||0,...filters()}),
         refresh:result=>{
           items=result

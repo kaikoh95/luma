@@ -2,7 +2,7 @@
 
 Run AI agents across your computers. Start separate chats, delegate tasks to a paired machine and schedule recurring work. Luma uses the models and tools your machines already have.
 
-[Download v0.6.37](https://github.com/kaikoh95/luma/releases/tag/v0.6.37) · [Open the web workspace](https://luma.kaikoh.io/workspace) · [Buy Me a Coffee](https://buymeacoffee.com/kaikoh)
+[Download v0.6.38](https://github.com/kaikoh95/luma/releases/tag/v0.6.38) · [Open the web workspace](https://luma.kaikoh.io/workspace) · [Buy Me a Coffee](https://buymeacoffee.com/kaikoh)
 
 ## Start here
 
@@ -10,9 +10,9 @@ Run AI agents across your computers. Start separate chats, delegate tasks to a p
 
 | Computer | Download | First launch |
 | --- | --- | --- |
-| Apple silicon Mac | [DMG](https://github.com/kaikoh95/luma/releases/download/v0.6.37/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.37/Luma-macOS-arm64.zip) | Drag Luma into Applications and open it. |
-| Windows x64 | [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.37/Luma-Windows-x64.zip) | Extract everything. Open `Luma.exe` and choose **Start coordinator**. |
-| Linux desktop | [x64](https://github.com/kaikoh95/luma/releases/download/v0.6.37/Luma-Linux-x64.tar.gz) · [Arm64](https://github.com/kaikoh95/luma/releases/download/v0.6.37/Luma-Linux-arm64.tar.gz) | Extract and run `./Luma.sh` as your regular user. |
+| Apple silicon Mac | [DMG](https://github.com/kaikoh95/luma/releases/download/v0.6.38/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.38/Luma-macOS-arm64.zip) | Drag Luma into Applications and open it. |
+| Windows x64 | [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.38/Luma-Windows-x64.zip) | Extract everything. Open `Luma.exe` and choose **Start coordinator**. |
+| Linux desktop | [x64](https://github.com/kaikoh95/luma/releases/download/v0.6.38/Luma-Linux-x64.tar.gz) · [Arm64](https://github.com/kaikoh95/luma/releases/download/v0.6.38/Luma-Linux-arm64.tar.gz) | Extract and run `./Luma.sh` as your regular user. |
 
 These are development builds. [Check the download and platform requirements](docs/install.md). On phones and tablets, use the [web workspace](https://luma.kaikoh.io/workspace) in your browser.
 
@@ -33,9 +33,11 @@ Your coordinator stores notes, schedules, requests, receipts and recent web chat
 
 ## Workflows
 
-Save a prompt in **Workflows** and add a copy to a chat, goal or schedule. Open **View chat** to follow, steer or stop a goal. Every scheduled run has its own chat and usage receipt.
+Save a prompt in **Workflows**. Type `@` in an Agent chat, goal, schedule or Notes writing prompt. Choose a reference and tap its **bold label** to review the copy. Use `@note` to search notes or `@machine` to choose where an Agent task runs. [See how references work](docs/agent.md#use-references).
 
-**Upgrading to 0.6.37** removes the coordinator owner’s old fixed plans and fixed schedules. Agent schedules, chats and notes remain.
+Open **View chat** to follow, steer or stop a goal. Every scheduled run has its own chat and usage receipt.
+
+**Upgrading from before 0.6.37** removes the coordinator owner’s old fixed plans and fixed schedules. Agent schedules, chats and notes remain.
 
 ## Clipboard history
 

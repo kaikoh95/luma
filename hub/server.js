@@ -10,6 +10,7 @@ import {sessionInventory} from './session-inventory.js'
 import {localSnapshot} from './state-sync.js'
 import http from 'node:http'
 import {AgentRuntime} from './agent.js'
+import {hasReferences,referenceBytes} from './reference-payload.js'
 import {importBodyLimit} from './agent-tools.js'
 import {ChatSessions} from './sessions.js'
 import {retireOwnerPlans} from './agent-goals.js'
@@ -100,21 +101,21 @@ function listen(server,port,host) {
     server.listen(port,host,()=>{server.off('error',fail);resolve(server.address().port)})
   })
 }
-async function body(req,{allowImport=false,allowNote=false,emptyOnly=false,screen=false}={}) {
+async function body(req,{allowImport=false,allowNote=false,referenceOp,emptyOnly=false,screen=false}={}) {
   const json=emptyOnly?/^application\/json(?:\s*;|$)/i:/^application\/json\b/i
   requireThat(json.test(req.headers['content-type']||''),415,'Please send JSON.')
   let raw='',size=0
   req.setEncoding('utf8')
   for await (const part of req) {
     size+=Buffer.byteLength(part)
-    requireThat(size<=(screen?550000:allowImport?importBodyLimit:allowNote?20480:16384),413,'Message too long.')
+    requireThat(size<=(screen?550000:allowImport?importBodyLimit:referenceOp?referenceBytes:16384),413,'Message too long.')
     raw+=part
   }
   let value
   try { value=JSON.parse(raw||'{}') } catch { throw new Problem(400,'Invalid JSON.') }
   requireThat(value && typeof value==='object' && !Array.isArray(value),400,'Expected an object.')
   if(emptyOnly) requireThat(size>0 && !Object.keys(value).length,400,'Review the original request without changes.')
-  requireThat(size<=16384 || (screen && value.op==='host' && value.reply?.result?.image) || (allowNote && value.op==='insights') || (allowImport && value.op==='import'),413,'Message too long.')
+  requireThat(size<=16384 || (screen && value.op==='host' && value.reply?.result?.image) || (allowNote && value.op==='insights' && size<=24576) || (referenceOp && hasReferences(referenceOp,value)) || (allowImport && value.op==='import'),413,'Message too long.')
   return value
 }
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css',
@@ -319,7 +320,8 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if(!get && path==='/v1/clips') return hub.files.upload(hub,self,req)
     if(get && /^\/v1\/clips\/[a-f0-9-]{36}$/.test(path)) return hub.files.download(hub,self,path.split('/')[3],res)
     const approval=local && !get && /^\/v1\/jobs\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/approve$/.exec(path)
-    const data=get?{}:await body(req,{screen:!local && !browser && path==='/v1/assist',allowImport:local && path==='/v1/agent',allowNote:local && path==='/v1/organizer',emptyOnly:!!approval})
+    const data=get?{}:await body(req,{screen:!local && !browser && path==='/v1/assist',allowImport:local && path==='/v1/agent',allowNote:local && path==='/v1/organizer',
+      referenceOp:local && /^\/v1\/(?:ask|goals|schedules|organizer)$/.test(path) && path.slice(4),emptyOnly:!!approval})
     if(approval) return hub.approveOwn(self,approval[1],{outboundOnly:true})
     if (pair) {
       requireThat(!hub.invite?.cloudPin,403,'Create a direct invite first.')

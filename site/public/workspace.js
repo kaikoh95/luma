@@ -1,4 +1,4 @@
-import {workflowLibrary} from '/workflows.js'
+import {workflowLibrary,referenceSource,mentionField,promptLimit} from '/workflows.js'
 import {workspaceAgent,actionDetails,actionNames} from '/workspace-agent.js'
 import {agentSettings} from '/workspace-agent-settings.js'
 import {automations} from '/workspace-automations.js'
@@ -34,6 +34,10 @@ const inFlight=t=>['queued','running','waiting'].includes(t?.state)
 const drafts=new Map(),chatModes=new Map()
 let initialBlank
 const editor=$('text')
+const references=referenceSource(()=>latest,(query,signal)=>task('organizer',query,undefined,signal))
+const chatRefs=mentionField(editor,{references,buttonHost:$('ask').querySelector('.grow'),
+  enabled:()=>!!latest?.agent?.enabled,machine:$('target')})
+editor.after(chatRefs.element)
 const fine=matchMedia('(hover:hover) and (pointer:fine)')
 // A draft addressed to an approved screen must stay out of synced chats,
 // even if the screen session ends while its author is still typing.
@@ -67,12 +71,13 @@ function focusEditor(){
 function keepDraft(){
   if(!chatId) return
   if(!editor.value && !continuation){drafts.delete(chatId);return}
-  drafts.set(chatId,{value:editor.value,screenDraft,continuation,start:editor.selectionStart,end:editor.selectionEnd,
+  drafts.set(chatId,{value:editor.value,refs:chatRefs.snapshot(),screenDraft,continuation,start:editor.selectionStart,end:editor.selectionEnd,
     direction:editor.selectionDirection,top:editor.scrollTop})
 }
 function loadDraft(){
   const item=drafts.get(chatId)
   editor.value=item?.value||''
+  chatRefs.restore(item?.refs)
   screenDraft=!!item?.screenDraft
   continuation=item?.continuation
   paintTurn()
@@ -209,7 +214,7 @@ const agentPreferences=agentSettings({task,session,run,status,
     if(chats) drawProgress(chats.list())
   }
 })
-const automation=automations({...options,openScheduled}),clipboard=clipboardPanel(options)
+const automation=automations({...options,references,openScheduled}),clipboard=clipboardPanel(options)
 const workflowPage=workflowLibrary($('workflows'),{portal:true,notify:status,
   async save(data){
     if(working || !online || !available || view.route()!=='workflows') throw Error('Reconnect before saving workflows.')
@@ -243,7 +248,7 @@ async function recordingKey(){
   const hash=await crypto.subtle.digest('SHA-256',bytes)
   if(peer===p) return btoa(String.fromCharCode(...new Uint8Array(hash))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
 }
-const organize=organizer({...options,recordingKey,openPlan:automation.fromNote,canSchedule:automation.canScheduleAgent,
+const organize=organizer({...options,references,recordingKey,openPlan:automation.fromNote,canSchedule:automation.canScheduleAgent,
   canPlan:()=>available && online && !paused && !wakeQueued && !recheck && !failures &&
     peer?.expires>Date.now() && latest?.self===peer.id && latest.account?.id==='owner' && latest.account.role==='owner'
 })
@@ -437,6 +442,7 @@ function reset(keepDrafts=false){
   tmuxChecks.clear()
   lastRequests=''
   drafts.clear()
+  chatRefs.restore()
   initialBlank=null
   screenDraft=false
   agent.reset()
@@ -1583,6 +1589,7 @@ function render(state){
   $('desk').hidden=false
   const firstSnapshot=!latest
   latest=state
+  chatRefs.refresh()
   lastSync=Date.now()
   failures=0
   recheck=false
@@ -2422,7 +2429,7 @@ async function openScheduled({id,turnId,scheduleId,agentGoalId}){
     if(!scoped()) return
     const prompt=goal?goalPrompt:scheduledPrompt
     if(!valid(t) || t.turnId!==turnId || t.agentGoalId!==agentGoalId || t.scheduleId!==scheduleId || turns.get(id)?.turnId!==turnId ||
-       typeof prompt!=='string' || !prompt.trim() || [...prompt].length>2000 ||
+       typeof prompt!=='string' || !prompt.trim() || [...prompt].length>promptLimit(prompt) ||
        (row.requestedTarget||row.target)!==(t.requestedTarget||t.target)) throw new Error(unavailable)
     turns.set(id,t)
     if(!source.messages(id).length)
@@ -3151,7 +3158,11 @@ $('ask').onsubmit=e=>{
   if(!peer || !chatId || working) return
   if(!latest || recheck || !online || failures) return status('Wait for the coordinator to finish connecting.',true)
   const raw=editor.value,useAgent=agent.selected(),typed=typedMode()
-  const version=generation, message=raw.trim(), target=$('target').value
+  const version=generation,target=$('target').value,bindings=chatRefs.snapshot()
+  let message
+  try{message=chatRefs.read().trim()}catch(e){return status(e.message,true)}
+  if(message!==raw.trim() && (!useAgent || typed==='screen'))
+    return status('Use Agent mode without a screen command to send references.',true)
   const resume=continuation
   if(fine.matches || document.activeElement===editor) focusEditor()
   const clearSent=()=>{
@@ -3174,7 +3185,7 @@ $('ask').onsubmit=e=>{
     if(typed==='agent' && /^agent:\s*$/i.test(message)) throw new Error('Describe your task after “Agent:”.')
     if(typed==='screen' && !screen) throw new Error('Screen assistance is unavailable.')
     const screenText=typed==='screen' && namedClick(message)?'Agent: '+message:message
-    const screenReply=typed==='agent' || resume?undefined:await screen?.chat(screenText)
+    const screenReply=typed==='agent' || resume || message!==raw.trim()?undefined:await screen?.chat(screenText)
     if(typed==='screen' && screenReply===undefined) throw new Error('Screen assistance is unavailable.')
     if(screenReply!==undefined){
       // Do not include screen input or live images in synced history.
@@ -3208,6 +3219,7 @@ $('ask').onsubmit=e=>{
         resume.problem='Continuation declined. Cancel and review this chat before continuing.'
         continuation=resume
         editor.value=raw
+        chatRefs.restore(bindings)
         editor.dispatchEvent(new Event('input'))
         paintTurn()
         throw error
@@ -3235,6 +3247,7 @@ $('ask').onsubmit=e=>{
       // Delivery might have succeeded. Leave this turn available for recovery.
       if(!resume && !editor.value && message && result===undefined && /^Enable an available provider|^Agent access|^Choose a tool/.test(answer)){
         editor.value=raw
+        chatRefs.restore(bindings)
         sizeEditor()
         refreshMode()
       }

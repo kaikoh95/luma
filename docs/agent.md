@@ -165,6 +165,16 @@ Open **Workflows → New workflow** to save a reusable prompt on the coordinator
 
 **Goals → New goal** starts an interactive task as soon as you select **Start goal**. A date in your brief can describe the work itself. Use **Schedules** when you want it to start later. **View chat** opens the agent conversation with progress, usage, steering and stop controls.
 
+## Use references
+
+In the coordinator dashboard or its owner portal, type `@` in an Agent chat, goal or new schedule. Select an item by name, or use the arrow keys and Enter. Choose its bold label to preview or remove it. Backspace just after a reference removes it.
+
+- **Workflow** adds reusable instructions. **Tool** asks the agent to use an enabled tool if appropriate.
+- **Note**, **Goal** and **Schedule** add context. Type `@note` followed by a search term. The picker only requests notes when you search Notes.
+- **Machine** sets **Run on** to one eligible computer. The coordinator still runs the agent. Machine actions need the existing permissions. If the computer disconnects, choose again.
+
+Select each reference explicitly. Pasting a name cannot fetch private data. The provider and task history receive the reviewed copies. Open **Included references** in the sent message to check them. Later edits to the originals leave saved schedules unchanged. A prompt allows 2,000 typed characters and up to 10,000 with references.
+
 ## Schedule Agent tasks
 
 ### Start in chat

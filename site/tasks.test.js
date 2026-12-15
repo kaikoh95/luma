@@ -61,7 +61,7 @@ test('closed schemas, canonical boxes, no secret-bearing errors', async () => {
   for (const body of [null, {}, {op:'answer'}, {op:'toString'}, {op:'disable',key:'bad'},
     {...good,url:'https://example.invalid'}, {...good,pin:'Z'.repeat(64)},
     {...good,box:box(27)}, {...good,box:'A'.repeat(41)}, {...good,box:'='.repeat(40)},
-    {...good,box:box(24577)}, {op:'result',key:box(32),id:pin().slice(0,32),box:box(589825)}]) {
+    {...good,box:box(49153)}, {op:'result',key:box(32),id:pin().slice(0,32),box:box(589825)}]) {
     await request(body, {}, 400)
   }
   await request(good, {'content-length':'900000'}, 413)
@@ -94,6 +94,7 @@ test('a ticket registers once, pending pins pair, replies match and are consumed
   const other = (await request({op:'register',...await issue()})).key
   for (const op of ['create','activate','remove']) await request({op,...route,key:other},{},403)
   assert.deepEqual(await request(peek),{pending:false})
+  await request({...send,box:box(24577)},signed,413)
   const reading = request(receive)
   await delay(10)
   const waiting = request({...send,box:box(24576)},signed)

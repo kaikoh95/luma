@@ -66,7 +66,7 @@ function valid(body) {
     if (name === 'id') return identifier(value)
     if (name === 'pin' || name === 'baseHash') return hash(value)
     if (name !== 'box') return /^[A-Za-z0-9_-]{43}$/.test(value)
-    return box(value, {send:32768, screen:760000, result:maxResult, link:4096, saveTranscript:131072}[body.op])
+    return box(value, {send:65536, screen:760000, result:maxResult, link:4096, saveTranscript:131072}[body.op])
   })
 }
 
@@ -522,6 +522,8 @@ export function tasks({clientId, secret, supabase, origin, dir, receiveMs = 3900
       const grant = routes.pin(pin), key = grant?.key
       requireThat(key && routes.key(key) && (!grant.link || grant.link.account === user?.account) &&
         (!grant.personal || routes.computer(key)?.owner===user?.account))
+      // Extra space is reserved for authenticated, linked workspace prompts.
+      if(op==='send' && b.box.length>32768) requireThat(grant.active && user && (grant.link || grant.personal),413)
       // Only established native pairings may return an encrypted frame.
       // Keep at most one large upload per pairing in volatile memory.
       if(op==='screen'){

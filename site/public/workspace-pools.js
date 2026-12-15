@@ -149,7 +149,7 @@ export async function exchange(target,op,data,id,send){
   const request=crypto.randomUUID()
   const key=await digest(token||code)
   const box=await seal(key,'luma.task.v1:request:'+pin,{op,data,id,request,at:Date.now(),token})
-  if(box.length>32768) throw new Error('Shorten your request.')
+  if(box.length>65536) throw new Error('Shorten your request.')
   let result
   try{result=await send({op:'send',pin,box})}
   catch(error){

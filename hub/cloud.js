@@ -8,6 +8,7 @@ import {outline} from './outline.js'
 import {handleClips} from './remote-clips.js'
 import {workspaceStore,fingerprint} from './workspace-store.js'
 import {workspaceSnapshot} from './state-sync.js'
+import {hasReferences,referenceBytes} from './reference-payload.js'
 import {importBodyLimit} from './agent-tools.js'
 import {Problem,requireThat} from './core.js'
 
@@ -340,7 +341,7 @@ export class CloudTasks {
     const hub=this.hub,i=hub.invite
     const pending=i?.cloudPin && hash(i.cloudPin)===task.pinHash && i.expires>Date.now()
     const peer=pending?null:hub.data.devices.find(d=>d.cloudPin && hash(d.cloudPin)===task.pinHash)
-    if((!pending && !peer) || (task.box.length>32768 && (!peer || peer.platform==='web'))) return
+    if((!pending && !peer) || (task.box.length>32768 && (!peer || peer.platform==='web' && (peer.accountId!=='owner' || task.box.length>65536)))) return
     const pin=pending?i.cloudPin:peer.cloudPin,secret=pending?hash(i.code):peer.hash
     const signal=AbortSignal.any([this.controller.signal,this.route(pin).controller.signal])
     let msg
@@ -355,8 +356,9 @@ export class CloudTasks {
     try{
       requireThat(Number.isSafeInteger(msg.at) && Math.abs(Date.now()-msg.at)<60000,409,'Request expired. Check your clock.')
       const screen=msg.op==='assist' && msg.data?.op==='host' && !!msg.data?.reply?.result?.image && peer && peer.platform!=='web'
-      requireThat(task.box.length<=32768 || screen,413,'Shorten your request.')
-      const limit=screen?550000:msg.op==='agent' && msg.data?.op==='import'?importBodyLimit:msg.op==='organizer' && msg.data?.op==='insights'?20480:16384
+      const refs=peer?.platform==='web' && peer.accountId==='owner' && hasReferences(msg.op,msg.data)
+      requireThat(task.box.length<=32768 || screen || refs,413,'Shorten your request.')
+      const limit=screen?550000:refs?referenceBytes:msg.op==='agent' && msg.data?.op==='import'?importBodyLimit:msg.op==='organizer' && msg.data?.op==='insights'?20480:16384
       requireThat(msg.data && typeof msg.data==='object' && !Array.isArray(msg.data) && JSON.stringify(msg.data).length<=limit,400,'Invalid task data.')
       if(pending){
         requireThat(!i.browser || i.accountId!=='owner' || !this.signIn,409,'Finish signing in before pairing your workspace.')

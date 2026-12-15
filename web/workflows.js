@@ -140,7 +140,7 @@ export function workflowLibrary(host,{save,use,notify,portal=false}){
     stamp=next
     add.disabled=!Array.isArray(rows)
     hint.textContent=add.disabled?'Open this page on the coordinator or in its linked owner workspace.':
-      'Save instructions once and add a brief for each chat, goal or schedule.'+(enabled?'':' Enable Agent in Settings to run tasks.')
+      'Save instructions once and type @ in chat, Notes writing tools, goals or schedules to reference a copy.'+(enabled?'':' Enable Agent in Settings to run tasks.')
     list.replaceChildren()
     if(add.disabled) return
     if(!rows.length){
@@ -166,4 +166,405 @@ export function workflowLibrary(host,{save,use,notify,portal=false}){
     }
   }
   return {render,reset}
+}
+
+// Mentions are explicitly selected, immutable copies. No name lookup at send
+// time, no resolution of pasted text, no recursive expansion of notes or AI output.
+// Keep the snapshot readable in plain text receipts and older clients.
+const separator='\n\nLuma references\n'
+const marker=/@(Workflow|Goal|Schedule|Note|Machine|Tool)\[([^\]\r\n]{1,96})\]/gu
+const headline=value=>Array.from(String(value||'').trim().split(/\r?\n/)[0]
+  .replace(/\p{C}/gu,' ').replaceAll('[','(').replaceAll(']',')').replace(/\s+/g,' ').trim()).slice(0,46).join('')
+const token=row=>'@'+row.kind+'['+row.name+']'
+export function referencePrompt(text){
+  if(typeof text!=='string') return false
+  const i=text.indexOf(separator)
+  if(i<1) return false
+  const first=text.slice(i+separator.length).split('\n',1)[0]
+  return first.endsWith(' →') && /^@(Workflow|Goal|Schedule|Note|Machine|Tool)\[[^\]\r\n]{1,96}\] →$/u.test(first) &&
+    text.slice(0,i).includes(first.slice(0,-2))
+}
+export const requestText=text=>referencePrompt(text)?text.slice(0,text.indexOf(separator)):text
+export const promptLimit=text=>referencePrompt(text)?10000:2000
+
+export function referenceSource(state,loadNotes){
+  const source=()=>{
+    const s=state()
+    if(!s || s.account?.id!=='owner' || !s.agent?.canConfigure) return []
+    const rows=[]
+    function add(kind,item,title,text,detail=''){
+      const name=headline(title)
+      if(!name || !text?.trim() || !item.id) return
+      rows.push({kind,id:item.id,name,text,detail})
+    }
+    for(const w of s.workflows||[]) add('Workflow',w,w.name,w.prompt)
+    for(const d of s.devices||[]){
+      if(d.online && d.platform!=='web' && d.capabilities?.length)
+        add('Machine',d,d.name,'Use this selected machine for device actions.',
+          'Run on '+[d.shared&&d.accountName,d.name,d.platform].filter(Boolean).join(' · '))
+    }
+    for(const g of s.goals||[]) if(g.owner===s.self && g.mode==='agent')
+      add('Goal',g,g.brief,'Status · '+g.state+'\n'+g.brief,g.state)
+    for(const s1 of s.schedules||[]) if(s1.owner===s.self && s1.template?.mode==='agent'){
+      const detail=[s1.status,s1.cadence,s1.timeZone].filter(Boolean).join(' · ')
+      add('Schedule',s1,s1.name||s1.template.brief,detail+'\n'+s1.template.brief,detail)
+    }
+    if(s.agent.enabled) for(const id of s.agent.tools||[]){
+      const label=s.agent.toolNames?.[id]||id.replace(/[._-]/g,' ')
+      add('Tool',{id},label,'Use '+id+' if available and appropriate for this task.',id)
+    }
+    return rows
+  }
+  source.allowed=()=>state()?.account?.id==='owner' && !!state()?.agent?.canConfigure
+  if(loadNotes) source.notes=async(query,signal)=>{
+    if(!source.allowed()) return []
+    const result=await loadNotes({op:'list',noteQuery:query,notePage:0},signal)
+    if(!source.allowed() || signal.aborted) return []
+    return (result.notes||[]).filter(n=>n.id && n.text?.trim()).map(n=>({
+      kind:'Note',id:n.id,name:headline(n.text)||'Untitled note',text:n.text,
+      detail:n.text.length.toLocaleString()+' characters · '+(n.updatedAt||n.createdAt||'').slice(0,10)
+    }))
+  }
+  return source
+}
+
+// Keep a long note out of the conversation flow. The exact same plain text
+// sent to the provider remains available in the transcript on demand.
+export function referenceReceipt(node){
+  if(!node || !referencePrompt(node.textContent)) return markReferences(node)
+  const full=node.textContent,brief=requestText(full)
+  node.textContent=brief
+  markReferences(node)
+  const panel=element('details',null,'lm-receipt')
+  panel.append(element('summary','Included references'),
+    element('div',full.slice(brief.length+separator.length)))
+  panel.lastChild.tabIndex=0
+  node.append(panel)
+  return node
+}
+function activeTokens(raw){
+  // A saved snapshot may itself be the starting point of a new schedule.
+  // Its existing prompt and all quoted text remain literal.
+  if(referencePrompt(raw)) return []
+  return [...new Set(Array.from(raw.matchAll(marker),m=>m[0]))]
+}
+
+export function expandReferences(raw,bindings){
+  const selected=activeTokens(raw)
+  if(!selected.length) return raw
+  const contents=selected.map(key=>{
+    const item=bindings.get(key)
+    if(!item || token(item)!==key) throw Error('Choose '+key+' from the @ menu to include it, or remove the marker.')
+    return key+' →\n'+item.text
+  })
+  const prompt=raw.trimEnd()+separator+contents.join('\n\n')
+  const over=prompt.length-promptLimit(prompt)
+  if(over>0) throw Error('Shorten the prompt or remove a reference. It is '+over.toLocaleString()+' characters over the limit.')
+  return prompt
+}
+
+// Only decorate literal text. Never turn a prompt, note, or model reply into HTML.
+export function markReferences(node){
+  if(!node || node.childElementCount || !node.textContent.includes('@')) return node
+  const value=node.textContent,parts=[]
+  let cursor=0
+  for(const match of value.matchAll(marker)){
+    parts.push(value.slice(cursor,match.index),element('strong',match[0],'lm-mark'))
+    cursor=match.index+match[0].length
+  }
+  if(cursor) node.replaceChildren(...parts,value.slice(cursor))
+  return node
+}
+
+export function mentionField(field,{references,machine,buttonHost,enabled=()=>true}={}){
+  const root=element('div',null,'lm-refs')
+  const chips=element('div',null,'lm-chips'),feedback=element('div',null,'lm-status')
+  const preview=element('div',null,'lm-preview'),menu=element('div',null,'lm-menu')
+  const trigger=action(buttonHost?'@':'@ Reference',()=>open(),'lm-trigger')
+  trigger.setAttribute('aria-label','Add reference')
+  trigger.title='Reference a workflow, note, goal or schedule'
+  feedback.setAttribute('role','status')
+  preview.hidden=menu.hidden=true
+  menu.id='lm-'+crypto.randomUUID()
+  menu.setAttribute('role','listbox')
+  menu.setAttribute('aria-label','Luma references')
+  if(typeof menu.showPopover==='function') menu.popover='manual'
+  ;(buttonHost||root).append(trigger)
+  root.append(chips,preview,feedback,menu)
+  const events=new AbortController(),on=(node,type,fn,capture=false)=>node.addEventListener(type,fn,{signal:events.signal,capture})
+  let snapshots=new Map(),shown,previousKeys,range,items=[],index=0,search,delay,frame,watch,composing=false
+  const available=()=>!!references && (!references.allowed || references.allowed()) && enabled()
+  const option=id=>machine && (machine.options?[...machine.options].some(o=>!o.disabled && o.value===id):machine.allows(id))
+  const currentMachine=()=>machine?.options?machine.value:machine?.current()
+  function read(){
+    const prompt=expandReferences(field.value,snapshots)
+    if(prompt!==field.value){
+      if(!available()) throw Error('Reconnect to the owner workspace to use references.')
+      for(const key of activeTokens(field.value)){
+        const item=snapshots.get(key)
+        if(item.kind==='Machine' || item.kind==='Tool'){
+          if(!references().some(r=>r.kind===item.kind && r.id===item.id && r.name===item.name))
+            throw Error('This '+item.kind.toLowerCase()+' is unavailable. Remove it or choose another.')
+          if(item.kind==='Machine' && (!option(item.id) || currentMachine()!==item.id))
+            throw Error('Run on must match the mentioned machine. Choose it again or remove the reference.')
+        }
+      }
+    }
+    return prompt
+  }
+  function close(){
+    if(!range && !watch) return
+    search?.abort()
+    clearTimeout(delay)
+    cancelAnimationFrame(frame)
+    watch?.abort()
+    watch=range=undefined
+    if(menu.popover && menu.matches(':popover-open')) menu.hidePopover()
+    menu.hidden=true
+    menu.replaceChildren()
+    items=[]
+    for(const attr of ['aria-activedescendant','aria-controls','aria-autocomplete']) field.removeAttribute(attr)
+    trigger.setAttribute('aria-expanded','false')
+  }
+  function show(key){
+    preview.replaceChildren()
+    shown=key
+    preview.hidden=!key
+    if(!key) return
+    const row=snapshots.get(key)
+    const bar=element('div',null,'lm-preview-head')
+    bar.append(element('strong',row.kind+' · '+row.name),action('Remove',()=>{
+      const value=field.value
+      show()
+      field.value=value.split(key).join('')
+      changed(value.indexOf(key))
+    },'lm-remove'))
+    const hint=row.kind==='Machine'?'Selected as the task destination.':
+      row.kind==='Workflow'?'These instructions will be included.':
+      row.kind==='Tool'?'This requests the tool within its existing permissions.':
+      'This copy will be included in the prompt.'
+    const body=element('p',row.text)
+    body.tabIndex=0
+    preview.append(bar,body,element('small',hint))
+  }
+  function paint(){
+    const keys=activeTokens(field.value)
+    for(const k of snapshots.keys()) if(!keys.includes(k)) snapshots.delete(k)
+    if(shown && !snapshots.has(shown)) show()
+    const signature=JSON.stringify(keys.map(k=>[k,snapshots.has(k)]))
+    if(previousKeys===signature) return
+    previousKeys=signature
+    chips.replaceChildren()
+    for(const key of keys){
+      const row=snapshots.get(key)
+      const chip=action('',()=>{
+        close()
+        if(row){
+          show(shown===key?undefined:key)
+          for(const b of chips.children) b.setAttribute('aria-expanded',String(shown && b===chip || false))
+        }else{
+          const start=field.value.indexOf(key)
+          field.setSelectionRange(start,start+key.length)
+          open(key.slice(1,key.indexOf('[')))
+        }
+      },'lm-chip'+(row?'':' lm-missing'))
+      chip.append(element('span',row?.kind||'Choose'),element('strong',row?.name||key))
+      chip.title=row?'Review '+key:'Choose this reference'
+      chip.setAttribute('aria-expanded',String(shown===key))
+      chips.append(chip)
+    }
+  }
+  function refresh(){
+    const ok=available()
+    trigger.hidden=!ok || field.readOnly || field.disabled || referencePrompt(field.value)
+    root.hidden=!ok && !snapshots.size
+    if(range && (!ok || field.readOnly || field.disabled || !field.isConnected)) close()
+    paint()
+  }
+  function restore(saved){
+    close()
+    show()
+    feedback.textContent=''
+    snapshots=new Map(saved)
+    refresh()
+  }
+  function changed(at){
+    field.focus({preventScroll:true})
+    field.setSelectionRange(at,at)
+    field.dispatchEvent(new Event('input',{bubbles:true}))
+  }
+  function insert(item){
+    if(!range || range.raw!==field.value || !available() || field.readOnly || field.disabled) return close()
+    if(item.search){
+      const {from,to}=range
+      close()
+      field.setRangeText('@note ',from,to,'end')
+      changed(from+6)
+      return
+    }
+    const {from,to}=range,raw=field.value
+    close()
+    let key=token(item)
+    const old=snapshots.get(key)
+    if(old && (old.id!==item.id || old.text!==item.text)){
+      let n=2,next
+      do{next={...item,name:item.name+' · '+n++}}while(snapshots.has(token(next)))
+      item=next
+      key=token(item)
+    }
+    const left=raw.slice(0,from),right=raw.slice(to)
+    const part=(/\S$/.test(left)?' ':'')+key+(/^[\s.,?!]/.test(right)?'':' ')
+    const next=left+part+right
+    const nextMap=new Map(snapshots).set(key,item)
+    try{
+      if(referencePrompt(raw)) throw Error('Start a fresh prompt to add more references to this saved copy.')
+      if(field.maxLength>0 && next.length>field.maxLength) throw Error('Shorten your message before adding this reference.')
+      const used=activeTokens(next)
+      if(used.filter(k=>nextMap.get(k)?.kind==='Machine').length>1)
+        throw Error('Choose one destination per task. Remove the first machine to switch.')
+      if(used.every(k=>nextMap.has(k))) expandReferences(next,nextMap)
+      if(item.kind==='Machine' && !option(item.id)) throw Error('This machine is no longer available.')
+    }catch(e){feedback.textContent=e.message;return}
+    snapshots=nextMap
+    field.value=next
+    if(item.kind==='Machine'){
+      if(machine.options){
+        machine.value=item.id
+        machine.dispatchEvent(new Event('change',{bubbles:true}))
+      }else machine.select(item.id)
+    }
+    changed(left.length+part.length)
+    feedback.textContent=item.kind==='Machine'?'Run on · '+item.name:
+      item.kind==='Note'?'Note text will be included in the prompt.':''
+  }
+  function position(){
+    if(!range || menu.hidden) return
+    if(!field.isConnected || !field.getClientRects().length) return close()
+    const box=field.getBoundingClientRect(),viewport=window.visualViewport
+    const x=viewport?.offsetLeft||0,y=viewport?.offsetTop||0
+    const w=viewport?.width||innerWidth,h=viewport?.height||innerHeight
+    const width=Math.min(w-24,Math.max(Math.min(300,w-24),Math.min(424,box.width)))
+    const above=box.top-y-18,below=y+h-box.bottom-18,up=above>below
+    menu.style.width=width+'px'
+    menu.style.maxHeight=Math.max(72,Math.min(320,up?above:below))+'px'
+    menu.style.left=Math.max(x+12,Math.min(box.left,x+w-width-12))+'px'
+    menu.style.top=Math.max(y+8,Math.min(y+h-menu.offsetHeight-8,up?box.top-menu.offsetHeight-8:box.bottom+8))+'px'
+  }
+  function highlight(next){
+    index=next
+    const option=menu.children[index]
+    if(!option || !items.length) return
+    for(const node of menu.children) node.setAttribute('aria-selected',String(node===option))
+    field.setAttribute('aria-activedescendant',option.id)
+    option.scrollIntoView({block:'nearest'})
+  }
+  function present(rows,message){
+    if(!range) return
+    items=rows
+    menu.replaceChildren()
+    field.removeAttribute('aria-activedescendant')
+    for(const [i,row] of rows.entries()){
+      const entry=element('div',null,'lm-option')
+      entry.setAttribute('role','option')
+      entry.id=menu.id+'-'+i
+      entry.append(element('span',row.kind),element('strong',row.name))
+      if(row.detail||row.text) entry.append(element('small',row.detail||row.text))
+      entry.onmousedown=e=>e.preventDefault()
+      entry.onclick=()=>insert(row)
+      menu.append(entry)
+    }
+    if(!items.length) menu.append(element('p',message||'No matches. Try @note or another name.'))
+    menu.hidden=false
+    if(menu.popover && !menu.matches(':popover-open')) menu.showPopover()
+    field.setAttribute('aria-controls',menu.id)
+    field.setAttribute('aria-autocomplete','list')
+    trigger.setAttribute('aria-expanded','true')
+    position()
+    highlight(0)
+    frame=requestAnimationFrame(position)
+  }
+  function suggest(from,to,query){
+    close()
+    if(!available() || !field.isConnected || !root.isConnected || field.readOnly || field.disabled || referencePrompt(field.value)) return
+    show()
+    range={from,to,raw:field.value}
+    watch=new AbortController()
+    const listen=(host,name,fn)=>host?.addEventListener(name,fn,{signal:watch.signal,capture:true})
+    listen(document,'pointerdown',e=>{if(!menu.contains(e.target) && e.target!==trigger) close()})
+    listen(document,'focusin',e=>{if(e.target!==field && !menu.contains(e.target)) close()})
+    listen(window,'resize',position)
+    listen(window.visualViewport,'resize',position)
+    listen(document,'scroll',e=>{if(e.target!==menu) position()})
+    const filter=query.trimStart().toLowerCase()
+    const note=/^notes?(?:\s+(.*))?$/u.exec(filter)
+    if(references.notes && note){
+      present([],'Searching Notes…')
+      const controller=search=new AbortController()
+      delay=setTimeout(async()=>{
+        try{
+          const rows=await references.notes(note[1]||'',controller.signal)
+          if(!controller.signal.aborted && field.isConnected) present(rows,'No matching notes. Try a word from the note.')
+        }catch{if(!controller.signal.aborted && field.isConnected) present([],'Reconnect and try searching Notes again.')}
+      },220)
+      return
+    }
+    const candidates=references().filter(r=>r.kind!=='Machine'||option(r.id))
+    if(references.notes) candidates.splice(Math.min(2,candidates.filter(r=>r.kind==='Workflow').length),0,
+      {kind:'Note',name:'Search Notes',detail:'Type @note and a word from your note',search:true})
+    const terms=filter.split(/\s+/)
+    const category=['workflow','machine','goal','schedule','tool'].find(k=>terms[0]===k || terms[0]===k+'s')
+    if(category) terms.shift()
+    const matches=candidates.filter(r=>(!category || r.kind.toLowerCase()===category) &&
+      terms.every(term=>(r.kind+' '+r.name+(r.kind==='Tool'?' '+r.id:'')).toLowerCase().includes(term)))
+    present(matches)
+  }
+  function open(kind=''){
+    field.focus()
+    suggest(field.selectionStart,field.selectionEnd,kind)
+  }
+  function change(event){
+    feedback.textContent=''
+    if(shown){
+      show()
+      for(const b of chips.children) b.setAttribute('aria-expanded','false')
+    }
+    paint()
+    if(composing || event.isComposing || document.activeElement!==field || !field.value.includes('@')) return close()
+    const {selectionStart:from,selectionEnd:to}=field
+    const match=from===to && /(?:^|[\s(])@([^@\r\n[\]]{0,112})$/u.exec(field.value.slice(0,to))
+    if(match) suggest(to-match[1].length-1,to,match[1])
+    else close()
+  }
+  on(field,'input',change)
+  on(field,'compositionstart',()=>{composing=true;close()})
+  on(field,'compositionend',e=>{composing=false;change(e)})
+  on(field,'keydown',e=>{
+    if(e.isComposing || composing) return
+    if(!range && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !field.readOnly &&
+       e.key==='Backspace' && field.selectionStart===field.selectionEnd){
+      const end=field.selectionStart,before=field.value.slice(0,end)
+      for(const key of snapshots.keys()){
+        const length=before.endsWith(key)?key.length:before.endsWith(key+' ')?key.length+1:0
+        if(!length) continue
+        e.preventDefault()
+        field.setRangeText('',end-length,end,'end')
+        changed(end-length)
+        return
+      }
+    }
+    if(!range) return
+    if(e.key==='Tab'){close();return}
+    if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return close()
+    if(!['ArrowDown','ArrowUp','Enter','Escape'].includes(e.key) || e.shiftKey) return
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    if(e.key==='Escape') return close()
+    if(e.key==='Enter'){
+      if(items[index]) insert(items[index])
+      else close()
+    }else if(items.length) highlight((index+(e.key==='ArrowDown'?1:-1)+items.length)%items.length)
+  },true)
+  refresh()
+  return {element:root,open,read,refresh,restore,snapshot:()=>new Map(snapshots),
+    dispose(){events.abort();close();snapshots.clear();trigger.remove();root.remove()}}
 }

@@ -14,6 +14,7 @@ async function exercise(portal){
   page.setDefaultTimeout(4000)
   page.on('pageerror',e=>errors.push(e.message))
   const styles=portal?['workspace.css','workspace-organizer.css']:['app.css','panels.css','appearance.css']
+  styles.push('workflows.css')
   await page.route('**/*',r=>{
     const url=new URL(r.request().url()),name=url.pathname.slice(1)
     if(url.origin===origin && r.request().method()==='GET'){
@@ -21,7 +22,7 @@ async function exercise(portal){
         <meta charset="utf-8"><title>Notes</title>
         ${[...styles,'note-recorder.css','note-editor.css','note-source.css'].map(s=>'<link rel="stylesheet" href="/'+s+'">').join('')}
         <main><dialog aria-label="Note editor" class="${portal?'org-dialog':''}"><div></div></dialog></main></html>`})
-      if([...styles,'note-editor.js','note-rich.js','note-editor.css','note-lines.js','note-source.js','note-source.css','note-passages.js','note-recorder.js','note-recorder.css','inter.woff2'].includes(name))
+      if([...styles,'workflows.js','note-editor.js','note-rich.js','note-editor.css','note-lines.js','note-source.js','note-source.css','note-passages.js','note-recorder.js','note-recorder.css','inter.woff2'].includes(name))
         return r.fulfill({path:fileURLToPath(new URL((name.startsWith('workspace')?'../site/public/':'../web/')+name,import.meta.url))})
     }
     errors.push('Unexpected network access')
@@ -55,6 +56,9 @@ async function exercise(portal){
       f.editor?.dispose()
       if(!dialog.open) dialog.showModal()
       f.editor=noteEditor(dialog.firstElementChild,{text,writing,recordingKey:'A'.repeat(43),
+        references:f.references?Object.assign(()=>f.references.filter(r=>r.kind!=='Note'),{
+          allowed:()=>!!f.references,notes:async query=>f.references.filter(r=>r.kind==='Note' && r.name.toLowerCase().includes(query.toLowerCase()))
+        }):undefined,
         close(){dialog.close();f.closed++},
         generate(request){f.calls.push(request);f.ai=Promise.withResolvers();return f.ai.promise},
         save(text){f.saves.push(text);f.pending=Promise.withResolvers();return f.pending.promise}
@@ -657,6 +661,95 @@ async function exercise(portal){
   await button('Discard and close').click()
   assert.equal(await dialog.locator('.ne-source').count(),0)
   await (await import('./note-commands-ui.js')).checkNoteCommands(page)
+
+  // Only explicit picks supply additional model context. The note itself is
+  // never expanded, even when its text happens to look like a reference.
+  await page.setViewportSize(portal?{width:320,height:660}:{width:1000,height:820})
+  const references=[
+    {kind:'Workflow',id:'weekly',name:'Weekly',text:'Produce the synthetic weekly report.'},
+    {kind:'Note',id:'brief',name:'Brief',text:'文'.repeat(5000)}
+  ]
+  const withRefs=async(text,catalog=references)=>page.evaluate(([text,items])=>{
+    f.references=items
+    f.mount(text,{canCustomize:true,provider:'fixture',
+      providers:[{name:'Synthetic',id:'fixture',external:true,revision:'r'}]},false)
+  },[text,catalog])
+  const instructions=dialog.locator('.ne-instructions'),workflow=button('Workflow')
+  const options=dialog.locator('.lm-refs [role=option]')
+  const note='Team update. Private remainder @Note[Brief]'
+  const originalCalls=await page.evaluate(()=>f.calls.length)
+  await withRefs(note,[references[1]])
+  assert.equal(await workflow.count(),0)
+  await withRefs(note)
+  await select('.ne-line',0,11)
+  await dialog.locator('.ne-highlight').waitFor()
+  await workflow.click()
+  await options.filter({hasText:'Weekly'}).waitFor()
+  assert.equal(await options.count(),1)
+  assert.equal(await instructions.getAttribute('maxlength'),'2000')
+  assert.equal(await dialog.getByLabel('Selected note text').inputValue(),'Team update')
+  assert.match(await dialog.locator('.ne-consent').textContent(),/only this note selection.*references.*Synthetic/)
+  assert(await dialog.getByRole('radio',{name:'Custom'}).isChecked())
+  await layout()
+  await page.keyboard.press('Enter')
+  await dialog.locator('.lm-chip').waitFor()
+  assert(!await consent.isChecked())
+  assert.equal(await page.evaluate(()=>f.calls.length),originalCalls)
+  await consent.check()
+  await generate.click()
+  const chosen=await page.evaluate(()=>f.calls.at(-1))
+  assert.equal(chosen.text,'Team update')
+  assert.equal(chosen.mode,'custom')
+  assert(chosen.instructions.includes(references[0].text))
+  assert(!chosen.instructions.includes('文'))
+  await page.evaluate(()=>f.ai.resolve({text:'Revised'}))
+  await preview.waitFor()
+  assert.equal(await sourceDraft.inputValue(),note)
+  await button('Replace selection').click()
+  assert.equal(await sourceDraft.inputValue(),note.replace('Team update','Revised'))
+
+  await withRefs(note+' ')
+  await page.keyboard.type('/workflow')
+  await page.getByRole('option',{name:'Workflow'}).waitFor()
+  await page.keyboard.press('Enter')
+  await options.filter({hasText:'Weekly'}).waitFor()
+  assert(await dialog.locator('.ne-passage').isHidden())
+  assert.equal(await sourceDraft.inputValue(),note+' ')
+  await page.keyboard.press('Escape')
+  assert(await instructions.isVisible())
+  await dialog.getByRole('radio',{name:'Meeting brief'}).check()
+  await instructions.fill('Compare with @Note[Brief]')
+  await consent.click()
+  assert(!await consent.isChecked())
+  assert(await generate.isDisabled())
+  assert.match(await status.textContent(),/choose.*@Note/i)
+  assert.equal(await page.evaluate(()=>f.calls.length),originalCalls+1)
+  await instructions.fill('Cross-check this')
+  await consent.check()
+  await instructions.fill('Cross-check with @note Brief')
+  assert(!await consent.isChecked())
+  await options.filter({hasText:'Brief'}).click()
+  await dialog.locator('.lm-chip').waitFor()
+  await dialog.locator('.lm-chip').click()
+  assert.equal(await dialog.locator('.lm-preview p').textContent(),references[1].text)
+  await layout()
+  await consent.check()
+  await generate.click()
+  const combined=await page.evaluate(()=>f.calls.at(-1))
+  assert.equal(combined.text,note+' ')
+  assert.equal(combined.mode,'brief')
+  assert(combined.instructions.includes(references[1].text))
+  assert(!combined.instructions.includes(references[0].text))
+  await page.evaluate(()=>f.ai.resolve({text:'Checked'}))
+  await preview.waitFor()
+  await button('Discard preview').click()
+  await consent.check()
+  await page.evaluate(()=>{f.references=undefined})
+  await generate.click()
+  assert(!await consent.isChecked())
+  assert(await generate.isDisabled())
+  assert.equal(await page.evaluate(()=>f.calls.length),originalCalls+2)
+  assert.equal(await sourceDraft.inputValue(),note+' ')
   await page.close()
 }
 try{

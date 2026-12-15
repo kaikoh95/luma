@@ -2,6 +2,7 @@ import {noteRich} from '/note-rich.js'
 import {noteSource} from '/note-source.js'
 import {noteRecorder} from '/note-recorder.js'
 import {noteRows} from '/note-lines.js'
+import {mentionField,promptLimit} from '/workflows.js'
 
 const editors=new WeakMap()
 let sequence=0
@@ -117,7 +118,7 @@ export function noteRoute(portal=false){
   return {read,show,list}
 }
 
-export function notePage(host,{recordingKey,note,autosave,writing,portal=false,pointer,request,filters,refresh,closed}){
+export function notePage(host,{recordingKey,note,autosave,writing,references,portal=false,pointer,request,filters,refresh,closed}){
   const page=document.createElement('section')
   page.className='note-page'
   page.setAttribute('aria-label',note?'Edit note':'New note')
@@ -175,7 +176,7 @@ export function notePage(host,{recordingKey,note,autosave,writing,portal=false,p
   const body=document.createElement('div')
   page.append(body)
   try{
-    editor=noteEditor(body,{recordingKey,text:note?.text||'',writing,autosave:!!autosave,save,close,
+    editor=noteEditor(body,{recordingKey,text:note?.text||'',writing,references,autosave:!!autosave,save,close,
       configure:async options=>{
         if(options.op==='scan'){
           await request({op:'scan'},'agent')
@@ -194,7 +195,7 @@ export function notePage(host,{recordingKey,note,autosave,writing,portal=false,p
     get id(){return row?.id||'new'},get busy(){return editor.busy},restore:()=>route.show(row?.id,true)}
 }
 
-export function noteEditor(host,{recordingKey,text='',writing,save,close,generate,configure,autosave=false}){
+export function noteEditor(host,{recordingKey,text='',writing,references,save,close,generate,configure,autosave=false}){
   editors.get(host)?.dispose()
   const root=document.createElement('div')
   root.className='note-editor'
@@ -246,7 +247,7 @@ export function noteEditor(host,{recordingKey,text='',writing,save,close,generat
           </fieldset>
           <fieldset class="ne-modes"><legend>Choose a preview</legend><div class="ne-choices"></div></fieldset>
           <p class="ne-description"></p>
-          <label class="ne-instruct" hidden><span>Additional instructions (optional)</span><textarea class="ne-instructions" maxlength="1000" rows="2" dir="auto" placeholder="For example, turn these ideas into a project update"></textarea></label>
+          <label class="ne-instruct" hidden><span>Additional instructions (optional)</span><textarea class="ne-instructions" maxlength="2000" rows="2" dir="auto" placeholder="For example, turn these ideas into a project update"></textarea></label>
           <label class="ne-consent"><input type="checkbox" autocomplete="off"><span></span></label>
           <button class="ne-btn ne-generate" type="button">Generate preview</button>
         </div>
@@ -291,7 +292,7 @@ export function noteEditor(host,{recordingKey,text='',writing,save,close,generat
   find('confirm p').id=radioGroup+'-warning'
   find('keep').setAttribute('aria-describedby',find('confirm p').id)
   let disposed=false,saving=false,generating=false,original,addition,source,added,confirming,formatted
-  let passage,fromPassage=false,transcript
+  let passage,fromPassage=false,transcript,mentions,approvedInstructions
   const current=()=>!disposed && root.isConnected && root.parentNode===host
   const valid=()=>draft.value.length<=max && !!draft.value.trim()
   const hasPreview=()=>!find('result').hidden && !!preview.value.trim() && added!==preview.value
@@ -318,6 +319,11 @@ export function noteEditor(host,{recordingKey,text='',writing,save,close,generat
     find('providers').disabled=generating || scanning
     find('modes').disabled=generating
     instructions.disabled=generating
+    if(!consent.checked) approvedInstructions=undefined
+    if(mentions && mentions.element.inert!==generating){
+      mentions.element.inert=generating
+      mentions.refresh()
+    }
     create.textContent=generating?'Generating…':'Generate preview'
     find('changed').textContent=fromPassage?
       'The transcript changed after this preview. Check the source before adding text.':
@@ -424,7 +430,7 @@ export function noteEditor(host,{recordingKey,text='',writing,save,close,generat
     passage=value
     consent.checked=false
     const content=value?.original?'only this note selection':value?'only the transcript excerpt shown here':'the full note text'
-    const label=content+(custom?' and any instructions':'')
+    const label=content+(mentions?', instructions and selected references':custom?' and any instructions':'')
     find('passage textarea').setAttribute('aria-label',value?.original?'Selected note text':'Selected transcript passage')
     find('consent span').textContent=!name?'Choose a model to review where your text will go.':native?
       'I agree to send '+label+' to '+name+' through its signed-in CLI. This external agent runs in an isolated temporary workspace for this preview. Charges may apply.':external?
@@ -449,13 +455,14 @@ export function noteEditor(host,{recordingKey,text='',writing,save,close,generat
     field.hidden=!custom || tools.hidden || !eligible()
     field.disabled=generating || !find('result').hidden || field.hidden
   }
-  function useSelection(event){
+  function useSelection(event,workflow=false){
     if(blocked() || !eligible() || generating || !find('result').hidden) return
     const {selectionStart:start,selectionEnd:end}=draft
     const value=draft.value.slice(start,end)
     if(value.length>4500) return announce('Choose up to 4,500 characters for one preview.',true)
     choosePassage({label:'Selected note text',text:value,start,end,original:draft.value})
     tools.open=true
+    if(workflow) return true
     const field=find('passage textarea')
     field.toggleAttribute('data-quiet-focus',event?.detail>0)
     field.focus()
@@ -516,6 +523,16 @@ export function noteEditor(host,{recordingKey,text='',writing,save,close,generat
     tools.hidden=false
     find('providers').hidden=!custom
     find('instruct').hidden=!custom
+    if(custom && typeof references==='function'){
+      instructions.placeholder='Describe the change or type @ to add a reference'
+      // A writing preview has no tool or machine authority.
+      const source=()=>references().filter(row=>row.kind!=='Machine' && row.kind!=='Tool')
+      source.allowed=references.allowed
+      source.notes=references.notes
+      mentions=mentionField(instructions,{references:source})
+      find('instruct').after(mentions.element)
+      tools.ontoggle=()=>{if(current()) mentions.refresh()}
+    }
     if(custom) options(writing)
     else writer()
     find('description').textContent=modes[mode][1]
@@ -534,10 +551,33 @@ export function noteEditor(host,{recordingKey,text='',writing,save,close,generat
       find('choices').append(choice)
     }
   }
-  consent.onchange=paint
+  function readInstructions(){
+    if(!custom || find('instruct').hidden) return ''
+    if(!tools.open || tools.hidden || find('plan').hidden) throw Error('Open Writing tools to review your instructions.')
+    if(instructions.value.length>instructions.maxLength) throw Error('Shorten the instructions to 2,000 characters.')
+    const value=(mentions?mentions.read():instructions.value).trim()
+    if(value.length>promptLimit(value)) throw Error('Use up to 2,000 characters of instructions and 10,000 in total with references.')
+    return value
+  }
+  function reviewAgain(error){
+    consent.checked=false
+    approvedInstructions=undefined
+    announce(error.message||'Check your instructions and references before continuing.',true)
+    paint()
+  }
+  consent.onchange=()=>{
+    try{approvedInstructions=consent.checked?readInstructions():undefined}
+    catch(error){return reviewAgain(error)}
+    paint()
+  }
   create.onclick=async()=>{
-    if(blocked() || tools.hidden || generating || !consent.checked || (!passage && !valid()) || !find('result').hidden) return
+    if(blocked() || tools.hidden || !tools.open || generating || !consent.checked || (!passage && !valid()) || !find('result').hidden) return
     if(create.disabled || !revision) return
+    let directions
+    try{
+      directions=readInstructions()
+      if(directions!==approvedInstructions) throw Error('Your instructions changed. Review them and confirm again.')
+    }catch(error){return reviewAgain(error)}
     const selectionAtRequest=passage
     fromPassage=!!selectionAtRequest
     source=selectionAtRequest?.text??draft.value
@@ -547,7 +587,7 @@ export function noteEditor(host,{recordingKey,text='',writing,save,close,generat
     announce('Generating a preview. You can keep editing the note.')
     try{
       const result=await generate({mode,text:source,revision,consent:true,
-        ...(custom?{provider,instructions:instructions.value.trim(),...(native?{workerConsent:true}:{})}:{})})
+        ...(custom?{provider,instructions:directions,...(native?{workerConsent:true}:{})}:{})})
       if(!current()) return
       if(selectionAtRequest && passage!==selectionAtRequest){
         announce('The transcript changed. Select a passage again for a fresh preview.')
@@ -712,12 +752,14 @@ export function noteEditor(host,{recordingKey,text='',writing,save,close,generat
     draft.removeEventListener('select',highlight)
     dialog?.removeEventListener('close',closed)
     commands.dispose()
+    mentions?.dispose()
     recorder.dispose()
     transcript.dispose()
     rich.dispose()
     passage=undefined
     find('passage textarea').value=''
-    draft.value=preview.value=''
+    draft.value=preview.value=instructions.value=''
+    approvedInstructions=undefined
     text=original=addition=source=added=confirming=formatted=undefined
     status.textContent=find('caption').textContent=''
     root.remove()
@@ -829,8 +871,21 @@ export function noteEditor(host,{recordingKey,text='',writing,save,close,generat
     },
     notice:find('sync')
   }):undefined
-  const rich=noteRich(draft,{announce,blocked,insertChecklist})
-  const commands=noteCommands(root,rich,draft,{id:radioGroup+'-commands',announce,blocked,
+  const hasWorkflow=()=>mentions && references.allowed?.()!==false && references().some(item=>item.kind==='Workflow')
+  const workflow=hasWorkflow()?()=>{
+    if(blocked()) return
+    if(generating || !find('result').hidden) return announce('Finish reviewing the current preview before choosing a workflow.')
+    if(!hasWorkflow()) return announce('No saved workflows are available. Refresh Notes to check again.',true)
+    if(eligible()){
+      if(!useSelection(null,true)) return
+    }else choosePassage()
+    tools.open=true
+    find('choices input[value=custom]').click()
+    mentions.open('Workflow')
+    announce(passage?'Choose a workflow for the selected text.':'Choose a workflow for the full note.')
+  }:null
+  const rich=noteRich(draft,{announce,blocked,insertChecklist,workflow})
+  const commands=noteCommands(root,rich,draft,{id:radioGroup+'-commands',announce,blocked,workflow,
     pause:()=>saver?.idle(),resume:()=>saver?.changed(),
     write:tools.hidden?null:()=>{
       tools.open=true
@@ -856,7 +911,7 @@ export function noteEditor(host,{recordingKey,text='',writing,save,close,generat
 
 // The query lives at the caret so keyboard, dictation and touch input all
 // edit the same string. Only a completed choice replaces its exact range.
-function noteCommands(root,rich,draft,{id,announce,blocked,pause,resume,write}){
+function noteCommands(root,rich,draft,{id,announce,blocked,pause,resume,write,workflow}){
   const events=new AbortController(),{signal}=events
   const menu=document.createElement('div')
   menu.id=id
@@ -889,6 +944,7 @@ function noteCommands(root,rich,draft,{id,announce,blocked,pause,resume,write}){
     ['☑','Checklist','todo task checkbox',block('- [ ] ')],
     ['▦','Table','grid columns rows',{block:true,value:'| Heading 1 | Heading 2 |\n| --- | --- |\n|  |  |\n',select:[2,11]}],
     ['✧','Ask AI','write summarize custom task prompt model',write],
+    ['↳','Workflow','apply saved instructions',workflow],
     ['◉','Record audio','microphone meeting start recording',()=>record('record')],
     ['▣','Record screen','video tab share start screen recording',()=>record('screen')],
     ['↑','Insert text file','upload import markdown txt md csv',()=>pickFile()],

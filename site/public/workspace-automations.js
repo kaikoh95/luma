@@ -1,7 +1,7 @@
 // The workspace controller owns sessions and delivery. This view owns no credentials.
 import {calendar,occurrences,schedulePreview} from '/schedule-time.js'
 import {runReceipt} from '/usage-report.js'
-import {workflowPicker} from '/workflows.js'
+import {workflowPicker,mentionField,markReferences,promptLimit,referencePrompt} from '/workflows.js'
 
 const element=(tag,cls,...children)=>{
   const node=document.createElement(tag)
@@ -11,6 +11,11 @@ const element=(tag,cls,...children)=>{
 }
 const div=(cls,...children)=>element('div',cls,...children)
 const text=value=>element('p','auto-copy',value)
+function marked(node){
+  markReferences(node)
+  return node
+}
+const taskText=value=>value.trim().replace(/^agent\s*:\s*/i,'').trim()
 const detail=value=>element('small','',value)
 const pill=(label,type)=>element('span','auto-pill '+type,label)
 const actions=(...items)=>div('auto-actions',...items)
@@ -62,7 +67,7 @@ const when=(iso,timeZone=zone)=>{
 }
 const count=(n,noun)=>n+' '+noun+(n===1?'':'s')
 const concise=value=>String(value||'').replace(/\s+/g,' ').trim()
-const titleFor=goal=>concise(goal.brief).slice(0,60).trim()
+const titleFor=goal=>concise(goal.brief?.split('\n\nLuma references\n',1)[0]).slice(0,60).trim()
 const terminal=goal=>['complete','cancelled'].includes(goal.state)
 const agentTask=s=>s.template?.mode==='agent'
 const running=turn=>['queued','running','waiting'].includes(turn?.state)
@@ -101,7 +106,7 @@ function plannedRuns(timing,existing){
   return [element('strong','',heading+' · '+repeatLabel(timing)),detail(timing.timeZone),slotList(slots,timing.timeZone)]
 }
 
-export function automations({task,run,go,status,openScheduled}){
+export function automations({task,run,go,status,openScheduled,references}){
   const goals=document.getElementById('goals'),schedules=document.getElementById('schedules')
   const dialog=element('dialog','auto-dialog')
   dialog.setAttribute('aria-labelledby','auto-title')
@@ -130,7 +135,40 @@ export function automations({task,run,go,status,openScheduled}){
     picker.disabled=fixed
     return picker
   }
+  function addMentions(control,save,machine){
+    const form=currentForm
+    control.maxLength=promptLimit(control.value)
+    const mentions=form.mentions=mentionField(control,{references,machine})
+    const error=detail('')
+    error.id=control.id+'-reference-error'
+    error.setAttribute('role','status')
+    control.after(mentions.element,error)
+    const help=control.getAttribute('aria-describedby')
+    control.setAttribute('aria-describedby',[help,error.id].filter(Boolean).join(' '))
+    form.readPrompt=()=>{
+      const expanded=mentions.read()
+      const limit=promptLimit(expanded)
+      if(expanded.length>limit || control.value.length>control.maxLength)
+        throw new Error(limit>2000?'Shorten the task to 10,000 characters including references.':'Shorten the task to 2,000 characters.')
+      return taskText(expanded)
+    }
+    function validate(){
+      if(form!==currentForm || busy || form.blocked) return
+      let message=''
+      try{form.readPrompt()}catch(e){message=e.message||'Check the references in the task.'}
+      if(error.textContent!==message) error.textContent=message
+      error.hidden=!message
+      control.setAttribute('aria-invalid',String(!!message))
+      form.invalidPrompt=!!message
+      save.disabled=!!(form.invalidPrompt || form.invalidTiming)
+    }
+    control.addEventListener('input',validate)
+    machine.addEventListener('change',validate)
+    form.refreshMentions=()=>{mentions.refresh();validate()}
+    validate()
+  }
   function close(){
+    currentForm?.mentions?.dispose()
     const scheduleId=currentForm?.dataset.confirmRun||currentForm?.dataset.confirmSkip
     currentForm=null
     if(dialog.open) dialog.close()
@@ -152,6 +190,7 @@ export function automations({task,run,go,status,openScheduled}){
     error.setAttribute('role','alert')
     const footer=actions()
     const form=element('form','',div('auto-bar',heading,exit),description?text(description):null,contents,error,footer)
+    currentForm?.mentions?.dispose()
     currentForm=form
     const attempt=build(contents,footer)
     form.onsubmit=event=>{
@@ -181,6 +220,13 @@ export function automations({task,run,go,status,openScheduled}){
         if(token!==version || (form && form!==currentForm)) return
         try{
           if(form?.checkDraft && !form.checkDraft()) throw new Error(form.querySelector('.auto-error').textContent || 'Review the task and machine again.')
+          // run() rechecks the signed-in session asynchronously. Send only
+          // the prompt the user saw and confirmed in this exact form.
+          if(form?.readPrompt){
+            form.mentions.refresh()
+            if(form.readPrompt()!==(type==='goals'?data.brief:data.prompt))
+              throw new Error('The task changed. Review the references before saving.')
+          }
           const result=await task(type,data)
           if(token!==version) return
           close()
@@ -224,10 +270,10 @@ export function automations({task,run,go,status,openScheduled}){
     const step=goal.steps?.[0]
     const card=element('article','auto-card',div('auto-bar',pill(goalLabels[goal.state],goal.state),
       detail([destination(goal.currentTarget||goal.target),goal.createdAt && when(goal.createdAt)].filter(Boolean).join(' · '))),
-      element('h2','',titleFor(goal)))
+      marked(element('h2','',titleFor(goal))))
     card.dataset.id=goal.id
     card.tabIndex=-1
-    if(titleFor(goal)!==goal.brief) card.append(element('details','auto-plan',element('summary','','Full prompt'),text(goal.brief)))
+    if(titleFor(goal)!==goal.brief) card.append(element('details','auto-plan',element('summary','','Full prompt'),marked(text(goal.brief))))
     if(step?.detail || step?.title) card.append(text(step.detail||step.title))
     const buttons=actions()
     if(goal.chatId && goal.turnId) buttons.append(button('View chat',()=>{
@@ -274,14 +320,16 @@ export function automations({task,run,go,status,openScheduled}){
       body.append(workflowPicker(state.workflows,brief),field('Goal',brief,'goal-brief'),
         field('Machine',target,'goal-device'),disclosure(agent,start,false))
       footer.append(start)
+      addMentions(brief,start,target)
+      const form=currentForm
       const valid=()=>ownTargets().some(d=>d.id===target.value)
       guardProvider(agent,start,brief,false,valid)
       let request
       return ()=>{
-        const prompt=brief.value.trim().replace(/^agent\s*:\s*/i,'')
-        if(!prompt || prompt.length>2000) throw new Error('Describe the goal in up to 2,000 characters.')
+        const prompt=form.readPrompt()
+        if(!prompt) throw new Error('Describe the goal in up to 2,000 characters.')
         if(!valid()) throw new Error('Choose one of your online machines.')
-        if(!currentForm.checkDraft()) return
+        if(!form.checkDraft()) return
         // Reuse the request ID if a response was lost and the owner retries the same task.
         if(request?.brief!==prompt || request.target!==target.value)
           request={op:'createAgent',brief:prompt,target:target.value,revision:agent.revision,requestId:crypto.randomUUID()}
@@ -308,6 +356,12 @@ export function automations({task,run,go,status,openScheduled}){
     if(!canScheduleAgent()) return status('Check Agent settings before scheduling a task.',true)
     const agent={...state.agent}
     const finished=editing && preset.status==='finished'
+    // An expanded machine reference belongs to the original device ID.
+    // Do not resolve a saved name against another machine on repeat.
+    const repeatMachine=!editing && !draft && goal.target && referencePrompt(goal.brief) &&
+      /@Machine\[[^\]\r\n]+\] →\n/u.test(goal.brief)
+    if(repeatMachine && !ownTargets().some(d=>d.id===goal.target))
+      return status('Reconnect the original machine before scheduling this task.',true)
     modal(editing?'Edit schedule':'New schedule',
       finished?'Choose a new start to reactivate this schedule.':editing?'Changes affect future runs only.'+(preset.status==='paused'?' This schedule will stay paused.':''):
         'Each run starts a new Agent chat. Keep the coordinator running.',(body,footer)=>{
@@ -317,11 +371,11 @@ export function automations({task,run,go,status,openScheduled}){
       if(!editing){
         prompt=area(goal.brief||'',2000,3,'Summarize machine availability and save a short report.')
         prompt.autofocus=true
-        target=targetPicker(draft?preset.target:goal.target===state.self?undefined:goal.target,!!draft)
+        target=targetPicker(draft?preset.target:goal.target===state.self?undefined:goal.target,!!draft || repeatMachine)
         if(!draft) body.append(workflowPicker(state.workflows,prompt))
         body.append(field('Task',prompt,'schedule-prompt','Leave out secrets.'),
-          div('auto-pair',nameField,field('Machine',target,'schedule-target',draft?'Fixed to the original machine.':null)))
-      }else body.append(div('auto-preview',element('strong','',goal.brief),detail('Machine · '+destination(goal.target))))
+          div('auto-pair',nameField,field('Machine',target,'schedule-target',draft||repeatMachine?'Fixed to the original machine.':null)))
+      }else body.append(div('auto-preview',marked(element('strong','',goal.brief)),detail('Machine · '+destination(goal.target))))
       let tz=preset.timeZone||zone,zoneWarning=''
       try{calendar(tz)}catch{
         zoneWarning='Your browser cannot display '+tz+'. Choose a supported time zone before saving.'
@@ -355,11 +409,15 @@ export function automations({task,run,go,status,openScheduled}){
       summary.setAttribute('aria-atomic','true')
       const save=submit(editing?(finished?'Save and reactivate':'Save changes'):'Create schedule')
       const form=currentForm
+      // Preserve the reviewed text for existing schedules and chat drafts.
+      if(!editing && !draft) addMentions(prompt,save,target)
       guardProvider(agent,save,prompt||name,true,()=>editing?state.schedules.some(s=>s.id===preset.id && JSON.stringify(s)===JSON.stringify(preset)):
-        (!draft || (draft.current() && target.value===preset.target)) && ownTargets().some(d=>d.id===target.value))
+        (!draft || (draft.current() && target.value===preset.target)) &&
+        (!repeatMachine || target.value===goal.target) && ownTargets().some(d=>d.id===target.value))
       let lastPreview
       const update=()=>{
         minutes.disabled=intervalRow.hidden=cadence.value!=='interval'
+        form.invalidTiming=true
         if(!picker.value){
           lastPreview=null
           summary.replaceChildren(text(zoneWarning))
@@ -382,7 +440,7 @@ export function automations({task,run,go,status,openScheduled}){
           !options.length?'That time does not exist in this time zone. Choose another time.':
           first<=Date.now()?'Choose a future date and time.':
           !minutes.disabled && !minutes.validity.valid?'Enter an interval of 5 to 10,080 whole minutes.':''
-        save.disabled=form.blocked || !!issues
+        save.disabled=!!(form.blocked || form.invalidPrompt || issues)
         if(issues){
           lastPreview=null
           summary.replaceChildren(text(issues))
@@ -392,10 +450,10 @@ export function automations({task,run,go,status,openScheduled}){
           minutes:minutes.disabled?0:Number(minutes.value)}
         // A native picker can fire both input and change. Announce a valid preview only once.
         const key=JSON.stringify(timing)
-        if(key===lastPreview) return timing
         try{
-          summary.replaceChildren(...plannedRuns(timing,editing?preset:null))
+          if(key!==lastPreview) summary.replaceChildren(...plannedRuns(timing,editing?preset:null))
           lastPreview=key
+          form.invalidTiming=false
           return timing
         }catch{
           lastPreview=null
@@ -419,11 +477,11 @@ export function automations({task,run,go,status,openScheduled}){
           throw new Error(draft?'This draft changed or its machine is offline. Refresh the chat and review the latest reply.':
             editing?'This schedule changed. Reopen the editor to review it.':'Choose one of your online machines.')
         }
-        const op=editing?{op:'edit',id:preset.id}:{op:'createAgent',target:target.value,prompt:prompt.value.trim().replace(/^agent\s*:\s*/i,'')}
-        if(!editing && (!op.prompt || op.prompt.length>2000)) throw new Error('Describe the task in up to 2,000 characters.')
+        const op=editing?{op:'edit',id:preset.id}:{op:'createAgent',target:target.value,prompt:draft?taskText(prompt.value):form.readPrompt()}
+        if(!editing && (!op.prompt || draft && op.prompt.length>2000)) throw new Error('Describe the task in up to 2,000 characters.')
         if(editing && !name.value.trim()) throw new Error('Name this schedule.')
         if(draft) op.draft=draft.ref
-        perform('schedules',{...op,name:name.value.trim()||titleFor({brief:op.prompt}),...timing,revision:agent.revision,consent:true,useDevicePolicy:true},()=>{
+        perform('schedules',{...op,name:name.value.trim()||titleFor({brief:taskText(prompt.value)}),...timing,revision:agent.revision,consent:true,useDevicePolicy:true},()=>{
           filters.schedules='all'
           paint()
           show('schedules',editing?preset.id:null)
@@ -479,7 +537,7 @@ export function automations({task,run,go,status,openScheduled}){
     const timing=item=>JSON.stringify([item.name,item.timeZone,item.firstAt,item.nextAt,item.cadence,item.minutes])
     const reviewed=timing(s)
     modal('Skip the next run?','Any run in progress is unaffected. The schedule will continue from the following slot.',(body,footer)=>{
-      body.append(div('auto-preview',element('strong','',name),detail(timeZone),slotList([nextAt,following],timeZone,['Skip this slot','Following slot'])))
+      body.append(div('auto-preview',marked(element('strong','',name)),detail(timeZone),slotList([nextAt,following],timeZone,['Skip this slot','Following slot'])))
       const send=submit('Skip next run')
       footer.append(button('Cancel',close),send)
       const form=currentForm
@@ -537,7 +595,7 @@ export function automations({task,run,go,status,openScheduled}){
     const inFlight=activeRun(s)
     const template=s.template
     const plan=element('details','auto-plan',element('summary','','Agent task · '+count(history.length,'recent run')),
-      text(template.brief),agentSummary(template.agent))
+      marked(text(template.brief)),agentSummary(template.agent))
     if(history.length){
       plan.append(element('strong','auto-log-title','Run history'))
       for(const run of history){
@@ -551,7 +609,7 @@ export function automations({task,run,go,status,openScheduled}){
     const label=waiting?'Due · Waiting for a chat slot':active?(inFlight?'Next scheduled time':'Next run'):'Last start'
     const next=active?s.nextAt:finished && !latest?s.lastAt:null
     const card=element('article','auto-card',div('auto-bar',pill(scheduleLabels[s.status],s.status),detail(repeatLabel(s)+' · '+s.timeZone)),
-      element('h2','',s.name),next?div('auto-when',element('strong','',label+' · '+when(next,s.timeZone)),
+      marked(element('h2','',s.name)),next?div('auto-when',element('strong','',label+' · '+when(next,s.timeZone)),
         s.timeZone!==zone?detail(when(next)+' your time'):null):null,
       s.skippedSlot?detail('Last skipped slot · '+when(s.skippedSlot,s.timeZone)+' · '+s.timeZone):null,
       text('Agent · '+destination(template.target)+' · '+template.agent.name),
@@ -691,7 +749,7 @@ export function automations({task,run,go,status,openScheduled}){
       canSkipNext:next.canSkipNext===true,workflows:owner?next.workflows||[]:[]}
     if(currentForm?.checkDraft){
       if(!owner || state.agent?.canConfigure!==true || (currentForm.scheduled && state.agent.canSchedule!==true)) close()
-      else if(!busy) currentForm.checkDraft()
+      else if(!busy && currentForm.checkDraft()) currentForm.refreshMentions?.()
     }
     const signature=JSON.stringify({...state,devices:state.devices.map(({id,name,shared,accountId,platform,online})=>[id,name,shared,accountId,platform,online])})
     if(snapshot===signature && !starting.size) return

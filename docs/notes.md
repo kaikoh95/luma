@@ -15,6 +15,7 @@ Type `/` on a new line or after a space. Keep typing to narrow the menu, move wi
 - **Checklist**, **Bulleted list**, **Numbered list**, **Heading** and **Quote** start a block. In rich text, Backspace at the beginning of a formatted line clears the marker. Enter on an empty list item returns to plain text.
 - **Table** inserts a Markdown table. Type over the selected heading, then use Tab or Shift + Tab to move between cells.
 - **Date** and **Time** use the current date and time on the device where you are writing.
+- **Workflow** opens the saved prompt picker in Writing tools. Type `/workflow` or use the toolbar.
 - **Ask AI** opens the writing tools when a writer is available. Review the model and prompt before generating a preview. You can also select text and choose **Ask AI about selection**.
 - **Record audio** and **Record screen** open recording setup. Available inputs depend on your browser and operating system. Recording begins after you approve the sources.
 - **Insert text file** reads UTF-8 text, Markdown or CSV locally. The inserted text becomes part of the saved note. The original file stays on this device. For a longer transcript, use **Review transcript** and select a passage.
@@ -99,6 +100,6 @@ Expand **Writing tools**. Check the displayed coordinator and model. Choose **Sc
 | Tidy up | A clearer version of the original wording |
 | Custom | Your own request for the selected text, note or excerpt |
 
-Highlight text and choose **Ask AI about selection**, use the full note or select a transcript excerpt. Add instructions if needed. Confirm and select **Generate preview**. The displayed model receives the chosen text and instructions. Luma excludes audio, unrelated transcript text, other notes and chat history. External providers may charge or retain inputs. Model attempts appear under **Notes** in Usage. You can keep editing while the preview is generated.
+Highlight text and choose **Ask AI about selection**, use the full note or select a transcript excerpt. Type `@` in the instructions to include a workflow, note, goal or schedule. Select a bold label to review it. Confirm and select **Generate preview**. The displayed model receives the chosen text, instructions and selected copies. Luma excludes audio, unrelated transcript text, unselected notes and chat history. External providers may charge or retain inputs. Model attempts appear under **Notes** in Usage. You can keep editing while the preview is generated.
 
 Check names, numbers, assignments and deadlines against the original. Edit the preview or select part of it. Append, insert or replace the original selection. If you edit the note during generation, select the passage again before replacing it. You can undo an insertion, discard the preview or copy it. Choose **Save note** to commit the text. Generated tasks do not create reminders, send messages or run actions.

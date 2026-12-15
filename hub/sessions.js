@@ -1,6 +1,7 @@
 // A headless session is an account- and sender-bound conversation worker.
 // The coordinator outlives a browser tab. It never replays an uncertain
 // operation after restart. Only typed actions reach authorized machines.
+import {promptLimit,referencePrompt,requestText} from '../web/workflows.js'
 import {randomUUID,createHash} from 'node:crypto'
 import {sessionFollowUp} from './observations.js'
 import {AsyncLocalStorage} from 'node:async_hooks'
@@ -406,7 +407,7 @@ export class ChatSessions {
     // Return the original task only for an exact review of this sender's
     // latest resumable turn. It never belongs in state polls or event feeds.
     if(op==='status' && turnId===row.turnId && status.session.agent?.resume && row===this.rows.find(matches) &&
-      typeof row.agent.goal==='string' && row.agent.goal.length<=2000)
+      typeof row.agent.goal==='string' && row.agent.goal.length<=promptLimit(row.agent.goal))
       status.session.agent.goal=row.agent.goal
     return status
   }
@@ -425,7 +426,7 @@ export class ChatSessions {
     requireThat(input.agent===undefined || typeof input.agent==='boolean',400,'Choose a valid agent mode.')
     if(!valid(chatId) && !background && !steer && !agent)
       return this.metrics.track(self,chatId,'Chat',()=>this.hub.ask(self,input))
-    requireThat(valid(chatId) && valid(turnId) && typeof text==='string' && text.trim() && text.length<=2000,400,'Choose a chat and a short message.')
+    requireThat(valid(chatId) && valid(turnId) && typeof text==='string' && text.trim() && text.length<=(agent?promptLimit(text):2000),400,'Choose a chat and a short message.')
     this.hub.maintain()
     const account=this.hub.identity(self).id
     const prev=this.rows.filter(r=>r.self===self && r.account===account)
@@ -447,7 +448,11 @@ export class ChatSessions {
     }
     const thread=prev.filter(r=>r.chatId===chatId)
     const prior=thread[0]
-    this.hub.device(target,self)
+    const device=this.hub.device(target,self)
+    if(agent && referencePrompt(text) && requestText(text).includes('@Machine[')){
+      requireThat(device.platform!=='web' && device.online && device.capabilities.length,409,
+        'The mentioned machine is unavailable. Reconnect or choose another computer.')
+    }
     // Never take receipts or a previous prompt from the browser. Only the
     // latest stopped-at-a-checkpoint turn in this sender's chat can resume.
     if(resumeTurnId) requireThat(prior && prior.turnId===resumeTurnId &&

@@ -1,5 +1,6 @@
 // A goal is a durable reference to a real, steerable chat. Its agent has
 // exactly the provider and authorization rules of an interactive turn.
+import {promptLimit} from '../web/workflows.js'
 import {randomUUID} from 'node:crypto'
 import {baseId} from './coordinator.js'
 import {requireThat} from './core.js'
@@ -42,7 +43,7 @@ export async function createAgentGoal(hub,self,{requestId,brief,target=baseId,re
   requireThat(hub.identity(self)?.id==='owner' && agent?.canConfigure && agent.enabled && hub.sessions && !hub.sessions.closed,
     403,'Enable Agent on the coordinator or in its owner workspace.')
   requireThat(revision && agent.revision===revision,409,'Agent settings changed. Review the provider and try again.')
-  requireThat(uuid(requestId) && typeof brief==='string' && brief.trim() && brief.length<=2000 && !brief.includes('\0'),
+  requireThat(uuid(requestId) && typeof brief==='string' && brief.trim() && brief.length<=promptLimit(brief) && !brief.includes('\0'),
     400,'Give your goal up to 2,000 characters.')
   const device=hub.device(target,self)
   requireThat(device.platform!=='web' && device.online,409,'Choose an online machine.')

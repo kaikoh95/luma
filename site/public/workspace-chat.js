@@ -8,7 +8,7 @@ const validTime=n=>Number.isSafeInteger(n) && n>=0 && n<=8640000000000000
 const string=(s,n)=>typeof s==='string' && s.length<=2*n && [...s].length<=n
 const valid=row=>row && chatId(row.chat) && typeof row.id==='string' && uuid.test(row.id) &&
   (row.role==='user' || row.role==='assistant') && validTime(row.time) &&
-  string(row.text,row.role==='user'?2000:12000) && !!row.text.trim() &&
+  string(row.text,row.role==='user'?(typeof row.text==='string' && row.text.includes('\n\nLuma references\n')?10000:2000):12000) && !!row.text.trim() &&
   (row.target===undefined || string(row.target,160)) &&
   (row.jobId===undefined || (row.role==='assistant' && typeof row.jobId==='string' && uuid.test(row.jobId))) &&
   Object.keys(row).every(k=>['chat','id','role','text','time','target','jobId'].includes(k))

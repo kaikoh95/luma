@@ -2,6 +2,7 @@
 // authorize exact device instructions under the existing unattended policy.
 // The fixed owner, destination and reviewed provider follow the schedule.
 // The coordinator creates the chat and turn IDs, never the browser.
+import {promptLimit,referencePrompt} from '../web/workflows.js'
 import {randomUUID} from 'node:crypto'
 import {isDeepStrictEqual} from 'node:util'
 import {requireThat} from './core.js'
@@ -62,6 +63,9 @@ export function checkDestination(hub,owner,template){
   const {target,brief}=template
   const device=hub.device(target,owner)
   requireThat(!device.shared && device.platform!=='web' && device.accountId==='owner',403,targetChanged)
+  // A referenced prompt is a model task bound to this picker. Never parse
+  // quoted source text as a command sequence or a different destination.
+  if(referencePrompt(brief)) return device
   const list=deviceSequence(hub,owner,brief,target)
   const intent=list?.steps?null:routeCommand(brief,hub.devices(owner),target)
   requireThat(!list?.error && !intent?.error &&
@@ -75,7 +79,7 @@ export function agentTemplate(hub,owner,input,existing){
   requireThat(!existing || ((input.target===undefined || input.target===existing.target) &&
     (input.prompt===undefined || input.prompt===existing.brief)),409,'Create a new schedule to change the task or machine.')
   const brief=existing?.brief??input.prompt,target=existing?.target??input.target
-  requireThat(typeof brief==='string' && brief.trim() && brief.length<=2000 &&
+  requireThat(typeof brief==='string' && brief.trim() && brief.length<=promptLimit(brief) &&
     !/^agent:/i.test(brief.trim()) && !brief.includes('\0'),400,'Enter up to 2,000 characters without the Agent prefix.')
   const template={mode:'agent',brief:brief.trim(),target,steps:[],agent}
   if(input.useDevicePolicy===true) template.useDevicePolicy=true

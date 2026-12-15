@@ -1,4 +1,5 @@
 // Presentation only. The workspace controller owns account, pool and chat state.
+import {referenceReceipt} from '/workflows.js'
 import {chatLibrary} from '/sidebar.js'
 import {usageChart} from '/usage-chart.js'
 import {renderRich} from '/chat-rich.js'
@@ -603,6 +604,7 @@ function chat(messages=[]){
     const body=el('div',null,'body')
     if(role==='assistant' && !jobId) renderRich(body,text)
     else body.textContent=text
+    if(user) referenceReceipt(body)
     content.append(el('span',user?'You':'Luma','sr-only'),body)
     const meta=caption({target,time})
     if(meta) content.append(el('small',meta))

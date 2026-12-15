@@ -6,7 +6,7 @@ const mark={bold:'**',italic:'*',code:'\x60'}
 const controls=[
   ['heading','Heading','H'],['bold','Bold','B'],['italic','Italic','I'],
   ['code','Inline code','</>'],['bullet','Bulleted list','•'],['checklist','Insert checklist','☑'],['quote','Quote','❞'],
-  ['undo','Undo','↶'],['redo','Redo','↷'],['source','Markdown','Markdown']
+  ['undo','Undo','↶'],['redo','Redo','↷'],['source','Markdown','Markdown'],['workflow','Workflow','Workflow']
 ]
 const node=(tag,cls)=>{
   const el=document.createElement(tag)
@@ -125,7 +125,7 @@ function tableView(rows,at,parts,marks){
   return block
 }
 
-export function noteRich(draft,{announce,blocked,insertChecklist}){
+export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
   const bar=node('div','ne-tools'),surface=node('div','ne-rich')
   const buttons={},past=[],future=[],events=new AbortController()
   const on=(el,type,fn)=>el.addEventListener(type,fn,{signal:events.signal})
@@ -133,11 +133,13 @@ export function noteRich(draft,{announce,blocked,insertChecklist}){
   bar.setAttribute('aria-label','Note formatting')
   for(const [key,label,symbol] of controls){
     if(key==='checklist' && typeof insertChecklist!=='function') continue
+    if(key==='workflow' && !workflow) continue
     const button=buttons[key]=node('button')
     button.type='button'
     button.dataset.format=key
     button.textContent=symbol
     button.title=label
+    if(key==='workflow') button.title='Choose a workflow for this selection or the full note'
     button.setAttribute('aria-label',label)
     if(key==='bold' || key==='italic') button.setAttribute('aria-keyshortcuts','Control+'+symbol+' Meta+'+symbol)
     on(button,'mousedown',event=>event.preventDefault())
@@ -164,7 +166,7 @@ export function noteRich(draft,{announce,blocked,insertChecklist}){
     }
     for(const [key,button] of Object.entries(buttons)){
       if(key==='undo' || key==='redo') button.disabled=!(key==='undo'?past:future).length
-      else if(key==='checklist') continue
+      else if(key==='checklist' || key==='workflow') continue
       else{
         button.disabled=surface.hidden && key!=='source'
         const pressed=key==='source'?surface.hidden:!surface.hidden &&
@@ -463,6 +465,7 @@ export function noteRich(draft,{announce,blocked,insertChecklist}){
     if(!surface.hidden && ['heading','bullet','quote','checklist'].includes(key) &&
         tables.some(t=>current.start<=t.end && current.end>=t.at)) return announce('Use Markdown to change table rows.')
     if(key==='checklist') return insertChecklist()
+    if(key==='workflow') return workflow()
     if(key==='source'){
       surface.hidden=!surface.hidden
       draft.hidden=!surface.hidden

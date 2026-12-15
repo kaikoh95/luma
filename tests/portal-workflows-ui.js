@@ -162,3 +162,78 @@ await portalFixture(async({page,hub,web,chatId,open,settled,refresh,history,chat
   assert.deepEqual(hub.data.jobs,[])
   console.log('Portal workflows passed creation, editing, goal chat, schedule snapshots, chat drafts, deletion, keyboard and 320px accessibility checks.')
 })
+
+// A long note may be included only by explicit selection. A subsequent
+// schedule must keep the exact copy from that goal, even after a note edit.
+await portalFixture(async({page,hub,desk,settled,refresh})=>{
+  const note={id:crypto.randomUUID(),createdAt:new Date().toISOString(),
+    text:'Project Atlas\n'+'Example meeting record. '.repeat(170)+'<b data-sample>End of note.</b>'}
+  hub.data.notes.push(note)
+  const calls=[]
+  hub.ai.agentModel=()=>({provider:'ollama',name:'Fixture model',enabled:true,local:true})
+  hub.ai.agentCompletion=async(_,input)=>{
+    calls.push(JSON.parse(input.user).goal)
+    return {text:JSON.stringify({tool:'finish',input:{},answer:'Summary ready.'}),usage:{input:9,output:4}}
+  }
+  const button=(root,name)=>root.getByRole('button',{name,exact:true})
+  const dialog=page.locator('dialog.auto-dialog[open]'),goal=page.locator('#goals article.auto-card')
+  const brief=dialog.locator('#goal-brief'),machine=dialog.locator('#goal-device'),start=button(dialog,'Start goal')
+  hub.seen.set(desk.id,Date.now())
+  await page.goto(site+'/workspace')
+  await settled()
+  await page.click('#rail [data-nav=goals]')
+  await button(page,'New goal').click()
+  assert.equal(await brief.getAttribute('maxlength'),'2000')
+  await brief.fill('Summarize @Note[Project Atlas]')
+  assert(await start.isDisabled(),'Pasting a name alone must not include a note')
+  await brief.fill('')
+  await brief.pressSequentially('@machine')
+  await dialog.locator('[role=option]').filter({hasText:'Desk PC'}).click()
+  assert.equal(await machine.inputValue(),desk.id)
+  await machine.selectOption('mac')
+  assert(await start.isDisabled())
+  assert.match(await dialog.locator('#goal-brief-reference-error').innerText(),/machine/i)
+  await machine.selectOption(desk.id)
+  await brief.press('End')
+  await brief.pressSequentially('Summarize @note Atlas')
+  await dialog.locator('[role=option]').filter({hasText:'Project Atlas'}).click()
+  assert(await start.isEnabled())
+  assert.deepEqual(calls,[])
+  await start.click()
+  await goal.waitFor()
+  await refresh()
+  const expanded=hub.data.goals[0].brief
+  assert(expanded.length>2000 && expanded.includes(note.text))
+  assert.deepEqual(calls,[expanded])
+  assert.equal(await goal.locator('[data-sample]').count(),0)
+  assert(await goal.locator('.lm-mark').count()>0)
+
+  note.text='Project Atlas\nReplacement content.'
+  await refresh()
+  await button(goal,'Schedule again').click()
+  const task=dialog.locator('#schedule-prompt')
+  assert.equal(await task.inputValue(),expanded)
+  assert.equal(await task.getAttribute('maxlength'),'10000')
+  const fixed=dialog.locator('#schedule-target')
+  assert(await fixed.isDisabled())
+  assert.equal(await fixed.inputValue(),desk.id)
+  assert.equal(await dialog.locator('.lm-chip').count(),0,'A saved snapshot has no live lookup')
+  await dialog.locator('#schedule-name').fill('Atlas review')
+  await button(dialog,'Create schedule').click()
+  const card=page.locator('#schedules article.auto-card')
+  await card.waitFor()
+  await settled()
+  const [schedule]=hub.data.schedules
+  assert.equal(schedule.template.brief,expanded)
+  assert.equal(schedule.template.target,desk.id)
+  await button(card,'Edit').click()
+  assert.equal(await dialog.locator('.lm-refs').count(),0)
+  assert.equal(await dialog.locator('.auto-preview').first().locator('strong').first().textContent(),expanded)
+  assert.equal(await dialog.locator('[data-sample]').count(),0)
+  await dialog.locator('#schedule-name').fill('Renamed review')
+  await button(dialog,'Save changes').click()
+  await card.getByRole('heading',{name:'Renamed review'}).waitFor()
+  assert.equal(hub.data.schedules[0].template.brief,expanded)
+  assert.deepEqual(calls,[expanded])
+  console.log('PASS Portal goal machine binding, explicit long note reference and literal schedule repeat and edit')
+})
