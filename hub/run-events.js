@@ -6,6 +6,7 @@ import {requireThat} from './core.js'
 
 const working=state=>state==='running'||state==='queued'
 const tools=new Map(Object.entries({
+  'live.tmux':'Session check','live.resources':'Resource check','live.model':'Model check',
   'files.list':'List files','files.write':'Save text','files.edit':'Edit text',
   'files.read':'Read text','files.search':'Search files','files.verify':'Verify file',
   'math.calculate':'Calculation','data.query':'Table query','machines.act':'Device action',

@@ -23,12 +23,12 @@ final class Hub {
     /// Only the aggregate setup hints from the existing approval poll reach
     /// the permission guide. It has no account identifiers or control API.
     struct SetupStatus: Equatable {
-        enum Agent { case off, ready, local, external }
+        enum Agent: String, Decodable { case off, ready, local, external }
         let screenAccounts: Int?
         let agent: Agent?
         let linked: Bool
     }
-    typealias Status = (pending: Int, sharing: Bool, setup: SetupStatus)
+    typealias Status = (pending: Int, sharing: Bool, setup: SetupStatus, working: Int, waiting: Int)
     private let process = Process()
     private let parentPipe = Pipe()
     private let instance = UUID().uuidString
@@ -112,22 +112,38 @@ final class Hub {
         throw StartupError("The local hub didn’t start. Check ports 9043 and 9044 and make sure another copy of Luma isn’t running.")
     }
 
-    // WebKit can throttle a hidden window. Keep approvals visible in the menu bar
-    // using an independent read that decodes only the fields needed for the count.
+    // WebKit may throttle a hidden window. Use one native poll for all menu
+    // counts, setup hints and sharing status, without downloading the workspace.
     func pendingCount() async throws -> Int { try await status().pending }
 
     func status() async throws -> Status {
         guard ready, process.isRunning else { throw StartupError("Hub unavailable.") }
-        let url = LocalServer.origin.appendingPathComponent("v1/state")
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 3)
-        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        var request = localRequest("host/status")
+        request.timeoutInterval = 3
         let (data, response) = try await URLSession.shared.data(for: request)
-        guard let reply = response as? HTTPURLResponse, reply.statusCode == 200,
-              LocalServer.owns(reply.url) else { throw StartupError("Hub unavailable.") }
+        guard ready, process.isRunning, let reply = response as? HTTPURLResponse,
+              reply.statusCode == 200, reply.url == request.url else { throw StartupError("Hub unavailable.") }
         return try Self.decodeStatus(data)
     }
 
     static func decodeStatus(_ data: Data) throws -> Status {
+        struct Summary: Decodable {
+            let pending: Int
+            let sharing: Bool
+            let screenAccounts: Int?
+            let agent: SetupStatus.Agent?
+            let linked: Bool
+            let working: Int
+            let waiting: Int
+        }
+        if let status = try? JSONDecoder().decode(Summary.self, from: data) {
+            guard status.pending >= 0, status.working >= 0, status.waiting >= 0,
+                  (status.screenAccounts ?? 0) >= 0 else { throw StartupError("Invalid coordinator counts.") }
+            let setup = SetupStatus(screenAccounts: status.screenAccounts, agent: status.agent, linked: status.linked)
+            return (status.pending, status.sharing, setup, status.working, status.waiting)
+        }
+        // An old snapshot can still describe setup and pending requests, but
+        // never infer active work from job or approval status.
         struct Snapshot: Decodable {
             struct Assistance: Decodable {
                 struct Session: Decodable { let active: Bool }
@@ -153,7 +169,7 @@ final class Hub {
         }
         let setup = SetupStatus(screenAccounts: state.assistance?.available == true ? state.assistance?.accounts?.count : nil,
                                 agent: agent, linked: state.linkedMac != nil)
-        return (requests + (state.linkedMac?.pending ?? 0) + approval, state.assistance?.session?.active == true, setup)
+        return (requests + (state.linkedMac?.pending ?? 0) + approval, state.assistance?.session?.active == true, setup, 0, 0)
     }
 
     func stop() {

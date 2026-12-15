@@ -270,6 +270,18 @@
             <button id="agent-setup" class="minor" type="button" aria-haspopup="dialog" aria-controls="agent-config">Configure Agent</button>
           </div>
         </article>
+        <article class="setting" id="run-alert-settings" hidden>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 6-3 6-3 8h18c0-2-3-2-3-8M10 20a2.5 2.5 0 0 0 4 0"/></svg>
+          <div>
+            <div class="row">
+              <h2 id="run-alert-title" class="grow">Agent task alerts</h2>
+              <button type="button" class="minor" id="run-alert-toggle" role="switch" aria-checked="false"
+                aria-labelledby="run-alert-title" aria-describedby="run-alert-help run-alert-state">Off</button>
+            </div>
+            <p id="run-alert-help">Keep this tab open. While it’s hidden, Luma checks this pool for Agent tasks that finish or need review. Alerts hide task details. No push service or service worker is used.</p>
+            <small id="run-alert-state" role="status"></small>
+          </div>
+        </article>
         <article class="setting">
           <i data-icon="layers"></i>
           <div>

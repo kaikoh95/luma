@@ -398,8 +398,12 @@ export class ChatSessions {
     this.hub.save()
     const controller=new AbortController()
     this.active.set(row,controller)
-    const recent=thread.slice(0,4).reverse().map(r=>'User: '+r.text+'\nLuma: '+(r.reply||r.detail)).join('\n')
-    const history=typeof input.context==='string' && input.context.trim()?input.context:recent
+    // A client's history can include local tmux session names. Rebuild
+    // context from this sender's verified rows when that tool was used.
+    const privateRead=r=>r.engine?.type==='observation' && r.engine.name==='tmux'
+    const recent=thread.slice(0,4).reverse().map(r=>'User: '+r.text+'\nLuma: '+
+      (privateRead(r)?'Live session details omitted.':r.reply||r.detail)).join('\n')
+    const history=!thread.some(privateRead) && typeof input.context==='string' && input.context.trim()?input.context:recent
     const context=(history+(steer?'\nThe previous task was interrupted. Updated instructions supersede it.':'')).slice(-1300)
     const worker=this.scope.run({row,controller},async()=>{
       try{

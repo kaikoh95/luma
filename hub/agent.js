@@ -6,6 +6,7 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {baseId} from './coordinator.js'
 import {Problem,requireThat} from './core.js'
 import {retryLabel} from './run-events.js'
+import {observe as liveCheck,readIntent} from './observations.js'
 import {invalidateSchedules} from './agent-schedules.js'
 import {browserMention,wantsNavigation} from './navigation.js'
 import {eligible,matchesIntent,separateSteps} from './requests.js'
@@ -639,6 +640,31 @@ export class AgentRuntime{
     const fail=reply=>({reply,failed:true,engine,job:null})
     try{
       progress('Preparing the workspace')
+      // The same explicit, read-only requests work in either chat mode.
+      // No model or connector needs a copy of the machine's response.
+      if(!prior){
+        const route=routeCommand(text,hub.devices(self),row.requestedTarget)
+        const kind=!route.error && readIntent(route.message)
+        if(row.scheduleId && (kind==='tmux' || kind==='unsupported'))
+          return fail('Check tmux in an interactive chat. Scheduled tasks cannot read session names.')
+        if(kind && !row.scheduleId){
+          const device=hub.device(route.selected,self)
+          const title=kind==='tmux'?'List tmux sessions':kind==='resources'?'Check resources':kind==='model'?'Check model':'Check request'
+          const step={tool:'live.'+kind,title,state:'running',detail:'',target:device.id}
+          addStep(session,step)
+          progress(title)
+          const result=kind==='model'?{
+            reply:'Agent uses '+settings.name+(settings.external?' through an external provider.':' on this coordinator.')+
+              ' Direct commands and live checks run without a model call.',
+            job:null,engine:{type:'observation',name:'Agent settings'}
+          }:await liveCheck(hub,self,device,route.message,{readTmux:hub.readTmux})
+          check()
+          hub.device(device.id,self)
+          step.state=result.failed?'failed':'done'
+          step.detail=result.failed?'Live check unavailable':'Live check returned'
+          return result
+        }
+      }
       const services=await this.servicesFor(this.settings())
       const catalog=this.catalog(services)
       check()

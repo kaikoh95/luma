@@ -14,6 +14,12 @@ New chats start in regular mode by default. Turn on **Start new chats in Agent m
 
 For an exact transfer of a calculator result, try `Calculate (45 + 22) × 8 and save the result to total.txt`. When the request contains just a literal arithmetic expression and an optional new text, Markdown or JSON filename, Luma can use **Calculate** and **Save text** directly with no model call. It checks the saved bytes against the calculator output. Choose a new filename to keep an existing file intact. Arithmetic uses floating-point numbers. Rounding instructions, formatted reports and multi-part tasks still use the model.
 
+## Check a machine directly
+
+Select your Mac or Linux coordinator and ask **What tmux sessions are running right now?** A new message makes one live check of the default server. A network retry of the same turn replays its result. The reply includes up to 48 session names with window counts and attachment status. These checks require the coordinator owner’s account. They work from the linked web workspace and paired apps in either chat mode. The name list stays out of progress events and Luma omits the result from subsequent model context in that conversation. Luma does not read panes, send keystrokes, accept shell commands or list sessions for a schedule.
+
+Ask **Show CPU usage** for a live resource reading on your selected machine or **What model are you using?** to see the provider for the current mode. These direct checks use no model tokens. AI-generated actions still follow the configured tools and the destination’s grants.
+
 ## Choose the model and tools
 
 The pool owner can configure Agent on the coordinator or in an owner-linked web workspace. Check the pool and coordinator name before saving. The choice applies to **all clients linked to this pool’s owner account**. A member account cannot use or configure Agent even if the owner shares a machine.
@@ -38,6 +44,15 @@ Keep the coordinator awake and online. You can close the browser without cancell
 On mobile and Windows, the visible conversation follows live updates in the foreground. Switching away disconnects the progress reader. The coordinator keeps working. On return, the session can catch up and retrieve the result for that exact turn. Older coordinators can still provide regular status updates.
 
 **Total run time** includes model calls, time in the queue, tools, machine receipts and time waiting for a person. **Model time** adds up only the model attempts. Each turn counts attempted tool steps separately from planning rounds. For a long run, the counter continues past 32 while Luma retains details for the most recent 32. Smaller screens can show fewer details.
+
+### Follow work while away
+
+Both options are off by default. They work independently.
+
+- In the **Luma** menu or the Mac menu bar icon, turn on **Keep Mac awake during Agent work**. This can use extra power. Luma prevents idle system sleep while the coordinator reports active Agent work. It releases the request during approval-only waits, after Stop or completion, or when it loses contact with the coordinator. Display sleep and screen locking stay unchanged. This setting does not wake a sleeping Mac for a future schedule.
+- In **Workspace settings**, turn on **Agent task alerts** and give the browser permission. Leave this tab open. When it is hidden, Luma can alert you to completion or a request for review for known Agent tasks and schedules in this pool. Notifications omit chat titles, machine names and task details. Opening one checks access again. You can turn off alerts at any time. Reloading, signing out or changing pools also clears the choice.
+
+Alerts require a secure browser with notification and Web Locks support. A sleeping computer or suspended tab can delay or prevent an alert. Check the chat for the latest result. Luma uses no push service.
 
 ### When the model is busy
 

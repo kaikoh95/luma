@@ -3,6 +3,8 @@ import {CloudTasks} from './cloud.js'
 import {MachinePool} from './pool.js'
 import {systemSampler} from './resources.js'
 import {baseId,platformFor} from './coordinator.js'
+import {hostStatus} from './host-status.js'
+import {localSnapshot} from './state-sync.js'
 import http from 'node:http'
 import {AgentRuntime} from './agent.js'
 import {importBodyLimit} from './agent-tools.js'
@@ -227,6 +229,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     const auth=req.headers.authorization
     if (local) requireThat(auth==='Bearer '+token,401,'Reopen the dashboard from Luma on this computer.')
     const self=local?baseId:pair?null:browser?browsers.authenticate(req):hub.authenticate(/^Bearer (.+)$/.exec(auth)?.[1]||'')
+    if(local && get && path==='/v1/host/status') return hostStatus(hub,assistance,linked)
     if(local && path.startsWith('/v1/linked/')){
       const op=path.slice('/v1/linked/'.length)
       if(!get && op==='clips') return linked.link.upload(req)
@@ -301,8 +304,11 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if(!get && local && path==='/v1/pool') return pool.configure(self,data)
     if (!get && path==='/v1/shares') return hub.share(self,data)
     if(local && !get && path==='/v1/intelligence') return ai.settings(data,metrics)
-    if (get && path==='/v1/state') return {...hub.state(self),intelligence:ai.info(self),pool:pool.state(self),metrics:metrics.view(self),assistance:assistance.status(self),...(local?{cloud:cloud.status,linkedMac:linked.info,webOrigin:browsers.origin,unattended:[...unattended],addresses:hosts(),network:networks.has(lastHost)?lastHost:null,activeNetworks:[...networks.keys()],
+    if (get && path==='/v1/state'){
+      const snapshot={...hub.state(self),intelligence:ai.info(self),pool:pool.state(self),metrics:metrics.view(self),assistance:assistance.status(self),...(local?{cloud:cloud.status,linkedMac:linked.info,webOrigin:browsers.origin,unattended:[...unattended],addresses:hosts(),network:networks.has(lastHost)?lastHost:null,activeNetworks:[...networks.keys()],
       lanProblem:[...selectedHosts()].some(h=>!networks.has(h))?'A paired address is offline. Reconnect to Wi-Fi or Tailscale, or pair again.':''}:{})}
+      return local?localSnapshot(snapshot,req.headers['x-luma-snapshot']):snapshot
+    }
     if (!get && path==='/v1/clipboard') return hub.clipboard(self,data)
     if (!get && local && path==='/v1/outline') return metrics.track(self,data.chatId,'Plan',()=>outline(hub,data))
     if (!get && path==='/v1/schedules') return schedules.handle(data,self)

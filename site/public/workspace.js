@@ -330,6 +330,7 @@ function reset(keepDrafts=false){
   fastThrough=stateAfter=lastHistory=historyAfter=historyFailures=historyWrites=0
   dismissed=''
   latestAccess=initiatedScreen=latest=chats=peer=null
+  runAlerts.reset()
   health()
   status('')
   staleHistory=loadingChats=false
@@ -462,7 +463,7 @@ function invalidate(message){
   pools=pools.filter(p=>p.pool!==peer?.pool)
   reset()
   status(message,true)
-  if(pools.length) void selectPool(pools[0]).catch(()=>status(message,true))
+  if(pools.length && !document.hidden) void selectPool(pools[0]).catch(()=>status(message,true))
 }
 async function task(op,data={},id,stop){
   const target=peer,version=generation
@@ -793,6 +794,198 @@ function showProvider(state,useAgent,typed){
     if(editor.placeholder!==placeholder) editor.placeholder=placeholder
   }
 }
+// The opt-in and active lock live in this document only. No preference,
+// device ID or notification payload goes to a notification service.
+const runAlerts=agentAlerts()
+function agentAlerts(){
+  const card=$('run-alert-settings'),toggle=$('run-alert-toggle'),info=$('run-alert-state')
+  const supported=window.isSecureContext && typeof window.Notification==='function' &&
+    typeof Notification.requestPermission==='function' && typeof navigator.locks?.request==='function'
+  const permission=()=>supported?Notification.permission:'unsupported'
+  const eligible=s=>s?.account?.role==='owner' && s.agent?.canConfigure===true && s.self===peer?.id
+  const same=(a,s=latest)=>a===choice && peer===a.source && binding===a.binding && account?.name===a.profile &&
+    peer?.expires>Date.now() && available && eligible(s) && s.account.id===a.owner
+  let choice,reason='',background,notice,displayed,jump
+  function paint(){
+    card.hidden=!eligible(latest)
+    const on=!!choice?.release,asking=!!choice && !on
+    const blocked=!supported?'This browser can’t show alerts from an open tab.':
+      permission()==='denied'?'Notifications are blocked. Allow them in your browser’s site settings to enable alerts.':''
+    toggle.disabled=!!blocked
+    toggle.setAttribute('aria-disabled',String(asking || !!blocked))
+    toggle.setAttribute('aria-checked',String(on))
+    const label=on?'On':'Off'
+    if(toggle.textContent!==label) toggle.textContent=label
+    const message=blocked || reason || (asking?'Waiting for permission…':
+      'Only for this tab and pool. Reloading, signing out or switching pools turns alerts off.')
+    if(info.textContent!==message) info.textContent=message
+  }
+  function dismiss(){
+    const prior=notice
+    notice=displayed=null
+    prior?.close()
+  }
+  function stopReading(){
+    clearTimeout(background?.timer)
+    background?.read?.abort()
+    background=null
+    dismiss()
+  }
+  function reset(message=''){
+    stopReading()
+    jump=null
+    reason=message
+    choice?.release?.()
+    choice=null
+    paint()
+  }
+  toggle.onclick=async event=>{
+    if(choice) return choice.release?reset():undefined
+    if(!event.isTrusted || document.hidden || !supported || !eligible(latest)) return
+    if(!online || failures || recheck || peer.expires<=Date.now() || Date.now()-lastSync>20000)
+      return reset('Refresh this workspace before enabling alerts.')
+    const a=choice={source:peer,binding,profile:account.name,owner:latest.account.id}
+    reason=''
+    paint()
+    try{
+      // Request permission directly from this user gesture, never on load.
+      const allowed=permission()==='default'?await Notification.requestPermission():permission()
+      if(choice!==a) return
+      if(allowed!=='granted' || !same(a) || document.hidden) return reset('Alerts are off. Enable them here when you’re ready.')
+      // Lock names can be inspected from other same-origin pages. Keep
+      // account names, grant IDs and authentication material out of them.
+      const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(a.source.pool))
+      const scope=Array.from(new Uint8Array(hash)).slice(0,16).map(n=>n.toString(16).padStart(2,'0')).join('')
+      if(choice!==a) return
+      await navigator.locks.request('luma.agent-alerts.'+scope,{ifAvailable:true},lock=>{
+        if(choice!==a) return
+        if(!lock) return reset('Another tab has alerts on for this pool. Turn them off there first.')
+        if(!same(a) || document.hidden || permission()!=='granted') return reset()
+        return new Promise(resolve=>{a.release=resolve;paint()})
+      })
+    }catch{if(choice===a) reset('Couldn’t enable alerts in this browser.')}
+  }
+
+  // Keep only routing IDs and phases. A fresh baseline never emits alerts.
+  function observe(state,sessions){
+    const runs=new Map(),schedules=new Map()
+    let due=Infinity
+    for(const s of state.schedules||[]){
+      if(s.owner!==state.self || s.template?.mode!=='agent') continue
+      schedules.set(s.id,s.lastGoalId)
+      if(s.status==='active' && Number.isFinite(Date.parse(s.nextAt))) due=Math.min(due,Date.parse(s.nextAt))
+    }
+    for(const t of sessions){
+      if(!t.agent || !t.chatId || !t.turnId || (t.self && t.self!==state.self) ||
+        (t.accountId && t.accountId!==state.account.id)) continue
+      const active=inFlight(t)
+      if(active) due=0
+      const job=t.agent.pending && state.jobs.find(j=>j.id===t.agent.pending && j.from===state.self)
+      const review=active && job?.status==='pending' && !job.approvedUntil
+      const kind=review?'review':t.state==='failed'?'attention':
+        t.state==='complete'?(t.agent.resume?'attention':'finished'):''
+      runs.set(t.turnId,{chat:t.chatId,turn:t.turnId,schedule:t.scheduleId,active,kind,
+        at:Date.parse(t.updatedAt),key:kind && t.turnId+'|'+(review?job.id:'end')})
+    }
+    return {runs,schedules,due}
+  }
+  function notify(item){
+    dismiss()
+    const a=choice,body=item.kind==='review'?'An Agent task needs review.':
+      item.kind==='finished'?'An Agent task finished.':'An Agent task needs attention.'
+    try{
+      const n=notice=new Notification('Luma',{body})
+      displayed=item
+      n.onerror=()=>{if(notice===n) reset('This browser couldn’t display an alert from an open tab.')}
+      n.onclick=()=>{
+        if(notice!==n || !same(a) || permission()!=='granted' || !online) return
+        jump={...item,until:Date.now()+15000}
+        dismiss()
+        window.focus()
+        if(!document.hidden) wake()
+      }
+    }catch{reset('This browser couldn’t display an alert from an open tab.')}
+  }
+  function changed(b,next){
+    let selected
+    if(displayed && next.runs.get(displayed.turn)?.key!==displayed.key) dismiss()
+    for(const item of next.runs.values()){
+      if(!item.key || b.seen.has(item.key)) continue
+      if(b.seen.size>=256) b.seen.delete(b.seen.values().next().value)
+      b.seen.add(item.key)
+      const old=b.last.runs.get(item.turn)
+      // A scheduled run can start and finish entirely between checks.
+      const scheduled=item.schedule && !old && b.last.schedules.has(item.schedule) &&
+        b.last.schedules.get(item.schedule)!==item.turn && next.schedules.get(item.schedule)===item.turn
+      if(!(old?.active && old.chat===item.chat || scheduled) || b.errors ||
+         !(item.at>=b.since-3000 && item.at<=Date.now()+60000 && Date.now()-item.at<90000)) continue
+      if(!selected || item.kind==='review') selected=item
+    }
+    if(selected) notify(selected)
+    b.last=next
+    b.since=Date.now()
+  }
+  function queue(b){
+    if(background!==b || !document.hidden || !online || !Number.isFinite(b.last.due)) return
+    const delay=Math.max(b.last.due-Date.now()+5000,stateAfter-Date.now(),12000*2**Math.min(b.errors,4))
+    b.timer=setTimeout(()=>poll(b),Math.min(delay,2147483647))
+  }
+  async function poll(b){
+    if(background!==b || !document.hidden || !online || working) return
+    const control=b.read=new AbortController(),signal=signalFor(15000,control.signal)
+    const valid=(s=latest)=>{
+      if(b!==background || !document.hidden || !online || signal.aborted) return false
+      if(same(b.a,s) && permission()==='granted') return true
+      reset()
+      return false
+    }
+    try{
+      if(!valid()) return
+      await session(false,signal)
+      if(!valid()) return
+      // The ordinary reader is suspended. Reuse the encrypted conditional
+      // snapshot transport without loading history or rendering the page.
+      const state=await task('state',{},undefined,signal)
+      if(!valid(state)) return
+      await session(false,signal)
+      if(!valid(state)) return
+      changed(b,observe(state,state.chatSessions||[]))
+      b.errors=0
+    }catch(error){
+      if(b!==background) return
+      dismiss()
+      b.errors++
+      stateAfter=Math.max(stateAfter,retryAt(error,b.errors))
+    }finally{queue(b)}
+  }
+  function hide(){
+    if(!choice?.release || background || working || !online || !document.hidden) return
+    if(!same(choice) || permission()!=='granted') return reset()
+    const last=observe(latest,turns.values())
+    const seen=new Set([...last.runs.values()].map(item=>item.key).filter(Boolean))
+    const errors=failures || recheck || Date.now()-lastSync>=20000?1:0
+    background={a:choice,last,seen,errors,since:Date.now()}
+    queue(background)
+  }
+  function render(){
+    if(choice && (!same(choice) || (choice.release && permission()!=='granted'))) return reset()
+    paint()
+    // The click is only an intent. Wait for the normal foreground session,
+    // grant and state checks before routing anywhere.
+    const item=jump
+    jump=null
+    if(!item || document.hidden || working || item.until<Date.now() || document.querySelector('dialog[open]')) return
+    const t=turns.get(item.chat)
+    if(t?.turnId!==item.turn || !observe(latest,[t]).runs.has(item.turn)) return
+    if(!staleHistory && chats?.messages(item.chat).length) return showChat(item.chat)
+    if(item.schedule && !inFlight(t) && automation.locate('schedule',item.schedule)) return
+    view.go('activity')
+    const target=document.querySelector('[data-page=activity] h1')
+    target.tabIndex=-1
+    target.focus()
+  }
+  return {reset,hide,stopReading,render}
+}
 function renderSettings(state,devices,name){
   agentPreferences.render(state)
   const {enabled,engine,external,disclosure}=providerInfo(state,false)
@@ -1009,6 +1202,7 @@ function render(state){
   status(staleHistory?'Chat history is waiting to sync.':'',staleHistory)
   outbound?.check()
   health()
+  runAlerts.render()
 }
 
 const canPause=t=>t?.agent?.canPause===true && !t.agent.pending && ['queued','running'].includes(t.state)
@@ -1613,6 +1807,7 @@ async function run(fn,refresh=true){
     $('ask').removeAttribute('aria-busy')
     health()
     if(wakeQueued){wakeQueued=false;wake()}
+    else if(document.hidden) runAlerts.hide()
     else schedule()
   }
 }
@@ -1781,6 +1976,7 @@ $('disconnect').onclick=()=>{
   },false)
 }
 $('signout').onclick=async()=>{
+  runAlerts.reset()
   try{
     const res=await fetch('/api/session',{method:'DELETE',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8000)})
     if(!res.ok) throw new Error()
@@ -1819,10 +2015,13 @@ function pause(event){
   cancelRead()
   clearTimeout(healthTimer)
   clearScreen()
+  if(event?.type==='pagehide') runAlerts.reset()
+  else runAlerts.hide()
 }
 function wake(){
   if(peer && peer.expires<=Date.now()) return invalidate(revoked)
   if(document.hidden || !online) return
+  runAlerts.stopReading()
   paused=false
   if(working){wakeQueued=true;return}
   if(peer){
@@ -1840,6 +2039,7 @@ function wake(){
 document.addEventListener('visibilitychange',()=>document.hidden?pause():wake())
 window.addEventListener('offline',()=>{
   online=false
+  runAlerts.stopReading()
   cancelRead()
   clearScreen()
   if(peer){
@@ -1848,7 +2048,7 @@ window.addEventListener('offline',()=>{
     health()
   }else status('Offline. Waiting for a connection.',true)
 })
-window.addEventListener('online',()=>{online=true;wake()})
+window.addEventListener('online',()=>{online=true;document.hidden?runAlerts.hide():wake()})
 window.addEventListener('pagehide',pause)
 window.addEventListener('pageshow',e=>{if(e.persisted) wake()})
 window.addEventListener('focus',()=>{

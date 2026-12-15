@@ -102,7 +102,11 @@ try{
     if(url.origin!==origin){unexpected.push('Unexpected browser request');return route.abort()}
     if(url.pathname==='/v1/ask') requests.push(req.postDataJSON())
     if(url.pathname==='/v1/state' && fileState){
-      const response=await route.fetch(),json=await response.json()
+      // An injected server-side edit must start with full rows and cannot
+      // retain the digest of a different chat after rewriting that response.
+      const response=typeof fileState==='function'?
+        await route.fetch({headers:{...req.headers(),'x-luma-snapshot':''}}):await route.fetch()
+      const json=await response.json()
       if(typeof fileState==='function') fileState(json)
       if(fileState==='disabled') json.agent.enabled=false
       if(fileState==='other') json.account.id='other'

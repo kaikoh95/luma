@@ -57,6 +57,8 @@ node Tests/check.mjs
 fi
 "${compiler[@]}" Launcher/Desktop.swift Tests/DesktopTests.swift -o "$tmp/desktop-tests"
 "$tmp/desktop-tests"
+"${compiler[@]}" Launcher/Hub.swift Launcher/AgentActivity.swift Tests/AgentActivityTests.swift -o "$tmp/activity-tests"
+"$tmp/activity-tests"
 "${compiler[@]}" Launcher/Hub.swift Launcher/Navigation.swift Tests/NavigationTests.swift -o "$tmp/navigation-tests"
 "$tmp/navigation-tests"
 "${compiler[@]}" Launcher/Hub.swift Launcher/Navigation.swift Launcher/TimerBridge.swift Launcher/Permissions.swift Tests/PermissionsTests.swift -o "$tmp/permission-tests"

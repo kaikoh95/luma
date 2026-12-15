@@ -1,5 +1,13 @@
 # Build verification · 15 December 2026
 
+## Version 0.6.15
+
+Node 24 passed 488 coordinator and shared tests and 67 portal service tests. Fourteen packaging tests and ten retention and wrapper tests passed. Mac, Windows, iPhone and Android protocol and build checks used fixtures without a simulator.
+
+The encrypted owner portal test got distinct tmux replies for new turns, replayed one turn without a second read and dropped a response after revocation. It kept names out of event labels and later model context. A disposable coordinator on the development Mac queried the actual default tmux server in Agent mode with zero model calls. Tests did not attach to sessions or access their contents.
+
+A synthetic dashboard with unchanged history fell from 86,871 to 2,187 bytes on refresh. A separate menu status request used 82 bytes compared with 479,689 for its full state. Tests covered cleared clips and notes, account changes, stale responses, working and approval-only transitions and release of the Mac power request on disconnect. Alert tests used simulated notification permission and delivery.
+
 ## Version 0.6.14
 
 Node 24 passed 476 coordinator and shared tests, 67 portal tests, 14 release tests and 10 wrapper and retention cases. The native Mac tests, iPhone host suite, Android protocol checks and cross-built Windows tests used synthetic actions and local fixtures.

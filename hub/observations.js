@@ -32,12 +32,25 @@ export async function tmuxSessions({run=execute,installed=existsSync}={}){
   if(rows.length>lines.length) lines.push('Showing the first '+lines.length+' sessions.')
   return [title,...lines].join('\n')
 }
-function readIntent(message){
-  const request=message.toLowerCase().replace(/^(?:(?:hey |hi )?luma[,!]?\s+)?(?:(?:can|could|would|will) you\s+)?(?:please\s+)?/i,'')
+// Parse an explicit read only. No output from providers or earlier chats
+// can authorize a read. The adapter receives no part of the request.
+function sessionQuery(text){
+  const words=text
+    .replace(/^(?:(?:please|kindly|hey|just|now|again|luma|can|could|would|will|you|u|me|help|to)\s+)+/,'')
+    .replace(/\btmux (?:ls|list-sessions)\b/,'tmux sessions')
+    .replace(/\b(?:what's|whats)\b/,'what is')
+    .replace(/\s+/g,' ').split(' ')
+  if(!words.includes('tmux') || words.length>30) return false
+  // Handles flexible word order without accepting trailing shell syntax
+  // or combining "list" with another action.
+  return words.every(word=>/^(?:tmux|sessions?|status|ls|check|recheck|refresh|show|list|listing|inspect|get|give|see|display|tell|find|retrieve|fetch|names?|which|how|many|what|are|is|there|do|i|have|can|you|me|all|my|the|current|currently|active|running|open|attached|detached|available|existing|any|of|live|again|on|in|this|our|machine|mac|macbook|computer|coordinator|linux|host|base|please|right|now|and|their|window|windows|counts?|for|us|today|at|moment|here|still|up|out|from|that|we|got|has|as|with)$/.test(word))
+}
+export function readIntent(message){
+  const request=message.trim().toLowerCase().replace(/^(?:(?:hey |hi )?luma[,!]?\s+)?(?:(?:can|could|would|will) you\s+)?(?:please\s+)?/i,'')
     .replace(/[?!.]+$/,'').trim().replace(/\s+/g,' ')
   if(/^(?:note|copy|remind|save|write|explain|draft)\b/.test(request)) return
   if(/\btmux\b/.test(request)){
-    if(/^(?:tmux (?:ls|list-sessions)|(?:(?:check|show|list|inspect|get|see|display|tell|find|which|how many|what(?: are)?|do i have)(?: me)? )?(?:(?:all|my|the|current|active|running|open|attached|available|existing|any) )*tmux(?: (?:sessions?|status))?(?: (?:are running|do i have|are active|on (?:this |my )?(?:machine|mac|coordinator)|please|right now))?)$/.test(request)) return 'tmux'
+    if(sessionQuery(request)) return 'tmux'
     if(/^(?:check|show|list|run|send|kill|stop|open|attach|write|start|inspect)\b/.test(request)) return 'unsupported'
   }
   if(/^(?:(?:check|show|list|get|what(?:'s| is| are)?|how(?:'s| is)) (?:me )?)?(?:(?:my|the|this|current|machine|mac|system|computer|device) )*(?:resources|cpu|memory|ram|disk|storage|machine status|system load|capacity)(?: (?:usage|space|status|load|available|left|right now))?$/.test(request)) return 'resources'
@@ -46,8 +59,8 @@ function readIntent(message){
 export function observe(hub,self,device,message,{timing,readTmux=tmuxSessions}={}){
   const kind=readIntent(message)
   if(!kind) return
-  const reply=text=>({reply:text,job:null,engine:{type:'observation',name:kind==='tmux'?'tmux':kind==='resources'?'Machine resources':'Luma'}})
-  if(kind==='unsupported') return reply('I can list tmux sessions and their attached status. I don’t run terminal commands or read pane contents.')
+  const reply=(text,failed=false)=>({reply:text,job:null,...(failed?{failed:true}:{}),engine:{type:'observation',name:kind==='tmux'?'tmux':kind==='resources'?'Machine resources':'Luma'}})
+  if(kind==='unsupported') return reply('I can list tmux sessions and their attached status. I don’t run terminal commands or read pane contents.',true)
   if(timing) return reply('Live checks are available in chat. Scheduled runs currently support actions and writing goals.')
   if(kind==='model'){
     const model=hub.ai?.info(self) ?? {name:hub.think?'On-device AI':'Built-in commands'}
@@ -59,14 +72,20 @@ export function observe(hub,self,device,message,{timing,readTmux=tmuxSessions}={
   }
   if(kind==='resources'){
     const row=hub.pool?.state(self).machines.find(m=>m.id===device.id)
-    if(!row?.usage || !Object.keys(row.usage).length) return reply('Live resource measurements aren’t available for this machine.')
+    if(!row?.usage || !Object.keys(row.usage).length) return reply('Live resource measurements aren’t available for this machine.',true)
     return reply([device.name+' · '+(row.status==='limited'?'Near capacity':'Online'),
       ...Object.entries(row.usage).map(([key,v])=>({cpu:'CPU',memory:'Memory',disk:'Storage'})[key]+' · '+Math.round(v)+'% in use')].join('\n'))
   }
-  if(self!==baseId && hub.identity(self).id!=='owner') return reply('This check is available only to the coordinator owner.')
-  if(device.id!==baseId || !['macos','linux'].includes(device.platform)) return reply('Choose the Mac or Linux coordinator to list its tmux sessions.')
+  const sender=hub.clipOwner(self)
+  const authorized=()=>sender && sender===hub.clipOwner(self) && hub.identity(self).id==='owner' &&
+    (self===baseId || sender.platform!=='web' || Date.parse(sender.expiresAt)>Date.now())
+  if(!authorized()) return reply('This check is available only to the coordinator owner.',true)
+  if(device.id!==baseId || !['macos','linux'].includes(device.platform)) return reply('Choose the Mac or Linux coordinator to list its tmux sessions.',true)
+  if((/\bmac(?:book)?\b/.test(message.toLowerCase()) && device.platform!=='macos') ||
+      (/\blinux\b/i.test(message) && device.platform!=='linux'))
+    return reply('The named machine differs from the coordinator. Check the selected destination.',true)
   return Promise.resolve(readTmux()).then(result=>{
-    if(hub.identity(self).id!=='owner') return reply('Account access changed.')
-    return reply(result)
+    if(!authorized()) return reply('Account access changed.',true)
+    return reply(result,result.startsWith('I couldn’t'))
   })
 }

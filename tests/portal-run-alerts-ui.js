@@ -1,0 +1,262 @@
+// The portal fixture intercepts every request. Browser permission, focus,
+// visibility and notification delivery are synthetic, including error cases.
+import assert from 'node:assert/strict'
+import {randomUUID} from 'node:crypto'
+import {site} from '../hub/cloud.js'
+import {portalFixture} from './portal-outbound-ui.js'
+
+await portalFixture(async({page,hub,cloud,web,desk,settled,refresh,chatId,turnId,history})=>{
+  const state=hub.state.bind(hub),handle=cloud.handle.bind(cloud),calls=[]
+  const turn={chatId,turnId,state:'running',target:desk.id,detail:'Private information',updatedAt:new Date().toISOString(),
+    agent:{provider:'Private model',steps:[],maxSteps:8}}
+  const old={...turn,chatId:randomUUID(),turnId:randomUUID(),state:'complete'}
+  const job={id:randomUUID(),target:desk.id,from:web.id,status:'pending',summary:'Private task'}
+  let owner=true,wrongSession=false,pauseState,attempts=0,transcripts=0,failed=0,schedule,scheduled
+  hub.state=id=>{
+    const snap=state(id)
+    if(!owner) snap.account={...snap.account,role:'member'}
+    return {...snap,agent:{...snap.agent,enabled:true,canConfigure:true},chatSessions:[old,turn,...(scheduled?[scheduled]:[])],
+      schedules:schedule?[schedule]:[],
+      jobs:turn.agent.pending?[job]:[]}
+  }
+  cloud.handle=async(self,request,signal)=>{
+    const {op,data}=request
+    calls.push(op)
+    assert.equal(self,web.id)
+    if(op==='state'){
+      attempts++
+      if(pauseState){
+        const gate=pauseState
+        pauseState=null
+        gate.enter.resolve()
+        await gate.release.promise
+      }
+    }
+    if(op==='sessions' && data.op==='status') return {session:turn,result:{reply:'Private answer'}}
+    return handle(self,request,signal)
+  }
+  await page.route(site+'/api/session',route=>wrongSession?
+    route.fulfill({json:{binding:'different',sync:true,user:{name:'Another person',email:'other@example.test'}}}):route.fallback())
+  await page.route(site+'/api/tasks',route=>{
+    if(failed && route.request().postDataJSON().op==='send'){
+      failed--
+      return route.fulfill({status:503,json:{}})
+    }
+    return route.fallback()
+  })
+  page.on('request',req=>{
+    if(req.url()===site+'/api/tasks' && ['transcript','saveTranscript'].includes(req.postDataJSON().op)) transcripts++
+  })
+  await page.addInitScript(()=>{
+    const log=window.alertTest={list:[],requests:0,permission:'default',answer:'granted',focused:0,hidden:false}
+    Object.defineProperty(document,'hidden',{get:()=>log.hidden})
+    Object.defineProperty(document,'visibilityState',{get:()=>log.hidden?'hidden':'visible'})
+    window.focus=()=>log.focused++
+    // Keep the real clock used by authenticated envelope timestamps. Only
+    // long, hidden background checks are advanced explicitly by this test.
+    let id=-1
+    const pending=new Map(),set=window.setTimeout,clear=window.clearTimeout
+    window.setTimeout=(fn,ms,...args)=>{
+      if(!log.hidden || ms<12000 || ms>300000) return set(fn,ms,...args)
+      pending.set(--id,{ms,run:()=>fn(...args)})
+      return id
+    }
+    window.clearTimeout=id=>pending.delete(id)||clear(id)
+    log.delay=()=>[...pending.values()].map(t=>t.ms)
+    log.tick=async()=>{
+      if(pending.size!==1) throw new Error('Expected one background check. Got '+pending.size)
+      const [[key,timer]]=pending
+      pending.delete(key)
+      await timer.run()
+    }
+    if(location.search==='?unsupported') return Object.defineProperty(window,'Notification',{value:undefined})
+    Object.defineProperty(window,'Notification',{value:class FakeNotification{
+      static get permission(){return log.permission}
+      static async requestPermission(){log.requests++;return log.permission=log.answer}
+      constructor(title,options){
+        if(log.permission!=='granted' || !log.hidden) throw new Error('Unexpected notification')
+        this.title=title
+        this.options=options
+        this.closed=false
+        log.list.push(this)
+      }
+      close(){this.closed=true}
+    }})
+  })
+  const toggle=page.getByRole('switch',{name:'Agent task alerts'})
+  const info=page.locator('#run-alert-state')
+  const visible=async hidden=>page.evaluate(value=>{
+    window.alertTest.hidden=value
+    document.dispatchEvent(new Event('visibilitychange'))
+  },hidden)
+  const tick=()=>page.evaluate(()=>window.alertTest.tick())
+  const delays=()=>page.evaluate(()=>window.alertTest.delay())
+  const notices=()=>page.evaluate(()=>window.alertTest.list.map(({title,options,closed})=>({title,options,closed})))
+  const enable=async()=>{
+    await toggle.press('Space')
+    await page.locator('#run-alert-toggle[aria-checked=true]').waitFor()
+    assert(await toggle.evaluate(el=>el===document.activeElement))
+  }
+  let visit=0
+  const enter=async(extra='?visit='+(++visit))=>{await page.goto(site+'/workspace'+extra+'#settings');await settled()}
+  await enter('?unsupported')
+  assert(await toggle.isDisabled())
+  assert.match(await info.innerText(),/can’t show/)
+  await enter()
+  assert.equal(await toggle.getAttribute('aria-checked'),'false')
+  assert.equal(await page.evaluate(()=>window.alertTest.requests),0)
+  await visible(true)
+  assert.deepEqual(await delays(),[])
+  await visible(false)
+  await settled()
+  await page.evaluate(()=>window.alertTest.answer='denied')
+  await toggle.click()
+  assert(await toggle.isDisabled())
+  assert.match(await info.innerText(),/blocked/)
+  assert.equal(await page.evaluate(()=>window.alertTest.requests),1)
+  await enter()
+  await enable()
+  assert.equal(await page.evaluate(()=>window.alertTest.requests),1)
+  await page.setViewportSize({width:320,height:650})
+  const card=page.locator('#run-alert-settings')
+  assert(await card.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+  assert.deepEqual(await card.evaluate(async el=>(await window.axe.run(el,{
+    runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}
+  })).violations.map(v=>v.id)),[])
+  await page.setViewportSize({width:1160,height:820})
+  const popup=page.waitForEvent('popup')
+  await page.evaluate(()=>{window.open('about:blank','_blank')})
+  const local=await popup
+  const name=await local.evaluate(async()=>(await navigator.locks.query()).held.find(l=>l.name.startsWith('luma.agent-alerts.')).name)
+  assert.equal(await local.evaluate(n=>navigator.locks.request(n,{ifAvailable:true},lock=>!!lock),name),false)
+  await toggle.click()
+  await local.evaluate(n=>new Promise(ready=>{
+    navigator.locks.request(n,()=>new Promise(resolve=>{window.release=resolve;ready()}))
+  }),name)
+  await toggle.click()
+  await info.filter({hasText:'Another tab'}).waitFor()
+  assert.equal(await toggle.getAttribute('aria-checked'),'false')
+  await local.evaluate(()=>window.release())
+  await local.close()
+  await enable()
+  assert.equal(await page.evaluate(()=>window.alertTest.requests),1)
+  const before=transcripts
+  calls.length=0
+  await visible(true)
+  await tick()
+  assert.deepEqual(await notices(),[],'No notification for an earlier result')
+  turn.agent.pending=job.id
+  turn.updatedAt=new Date().toISOString()
+  job.approvedUntil=Date.now()+60000
+  await tick()
+  assert.deepEqual(await notices(),[],'No review on an approved action')
+  delete job.approvedUntil
+  await tick()
+  await tick()
+  assert.deepEqual(await notices(),[{title:'Luma',options:{body:'An Agent task needs review.'},closed:false}])
+  delete turn.agent.pending
+  turn.state='complete'
+  turn.updatedAt=new Date().toISOString()
+  await tick()
+  assert.deepEqual(await delays(),[],'No reads when all work has finished')
+  assert.deepEqual(await notices(),[{title:'Luma',options:{body:'An Agent task needs review.'},closed:true},
+    {title:'Luma',options:{body:'An Agent task finished.'},closed:false}])
+  assert.equal(history().revision,2)
+  assert.equal(transcripts,before)
+  assert.deepEqual(new Set(calls),new Set(['state']))
+  await page.evaluate(()=>window.alertTest.list.at(-1).onclick())
+  assert.equal(await page.evaluate(()=>window.alertTest.focused),1)
+  await visible(false)
+  await page.waitForSelector('#chat:visible')
+  await page.locator('#transcript .assistant .body').filter({hasText:'Private answer'}).waitFor()
+  await settled()
+  await page.click('#rail [data-nav=settings]')
+  // A short scheduled task may start and finish between two reads.
+  const at=new Date().toISOString()
+  schedule={owner:web.id,id:randomUUID(),name:'Private schedule',template:{mode:'agent',target:desk.id,brief:'Private',
+    agent:{name:'Private provider',autoSteps:true,tools:[]},steps:[]},cadence:'once',firstAt:at,nextAt:at,timeZone:'UTC',
+    status:'active',lastGoalId:'',history:[]}
+  await refresh()
+  await visible(true)
+  scheduled={...turn,chatId:randomUUID(),turnId:randomUUID(),scheduleId:schedule.id,updatedAt:new Date().toISOString()}
+  Object.assign(schedule,{status:'finished',lastGoalId:scheduled.turnId,nextAt:'',
+    history:[{id:scheduled.turnId,chatId:scheduled.chatId,at,result:'Complete'}]})
+  await tick()
+  assert.equal((await notices()).length,3)
+  assert.deepEqual(await delays(),[])
+  await page.evaluate(()=>window.alertTest.list.at(-1).onclick())
+  await visible(false)
+  await page.waitForSelector('#schedules:visible details[open]')
+  await settled()
+  assert.equal(history().revision,3,'Opening a schedule does not create a transcript')
+  schedule=scheduled=null
+  await page.click('#rail [data-nav=settings]')
+  turn.state='running'
+  turn.updatedAt=new Date().toISOString()
+  await refresh()
+  await visible(true)
+  const [base]=await delays()
+  failed=2
+  await tick()
+  assert.deepEqual(await delays(),[2*base])
+  await tick()
+  assert.deepEqual(await delays(),[4*base])
+  await tick()
+  assert.deepEqual(await delays(),[base])
+  turn.state='failed'
+  turn.updatedAt=new Date(Date.now()-120000).toISOString()
+  await tick()
+  assert.equal((await notices()).length,3,'Stale completions are silent')
+  turn.state='running'
+  turn.updatedAt=new Date().toISOString()
+  await visible(false)
+  await settled()
+  await visible(true)
+  turn.state='complete'
+  const gate=pauseState={enter:Promise.withResolvers(),release:Promise.withResolvers()}
+  const pending=tick()
+  await gate.enter.promise
+  wrongSession=true
+  gate.release.resolve()
+  await pending
+  assert.equal((await notices()).length,3)
+  assert.deepEqual(await delays(),[])
+  await visible(false)
+  await page.waitForSelector('#signin:visible')
+  wrongSession=false
+  turn.state='running'
+  await enter()
+  assert.equal(await toggle.getAttribute('aria-checked'),'false')
+  await enable()
+  await visible(true)
+  owner=false
+  await tick()
+  assert.deepEqual(await delays(),[])
+  assert.deepEqual(await notices(),[])
+  await visible(false)
+  await settled()
+  assert.equal(await toggle.count(),0)
+  owner=true
+  await refresh()
+  assert.equal(await toggle.getAttribute('aria-checked'),'false')
+  await enable()
+  await visible(true)
+  await page.evaluate(()=>window.alertTest.permission='denied')
+  const reads=attempts
+  await tick()
+  assert.equal(attempts,reads)
+  assert.deepEqual(await delays(),[])
+  assert.equal(await toggle.getAttribute('aria-checked'),'false')
+  await enter()
+  await enable()
+  await visible(true)
+  await page.evaluate(()=>{
+    const account=new BroadcastChannel('luma.workspace.sessions')
+    account.postMessage({signedOut:true})
+    account.close()
+  })
+  await page.waitForSelector('#signin:visible')
+  assert.deepEqual(await delays(),[])
+  assert.deepEqual(await notices(),[])
+  console.log('Portal task alerts passed explicit permission, support, keyboard, axe, phone, locks, transitions, privacy, click and revocation checks.')
+})

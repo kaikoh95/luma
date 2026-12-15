@@ -2,6 +2,7 @@ import {modelPicker,providerBadge} from './model-settings.js'
 import {agentPanel} from './agent.js'
 import {liveSessions,resumableSession} from './live-sessions.js'
 import {readChats,mergeChats} from './chat-history.js'
+import {localReader} from './local-snapshot.js'
 import {poolPanel} from './pool.js'
 import {ownerScreens,overlays,screenPath,parsePage,writeRoute} from './routes.js'
 import {destinations,machines} from './destinations.js'
@@ -161,9 +162,10 @@ function toast(message) {
   clearTimeout(toastTimer)
   toastTimer=setTimeout(()=>$('#toast').hidden=true,3500)
 }
-async function api(path,data,signal) {
+const readDashboardSnapshot=localReader()
+async function api(path,data,signal,headers) {
   const res=await fetch('/v1/'+path,{
-    signal,method:data?'POST':'GET',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
+    signal,method:data?'POST':'GET',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token,...headers},
     body:data?JSON.stringify(data):undefined
   })
   const result=await res.json()
@@ -204,7 +206,7 @@ function refresh(force=false) {
 }
 async function readState() {
   try {
-    const updated=await api('state',undefined,AbortSignal.timeout(15000))
+    const updated=await readDashboardSnapshot(headers=>api('state',undefined,AbortSignal.timeout(15000),headers))
     if(reread) return
     syncTurns(updated.chatSessions||[])
     online=true

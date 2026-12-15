@@ -34,6 +34,14 @@ Choose **Settings → AI provider** (⌘ ,) to select the regular chat model, co
 
 Luma registers the two global shortcuts independently. If another app already owns a shortcut, its menu item remains available without the shortcut hint.
 
+## Keep the Mac awake during Agent work
+
+The menu bar icon shows how many Agent tasks are active or waiting for approval on this coordinator. Select the counts to open the dashboard. Luma checks these counts even with its window closed.
+
+**Keep Mac awake during Agent work** is off by default. Turn it on in the menu bar icon or the **Luma** menu to temporarily prevent idle system sleep while Agent tasks run. This may use more power. Display sleep and screen locking stay unchanged. The option cannot wake a sleeping Mac for a future schedule.
+
+Luma releases its request when the coordinator reports no active work, including when every task is waiting for approval. It also releases on disconnect, stale status, restart, quit or when you turn the option off. Luma remembers your choice and waits for a fresh status after launch.
+
 ## Open a screen from a shortcut
 
 Use an **Open URLs** action in Shortcuts with a link such as `luma://open/goals` or `luma://open/clipboard`. The Mac app brings its window forward and waits for the dashboard to load. If several links arrive during startup, the latest valid destination wins.

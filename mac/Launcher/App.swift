@@ -21,6 +21,14 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     private var pending = 0
     private var showItem: NSMenuItem!
     private var hasKey = false
+    private static let awakeKey = "keepMacAwakeDuringAgentWork"
+    private let activity = AgentActivity(enabled: UserDefaults.standard.bool(forKey: Luma.awakeKey)) { options, reason in
+        let process = ProcessInfo.processInfo
+        let token = process.beginActivity(options: options, reason: reason)
+        return { process.endActivity(token) }
+    }
+    private var workItem: NSMenuItem!
+    private var awakeItems: [NSMenuItem] = []
 
     private let routes = DashboardNavigation()
     private weak var importPanel: NSOpenPanel?
@@ -71,7 +79,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     func applicationWillTerminate(_ notification: Notification) {
         routes.detach()
         sharing.clear()
-        badgeTask?.cancel()
+        stopWatching()
         clipboard.stop()
         hotKey.remove()
         hub?.stop()
@@ -117,7 +125,12 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         }
         shortcut("Quick actions", symbol: "bolt", action: #selector(openActions))
         shortcut("Schedules", symbol: "calendar.badge.clock", action: #selector(openSchedules))
+        statusMenu.addItem(.separator())
+        workItem = shortcut(activity.summary, symbol: "chart.bar", action: #selector(openWork))
+        workItem.toolTip = "Open the dashboard to review work in progress"
+        installAwakeOption(in: statusMenu)
         shortcut("Explore Agent tools…", symbol: "sparkles", action: #selector(openAgent))
+        statusMenu.addItem(.separator())
         shortcut("Mac permissions…", symbol: "hand.raised", action: #selector(openPermissions))
         statusMenu.addItem(.separator())
         statusMenu.addItem(withTitle: "Open web dashboard", action: #selector(openBrowser), keyEquivalent: "").target = self
@@ -139,6 +152,9 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         app.addItem(.separator())
         app.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
         app.addItem(withTitle: "Mac permissions…", action: #selector(openPermissions), keyEquivalent: "").target = self
+        installAwakeOption(in: app)
+        activity.changed = { [weak self] in self?.updateWorkMenu() }
+        updateWorkMenu()
         app.addItem(.separator())
         app.addItem(withTitle: "Hide Luma", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
@@ -210,6 +226,37 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     @objc private func openDashboard() { show() }
     @objc private func openSettings() { showCoordinator(.screen(.settings)) }
     @objc private func openAgent() { showCoordinator(.agentSetup) }
+    @objc private func openWork() { showCoordinator(.screen(.activity)) }
+
+    private func installAwakeOption(in menu: NSMenu) {
+        let entry = menu.addItem(withTitle: "Keep Mac awake during Agent work", action: #selector(toggleAwake), keyEquivalent: "")
+        entry.target = self
+        let help = "Temporarily prevents idle sleep while tasks run. May use more power. Display sleep and screen lock stay unchanged."
+        entry.toolTip = help
+        entry.setAccessibilityHelp(help)
+        if #unavailable(macOS 14.4) {
+            menu.addItem(withTitle: "Idle sleep only · May use more power", action: nil, keyEquivalent: "")
+        }
+        awakeItems.append(entry)
+    }
+
+    private func updateWorkMenu() {
+        if workItem.title != activity.summary {
+            workItem.title = activity.summary
+            workItem.setAccessibilityLabel(activity.summary)
+        }
+        for entry in awakeItems {
+            entry.state = activity.enabled ? .on : .off
+            if #available(macOS 14.4, *) {
+                entry.subtitle = activity.keepingAwake ? "Idle sleep paused · May use more power" : "Idle sleep only · May use more power"
+            }
+        }
+    }
+
+    @objc private func toggleAwake() {
+        activity.setEnabled(!activity.enabled)
+        UserDefaults.standard.set(activity.enabled, forKey: Self.awakeKey)
+    }
 
     private func showCoordinator(_ destination: DashboardNavigation.Destination) {
         if LocalServer.linked(web.url) { reload() }
@@ -244,13 +291,21 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         showItem.title = action + (hasKey && count == 0 ? "     ⌥Space" : "")
     }
 
-    private func watchApprovals(_ hub: Hub) {
+    private func stopWatching() {
         badgeTask?.cancel()
+        badgeTask = nil
+        activity.clear()
+    }
+
+    private func watchApprovals(_ hub: Hub) {
+        stopWatching()
         badgeTask = Task { @MainActor in
             while !Task.isCancelled, hub.ready {
                 let revision = sharing.revision
+                let requestedAt = ContinuousClock.now
                 let latest = try? await hub.status()
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, self.hub === hub, hub.ready else { return }
+                activity.observe(latest, requestedAt: requestedAt)
                 permissions.updateSetup(latest?.setup)
                 if let status = latest {
                     if status.pending != pending { updateBadge(status.pending) }
@@ -272,6 +327,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
 
     private func start() {
         guard !retrying else { return }
+        stopWatching()
         retrying = true
         show()
         spinner.startAnimation(nil)
@@ -306,15 +362,15 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     }
 
     private func problem(_ message: String) {
-        guard window.attachedSheet == nil else { return }
-        clipboard.stop()
         if hub?.ready != true {
             routes.detach()
             sharing.clear()
-            badgeTask?.cancel()
+            stopWatching()
             permissions.updateSetup(nil)
             updateBadge(0)
         }
+        guard window.attachedSheet == nil else { return }
+        clipboard.stop()
         spinner.stopAnimation(nil)
         show()
         let alert = NSAlert()
