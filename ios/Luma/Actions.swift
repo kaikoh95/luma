@@ -10,7 +10,7 @@ final class TimerNotifications: NSObject, UNUserNotificationCenterDelegate {
 }
 
 extension Command {
-    @MainActor func run(approvedUntil: Int64? = nil, save: (String) throws -> Void) async throws -> String {
+    @MainActor func run(approvedUntil: Int64? = nil, accountRun: Bool = false, save: (String) throws -> Void) async throws -> String {
         switch self {
         case .note(let text):
             try save(text)
@@ -21,7 +21,11 @@ extension Command {
         case .timer(let seconds):
             let center = UNUserNotificationCenter.current()
             if let approvedUntil {
-                let settings = await center.notificationSettings()
+                var settings = await center.notificationSettings()
+                if accountRun && settings.authorizationStatus == .notDetermined {
+                    _ = try await center.requestAuthorization(options: [.alert, .sound])
+                    settings = await center.notificationSettings()
+                }
                 guard settings.authorizationStatus == .authorized,
                       UIApplication.shared.applicationState == .active,
                       approvedUntil > Int64(Date.now.timeIntervalSince1970 * 1000) else {
@@ -45,6 +49,12 @@ extension Command {
             let store = EKEventStore()
             guard try await store.requestFullAccessToReminders() else {
                 throw LumaError("Allow Luma access to Reminders in Settings.")
+            }
+            if let approvedUntil {
+                guard UIApplication.shared.applicationState == .active,
+                      approvedUntil > Int64(Date.now.timeIntervalSince1970 * 1000) else {
+                    throw LumaError("Approval expired. Check the reminder before retrying.")
+                }
             }
             guard let calendar = store.defaultCalendarForNewReminders() else {
                 throw LumaError("Choose a default list in Reminders first.")

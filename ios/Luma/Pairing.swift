@@ -16,7 +16,7 @@ struct PairingView: View {
                 Companion(size: 110, working: workspace.working, attentive: invite != nil).padding(.top, 26)
                 VStack(spacing: 10) {
                     Text("Meet Luma").font(.largeTitle.bold())
-                    Text("Pair with your Luma coordinator to send requests between devices. You choose what runs here.")
+                    Text("Pairing allows your account to run supported actions on this iPhone while Luma is open. You review requests from other accounts.")
                         .foregroundStyle(Color.muted)
                         .multilineTextAlignment(.center)
                 }

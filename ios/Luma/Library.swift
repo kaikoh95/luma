@@ -16,7 +16,7 @@ struct NotesView: View {
         .overlay {
             if workspace.local.notes.isEmpty {
                 ContentUnavailableView("No saved notes", systemImage: "note.text",
-                                       description: Text("Send a note to this iPhone and approve it here."))
+                                       description: Text("Send a note to this iPhone to save it here."))
             }
         }
         .navigationTitle("iPhone notes")
@@ -49,7 +49,7 @@ struct DevicesView: View {
                     )).disabled(workspace.working)
                 } header: { Text("Remote approval") }
                 footer: {
-                    Text("Only your account can use Approve & run on this iPhone. Luma must be open and receive the request within a minute. Timers need notification permission. Other requests still need review here.")
+                    Text("This allows Approve & run when Luma suggests this iPhone as an alternative. Direct requests from your account already run automatically. Keep Luma open. Other accounts always need your approval.")
                 }
                 Section("Available devices") {
                     ForEach(workspace.snapshot?.devices ?? []) { device in

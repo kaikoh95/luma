@@ -70,7 +70,7 @@ test('a plan requires approval, runs in order, and waits for a person to mark it
   assert.equal(hub.data.notes.length, 2)
 })
 
-test('Mac actions need a separate confirmation, and a retry only repeats the failed step', async t => {
+test('eligible Mac routines run after start and retry only repeats the failed step', async t => {
   const calls = []
   const {hub,start,act,tick} = fixture(t, {execute:async payload => {
     calls.push(payload)
@@ -81,11 +81,9 @@ test('Mac actions need a separate confirmation, and a retry only repeats the fai
   await tick()
   const launch = goal.steps[1]
   const original = launch.jobId
-  assert.equal(hub.data.jobs[0].status, 'pending')
-  await tick()
-  assert.deepEqual(calls, [])
-  await hub.resolve('mac',original,{status:'running'})
-  await tick()
+  assert.equal(hub.data.jobs[0].status, 'failed')
+  assert.deepEqual(calls, [{action:'launch',value:'Safari'}])
+  await assert.rejects(hub.resolve('mac',original,{status:'running'}), {status:409})
   assert.equal(goal.state, 'blocked')
   assert.equal(launch.detail, 'Unavailable')
   assert.equal(goal.index, 1)
@@ -95,9 +93,7 @@ test('Mac actions need a separate confirmation, and a retry only repeats the fai
   act(goal,'retry')
   await tick()
   assert.notEqual(launch.jobId, original)
-  assert.equal(calls.length, 1)
-  await hub.resolve('mac',launch.jobId,{status:'running'})
-  await tick()
+  assert.equal(calls.length, 2)
   assert.equal(launch.detail, 'Opened')
   await tick()
   assert.equal(goal.state, 'review')

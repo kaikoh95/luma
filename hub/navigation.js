@@ -71,3 +71,27 @@ export function modelNavigation(result,message,device,validate) {
   // A model cannot choose a named browser the person didn't ask for.
   return validate('open_url',raw,device)
 }
+
+// Only a simple, explicitly requested site homepage may be run automatically
+// after name resolution. Literal URLs are handled by the regular typed parser.
+export function directSite(message,proposal,device){
+  if(!['browse','open_url'].includes(proposal?.action) || typeof message!=='string' || explicitURL(message)) return false
+  try{
+    const named=browserMention(message,device.browsers)
+    const link=proposal.action==='browse'?JSON.parse(proposal.value):{url:proposal.value}
+    if(!!named!==(proposal.action==='browse') || named!==link.browser || multipleDestinations(message,device)) return false
+    const url=new URL(link.url)
+    if(!webURL(link.url) || url.port || url.pathname!=='/' || url.search || url.hash) return false
+    const site=/^(?:www\.)?([a-z][a-z0-9-]{1,60})\.com$/.exec(url.hostname)?.[1]
+    if(!site) return false
+    const command=words(message).replace(/^(?:hey )?luma /,'').replace(/^(?:can|could|would) you /,'').replace(/^please /,'')
+    if(!/^(open|visit|launch|browse|take me to|go to|navigate to|load) /.test(command)) return false
+    const requested=command.replace(/\b(?:open|and|then|launch|load|in|with|using|the|visit|take me to|navigate to|go to|browse to|browse|website|homepage|please)\b/g,' ').trim().replace(/\s+/g,' ')
+    if(!named) return requested===site
+    const parts=requested.split(' ')
+    if(parts[0]===site) parts.shift()
+    else if(parts.at(-1)===site) parts.pop()
+    else return false
+    return matchApp(parts.join(' '),device.browsers)===named
+  }catch{return false}
+}

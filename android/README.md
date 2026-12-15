@@ -7,12 +7,19 @@ Luma runs on Android 8.0 or later. Connect over private Wi-Fi, Tailscale or a Lu
 1. Open `build/Luma-debug.apk` on your Android device or run `adb -s <device> install -r build/Luma-debug.apk` for a chosen development device. This is a locally signed development build.
 2. The coordinator owner creates a one-use invitation for your Luma account. For a new member, create a separate account first. Never use an owner invitation for a member. Open the QR with a camera that supports custom links and select **Luma**. You can also paste the entire `luma://pair?…` link into Luma. Keep the invitation private.
 3. Give your phone a name, tap **Connect**, confirm the address and intended account with the coordinator owner, and tap **Pair**.
-4. Open the device chooser. A member sees their own devices and any others explicitly shared with their account. If a Mac is available with app launching enabled, send “Open Safari” and approve it there. To test on the phone alone, choose **This phone**, send “Note buy coffee” and review the value before approving.
+4. Open the device chooser. A member sees their own devices and any others explicitly shared with their account. If a Mac is available with app launching enabled, send “Open Safari” and check the result. To test on the phone alone, choose **This phone**, send “Note buy coffee” and check your local notes.
 5. Open **•••** for saved notes, **Add home widget**, **Account & sharing**, or disconnect. The Ask Luma widget opens the composer. If the launcher lacks a pin prompt, add it through the home screen’s widget picker.
 
 You can also [share plain text or an HTTPS link](https://developer.android.com/training/sharing/receive) from another app into Luma. The editable draft starts with “Note” or “Open”. Choose the destination and tap **Send** when ready.
 
 Tap the glass character for a greeting. Its blinking, floating and glances use Android’s [animator scale](https://developer.android.com/reference/android/animation/ValueAnimator#areAnimatorsEnabled()) and stop when animations are disabled.
+
+
+## What pairing allows
+
+Pair only with a trusted coordinator and account. While Luma is open, devices and signed-in browsers paired to **your account** can send supported commands that run without another prompt. This includes opening HTTPS links and writing text to the clipboard. The operating system may ask for permission. Requests from a different account always require your review.
+
+Luma checks the destination and action when claiming a request. Automatic authorization lasts one minute. Expired requests need manual review. Eligible routines can run unattended after you start or schedule them. Clipboard writes, reminders and Apple Shortcuts are excluded from unattended routines. Screen sessions have a separate consent process on supported Macs.
 
 ## Screen links
 
@@ -58,7 +65,7 @@ Connect the coordinator and Android phone through [Tailscale](https://tailscale.
 
 Tap **Goals** and **New goal**. Choose **AI writing** for drafting, checking and revising on the coordinator, or **Routine** for up to eight actions in order on one target device. A routine works even when on-device intelligence is unavailable. Try “Note afternoon planning” and “Set a 5 minute timer” on separate lines.
 
-**Save preview** stores the plan on the coordinator. Read the steps, then tap **Start goal**. Leave the coordinator awake with Luma running. Open the goal to see progress. Approve each device action on the receiving screen. For this phone, **Review action** opens the same confirmation as the home screen.
+**Save preview** stores the plan on the coordinator. Read the steps, then tap **Start goal**. Leave the coordinator awake with Luma running. Open the goal to see progress. Eligible steps run on your devices in sequence. For this phone, **Review action** opens the same confirmation as the home screen.
 
 If a step blocks, check the receiving device before confirming **Retry step**. **Stop goal** cancels pending work. An action already running may finish. At review, copy the final draft or read the device receipts, then accept the result. Phone-created drafts stay in their goals. Copy any writing you want to keep before removing a goal or unpairing the phone.
 
@@ -66,7 +73,7 @@ If a step blocks, check the receiving device before confirming **Retry step**. *
 
 Open a saved preview, a goal ready for review or a completed goal. Tap **Schedule**, name the copy, and set a future date and time in the phone’s time zone. Choose once, every 5 to 10,080 minutes, daily, weekdays or weekly. Tap **Review schedule** to check the exact steps, target devices and first run before tapping **Create**.
 
-Open **Goals → Schedules** to see upcoming runs and the last result, run now, pause, resume or delete. Each run creates a goal on the coordinator. Keep the coordinator awake with Luma running. Scheduled writing runs automatically, and each Android-created device action still waits for approval on its target. Pausing or deleting future runs leaves existing goals intact. Resolve active or blocked work before trying to run the schedule again.
+Open **Goals → Schedules** to see upcoming runs and the last result, run now, pause, resume or delete. Each run creates a goal on the coordinator. Keep the coordinator awake with Luma running. Scheduled writing starts automatically. Keep Luma open on receiving devices for automatic runs. Pausing or deleting future runs leaves existing goals intact. Resolve active or blocked work before trying to run the schedule again.
 
 ## Shared clipboard
 
@@ -84,7 +91,9 @@ Choose **Use in AI writing** on a shared text clip to open an editable brief. Sh
 
 If the selected device is near its limit and another permitted device can handle a command, **Choose a device** appears on Home. Check the device and account names before sending. You can keep the original destination, use the suggestion for this request or discard it. The choice expires after two minutes. The device picker stays unchanged. **Send for review** asks the receiving device to approve. **Approve & run** appears only for an eligible alternative in your account. It approves this one request.
 
-To accept remote approvals, turn on **••• → Remote approval → Turn on**. This setting starts off for every pairing. Only notes and timers from your own account can run this way. Allow one resource update for changes to appear on other devices. Luma must be open to claim an approval within one minute. Expired requests need manual review. Luma never retries a failed action automatically. Clock may still ask you to confirm a timer.\n\nAfter a successful foreground sync, Luma sends the paired coordinator a reading at most once every ten seconds. When available, it includes [active core count](https://developer.android.com/reference/java/lang/Runtime#availableProcessors()), [total and available memory](https://developer.android.com/reference/android/app/ActivityManager.MemoryInfo) and [total and available space on the app’s storage volume](https://developer.android.com/reference/android/os/StatFs). Android [restricts CPU load counters](https://developer.android.com/reference/android/os/HardwarePropertiesManager#getCpuUsages()), so Luma omits CPU load. A failed report does not interrupt other requests.
+To accept **Approve & run** when Luma suggests this phone as an alternative, turn on **••• → Remote approval → Turn on**. This setting starts off for every pairing. Only notes and timers from your own account can run this way. Allow one resource update for changes to appear on other devices. Luma must be open to claim an approval within one minute. Expired requests need manual review. Luma never retries a failed action automatically. Clock may still ask you to confirm a timer.
+
+After a successful foreground sync, Luma sends the paired coordinator a reading at most once every ten seconds. When available, it includes [active core count](https://developer.android.com/reference/java/lang/Runtime#availableProcessors()), [total and available memory](https://developer.android.com/reference/android/app/ActivityManager.MemoryInfo) and [total and available space on the app’s storage volume](https://developer.android.com/reference/android/os/StatFs). Android [restricts CPU load counters](https://developer.android.com/reference/android/os/HardwarePropertiesManager#getCpuUsages()), so Luma omits CPU load. A failed report does not interrupt other requests.
 
 ## Launcher artwork
 
@@ -101,6 +110,6 @@ With the parent project’s npm dependencies installed, run `node test/transport
 ## Behavior and limits
 
 - Luma saves notes in private app storage and writes approved text to the system clipboard. It hands timers to Clock, map searches to a maps app and HTTPS links to Android. These actions appear when the corresponding handler is installed at pairing time. A handoff receipt means the intent was sent. The receiving app may require another tap.
-- All requests, including self-targeted requests, require a reachable coordinator. By default, approval happens on the target. There is no background polling, accessibility service, continuous screen access, or silent widget installation.
+- All requests, including self-targeted requests, require a reachable coordinator. There is no background polling, accessibility service, continuous screen access, or silent widget installation.
 - For direct pairing the phone checks the coordinator’s certificate fingerprint before sending data. It stores both direct and Luma sync connections in AES-GCM encrypted preferences using Android Keystore. Unpairing leaves local notes on this phone. Anyone using this installation can see those notes. Clear them before handing off the phone. Clearing local notes does not erase the coordinator's request history. To switch networks or replace an unreachable coordinator, forget the local connection and remove this phone on the old coordinator when available.
 - Android [custom deep links](https://developer.android.com/training/app-links/create-deeplinks) can be handled by multiple apps. Choose Luma or use paste. The [launcher controls widget pinning](https://developer.android.com/reference/android/appwidget/AppWidgetManager#requestPinAppWidget(android.content.ComponentName,%20android.os.Bundle,%20android.app.PendingIntent)). Timer handoff uses [AlarmClock](https://developer.android.com/reference/android/provider/AlarmClock#ACTION_SET_TIMER). See [Android Keystore](https://developer.android.com/privacy-and-security/keystore) for the local key model.

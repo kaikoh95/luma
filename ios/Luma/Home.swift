@@ -147,7 +147,7 @@ struct Home: View {
                     .font(.caption).foregroundStyle(Color.muted)
             }
             if workspace.selected?.online == false {
-                Text("This device is offline. Open Luma there to review requests.")
+                Text("This device is offline. Open Luma there to receive requests.")
                     .font(.caption).foregroundStyle(Color.muted)
             }
             if workspace.draft.isEmpty, let selected = workspace.selected {

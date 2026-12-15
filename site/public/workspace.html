@@ -9,6 +9,10 @@
 <link rel="icon" href="/icon-96.png">
 <link rel="preload" href="/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/workspace.css">
+<link rel="stylesheet" href="/workspace-actions.css">
+<link rel="stylesheet" href="/workspace-automations.css">
+<link rel="stylesheet" href="/workspace-clips.css">
+<link rel="stylesheet" href="/workspace-organizer.css">
 <script type="module" src="/workspace.js"></script>
 </head>
 <body>
@@ -30,6 +34,7 @@
         <small>Signed in as</small>
         <strong id="account-name"></strong>
         <button class="linked" data-nav="settings"><i data-icon="settings"></i>Workspace settings</button>
+        <a href="/#downloads"><i data-icon="down"></i>Install on a device</a>
         <a href="/"><i data-icon="home"></i>Luma home</a>
         <button id="signout"><i data-icon="logout"></i>Sign out</button>
       </div>
@@ -94,8 +99,13 @@
       </div>
       <nav aria-label="Workspace">
         <button id="new-chat"><i data-icon="edit"></i>New chat<kbd id="shortcut">⌘ K</kbd></button>
+        <button id="command-palette" aria-haspopup="dialog" aria-keyshortcuts="Meta+/ Control+/"><i data-icon="sparkles"></i>Quick actions<kbd id="action-shortcut">⌘ /</kbd></button>
         <button data-nav="chat" aria-current="page"><i data-icon="chat"></i>Companion</button>
         <button data-nav="machines"><i data-icon="layers"></i>Machine pool<span id="machine-count" class="badge"></span></button>
+        <button data-nav="goals"><i data-icon="goals"></i>Goals</button>
+        <button data-nav="schedules"><i data-icon="calendar"></i>Schedules</button>
+        <button data-nav="clips"><i data-icon="clipboard"></i>Clipboard</button>
+        <button data-nav="organizer"><i data-icon="note"></i>Notes &amp; timers</button>
         <button data-nav="activity"><i data-icon="history"></i>Activity<span id="pending-count" class="badge"></span></button>
       </nav>
       <div class="recents">
@@ -147,6 +157,7 @@
             <div class="tools">
               <label class="picker machine"><i data-icon="monitor"></i><select id="target" aria-label="Run on"></select><span id="no-target">No machines online</span><i data-icon="down"></i></label>
               <span class="grow"></span>
+              <button type="button" class="quiet" id="model" data-nav="settings" title="How chat works"></button>
               <button id="send" title="Send message" aria-label="Send message"><i data-icon="up"></i></button>
             </div>
           </form>
@@ -161,7 +172,17 @@
         <div class="page-title"><h1>Machine pool</h1><span id="machine-summary"></span></div>
         <p>Choose an available machine to use it in chat. Each machine controls which actions it allows.</p>
         <div id="machines"></div>
+        <details class="pool-access">
+          <summary>Account access &amp; pairing</summary>
+          <div id="grants"></div>
+          <p>To change access, open Accounts on the machine that owns the grant. Other accounts have no access by default. A machine grant never includes your shared clips.</p>
+          <p><a href="/#downloads" target="_blank" rel="noopener">Download Luma for a new machine ↗</a>. On your coordinator, open Accounts and choose Pair device. Select the right account, then use its one-time invitation in the new app.</p>
+        </details>
       </section>
+      <section class="page" data-page="goals" id="goals" hidden></section>
+      <section class="page" data-page="schedules" id="schedules" hidden></section>
+      <section class="page" data-page="clips" id="clips" hidden></section>
+      <section class="page" data-page="organizer" id="organizer" hidden></section>
       <section class="page" data-page="activity" hidden>
         <div class="page-title"><h1>Activity</h1></div>
         <p>Recent requests, approvals and results from this pool.</p>
@@ -182,11 +203,28 @@
           </div>
         </article>
         <article class="setting">
+          <i data-icon="sparkles"></i>
+          <div>
+            <h2>How chat works</h2>
+            <p id="ai-description"></p>
+            <p>Choose a machine in chat to run actions there. Direct requests to your own paired machines can run immediately. Shared machines, unverified suggestions and sensitive actions can still need review.</p>
+            <p>Try “Check my tmux sessions” on a Mac or Linux coordinator, “Show CPU usage” on a paired machine, or “Every day at 9 am, set a 10 minute timer” to draft a schedule.</p>
+          </div>
+        </article>
+        <article class="setting">
+          <i data-icon="layers"></i>
+          <div>
+            <h2>Action destinations</h2>
+            <p>Pin an action to one machine for this pool. A pin overrides the chat selector, even if the machine goes offline. Changing it cancels conflicting pending requests.</p>
+            <div id="destinations"></div>
+          </div>
+        </article>
+        <article class="setting">
           <i data-icon="shield"></i>
           <div>
             <h2>Access &amp; privacy</h2>
             <p>The coordinator can read requests. Luma sync carries encrypted tasks and can see timing, transfer sizes and network addresses. Only machines and actions shared with your account are available.</p>
-            <p>Files and clipboard history require a direct private connection. Screen control is off by default. The Mac owner must allow requests and approve each session. Close private windows first and keep passwords and codes off the shared screen.</p>
+            <p>Clipboard only shows items shared with sync by your own devices. The portal never watches your browser clipboard. Screen control is off by default. The Mac owner must allow requests and approve each session. Close private windows first and keep passwords and codes off the shared screen.</p>
           </div>
         </article>
         <article class="setting">

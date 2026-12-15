@@ -2,9 +2,11 @@ import {baseId,platformFor,defaultName} from './coordinator.js'
 import { randomBytes, randomUUID, createHash } from 'node:crypto'
 import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { readTiming, separateSteps, replayCommand } from './requests.js'
+import { readTiming, separateSteps, replayCommand, unattended, eligible, matchesIntent } from './requests.js'
 import {ClipStorage} from './files.js'
 import {destinations,setDestination,checkTarget,routing} from './destinations.js'
+import {observe} from './observations.js'
+import {inferenceMode} from './intelligence.js'
 import {modelNavigation,wantsNavigation} from './navigation.js'
 import { desktop, mobile, plan, validate, routeCommand, windowsApps, delayStep } from './planner.js'
 
@@ -59,6 +61,14 @@ export class Hub {
     for (const c of this.data.clips) c.accountId ??= 'owner'
     this.files=new ClipStorage(dir,this.data.clips)
     this.invite = null
+    // Approval is a short-lived handoff, never a durable instruction to replay.
+    let expired=false
+    for(const job of this.data.jobs) if(job.status==='pending' && (job.accountRun || job.approvedUntil)){
+      delete job.approvedUntil
+      delete job.accountRun
+      expired=true
+    }
+    if(expired) this.save()
     this.maintain()
   }
   // Always replace the file atomically. There is one writer per running hub.
@@ -228,7 +238,10 @@ export class Hub {
   state(self) {
     this.maintain()
     const {jobs,notes,timers,profile}=this.data
-    for(const job of jobs) if(job.status==='pending' && job.approvedUntil && Date.now()>=job.approvedUntil) delete job.approvedUntil
+    for(const job of jobs) if(job.status==='pending' && job.approvedUntil && Date.now()>=job.approvedUntil){
+      delete job.approvedUntil
+      delete job.accountRun
+    }
     const visible=jobs.filter(j=>involved(j,self))
     const account=this.identity(self)
     // Native clients use this list directly for their destination picker.
@@ -236,6 +249,7 @@ export class Hub {
     const devices=this.devices(self).filter(d=>d.id===self || d.platform!=='web')
     const clipSync=!!this.clipOwner(self).clipSync
     return {self,account,accounts:this.data.accounts,devices,destinations:destinations(this,self),
+      unattended:[...unattended],canAutoRun:true,
       shares:this.data.shares.filter(s=>devices.some(d=>d.id===s.deviceId && !d.shared)),
       clipSync,clips:clipSync?this.data.clips.filter(c=>c.accountId===account.id):[],
       schedules:this.data.schedules.filter(s=>s.owner===self),
@@ -287,6 +301,9 @@ export class Hub {
     const {message,selected,error}=routeCommand(request,this.devices(self),target)
     if(error) return {reply:error,job:null}
     target=selected
+    const selectedDevice=this.device(target,self)
+    const observation=observe(this,self,selectedDevice,message,{timing,readTmux:this.readTmux})
+    if(observation) return observation
     const route=routing(this,self,this.device(target,self),request!==message)
     const parts=this.goalRunner?separateSteps(message):[message]
     if(parts.length>8) return {reply:'Choose up to eight actions for each plan.',job:null}
@@ -312,7 +329,7 @@ export class Hub {
           const choice=this.pool?.offer(self,device,original,proposal)
           if(choice) return choice
         }
-        return this.enqueue(self,device,original,proposal)
+        return this.dispatch(self,device,original,proposal,{intent:message})
       }
       const normalized=replayCommand(proposal)
       const check=plan(normalized,device,this.devices(self))
@@ -325,28 +342,31 @@ export class Hub {
   }
   async suggest(self,device,message,context,proposal) {
     const target=device.id
-    const navigation=(!proposal || proposal.unmatched) && wantsNavigation(message,device)
+    const intent=inferenceMode(message,device)
+    const navigation=(!proposal || proposal.unmatched) && intent.allowNavigation && wantsNavigation(message,device)
+    const conversational=!navigation && !intent.actions.length
     if ((!proposal || proposal.unmatched) && this.think && this.data.profile.intelligence) {
       requireThat(!this.thinking,429,'I’m finishing another request. Try again in a moment.')
       this.thinking=true
       try {
         const query={text:message,context:typeof context==='string'?context.slice(-1300):'',
-          apps:device.apps?.slice(0,140),browsers:device.browsers,
-          capabilities:device.capabilities.filter(c=>!['open_url','shortcut'].includes(c))}
-        const result=await this.think(query,navigation?['--navigate']:[])
-        if(result?.error || result?.available===false) proposal={reply:'The Mac language model is unavailable. Check Apple Intelligence in System Settings or use an explicit command.',job:null}
+          apps:intent.actions.includes('launch')?device.apps?.slice(0,140):undefined,
+          browsers:navigation?device.browsers:undefined,capabilities:intent.actions}
+        const result=await this.think(query,navigation?['--navigate']:conversational?['--chat']:[])
+        const engine={type:'model',name:this.ai?.info().name||'On-device AI'}
+        if(!result || result.error || result.available===false)
+          proposal={reply:'The local model is unavailable. Check AI settings on the coordinator or use an explicit command.',job:null}
         else if(navigation) proposal=modelNavigation(result,message,device,validate)
         else if(result.action==='chat' && typeof result.reply==='string' && result.reply.trim())
-          proposal={reply:result.reply.trim().slice(0,4000),job:null}
-        else if(result.action==='routine' && typeof result.value==='string' && this.goalRunner) {
+          proposal={reply:result.reply.trim().slice(0,4000),job:null,engine}
+        else if(!intent.actions.includes(result.action))
+          proposal={reply:'I’m unsure what you want me to do. Could you give me a little more detail?',job:null}
+        else if(result.action==='routine' && typeof result.value==='string' && this.goalRunner)
           proposal={routine:result.value}
-        } else if(['browse','open_url'].includes(result.action) && /\b(?:open|visit|load|take me|go to|browse)\b/i.test(message))
-          proposal=modelNavigation(result,message,device,validate)
-        else if (['timer','volume','window','note','reminder','launch','maps','clipboard'].includes(result.action))
-          proposal=validate(result.action,result.value,device)
+        else if(result.action!=='routine') proposal=validate(result.action,result.value,device)
       } catch (e) {
         if(e instanceof Problem) throw e
-        proposal={reply:'The Mac model couldn’t finish this request. Please try again or specify the app and full HTTPS link.',job:null}
+        proposal={reply:'The local model couldn’t finish this request. Try a shorter message or an explicit command.',job:null}
       }
       finally { this.thinking=false }
     }
@@ -355,6 +375,40 @@ export class Hub {
     if (navigation && (!this.think || !this.data.profile.intelligence)) return {reply:'The local model is unavailable. Include a full HTTPS address and the browser name.',job:null}
     if (!proposal) return {reply:'I couldn’t turn that into an action. Try “Set a 10 minute timer” or ask “What can you do?”',job:null}
     return proposal
+  }
+  // Only freshly parsed requests and approved routine steps enter here.
+  // Placement choices that request review continue to call enqueue directly.
+  async dispatch(self,device,message,proposal,{intent=message,step,automatic=true}={}) {
+    const queued=this.enqueue(self,device,message,proposal,step)
+    const {job}=queued
+    if(step) await Promise.resolve() // A cancellation can withdraw the persisted step.
+    if(job.status!=='pending' || !automatic || (!step && self===baseId && device.id===baseId)) return queued
+    const target=checkTarget(this,self,device.id,proposal.action)
+    if(!eligible(target,proposal,!step) || !matchesIntent(intent,proposal,target,this.devices(self))) return queued
+    return this.runAuthorized(self,target,job)
+  }
+  // A manual review from the originating account can release only the
+  // immutable proposal already held by the coordinator. No replacement
+  // arguments, cross-account review, or shortcut execution.
+  approveOwn(self,id) {
+    this.maintain()
+    const job=this.data.jobs.find(j=>j.id===id && j.from===self)
+    requireThat(job,404,'Request not found.')
+    requireThat(job.status==='pending' && !job.approvedUntil,409,'This request has already been handled.')
+    const target=checkTarget(this,self,job.target,job.action)
+    requireThat(target.online && eligible(target,job,true),403,'Review this action on the receiving machine.')
+    return this.runAuthorized(self,target,job)
+  }
+  async runAuthorized(self,target,job){
+    if(target.id===baseId){
+      await this.resolve(baseId,job.id,{status:'running'})
+      return {job,reply:job.result}
+    }
+    job.accountRun=true
+    job.fromAccountId=this.identity(self).id
+    job.approvedUntil=Date.now()+60000
+    this.save()
+    return {job,reply:'Sent to '+target.name+'. Waiting for its receipt.'}
   }
   enqueue(self,device,message,proposal,step) {
     const target=device.id
@@ -378,9 +432,13 @@ export class Hub {
     requireThat(['cancelled','declined','running','done','failed'].includes(status),400,'Invalid status.')
     requireThat((receipt?'running':'pending')===job.status,409,'This request was already handled.')
     if (status==='running'){
-      checkTarget(this,job.from,job.target,job.action)
-      if(job.approvedUntil && (Date.now()>=job.approvedUntil || !this.pool?.canRun(job.from,job.target,job))) {
+      const device=checkTarget(this,job.from,job.target,job.action)
+      const authorized=()=>job.accountRun===true
+        ? device.accountId===job.fromAccountId && this.identity(job.from).id===job.fromAccountId && eligible(device,job,true)
+        : this.pool?.canRun(job.from,job.target,job)
+      if(job.approvedUntil && (Date.now()>=job.approvedUntil || !authorized())) {
         delete job.approvedUntil
+        delete job.accountRun
         this.save()
         throw new Problem(409,'Approval changed. Review the action on this device.')
       }

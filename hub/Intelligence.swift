@@ -56,6 +56,18 @@ struct Query: Decodable {
         }
         do {
             let input = try JSONDecoder().decode(Query.self, from: FileHandle.standardInput.readDataToEndOfFile())
+            if CommandLine.arguments.contains("--chat") {
+                let companion = LanguageModelSession(instructions: """
+                    You are Luma, a thoughtful personal assistant. Answer the question directly in the user's language.
+                    Use earlier conversation only as context. Be specific, clear and brief.
+                    This is a conversation turn. You have no live access to apps, terminal contents, files, websites or accounts.
+                    Never claim an action was taken or invent a result, task status or live information.
+                    If asked to do something beyond your abilities, ask one short clarifying question or explain the limitation.
+                    """)
+                let response = try await companion.respond(to: "Earlier conversation:\n\(input.context)\nLatest message:\n\(input.text)")
+                FileHandle.standardOutput.write(try JSONEncoder().encode(["action":"chat","reply":response.content]))
+                return
+            }
             if CommandLine.arguments.contains("--navigate") {
                 let navigator = LanguageModelSession(instructions: """
                     Convert a person's request to visit a website into a navigation proposal for them to approve.

@@ -1,4 +1,33 @@
 import { Temporal } from '@js-temporal/polyfill'
+import {plan,validate} from './planner.js'
+import {directSite} from './navigation.js'
+
+// Unattended routines use a narrower action set than a single explicit request.
+// In particular, no scheduled clipboard writes or arbitrary Apple Shortcuts.
+export const unattended=new Set(['note','timer','launch','volume','window','maps','open_url','browse'])
+
+export function eligible(device,proposal,direct=false){
+  if(!device || device.shared!==false || device.platform==='web' || !proposal) return false
+  const {action,value}=proposal
+  if(!unattended.has(action) && !(direct && ['clipboard','reminder'].includes(action))) return false
+  const checked=validate(action,value,device)
+  return checked.action===action && checked.value===value
+}
+
+export function matchesIntent(message,proposal,device,devices){
+  const typed=plan(message,device,devices)
+  if(typed?.action) return typed.action===proposal.action && typed.value===proposal.value
+  return ['open_url','browse'].includes(proposal.action) && directSite(message,proposal,device)
+}
+
+export function canAutomate(hub,owner,goal){
+  return goal.mode==='routine' && goal.steps.every(step=>{
+    if(step.kind==='wait') return true
+    if(step.kind!=='action') return false
+    const device=hub.device(step.target||goal.target,owner)
+    return eligible(device,step) && matchesIntent(step.text,step,device,hub.devices(owner))
+  })
+}
 
 // Recognize explicit calendar phrases at the edges of a request. The user's
 // time zone, exact action list and choice of automation are confirmed in the UI.

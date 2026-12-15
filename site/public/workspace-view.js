@@ -3,6 +3,9 @@ const $=id=>document.getElementById(id)
 const root=document.querySelector('.workspace')
 const compact=matchMedia('(max-width: 800px)')
 const icons={
+  goals:'M22 12A10 10 0 1 1 12 2M17 12a5 5 0 1 1-5-5M12 12l9-9m-1 1v4m0-4h-4',
+  calendar:'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M8 3v4m8-4v4M3 10h18m-13 5h2m4 0h2',
+  clipboard:'M8 5H6q-2 0-2 2v12q0 2 2 2h12q2 0 2-2V7q0-2-2-2h-2M8 3h8v4H8zM8 12h8m-8 4h5',
   panel:'M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2M9 3v18',
   layers:'M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',
   down:'M6 9l6 6 6-6',up:'M5 11l7-7 7 7M12 5v15',arrow:'M5 12h14m-6-6 6 6-6 6',back:'M19 12H5m6 6-6-6 6-6',
@@ -43,7 +46,7 @@ function el(tag,content,cls){
   return element
 }
 
-const pages={chat:'Companion',machines:'Machine pool',activity:'Activity',usage:'Usage',settings:'Settings'}
+const pages={chat:'Companion',goals:'Goals',schedules:'Schedules',clips:'Clipboard',organizer:'Notes & timers',machines:'Machine pool',activity:'Activity',usage:'Usage',settings:'Settings'}
 const panels=[...root.querySelectorAll('[data-page]')]
 let active='chat',devices=[],selectedChat
 function account(open){
@@ -62,10 +65,14 @@ function dismiss(){
   account(false)
   if(compact.matches) sidebar(false)
 }
-function go(page){
+const route=()=>Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1):'chat'
+window.addEventListener('popstate',()=>{if(!$('desk').hidden) go(route(),false)})
+function go(page,update=true){
   if(!Object.hasOwn(pages,page)) return
   dismiss()
   if(page!==active) root.querySelector('.stage').scrollTop=0
+  if(update && !$('desk').hidden && route()!==page)
+    history.pushState(null,'',location.pathname+location.search+(page==='chat'?'':'#'+page))
   active=page
   $('page').textContent=pages[page]
   for(const panel of panels) panel.hidden=panel.dataset.page!==page
@@ -73,6 +80,7 @@ function go(page){
     if(button.dataset.nav===page) button.setAttribute('aria-current','page')
     else button.removeAttribute('aria-current')
   }
+  root.dispatchEvent(new CustomEvent('workspacepage',{detail:page}))
 }
 function link(open=true){
   if(open && $('live-assist')?.hasChildNodes()) return go('chat')
@@ -112,7 +120,7 @@ $('new-chat').addEventListener('click',()=>go('chat'))
 $('recent-chats').addEventListener('click',event=>{if(event.target.closest('button')) go('chat')})
 if(!/Mac|iPhone|iPad/.test(navigator.platform)) $('shortcut').textContent='Ctrl K'
 document.addEventListener('keydown',event=>{
-  if($('screen-dialog').open) return
+  if(document.querySelector('dialog[open]')) return
   const expanded=$('live-assist')?.classList.contains('expanded')
   if(expanded){
     if(event.key==='Tab'){
@@ -218,7 +226,7 @@ function resources(state){
 
 const number=value=>(Number(value)||0).toLocaleString()
 const money=value=>'$'+(Number(value)||0).toFixed(2)
-const tokens=row=>'~'+number((row?.input||0)+(row?.output||0))
+const tokens=row=>(row?.calls && row?.measured!==row?.calls?'~':'')+number((row?.input||0)+(row?.output||0))
 const count=(value,name)=>number(value)+' '+name+(value===1?'':'s')
 const date=(value,full=false)=>{
   const d=new Date(value)
@@ -236,7 +244,7 @@ function usage(metrics={},chatId){
   }
   const info=el('div',null,'usage-info')
   info.append(el('strong',count(total.requests,'request')+' · '+number(total.input)+' input · '+number(total.output)+' output'),
-    el('p','Local commands use no model tokens. On-device AI has no API charge. Token estimates reflect input and output size and exclude hidden instructions.'))
+    el('p','Local commands use no model tokens. On-device AI has no API charge. Ollama reports token counts when available. A ~ marks estimates based on message size, including Apple Intelligence calls.'))
   const log=el('div',null,'usage-log')
   const previous=$('usage').querySelectorAll('details')
   const expanded=new Set([...previous].filter(row=>row.open).map(row=>row.dataset.key))
@@ -250,7 +258,7 @@ function usage(metrics={},chatId){
     const cost=el('span',tokens(row)+' tokens')
     cost.append(el('small',money(row.cost)))
     summary.append(name,cost,icon('down'))
-    item.append(summary,el('p',number(row.input)+' input · '+number(row.output)+' output · '+count(row.calls,'AI call')+' · '+number(row.failed)+' failed · '+((row.ms||0)/1000).toFixed(1)+'s in model calls'))
+    item.append(summary,el('p',(row.model?row.model+' · ':'')+number(row.input)+' input · '+number(row.output)+' output · '+count(row.calls,'AI call')+' · '+number(row.failed)+' failed · '+((row.ms||0)/1000).toFixed(1)+'s in model calls'))
     log.append(item)
   }
   $('usage').replaceChildren(stats,info,el('h2','Recent sessions'),sessions.length?log:el('p','Send a message to see your first session here.'))
@@ -309,6 +317,6 @@ function reset(){
   for(const key of ['device-list','usage','chat-meter','machine-summary','machine-count','pending-count','quick']) $(key).replaceChildren()
   delete $('quick').dataset.allowed
   chat([])
-  go('chat')
+  go('chat',false)
 }
-export const view={go,link,chat,render,reset}
+export const view={go,link,chat,render,reset,route}

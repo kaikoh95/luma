@@ -1,9 +1,8 @@
 import {baseId} from './coordinator.js'
 import { randomUUID } from 'node:crypto'
 import { requireThat, Problem } from './core.js'
-import { replayCommand } from './requests.js'
+import { replayCommand, canAutomate } from './requests.js'
 import { plan, delayStep } from './planner.js'
-import { unattended } from './schedules.js'
 import { checkLength } from './outline.js'
 import {checkPlan,checkTarget,routing} from './destinations.js'
 
@@ -78,16 +77,15 @@ export class Goals {
     const step=goal.steps[goal.index]
     if(op==='start' && goal.state==='planned') {
       checkPlan(hub,owner,goal)
-      if(autoRun===true) {
-        requireThat(owner===baseId && goal.mode==='routine' && goal.steps.every(s=>
-          s.kind==='wait' || (s.target||goal.target)===baseId && unattended.has(s.action)),403,'Only eligible local Mac actions can be approved together.')
-        goal.autoRun=true
-      }
+      const eligible=canAutomate(hub,owner,goal)
+      requireThat(autoRun===undefined || typeof autoRun==='boolean',400,'Choose whether actions should run automatically.')
+      requireThat(!autoRun || eligible,403,'Only eligible actions on your own devices can be approved together.')
+      goal.autoRun=autoRun===undefined?eligible:autoRun
       goal.state='active'
     }
-    else if(op==='retarget' && goal.state==='planned' && goal.mode==='routine' && owner===baseId) {
+    else if(op==='retarget' && goal.state==='planned' && goal.mode==='routine') {
       const entry=Number.isInteger(index) && goal.steps[index]
-      requireThat(entry,400,'Select an existing step.')
+      requireThat(entry?.kind==='action',400,'Select an action step.')
       const next=plan(entry.text,hub.device(target,owner),hub.devices(owner))
       requireThat(next?.action===entry.action && next?.value===entry.value,400,'That device cannot perform this step.')
       checkTarget(hub,owner,target,entry.action)
@@ -158,12 +156,8 @@ export class Goals {
           const proposal=plan(step.text,device,hub.devices(owner))
           if(!proposal || proposal.action!==step.action || proposal.value!==step.value)
             throw new Error('The device or request has changed. Check it before retrying.')
-          job=hub.enqueue(owner,device,step.text,proposal,step).job
-          // Persist the link before yielding, so a cancellation can withdraw the pending job.
-          await Promise.resolve()
+          job=(await hub.dispatch(owner,device,step.text,proposal,{step,automatic:goal.autoRun===true})).job
           if(goal.state!=='active') return
-          if(owner===baseId && device.id===baseId && (['note','timer'].includes(step.action) || (goal.autoRun && unattended.has(step.action))))
-            await hub.resolve(baseId,job.id,{status:'running'})
         }
         if(!job) throw new Error('Receipt unavailable. Check the device before retrying.')
         if(['pending','running'].includes(job.status)) {

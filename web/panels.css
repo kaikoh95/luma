@@ -143,6 +143,22 @@ main:has(#live-frame)[data-view=home] #welcome{display:none}
 main:has(#live-frame)[data-view=home] #workspace{padding:0;justify-content:flex-start;margin-top:16px}
 @media(max-width:600px){#live-assist{max-height:43dvh}#live-frame{max-height:22dvh}.live-tools .btn,#live-key{padding:8px}select#target{max-width:46%}}
 
+.model-settings{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:13px 15px}
+.model-settings .row{justify-content:space-between;margin-bottom:8px}
+.model-settings #model-label{margin:0;font-size:14px}
+.model-settings p{color:var(--dim);font-size:12.5px;line-height:1.45;margin-top:7px}
+.model-settings #model-status{color:var(--ink)}
+.model-settings .toggle{line-height:1.45}
+.model-settings #ai{margin:0;flex:none}
+#find-models{font-size:13px;gap:6px;color:var(--teal);font-weight:550;padding:4px 0}
+#find-models svg{width:14px;height:14px}
+#find-models:disabled{opacity:.65}
+#find-models:hover{text-decoration:underline}
+#local-model{max-width:100%;text-overflow:ellipsis}
+.local-history{border-top:1px solid var(--line);margin-top:16px;padding-top:14px}
+.local-history summary{font-size:13px;font-weight:530;color:var(--ink);cursor:pointer}
+.local-history p{margin:8px 0 12px}
+.answer-label span,.usage-detail{overflow-wrap:anywhere}
 .meter{margin:12px auto 0;gap:7px;font-size:12px;color:var(--dim);padding:7px 11px;border-radius:18px;background:var(--paper);font-variant-numeric:tabular-nums}
 .meter:hover{color:var(--teal)}
 .meter svg{width:14px;color:var(--teal)}

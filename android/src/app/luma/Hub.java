@@ -93,10 +93,10 @@ final class Hub {
     }
 
     // Record before claiming. A timeout or restart leaves this action for manual review.
-    void rememberAttempt(Context context, String job, long until) throws Exception {
+    void rememberAttempt(Context context, String job, long until, boolean accountRun) throws Exception {
         long now = System.currentTimeMillis();
         JSONObject previous = attempts(context);
-        if (!autoRun(context) || previous.has(job) || until <= now)
+        if ((!accountRun && !autoRun(context)) || previous.has(job) || until <= now || until > now + 90000)
             throw new Error(0, "Remote approval changed. Review this request on your phone.");
         JSONObject active = new JSONObject();
         for (java.util.Iterator<String> ids = previous.keys(); ids.hasNext();) {

@@ -1,0 +1,640 @@
+// The workspace controller owns sessions and delivery. This view owns no credentials.
+const element=(tag,cls,...children)=>{
+  const node=document.createElement(tag)
+  if(cls) node.className=cls
+  node.append(...children.filter(child=>child!=null))
+  return node
+}
+const div=(cls,...children)=>element('div',cls,...children)
+const text=value=>element('p','auto-copy',value)
+const detail=value=>element('small','',value)
+const pill=(label,type)=>element('span','auto-pill '+type,label)
+const actions=(...items)=>div('auto-actions',...items)
+const button=(title,fn,cls='minor')=>{
+  const b=element('button',cls,title)
+  b.type='button'
+  b.onclick=fn
+  return b
+}
+function submit(title,cls=''){
+  const b=button(title,null,cls)
+  b.type='submit'
+  return b
+}
+function field(label,control,id,hint){
+  control.id=id
+  const title=element('label','',label)
+  title.htmlFor=id
+  const note=hint?detail(hint):null
+  if(note){
+    note.id=id+'-hint'
+    control.setAttribute('aria-describedby',note.id)
+  }
+  return div('auto-field',title,control,note)
+}
+function input(type,value,props={}){
+  return Object.assign(element('input'),{type,value,required:true,...props})
+}
+function select(items,selected){
+  const picker=element('select')
+  picker.required=true
+  for(const [value,title] of items) picker.append(new Option(title,value))
+  if(items.some(([value])=>value===selected)) picker.value=selected
+  return picker
+}
+function area(value,limit,rows,placeholder){
+  return Object.assign(element('textarea'),{required:true,value,rows,maxLength:limit,placeholder})
+}
+const goalLabels={planned:'Ready to start',active:'In progress',blocked:'Needs attention',review:'For review',complete:'Complete',cancelled:'Stopped'}
+const scheduleLabels={active:'Active',paused:'Paused',finished:'Finished'}
+const repeats={once:'Once',daily:'Every day',weekdays:'Weekdays',weekly:'Every week',interval:'At an interval'}
+const stepLabels={queued:'Waiting',running:'Running',done:'Done',blocked:'Blocked',cancelled:'Stopped'}
+const actionNames={timer:'Timer',note:'Note',launch:'Open app',open_url:'Open link',maps:'Maps',browse:'Browser',volume:'Volume',window:'Window',shortcut:'Shortcut',clipboard:'Clipboard',reminder:'Reminder'}
+const zone=Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC'
+const when=(iso,timeZone=zone)=>{
+  const instant=new Date(iso)
+  if(!Number.isFinite(+instant)) return 'No time set'
+  const fmt={year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}
+  try{return instant.toLocaleString(undefined,{...fmt,timeZone})}
+  catch{return instant.toLocaleString(undefined,{...fmt,timeZone:'UTC'})+' UTC'}
+}
+const count=(n,noun)=>n+' '+noun+(n===1?'':'s')
+const concise=value=>String(value||'').replace(/\s+/g,' ').trim()
+const titleFor=goal=>concise(goal.brief).slice(0,60).trim()
+const canSchedule=goal=>['planned','complete','review'].includes(goal.state)
+const terminal=goal=>['complete','cancelled'].includes(goal.state)
+const repeatLabel=s=>s.cadence==='interval'?'Every '+(s.minutes%60===0?count(s.minutes/60,'hour'):count(s.minutes,'minute')):repeats[s.cadence]
+const calendarDay=(day,offset)=>new Date(Date.parse(day+'T00:00Z')+offset*86400000).toISOString().slice(0,10)
+const weekday=day=>new Date(day+'T00:00Z').getUTCDay()
+
+// Convert a chosen wall clock in an IANA zone, independently of the browser's zone.
+// Offsets on either side distinguish the repeated hour and reject spring-forward gaps.
+function calendar(timeZone){
+  const formatter=new Intl.DateTimeFormat('en-CA',{timeZone,hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})
+  return instant=>{
+    const p=Object.fromEntries(formatter.formatToParts(new Date(instant)).map(({type,value})=>[type,value]))
+    return p.year+'-'+p.month+'-'+p.day+'T'+p.hour+':'+p.minute
+  }
+}
+function occurrences(wall,local){
+  const naive=Date.parse(wall+'Z')
+  if(!Number.isFinite(naive)) return []
+  const offsets=new Set([-86400000,0,86400000].map(delta=>{
+    const sample=naive+delta
+    return Date.parse(local(sample)+'Z')-sample
+  }))
+  return [...offsets].map(offset=>naive-offset).filter(ms=>local(ms)===wall).sort((a,b)=>a-b)
+}
+
+export function automations({task,run,go,status,chatId}){
+  const goals=document.getElementById('goals'),schedules=document.getElementById('schedules')
+  const dialog=element('dialog','auto-dialog')
+  dialog.setAttribute('aria-labelledby','auto-title')
+  dialog.addEventListener('keydown',e=>e.stopPropagation())
+  document.body.append(dialog)
+  let state,version=0,busy=false,snapshot='',currentForm
+  const filters={goals:'all',schedules:'all'}
+  const limits={goals:12,schedules:12}
+  const findGoal=id=>state.goals.find(g=>g.id===id)
+  const machines=()=>state.devices.filter(d=>d.platform!=='web' && d.capabilities?.length)
+  const machine=id=>machines().find(d=>d.id===id)
+  const machineName=d=>(d.shared?d.accountName+' · ':'')+d.name+(d.online?'':' · Offline')
+  const destination=id=>machine(id)?machineName(machine(id)):'Unavailable machine'
+  const stepTarget=(goal,step)=>step.kind==='wait'?'Coordinator':step.kind==='action'?destination(step.target||goal.target):'On-device writing'
+  const canAuto=goal=>state.canAutoRun===true && goal.mode==='routine' && goal.steps.some(s=>s.kind==='action') &&
+    goal.steps.every(step=>{
+      if(step.kind==='wait') return true
+      const d=machine(step.target||goal.target)
+      return step.kind==='action' && d?.shared===false && (!d.accountId || d.accountId===state.accountId) && d.capabilities.includes(step.action) && state.unattended?.includes(step.action)
+    })
+  function policy(goal,initial=true){
+    const holder=div('auto-policy')
+    const toggle=input('checkbox','',{checked:false,required:false})
+    if(canAuto(goal)){
+      toggle.checked=initial
+      holder.append(element('label','auto-check',toggle,'Run these steps without asking again'),
+        detail('Only the listed actions on your own machines qualify. A machine can still ask for approval if authorization expires.'))
+    }else holder.append(text(goal.mode==='write'?'The coordinator drafts and revises the text. Review the result in Goals before using it.':
+      'The receiving machines review each action. Shared machines always need approval.'))
+    return {holder,toggle}
+  }
+
+  function close(){
+    currentForm=null
+    if(dialog.open) dialog.close()
+    dialog.replaceChildren()
+  }
+  dialog.addEventListener('close',()=>{if(!dialog.open) close()})
+  function modal(title,description,build){
+    const heading=element('h2','',title)
+    heading.id='auto-title'
+    heading.tabIndex=-1
+    const exit=button('Close',close,'quiet')
+    const contents=element('fieldset')
+    const error=element('p','auto-error')
+    error.setAttribute('role','alert')
+    const footer=actions()
+    const form=element('form','',div('auto-bar',heading,exit),description?text(description):null,contents,error,footer)
+    currentForm=form
+    const attempt=build(contents,footer)
+    form.onsubmit=event=>{
+      event.preventDefault()
+      error.textContent=''
+      try{attempt?.()}catch(e){error.textContent=e.message}
+    }
+    dialog.replaceChildren(form)
+    if(!dialog.open) dialog.showModal()
+    dialog.scrollTop=0
+    const focus=form.querySelector('[autofocus]')||(form.querySelector('.auto-preview')?heading:
+      form.querySelector('input:enabled,select:enabled,textarea:enabled,button[type=submit]'))||exit
+    focus.focus({preventScroll:true})
+  }
+  async function perform(type,data,done){
+    if(busy) return
+    const token=version,form=currentForm
+    busy=true
+    form?.setAttribute('aria-busy','true')
+    const controls=form?[...form.querySelectorAll('button:enabled,fieldset:enabled')]:[]
+    controls.forEach(c=>c.disabled=true)
+    const onCancel=event=>event.preventDefault()
+    if(form) dialog.addEventListener('cancel',onCancel)
+    try{
+      await run(async()=>{
+        if(token!==version) return
+        try{
+          const result=await task(type,data)
+          if(token!==version) return
+          close()
+          done?.(result)
+        }catch(e){
+          if(token===version && form===currentForm && form){
+            const message=form.querySelector('.auto-error')
+            message.textContent=e.message||'Could not save changes. Check the coordinator.'
+            message.scrollIntoView({block:'nearest'})
+          }
+          throw e
+        }
+      })
+    }finally{
+      dialog.removeEventListener('cancel',onCancel)
+      controls.forEach(c=>c.disabled=false)
+      form?.removeAttribute('aria-busy')
+      if(token===version) busy=false
+    }
+  }
+  function confirm(title,description,caption,fn,danger=false){
+    modal(title,description,(_,footer)=>{
+      const cancel=button('Cancel',close,'minor')
+      if(danger) cancel.autofocus=true
+      footer.append(cancel,submit(caption,danger?'destructive':''))
+      return fn
+    })
+  }
+  function stepList(goal,preview=false){
+    const list=element('ol','auto-steps')
+    goal.steps.forEach((step,index)=>{
+      const target=stepTarget(goal,step)
+      const line=div('auto-step-text',element('strong','',step.title),detail(target+(preview?'':' · '+(stepLabels[step.state]||''))))
+      if(step.kind==='action' && step.text && step.text!==step.title)
+        line.append(element('p','auto-command',step.text))
+      if(!preview && step.kind==='wait' && step.state==='running' && step.until) line.append(text('Resumes '+when(step.until)))
+      else if(!preview && step.detail){
+        if(['draft','check','revise'].includes(step.kind) && step.state==='done'){
+          const body=element('details','auto-result',element('summary','',step.kind==='revise'?'Final draft':step.kind==='check'?'Draft review':'First draft'),text(step.detail))
+          body.open=step.kind==='revise'
+          line.append(body)
+        }else line.append(text(step.detail))
+      }
+      if(!preview && step.state==='running' && step.jobId){
+        const job=state.jobs?.find(job=>job.id===step.jobId)
+        if(job?.status==='pending') line.append(detail(job.accountRun?'Sent to the receiving machine.':'Waiting for approval on '+target+'.'))
+      }
+      if(!preview && goal.state==='planned' && step.kind==='action'){
+        const choices=machines().filter(d=>d.capabilities.includes(step.action))
+        const pinned=state.destinations?.find(d=>d.action===step.action)
+        if(pinned) line.append(detail('This action has a saved destination.'))
+        else if(choices.some(d=>d.id!==(step.target||goal.target))){
+          line.append(button('Change machine',()=>retarget(goal,step,index,choices),'quiet'))
+        }
+      }
+      list.append(element('li','auto-step '+(preview?'queued':step.state),element('span','auto-index',String(index+1)),line))
+    })
+    return list
+  }
+  function retarget(goal,step,index,choices){
+    modal('Change machine',step.title,(body,footer)=>{
+      const pick=select(choices.map(d=>[d.id,machineName(d)]),step.target||goal.target)
+      body.append(field('Run this step on',pick,'step-machine','The coordinator will verify this action on the new machine.'))
+      footer.append(submit('Update step'))
+      return ()=>goalAction(goal,'retarget',{index,target:pick.value})
+    })
+  }
+  function goalAction(goal,op,extra={}){
+    perform('goals',{op,id:goal.id,...extra},({goal:next})=>{
+      if(op==='remove'){
+        state.goals=state.goals.filter(g=>g.id!==goal.id)
+        paint()
+        status('Goal deleted.')
+      }else if(next) review(next)
+    })
+  }
+  function revise(goal){
+    modal('Request changes','Luma will review the draft again and save a new version in this goal.',(body,footer)=>{
+      const notes=area('',700,5,'Shorten the introduction and use a warmer tone.')
+      body.append(field('Your feedback',notes,'goal-feedback'))
+      footer.append(submit('Revise draft'))
+      return ()=>goalAction(goal,'revise',{brief:notes.value.trim()})
+    })
+  }
+  function goalCard(goal){
+    const heading=element('h2','',goal.scheduleName||goal.brief)
+    const steps=element('details','auto-plan',element('summary','',count(goal.steps.length,'step')+' · '+goal.index+' complete'))
+    steps.open=!terminal(goal)
+    steps.append(stepList(goal))
+    const card=element('article','auto-card',div('auto-bar',pill(goalLabels[goal.state],goal.state),detail(when(goal.createdAt))),
+      heading,goal.scheduleName?text(goal.brief):null,steps)
+    card.dataset.id=goal.id
+    card.tabIndex=-1
+    const buttons=actions()
+    if(goal.state==='planned'){
+      const {holder,toggle}=policy(goal)
+      card.append(holder)
+      buttons.append(button('Start goal',()=>goalAction(goal,'start',{autoRun:toggle.checked}),''))
+    }else if(goal.state==='blocked'){
+      buttons.append(button('Retry step',()=>confirm('Retry this step?','Check the receiving machine first. If the action already ran, retrying could repeat it.','Retry step',()=>goalAction(goal,'retry')),''))
+    }else if(goal.state==='review'){
+      buttons.append(button('Mark complete',()=>goalAction(goal,'accept'),''))
+      if(goal.mode==='write') buttons.append(button('Request changes',()=>revise(goal)))
+    }
+    const draft=goal.steps.find(step=>step.kind==='revise' && step.state==='done')
+    if(draft) buttons.append(button('Copy draft',async()=>{
+      try{await navigator.clipboard.writeText(draft.detail);status('Draft copied.')}
+      catch{status('Select the final draft and copy it with your keyboard.',true)}
+    }))
+    if(canSchedule(goal)) buttons.append(button('Schedule',()=>timingForm(goal)))
+    if(terminal(goal) || goal.state==='planned') buttons.append(button('Edit a copy',()=>newPlan(false,goal),'quiet'))
+    if(terminal(goal)){
+      buttons.append(button('Delete',()=>confirm('Delete this goal?','The plan and its results will be removed. Existing schedules keep their own copy.','Delete goal',()=>goalAction(goal,'remove'),true),'auto-danger'))
+    }else{
+      buttons.append(button(goal.state==='planned'?'Discard plan':'Stop goal',()=>confirm(goal.state==='planned'?'Discard this plan?':'Stop this goal?',
+        'Pending steps will be cancelled. Actions already running can still finish. Saved schedules will continue.','Stop goal',()=>goalAction(goal,'cancel'),true),'auto-danger'))
+    }
+    card.append(buttons)
+    return card
+  }
+  function newPlan(forSchedule=false,copy){
+    const suggested=copy?.suggested
+    const title=suggested?'Review suggested actions':forSchedule?'Plan a scheduled task':copy?'Edit a copy':'New goal'
+    const description=suggested?'Review and edit the suggestions. Preview the steps before starting anything.'+
+      (copy.skipped?' '+count(copy.skipped,'unsupported suggestion')+' omitted.':''):
+      'Preview the steps and their destinations before anything runs. A preview is saved in Goals.'
+    modal(title,description,(body,footer)=>{
+      const targets=machines()
+      const modes=[['routine','One action or a routine']]
+      if(state.canThink) modes.push(['suggest','Plan actions with on-device AI'],['write','Write and revise with on-device AI'])
+      const mode=select(modes,copy?.mode||(!targets.length && state.canThink?'write':'routine'))
+      const current=document.getElementById('target')?.value
+      const device=select(targets.map(d=>[d.id,machineName(d)]),copy?.target||current)
+      const deviceRow=field('Machine',device,'goal-device')
+      const hints=div('auto-hints')
+      const brief=area(copy?.brief||'',1500,5,'')
+      const briefRow=field('Actions',brief,'goal-brief')
+      const submitPlan=submit(forSchedule?'Review steps & timing':'Preview steps')
+      const update=()=>{
+        const write=mode.value==='write',suggest=mode.value==='suggest'
+        submitPlan.textContent=suggest?'Suggest actions':forSchedule?'Review steps & timing':'Preview steps'
+        const d=machine(device.value)
+        deviceRow.hidden=write || !targets.length
+        device.disabled=write || !targets.length
+        submitPlan.disabled=!write && !d
+        briefRow.querySelector('label').textContent=write?'Writing brief':suggest?'What would you like to do?':'Actions in order'
+        brief.placeholder=write?'Draft a friendly invitation for a picnic on Saturday.':'Note: Start a focus session\nSet a 25 minute timer'
+        hints.replaceChildren()
+        if(write){
+          hints.append(text('The coordinator drafts, checks and revises your text. You can request changes before marking it complete.'))
+          return
+        }
+        if(!d){
+          hints.append(text('No machines are available. Ask the pool owner to share a machine and its actions with your account.'))
+          return
+        }
+        hints.append(detail('Available on '+d.name+' · '+d.capabilities.map(c=>actionNames[c]||c).join(', ')))
+        if(suggest){
+          brief.placeholder='Help me settle into a 25 minute focus session. Start a timer and save a note for my next break.'
+          hints.append(text('The coordinator will suggest supported actions. You can edit each line before previewing the plan.'))
+          return
+        }
+        hints.append(text('Enter up to eight actions, one per line. Add a delay with “Wait 10 minutes”.'))
+        if(state.destinations?.length) hints.append(detail('A saved destination can send a step to another machine. Check each step in the preview.'))
+        const examples=[['timer','Add timer','Set a 25 minute timer'],['note','Add note','Note: '],['maps','Add map','Map '],['open_url','Add link','Open https://']]
+        const quick=actions()
+        for(const [key,label,line] of [...examples.filter(([key])=>d.capabilities.includes(key)).slice(0,2),['wait','Add wait','Wait 10 minutes']]){
+          const add=button(label,()=>{
+            const content=brief.value.trimEnd()
+            const next=(content?content+'\n':'')+line
+            if(next.length>1500 || next.split('\n').length>8) return brief.focus()
+            brief.value=next
+            brief.focus()
+            brief.setSelectionRange(next.length,next.length)
+          },'auto-chip')
+          add.dataset.insert=key
+          quick.append(add)
+        }
+        hints.append(quick)
+      }
+      mode.onchange=device.onchange=update
+      update()
+      body.append(field('Type of goal',mode,'goal-mode'),deviceRow,hints,briefRow)
+      if(!state.canThink) body.append(detail('Writing goals require on-device intelligence on the coordinator.'))
+      footer.append(submitPlan)
+      return ()=>{
+        if(!brief.value.trim()) throw new Error('Enter a brief or an action.')
+        if(mode.value==='suggest'){
+          const target=device.value
+          return perform('outline',{brief:brief.value.trim(),target,chatId:chatId?.()},({commands,skipped})=>
+            newPlan(forSchedule,{brief:commands.join('\n'),target,mode:'routine',suggested:true,skipped}))
+        }
+        perform('goals',{op:'create',mode:mode.value,brief:brief.value.trim(),target:mode.value==='write'?state.self:device.value},
+          ({goal})=>review(goal,forSchedule?{}:null))
+      }
+    })
+  }
+  function addSchedule(){
+    const available=state.goals.filter(canSchedule)
+    const completed=(state.jobs||[]).filter(j=>j.from===state.self && j.status==='done' && j.action)
+    if(!available.length && !completed.length) return newPlan(true)
+    modal('New schedule','Choose what you want to run. You’ll review the steps and timing together.',(body,footer)=>{
+      body.append(button('Plan a new task',()=>newPlan(true),''))
+      const options=[]
+      if(available.length){
+        const pick=select(available.map(g=>[g.id,titleFor(g)+' · '+when(g.createdAt)]))
+        const fromGoal=field('From a goal',pick,'schedule-goal')
+        fromGoal.append(button('Use this goal',()=>timingForm(findGoal(pick.value))))
+        options.push(fromGoal)
+      }
+      if(completed.length){
+        const pick=select(completed.map(j=>[j.id,j.summary+' · '+destination(j.target)]))
+        const fromRequest=field('From a completed request',pick,'schedule-job','Creates a new preview if the action can be repeated.')
+        fromRequest.append(button('Use this request',()=>perform('goals',{op:'fromJob',id:pick.value},({goal})=>review(goal,{}))))
+        options.push(fromRequest)
+      }
+      body.append(...options)
+    })
+  }
+  function timingForm(goal,preset={},editing=false){
+    if(!goal || (!editing && !canSchedule(goal))) return status('Preview or finish this goal first.',true)
+    const finished=editing && preset.status==='finished'
+    modal(editing?'Edit schedule':'Schedule goal',
+      finished?'Choose a new start to reactivate this schedule.':editing?'Changes affect future runs only.'+(preset.status==='paused'?' This schedule will stay paused.':''):
+        'Check the destinations and start time. This schedule will keep its own copy of the plan.',(body,footer)=>{
+      const preview=div('auto-preview',element('strong','',goal.brief),stepList(goal,true))
+      const name=input('text',editing?preset.name:titleFor(goal),{maxLength:60})
+      let tz=preset.timeZone||zone,zoneWarning=''
+      try{calendar(tz)}catch{
+        zoneWarning='Your browser cannot display '+tz+'. Choose a supported time zone before saving.'
+        tz='UTC'
+      }
+      const zones=[...new Set([tz,zone,'UTC',...(Intl.supportedValuesOf?.('timeZone')||[])])]
+      const picker=select(zones.map(id=>[id,id===zone?id+' · Local':id]),tz)
+      const local=calendar(tz)
+      const raw=editing?preset.nextAt:preset.firstAt
+      const future=Date.parse(raw)>Date.now()
+      const initial=local(future?raw:Math.ceil((Date.now()+3600000)/900000)*900000)
+      let day=preset.needsTime && preset.date || initial.slice(0,10)
+      if(Number.isInteger(preset.day) && preset.day>0 && preset.day<=7)
+        day=calendarDay(day,(preset.day-weekday(day)+7)%7)
+      const date=input('date',day)
+      if(zoneWarning){
+        picker.prepend(new Option('Choose a time zone',''))
+        picker.value=''
+      }
+      const time=input('time',preset.needsTime || (editing && !future)?'':initial.slice(11,16))
+      const cadence=select(Object.entries(repeats),preset.cadence||'once')
+      const minutes=input('number',String(preset.minutes||60),{min:'5',max:'10080',step:'1'})
+      const intervalRow=field('Minutes between runs',minutes,'schedule-minutes','Between 5 minutes and 7 days.')
+      const repeated=select([])
+      const repeatedRow=field('This time occurs twice',repeated,'schedule-occurrence','Choose which occurrence starts the schedule.')
+      const summary=div('auto-preview')
+      summary.setAttribute('role','status')
+      const {holder,toggle}=policy(goal,editing?preset.autoRun===true:true)
+      const save=submit(editing?(finished?'Save and reactivate':'Save changes'):'Create schedule')
+      const update=()=>{
+        minutes.disabled=intervalRow.hidden=cadence.value!=='interval'
+        if(!picker.value){
+          summary.replaceChildren(text(zoneWarning))
+          save.disabled=true
+          return
+        }
+        const local=calendar(picker.value)
+        date.min=local(Date.now()).slice(0,10)
+        const wall=date.value+'T'+time.value
+        const exact=date.value && time.value && occurrences(wall,local)
+        const options=exact||[]
+        repeated.disabled=repeatedRow.hidden=options.length<2
+        const selected=repeated.value
+        repeated.replaceChildren(...options.map((ms,n)=>new Option((n?'Second':'First')+' · '+when(ms,'UTC')+' UTC',String(ms))))
+        if(options.includes(Number(selected))) repeated.value=selected
+        else if(options.includes(Date.parse(raw))) repeated.value=String(Date.parse(raw))
+        const first=Number(repeated.value)
+        summary.replaceChildren()
+        const issues=!date.value || !time.value?'Choose a date and start time.':
+          !options.length?'That time does not exist in this time zone. Choose another time.':
+          first<=Date.now()?'Choose a future date and time.':
+          !minutes.disabled && !minutes.validity.valid?'Enter an interval of 5 to 10,080 whole minutes.':''
+        save.disabled=!!issues
+        if(issues){
+          summary.append(text(issues))
+          return
+        }
+        let next=first
+        if(cadence.value==='weekdays' && [0,6].includes(weekday(date.value))){
+          const monday=calendarDay(date.value,weekday(date.value)===6?2:1)
+          next=occurrences(monday+'T'+time.value,local)[0]||first
+        }
+        summary.append(element('strong','',repeatLabel({cadence:cadence.value,minutes:Number(minutes.value)})+' · '+when(next,picker.value)),
+          detail(picker.value+(picker.value!==zone?' · '+when(next)+' in your time zone':'')))
+        return new Date(first).toISOString()
+      }
+      for(const control of [date,time,picker,cadence,minutes,repeated]) control.oninput=control.onchange=update
+      update()
+      body.append(preview,field('Schedule name',name,'schedule-name'),
+        div('auto-pair',field('Start date',date,'schedule-date'),field('Start time',time,'schedule-time')),
+        field('Time zone',picker,'schedule-zone'),repeatedRow,field('Repeat',cadence,'schedule-repeat'),intervalRow,summary,holder)
+      footer.append(save)
+      return ()=>{
+        const firstAt=update()
+        if(!firstAt) return
+        if(!name.value.trim()) throw new Error('Name this schedule.')
+        const op=editing?{op:'edit',id:preset.id}:{op:'create',goalId:goal.id}
+        perform('schedules',{...op,name:name.value.trim(),firstAt,cadence:cadence.value,timeZone:picker.value,
+          minutes:minutes.disabled?0:Number(minutes.value),autoRun:toggle.checked},()=>{
+          filters.schedules='all'
+          paint()
+          show('schedules',editing?preset.id:null)
+          status(editing?'Schedule updated.':'Schedule created.')
+        })
+      }
+    })
+  }
+  function scheduleAction(s,op){
+    perform('schedules',{op,id:s.id},()=>{
+      if(op==='remove'){
+        state.schedules=state.schedules.filter(item=>item.id!==s.id)
+        paint()
+      }
+      status(({pause:'Schedule paused.',resume:'Schedule resumed.',remove:'Schedule deleted.',run:'Run started. Follow its progress in Goals.'})[op])
+    })
+  }
+  function scheduleCard(s){
+    const active=s.status==='active',finished=s.status==='finished'
+    const latest=findGoal(s.lastGoalId)
+    const inFlight=latest && ['blocked','active'].includes(latest.state)
+    const history=s.history||[]
+    const template=s.template
+    const plan=element('details','auto-plan',element('summary','',count(template.steps.length,'step')+' · '+count(history.length,'recent run')),
+      stepList(template,true))
+    if(history.length){
+      plan.append(element('strong','auto-log-title','Run history'))
+      for(const run of history){
+        plan.append(div('auto-run',div('',detail(when(run.at,s.timeZone)),element('span','',run.result)),
+          findGoal(run.id)?button('View run',()=>show('goals',run.id),'quiet'):null))
+      }
+    }
+    const label=active?'Next run':finished?'Last run':'Paused'
+    const next=active?s.nextAt:finished?s.lastAt:null
+    const card=element('article','auto-card',div('auto-bar',pill(scheduleLabels[s.status],s.status),detail(repeatLabel(s)+' · '+s.timeZone)),
+      element('h2','',s.name),next?div('auto-when',element('strong','',label+' · '+when(next,s.timeZone)),
+        s.timeZone!==zone?detail(when(next)+' your time'):null):null,
+      text(template.mode==='write'?'On-device writing · Results saved in Goals':s.autoRun?'Automatic for eligible steps on your machines':'Approval on the receiving machines'),
+      s.lastResult?detail('Last result · '+s.lastResult):null,plan)
+    card.dataset.id=s.id
+    card.tabIndex=-1
+    const buttons=actions()
+    if(inFlight) buttons.append(button(latest.state==='blocked'?'Resolve last run':'View current run',()=>show('goals',latest.id),''))
+    else buttons.append(button('Run now',()=>confirm('Run “'+s.name+'” now?',s.cadence==='once'?'This will use the one-time run.':
+      'This starts an extra run without changing the repeat time.','Run now',()=>scheduleAction(s,'run')),''))
+    if(!finished) buttons.append(button(active?'Pause':'Resume',()=>scheduleAction(s,active?'pause':'resume')))
+    buttons.append(button('Edit',()=>timingForm(template,s,true)))
+    if(latest && !inFlight) buttons.append(button('View last run',()=>show('goals',latest.id),'quiet'))
+    buttons.append(button('Delete',()=>confirm('Delete this schedule?','Future runs and schedule history will be removed. Any current run can still finish.','Delete schedule',()=>scheduleAction(s,'remove'),true),'auto-danger'))
+    card.append(buttons)
+    return card
+  }
+
+  function show(page,id){
+    const host=page==='goals'?goals:schedules
+    const index=id?state[page].findIndex(item=>item.id===id):-1
+    if(filters[page]!=='all' || index>=limits[page]){
+      filters[page]='all'
+      limits[page]=Math.max(limits[page],index+1)
+      paint()
+    }
+    go(page)
+    const card=[...host.querySelectorAll('article[data-id]')].find(el=>el.dataset.id===id)
+    const focus=card||host.querySelector('h1')
+    if(card) card.querySelector('.auto-plan').open=true
+    focus?.focus({preventScroll:true})
+    focus?.scrollIntoView({block:'start'})
+  }
+  function page(host,name,rows){
+    const isGoal=name==='goals'
+    const heading=element('h1','',isGoal?'Goals':'Schedules')
+    heading.tabIndex=-1
+    const newButton=button(isGoal?'New goal':'New schedule',isGoal?()=>newPlan():addSchedule,'')
+    newButton.id=isGoal?'new-goal':'new-schedule'
+    const intro=div('page-title',heading,newButton)
+    const description=text(isGoal?'Preview a plan, check the destination for each step and follow the results.':
+      'Keep the coordinator running. After sleep, Luma catches up once and skips overlapping runs.')
+    const content=div('auto-list')
+    const controls=div('auto-filters')
+    const options=isGoal?[['all','All'],['open','Open'],['review','For review'],['closed','Finished']]:
+      [['all','All'],['active','Active'],['paused','Paused'],['finished','Finished']]
+    const matches=(item,value)=>value==='all' || (isGoal?
+      (value==='open'?!terminal(item) && item.state!=='review':value==='closed'?terminal(item):item.state===value):item.status===value)
+    for(const [value,label] of options){
+      const b=button(label+' · '+rows.filter(item=>matches(item,value)).length,()=>{
+        filters[name]=value
+        limits[name]=12
+        paint()
+      },'auto-chip')
+      b.setAttribute('aria-pressed',String(filters[name]===value))
+      controls.append(b)
+    }
+    const list=rows.filter(item=>matches(item,filters[name]))
+    const original=new Map([...host.querySelectorAll('article[data-id]')].map(node=>[node.dataset.id,node]))
+    for(const data of list.slice(0,limits[name])){
+      const card=isGoal?goalCard(data):scheduleCard(data)
+      const previous=original.get(data.id)
+      if(previous){
+        const details=previous.querySelectorAll('details')
+        card.querySelectorAll('details').forEach((next,n)=>{
+          if(details[n]) next.open=details[n].open
+        })
+        const option=card.querySelector('input[type=checkbox]'),prior=previous.querySelector('input[type=checkbox]')
+        if(prior && option) option.checked=prior.checked
+      }
+      content.append(card)
+    }
+    if(list.length>limits[name]) content.append(button('Show more',()=>{
+      limits[name]+=12
+      paint()
+    }))
+    if(!list.length){
+      const empty=div('auto-empty')
+      if(!rows.length){
+        empty.append(element('h2','',isGoal?'Start with a simple plan':'Pick a plan and a time'),
+          text(isGoal?'Try a 25 minute focus timer or combine several actions in a routine.':
+            'Schedule one action, a multi-step routine or an existing goal. Choose a single run or a repeat pattern.'))
+        if(!isGoal && state.goals.length) empty.append(button('View goals',()=>show('goals')))
+      }else empty.append(text('Nothing in this view yet.'),button('Show all',()=>show(name)))
+      content.append(empty)
+    }
+    const focus=document.activeElement
+    const focusIndex=host.contains(focus)?[...host.querySelectorAll('button,input,summary')].indexOf(focus):-1
+    host.replaceChildren(intro,description,...(rows.length?[controls]:[]),content)
+    if(focusIndex>=0){
+      const replacement=host.querySelectorAll('button,input,summary')[focusIndex]
+      if(replacement?.textContent===focus.textContent) replacement.focus({preventScroll:true})
+    }
+  }
+  function paint(){
+    if(!state) return
+    page(goals,'goals',state.goals)
+    page(schedules,'schedules',state.schedules)
+  }
+  function render(next){
+    if(state && state.self!==next.self) reset()
+    const mine=item=>item.owner===next.self
+    state={self:next.self,accountId:next.account?.id,devices:next.devices||[],goals:(next.goals||[]).filter(mine),schedules:(next.schedules||[]).filter(mine),
+      jobs:next.jobs||[],destinations:next.destinations||[],canThink:next.canThink===true,canAutoRun:next.canAutoRun===true,unattended:next.unattended}
+    const signature=JSON.stringify({...state,
+      devices:state.devices.map(({id,name,shared,accountName,platform,online,capabilities})=>[id,name,shared,accountName,platform,online,capabilities]),
+      jobs:state.jobs.map(({id,status,accountRun})=>[id,status,accountRun])})
+    if(snapshot===signature) return
+    snapshot=signature
+    paint()
+  }
+  function review(goal,timing){
+    if(!state || !goal || goal.owner!==state.self) return
+    const index=state.goals.findIndex(g=>g.id===goal.id)
+    if(index>=0) state.goals[index]=goal
+    else state.goals.unshift(goal)
+    paint()
+    if(timing){
+      show('schedules')
+      timingForm(goal,timing)
+    }else show('goals',goal.id)
+  }
+  function reset(){
+    version++
+    busy=false
+    state=null
+    snapshot=''
+    filters.goals=filters.schedules='all'
+    limits.goals=limits.schedules=12
+    close()
+    goals.replaceChildren()
+    schedules.replaceChildren()
+  }
+  return {render,reset,review}
+}

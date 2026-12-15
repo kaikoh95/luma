@@ -4,16 +4,23 @@ Extract the entire Windows x64 ZIP to a folder you trust, then open **Luma.exe**
 
 ## Start a coordinator on this PC
 
-Choose **Start coordinator** on the connection screen or under **Settings**. The complete release includes a `coordinator` folder beside `Luma.exe`. Keep them together. Starting uses the bundled Node runtime and opens the private dashboard in your browser. If a coordinator is already running, this button reopens its dashboard. Use **Open dashboard** to return to it.
+In the full Windows package, choose **Start coordinator** on the connection screen or under **Settings**. This requires a `coordinator` folder beside `Luma.exe`. The smaller client-only ZIP can join an existing coordinator. Keep them together. Starting uses the bundled Node runtime and opens the private dashboard in your browser. If a coordinator is already running, this button reopens its dashboard. Use **Open dashboard** to return to it.
 
 Manage accounts, pair devices and review connections from that dashboard. Closing the native client leaves the coordinator running. Starting a coordinator leaves any existing Windows pairing unchanged. To receive requests in the native app, pair it using the steps below.
+
+
+## What pairing allows
+
+Pair only with a trusted coordinator and account. While Luma is open, devices and signed-in browsers paired to **your account** can send supported commands that run without another prompt. This includes opening HTTPS links and writing text to the clipboard. The operating system may ask for permission. Requests from a different account always require your review.
+
+Luma checks the destination and action when claiming a request. Automatic authorization lasts one minute. Expired requests need manual review. Eligible routines can run unattended after you start or schedule them. Clipboard writes, reminders and Apple Shortcuts are excluded from unattended routines. Screen sessions have a separate consent process on supported Macs.
 
 ## Pair directly
 
 1. Make sure this PC can reach the coordinator over a private network or Tailscale. For Tailscale, select the coordinator’s Tailscale IPv4 address (100.64.0.0 through 100.127.255.255) when creating the invitation.
 2. On the coordinator’s dashboard choose **Pair device** and select the correct account. Give each person a separate account. Copy their one-use link and transfer it privately to the PC within five minutes. Treat this link as confidential.
 3. Enter the PC’s name, paste the link and click **Connect to coordinator**. The client checks the coordinator’s certificate against the link before transmitting the pairing code. The Windows user account protects the pairing and local notes through [DPAPI](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.protecteddata).
-4. Use the device menu to choose a target. Requests to this PC appear under **Companion**. Review the complete argument and choose **Run on PC** or **Decline**. Closing the app pauses polling and stops local timers. Minimizing keeps it available.
+4. Use the device menu to choose a target. Requests to this PC appear under **Companion**. For requests awaiting review, check the complete argument and choose **Run on PC** or **Decline**. Closing the app pauses polling and stops local timers. Minimizing keeps it available.
 
 ## Pair for encrypted cloud tasks
 
@@ -54,7 +61,7 @@ When the destination is near a resource limit and an alternative is available, L
 
 On an eligible alternative under your own account, choose **Approve & run** and confirm to approve this request immediately. **Switch** still sends it for review. To receive these approvals on this PC, open **Account & sharing → Approved notes and timers → Turn on**. This setting starts off for every pairing.
 
-With this setting on, another device or linked browser in your account can explicitly approve a Luma note or timer for this PC. The coordinator gives that approval a short expiry. Requests from other accounts and all other actions still require review on this PC. Turn the setting off at any time. Luma records each automatic attempt with your protected pairing and does not retry a failed execution.
+With this setting on, another device or linked browser in your account can explicitly approve a Luma note or timer for this PC. The coordinator gives that approval a short expiry. This setting applies only when Luma suggests this PC as an alternative. Turn the setting off at any time. Luma records each automatic attempt with your protected pairing and does not retry a failed execution.
 
 ## Resource reporting
 
@@ -72,7 +79,7 @@ The PC’s local notes are visible to anyone using Luma in that Windows profile.
 | Tile window left | Moves the top regular window behind Luma. Also supports right, center and maximize. Some windows have size or permission restrictions. |
 | Note buy tea | Saves the text in local Luma Notes. |
 | Set a 10 minute timer | Rings a local timer while Luma is running. |
-| Copy Friday at noon | Replaces the Windows clipboard after review. |
+| Copy Friday at noon | Replaces the Windows clipboard with that text. |
 | Open https://example.org | Hands an HTTPS link to the default browser. |
 | Map Raffles Place | Sends the place name to Bing Maps in the browser. |
 
@@ -94,7 +101,7 @@ Open a goal in preview, ready for review or complete, then choose **Schedule…*
 
 Choose once, daily, weekdays, weekly or an interval of 5 to 10,080 minutes. The date and time use the displayed time zone. Windows converts the PC’s zone to its IANA identifier, with UTC shown if conversion is unavailable. Choose a time outside duplicated or missing daylight saving hours.
 
-Keep the coordinator running. Writing starts automatically. Every device action from a Windows schedule still needs approval at the destination. **Run now** creates a separate goal. Open **Last run** for progress and results. Resolve active or blocked runs before starting another. **Pause** and **Remove** affect future runs. Existing runs can continue.
+Keep the coordinator running. Writing starts automatically. Keep Luma open on receiving devices for automatic runs. **Run now** creates a separate goal. Open **Last run** for progress and results. Resolve active or blocked runs before starting another. **Pause** and **Remove** affect future runs. Existing runs can continue.
 
 ## Clipboard and storage
 

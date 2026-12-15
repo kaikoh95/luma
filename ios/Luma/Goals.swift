@@ -151,7 +151,7 @@ struct GoalEditor: View {
                         .font(.title3.bold())
                     Text(writing
                          ? "The coordinator drafts, checks and revises the text. The final draft stays in this goal."
-                         : "Enter up to eight commands, one per line. Approve each action on the chosen device.")
+                         : "Enter up to eight commands, one per line. After you start, eligible actions run automatically on your devices.")
                         .font(.subheadline).foregroundStyle(Color.muted)
                     if !writing {
                         Picker("Destination", selection: $target) {

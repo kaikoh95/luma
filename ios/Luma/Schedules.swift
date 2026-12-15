@@ -139,7 +139,7 @@ private struct ScheduleCard: View {
                 Task { await workspace.schedule(.update(operation, id: item.id)) }
             }
         } message: { op in
-            Text(op == .run ? "Writing starts automatically. Each device action needs approval at its destination."
+            Text(op == .run ? "Writing and eligible routines on your devices start automatically. Other accounts must approve each action."
                             : "This stops future runs. Existing goals and runs stay in place.")
         }
     }
@@ -201,7 +201,7 @@ struct ScheduleEditor: View {
                     }.frame(maxWidth: .infinity, alignment: .leading).card()
                     Text(goal.mode == "write"
                          ? "Keep the coordinator running. Writing runs automatically and the draft appears in Goals."
-                         : "Keep the coordinator running. Each action waits for approval on the chosen device.")
+                         : "Keep the coordinator running. Eligible routines run automatically on your devices. Shared devices require approval.")
                         .font(.subheadline).foregroundStyle(Color.muted)
                     if let validation {
                         Text(validation).font(.footnote).foregroundStyle(Color.red)

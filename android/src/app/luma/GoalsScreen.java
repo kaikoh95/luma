@@ -397,7 +397,7 @@ final class GoalsScreen {
                 "AI writing needs on-device intelligence enabled on the coordinator. You can still edit your brief or choose Routine.");
         } else {
             JSONObject device = find(devices, target);
-            String guidance = "Add up to eight actions, one per line. Each needs approval on the receiving device.";
+            String guidance = "Add up to eight actions, one per line. After you start, eligible routines run automatically on your devices.";
             if (device != null && device.optBoolean("shared")) {
                 JSONArray caps = device.optJSONArray("capabilities");
                 guidance += "\n\n" + deviceName.apply(target) + "\n" + Actions.capabilityList(caps);
@@ -509,7 +509,7 @@ final class GoalsScreen {
                 d.add(content, d.button("Review action", WHITE, TEAL, v -> {
                     if (!busy && !offline) review.accept(job);
                 }), 18);
-            else d.add(content, d.label("Waiting for approval on " + deviceName.apply(job.optString("target")) + ".", 15, TEAL, true), 16);
+            else d.add(content, d.label("Waiting for " + deviceName.apply(job.optString("target")) + ".", 15, TEAL, true), 16);
         }
         if ("active".equals(state) || "blocked".equals(state)) stopButton(goal);
         String finalDraft = "";

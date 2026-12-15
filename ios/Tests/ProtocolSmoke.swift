@@ -18,7 +18,7 @@ struct ProtocolSmoke {
                                   cadence: .weekly, minutes: 0, zone: "Asia/Singapore")
         try await hub.schedule(.create(draft))
         guard let item = try await hub.state().schedules?.first else { throw LumaError("No schedule") }
-        precondition(item.goalId == goal.id && !item.autoRun && item.status == "active")
+        precondition(item.goalId == goal.id && item.autoRun && item.status == "active")
         precondition(item.nextAt == draft.timestamp && item.nextDate != nil)
         try await hub.schedule(.update(.pause, id: item.id))
         let paused = try await hub.state()
@@ -34,6 +34,7 @@ struct ProtocolSmoke {
             throw LumaError("Missing scheduled job")
         }
         precondition(job.status == "pending" && job.target == me)
+        precondition(pending.permitsAutoRun(job, enabled: false))
         try await hub.schedule(.update(.remove, id: item.id))
         let removed = try await hub.state()
         precondition(removed.schedules?.isEmpty == true && removed.goals?.contains(where: { $0.id == runID }) == true)
@@ -370,6 +371,14 @@ struct ProtocolSmoke {
         guard let job = request.job, job.action == "note", job.value == "Green tea" else {
             throw LumaError("Incorrect note proposal.")
         }
+        let signed = try await hub.state()
+        precondition(job.accountRun == true && signed.permitsAutoRun(job, enabled: false))
+        var wrongAccount = job
+        wrongAccount.fromAccountId = "other-account"
+        precondition(!signed.permitsAutoRun(wrongAccount, enabled: false))
+        var stale = job
+        stale.approvedUntil = Int64.max
+        precondition(!signed.permitsAutoRun(stale, enabled: true))
         let claim = try await hub.resolve(job.id, status: "running")
         precondition(claim.isClaim(of: job, by: saved.id))
         let changed = Job(id: job.id, from: job.from, fromAccountName: job.fromAccountName,
@@ -382,8 +391,7 @@ struct ProtocolSmoke {
         guard let pending = try await hub.ask("Set a 5 minute timer", target: "mac", chatID: chat).job else {
             throw LumaError("No timer proposal.")
         }
-        let cancel = try await hub.resolve(pending.id, status: "cancelled")
-        precondition(cancel.status == "cancelled")
+        precondition(pending.status == "done" && pending.action == "timer")
         let nextChat = UUID()
         _ = try await hub.ask("What can you do?", target: saved.id, chatID: nextChat)
         guard let metrics = try await hub.state().metrics else { throw LumaError("Missing usage report.") }

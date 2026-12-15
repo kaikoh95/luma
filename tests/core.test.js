@@ -133,19 +133,19 @@ test('sender cancellation and target decline are terminal, including self reques
   assert.equal(own.status, 'pending')
   await hub.resolve(phone, own.id, {status:'declined'})
   await assert.rejects(hub.resolve(phone, own.id, {status:'running'}), {status:409})
-  const sent = (await hub.ask(phone, {text:'note coffee',target:'mac'})).job
+  const target = pair(hub,'android').deviceId
+  const sent = (await hub.ask(phone, {text:'note coffee',target})).job
   await hub.resolve(phone, sent.id, {status:'cancelled'})
-  await assert.rejects(hub.resolve('mac', sent.id, {status:'running'}), {status:409})
+  await assert.rejects(hub.resolve(target, sent.id, {status:'running'}), {status:409})
   assert.deepEqual(hub.state('mac').notes, [])
   assert.deepEqual(hub.state(phone).jobs.map(j => j.status), ['cancelled','declined'])
 })
 
-test('Mac side effects wait for approval and concurrent claims execute only once', async t => {
+test('Local dashboard Mac side effects wait for approval and concurrent claims execute only once', async t => {
   let finish
   const calls = []
   const hub = fixture(t, {execute: payload => new Promise(resolve => { calls.push(payload); finish = resolve })})
-  const phone = pair(hub).deviceId
-  const send = async text => (await hub.ask(phone, {text,target:'mac'})).job
+  const send = async text => (await hub.ask('mac', {text,target:'mac'})).job
   const job = await send('Open Safari')
   assert.equal(calls.length, 0)
   const run = hub.resolve('mac', job.id, {status:'running'})
@@ -159,7 +159,7 @@ test('Mac side effects wait for approval and concurrent claims execute only once
   const second = hub.resolve('mac', failed.id, {status:'running'})
   finish({ok:false,result:'Calendar is unavailable.'})
   assert.equal((await second).job.status, 'failed')
-  assert.equal(hub.state(phone).jobs[0].result, 'Calendar is unavailable.')
+  assert.equal(hub.state('mac').jobs[0].result, 'Calendar is unavailable.')
 })
 
 test('local notes and timers persist, stay local and can be removed independently', async t => {
@@ -169,8 +169,8 @@ test('local notes and timers persist, stay local and can be removed independentl
   assert.deepEqual(hub.device('mac').capabilities, ['note','timer'])
   for (const text of ['Note tea leaves', 'Timer 3 minutes']) {
     const {job} = await hub.ask(deviceId, {text,target:'mac'})
-    const run = await hub.resolve('mac', job.id, {status:'running'})
-    assert.equal(run.job.status, 'done')
+    assert.equal(job.status, 'done')
+    await assert.rejects(hub.resolve('mac', job.id, {status:'running'}), {status:409})
   }
   const restored = new Hub(dir)
   assert.equal(restored.authenticate(token), deviceId)
@@ -224,9 +224,8 @@ test('optional local model returns chat or validated proposals, never direct exe
   })
   const ask = () => hub.ask('mac', {text:'I could use some help today'})
   assert.equal((await ask()).reply, 'Hello')
-  assert.equal((await ask()).job.status, 'pending')
-  for (let i=0; i<4; i++) assert.equal((await ask()).job, null)
-  assert.equal(hub.state('mac').jobs.length, 1)
+  for (let i=0; i<5; i++) assert.equal((await ask()).job, null)
+  assert.equal(hub.state('mac').jobs.length, 0)
   assert.equal((await hub.ask('mac', {text:'Note tea'})).job.action, 'note')
 })
 

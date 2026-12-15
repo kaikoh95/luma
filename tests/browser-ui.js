@@ -94,7 +94,7 @@ try {
     await page.locator('#join-form').waitFor()
     assert.equal(await page.locator('#input').isVisible(),false)
   }
-  const send=async text=>{
+  const send=async (text,status)=>{
     await page.selectOption('#target','mac')
     await page.fill('#input',text)
     const [response]=await Promise.all([
@@ -102,8 +102,8 @@ try {
     ])
     assert.ok(response.ok())
     const {job:requested}=await response.json()
-    assert.equal(requested.status,'pending')
-    await job(requested.id).locator('.status.pending').waitFor()
+    assert.equal(requested.status,status)
+    await job(requested.id).locator('.status.'+status).waitFor()
     return requested
   }
   const enableSync=async()=>{
@@ -126,20 +126,14 @@ try {
   await capture('browser-phone')
   await viewport(desktop)
 
-  // Outgoing requests stay pending until the destination agrees.
-  const request=await send('Note Collect the gallery prints before lunch')
+  // The browser sends typed requests through a confirmed same-account session.
+  const request=await send('Note Collect the gallery prints before lunch','done')
   assert.equal(request.from,id)
   assert.equal(request.target,'mac')
-  assert.deepEqual(hub.data.notes,[])
-  await hub.resolve('mac',request.id,{status:'running'})
+  await assert.rejects(hub.resolve('mac',request.id,{status:'running'}),{status:409})
   await job(request.id).locator('.status.done').waitFor()
   assert.match(await job(request.id).locator('.result').innerText(),/Saved in Luma Notes/)
   assert.equal(hub.data.notes[0].text,'Collect the gallery prints before lunch')
-  const cancelled=await send('Note Bring a frame')
-  await job(cancelled.id).locator(action('cancel')).click()
-  await job(cancelled.id).locator('.status.cancelled').waitFor()
-  assert.equal(hub.data.notes.length,1)
-
   // A web session sends requests. It never receives machine control.
   assert.equal(await page.locator('#target option[value="'+id+'"]').count(),0)
   assert.equal((await hub.ask('mac',{text:'Copy First draft',target:id}).catch(()=>({job:null}))).job,null)
@@ -189,9 +183,17 @@ try {
   await enableSync()
   assert.equal(await page.locator('#clip-results .clip-entry').count(),0)
   assert.equal(hub.state('mac').clips.length,2)
+  hub.share('mac',{deviceId:'mac',accountId:account.id,capabilities:['note']})
+  await navigation('new')
+  await page.waitForSelector('#target option[value="mac"]',{state:'attached'})
+  const cancelled=await send('Note Bring a frame','pending')
+  assert.equal(cancelled.accountRun,undefined)
+  await job(cancelled.id).locator(action('cancel')).click()
+  await job(cancelled.id).locator('.status.cancelled').waitFor()
+  assert.equal(hub.data.notes.length,1)
   await unpair(member)
   assert.deepEqual(errors,[])
-  console.log('PASS Browser UI · invite, Mac approval, cancel, sender-only browser, text and image sync, refresh, unpair and isolated member')
+  console.log('PASS Browser UI · invite, own Mac execution, shared review and cancellation, sender-only browser, text and image sync, refresh, unpair and isolated member')
 } finally {
   await browser?.close()
   app?.close()

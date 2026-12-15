@@ -107,7 +107,7 @@ final class Actions {
             case "timer":
                 int seconds = Integer.parseInt(value);
                 if (seconds < 1 || seconds > 86400) throw new IllegalArgumentException();
-                activity.startActivity(timer(seconds));
+                activity.startActivity(timer(seconds).putExtra(AlarmClock.EXTRA_SKIP_UI, Boolean.TRUE.equals(job.opt("accountRun"))));
                 return "Sent to Clock. Check Clock to confirm the timer.";
             case "maps":
                 activity.startActivity(maps(value));

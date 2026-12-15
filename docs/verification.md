@@ -1,6 +1,16 @@
 # Build verification · 15 December 2026
 
-Luma 0.3.2 includes GitHub release links, pairing on private Wi-Fi, usage estimates, deep links, saved destinations and supervised screen control. The public download path needs no VPN. The separate optional private installer and signed-out browser were also tested on a numeric Tailscale address. No public DNS, public certificates, Serve, Funnel or network policy changes were used.
+## Version 0.4.1
+
+Checks used disposable coordinators, synthetic accounts and simulated device actions. Node 24 passed 160 coordinator tests and 51 portal service tests. Coverage includes automatic execution on the same account, separate approval for shared machines, owner-scoped scheduling, stale authorizations, dropped receipts, local model selection and read-only tmux observations. The browser test checked a same-account note and cancellation of a shared request. Model routing and tmux permissions used fixtures. Additional live Apple Intelligence checks resolved a browser destination, planned a weekday sequence and completed a writing goal within its word limit. The navigation check declined the proposed launch.
+
+The iPhone app and embedded widget built unsigned against the device SDK. The light and dark launcher images passed separate checks. Android’s development APK passed signature verification and matched the previous signing identity. The Windows client cross-compiled for x64. Swift, Java and .NET integration checks ran against temporary coordinators on macOS. These checks leave physical device UI, platform permissions and external app handoffs for a live test.
+
+Run `npm test` for coordinator checks, `npm run test:ui` for browser workflows and `npm run test:portal` for portal accounts, Quick actions, synced clips, schedules, notes, timers and model selection. See the [build guide](../README.md#build-and-test) for dependencies.
+
+## Earlier platform checks
+
+The earlier development builds covered the following surfaces. The public download path needs no VPN. The separate optional private installer and signed-out browser were also tested on a numeric Tailscale address. No public DNS, public certificates, Serve, Funnel or network policy changes were used.
 
 The visible Stop control, screen capture and remote input were tested with simulated screens or isolated fixtures. A physical assisted-control session has not been run. Review [screen permissions and limits](control.md) before use.
 
@@ -21,9 +31,9 @@ Client integration suites use deterministic model outputs to make the writing ca
 ## First live device check
 
 1. Download from GitHub Releases and connect a second device to the same private Wi-Fi as the Mac. Verify its build hash. Install and pair that device using a fresh native code. Open Dashboard and confirm it is online.
-2. Send a test note in both directions. Decline one request and approve the other. Check that only the approved note appears.
-3. On the Mac, preview a note and timer routine. Assign the note to the paired device and keep the timer on the Mac. Leave the receiver closed. Verify the timer starts only after the receiver reopens, approves, and returns a receipt.
-4. Opt into clipboard sharing on two test devices. Share harmless text, a picture and a document. Copy them on the receiver and check a file checksum. Delete the originals from shared history and disable sync.
+2. Send a harmless test note between devices on the same account. Verify one receipt and one saved note. With a separate account and an explicit note grant, decline a second request and verify that the destination saved nothing.
+3. On the Mac, preview a note and timer routine. Assign the note to the paired device and keep the timer on the Mac. Leave the receiver closed for more than one minute. Verify that the timer waits until someone reopens the receiver, approves the expired request manually and returns a receipt.
+4. Opt into clipboard sharing on two test devices. Share harmless text, a picture and a document. Copy them on the receiver and check a file checksum. Open the same account’s portal Clipboard and download the file. Disable sync on the sender, refresh the portal and check that its clips disappear. Remove the originals using a direct client.
 5. Start a writing goal if on-device intelligence is available. Review the output, then accept it. Test any required native permissions with a harmless example.
 6. Unpair the device. Check that the previous pairing no longer receives updates.
 

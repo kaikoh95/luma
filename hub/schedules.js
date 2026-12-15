@@ -3,11 +3,12 @@ import { randomUUID } from 'node:crypto'
 import { Temporal } from '@js-temporal/polyfill'
 import { requireThat } from './core.js'
 import {checkPlan} from './destinations.js'
+import {canAutomate} from './requests.js'
+export {unattended} from './requests.js'
 
 const iso=t=>new Date(t).toISOString()
 const cadenceTypes=['once','interval','daily','weekdays','weekly']
 const fromMs=(ms,zone)=>Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO(zone)
-export const unattended=new Set(['note','timer','launch','volume','window','maps','open_url','browse'])
 const inFlight=g=>g && ['active','blocked'].includes(g.state)
 
 // Calculate from the original calendar date and wall clock, never by adding a fixed
@@ -51,21 +52,21 @@ export class Schedules {
     const s=op==='create'?null:schedules.find(s=>s.id===id && s.owner===owner)
     if(op!=='create') requireThat(s,404,'No such schedule.')
     if(op==='create' || op==='edit'){
-      if(s) requireThat(owner===baseId,403,'Edit schedules on the Mac.')
       // A schedule keeps a snapshot even if its original goal was later removed.
       const goal=s?s.template:goals.find(g=>g.id===goalId && (g.owner||baseId)===owner)
       requireThat(goal,404,'Goal not found.')
       if(!s) requireThat(['planned','review','complete'].includes(goal.state),409,'Finish or preview the goal first.')
       checkPlan(this.hub,owner,goal)
-      const autoRun=input.autoRun===undefined ? s?.autoRun===true && s.status!=='finished' : input.autoRun
+      const eligible=canAutomate(this.hub,owner,goal)
+      const autoRun=input.autoRun===undefined ? (s?s.autoRun===true:eligible) : input.autoRun
+      requireThat(typeof autoRun==='boolean',400,'Choose whether actions should run automatically.')
       requireThat(typeof input.name==='string' && input.name.trim() && input.name.length<=60 && !/[\p{C}]/u.test(input.name),400,'Give your schedule a name of up to 60 characters.')
       requireThat(cadenceTypes.includes(cadence),400,'Choose a repeat frequency.')
       requireThat(typeof firstAt==='string' && /Z$/.test(firstAt) && Date.parse(firstAt)>now,400,'Choose a future date and time.')
       requireThat(cadence!=='interval'||(Number.isInteger(minutes) && minutes>=5 && minutes<=10080),400,'Repeat every 5 to 10,080 minutes.')
       requireThat(typeof timeZone==='string' && timeZone.length<=80 && /^[A-Za-z0-9_+/\-]+$/.test(timeZone),400,'Choose a valid time zone.')
       try {fromMs(Date.parse(firstAt),timeZone)} catch {requireThat(false,400,'Choose a valid time zone.')}
-      requireThat(!autoRun || (owner===baseId && goal.mode==='routine' && goal.steps.every(s=>
-        s.kind==='wait' || (s.target||goal.target)===baseId && unattended.has(s.action))),403,'Automatic execution is available only for eligible actions on this Mac.')
+      requireThat(!autoRun || eligible,403,'Automatic execution requires eligible actions on your own devices.')
       const settings={name:input.name.trim(),firstAt:iso(Date.parse(firstAt)),cadence,timeZone,
         minutes:cadence==='interval'?minutes:0,autoRun:autoRun===true,status:s?.status==='paused'?'paused':'active'}
       settings.nextAt=nextTime(settings,now)

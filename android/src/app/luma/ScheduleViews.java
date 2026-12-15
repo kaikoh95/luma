@@ -92,7 +92,7 @@ final class ScheduleViews {
             result.append("\n");
         }
         return result.append(write ? "\nWriting runs automatically. Check the draft in Goals." :
-                "\nEach device action waits for approval on the receiving device.").toString();
+                "\nEligible routines run automatically on your devices. Shared devices require approval.").toString();
     }
 
     private final class Form {
@@ -188,7 +188,6 @@ final class ScheduleViews {
             command.put("name", name);
             command.put("cadence", cadence);
             command.put("minutes", interval);
-            command.put("autoRun", false);
             command.put("firstAt", ISO.format(first.toInstant()));
             command.put("timeZone", zone.getId());
             String summary = name + "\n" + cadence(cadence, interval) + "\n" + DAY.format(first)
@@ -252,7 +251,7 @@ final class ScheduleViews {
     private void confirm(JSONObject item, String op) {
         boolean remove = "remove".equals(op);
         JSONObject template = item.optJSONObject("template");
-        String summary = template == null ? "Writing runs automatically. Device actions still need approval." : plan(template);
+        String summary = template == null ? "Writing and eligible routines run automatically on your devices." : plan(template);
         picker = new AlertDialog.Builder(activity)
             .setTitle(remove ? "Delete schedule?" : "Run saved plan now?")
             .setMessage(item.optString("name") + "\n\n" + (remove ?

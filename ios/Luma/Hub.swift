@@ -237,7 +237,7 @@ final class Hub: Sendable {
             json = [
                 "op": "create", "goalId": draft.goalID, "firstAt": draft.timestamp,
                 "name": draft.name, "cadence": draft.cadence.rawValue, "timeZone": draft.zone,
-                "minutes": draft.cadence == .interval ? draft.minutes : 0, "autoRun": false
+                "minutes": draft.cadence == .interval ? draft.minutes : 0
             ]
         case let .update(operation, id):
             json = ["op": operation.rawValue, "id": id]

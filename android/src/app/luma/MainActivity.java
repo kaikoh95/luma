@@ -278,7 +278,7 @@ public final class MainActivity extends Activity {
         header();
         page.addView(character, new LinearLayout.LayoutParams(d.dp(108), d.dp(108)));
         d.add(page, d.label("Meet your companion", 31, INK, true), 19);
-        d.add(page, d.label("Send a request to another device or set a timer on this phone. By default, you review each action on the receiving device.", 16, MUTED, false), 9);
+        d.add(page, d.label("Run supported actions across your own devices. Review requests from other accounts before they run here.", 16, MUTED, false), 9);
         LinearLayout card = d.card();
         d.add(card, d.label("Connect to your coordinator", 19, INK, true), 0);
         d.add(card, d.label("Use a Wi-Fi, Tailscale or Luma sync invitation. Scan your account’s QR with your camera or paste the link.", 15, MUTED, false), 6);
@@ -315,7 +315,7 @@ public final class MainActivity extends Activity {
         String details = link.cloud()
                 ? "The Luma sync relay can see routing and connection details. Task content is encrypted between this phone and your coordinator. Shared clipboard, files and screen control are unavailable.\n\n" : "";
         new AlertDialog.Builder(this).setTitle(link.cloud() ? "Pair with Luma sync?" : "Pair with this coordinator?")
-            .setMessage(link.origin + "\n\n" + details + "Confirm the address and account with the coordinator owner. The coordinator stores requests. While Luma is open, this phone shares core count, memory and storage readings. Remote approval starts off.")
+            .setMessage(link.origin + "\n\n" + details + "Confirm the address and account with the coordinator owner. The coordinator stores requests. While Luma is open, this phone shares core count, memory and storage readings. Pairing allows supported requests from your account to run automatically while Luma is open.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Pair", (dialog, which) -> work(() ->
                 Hub.pair(getApplicationContext(), link, name, Actions.capabilities(this)), result -> {
@@ -655,15 +655,20 @@ public final class MainActivity extends Activity {
         if (hub == null || !hub.id.equals(job.opt("target")) || job.optString("from").isEmpty()
                 || !(job.opt("value") instanceof String) || !(job.opt("fromAccountId") instanceof String)) return false;
         JSONObject mine = device(hub.id), sender = device(job.optString("from"));
-        if (mine == null || !accountId.equals(mine.optString("accountId"))) return false;
+        if (mine == null || mine.optBoolean("shared") || !accountId.equals(mine.optString("accountId"))) return false;
+        JSONArray caps = mine.optJSONArray("capabilities");
+        boolean available = false;
+        for (int i = 0; caps != null && i < caps.length(); i++)
+            if (job.optString("action").equals(caps.opt(i))) { available = true; break; }
+        if (!available) return false;
         // Browser senders aren't listed in devices. Their signed-in account is still required.
         if (sender != null && (sender.optBoolean("shared") || !accountId.equals(sender.optString("accountId")))) return false;
-        return RemoteApproval.allowed(hub.autoRun(this), accountId, job.optString("fromAccountId"),
+        return RemoteApproval.allowed(hub.autoRun(this), Boolean.TRUE.equals(job.opt("accountRun")), accountId, job.optString("fromAccountId"),
                 job.optString("action"), job.optString("value"), job.opt("approvedUntil"), System.currentTimeMillis());
     }
 
     private void runApproved() {
-        if (working || !active || hub == null || approval != null || settingsMenu != null || !hub.autoRun(this)) return;
+        if (working || !active || hub == null || approval != null || settingsMenu != null) return;
         for (int i = jobs.length() - 1; i >= 0; --i) {
             JSONObject job = jobs.optJSONObject(i);
             if (job == null || !"pending".equals(job.opt("status")) || !authorized(job)) continue;
@@ -683,7 +688,7 @@ public final class MainActivity extends Activity {
         Hub current = hub;
         work(() -> {
             if (automatic) current.rememberAttempt(getApplicationContext(),
-                    original.getString("id"), original.getLong("approvedUntil"));
+                    original.getString("id"), original.getLong("approvedUntil"), Boolean.TRUE.equals(original.opt("accountRun")));
             return current.resolve(original.getString("id"), status, null);
         }, claimed -> {
             if (!"running".equals(status)) { message(""); return; }
@@ -703,6 +708,7 @@ public final class MainActivity extends Activity {
                 return;
             }
             if (automatic && (!authorized(claimed)
+                    || Boolean.TRUE.equals(original.opt("accountRun")) != Boolean.TRUE.equals(claimed.opt("accountRun"))
                     || original.optLong("approvedUntil") != claimed.optLong("approvedUntil"))) {
                 receipt(current, claimed, "failed", "Remote approval expired or changed. Nothing was run.");
                 return;
@@ -741,7 +747,7 @@ public final class MainActivity extends Activity {
         boolean enable = !current.autoRun(this);
         settingsMenu = new AlertDialog.Builder(this)
                 .setTitle("Remote approval")
-                .setMessage("Let your account use Approve & run for notes and timers on this phone. Luma must be open and receive the request within one minute. Clock may ask you to confirm a timer. Other actions still need review here.")
+                .setMessage("Allow Approve & run for notes and timers when Luma suggests this phone as an alternative. Direct requests from your account already run automatically. Keep Luma open. Other accounts always need your approval.")
                 .setPositiveButton(enable ? "Turn on" : "Turn off", (dialog, which) -> {
                     if (hub != current || working) return;
                     work(() -> {

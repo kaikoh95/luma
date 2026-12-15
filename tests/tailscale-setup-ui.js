@@ -13,7 +13,7 @@ const releaseDir=join(root,'releases')
 const privateOrigin='http://100.99.99.4:9443'
 const builds={macos:'Luma-macOS-arm64.zip',windows:'Luma-Windows-x64.zip',android:'Luma-Android-debug.apk',ios:'Luma-iOS-source.zip'}
 const linux={'linux-x64':'Luma-Linux-x64.tar.gz','linux-arm64':'Luma-Linux-arm64.tar.gz'}
-const release='https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/'
+const release='https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.1/'
 const digest=name=>createHash('sha256').update(name).digest('hex')
 let browser,app
 try {

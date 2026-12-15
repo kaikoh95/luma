@@ -20,14 +20,14 @@ function setup(t,options={}) {
   return {owner,other,hub,goals,run}
 }
 
-test('remote goals remain scoped to their creator and never auto-approve a Mac note',async t=>{
+test('remote goals remain scoped to their creator and respect explicit manual review',async t=>{
   const {owner,other,hub,goals,run}=setup(t)
   const {goal}=goals.handle({op:'create',target:'mac',brief:'note Private'},owner)
   assert.deepEqual(hub.state('mac').goals,[])
   assert.deepEqual(hub.state(other).goals,[])
   assert.equal(hub.state(owner).goals[0].id,goal.id)
   assert.throws(()=>goals.handle({op:'start',id:goal.id},other),{status:404})
-  goals.handle({op:'start',id:goal.id},owner)
+  goals.handle({op:'start',id:goal.id,autoRun:false},owner)
   await run(2)
   assert.equal(hub.data.notes.length,0)
   const job=hub.state('mac').jobs[0]

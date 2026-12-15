@@ -2,8 +2,8 @@ import {baseId} from './coordinator.js'
 import { plan, windowsApps, delayStep } from './planner.js'
 import { requireThat } from './core.js'
 
-export async function outline(hub,{brief,target=baseId}) {
-  const device=hub.device(target)
+export async function outline(hub,{brief,target=baseId},self=baseId) {
+  const device=hub.device(target,self)
   requireThat(hub.think && hub.data.profile.intelligence,400,'Enable on-device intelligence first.')
   requireThat(!hub.thinking,429,'The model is finishing another request. Try again shortly.')
   requireThat(typeof brief==='string' && brief.trim() && brief.length<=1500,400,'Describe your routine in up to 1,500 characters.')
@@ -20,11 +20,13 @@ export async function outline(hub,{brief,target=baseId}) {
   hub.thinking=true
   try {
     const output=await hub.think({text:brief,capabilities,context},['--outline'])
+    const current=hub.device(target,self)
+    requireThat(capabilities.every(k=>current.capabilities.includes(k)),403,'The machine’s permissions changed. Try again.')
     const commands=Array.isArray(output.commands)?output.commands:[]
     const accepted=[]
     for(const line of commands.slice(0,6)){
       if(typeof line!=='string' || !line.trim() || /[\r\n]/.test(line) || line.length>350) continue
-      const candidate=plan(line,device,hub.devices())
+      const candidate=plan(line,device,hub.devices(self))
       if(capabilities.includes(candidate?.action) || delayStep(line)?.kind==='wait') accepted.push(line.trim())
     }
     requireThat(accepted.length && accepted.join('\n').length<=1500,422,'I couldn’t make a supported routine. Try listing the actions and their values.')

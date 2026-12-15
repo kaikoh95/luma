@@ -48,7 +48,7 @@ sealed partial class MainWindow {
     void ShowCapabilities() {
         if (devices.SelectedItem is not Device device) return;
         var allowed = string.Join("\n", device.Capabilities.Select(c => "   •  " + Verb(c)));
-        MessageBox.Show(this, $"{device.Label}\n\nAvailable requests\n{allowed}\n\nRequests are reviewed on the receiving device.",
+        MessageBox.Show(this, $"{device.Label}\n\nAvailable requests\n{allowed}\n\nSupported actions run automatically on your devices. Shared devices require review.",
             "Device access",MessageBoxButtons.OK,MessageBoxIcon.Information);
     }
 
@@ -88,22 +88,22 @@ sealed partial class MainWindow {
         var automation = Card(width,134);
         bool enabled = hub!.ReceivesApproved(snapshot);
         LabelFor(automation,"Approved notes and timers",20,10,width-180,36,13,true);
-        LabelFor(automation,enabled ? "On for this pairing. This PC runs notes and timers when someone in your account selects Approve & run for this PC. All other requests still need review."
-            : "Off. Require review on this PC for every request. Turn on to receive notes and timers already approved within your account.",
+        LabelFor(automation,enabled ? "Approve & run is available for notes and timers when this PC is suggested as an alternative. Other accounts always require approval."
+            : "Direct requests from your account run automatically. Turn on to allow Approve & run when Luma suggests this PC as an alternative.",
             20,48,width-40,72,10,false,Muted);
         Btn(automation,enabled ? "Turn off" : "Turn on…",width-143,14,123,38,async () => await Run(() => {
             if (!enabled || hub!.ReceivesApproved(snapshot)) {
                 if (!enabled && !Confirm($"Allow approved notes and timers on this PC?\n\nDevices and linked browsers on {me.Name} can choose Approve & run to save a Luma note or start a timer here without a second prompt. This setting applies only to this pairing."))
                     return Task.CompletedTask;
                 hub!.SetAutoRun(snapshot,!enabled,SaveSession);
-                status.Text = enabled ? "This PC requires review again." : "Approved notes and timers are on for this pairing.";
+                status.Text = enabled ? "Approve & run is off for suggested placements." : "Approved notes and timers are on for this pairing.";
             }
             return Task.CompletedTask;
         }));
 
         var intro = Card(width,122);
         LabelFor(intro,"Share this PC",20,14,width-40,33,14,true);
-        LabelFor(intro,"Choose which actions each account can request. Every request still needs your approval. Your clipboard history stays within your account.",
+        LabelFor(intro,"Choose which actions other accounts can request. You review each shared request. Your clipboard history stays within your account.",
             20,50,width-40,60,10,false,Muted);
         var others = (snapshot.Accounts ?? []).Where(a => a.Id != me.Id).OrderBy(a=>a.Name).ToArray();
         if (others.Length == 0)

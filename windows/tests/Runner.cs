@@ -227,7 +227,15 @@ Console.WriteLine("Account-specific pairing, clipboard isolation, one-way attrib
 var chat = hub.ChatId;
 Check(chat != member.ChatId, "Separate clients shared a chat ID.");
 var proposal = await hub.Ask("open Notepad", initial.Self);
-Check(proposal.Job is { Action: "launch", Value: "Notepad", Status: "pending" }, "Expected a pending Windows launch.");
+Check(proposal.Job is { Action: "launch", Value: "Notepad", Status: "pending", AccountRun:true }, "Expected an authorized Windows launch.");
+var approvedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+Check(hub.EligibleApproval(initial,proposal.Job!,approvedAt),"First-party launch should be eligible without placement opt-in.");
+foreach (var invalid in new[] {
+    proposal.Job! with { Value="Unknown app" }, proposal.Job! with { AccountRun=false },
+    proposal.Job! with { Action="open_url", Value="https://name@example.org/" },
+    proposal.Job! with { Action="window", Value="Unknown" },
+    proposal.Job! with { FromAccountId="another" }, proposal.Job! with { ApprovedUntil=long.MaxValue }
+}) Check(!hub.EligibleApproval(initial,invalid,approvedAt),"Ineligible account job accepted.");
 int actions = 0;
 string DryRun(Job job) { actions++; return "Dry run. No action taken."; }
 var receipt = await hub.Approve(proposal.Job!, DryRun);
@@ -239,8 +247,7 @@ var window = await hub.Ask("Tile window left", initial.Self);
 Check(window.Job is { Action: "window", Value: "left" }, "Missing window proposal.");
 Check((await hub.Resolve(window.Job!, "declined")).Status == "declined", "Windows decline failed.");
 var note = await hub.Ask("note buy tea", "mac");
-Check(note.OfferId == null && note.Job is { Target:"mac", Status:"pending" }, "Available coordinator should take the request directly.");
-Check((await hub.Resolve(note.Job!, "cancelled")).Status == "cancelled", "Outbound cancel failed.");
+Check(note.OfferId == null && note.Job is { Target:"mac", Status:"done" }, "Available coordinator should take the request directly.");
 var firstUsage = (await hub.State()).Metrics!;
 Check(firstUsage.Current(chat)?.Requests == 3 && firstUsage.Current(member.ChatId) == null,
     "Target changes must preserve the chat ID without exposing member usage.");
@@ -325,7 +332,7 @@ Check(routine.State == "planned" && routine.Steps.Length == 2, "Expected a previ
 var tomorrow = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow.AddDays(1),sg.Clock);
 await hub.CreateSchedule(routine,"Weekly plan",tomorrow,sg,"weekly",0);
 var schedule = (await hub.State()).Schedules!.Single();
-Check(schedule.Status=="active" && !schedule.AutoRun && schedule.GoalId==routine.Id &&
+Check(schedule.Status=="active" && schedule.AutoRun && schedule.GoalId==routine.Id &&
     schedule.Cadence=="weekly" && schedule.TimeZone==sg.Id,"Schedule creation failed.");
 await hub.ScheduleCommand("pause",schedule.Id);
 Check((await hub.State()).Schedules!.Single().Status=="paused","Expected paused schedule.");
@@ -336,7 +343,7 @@ string runId = (await hub.State()).Schedules!.Single().LastGoalId;
 Check(!string.IsNullOrEmpty(runId) && runId != routine.Id,"Expected new goal for the scheduled run.");
 var firstRun = await Until(runId,g => g.Steps[0].JobId != null);
 var firstRequest = (await hub.State()).Jobs.Single(j => j.Id == firstRun.Steps[0].JobId);
-Check(firstRequest.Status=="pending","Scheduled peer should wait for target approval.");
+Check(firstRequest.Status=="pending" && firstRequest.AccountRun,"Scheduled peer should receive an authorized action.");
 await hub.ScheduleCommand("remove",schedule.Id);
 Check((await hub.State()).Schedules!.Length==0,"Expected schedule removal.");
 await hub.Change("cancel",runId);

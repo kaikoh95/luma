@@ -454,3 +454,29 @@ progress.high{--fill:#d99c42}
   #rail .recents{margin-top:12px}
   #rail .devices{margin-top:12px}
 }
+
+/* Keep model selection discoverable without crowding machine targeting. */
+#model{display:block;min-width:0;max-width:44%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:#42675d;padding:5px 8px}
+#model:empty{display:none}
+#model:hover{background:#edf5f1}
+#destinations{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:12px 18px;margin-block:16px 8px}
+#destinations label{display:grid;min-width:0;gap:6px;font-size:13px;font-weight:500}
+#destinations select{min-width:0;width:100%;padding:8px 10px;border:1px solid #b0b9b3;background:white;color:var(--ink);border-radius:10px;font:inherit;height:42px;text-overflow:ellipsis}
+#rail nav,.rail-bottom{flex:none}
+@media(max-height:820px){
+  .rail-brand{min-height:58px}
+  #rail .recents,#rail .devices{margin-top:8px}
+  #rail .devices{max-height:14dvh}
+}
+@media(max-width:600px){
+  .tools{gap:6px}
+  #model{max-width:38%;padding-inline:4px;min-height:44px}
+  #destinations select{font-size:16px;height:46px}
+  .tools .machine{max-width:calc(60% - 34px)}
+}
+#rail #command-palette kbd{margin-left:auto;color:#616c65;font:500 12px Inter,sans-serif}
+.pool-access{border-top:1px solid var(--line);padding:18px 0;margin:24px 0}
+.pool-access summary{cursor:pointer;font-weight:550}
+.pool-access p{font-size:14px;line-height:1.6;margin-top:10px;overflow-wrap:anywhere}
+.pool-access a{color:#086d60;text-decoration:underline;text-underline-offset:3px}
+#jobs article button{margin-right:8px;margin-top:8px}

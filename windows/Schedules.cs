@@ -100,7 +100,7 @@ sealed partial class MainWindow {
             if (goal.Mode == "write") preview.Text = goal.Brief.ReplaceLineEndings()+Environment.NewLine+Environment.NewLine+preview.Text;
             guidance.Text = goal.Mode == "write" ?
                 "The coordinator must be running. Writing starts automatically. Review drafts under Goals." :
-                "The coordinator must be running. Each receiving device still reviews its actions. Runs appear under Goals.";
+                "Keep the coordinator running. Eligible routines run automatically. Shared devices require approval.";
         }
         picker.SelectedIndexChanged += (_,_)=>UpdatePreview();
         picker.SelectedIndex = Math.Max(0,Array.FindIndex(candidates,g=>g.Id == suggested?.Id));

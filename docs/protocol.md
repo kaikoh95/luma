@@ -1,16 +1,30 @@
-# Luma LAN API v1
+# Luma device API v1
 
-The Mac dashboard creates a one-use QR/paste string, valid for 5 minutes. Example format `luma://pair?url=https%3A%2F%2F192.168.1.10%3A9044&pin=64lowercasehex&code=randomBase64url`. Query values are percent-encoded. Require HTTPS and compare SHA256 of leaf DER with pin before sending or accepting data, including at pair time. Self-signed local cert, no redirects. Use platform-protected storage for bearer credentials. Clear credentials on 401. All clients use JSON. Errors are {"error":"message"}.
+## Direct client connections
+
+The coordinator dashboard creates a one-use QR/paste string, valid for 5 minutes. Example format `luma://pair?url=https%3A%2F%2F192.168.1.10%3A9044&pin=64lowercasehex&code=randomBase64url`. Query values are percent-encoded. Require HTTPS and compare SHA256 of leaf DER with pin before sending or accepting data, including at pair time. Self-signed local cert, no redirects. Use platform-protected storage for bearer credentials. Clear credentials on 401. All clients use JSON. Errors are {"error":"message"}.
 
 * POST /v1/pair public with {"code":"…","name":"Alice’s phone","platform":"ios","capabilities":["note","timer","open_url","maps","clipboard","reminder"]} (platform ios or android). Returns {"token":"…","deviceId":"…"}.
-* Other API calls require Authorization: Bearer <token>. GET /v1/state returns {"self":"id","devices":[{"id":"mac","name":"Mac","platform":"macos","online":true,"capabilities":["note",…]}],"jobs":[Job,…]}. Includes recent jobs to/from caller and active jobs, newest first. Poll every ~3s in foreground. Devices are online for ~12s after last poll. Hub id mac.
-* POST /v1/ask {"text":"set a 5 minute timer","target":"id"} returns {"reply":"…","job":Job or null}. Target defaults to self if omitted. Each request produces at most one job. An outgoing job for another device must be approved there. All jobs start as pending for the target. Offer to run even self-targeted pending jobs via a local tap.
-* POST /v1/jobs/{id}/resolve {"status":"running"} to claim before execution. Only target may claim a pending job. On successful claim response {"job":Job} execute once, then resolve with {"status":"done","result":"…"} or status failed. To reject pending directly use status declined. Sender can cancel pending via status cancelled. All return {"job":Job}. Never auto-execute, never re-run a running job. Surface handoff to another app honestly.
+* Other direct native API calls require the `Authorization: Bearer <token>` header. GET /v1/state returns {"self":"id","devices":[{"id":"mac","name":"Mac","platform":"macos","online":true,"capabilities":["note",…]}],"jobs":[Job,…]}. Includes recent jobs to/from caller and active jobs, newest first. Poll every ~3s in foreground. Devices are online for ~12s after last poll. The coordinator keeps the ID `mac` across platforms. Use its `platform` and `capabilities` fields to identify available actions.
+* POST /v1/ask {"text":"set a 5 minute timer","target":"id"} returns {"reply":"…","job":Job or null}. Target defaults to self if omitted. A request can return one job, an answer, an offer or a planned goal. A job targeting the coordinator can already have a final receipt when the response arrives.
+* POST /v1/jobs/{id}/resolve {"status":"running"} to claim before execution. Only target may claim a pending job. On successful claim response {"job":Job} execute once, then resolve with {"status":"done","result":"…"} or status failed. To reject pending directly use status declined. Sender can cancel pending via status cancelled. All return {"job":Job}. Follow the authorization rules below and never replay an already claimed job. Surface handoff to another app honestly.
 * POST /v1/unpair {} removes caller and returns {"ok":true}.
-* Job shape {"id":"…","from":"id","target":"id","text":"original request","action":"timer","value":"300","summary":"Start a 5 minute timer","status":"pending","result":"","createdAt":"2026-12-15T01:34:22.000Z"}. All fields string. Status pending/running/done/failed/declined/cancelled/expired. Treat unknown fields as optional.
-* Allowed phone action values (all strings): note (save text locally in Luma), timer (integer seconds, 1–86400), open_url (https only), maps (search text), clipboard (write text), reminder (title without time via native Reminders, optional for Android). Advertise only supported capabilities. Mac also supports launch, volume, window, shortcut, etc. Examples to send: "open Safari", "set volume to 30%", "tile window left", "note buy milk", "open https://example.com", "map Central Park", "copy hello", "remind me to call Sam".
+* Job shape {"id":"…","from":"id","target":"id","text":"original request","action":"timer","value":"300","summary":"Start a 5 minute timer","status":"pending","result":"","createdAt":"2026-12-15T01:34:22.000Z"}. These example fields are strings. Status pending/running/done/failed/declined/cancelled/expired. Treat unknown fields as optional.
+* Allowed phone actions use string values. They include note (save text locally in Luma), timer (integer seconds, 1–86400), open_url (https only), maps (search text), clipboard (write text), reminder (title without time via native iPhone Reminders). Advertise only supported capabilities. Mac also supports launch, volume, window, shortcut, etc. Try `Open Safari`, `Set volume to 30%` or `Remind me to call Sam` on a compatible target.
 
-Visual language: Luma, soft ivory backdrop #F8F8F5, near black ink #222523, saturated deep teal #087F73 accent, hairline warm gray separators, restrained rounded cards, clean system typography. Brand motif is a luminous mint/teal glass orb with a soft light glint. Keep mobile workflow elegant and practical.
+## Authorization and claims
+
+The coordinator derives the sender and account from the authenticated device. A supported, matched, direct request on the same account may run immediately. A local dashboard’s direct requests on its own coordinator still require approval. Shared actions require a grant and individual review. Apple Shortcuts always require review. Screen control has a separate session protocol.
+
+A newly authorized remote job carries `accountRun:true`, `fromAccountId` and a one-minute `approvedUntil` deadline in Unix milliseconds. Only the coordinator issues these fields. A receiving client checks the following before automatic execution.
+
+1. Verify that the job is pending, targets this device and matches the authenticated account. Check the receiving device’s allowed actions and the sender’s account when the sender is listed. A browser sender may be absent from the device list.
+2. Require a fresh, bounded deadline and validate the action and exact arguments against the local implementation. The coordinator’s `state.unattended` lists eligible routine actions. Explicit single commands can also request supported clipboard writes and reminders.
+3. Record the attempt before claiming. Recheck the returned job ID, sender, account, target, authorization, status, deadline, action and value against the preview. Only execute an unchanged claim in `running` state. Send a single honest receipt and leave uncertain actions for inspection.
+
+When `advise:true` yields an `offerId`, consult `state.pool.offers`. POST `/v1/placement` with the offer ID as `id` and a permitted `target`, or use `null` to discard it. A normal placement goes to review. An eligible alternative may accept `approve:true` for this one request. Remote placement approvals without `accountRun:true` require the receiver’s separate, per-pairing opt-in for notes and timers, advertised through `/v1/resources` as `autoRun:true`.
+
+A restart clears pending automatic approvals. An expired approval leaves the job available for manual review. A pending request expires after 24 hours. A running job without a receipt fails after five minutes. Never infer completion from a lost response.
 
 ## Shared clipboard
 
@@ -20,13 +34,13 @@ Windows pairs with platform windows and can advertise any of note, clipboard, ti
 
 ## Goal lifecycle
 
-POST `/v1/goals` uses the same bearer identity as requests. The caller owns the goal and is the only client identity that can read or edit it. The Mac app and its browser dashboard share an identity. All goal data is stored on the Mac. Unpairing removes a peer’s goals. GET `/v1/state` returns `goals` and `canThink`. On peers this boolean includes the owner's AI setting on the Mac. On Mac the setting is separate in `profile.intelligence`.
+POST `/v1/goals` uses the same bearer identity as requests. The caller owns the goal and is the only client identity that can read or edit it. The local app and coordinator dashboard share an identity. The coordinator stores goal data. Unpairing removes a peer’s goals. GET `/v1/state` returns `goals` and `canThink`. On peers this boolean includes the owner’s AI setting. The dashboard also checks `profile.intelligence`.
 
 ```json
 {"op":"create","mode":"routine","target":"mac","brief":"Open Calendar\nSet a 5 minute timer"}
 ```
 
-Use mode `write` for a writing goal. The hub returns `{"goal": …}`. The returned object has an id, owner, mode, brief, target, createdAt, state, steps, and index. The index counts completed steps. Each step has kind, state, title, detail, and optionally a jobId, target, action, value, or text. The last revision's text is in the `revise` step's detail. Mac writing goals also update a local note.
+Use mode `write` for a writing goal. The hub returns `{"goal": …}`. The returned object has an id, owner, mode, brief, target, createdAt, state, steps, and index. The index counts completed steps. Each step has kind, state, title, detail, and optionally a jobId, target, action, value, or text. The last revision's text is in the `revise` step's detail. Writing goals created locally on the coordinator also update a Luma note.
 
 | Request using `op` and `id` | Starting state | Result |
 |---|---|---|
@@ -35,14 +49,16 @@ Use mode `write` for a writing goal. The hub returns `{"goal": …}`. The return
 | cancel | planned, active, blocked, review | cancelled |
 | accept | review | complete |
 | remove | complete, cancelled | removed |
-| retarget, with zero-based index and target | planned Mac routine | updates a compatible destination |
+| retarget, with zero-based index and target | planned routine owned by the caller | updates a compatible destination |
 | revise, with brief as feedback | review of a writing goal | starts review and revision again |
 
-Routine creation validates the entire plan before saving. A Mac-originated Mac note or timer may run after plan approval. With explicit user permission, a Mac plan started with `autoRun:true` can also run eligible local actions. The authenticated Mac state lists the eligible actions under `unattended`. Every other action creates a pending target request. The job and its step linkage are persisted together. The next step waits for a successful receipt. Failure, refusal or an unconfirmed result blocks the plan. All steps finishing puts the goal into review. Only the owner can accept it. Remote goals never inherit the local Mac auto-approval path.
+Routine creation validates every step before saving. The creator can retarget compatible action steps before starting. For `op:"start"`, omitting `autoRun` enables automatic execution for an eligible routine. An explicit `false` preserves review. A request for `true` requires every action to match its typed command, belong to `state.unattended` and target a capable machine on the same account. Wait steps are allowed. Clients can check `state.canAutoRun` before showing this option.
+
+The coordinator persists the job and step linkage together and waits for a receipt before the next step. A failure, refusal or unconfirmed result blocks the plan. A finished goal enters review. Only its creator can accept it.
 
 POST `/v1/outline` on loopback takes a brief and a target, proposes plain-text commands and returns `commands` and a skipped count. Only validated suggestions pass. It creates no job and grants no permissions. The user can edit the proposed commands before creating a routine.
 
-The Mac can also create a new plan with `op:"fromJob"` and the id of its own completed request. Full round-trip validation of the stored arguments occurs before a plan is saved. A wait step has kind `wait`, a duration in seconds encoded as a string in `value`, and a UTC millisecond timestamp in `until` once started. The hub resumes it after a restart. No OS action or remote approval is required to wait.
+A sender can also create a new plan with `op:"fromJob"` and the id of its own completed request. Full round-trip validation of the stored arguments occurs before a plan is saved. A wait step has kind `wait`, a duration in seconds encoded as a string in `value`, and a UTC millisecond timestamp in `until` once started. The hub resumes it after a restart. No OS action or remote approval is required to wait.
 
 Explicit recurring times in chat can produce a planned goal and a timing suggestion. The timing proposal uses the hub’s local zone and includes cadence, optional firstAt and minutes. If needsTime is true the dashboard requests a start time. No schedule is created until the user reviews and submits it. A named-browser command uses action `browse` and a stringified JSON value containing an installed browser and HTTPS URL. The helper rediscovers available apps before launching.
 
@@ -53,19 +69,19 @@ A single hub process writes a private JSON file by atomic replacement. Closing a
 
 ## Accounts and sharing
 
-A hub-managed account has an id, name and role (owner or member). The Mac creates accounts and issues account-specific one-use invitations, one per installation. A successful pair binds that device's own credential to the selected account. Clients never choose their own identity. Old data belongs to the hub owner. Account members see their own devices and any devices explicitly shared with them. Clipboard sync is scoped to the account. Notes and requests on a shared device may of course be visible to people who use that device.
+A hub-managed account has an id, name and role (owner or member). The coordinator creates accounts and issues account-specific one-use invitations, one per installation. A successful pair binds that device's own credential to the selected account. Clients never choose their own identity. Old data belongs to the hub owner. Account members see their own devices and any devices explicitly shared with them. Clipboard sync is scoped to the account. Notes and requests on a shared device may of course be visible to people who use that device.
 
 * Tailscale IPv4 addresses in 100.64.0.0/10 (second octet 64–127) are allowed in pairing links along with the existing private addresses. Same certificate pin check. Pairing URI format is unchanged.
 * GET /v1/state adds account (an account object), accounts (array of account objects for the household directory), shares (array of {deviceId,accountId,capabilities} for devices belonging to your account). Devices add accountId, accountName and shared (boolean, true if owned by someone else). Visible device capabilities already reflect allowed actions. The Mac may be absent. Choose self as fallback when the selected target is absent. For shared devices show owner name and device name. Every job adds fromAccountName and fromDeviceName strings so the target can see the sender even for one-way shares.
-* POST /v1/shares with {deviceId,accountId,capabilities:["timer","note"]} replaces the selected grant. Only the specific device itself can grant access, and the Mac can also manage its own account's devices. Only share supported actions. An empty array revokes the share. Response {ok:true}. A target confirmation is always required. Do not give a member a Mac owner pairing link. Pair into a new account instead.
-* POST /v1/accounts on the Mac with {op:"create",name}, {op:"rename",accountId,name}, {op:"remove",accountId}. Member removal disconnects that member's devices. POST /v1/invite accepts an additional accountId. Remote clients do not issue invitations.
+* POST /v1/shares with {deviceId,accountId,capabilities:["timer","note"]} replaces the selected grant. A device can grant access to itself. The coordinator can also manage its own account’s devices. Only share supported actions. An empty array revokes the share. Response {ok:true}. Cross-account requests always require approval on the target. Create a separate account for each member.
+* POST /v1/accounts on the local coordinator with {op:"create",name}, {op:"rename",accountId,name}, {op:"remove",accountId}. Member removal disconnects that member's devices. POST /v1/invite accepts an additional accountId. Remote clients do not issue invitations.
 
 ## Schedules
 
 GET /v1/state adds schedules (array, scoped to the creating installation). Each schedule is {id, name, goalId, nextAt, lastAt, lastResult, lastGoalId, status, cadence, minutes, timeZone, autoRun}. All strings except integer minutes and boolean autoRun. Timestamps ISO 8601 UTC with milliseconds, empty string if none. status active, paused or finished. cadence once, interval, daily, weekdays or weekly.
 
-POST /v1/schedules with {"op":"create","name":"Morning","goalId":"…","firstAt":"…","cadence":"daily","minutes":0,"timeZone":"Asia/Singapore","autoRun":false} copies an existing owned goal as a template. Supports planned, review or complete goals. FirstAt is ISO8601 UTC with milliseconds, in future. name required up to 60 chars. For interval require 5–10080 minutes. For daily, weekdays or weekly preserve local wall time in the supplied IANA zone. Mobile/Windows always use autoRun false. Show a preview of the actual steps and ask the user before creating. Writing runs automatically. All device actions from peer schedules require review on the receiving device. Mac hub must be running. Jobs already in progress finish even if paused.
-POST /v1/schedules {"op":"pause"|"resume"|"remove"|"run","id":"…"} updates it. Missed runs coalesce into one catch-up. Active and blocked runs must be resolved before rerunning. Returns {"ok":true}. Schedule history appears in Goals. The latest 12 runs remain linked to the schedule. The Mac can post `op:"edit"` with id, name, firstAt, cadence, minutes, timeZone and autoRun. Editing keeps the plan and history. Paused schedules stay paused. Finished schedules need a new start and explicit consent to restore unattended execution.
+POST /v1/schedules with {"op":"create","name":"Morning","goalId":"…","firstAt":"…","cadence":"daily","minutes":0,"timeZone":"Asia/Singapore","autoRun":false} copies an existing owned goal as a template. Supports planned, review or complete goals. FirstAt is ISO8601 UTC with milliseconds, in future. name required up to 60 chars. For interval require 5–10080 minutes. For daily, weekdays or weekly preserve local wall time in the supplied IANA zone. Show a preview and ask the user before creating. Writing runs automatically. For routines the same eligibility rules apply as for starting a goal. Mobile and Windows clients omit `autoRun` when creating a schedule. Keep the coordinator running. Jobs already in progress finish even if paused.
+POST /v1/schedules {"op":"pause"|"resume"|"remove"|"run","id":"…"} updates it. Missed runs coalesce into one catch-up. Active and blocked runs must be resolved before rerunning. Returns {"ok":true}. Schedule history appears in Goals. The latest 12 runs remain linked to the schedule. The creating installation can post `op:"edit"` with id, name, firstAt, cadence, minutes, timeZone and autoRun. Editing keeps the plan and history. Paused schedules stay paused. A finished schedule needs a new future start. Omitting `autoRun` on edit preserves the existing choice.
 
 ## File and media clips
 
@@ -73,6 +89,15 @@ Enable the existing per-device clipboard sync first. The same pinned HTTPS and A
 * POST /v1/clips with raw binary body (one file, 1 byte to 32 MiB), Content-Type matching file or application/octet-stream, and X-Luma-Filename header containing percent-encoded UTF-8 basename (encode spaces as %20). Response {ok:true,clip:Clip}.
 * GET /v1/clips/{id} returns raw attachment bytes to authorized synced devices of the uploader's account only. Never automatically open downloaded files. Reuse the existing POST /v1/clipboard {delete:id} for global deletion within that account.
 * GET /v1/state clips array contains normal clips with kind "text" (older clips may have no kind) or {id,from,createdAt,text,kind,name,mime,size}. kind is "image", "video", "audio" or "file". text equals filename as a fallback. size is an integer byte count. All other fields strings. Safe raster images detected from bytes can be previewed. Bound image decoding. Sanitize filenames for local output. Never accept absolute or parent paths. Apply the same 50 item / 24h history plus 256 MiB total file bytes per account. Only explicit user actions for sharing on mobile.
+
+## Encrypted web workspace
+
+The [portal account](portal-accounts.md) links one verified identity to a browser pairing. Encrypted tasks relay requests to the coordinator. The ordinary sync state omits clips and includes the most recent 18 jobs plus active requests. The coordinator applies account, capability and approval checks to each operation.
+
+* The `clips` operation is read-only for active, linked browser pairings. With `op:"list"`, it returns `enabled` and up to 50 clips from installed devices in the same account that currently have sync enabled. With `op:"read"`, supply the attachment `id` and byte `offset`. The coordinator rechecks access and returns up to 384 KiB of base64url-encoded binary per chunk. Verify the assembled file’s SHA-256 against `fingerprint` before preview or download. Native sync pairings cannot use this operation.
+* The `organizer` operation is restricted to the coordinator owner’s Luma account. Use `list` for pages of ten notes and timers, or `create`, `edit` and `remove` for a specific `kind` of `notes` or `timers`. Edits and removals require the current `id` and `version`. A stale version returns 409. Restarting a timer gives it a new ID.
+* The web-only `catalog` request returns application names and browser names for an online machine on the requesting account that allows those actions. A grant to a different account excludes the catalog. Web `approve` requires the original sender, a pending job ID with an empty body, an online eligible destination in the same account and the current routing rule. It dispatches the saved action once. It cannot change parameters, approve a Shortcut or start a screen session.
+* The workspace uses `goals`, `schedules`, `outline`, `destinations` and `ask` under the current pairing. The browser can request screen assistance on eligible Macs with separate local consent.
 
 ## Browser profiles and installation
 
@@ -90,6 +115,8 @@ A second Mac uses a native invitation. POST `/v1/linked/pair` is available only 
 
 A paired browser sends actions to installed machines. POST `/v1/destinations` saves an action and target for the authenticated sender. An empty target clears it. The server checks the current account, allowed actions, target presence and any pinned destination. A share is required for another account. Screen permission is distinct.
 
-POST `/v1/ask` accepts an optional UUID `chatId`. The server derives the account and sender from authentication. `state.metrics` returns that account’s totals and up to 250 recent sessions. Counts persist on the hub. Model usage is an estimate based on the size of serialized inputs and outputs. Local inference has zero external API cost.
+POST `/v1/ask` accepts an optional UUID `chatId`. The server derives the account and sender from authentication. `state.metrics` returns that account’s totals and up to 250 recent sessions. Counts persist on the hub. Reported Ollama token counts take precedence when available. Other counts are estimates based on serialized input and output sizes. Local inference has zero external API cost.
+
+POST `/v1/intelligence` on the coordinator dashboard accepts `op:"list"` to query locally installed Ollama models. With `op:"set"`, supply `model` and `enabled`. An empty model selects the default, Apple Intelligence when available or built-in commands. All clients can check `state.intelligence`. The tmux session list is a read-only chat response for the coordinator’s owner account on macOS and Linux. It uses the coordinator’s default tmux server and accepts no shell arguments.
 
 POST `/v1/assist` lets a permitted account ask to control the hub’s main display. Every account starts off. A request lasts one minute. Approval occurs locally and lasts up to five minutes. Agent steps need an additional opt-in and plan review. The sender’s identity and current permission are checked on every operation. The service keeps session data, images and inputs out of persistent action history. Receiving clients do not accept screen commands as scheduled jobs.

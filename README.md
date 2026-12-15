@@ -2,7 +2,7 @@
 
 Luma is an animated companion for computers, phones and browsers. Ask it to open a site, save a note or run a routine across your devices. Choose a **Mac, Windows PC or Linux computer** to coordinate your machines. That computer manages your accounts, permissions, requests and results.
 
-[Download v0.4.0](https://github.com/kaikoh95/companion-assistant/releases/tag/v0.4.0) · [Installation guide and AI prompt](docs/install.md) · [Luma portal](https://luma.kaikoh.io) · [Watch the walkthrough](docs/Luma-preview.mp4) · [Build checks and known gaps](docs/verification.md)
+[Download v0.4.1](https://github.com/kaikoh95/companion-assistant/releases/tag/v0.4.1) · [Installation guide and AI prompt](docs/install.md) · [Luma portal](https://luma.kaikoh.io) · [Watch the walkthrough](docs/Luma-preview.mp4) · [Build checks and known gaps](docs/verification.md)
 
 ![Luma running on a Mac](docs/screens/welcome.png)
 
@@ -12,18 +12,18 @@ Luma is an animated companion for computers, phones and browsers. Ask it to open
 2. Start the coordinator. In its dashboard, open **Machine pool → Set up pool** and give the computer a name such as `Studio`. Keep it running and awake while other devices need it.
 3. Send `Set a 5 minute timer` to that computer. Review the duration and choose **Approve & run**. You can try this before adding another device.
 4. Install Luma on another device. On trusted Wi-Fi, open **Accounts → Pair device** on the coordinator, select your account and the reachable address, then choose **Create pairing code**. Scan or paste the one-use invitation in the receiving app within five minutes.
-5. Select your new device under the message box. Send `Note bring the tickets`. Approve the text on the receiving device and look for its receipt on the sender. Keep mobile clients open while they receive work.
+5. Select your new device under the message box. Send `Note bring the tickets`. With both devices on your account, Luma can save the note immediately. Check the receipt on the sender. Keep mobile clients open while they receive work.
 
-| Platform | v0.4.0 package | First launch |
+| Platform | v0.4.1 package | First launch |
 | --- | --- | --- |
-| Apple silicon Mac | [Mac installer](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-macOS-arm64.zip) | Open the DMG, drag Luma to Applications, eject the disk and open Luma. The [menu bar](mac/README.md) keeps the coordinator running when you close its window. |
-| Windows x64 | [Windows ZIP](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-Windows-x64.zip) | Extract the entire ZIP. Open `Luma.exe` and choose **Start coordinator**. To receive [native Windows actions](windows/README.md), pair the app with the chosen coordinator. |
-| Linux desktop | [x64 archive](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-Linux-x64.tar.gz) · [arm64 archive](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-Linux-arm64.tar.gz) | Extract the archive. In its folder run `./Luma.sh` as your regular user. Keep the terminal open. |
-| Android 8+ | [Development APK](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-Android-debug.apk) | Review the installer, open Luma and pair your phone. See [widgets and sharing](android/README.md). |
-| iOS 17+ | [Xcode project](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-iOS-source.zip) | On a Mac with Xcode 26.1+, sign the app and widget and run the Luma scheme on your iPhone. See [iPhone setup](ios/README.md). |
+| Apple silicon Mac | [Mac installer](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.1/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.1/Luma-macOS-arm64.zip) | Open the DMG, drag Luma to Applications, eject the disk and open Luma. The [menu bar](mac/README.md) keeps the coordinator running when you close its window. |
+| Windows x64 | [Windows ZIP](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.1/Luma-Windows-x64.zip) | Extract the entire ZIP. Open `Luma.exe` and choose **Start coordinator**. To receive [native Windows actions](windows/README.md), pair the app with the chosen coordinator. |
+| Linux desktop | [x64 archive](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.1/Luma-Linux-x64.tar.gz) · [arm64 archive](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.1/Luma-Linux-arm64.tar.gz) | Extract the archive. In its folder run `./Luma.sh` as your regular user. Keep the terminal open. |
+| Android 8+ | [Development APK](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.1/Luma-Android-debug.apk) | Review the installer, open Luma and pair your phone. See [widgets and sharing](android/README.md). |
+| iOS 17+ | [Xcode project](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.1/Luma-iOS-source.zip) | On a Mac with Xcode 26.1+, sign the app and widget and run the Luma scheme on your iPhone. See [iPhone setup](ios/README.md). |
 | Browser | [Encrypted web workspace](https://luma.kaikoh.io/workspace) | Link a pool once. Sign in to the same account in any browser to use your authorized machines and continue recent web chats. |
 
-These are development packages. The Mac app has an ad hoc signature without Apple notarization, Windows is unsigned, and Android uses a development key. Use [additional checksums](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-Extras-SHA256SUMS) for the Mac disk image and the [icon pack](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-App-Icons.zip). Check the other packages in [SHA256SUMS](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/SHA256SUMS). If the operating system blocks a build, stop and verify it with the publisher.
+These are development packages. The Mac app has an ad hoc signature without Apple notarization, Windows is unsigned, and Android uses a development key. Use [additional checksums](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.1/Luma-Extras-SHA256SUMS) for the Mac disk image and the [icon pack](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.1/Luma-App-Icons.zip). Check the other packages in [SHA256SUMS](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.1/SHA256SUMS). If the operating system blocks a build, stop and verify it with the publisher.
 
 On a Mac, enable [launch at login and automatic recovery](docs/mac-login.md) to keep a coordinator available after you log back in. The [portal monitor](docs/portal-monitor.md) runs separately on the portal host.
 
@@ -34,10 +34,10 @@ On a Mac, enable [launch at login and automatic recovery](docs/mac-login.md) to 
 | Connection | When to use it | How to connect |
 | --- | --- | --- |
 | Direct private Wi-Fi | Installed apps on a trusted network, including full clipboard history and file transfer | Choose the coordinator’s reachable Wi-Fi address under **Accounts → Pair device**. |
-| Luma sync | Encrypted tasks, machine availability and web chats across networks | On the [portal](https://luma.kaikoh.io/workspace), choose **Connect coordinator**. Enter the setup code under **Accounts → Set up Luma sync** on the coordinator. Use **Pair app** for each installation or **Pair web workspace** once per pool link. |
+| Luma sync | Encrypted tasks and a web workspace with chats, schedules and read-only access to synced clips | On the [portal](https://luma.kaikoh.io/workspace), choose **Connect coordinator**. Enter the setup code under **Accounts → Set up Luma sync** on the coordinator. Use **Pair app** for each installation or **Pair web workspace** once per pool link. |
 | Optional Tailscale | Direct connections across networks, including shared clips, files and private browser profiles | Use the coordinator’s Tailscale address for an installed app. For a private browser, enable private web access and use **Link browser**. Follow the [Tailscale guide](docs/tailscale.md). |
 
-Luma sync and direct Wi-Fi work without Tailscale. Direct and encrypted web workspaces can request a supervised session on an eligible Mac coordinator. Shared clipboard history and file transfer require a direct connection. A typed `Copy hello` command is an explicit request to write text on the chosen machine.
+Luma sync and direct Wi-Fi work without Tailscale. Both web workspaces can request a supervised session on an eligible Mac coordinator. Use a direct connection to [share new clipboard items](#clipboard-history). A typed `Copy hello` command writes text on the selected machine independently of clipboard history.
 
 **Use your pools in another browser.** Paste the web invitation in the workspace and choose **Link pool**. For a previously saved pairing, choose **Link existing pool to my account** in the original browser. To connect more pools, choose **Settings → Link another pool**. Whenever you sign in with the same verified identity, select a pool and an authorized machine. Links expire with the coordinator’s registration, within 30 days. [Setup and access controls](docs/install.md#return-to-your-web-workspace)
 
@@ -45,22 +45,48 @@ To connect another desktop dashboard, use **Accounts → Join another coordinato
 
 [Connection walkthrough](docs/install.md#connect-another-device) · [Self-hosting](docs/self-hosting.md) · [Install page](docs/screens/installer.png) · [Browser on a phone](docs/screens/browser-phone.png)
 
+## Inside the [web workspace](https://luma.kaikoh.io/workspace)
+
+Select your pool at the top. In **Companion**, pick a machine under **Run on** and try `Show CPU usage`. Open **Machine pool** to compare availability and supported actions. **Recent chats** follows your verified sign-in across browsers.
+
+| Tab | What you can do |
+| --- | --- |
+| Goals | Preview a routine, choose compatible machines for individual steps and start it. When local AI is available, draft and revise writing or ask for an editable plan. |
+| Schedules | Create a run from a new plan, a saved goal or a repeatable completed request. Edit timing, pause, resume or run now and check previous runs. |
+| Clipboard | Find text and files shared by your account’s devices. Copy text, preview supported media or download a file. |
+| Notes & timers | The pool owner can edit coordinator notes and start, restart or stop coordinator timers. Notes and timers saved on other machines stay there. |
+| Activity | Check recent requests and receipts. Cancel pending work before a machine claims it. |
+| Usage | Check requests, model calls, token counts and API costs for this account. |
+| Settings | Link another pool, check the active model, pin actions to machines or manage synced history and access. |
+
+See the [workspace guide](docs/install.md#return-to-your-web-workspace) for sign-in, privacy and removal.
+
 ## Permissions and machine choices
 
+- **Pairing authorizes your account.** A supported, clearly specified request from a paired browser or app can run immediately on your own devices. This includes app launches, opening HTTPS links, replacing clipboard text and adding supported reminders. A local coordinator dashboard still offers review for its own direct actions. Operating system permissions still apply.
 - **Accounts** lets you add a separate account for each person. Other accounts start with no access. Choose **Share device** and grant specific actions. Requests from another account still need approval on the receiving machine. Revoking access leaves the owner’s devices paired. See [sharing](docs/sharing.md).
 - **Machine pool** shows CPU, memory and storage readings where available. Other accounts with a grant see availability. Detailed readings stay in the owning account. Set a reserve for each resource. These thresholds guide suggestions and do not limit the operating system’s resource use.
 - When a machine is near capacity, Luma can offer another permitted machine with room to spare. Review the request and choose where to send it, keep the original machine or discard it. The choice expires after two minutes. Named targets and saved destinations stay fixed.
-- **Approve & run** on an eligible alternative approves that one request. To receive pre-approved notes and timers from your own account, explicitly enable remote approval on the destination. It starts off. The receiving app has one minute to claim the approval. Other actions and requests from other accounts still need review. [See the controls for each platform](docs/install.md#permissions-and-approvals).
+- **Approve & run** on a suggested alternative approves just that request. Receiving suggested notes and timers this way requires [a separate setting](docs/install.md#permissions-and-approvals), off by default. **Send for review** keeps the approval step. A receiving client has one minute to claim an automatic request before manual review is required.
+- **Apple Shortcuts** need individual approval. **Screen control** always needs separate consent on the Mac. Unverified model suggestions can require clarification or review.
+
+## Chat and live checks
+
+Ask `What model are you using?` to check the coordinator. Supported Macs default to [Apple Intelligence](https://developer.apple.com/documentation/foundationmodels/generating-content-and-performing-tasks-with-foundation-models) when available. Any coordinator can use an [already installed local Ollama model](docs/install.md#choose-a-local-model). Without a model, built-in commands and live checks still work.
+
+On a Mac or Linux coordinator running tmux, the owner can select the coordinator and ask `Check my tmux sessions`. Luma lists session names, window counts and attachment status on the default tmux server under the same OS user. This read-only check runs directly. Luma cannot inspect panes or send shell commands.
 
 ## Workflows
 
-- For **web navigation** on a Mac, try **Open Safari and go to Reddit**. Review the browser and exact URL, then choose **Approve & run**. Luma discovers installed Mac applications and HTTPS handlers. Apple Intelligence resolves known sites. For a precise URL or when AI is off, try **Open Safari and go to https://www.reddit.com/**. A receipt confirms the browser accepted the link. It cannot prove the page finished loading.
-- For **routines and schedules** on a Mac coordinator, try **Every weekday at 9 am, open Safari and go to Reddit then wait 10 minutes then open Calendar**. Choose **Review schedule**, inspect all steps and time, optionally authorize eligible Mac actions and choose **Create schedule**. A preview never starts a schedule. A plan is also saved in Goals. Use **Schedules** to edit, pause, resume, run immediately or remove a schedule. A completed action in chat can be scheduled again.
+- For **web navigation** on a Mac, try **Open Safari and go to Reddit**. Luma discovers installed Mac applications and HTTPS handlers. A local model can resolve a named site. Check the destination whenever Luma asks for review. For a precise URL or when AI is off, try **Open Safari and go to https://www.reddit.com/**. A receipt confirms the browser accepted the link. It cannot prove the page finished loading.
+- For **routines and schedules** on a Mac coordinator, try **Every weekday at 9 am, open Safari and go to Reddit then wait 10 minutes then open Calendar**. Choose **Review schedule**, inspect all steps and time, choose whether eligible actions on your devices should run automatically and choose **Create schedule**. A preview never starts a schedule. A plan is also saved in Goals. Use **Schedules** to edit, pause, resume, run immediately or remove a schedule. A completed action in chat can be scheduled again.
 - Under **Appearance**, choose light, dark or system in Settings. Toggle the animated character independently.
 
 [Accounts preview](docs/screens/accounts.png) · [Schedule preview](docs/screens/schedules.png) · [Dark appearance](docs/screens/evening.png)
 
 ## Clipboard history
+
+**Direct connections** let you add and manage clips. **Clipboard** in the signed-in portal is read-only. It shows items from your own account’s installed devices while those senders have sync enabled. The browser fetches media on demand and never monitors your local clipboard. Native apps paired through Luma sync support tasks only. Use Wi-Fi or Tailscale for their clipboard features.
 
 ![Clipboard with an image, a shared text clip, an audio recording and a document](docs/screens/clipboard.png)
 
@@ -74,32 +100,36 @@ To connect another desktop dashboard, use **Accounts → Join another coordinato
 - **⌥ Space** toggles the Mac window when the shortcut is available. **⌘ K** starts a conversation. **⌘ /** opens Quick actions. Type part of an app name, navigate with the arrow keys, then press Return. **⌘ ,** opens Settings.
 - **Open Safari on my Mac**, **Set volume to 30%**, **Tile window left**, **On my iPhone, remind me to call Lee**, **Send https://example.org to my phone**. If several devices match, use the destination picker. Window positioning requires Accessibility permission. A named Apple Shortcut can run multiple actions, so inspect it before approving.
 - **Dashboard** shows paired devices, active requests, recent receipts and open goals for this machine. The menu bar badge counts pending Mac requests. Phone clients check for work in the foreground. Reopen the client after returning from another app.
-- Under **Goals → New goal → Run actions in sequence**, enter one action per line. Try `Note Start focus block` followed by `Set a 25 minute timer`. Check the plan and press **Approve plan**. On the owner dashboard you can choose a different compatible destination for individual steps before starting. The app waits for each receipt before advancing. Starting a timer completes its action immediately.
-- **Plan actions with AI** on supported Mac coordinators proposes editable commands. Try *Prepare for 20 minutes of focus. Open Notes, turn the volume down to 20% and start a timer.* Review the list for missing or incorrect actions before starting. Built-in commands work even when the model is off.
-- **Write, review and revise with AI** turns a brief into a draft, critique and revision. Try *Write a warm invitation under 45 words for a Saturday picnic at 11. Ask everyone to bring water.* On Mac, **Request changes** updates the note. A writing goal started elsewhere keeps the result in that device’s goal on the coordinator. Check facts and quality before accepting.
-- To **turn a clip into a brief**, select the sparkle icon on a text clip or note and edit the brief before sending it to the Mac’s on-device model.
+- Under **Goals → New goal → Run actions in sequence**, enter one action per line. Try `Note Start focus block` followed by `Set a 25 minute timer`. Check the plan and press **Approve plan**. In the dashboard or portal, choose a compatible destination for each step before starting. The app waits for each receipt before advancing. Starting a timer completes its action immediately.
+- **Plan actions with AI** on coordinators with a local model proposes editable commands. Try *Prepare for 20 minutes of focus. Open Notes, turn the volume down to 20% and start a timer.* Review the list for missing or incorrect actions before starting. Built-in commands work even when the model is off.
+- **Write, review and revise with AI** turns a brief into a draft, critique and revision. Try *Write a warm invitation under 45 words for a Saturday picnic at 11. Ask everyone to bring water.* Use **Request changes** to revise a draft. Writing started from a paired app or portal stays in that goal on the coordinator. Check facts and quality before accepting.
+- To **turn a clip into a brief**, select the sparkle icon on a text clip or note and edit the brief before sending it to the coordinator’s local model.
 
 ## Control, routing and usage
 
 - Use **Saved destinations** in Accounts or browser Settings to route one action type from this client to a named machine. Try “On Studio Mac, open Safari” for a one-off request. Only an account’s own devices and specifically granted actions are eligible.
 - **Screen control** starts off for every account. On a supported Mac coordinator, open **Accounts**, select the requesting account and allow screen control requests. Request a session from a paired workspace. Someone at the Mac approves each session for up to five minutes. Either side can stop sharing. Agent steps require separate approval.
-- **Usage** shows estimated model tokens, API cost, account totals and up to 250 recent sessions. A built-in command can use zero model calls. These figures track Luma conversations. They exclude hosting costs and the separate development log.
+- **Usage** shows model tokens, API cost, account totals and up to 250 recent sessions. Luma uses Ollama’s reported counts when available and estimates other calls, including Apple Intelligence. A built-in command can use zero model calls. These figures track Luma conversations. They exclude hosting costs and the separate development log.
 - [Control guide](docs/control.md) covers permissions, session expiry, chat-driven agent steps, direct links and limits.
 
 ## How Luma works
 
-The coordinator stores goals and action receipts across restarts. An approved plan created on the coordinator starts its local timers and saves its local notes automatically. A supported Mac can also run explicitly approved local app launches, window layout, volume, maps and HTTPS navigation in a plan. Apple Shortcuts, clipboard writes and remote device actions require their own confirmations. Unanswered requests expire after 24 hours. If an action starts and no receipt arrives for five minutes, Luma reports an uncertain result. Check the device before retrying. Stopping a plan withdraws pending work and leaves completed actions intact. A handoff means an app received the request. The app may still require your input.
+The coordinator keeps goals and receipts across restarts. A routine can run unattended when every action is eligible and every target belongs to the sender’s account. Eligible actions include notes, timers, app launches, volume, window positioning, maps and HTTPS navigation. Clipboard writes, reminders and Shortcuts require review in routines. Turn off **Run these steps without asking again** in the portal for step-by-step approval.
+
+Unanswered requests expire after 24 hours. If an action starts and no receipt arrives for five minutes, Luma reports an uncertain result. Check the device before retrying. Stopping a plan withdraws pending work and leaves completed actions intact. A handoff means an app received the request. The app may still require your input.
 
 **Wait** pauses a routine for up to 24 hours, including across restarts. Set a timer to get a notification and continue immediately. A repeating schedule can run every 5 to 10,080 minutes, daily, on weekdays or weekly. Local times use the saved time zone. Missed runs after sleep coalesce into one catch-up. Active or blocked work prevents overlap. Pausing or removing a schedule stops future launches. To stop an active run, use Goals. Each schedule keeps the last 12 runs.
 
-Writing runs use [Apple’s on-device Foundation Models](https://developer.apple.com/documentation/foundationmodels/generating-content-and-performing-tasks-with-foundation-models) when available on the Mac. You can disable AI in Settings. The built-in parser handles common commands first. The optional model can also answer chat messages and propose supported actions. Generated proposals go through validation and the same confirmation flow. Explicit English word limits such as “under 50 words” trigger up to three revision attempts. If a step cannot finish, Luma pauses for review. It cannot independently browse arbitrary websites, operate every interface, or verify every claim.
+The built-in parser handles common commands first. The coordinator’s local model can answer questions, draft text and propose supported actions. Luma validates proposed actions against the latest request and destination capabilities. Explicit English word limits such as “under 50 words” trigger up to three revision attempts. If a step cannot finish, Luma pauses for review. It cannot independently browse arbitrary websites, operate every interface, or verify every claim.
 
 ## Privacy and limits
+
+- A Mac coordinator with native helpers supports Mac actions and supervised screen sessions. Windows and Linux coordinators provide Luma notes and timers. Pair the Windows app separately for Windows actions. Mobile clients poll while open. iPhone supports undated reminders, Android hands timers to Clock, and either system may ask for permissions. [See platform limits](docs/install.md#open-the-receiving-app).
 
 - The owner dashboard runs on the coordinator at loopback port 9043. Its private launch URL grants owner access. Keep it on that computer. Use the paired workspace for another browser.
 - Direct apps connect over HTTPS on TCP port 9044 and verify the certificate fingerprint in the invitation. If an address changes, reconnect or issue a fresh invitation. Optional Tailscale browser access uses port 9443. Anyone your network allows to reach that port can fetch staged downloads. Account access requires an invitation.
 - Luma sync encrypts messages between paired clients and the coordinator. The portal can see routing identifiers, network addresses, timing and message sizes. The coordinator can read your work. Keep its host account, private setup codes and device invitations secure. Check activity after a timeout before sending an action again.
-- The portal stores encrypted access details and up to 128 KiB of encoded recent web chats per pool link. Its server can derive your account key when you sign in. Trust the portal and identity provider with that access. Installed app chats and clipboard history stay separate.
+- The portal stores encrypted access details and up to 128 KiB of encoded recent web chats per pool link. Its server can derive your account key when you sign in. Trust the portal and identity provider with that access. Installed app chats stay separate. The portal retrieves eligible synced clips from the coordinator when you open Clipboard.
 - **Sign out** ends only the current login. **Settings → Remove pool access for this account** revokes the selected link in every browser and deletes its synced chats. The coordinator owner can also revoke the workspace from **Accounts**.
 - The coordinator keeps accounts, full requests, receipts, goals, notes and synced clips on disk. The computer’s administrator can read them. Default storage is `~/Library/Application Support/Luma` on macOS, `%LOCALAPPDATA%\Luma\Hub` on Windows and `$XDG_DATA_HOME/luma` or `~/.local/share/luma` on Linux. Keep the directory private and out of release packages.
 - Granting actions to another account leaves your clipboard history private. Automatic desktop capture can include sensitive text and the entire contents of eligible copied files. Pause it before copying private material. Disabling sync hides existing history. Delete clips to remove them from synced history. Saved copies, requests, notes or goals may retain the content.
@@ -116,7 +146,7 @@ npm run test:ui
 npm ci --prefix site --include=dev --ignore-scripts
 npm --prefix site run build
 node --test site/*.test.js
-node tests/portal-account-ui.js
+npm run test:portal
 ./mac/build.sh --bundle
 ./mac/test.sh --web
 node tests/navigation-smoke.js

@@ -136,10 +136,12 @@ struct Job: Decodable, Identifiable, Equatable {
 
     var approvedUntil: Int64?
     var fromAccountId: String?
+    var accountRun: Bool?
 
     var approvalCurrent: Bool {
         guard let approvedUntil, approvedUntil > 0 else { return false }
-        return approvedUntil > Int64(Date.now.timeIntervalSince1970 * 1000)
+        let now = Int64(Date.now.timeIntervalSince1970 * 1000)
+        return approvedUntil > now && approvedUntil <= now + 90_000
     }
 
     func isClaim(of original: Job, by device: String) -> Bool {
@@ -337,9 +339,11 @@ struct Snapshot: Decodable {
     }
 
     func permitsAutoRun(_ job: Job, enabled: Bool) -> Bool {
-        guard enabled, job.status == "pending", job.target == me, job.approvalCurrent, !job.from.isEmpty,
-              ["note", "timer"].contains(job.action), let account, !account.id.isEmpty,
-              devices.contains(where: { $0.id == me && $0.accountId == account.id && $0.capabilities.contains(job.action) }),
+        let supported = job.accountRun == true ? Command.capabilities.contains(job.action)
+            : enabled && ["note", "timer"].contains(job.action)
+        guard supported, job.status == "pending", job.target == me, job.approvalCurrent, !job.from.isEmpty,
+              let account, !account.id.isEmpty, job.value.utf16.count <= 1800,
+              devices.contains(where: { $0.id == me && $0.shared != true && $0.accountId == account.id && $0.capabilities.contains(job.action) }),
               (try? Command(action: job.action, value: job.value)) != nil else { return false }
         guard job.fromAccountId == account.id else { return false }
         if let sender = devices.first(where: { $0.id == job.from }) {

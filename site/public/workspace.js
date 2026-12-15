@@ -1,3 +1,7 @@
+import {quickActions} from '/workspace-actions.js'
+import {automations} from '/workspace-automations.js'
+import {clipboardPanel} from '/workspace-clips.js'
+import {organizer} from '/workspace-organizer.js'
 import {view} from '/workspace-view.js'
 import {createChats} from '/workspace-chat.js'
 import {accountKey,openPools,exchange,linkPool,invitation,legacyAccess,removeLegacy} from '/workspace-pools.js'
@@ -10,6 +14,16 @@ const screenError='Screen session ended. Check access on the Mac before reconnec
 let peer,account,binding,key,pools=[],chats,chatId,latest,working=false,timer,available=false
 let generation=0, refreshID=0, screen, assistance, dismissed='', expiry, freshness, nextFrameAt=0
 let initiatedScreen,loadingChats=false,staleHistory=false,selectedMachine=''
+const options={task,run,go:view.go,status,chatId:()=>chatId}
+const palette=quickActions(options)
+$('command-palette').onclick=()=>palette.open()
+if(!/Mac|iPhone|iPad/.test(navigator.platform)) $('action-shortcut').textContent='Ctrl /'
+const automation=automations(options),clipboard=clipboardPanel(options),organize=organizer(options)
+document.querySelector('.workspace').addEventListener('workspacepage',({detail})=>{
+  if(!peer || !latest) return
+  if(detail==='clips') clipboard.render(latest)
+  if(detail==='organizer') void organize.open()
+})
 let changes
 try{changes=new BroadcastChannel('luma.workspace.sessions')}catch{}
 
@@ -38,10 +52,17 @@ function reset(){
   clearScreen()
   notice()
   clearTimeout(timer)
+  palette.reset()
+  automation.reset()
+  clipboard.reset()
+  organize.reset()
   view.reset()
+  $('model').textContent=$('ai-description').textContent=''
+  $('destinations').replaceChildren()
+  delete $('destinations').dataset.key
   $('load-failed').hidden=true
   $('legacy-link')?.remove()
-  for(const id of ['machines','jobs','offers','target','pool-picker','recent-chats']) $(id).replaceChildren()
+  for(const id of ['machines','grants','jobs','offers','target','pool-picker','recent-chats']) $(id).replaceChildren()
   $('desk').hidden=true
   $('connect').hidden=!account || !available
   $('signin').hidden=!!account
@@ -273,6 +294,58 @@ import('/assist.js').then(({assistancePanel})=>{
 }).catch(()=>{clearScreen()})
 
 $('target').addEventListener('change',()=>{selectedMachine=$('target').value})
+function renderSettings(state,devices,name){
+  const model=state.intelligence
+  const enabled=state.canThink && model?.enabled!==false
+  const engine=enabled?(model?.name||'On-device AI'):'Built-in commands'
+  $('model').textContent=engine
+  $('model').setAttribute('aria-label',engine+' · How chat works')
+  $('ai-description').textContent=enabled
+    ?engine+' runs on the coordinator for questions, writing and plans. Exact commands and live checks run directly. Change the model on the coordinator in Settings.'
+    :'Built-in commands and live checks are available. To chat with AI, enable a local model in Settings on your coordinator.'
+  const parent=$('destinations')
+  const pins=new Map((state.destinations||[]).map(p=>[p.action,p.target]))
+  const key=JSON.stringify([state.destinations,devices.map(d=>[d.id,name(d.id),d.capabilities])])
+  if(parent.dataset.key===key) return
+  parent.dataset.key=key
+  const actionNames={open_url:'Open link',browse:'Browse',launch:'Open app',maps:'Maps',timer:'Timer',note:'Note',
+    volume:'Volume',window:'Window',clipboard:'Copy text',reminder:'Reminder',shortcut:'Shortcut'}
+  const actions=new Set([...devices.flatMap(d=>d.capabilities),...pins.keys()])
+  const selected=document.activeElement?.dataset?.action
+  parent.replaceChildren(...[...actions].sort().map(action=>{
+    const label=node('label',actionNames[action]||action)
+    const picker=node('select')
+    picker.dataset.action=action
+    const current=pins.get(action)||''
+    picker.append(new Option('Follow chat',''))
+    for(const d of devices.filter(d=>d.capabilities.includes(action))) picker.append(new Option(name(d.id),d.id))
+    if(current && ![...picker.options].some(o=>o.value===current)){
+      const missing=new Option('Unavailable',current)
+      missing.disabled=true
+      picker.append(missing)
+    }
+    picker.value=current
+    picker.onchange=async()=>{
+      const target=picker.value
+      picker.value=current
+      if(working || current===target) return
+      if(target && latest?.jobs.some(j=>j.status==='pending' && j.from===peer?.id && j.action===action && j.target!==target)
+        && !confirm('This will cancel conflicting pending requests. Change the destination?')) return
+      picker.disabled=true
+      try{
+        await run(async()=>{
+          await task('destinations',{action,target})
+          picker.value=target
+          delete parent.dataset.key
+          status('Destination updated.')
+        })
+      }finally{picker.disabled=false}
+    }
+    label.append(picker)
+    return label
+  }))
+  if(selected) [...parent.querySelectorAll('select')].find(el=>el.dataset.action===selected)?.focus({preventScroll:true})
+}
 function render(state){
   if(state.self!==peer.id){
     invalidate('The pool identity changed. Check your account.')
@@ -289,6 +362,11 @@ function render(state){
     const d=devices.find(d=>d.id===id)
     return d?(d.shared?d.accountName+' · ':'')+d.name:'Unavailable'
   }
+  renderSettings(state,devices,name)
+  palette.render(state)
+  automation.render(state)
+  clipboard.render(state)
+  organize.render(state)
   // A disappearing or offline destination must not silently select a
   // different machine for a draft the user has already started writing.
   const previous=selectedMachine || $('target').value
@@ -301,6 +379,8 @@ function render(state){
     card.append(node('strong',name(d.id)),node('small',[row?.coordinator?'Coordinator':platform,d.online?'Online':'Offline',row?.status==='limited'?'Near capacity':''].filter(Boolean).join(' · ')))
     if(row?.usage) card.append(node('p',Object.entries(row.usage).map(([k,n])=>({cpu:'CPU',memory:'Memory',disk:'Storage'})[k]+' '+Math.round(n)+'%').join(' · ')))
     card.append(node('small',d.capabilities.map(c=>c[0]?.toUpperCase()+c.slice(1).replaceAll('_',' ')).join(' · ')))
+    card.append(node('small',d.shared?'Shared machine · Requests need owner review':
+      state.canAutoRun?'Your machine · Direct actions run without another prompt':'Review on the destination'))
     if(d.online && d.capabilities.length) {
       const select=node('button','Chat on '+d.name)
       select.className='minor'
@@ -315,6 +395,14 @@ function render(state){
     machineNodes.push(card)
     if(d.online && d.capabilities.length) options.push(new Option(name(d.id),d.id))
   }
+  const grants=[node('p','Linked as '+state.account.name+' · '+(state.account.id==='owner'?'Pool owner':'Pool member'))]
+  const own=(state.shares||[]).filter(s=>devices.some(d=>d.id===s.deviceId && !d.shared))
+  for(const s of own){
+    const recipient=state.accounts?.find(a=>a.id===s.accountId)?.name||'Another member'
+    grants.push(node('p',recipient+' can request '+s.capabilities.map(c=>c.replaceAll('_',' ')).join(', ')+' on '+name(s.deviceId)+'.'))
+  }
+  if(!own.length) grants.push(node('p','Your machines are private to your account.'))
+  $('grants').replaceChildren(...grants)
   $('machines').replaceChildren(...(machineNodes.length?machineNodes:[node('p','Ask your pool owner to share a machine with this account.')]))
   if(previous && !options.some(option=>option.value===previous)){
     const missing=new Option('Choose a machine','')
@@ -333,7 +421,7 @@ function render(state){
     article.append(node('strong',name(o.original)+' is near capacity'),node('p',o.summary))
     const choose=(target,approve=false)=>async()=>{
       const r=await task('placement',{id:o.id,target,approve})
-      await reply(r.reply||'Request discarded.',name(target||o.original))
+      await reply(r.reply||'Request discarded.',name(target||o.original),r.job?.id)
     }
     if(o.alternative){
       if(o.autoRun) button(article,'Approve & run on '+name(o.alternative),choose(o.alternative,true),false)
@@ -348,12 +436,26 @@ function render(state){
     const el=node('article')
     el.append(node('strong',j.summary),node('small',name(j.target)+' · '+j.status))
     if(j.result) el.append(node('p',j.result))
+    else if(j.status==='pending') el.append(node('p',j.approvedUntil?'Approved. Waiting for the machine to respond.':
+      j.canReview?'Review the proposed action here or on the destination.':'Waiting for review on the destination.'))
+    if(j.status==='pending' && j.from===peer.id && j.canReview){
+      button(el,'Run on '+name(j.target),async()=>{
+        if(!confirm('Run this exact action on '+name(j.target)+'?\n\n'+j.summary)) return
+        const result=await task('approve',{},j.id)
+        status(result.reply||'Sent to the machine.')
+      },false)
+    }
+    if(j.status==='done' && j.from===peer.id) button(el,'Turn into schedule',async()=>{
+      const {goal}=await task('goals',{op:'fromJob',id:j.id})
+      automation.review(goal,{})
+    })
     if(j.status==='pending' && j.from===peer.id) button(el,'Cancel request',()=>task('resolve',{status:'cancelled'},j.id))
     return el
   })
   $('jobs').replaceChildren(...(jobs.length?jobs:[node('p','Your first request will appear here.')]))
   if(screen) renderScreen(state.assistance)
   else latestAccess=state.assistance
+  drawChats()
   view.render(state,{chatId,name:account.name||state.account.name})
   if(section && focusLabel && !focused.isConnected){
     const same=[...section.querySelectorAll('button,summary')].find(el=>(el.getAttribute('aria-label')||el.textContent)===focusLabel)
@@ -374,7 +476,15 @@ function drawChats(){
     return item
   })
   if(document.activeElement?.parentNode!==$('recent-chats')) $('recent-chats').replaceChildren(...list)
-  view.chat(chats.messages(chatId))
+  const jobs=new Map(latest?.jobs.filter(j=>j.from===peer?.id).map(j=>[j.id,j]))
+  view.chat(chats.messages(chatId).map(row=>{
+    const job=jobs.get(row.jobId)
+    if(!job) return row
+    const note={pending:job.approvedUntil?'Approved · Awaiting receipt':'Waiting for review',running:'Running',
+      done:'Completed',failed:'Failed',declined:'Declined',cancelled:'Cancelled'}[job.status]||job.status
+    const text=job.result || (job.status==='pending' && job.approvedUntil?row.text:job.summary||note)
+    return {...row,target:[row.target,note].filter(Boolean).join(' · '),text}
+  }))
   if($('clear-chat')) $('clear-chat').disabled=!threads.some(t=>t.id===chatId)
 }
 function showChat(id=crypto.randomUUID()){
@@ -405,10 +515,10 @@ if($('clear-chat')) $('clear-chat').onclick=()=>{
     }finally{drawChats()}
   },false)
 }
-async function append(role,text,target){
+async function append(role,text,target,jobId){
   const active=chats
   if(!active) return
-  const saving=active.append(chatId,{role,text,target})
+  const saving=active.append(chatId,{role,text,target,jobId})
   // Paint the message immediately, including on a slow connection.
   await Promise.resolve()
   if(active===chats) drawChats()
@@ -423,9 +533,9 @@ async function append(role,text,target){
   }
   if(chats===active) drawChats()
 }
-function reply(message,target){
+function reply(message,target,jobId){
   $('reply').textContent=message
-  return append('assistant',message,target)
+  return append('assistant',message,target,jobId)
 }
 async function syncChats(first=false){
   const active=chats
@@ -462,7 +572,9 @@ async function selectPool(selected,snapshot){
   $('connect').hidden=true
   $('desk').hidden=false
   view.link(false)
-  view.go('chat')
+  // Linking a new pool starts in its chat. A page reload restores the existing tab.
+  if(snapshot && location.hash) history.replaceState(null,'',location.pathname+location.search)
+  view.go(view.route(),false)
   status('Connecting to your pool…')
   await syncChats(true)
   current(version)
@@ -611,10 +723,10 @@ $('ask').onsubmit=e=>{
     $('reply').textContent=''
     status('Sending to '+label+'…')
     const writing=append('user',message,label)
-    let answer
+    let answer,result
     try{
-      const result=await task('ask',{text:message,target,context,advise:true,chatId})
-      answer=result.reply||'Sent. Review the request in Activity.'
+      result=await task('ask',{text:message,target,context,advise:true,chatId})
+      answer=result.job?.result||result.reply||'Sent. Review the request in Activity.'
     }catch(error){
       answer=error.name==='Error'?error.message:'Delivery wasn’t confirmed. Check Activity before resending.'
     }
@@ -622,7 +734,11 @@ $('ask').onsubmit=e=>{
     current(version)
     await session()
     current(version)
-    await reply(answer,label)
+    const actual=result?.job?.target
+    const machine=actual && actual!==target?latest.devices.find(d=>d.id===actual)?.name:label
+    await reply(answer,[machine,result?.engine?.name].filter(Boolean).join(' · ').slice(0,160),result?.job?.id)
+    current(version)
+    if(result?.goal) automation.review(result.goal,result.timing)
     status(staleHistory?'Chat history is waiting to sync.':'Up to date',staleHistory)
   })
 }

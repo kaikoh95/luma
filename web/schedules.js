@@ -1,3 +1,10 @@
+// Both the current run and the schedule preview must describe the same consent.
+export function localRunMode(goal,unattended){
+  if(goal.mode!=='routine') return 'review'
+  const actions=goal.steps.filter(s=>s.kind==='action')
+  if(!actions.length || !actions.every(s=>(s.target||goal.target)==='mac' && unattended.includes(s.action))) return 'review'
+  return actions.every(s=>['note','timer'].includes(s.action))?'simple':'optional'
+}
 // Keep calendar controls in the viewer's local zone. The coordinator persists the zone and UTC anchor.
 export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,close,post,toast,$,listTitle,when,deviceName,navigate,goalForm}) {
   const cadences={once:'Once',daily:'Every day',weekdays:'Weekdays',weekly:'Every week',interval:'At an interval'}
@@ -17,7 +24,7 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
         const status=finished?'Finished':active?'Active':'Paused'
         return `<article class="goal scheduled"><div class="row"><span class="badge ${active?'':'muted'}">${status}</span><span class="meta">${desc(s)} · ${esc(s.timeZone)}</span><div class="flex"></div>${small('sched-remove','Trash2','Remove schedule',s.id)}</div>
           <h3>${esc(s.name)}</h3>${active?`<div class="next-run">${icon('Clock3')}Next run · ${when(s.nextAt)}</div>`:''}
-          <p class="meta">${s.autoRun?'Approved steps on this machine run automatically':s.template.mode==='write'?'Draft, review and revise with on-device AI':'Notes and timers on this machine run automatically. Other actions need approval.'}</p>
+          <p class="meta">${s.autoRun?'Approved steps run automatically on eligible devices.':s.template.mode==='write'?'Draft, review and revise with local AI.':'Each action waits for approval on the receiving device.'}</p>
           <details class="schedule-details" data-key="schedule-${s.id}"><summary>${s.template.steps.length} step${s.template.steps.length===1?'':'s'} · ${s.history.length} recent run${s.history.length===1?'':'s'}</summary>
             ${steps(s.template)}
             ${s.history.map(h=>`<div class="run-entry"><span class="meta">${when(h.at)}</span>${esc(h.result)}${data.goals.some(g=>g.id===h.id)?small('sched-view','ArrowUpRight','View run',h.id):''}</div>`).join('')}
@@ -49,8 +56,8 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
       date.setFullYear(anchor.getFullYear(),anchor.getMonth(),anchor.getDate())
       if(preset.day) while(date.getDay()!==preset.day%7 || date<=new Date()) date.setDate(date.getDate()+1)
     }
-    const eligible=g.mode==='routine' && g.steps.every(s=>s.kind==='wait' || (s.target||g.target)==='mac' && state().unattended.includes(s.action))
-    const auto=eligible && g.steps.some(s=>s.kind==='action' && !['note','timer'].includes(s.action))
+    const mode=localRunMode(g,state().unattended)
+    const automatic=editing?!finished && preset.autoRun:mode==='simple'
     const description=finished?'Choose a new start to reactivate this schedule.':preset.status==='paused'?'This schedule will stay paused until you resume it.':'Changes apply to future runs only.'
     modal(editing?'Edit schedule':'Schedule goal',`<div class="plan-preview">${steps(g)}</div>
       ${editing?'<p class="meta">'+description+'</p>':''}
@@ -59,9 +66,13 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
       <input type="datetime-local" id="first-run" min="${localDate(new Date())}" value="${editing && !(+date>Date.now())?'':localDate(date)}">
       <label for="repeat-type">Repeat</label><select id="repeat-type">${Object.entries(cadences).map(([value,title])=>`<option value="${value}" ${preset.cadence===value?'selected':''}>${title}</option>`).join('')}</select>
       <div id="interval-block" hidden><label for="minutes">Minutes between runs</label><input type="number" id="minutes" min="5" max="10080" step="1" value="${esc(preset.minutes||60)}"></div>
-      ${auto?`<label class="toggle"><input id="auto-run" type="checkbox" ${editing && !finished && preset.autoRun?'checked':''}>Allow these steps on this machine to run without asking again</label>`:''}
-      <p class="meta schedule-note">${g.mode==='write'?'Luma will write, review, revise and save the result in Notes.':'Notes and timers on this machine run automatically. Other actions need approval unless explicitly authorized.'} This schedule keeps its own copy of the plan.</p>
+      ${mode!=='review'?`<label class="toggle"><input id="auto-run" type="checkbox" ${automatic?'checked':''}>Run these steps on this machine without asking again</label>`:''}
+      <p class="meta schedule-note"><span id="schedule-consent" role="status"></span> This schedule keeps its own copy of the plan.</p>
       <div class="row">${editing?button('sched-update',finished?'Save and reactivate':'Save changes','primary',id):button('sched-create','Create schedule','primary',id)}${button('close','Cancel')}</div>`)
+    const consent=()=>$('#schedule-consent').textContent=g.mode==='write'?'Luma will write, review, revise and save the result in Notes.':
+      $('#auto-run')?.checked?'Saving approves these steps for every run, even while you’re away.':'Each action will wait for approval on the receiving device.'
+    if($('#auto-run')) $('#auto-run').onchange=consent
+    consent()
     const interval=()=>$('#interval-block').hidden=$('#repeat-type').value!=='interval'
     $('#repeat-type').onchange=interval
     interval()

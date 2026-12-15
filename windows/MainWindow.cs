@@ -152,7 +152,7 @@ sealed partial class MainWindow : Form {
         var link = Put(card,new TextBox { UseSystemPasswordChar=true, MaxLength=2048,
             AccessibleName="Pairing link", PlaceholderText="Paste the luma://pair link" },44,351,448,28);
         var info = LabelFor(card,message.Length > 0 ? message :
-            "While connected, this PC shares CPU, memory and disk usage with the coordinator.",44,386,448,46,10,false,Muted);
+            "Pairing lets your account run supported actions on this PC and shares CPU, memory and disk usage.",44,386,448,46,10,false,Muted);
         AcceptButton = Btn(card,"Connect to coordinator",44,440,448,46,async () => {
             if (busy) return;
             Hub? candidate = null;
@@ -280,7 +280,7 @@ sealed partial class MainWindow : Form {
             online.Text = hub.Cloud ? "●  Cloud tasks" : "●  Connected";
             online.ForeColor = Teal;
             if (status.Text.StartsWith("Connecting") || status.Text.StartsWith("Cannot reach"))
-                status.Text = "Select a device, then send a request. Review actions on the receiving device.";
+                status.Text = "Send a request to one of your devices. Shared devices require review.";
             if (!state.ClipSync) { StopMonitor(); clipDraft=""; }
             Draw();
         } catch (Revoked) { Reset("The coordinator removed this pairing. Create a new link to reconnect."); }
@@ -317,7 +317,7 @@ sealed partial class MainWindow : Form {
                 return;
             }
             answer = proposal.Job == null ? proposal.Reply : "";
-            status.Text = proposal.Job == null ? "Luma replied." : "Request sent. Review it on the receiving device.";
+            status.Text = proposal.Job == null ? "Luma replied." : proposal.Reply;
         });
     }
 
@@ -419,7 +419,7 @@ sealed partial class MainWindow : Form {
                 Btn(card,"Cancel",18,81,100,38,async () => await Run(async () => {
                     await hub!.Resolve(job,"cancelled"); status.Text = "Request cancelled.";
                 }));
-                LabelFor(card,"Waiting for approval",138,81,width-164,38,10,false,Muted);
+                LabelFor(card,job.ApprovedUntil > DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() ? "Waiting for receipt" : "Waiting for approval",138,81,width-164,38,10,false,Muted);
             }
         }
     }

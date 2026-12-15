@@ -93,7 +93,7 @@ test('a slow model call does not block unrelated active device actions',async t=
   assert.equal(drafting.index,1)
 })
 
-test('only the requester can reuse a successful receipt and unattended consent excludes other devices and shortcuts',async t=>{
+test('only the requester can reuse a successful receipt and unattended consent excludes clipboard writes and shortcuts',async t=>{
   const {hub,goals,ask}=fixture(t)
   const phone=hub.pair({code:hub.createInvite().code,name:'Test phone',platform:'ios',capabilities:['note']}).deviceId
   const {job}=await ask('Open Test Browser and go to https://example.org')
@@ -104,7 +104,10 @@ test('only the requester can reuse a successful receipt and unattended consent e
   const {goal}=clone('mac')
   assert.equal(goal.steps[0].value,job.value)
   assert.equal(goal.state,'planned')
-  for(const [brief,target] of [['Note tea',phone],['Run shortcut Test','mac'],['Copy hello','mac']]){
+  const remote=goals.handle({op:'create',brief:'Note tea',target:phone}).goal
+  goals.handle({op:'start',id:remote.id,autoRun:true})
+  assert.equal(remote.autoRun,true)
+  for(const [brief,target] of [['Run shortcut Test','mac'],['Copy hello','mac']]){
     const {goal}=goals.handle({op:'create',brief,target})
     assert.throws(()=>goals.handle({op:'start',id:goal.id,autoRun:true}),{status:403})
     assert.equal(goal.state,'planned')

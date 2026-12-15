@@ -16,7 +16,7 @@ record Device(string Id, string Name, string Platform, bool Online, string[] Cap
 }
 record Job(string Id, string From, string Target, string Text, string Action, string Value,
     string Summary, string Status, string Result, DateTimeOffset CreatedAt,
-    string? FromAccountName, string? FromDeviceName, long? ApprovedUntil = null, string? FromAccountId = null);
+    string? FromAccountName, string? FromDeviceName, long? ApprovedUntil = null, string? FromAccountId = null, bool AccountRun = false);
 record Clip(string Id, string From, string Text, DateTimeOffset CreatedAt,
     string? Kind = null, string? Name = null, string? Mime = null, long Size = 0) {
     public bool Attachment => Kind is "image" or "video" or "audio" or "file";
@@ -222,7 +222,7 @@ sealed partial class Hub : IDisposable {
             throw new UserError("Choose an interval from 5 to 10,080 minutes.");
         return Call<Ok>("/v1/schedules",new {
             op = "create", goalId = goal.Id, name = name.Trim(), firstAt = zone.FirstAt(first),
-            cadence, minutes = cadence == "interval" ? minutes : 0, timeZone = zone.Id, autoRun = false
+            cadence, minutes = cadence == "interval" ? minutes : 0, timeZone = zone.Id
         });
     }
     public Task<Ok> ScheduleCommand(string op,string id) => Call<Ok>("/v1/schedules",new { op,id });

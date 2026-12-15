@@ -8,7 +8,13 @@ The owner uses **Connect coordinator** to register each coordinator. A separate 
 
 Any browser signed in to the same identity can open those pools, use authorized machines and continue recent web chats. The identity includes the provider, project where applicable and user ID. Matching email addresses cannot transfer a grant. Keep this distinction in mind when switching between direct Google and Google through Supabase.
 
-The portal derives the account key at login and can decrypt the stored access details and recent chat history. Each pool link holds up to 128 KiB of encoded encrypted messages across all threads. Installed app chats and clipboard history stay separate.
+The portal derives the account key at login and can decrypt the stored access details and recent chat history. Each pool link holds up to 128 KiB of encoded encrypted messages across all threads. Installed app chats stay separate.
+
+**A linked workspace can authorize work.** A signed-in browser can send supported direct commands to the linked Luma account’s own machines. Other accounts’ devices require an explicit grant and review. The workspace can start eligible routines, manage its schedules and request supervised Mac screen access with separate consent. Only a link to the coordinator owner’s Luma account can manage coordinator notes and timers or list tmux sessions on a Mac or Linux coordinator.
+
+**Quick actions** opens with Command+/ or Ctrl+/. Choose a machine and search the actions it allows. For an online machine on your own account, Luma can also fetch installed application names for the picker. Picking an action fills the composer. Check the target before sending. In **Activity**, you can review an eligible proposal you sent to one of your own machines and confirm its exact action from the portal. Completed requests can become schedules.
+
+**Clipboard** retrieves that Luma account’s shared clips directly from the coordinator through encrypted tasks. Senders must be installed devices with clipboard sync enabled. The browser can copy text and download attachments. Adding and deleting clips requires a direct client. See the [workspace guide](install.md#use-clipboard-across-devices).
 
 Sign-out ends the current login. **Remove pool access for this account** revokes the selected link across browsers and deletes its portal transcript. The link expires with coordinator registration after at most 30 days. The coordinator owner can revoke it sooner.
 

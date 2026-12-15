@@ -15,7 +15,11 @@ export class Metrics {
     this.hub=hub
     this.context=new AsyncLocalStorage()
     hub.data.usage??={}
-    const think=hub.think
+    this.install(hub.think)
+  }
+  install(think){
+    const hub=this.hub
+    hub.think=think
     if(think) hub.think=async(query,args,job)=>{
       const entry=this.context.getStore() || (job && this.entry(job.owner||baseId,job.chatId||job.id,job.chatId?'Chat':'Goal'))
       if(!entry) return think(query,args)
@@ -26,7 +30,15 @@ export class Metrics {
         return output
       }finally{
         const available=output?.available!==false
-        this.record(entry,{calls:available?1:0,input:available?estimate(query):0,output:available&&!output?.error?estimate(output):0,
+        const actual=output?.usage
+        const measured=v=>Number.isSafeInteger(v)&&v>=0&&v<10000000
+        const exact=measured(actual?.input)&&measured(actual?.output)
+        if(hub.ai) entry.row.model=hub.ai.info().name
+        if(exact){
+          entry.row.measured=(entry.row.measured||0)+1
+          entry.group.total.measured=(entry.group.total.measured||0)+1
+        }
+        this.record(entry,{calls:available?1:0,input:exact?actual.input:available?estimate(query):0,output:exact?actual.output:available&&!output?.error?estimate(output):0,
           failed:!available||!output||output.error?1:0,ms:Math.round(performance.now()-start)})
       }
     }
@@ -60,6 +72,6 @@ export class Metrics {
   view(self){
     const group=this.hub.data.usage[this.hub.identity(self).id]
     const sessions=(group?.sessions||[]).map(({sender,...row})=>({...row,here:sender===self}))
-    return {total:group?.total||blank(),sessions,estimated:true,currency:'USD',provider:'On-device'}
+    return {total:group?.total||blank(),sessions,estimated:true,currency:'USD',provider:this.hub.ai?.info().name||'On-device'}
   }
 }

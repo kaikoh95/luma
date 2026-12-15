@@ -370,7 +370,7 @@ function goals() {
       <h3>${esc(g.brief)}</h3>
       ${g.steps.map(s=>`<div class="step ${esc(s.state)}">${icon(s.state==='done'?'CircleCheck':s.state==='blocked'?'CircleAlert':'CircleDashed')}<div>${esc(s.title)}
         ${s.detail?'<div class="meta">'+esc(s.detail)+'</div>':''}</div></div>`).join('')}
-      ${g.state==='planned'&&g.mode==='routine'?'<div class="meta">Each action needs approval on its receiving device.</div>':''}
+      ${g.state==='planned'&&g.mode==='routine'?'<div class="meta">Starting approves eligible steps on your own paired machines. Shared machines and sensitive actions still need review on the destination.</div>':''}
       <div class="row">
         ${g.state==='planned'?btn('g-start','Start','primary'):''}
         ${g.state==='active'&&step?.jobId?btn('activity','View requests','primary'):''}

@@ -211,7 +211,7 @@ final class Workspace {
                 try local.commit { $0.receipts.removeAll { $0.id == receipt.id } }
             }
             if revision == start, !working, storageAvailable, !Task.isCancelled,
-               UIApplication.shared.applicationState == .active, autoRun,
+               UIApplication.shared.applicationState == .active,
                let job = state.jobs.last(where: { local.attempted?[$0.id] == nil && state.permitsAutoRun($0, enabled: autoRun) }) {
                 await approve(job, automatic: true)
             }
@@ -435,12 +435,14 @@ final class Workspace {
                     throw LumaError("Keep Luma open while approving a request.")
                 }
                 if automatic {
-                    guard autoRun, claim.approvedUntil == job.approvedUntil, claim.approvalCurrent,
+                    guard (job.accountRun == true || autoRun), claim.accountRun == job.accountRun,
+                          claim.approvedUntil == job.approvedUntil, claim.approvalCurrent,
                           claim.fromAccountId == job.fromAccountId, claim.fromAccountName == job.fromAccountName else {
                         throw LumaError("Remote approval expired or changed. Nothing was run.")
                     }
                 }
-                let message = try await command.run(approvedUntil: automatic ? job.approvedUntil : nil) { value in
+                let message = try await command.run(approvedUntil: automatic ? job.approvedUntil : nil,
+                                                    accountRun: automatic && job.accountRun == true) { value in
                     try local.commit { $0.notes.insert(Note(text: value), at: 0) }
                 }
                 receipt = Receipt(id: job.id, target: connection.id, status: "done", result: message)

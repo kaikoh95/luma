@@ -60,7 +60,7 @@ test('Mac invitations require an unambiguous private IPv4 endpoint and a pin bef
   assert.equal(client.info,null)
 })
 
-test('Mac pairing authenticates the leaf before sending data, persists privately and requires review',async t=>{
+test('Mac pairing authenticates the leaf before sending data, persists privately and authorizes own requests',async t=>{
   const {dir,hub,link,client,sent}=await fixture(t)
   const wrong=new URL(link)
   wrong.searchParams.set('pin','0'.repeat(64))
@@ -85,9 +85,9 @@ test('Mac pairing authenticates the leaf before sending data, persists privately
   for(const path of ['accounts','edit','invite','pair','state','../state','jobs/invalid/resolve'])
     await assert.rejects(reopened.call(path,{}),{status:400})
   const {job}=await reopened.call('ask',{text:'Note gallery opening',target:'mac'})
-  assert.equal(job.status,'pending')
-  assert.equal(hub.data.notes.length,0)
-  await hub.resolve('mac',job.id,{status:'running'})
+  assert.equal(job.status,'done')
+  assert.deepEqual(hub.data.notes.map(n=>n.text),['gallery opening'])
+  await assert.rejects(hub.resolve('mac',job.id,{status:'running'}),{status:409})
   assert.equal((await reopened.call('state')).jobs[0].status,'done')
   const incoming=await hub.ask('mac',{target:id,text:'Open Calendar'})
   await reopened.call('jobs/'+incoming.job.id+'/resolve',{status:'declined'})

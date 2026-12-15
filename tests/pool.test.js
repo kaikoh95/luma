@@ -75,7 +75,7 @@ test('coordinator identity remains stable across platforms and explicit platform
       const {job}=await ask(phone,'On the '+alias+', note Hello',phone)
       assert.equal(job.target,baseId)
       assert.equal(job.value,'Hello')
-      assert.equal(job.status,'pending')
+      assert.equal(job.status,'done')
     }
     assert.equal((await ask(phone,'Set a 5 minute timer on the coordinator',phone)).job.target,baseId)
     if(platform!=='macos'){
@@ -83,7 +83,8 @@ test('coordinator identity remains stable across platforms and explicit platform
       const mac=add('Editing room','owner','macos')
       assert.equal((await ask(phone,'On my Mac, note Review',phone)).job.target,mac)
     }
-    assert.equal(hub.data.notes.length,0)
+    assert.equal(hub.data.notes.length,3)
+    assert.equal(hub.data.timers.length,1)
   }
 })
 

@@ -21,6 +21,7 @@ import { downloads } from './distribution.js'
 import { outline } from './outline.js'
 import { Schedules, unattended } from './schedules.js'
 import { Goals } from './goals.js'
+import {localModels} from './intelligence.js'
 import { Hub, Problem, requireThat, secret } from './core.js'
 
 const root = fileURLToPath(new URL('../',import.meta.url))
@@ -112,6 +113,8 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   }
   const hub=new Hub(dir,{hostPlatform,execute,think,catalog:await installed(),name:/^[a-z]{1,20}$/i.test(name)?name[0].toUpperCase()+name.slice(1):''})
   const pool=hub.pool=new MachinePool(hub,{sample})
+  const ai=hub.ai=localModels(hub,think)
+  hub.think=ai.engine()
   const metrics=new Metrics(hub)
   const assistance=new Assistance(hub,assistAdapter)
   const packages=downloads(releaseDir|| (existsSync(join(root,'releases'))?join(root,'releases'):join(dir,'Installers')))
@@ -285,7 +288,8 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if(!get && path==='/v1/placement') return pool.decide(self,data)
     if(!get && local && path==='/v1/pool') return pool.configure(self,data)
     if (!get && path==='/v1/shares') return hub.share(self,data)
-    if (get && path==='/v1/state') return {...hub.state(self),pool:pool.state(self),metrics:metrics.view(self),assistance:assistance.status(self),...(local?{cloud:cloud.status,linkedMac:linked.info,webOrigin:browsers.origin,unattended:[...unattended],addresses:hosts(),network:networks.has(lastHost)?lastHost:null,activeNetworks:[...networks.keys()],
+    if(local && !get && path==='/v1/intelligence') return ai.settings(data,metrics)
+    if (get && path==='/v1/state') return {...hub.state(self),intelligence:ai.info(),pool:pool.state(self),metrics:metrics.view(self),assistance:assistance.status(self),...(local?{cloud:cloud.status,linkedMac:linked.info,webOrigin:browsers.origin,unattended:[...unattended],addresses:hosts(),network:networks.has(lastHost)?lastHost:null,activeNetworks:[...networks.keys()],
       lanProblem:[...selectedHosts()].some(h=>!networks.has(h))?'A paired address is offline. Reconnect to Wi-Fi or Tailscale, or pair again.':''}:{})}
     if (!get && path==='/v1/clipboard') return hub.clipboard(self,data)
     if (!get && local && path==='/v1/outline') return metrics.track(self,data.chatId,'Plan',()=>outline(hub,data))

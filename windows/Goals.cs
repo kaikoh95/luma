@@ -57,7 +57,7 @@ sealed partial class MainWindow {
         LabelFor(dialog,writing ? "A writing goal" : $"Routine on {DeviceName(target)}",22,18,496,43,17,true);
         LabelFor(dialog,writing ?
             "Describe the audience, tone and result. The coordinator drafts and reviews the text. The final version stays in this goal." :
-            "Enter up to eight commands, one per line. The receiving device reviews each action before it runs.",
+            "Enter up to eight commands, one per line. Eligible routines run automatically on your devices.",
             24,67,486,54,10,false,Muted);
         var field = Put(dialog,new TextBox { Text=writing ? writingDraft : routineDraft,
             Multiline=true, AcceptsReturn=true, MaxLength=1500, ScrollBars=ScrollBars.Vertical, AccessibleName="Goal brief",

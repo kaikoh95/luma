@@ -1,42 +1,52 @@
 # Control a paired machine
 
-The hub Mac keeps Luma accounts, pairing records and permissions. Joining a Tailscale network grants no Luma account. The [public release](install.md) provides the packages without requiring network access to the Mac. The owner creates a separate one-use invitation for each app or browser profile.
+The coordinator keeps Luma accounts, pairing records and permissions. Joining a Tailscale network grants no Luma account. The [public release](install.md) provides the packages without requiring network access to the coordinator. The owner creates a separate one-use invitation for each app or browser profile.
 
 ## Choose who can do what
 
 | Permission | Starts as | How to change it |
 | --- | --- | --- |
-| Request an action on a machine you own | Supported actions available to your account | Pair or unpair the sender. The destination reviews incoming requests. |
-| Request an action on someone else’s machine | Off | The owner shares the machine and selects actions for the recipient account. Remove a check or revoke access to withdraw permission. |
+| Request an action on a machine you own | Supported actions available to your account | Pair only trusted senders. Supported requests can run immediately. Unpair to withdraw this access. |
+| Request an action on someone else’s machine | Off | The owner chooses which actions the recipient account may request. The receiver reviews each request. Revoke the grant to withdraw permission. |
 | See and control the hub screen | Off for every account, including the owner | On the hub, open **Accounts**, find the requesting account, select **This Mac · Screen control** and choose **Allow requests**. Each session needs separate approval. |
 | Agent input on a shared screen | Off for every session | The person at the Mac checks **Also allow reviewed agent steps** when approving. |
-| Share clipboard history | Off on each installation | Opt in on each device on the same Luma account. Sharing an action with another account does not share your clipboard history. |
+| Share clipboard history | Off on each installation | Enable sync on each direct device. Your linked portal can read clips from your own installed devices while those senders have sync enabled. |
 
 Granting screen control gives someone much broader access than allowing a specific app action. Close private windows before sharing. Do not enter passwords or codes during a session. Turning off screen control prevents future requests from that account and ends its active session. Revoke regular action permissions separately.
+
+## When an action runs
+
+A paired app or browser can send a direct command to a machine on the same Luma account. If the request matches a supported action, the coordinator can perform it immediately or issue a one-minute authorization to the receiving app. For example, `Open Terminal` can launch the installed Mac app. It supplies no commands or arguments. Local coordinator dashboard requests targeting that coordinator still require approval.
+
+An explicit clipboard write or supported reminder can run as a direct request. Routines containing either action need step-by-step approval. Every Apple Shortcut requires separate review. For eligible routines, check the steps, targets and **Run these steps without asking again** setting in the portal before starting or scheduling. Changing a schedule affects future runs.
+
+When Luma offers another machine, **Send for review** keeps manual approval. For eligible alternatives, **Approve & run** authorizes one request. Receiving suggested notes and timers this way requires a separate opt-in on the receiving device. See the [platform settings](install.md#permissions-and-approvals).
+
+If an automatic authorization expires or the coordinator restarts with an unclaimed request, the receiver can review it manually. A failure or lost receipt can leave the result uncertain. Check the machine before retrying.
 
 ## Target a specific destination
 
 Choose an installed device next to the composer, or say “On Studio Mac, open Safari” using a unique paired name. Only installed devices can receive actions. A linked browser is a sender. It can still use clipboard history.
 
-To always send a particular kind of request to one machine, open **Accounts → Saved destinations** on the hub or **Settings → Saved destinations** in the connected browser or linked Mac. Choose the action and destination. For example, route notes to one machine and timers to another. A rule belongs to the sending client. The local Mac dashboard and native hub use the same sender. Each browser profile has its own rules.
+To always send a particular kind of request to one machine, open **Accounts → Saved destinations** on the hub or **Settings → Saved destinations** in a direct browser or linked Mac. In the portal use **Settings → Action destinations**. Choose the action and destination. For example, route notes to one machine and timers to another. A rule belongs to the sending client. The local dashboard and native coordinator share one sender. Direct browser profiles have independent rules. Browsers signed in to the same linked portal pool share that link’s rules.
 
 If a pinned machine is offline, unpaired or no longer allowed, the request stops. Choose another machine or remove the rule. Naming a conflicting destination also stops the request. Existing reviewed plans and schedules keep their original targets and can be blocked by a new rule. Saving a destination cancels conflicting pending requests. The hub checks permissions again before execution.
 
 ## Work together on screen
 
-1. On a paired browser or another Mac’s **Linked workspace**, click the monitor next to the message field or send **Control my Mac**. The request expires after one minute.
+1. From the portal, choose the supported Mac coordinator in **Companion** and select **Request control**. In a direct paired browser or another Mac’s **Linked workspace**, use the monitor beside the message field. The request expires after one minute.
 2. At the hub, open the native Luma window, choose **Review**, confirm the requesting account and device, and select **Share for 5 minutes**. macOS controls Screen Recording and Accessibility access. If macOS blocks the helper, review the permissions yourself in Privacy & Security. Leave them off if you do not want to share.
 3. Use the preview to click, scroll, send a named key or type a short line. **Expand** gives the screen more room. The preview updates about once a second. It covers the main display only.
-4. If the owner allowed agent steps, try `Agent: scroll down then press tab` in the same conversation. Luma shows the plan before sending input. Review each step against the preview and choose **Run on Mac** or **Discard**. The planner can use local Apple Intelligence for phrasing when available. It has no visual understanding of the screen. It never receives screenshots. Agent plans support up to six scroll, key or text operations. Pointing is manual.
+4. If the owner allowed agent steps, try `Agent: scroll down then press tab` in the same conversation. Luma shows the plan before sending input. Review each step against the preview and choose **Run on Mac** or **Discard**. The planner can use the coordinator’s local model for phrasing when available. It has no visual understanding of the screen. It never receives screenshots. Agent plans support up to six scroll, key or text operations. Pointing is manual.
 5. Choose **Stop** at either end or **Stop Sharing** on the Mac. The hub also ends sharing on revocation, expiry, lost contact or an adapter error. Starting another session requires fresh consent.
 
-Only a hub Mac can share its main display in this build. A browser on another device or a linked Mac can control it. Windows, iOS and Android receive their supported app actions and have no live screen-sharing host. Full-screen video, audio, multi-display control and unattended desktop automation are outside this build.
+Only a hub Mac can share its main display in this build. A browser on another device or a linked Mac can control it. Windows, iOS and Android receive their supported app actions and have no live screen-sharing host. Full-screen video, audio, multi-display control and unattended screen sessions are outside this build.
 
 ## Chat metrics
 
 Use **Usage** for lifetime totals since tracking began and up to 250 recent sessions on your Luma account. The Mac and web app also show a meter beneath the chat. On Android open **••• → Usage**. On iPhone look on Home. On Windows use the sidebar.
 
-A local command may have no model call. Token counts estimate the UTF-8 size of serialized model requests and responses divided by four. They do not include hidden model instructions or schema overhead. Luma currently runs the model on the Mac, so the per-call API charge is US$0.00. This excludes hardware and electricity. Session records contain identifiers and counters. Chat titles in the dashboard come from local history. Conversation metrics cover runtime use of Luma only.
+Built-in commands can use zero model calls. Luma uses reported Ollama counts where available and estimates other calls from serialized input and output sizes. Estimates can omit hidden instructions and schema overhead. Apple Intelligence and local Ollama run on the coordinator with no per-call API charge. Hardware, electricity and hosting costs are excluded. Session records contain identifiers and counters. Chat titles in the dashboard come from local history. Conversation metrics cover runtime use of Luma only.
 
 ## Links that open a screen
 
@@ -51,8 +61,8 @@ A local command may have no model call. Token counts estimate the UTF-8 size of 
 
 Keep the original hub address when sharing a browser path. Browser history, reload and sign-in preserve the requested screen. Windows users opt in under **Settings → Enable links**. App routes are navigation only. Never put a private invitation in a navigation link.
 
-## If you want a domain later
+## Direct browser access over Tailscale
 
-The current listener accepts its verified numeric Tailscale address and checks the browser origin. The browser session is bound to the account, browser profile and originating Tailscale IP. A new hostname would require explicit host and origin support, plus a new browser invitation. Do not forward the local administrator dashboard.
+The private browser listener accepts its verified numeric Tailscale address and checks the browser origin. The browser session is bound to the account, browser profile and originating Tailscale IP. A new hostname would require explicit host and origin support, plus a new browser invitation. Do not forward the local administrator dashboard.
 
 The simplest private design keeps downloads and control on Tailscale. People allowed to reach TCP 9443 can get packages before signing in. A friendly internal name could come from [MagicDNS](https://tailscale.com/docs/features/magicdns) with an explicit allowed hostname. Tailscale’s [publicly trusted HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) record device names in certificate transparency logs. The current installer uses no public DNS records, no certificate issuance and no [Funnel](https://tailscale.com/docs/features/tailscale-funnel).

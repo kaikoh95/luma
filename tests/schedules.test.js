@@ -24,7 +24,7 @@ function fixture(t, options={}) {
       goals.handle({op:'create',brief,mode,target},owner).goal
     const create = (goal, config={}, owner='mac') => {
       schedules.handle({op:'create',goalId:goal.id,name:'Morning',firstAt:iso(first),cadence:'daily',
-                        timeZone:'Asia/Singapore',minutes:0,autoRun:false,...config},owner,now)
+                        timeZone:'Asia/Singapore',minutes:0,...config},owner,now)
       return hub.data.schedules[0]
     }
     const act = (s,op,time=now,owner=s.owner) => schedules.handle({op,id:s.id},owner,time)
@@ -78,7 +78,7 @@ test('only the creating device controls its schedules and unpairing removes them
   assert.deepEqual(hub.data.schedules,[])
 })
 
-test('automatic execution is explicit, Mac-only and limited to supported steps', async t => {
+test('automatic execution is limited to eligible steps on the same account', async t => {
   const calls = []
   const {goals,plan,create,schedules,phone} = fixture(t, {
     execute:async payload => { calls.push(payload); return {ok:true,result:'Done'} },
@@ -86,7 +86,6 @@ test('automatic execution is explicit, Mac-only and limited to supported steps',
   })
   const mobile = phone('Phone')
   for (const goal of [
-    plan('Note tea',mobile), plan('Note tea',mobile,'mac'), plan('Timer 1 min','mac',mobile),
     plan('Copy private text'), plan('Run shortcut Morning'), plan('Invitation','mac','mac','write')
   ]) assert.throws(() => create(goal,{autoRun:true},goal.owner), {status:403})
   const allowed = create(plan('Set volume to 20%'),{autoRun:true})
@@ -96,6 +95,8 @@ test('automatic execution is explicit, Mac-only and limited to supported steps',
   assert.deepEqual(calls,[])
   await goals.tick()
   assert.deepEqual(calls,[{action:'volume',value:'20'}])
+  for (const goal of [plan('Note tea',mobile), plan('Note tea',mobile,'mac'), plan('Timer 1 min','mac',mobile)])
+    assert.equal(create(goal,{},goal.owner).autoRun,true)
 })
 
 test('a delayed interval coalesces missed runs and survives restart or a backward clock', async t => {
@@ -161,7 +162,7 @@ test('a one-time schedule finishes once, including when run manually before its 
 test('active and blocked runs prevent overlap, and retry only repeats a declined step', async t => {
   const {hub,goals,schedules,plan,create,act,phone} = fixture(t)
   const owner = phone('iPhone')
-  const s = create(plan('Note first\nTimer 10s',owner,'mac'),{},owner)
+  const s = create(plan('Note first\nTimer 10s',owner,'mac'),{autoRun:false},owner)
   schedules.tick(first)
   await goals.tick()
   const run = hub.data.goals.find(g => g.id === s.lastGoalId)

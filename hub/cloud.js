@@ -1,6 +1,11 @@
 // Luma task sync accepts an explicit list of application messages. It has no
-// access to the local HTTP server, files, account management or screen input.
+// general file access or account administration. Screen sessions require local consent.
 import {createCipheriv,createDecipheriv,createHash,randomBytes,randomUUID} from 'node:crypto'
+import {windowsApps} from './planner.js'
+import {eligible} from './requests.js'
+import {handleOrganizer} from './organizer.js'
+import {outline} from './outline.js'
+import {handleClips} from './remote-clips.js'
 import {Problem,requireThat} from './core.js'
 
 export const site='https://luma.kaikoh.io'
@@ -142,7 +147,7 @@ export class CloudTasks {
         requireThat(self===peer.id,403,'Device mismatch.')
         // Persist mutation IDs before execution. A delayed duplicate across a
         // process restart can only retrieve a conflict, never repeat an action.
-        if(!['resources','state'].includes(msg.op) && !(msg.op==='assist' && msg.data.op==='frame')){
+        if(!['resources','state','clips','catalog'].includes(msg.op) && !(msg.op==='assist' && msg.data.op==='frame')){
           peer.history=(peer.history||[]).filter(r=>r.until>Date.now())
           requireThat(peer.history.length<120 && !peer.history.some(r=>r.id===request),409,'Duplicate or too many requests. Check activity.')
           peer.history.push({id:request,until:msg.at+61000})
@@ -171,7 +176,12 @@ export class CloudTasks {
         if(data.report) try{hub.pool.record(self,data.report)}catch{ /* best effort */ }
         const state=hub.state(self)
         const jobs=state.jobs.filter((j,n)=>n<18 || ['pending','running'].includes(j.status))
-        return {...state,clipSync:false,clips:[],jobs,metrics:metrics.view(self),pool:hub.pool.state(self),assistance:assistance.status(self)}
+          .map(job=>{
+            if(job.status!=='pending' || job.from!==self || job.approvedUntil) return job
+            const own=state.devices.find(d=>d.id===job.target && !d.shared && d.online)
+            return own && eligible(hub.device(own.id,self),job,true)?{...job,canReview:true}:job
+          })
+        return {...state,intelligence:hub.ai?.info(),clipSync:false,clips:[],jobs,metrics:metrics.view(self),pool:hub.pool.state(self),assistance:assistance.status(self)}
       }
       case 'assist': {
         requireThat(assistance.status(self).available && ['request','frame','input','plan','run','stop'].includes(data.op),403,'Screen assistance is unavailable.')
@@ -180,6 +190,21 @@ export class CloudTasks {
         return assistance.handle(self,data)
       }
       case 'ask': return metrics.track(self,data.chatId,'Chat',()=>hub.ask(self,data))
+      case 'catalog': {
+        requireThat(hub.clipOwner(self)?.platform==='web',403,'Open your web workspace to search installed apps.')
+        const d=hub.device(data.target,self)
+        requireThat(!d.shared && d.online && d.platform!=='web',403,'Choose one of your own online machines.')
+        const names=list=>(list||[]).filter(name=>typeof name==='string' && name.length<=180 && !/[\\/\p{C}]/u.test(name)).slice(0,300)
+        return {apps:d.capabilities.includes('launch')?names(d.platform==='windows'?windowsApps:d.apps):[],
+          browsers:d.capabilities.includes('browse')?names(d.browsers):[]}
+      }
+      case 'approve': {
+        requireThat(hub.clipOwner(self)?.platform==='web' && uuid.test(id) && !Object.keys(data).length,403,'Review the original request in Activity.')
+        return hub.approveOwn(self,id)
+      }
+      case 'organizer': return handleOrganizer(hub,self,data)
+      case 'clips': return handleClips(hub,self,data)
+      case 'outline': return metrics.track(self,data.chatId,'Chat',()=>outline(hub,data,self))
       case 'placement': return hub.pool.decide(self,data)
       case 'resources': return hub.pool.record(self,data)
       case 'resolve':

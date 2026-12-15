@@ -7,8 +7,15 @@ Luma is a SwiftUI client for the [Luma coordinator](../README.md). It requires i
 1. Open `Luma.xcodeproj` in Xcode 26.1 or later. For a physical iPhone, select your signing team on both targets. If the identifiers are unavailable, use a unique app bundle identifier and append `.quick` to it for the widget.
 2. Run the **Luma** scheme on your iPhone. Use the same Wi-Fi as the coordinator, connect over Tailscale or use a Luma sync invitation. The coordinator owner chooses the network address and your account, then creates a one-use code. Only use an invitation for your account from a coordinator you trust.
 3. Scan the code inside Luma or paste the full link. Check the displayed address, tap **Pair iPhone**, and permit Local Network access if asked.
-4. Select **This iPhone**, send `Note Green tea`, then tap **Run here**. Open the notes icon to see your note. To try another screen, select a listed device and send a supported request. For example, send `Open Safari` to a Mac with app launching enabled and approve it there.
+4. Select **This iPhone**, send `Note Green tea`, then wait for the receipt. Open the notes icon to see your note. To try another screen, select a listed device and send a supported request. For example, send `Open Safari` to a Mac with app launching enabled.
 5. Add **Ask Luma** manually from the iOS widget gallery. The small widget opens the composer. The medium widget offers **Note**, **5 min** and **Review**. The **Prepare a Luma request** shortcut accepts text and opens a draft. Neither entry point sends or executes anything automatically.
+
+
+## What pairing allows
+
+Pair only with a trusted coordinator and account. While Luma is open, devices and signed-in browsers paired to **your account** can send supported commands that run without another prompt. This includes opening HTTPS links and writing text to the clipboard. The operating system may ask for permission. Requests from a different account always require your review.
+
+Luma checks the destination and action when claiming a request. Automatic authorization lasts one minute. Expired requests need manual review. Eligible routines can run unattended after you start or schedule them. Clipboard writes, reminders and Apple Shortcuts are excluded from unattended routines. Screen sessions have a separate consent process on supported Macs.
 
 ## Links to screens
 
@@ -58,7 +65,7 @@ Switching targets keeps the same chat. Choose **New chat** in Usage to start a f
 
 ## Goals
 
-Open **Goals → New goal** on the Home screen. For a routine, choose a device and enter up to eight commands on separate lines. For example, try `Note start focus session` and `Set a 25 minute timer`. **Preview steps** saves the plan on the coordinator. Review every step before choosing **Approve plan**. The destination must approve each action individually. For requests to this iPhone the same approval card is available in the goal and on Home.
+Open **Goals → New goal** on the Home screen. For a routine, choose a device and enter up to eight commands on separate lines. For example, try `Note start focus session` and `Set a 25 minute timer`. **Preview steps** saves the plan on the coordinator. Review every step before choosing **Approve plan**. Eligible steps run on your devices in sequence. For requests to this iPhone the same approval card is available in the goal and on Home.
 
 When a local writing model is available, choose **AI writing** to draft, check and revise text. A shared clipboard entry has a **Use in a writing brief** action. You can edit it before previewing. The coordinator keeps the draft in the goal. Tap **Copy** for a local copy on your iPhone, check the result and choose **Mark complete**.
 
@@ -68,7 +75,7 @@ A blocked goal explains the issue and offers **Retry this step**. Check for any 
 
 Open **Goals → Schedules** or **Schedule this goal** on a planned, review-ready or completed goal. Give the schedule a name, choose the first run and time zone, then choose once, every 5 to 10,080 minutes, daily, weekdays or weekly. Check the step preview and confirm. This creates a copy of the goal as a template.
 
-Leave the coordinator running. Writing starts automatically. Every device action on an iPhone-created schedule waits for approval at the destination. New runs appear in **Goals**. The schedule card shows the next local date, time zone and latest result. Pause or resume future runs, choose **Run now** for a manual run, or delete the schedule. Pausing or deleting leaves existing runs intact. Finish or stop an active or blocked run before starting another.
+Leave the coordinator running. Writing starts automatically. Keep Luma open on receiving devices for automatic runs. New runs appear in **Goals**. The schedule card shows the next local date, time zone and latest result. Pause or resume future runs, choose **Run now** for a manual run, or delete the schedule. Pausing or deleting leaves existing runs intact. Finish or stop an active or blocked run before starting another.
 
 ## Clipboard history
 
@@ -82,7 +89,7 @@ Tap **Copy** to write a local copy on this iPhone. For files, the clipboard incl
 
 ## What runs on the phone
 
-| Try sending | After approval |
+| Try sending | Result |
 |---|---|
 | `Set a 5 minute timer` | Starts a Luma countdown with a [local notification](https://developer.apple.com/documentation/usernotifications/scheduling-a-notification-locally-from-your-app). Tap Cancel to stop it. iOS notification preferences and Focus can silence the alert. |
 | `Note pick up milk` | Saves a note inside Luma. Swipe a note to delete it. |
@@ -104,7 +111,9 @@ The floating Luma character reacts to activity and incoming requests. Tap it for
 
 If the selected device is near its limit and another permitted device can handle a command, **Choose a device** appears on Home. Check the device and account names before sending. You can keep the original destination, use the suggestion for this request or discard it. The choice expires after two minutes. The device picker stays unchanged. **Send for review** asks the receiving device to approve. **Approve & run** appears only for an eligible alternative in your account. It approves this one request.
 
-To accept remote approvals, turn on **Devices → Remote approval → Run approved notes and timers**. This setting starts off for every pairing. Only notes and timers from your own account can run this way. Allow one resource update for changes to appear on other devices. Luma must be open to claim an approval within one minute. Expired requests need manual review. Luma never retries a failed action automatically. For timers, grant notification permission by starting a timer manually first.\n\nAfter a successful foreground sync, Luma sends the paired coordinator a reading at most once every ten seconds. The reading includes [active cores](https://developer.apple.com/documentation/foundation/processinfo/activeprocessorcount) and [physical memory](https://developer.apple.com/documentation/foundation/processinfo/physicalmemory). When system statistics are available, Luma estimates available RAM from free and purgeable pages and CPU usage from changes in system ticks between readings. CPU usage needs two consecutive readings. iOS omits storage because [Apple limits sharing disk capacity](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitypereasons). A failed report does not interrupt other requests.
+To accept **Approve & run** when Luma suggests this iPhone as an alternative, turn on **Devices → Remote approval → Run approved notes and timers**. This setting starts off for every pairing. Only notes and timers from your own account can run this way. Allow one resource update for changes to appear on other devices. Luma must be open to claim an approval within one minute. Expired requests need manual review. Luma never retries a failed action automatically. For timers, allow Luma notifications when prompted.
+
+After a successful foreground sync, Luma sends the paired coordinator a reading at most once every ten seconds. The reading includes [active cores](https://developer.apple.com/documentation/foundation/processinfo/activeprocessorcount) and [physical memory](https://developer.apple.com/documentation/foundation/processinfo/physicalmemory). When system statistics are available, Luma estimates available RAM from free and purgeable pages and CPU usage from changes in system ticks between readings. CPU usage needs two consecutive readings. iOS omits storage because [Apple limits sharing disk capacity](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitypereasons). A failed report does not interrupt other requests.
 
 ## Icon artwork
 

@@ -16,7 +16,7 @@ These US English drafts describe the native clients. They have not been submitte
 
 ### Description
 
-Send a photo from your iPhone to your laptop or ask a paired device to start a timer. Choose where each request goes, review the action on the receiving device and check the result in Luma.
+Send a photo from your iPhone to your laptop or ask a paired device to start a timer. Choose where each request goes and check its result in Luma. Supported commands on your own devices can run immediately. You review requests from other accounts.
 
 You’ll need a computer running the Luma coordinator. Keep it awake and connect over private Wi-Fi or Tailscale. Scan your account’s invitation or paste its pairing link. Keep Luma open on your iPhone to receive requests.
 
@@ -30,7 +30,7 @@ Save a note in Luma, start a countdown, open a link, find a place or add a remin
 
 Plan a routine
 
-Combine steps, preview them and set a schedule. Check progress, retry a blocked step or pause future runs. Scheduled phone actions wait for your approval. If another device has more room to work, Luma can suggest it. You decide whether to switch.
+Combine steps, preview them and set a schedule. Check progress, retry a blocked step or pause future runs. Eligible routines run automatically on your devices while Luma is open. If another device has more room to work, Luma can suggest it. You decide whether to switch.
 
 Choose who can ask
 
@@ -54,7 +54,7 @@ Copy the description as plain text, keeping the section headings. The [name and 
 
 ### Full description
 
-Move a file from your Android phone to your laptop, save a note or send a timer to a paired phone. Pick the destination, review requests on the receiving device and see what happened in Luma.
+Move a file from your Android phone to your laptop, save a note or send a timer to a paired phone. Pick the destination and see what happened in Luma. Supported commands on your own devices can run immediately. You review requests from other accounts.
 
 Luma needs a computer running the Luma coordinator. Keep it awake and reachable over private Wi-Fi or Tailscale. Open your account’s invitation on this phone or paste its link into Luma. Keep Luma open to receive requests.
 
@@ -68,11 +68,11 @@ Share text or a link into Luma to prepare an editable request. Save notes inside
 
 Set up routines
 
-Preview a series of steps, schedule repeat runs and check progress. Pause future runs or retry a blocked step. Scheduled phone actions wait for approval. When a device is busy, Luma may suggest another eligible device. You can keep your original choice, switch or discard the request.
+Preview a series of steps, schedule repeat runs and check progress. Pause future runs or retry a blocked step. Eligible routines run automatically on your devices while Luma is open. When a device is busy, Luma may suggest another eligible device. You can keep your original choice, switch or discard the request.
 
 Share access
 
-Choose which actions another account may request on this phone. Review each incoming request and revoke access whenever you want. Each account keeps its own clipboard history.
+Choose which actions another account may request on this phone. Review each request from that account and revoke access whenever you want. Each account keeps its own clipboard history.
 
 The coordinator stores requests, activity and shared items. While Luma is open and connected, it sends core count, memory and storage readings to help the coordinator suggest available devices. Pair only with a coordinator you trust.
 
@@ -90,7 +90,7 @@ Capture these six scenes separately in the release candidate on each platform. U
 | ☐ | Review before it runs | An incoming timer request from “Mira” with duration, sender and both approval choices visible. |
 | ☐ | Take your files with you | Opted-in clipboard history showing a sample itinerary PDF, a landscape image and a text clip. |
 | ☐ | Plan one step at a time | A two-step routine in Goals with a note and a five-minute timer. Keep the review control visible. |
-| ☐ | Make it a weekday habit | A weekday schedule with its next run and pause control. Include the approval requirement. |
+| ☐ | Make it a weekday habit | A weekday schedule with its next run and pause control. Show the selected destination and run details. |
 | ☐ | Choose what to share | Account sharing with a single permission enabled and the remaining actions off. |
 
 - [ ] Use [Apple’s screenshot sizes](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/). Capture six 1320 × 2868 portrait PNGs for the 6.9-inch iPhone set. Check the selected device families against the final build.

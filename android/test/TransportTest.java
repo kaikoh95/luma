@@ -199,6 +199,13 @@ public final class TransportTest {
 
     private static void remoteApproval(BufferedReader invites, PinnedHttps client, String token, String id) throws Exception {
         long now = 1700000000000L, expires = now + 60000;
+        check(RemoteApproval.allowed(false, true, "a", "a", "timer", "60", expires, now));
+        check(RemoteApproval.allowed(false, true, "a", "a", "clipboard", "Tea", expires, now));
+        check(RemoteApproval.allowed(false, true, "a", "a", "open_url", "https://example.org", expires, now));
+        check(!RemoteApproval.allowed(false, true, "a", "a", "open_url", "file:///tmp/foo", expires, now));
+        check(!RemoteApproval.allowed(true, true, "a", "b", "note", "Tea", expires, now));
+        check(!RemoteApproval.allowed(false, true, "a", "a", "note", "Tea", Long.MAX_VALUE, now));
+        check(!RemoteApproval.allowed(false, true, "a", "a", "shortcut", "Tea", expires, now));
         check(RemoteApproval.allowed(true, "a", "a", "timer", "60", expires, now));
         check(RemoteApproval.allowed(true, "a", "a", "note", "Tea", expires, now));
         check(!RemoteApproval.allowed(false, "a", "a", "note", "Tea", expires, now));
@@ -349,7 +356,7 @@ public final class TransportTest {
         String chat = ChatSession.restore(null);
         String ask = "{\"text\":\"Note hello\",\"target\":\"" + id + "\",\"chatId\":\"" + chat + "\"}";
         String proposal = ok(client.request("/v1/ask", ask, token));
-        check(field(proposal, "status").equals("pending"));
+        check(field(proposal, "status").equals("pending") && proposal.contains("\"accountRun\":true"));
         String path = "/v1/jobs/" + field(proposal, "id") + "/resolve";
         String claim = "{\"status\":\"running\"}";
         check(field(ok(client.request(path, claim, token)), "status").equals("running"));

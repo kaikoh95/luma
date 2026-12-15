@@ -10,7 +10,8 @@ const valid=row=>row && chatId(row.chat) && typeof row.id==='string' && uuid.tes
   (row.role==='user' || row.role==='assistant') && validTime(row.time) &&
   string(row.text,row.role==='user'?2000:12000) && !!row.text.trim() &&
   (row.target===undefined || string(row.target,160)) &&
-  Object.keys(row).every(k=>['chat','id','role','text','time','target'].includes(k))
+  (row.jobId===undefined || (row.role==='assistant' && typeof row.jobId==='string' && uuid.test(row.jobId))) &&
+  Object.keys(row).every(k=>['chat','id','role','text','time','target','jobId'].includes(k))
 const invalid=()=>new Error('The saved conversation history could not be verified.')
 const conflict=()=>Object.assign(new Error('Conversation changed. Review it and try again.'),{status:409})
 function encode(bytes){
@@ -129,8 +130,8 @@ export function createChats({pool,key,load,save}){
   }
   return {
     refresh:()=>queue(()=>sync()),
-    async append(chat,{role,text,target,time=Date.now()}){
-      const row={chat,id:crypto.randomUUID(),role,text,time,...(target===undefined?{}:{target})}
+    async append(chat,{role,text,target,jobId,time=Date.now()}){
+      const row={chat,id:crypto.randomUUID(),role,text,time,...(jobId===undefined?{}:{jobId}),...(target===undefined?{}:{target})}
       if(!valid(row)) throw new TypeError('Invalid conversation message.')
       return queue(()=>{
         pending=newest([...pending,row])

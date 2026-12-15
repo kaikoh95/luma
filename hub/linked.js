@@ -5,6 +5,7 @@ import {randomUUID} from 'node:crypto'
 import {MacLink} from './mac-link.js'
 import {requireThat} from './core.js'
 import {validate} from './planner.js'
+import {eligible} from './requests.js'
 
 export class LinkedMac {
   constructor(dir,hub){
@@ -13,7 +14,7 @@ export class LinkedMac {
     this.pending=0
     this.online=false
     this.claims=new Set()
-    this.attempted=new Map()
+    this.attempted=new Map(hub.data.linkAttempts||[])
   }
   get info() {
     return this.link.connected?{...this.link.info,pending:this.pending,online:this.online}:null
@@ -31,6 +32,18 @@ export class LinkedMac {
     this.online=true
     return {...state,localTimers:this.hub.data.timers}
   }
+  authorized(state,job){
+    const account=state.account?.id
+    if(!account || !job?.from || state.self!==this.link.info?.id || job.target!==state.self ||
+       job.fromAccountId!==account || !Number.isSafeInteger(job.approvedUntil) ||
+       job.approvedUntil<=Date.now() || job.approvedUntil>Date.now()+90000) return false
+    const mine=state.devices.find(d=>d.id===state.self)
+    const sender=state.devices.find(d=>d.id===job.from)
+    if(!mine || mine.shared || mine.accountId!==account || !mine.capabilities.includes(job.action) ||
+       (sender && (sender.shared || sender.accountId!==account))) return false
+    if(job.accountRun!==true && !(this.hub.data.pool?.autoRun===true && ['note','timer'].includes(job.action))) return false
+    return eligible(this.hub.device(baseId),job,true)
+  }
   async poll(){
     if(!this.link.connected || this.polling) return
     this.polling=true
@@ -41,15 +54,15 @@ export class LinkedMac {
         this.reported=row.at
         await this.link.call('resources',{...row.metrics,autoRun:this.hub.data.pool?.autoRun===true}).catch(()=>{})
       }
-      if(this.hub.data.pool?.autoRun===true){
-        for(const [id,until] of this.attempted) if(until<=Date.now()) this.attempted.delete(id)
-        const ready=current.jobs.find(j=>j.fromAccountId===current.account.id && j.status==='pending' && j.target===current.self &&
-          ['note','timer'].includes(j.action) && j.approvedUntil>Date.now() && j.approvedUntil<=Date.now()+90000 &&
-          !this.claims.has(j.id) && !this.attempted.has(j.id))
-        if(ready){
-          this.attempted.set(ready.id,ready.approvedUntil)
-          await this.handle('jobs/'+ready.id+'/resolve',{status:'running',action:ready.action,value:ready.value,approval:ready.approvedUntil,account:current.account.id})
-        }
+      for(const [id,until] of this.attempted) if(until<=Date.now()) this.attempted.delete(id)
+      const ready=current.jobs.find(j=>j.status==='pending' && this.authorized(current,j) &&
+        !this.claims.has(j.id) && !this.attempted.has(j.id))
+      if(ready){
+        this.attempted.set(ready.id,ready.approvedUntil)
+        this.hub.data.linkAttempts=[...this.attempted]
+        this.hub.save()
+        await this.handle('jobs/'+ready.id+'/resolve',{status:'running',action:ready.action,value:ready.value,
+          approval:ready.approvedUntil,account:current.account.id,from:ready.from,accountRun:ready.accountRun})
       }
     }catch{this.online=false;this.pending=0}
     finally{this.polling=false}
@@ -76,11 +89,12 @@ export class LinkedMac {
       requireThat(!this.claims.has(id),409,'The action is already running.')
       this.claims.add(id)
       try{
-        const before=(await this.snapshot()).jobs.find(j=>j.id===id && j.target===this.link.info?.id)
+        const state=await this.snapshot()
+        const before=state.jobs.find(j=>j.id===id && j.target===this.link.info?.id)
         const preview=validate(before?.action,before?.value,this.hub.device(baseId))
         requireThat(before?.status==='pending' && preview.action && preview.action===data.action && preview.value===data.value,409,'The request changed. Review it again.')
-        const permission=j=>!data.approval || (this.hub.data.pool?.autoRun===true && ['note','timer'].includes(j?.action) &&
-          j.fromAccountId===data.account && j.approvedUntil===data.approval && j.approvedUntil>Date.now())
+        const permission=j=>!data.approval || (this.authorized(state,j) && j.accountRun===data.accountRun &&
+          j.from===data.from && j.fromAccountId===data.account && j.approvedUntil===data.approval)
         requireThat(permission(before),409,'Approval changed.')
         const {job}=await this.link.call(path,{status:'running'})
         const device=this.link.info?.id

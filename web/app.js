@@ -5,7 +5,7 @@ import {assistancePanel} from './assist.js'
 import {chatMeter,usagePage} from './metrics.js'
 import icons from './icons.js'
 import { accountsPanel } from './accounts.js'
-import { schedulesPanel } from './schedules.js'
+import { schedulesPanel,localRunMode } from './schedules.js'
 import { connectionControls } from './links.js'
 import { mediaPanel } from './media.js'
 
@@ -196,7 +196,7 @@ function jobCard(job){
     <span class="status ${job.status}">${icon(symbol)}${status}</span></div><h3 dir="auto">${esc(job.summary)}</h3>
     ${job.result?'<div class="result">'+esc(job.result)+'</div>':''}
     ${approval && job.action==='shortcut'?'<div class="result">Review the named shortcut before running. It can perform multiple actions.</div>':''}
-    ${!approval && job.status==='pending'?'<div class="result">Open Luma on the destination and approve this request.</div>':''}
+    ${!approval && job.status==='pending'?`<div class="result">${job.approvedUntil>Date.now()?'Approved. Waiting for a receipt from the destination.':'Open Luma on the destination to review this request.'}</div>`:''}
     ${controls?'<div class="row">'+controls+'</div>':''}</article>`
 }
 const avatar=()=>{
@@ -213,7 +213,7 @@ function renderChat(){
       ${msg.jobId?jobCard(job):`<div class="bubble">${esc(msg.reply || (working?'Thinking…':'Request interrupted. Check the dashboard.'))}</div>
       ${pool.choice(msg.offerId)}
       ${msg.goalId && state.goals.some(g=>g.id===msg.goalId)?`<div class="row plan-chat">${msg.timing?button('plan-time',icon('CalendarClock')+'Review schedule','primary',i):''}${button('sched-view','Review plan',msg.timing?'':'primary',msg.goalId)}</div>`:''}
-      ${msg.reply?`<div class="answer-label">${small('copy-answer','Copy','Copy answer',i)}${small('save-answer','StickyNote','Save answer as note',i)}</div>`:''}`}
+      ${msg.reply?`<div class="answer-label">${msg.model?`<span dir="auto">${esc(msg.model)}</span>`:''}${small('copy-answer','Copy','Copy answer',i)}${small('save-answer','StickyNote','Save answer as note',i)}</div>`:''}`}
       </div></div>`
   }).join('')}</div>${chatMeter(state.metrics,current?.id,icon)}`
 }
@@ -239,7 +239,7 @@ function dashboard(){
     ${upcoming.length?`<div class="heading">Up next</div>
     <div class="agenda">${upcoming.map(s=>`<button data-do="schedules">${icon('CalendarClock')}<span class="flex cut">${esc(s.name)}</span><span class="meta">${when(s.nextAt)}</span>${icon('ChevronRight')}</button>`).join('')}</div>`:''}
     <div class="heading">In progress</div>
-    <div class="list">${waiting.map(jobCard).join('')||'<div class="meta">No requests waiting for approval.</div>'}</div>
+    <div class="list">${waiting.map(jobCard).join('')||'<div class="meta">No requests in progress.</div>'}</div>
     <div class="heading">Recent activity</div>
     <div class="list">${finished.map(jobCard).join('')||empty('History','No finished actions yet','Receipts for requests on this machine will appear here.')}</div>`
 }
@@ -260,6 +260,7 @@ function stepTarget(g,s,i){
 function goals(){
   return listTitle('Goals',button('goal',icon('Plus')+'New goal','primary'))+ (state.goals.map(g=>{
     const active=g.steps[g.index]
+    const mode=localRunMode(g,state.unattended)
     const job=state.jobs.find(j=>j.id===active?.jobId)
     const next={planned:['start','Approve plan'],blocked:['retry','Retry this step'],review:['accept','Mark complete']}
     const done=['cancelled','complete'].includes(g.state)
@@ -272,8 +273,8 @@ function goals(){
           `<details data-key="${g.id}-${i}" ${i===2?'open':''}><summary>${i===2?'Final draft':'Read '+(i===1?'review':'draft')}</summary><p class="pre">${esc(s.detail)}</p></details>`:
           s.detail?`<div class="meta">${esc(s.detail)}</div>`:''}</div></div>`).join('')}
       ${g.state==='active' && job?jobCard(job):''}
-      ${g.state==='planned'?'<p class="meta">Approval starts these steps in order. Notes and timers on this machine run automatically. Other device actions require a separate confirmation.</p>':''}
-      ${g.state==='planned' && g.mode==='routine' && g.steps.some(s=>s.kind==='action' && !['note','timer'].includes(s.action)) && g.steps.every(s=>s.kind==='wait' || (s.target||g.target)==='mac' && state.unattended.includes(s.action))?
+      ${g.state==='planned'?`<p class="meta">${g.mode==='write'?'Luma will draft, review and revise your text before you review the result.':mode==='simple'?'Approving this plan runs these steps in order on this machine without asking again.':mode==='optional'?'Approve the plan to start. You can review each action as it comes up or approve all steps now.':'Each action will wait for approval on the receiving device.'}</p>`:''}
+      ${g.state==='planned' && mode==='optional'?
         `<label class="toggle approve-steps"><input type="checkbox" id="approve-${g.id}">Approve all listed actions on this machine for this run</label>`:''}
       ${g.state==='review'?'<p class="meta">Check the results before marking this goal complete.</p>':''}
       <div class="row">${next[g.state]?button('g-'+next[g.state][0],next[g.state][1],'primary',g.id):''}
@@ -295,7 +296,9 @@ function render(scroll=false) {
   $('#page').textContent=({home:'Companion',pool:'Machine pool',chat:current?.title,goals:'Goals',activity:'Dashboard',notes:'Notes',clipboard:'Clipboard',accounts:'Accounts',schedules:'Schedules',usage:'Usage'})[view]
   $('#page').className='cut'
   $('#privacy').classList.remove('offline')
-  $('#privacy').innerHTML=icon('ShieldCheck')+(state.canThink && state.profile.intelligence?'On-device AI':'Local mode')
+  const model=withAI()?state.intelligence?.name||'On-device AI':'Built-in commands'
+  $('#privacy').innerHTML=icon('ShieldCheck')+(withAI()?(state.intelligence?.provider==='ollama'?'Ollama':'On-device AI'):'Local mode')
+  $('#privacy').title='Settings · '+model
   $('#app').classList.toggle('plain',localStorage.getItem('plain')==='true')
   $('#app').classList.toggle('thinking',working)
   renderRail()
@@ -373,7 +376,7 @@ async function ask(message){
   if(/^(?:goal|routine|plan actions):\s*./i.test(text)) {
     const kind=text.split(':')[0].toLowerCase()
     const selection=kind==='goal'?'write':kind==='routine'?'routine':'suggest'
-    if(selection!=='routine' && !withAI()) return toast('On-device intelligence is unavailable. Try a routine.')
+    if(selection!=='routine' && !withAI()) return toast('Choose a local model in Settings or try a routine.')
     goalForm(text.slice(text.indexOf(':')+1).trim(),selection)
     return
   }
@@ -392,7 +395,10 @@ async function ask(message){
   try {
     const result=await api('ask',{text,target,context,chatId:current.id,advise:true})
     if(result.job) item.jobId=result.job.id
-    else {item.reply=result.reply;item.offerId=result.offerId;item.goalId=result.goal?.id;item.timing=result.timing}
+    else {
+      item.reply=result.reply;item.offerId=result.offerId;item.goalId=result.goal?.id;item.timing=result.timing
+      if(result.engine?.type==='model') item.model=result.engine.name
+    }
   } catch(e) {item.reply=e.message}
   finally {
     working=false
@@ -438,6 +444,7 @@ function actionPalette(){
   extra('Accounts','UsersRound','Link or share a device',()=>navigate('accounts'))
   extra('Machine pool','Layers3','Capacity and machine choices',()=>navigate('pool'))
   extra('Usage','Sparkles','AI tokens and costs by chat',()=>navigate('usage'))
+  extra('Local AI settings','Settings','Choose the default or an installed Ollama model',settings)
   extra('Dashboard','History','Check devices and approvals',()=>navigate('activity'))
   extra('New chat','SquarePen','Start fresh',()=>navigate('new'))
   if(device.capabilities.includes('launch')){
@@ -489,27 +496,91 @@ function actionPalette(){
   box.focus()
 }
 function settings(){
-  modal('Settings',`<p>This machine coordinates requests on your network. No cloud key is required.</p>
+  const saved=state.profile.ollama||''
+  const apple=state.intelligence?.defaultProvider==='apple'
+  const fallback=apple?'Apple Intelligence':'Built-in commands'
+  modal('Settings',`<section class="model-settings" aria-labelledby="model-label">
+      <div class="row"><label for="local-model" id="model-label">Local model</label>
+      <button type="button" id="find-models" aria-controls="local-model model-status">${icon('RefreshCw')}Check Ollama</button></div>
+      <select id="local-model" data-saved="${esc(saved)}" aria-describedby="model-status"></select>
+      <p id="model-status" role="status">Check for models installed on this coordinator. Luma never downloads models.</p>
+      <label class="toggle"><input type="checkbox" id="ai" ${state.canThink?'':'disabled'} ${withAI()?'checked':''}>Use local AI for chat, writing and requests</label>
+      <p>These settings apply to all connected devices. Turn off AI to use built-in commands only.</p>
+    </section>
     <label for="name">Your first name</label><input id="name" maxlength="40" value="${esc(state.profile.name)}">
-    <label class="toggle"><input type="checkbox" id="ai" ${state.canThink?'':'disabled'} ${state.profile.intelligence&&state.canThink?'checked':''}>On-device AI</label>
-    <p class="meta">${state.canThink?'Use Apple Intelligence for chat, writing and interpreting requests. Actions still need approval.':'Unavailable here. Built-in commands and routines still work.'}</p>
     <label for="appearance">Appearance</label>
     <select id="appearance">${[['system','Use system setting'],['light','Light'],['dark','Dark']].map(([id,title])=>`<option value="${id}" ${localStorage.getItem('appearance')===id?'selected':''}>${title}</option>`).join('')}</select>
     <label class="toggle"><input type="checkbox" id="character" ${localStorage.getItem('plain')==='true'?'':'checked'}>Animated character</label>
     <div class="row">${button('save-settings','Save settings','primary')}${button('clip-settings','Clipboard sync')}</div>
-    <hr><strong>Local history</strong>
-    <p class="meta">Chats stay in this browser or app. The coordinator stores requests, results, goals, clips and notes locally. Clearing history removes this chat list and finished requests on this machine. Goals, notes, timers and shared clips stay.</p>
-    <div class="row">${button('clear-history','Clear history','danger')}</div>`)
+    <details class="local-history"><summary>Local history</summary>
+      <p class="meta">Clearing history removes this browser’s chats and the coordinator’s finished requests. Goals, notes, timers, shared clips and separate web workspace chats stay.</p>
+      ${button('clear-history','Clear history','danger')}</details>`)
+  const model=$('#local-model'),ai=$('#ai'),find=$('#find-models'),status=$('#model-status')
+  function options(models,selected){
+    model.replaceChildren(new Option(fallback+' · Default',''))
+    for(const name of new Set([saved,...models,selected])) if(name) model.add(new Option('Ollama · '+name,name))
+    model.value=selected
+    model.title=model.selectedOptions[0].text
+  }
+  options([],saved)
+  model.onchange=()=>{
+    model.title=model.selectedOptions[0].text
+    ai.disabled=!apple && !model.value
+    ai.checked=model.value===saved?ai.defaultChecked:!ai.disabled
+  }
+  find.onclick=async()=>{
+    find.disabled=true
+    status.textContent='Checking Ollama on this computer…'
+    try{
+      const {models}=await api('intelligence',{op:'list'})
+      if(!model.isConnected || !dialog.open) return
+      options(models,model.value)
+      status.textContent=model.value && !models.includes(model.value)?
+        'The selected model is missing. Choose another model or the default.':
+        models.length?`Found ${models.length} local model${models.length===1?'':'s'}. Choose a model above and save your settings.`:
+        'No installed local models found. You can still use '+fallback+'.'
+    }catch{
+      status.textContent='Couldn’t reach Ollama. Start it on this computer and check again, or choose '+fallback+'.'
+    }finally{find.disabled=false}
+  }
+}
+async function saveSettings(){
+  const model=$('#local-model'),ai=$('#ai'),name=$('#name').value.trim()
+  const plain=String(!$('#character').checked),appearance=$('#appearance').value
+  const selected=model.value,enabled=ai.checked
+  if(/[\p{C}]/u.test(name)) throw new Error('Please use a name without control characters.')
+  if((state.profile.ollama||'')!==model.dataset.saved) throw new Error('The local model changed. Reopen Settings to review it.')
+  const changed=selected!==model.dataset.saved
+  try{
+    if(changed){
+      await api('intelligence',{op:'set',model:selected,enabled})
+      model.dataset.saved=selected
+    }
+    await api('edit',{kind:'profile',name,intelligence:changed || ai.disabled || enabled===ai.defaultChecked?undefined:enabled})
+  }catch(error){
+    if(model.isConnected && dialog.open){
+      $('#model-status').textContent=error.message
+      model.focus()
+    }
+    await refresh()
+    return
+  }
+  localStorage.setItem('plain',plain)
+  localStorage.setItem('appearance',appearance)
+  window.dispatchEvent(new Event('lumaTheme'))
+  await refresh(true)
+  if(model.isConnected && dialog.open) close()
 }
 function clipSettings(){
-  modal('Clipboard sync',`<p>Devices on ${esc(state.account.name)} with sync on can read text, images and files. The coordinator keeps 50 clips for up to 24 hours. Avoid sharing sensitive information.</p>
+  modal('Clipboard sync',`<p>Share text, images and files with devices on ${esc(state.account.name)}. Native apps need a direct connection and sync enabled.</p>
+    <p class="meta">While sync is on, authorized web workspace browsers on this account can also view, copy and download your shared clips over Luma sync, including automatic captures. The coordinator keeps up to 50 clips for up to 24 hours.</p>
     <label class="toggle"><input type="checkbox" id="enabled" ${state.clipSync?'checked':''}>Enable shared clipboard</label>
     ${handlers?.lumaClipboard?`<label class="toggle"><input type="checkbox" id="automatic" ${state.profile.autoClip?'checked':''} ${state.clipSync?'':'disabled'}>Automatically share new text copies</label>
     <p class="meta">New plain text copies are shared while Luma is open. Sensitive text filters can miss secrets.</p>
     <label class="toggle"><input type="checkbox" id="automatic-media" ${state.profile.autoMedia?'checked':''} ${state.clipSync?'':'disabled'}>Automatically share copied images and files</label>
     <p class="meta">Uploads the full contents of new images and files you copy, up to 32 MiB each. This can include confidential documents. Leave off to choose each file.</p>`:
     '<p class="meta">Paste to share manually here. Luma.app on Mac also supports optional automatic capture.</p>'}
-    <p class="meta">Turning off sync stops sharing on this device. Existing clips stay until deleted or expired.</p>
+    <p class="meta">Turning off sync hides this device’s clips from the web workspace. Existing clips stay on the coordinator until deleted or expired.</p>
     <div class="row">${button('save-clips','Save','primary')}${state.clipSync?button('clear-clips','Clear shared clips','danger'):''}</div>`)
 }
 function goalForm(brief='',mode='',destination=target,forSchedule=false){
@@ -545,7 +616,7 @@ function pairForm(accountId=state.account.id){
     <select id="address">${hosts.map(h=>`<option value="${esc(h.host)}" ${h.host===selected?'selected':''}>${esc(h.name)} · ${esc(h.host)}</option>`).join('')}</select>
     <p class="meta schedule-note">The link works once for five minutes. A linked device joins this account and can opt into its clipboard. For another person, add an account first.</p>
     <div class="row">${button('invite','Create pairing code','primary')}${button('people-add','Add account')}</div>`:'<p>No direct network available.</p>'}
-    <hr><b>Across networks</b><p class="meta">Encrypted task requests and capacity, with the same account permissions. Files and clipboard history need a direct connection. Mac screen sessions require separate consent each time.</p>
+    <hr><b>Across networks</b><p class="meta">Encrypted tasks and machine capacity use the same account permissions. Linked web workspaces can read shared clips and files from devices with sync on. Native clipboard sharing needs a direct connection. Mac screen sessions require separate consent each time.</p>
     <div class="row">${state.cloud?.enabled?button('cloud-app','Pair app')+button('cloud-browser','Pair web workspace'):''}${button('cloud-info',state.cloud?.enabled?'Manage sync':'Set up Luma sync')}</div>
     <hr><div class="row">${button('link-access',icon('Download')+'Get the apps')}${state.webOrigin?button('link-browser','Link browser','',accountId):''}${button('link-mac',state.linkedMac?'Linked coordinator':'Join another coordinator')}</div>`)
 }
@@ -555,7 +626,7 @@ async function createInvite(browser=false,cloud=false){
   const info=cloud?await api('invite',{accountId,cloud,browser}):browser?await api('browser/invite',{accountId}):await api('invite',{host:$('#address').value,accountId})
   if(!dialog.open) {await api('invite/cancel',{});return}
   invite={...info,ids,accountId}
-  modal(browser?'Sign in to this browser':'Scan with your device',`<div class="center" id="invitation"><p>${cloud&&browser?'Paste the link into the signed-in website under Web workspace. ':''}This device will join ${esc(state.accounts.find(a=>a.id===accountId)?.name)}. Keep this invitation private.</p>
+  modal(cloud&&browser?'Link web workspace':browser?'Sign in to this browser':'Scan with your device',`<div class="center" id="invitation"><p>${cloud&&browser?'Paste the link into your signed-in web workspace. All browsers signed in to that profile will have access to ':'This device will join '}${esc(state.accounts.find(a=>a.id===accountId)?.name)}. Keep this invitation private.</p>
     <img class="qr" alt="One-time pairing QR code" src="${info.qr}">
     <p>Expires in <time data-deadline="${info.expires}"></time></p><br>
     ${button('copy-invite',icon('Copy')+'Copy pairing link','primary')}</div>`)
@@ -611,11 +682,12 @@ async function command(action,id=''){
        <p class="meta">When registration expires, disconnect and register again. Direct pairings stay connected.</p>
        <div class="row">${button('pair','Pair machine','primary')}${button('cloud-off','Disconnect sync','danger')}</div>`:
       `<p>Use Luma across networks without opening ports. Your own computer stays in charge. The hosted inbox processes encrypted task data and can see connection timing, IPs and sizes.</p>
-       <p>Sign in with Google on the Luma website and choose <strong>Connect coordinator</strong>. Paste the short-lived code here. Then create separate invitations for each app or web workspace.</p>
+       <p>Sign in to the Luma website and choose <b>Connect coordinator</b>. Paste the short-lived code here. Create an invitation for each app and link your web workspace once for all browsers signed in to that profile.</p>
+       <p class="meta">Web workspaces can read shared clips from devices on the same account with clipboard sync on. Native apps need a direct connection for clipboard sharing.</p>
        <div class="private-url">${site}</div><div class="row">${button('cloud-copy','Copy website link')}</div>
        <label for="sync-ticket">One-time coordinator code</label>
        <input type="password" id="sync-ticket" placeholder="luma://sync?…" maxlength="90" autocomplete="off">
-       <p class="meta">Access lasts up to 30 days. Google sign-in alone grants no control of any machine.</p>
+       <p class="meta">Access lasts up to 30 days. Signing in alone grants no control of any machine.</p>
        <div class="row">${button('cloud-enable','Connect','primary')}${button('close','Cancel')}</div>`)
   }
   if(action==='cloud-copy') return copy('https://luma.kaikoh.io/workspace')
@@ -634,7 +706,9 @@ async function command(action,id=''){
     const op=action.slice(2)
     if(op==='retry') return confirmModal('Retry this step?','Check the receiving device first. An action with a missing receipt may have already run.','retry-confirm','Retry',id)
     if(op==='remove') return confirmModal('Remove this goal?','The plan and drafts will be removed. Saved notes and action receipts stay.','remove-confirm','Remove',id)
-    await post('goals',{op,id,autoRun:op==='start' && !!$('#approve-'+id)?.checked})
+    const goal=state.goals.find(g=>g.id===id)
+    const autoRun=op==='start' && (goal && localRunMode(goal,state.unattended)==='simple' || !!$('#approve-'+id)?.checked)
+    await post('goals',{op,id,autoRun})
     if(op==='accept') celebrate()
     return
   }
@@ -679,12 +753,7 @@ async function command(action,id=''){
     case 'invite':await createInvite();break
     case 'copy-invite':await copy(invite?.link);break
     case 'settings':settings();break
-    case 'save-settings':
-      localStorage.setItem('plain',String(!$('#character').checked))
-      localStorage.setItem('appearance',$('#appearance').value)
-      window.dispatchEvent(new Event('lumaTheme'))
-      await post('edit',{kind:'profile',name:$('#name').value.trim(),intelligence:$('#ai').disabled?undefined:$('#ai').checked})
-      close();break
+    case 'save-settings':await saveSettings();break
     case 'clear-history':confirmModal('Clear local history?','This will remove this chat list and finished action receipts on this machine.','erase','Clear history');break
     case 'erase':
       await post('edit',{kind:'history'})

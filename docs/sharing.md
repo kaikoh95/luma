@@ -2,7 +2,11 @@
 
 Mira wants Sam to request a timer on her Mac from his Android phone. Sam needs a way to reach Mira’s Mac, a Luma account there and permission to request timers. Each is a separate choice.
 
-## Connect to the hub
+Use a different Luma account for each person. A sender paired to Mira’s own account can run supported commands immediately on her machines. Sam’s separate account needs a specific grant and Mira reviews each request on the destination.
+
+## Connect to the coordinator
+
+For encrypted access across networks, use [Luma sync](install.md#encrypted-luma-sync-across-networks). Mira registers the coordinator and creates a **Pair app** or **Pair web workspace** invitation for Sam’s account. Sam signs in to the portal with his own identity to link a web workspace. They can also choose one of these direct connections.
 
 - **Same Wi-Fi**. Connect both devices to a private network that allows them to reach each other. Select the Mac’s Wi-Fi address when pairing.
 - **Same Tailscale network**. Connect both devices to Tailscale and select the Mac’s [Tailscale IPv4 address](https://tailscale.com/docs/concepts/tailscale-ip-addresses) when pairing. The address is in `100.64.0.0/10`. Luma checks the hub’s HTTPS certificate fingerprint on either route. An existing Wi-Fi invitation still points to the Wi-Fi address.
@@ -16,7 +20,7 @@ Open the [public installation guide](install.md) for GitHub downloads, release c
 
 ## Optional private installer over Tailscale
 
-Follow the [private setup guide](tailscale.md) for machine sharing or [review the control permissions](control.md). On the host Mac use **Accounts → Install on another device → Set up Tailscale** to copy instructions or the AI prompt. Return to **Install on another device**. Enable its private web endpoint, copy the install link and open that link from another machine on Tailscale. The download page shows the builds available on the Mac. A second Mac joins through **Accounts → Join another Mac**. Paste the primary Mac’s one-use app invite there. For a browser profile, use a separate **Link browser** invitation. Browser sign-in expires after 30 days and can be revoked from Accounts.
+Follow the [private setup guide](tailscale.md) for machine sharing or [review the control permissions](control.md). On the host Mac use **Accounts → Install on another device → Set up Tailscale** to copy instructions or the AI prompt. Return to **Install on another device**. Enable its private web endpoint, copy the install link and open that link from another machine on Tailscale. The download page shows the builds available on the Mac. A second Mac joins through **Accounts → Join another coordinator**. Paste the primary Mac’s one-use app invite there. For a browser profile, use a separate **Link browser** invitation. Browser sign-in expires after 30 days and can be revoked from Accounts.
 
 Restrict TCP 9443 to trusted devices. A connection to that port permits downloading installers. Native pairing and action traffic use TCP 9044. The administrator dashboard remains on loopback 9043. Luma binds the browser service directly to the Mac’s verified numeric Tailscale address. [Tailscale encrypts traffic between nodes](https://tailscale.com/docs/how-to/set-up-https-certificates). Browsers can limit HTTP features and display a warning. Luma does not request public certificates or publish a DNS name. Keep [Funnel](https://tailscale.com/docs/features/tailscale-funnel) off for this service. An [exit node](https://tailscale.com/docs/features/exit-nodes) is unnecessary.
 
@@ -29,6 +33,6 @@ Restrict TCP 9443 to trusted devices. A connection to that port permits download
 
 ## Privacy and removal
 
-Trust the hub administrator. The Mac stores household data, including requests, drafts and shared clipboard text and attachments. Members can see the account directory. Clipboard history stays within each account. A clipboard write request still needs approval. People using a receiving device may see its notes and activity.
+Trust the hub administrator. The Mac stores household data, including requests, drafts and shared clipboard text and attachments. Members can see the account directory. Each account’s linked portal can read synced clips from its own installed devices while those senders have sync enabled. Sharing a machine leaves this history private. A clipboard write from a different account needs approval. People using a receiving device may see its notes and activity.
 
 Revoke a device grant to withdraw actions and cancel affected pending requests. Work already running may finish. Removing a member disconnects their devices and removes their goals, schedules, grants and shared clipboard history. Copy needed drafts first. Revoke the Tailscale machine share separately to remove that network access.
