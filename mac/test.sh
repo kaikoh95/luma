@@ -5,7 +5,7 @@ test_app_is_current() {
     local app=bin/Luma.app/Contents resource=bin/Luma.app/Contents/Resources
     local src key expected sdk
     [[ -x "$app/MacOS/Luma" && -x bin/luma-action && -x bin/luma-credentials ]] || return 1
-    for src in build.sh Launcher Launcher/Info.plist Launcher/*.swift; do
+    for src in build.sh Launcher Launcher/Info.plist Launcher/Luma.entitlements Launcher/*.swift; do
         [[ ! "$src" -nt "$app/MacOS/Luma" ]] || return 1
     done
     for src in Action Action/*.swift; do
@@ -61,6 +61,10 @@ fi
 "$tmp/activity-tests"
 "${compiler[@]}" Launcher/Hub.swift Launcher/Navigation.swift Tests/NavigationTests.swift -o "$tmp/navigation-tests"
 "$tmp/navigation-tests"
+"${compiler[@]}" Launcher/Hub.swift Launcher/Navigation.swift Launcher/NoteAudio.swift Tests/NoteAudioTests.swift -o "$tmp/note-audio-tests"
+"$tmp/note-audio-tests"
+"${compiler[@]}" Launcher/NoteTranscriber.swift Tests/NoteTranscriberTests.swift -o "$tmp/note-transcriber-tests"
+"$tmp/note-transcriber-tests"
 "${compiler[@]}" Launcher/Hub.swift Launcher/Navigation.swift Launcher/TimerBridge.swift Launcher/Permissions.swift Tests/PermissionsTests.swift -o "$tmp/permission-tests"
 "$tmp/permission-tests"
 codesign --verify --deep --strict bin/Luma.app

@@ -8,6 +8,8 @@ import UniformTypeIdentifiers
 final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate {
     private let bridge = TimerBridge()
     private let sharing = AssistIndicator()
+    private let audio = NoteAudio()
+    private let transcriber = NoteTranscriber()
     private let permissions = PermissionGuide()
     private let clipboard = ClipboardBridge()
     private let hotKey = HotKey()
@@ -20,6 +22,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     private var badgeTask: Task<Void, Never>?
     private var pending = 0
     private var showItem: NSMenuItem!
+    private var recordingItem: NSMenuItem!
     private var hasKey = false
     private static let awakeKey = "keepMacAwakeDuringAgentWork"
     private let activity = AgentActivity(enabled: UserDefaults.standard.bool(forKey: Luma.awakeKey)) { options, reason in
@@ -77,6 +80,8 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        transcriber.cancel()
+        audio.stop()
         routes.detach()
         sharing.clear()
         stopWatching()
@@ -117,6 +122,17 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             entry.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
             entry.setAccessibilityLabel(title)
             return entry
+        }
+        recordingItem = shortcut("Notes microphone in use · Show Notes", symbol: "mic.fill", action: #selector(openDashboard))
+        recordingItem.isHidden = true
+        audio.onChange = { [weak self] in
+            guard let self else { return }
+            self.recordingItem.isHidden = !self.audio.active
+            self.item.button?.image = self.audio.active
+                ? NSImage(systemSymbolName: "mic.fill", accessibilityDescription: "Notes microphone in use")?
+                    .withSymbolConfiguration(.init(paletteColors: [.systemRed]))
+                : NSImage(systemSymbolName: "circle.inset.filled", accessibilityDescription: "Luma")
+            self.updateBadge(self.pending)
         }
         let history = shortcut("Clipboard History", symbol: "doc.on.clipboard", action: #selector(openHistory(_:)))
         if shortcuts.history {
@@ -163,6 +179,10 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         app.addItem(.separator())
         app.addItem(withTitle: "Quit Luma", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let file = submenu("File")
+        if #available(macOS 26.0, *) {
+            file.addItem(withTitle: "Transcribe Recording…", action: #selector(transcribeNote), keyEquivalent: "").target = self
+            file.addItem(.separator())
+        }
         file.addItem(withTitle: "Show Luma", action: #selector(openDashboard), keyEquivalent: "1").target = self
         file.addItem(withTitle: "Open Web Dashboard", action: #selector(openBrowser), keyEquivalent: "").target = self
         file.addItem(.separator())
@@ -204,6 +224,9 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         web = Dashboard.webView(frame: frame, timers: bridge, clipboard: clipboard)
         web.navigationDelegate = self
         web.uiDelegate = self
+        audio.install(in: web, window: window)
+        NotificationCenter.default.addObserver(self, selector: #selector(cancelTranscription(_:)),
+            name: NSWindow.willCloseNotification, object: window)
         let entry = PermissionEntry { [weak self] in
             guard let self, self.hub?.ready == true else { return }
             self.openPermissions()
@@ -224,6 +247,12 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     @objc private func openSchedules() { show(.schedules) }
     @objc private func openPermissions() { permissions.open() }
     @objc private func openDashboard() { show() }
+    @objc private func cancelTranscription(_ notification: Notification) { transcriber.cancel() }
+    @objc private func transcribeNote() {
+        show()
+        guard let window, window.attachedSheet == nil, !audio.active else { NSSound.beep(); return }
+        transcriber.open(from: window)
+    }
     @objc private func openSettings() { showCoordinator(.screen(.settings)) }
     @objc private func openAgent() { showCoordinator(.agentSetup) }
     @objc private func openWork() { showCoordinator(.screen(.activity)) }
@@ -286,7 +315,8 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         pending = count
         item.button?.title = count == 0 ? "" : " \(count)"
         let action = count == 0 ? "Show Luma" : (count == 1 ? "Review 1 request" : "Review \(count) requests")
-        item.button?.toolTip = count == 0 ? "Luma" : "Luma · " + action
+        let label = audio.active ? "Luma · Notes microphone in use" : "Luma"
+        item.button?.toolTip = count == 0 ? label : label + " · " + action
         item.button?.setAccessibilityLabel(item.button?.toolTip)
         showItem.title = action + (hasKey && count == 0 ? "     ⌥Space" : "")
     }
@@ -335,6 +365,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         hub = next
         clipboard.media.hub = next
         sharing.hub = next
+        audio.hub = next
         next.stopped = { [weak self] in self?.problem("The local hub stopped unexpectedly.") }
         Task { @MainActor in
             do {
@@ -362,6 +393,8 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     }
 
     private func problem(_ message: String) {
+        audio.stop()
+        transcriber.cancel()
         if hub?.ready != true {
             routes.detach()
             sharing.clear()
@@ -384,8 +417,23 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         }
     }
 
+    func webView(_ webView: WKWebView, decideMediaCapturePermissionsFor origin: WKSecurityOrigin,
+                 initiatedBy frame: WKFrameInfo, type: WKMediaCaptureType) async -> WKPermissionDecision {
+        await audio.permission(webView, origin: origin, frame: frame, type: type)
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        audio.beginDownload(webView, action: navigationAction, transfer: download)
+    }
+
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if navigationAction.request.url?.scheme == "blob" {
+            Task { @MainActor in
+                decisionHandler(await audio.allowDownload(webView, action: navigationAction) ? .download : .cancel)
+            }
+            return
+        }
         if let request=navigationAction.request.url, LocalServer.owns(request), request.path=="/install" {
             NSWorkspace.shared.open(LocalServer.origin.appendingPathComponent("install"))
             decisionHandler(.cancel)
@@ -400,6 +448,8 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        audio.stop()
+        transcriber.cancel()
         importPanel?.cancel(nil)
         importPanel = nil
         routes.detach()
@@ -420,7 +470,10 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         problem("Check that the dashboard was included in this build.")
     }
 
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { reload() }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        audio.stop()
+        reload()
+    }
 
     // WKWebView requires a delegate to handle file inputs on macOS. Only
     // return an explicit choice to the originating dashboard document.

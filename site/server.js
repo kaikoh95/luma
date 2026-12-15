@@ -14,7 +14,7 @@ const origin='https://luma.kaikoh.io'
 const mime={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8',txt:'text/plain; charset=utf-8',xml:'application/xml',png:'image/png',ico:'image/x-icon',woff2:'font/woff2',webmanifest:'application/manifest+json'}
 function assets(supabase){
   const pages=new Map(),source=new Map(),revision=createHash('sha256')
-  const shared=['assist.js','run-stream.js','usage-chart.js','usage-chart.css','usage-search.js','agent-files.js','schedule-time.js','usage-report.js','table-data.js','table-preview.js','table-preview.css']
+  const shared=['note-editor.js','note-editor.css','note-recorder.js','note-recorder.css','assist.js','run-stream.js','usage-chart.js','usage-chart.css','usage-search.js','agent-files.js','schedule-time.js','usage-report.js','table-data.js','table-preview.js','table-preview.css']
   for(const file of ['index.html','site.js','site.css','auth.css',...(supabase?['auth-client.js']:[]),'privacy.html','privacy.css','workspace.html','workspace.js','workspace-view.js','workspace-agent.js','workspace-progress.js','workspace-chat.js','workspace-pools.js','workspace.css',
     ...['automations','clips','organizer','actions','agent-settings'].flatMap(part=>['workspace-'+part+'.js','workspace-'+part+'.css']),'orb.png','social.png','favicon.ico',
     'icon-96.png','icon-192.png','icon-512.png','apple-touch-icon.png','inter.woff2','manifest.webmanifest','robots.txt','sitemap.xml',...shared]){
@@ -31,7 +31,7 @@ function assets(supabase){
   for(const [path,entry] of source) {
     const {type}=entry
     let bytes=entry.bytes
-    if(type==='html'||path==='/site.js'||path==='/workspace.js'||path==='/workspace-view.js'||path==='/workspace-agent.js'||path==='/workspace-automations.js'||path==='/usage-chart.js'||path==='/agent-files.js'||path==='/table-preview.js'){
+    if(type==='html'||path==='/workspace-organizer.js'||path==='/note-editor.js'||path==='/site.js'||path==='/workspace.js'||path==='/workspace-view.js'||path==='/workspace-agent.js'||path==='/workspace-automations.js'||path==='/usage-chart.js'||path==='/agent-files.js'||path==='/table-preview.js'){
       const text=bytes.toString('utf8').replace(/(["'])(\/[a-z-]+\.(?:js|css))\1/g,
         (original,quote,url)=>source.has(url)?quote+url+'?v='+version+quote:original)
       bytes=Buffer.from(text)
@@ -55,7 +55,7 @@ function headers(res,login,supabase,workspace){
   res.setHeader('Cache-Control','no-store')
   res.setHeader('Strict-Transport-Security','max-age=86400')
   res.setHeader('Cross-Origin-Opener-Policy',login?'same-origin-allow-popups':'same-origin')
-  res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=(), display-capture=()')
+  res.setHeader('Permissions-Policy','camera=(), geolocation=(), display-capture=(), microphone='+(workspace?'(self), on-device-speech-recognition=(self)':'()'))
   const gis=login&&!supabase?' https://accounts.google.com/gsi/':''
   const connect=login&&supabase?' '+supabase.url+'/auth/v1/':gis
   res.setHeader('Content-Security-Policy',`default-src 'none'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'; font-src 'self'; manifest-src 'self'; script-src 'self'${gis}; style-src 'self'${gis?" 'unsafe-inline'":''}${gis}; img-src 'self' data:${workspace?' blob:; media-src blob:':''}; connect-src 'self'${connect}; frame-src ${gis||"'none'"}`)

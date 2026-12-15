@@ -1,0 +1,104 @@
+import JavaScriptCore
+import WebKit
+
+// No WebKit page, microphone, permission prompt, download or GUI. Use a mock
+// recorder in a standalone JS context and disposable files for the save policy.
+@main
+@MainActor
+struct NoteAudioTests {
+    static func main() async throws {
+        let home = LocalServer.origin, notes = home.appendingPathComponent("notes")
+        precondition(NoteAudio.local(scheme: "http", host: "127.0.0.1", port: 9043))
+        for (scheme, host, port) in [("https","127.0.0.1",9043), ("http","localhost",9043), ("http","127.0.0.1",80)] {
+            precondition(!NoteAudio.local(scheme: scheme, host: host, port: port))
+        }
+        precondition(NoteAudio.allowed(page: notes, frame: home, main: true))
+        precondition(NoteAudio.allowed(page: notes, frame: notes, main: true))
+        precondition(!NoteAudio.allowed(page: notes, frame: notes, main: false))
+        for url in [nil, home.appendingPathComponent("linked"), home.appendingPathComponent("linked/notes"),
+                    home.appendingPathComponent("install"), URL(string: "http://127.0.0.1:9000/notes"),
+                    URL(string: "http://other@127.0.0.1:9043/notes"), URL(string: "https://example.invalid/notes")] {
+            precondition(!NoteAudio.allowed(page: url, frame: notes, main: true))
+            precondition(!NoteAudio.allowed(page: notes, frame: url, main: true))
+        }
+        for path in ["", "settings", "notes/", "notes?q=1", "notes#link", "%6Eotes"] {
+            precondition(!NoteAudio.allowed(page: URL(string: home.absoluteString + path), frame: home, main: true))
+        }
+
+        for type: WKMediaCaptureType in [.camera, .cameraAndMicrophone, .microphone] {
+            let answer = await NoteAudio.decision(type, eligible: { true }, gesture: { true })
+            precondition(answer == (type == .microphone ? .prompt : .deny))
+        }
+        var eligible = true
+        let stale = await NoteAudio.decision(.microphone, eligible: { eligible }, gesture: { eligible = false; return true })
+        let hidden = await NoteAudio.decision(.microphone, eligible: { false }, gesture: { true })
+        let noClick = await NoteAudio.decision(.microphone, eligible: { true }, gesture: { false })
+        precondition(stale == .deny && hidden == .deny && noClick == .deny)
+        checkControls()
+        try checkDownload()
+        print("Passed Notes origin, foreground microphone prompts, trusted gestures, capture and audio save policy.")
+    }
+
+    static func checkControls() {
+        let js = JSContext()!
+        js.exceptionHandler = { _, error in fatalError(error?.toString() ?? "Script failed") }
+        js.evaluateScript("""
+            let tick = 0, click, consent = false
+            const performance = {now: () => tick}, location = {href: '\(NoteAudio.page.absoluteString)'}
+            const document = {hidden: false, addEventListener: (_, callback) => click = callback}
+            const root = {isConnected: true, dataset: {state:'setup'},
+                querySelector: s => s === 'audio' ? {src:'matching'} : consent}
+            function tap(nr, trusted = true) {
+                const button = {dataset:{nr},closest: () => root}
+                click({isTrusted: trusted, target:{closest: () => button}})
+            }
+            """)
+        js.evaluateScript(NoteAudio.gestures)
+        func expect(_ code: String, _ answer: Bool) {
+            let actual = js.evaluateScript(code)
+            precondition(actual?.isBoolean == true && actual?.toBool() == answer, code)
+        }
+        expect("tap('start'); root.dataset.state='asking'; checkNoteAction('prompt')", false)
+        expect("consent=true; root.dataset.state='setup'; tap('start', false); root.dataset.state='asking'; checkNoteAction('prompt')", false)
+        expect("root.dataset.state='setup'; tap('start'); root.dataset.state='asking'; checkNoteAction('prompt')", true)
+        expect("checkNoteAction('prompt')", false)
+        expect("root.dataset.state='recording'; checkNoteAction('capture')", true)
+        expect("checkNoteAction('capture')", false)
+        expect("root.dataset.state='setup'; tap('start'); root.dataset.state='asking'; tick+=120001; checkNoteAction('prompt')", false)
+        expect("root.dataset.state='setup'; tap('start'); root.dataset.state='asking'; checkNoteAction('clear'); checkNoteAction('capture')", false)
+        expect("root.dataset.state='setup'; tap('start'); root.dataset.state='recording'; checkNoteAction('capture')", true)
+        expect("root.dataset.state='ready'; tap('download',false); checkNoteAction('save','matching')", false)
+        expect("tap('download'); checkNoteAction('save','other')", false)
+        expect("tap('download'); checkNoteAction('save','matching')", true)
+        expect("checkNoteAction('save','matching')", false)
+        expect("tap('download'); tick+=5001; checkNoteAction('save','matching')", false)
+        expect("tap('download'); location.href='other'; checkNoteAction('save','matching')", false)
+    }
+
+    static func checkDownload() throws {
+        let blob = URL(string: "blob:" + LocalServer.origin.absoluteString + UUID().uuidString)!
+        precondition(NoteAudio.isLocalBlob(blob))
+        for value in ["https://example.invalid/a", "blob:null/" + UUID().uuidString,
+                      "blob:http://127.0.0.1:9044/" + UUID().uuidString, blob.absoluteString + "?x"] {
+            precondition(!NoteAudio.isLocalBlob(URL(string: value)))
+        }
+        func ext(_ mime: String, _ size: Int = 100) -> String? {
+            NoteAudio.audioExtension(URLResponse(url: blob, mimeType: mime, expectedContentLength: size, textEncodingName: nil))
+        }
+        precondition(ext("audio/mp4;codecs=mp4a.40.2") == "m4a")
+        precondition(ext("audio/webm", 64*1024*1024) == "webm")
+        precondition(ext("audio/mpeg") == "mp3" && ext("video/mp4") == "mp4")
+        precondition(ext("audio/mpeg", 0) == nil && ext("audio/mp4", 64*1024*1024+1) == nil)
+        precondition(ext("text/html") == nil && ext("application/octet-stream") == nil)
+        let fm = FileManager.default, folder = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("demo.m4a")
+        precondition(NoteAudio.newFile(url, ext: "m4a") && !NoteAudio.newFile(url, ext: "mp3"))
+        try Data("example".utf8).write(to: url)
+        precondition(!NoteAudio.newFile(url, ext: "m4a"))
+        let link = folder.appendingPathComponent("broken.m4a")
+        try fm.createSymbolicLink(at: link, withDestinationURL: folder.appendingPathComponent("missing"))
+        precondition(!NoteAudio.newFile(link, ext: "m4a"))
+    }
+}

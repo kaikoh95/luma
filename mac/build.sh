@@ -87,7 +87,7 @@ else
     printf '%s\n' "$node_binary" > "$resources/node-path"
 fi
 plutil -lint "$contents/Info.plist"
-codesign --force --sign - --timestamp=none "$app"
+codesign --force --sign - --timestamp=none --entitlements Launcher/Luma.entitlements "$app"
 codesign --verify --deep --strict "$app"
 for helper in "$stage"/luma-*; do mv -f "$helper" bin/; done
 if [[ -e bin/Luma.app ]]; then mv bin/Luma.app "$stage/previous.app"; fi

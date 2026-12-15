@@ -213,6 +213,7 @@ async function readState() {
     const activeGoals=new Set(state.goals.filter(g=>g.state==='active').map(g=>g.id))
     const finished=updated.goals.some(g=>g.state==='review' && activeGoals.has(g.id))
     if(scopeOf(updated)!==scopeOf(state)){
+      leaveNote()
       progress?.stop()
       drafts.delete(homeDraft)
     }
@@ -632,11 +633,57 @@ function dashboard(){
     <div class="heading">Recent activity</div>
     <div class="list">${finished.map(jobCard).join('')||empty('History','No finished actions yet','Receipts for requests on this machine will appear here.')}</div>`
 }
+let notebook,openingNote,deleteVersion
+function leaveNote(){
+  openingNote=undefined
+  notebook?.close()
+}
+window.addEventListener('pagehide',leaveNote)
+async function editNote(id,pointer){
+  if(view!=='notes' || notebook || openingNote) return
+  const attempt=openingNote={}
+  try{
+    const [{noteEditor},{note,writing}]=await Promise.all([
+      import('/note-editor.js'),api('organizer',{op:'draft',id:id||undefined})])
+    if(view!=='notes' || dialog.open || openingNote!==attempt) return
+    const pane=document.createElement('dialog'),content=document.createElement('div')
+    pane.setAttribute('aria-label',note?'Edit note':'New note')
+    pane.append(content)
+    main.append(pane)
+    pane.showModal()
+    let editor
+    const finish=()=>{
+      if(notebook!==attempt) return
+      notebook=undefined
+      editor?.dispose()
+      pane.close()
+      pane.remove()
+    }
+    attempt.close=finish
+    notebook=attempt
+    pane.addEventListener('close',finish)
+    pane.addEventListener('keydown',event=>event.stopPropagation())
+    pane.addEventListener('cancel',event=>{event.preventDefault();editor?.requestClose()})
+    pane.addEventListener('click',event=>{if(event.target===pane) editor?.requestClose()})
+    try{
+      editor=noteEditor(content,{text:note?.text||'',writing,close:finish,
+        generate:options=>api('organizer',{...options,op:'insights'}),
+        save:async text=>{
+          const action=note?{op:'edit',id:note.id,version:note.version}:{op:'create'}
+          await api('organizer',{...action,kind:'notes',text})
+          if(notebook===attempt) toast('Note saved.')
+          void refresh(true)
+        }
+      })
+      if(pointer) pane.querySelector('.ne-draft:focus')?.toggleAttribute('data-quiet-focus',true)
+    }catch(error){finish();throw error}
+  }finally{if(openingNote===attempt) openingNote=undefined}
+}
 function notes(){
-  return listTitle('Notes',button('quick',icon('Plus')+'New note','primary','note'))+
-    `<div class="list">${state.notes.map(n=>`<div class="note"><div class="row"><span class="meta">${when(n.createdAt)}</span>
-      ${withAI()?small('ai-note','Sparkles','Work on this note with AI',n.id):''}${small('copy-note','Copy','Copy note',n.id)}${small('delete-note','Trash2','Delete note',n.id)}</div><p dir="auto">${esc(n.text)}</p></div>`).join('')||
-    empty('StickyNote','A place for your thoughts','Save a note or finish a writing goal to keep it here.')}</div>`
+  return listTitle('Notes',button('edit-note',icon('Plus')+'New note','primary'))+
+    `<div class="list">${state.notes.map(n=>`<div class="note"><div class="row"><span class="meta">${n.updatedAt?'Edited ':''}${when(n.updatedAt||n.createdAt)}</span>
+      ${small('edit-note','SquarePen','Edit note and open writing tools',n.id)}${small('copy-note','Copy','Copy note',n.id)}${small('delete-note','Trash2','Delete note',n.id)}</div><p dir="auto">${esc(n.text)}</p></div>`).join('')||
+    empty('StickyNote','A place for your thoughts','Write a note, record a conversation or turn a draft into next steps.')}</div>`
 }
 const goalStatus={planned:'Ready to start',active:'In progress',blocked:'Needs help',review:'Ready to review',complete:'Complete',cancelled:'Stopped'}
 function withAI(){return state.canThink && state.profile.intelligence}
@@ -843,6 +890,7 @@ function render(scroll=false) {
   const old=patch?content.scrollTop:0
   const follow=patch && view==='chat' && was==='chat' && content.scrollHeight-content.clientHeight-old<80
   if(was!==view){
+    if(view!=='notes') leaveNote()
     main.dataset.page=view
     main.dataset.view=['home','chat'].includes(view)?view:'list'
   }
@@ -1536,7 +1584,7 @@ function draft(key){
   input.focus()
   adjust()
 }
-async function command(action,id='',checkpointId){
+async function command(action,id='',checkpointId,pointer=false){
   if(action==='review-outbound') return reviewOutbound(id)
   if(action==='continue-agent') return continueAgent(id)
   if(action==='agent-toggle'){
@@ -1684,8 +1732,16 @@ async function command(action,id='',checkpointId){
       if(answer.length>1800) toast('Review the excerpt. Notes accept 1,800 characters.')
       break
     }
-    case 'delete-note':confirmModal('Delete this note?','The note will be removed from this machine. Its action receipt or goal may still contain the original text.','erase-note','Delete',id);break
-    case 'erase-note':await post('edit',{kind:'notes',id});close();break
+    case 'edit-note':await editNote(id,pointer);break
+    case 'delete-note':{
+      const source=state.notes.find(n=>n.id===id)
+      const {note}=await api('organizer',{op:'draft',id})
+      if(view!=='notes' || dialog.open || notebook) return
+      if(!source || note.text!==source.text || note.updatedAt!==source.updatedAt) return toast('Note changed. Check the latest version before deleting.')
+      deleteVersion=note.version
+      confirmModal('Delete this note?','The note will be removed from this machine. Its action receipt or goal may still contain the original text.','erase-note','Delete',id);break
+    }
+    case 'erase-note':await post('organizer',{op:'remove',kind:'notes',id,version:deleteVersion});close();break
     case 'copy-note':await copy(state.notes.find(n=>n.id===id)?.text);break
     case 'clip-settings':clipSettings();break
     case 'save-clips': {
@@ -1704,8 +1760,8 @@ async function command(action,id='',checkpointId){
       modal('Share text','<p>Synced devices on your account can read this clip.</p><label for="clip">Text to share</label><textarea id="clip" rows="5" maxlength="1800" placeholder="Paste or type text…"></textarea><div class="row">'+button('share','Share clip','primary')+'</div>')
       $('#clip').focus();break
     case 'share':await post('clipboard',{text:$('#clip').value});close();break
-    case 'ai-clip':case 'ai-note':{
-      const value=(action==='ai-clip'?state.clips:state.notes).find(c=>c.id===id)?.text
+    case 'ai-clip':{
+      const value=state.clips.find(c=>c.id===id)?.text
       if(!value) throw new Error('This text is no longer available.')
       goalForm('Summarize the following text and list any next steps.\n\n'+value,'write')
       if(value.length>1430) toast('Only the beginning fits in the brief. Review it before continuing.')
@@ -1773,7 +1829,7 @@ document.addEventListener('click',async event=>{
   const action=button.dataset.do
   const disable=!['target','sidebar','stop-turn','pause-turn'].includes(action)
   if(disable) button.disabled=true
-  try { await command(action,button.dataset.id,button.dataset.checkpoint) }
+  try { await command(action,button.dataset.id,button.dataset.checkpoint,event.detail>0) }
   catch(e) {toast(e.message);await refresh()}
   finally {if(disable) button.disabled=false}
 })

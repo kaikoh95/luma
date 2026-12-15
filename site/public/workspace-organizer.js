@@ -27,11 +27,24 @@ export function organizer({task,run,status}){
   let current,owner=false,version=0,loadedAt,items,busy=false,pending=false,kind='notes',interval
   const now=()=>items.now+performance.now()-loadedAt
 
+  let editor
   function close(){
+    editor?.dispose()
+    editor=undefined
+    dialog.removeAttribute('aria-label')
+    dialog.setAttribute('aria-labelledby','org-title')
     if(dialog.open) dialog.close()
     dialog.replaceChildren()
   }
   dialog.addEventListener('close',()=>{if(!dialog.open) close()})
+  dialog.addEventListener('cancel',event=>{
+    if(editor){event.preventDefault();editor.requestClose()}
+  })
+  dialog.addEventListener('click',event=>{
+    if(editor && event.target===dialog) editor.requestClose()
+  })
+  window.addEventListener('pagehide',close)
+  new MutationObserver(()=>{if(host.hidden && editor) close()}).observe(host,{attributes:true,attributeFilter:['hidden']})
   function form(title,description,children,caption,build,{danger=false}={}){
     const h=el('h2','',title)
     h.id='org-title'
@@ -54,22 +67,43 @@ export function organizer({task,run,status}){
   function adapter(item){
     return item?{op:'edit',id:item.id,version:item.version}:{op:'create'}
   }
-  function note(item){
-    const area=el('textarea')
-    area.value=item?.text||''
-    area.required=true
-    area.maxLength=5000
-    area.rows=8
-    area.autofocus=true
-    area.placeholder='Write something to keep…'
-    const count=small('')
-    area.oninput=()=>{count.textContent=area.value.length.toLocaleString()+' / 5,000'}
-    area.oninput()
-    form(item?'Edit note':'New note','Saved in Luma Notes on the coordinator.',[el('label','org-text','Note',area),count],
-      'Save note',()=>{
-        if(!area.value.trim()) throw new Error('Enter some text to save.')
-        return {...adapter(item),kind:'notes',text:area.value.trim()}
-      })
+  async function note(item,pointer){
+    const scope=version
+    let noteEditor
+    try{({noteEditor}=await import('/note-editor.js'))}
+    catch{if(scope===version) status('Could not open the note editor. Reload and try again.',true);return}
+    if(!owner || scope!==version || host.hidden || busy || dialog.open) return
+    const body=el('div')
+    const current=()=>scope===version && owner && dialog.open && body.isConnected && !host.hidden
+    const requestDraft=async data=>{
+      let value,error
+      await run(async()=>{
+        if(!current()) return
+        try{value=await task('organizer',data)}
+        catch(e){error=e;throw e}
+      },false)
+      if(error) throw error
+      if(!current() || !value) throw new Error('Reconnect to this workspace and try again.')
+      return value
+    }
+    dialog.removeAttribute('aria-labelledby')
+    dialog.setAttribute('aria-label',item?'Edit note':'New note')
+    dialog.replaceChildren(body)
+    dialog.showModal()
+    editor=noteEditor(body,{text:item?.text||'',writing:items?.writing,close,
+      generate:options=>requestDraft({...options,op:'insights'}),
+      save:async text=>{
+        const result=await requestDraft({notePage:items?.notePage||0,timerPage:items?.timerPage||0,
+          ...adapter(item),kind:'notes',text})
+        if(!current()) return
+        items=result
+        loadedAt=performance.now()
+        pending=false
+        paint()
+        status('Note saved.')
+      }
+    })
+    if(pointer) body.querySelector('.ne-draft:focus')?.toggleAttribute('data-quiet-focus',true)
   }
   function timer(item){
     const controls=['Hours','Minutes','Seconds'].map((name,index)=>{
@@ -150,7 +184,7 @@ export function organizer({task,run,status}){
       }
     })
     return el('article','org-card',small((item.updatedAt?'Edited ':'')+when(item.updatedAt||item.createdAt)),
-      body,row(button('Edit',()=>note(item)),copy,button('Delete',()=>remove(item,'notes'),'org-danger')))
+      body,row(button('Edit',event=>note(item,event.detail>0)),copy,button('Delete',()=>remove(item,'notes'),'org-danger')))
   }
   function timerCard(item){
     const value=el('time')
@@ -203,7 +237,7 @@ export function organizer({task,run,status}){
     const refresh=button('Refresh',()=>request({op:'list'}),'quiet')
     refresh.id='refresh-organizer'
     header.append(refresh)
-    const create=button(notes?'New note':'New timer',()=>notes?note():timer(),'')
+    const create=button(notes?'New note':'New timer',event=>notes?note(undefined,event.detail>0):timer(),'')
     create.id=notes?'new-note':'new-timer'
     intro.append(create)
     host.replaceChildren(intro,el('p','','Luma’s notes and timers on this coordinator. Only the pool owner has access.'),header)
@@ -255,7 +289,7 @@ export function organizer({task,run,status}){
   function open(){
     if(!current) pending=true
     if(!current || !owner) return paint()
-    if(busy) return
+    if(busy || editor) return
     pending=false
     const load=request({op:'list'})
     if(!items) paint()

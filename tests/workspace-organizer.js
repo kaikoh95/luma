@@ -87,7 +87,7 @@ assert.equal(request({op:'list',notePage:1}).notes.length,2)
 hub.data.notes=[]
 
 const html=`<!doctype html><html><head><link rel="stylesheet" href="/workspace.css">
-<link rel="stylesheet" href="/workspace-organizer.css"></head><body>
+<link rel="stylesheet" href="/workspace-organizer.css"><link rel="stylesheet" href="/note-editor.css"><link rel="stylesheet" href="/note-recorder.css"></head><body>
 <main class="stage"><p id="status"></p><section class="page" id="organizer" hidden></section></main>
 <script type="module">
 import {organizer} from '/workspace-organizer.js'
@@ -109,6 +109,8 @@ try{
     const url=new URL(route.request().url())
     if(url.origin!=='https://fixture.test')return route.abort()
     if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:html})
+    if(/^\/note-(?:editor|recorder)\.(?:js|css)$/.test(url.pathname))
+      return route.fulfill({path:fileURLToPath(new URL('../web'+url.pathname,import.meta.url))})
     if(!['workspace.css','workspace-organizer.js','workspace-organizer.css','inter.woff2'].includes(url.pathname.slice(1)))return route.abort()
     return route.fulfill({path:fileURLToPath(new URL('../site/public'+url.pathname,import.meta.url))})
   })
@@ -118,17 +120,17 @@ try{
   })
   const click=name=>page.getByRole('button',{name,exact:true}).click()
   const submit=async()=>{
-    await page.click('dialog[open] button[type=submit]')
+    await page.click('dialog[open] button:is([type=submit],.ne-save)')
     await page.waitForSelector('dialog[open]',{state:'detached'})
   }
   await page.goto('https://fixture.test')
   await page.click('#new-note')
-  await page.fill('dialog textarea','<img src=x>\nSample text')
+  await page.fill('dialog .ne-draft','<img src=x>\nSample text')
   await submit()
   assert.equal(await page.locator('.org-note').textContent(),'<img src=x>\nSample text')
   assert.equal(await page.locator('#organizer img').count(),0)
   await click('Edit')
-  await page.fill('dialog textarea','Edited note')
+  await page.fill('dialog .ne-draft','Edited note')
   await submit()
   assert.equal(hub.data.notes[0].text,'Edited note')
   await click('Delete')

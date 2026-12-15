@@ -14,6 +14,10 @@ New chats start in regular mode by default. Turn on **Start new chats in Agent m
 
 For an exact transfer of a calculator result, try `Calculate (45 + 22) × 8 and save the result to total.txt`. When the request contains just a literal arithmetic expression and an optional new text, Markdown or JSON filename, Luma can use **Calculate** and **Save text** directly with no model call. It checks the saved bytes against the calculator output. Choose a new filename to keep an existing file intact. Arithmetic uses floating-point numbers. Rounding instructions, formatted reports and multi-part tasks still use the model.
 
+## Write without a chat
+
+Use [Notes](notes.md) to record a conversation with permission, collect timestamps and review AI suggestions. Notes uses the coordinator’s writing model and keeps previews separate from chat and Agent actions.
+
 ## Check a machine directly
 
 Select your Mac or Linux coordinator and ask **What tmux sessions are running right now?** A new message makes one live check of the default server. A network retry of the same turn replays its result. The reply includes up to 48 session names with window counts and attachment status. These checks require the coordinator owner’s account. They work from the linked web workspace and paired apps in either chat mode. The name list stays out of progress events and Luma omits the result from subsequent model context in that conversation. Luma does not read panes, send keystrokes, accept shell commands or list sessions for a schedule.

@@ -1,5 +1,13 @@
 # Build verification · 15 December 2026
 
+## Version 0.6.17
+
+Node 24 passed 510 coordinator and shared tests and 67 portal service tests. Fourteen release checks and ten retention and wrapper checks passed. Android compiled and passed transport tests. Windows passed the cross-build checks. The Mac launcher and iPhone protocol tests ran on Apple silicon without a mobile simulator.
+
+The owner editor tests cover reviewed AI suggestions, provider changes, account changes, denied permission, selected text, editing conflicts, keyboard navigation, accessibility and 320-pixel layouts. A local Apple Intelligence preview of a synthetic meeting produced action items, recorded a usage entry and created no saved note.
+
+Recording tests used synthetic streams and speech results. They cover consent, pause and resume, local-only speech, cleanup, interruption, download and limits. Mac tests cover origin, frame, trusted gestures, local file selection and cancellation. No live microphone or private recording was used. Actual system permission prompts, audio quality and language availability still require a device check.
+
 ## Version 0.6.16
 
 Node 24 passed 506 coordinator and shared tests plus 67 portal service tests. Packaging passed 14 cases and the wrapper and retention checks passed 10. The iPhone protocol smoke test ran on the host. Android used synthetic JVM and transport tests. The Windows checks ran from a cross-build.

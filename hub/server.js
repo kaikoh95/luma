@@ -9,6 +9,7 @@ import http from 'node:http'
 import {AgentRuntime} from './agent.js'
 import {importBodyLimit} from './agent-tools.js'
 import {ChatSessions} from './sessions.js'
+import {handleOrganizer} from './organizer.js'
 import { Metrics } from './metrics.js'
 import { Assistance } from './assist.js'
 import {releasePage} from '../web/release.js'
@@ -310,6 +311,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       return local?localSnapshot(snapshot,req.headers['x-luma-snapshot']):snapshot
     }
     if (!get && path==='/v1/clipboard') return hub.clipboard(self,data)
+    if(!get && local && path==='/v1/organizer') return handleOrganizer(hub,self,data,metrics)
     if (!get && local && path==='/v1/outline') return metrics.track(self,data.chatId,'Plan',()=>outline(hub,data))
     if (!get && path==='/v1/schedules') return schedules.handle(data,self)
     if (!get && path==='/v1/goals') return goals.handle(data,self)

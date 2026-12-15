@@ -324,7 +324,7 @@ export class CloudTasks {
         requireThat(hub.clipOwner(self)?.platform==='web' && uuid.test(id) && !Object.keys(data).length,403,'Review the original request in Activity.')
         return hub.approveOwn(self,id)
       }
-      case 'organizer': return handleOrganizer(hub,self,data)
+      case 'organizer': return handleOrganizer(hub,self,data,metrics)
       case 'clips': return handleClips(hub,self,data)
       case 'outline': return metrics.track(self,data.chatId,'Chat',()=>outline(hub,data,self))
       case 'placement': return hub.pool.decide(self,data)

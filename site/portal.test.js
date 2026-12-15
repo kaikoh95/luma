@@ -43,6 +43,13 @@ test('portal versions the shared usage chart together with its importer and styl
   assert.ok((await get('/table-preview.js'+version)).includes('/table-data.js'+version))
   assert.match(await get('/table-data.js'+version),/parseTable/)
   assert.ok(page.includes('/table-preview.css'+version))
+  for(const file of ['note-recorder','note-editor']){
+    assert.ok(page.includes('/'+file+'.css'+version))
+    assert.match(await get('/'+file+'.css'+version),/\.note-/)
+  }
+  assert.ok((await get('/workspace-organizer.js'+version)).includes('/note-editor.js'+version))
+  assert.ok((await get('/note-editor.js'+version)).includes('/note-recorder.js'+version))
+  assert.match(await get('/note-recorder.js'+version),/function noteRecorder/)
   assert.match(await get('/table-preview.css'+version),/table-preview/)
   assert.ok((await get('/workspace-automations.js'+version)).includes('/schedule-time.js'+version))
   assert.ok((await get('/workspace-automations.js'+version)).includes('/usage-report.js'+version))

@@ -1,4 +1,5 @@
 import {createHash,randomUUID} from 'node:crypto'
+import {noteWriter,previewNote} from './note-writing.js'
 import {requireThat} from './core.js'
 
 // Only the coordinator's built-in Luma items. Project explicit fields and page
@@ -19,10 +20,16 @@ function page(rows,index,kind){
   const n=Math.min(index,Math.max(0,Math.ceil(rows.length/size)-1))
   return {index:n,items:rows.slice(n*size,(n+1)*size).map(row=>item(kind,row))}
 }
-export function handleOrganizer(hub,self,data){
+export function handleOrganizer(hub,self,data,metrics){
   requireThat(hub.identity(self).id==='owner',403,'Only the pool owner can manage the coordinator’s notes and timers.')
   requireThat(data && typeof data==='object' && !Array.isArray(data),400,'Choose an organizer action.')
   const {kind,op,id,text,seconds,version}=data
+  if(op==='insights') return previewNote(hub,self,data,metrics)
+  if(op==='draft'){
+    const note=id!==undefined && hub.data.notes.find(row=>row.id===id)
+    requireThat(id===undefined || note,404,'This note is no longer available.')
+    return {writing:noteWriter(hub,self),...(note?{note:item('notes',note)}:{})}
+  }
   let notePage=pageIndex(data.notePage),timerPage=pageIndex(data.timerPage)
   const now=Date.now()
   if(op!=='list'){
@@ -54,6 +61,6 @@ export function handleOrganizer(hub,self,data){
   }
   const notes=page(hub.data.notes,notePage,'notes')
   const timers=page(hub.data.timers,timerPage,'timers')
-  return {now,pageSize:size,notes:notes.items,notePage:notes.index,totalNotes:hub.data.notes.length,
+  return {now,writing:noteWriter(hub,self),pageSize:size,notes:notes.items,notePage:notes.index,totalNotes:hub.data.notes.length,
     timers:timers.items,timerPage:timers.index,totalTimers:hub.data.timers.length}
 }
