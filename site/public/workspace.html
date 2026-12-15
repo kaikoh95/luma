@@ -200,10 +200,15 @@
       <section class="page" data-page="activity" hidden>
         <div class="page-title"><h1>Activity</h1></div>
         <p>Recent requests, approvals and results from this pool.</p>
-        <section id="work-progress" aria-labelledby="work-title" hidden>
+        <section class="progress-panel" id="work-progress" aria-labelledby="work-title" hidden>
           <h2 id="work-title">Work in progress <span id="work-count"></span></h2>
           <ul id="work-list"></ul>
           <details id="work-more" hidden><summary></summary><ul></ul></details>
+        </section>
+        <section class="progress-panel" id="scheduled-progress" aria-labelledby="scheduled-title" hidden>
+          <h2 id="scheduled-title">Scheduled work <span id="scheduled-count"></span></h2>
+          <ul id="scheduled-list"></ul>
+          <details id="scheduled-more" hidden><summary></summary><ul></ul></details>
         </section>
         <h2 class="work-history">Recent requests</h2>
         <div id="jobs"></div>

@@ -17,6 +17,11 @@ const state=window.state={account:{id:'owner'},self:'web',destinations:[],pool:{
   {id:'member',name:'Shared laptop',accountId:'friend',accountName:'Member',shared:true,platform:'macos',capabilities:['timer','launch'],online:true},
   {id:'gone',name:'Sleeping computer',accountId:'owner',shared:false,platform:'windows',capabilities:['launch'],online:false}
 ]}
+state.goals=[{id:'goal2',owner:'web',brief:'Check the Zürich itinerary',state:'active',index:0,steps:[{title:'Open calendar'}]},
+  {id:'goal3',owner:'phone',brief:'Other owner private',steps:[]}]
+state.schedules=[{id:'schedule1',owner:'web',name:'Résumé reminders',status:'paused',template:{steps:[{title:'Pack documents'}]}},
+  {id:'schedule2',owner:'phone',name:'Other owner private',template:{steps:[]}}]
+window.visits=[]
 window.changes=[]
 window.calls=[]
 window.submits=0
@@ -28,6 +33,9 @@ $('desk').hidden=false
 $('target').replaceChildren(...state.devices.filter(d=>d.online).map(d=>new Option(d.name,d.id)))
 $('pool-picker').append(new Option('My machines','owner'))
 const palette=window.palette=quickActions({
+  history:()=>({list:()=>[{id:'trip',title:'Afternoon train'},{id:'notes',title:'Workshop'}],
+    messages:id=>id==='trip'?[{role:'assistant',text:'Meet at the opera house at 10'}]:[]}),
+  visit:(kind,id)=>window.visits.push([kind,id]),
   run:async fn=>fn(),
   task:async(name,data)=>{
     window.calls.push([name,data])
@@ -149,6 +157,42 @@ try{
     await page.setViewportSize({width,height})
     assert(await page.evaluate(()=>[...document.querySelectorAll('#quick-actions,.qa-list,.qa-top,.qa-panel')].every(e=>e.clientWidth>0 && e.scrollWidth<=e.clientWidth+1)))
   }
+  // Filter already available work without changing the draft or sending
+  // anything to a provider or machine. Re-check accessibility on mobile.
+  const calls=await page.evaluate(()=>window.calls.length)
+  await page.setViewportSize({width:320,height:600})
+  await search.fill('other owner')
+  assert.equal(await options.count(),0)
+  await search.fill('zurich')
+  assert.equal(await options.count(),1)
+  assert.match(await selected(),/Zürich itinerary/)
+  await page.click('.qa-filter[data-scope="chat"]')
+  assert.equal(await options.count(),0)
+  await search.fill('opera house')
+  assert.match(await selected(),/Afternoon train/)
+  assert(await page.evaluate(()=>[...document.querySelectorAll('#quick-actions,.qa-list,.qa-top,.qa-filters')].every(e=>e.scrollWidth<=e.clientWidth+1)))
+  assert.deepEqual(await page.evaluate(async()=>(await axe.run(document.getElementById('quick-actions'))).violations.map(v=>v.id)),[])
+  await page.evaluate(()=>{
+    window.result=document.querySelector('#action-list [aria-selected=true]')
+    window.palette.sync()
+  })
+  assert(await page.evaluate(()=>window.result.isConnected))
+  assert.equal(await page.evaluate(()=>window.calls.length),calls)
+  await search.press('Enter')
+  await shortcut()
+  await page.click('.qa-filter[data-scope="schedule"]')
+  await search.fill('resume')
+  assert.match(await selected(),/Résumé reminders/)
+  assert.equal(await options.count(),1)
+  await search.press('Enter')
+  await shortcut()
+  await page.click('.qa-filter[data-scope="goal"]')
+  await search.fill('calendar')
+  assert.equal(await options.count(),1)
+  await search.press('Enter')
+  assert.deepEqual(await page.evaluate(()=>window.visits),[['chat','trip'],['schedule','schedule1'],['goal','goal2']])
+  await shortcut()
+  assert.equal(await search.inputValue(),'')
   await page.evaluate(()=>{window.palette.reset()})
   assert(!await dialog.isVisible())
   assert.equal(await options.count(),0)

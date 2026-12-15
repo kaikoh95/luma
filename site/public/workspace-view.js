@@ -48,7 +48,35 @@ function el(tag,content,cls){
 
 const pages={chat:'Companion',goals:'Goals',schedules:'Schedules',clips:'Clipboard',organizer:'Notes & timers',machines:'Machine pool',activity:'Activity',usage:'Usage',settings:'Settings'}
 const panels=[...root.querySelectorAll('[data-page]')]
-let active='chat',devices=[],selectedChat
+let active='chat',devices=[],selectedChat,usageKey='',deviceKey='',chatKey='',recentKey=''
+function recent(threads,turns,chatId,showChat){
+  const list=$('recent-chats')
+  const items=threads.map(({id,title})=>[id,title||'Untitled chat',['running','waiting','queued'].includes(turns.get(id)?.state)])
+  const key=JSON.stringify([chatId,items])
+  if(key===recentKey) return
+  recentKey=key
+  const existing=new Map(Array.from(list.children,node=>[node.dataset.chat,node]))
+  const focused=list.contains(document.activeElement)?document.activeElement:null
+  items.forEach(([id,title,busy],index)=>{
+    const item=existing.get(id)||el('button')
+    existing.delete(id)
+    if(!item.dataset.chat){
+      item.dir='auto'
+      item.dataset.chat=id
+      item.onclick=()=>showChat(id)
+    }
+    if(item.title!==title) item.title=item.textContent=title
+    item.toggleAttribute('data-running',busy)
+    if(busy) item.setAttribute('aria-label',title+' · Working')
+    else item.removeAttribute('aria-label')
+    if(chatId===id) item.setAttribute('aria-current','page')
+    else item.removeAttribute('aria-current')
+    if(list.children[index]!==item) list.insertBefore(item,list.children[index]||null)
+  })
+  for(const stale of existing.values()) stale.remove()
+  if(focused && document.activeElement!==focused)
+    (focused.isConnected?focused:list.firstElementChild||$('new-chat')).focus({preventScroll:true})
+}
 function account(open){
   $('account-panel').hidden=!open
   $('account-button').setAttribute('aria-expanded',String(open))
@@ -188,7 +216,9 @@ function resources(state){
   $('machine-summary').textContent=online+' of '+devices.length+' online'
   $('pending-count').textContent=state.jobs?.filter(job=>job.status==='pending').length || ''
   const cards=$('machines').querySelectorAll('article')
-  const list=devices.map((device,index)=>{
+  const key=JSON.stringify(devices.map(d=>[d.id,d.name,d.shared,d.accountName,d.platform,d.online,d.capabilities]))
+  const list=[]
+  devices.forEach((device,index)=>{
     const row=state.pool?.machines?.find(m=>m.id===device.id)
     const summary=cards[index]?.querySelector('p')
     if(summary && row?.usage){
@@ -206,6 +236,7 @@ function resources(state){
       }
       if(meters.childElementCount) summary.replaceWith(meters)
     }
+    if(deviceKey===key) return
     const button=el('button')
     const name=(device.shared?device.accountName+' · ':'')+device.name
     button.title=name+' · '+(device.online?'Online':'Offline')
@@ -218,9 +249,12 @@ function resources(state){
       go('chat')
       $('text').focus()
     }
-    return button
+    list.push(button)
   })
-  $('device-list').replaceChildren(...list)
+  if(deviceKey!==key){
+    deviceKey=key
+    $('device-list').replaceChildren(...list)
+  }
   suggest()
 }
 
@@ -254,6 +288,9 @@ const counts=row=>[
 ].filter(Boolean).join(' · ')||'No model calls'
 const missing=row=>row.unpriced?'Cost unknown for '+count(row.unpriced,'external call')+' without pricing or complete usage.':''
 function usage(metrics={},chatId){
+  const signature=JSON.stringify([chatId,metrics])
+  if(signature===usageKey) return
+  usageKey=signature
   const {total={},sessions=[]}=metrics||{}
   const current=sessions.find(row=>row.id===chatId && row.here)
   $('chat-meter').textContent=count(current?.calls,'AI call')+' · '+tokens(current)+' tokens · '+money(current)
@@ -311,6 +348,9 @@ function caption({target,time}){
   return [target,time && date(time)].filter(Boolean).join(' · ')
 }
 function chat(messages=[]){
+  const key=JSON.stringify(messages)
+  if(key===chatKey) return
+  chatKey=key
   const thread=$('chat'),log=$('transcript')
   const nearBottom=thread.scrollHeight-thread.scrollTop-thread.clientHeight<90 || !log.childElementCount
   if(log.children.length===messages.length && messages.every((message,index)=>{
@@ -356,10 +396,11 @@ function reset(){
   $('back-desk').hidden=true
   $('greeting').textContent='Hello'
   devices=[]
+  usageKey=deviceKey=chatKey=recentKey=''
   selectedChat=undefined
   for(const key of ['device-list','usage','chat-meter','machine-summary','machine-count','pending-count','quick']) $(key).replaceChildren()
   delete $('quick').dataset.allowed
   chat([])
   go('chat',false)
 }
-export const view={go,link,chat,render,reset,route}
+export const view={go,link,chat,recent,render,reset,route}

@@ -33,21 +33,21 @@ async function createPool(title){
   cipher.setAAD(Buffer.from('luma.workspace.pool.v1|'+site))
   const data=JSON.stringify({...member.peer,id:member.id,title})
   const box=Buffer.concat([iv,cipher.update(data),cipher.final(),cipher.getAuthTag()]).toString('base64url')
-  const entry={source,pin:member.peer.pin,id,metadata:{id,box,expires:Date.now()+600000},history:{revision:0,box:null}}
+  const entry={source,pin:member.peer.pin,self:member.id,id,metadata:{id,box,expires:Date.now()+600000},history:{revision:0,box:null}}
   pools.set(id,entry)
   return entry
 }
-async function intercept(route){
+async function intercept(route,login=binding){
   const req=route.request(),url=new URL(req.url())
   if(url.origin!==site){errors.push('Unexpected browser origin');return route.abort()}
   const respond=(json,status=200)=>route.fulfill({json,status})
   if(url.pathname==='/api/session'){
     assert.equal(req.headers()['x-luma-workspace'],'1')
-    return respond({user:{name:'Alex',email:'alex@example.test'},sync:true,binding,
+    return respond({user:{name:'Alex',email:'alex@example.test'},sync:true,binding:login,
       ...(req.headers()['x-luma-pools']?{poolKey:key.toString('base64url')}:{})})
   }
   if(url.pathname==='/api/tasks'){
-    assert.equal(req.headers()['x-luma-binding'],binding)
+    assert.equal(req.headers()['x-luma-binding'],login)
     const p=req.postDataJSON()
     if(p.op==='pools') return respond({pools:Array.from(pools.values(),row=>row.metadata)})
     if(p.op==='send'){
@@ -92,6 +92,179 @@ const switchPool=async(row,name)=>{
   await settled()
 }
 const fresh=async()=>{await health('fresh');await settled()}
+async function signedInProfile(){
+  const login=randomBytes(32).toString('base64url')
+  const profile=await browser.newContext({serviceWorkers:'block',reducedMotion:'reduce'})
+  const tab=await profile.newPage()
+  tab.setDefaultTimeout(7000)
+  tab.on('pageerror',e=>errors.push(e.message))
+  const client={tab,profile,count:{},limit:null}
+  await tab.route('**/*',async route=>{
+    try{
+      const request=route.request()
+      const path=new URL(request.url()).pathname
+      if(path.startsWith('/api/')){
+        const op=path==='/api/session'?'session':request.postDataJSON().op
+        client.count[op]=(client.count[op]||0)+1
+        if(client.limit===op){
+          client.limit=null
+          client.limitedAt=performance.now()
+          return route.fulfill({json:{},status:429,headers:{'Retry-After':'4'}})
+        }
+        if(client.block?.op===op){
+          const gate=client.block
+          client.block=null
+          gate.entered()
+          await gate.wait
+        }
+      }
+      await intercept(route,login)
+    }catch(e){errors.push(e.message);await route.abort().catch(()=>{})}
+  })
+  client.hold=op=>{
+    const wait=Promise.withResolvers(),signal=Promise.withResolvers()
+    stops.push(wait.resolve)
+    client.block={op,wait:wait.promise,entered:signal.resolve}
+    return {ready:signal.promise,resume:wait.resolve}
+  }
+  client.fresh=async()=>{
+    await tab.waitForSelector('#sync-health[data-state=fresh]:visible')
+    await tab.waitForSelector('#refresh[aria-busy=false]:enabled')
+  }
+  await tab.goto(site+'/workspace')
+  await client.fresh()
+  assert.equal(client.count.transcript,1,'Opening a pool must not immediately pull history twice')
+  return client
+}
+async function concurrentProfiles(){
+  const {source,self}=await createPool('Shared pool')
+  const {hub}=source
+  let asks=0,cancels=0,approvals=0
+  // Keep a real coordinator chat open without invoking a provider or device.
+  hub.ask=async()=>{
+    asks++
+    return new Promise(resolve=>hub.sessions.signal().addEventListener('abort',()=>{
+      cancels++
+      resolve({reply:'Obsolete response'})
+    },{once:true}))
+  }
+  const approve=hub.approveOwn.bind(hub)
+  hub.approveOwn=(...args)=>{approvals++;return approve(...args)}
+  const main=await signedInProfile(),tab=main.tab
+  const waitForStop=()=>tab.waitForSelector('#session-stop:enabled:visible')
+  const slow=main.hold('saveTranscript')
+  await tab.fill('#text','Please wait for instructions')
+  await tab.click('#send')
+  await slow.ready
+  await waitForStop()
+  await main.fresh()
+  const parked=main.hold('send')
+  await tab.click('#refresh')
+  await parked.ready
+  const clicked=performance.now()
+  await tab.click('#session-stop')
+  await tab.locator('#session-detail').filter({hasText:'Stopped.'}).waitFor()
+  const stopped=Math.round(performance.now()-clicked)
+  assert.equal(cancels,1)
+  assert(stopped<1750)
+  console.log('Stop reached the temporary coordinator and updated the chat in',stopped,'ms with a state read and history save stalled')
+  parked.resume()
+  slow.resume()
+  await main.fresh()
+  await tab.fill('#text','Another long-running request')
+  await tab.click('#send')
+  await waitForStop()
+  await main.fresh()
+  const others=await Promise.all([signedInProfile(),signedInProfile(),signedInProfile()])
+  const clients=[main,...others]
+  for(const {tab} of others) assert(await tab.isVisible('#session-stop'))
+  const totals=key=>clients.reduce((sum,c)=>sum+(c.count[key]||0),0)
+  const before={send:totals('send'),history:totals('transcript'),sessions:totals('session')}
+  await tab.waitForTimeout(10800)
+  const polls=totals('send')-before.send,pulls=totals('transcript')-before.history
+  assert(polls>=12 && polls<=21,'Steady polling should remain responsive and leave room for user actions. Count '+polls)
+  assert(pulls>=3 && pulls<=5,'Poll progress independently from history. Count '+pulls)
+  assert(totals('session')-before.sessions>=2*polls-4)
+  assert.equal(asks,2)
+  console.log('Four browsers with one active turn for 10.8s:',polls,'state reads,',pulls,'transcript reads')
+  const reader=others[1]
+  await reader.fresh()
+  const held=reader.hold('transcript')
+  await reader.tab.click('#refresh')
+  await held.ready
+  await reader.fresh()
+  const inProgress=reader.count.transcript
+  await reader.tab.click('#refresh')
+  await reader.fresh()
+  assert.equal(reader.count.transcript,inProgress,'Concurrent history pulls should coalesce')
+  held.resume()
+  // The history limit is separate from coordinator delivery. A manual refresh
+  // during this interval can still update progress and recheck membership.
+  const observer=others[0]
+  await observer.fresh()
+  observer.limit='transcript'
+  await observer.tab.click('#refresh')
+  await observer.fresh()
+  await observer.tab.getByText('Chat history is waiting to sync.',{exact:true}).waitFor()
+  const historyReads=observer.count.transcript
+  await observer.tab.click('#refresh')
+  await observer.fresh()
+  assert.equal(observer.count.transcript,historyReads)
+  await main.fresh()
+  main.limit='send'
+  await tab.click('#refresh')
+  await tab.waitForSelector('#sync-health[data-state=retry]')
+  const denied=main.count.send,checks=main.count.pools
+  await tab.evaluate(()=>{
+    window.dispatchEvent(new Event('online'))
+    window.dispatchEvent(new Event('focus'))
+  })
+  await tab.waitForSelector('#refresh[aria-busy=false]:enabled')
+  assert.equal(main.count.send,denied)
+  assert(main.count.pools>checks)
+  await tab.click('#session-stop')
+  await tab.locator('#session-detail').filter({hasText:'Stopped.'}).waitFor()
+  await tab.waitForSelector('#ask:not([aria-busy])')
+  assert.equal(cancels,2)
+  assert.equal(main.count.send,denied+1,'Only Stop can bypass an automatic read cooldown')
+  await main.fresh()
+  assert(performance.now()-main.limitedAt>=3950)
+  assert.equal(main.count.send,denied+2)
+  for(const peer of others) await peer.tab.locator('#session-detail').filter({hasText:'Stopped.'}).waitFor()
+  assert.equal(hub.data.chatRuns.length,2)
+  await Promise.all(others.map(c=>c.profile.close()))
+  // Lose an approval acknowledgement after the coordinator has consumed it.
+  // Reconnecting should read the one receipt, never resend the approval.
+  const {job}=hub.enqueue(self,hub.device('mac',self),'Only once',
+    {action:'note',value:'One approval',summary:'Save a note'})
+  await tab.click('[data-nav=activity]')
+  await tab.click('#refresh')
+  await main.fresh()
+  tab.once('dialog',dialog=>dialog.accept())
+  drop=true
+  await tab.locator('#jobs').getByRole('button',{name:/Run on /}).click()
+  await tab.waitForSelector('#ask:not([aria-busy])',{state:'attached'})
+  assert.equal(job.status,'done')
+  await main.profile.setOffline(true)
+  await tab.waitForSelector('#sync-health[data-state=offline]')
+  await main.profile.setOffline(false)
+  await main.fresh()
+  assert.equal(approvals,1)
+  assert.equal(hub.data.notes.filter(n=>n.text==='One approval').length,1)
+  assert.equal(await tab.locator('#jobs').getByRole('button',{name:/Run on /}).count(),0)
+  assert(!/Obsolete response/.test(await tab.textContent('body')))
+  const state=hub.state.bind(hub)
+  hub.state=id=>({...state(id),goals:[{id:'active-step',owner:self,state:'active',createdAt:new Date().toISOString(),
+    brief:'Synthetic draft',target:self,index:0,mode:'write',steps:[{title:'Draft',kind:'draft',state:'running'}]}]})
+  await tab.click('#refresh')
+  await main.fresh()
+  const stepPolls=main.count.send,priorHistory=main.count.transcript
+  await tab.waitForTimeout(3250)
+  assert.equal(main.count.send,stepPolls+1,'Active goals should keep refreshing even when chat is idle')
+  assert.equal(main.count.transcript,priorHistory)
+  console.log('PASS Independent cooldowns, immediate Stop, session and pool verification, no replay after a lost approval.')
+  await main.profile.close()
+}
 async function progressFixture(row,self,target){
   const {hub}=row.source
   const chats=createChats({pool:row.id,key:await crypto.subtle.importKey('raw',key,'AES-GCM',false,['encrypt','decrypt']),
@@ -103,7 +276,7 @@ async function progressFixture(row,self,target){
     sessions.push({chatId,state,detail,updatedAt,target,turnId:randomUUID(),...props})
     return chatId
   }
-  const jobId=randomUUID(),goalId=randomUUID(),offerId=randomUUID()
+  const jobId=randomUUID(),goalId=randomUUID(),offerId=randomUUID(),older=randomUUID()
   const review=await add('Agent proposal','running','Waiting for approval',{agent:{provider:'Local',pending:jobId,
     steps:[{state:'running',target,jobId,title:'Prepare a note',detail:'Hidden detail'}]}})
   await add('Handoff','review','Choose a machine in Machine pool',{offerId})
@@ -122,7 +295,9 @@ async function progressFixture(row,self,target){
     current.goals=[{id:goalId,state:'blocked',owner:self,brief:'Blocked plan',createdAt:updatedAt,index:0,mode:'routine',target,
       steps:[{state:'failed',kind:'action',title:'Open the report',target}]}]
     current.jobs=[{id:jobId,target,from:self,action:'note',status:'pending',summary:'Take a note',value:'Example only'},
-      {id:'foreign',from:'unrelated',status:'pending',summary:'Other activity',target}]
+      {id:'foreign',from:'unrelated',status:'pending',summary:'Other activity',target},
+      ...Array.from({length:12},(_,i)=>({id:'receipt-'+i,target,from:self,status:'done',summary:'Done '+i})),
+      {id:older,from:self,status:'pending',summary:'Earlier approval',action:'note',target,value:'Original'}]
     return current
   }
   hub.pool.state=id=>({...poolState(id),offers:[{id:randomUUID(),original:target,summary:'Different offer'},
@@ -163,6 +338,21 @@ async function progressFixture(row,self,target){
   assert.match(await page.textContent('#goals article:focus'),/Open the report/)
   await activity()
   await work.getByRole('button',{name:/Next task/}).press('Enter')
+  await add('Approve earlier note','waiting','Waiting for review',{jobId:older})
+  await page.click('#refresh')
+  await fresh()
+  await activity()
+  await work.getByRole('button',{name:/Approve earlier note/}).press('Enter')
+  const card=page.locator('#jobs article:focus')
+  await card.waitFor()
+  assert.match(await card.textContent(),/Earlier approval/)
+  assert.equal(await card.getAttribute('data-job'),older)
+  await card.locator('button').first().focus()
+  await page.evaluate(()=>{window.approval=document.activeElement;document.getElementById('refresh').click()})
+  await fresh()
+  assert(await page.evaluate(()=>document.activeElement===window.approval && window.approval.isConnected))
+  await page.click('#sidebar-toggle[aria-expanded=false]')
+  await page.click('#rail [data-nav=chat]')
   hub.state=state
   hub.pool.state=poolState
   await page.click('#refresh')
@@ -288,6 +478,7 @@ try{
   assert.equal(await page.locator('#machines article,#target option,#recent-chats button,#transcript .message').count(),0)
   assert.equal(await page.locator('#sync-health').isVisible(),false)
   assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length,document.cookie]),[0,0,''])
+  await concurrentProfiles()
   assert.deepEqual(errors,[])
   console.log('PASS Offline, resumed tab, conditional sync, receipt recovery, draft isolation, revocation and stale reads.')
 }finally{

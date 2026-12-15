@@ -728,5 +728,11 @@ export function automations({task,run,go,status,chatId}){
     goals.replaceChildren()
     schedules.replaceChildren()
   }
-  return {render,reset,review}
+  function locate(kind,id){
+    const page=kind==='goal'?'goals':kind==='schedule'?'schedules':''
+    if(!page || !state?.[page].some(row=>row.id===id)) return false
+    show(page,id)
+    return true
+  }
+  return {render,reset,review,locate}
 }

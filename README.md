@@ -57,13 +57,15 @@ To connect another desktop dashboard, use **Accounts → Join another coordinato
 
 Select your pool at the top. In **Companion**, pick a machine under **Run on** and try `Show CPU usage`. Open **Machine pool** to compare availability and supported actions. **Recent chats** follows your verified sign-in across browsers.
 
+In the portal press **⌘ /** on a Mac or **Ctrl /** elsewhere. Choose **Chats** to search recent messages and replies, **Goals** to find a plan by step, or **Schedules** to find a recurring task. Search runs in the browser against work already loaded for that pool. Use the arrow keys and Return to open a result. Choosing a result never runs the task.
+
 | Tab | What you can do |
 | --- | --- |
 | Goals | Preview a routine, choose compatible machines for individual steps and start it. When AI is enabled, draft and revise writing or ask for an editable plan. |
 | Schedules | Create a run from a new plan, a saved goal or a repeatable completed request. Edit timing, pause, resume or run now and check previous runs. |
 | Clipboard | Find text and files shared by your account’s devices. Copy text, preview supported media or download a file. |
 | Notes & timers | The pool owner can edit coordinator notes and start, restart or stop coordinator timers. Notes and timers saved on other machines stay there. |
-| Activity | Check recent requests and receipts. Cancel pending work before a machine claims it. |
+| Activity | Jump to an active chat, scheduled run or approval. Inspect recent receipts and cancel pending work before a machine claims it. |
 | Usage | Check requests, model calls, token counts and API costs for this account. |
 | Settings | Link another pool, check the active model, pin actions to machines or manage synced history and access. |
 

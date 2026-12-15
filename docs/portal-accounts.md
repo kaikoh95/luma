@@ -16,6 +16,10 @@ A signed-in browser can resume a web chat, steer ongoing work and stop an exact 
 
 **Quick actions** opens with Command+/ or Ctrl+/. Choose a machine and search the actions it allows. For an online machine on your own account, Luma can also fetch installed application names for the picker. Picking an action fills the composer. Check the target before sending. In **Activity**, you can review an eligible proposal you sent to one of your own machines and confirm its exact action from the portal. Completed requests can become schedules.
 
+Use the **Chats**, **Goals** and **Schedules** filters in Quick actions to find work in your current pool. The browser matches recent messages and responses, goal briefs, step names and schedules. You can leave out accents. Search terms stay in the browser. Opening a chat restores its draft and selection in that tab. A new conversation with unsent text appears as **Unsent draft** in that tab. Reloading the page or signing out discards unsent drafts. Other browsers see the synchronized conversation once messages have been sent.
+
+**Activity → Scheduled work** shows blocked runs first. Open one to inspect the exact step, including a draft you reopened from an earlier run. A pending approval stays available even after ten newer results arrive. Selecting an approval opens the request for review. Confirm it only after checking its device and contents.
+
 **Clipboard** retrieves that Luma account’s shared clips directly from the coordinator through encrypted tasks. Senders must be installed devices with clipboard sync enabled. The browser can copy text and download attachments. Adding and deleting clips requires a direct client. See the [workspace guide](install.md#use-clipboard-across-devices).
 
 Sign-out ends the current login. **Remove pool access for this account** revokes the selected link across browsers and deletes its portal transcript. The link expires with coordinator registration after at most 30 days. The coordinator owner can revoke it sooner.

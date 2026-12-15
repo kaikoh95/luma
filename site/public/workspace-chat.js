@@ -15,6 +15,12 @@ const valid=row=>row && chatId(row.chat) && typeof row.id==='string' && uuid.tes
 // Reuse the user message UUID as a turn ID. The corresponding reply uses
 // UUID version 8, so concurrent browsers can agree without a schema change.
 const answerId=id=>id.slice(0,14)+'8'+id.slice(15)
+// Local timestamps can differ between browsers. Keep the first committed
+// response for a turn, including its machine label and receipt reference.
+const sameContent=(a,b)=>a?.chat===b.chat && a.role===b.role &&
+  a.text===b.text && a.target===b.target && a.jobId===b.jobId
+const sameMessage=(saved,row)=>sameContent(saved,row) ||
+  (saved.chat===row.chat && saved.role==='assistant' && row.role==='assistant' && row.id[14]==='8')
 const invalid=()=>new Error('The saved conversation history could not be verified.')
 const conflict=()=>Object.assign(new Error('Conversation changed. Review it and try again.'),{status:409})
 function encode(bytes){
@@ -44,6 +50,7 @@ export function createChats({pool,key,load,save,conditional=false}){
   const cipher=(iv,revision)=>({name:'AES-GCM',iv,tagLength:128,
     additionalData:utf8.encode('luma.workspace.chat.v1:'+pool+':'+revision)})
   let current, pending=[], view=[], tail=Promise.resolve()
+  const replyTo=new WeakMap()
   function queue(work){
     const result=tail.then(work)
     tail=result.catch(()=>{})
@@ -108,18 +115,28 @@ export function createChats({pool,key,load,save,conditional=false}){
     const rows=await open(box,revision)
     const stored=new Map(rows.map(row=>[row.id,row]))
     // A successful write may have lost its acknowledgement during a disconnect.
+    // Rebase every independent edit even if one turn ID was reused by mistake.
+    const conflicts=new Set()
     pending=pending.filter(row=>{
       const saved=stored.get(row.id)
-      if(saved && JSON.stringify(saved)!==JSON.stringify(row) &&
-         !(row.id[14]==='8' && saved.chat===row.chat && saved.role==='assistant' && row.role==='assistant')) throw invalid()
-      if(row.id[14]==='8' && ![...rows,...pending].some(r=>r.chat===row.chat && r.role==='user' && answerId(r.id)===row.id)) return false
+      if(saved && !sameMessage(saved,row)) conflicts.add(row.id)
       return !saved
+    })
+    const merged=new Map([...rows,...pending].map(row=>[row.id,row]))
+    pending=pending.filter(row=>{
+      const id=replyTo.get(row)
+      if(!id) return true
+      const prompt=merged.get(id)
+      if(conflicts.has(id) || prompt?.role!=='user' || prompt.chat!==row.chat) return false
+      if(row.id[14]==='8') row.time=Math.max(row.time,prompt.time)
+      return true
     })
     current={revision,box,rows}
     update()
+    if(conflicts.size) throw conflict()
   }
-  async function sync(removing,appending=false){
-    let known=removing && current ? new Set(view.map(row=>row.id)) : null
+  async function sync(removal,appending=false){
+    const removing=removal?.chat
     for(let attempt=0;attempt<4;attempt++){
       // A single fresh append can go directly to a conditional write.
       // Keep read-before-write for deletes, recovery and every conflict.
@@ -129,8 +146,9 @@ export function createChats({pool,key,load,save,conditional=false}){
       let next=view
       if(removing){
         // Never silently erase a message a different browser just added.
-        if(known && rows.some(row=>row.chat===removing && !known.has(row.id))) throw conflict()
-        known??=new Set(view.map(row=>row.id))
+        const unseen=row=>row.chat===removing && !sameContent(removal.known.get(row.id),row)
+        if(rows.some(unseen) || pending.some(unseen)) throw conflict()
+        if(attempt===0) await removal.beforeRemove?.()
         next=rows.filter(row=>row.chat!==removing)
         if(next.length===rows.length){
           pending=pending.filter(row=>row.chat!==removing)
@@ -161,12 +179,29 @@ export function createChats({pool,key,load,save,conditional=false}){
         !view.some(r=>r.chat===chat && r.id===answerId(id))
     },
     async append(chat,{role,text,target,jobId,turnId,time=Date.now()}){
+      if(turnId && (typeof turnId!=='string' || !uuid.test(turnId) || turnId[14]==='8'))
+        throw new TypeError('Invalid conversation turn.')
       const id=turnId?(role==='user'?turnId:answerId(turnId)):crypto.randomUUID()
       const row={chat,id,role,text,time,...(jobId===undefined?{}:{jobId}),...(target===undefined?{}:{target})}
       if(!valid(row)) throw new TypeError('Invalid conversation message.')
-      return queue(()=>{
-        if(turnId && view.some(r=>r.id===id)) return
-        if(turnId && role==='assistant' && !view.some(r=>r.chat===chat && r.id===turnId && r.role==='user')) return
+      const legacy=role==='assistant' && !turnId && view.findLast(r=>r.chat===chat && r.role==='user')
+      return queue(async()=>{
+        if(role==='assistant'){
+          // An answer may arrive in a second tab before its first refresh.
+          // Only a matching, still-present prompt can accept a turn reply.
+          const find=()=>view.findLast(r=>r.chat===chat && r.role==='user' && (!turnId || r.id===turnId))
+          let prompt=legacy||find()
+          if(turnId && !prompt){await pull();prompt=find()}
+          if(turnId && !prompt || legacy && !view.some(r=>r.id===legacy.id)) return
+          if(prompt) replyTo.set(row,prompt.id)
+          if(turnId) row.time=Math.max(row.time,prompt.time)
+        }
+        const saved=turnId && view.find(r=>r.id===id)
+        if(saved){
+          if(!sameMessage(saved,row)) throw conflict()
+          if(pending.includes(saved)) return sync()
+          return
+        }
         pending=newest([...pending,row])
         update()
         return sync(undefined,true)
@@ -185,9 +220,13 @@ export function createChats({pool,key,load,save,conditional=false}){
       }
       return [...threads.values()].reverse().map(({user,...entry})=>entry)
     },
-    async clear(chat){
+    async clear(chat,beforeRemove){
       if(!chatId(chat)) throw new TypeError('Invalid conversation ID.')
-      return queue(()=>sync(chat))
+      if(beforeRemove!==undefined && typeof beforeRemove!=='function') throw new TypeError('Invalid removal callback.')
+      // Capture the visible messages now. A refresh queued before deletion
+      // can finish later and bring in work the user never reviewed.
+      const known=new Map(view.filter(row=>row.chat===chat).map(row=>[row.id,row]))
+      return queue(()=>sync({chat,known,beforeRemove}))
     }
   }
 }

@@ -13,10 +13,12 @@ const dialog=$('screen-dialog')
 const previewText='Ask Luma anything…'
 const signInError='Sign in to open your web workspace.'
 const screenError='Screen session ended. Check access on the Mac before reconnecting.'
+let lastRequests=''
 let peer,account,binding,key,pools=[],chats,chatId,latest,working=false,timer,available=false
 let generation=0, refreshID=0, screen, assistance, dismissed='', expiry, freshness, nextFrameAt=0
 let online=navigator.onLine!==false, refreshRead, recheck=false, grantTimer, healthTimer
 let lastSync=0, failures=0, wakeQueued=false, paused=false
+let fastThrough=0,stateAfter=0,lastHistory=0,historyAfter=0,historyFailures=0,historyWrites=0
 const revoked='This pool has expired or its owner removed access.'
 const poolDrafts=new Map()
 let initiatedScreen,loadingChats=false,staleHistory=false,selectedMachine=''
@@ -93,11 +95,40 @@ const agent=workspaceAgent({task,run,session,status,typedMode,showProvider,focus
   return ()=>current(version)
 }})
 const options={task,run,go:view.go,status,chatId:()=>chatId}
-const palette=quickActions(options)
+const palette=quickActions({...options,history:()=>chats,
+  async catalogRead(read){
+    const version=generation
+    if(!online || !peer) throw new Error('Offline')
+    await session()
+    current(version)
+    return read()
+  },
+  visit(kind,id){
+    if(working) return status('Finish the current request before opening a different task.',true)
+    if(kind==='chat' && chats?.list().some(c=>c.id===id)) return showChat(id)
+    if(kind!=='chat' && automation.locate(kind,id)) return
+    status('This item is no longer in the current workspace.',true)
+  }
+})
 $('command-palette').onclick=()=>palette.open()
 if(!/Mac|iPhone|iPad/.test(navigator.platform)) $('action-shortcut').textContent='Ctrl /'
 const automation=automations(options),clipboard=clipboardPanel(options),organize=organizer(options)
-const work=workPanel({open:({id,route,goalId})=>{
+const work=workPanel({open:({id,route,goalId,jobId})=>{
+  if(route==='request'){
+    if(working || !latest?.self || turns.get(id)?.jobId!==jobId) return
+    const request=latest.jobs.find(j=>j.id===jobId && j.from===latest.self && j.status==='pending' && j.canReview)
+    const card=request && [...$('jobs').children].find(node=>node.dataset.job===jobId)
+    if(!card) return status('This request changed. Check its latest status.',true)
+    card.focus({preventScroll:true})
+    card.scrollIntoView({block:'center'})
+    return
+  }
+  if(route==='schedule'){
+    if(working || !latest?.self) return
+    const goal=latest.goals.find(g=>g.id===goalId && g.owner===latest.self && g.scheduleId && ['blocked','active','review'].includes(g.state))
+    if(goal) automation.review(goal)
+    return
+  }
   if(working || !latest || !turns.has(id)) return
   if(route==='goal') return automation.review(latest.goals.find(g=>g.id===goalId && g.owner===latest.self))
   if(route==='machines'){
@@ -189,6 +220,7 @@ function reset(keepDrafts=false){
   if(!keepDrafts) poolDrafts.clear()
   recheck=wakeQueued=false
   lastSync=failures=0
+  fastThrough=stateAfter=lastHistory=historyAfter=historyFailures=historyWrites=0
   dismissed=''
   latestAccess=initiatedScreen=latest=chats=peer=null
   health()
@@ -196,6 +228,7 @@ function reset(keepDrafts=false){
   staleHistory=loadingChats=false
   selectedMachine=''
   turns.clear()
+  lastRequests=''
   drafts.clear()
   screenDraft=false
   agent.reset()
@@ -240,6 +273,21 @@ function signalFor(ms,stop){
   const timeout=AbortSignal.timeout(ms)
   return stop && AbortSignal.any?AbortSignal.any([stop,timeout]):timeout
 }
+function throttled(response){
+  const error=new Error('Too many requests. Wait a moment before trying again.')
+  error.status=429
+  const value=response.headers.get('Retry-After')
+  if(value){
+    const wait=/^\d+$/.test(value)?Number(value)*1000:Date.parse(value)-Date.now()
+    if(Number.isFinite(wait) && wait>0) error.retryAfter=Math.min(wait,2147483647)
+  }
+  return error
+}
+function retryAt(error,count){
+  if(error.status!==429) return 0
+  const wait=error.retryAfter||Math.min(60000,10000*2**Math.min(count-1,3))
+  return Date.now()+wait+Math.floor(Math.random()*350)
+}
 async function session(legacy=false,stop){
   const version=generation
   const headers={'X-Luma-Workspace':'1'}
@@ -249,6 +297,7 @@ async function session(legacy=false,stop){
   stop?.throwIfAborted()
   if(version!==generation) throw new Error(signInError)
   if(response.status===401 || response.status===403) lostSession()
+  if(response.status===429) throw throttled(response)
   if(!response.ok) throw new Error('Unable to verify sign-in.')
   const next=await response.json()
   stop?.throwIfAborted()
@@ -286,8 +335,8 @@ function sender(stop,operation){
         invalidate(revoked)
         throw new Error(revoked)
       }
-      const error=new Error(response.status===429?'Too many requests. Wait a moment before trying again.':
-        response.status===403?'Access has changed. Refresh to check your account.':
+      if(response.status===429) throw throttled(response)
+      const error=new Error(response.status===403?'Access has changed. Refresh to check your account.':
         payload.op==='send'?'No delivery confirmation. Check your coordinator and activity before resending.':
         'Could not sync this account. Try refreshing.')
       error.status=response.status
@@ -582,6 +631,11 @@ function render(state){
   const focused=document.activeElement
   const section=focused?.closest('#machines,#jobs,#offers,#usage,#device-list')
   const focusLabel=section && (focused.getAttribute('aria-label')||focused.textContent)
+  const focusKey=el=>{
+    const data=el?.closest('article')?.dataset
+    return data?.job||data?.offer||data?.machine
+  }
+  const row=focusKey(focused)
   $('headline').textContent=state.account.name+'’s pool'
   $('desk').hidden=false
   const firstSnapshot=!latest
@@ -609,6 +663,7 @@ function render(state){
     const card=node('article')
     const row=state.pool.machines.find(r=>r.id===d.id)
     card.dataset.state=row?.status
+    card.dataset.machine=d.id
     const platform=({windows:'Windows',macos:'macOS',ios:'iPhone',android:'Android',linux:'Linux'})[d.platform]||d.platform
     card.append(node('strong',name(d.id)),node('small',[row?.coordinator?'Coordinator':platform,d.online?'Online':'Offline',row?.status==='limited'?'Near capacity':''].filter(Boolean).join(' · ')))
     if(row?.usage) card.append(node('p',Object.entries(row.usage).map(([k,n])=>({cpu:'CPU',memory:'Memory',disk:'Storage'})[k]+' '+Math.round(n)+'%').join(' · ')))
@@ -670,27 +725,36 @@ function render(state){
     return article
   })
   $('offers').replaceChildren(...offers)
-  const jobs=state.jobs.slice(0,10).map(j=>{
-    const el=node('article')
-    el.append(node('strong',j.summary),node('small',name(j.target)+' · '+j.status))
-    if(j.result) el.append(node('p',j.result))
-    else if(j.status==='pending') el.append(node('p',j.approvedUntil?'Approved. Waiting for the machine to respond.':
-      j.canReview?'Review the proposed action here or on the destination.':'Waiting for review on the destination.'))
-    if(j.status==='pending' && j.from===peer.id && j.canReview){
-      button(el,'Run on '+name(j.target),async()=>{
-        if(!confirm('Run this exact action on '+name(j.target)+'?\n\n'+j.summary)) return
-        const result=await task('approve',{},j.id)
-        status(result.reply||'Sent to the machine.')
-      },false)
-    }
-    if(j.status==='done' && j.from===peer.id) button(el,'Turn into schedule',async()=>{
-      const {goal}=await task('goals',{op:'fromJob',id:j.id})
-      automation.review(goal,{})
+  // Recent receipts must never displace an older pending approval. Bind a
+  // focused control to the job, even when several requests have the same label.
+  const requests=state.jobs.filter((j,i)=>i<10 || ['pending','running'].includes(j.status))
+  const requestKey=JSON.stringify([requests,devices.map(d=>[d.id,d.name,d.accountName,d.shared])])
+  if(requestKey!==lastRequests){
+    lastRequests=requestKey
+    const jobs=requests.map(j=>{
+      const el=node('article')
+      el.dataset.job=j.id
+      el.tabIndex=-1
+      el.append(node('strong',j.summary),node('small',name(j.target)+' · '+j.status))
+      if(j.result) el.append(node('p',j.result))
+      else if(j.status==='pending') el.append(node('p',j.approvedUntil?'Approved. Waiting for the machine to respond.':
+        j.canReview?'Review the proposed action here or on the destination.':'Waiting for review on the destination.'))
+      if(j.status==='pending' && j.from===peer.id && j.canReview){
+        button(el,'Run on '+name(j.target),async()=>{
+          if(!confirm('Run this exact action on '+name(j.target)+'?\n\n'+j.summary)) return
+          const result=await task('approve',{},j.id)
+          status(result.reply||'Sent to the machine.')
+        },false)
+      }
+      if(j.status==='done' && j.from===peer.id) button(el,'Turn into schedule',async()=>{
+        const {goal}=await task('goals',{op:'fromJob',id:j.id})
+        automation.review(goal,{})
+      })
+      if(j.status==='pending' && j.from===peer.id) button(el,'Cancel request',()=>task('resolve',{status:'cancelled'},j.id))
+      return el
     })
-    if(j.status==='pending' && j.from===peer.id) button(el,'Cancel request',()=>task('resolve',{status:'cancelled'},j.id))
-    return el
-  })
-  $('jobs').replaceChildren(...(jobs.length?jobs:[node('p','Your first request will appear here.')]))
+    $('jobs').replaceChildren(...(jobs.length?jobs:[node('p','Your first request will appear here.')]))
+  }
   if(screen) renderScreen(state.assistance)
   else latestAccess=state.assistance
   drawChats()
@@ -700,7 +764,8 @@ function render(state){
     if(fine.matches && document.activeElement===document.body) focusEditor()
   }
   if(section && focusLabel && !focused.isConnected){
-    const same=[...section.querySelectorAll('button,summary')].find(el=>(el.getAttribute('aria-label')||el.textContent)===focusLabel)
+    const same=[...section.querySelectorAll('button,summary,article[tabindex]')].find(el=>
+      focusKey(el)===row && el.localName===focused.localName && (el.getAttribute('aria-label')||el.textContent)===focusLabel)
     same?.focus({preventScroll:true})
   }
   status(staleHistory?'Chat history is waiting to sync.':'',staleHistory)
@@ -745,7 +810,8 @@ async function recordResult(t,result){
 // After a reload (or another signed-in browser finishes a turn), reconcile
 // the exact reply against the encrypted transcript. Never repeat an action.
 async function recoverTurn(t){
-  if(working || !chats || ['queued','running'].includes(t.state) ||
+  if(working || !chats || paused || document.hidden || !online || recheck || failures ||
+    loadingChats || historyWrites || Date.now()<historyAfter || ['queued','running'].includes(t.state) ||
     !chats.needsReply(t.chatId,t.turnId) || recovering.has(t.turnId)) return
   recovering.add(t.turnId)
   const version=generation
@@ -754,9 +820,15 @@ async function recoverTurn(t){
     await session()
     current(version)
     if(state?.turnId===t.turnId && turns.get(t.chatId)?.turnId===t.turnId) await recordResult(state,result)
-  }catch{
-    if(version===generation) status('A reply is waiting to sync. Luma will check again.',true)
-  }finally{recovering.delete(t.turnId)}
+  }catch(error){
+    if(version!==generation) return
+    if(error.status===429){
+      stateAfter=retryAt(error,++failures)
+      health()
+      schedule()
+    }
+    status('A reply is waiting to sync. Luma will check again.',true)
+  }finally{if(version===generation) recovering.delete(t.turnId)}
 }
 $('session-goal').onclick=()=>{
   const goal=latest?.goals.find(g=>g.id===turns.get(chatId)?.goalId)
@@ -792,19 +864,18 @@ function drawChats(){
   agent.render(latest,chatId,turns.get(chatId))
   const threads=chats.list()
   work.render(latest,threads,turns)
-  const list=threads.map(({id,title})=>{
-    const item=node('button',title||'Untitled chat')
-    item.title=title
-    if(inFlight(turns.get(id))){
-      item.setAttribute('data-running','')
-      item.setAttribute('aria-label',title+' · Working')
-    }
-    item.dir='auto'
-    if(chatId===id) item.setAttribute('aria-current','page')
-    item.onclick=()=>showChat(id)
-    return item
-  })
-  if(document.activeElement?.parentNode!==$('recent-chats')) $('recent-chats').replaceChildren(...list)
+  // A blank conversation has no encrypted history entry yet. Keep a link to
+  // its composer in this pool and tab without copying draft content into
+  // search, the sidebar, device requests or the shared transcript.
+  const sent=new Set(threads.map(c=>c.id))
+  const local=[]
+  for(const id of drafts.keys()) if(!sent.has(id)){
+    const device=latest?.devices.find(d=>d.id===destinations.get(id))
+    const name=device?.name||'This tab'
+    local.push({id,title:'Unsent draft'+(local.length?' '+(local.length+1):'')+' · '+name})
+  }
+  view.recent([...local.reverse(),...threads],turns,chatId,showChat)
+  palette.sync()
   const jobs=new Map(latest?.jobs.filter(j=>j.from===peer?.id).map(j=>[j.id,j]))
   view.chat(chats.messages(chatId).map(row=>{
     const job=jobs.get(row.jobId)
@@ -846,16 +917,19 @@ if($('clear-chat')) $('clear-chat').onclick=()=>{
   run(async()=>{
     const active=chats
     try{
-      if(Array.isArray(latest?.chatSessions)){
-        if(inFlight(turns.get(chatId))) throw new Error('Stop this task before deleting the chat.')
-        await task('sessions',{op:'forget',chatId})
-        turns.delete(chatId)
-        destinations.delete(chatId)
-      }
-      await active.clear(chatId)
-      if(chats!==active) return
-      drafts.delete(chatId)
-      agent.forget(chatId)
+      const id=chatId
+      if(inFlight(turns.get(id))) throw new Error('Stop this task before deleting the chat.')
+      // Verify what this browser saw against the latest encrypted history
+      // before asking the coordinator to forget a finished chat and its files.
+      await active.clear(id,async()=>{
+        if(chats!==active || id!==chatId) throw new Error('Workspace changed. Check your chat again.')
+        if(Array.isArray(latest?.chatSessions)) await task('sessions',{op:'forget',chatId:id})
+      })
+      if(chats!==active || id!==chatId) return
+      turns.delete(id)
+      destinations.delete(id)
+      drafts.delete(id)
+      agent.forget(id)
       chatId=crypto.randomUUID()
       view.go('chat')
       loadDraft()
@@ -869,18 +943,18 @@ if($('clear-chat')) $('clear-chat').onclick=()=>{
 async function append(role,text,target,jobId,turnId,id=chatId){
   const active=chats
   if(!active) return
+  historyWrites++
   const saving=active.append(id,{role,text,target,jobId,turnId})
   // Paint the message immediately, including on a slow connection.
   await Promise.resolve()
   if(active===chats) drawChats()
   try{
     await saving
-    if(active===chats) staleHistory=false
-  }catch{
-    if(active===chats){
-      staleHistory=true
-      status('Chat history is waiting to sync.',true)
-    }
+    if(active===chats) historySynced()
+  }catch(error){
+    if(active===chats) historyError(error)
+  }finally{
+    if(active===chats) historyWrites--
   }
   if(chats===active) drawChats()
 }
@@ -888,23 +962,40 @@ function reply(message,target,jobId,turnId){
   $('reply').textContent=message
   return append('assistant',message,target,jobId,turnId)
 }
-async function syncChats(first=false){
+function historySynced(){
+  lastHistory=Date.now()
+  historyAfter=historyFailures=0
+  staleHistory=false
+}
+function historyError(error){
+  staleHistory=true
+  historyAfter=retryAt(error,++historyFailures)||Date.now()+Math.min(30000,2500*2**Math.min(historyFailures-1,4))
+  status('Chat history is waiting to sync.',true)
+}
+// Chat storage has its own account-wide quota. A successful conditional
+// write already incorporates the latest verified transcript. Ongoing
+// steps and resources only need the coordinator state, not another pull.
+async function syncChats(first=false,force=false){
   const active=chats
-  if(!active || loadingChats) return
+  if(!active || loadingChats || historyWrites || Date.now()<historyAfter ||
+     (!first && !force && !staleHistory && Date.now()-lastHistory<8000)) return
   loadingChats=true
   try{
     await active.refresh()
     if(active!==chats) return
-    staleHistory=false
+    historySynced()
     if(first && !chatId) chatId=active.list()[0]?.id||crypto.randomUUID()
-    drawChats()
-  }catch{
+  }catch(error){
     if(active===chats){
-      staleHistory=true
       chatId??=crypto.randomUUID()
-      status('Chat history is waiting to sync.',true)
+      historyError(error)
     }
-  }finally{if(active===chats) loadingChats=false}
+  }finally{
+    if(active===chats){
+      loadingChats=false
+      drawChats()
+    }
+  }
 }
 function selector(){
   $('pool-picker').replaceChildren(...pools.map((p,i)=>new Option(p.title||'Pool '+(i+1),p.pool)))
@@ -1011,16 +1102,27 @@ $('pool-picker').onchange=e=>{
 function schedule(){
   clearTimeout(timer)
   if(!peer || !online || document.hidden || refreshRead || paused) return
+  // The sending tab gets an early burst. Keep the sustained rate modest:
+  // every signed-in browser on this grant shares its delivery allowance.
   const active=[...turns.values()].filter(inFlight)
-  const delay=failures?Math.min(30000,2000*2**Math.min(failures-1,4)):
-    active.some(t=>t.state!=='waiting')?1100:active.length?2600:8500
-  timer=setTimeout(()=>refreshState(),assistance?.session && !assistance.session.active ? 2000 : delay)
+  const focused=active.some(t=>t.chatId===chatId && t.state!=='waiting') && !$('chat').hidden
+  const automation=latest?.goals.some(g=>g.owner===peer.id && g.state==='active')
+  const delay=stateAfter?Math.max(0,stateAfter-Date.now()):
+    failures?Math.min(30000,2000*2**Math.min(failures-1,4)):
+    assistance?.session && !assistance.session.active?2000:
+    focused && Date.now()<fastThrough?1050:
+    focused || automation?2400:active.some(t=>t.state!=='waiting')?3700:active.length?4700:8500
+  const jitter=failures?0:Math.floor(Math.random()*300)
+  timer=setTimeout(()=>refreshState(),delay+jitter)
 }
 // Only reads are replaceable. A lost acknowledgement for a write must be
 // reconciled with its original turn ID, never replayed on reconnect.
 async function refreshState(verify=false){
   clearTimeout(timer)
   if(!peer || document.hidden || paused || !online || refreshRead) return
+  // A reconnect must still re-check account membership during a delivery
+  // cooldown. Never replay a mutation or postpone a user's Stop request.
+  if(!verify && stateAfter>Date.now()){schedule();return}
   const id=++refreshID
   const control=refreshRead=new AbortController()
   const stop=control.signal
@@ -1035,15 +1137,27 @@ async function refreshState(verify=false){
         return invalidate(revoked)
       selector()
     }
-    if(!assistance?.session) void syncChats()
+    if(stateAfter>Date.now()) return
     const snapshot=await task('state',{},undefined,stop)
     if(id!==refreshID || document.hidden) return
     await session(false,stop)
-    if(id===refreshID && available && !document.hidden) render(snapshot)
+    if(id===refreshID && available && !document.hidden){
+      stateAfter=0
+      // Load promptly on a new remote turn, or when a reply could have
+      // arrived. The first transcript was already loaded by selectPool.
+      const changed=latest && snapshot.chatSessions?.some(t=>{
+        const prior=turns.get(t.chatId)
+        return prior?.turnId!==t.turnId || (inFlight(prior) && prior.state!==t.state &&
+          !['queued','running'].includes(t.state) && chats.needsReply(t.chatId,t.turnId))
+      })
+      if(!assistance?.session && snapshot.self===peer.id) void syncChats(false,verify || recheck || !!failures || changed)
+      render(snapshot)
+    }
   }catch(e){
     if(id!==refreshID) return
     clearScreen()
     failures++
+    stateAfter=Math.max(stateAfter>Date.now()?stateAfter:0,retryAt(e,failures))
     if(!$('status').classList.contains('warn')) status('')
   }finally{
     if(id===refreshID){
@@ -1156,14 +1270,18 @@ $('ask').onsubmit=e=>{
     }catch(error){
       answer=error.name==='Error'?error.message:'Delivery wasn’t confirmed. Check Activity before resending.'
     }
-    await writing
+    // Background control is independent of the history queue. A slow
+    // encrypted save must not leave Stop disabled on a running turn.
+    if(!result?.background) await writing
     current(version)
     await session()
     current(version)
     if(result?.session){
+      if(inFlight(result.session)) fastThrough=Date.now()+4800
       rememberTurn(result.session)
       if(previousTurnId && chats.needsReply(chatId,previousTurnId)){
-        await append('assistant','Stopped to follow your updated instructions.',undefined,undefined,previousTurnId)
+        const stopped=append('assistant','Stopped to follow your updated instructions.',undefined,undefined,previousTurnId)
+        if(!result.background) await stopped
         current(version)
       }
       if(result.background){status('Working on the coordinator. You can close this tab.');return}
@@ -1214,6 +1332,7 @@ $('signout').onclick=async()=>{
 $('refresh').onclick=()=>{
   if(!peer || working || refreshRead) return
   if(!online) return status('You’re offline. Luma will refresh when you reconnect.',true)
+  if(stateAfter>Date.now()) return status('Updates are paused briefly. Luma will retry automatically.')
   void refreshState(true)
 }
 changes?.addEventListener('message',event=>{

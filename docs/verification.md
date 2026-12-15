@@ -1,5 +1,13 @@
 # Build verification · 15 December 2026
 
+## Web workspace update after 0.5.2
+
+Node 24 passed 286 root tests and 65 portal service tests. Browser checks verified that searching the current pool opens the intended conversation, that a draft retains its selection and that unsent text in a new conversation stays in that tab. Activity checks covered a device approval behind 12 newer receipts and a reopened scheduled draft. No new desktop or mobile package is needed for this update.
+
+In the local `tests/workspace-reconnect-ui.js` fixture, four independent browser profiles following one running turn made 18 state requests and four transcript reads in 10.8 seconds. Stop appeared in 54 ms with both a state read and a history save deliberately stalled. The fixture also tested a lost approval response, avoided repeating the action and verified that membership checks still run during a retry delay. These times exclude the public network and vary between runs.
+
+Chat deletion checks for concurrent edits before removing coordinator files. The coordinator and portal store changes separately. If a new message arrives during cleanup, the transcript can remain for review after the coordinator has already removed its old files.
+
 ## Version 0.5.2
 
 Node 24 passed 282 coordinator tests and 55 portal service tests with zero skips. A second window joined a running conversation, preserved its own draft and respected a history clear. Recovery cases covered a disconnected receiver, lost acknowledgments, blocked actions, interrupted model responses and unpairing while offline. The schedule tests reopened an older writing run, prevented overlap and checked receipts after a restart.

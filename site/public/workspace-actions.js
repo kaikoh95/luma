@@ -7,6 +7,9 @@ const el=(tag,cls,...items)=>{
   return node
 }
 const paths={
+  conversation:'M4 17a9 9 0 1 1 6 4l-7 1zM8 10h8m-8 4h5',
+  goal:'M21 12a9 9 0 1 1-9-9M17 12a5 5 0 1 1-5-5M12 12 21 3h-4m4 0v4',
+  calendar:'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M8 3v4m8-4v4M3 11h18',
   search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',
   close:'M6 6l12 12M6 18 18 6',
   arrow:'M6 18 18 6H7m11 0v11',
@@ -69,7 +72,69 @@ const nameOf=d=>(d.shared?d.accountName+' · ':'')+d.name
 const names=list=>Array.isArray(list)?[...new Set(list.filter(name=>typeof name==='string' && name.trim() && name.length<=180 &&
   !/[\\/\p{C}]/u.test(name) && !/\s+(?:then|and (?:open|launch|start|set|move|note|wait|copy))\s+/i.test(name)))].slice(0,300):[]
 
-export function quickActions({task,run,go,status}){
+// Search only work already available to the selected browser pairing. Search
+// text and snippets stay in this dialog and never become relay requests.
+const categories=[
+  ['chat','Chats','conversation','mint'],
+  ['goal','Goals','goal','violet'],
+  ['schedule','Schedules','calendar','blue']
+]
+const excerpt=(text,length=78)=>{
+  const line=String(text??'').replace(/\s+/g,' ').trim()
+  return line.length>length?line.slice(0,length-1).toWellFormed().trimEnd()+'…':line
+}
+function workResults(state,history,scope,query){
+  if(!state?.self || !query && !scope) return []
+  const rows=[]
+  const words=query.split(/\s+/).filter(Boolean)
+  const rank=body=>{
+    if(!query) return 1
+    const value=normalize(body)
+    if(value===query) return 4
+    if(value.startsWith(query)) return 3
+    return words.every(w=>value.includes(w))?2:0
+  }
+  for(const [kind,group,symbol,tone] of categories){
+    if(scope && scope!==kind) continue
+    const results=[]
+    const found=(id,title,detail,score)=>results.push({
+      id,kind,group,symbol,tone,title:excerpt(title),detail:excerpt(detail,106),score
+    })
+    if(kind==='chat'){
+      if(!history) continue
+      for(const {id,title} of history.list()){
+        const score=rank(title)
+        if(score){found(id,title||'Untitled chat','Open conversation',score);continue}
+        const matches=history.messages(id)
+        const hit=matches.findLast(m=>rank(m.text))
+        if(hit) found(id,title||'Untitled chat',(hit.role==='assistant'?'Luma':'You')+' · '+hit.text,1)
+      }
+    }else if(kind==='goal'){
+      for(const g of state.goals||[]){
+        if(g.owner!==state.self || g.scheduleId && ['complete','cancelled'].includes(g.state)) continue
+        const name=g.scheduleName||g.brief
+        const score=rank(name)||rank([g.brief,...(g.steps||[]).map(s=>s.title)].join(' ')) && 1
+        if(!score) continue
+        const label=({active:'In progress',planned:'Plan',blocked:'Needs attention',review:'Ready for review',complete:'Complete',cancelled:'Stopped'})[g.state]
+        found(g.id,name,[label,g.steps?.[g.index]?.title||g.brief].filter(Boolean).join(' · '),score)
+      }
+    }else{
+      for(const s of state.schedules||[]){
+        if(s.owner!==state.self) continue
+        const score=rank(s.name)||rank((s.template?.steps||[]).map(t=>t.title).join(' ')) && 1
+        if(!score) continue
+        const label=({active:'Active',paused:'Paused',finished:'No future runs'})[s.status]
+        const cadence=s.cadence==='interval'?'Every '+s.minutes+' min':s.cadence
+        found(s.id,s.name,[label,cadence,s.timeZone].filter(Boolean).join(' · '),score)
+      }
+    }
+    results.sort((a,b)=>b.score-a.score)
+    rows.push(...results.slice(0,scope?40:5))
+  }
+  return rows
+}
+
+export function quickActions({task,run,go,status,history,visit,catalogRead}){
   const desk=$('desk'),target=$('target'),draft=$('text')
   const dialog=el('dialog','qa-dialog')
   dialog.id='quick-actions'
@@ -87,7 +152,8 @@ export function quickActions({task,run,go,status}){
   input.type='text'
   input.autocomplete='off'
   input.spellcheck=false
-  input.placeholder='Search actions, apps and pages…'
+  input.maxLength=160
+  input.placeholder=visit?'Search actions, apps and your work…':'Search actions, apps and pages…'
   input.setAttribute('role','combobox')
   input.setAttribute('aria-label','Search quick actions')
   input.setAttribute('aria-autocomplete','list')
@@ -104,7 +170,26 @@ export function quickActions({task,run,go,status}){
   const keys=el('span','qa-keys',el('kbd','','↑ ↓'),' Move ',el('kbd','','↵'),' Choose')
   keys.setAttribute('aria-hidden','true')
   const footer=el('div','qa-footer',el('small','','Review in chat before sending.'),keys)
-  const panel=el('div','qa-panel',el('div','qa-top',heading,machine,close),search,info,list,empty,footer)
+  let scope='',shown=''
+  const filters=el('div','qa-filters')
+  filters.setAttribute('role','group')
+  filters.setAttribute('aria-label','Filter results')
+  filters.hidden=!visit
+  const setScope=value=>{
+    scope=value
+    for(const chip of filters.children) chip.setAttribute('aria-pressed',String(chip.dataset.scope===scope))
+    machine.hidden=!!scope
+    footer.firstChild.textContent=scope?'Searches this pool on this device.':'Review in chat before sending.'
+    empty.textContent=scope?'No matches here. Try another search.':'No matches. Try a shorter search or choose a different machine.'
+    if(scope) clearTimeout(loadTimer)
+    else if(dialog.open && canList(device()) && !catalog && !catalogState) loadTimer=setTimeout(load,100)
+  }
+  if(visit) for(const [value,title] of [['','All'],...categories]){
+    const chip=button(title,()=>{setScope(value);paint();input.focus()},'qa-filter')
+    chip.dataset.scope=value
+    filters.append(chip)
+  }
+  const panel=el('div','qa-panel',el('div','qa-top',heading,machine,close),search,filters,info,list,empty,footer)
   const conflict=el('div','qa-conflict')
   conflict.hidden=true
   dialog.append(panel,conflict)
@@ -126,6 +211,8 @@ export function quickActions({task,run,go,status}){
   }
   function purge(){
     clearCatalog()
+    shown=''
+    setScope('')
     input.value=''
     picker.replaceChildren()
     info.replaceChildren()
@@ -201,6 +288,11 @@ export function quickActions({task,run,go,status}){
   function choose(index){
     const item=items[index]
     if(!item) return
+    if(item.kind){
+      dismiss()
+      visit(item.kind,item.id)
+      return
+    }
     if(item.page){
       dismiss()
       go(item.page)
@@ -220,6 +312,8 @@ export function quickActions({task,run,go,status}){
   }
 
   function choices(query){
+    const work=visit?workResults(state,history?.(),scope,query):[]
+    if(scope) return work
     const d=device(),entries=[]
     const add=(group,title,detail,symbol,tone,command)=>entries.push({group,title,detail,symbol,tone,command})
     if(d){
@@ -263,10 +357,13 @@ export function quickActions({task,run,go,status}){
     entries.splice(beforeApps<0?entries.length:beforeApps,0,...navigation)
     if(!query) return entries
     const terms=query.split(/\s+/)
-    return entries.filter(item=>{
+    const matched=entries.filter(item=>{
       const haystack=normalize([item.title,item.detail,item.group,item.command||''].join(' '))
       return item.match || terms.every(term=>haystack.includes(term))
     })
+    const at=matched.findIndex(item=>item.group==='Installed apps')
+    matched.splice(at<0?matched.length:at,0,...work)
+    return matched
   }
 
   function highlight(index,scroll=true){
@@ -284,6 +381,9 @@ export function quickActions({task,run,go,status}){
     const prior=list.scrollTop
     const query=normalize(input.value)
     items=choices(query)
+    const signature=JSON.stringify([query,scope,picker.value,items,catalogState])
+    if(retain && signature===shown) return
+    shown=signature
     const rows=document.createDocumentFragment()
     let last,group
     items.forEach((item,index)=>{
@@ -297,6 +397,8 @@ export function quickActions({task,run,go,status}){
       }
       const tile=el('span','qa-tile '+item.tone,icon(item.symbol))
       const label=el('div','qa-name',el('span','',item.title),el('small','',item.detail))
+      label.firstChild.dir='auto'
+      label.lastChild.dir='auto'
       const option=el('div','qa-option',tile,label,icon('arrow'))
       option.id='qa-result-'+index
       option.dataset.index=index
@@ -307,11 +409,15 @@ export function quickActions({task,run,go,status}){
     list.replaceChildren(rows)
     list.scrollTop=retain?prior:0
     input.removeAttribute('aria-activedescendant')
-    const index=current?items.findIndex(item=>item.group===current.group && item.title===current.title):-1
+    const index=current?items.findIndex(item=>item.group===current.group && (current.kind?item.id===current.id:item.title===current.title)):-1
     selected=Math.max(0,index)
     highlight(selected,false)
-    empty.hidden=!!items.length || catalogState==='loading'
+    empty.hidden=!!items.length || !scope && catalogState==='loading'
     info.replaceChildren()
+    if(scope){
+      info.textContent=items.length===40?'Showing 40 matches. Refine your search.':items.length===1?'1 result':items.length+' results'
+      return
+    }
     if(catalogState==='loading') info.textContent='Looking up installed apps…'
     else if(catalogState==='failed') info.append('App list unavailable.',button('Try again',load,'quiet'))
     else if(device()?.shared) info.textContent='Shared machine · The owner reviews each request.'
@@ -322,12 +428,12 @@ export function quickActions({task,run,go,status}){
 
   async function load(){
     const d=device()
-    if(!dialog.open || !canList(d) || catalog || catalogState==='loading') return
+    if(!dialog.open || scope || !canList(d) || catalog || catalogState==='loading') return
     const token=++generation
     catalogState='loading'
     paint(true)
     try{
-      await run(async()=>{
+      await (catalogRead||run)(async()=>{
         if(token!==generation) return
         const data=await task('catalog',{target:d.id})
         if(token!==generation || !dialog.open || device()?.id!==d.id || !canList(device())) return
@@ -418,5 +524,5 @@ export function quickActions({task,run,go,status}){
     }
     signature=changed
   }
-  return {render,reset,open}
+  return {render,reset,open,sync(){if(dialog.open && !panel.hidden && (scope||input.value)) paint(true)}}
 }

@@ -118,3 +118,15 @@
   .qa-list{max-height:none;min-height:86px}
   .qa-option{padding-block:7px}
 }
+.qa-filters{display:flex;gap:4px;align-items:center;flex-wrap:wrap;margin:0 20px 11px}
+.qa-filters .qa-filter{
+  background:transparent;border-radius:18px;color:#53665f;
+  padding:7px 11px;font-size:13px;line-height:1.2;font-weight:520
+}
+.qa-filters .qa-filter:hover{background:#f0f6f3}
+.qa-filters .qa-filter[aria-pressed=true]{background:#dff3eb;color:#0a6655}
+.qa-filters[hidden],.qa-machine[hidden]{display:none}
+@media(max-width:540px){
+  .qa-filters{gap:1px;margin:-4px 8px 5px}
+  .qa-filters .qa-filter{padding-inline:9px;font-size:12.5px}
+}

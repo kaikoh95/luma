@@ -301,3 +301,186 @@ test('a conditional response requires an exact match to a previously verified sn
     await assert.rejects(a.refresh(),/verified/)
   assert.equal(a.messages(one)[0].text,'private')
 })
+
+test('another tab can recover a reply before it has loaded the prompt, even with an earlier local clock',async()=>{
+  const {client,server}=fixture(),a=client(),b=client()
+  const turnId=crypto.randomUUID()
+  await b.refresh()
+  await a.append(one,{...user('Question',20),turnId})
+  await b.append(one,{...assistant('Answer',10),turnId})
+  assert.equal(server.revision,2)
+  await a.refresh()
+  assert.deepEqual(a.messages(one),[user('Question',20),assistant('Answer',20)])
+  assert.deepEqual(a.messages(one),b.messages(one))
+  assert.equal(a.needsReply(one,turnId),false)
+  const late=client()
+  await late.append(one,{...assistant('Second copy',23),turnId})
+  assert.deepEqual(late.messages(one),a.messages(one))
+  assert.equal(server.revision,2)
+})
+
+test('racing copies of one user turn ignore clock differences and yield one recoverable reply',async()=>{
+  const {client,save,server}=fixture(),b=client()
+  const turnId=crypto.randomUUID()
+  const a=client({save:async data=>{
+    if(data.revision===0) await b.append(one,{...user('Question',30),turnId})
+    return save(data)
+  }})
+  await a.append(one,{...user('Question',10),turnId})
+  assert.equal(server.revision,1)
+  assert.deepEqual(a.messages(one),[user('Question',30)])
+  await Promise.all([a.append(one,{...assistant('Answer',20),turnId}),
+    b.append(one,{...assistant('Answer',40),turnId})])
+  await Promise.all([a.refresh(),b.refresh()])
+  assert.deepEqual(a.messages(one),b.messages(one))
+  assert.deepEqual(a.messages(one).map(row=>row.text),['Question','Answer'])
+  assert.ok(a.messages(one)[1].time>=30)
+  assert.equal(server.revision,2)
+})
+
+test('a conflicting turn ID is rejected without poisoning other local edits or subsequent refreshes',async()=>{
+  const {client,save,load}=fixture(),a=client()
+  const turnId=crypto.randomUUID()
+  const prompt={...user('Original',2),turnId}
+  await a.append(one,prompt)
+  await assert.rejects(a.append(one,{...user('Different text',3),turnId}),{status:409})
+  await assert.rejects(a.append(two,prompt),{status:409})
+  let online=false
+  const b=client({save,load:async()=>{
+    if(!online) throw Error('offline')
+    return load()
+  }})
+  await assert.rejects(b.append(two,user('Keep this',4)),/offline/)
+  await assert.rejects(b.append(one,{...user('Different text',5),turnId}),/offline/)
+  online=true
+  await assert.rejects(b.refresh(),{status:409})
+  await b.refresh()
+  await a.refresh()
+  assert.deepEqual(b.messages(two),[user('Keep this',4)])
+  assert.deepEqual(a.messages(two),b.messages(two))
+  assert.deepEqual(a.messages(one),[user('Original',2)])
+})
+
+test('deletion queued behind a slow refresh cannot erase another browser’s unseen reply',async()=>{
+  const {client,load}=fixture()
+  let held
+  const a=client({load:async()=>{
+    if(held) await held.promise
+    return load()
+  }}),b=client()
+  await a.append(one,user('Original',1))
+  held=Promise.withResolvers()
+  const loading=a.refresh()
+  await b.append(one,assistant('Arrived during refresh',2))
+  const deleting=a.clear(one)
+  held.resolve()
+  await loading
+  await assert.rejects(deleting,{status:409})
+  assert.deepEqual(a.messages(one),b.messages(one))
+  await a.clear(one)
+  await b.refresh()
+  assert.deepEqual(b.messages(one),[])
+})
+
+test('an old-browser response cannot revive a chat deleted by another tab',async()=>{
+  const {client}=fixture(),a=client(),b=client()
+  await a.append(one,user('Old prompt',1))
+  await b.refresh()
+  await b.clear(one)
+  await a.append(one,assistant('Late legacy reply',2))
+  await b.refresh()
+  assert.deepEqual(a.messages(one),[])
+  assert.deepEqual(b.messages(one),[])
+  await a.append(two,assistant('Independent notification',3))
+  assert.deepEqual(a.messages(two),[assistant('Independent notification',3)])
+})
+
+test('clear checks fresh history before coordinator cleanup and runs cleanup only once across retries',async()=>{
+  const {client,save,load}=fixture(),b=client()
+  await b.append(one,user('original',1))
+  let pulls=0,cleanup=0,writes=0
+  const a=client({
+    load:async()=>{pulls++;return load()},
+    save:async data=>{
+      assert.equal(cleanup,1)
+      writes++
+      return save(data)
+    }
+  })
+  await a.refresh()
+  await b.append(one,assistant('unseen',2))
+  await assert.rejects(a.clear(one,()=>{cleanup++}),{status:409})
+  assert.equal(cleanup,0)
+  await a.clear(one,async()=>{
+    cleanup++
+    assert.equal(pulls,3)
+    await b.append(two,user('keep',3))
+  })
+  assert.equal(cleanup,1)
+  assert.equal(writes,2)
+  assert.deepEqual(a.messages(one),[])
+  assert.deepEqual(a.messages(two),[user('keep',3)])
+})
+
+test('failed cleanup or another same-chat edit during cleanup prevents deletion',async()=>{
+  const {client,server}=fixture(),a=client(),b=client()
+  await a.append(one,user('Keep the original',1))
+  await assert.rejects(a.clear(one,async()=>{throw Error('Still working')}),/Still working/)
+  assert.equal(server.revision,1)
+  assert.equal(a.messages(one).length,1)
+  let cleanup=0
+  await assert.rejects(a.clear(one,async()=>{
+    cleanup++
+    await b.append(one,assistant('Keep the new reply',2))
+  }),{status:409})
+  assert.equal(cleanup,1)
+  assert.deepEqual(a.messages(one),b.messages(one))
+  assert.equal(server.revision,2)
+})
+
+test('retrying a pending turn after a disconnection synchronizes it exactly once',async()=>{
+  for(const committed of [false,true]){
+    const {client,save,server}=fixture(),b=client()
+    let disconnected=true
+    const a=client({save:async data=>{
+      if(!disconnected) return save(data)
+      disconnected=false
+      if(committed) await save(data)
+      throw Error('Disconnected')
+    }})
+    const turnId=crypto.randomUUID()
+    await assert.rejects(a.append(one,{...user('Retry this',1),turnId}),/Disconnected/)
+    await a.append(one,{...user('Retry this',2),turnId})
+    await b.refresh()
+    assert.equal(server.revision,1)
+    assert.deepEqual(b.messages(one),[user('Retry this',1)])
+    assert.deepEqual(a.messages(one),b.messages(one))
+  }
+})
+
+test('a replacement for an unsaved answer must be reviewed before cleanup, even with the same turn ID',async()=>{
+  const {client,server}=fixture(),b=client()
+  const turnId=crypto.randomUUID()
+  await b.append(one,{...user('Question',1),turnId})
+  const a=client({save:async()=>{throw Error('offline')}})
+  await a.refresh()
+  await assert.rejects(a.append(one,{...assistant('Waiting for review',2),turnId}),/offline/)
+  await b.append(one,{...assistant('Completed',3),turnId})
+  let cleanup=0
+  await assert.rejects(a.clear(one,()=>{cleanup++}),{status:409})
+  assert.equal(cleanup,0)
+  assert.deepEqual(a.messages(one),b.messages(one))
+  assert.equal(server.revision,2)
+})
+
+test('a chat existing only as a pending local edit can still be cleared after cleanup',async()=>{
+  const {client,server}=fixture()
+  const a=client({save:async()=>{throw Error('offline')}})
+  await assert.rejects(a.append(one,user('Unsent',1)),/offline/)
+  let cleanup=0
+  await a.clear(one,()=>{cleanup++})
+  assert.equal(cleanup,1)
+  await a.refresh()
+  assert.deepEqual(a.list(),[])
+  assert.equal(server.revision,0)
+})

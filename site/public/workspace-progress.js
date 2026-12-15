@@ -23,22 +23,71 @@ function progressRows(state,threads,turns){
     const device=machines.get(target)
     const machine=device?.platform==='web'?'Coordinator':device?
       [device.shared && device.accountName,device.name].filter(Boolean).join(' · '):'Unavailable machine'
-    const route=choose?'machines':goal?'goal':proposal?'proposal':'chat'
+    const route=choose?'machines':goal?'goal':proposal?'proposal':pending && job.canReview?'request':'chat'
     const priority=proposal?0:pending?1:t.state==='review'?2:blocked?3:t.state==='running'?4:t.state==='queued'?5:6
     const badge=['Review','Review','Review','Blocked','Running','Queued','Waiting'][priority]
     const detail=choose?'Choose a machine':proposal?'Agent · '+(action?.title||'Review proposed action'):
       pending?(job.canReview?'Review in Activity':'Review on the destination'):
       blocked?(step?.title||'Goal needs attention'):
       agent && t.state==='running' && action?.title?'Agent · '+action.title:t.detail
-    rows.push({id,title:title||'Untitled chat',machine,detail,priority,badge,route,goalId:goal?.id})
+    rows.push({id,title:title||'Untitled chat',machine,detail,priority,badge,route,goalId:goal?.id,jobId:job?.id})
   }
   // The encrypted conversation list is already newest first within each priority.
   return rows.sort((a,b)=>a.priority-b.priority)
 }
 
-export function workPanel({open}){
-  const root=document.getElementById('work-progress'),count=document.getElementById('work-count')
-  const list=document.getElementById('work-list'),more=document.getElementById('work-more')
+// One row per unfinished run, even if its schedule was removed or a previous
+// draft reopened. A scheduled run has no corresponding browser chat turn.
+const runTime=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
+export function scheduledRows(state,now=Date.now()){
+  if(!state?.self) return []
+  const priority={blocked:0,active:1,review:2}
+  const runs=(state.goals||[]).filter(g=>g.owner===state.self && g.scheduleId && g.id && Object.hasOwn(priority,g.state))
+  if(!runs.length) return []
+  const schedules=new Map((state.schedules||[]).map(s=>[s.id,s]))
+  const jobs=new Map((state.jobs||[]).map(j=>[j.id,j]))
+  const machines=new Map((state.devices||[]).map(d=>[d.id,d]))
+  const rows=[]
+  for(const goal of runs){
+    const schedule=schedules.get(goal.scheduleId)
+    if(schedule && schedule.owner!==state.self) continue
+    const step=goal.steps?.[goal.index],job=jobs.get(step?.jobId)
+    if(job && job.from!==state.self) continue
+    const device=machines.get(job?.target||step?.target||goal.target)
+    const machine=step?.kind!=='action'?'Coordinator':device?
+      [device.shared && device.accountName,device.name].filter(Boolean).join(' · '):'Unavailable machine'
+    let badge='Running',message=''
+    if(goal.state==='blocked'){
+      badge='Blocked'
+      message='Needs attention'
+    }else if(goal.state==='review'){
+      badge='Review'
+      const at=Date.parse(goal.createdAt)
+      const title=goal.mode==='write'?'Draft':'Run'
+      message=Number.isFinite(at)?title+' from '+runTime.format(at):title+' ready'
+    }else if(step?.kind==='wait'){
+      badge='Waiting'
+      const at=+new Date(step.until)
+      message=Number.isFinite(at)?'Resumes '+runTime.format(at):'Scheduled wait'
+    }else if(job?.status==='pending'){
+      if(device?.online===false){badge='Waiting';message='Device offline'}
+      else if(job.approvedUntil>now){badge='Waiting';message='Approved, awaiting device'}
+      else{badge='Review';message=job.canReview?'Review in Activity':'Review on the destination'}
+    }else if(job?.status==='running'){
+      badge='Waiting'
+      message='Awaiting receipt'
+    }
+    const progress=step && goal.state!=='review'?'Step '+(goal.index+1)+' of '+goal.steps.length:''
+    const detail=[progress,message].filter(Boolean).join(' · ')
+    rows.push({id:goal.id,goalId:goal.id,route:'schedule',title:schedule?.name||goal.scheduleName||'Scheduled run',
+      machine,detail,badge,priority:priority[goal.state]})
+  }
+  return rows.sort((a,b)=>a.priority-b.priority)
+}
+
+function progressList(open,prefix,key,noun,limit){
+  const part=id=>document.getElementById(prefix+'-'+id)
+  const root=part('progress'),count=part('count'),list=part('list'),more=part('more')
   const summary=more.querySelector('summary'),extra=more.querySelector('ul')
   let snapshot=''
   const label=(tag,text)=>{
@@ -51,12 +100,12 @@ export function workPanel({open}){
     const text=document.createElement('span'),title=label('strong',row.title)
     title.dir='auto'
     const meta=label('small',[row.machine,row.detail].filter(Boolean).join(' · '))
-    const destination={machines:'Choose a machine',goal:'Open goal',proposal:'Review in chat',chat:'Open chat'}[row.route]
+    const destination={machines:'Choose a machine',goal:'Open goal',schedule:'Open scheduled run',request:'Review device request',proposal:'Review in chat',chat:'Open chat'}[row.route]
     const hint=label('span',destination)
     hint.className='sr-only'
     text.append(title,meta)
     button.type='button'
-    button.dataset.chat=row.id
+    button.dataset[key]=row.id
     button.dataset.status=row.badge
     button.title=destination+' · '+row.title
     button.append(text,label('span',row.badge),hint)
@@ -72,8 +121,7 @@ export function workPanel({open}){
     list.replaceChildren()
     extra.replaceChildren()
   }
-  function render(state,threads,turns){
-    const rows=progressRows(state,threads,turns)
+  function render(rows){
     if(!rows.length){
       if(snapshot) reset()
       return
@@ -84,20 +132,32 @@ export function workPanel({open}){
     if(snapshot===next) return
     snapshot=next
     const focused=document.activeElement
-    const selected=root.contains(focused) && focused.dataset.chat
+    const selected=root.contains(focused) && focused.dataset[key]
     root.hidden=false
     count.textContent=String(rows.length)
-    list.replaceChildren(...rows.slice(0,4).map(item))
-    extra.replaceChildren(...rows.slice(4).map(item))
-    more.hidden=rows.length<=4
+    list.replaceChildren(...rows.slice(0,limit).map(item))
+    extra.replaceChildren(...rows.slice(limit).map(item))
+    more.hidden=rows.length<=limit
     if(more.hidden) more.open=false
-    const n=rows.length-4
-    summary.textContent=more.hidden?'':'Show '+n+' more conversation'+(n===1?'':'s')
+    const n=rows.length-limit
+    summary.textContent=more.hidden?'':'Show '+n+' more '+noun+(n===1?'':'s')
     if(selected || (focused===summary && more.hidden)){
-      const same=[...root.querySelectorAll('button')].find(b=>b.dataset.chat===selected)
+      const same=[...root.querySelectorAll('button')].find(b=>b.dataset[key]===selected)
       if(same && extra.contains(same)) more.open=true
       ;(same||list.querySelector('button')).focus({preventScroll:true})
     }
   }
   return {render,reset}
+}
+
+export function workPanel({open}){
+  const chats=progressList(open,'work','chat','conversation',4)
+  const scheduled=progressList(open,'scheduled','goal','run',3)
+  return {
+    render(state,threads,turns){
+      chats.render(progressRows(state,threads,turns))
+      scheduled.render(scheduledRows(state))
+    },
+    reset(){chats.reset();scheduled.reset()}
+  }
 }
