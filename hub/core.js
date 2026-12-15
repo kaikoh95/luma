@@ -347,7 +347,7 @@ export class Hub {
       return !step.error && ['tmux','unsupported'].includes(readIntent(step.message))
     })) return {failed:true,reply:'Check terminal sessions separately from other actions.',job:null}
     const observation=lines.length===1 && observe(this,self,selectedDevice,message,{timing,readTmux:this.readTmux})
-    if(observation) return observation
+    if(observation) return {...await observation,observedTarget:selectedDevice.id}
     const route=routing(this,self,this.device(target,self),lines[0]!==message)
     const parts=lines.length===1?(this.goalRunner?separateSteps(message):[message]):[message,...lines.slice(1)]
     if(parts.length>8) return {reply:'Choose up to eight actions for each plan.',job:null}

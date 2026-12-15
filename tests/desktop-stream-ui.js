@@ -75,7 +75,8 @@ async function open(mode,live=true,agentCase){
         const session={self,accountId:data.account.id,state:'complete',chatId:body.chatId,turnId:body.turnId,
           ...f.answer.session}
         if(!f.mismatch) data.chatSessions=[session]
-        return Response.json({session,reply:f.answer.reply})
+        const {session:_,...answer}=f.answer
+        return Response.json({session,...answer})
       }
       if(path!==base+'sessions' || init.method!=='POST'){
         f.operations.push('unexpected')
@@ -87,7 +88,7 @@ async function open(mode,live=true,agentCase){
         return new Promise(reply=>f.watch.push({body,reply,signal:init.signal}))
       }
       if(body.op==='status'){
-        const response=Response.json({session:data.chatSessions[0],result:{reply:'Verified final receipt'}})
+        const response=Response.json({session:data.chatSessions[0],result:f.status||{reply:'Verified final receipt'}})
         if(f.holdStatus) return new Promise(resolve=>{f.releaseStatus=()=>resolve(response)})
         return response
       }
@@ -353,6 +354,79 @@ async function peerAgent(mode){
   await member.page.close()
 }
 
+async function linkedJobs(){
+  const {page}=await open('linked',false,'new')
+  const target=page.locator('#target'),draft=page.locator('#input')
+  assert.equal(await target.inputValue(),'mac')
+  assert.match(await target.locator('option:checked').textContent(),/Coordinator.*Studio Mac/)
+  assert.match(await target.locator('[value=viewer]').textContent(),/Viewer.*Here/)
+  await page.locator('#agent-toggle').click()
+  const send=async(id,background)=>{
+    await page.evaluate(({id,background})=>{
+      const job={id,from:'viewer',target:'mac',action:'note',summary:'Save a note',createdAt:new Date().toISOString(),status:'pending'}
+      fixture.data.jobs=[job]
+      const session={state:'waiting',target:job.target,jobId:id,detail:'Waiting for approval'}
+      fixture.status={reply:session.detail,job}
+      fixture.answer={session,...(background?{background:true}:fixture.status)}
+    },{id,background})
+    await draft.fill('Note '+id)
+    await draft.press('Enter')
+    await page.clock.runFor(100)
+    await page.locator('[data-job="'+id+'"] .status.pending').waitFor()
+    const {turnId,target}=await page.evaluate(()=>fixture.asks.at(-1))
+    assert.equal(target,'mac')
+    return page.locator('[data-reply="'+turnId+'"]')
+  }
+  const first=await send('first',true)
+  assert.match(await first.textContent(),/Waiting for approval/)
+  await draft.fill('Preserve this')
+  await page.evaluate(()=>{
+    const job=fixture.data.jobs[0]
+    fixture.data.jobs=[{...job,from:'someone-else',status:'done',result:'Wrong sender'},
+      {...job,id:'wrong',status:'done',result:'Wrong job'}]
+    fixture.hide(false)
+  })
+  await page.clock.runFor(100)
+  assert.doesNotMatch(await page.locator('#content').textContent(),/Wrong/)
+  await page.evaluate(()=>{
+    Object.assign(fixture.data.jobs[0],{from:'viewer',status:'running',result:''})
+    fixture.hide(false)
+  })
+  await page.clock.runFor(100)
+  assert.match(await first.textContent(),/Running/)
+  await page.evaluate(()=>{
+    Object.assign(fixture.data.jobs[0],{status:'done',result:'Saved <b>first</b>.'})
+    fixture.data.chatSessions[0].state='complete'
+    fixture.hide(false)
+  })
+  await page.clock.runFor(100)
+  assert.equal(await first.textContent(),'Saved <b>first</b>.')
+  assert.equal(await first.locator('b').count(),0)
+  assert.equal(await draft.inputValue(),'Preserve this')
+  const second=await send('second',false)
+  await page.evaluate(()=>{
+    fixture.data.jobs[0].status='declined'
+    fixture.data.chatSessions[0].state='failed'
+    fixture.hide(false)
+  })
+  await page.clock.runFor(100)
+  assert.match(await second.textContent(),/declined/i)
+  assert.equal(await first.textContent(),'Saved <b>first</b>.')
+  assert.deepEqual(await page.evaluate(()=>fixture.operations),['ask','status','ask'])
+  // Removing an idle selection must not silently make another machine the target.
+  await target.selectOption('tablet')
+  await page.evaluate(()=>{fixture.data.devices.splice(1,1);fixture.hide(false)})
+  await page.clock.runFor(100)
+  assert.equal(await target.inputValue(),'')
+  await draft.fill('Keep me')
+  await draft.press('Enter')
+  await page.clock.runFor(100)
+  assert.equal(await draft.inputValue(),'Keep me')
+  assert.equal(await page.evaluate(()=>fixture.asks.length),2)
+  assert.ok(await target.evaluate(t=>t===document.activeElement))
+  await page.close()
+}
+
 async function lateReceipt(){
   const {page}=await open('direct')
   await page.evaluate(()=>{
@@ -392,6 +466,7 @@ try{
   for(const mode of ['desktop','direct','linked']) await exercise(mode)
   for(const mode of ['direct','linked']) await peerReceipts(mode)
   for(const mode of ['direct','linked']) await peerAgent(mode)
+  await linkedJobs()
   await lateReceipt()
   assert.deepEqual(errors,[])
   console.log('PASS Agent stream · desktop, direct browser, linked Mac, owner defaults, disclosures, focus, scroll, elapsed time, verification checks, revocation and scoped final receipts')

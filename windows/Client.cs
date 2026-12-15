@@ -13,7 +13,9 @@ record Grant(string DeviceId, string AccountId, string[] Capabilities);
 record Device(string Id, string Name, string Platform, bool Online, string[] Capabilities,
     string? AccountId, string? AccountName, bool Shared) {
     public string Label => Shared ? $"{AccountName}  ·  {Name}" : Name;
-    public override string ToString() => $"{Label}  ·  {(Online ? "Online" : "Away")}";
+    // "mac" is the coordinator's stable wire ID on every host platform.
+    public string Destination => Id == "mac" ? "Coordinator  ·  " + Label : Label;
+    public override string ToString() => $"{Destination}  ·  {(Online ? "Online" : "Away")}";
 }
 record Job(string Id, string From, string Target, string Text, string Action, string Value,
     string Summary, string Status, string Result, DateTimeOffset CreatedAt,
@@ -241,7 +243,21 @@ record Snapshot(string Self, Device[] Devices, Job[] Jobs, bool ClipSync, Clip[]
     }
     public Device ThisPC => Devices.First(d => d.Id == Self);
     public IEnumerable<Device> Targets => Devices.Where(d => d.Id == Self || d.Platform != "web" && d.Capabilities.Length > 0);
-    public Device Target(string? id) => Targets.FirstOrDefault(d => d.Id == id) ?? ThisPC;
+    // Only a fresh picker defaults to this PC. A removed choice needs review.
+    public Device? Target(string? id) => id == null ? ThisPC : Targets.FirstOrDefault(d => d.Id == id);
+    // An exact status response can arrive before the next state poll, or
+    // reference a receipt older than the activity window. Older coordinators
+    // return just the job from /ask, without a chat session.
+    public Job? ChatReceipt(ChatTurn? turn,Job? response) {
+        if (turn == null && ChatSessions != null || turn?.Active == true || turn?.Self is {} sender && sender != Self)
+            return null;
+        string? id = turn == null ? response?.Id : turn.JobId;
+        if (string.IsNullOrEmpty(id)) return null;
+        bool Matches(Job? job) => job != null && job.Id == id && job.From == Self &&
+            (turn == null || job.Target == turn.Target) &&
+            job.Status is "done" or "failed" or "declined" or "expired" or "cancelled";
+        return Matches(response) ? response : Jobs.FirstOrDefault(j => Matches(j));
+    }
     public string[] GrantedTo(string accountId) =>
         Shares?.FirstOrDefault(grant => grant.DeviceId == Self && grant.AccountId == accountId)?.Capabilities ?? [];
     public string Sender(Job job) {
@@ -407,6 +423,8 @@ sealed partial class Hub : IDisposable {
     // the server may interrupt, even if a new result arrived while editing.
     public async Task<Proposal> SendTurn(Snapshot snapshot,string text,string target,ChatTurn? replace = null,bool agent = false) {
         if (snapshot.Self != Session.DeviceId) throw new Revoked();
+        if (string.IsNullOrEmpty(target) || snapshot.Target(target)==null)
+            throw new UserError("The selected device is unavailable. Choose a device before sending.");
         if ((agent || AgentService.Requested(text)) && !snapshot.CanUseAgent)
             throw new UserError("Agent is unavailable. Review your chat mode before sending.");
         if (replace != null && (!replace.Active || replace.ChatId != ChatId || snapshot.Latest(ChatId)?.TurnId != replace.TurnId))

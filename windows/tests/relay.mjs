@@ -36,11 +36,11 @@ export function syntheticRelay({mode,body}){
     case 'state':
       assert.deepEqual(data,mode==='missing'?{}:{report:{cores:6,cpuPercent:22,...(mode==='report-on'?{autoRun:true}:{})}})
       result={self:deviceId,account:{id:'owner',role:'owner',name:'Fixture'},
-        devices:[{id:deviceId,platform:'windows',accountId:'owner',capabilities:['note','timer']}],
+        devices:[{id:deviceId,platform:'windows',accountId:'owner',capabilities:['note','timer']},
+          {id:'mac',name:'Fixture Mac',online:true,accountId:'owner',platform:'macos',capabilities:['note']}],
         jobs:[],clipSync:true,clips:[{id:'discarded'}]}
       if(mode==='resume'){
         result.agent={enabled:true,name:'Fixture',external:true,runRevision:'fixture-revision'}
-        result.devices.push({id:'mac',name:'Fixture Mac',online:true,accountId:'owner',platform:'macos',capabilities:['note']})
         result.chatSessions=[turn]
       }
       break

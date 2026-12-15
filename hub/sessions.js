@@ -18,6 +18,19 @@ const current=state=>busy(state)||state==='waiting'
 const stamp=(at=Date.now())=>new Date(at).toISOString()
 const stopped='Stopped. Actions already running on a machine may still finish.'
 const paused='Paused by you. Review the verified work before continuing.'
+// A device supplies its own receipt text. Only these coordinator labels can
+// enter a later model request, never that text or the device action payload.
+function actionDetail(job){
+  switch(job?.status){
+    case 'pending': return job.approvedUntil?'Waiting for the machine':'Waiting for approval'
+    case 'running': return 'Running on the machine'
+    case 'done': return 'Action completed'
+    case 'declined': return 'Action declined'
+    case 'cancelled': return 'Action cancelled'
+    case 'failed': return 'Action failed'
+    default: return 'History cleared'
+  }
+}
 // The worker drops this private snapshot before starting any tool. Check
 // for old or incomplete receipts too, even when the client saw a checkpoint.
 const recoverable=row=>!!(row.agent?.recovery && !row.jobId && !row.goalId && !row.offerId &&
@@ -173,8 +186,7 @@ export class ChatSessions {
           goal.state==='review'?'Result ready for review':goal.state==='cancelled'?'Goal stopped':'Goal complete'
       }else if(job){
         state=({pending:'waiting',running:'waiting',cancelled:'stopped',done:'complete'})[job.status]||'failed'
-        detail=job.status==='pending'?(job.approvedUntil?'Waiting for the machine':'Waiting for approval'):
-          job.status==='running'?'Running on the machine':job.status==='done'?'Action completed':'Action '+job.status
+        detail=actionDetail(job)
       }else if(row.offerId){
         const offer=this.hub.pool?.offers.get(row.offerId)
         state=offer && offer.expires>this.hub.pool.now()?'review':'stopped'
@@ -225,12 +237,14 @@ export class ChatSessions {
     const session=this.summary(row)
     if(busy(row.state)) return {session}
     const {job,goal}=this.references(row)
-    const reply=row.state==='stopped'?row.detail:job?.result||row.reply||row.detail
+    const reply=row.state==='stopped'?row.detail:row.jobId?job?.result||session.detail:row.reply||row.detail
     return {session,result:{reply,engine:row.engine,job:job||null,goal:goal||undefined,timing:row.timing?.mode==='agent' && !session.scheduleDraft?undefined:row.timing,offerId:row.offerId}}
   }
   finish(row,result){
     if(row.agent) delete row.agent.recovery
     if(result.job){row.jobId=result.job.id;row.target=result.job.target}
+    else if(!row.agent && result.engine?.type==='observation' && typeof result.observedTarget==='string')
+      row.target=result.observedTarget
     if(result.goal) row.goalId=result.goal.id
     row.timing=result.timing
     row.offerId=result.offerId
@@ -438,9 +452,19 @@ export class ChatSessions {
       prior.state==='complete' && privateRead(prior) && prior.liveQuery &&
       sessionFollowUp(typed,prior.liveQuery)
     const query=refresh||typed
-    const recent=thread.slice(0,4).reverse().map(r=>'User: '+r.text+'\nLuma: '+
-      (privateRead(r)?'Live session details omitted.':r.reply||r.detail)).join('\n')
-    const history=!thread.some(privateRead) && typeof input.context==='string' && input.context.trim()?input.context:recent
+    // A client can still have the original “waiting” reply after a remote
+    // action finishes. Rebuild these turns from the sender's current receipts.
+    const recent=thread.slice(0,4)
+    const useClient=!recent.some(r=>r.jobId) && !thread.some(privateRead) &&
+      typeof input.context==='string' && input.context.trim()
+    const history=useClient?input.context:recent.reverse().map(r=>{
+      if(r.jobId){
+        const {job}=this.references(r)
+        const where=r.target===baseId?'Coordinator':'Paired machine'
+        return 'Luma: '+where+' · '+actionDetail(job)
+      }
+      return 'User: '+r.text+'\nLuma: '+(privateRead(r)?'Live session details omitted.':r.reply||r.detail)
+    }).join('\n')
     const context=(history+(steer?'\nThe previous task was interrupted. Updated instructions supersede it.':'')).slice(-1300)
     const worker=this.scope.run({row,controller},async()=>{
       try{

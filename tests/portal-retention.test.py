@@ -18,7 +18,12 @@ case "${0##*/}" in
     id) echo 501 ;;
     npm) test "$1" = ci ;;
     cloudflared) test "$1" = tunnel && test "$5" = validate ;;
-    sandbox-exec) echo preflight >>"$EVENTS"; test "$FAIL" != preflight ;;
+    sandbox-exec)
+        test "$LUMA_PORTAL_DATA" = "$BASE/build.pending/preflight"
+        test -d "$LUMA_PORTAL_DATA"
+        [[ "$*" == *"STATE_DIR=$LUMA_PORTAL_DATA"* ]]
+        echo preflight >>"$EVENTS"
+        test "$FAIL" != preflight ;;
     node)
         if [[ "$1" == build-auth.js ]]; then mkdir public; echo bundled > public/auth-client.js
         else test "$1" = -e; read -r line; test "$line" = ready; fi ;;

@@ -2,6 +2,7 @@ namespace Luma;
 
 sealed partial class MainWindow {
     ChatTurn? turn;
+    Job? turnJob;
     (Guid Chat,Guid Turn)? expandedUsage;
     static readonly Color ReceiptInk = Color.FromArgb(8,121,110);
     string? restoredTarget;
@@ -131,9 +132,10 @@ sealed partial class MainWindow {
             turn = refreshed;
             return;
         }
-        if (turn == null && latest != null) restoredTarget = latest.Target;
+        if (turn == null && latest != null && input.TextLength == 0) restoredTarget = latest.OriginalTarget;
         if (latest == null || latest.Active) {
             turn = latest;
+            turnJob = null;
             answer = "";
             if (page == "Companion") status.Text = latest?.Detail ?? "This chat is no longer available.";
             return;
@@ -144,12 +146,14 @@ sealed partial class MainWindow {
 
     void ShowTurn(ChatTurn? next,Proposal? result) {
         turn = next;
+        turnJob = result?.Job;
         answer = result is { Job:null, OfferId:null } ? result.Reply ?? "" : "";
         if (next?.Active == true) answer = "";
         if (next?.State == "stopped") answer = next.Detail;
         if (page == "Companion")
             status.Text = next?.Active == true ? next.Detail :
-                result?.OfferId != null || result?.Job != null ? result.Reply :
+                turnJob != null ? next?.Detail ?? "Check the request below." :
+                result?.OfferId != null ? result.Reply :
                 next?.Paused==true ? "Agent paused. Review the verified work when you’re ready." :
                 next?.State is "failed" or "stopped" ? "Check the latest result." : "Luma replied.";
     }
@@ -160,6 +164,7 @@ sealed partial class MainWindow {
             if (id.HasValue) hub.ReopenChat(state,id.Value,SaveSession);
             else hub.NewChat(SaveSession);
             turn = null;
+            turnJob = null;
             restoredTarget = null;
             answer = "";
             selectedGoal = null;
@@ -251,8 +256,14 @@ sealed partial class MainWindow {
         });
     }
 
+    void RequireDevice() {
+        status.Text = "The previous device is unavailable. Choose a device before sending.";
+        devices.Focus();
+    }
+
     async Task Ask() {
-        if (busy || hub == null || state == null || devices.SelectedItem is not Device target) return;
+        if (busy || hub == null || state == null) return;
+        if (devices.SelectedItem is not Device target) { RequireDevice(); return; }
         if (turn is { Active:true } active) {
             await Steer(active);
             return;
@@ -261,8 +272,8 @@ sealed partial class MainWindow {
     }
 
     async Task Steer(ChatTurn selected) {
-        if (busy || hub == null || state == null || turn != selected || !selected.Active ||
-            devices.SelectedItem is not Device destination) return;
+        if (busy || hub == null || state == null || turn != selected || !selected.Active) return;
+        if (devices.SelectedItem is not Device destination) { RequireDevice(); return; }
         string draft = input.Text;
         using var dialog = new Form { Text="Steer this request", ClientSize=new Size(Px(554),Px(440)),
             FormBorderStyle=FormBorderStyle.FixedDialog, MinimizeBox=false, MaximizeBox=false,
@@ -437,6 +448,7 @@ sealed partial class MainWindow {
             stop.ForeColor = ReceiptInk;
             stop.Name = "TurnStop";
             var steer = Btn(card,"Steer…",width-122,12,104,38,async () => await Steer(current),true);
+            steer.Enabled = devices.SelectedItem is Device;
             steer.Name = "TurnSteer";
             stop.Tag = steer.Tag = current.ReceiptKey();
         } else if (connected && hub?.CanContinue(state!,current)==true) {

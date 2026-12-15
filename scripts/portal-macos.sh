@@ -77,8 +77,10 @@ cloudflared tunnel --config "$stage/cloudflared.yml" ingress validate
 web=io.kaikoh.luma.portal.web
 tunnel=io.kaikoh.luma.portal.tunnel
 
-# Check static assets and the provider settings before touching the running process.
-(cd "$app" && LUMA_PORTAL_DATA="$data" /usr/bin/sandbox-exec -D "HOME_DIR=$HOME" -D "APP_DIR=$stage" -D "STATE_DIR=$data" \
+# Build the smoke test against an empty directory. The active registry and
+# chat migration queue belong exclusively to the running portal.
+mkdir "$stage/preflight"
+(cd "$app" && LUMA_PORTAL_DATA="$stage/preflight" /usr/bin/sandbox-exec -D "HOME_DIR=$HOME" -D "APP_DIR=$stage" -D "STATE_DIR=$stage/preflight" \
     -f "$app/portal-web.sb" "$app/node" --input-type=module - <<'JS'
 import {portal} from './site/server.js'
 import {existsSync, readFileSync} from 'node:fs'

@@ -60,7 +60,9 @@ agentToggle.onclick=()=>{
   input.focus()
 }
 const running=turn=>['running','queued','waiting'].includes(turn?.state)
-const scope=s=>[s.self,s.account.id,s.pool?.coordinatorId,s.pool?.id,s.account.role]
+// Older coordinators use the stable wire ID "mac", including on Linux and Windows.
+const coordinator=s=>s.pool?.coordinatorId||s.pool?.machines?.find(d=>d.coordinator)?.id||'mac'
+const scope=s=>[s.self,s.account.id,coordinator(s),s.pool?.id,s.account.role]
 const own=t=>data && t && (t.self===undefined || t.self===data.self) &&
   (t.accountId===undefined || t.accountId===data.account.id)
 const matches=(msg,t)=>own(t) && t.chatId===chatId && t.turnId===msg.turnId
@@ -91,20 +93,49 @@ function followRun(){
   progress.follow(session,scope(data),reply,data.devices)
 }
 const pending=new WeakSet()
+const unfinished=job=>job?.status==='pending'||job?.status==='running'
+function matchesJob(msg,job,session){
+  return !!job?.id && job.from===data.self && (!job.fromAccountId || job.fromAccountId===data.account.id) &&
+    (!job.turnId || job.turnId===msg.turnId) && (!job.chatId || job.chatId===chatId) &&
+    (!msg.job || (msg.job.id===job.id && msg.job.target===job.target)) &&
+    (!session?.jobId || (session.jobId===job.id && session.target===job.target))
+}
+// An ask or exact status response binds a job to the turn. The job can then
+// finish independently, even when a newer turn replaces this one in state.
+function syncReceipt(msg){
+  if(!unfinished(msg.job)) return
+  const current=data.jobs.find(j=>j.id===msg.job.id)
+  if(current && matchesJob(msg,current) && !(msg.job.status==='running' && current.status==='pending')){
+    msg.job=current
+  }
+}
+function accept(msg,session,result){
+  if((session && !matches(msg,session)) || (result.job && !matchesJob(msg,result.job,session))) return false
+  if(!result.background) receipt(msg,session)
+  Object.assign(msg,{reply:result.background?session?.detail:result.reply,background:!!result.background,
+    job:result.job,goal:result.goal,offerId:result.offerId})
+  syncReceipt(msg)
+  return true
+}
 async function checkTurns(){
-  if(!data?.chatSessions) return
   const thread=messages
   for(const msg of thread){
     if(thread!==messages) return
-    if(!msg.background || pending.has(msg)) continue
-    const state=data.chatSessions.find(t=>matches(msg,t))
+    syncReceipt(msg)
+    if((!msg.background && !unfinished(msg.job)) || pending.has(msg)) continue
+    const state=data.chatSessions?.find(t=>matches(msg,t))
     if(!state || ['running','queued'].includes(state.state)) continue
+    // The regular state read carries active jobs. Only ask for the exact
+    // receipt again if the job aged out of the list before we saw it finish.
+    if(!msg.background && state.state==='waiting') continue
+    if(msg.job && state.jobId!==msg.job.id) continue
     pending.add(msg)
     try{
       const {session,result}=await api('sessions',{op:'status',chatId,turnId:msg.turnId})
-      if(!result || !msg.background || thread!==messages || (session && !matches(msg,session))) continue
-      receipt(msg,session)
-      Object.assign(msg,result,{background:false})
+      if(!result || !session || thread!==messages || (!msg.background && !unfinished(msg.job))) continue
+      if(state.jobId && (session.jobId!==state.jobId || session.target!==state.target)) continue
+      if(!accept(msg,session,result)) continue
+      if(unfinished(msg.job) && data.chatSessions?.some(t=>matches(msg,t) && !running(t))) fingerprint=''
       render()
     }catch{if(thread===messages) fingerprint=''}finally{pending.delete(msg)}
   }
@@ -136,7 +167,7 @@ function turnBar(){
     ai?.enabled && ai.local===false?ai.name+' receives prompts and recent context. Provider charges may apply.':''
   notice.hidden=!summary
   if(notice.textContent!==summary) notice.textContent=summary
-  input.placeholder=target?(agentMode?'Give Agent a task…':'Ask Luma anything…'):'Ask the owner for device access'
+  input.placeholder=target?(agentMode?'Give Agent a task…':'Ask Luma anything…'):machines(data).length?'Choose a machine…':'Ask the owner for device access'
 }
 let data, target='mac', view='home', messages=[], busy=false, timer, generation=0, fingerprint=''
 const device=id=>data.devices.find(d=>d.id===id)
@@ -144,10 +175,12 @@ const deviceName=id=>{
   const d=device(id)
   return esc(d?.shared?d.accountName+' · '+d.name:d?.name||'Unpaired device')
 }
+const machineLabel=d=>(d.id===coordinator(data)?'Coordinator · ':'')+deviceName(d.id)+(d.id===data.self?' · Here':'')
 const pool=poolPanel({state:()=>data,linked,button,icon,esc,modal,api,refresh,toast,$,resolved(id,result){
   const msg=messages.find(m=>m.offerId===id)
   if(msg){
     delete msg.offerId
+    if(result.job && !matchesJob(msg,result.job)) return
     msg.job=result.job
     msg.reply=result.reply||'Request discarded.'
   }
@@ -221,6 +254,9 @@ async function refresh(force=false) {
         target=live.requestedTarget||live.target
         messages=[{turnId:live.turnId,background:true,text:'Background task',reply:live.detail}]
         if(view==='home') view='chat'
+      }else{
+        const available=machines(data)
+        target=available.find(d=>d.id===coordinator(data))?.id||available.find(d=>!d.shared)?.id||available[0]?.id||''
       }
     }
     void checkTurns()
@@ -235,10 +271,8 @@ async function refresh(force=false) {
         timers.delete(id)
       }
     }
-    if(!device(target) && !(!initial && screenOnly() && target==='mac')){
-      if(!activeTurn() && (initial || !input.value.trim())) target=machines(data).find(d=>!d.shared)?.id||machines(data)[0]?.id||''
-      else target=''
-    }
+    // Once chosen, a missing machine requires a new explicit selection.
+    if(!machines(data).some(d=>d.id===target) && !(screenOnly() && target==='mac')) target=''
     $('#app').hidden=false
     $('#connect').hidden=true
     $('#privacy').classList.remove('offline')
@@ -285,7 +319,7 @@ const actions={
   shortcut:['Layers3','Run Shortcut','Run shortcut ']
 }
 const screenOnly=()=>data.assistance?.canRequest && !device('mac') && machines(data).length>0
-const options=()=>!machines(data).length?'<option value="">No machines</option>':(target?'':'<option value="">Choose a machine</option>')+machines(data).map(d=>`<option value="${esc(d.id)}" ${d.id===target?'selected':''}>${deviceName(d.id)}${d.id===data.self?' · Here':d.online?'':' · Offline'}</option>`).join('')+
+const options=()=>!machines(data).length?'<option value="">No machines</option>':(target?'':'<option value="">Choose a machine</option>')+machines(data).map(d=>`<option value="${esc(d.id)}" ${d.id===target?'selected':''}>${machineLabel(d)}${d.online?'':' · Offline'}</option>`).join('')+
   (screenOnly()?'<option value="mac" '+(target==='mac'?'selected':'')+'>Coordinator Mac · Screen only</option>':'')
 const permissions=()=>Object.keys(actions).filter(k=>device(target)?.capabilities.includes(k))
 function render() {
@@ -300,7 +334,7 @@ function render() {
   $('[data-do="assist-request"]').hidden=!data.assistance?.available || !!data.assistance.session
   $('#count').textContent=$('#inbox').textContent=pending||''
   for(const el of document.querySelectorAll('nav button,aside button[data-do=usage]')) el.classList.toggle('selected',el.dataset.do===view)
-  $('#devices').innerHTML=machines(data).map(d=>`<button data-do="device" data-id="${esc(d.id)}" aria-pressed="${d.id===target}">${icon(d.platform==='web'?'Globe':['macos','windows','linux'].includes(d.platform)?'Laptop':'Smartphone')}<span class="cut">${deviceName(d.id)}</span><i class="dot ${d.online?'online':''}"></i></button>`).join('')
+  $('#devices').innerHTML=machines(data).map(d=>`<button data-do="device" data-id="${esc(d.id)}" aria-pressed="${d.id===target}">${icon(d.platform==='web'?'Globe':['macos','windows','linux'].includes(d.platform)?'Laptop':'Smartphone')}<span class="cut">${machineLabel(d)}</span><i class="dot ${d.online?'online':''}"></i></button>`).join('')
   $('#target').innerHTML=options()
   $('#target').disabled=!machines(data).length || !!data.assistance?.session
   $('#quick').innerHTML=permissions().slice(0,2).map((k,i)=>button('draft',icon(actions[k][0],i?'amber':'violet')+actions[k][1],'',k)).join('')+button('new-goal',icon('Sparkles','teal')+'Start a goal')
@@ -341,26 +375,39 @@ window.addEventListener('popstate',()=>{
   dialog.close()
   navigate(history.state?.chat && messages.length?'chat':readView())
 })
-function jobCard(j) {
+function jobCard(j,reply) {
   const incoming=j.target===data.self
   const sender=esc([j.fromAccountName,j.fromDeviceName].filter(Boolean).join(' · '))
   return `<article class="job" data-job="${esc(j.id)}"><div class="job-head"><span class="tile teal">${icon(actions[j.action]?.[0])}</span>
     <div class="meta">${incoming?'From '+sender:'To '+deviceName(j.target)}<br>${when(j.createdAt)}</div><span class="status ${esc(j.status)}">${esc(j.status)}</span></div>
     <h3>${esc(j.summary)}</h3>${incoming && j.status==='pending'?'<div class="pre result">'+esc(j.value)+'</div>':''}
-    ${j.result?'<div class="result">'+esc(j.result)+'</div>':''}
+    ${j.result && j.result!==reply?'<div class="result">'+esc(j.result)+'</div>':''}
     ${j.status==='pending'?'<div class="row">'+(incoming?button('approve','Approve','primary',j.id)+button('decline','Decline','',j.id):button('cancel','Cancel request','',j.id))+'</div>':''}</article>`
 }
 function message(m) {
-  const job=data.jobs.find(j=>j.id===m.job?.id)
-  return `<div class="user bubble">${esc(m.text)}</div><div class="answer"><img class="avatar" src="/orb.png" alt="Luma"><div>${receipts.get(m.turnId)||''}<div class="bubble" data-reply="${esc(m.turnId)}">${esc(m.reply)}</div>${pool.choice(m.offerId)}${job?jobCard(job):''}${m.goal?button('goals','Review plan','primary'):''}</div></div>`
+  const job=m.job
+  let reply=m.reply
+  if(job && !unfinished(job)){
+    reply=job.result || ({done:'Action completed.',declined:'Action declined.',cancelled:'Action cancelled.',failed:'Action failed.'})[job.status] || 'Check Requests for the latest status.'
+  }else if(job && !m.stopped){
+    if(job.status==='running') reply='Running on the machine.'
+    else reply=job.approvedUntil?'Waiting for the machine to report back.':'Waiting for approval.'
+  }
+  // Never show approval controls for a pending request no longer in state.
+  const card=job && (!unfinished(job) || data.jobs.some(j=>j.id===job.id && j.status===job.status && matchesJob(m,j)))
+  return `<div class="user bubble">${esc(m.text)}</div><div class="answer"><img class="avatar" src="/orb.png" alt="Luma"><div>${receipts.get(m.turnId)||''}<div class="bubble" data-reply="${esc(m.turnId)}">${esc(reply)}</div>${pool.choice(m.offerId)}${card?jobCard(job,linked?reply:undefined):''}${m.goal?button('goals','Review plan','primary'):''}</div></div>`
 }
 input.oninput=()=>$('#send').disabled=busy||!input.value.trim()
 input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('#composer').requestSubmit()}}
 $('#target').onchange=e=>{if(!data.assistance?.session) target=e.target.value;render()}
 $('#composer').onsubmit=async e=>{
   e.preventDefault()
-  const text=input.value.trim()
+  const text=input.value.trim(),destination=target
   if(!text||busy) return
+  if(!destination && (linked || machines(data).length)){
+    toast('Choose a machine before sending.')
+    return $('#target').focus()
+  }
   const useAgent=agentMode && canUseAgent()
   const prior=activeTurn(),turnId=conversationID(),previousTurnId=steering
   if(prior && !steering) return toast('Choose Steer to change this task, or stop it first.')
@@ -380,24 +427,21 @@ $('#composer').onsubmit=async e=>{
     else if(target==='mac' && screenOnly()){
       msg.reply='This selection allows screen requests only. Use the monitor button to connect.'
       input.value=text
-    } else if(!target && machines(data).length){
+    } else if(!destination || destination!==target || !machines(data).some(d=>d.id===destination)){
       msg.reply='The previous machine is unavailable. Choose a destination to resend.'
-      input.value=text
+      if(!input.value) input.value=text
     } else {
-      const {session,...answer}=await api('ask',{text,target:target||data.self,chatId,advise:true,
+      const {session,...answer}=await api('ask',{text,target:destination,chatId,advise:true,
         ...(useAgent?{agent:true}:{}),
         ...(Array.isArray(data.chatSessions)?{turnId,background:true}:{}),
         ...(previousTurnId?{steer:true,previousTurnId}:{})})
       if(!messages.includes(msg)) return
-      if(session && !matches(msg,session)) throw Error('The chat changed. Check the latest result.')
-      if(!answer.background) receipt(msg,session)
-      Object.assign(msg,answer)
+      if(!accept(msg,session,answer)) throw Error('The chat changed. Check the latest result.')
       if(session && data){
         data.chatSessions=[session,...(data.chatSessions||[]).filter(t=>t.chatId!==chatId)]
-        if(answer.background) msg.reply=session.detail
         if(previousTurnId){
           const previous=messages.find(m=>m.turnId===previousTurnId)
-          if(previous) Object.assign(previous,{background:false,reply:'Stopped to follow your updated instructions.'})
+          if(previous) Object.assign(previous,{background:false,stopped:true,reply:'Stopped to follow your updated instructions.'})
         }
       }
     }
@@ -452,10 +496,8 @@ async function command(action,id) {
     try{
       const msg=messages.find(m=>m.turnId===turn.turnId)
       const {session,result}=await api('sessions',{op:'stop',chatId,turnId:turn.turnId})
-      if(msg && messages.includes(msg) && matches(msg,session)){
-        receipt(msg,session)
-        Object.assign(msg,result,{reply:result?.reply||session.detail,background:false})
-      }
+      if(msg && messages.includes(msg) && matches(msg,session) &&
+        accept(msg,session,{...result,reply:result?.reply||session.detail})) msg.stopped=true
       await refresh(true)
     }finally{busy=false;if(data) render()}
     return

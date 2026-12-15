@@ -43,7 +43,7 @@ sealed partial class MainWindow {
     }
 
     static string TargetInfo(Device device) =>
-        $"{device.Label}  ·  {string.Join("  ·  ",device.Capabilities.Select(Verb))}";
+        $"{device.Destination}  ·  {string.Join("  ·  ",device.Capabilities.Select(Verb))}";
 
     void ShowCapabilities() {
         if (devices.SelectedItem is not Device device) return;

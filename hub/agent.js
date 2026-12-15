@@ -61,7 +61,7 @@ const system=[
   'When done choose tool "finish", input "{}", and put the final answer, verified outcomes and limitations in answer. Never claim a machine action succeeded unless its receipt says so.'
 ].join(' ')
 const builtins=[
-  ['machines.inspect','Check paired machines','{offset?} List permitted machines, resources and supported actions.'],
+  ['machines.inspect','Check paired machines','{offset?} List permitted machines, including the coordinator and request origin, with resources and actions.'],
   ['machines.act','Run a device action','{command,machine?} One command such as Open Calendar, Note hello, Set a 5 minute timer, Open Safari and go to https://example.org/. Use a listed device ID. Wait for the receipt. Some requests need review.'],
   ['apps.search','Find installed apps','{query,machine?,offset?} Search application and browser names on your own machine.'],
   ['notes.search','Search Luma notes','{query,offset?} Find excerpts around matches in the owner’s Luma notes.'],
@@ -586,10 +586,11 @@ export class AgentRuntime{
       allowedKeys(input,['offset'])
       const list=hub.pool.state(self).machines
       const devices=hub.devices(self).filter(d=>d.platform!=='web').map(d=>({
-        id:d.id,name:d.name,online:d.online,capabilities:d.capabilities,usage:list.find(m=>m.id===d.id)?.usage}))
+        id:d.id,name:d.name,online:d.online,platform:d.platform,coordinator:d.id===baseId,requestOrigin:d.id===self,
+        shared:d.shared,capabilities:d.capabilities,usage:list.find(m=>m.id===d.id)?.usage}))
       const summary=devices.slice(0,12).map(d=>{
         const values=Object.entries(d.usage||{}).filter(([,v])=>Number.isFinite(v)).map(([k,v])=>(k==='cpu'?'CPU':k)+' '+Math.round(v)+'%')
-        return safe(d.name,55)+' · '+(!d.online?'Offline':values.length?values.join(' · '):'Online · Metrics unavailable')
+        return safe(d.name,55)+(d.coordinator?' · Coordinator':'')+(d.requestOrigin?' · Sent from here':'')+' · '+(!d.online?'Offline':values.length?values.join(' · '):'Online · Metrics unavailable')
       })
       return {...resultPage('machines',devices,input.offset,budget),summary:summary.join('\n')+
         (devices.length>summary.length?'\n'+(devices.length-summary.length)+' more in Machine pool.':'')}
@@ -765,6 +766,7 @@ export class AgentRuntime{
           return fail('Check tmux in an interactive chat. Scheduled tasks cannot read session names.')
         if(kind && !row.scheduleId){
           const device=hub.device(route.selected,self)
+          row.target=device.id
           const title=kind==='tmux'?'List tmux sessions':kind==='resources'?'Check resources':kind==='model'?'Check model':kind==='tools'?'Check Agent tools':'Check request'
           const step={tool:'live.'+kind,title,state:'running',detail:'',target:device.id}
           addStep(session,step)
@@ -941,7 +943,8 @@ export class AgentRuntime{
         const availableTools=live?.version?available.filter(([id])=>afterReading(id)):available
         const goal=JSON.stringify({goal:text,followUp,...(earlier.length?{earlierFollowUps:earlier}:{}),selectedMachine:destination.id,
           ...(tools.some(t=>t.id==='machines.act')?{destination:{
-            platform:destination.platform,actions:destination.capabilities,online:destination.online,
+            platform:destination.platform,coordinator:destination.id===baseId,requestOrigin:destination.id===self,
+            actions:destination.capabilities,online:destination.online,
             ...(bound?{scope:'Use only selectedMachine for device actions and app lookup.'}:{})}}:{}),
           previousMessages:context.slice(apple?-580:-1300),
           ...suggested?.context,availableTools,...(interactive.length?{interactive:pairs(interactive)}:{}),

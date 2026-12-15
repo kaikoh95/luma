@@ -1,4 +1,5 @@
 import {baseId} from './coordinator.js'
+import {readIntent} from './observations.js'
 import {directNavigation, matchApp, webURL, multipleDestinations, wantsNavigation} from './navigation.js'
 export const windowsApps=['Notepad','Calculator','Paint','Explorer','Edge','Settings']
 export const mobile = ['note','timer','open_url','maps','clipboard','reminder']
@@ -127,7 +128,11 @@ export function plan(text, device, devices) {
 // so a note ending in "on my Mac" never changes destination accidentally.
 export function routeCommand(message,devices,selected) {
   const prefix=/^on (?:my |the )?([^,\n]+),\s*([\s\S]+)$/i.exec(message)
-  const suffix=/^((?:open|launch|set|start|tile|move|run shortcut|mute|center|maximize)\b.+?) on (?:my |the )?(mac|macbook|iphone|android|windows|pc|phone|linux|coordinator|base|hub)[.!?]*$/i.exec(message)
+  // Resolve a complete read request before the selected chat destination.
+  // Ordinary prose (especially a note's contents) must remain literal.
+  const query=!prefix && /^([^,\n]{1,240}?) (?:on|from) (?:my |the |our )?([^,\n]{1,60}?)[.!?]*$/i.exec(message)
+  const read=query && ['resources','tmux'].includes(readIntent(query[1])) && query
+  const suffix=read || /^((?:open|launch|set|start|tile|move|run shortcut|mute|center|maximize)\b.+?) on (?:my |the )?(mac|macbook|iphone|android|windows|pc|phone|linux|coordinator|base|hub)[.!?]*$/i.exec(message)
   const link=/^send (https:\/\/\S+) to (?:my |the )?([^,\n]+)$/i.exec(message)
   if(!prefix && !suffix && !link) return {message,selected}
   const label=(prefix?.[1] || suffix?.[2] || link[2]).trim().toLowerCase()

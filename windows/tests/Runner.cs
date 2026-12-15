@@ -122,8 +122,10 @@ await ProgressChecks.Run();
 await RecoveryChecks.Run();
 await CloudChecks.Run();
 Check(initial.ThisPC.Platform == "windows" && initial.ThisPC.Name == "Test PC", "Missing Windows device.");
-Check(initial.Target("mac").Platform == "windows" && initial.Target("mac").Label == "Windows PC",
-    "Windows coordinator should use the coordinator’s advertised name.");
+Check(initial.Target(null)==initial.ThisPC && initial.Target("")==null &&
+    initial.Target("mac") is { Platform:"windows", Label:"Windows PC" } coordinator &&
+    coordinator.ToString().Contains("Coordinator  ·  Windows PC") && !initial.ThisPC.ToString().Contains("Coordinator"),
+    "Keep this PC as the initial target and distinguish the advertised coordinator.");
 await hub.ReportResources(sample);
 Check((await hub.State()).Resources == sample, "Synthetic PC counters did not round-trip through /v1/resources.");
 Console.WriteLine("Authenticated Windows resource reporting passed.");
@@ -143,7 +145,8 @@ await member.Pair(memberInvite.Code,"Travel laptop");
 var own = await hub.State();
 var other = await member.State();
 Check(own.Account?.Role == "owner" && other.Account?.Name == "Robin" && other.Account.Role == "member", "Wrong account identity.");
-Check(other.Devices.Length == 1 && other.Target("mac").Id == other.Self, "The member should see only their own PC.");
+Check(other.Devices.Length == 1 && other.Target("mac")==null && other.Target(null)==other.ThisPC,
+    "The member should see only their own PC and never silently replace another choice.");
 Check(own.Accounts!.Single(a => a.Id == other.Account!.Id).Name == "Robin", "Directory is incomplete.");
 await hub.Sync(true);
 await member.Sync(true);
@@ -193,8 +196,26 @@ Check(!received.Devices.Any(d => d.Id == other.Self) && received.Sender(incoming
 await hub.SetGrant(other.Account.Id,["note"]);
 Check((await hub.State()).Jobs.Single(j => j.Id == timer.Id).Status == "cancelled", "Superseded grant retained its pending action.");
 Check((await hub.State()).GrantedTo(other.Account.Id).SequenceEqual(["note"]), "Grant update failed.");
-var sharingNote = (await member.Ask("Note a shared idea",pc.Id)).Job!;
-Check((await hub.Approve(sharingNote,_=>"Shared dry run")).Status == "done", "Shared approval failure.");
+var sharedRequest = await member.SendTurn(await member.State(),"Note a shared idea",pc.Id);
+var sharingNote = sharedRequest.Job!;
+Check(other.ChatReceipt(sharedRequest.Session,sharingNote)==null,"Pending request was shown as a receipt.");
+string multiline = "Synthetic note saved.\n" + new string('x',480) + "\nLast line ✓";
+Check((await hub.Approve(sharingNote,_=>multiline)).Status == "done", "Shared approval failure.");
+var finishedRequest = await member.CheckTurn(sharedRequest.Session!);
+var exact = finishedRequest.Session;
+var resultJob = finishedRequest.Result!.Job!;
+var updatedState = await member.State();
+Check(other.ChatReceipt(exact,resultJob)?.Result==multiline &&
+    updatedState.ChatReceipt(exact,null)?.Result==multiline &&
+    (updatedState with { ChatSessions=null }).ChatReceipt(null,sharingNote)?.Result==multiline,
+    "Exact status, current snapshot and older coordinator must preserve the full sender receipt.");
+Check(other.ChatReceipt(exact,resultJob with { Status="failed",Result="Synthetic failure" })?.Result=="Synthetic failure" &&
+    other.ChatReceipt(exact,resultJob with { From="other" })==null &&
+    other.ChatReceipt(exact,resultJob with { Target="other" })==null &&
+    updatedState.ChatReceipt(exact with { JobId="another" },resultJob)==null &&
+    updatedState.ChatReceipt(exact with { Self="other" },resultJob)==null &&
+    updatedState.ChatReceipt(null,resultJob)==null,
+    "Receipts must stay with the exact sender, target and action.");
 await member.ReportResources(sample with { CpuPercent=97 });
 await hub.ReportResources(sample);
 async Task<PlacementOffer> RequestChoice() {
@@ -232,7 +253,10 @@ try { await member.Place(switched,placementTarget); throw new Exception("Repeate
 catch (UserError) { }
 Console.WriteLine("Machine choices, changing capacity, shared targets, original, discard and duplicate handling passed.");
 await hub.SetGrant(other.Account.Id,[]);
-Check((await member.State()).Target(pc.Id).Id == other.Self, "Target should fall back to this PC after revoke.");
+var afterRevoke = await member.State();
+Check(afterRevoke.Target(pc.Id)==null, "Revocation must require a new selection.");
+try { await member.SendTurn(afterRevoke,"Note blocked draft",pc.Id); throw new Exception("Removed target accepted."); }
+catch (UserError error) { Check(error.Message.Contains("Choose a device"),"Missing target was not stopped locally."); }
 await member.Unpair();
 await hub.Sync(false);
 Console.WriteLine("Account-specific pairing, clipboard isolation, one-way attribution, grant update, approval and revoke passed.");

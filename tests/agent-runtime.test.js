@@ -614,3 +614,41 @@ test('interactive owner Agent respects the sender’s pinned target without rero
   assert.deepEqual(hub.data.notes,[])
   assert.deepEqual(calls,[])
 })
+
+test('a paired computer can check the coordinator by role and get the correct reading back in the same chat',async t=>{
+  const {hub,sessions,calls,pair}=await setup(t)
+  const peer=pair('owner','windows')
+  hub.pool.configure('mac',{name:'Studio',reserve:hub.pool.reserve})
+  hub.pool.sample=()=>({cpuPercent:19})
+  hub.pool.refresh()
+  hub.pool.record(peer,{cpuPercent:85})
+  const chatId=randomUUID()
+  for(const agent of [true,false]){
+    for(const text of ['Check CPU on the coordinator','Show me resources from Studio','On the coordinator, check memory']){
+      const q=ask(text,{agent,target:peer,chatId})
+      const answer=await sessions.ask(peer,q)
+      assert.match(answer.reply,/Studio.*\nCPU · 19% in use/)
+      assert.equal(answer.session.target,'mac')
+      assert.equal(answer.session.chatId,chatId)
+      assert.equal(answer.job,null)
+    }
+    const local=await sessions.ask(peer,ask('Show CPU',{agent,chatId,target:peer}))
+    assert.match(local.reply,/85% in use/)
+    assert.equal(local.session.target,peer)
+  }
+  assert.equal(calls.length,0)
+  assert.equal(hub.data.jobs.length,0)
+})
+
+test('machine inspection distinguishes an installed sender and coordinator without interpreting the legacy ID as an OS',async t=>{
+  const {sessions,calls,pair}=await setup(t,[done('Done.')])
+  const sender=pair('owner','windows')
+  const result=await sessions.ask(sender,ask('Show my connected machines'))
+  const {machines}=JSON.parse(JSON.parse(calls[0].observations).result)
+  assert.equal(machines.find(m=>m.id==='mac').coordinator,true)
+  const origin=machines.find(m=>m.id===sender)
+  assert.equal(origin.requestOrigin,true)
+  assert.equal(origin.platform,'windows')
+  assert.equal(origin.coordinator,false)
+  assert.match(result.reply,/Coordinator/)
+})

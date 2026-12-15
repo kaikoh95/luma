@@ -154,7 +154,7 @@ sealed partial class MainWindow : Form {
         connected = false;
         mode = new();
         poll.Stop(); StopMonitor();
-        state = null; turn = null; restoredTarget = null; stamp = answer = clipDraft = writingDraft = routineDraft = "";
+        state = null; turn = null; turnJob = null; restoredTarget = null; stamp = answer = clipDraft = writingDraft = routineDraft = "";
         Empty(this);
         var panel = Put(this, new Panel { Dock = DockStyle.Fill }, 0,0,Dip(ClientSize.Width),Dip(ClientSize.Height));
         var card = Put(panel, new Surface(), 0,0,536,554);
@@ -240,6 +240,7 @@ sealed partial class MainWindow : Form {
         });
         Btn(shell,"ⓘ",width-308,9,28,31,ShowCapabilities).Anchor = AnchorStyles.Top | AnchorStyles.Right;
         status = LabelFor(shell,"Connecting to the coordinator…",0,53,width-15,34,10,false,Muted);
+        status.LiveSetting = System.Windows.Forms.Automation.AutomationLiveSetting.Polite;
         status.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         feed = Put(shell,new FlowLayoutPanel { AutoScroll=true, WrapContents=false, FlowDirection=FlowDirection.TopDown },
             0,96,width,Dip(shell.Height)-226);
@@ -362,16 +363,22 @@ sealed partial class MainWindow : Form {
             (page == "Schedules" ? GoalStamp() + string.Join('|',state.Schedules?.Select(s=>s.ToString()) ?? []) : "");
         if (!reset && version == stamp) return;
         stamp = version;
-        string selected = restoredTarget ?? (devices.SelectedItem as Device)?.Id ?? state.Self;
+        string? selected = restoredTarget ?? (devices.SelectedItem switch {
+            Device choice => choice.Id, null => null, _ => ""
+        });
         restoredTarget = null;
         var device = state.Target(selected);
-        if (device.Id != selected) status.Text = "The previous target is unavailable. This PC is now selected.";
+        if (device == null && selected != "")
+            status.Text = "The previous device is unavailable. Choose a device before sending.";
         identity.Text = state.Account?.Name ?? "This PC";
         devices.BeginUpdate();
         devices.Items.Clear();
+        if (device == null) devices.Items.Add("Choose a device…");
         devices.Items.AddRange(state.Targets.ToArray());
-        devices.SelectedItem = device;
+        if (device == null) devices.SelectedIndex = 0;
+        else devices.SelectedItem = device;
         devices.EndUpdate();
+        send.Enabled = device != null;
         header.Text = page;
         int pending = state.Jobs.Count(j => j.Target == state.Self && j.Status == "pending");
         nav["Companion"].Text = pending > 0 ? $"    Companion  ·  {pending}" :
@@ -385,6 +392,9 @@ sealed partial class MainWindow : Form {
         // card, restore focus only on the same control of the same turn.
         bool focusReceipt = page == "Companion" && turn != null && feed.ContainsFocus &&
             ReceiptToggle() is { Focused:true } toggle && Equals(toggle.Tag,turn.ReceiptKey());
+        var reading = page=="Companion" && feed.ContainsFocus &&
+            feed.Controls.Find("ChatReceipt",true).FirstOrDefault() is TextBox { Focused:true } oldReceipt
+            ? (oldReceipt.Tag,oldReceipt.SelectionStart,oldReceipt.SelectionLength) : default;
         var focusAction = page=="Companion" && turn!=null && feed.ContainsFocus
             ? new[] { "TurnStop","TurnSteer","TurnPause","TurnContinue" }.FirstOrDefault(name =>
                 feed.Controls.Find(name,true).Any(c=>c.Focused && Equals(c.Tag,turn.ReceiptKey()))) : null;
@@ -407,6 +417,12 @@ sealed partial class MainWindow : Form {
             feed.AutoScrollPosition = new Point(0,scroll);
             if (focusReceipt) ReceiptToggle()?.Focus();
             if (focusAction!=null) feed.Controls.Find(focusAction,true).FirstOrDefault()?.Focus();
+            if (reading.Tag!=null && feed.Controls.Find("ChatReceipt",true).FirstOrDefault() is TextBox field &&
+                Equals(reading.Tag,field.Tag)) {
+                field.Select(reading.SelectionStart,reading.SelectionLength);
+                field.Focus();
+                field.ScrollToCaret();
+            }
         }
     }
 
@@ -416,27 +432,52 @@ sealed partial class MainWindow : Form {
         return card;
     }
     string DeviceName(string id) => id == state?.Self ? "This PC" :
-        state?.Devices.FirstOrDefault(d => d.Id == id)?.Label ?? "Disconnected device";
+        state?.Devices.FirstOrDefault(d => d.Id == id)?.Destination ?? "Disconnected device";
+
+    void RenderReceipt(int width,Job job) {
+        string outcome = job.Status switch {
+            "done" => "Completed", "failed" => "Failed", "declined" => "Declined",
+            "cancelled" => "Cancelled", _ => "Expired"
+        };
+        string heading = $"{outcome}  ·  {DeviceName(job.Target)}";
+        string text = string.IsNullOrEmpty(job.Result) ? "No result text was returned." : job.Result.ReplaceLineEndings();
+        int measured = TextRenderer.MeasureText(text,Font,
+            new Size(Px(width-44)-SystemInformation.VerticalScrollBarWidth,int.MaxValue),
+            TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl).Height;
+        int height = Math.Clamp(Dip(measured)+10,34,110);
+        var card = Card(width,90+height);
+        LabelFor(card,heading,18,10,width-36,28,11,true,
+            job.Status=="done" ? ReceiptInk : Color.FromArgb(143,69,24));
+        LabelFor(card,job.Summary,18,39,width-36,28,11,true);
+        Put(card,new TextBox {
+            Name="ChatReceipt",Tag=job.Id,AccessibleName="Action receipt  ·  "+heading,
+            Text=text,ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,
+            BorderStyle=BorderStyle.None,BackColor=Color.White,ForeColor=Ink
+        },19,73,width-38,height);
+    }
 
     void RenderActivity(int width) {
         var snapshot = state!;
+        var receipt = snapshot.ChatReceipt(turn,turnJob);
         var tasks = snapshot.Jobs.OrderByDescending(j => j.Status == "pending" && j.Target == snapshot.Self);
         bool showTurn = turn != null && (turn.Active || turn.GoalId != null || turn.Agent != null);
         if (showTurn) RenderTurn(width,turn!);
         foreach (var offer in snapshot.Offers.Reverse()) RenderChoice(snapshot,offer,width);
-        if (answer != "") {
+        if (receipt != null) RenderReceipt(width,receipt);
+        else if (answer != "") {
             var reply = Card(width,166);
             LabelFor(reply,"Luma",18,11,width-36,28,11,true,Teal);
             Put(reply,new TextBox { Text=answer, ReadOnly=true, Multiline=true, ScrollBars=ScrollBars.Vertical,
                 BorderStyle=BorderStyle.None, BackColor=Color.White },20,46,width-40,106);
         }
-        if (!showTurn && snapshot.Jobs.Length == 0 && answer == "" && snapshot.Offers.Length == 0) {
+        if (!showTurn && receipt == null && snapshot.Jobs.Length == 0 && answer == "" && snapshot.Offers.Length == 0) {
             var welcome = Card(width,348);
             Orb(welcome,(width-126)/2,25,126);
             LabelFor(welcome,"What can I do for you?",0,164,width,46,20,true).TextAlign = ContentAlignment.MiddleCenter;
             LabelFor(welcome,"Your paired devices are a request away.",0,217,width,30,11,false,Muted)
                 .TextAlign = ContentAlignment.MiddleCenter;
-            var examples = Examples(snapshot.Target((devices.SelectedItem as Device)?.Id)).Take(3).ToArray();
+            if (devices.SelectedItem is not Device target) return;
+            var examples = Examples(target).Take(3).ToArray();
             int start = (width-159*examples.Length+11)/2;
             foreach (var (label,prompt) in examples) {
                 Btn(welcome,label,start,269,148,42,() => { input.Text=prompt; input.Select(input.TextLength,0); input.Focus(); });
@@ -444,6 +485,7 @@ sealed partial class MainWindow : Form {
             }
         }
         foreach (var job in tasks) {
+            if (job.Id == receipt?.Id) continue;
             bool incoming = job.Target == snapshot.Self;
             bool pending = job.Status == "pending";
             var card = Card(width,pending ? 135 : 106);

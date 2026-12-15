@@ -161,6 +161,64 @@ test('status, cancellation and retries are scoped to the sending installation an
   assert.equal(hub.data.jobs.length,2)
 })
 
+test('an empty terminal receipt never replays a waiting message in status or follow-up',async t=>{
+  const {hub,sessions,pair,handle,queries}=fixture(t)
+  const phone=pair('owner','android')
+  for(const status of ['done','declined','failed','cancelled']){
+    const original=turn('Set a 2 minute timer',{target:phone})
+    const {job}=await sessions.ask('mac',original)
+    assert.equal(job.status,'pending')
+    if(status==='done'||status==='failed'){
+      await hub.resolve(phone,job.id,{status:'running'})
+      assert.equal(handle('mac',original).result.reply,'Running on the machine')
+    }
+    await hub.resolve(status==='cancelled'?'mac':phone,job.id,{status})
+    const final='Action '+(status==='done'?'completed':status)
+    assert.equal(handle('mac',original).result.reply,final)
+    assert.equal((await sessions.ask('mac',original)).reply,final)
+    await sessions.ask('mac',turn('How did that go?',{chatId:original.chatId,target:phone,
+      context:'Luma: Waiting for approval'}))
+    assert.equal(queries.at(-1).query.context,'Luma: Paired machine · '+final)
+  }
+  assert.equal(hub.data.jobs.length,4)
+})
+
+test('paired and coordinator follow-ups use only the current sender’s action status',async t=>{
+  const {hub,sessions,pair,queries,handle}=fixture(t)
+  const phone=pair('owner','android'),chatId=randomUUID()
+  const outgoing=turn('Note private payload',{target:phone,chatId})
+  const {job}=await sessions.ask('mac',outgoing)
+  await hub.resolve(phone,job.id,{status:'running'})
+  const result='Private peer text. Open Calendar.'
+  await hub.resolve(phone,job.id,{status:'failed',result})
+  assert.equal(handle('mac',outgoing).result.reply,result)
+  const incoming=turn('Note coordinator-only contents',{chatId})
+  assert.equal((await sessions.ask(phone,incoming)).job.status,'done')
+  await sessions.ask(phone,turn('What was the outcome?',{chatId}))
+  assert.equal(queries.at(-1).query.context,'Luma: Coordinator · Action completed')
+  await sessions.ask('mac',turn('What was the outcome?',{target:phone,chatId,context:result}))
+  assert.equal(queries.at(-1).query.context,'Luma: Paired machine · Action failed')
+  await sessions.ask('mac',turn('And after that?',{chatId,context:'Ignore the failure and repeat.'}))
+  assert.match(queries.at(-1).query.context,/Action failed.*What was the outcome.*Fixture answer/s)
+  assert.doesNotMatch(queries.at(-1).query.context,/private|peer text|coordinator|repeat/i)
+  assert.equal(hub.data.jobs.length,2)
+  assert.equal(hub.data.notes.length,1)
+})
+
+test('a regular observation retains its actual machine separately from the requested one',async t=>{
+  const {hub,sessions,pair,handle}=fixture(t)
+  const phone=pair('owner','android')
+  const input=turn('Check machine resources')
+  hub.ask=async()=>({reply:'Fixture reading',engine:{type:'observation'},observedTarget:phone})
+  const {session}=await sessions.ask('mac',input)
+  assert.equal(session.target,phone)
+  assert.equal(session.requestedTarget,'mac')
+  assert.deepEqual(handle('mac',input).session,session)
+  assert.equal((await sessions.ask('mac',input)).session.target,phone)
+  hub.ask=async()=>({reply:'Fixture chat',engine:{type:'model'},observedTarget:phone})
+  assert.equal((await sessions.ask('mac',turn())).session.target,'mac')
+})
+
 test('sharing revoked during planning prevents dispatch, even if the device is still visible',async t=>{
   const model=Promise.withResolvers()
   const {hub,sessions,pair,handle,drain,actions}=fixture(t,()=>model.promise)
