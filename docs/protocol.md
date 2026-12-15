@@ -71,6 +71,8 @@ An Agent turn can stay `running` during device review. Match a pending job by it
 
 When an owner client opens a resumable task for review, request `status` with both `chatId` and `turnId`. Only that sender’s latest resumable turn includes `session.agent.goal`. Display it as plain text. The coordinator omits it from state lists and event streams. A paired client can send the current `state.agent.runRevision` as `agentRevision` with a continuation to reject a change in settings. This value does not grant configuration access.
 
+A completed Agent turn may expose `session.scheduleDraft:true`. Request exact status before review. A draft uses `result.timing.mode:"agent"` with the task in `brief`, previously resolved `target` and timing fields. Keep the machine fixed. Submit the ordinary reviewed `createAgent` request with `draft:{chatId,turnId}` to save it. The server checks the authenticated sender, latest turn, target, owner scope, current configuration and consent. It removes the draft in the same save as the new schedule. After a lost response, read schedules before retrying. Scheduling a task and executing an occurrence are separate operations.
+
 Use the same exact-turn Stop and Steer calls as other background chats. To continue with Agent when steering, include `agent:true` or the prefix again. An idempotent retry must preserve the sender, chat ID, turn ID, text, target and Agent mode. A conflict returns 409.
 
 ### Read a chat workspace

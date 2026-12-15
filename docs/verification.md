@@ -1,5 +1,13 @@
 # Build verification · 15 December 2026
 
+## Version 0.6.22
+
+Draft tests used disposable coordinators and synthetic owner sessions. A supported timed request produced no device action, schedule or provider call until review. The tests checked that editing the task did not change the target, a stale or superseded turn could not be saved, and a lost reply or repeated submission did not create a second schedule. Separate checks covered literal notes and timers, time zones, clock changes and missing times.
+
+Desktop and linked workspace tests checked focus, retained drafts, access changes and cancellation. The encrypted portal fixture also covered 320-pixel layouts and keyboard navigation.
+
+A Codex CLI check on an isolated coordinator proposed a Friday 17:00 UTC draft in one model call. Replaying the turn did not create a schedule, call the provider again or issue a device action. Synthetic planners read a document with repeated sections and emoji through its final character using both provider page sizes. Repeating the same page still triggered the duplicate check.
+
 ## Version 0.6.21
 
 Synthetic native clients paused a verified task and reviewed the original chat, machine and provider before continuing. Fixtures covered stale settings, encrypted requests, missing permissions, previous turns and uncertain replies. Tests used the physical iPhone SDK, Android JVM fixtures and Windows cross-builds. No native device interaction was tested.

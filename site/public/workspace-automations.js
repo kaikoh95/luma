@@ -193,6 +193,8 @@ export function automations({task,run,go,status,chatId,openScheduled}){
       await run(async()=>{
         if(token!==version) return
         try{
+          if(form?.checkDraft && (form!==currentForm || !form.checkDraft()))
+            throw new Error('Refresh the chat and review this schedule again.')
           const result=await task(type,data)
           if(token!==version) return
           close()
@@ -427,7 +429,22 @@ export function automations({task,run,go,status,chatId,openScheduled}){
       body.append(...options)
     })
   }
-  function timingForm(goal,preset={},editing=false){
+  function reviewDraft(timing,ref,current){
+    if(busy || !state || state.accountId!=='owner' || !canScheduleAgent() || !current() || dialog.open)
+      throw new Error('Refresh this chat before reviewing the schedule.')
+    if(timing?.mode!=='agent' || typeof timing.brief!=='string' || !timing.brief.trim() || timing.brief.length>2000 ||
+       !Object.hasOwn(repeats,timing.cadence) || !timing.timeZone || typeof timing.timeZone!=='string' ||
+       (timing.cadence==='interval' && (!Number.isInteger(timing.minutes) || timing.minutes<5 || timing.minutes>10080)))
+      throw new Error('The schedule draft is incomplete. Try a new request.')
+    if(!ownTargets().some(d=>d.id===timing.target))
+      throw new Error('Reconnect the original machine before reviewing this schedule.')
+    // A late review never turns a missed slot into an arbitrary future run.
+    const future=typeof timing.firstAt==='string' && timing.firstAt.endsWith('Z') && Date.parse(timing.firstAt)>Date.now()
+    const needsTime=timing.needsTime===true || !future
+    const date=typeof timing.date==='string' && /^\d{4}-\d\d-\d\d$/.test(timing.date)?timing.date:undefined
+    timingForm({mode:'agent',brief:timing.brief},{...timing,date,needsTime},false,{ref,current})
+  }
+  function timingForm(goal,preset={},editing=false,draft){
     const agent=goal?.mode==='agent'?state.agent:null
     if(goal?.mode==='agent' && !canScheduleAgent()) return status('Check Agent settings before scheduling a task.',true)
     if(!goal || (!editing && !agent && !canSchedule(goal))) return status('Preview or finish this goal first.',true)
@@ -436,15 +453,17 @@ export function automations({task,run,go,status,chatId,openScheduled}){
       finished?'Choose a new start to reactivate this schedule.':editing?'Changes affect future runs only.'+(preset.status==='paused'?' This schedule will stay paused.':''):
         agent?'Each run starts a new chat with its own files. Keep the coordinator running.':
         'Check the destinations and start time. This schedule will keep its own copy of the plan.',(body,footer)=>{
-      const name=input('text',editing?preset.name:agent?'':titleFor(goal),{maxLength:60})
+      const name=input('text',editing?preset.name:agent && !draft?'':titleFor(goal),{maxLength:60})
       const nameField=field('Schedule name',name,'schedule-name')
       let prompt,target
       if(agent && !editing){
         prompt=area(goal.brief||'',2000,3,'Summarize machine availability and save a short report.')
-        if(goal.brief) prompt.autofocus=true
-        target=select(ownTargets().map(d=>[d.id,d.name]),'mac')
+        if(goal.brief && !draft) prompt.autofocus=true
+        const choices=ownTargets().filter(d=>!draft || d.id===preset.target)
+        target=select(choices.map(d=>[d.id,d.name]),draft?preset.target:'mac')
+        target.disabled=!!draft
         body.append(field('Task',prompt,'schedule-prompt','Describe one task. Leave out secrets.'),
-          div('auto-pair',nameField,field('Machine',target,'schedule-target','Online machines you own.')))
+          div('auto-pair',nameField,field('Machine',target,'schedule-target',draft?'Fixed to the original machine.':'Online machines you own.')))
         name.placeholder='Weekly machine report'
       }else body.append(div('auto-preview',element('strong','',goal.brief),
         agent?detail('Machine · '+destination(goal.target)):stepList(goal,true)))
@@ -470,7 +489,7 @@ export function automations({task,run,go,status,chatId,openScheduled}){
         picker.prepend(new Option('Choose a time zone',''))
         picker.value=''
       }
-      const time=input('time',preset.needsTime || (editing && !future)?'':initial.slice(11,16))
+      const time=input('time',preset.needsTime || ((editing || draft) && !future)?'':initial.slice(11,16))
       const cadence=select(Object.entries(repeats),preset.cadence||'once')
       const minutes=input('number',String(preset.minutes||60),{min:'5',max:'10080',step:'1'})
       const intervalRow=field('Minutes between runs',minutes,'schedule-minutes','Between 5 minutes and 7 days.')
@@ -492,6 +511,23 @@ export function automations({task,run,go,status,chatId,openScheduled}){
         body.addEventListener('input',event=>{if(event.target!==toggle) toggle.checked=false})
       }
       const save=submit(editing?(finished?'Save and reactivate':'Save changes'):'Create schedule')
+      let blocked=false
+      if(draft){
+        currentForm.checkDraft=()=>{
+          if(blocked) return false
+          if(!canScheduleAgent() || state.agent.revision!==agent.revision){
+            // Losing the provider does not remove the owner's access to their
+            // text. Keep edits copyable without reviving an old consent.
+            const moveFocus=[toggle,save].includes(document.activeElement)
+            blocked=true
+            toggle.disabled=save.disabled=true
+            currentForm.querySelector('.auto-error').textContent='Agent settings changed or the provider is unavailable. Copy your edits before closing, then review the draft again.'
+            if(moveFocus) prompt.focus()
+          }else if(draft.current() && target.value===preset.target && ownTargets().some(d=>d.id===preset.target)) return true
+          toggle.checked=false
+          return false
+        }
+      }
       let lastPreview
       const update=()=>{
         minutes.disabled=intervalRow.hidden=cadence.value!=='interval'
@@ -517,7 +553,7 @@ export function automations({task,run,go,status,chatId,openScheduled}){
           !options.length?'That time does not exist in this time zone. Choose another time.':
           first<=Date.now()?'Choose a future date and time.':
           !minutes.disabled && !minutes.validity.valid?'Enter an interval of 5 to 10,080 whole minutes.':''
-        save.disabled=!!issues
+        save.disabled=blocked || !!issues
         if(issues){
           lastPreview=null
           summary.replaceChildren(text(issues))
@@ -541,7 +577,8 @@ export function automations({task,run,go,status,chatId,openScheduled}){
       for(const control of [date,time,picker,cadence,minutes,repeated]) control.oninput=control.onchange=update
       update()
       if(!nameField.parentElement) body.append(nameField)
-      body.append(div('auto-pair',field('Start date',date,'schedule-date'),field('Start time',time,'schedule-time')))
+      const hint=draft && !time.value && original<=Date.now()?'The suggested start has passed. Choose a new time.':null
+      body.append(div('auto-pair',field('Start date',date,'schedule-date'),field('Start time',time,'schedule-time',hint)))
       const zoneField=field('Time zone',picker,'schedule-zone'),repeatField=field('Repeat',cadence,'schedule-repeat')
       if(agent) body.append(div('auto-pair',zoneField,repeatField),repeatedRow)
       else body.append(zoneField,repeatedRow,repeatField)
@@ -553,6 +590,10 @@ export function automations({task,run,go,status,chatId,openScheduled}){
         if(!name.value.trim()) throw new Error('Name this schedule.')
         const op=editing?{op:'edit',id:preset.id}:agent?{op:'createAgent'}:{op:'create',goalId:goal.id}
         if(agent){
+          if(draft){
+            if(!currentForm.checkDraft()) throw new Error('This draft changed or its machine is offline. Refresh the chat and review the latest reply.')
+            op.draft=draft.ref
+          }
           if(!canScheduleAgent() || state.agent.revision!==agent.revision ||
             (editing && !state.schedules.some(s=>s.id===preset.id && JSON.stringify(s)===JSON.stringify(preset))))
             throw new Error('Agent settings or this schedule changed. Reopen the editor to review them.')
@@ -872,6 +913,10 @@ export function automations({task,run,go,status,chatId,openScheduled}){
       schedules:(next.schedules||[]).filter(s=>mine(s) && (owner || !agentTask(s))),agent:owner?next.agent:null,scheduledTurns,
       jobs:next.jobs||[],destinations:next.destinations||[],canThink:next.canThink===true,canAutoRun:next.canAutoRun===true,
       canSkipNext:next.canSkipNext===true,unattended:next.unattended}
+    if(currentForm?.checkDraft){
+      if(!owner || state.accountId!=='owner' || state.agent?.canConfigure!==true || state.agent.canSchedule!==true) close()
+      else if(!busy) currentForm.checkDraft()
+    }
     const signature=JSON.stringify({...state,
       devices:state.devices.map(({id,name,shared,accountName,platform,online,capabilities})=>[id,name,shared,accountName,platform,online,capabilities]),
       jobs:state.jobs.map(({id,from,status,accountRun,approvedUntil})=>[id,from,status,accountRun,!!approvedUntil])})
@@ -911,5 +956,5 @@ export function automations({task,run,go,status,chatId,openScheduled}){
     show(page,id)
     return true
   }
-  return {render,reset,review,locate,fromNote,canScheduleAgent}
+  return {render,reset,review,reviewDraft,locate,fromNote,canScheduleAgent}
 }

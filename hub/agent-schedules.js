@@ -57,7 +57,7 @@ export function reconcileAgentSchedules(hub){
   if(changed) hub.save()
 }
 
-function checkDestination(hub,owner,template){
+export function checkDestination(hub,owner,template){
   const {target,brief}=template
   const device=hub.device(target,owner)
   requireThat(!device.shared && device.platform!=='web' && device.accountId==='owner',403,targetChanged)

@@ -5,6 +5,7 @@ import { requireThat } from './core.js'
 import {checkPlan} from './destinations.js'
 import {inFlight,activeRun,runDescription} from './run-history.js'
 import {canAutomate} from './requests.js'
+import {reviewedDraft} from './agent-drafts.js'
 import {agentTemplate,checkAgentSchedule,agentInFlight,scheduleTurn,pauseForReview,reconcileAgentSchedules} from './agent-schedules.js'
 export {unattended} from './requests.js'
 
@@ -48,6 +49,7 @@ export class Schedules {
     const {op,id,goalId,firstAt,cadence,timeZone,minutes}=input
     const {goals,schedules}=this.hub.data
     this.hub.identity(owner)
+    const draft=reviewedDraft(this.hub,owner,input)
     const creating=op==='create' || op==='createAgent'
     const s=creating?null:schedules.find(s=>s.id===id && s.owner===owner)
     if(!creating) requireThat(s,404,'No such schedule.')
@@ -88,6 +90,8 @@ export class Schedules {
         const origin=agent?{}:{goalId,template:{...(goal.chatId?{chatId:goal.chatId}:{}),brief:goal.brief,
           mode:goal.mode,target:goal.target,steps:goal.steps.map(cleanStep)}}
         schedules.unshift({id:randomUUID(),owner,...origin,...settings,lastAt:'',lastResult:'',lastGoalId:'',history:[]})
+        // The draft and the new schedule commit together in the same save.
+        if(draft) delete draft.timing
       }
     } else {
       if(op==='remove') schedules.splice(schedules.indexOf(s),1)

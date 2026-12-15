@@ -312,14 +312,23 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
       return fields
     }catch{return problem(start,'Choose another start date or time zone.')}
   }
-  function settings(id,g,preset,editing=false){
+  function settings(id,g,preset,editing=false,draft){
     const finished=editing && preset.status==='finished'
     let zone=preset.timeZone||timeZone
     try{calendar(zone)}catch{zone=''}
     const raw=editing?preset.nextAt:preset.firstAt
     const future=Date.parse(raw)>Date.now()
+    let hint=''
     let initial=future?wallTime(raw,zone||'UTC'):editing?'':wallTime(Date.now()+3600000,zone||'UTC')
-    if(preset.needsTime && preset.date){
+    if(draft && (preset.needsTime || !future)){
+      // datetime-local cannot represent a date alone. Keep the requested
+      // day visible without guessing a time (or silently moving a stale run).
+      initial=''
+      const day=['','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'][preset.day]
+      const requested=day || (preset.cadence==='once' && preset.date)
+      hint=!preset.needsTime?'The proposed start has passed. Choose a new date and time.':
+        requested?'Requested day · '+requested+'. Choose the first date and time.':'Choose the first date and time for this task.'
+    }else if(preset.needsTime && preset.date){
       // Move the requested calendar day without applying the laptop's UTC offset.
       const anchor=new Date(preset.date+'T00:00Z')
       if(preset.day){
@@ -331,7 +340,8 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
     const description=finished?'Choose a new start to reactivate this schedule.':preset.status==='paused'?'This schedule will stay paused until you resume it.':'Changes apply to future runs only.'
     const fields=`<div class="schedule-fields">
         <div><label for="first-run">${preset.needsTime?'Choose the start time':'Start on or after'}</label>
-          <input type="datetime-local" id="first-run" aria-describedby="schedule-preview" value="${esc(initial)}" data-original="${esc(raw)}"></div>
+          <input type="datetime-local" id="first-run" aria-describedby="${hint?'start-hint ':''}schedule-preview" value="${esc(initial)}" data-original="${esc(raw)}">
+          ${hint?`<p class="meta schedule-warning" id="start-hint">${esc(hint)}</p>`:''}</div>
         <div><label for="schedule-zone">Time zone</label><select id="schedule-zone" aria-describedby="schedule-preview"></select></div>
         <div id="occurrence-block" hidden><label for="schedule-occurrence">This time occurs twice</label><select id="schedule-occurrence" aria-describedby="schedule-preview"></select></div>
         <div id="repeat-block"><label for="repeat-type">Repeat</label><select id="repeat-type">${Object.entries(cadences).map(([value,title])=>`<option value="${value}" ${preset.cadence===value?'selected':''}>${title}</option>`).join('')}</select></div>
@@ -340,7 +350,7 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
       <div id="schedule-preview" role="status" aria-atomic="true"></div>`
     const zones=new Set([zone,timeZone,'UTC',...(Intl.supportedValuesOf?.('timeZone')||[])])
     const setZones=()=>$('#schedule-zone').replaceChildren(...Array.from(zones,id=>new Option(id===timeZone?id+' · Local':id||'Choose a time zone',id)))
-    if(g.mode==='agent') return agentForm(editing?preset:null,fields,setZones,description,g.brief)
+    if(g.mode==='agent') return agentForm(editing?preset:null,fields,setZones,description,g.brief,draft)
     const mode=localRunMode(g,state().unattended)
     const automatic=editing?!finished && preset.autoRun:mode==='simple'
     modal(editing?'Edit schedule':'Schedule goal',`<div class="plan-preview">${steps(g)}</div>
@@ -361,15 +371,15 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
     update()
   }
   let review
-  function agentForm(existing,fields,setZones,description,brief=''){
+  function agentForm(existing,fields,setZones,description,brief='',draft){
     if(!canSchedule() || existing && !owner(existing)) throw new Error('Review Agent settings before scheduling a task.')
     const account=scope(),agent=state().agent,fixed=existing?.template.target,choices=targets(fixed)
     const grant=a=>JSON.stringify([a.revision,a.name,a.external,a.modelLed,a.autoSteps,a.autoSteps?null:a.maxSteps,[...(a.tools||[])].sort()])
     const version=s=>s && JSON.stringify([s.id,s.name,s.template,s.status,s.nextAt,s.cadence,s.minutes,s.timeZone,s.needsConsent])
-    const machine=fixed||'mac'
-    if(!choices.some(d=>d.id===machine)) throw new Error('Reconnect the scheduled machine before editing this task.')
+    const machine=fixed||draft?.timing.target||'mac'
+    if(!choices.some(d=>d.id===machine)) throw new Error('Reconnect the requested machine before reviewing this schedule.')
     const action=existing?existing.status==='finished'?'Save and reactivate':'Save changes':'Create schedule'
-    modal(existing?'Edit Agent schedule':'Schedule Agent task',`<form id="schedule-agent" novalidate>
+    modal(existing?'Edit Agent schedule':'Schedule Agent task',`<form id="schedule-agent" ${draft?'data-chat':''} novalidate>
       <p>Each run starts a fresh chat with its own files. ${existing?description:'Open the chat to check progress, steer or stop the task.'}</p>
       <label for="schedule-task">Task</label>
       <textarea id="schedule-task" rows="3" maxlength="2000" dir="auto" required aria-describedby="task-hint"
@@ -377,7 +387,7 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
       <p class="meta" id="task-hint">${existing?'The task and machine stay fixed.':'Describe one task. Leave out secrets.'}</p>
       <div class="schedule-destination">
         <div><label for="schedule-name">Schedule name</label><input id="schedule-name" maxlength="60" value="${esc(existing?.name)}" placeholder="Use the task title"></div>
-        <div><label for="schedule-machine">Machine</label><select id="schedule-machine" ${existing?'disabled':''}>
+        <div><label for="schedule-machine">${draft?'Machine from chat':'Machine'}</label><select id="schedule-machine" ${existing || draft?'disabled':''}>
           ${choices.map(d=>`<option value="${esc(d.id)}" ${d.id===machine?'selected':''}>${esc(d.name)}${d.online?'':' · Offline'}</option>`).join('')}
         </select></div>
       </div>
@@ -398,20 +408,26 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
     let timing=readTiming(existing),busy=false,sent=false,invalid=false,modified=false
     const active=()=>dialog.open && form.isConnected && review===valid
     const block=message=>{
+      const moveFocus=draft && [consent,save,document.body].includes(document.activeElement)
       invalid=true
       consent.checked=false
       consent.disabled=save.disabled=true
       save.textContent=action
       $('#modal-error').textContent=message
+      if(moveFocus) form.querySelector('[data-do=close]').focus()
     }
     function valid(){
       if(!active()) return false
-      if(scope()!==account || !ownerRow({})){
+      if(scope()!==account || !ownerRow({}) || draft && !draft.retained()){
         close()
         form.remove()
         return false
       }
       if(invalid || sent) return sent && !invalid
+      if(draft && (!draft.valid() || target.value!==machine)){
+        block('This chat, machine or Agent access changed. Close and review the latest reply before saving.')
+        return false
+      }
       const device=targets(fixed).find(d=>d.id===target.value)
       const source=existing && visible().find(s=>s.id===existing.id)
       if(!canSchedule() || grant(agent)!==grant(state().agent) || version(existing)!==version(source) ||
@@ -425,8 +441,9 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
     dialog.addEventListener('close',()=>{
       if(review===valid) review=null
       form.remove()
-      if(!sent && !dialog.open){
-        const anchor=existing?document.getElementById('schedule-'+existing.id)?.querySelector('[data-do=sched-edit]'):$('#schedule-agent-launch')
+      if(!sent && !draft && !dialog.open && document.activeElement===document.body){
+        const anchor=existing?document.getElementById('schedule-'+existing.id)?.querySelector('[data-do=sched-edit]'):
+          $('#schedule-agent-launch')
         anchor?.focus({preventScroll:true})
       }
     },{once:true})
@@ -448,13 +465,14 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
       event.preventDefault()
       if(busy || !valid() || !consent.checked || save.disabled) return
       const prompt=promptText()
-      const change=existing?{op:'edit',id:existing.id}:{op:'createAgent',prompt,target:target.value}
+      const change=existing?{op:'edit',id:existing.id}:{op:'createAgent',prompt,target:target.value,...(draft?{draft:draft.ref}:{})}
       const title=name.value.trim()||nameOf({brief:prompt})
       if(!prompt || /^agent:/i.test(prompt)) return task.focus()
       modified=false
       busy=save.disabled=true
       save.textContent='Checking…'
       await refresh(true)
+      if(draft && active() && !draft.reconcile()) return block('Could not verify this chat. Reopen it before saving.')
       if(!valid()) return
       timing=readTiming(existing)
       if(modified || !consent.checked || !timing){
@@ -532,7 +550,19 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
     document.getElementById('schedule-'+s.id)?.focus({preventScroll:true})
     toast('Next run skipped')
   }
-  const planAgent=(brief='')=>settings('',{mode:'agent',brief},{})
+  function planAgent(brief='',draft){
+    if(draft){
+      const t=draft.timing
+      if(!draft.valid() || t.mode!=='agent' || typeof brief!=='string' || !brief.trim() || brief.length>2000 ||
+        typeof t.target!=='string' || !t.target || typeof t.timeZone!=='string' || !t.timeZone ||
+        !Object.hasOwn(cadences,t.cadence) || t.cadence==='interval' && (!Number.isInteger(t.minutes) || t.minutes<5 || t.minutes>10080) ||
+        t.needsTime!==true && (typeof t.firstAt!=='string' || !Number.isFinite(Date.parse(t.firstAt))) ||
+        t.day!=null && (!Number.isInteger(t.day) || t.day<1 || t.day>7) ||
+        t.date!=null && (typeof t.date!=='string' || !/^\d{4}-\d\d-\d\d$/.test(t.date)))
+        throw Error('This schedule draft is unavailable. Check the latest reply.')
+    }
+    return settings('',{mode:'agent',brief},draft?.timing||{},false,draft)
+  }
   async function command(action,id){
     if(action==='sched-agent') return planAgent()
     if(action==='sched-chat'){

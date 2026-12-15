@@ -387,3 +387,53 @@ test('Agent follows nextOffset for every note match and never sees private surro
   assert.ok(prompts.length>8)
   assert.match(result.session.agent.steps.at(-1).detail,/31 of 31$/)
 })
+
+for(const budget of [1250,4096]) test('Agent follows actual file page offsets through repeated text and emoji at '+budget,async t=>{
+  const name='ledger.txt',task=ask('Read ledger.txt through its last line.')
+  // The first boundary falls inside a surrogate pair. All following full
+  // pages contain the same text, which is still progress at a new offset.
+  const source='x'.repeat(budget-1)+'🌱'+'a'.repeat(21000)+'\n"\\'.repeat(600)+'🍃'.repeat(3000)+'\nLast record'
+  let received=''
+  const {agent,run,prompts}=await fixture(t,(n,prompt)=>{
+    if(n===1) return call('files.read',{name})
+    const page=JSON.parse(prompt.observations.split('\n').at(-1))
+    assert.equal(page.tool,'files.read')
+    assert.equal(page.offset,received.length)
+    assert.equal(page.total,source.length)
+    assert(page.result.isWellFormed() && page.result.length<=budget)
+    if(n===2) assert.equal(page.result.length,budget-1)
+    received+=page.result
+    assert.equal(page.truncated,received.length<source.length)
+    if(page.nextOffset===undefined) return done('Found the last record.')
+    assert.equal(page.nextOffset,received.length)
+    return call('files.read',{name,offset:page.nextOffset})
+  })
+  // The same stub planner services both observation budgets.
+  if(budget===4096){
+    const model=agent.model.bind(agent)
+    agent.model=id=>({...model(id),provider:'fixture'})
+  }
+  await agent.tools.run({self:'mac',chatId:task.chatId},'files.write',{name,text:source})
+  const result=await run(task)
+  assert.equal(result.session.state,'complete',result.reply)
+  assert.equal(received,source)
+  assert(prompts.every(p=>p.observations.length<=(budget===1250?3000:16000)))
+  assert(prompts.every(p=>p.observations.isWellFormed()))
+  assert.doesNotMatch(JSON.stringify(result.session),/Last record|aaaaaaa/)
+})
+
+test('file pages honor an explicit smaller limit, stop at EOF and still reject duplicate reads',async t=>{
+  const name='small.txt',task=ask('Read the sample in short sections.')
+  const read=offset=>call('files.read',{name,offset,limit:3})
+  const {agent,run,prompts}=await fixture(t,n=>n===1?read(0):read(2))
+  await agent.tools.run({self:'mac',chatId:task.chatId},'files.write',{name,text:'🌱🌱x'})
+  const result=await run(task)
+  const page=n=>JSON.parse(prompts[n].observations.split('\n').at(-1))
+  assert.equal(page(1).result,'🌱')
+  assert.equal(page(1).nextOffset,2)
+  assert.equal(page(2).result,'🌱x')
+  assert.equal(page(2).nextOffset,undefined)
+  assert.equal(page(2).truncated,false)
+  assert.equal(result.session.agent.stepCount,2)
+  assert.match(result.reply,/repeating a step/)
+})

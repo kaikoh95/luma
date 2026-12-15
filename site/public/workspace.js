@@ -306,7 +306,7 @@ function health(){
     bar.dataset.state=state
     label.textContent=({offline:'Offline',retry:'Reconnecting',connecting:lastSync?'Checking access':'Connecting',
       stale:'Waiting for coordinator',fresh:'Synced'})[state]
-    if(continuation || resumable(turns.get(chatId))) paintTurn()
+    if(continuation || resumable(turns.get(chatId)) || turns.get(chatId)?.scheduleDraft) paintTurn()
   }
   const since=elapsed<10?'just now':elapsed<60?Math.floor(elapsed/5)*5+'s ago':elapsed<3600?Math.floor(elapsed/60)+'m ago':Math.floor(elapsed/3600)+'h ago'
   const relative=lastSync?(state==='fresh'?'':'Last sync ')+since:''
@@ -1266,6 +1266,16 @@ function render(state){
 }
 
 const canPause=t=>t?.agent?.canPause===true && !t.agent.pending && ['queued','running'].includes(t.state)
+function draftTurn(t){
+  return t?.scheduleDraft===true && t.state==='complete' && t.chatId===chatId && t.turnId &&
+    !t.jobId && !t.offerId && !t.goalId && !t.scheduleId && !t.agent?.pending &&
+    (!t.self || t.self===peer?.id) && (!t.accountId || t.accountId===latest?.account?.id)
+}
+function canReviewDraft(t){
+  return draftTurn(t) && currentHistory() && latest.account?.id==='owner' && latest.account.role==='owner' &&
+    automation.canScheduleAgent() && !assistance?.session &&
+    chats.hasReceipt(chatId,t.turnId) && chats.latestReceipts().get(chatId)===t.turnId
+}
 function resumeProblem(t,draft){
   if(!peer || peer.expires<=Date.now() || latest?.self!==peer.id || !online || recheck || failures)
     return 'Reconnect to verify this checkpoint.'
@@ -1291,14 +1301,17 @@ function paintTurn(){
   const bar=$('chat-session')
   const next=$('agent-continue')
   const checkpoint=resumable(t)
+  const schedule=!continuation && !checkpoint && !!canReviewDraft(t)
+  $('session-schedule').hidden=!schedule
   const reason=continuation || checkpoint?resumeProblem(t,continuation):''
   next.hidden=!continuation && (!checkpoint || !!reason)
   next.textContent=continuation?'Cancel continuation':'Continue'
-  bar.hidden=!reason && next.hidden && !active && t?.state!=='review' && t?.state!=='stopped' && !(t?.state==='failed' && t.goalId)
+  bar.hidden=!schedule && !reason && next.hidden && !active && t?.state!=='review' && t?.state!=='stopped' && !(t?.state==='failed' && t.goalId)
   bar.toggleAttribute('data-working',active)
+  bar.toggleAttribute('data-draft',schedule)
   bar.toggleAttribute('data-paused',pausedByUser(t))
   const name=latest?.devices.find(d=>d.id===(checkpoint?t.requestedTarget||t.target:t?.target))?.name
-  const detail=bar.hidden?'':reason?(pausedByUser(t)?'Paused. ':'')+reason:continuation?
+  const detail=bar.hidden?'':schedule?'Agent draft · Nothing scheduled yet':reason?(pausedByUser(t)?'Paused. ':'')+reason:continuation?
     [name,providerInfo(latest,true).engine,'Edit the follow-up and send to continue.'].filter(Boolean).join(' · '):
     steering?'Your next message replaces unfinished work. Started actions may still finish.':
     pausedByUser(t)?t.detail:
@@ -1362,6 +1375,47 @@ $('session-goal').onclick=()=>{
   const goal=latest?.goals.find(g=>g.id===turns.get(chatId)?.goalId)
   if(goal) automation.review(goal)
   else view.go('goals')
+}
+// The marker and chat receipt identify a draft. Only an explicit review
+// reads the task and timing, and the coordinator binds creation to this turn.
+$('session-schedule').onclick=async()=>{
+  const button=$('session-schedule'),t=turns.get(chatId)
+  if(working || button.hidden || !canReviewDraft(t)) return
+  const source=chats,version=generation,draft={chatId,turnId:t.turnId}
+  const stale='This schedule draft is no longer available. Refresh the conversation and review the latest reply.'
+  const valid=()=>version===generation && chats===source && chatId===draft.chatId && !feed.hidden &&
+    !document.hidden && !wakeQueued && turns.get(chatId)?.turnId===draft.turnId && canReviewDraft(turns.get(chatId))
+  button.setAttribute('aria-busy','true')
+  try{
+    await run(async()=>{
+      if(!valid()) throw new Error(stale)
+      const {session:row,result}=await task('sessions',{op:'status',...draft})
+      const engine=result?.engine
+      const draftSource=engine?.type==='command' && engine.name==='Schedule draft' ||
+        engine?.type==='model' && engine.name && engine.name===row?.agent?.provider
+      if(!valid() || !draftTurn(row) || row.turnId!==draft.turnId || !draftSource ||
+         result.job || result.goal || result.offerId || result.failed)
+        throw new Error(stale)
+      // Another tab can clear a conversation without replacing the turn.
+      try{await source.refresh()}
+      catch(error){
+        if(chats===source){historyError(error);paintTurn()}
+        throw new Error(stale)
+      }
+      current(version)
+      if(chats!==source || document.hidden) return
+      historySynced()
+      drawChats()
+      const state=await task('state')
+      await session()
+      current(version)
+      if(chats!==source || document.hidden) return
+      render(state)
+      if(!valid() || document.querySelector('dialog[open]')) throw new Error(stale)
+      button.focus({preventScroll:true})
+      automation.reviewDraft(result.timing,draft,valid)
+    },false)
+  }finally{button.removeAttribute('aria-busy')}
 }
 $('agent-continue').onclick=()=>{
   if(working) return

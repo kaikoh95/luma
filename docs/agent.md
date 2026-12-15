@@ -102,6 +102,20 @@ On upgrade, Agent ignores previous manual step limits and selections of built-in
 
 ## Schedule Agent tasks
 
+### Start in chat
+
+In Agent mode on the coordinator or in your linked web workspace, try `Every Monday at 8:10 am UTC, summarize my meeting notes`. You can also name an eligible machine, for example `On Studio, every day at 9am, open Calendar`. For supported timing phrases, the coordinator prepares a schedule draft locally. It makes no model call, runs no command and creates no schedule yet.
+
+For less structured requests, the selected model may suggest a schedule as its first reply. For example, try asking for a regular Friday wrap-up of your notes. The provider can charge for that decision. Review the task and timing carefully. Luma keeps the selected machine fixed, checks the time locally and ignores any claim from the model that the schedule was saved. An existing schedule cannot create another schedule.
+
+1. On the latest reply, choose **Review schedule**. A chat draft stays with the original sender and machine. Starting a new turn in that conversation supersedes the draft.
+2. Check the time zone, first run and repeat frequency. Supply a start time if it is missing or already past. Edit the task and schedule name as needed.
+3. Review the selected provider, tools and charges. Confirm access and save. A saved draft cannot be submitted again. If the reply is lost, check **Schedules** before making another one.
+
+To change the machine, make a new request. For a custom time or a request that Luma could not parse, open **Schedules** and set it directly. Put the timing first when dictating a note or clipboard command to keep its contents separate from timing.
+
+### Start in Schedules
+
 On the coordinator or in the linked owner workspace, open **Schedules → Schedule Agent task**. Each occurrence starts a fresh Agent conversation. It uses the reviewed model and tools without borrowing files or conversation history from other chats.
 
 1. Give the task a name. Describe a self-contained result, for example `Check the available machines and write a short capacity report in capacity.md`.
@@ -123,6 +137,8 @@ Changing Agent settings, connections or tools can pause a schedule. Use **Edit**
 | Analysis | Calculate arithmetic expressions or filter, sort and summarize a CSV or flat JSON table. **Query a table** can also create a new CSV or JSON result. |
 | Machines | Inspect permitted devices and their reported resources or request a supported action on an online device. |
 | Connectors | Search supported application names on an online machine you own, search the coordinator’s Luma notes, list this sender’s schedules, or discover Shortcut names on a Mac coordinator. The owner can also enable tools from trusted local servers individually. |
+
+When Agent reads long text files, each page shows how far it got and where to continue. A model can request another page without skipping a character or splitting an emoji. Repeated paragraphs at different offsets count as progress. The model decides when to stop reading. Ask for a specific detail from the end if it matters to your task.
 
 For a long list of devices, applications, notes, schedules or Shortcuts, Agent can ask for additional pages. Progress shows the range returned and the current total. The underlying list can change between requests. For an exhaustive report, ask Agent to check every page. Note search returns a short excerpt around the first match in each note. Your selected provider can receive these excerpts.
 

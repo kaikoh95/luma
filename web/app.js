@@ -269,7 +269,7 @@ async function readState() {
     $('#privacy').innerHTML=icon('WifiOff')+'Disconnected'
     $('#privacy').classList.add('offline')
     if(outboundReview || view==='pool' || view==='schedules' || view==='notes' || $('#content [data-do=review-outbound]') ||
-      (view==='chat' && $('#content .agent-continue, #session-bar [data-do=pause-turn]')) ||
+      (view==='chat' && $('#content .agent-continue, #session-bar [data-do=pause-turn], #content [data-do=review-schedule], #schedule-agent[data-chat]')) ||
       (view==='activity' && $('#ready-heading'))) render()
     else validateResume?.()
     if(!routed){
@@ -546,7 +546,7 @@ function checkpoint(){
   const scope=JSON.stringify([scopeOf(state),state.agent,session.updatedAt,device.name,device.accountId,device.accountName])
   return {turnId:session.turnId,target:destination,scope,revision:state.agent.revision}
 }
-function chatTurn(msg,i,job,activeGoal,files,canContinue){
+function chatTurn(msg,i,job,activeGoal,files,canContinue,canSchedule){
   const progress=msg.detail || ({sending:'Sending…',checking:'Checking with the coordinator…',running:'Working in the background…',queued:'Queued on the coordinator.',waiting:'Waiting for a result.',stopped:'Stopped.',failed:'This request could not finish.',complete:'Complete.',review:'Ready for your review.'})[msg.phase]
   return `${msg.text?`<div class="user bubble">${esc(msg.text)}</div>`:''}
     <div class="answer ${job?.status==='pending'?'waiting':''}">${avatar}<div>
@@ -554,6 +554,7 @@ function chatTurn(msg,i,job,activeGoal,files,canContinue){
     ${msg.jobId || (msg.agent?.pending && job)?jobCard(job):`<div class="bubble">${esc(msg.reply || progress || 'Request interrupted. Check the dashboard.')}</div>
     ${pool.choice(msg.offerId)}
     ${canContinue?`<div class="agent-continue">${button('continue-agent','Continue','',msg.turnId)}<span>Pick up from verified work</span></div>`:''}
+    ${canSchedule?`<div class="row plan-chat"><button type="button" class="btn primary" data-do="review-schedule" data-id="${esc(msg.turnId)}" aria-haspopup="dialog">${icon('CalendarClock')}Review schedule</button></div>`:''}
     ${activeGoal?`${msg.detail && activeGoal.state!=='planned'?`<p class="meta turn-detail">${esc(msg.detail)}</p>`:''}<div class="row plan-chat">${msg.timing?button('plan-time',icon('CalendarClock')+'Review schedule','primary',i):''}${button('sched-view',activeGoal.state==='planned'?'Review plan':'View goal',msg.timing?'':'primary',msg.goalId)}</div>`:''}
     ${msg.reply?`<div class="answer-label">${msg.model?`<span dir="auto">${esc(msg.model)}</span>`:''}${small('copy-answer','Copy','Copy answer',i)}${small('save-answer','StickyNote','Save answer as note',i)}</div>`:''}`}
     </div></div>`
@@ -571,16 +572,16 @@ function chatPatch(names){
   const files=m=>Array.isArray(m.agent?.files)?m.agent.files:[]
   current.items.forEach((m,i)=>files(m).forEach(f=>latestFiles.set(f?.name,i)))
   const updates=[]
-  const resumable=checkpoint()
+  const resumable=checkpoint(),draft=scheduleDraft()
   current.items.forEach((msg,i)=>{
     const job=jobs.get(msg.jobId||msg.agent?.pending)
     const goal=goals.get(msg.goalId)
     const canContinue=!!resumable && resumable.turnId===msg.turnId && i===current.items.length-1
-    const key=JSON.stringify([versions.get(msg),job,canReview(job),approving.has(job?.id),goal?.state,offers.get(msg.offerId),canContinue,
+    const key=JSON.stringify([versions.get(msg),job,canReview(job),approving.has(job?.id),goal?.state,offers.get(msg.offerId),canContinue,msg===draft,
       files(msg).map(f=>latestFiles.get(f?.name))])
     const row=rows.get(msg)
     if(!fresh && !devicesChanged && row?.key===key) return
-    updates.push({msg,key,markup:chatTurn(msg,i,job,goal,latestFiles,canContinue)})
+    updates.push({msg,key,markup:chatTurn(msg,i,job,goal,latestFiles,canContinue,msg===draft)})
   })
   const meterChanged=changed('meter',state.metrics?.sessions?.find(m=>m.id===current.id && m.here)||null)
   if(!fresh && !updates.length && !meterChanged) return
@@ -892,6 +893,41 @@ function retainedChat(chatId,turnId){
     chat.items.some(item=>item.turnId===turnId && ownerRow(item)))
 }
 let openingSchedule=0
+const draftSession=(row,chatId,turnId)=>ownerRow(row) && row.chatId===chatId && row.turnId===turnId &&
+  row.state==='complete' && row.scheduleDraft===true && !row.jobId && !row.goalId
+function scheduleDraft(){
+  if(view!=='chat' || !current || !schedules.canSchedule() || !ownerRow(current) ||
+     !historyList.includes(current) || chatBusy(current)) return
+  const item=current.items.at(-1)
+  if(!item?.turnId || !ownerRow(item) || !item.received || item.phase!=='complete' ||
+     item.jobId || item.goalId || item.offerId) return
+  if(draftSession(state.chatSessions?.find(row=>row.chatId===current.id),current.id,item.turnId)) return item
+}
+const draftKey=t=>t && JSON.stringify([t.mode,t.brief,t.target,t.timeZone,t.firstAt,t.cadence,t.minutes,t.needsTime,t.date,t.day])
+async function reviewSchedule(turnId){
+  if(dialog.open || !resumeHistory()) return
+  const chat=current,item=scheduleDraft()
+  const stale=()=>toast('This schedule draft changed or is no longer available. Check the latest reply.')
+  if(!item || item.turnId!==turnId) return stale()
+  const ticket=++openingSchedule,chatId=chat.id,owner=scopeOf(state),revision=state.agent.revision
+  const key=draftKey(item.timing),original=item.text,receipt=item.reply
+  const retained=()=>ticket===openingSchedule && view==='chat' && current===chat && historyList.includes(chat)
+  const valid=()=>retained() && owner===scopeOf(state) && scheduleDraft()===item && item.turnId===turnId &&
+    state.agent.revision===revision && item.text===original && item.reply===receipt && draftKey(item.timing)===key
+  // An exact result supplies the editable fields. A second state read checks
+  // that the reviewed turn is still latest, including changes in other windows.
+  const {session,result}=await api('sessions',{op:'status',chatId,turnId},AbortSignal.timeout(15000))
+  if(dialog.open || !retained()) return
+  await refresh(true)
+  if(dialog.open || !resumeHistory() || !retained()) return
+  const engine=result?.engine
+  const source=engine?.type==='command' && engine.name==='Schedule draft' ||
+    engine?.type==='model' && engine.name && engine.name===session?.agent?.provider
+  if(!valid() || !draftSession(session,chatId,turnId) || !source ||
+    result.job || result.goal || result.offerId || result.failed ||
+    !result.timing || key && draftKey(result.timing)!==key) return stale()
+  schedules.planAgent(result.timing.brief,{timing:result.timing,ref:{chatId,turnId},valid,retained,reconcile:resumeHistory})
+}
 async function openScheduled(chatId,turnId,scheduleId){
   const unavailable=()=>toast('This scheduled chat is no longer available.')
   const latest=()=>state.chatSessions?.find(s=>s.chatId===chatId)
@@ -1478,7 +1514,10 @@ function clearPicker(){
   picker?.destroy()
   picker=null
 }
-window.addEventListener('pagehide',()=>{if(picker || validateResume || outboundReview || agent.hasFilesOpen()) close(false)})
+window.addEventListener('pagehide',()=>{
+  openingSchedule++
+  if(picker || validateResume || outboundReview || agent.hasFilesOpen() || $('#schedule-agent[data-chat]')) close(false)
+})
 function modal(title,html){
   noteRemoval=notePlan=undefined
   pool.dismissInventory()
@@ -1493,7 +1532,7 @@ function modal(title,html){
 }
 function close(sync=true){
   noteRemoval=undefined
-  const review=outboundReview
+  const review=outboundReview,fromSchedule=dialog.open && !!$('#schedule-agent[data-chat]')
   outboundReview=null
   validateResume=null
   clearPicker()
@@ -1517,6 +1556,12 @@ function close(sync=true){
     const card=jobElement(review.id)
     const next=card?.querySelector('[data-do=review-outbound]') || card
     if(next) return next.focus({preventScroll:true})
+  }
+  // Return synchronously. A queued close event must never move focus
+  // after the user has already started typing in another control.
+  if(fromSchedule && restore?.chat===current && view==='chat'){
+    const trigger=$('#content [data-do=review-schedule]')
+    if(trigger) return trigger.focus({preventScroll:true})
   }
   if(restore && restore.view===view && restore.chat===current && restore.position.value===input.value) focusComposer(restore.position)
 }
@@ -1939,6 +1984,7 @@ async function command(action,id='',checkpointId,pointer=false){
       $('#feedback').focus();break
     case 'revise-start':await post('goals',{op:'revise',id,brief:$('#feedback').value});close();break
     case 'final-copy':await copy(state.goals.find(g=>g.id===id)?.steps[2]?.detail);break
+    case 'review-schedule':return reviewSchedule(id)
     case 'plan-time':{
       const msg=current.items[+id]
       schedules.form(msg.goalId,msg.timing)

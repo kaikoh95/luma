@@ -9,6 +9,7 @@ import {Problem,requireThat} from './core.js'
 import {runUsage} from './metrics.js'
 import {RunEvents} from './run-events.js'
 import {recordAgentRun} from './agent-schedules.js'
+import {currentDraft} from './agent-drafts.js'
 
 const valid=value=>typeof value==='string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
 const busy=state=>state==='queued'||state==='running'
@@ -199,7 +200,7 @@ export class ChatSessions {
         resume:canResume,files:compact?[]:files,
         steps:(compact?steps.slice(-1):steps).map(({title,detail,state,target,jobId})=>({title,detail,state,target,jobId}))}
     }
-    return {chatId,turnId,state,target,...(state==='review' && row.offerId?{offerId:row.offerId}:{}),
+    return {chatId,turnId,state,target,...(currentDraft(this.hub,row)?{scheduleDraft:true}:{}),...(state==='review' && row.offerId?{offerId:row.offerId}:{}),
       ...(row.scheduleId?{scheduleId:row.scheduleId,scheduleName:row.scheduleName}:{}),
       ...(agent || row.hadAgent?{hadAgent:true}:{}),...(agent?{agent}:{}),
       ...(row.requestedTarget && row.requestedTarget!==target?{requestedTarget:row.requestedTarget}:{}),updatedAt,jobId,goalId,detail:String(detail||'').slice(0,140)}
@@ -218,7 +219,7 @@ export class ChatSessions {
     if(busy(row.state)) return {session}
     const {job,goal}=this.references(row)
     const reply=row.state==='stopped'?row.detail:job?.result||row.reply||row.detail
-    return {session,result:{reply,engine:row.engine,job:job||null,goal:goal||undefined,timing:row.timing,offerId:row.offerId}}
+    return {session,result:{reply,engine:row.engine,job:job||null,goal:goal||undefined,timing:row.timing?.mode==='agent' && !session.scheduleDraft?undefined:row.timing,offerId:row.offerId}}
   }
   finish(row,result){
     if(row.agent) delete row.agent.recovery

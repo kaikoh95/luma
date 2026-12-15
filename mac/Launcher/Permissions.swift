@@ -389,7 +389,7 @@ private struct PermissionPanel: View {
         Group {
             section("Models & Agent tools", icon: "sparkles") {
                 Text(agentStatus).font(.callout.weight(.medium))
-                Text("Find installed assistants and local models, then choose a provider and allow tools individually. Chat files and calculations work without screen sharing or Full Disk Access.")
+                Text("Choose an installed assistant or a model. Agent can use all available built-in tools. Optional MCP tools need your approval. Chat files and calculations work without screen sharing or Full Disk Access.")
                 Text("External providers may receive prompts, recent messages and tool results. Charges may apply.")
                     .font(.callout).foregroundStyle(.secondary)
                 ViewThatFits(in: .horizontal) {
