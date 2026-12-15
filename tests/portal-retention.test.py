@@ -16,7 +16,16 @@ STUB = r"""#!/bin/bash
 set -eu
 case "${0##*/}" in
     id) echo 501 ;;
-    npm) test "$1" = ci ;;
+    npm)
+        test "$1" = ci
+        if [[ "$*" == *"--omit=dev"* ]]; then
+            [[ "$*" == *"--omit=optional"* && "$*" == *"--ignore-scripts"* ]]
+            mkdir -p node_modules/pdfjs-dist/build
+            echo license > node_modules/pdfjs-dist/LICENSE
+            echo core > node_modules/pdfjs-dist/build/pdf.min.mjs
+            echo worker > node_modules/pdfjs-dist/build/pdf.worker.min.mjs
+            echo unused > node_modules/pdfjs-dist/build/unused.mjs
+        fi ;;
     cloudflared) test "$1" = tunnel && test "$5" = validate ;;
     sandbox-exec)
         test "$LUMA_PORTAL_DATA" = "$BASE/build.pending/preflight"
@@ -85,7 +94,7 @@ class PortalRetention(unittest.TestCase):
         self.script.write_text(source)
         for name in ("scripts/portal-web.sb", "site/public/index.html", "site/lib/auth.js",
                      "site/client/auth.js", "site/build-auth.js", "site/package.json", "site/package-lock.json",
-                     "web/assist.js", "web/session-view.js", "web/session-view.css", "web/run-stream.js", "web/usage-chart.js", "web/usage-chart.css", "web/usage-search.js", "web/agent-files.js", "web/note-editor.js", "web/note-editor.css",
+                     "web/chat-rich.js", "web/chat-rich.css", "web/work-preview.js", "web/work-preview.css", "web/tmux-card.js", "web/assist.js", "web/session-view.js", "web/session-view.css", "web/run-stream.js", "web/usage-chart.js", "web/usage-chart.css", "web/usage-search.js", "web/agent-files.js", "web/note-editor.js", "web/note-editor.css",
                      "web/note-source.js", "web/note-source.css", "web/note-passages.js",
                      "web/note-recorder.js", "web/note-recorder.css",
                      "web/agent-routing.js", "web/agent-routing.css", "web/note-rich.js", "web/note-lines.js", "web/note-library.js", "web/note-library.css", "web/schedule-time.js", "web/usage-report.js", "web/table-preview.js", "web/table-data.js", "web/table-preview.css"):
@@ -118,6 +127,9 @@ class PortalRetention(unittest.TestCase):
             self.assertIn(f"print {new} {old}", events)
             self.assertEqual((self.base / "app/site/server.js").read_text(), new)
             self.assertTrue((self.base / "app/site/public/auth-client.js").is_file())
+            pdf = self.base / "app/site/node_modules/pdfjs-dist"
+            self.assertEqual({str(p.relative_to(pdf)) for p in pdf.rglob("*") if p.is_file()},
+                             {"LICENSE", "build/pdf.min.mjs", "build/pdf.worker.min.mjs"})
             self.assertEqual({p.name for p in self.base.iterdir() if p.is_dir()},
                              {"app", "state", "previous-20250101-010101-old", "build.personal", "unrelated"})
             for path in self.base.glob("*/keep"):

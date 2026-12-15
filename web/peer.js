@@ -1,7 +1,7 @@
 import {poolPanel} from './pool.js'
 import {parsePage,writeRoute,screenPath,ownerScreens} from './routes.js'
 import {destinations,machines} from './destinations.js'
-import {assistancePanel} from './assist.js'
+import {assistancePanel,screenFor} from './assist.js'
 import {chatMeter,usagePage} from './metrics.js'
 import icons from './icons.js'
 import {mediaPanel} from './media.js'
@@ -272,7 +272,7 @@ async function refresh(force=false) {
       }
     }
     // Once chosen, a missing machine requires a new explicit selection.
-    if(!machines(data).some(d=>d.id===target) && !(screenOnly() && target==='mac')) target=''
+    if(!machines(data).some(d=>d.id===target) && !screenOnly()) target=''
     $('#app').hidden=false
     $('#connect').hidden=true
     $('#privacy').classList.remove('offline')
@@ -288,6 +288,7 @@ async function refresh(force=false) {
       progress?.stop()
       fingerprint=''
       $('#privacy').classList.add('offline')
+      assist.status()
       $('#privacy').textContent='Offline'
     }
   }
@@ -318,9 +319,16 @@ const actions={
   window:['PanelsTopLeft','Tile window','Tile window left'],browse:['Globe','Open in browser','Open Safari and go to https://'],
   shortcut:['Layers3','Run Shortcut','Run shortcut ']
 }
-const screenOnly=()=>data.assistance?.canRequest && !device('mac') && machines(data).length>0
-const options=()=>!machines(data).length?'<option value="">No machines</option>':(target?'':'<option value="">Choose a machine</option>')+machines(data).map(d=>`<option value="${esc(d.id)}" ${d.id===target?'selected':''}>${machineLabel(d)}${d.online?'':' · Offline'}</option>`).join('')+
-  (screenOnly()?'<option value="mac" '+(target==='mac'?'selected':'')+'>Coordinator Mac · Screen only</option>':'')
+const screenChoices=()=>data.assistance?.targets??(data.assistance?.canRequest?[{id:'mac',name:'Coordinator Mac',canRequest:true}]:[])
+const screenOnly=(id=target)=>!device(id) && screenChoices().some(t=>t.id===id && t.canRequest)
+const screenID=()=>target||(!machines(data).length?'mac':'')
+function options(){
+  const available=machines(data),screens=screenChoices().filter(t=>screenOnly(t.id))
+  if(!available.length && !screens.length) return '<option value="">No machines</option>'
+  return (target?'':'<option value="">Choose a machine</option>')+
+    available.map(d=>`<option value="${esc(d.id)}" ${d.id===target?'selected':''}>${machineLabel(d)}${d.online?'':' · Offline'}</option>`).join('')+
+    screens.map(t=>`<option value="${esc(t.id)}" ${t.id===target?'selected':''}>${esc(t.name)} · Screen only</option>`).join('')
+}
 const permissions=()=>Object.keys(actions).filter(k=>device(target)?.capabilities.includes(k))
 function render() {
   assist.status()
@@ -331,12 +339,14 @@ function render() {
   $('#privacy').innerHTML=icon('ShieldCheck')+'<span class="cut">'+esc(data.account.name)+'</span>'
   const pending=data.jobs.filter(j=>j.target===data.self && j.status==='pending').length
   $('#inbox').hidden=!pending
-  $('[data-do="assist-request"]').hidden=!data.assistance?.available || !!data.assistance.session
+  const request=$('[data-do="assist-request"]')
+  request.hidden=!screenFor(data.assistance,screenID()) || !!data.assistance?.session
+  request.title=request.getAttribute('aria-label')+(device(target)?.name?' on '+device(target).name:'')
   $('#count').textContent=$('#inbox').textContent=pending||''
   for(const el of document.querySelectorAll('nav button,aside button[data-do=usage]')) el.classList.toggle('selected',el.dataset.do===view)
   $('#devices').innerHTML=machines(data).map(d=>`<button data-do="device" data-id="${esc(d.id)}" aria-pressed="${d.id===target}">${icon(d.platform==='web'?'Globe':['macos','windows','linux'].includes(d.platform)?'Laptop':'Smartphone')}<span class="cut">${machineLabel(d)}</span><i class="dot ${d.online?'online':''}"></i></button>`).join('')
   $('#target').innerHTML=options()
-  $('#target').disabled=!machines(data).length || !!data.assistance?.session
+  $('#target').disabled=(!machines(data).length && !screenChoices().some(t=>t.canRequest)) || !!data.assistance?.session
   $('#quick').innerHTML=permissions().slice(0,2).map((k,i)=>button('draft',icon(actions[k][0],i?'amber':'violet')+actions[k][1],'',k)).join('')+button('new-goal',icon('Sparkles','teal')+'Start a goal')
   $('#send').disabled=busy||!input.value.trim()
   const search=$('#search')?.value||'', focused=$('#search')===document.activeElement
@@ -363,7 +373,7 @@ function render() {
 }
 function navigate(next) {
   $('#app').classList.remove('nav-open')
-  if(next==='new' && (busy || activeTurn())) return toast('Finish or stop this task before starting a new chat here.')
+  if(next==='new' && (busy || activeTurn() || assist.taskActive)) return toast('Finish or stop this task before starting a new chat here.')
   if(next==='new') {assist.changeChat();receipts.clear();chatId=conversationID();messages=[];input.value='';agentMode=defaultAgent();next='home'}
   view=next
   writeRoute(screenPath(next==='chat'?'home':next,linked),false,next==='chat'?{chat:true}:null)
@@ -424,7 +434,7 @@ $('#composer').onsubmit=async e=>{
       msg.reply='Agent is unavailable. Check the coordinator before sending again.'
       input.value=text
     }
-    else if(target==='mac' && screenOnly()){
+    else if(screenOnly()){
       msg.reply='This selection allows screen requests only. Use the monitor button to connect.'
       input.value=text
     } else if(!destination || destination!==target || !machines(data).some(d=>d.id===destination)){
@@ -478,8 +488,9 @@ async function copyText(text) {
 }
 const resolve=(id,status,result)=>api('jobs/'+encodeURIComponent(id)+'/resolve',{status,result})
 const assist=assistancePanel({state:()=>data,api,refresh,button,esc,icon,modal,$,toast,close:()=>dialog.close(),chatId:()=>chatId,
-  selected:()=>target==='mac'||(!target && !machines(data).length),
-  machineName:()=>device('mac')?.name||'Coordinator Mac'})
+  destination:screenID,
+  selected:()=>!!data && !$('#privacy').classList.contains('offline') && !!screenFor(data.assistance,screenID()),
+  machineName:()=>device(screenID())?.name||screenFor(data.assistance,screenID())?.name||'Coordinator Mac'})
 const destinationCommand=destinations({state:()=>data,api,refresh,button,esc,icon,modal,$,toast,close:()=>dialog.close()})
 async function command(action,id) {
   if(action==='close') return dialog.close()

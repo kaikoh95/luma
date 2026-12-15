@@ -4,13 +4,19 @@ export function accountsPanel({state,button,small,esc,icon,modal,confirmModal,cl
   const own=()=>state().devices.filter(d=>!d.shared && d.platform!=='web')
   const peers=()=>state().accounts.filter(a=>a.id!==state().account.id)
   function render(){
-    const data=state()
+    const data=state(),host=data.assistance?.hostAvailable??data.assistance?.available,upstream=data.assistance?.upstream
     const tail=data.addresses.find(a=>a.kind==='tailscale')
     return listTitle('Accounts',button('people-add',icon('Plus')+'Add account','primary'))+
       `<section class="intro-panel"><div class="row">${icon('ShieldCheck')}<strong>${tail?'Tailscale available':'Local pairing'}</strong></div>
-      <p>Link your own devices to one account. Other accounts have no control by default. Use Share device to allow specific actions. ${data.assistance?.available?'Screen control has its own permission. ':''} Each receiving device approves its own actions.</p>
+      <p>Link your own devices to one account. Other accounts have no control by default. Use Share device to allow specific actions. ${host?'Screen control has its own permission. ':''} Each receiving device approves its own actions.</p>
       <span class="meta">This machine stores your account data. Pair only with a coordinator you trust.</span></section>`+
-      connections.render()+'<div class="row">'+button('cloud-info',icon('Globe')+(data.cloud?.enabled?'Manage Luma sync':'Set up Luma sync'))+button('dest-edit',icon('Settings')+'Saved destinations')+'</div>'+data.accounts.map(a=>{
+      connections.render()+(host && upstream?`<section class="intro-panel">
+        <strong>Linked pool · Screen control</strong>
+        <p>Allow my account in the linked pool to request this screen. Each session needs approval on this computer.</p>
+        <button class="account-device screen-access" data-do="assist-upstream" ${upstream.enabled || data.linkedMac?.online?'':'disabled'}>
+          ${icon('Monitor')}<span class="cut">${esc(data.linkedMac?.accountName||'Linked account')}${data.linkedMac?.online?'':' · Offline'}</span>
+          <span class="flex"></span><b>${upstream.enabled?'Ask each time':'Off'}</b>${icon('ChevronRight')}</button></section>`:'')+
+      '<div class="row">'+button('cloud-info',icon('Globe')+(data.cloud?.enabled?'Manage Luma sync':'Set up Luma sync'))+button('dest-edit',icon('Settings')+'Saved destinations')+'</div>'+data.accounts.map(a=>{
         const me=a.id===data.account.id
         const devices=data.managedDevices.filter(d=>d.accountId===a.id)
         const screen=data.assistance?.accounts?.includes(a.id)
@@ -22,7 +28,7 @@ export function accountsPanel({state,button,small,esc,icon,modal,confirmModal,cl
           ${me?'<div class="account-device">'+icon('Laptop')+'<span class="cut">'+esc(data.devices.find(d=>d.id===data.self)?.name||'This machine')+'</span><span class="flex"></span><span class="meta">Coordinator</span></div>':''}
           ${devices.map(d=>`<div class="account-device">${deviceIcon(d)}<span class="cut">${esc(d.name)}</span><span class="flex"></span><span class="meta">${d.cloud?'Luma sync':d.platform==='web'?'Browser · until '+esc(new Date(d.expiresAt).toLocaleDateString()):esc(data.addresses.find(h=>h.host===d.host)?.name||'Offline')}</span>${small('disconnect','X','Unpair device',d.id)}</div>`).join('')}
           ${grants.map(s=>`<button class="account-device grant" data-do="people-grant" data-id="${a.id}/${s.deviceId}">${icon('Link2')}<span class="cut">${esc(own().find(d=>d.id===s.deviceId)?.name)} · ${s.capabilities.length} allowed</span>${icon('ChevronRight')}</button>`).join('')}
-          ${data.assistance?.available?`<button class="account-device screen-access" data-do="assist-access" data-id="${a.id}">${icon('Monitor')}<span>This machine · Screen control</span><span class="flex"></span><b>${screen?'Ask each time':'Off'}</b>${icon('ChevronRight')}</button>`:''}
+          ${host?`<button class="account-device screen-access" data-do="assist-access" data-id="${a.id}">${icon('Monitor')}<span>This machine · Screen control</span><span class="flex"></span><b>${screen?'Ask each time':'Off'}</b>${icon('ChevronRight')}</button>`:''}
           <div class="row">${button('people-pair','Pair device','',a.id)}${data.webOrigin?button('link-browser','Link browser','',a.id):''}${!me?button('people-grant','Share device','',a.id):''}</div>
         </article>`
       }).join('')

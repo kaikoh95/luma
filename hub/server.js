@@ -14,6 +14,7 @@ import {handleOrganizer} from './organizer.js'
 import {installedRoutes} from './installed-routes.js'
 import { Metrics } from './metrics.js'
 import { Assistance } from './assist.js'
+import {windowsScreen} from './windows-screen.js'
 import {releasePage} from '../web/release.js'
 import { parsePage } from '../web/routes.js'
 import https from 'node:https'
@@ -82,35 +83,36 @@ function listen(server,port,host) {
     server.listen(port,host,()=>{server.off('error',fail);resolve(server.address().port)})
   })
 }
-async function body(req,{allowImport=false,allowNote=false,emptyOnly=false}={}) {
+async function body(req,{allowImport=false,allowNote=false,emptyOnly=false,screen=false}={}) {
   const json=emptyOnly?/^application\/json(?:\s*;|$)/i:/^application\/json\b/i
   requireThat(json.test(req.headers['content-type']||''),415,'Please send JSON.')
   let raw='',size=0
   req.setEncoding('utf8')
   for await (const part of req) {
     size+=Buffer.byteLength(part)
-    requireThat(size<=(allowImport?importBodyLimit:allowNote?20480:16384),413,'Message too long.')
+    requireThat(size<=(screen?550000:allowImport?importBodyLimit:allowNote?20480:16384),413,'Message too long.')
     raw+=part
   }
   let value
   try { value=JSON.parse(raw||'{}') } catch { throw new Problem(400,'Invalid JSON.') }
   requireThat(value && typeof value==='object' && !Array.isArray(value),400,'Expected an object.')
   if(emptyOnly) requireThat(size>0 && !Object.keys(value).length,400,'Review the original request without changes.')
-  requireThat(size<=16384 || (allowNote && value.op==='insights') || (allowImport && value.op==='import'),413,'Message too long.')
+  requireThat(size<=16384 || (screen && value.op==='host' && value.reply?.result?.image) || (allowNote && value.op==='insights') || (allowImport && value.op==='import'),413,'Message too long.')
   return value
 }
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css',
   '.woff2':'font/woff2','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp'}
+const pdfModules=new Map([['/pdf-core.js','pdf.min.mjs'],['/pdf-worker.js','pdf.worker.min.mjs']])
 const security={
   'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff',
-  'Content-Security-Policy':"default-src 'self'; connect-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  'Content-Security-Policy':"default-src 'self'; script-src 'self'; worker-src 'self'; connect-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
   'Cross-Origin-Resource-Policy':'same-origin'
 }
 
 export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatform=platformFor(),sample=systemSampler(dir),cloudSend,discoverOnLaunch=false,
   providerKey=helper('credentials'),providerFetch=fetch,agentOptions,
   port=9043,lanPort=9044,browserOrigin,releaseDir,token=process.env.LUMA_MAC_TOKEN||secret(),instance=process.env.LUMA_MAC_INSTANCE,
-  hosts=interfaces,execute=helper('action'),assistAdapter=execute,think=helper('intelligence'),catalog}={}) {
+  hosts=interfaces,execute=helper('action'),assistAdapter,think=helper('intelligence'),catalog}={}) {
   mkdirSync(dir,{recursive:true,mode:0o700})
   if (think) {
     try { if (!(await think({},['--check'])).available) think=null } catch { think=null }
@@ -128,9 +130,18 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   const ai=hub.ai=localModels(hub,think,{keychain:providerKey,fetcher:providerFetch})
   hub.think=ai.engine()
   const metrics=new Metrics(hub)
+  if(assistAdapter===undefined){
+    if(execute) assistAdapter=Object.assign((...args)=>execute(...args),{automation:hostPlatform==='macos'})
+    else if(process.platform==='win32' && hostPlatform==='windows') assistAdapter=windowsScreen()
+    else if(process.platform==='linux' && hostPlatform==='linux' && discoverOnLaunch){
+      const {linuxScreen}=await import('./linux-screen.js')
+      assistAdapter=await linuxScreen()
+    }
+  }
   const assistance=hub.assistance=new Assistance(hub,assistAdapter)
   const packages=downloads(releaseDir|| (existsSync(join(root,'releases'))?join(root,'releases'):join(dir,'Installers')))
   const linked=new LinkedMac(dir,hub)
+  assistance.attach(linked.link)
   const goals=new Goals(hub)
   hub.goalRunner=goals
   hub.agent=new AgentRuntime(hub,metrics,{...(discoverOnLaunch?{scanInstalled:installedRoutes}:{}),...agentOptions})
@@ -200,6 +211,13 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
         if (instance) res.setHeader('X-Luma-Instance',instance)
         return {ok:true}
       }
+      if(get && pdfModules.has(path)){
+        const bytes=readFileSync(join(root,'node_modules','pdfjs-dist','build',pdfModules.get(path)))
+        res.writeHead(200,{'Content-Type':types['.js'],'Content-Length':bytes.length,
+          'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'"})
+        res.end(bytes)
+        return
+      }
     } else if(browser) {
       browsers.guard(req)
     }
@@ -242,7 +260,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if(!get && path==='/v1/clips') return hub.files.upload(hub,self,req)
     if(get && /^\/v1\/clips\/[a-f0-9-]{36}$/.test(path)) return hub.files.download(hub,self,path.split('/')[3],res)
     const approval=local && !get && /^\/v1\/jobs\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/approve$/.exec(path)
-    const data=get?{}:await body(req,{allowImport:local && path==='/v1/agent',allowNote:local && path==='/v1/organizer',emptyOnly:!!approval})
+    const data=get?{}:await body(req,{screen:!local && !browser && path==='/v1/assist',allowImport:local && path==='/v1/agent',allowNote:local && path==='/v1/organizer',emptyOnly:!!approval})
     if(approval) return hub.approveOwn(self,approval[1],{outboundOnly:true})
     if (pair) {
       requireThat(!hub.invite?.cloudPin,403,'Create a direct invite first.')
@@ -395,7 +413,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   if(discoverOnLaunch) void hub.agent.scan().catch(()=>{})
   const cleanup=setInterval(reconcile,10000)
   cleanup.unref()
-  return {hub,port,token,cloud,get browserURL(){return browsers.origin},close(){assistance.stop();sessions.close();cloud.close();browsers.close();clearInterval(sampling);clearInterval(watchPeer);clearInterval(worker);clearInterval(cleanup);closed=true;for(const host of networks.keys())closeLan(host);local.close();local.closeIdleConnections()}}
+  return {hub,port,token,cloud,get browserURL(){return browsers.origin},close(){assistance.close();sessions.close();cloud.close();browsers.close();clearInterval(sampling);clearInterval(watchPeer);clearInterval(worker);clearInterval(cleanup);closed=true;for(const host of networks.keys())closeLan(host);local.close();local.closeIdleConnections()}}
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {

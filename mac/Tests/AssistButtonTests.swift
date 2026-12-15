@@ -24,6 +24,14 @@ struct AssistButtonTests {
 
     static func requests() throws {
         let signature = String(repeating: "ab01", count: 16)
+        let scope = String(repeating: "ef92", count: 16)
+        guard case .controls(nil, nil) = try parse(["op": "inspect"]),
+              case .controls(scope, signature) = try parse(["op": "activate", "scope": scope, "signature": signature])
+        else { fatalError("Wrong scoped operation") }
+        denied { try parse(["op": "inspect", "scope": scope]) }
+        denied { try parse(["op": "activate", "signature": signature]) }
+        denied { try parse(["op": "activate", "signature": signature, "scope": scope.uppercased()]) }
+        denied { try parse(["op": "activate", "signature": signature, "scope": scope, "label": "Save"]) }
         guard case .button("Café", nil) = try parse(["op": "locate", "label": "Café"]),
               case .button("OK", signature) = try parse(["op": "pressLabel", "label": "OK", "signature": signature])
         else { fatalError("Wrong operation") }
@@ -39,6 +47,55 @@ struct AssistButtonTests {
         for bad in [String(signature.dropLast()), signature + "a", signature.uppercased(), String(repeating: "g", count: 64)] {
             denied { try parse(["op": "pressLabel", "label": "Save", "signature": bad]) }
         }
+    }
+
+    static func scoped() throws {
+        for bundle in ["com.apple.Safari", "com.google.Chrome", "com.apple.Terminal", "com.apple.systempreferences",
+                       "org.mozilla.firefox", "local.luma.desktop", "com.googlecode.iterm2", "com.apple.Authenticator"] {
+            precondition(!AssistButton.scopedApp(bundle: bundle, application: "Fixture", window: "Editor"))
+        }
+        precondition(AssistButton.scopedApp(bundle: "com.apple.TextEdit", application: "TextEdit", window: "Editor"))
+        precondition(!AssistButton.scopedApp(bundle: "example.fixture", application: "Test", window: "Payment details"))
+        let tree = [
+            Node(role: kAXWindowRole, children: [1, 2, 3, 4, 5, 6, 7, 8, 9]),
+            Node(role: kAXTextFieldRole, title: "SAMPLE_PRIVATE", focused: true),
+            Node(role: kAXCheckBoxRole, title: "Show grid"),
+            Node(role: kAXRadioButtonRole, title: "Compact"),
+            Node(role: kAXTabGroupRole, children: [10]),
+            Node(role: kAXButtonRole, title: "Save"),
+            Node(role: kAXButtonRole, title: "save"),
+            Node(role: kAXButtonRole, title: "Allow"),
+            Node(role: kAXButtonRole, title: "https://example.org"),
+            Node(role: kAXButtonRole, title: "New"),
+            Node(role: kAXRadioButtonRole, title: "General")
+        ]
+        let scan = try AssistButton.walkControls(in: 0) { i, _ in tree[i] }
+        let hits = try AssistButton.unique(scan.hits, label: nil)
+        precondition(hits.map(\.kind) == ["checkbox", "radio", "tab", "button"])
+        precondition(hits.map(\.title) == ["Show grid", "Compact", "General", "New"])
+        let scope = try AssistButton.digest(AssistButton.Scope(display: 1, pid: 2, launched: 3, bundle: "test", window: 4))
+        let other = try AssistButton.digest(AssistButton.Scope(display: 1, pid: 2, launched: 3, bundle: "test", window: 5))
+        precondition(scope != other && AssistButton.validSignature(scope))
+        let rect = CGRect(x: 10, y: 10, width: 100, height: 80)
+        let mark = AssistButton.Control(path: [1], role: kAXCheckBoxRole, subrole: "", identifier: "SAMPLE_PRIVATE", bounds: rect)
+        var match = AssistButton.Match(display: 1, screen: rect, pid: 2, launched: 3, bundle: "test", application: "Fixture",
+                                       windowID: 4, window: rect, windowTitle: "SAMPLE_PRIVATE", title: "Show grid",
+                                       button: mark, focus: mark, kind: "checkbox", checked: false)
+        let signature = try match.signature()
+        let reply = AssistCommand.Reply(ok: true, application: "Fixture", scope: scope, controls: [
+            .init(label: match.title, role: "checkbox", signature: signature, checked: false)
+        ])
+        let body = String(decoding: try JSONEncoder().encode(reply), as: UTF8.self)
+        precondition(!body.contains("SAMPLE_PRIVATE") && body.contains("Show grid") && body.contains("checked"))
+        var presses = 0
+        match.checked = true
+        denied { try match.reply(expected: signature) { presses += 1 } }
+        match.checked = nil
+        denied { try match.reply(expected: signature) { presses += 1 } }
+        precondition(presses == 0)
+        match.checked = false
+        _ = try match.reply(expected: signature) { presses += 1 }
+        precondition(presses == 1)
     }
 
     static func traversal() throws {
@@ -124,7 +181,8 @@ struct AssistButtonTests {
     static func main() throws {
         try requests()
         try traversal()
+        try scoped()
         try verification()
-        print("PASS synthetic labeled buttons, scope, visibility, digest binding and one-shot AX dispatch")
+        print("PASS synthetic labeled buttons and scoped controls, visibility, digest binding and one-shot AX dispatch")
     }
 }

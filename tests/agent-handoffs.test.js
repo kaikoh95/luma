@@ -354,6 +354,11 @@ test('screen access stays opt-in and another sender’s pending or live session 
   assistance.stop()
   const remote=worker(hub,manual(target)),paired=await sessions.ask(self,{...input(),target})
   assert.equal(owner(status(paired.session)).session.agent.handoff.canRequestScreen,false)
+  await assistance.handle(target,{op:'host',enabled:true,instance:randomUUID()})
+  assert.equal(owner(status(paired.session)).session.agent.handoff.canRequestScreen,true)
+  const request=await assistance.handle(other,{op:'request',target})
+  assert.throws(()=>owner(reply(paired.session,'continue')),{status:409})
+  await assistance.handle(other,{op:'stop',id:request.session.id})
   owner(reply(paired.session,'continue'))
   assert.deepEqual(await remote,{decision:'continue'})
 })
@@ -500,4 +505,41 @@ test('an encrypted owner workspace can request the details and send one response
   const history=persisted.devices.find(d=>d.id===owner.id).history
   assert(history.length && history.every(r=>Object.keys(r).sort().join(',')==='id,until'))
   safe([f.wire,persisted,hub.data,await owner.call('state'),session])
+})
+
+test('only an exact, current public tab takeover may offer a manual screen, and handback waits for Stop',async t=>{
+  const {hub,sessions,pair}=open(t)
+  const self=pair(),handle=data=>sessions.handle(self,data)
+  const service=hub.assistance=new Assistance(hub,()=>assert.fail('no actual screen'))
+  const access=allow=>service.handle('mac',{op:'access',accountId:'owner',allow})
+  await access(true)
+  let unchanged=true
+  const item={kind:'browser',origin:'https://example.com',message:'Use the current tab',machine:'Desk',
+    liveTab:'b1',action:'Continue on this machine'}
+  for(const eligible of [false,true]){
+    const pending=worker(hub,{...item,...(eligible?{screenCheck:()=>unchanged}:{})})
+    const {session}=await sessions.ask(self,input())
+    const exact=()=>handle(status(session)).session.agent.handoff
+    assert.equal(exact().canRequestScreen,eligible?true:undefined)
+    assert.equal(exact().screenCheck,undefined)
+    if(!eligible) await assert.rejects(service.handle(self,{op:'request',target:'mac'}),{status:403})
+    if(eligible){
+      await access(false)
+      assert.equal(exact().canRequestScreen,undefined)
+      await access(true)
+      const {session:{id}}=await service.handle(self,{op:'request',target:'mac'})
+      assert.throws(()=>handle(reply(session,'continue')),{status:409})
+      await service.handle('mac',{op:'approve',id,agent:true,automation:true})
+      assert.equal(service.session.manual,true)
+      assert.equal(service.session.agent,false)
+      await assert.rejects(service.handle(self,{op:'plan',text:'Press tab',id}),{status:403})
+      assert.throws(()=>handle(reply(session,'continue')),{status:409})
+      await service.handle(self,{op:'stop',id})
+      unchanged=false
+      assert.equal(exact().canRequestScreen,undefined)
+    }
+    handle(reply(session,'continue'))
+    assert.equal((await pending).decision,'continue')
+    await yieldLoop()
+  }
 })

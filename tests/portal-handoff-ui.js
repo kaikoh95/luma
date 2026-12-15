@@ -597,8 +597,71 @@ await portalFixture(async({page,hub,web,desk,cloud,refresh,settled,open,history,
   await button('Decline').click()
   await card.locator('#handoff-status').filter({hasText:'declined'}).waitFor()
   assert.deepEqual(decisions.at(-1),{op:'respond',chatId,turnId,handoffId:mobileStep,decision:'decline'})
+  // Only a live, currently approved public tab may offer manual control.
+  // The marker on a stream and a private website link cannot grant it.
+  const browserStep=(extra={})=>{
+    turn.target='mac'
+    turn.agent.handoff={kind:'browser',id:randomUUID()}
+    turn.agent.serial++
+    details={...turn.agent.handoff,machine:'Studio Mac',origin:'https://example.com',
+      message:'Finish arranging the page in this tab.',action:'Use tab b9 on the coordinator',
+      liveTab:'b9',canRequestScreen:true,...extra}
+    return details.id
+  }
+  await page.selectOption('#target','mac')
+  const control=button('Request control'),handback=button('Hand back to agent')
+  const previous=ops.length,responded=decisions.length
+  for(const extra of [{canRequestScreen:undefined},{canRequestScreen:false},{machine:'Another Mac'},
+                      {message:'Complete verification'},{message:'Sign in on the device'},{action:'Security check'}]){
+    browserStep(extra)
+    await refresh()
+    await ready(handback)
+    assert(await control.isHidden() && await page.locator('#request-screen').isHidden())
+  }
+  browserStep({website:'https://example.com/guide',liveTab:undefined})
+  await refresh()
+  await ready(button('Hand back to Agent'))
+  assert(await control.isHidden() && await page.locator('#request-screen').isHidden())
+  browserStep()
+  await refresh()
+  await ready(control)
+  await assertPhone()
+  await page.selectOption('#target',desk.id)
+  assert(await control.isHidden() && await handback.isDisabled())
+  await page.selectOption('#target','mac')
+  await ready(control)
+  await control.evaluate(el=>el.click())
+  assert.equal(ops.length,previous)
+  delete details.canRequestScreen
+  await control.press('Enter')
+  await card.locator('#handoff-status').filter({hasText:'changed'}).waitFor()
+  assert.equal(ops.length,previous)
+  assert.equal(decisions.length,responded)
+  const browserId=browserStep()
+  await refresh()
+  await ready(control)
+  await control.press('Enter')
+  await ready(button('Cancel request'))
+  assert(await handback.isDisabled() && await control.isHidden())
+  const sharedTab=assist.status('mac').session
+  assert(sharedTab && !sharedTab.active)
+  await assist.handle('mac',{op:'approve',id:sharedTab.id,agent:true,automation:true})
+  await refresh()
+  await ready(stop)
+  assert.match(await card.innerText(),/Stop sharing before handing back/)
+  assert.match(await page.locator('#live-feedback').innerText(),/Agent steps are off/)
+  await handback.evaluate(el=>el.click())
+  assert.equal(decisions.length,responded)
+  await stop.press('Enter')
+  await ready(control)
+  assert.equal(assist.status('mac').session,null)
+  assert.equal(await frame.count(),0)
+  assert(await handback.isEnabled())
+  await handback.press('Enter')
+  await card.locator('#handoff-status').filter({hasText:'Response sent'}).waitFor()
+  assert.deepEqual(decisions.slice(responded),[{op:'respond',chatId,turnId,handoffId:browserId,decision:'continue'}])
   assert.deepEqual(controls,[])
-  assert.deepEqual(ops.filter(op=>op!=='frame'),['request','stop','request','stop'])
+  assert.deepEqual(ops.filter(op=>op!=='frame'),['request','stop','request','stop','request','stop'])
   assert.equal(await entry.inputValue(),'Keep this unrelated draft')
   assert.equal(history().revision,saved)
   assert(!await page.evaluate(msg=>[localStorage,sessionStorage].some(s=>JSON.stringify(s).includes(msg)),message))

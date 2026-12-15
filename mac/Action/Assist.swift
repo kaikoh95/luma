@@ -12,13 +12,14 @@ enum AssistCommand {
     case type(String)
     case key(CGKeyCode)
     case button(label: String, signature: String?)
+    case controls(scope: String?, signature: String?)
 
     private struct Input: Decodable {
         let op: String
         let x, y: Double?
         let dy: Int?
         let text, key: String?
-        let label, signature: String?
+        let label, signature, scope: String?
     }
 
     init(_ data: Data) throws {
@@ -32,6 +33,14 @@ enum AssistCommand {
         }
         switch raw.op {
         case "frame": self = .frame
+        case "inspect", "activate":
+            let activate = raw.op == "activate"
+            let keys: Set<String> = activate ? ["op", "scope", "signature"] : ["op"]
+            guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  Set(object.keys) == keys,
+                  !activate || (AssistButton.validSignature(raw.scope) && AssistButton.validSignature(raw.signature))
+            else { throw Failure("Inspect the current window and choose a listed control.") }
+            self = .controls(scope: raw.scope, signature: raw.signature)
         case "locate", "pressLabel":
             let pressing = raw.op == "pressLabel"
             let keys: Set<String> = pressing ? ["op", "label", "signature"] : ["op", "label"]
@@ -82,15 +91,17 @@ enum AssistCommand {
         var width, height: Int?
         var x, y: Double?
         var signature, application: String?
+        var scope: String?
+        var controls: [AssistButton.Item]?
     }
 
     static func encodeFrame(_ image: CGImage) throws -> Reply {
         guard max(image.width, image.height) <= 1280 else { throw Failure("Unexpected display image size.") }
         let bitmap = NSBitmapImageRep(cgImage: image)
         for quality in [0.76, 0.56, 0.38, 0.2] {
-            // Reserve space for base64 and JSON within the 650 KB transport limit.
+            // Reserve room for the data URL, JSON and encrypted relay envelope.
             if let jpeg = bitmap.representation(using: .jpeg, properties: [.compressionFactor: quality]),
-               jpeg.count <= 480_000 {
+               jpeg.count <= 396_000 {
                 return Reply(ok: true, image: "data:image/jpeg;base64," + jpeg.base64EncodedString(),
                              width: image.width, height: image.height)
             }
@@ -188,6 +199,9 @@ enum AssistCommand {
         if case .button(let label, let signature) = self {
             return try AssistButton.run(label: label, expected: signature, display: id, bounds: bounds)
         }
+        if case .controls(let scope, let signature) = self {
+            return try AssistButton.run(label: nil, expected: signature, scope: scope, display: id, bounds: bounds)
+        }
         let unavailable = Failure("Couldn’t send input. Check Accessibility access and the main display.")
         guard let source = CGEventSource(stateID: .privateState) else { throw unavailable }
         func send(_ events: CGEvent?...) throws {
@@ -208,7 +222,7 @@ enum AssistCommand {
             try send(down, up)
         }
         switch self {
-        case .frame, .button: throw unavailable
+        case .frame, .button, .controls: throw unavailable
         case .click(let point):
             let location = Self.location(point, in: bounds)
             func mouse(_ type: CGEventType) -> CGEvent? {

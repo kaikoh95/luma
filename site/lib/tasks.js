@@ -24,7 +24,7 @@ const fields = {
   issue: [], register: ['ticket'], create: ['key', 'pin'], activate: ['key', 'pin'],
   remove: ['key', 'pin'], disable: ['key'], peek: ['key'], receive: ['key'],
   legacy: ['key','pin'], migrated: ['key','pin','id','baseHash'], stored: ['key','id','result'],
-  result: ['key', 'id', 'box'], send: ['pin', 'box'],
+  result: ['key', 'id', 'box'], send: ['pin', 'box'], screen: ['pin','box'],
   pools: [], link: ['pin', 'receipt', 'box'], leave: ['id'],
   transcript: ['id'], saveTranscript: ['id', 'revision', 'box']
 }
@@ -60,7 +60,7 @@ function valid(body) {
     if (name === 'id') return identifier(value)
     if (name === 'pin' || name === 'baseHash') return hash(value)
     if (name !== 'box') return /^[A-Za-z0-9_-]{43}$/.test(value)
-    return box(value, {send:32768, result:maxResult, link:4096, saveTranscript:131072}[body.op])
+    return box(value, {send:32768, screen:760000, result:maxResult, link:4096, saveTranscript:131072}[body.op])
   })
 }
 
@@ -376,6 +376,7 @@ export function tasks({clientId, secret, supabase, origin, dir, receiveMs = 3900
   }
   function read(key, peek = false) {
     const batch = []
+    let bytes=0
     for (const [id, item] of pending) {
       if (item.key !== key) continue
       if (!available(item)) { item.finish(null, 403); continue }
@@ -383,6 +384,9 @@ export function tasks({clientId, secret, supabase, origin, dir, receiveMs = 3900
       if (peek) return true
       // Keep an eight-item delivery below the coordinator's 1 MiB ceiling.
       if(item.storage?.box && batch.filter(t=>t.storage?.box).length>=5) break
+      const size=(item.storage?.box?.length||item.box?.length||0)+1024
+      if(bytes+size>1024000) break
+      bytes+=size
       batch.push({pinHash:item.pinHash,id,...(item.storage?{storage:item.storage}:{box:item.box})})
       item.claimed = true
       item.box = undefined
@@ -416,7 +420,7 @@ export function tasks({clientId, secret, supabase, origin, dir, receiveMs = 3900
     if (accountOps.has(op)) {
       return poolRequest(b,await account(req),res)
     }
-    if (op === 'send') {
+    if (op === 'send' || op === 'screen') {
       const pin = proof('pin', b.pin)
       // Legacy native clients send no cookie or binding. They retain access
       // only on unlinked routes. Always re-read the route after verifying a cookie.
@@ -426,13 +430,20 @@ export function tasks({clientId, secret, supabase, origin, dir, receiveMs = 3900
       routes.sweep()
       const grant = routes.pin(pin), key = grant?.key
       requireThat(key && routes.key(key) && (!grant.link || grant.link.account === user?.account))
+      // Only established native pairings may return an encrypted frame.
+      // Keep at most one large upload per pairing in volatile memory.
+      if(op==='screen'){
+        requireThat(grant.active && !bound && !grant.link && !req.headers.origin && !user)
+        requireThat(![...pending.values()].some(item=>item.pin===pin && item.screen),429)
+        limit('screen:'+pin,90)
+      }
       limit('send:'+pin, 150)
       limit('inbox:'+key, 300)
       if (acl && grant.link) {
         const ids = await membership(auth)
         requireThat(routes.pin(pin) === grant && ids.has(grant.link.id))
       }
-      return deliver(res,{key,pin,pinHash:digest(b.pin),box:b.box,expires:Date.now()+sendMs,
+      return deliver(res,{key,pin,screen:op==='screen',pinHash:digest(b.pin),box:b.box,expires:Date.now()+sendMs,
         user,active:grant.active && !grant.link ? grant : null})
     }
     routes.sweep()

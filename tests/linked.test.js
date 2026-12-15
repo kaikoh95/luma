@@ -8,7 +8,7 @@ import {join} from 'node:path'
 import tls from 'node:tls'
 import {start} from '../hub/server.js'
 
-async function computers(t,assistAdapter=null) {
+async function computers(t,assistAdapter=null,secondaryAdapter) {
   const root=mkdtempSync(join(tmpdir(),'luma-linked-'))
   const calls=[],servers=[]
   t.after(()=>{
@@ -29,10 +29,11 @@ async function computers(t,assistAdapter=null) {
       assert.equal(response.status,status,path+' returned '+response.status)
       return value
     }
-    return {api,request}
+    return {api,request,hub:app.hub}
   }
   const primary=await startMac('primary',{assistAdapter,hosts:()=>[{name:'Fixture',host:'127.0.0.1'}]})
   const secondary=await startMac('secondary',{
+    assistAdapter:secondaryAdapter,
     catalog:{apps:['Safari','Calendar'],browsers:['Safari']},
     execute:async command=>{
       calls.push(command)
@@ -208,4 +209,105 @@ test('linked clipboard transports raw PNG bytes and stays separate from the loca
   await primary.api('unpair',{id:peer.id})
   await linked('state',undefined,401)
   assert.equal((await secondary.api('state')).linkedMac,null)
+})
+
+test('a coordinator sees only opted-in paired desktops, relays one current frame and releases control on local stop',async t=>{
+  const screen=[],image='data:image/jpeg;base64,'+'A'.repeat(528000)
+  const {primary,secondary,peer,linked}=await computers(t,null,async cmd=>{
+    screen.push(cmd)
+    return cmd.op==='frame'?{ok:true,image}:{ok:true}
+  })
+  const viewer=data=>primary.api('assist',data)
+  const host=data=>secondary.api('assist',data)
+  const state=()=>primary.hub.assistance.status('mac')
+  const link=secondary.hub.assistance.link
+  const wait=async condition=>{
+    for(let i=0;i<100 && !condition();i++) await new Promise(resolve=>setTimeout(resolve,20))
+    assert.ok(condition())
+  }
+  assert.equal(state().targets.length,0)
+  const start={op:'request',target:peer.id}
+  await primary.api('assist',start,403)
+  await linked('assist',{op:'host'},403)
+  await host({op:'upstream',allow:true})
+  await wait(()=>!link.busy && state().targets.length)
+  assert.equal(state().targets[0].id,peer.id)
+  assert.equal((await linked('state')).assistance.targets.length,0)
+  const {session:{id,hosting}}=await viewer(start)
+  assert.equal(hosting,false)
+  await link.poll()
+  assert.equal(secondary.hub.assistance.status('mac').session.hosting,true)
+  await primary.api('assist',{op:'approve',id},403)
+  await primary.api('assist',{op:'frame',id},403)
+  assert.equal(screen.length,0)
+  await host({op:'approve',id})
+  await wait(()=>state().session?.active)
+  const result=await viewer({op:'frame',id,frameTag:''})
+  assert.equal(result.image.length,image.length)
+  await viewer({op:'input',id,input:{op:'click',x:.65,y:.21}})
+  assert.deepEqual(screen,[{op:'frame'},{op:'click',x:.65,y:.21}])
+  const sent=[],send=link.send.bind(link)
+  t.mock.method(link,'send',data=>{
+    if(data.reply) sent.push(data.reply.result)
+    return send(data)
+  })
+  await new Promise(resolve=>setTimeout(resolve,420))
+  const identical=await viewer({op:'frame',id,frameTag:result.frameTag})
+  assert.deepEqual(identical,{unchanged:true,frameTag:result.frameTag})
+  assert.equal(sent.length,1)
+  assert.equal(sent[0].unchanged,true)
+  assert.equal(sent[0].image,undefined)
+  await host({op:'stop',id})
+  await wait(()=>!state().session)
+  await primary.api('assist',{op:'input',id,input:{op:'key',key:'return'}},403)
+  await host({op:'upstream',allow:false})
+  await wait(()=>state().targets.length===0)
+  for(const {hub} of [primary,secondary]){
+    assert.deepEqual(hub.data.jobs,[])
+    assert.doesNotMatch(readFileSync(hub.file,'utf8'),/data:image|0\.65/)
+  }
+})
+
+test('a paired desktop revalidates a scoped app task and never sends screenshots or control identifiers to the planner',async t=>{
+  const trace=[],model=[],signature='8'.repeat(64),scope='9'.repeat(64)
+  const adapter=async cmd=>{
+    trace.push(cmd)
+    if(cmd.op==='frame') return {ok:true,image:'data:image/jpeg;base64,TEST'}
+    if(cmd.op==='inspect') return {ok:true,scope,application:'Studio',controls:[
+      {role:'button',label:'Buy',signature:'1'.repeat(64)},
+      {role:'tab',label:'Gallery',checked:trace.some(c=>c.op==='activate'),signature}]}
+    assert.deepEqual(cmd,{op:'activate',scope,signature})
+    return {ok:true}
+  }
+  const {primary,secondary,peer}=await computers(t,null,Object.assign(adapter,{automation:true}))
+  const service=primary.hub.assistance
+  const wait=async fn=>{
+    for(let i=0;i<150 && !fn();i++) await new Promise(resolve=>setTimeout(resolve,20))
+    assert.ok(fn())
+  }
+  const settings={enabled:true,runRevision:'fixture'}
+  primary.hub.agent.state=()=>settings
+  primary.hub.agent.callModel=async(_,provider,prompt)=>{
+    model.push(JSON.parse(prompt.user))
+    return {text:JSON.stringify(model.length===1?{tool:'activate',input:{ref:1}}:{tool:'finish',input:{}})}
+  }
+  await secondary.api('assist',{op:'upstream',allow:true})
+  const link=secondary.hub.assistance.link
+  await wait(()=>!link.busy && service.status('mac').targets.length)
+  const {session:{id}}=await primary.api('assist',{op:'request',target:peer.id})
+  await link.poll()
+  assert.equal(secondary.hub.assistance.status('mac').automation,true)
+  await secondary.api('assist',{op:'approve',id,automation:true,agent:true})
+  await wait(()=>service.session?.active)
+  assert.equal(service.session.automation,true)
+  await primary.api('assist',{op:'frame',id})
+  const chatId='334b03b5-5b4e-46bb-a49b-86e34da577cb'
+  await primary.api('assist',{op:'goal',id,chatId,text:'Switch to Gallery'})
+  await wait(()=>service.status('mac').session?.work?.stage==='complete')
+  assert.deepEqual(trace.map(c=>c.op),['frame','inspect','inspect','activate','inspect'])
+  assert.equal(model.length,2)
+  assert.doesNotMatch(JSON.stringify(model),/signature|base64|Buy|scope/)
+  assert.equal(model[1].controls[0].checked,true)
+  await secondary.api('assist',{op:'upstream',allow:false})
+  await wait(()=>!service.session)
 })

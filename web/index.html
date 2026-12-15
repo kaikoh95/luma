@@ -16,6 +16,8 @@
   <link rel="stylesheet" href="/note-recorder.css">
   <link rel="stylesheet" href="/pool.css">
   <link rel="stylesheet" href="/session-view.css">
+  <link rel="stylesheet" href="/chat-rich.css">
+  <link rel="stylesheet" href="/work-preview.css">
   <link rel="icon" href="/favicon.png" type="image/png">
   <link rel="stylesheet" href="/appearance.css">
   <script src="/appearance.js"></script>
@@ -50,6 +52,7 @@
       <header><button class="icon" data-do="sidebar" title="Toggle sidebar" aria-label="Toggle sidebar" data-icon="PanelLeft"></button>
         <span class="divider"></span><span id="page">Companion</span>
         <div class="flex"></div>
+        <button type="button" id="preview-open" aria-label="Preview a PDF, media, text or data file" title="Preview in chat" aria-controls="work-preview" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="m10 9 5 3-5 3Z"/></svg><span>Preview</span></button>
         <button type="button" id="chat-files" data-do="agent-files" aria-label="Chat files" title="Chat files" aria-haspopup="dialog" hidden><i data-icon="File"></i><span>Chat files</span></button>
         <button id="privacy" data-do="settings" title="Connection and privacy"><i data-icon="ShieldCheck"></i><span>On device</span></button>
         <button class="icon mobile-new" data-do="new" aria-label="New chat" data-icon="SquarePen"></button>
@@ -66,8 +69,10 @@
           <p>What can I do for you?</p>
         </div>
         <section id="content" aria-label="Workspace"></section>
+        <section id="work-preview" aria-label="Preview in chat" hidden></section>
         <div id="controls">
           <section id="session-bar" aria-label="Background task" hidden>
+            <span class="run-luma" aria-hidden="true"><i></i><b></b><em></em></span>
             <div><span id="session-state" role="status"></span>
               <p id="session-hint">Send a change to replace this task. Actions already running can still finish.</p></div>
             <span class="sr-agent" id="pause-help">Keep verified work. Choose Continue later to review and send follow-up instructions.</span>
@@ -85,6 +90,7 @@
               <button id="target" type="button" data-do="target" aria-haspopup="menu"></button>
               <button type="button" id="agent-toggle" data-do="agent-toggle" aria-pressed="false" hidden><i data-icon="Layers3"></i>Agent</button>
               <div class="flex"></div>
+              <button id="request-peer-screen" type="button" data-do="assist-request" class="icon" aria-label="Request screen control" title="Request screen control" data-icon="Monitor" hidden></button>
               <button type="button" data-do="actions" class="icon tools-actions" aria-label="Browse actions" title="Browse actions" data-icon="Zap"></button>
               <button type="submit" id="send" title="Send" aria-label="Send message" data-icon="ArrowUp" disabled></button>
             </div>
@@ -120,6 +126,11 @@
         </div>
         <p id="handoff-hint"></p>
         <div id="handoff-site"></div>
+        <div id="handoff-screen" hidden>
+          <p id="handoff-screen-note" role="status"></p>
+          <button type="button" class="btn" id="handoff-request" aria-describedby="handoff-screen-note" hidden>Request screen</button>
+          <button type="button" class="btn" id="handoff-stop" aria-describedby="handoff-screen-note" hidden>Stop sharing</button>
+        </div>
         <div class="handoff-actions">
           <button class="btn primary" type="button" id="handoff-confirm" aria-describedby="handoff-message"></button>
           <button class="btn" type="button" id="handoff-takeover" aria-describedby="handoff-message handoff-hint" hidden>Take over tab</button>

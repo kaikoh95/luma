@@ -1,0 +1,78 @@
+#preview-open {
+  display:inline-flex; align-items:center; gap:6px; border:0; border-radius:12px;
+  background:transparent; color:var(--teal); min-height:36px; min-width:36px; padding:5px 9px;
+  font-size:13px; font-weight:550; line-height:1.25
+}
+#preview-open:is(:hover,[aria-expanded=true]) {background:var(--mint)}
+#preview-open svg {height:17px;width:17px;stroke-width:1.75}
+#work-preview {
+  flex:none; align-self:center; margin:6px auto; width:min(var(--col),100%); z-index:1;
+  container-type:inline-size
+}
+#workspace #work-preview {width:min(var(--col),calc(100% - 36px))}
+#workspace:has(#work-preview:not([hidden])) #welcome,
+#chat:has(#work-preview:not([hidden])) #welcome {display:none}
+.wp-card {
+  display:flex; flex-direction:column; gap:8px; border:1px solid var(--line); border-radius:19px;
+  box-shadow:0 3px 14px #18322f08; padding:12px; background:var(--paper); color:var(--ink);
+  font-size:13px; text-align:left; min-width:0; max-height:42dvh; overflow:auto; scrollbar-width:thin
+}
+.wp-card button {
+  flex:none; display:inline-flex; align-items:center; justify-content:center; min-height:34px;
+  padding:6px 10px; border-radius:10px; background:transparent; border:1px solid var(--line);
+  color:var(--ink); font-weight:550; font-size:13px; line-height:1.2; box-shadow:none
+}
+.wp-card button:enabled:hover,.wp-stage>button:first-child {
+  color:#104e44; border-color:#a8e0d0; background:#cefaee
+}
+.wp-card button:disabled {opacity:.54}
+.wp-head,.wp-foot,.wp-stage,.wp-paging {display:flex; align-items:center; gap:6px}
+.wp-foot,.wp-meta {font-size:12px;line-height:1.45}
+.wp-meta {white-space:nowrap;margin-right:4px}
+.wp-foot {flex-wrap:wrap}
+.wp-head bdi,.wp-list bdi {min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;flex:1;font-weight:600}
+.wp-foot>span {flex:1 1 88px;overflow-wrap:anywhere}
+.wp-badge {color:#196554;background:#cff6e8;font:700 10px/1.3 Inter,sans-serif; letter-spacing:.04em;border-radius:7px;padding:5px 7px}
+.wp-stage {flex:1 0 auto; justify-content:center; min-width:0; flex-wrap:wrap; padding:2px}
+.wp-stage:empty,.wp-paging:empty {display:none}
+.wp-stage img,.wp-stage video,.wp-stage audio,.wp-paper {
+  display:block; width:100%; max-height:23dvh; object-fit:contain; border-radius:12px
+}
+.wp-stage video {background:#12201f}
+.wp-paper {text-align:center;overflow:auto;scrollbar-width:thin;background:#1427260d}
+.wp-paper canvas {max-width:100%;max-height:23dvh;display:block; margin:auto}
+.wp-paper.zoomed canvas {max-height:none;max-width:none;width:175%}
+.wp-list {display:grid;gap:6px;width:100%;max-height:19dvh;overflow:auto;padding:4px}
+.wp-list button {min-width:0;gap:8px;text-align:left}
+dialog.wp-dialog {
+  width:min(1240px,96vw); height:min(96dvh,1100px); margin:auto; max-width:none;
+  max-height:none; border:0; padding:0; border-radius:20px; background:var(--paper); color:var(--ink)
+}
+dialog.wp-dialog::backdrop {background:#0f2325b8}
+.wp-dialog .wp-card {height:100%; max-height:none; container-type:inline-size}
+.wp-dialog .wp-stage {flex:1;min-height:110px;align-content:center}
+.wp-dialog .wp-paper {height:100%;max-height:100%}
+.wp-dialog .wp-stage :is(video,img),.wp-dialog .wp-paper:not(.zoomed) canvas {max-height:calc(100dvh - 180px)}
+@container (max-width:490px){
+  .wp-card {padding:8px}
+  .wp-head .wp-meta {display:none}
+  .wp-head,.wp-foot {gap:4px}
+  .wp-card button {font-size:12px; padding-inline:7px}
+  .wp-paging {order:2;flex-basis:100%;justify-content:center}
+}
+@media(max-width:800px){#preview-open span{display:none}}
+@media(max-height:550px){.wp-card{max-height:35dvh}}
+@media(prefers-reduced-motion:no-preference){
+  #work-preview:not([hidden]) .wp-card {animation:wp-reveal .19s ease-out}
+  @keyframes wp-reveal {from{opacity:.4;transform:translateY(4px)}}
+}
+.wp-paging {flex-wrap:wrap}
+.wp-reading,.wp-paper:has(pre) {
+  background:var(--paper); text-align:start; min-width:0; width:100%; overflow:auto; padding:6px;
+  max-height:23dvh; scrollbar-width:thin; white-space:pre-wrap; overflow-wrap:anywhere
+}
+.wp-reading .table-preview {white-space:normal;margin:0}
+.wp-reading .chat-rich {white-space:normal}
+.wp-text {white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 ui-monospace,monospace;margin:0}
+.wp-paper .wp-text {font:15px/1.6 Inter,sans-serif}
+.wp-dialog :is(.wp-reading,.wp-paper:has(pre)) {max-height:calc(100dvh - 190px)}

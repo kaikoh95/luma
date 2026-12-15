@@ -2,13 +2,13 @@
 
 Luma uses the apps, AI assistants, models and tools already available on your computers. Ask it to open a site, turn meeting notes into a checklist or run a routine across your machines. Choose a **Mac, Windows PC or Linux computer** as your coordinator.
 
-[Download v0.6.29](https://github.com/kaikoh95/luma/releases/tag/v0.6.29) · [Installation guide and AI prompt](docs/install.md) · [Luma portal](https://luma.kaikoh.io) · [Self-host the portal](docs/self-hosting.md) · [Watch the walkthrough](docs/Luma-preview.mp4) · [Build checks and known gaps](docs/verification.md)
+[Download v0.6.30](https://github.com/kaikoh95/luma/releases/tag/v0.6.30) · [Installation guide and AI prompt](docs/install.md) · [Luma portal](https://luma.kaikoh.io) · [Self-host the portal](docs/self-hosting.md) · [Watch the walkthrough](docs/Luma-preview.mp4) · [Build checks and known gaps](docs/verification.md)
 
 ## Your machines and your data
 
 **Your computers do the work.** The [web workspace](https://luma.kaikoh.io/workspace) lets you choose a machine in your account or shared group, send requests and follow progress. Your coordinator checks permissions and sends each action to the selected computer. You can close the tab while work continues.
 
-**You choose who can use each machine.** New accounts start with no device access. Group members and Luma staff have no default control permissions. To share a machine with another account, its owner must grant specific actions under **Accounts** and can revoke them there. Live screen control also requires approval on the Mac for each session.
+**You choose who can use each machine.** New accounts start with no device access. Group members and Luma staff have no default control permissions. To share a machine with another account, its owner must grant specific actions under **Accounts** and can revoke them there. Live screen control also requires approval at the sharing desktop for each session.
 
 **Choose how to connect.**
 
@@ -64,15 +64,15 @@ Open **Agent settings → Models by feature** to see what this coordinator can u
 4. Install Luma on another device. On trusted Wi-Fi, open **Accounts → Pair device** on the coordinator, select your account and the reachable address, then choose **Create pairing code**. Scan or paste the one-use invitation in the receiving app within five minutes.
 5. Select your new device under the message box. Send `Note bring the tickets`. With both devices on your account, Luma can save the note immediately. Check the receipt on the sender. On a phone, open the [web workspace](https://luma.kaikoh.io/workspace). The iOS and Android apps are coming soon.
 
-| Platform | v0.6.29 package | First launch |
+| Platform | v0.6.30 package | First launch |
 | --- | --- | --- |
-| Apple silicon Mac | [Mac installer](https://github.com/kaikoh95/luma/releases/download/v0.6.29/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.29/Luma-macOS-arm64.zip) | Open the DMG, drag Luma to Applications, eject the disk and open Luma. The [menu bar](mac/README.md) keeps the coordinator running when you close its window. |
-| Windows x64 | [Windows ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.29/Luma-Windows-x64.zip) | Extract the entire ZIP. Open `Luma.exe` and choose **Start coordinator**. To receive [native Windows actions](windows/README.md), pair the app with the chosen coordinator. |
-| Linux desktop | [x64 archive](https://github.com/kaikoh95/luma/releases/download/v0.6.29/Luma-Linux-x64.tar.gz) · [arm64 archive](https://github.com/kaikoh95/luma/releases/download/v0.6.29/Luma-Linux-arm64.tar.gz) | Extract the archive. In its folder run `./Luma.sh` as your regular user. Keep the terminal open. |
+| Apple silicon Mac | [Mac installer](https://github.com/kaikoh95/luma/releases/download/v0.6.30/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.30/Luma-macOS-arm64.zip) | Open the DMG, drag Luma to Applications, eject the disk and open Luma. The [menu bar](mac/README.md) keeps the coordinator running when you close its window. |
+| Windows x64 | [Windows ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.30/Luma-Windows-x64.zip) | Extract the entire ZIP. Open `Luma.exe` and choose **Start coordinator**. To receive [native Windows actions](windows/README.md), pair the app with the chosen coordinator. |
+| Linux desktop | [x64 archive](https://github.com/kaikoh95/luma/releases/download/v0.6.30/Luma-Linux-x64.tar.gz) · [arm64 archive](https://github.com/kaikoh95/luma/releases/download/v0.6.30/Luma-Linux-arm64.tar.gz) | Extract the archive. In its folder run `./Luma.sh` as your regular user. Keep the terminal open. |
 | iOS and Android | Coming soon | Use the [web workspace](https://luma.kaikoh.io/workspace) in a mobile browser. |
 | Browser | [Encrypted web workspace](https://luma.kaikoh.io/workspace) | Link a pool once. Sign in to the same account in any browser to use your authorized machines and continue recent web chats. |
 
-These are development packages. The Mac app has an ad hoc signature without Apple notarization, and Windows is unsigned. Use [additional checksums](https://github.com/kaikoh95/luma/releases/download/v0.6.29/Luma-Extras-SHA256SUMS) for the Mac disk image and the [icon pack](https://github.com/kaikoh95/luma/releases/download/v0.6.29/Luma-App-Icons.zip). Check the other packages in [SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.29/SHA256SUMS). If the operating system blocks a build, stop and verify it with the publisher.
+These are development packages. The Mac app has an ad hoc signature without Apple notarization, and Windows is unsigned. Use [additional checksums](https://github.com/kaikoh95/luma/releases/download/v0.6.30/Luma-Extras-SHA256SUMS) for the Mac disk image and the [icon pack](https://github.com/kaikoh95/luma/releases/download/v0.6.30/Luma-App-Icons.zip). Check the other packages in [SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.30/SHA256SUMS). If the operating system blocks a build, stop and verify it with the publisher.
 
 On a Mac, enable [launch at login and automatic recovery](docs/mac-login.md) to keep a coordinator available after you log back in. The [portal monitor](docs/portal-monitor.md) runs separately on the portal host.
 
@@ -129,7 +129,14 @@ Open **Settings → Agent settings → Models by feature** to see which coordina
 
 Each chat runs on the coordinator, even after you close a web tab. Steer a running chat or stop unfinished work. Try `On my Mac, open Calendar then on my Windows PC, set a 5 minute timer`. Check each destination and start the plan. See [AI and background chats](docs/ai.md) for provider setup, pricing, retention and cancellation limits.
 
-On a Mac or Linux coordinator running tmux, the owner can select the coordinator and ask `Check my tmux sessions`. Luma lists session names, window counts and attachment status on the default tmux server under the same OS user. This read-only check runs directly. Luma cannot inspect panes or send shell commands.
+### Work in the chat
+
+On the desktop dashboard or [signed-in portal](https://luma.kaikoh.io/workspace), the Luma mascot moves while Agent works. Reduced motion keeps it still. Replies can include headings, lists, tables and code blocks. Use **Copy code** to copy a snippet as text.
+
+- **Preview** opens PDFs, images, video, audio, Markdown, text and data beside the conversation. Choose a local file or a file already shared on your account’s clipboard. Expand a preview, page through a PDF, read available text or search a small table. The preview is temporary and stays out of Agent prompts and chat history. To ask Agent about an eligible text file, explicitly add a copy through **Chat files**.
+- For an eligible proposal, read its exact value and destination. **Approve once** releases just that action. **Take over** withdraws the pending action and pauses the turn while you do it. **Hand back to Agent** resumes work without claiming a machine receipt. **Steer** lets you revise the task. Actions already running may finish.
+- The owner can select a Mac or Linux coordinator and ask `Check my tmux sessions`. Choose **Open sessions** for current counts and **Show names** for a live list. The card never attaches to a terminal or sends shell commands. The current clients save the count summary in the conversation.
+- For a live Luma Browser tab, use **Take over tab**. Work directly on that computer or request attended control for an eligible public page. End sharing before handing back. Keep logins and verification on the computer with sharing off.
 
 ## Workflows
 
@@ -163,7 +170,7 @@ On a Mac or Linux coordinator running tmux, the owner can select the coordinator
 ## Control, routing and usage
 
 - Use **Saved destinations** in Accounts or browser Settings to route one action type from this client to a named machine. Try “On Studio Mac, open Safari” for a one-off request. Only an account’s own devices and specifically granted actions are eligible.
-- **Screen control** starts off for every account. On a supported Mac coordinator, open **Accounts**, select the requesting account and allow screen control requests. Request a session from a paired workspace. Someone at the Mac approves each session for up to five minutes. Either side can stop sharing. Agent steps require separate approval. To preview a button in a standard native app, type `Agent: click "Compose"` with the button’s exact title. Check the app and highlighted position, then choose **Run on Mac** within 30 seconds.
+- **Screen control** starts off. On the receiving desktop use **Accounts → This machine · Screen control** or **Linked pool · Screen control**. Mac shares its main display, Windows shares a supported foreground window and compatible [Wayland Linux desktops](docs/linux-screen.md) use the system picker. The host approves each session for up to five minutes. **Allow app tasks** on Mac or Windows lets the owner’s selected Agent use ordinary controls in one foreground window. See the [control guide](docs/control.md) for supported actions and limits.
 - **Usage** shows model tokens, API cost, account totals and up to 250 recent sessions. Luma uses reported counts when available and labels estimates. Supply model rates to estimate external fees. Unknown costs are shown separately. A built-in command can use zero model calls. To save daily totals, choose a 7-day or 30-day range under **Daily activity** and [export a CSV](docs/agent.md#export-a-daily-usage-report). These figures track Luma conversations. They exclude hosting costs and the separate development log.
 - [Control guide](docs/control.md) covers permissions, session expiry, chat-driven agent steps, direct links and limits.
 
@@ -185,7 +192,7 @@ The built-in parser handles common commands first. The coordinator’s selected 
 
 ## Privacy and limits
 
-- A Mac coordinator with native helpers supports Mac actions and supervised screen sessions. Windows and Linux coordinators provide Luma notes and timers. Pair the Windows app separately for Windows actions.
+- The Mac package includes native actions. Windows and Linux coordinators provide Luma notes and timers. Pair the Windows app separately for Windows actions. For screen sharing on a linked computer, use its **local dashboard** to join the upstream pool and opt in. Windows and Wayland screen support still needs testing on physical machines.
 
 - The owner dashboard runs on the coordinator at loopback port 9043. Its private launch URL grants owner access. Keep it on that computer. Use the paired workspace for another browser.
 - Direct apps connect over HTTPS on TCP port 9044 and verify the certificate fingerprint in the invitation. If an address changes, reconnect or issue a fresh invitation. Optional Tailscale browser access uses port 9443. Anyone your network allows to reach that port can fetch staged downloads. Account access requires an invitation.

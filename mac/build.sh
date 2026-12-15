@@ -77,8 +77,15 @@ if [[ ${1:-} == --bundle ]]; then
     # package's notices and omit build scripts, registry metadata and CLI links.
     mkdir "$stage/dependencies"
     cp -X ../package.json ../package-lock.json "$stage/dependencies/"
-    (cd "$stage/dependencies" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund --bin-links=false)
+    (cd "$stage/dependencies" && npm ci --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund --bin-links=false)
     mv "$stage/dependencies/node_modules" "$resources/node_modules"
+    # PDF previews run in the local browser. Omit the Node canvas bindings,
+    # maps, examples and auxiliary distributions.
+    pdf="$resources/node_modules/pdfjs-dist"
+    mv "$pdf" "$stage/pdfjs-dist"
+    mkdir -p "$pdf/build"
+    cp -X "$stage/pdfjs-dist/LICENSE" "$pdf/"
+    cp -X "$stage/pdfjs-dist/build/"{pdf.min.mjs,pdf.worker.min.mjs} "$pdf/build/"
     if [[ -f "$resources/node_modules/.package-lock.json" ]]; then
         rm "$resources/node_modules/.package-lock.json"
     fi

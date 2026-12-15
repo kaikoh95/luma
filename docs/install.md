@@ -1,8 +1,8 @@
-# Install Luma v0.6.29
+# Install Luma v0.6.30
 
 Choose a Mac, Windows PC or Linux computer as your **coordinator**. It keeps account permissions, routes requests and stores results. Keep it awake with Luma running while you use the other devices. You can start with just that computer.
 
-[Public release](https://github.com/kaikoh95/luma/releases/tag/v0.6.29) · [Checksum list](https://github.com/kaikoh95/luma/releases/download/v0.6.29/SHA256SUMS) · [Web workspace](https://luma.kaikoh.io/workspace) · [AI installation prompt](#ask-an-ai-assistant-for-help)
+[Public release](https://github.com/kaikoh95/luma/releases/tag/v0.6.30) · [Checksum list](https://github.com/kaikoh95/luma/releases/download/v0.6.30/SHA256SUMS) · [Web workspace](https://luma.kaikoh.io/workspace) · [AI installation prompt](#ask-an-ai-assistant-for-help)
 
 ## Choose your package
 
@@ -10,10 +10,10 @@ Download the matching named asset from the release. **Verify it before extractin
 
 | Computer | Download | Requirements |
 | --- | --- | --- |
-| [Mac](../mac/README.md) | [Luma-macOS-arm64.dmg](https://github.com/kaikoh95/luma/releases/download/v0.6.29/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.29/Luma-macOS-arm64.zip) | Apple silicon, macOS 14 or later |
-| [Windows](../windows/README.md) | [Luma-Windows-x64.zip](https://github.com/kaikoh95/luma/releases/download/v0.6.29/Luma-Windows-x64.zip) | Windows x64 |
-| Linux x64 | [Luma-Linux-x64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.29/Luma-Linux-x64.tar.gz) | Desktop Linux, `uname -m` returns `x86_64` |
-| Linux arm64 | [Luma-Linux-arm64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.29/Luma-Linux-arm64.tar.gz) | Desktop Linux, `uname -m` returns `aarch64` |
+| [Mac](../mac/README.md) | [Luma-macOS-arm64.dmg](https://github.com/kaikoh95/luma/releases/download/v0.6.30/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.30/Luma-macOS-arm64.zip) | Apple silicon, macOS 14 or later |
+| [Windows](../windows/README.md) | [Luma-Windows-x64.zip](https://github.com/kaikoh95/luma/releases/download/v0.6.30/Luma-Windows-x64.zip) | Windows x64 |
+| Linux x64 | [Luma-Linux-x64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.30/Luma-Linux-x64.tar.gz) | Desktop Linux, `uname -m` returns `x86_64` |
+| Linux arm64 | [Luma-Linux-arm64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.30/Luma-Linux-arm64.tar.gz) | Desktop Linux, `uname -m` returns `aarch64` |
 
 Linux packages need kernel 4.18+, glibc 2.28+ and `xdg-open` for automatic browser launch. Desktop packages include their runtimes. The [local build guide](../README.md#build-and-test) covers building from source.
 
@@ -43,7 +43,7 @@ The owner can also revoke the workspace under **Accounts** on the coordinator. R
 
 ## Verify the download
 
-For the Mac DMG and [app icons](https://github.com/kaikoh95/luma/releases/download/v0.6.29/Luma-App-Icons.zip), save [Luma-Extras-SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.29/Luma-Extras-SHA256SUMS). For all other packages, save [SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.29/SHA256SUMS) from the same release. In the folder containing the package, run the command for your system. Substitute the exact downloaded filename where needed.
+For the Mac DMG and [app icons](https://github.com/kaikoh95/luma/releases/download/v0.6.30/Luma-App-Icons.zip), save [Luma-Extras-SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.30/Luma-Extras-SHA256SUMS). For all other packages, save [SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.30/SHA256SUMS) from the same release. In the folder containing the package, run the command for your system. Substitute the exact downloaded filename where needed.
 
 **macOS**
 
@@ -90,7 +90,7 @@ Ask `What model are you using?` in **Companion** to verify the selection. Try `G
 
 To connect **GPT, Claude, Gemini, Grok or another Ollama endpoint**, open **Settings → AI provider** on the coordinator. Read [AI and background chats](ai.md) for exact setup, costs, privacy and examples. The web workspace follows that selection. It never needs an API key in chat.
 
-In either Chat or Agent, the coordinator owner can select the Mac or Linux coordinator and ask `Check my tmux sessions`. The request goes directly to the coordinator without a model call or second approval. The answer lists up to 48 names with window counts and attached status. Luma reads the default server for the user running Luma. It looks for tmux in `/opt/homebrew/bin`, `/usr/local/bin` and `/usr/bin`. Pane contents, terminal input and scheduled session checks are unavailable.
+In Chat or Agent the owner can select the Mac or Linux coordinator and ask `Check my tmux sessions`. This direct check uses no model call. The current clients keep the count summary in chat. **Open sessions** refreshes counts. **Show names** checks the default tmux server under the coordinator user. Pane reading, terminal input and scheduled inventory checks are unavailable.
 
 ## Connect another device
 
@@ -111,7 +111,7 @@ You can [run the web portal on your own Mac](self-hosting.md). The guide uses a 
 
 ### Encrypted Luma sync across networks
 
-Luma sync works without Tailscale. The coordinator and participating clients need internet access. The coordinator reads tasks and controls access. Use v0.6.29 on the coordinator and receiving devices for the current workspace and automatic execution features.
+Luma sync works without Tailscale. The coordinator and participating clients need internet access. The coordinator reads tasks and controls access. Use v0.6.30 on the coordinator and receiving devices for the current workspace and automatic execution features.
 
 1. **Register the coordinator.** If the owner has already connected it, skip this step. The owner signs in at [luma.kaikoh.io](https://luma.kaikoh.io), opens the [web workspace](https://luma.kaikoh.io/workspace) and chooses **Connect coordinator**. In the local dashboard, open **Machine pool → Luma sync** or **Accounts → Set up Luma sync**, paste the setup code within five minutes and choose **Connect**. Registration alone leaves the workspace unlinked.
 2. **Invite the intended account.** On the coordinator, open **Machine pool → Pair machine** and select the person’s local account. Choose **Pair app** for an installed client or **Pair web workspace** to link their portal account. Keep the one-time link private and use it within five minutes.
@@ -156,7 +156,7 @@ If an action times out, check the destination and its activity before sending ag
 | Mac with native helpers | Installed apps and browsers, notes, timers, maps, clipboard writes, volume and window positioning. Moving windows can require Accessibility permission. Each Apple Shortcut needs review. |
 | Windows or Linux coordinator | Luma notes and timers. Windows app launching and window positioning require the separately paired Windows client. |
 | Windows native client | Notes, timers, HTTPS links, maps, clipboard writes and window positioning. App launches are limited to Notepad, Calculator, Paint, Explorer, Edge and Settings. |
-| Browser | Send commands and inspect receipts. An approved Mac session can also provide supervised screen control. Install a native client to receive device actions. |
+| Browser | Send commands, inspect receipts, preview documents and media or request an attended desktop session. A browser can view a shared desktop. Install the desktop app to receive device actions or share a screen. |
 
 ## Permissions and approvals
 
@@ -172,7 +172,7 @@ Eligible routines run after you start or schedule them. Notes, timers, installed
 | Keep a request on one machine | Name the machine in the request, or use **Saved destinations** for an action on this sender. Conflicting, offline or unavailable saved targets stop the request. |
 | Use a less busy machine | Check **Machine pool** for CPU, memory and storage. When an eligible alternative appears, choose the original machine, send to the suggested one or discard the request within two minutes. |
 | Approve a suggested note or timer once | Turn on receiving approvals on the destination first. Choose **Approve & run** on the alternative when offered. The destination has one minute to claim it. Choose **Send for review** to keep manual approval. |
-| Request supervised Mac screen control | On a supported Mac coordinator, open **Accounts**, select the requesting account and allow screen control requests. From its direct or encrypted web workspace, request a session. The Mac user approves each session in the native app for up to five minutes. Either side can stop. |
+| Request desktop control | In **Accounts** on the sharing computer, enable screen requests for the intended account. For a linked desktop, pair its local dashboard and use **Linked pool · Screen control**. Select a computer and request control from chat. The receiving user approves each session. See [Control](control.md#work-together-on-screen). |
 
 When Luma suggests a less busy machine, its **Approve & run** option for notes and timers starts **off** on the receiving installation. This setting applies to suggested alternatives within your account. Direct commands on your own devices have the separate behavior described above.
 
@@ -188,8 +188,8 @@ Screen control has a separate permission, off by default even for the owner. Clo
 Copy this prompt or use **Accounts → Install on another device → Copy AI prompt**. Keep credentials, invitation links, dashboard URLs and setup codes private.
 
 ```text
-Help me install Luma v0.6.29 from the public GitHub release at
-https://github.com/kaikoh95/luma/releases/tag/v0.6.29
+Help me install Luma v0.6.30 from the public GitHub release at
+https://github.com/kaikoh95/luma/releases/tag/v0.6.30
 
 Choose the installer for my operating system and processor. Use the Apple
 silicon DMG, Windows x64 ZIP, or Linux x64 or Arm64 archive.

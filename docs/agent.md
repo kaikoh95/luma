@@ -59,7 +59,9 @@ To open a site in an installed browser directly, ask for that browser on an auth
 
 Choose one of your online devices in an owner Agent chat. If Agent needs you to do something in person, it can pause on that device. Read the request, check the machine and finish the step there. Choose **Hand back to Agent** in the original chat to resume. Decline anything unexpected. Your decision tells the model to continue. It cannot see your screen or verify that private step.
 
-For a Mac coordinator, enable screen requests for your account under **Accounts**. A signed-in web workspace can then offer **Request screen** on the waiting card. Someone at the Mac reviews the request. Use **View screen** to reach the controls. Stop sharing before you hand back. This session stays manual. For reviewed Agent input, start an ordinary screen session with Agent steps enabled by the Mac owner. Review the proposed action in the live view before running it.
+In an owner chat, eligible pending actions display the destination and exact value. Use **Approve once** to release the original action, **Take over** to cancel that proposal and handle it yourself, or **Steer** to change unfinished work. Handing back a manual step does not create a verified device receipt. Already-started work can still complete.
+
+The signed-in workspace can offer a manual screen request on a device card or when taking over a public live tab. It rechecks the original target and grant. Private steps should be handled at the computer with sharing off. End screen sharing before handing back. For an independent task in a supported app, see [Run an app task](control.md#run-an-app-task).
 
 ## Write without a chat
 

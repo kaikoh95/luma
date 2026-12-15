@@ -90,11 +90,11 @@ async function exchange(peer,path,body,headers={},binary=false){
     socket?.destroy()
   }
 }
-function json(data) {
+function json(data,screen=false) {
   if(data===undefined) return
   requireThat(data && typeof data==='object' && !Array.isArray(data),400,'Expected a JSON object.')
   const bytes=Buffer.from(JSON.stringify(data))
-  requireThat(bytes.length<=16384,413,'The message is too long.')
+  requireThat(bytes.length<=(screen?550000:16384),413,'The message is too long.')
   return bytes
 }
 
@@ -167,7 +167,7 @@ export class MacLink {
     const resolve=typeof path==='string' && /^jobs\/[a-f0-9-]{36}\/resolve$/.test(path) && uuid.test(path.split('/')[1])
     requireThat(data===undefined?path==='state':resolve || ['ask','sessions','agent','assist','destinations','shares','goals','schedules','clipboard','resources','placement','unpair'].includes(path),
       400,'Unsupported pool link operation.')
-    const result=await this.#send(path,json(data))
+    const result=await this.#send(path,json(data,path==='assist' && data?.op==='host' && !!data.reply?.result?.image))
     if(path==='unpair') this.forget()
     return result
   }

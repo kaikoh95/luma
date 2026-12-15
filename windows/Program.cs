@@ -7,6 +7,10 @@ static class Program {
 
     [STAThread]
     static void Main(string[] args) {
+        if (args is ["--assist"]) {
+            ScreenShare.Run();
+            return;
+        }
         var page = ScreenLinks.Parse(args);
         if (args.Length > 0 && (page == null || LinkRegistration.State() != LinkState.Enabled)) return;
         using var singleton = new Mutex(true, @"Local\Luma.Companion.Desktop", out var created);

@@ -104,3 +104,100 @@ dialog.session-view{
   .session-view time{display:block}
   .session-view time::before{content:none}
 }
+
+/* A tiny Luma at the run controls. The adjacent live status conveys every
+   state in words, so these expressions are entirely decorative. */
+.run-luma{display:none}
+:is(#chat-session,#session-bar,#live-work)[data-mood]:not([data-mood=""]){
+  position:relative;padding-left:60px;min-height:56px
+}
+#chat-session[data-mood]:not([data-mood=""]) #session-detail:before{display:none}
+[data-mood]:not([data-mood=""])>.run-luma{
+  display:block;position:absolute;left:10px;top:calc(50% - 20px);width:40px;height:40px;
+  pointer-events:none;isolation:isolate;filter:drop-shadow(0 2px 2px #12625529)
+}
+.run-luma i{
+  position:absolute;inset:1px;border-radius:50%;background:
+  radial-gradient(ellipse 5px 3px at 25% 62%,#ffaba4de,transparent),
+  radial-gradient(ellipse 5px 3px at 75% 62%,#ffaba4de,transparent),
+  url('/orb.png') center/contain no-repeat
+}
+.run-luma i:before,.run-luma i:after{
+  position:absolute;content:'';top:39%;left:30%;width:4px;height:7px;border-radius:70%;
+  background:radial-gradient(circle at 42% 22%,white .7px,#093b40 1.1px)
+}
+.run-luma i:after{left:auto;right:30%}
+.run-luma b{
+  position:absolute;top:54%;left:calc(50% - 3px);width:6px;height:4px;
+  border-radius:0 0 6px 6px;border:1.5px solid #154747;border-top:0;box-sizing:border-box
+}
+.run-luma:before,.run-luma:after{
+  content:'';position:absolute;z-index:1;bottom:2px;left:6px;width:10px;height:8px;
+  border-radius:60%;background:linear-gradient(150deg,#fff,#9ee8d9 60%,#41b5a5);
+  box-shadow:0 1px 1px #0a6b715e,inset 0 0 0 1px #165c5c24;transform:rotate(22deg)
+}
+.run-luma:after{left:auto;right:6px;transform:rotate(-22deg)}
+.run-luma em{position:absolute;right:0;top:-1px;width:8px;height:10px;background:#de9634;
+  clip-path:polygon(50% 0,64% 35%,100% 50%,64% 62%,50% 100%,36% 62%,0 50%,36% 35%)}
+[data-mood=waiting]>.run-luma{transform:rotate(-10deg)}
+[data-mood=waiting]>.run-luma b{border-radius:50%;height:4px;width:4px;background:#154747;left:18px;top:56%}
+[data-mood=waiting]>.run-luma em{clip-path:none;right:-2px;top:3px;transform:rotate(12deg);width:5px;height:5px;border-radius:50%;box-shadow:-5px 5px 0 -1px #cd9340}
+[data-mood=waiting]>.run-luma:after{bottom:8px;right:10px}
+[data-mood=handback]>.run-luma{transform:rotate(-6deg)}
+[data-mood=handback]>.run-luma:after{bottom:13px;right:-3px;width:10px;height:12px;transform-origin:50% 88%}
+[data-mood=handback]>.run-luma b{background:#154747;height:5px;width:8px;left:16px}
+@media(prefers-reduced-motion:no-preference){
+  .run-luma i:before,.run-luma i:after{animation:luma-blink 5s infinite}
+  [data-mood=working]>.run-luma{animation:luma-work 3.8s ease-in-out infinite}
+  [data-mood=working]>.run-luma:before,[data-mood=working]>.run-luma:after{animation:luma-tap 2.4s ease-in-out infinite}
+  [data-mood=working]>.run-luma:after{animation-delay:-.24s}
+  [data-mood=handback]>.run-luma:after{animation:luma-wave 3s ease-in-out 2}
+  [data-mood=waiting]>.run-luma{animation:luma-tilt 4.4s ease-in-out 2}
+  .run-luma em{animation:luma-wink 3s ease-in-out infinite}
+}
+@keyframes luma-work{45%{transform:translateY(-2px) rotate(4deg)}75%{transform:rotate(-4deg)}}
+@keyframes luma-tilt{40%,60%{transform:translateY(-2px) rotate(6deg)}}
+@keyframes luma-tap{10%,30%,50%{translate:0 -3px}0%,20%,40%,60%,100%{translate:0 0}}
+@keyframes luma-wave{10%,30%,50%{transform:rotate(30deg)}20%,40%{transform:rotate(-20deg)}}
+@keyframes luma-blink{0%,65%,69%,100%{transform:scaleY(1)}67%{transform:scaleY(.12)}}
+@keyframes luma-wink{55%{scale:.65;opacity:.48}}
+@media(max-width:520px){
+  :is(#chat-session,#session-bar,#live-work)[data-mood]:not([data-mood=""]){padding-left:49px}
+  [data-mood]:not([data-mood=""])>.run-luma{left:4px;top:9px;scale:.8}
+  #session-bar:not([hidden]):has(.run-luma):has([data-do=pause-turn]){display:flex;flex-wrap:wrap;gap:4px}
+  #session-bar:has(.run-luma):has([data-do=pause-turn])>div{display:block;flex:1 0 100%}
+  #session-bar:has(.run-luma):has([data-do=pause-turn]) .btn{flex:1 0 auto;min-height:40px;margin-left:0}
+}
+@media(forced-colors:active){
+  :is(#chat-session,#session-bar,#live-work)[data-mood]:not([data-mood=""]){padding-left:12px}
+  [data-mood]:not([data-mood=""])>.run-luma{display:none}
+}
+
+/* A checked result, separate from the inspector's fresh readings. */
+.tmux-card{
+  --tm-ink:#156659;--tm-muted:#53635e;
+  box-sizing:border-box;width:min(410px,100%);padding:14px 16px;border:1px solid var(--line);
+  border-radius:18px;background:var(--surface,#fff);color:var(--ink);text-align:start;
+  line-height:1.4;font-size:14px;letter-spacing:-.012em;overflow-wrap:anywhere
+}
+:root[data-theme=dark] .tmux-card{--tm-ink:#9de4d0;--tm-muted:#b5c5bf}
+.tmux-card>div{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 10px}
+.tmux-card strong{font-weight:610;font-size:15px}
+.tmux-card :is(span,time,dt){font-size:12px;color:var(--tm-muted)}
+.tmux-card dl{
+  display:flex;margin:12px 0 10px;padding:10px 0;border-radius:12px;background:var(--paper,#f5f8f6);
+  font-variant-numeric:tabular-nums
+}
+.tmux-card dl div{display:flex;flex:1 1 0;flex-direction:column-reverse;text-align:center;padding:0 3px}
+.tmux-card dl div+div{border-inline-start:1px solid var(--line)}
+.tmux-card dd{margin:0;color:var(--ink);font-size:23px;letter-spacing:-.04em;font-weight:570}
+.tmux-card dl div:first-child dd{color:var(--tm-ink)}
+.tmux-card button{background:var(--mint,#e9f6f1);color:var(--tm-ink);border:1px solid transparent;
+  font-size:13px;font-weight:570;min-height:36px;border-radius:11px;cursor:pointer;padding:7px 12px}
+.tmux-card button:hover{border-color:currentColor}
+.tmux-card button:focus-visible{outline:2px solid var(--tm-ink);outline-offset:2px}
+@media(max-width:480px){
+  .tmux-card{padding:12px}
+  .tmux-card button{width:100%;min-height:42px}
+  .tmux-card dt{font-size:11px}
+}

@@ -1,0 +1,129 @@
+// Both clients, local fixtures and a fake clipboard only. A request for
+// anything mentioned by a message would fail this test.
+import assert from 'node:assert/strict'
+import {existsSync} from 'node:fs'
+import {fileURLToPath} from 'node:url'
+import {chromium} from 'playwright'
+
+const origin='https://chat.test',errors=[]
+const tick=String.fromCharCode(96),fence=tick.repeat(3)
+const literal='<img src="https://external.invalid/pixel" onerror="window.injected=true"> <button data-do="pair">Pair</button>'
+const code='const rows = [1, 2, 3]\r\n  // '+literal
+const sample=['# Design review','','Start with **the summary** and '+tick+'source.csv'+tick+'.',
+  '- Keep the label','  * Nested **item**','- Check '+tick+'**literal**'+tick,'',
+  '### Results','Label | Count | Score',':----|:---:|---:','A \\| B | 1 | **8**','🎨 | 2 | 13','',
+  '3. Check the source','4. Compare the totals','',fence+'js',code,fence,'',
+  literal,'[More](https://external.invalid) ![image](https://external.invalid/img)',
+  '~~~text','Do not copy this one.','~~~'].join('\r\n')
+const plain='  Ordinary reply\nwith a | character & <plain text>.'
+const user='## **User message**'
+const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
+async function check(portal){
+  const page=await browser.newPage({offline:true,serviceWorkers:'block',reducedMotion:'reduce',viewport:{width:320,height:790}})
+  page.setDefaultTimeout(5000)
+  page.on('pageerror',e=>errors.push(e.message))
+  await page.addInitScript({path:fileURLToPath(import.meta.resolve('axe-core/axe.min.js'))})
+  await page.route('**/*',route=>{
+    const url=new URL(route.request().url())
+    const path=url.pathname.slice(1)||(portal?'workspace.html':'index.html')
+    if(url.origin===origin && /^[a-z0-9.-]+\.(?:html|css|js|woff2|png)$/.test(path)){
+      if(portal && path==='workspace.js') return route.fulfill({contentType:'text/javascript',body:
+        "import {view} from '/workspace-view.js'; document.getElementById('desk').hidden=false; view.link(false); window.paint=()=>view.chat(window.messages); window.paint()"})
+      const folder=portal && existsSync('site/public/'+path)?'site/public':'web'
+      return route.fulfill({path:folder+'/'+path})
+    }
+    errors.push('Unexpected request')
+    return route.abort()
+  })
+  await page.addInitScript(({portal,user,sample,plain})=>{
+    window.writes=[]
+    Object.defineProperty(navigator,'clipboard',{value:{writeText:async value=>{
+      if(window.fail) throw Error('Denied')
+      window.writes.push(value)
+    }}})
+    if(portal){
+      window.messages=[{role:'user',text:user},{role:'assistant',text:sample},{role:'assistant',text:plain},
+        {role:'assistant',text:'## Receipt',jobId:'job'}]
+      return
+    }
+    sessionStorage.setItem('luma','fixture')
+    history.replaceState({chat:'test'},'',location.pathname)
+    localStorage.chats=JSON.stringify([{id:'test',title:'Fixture',target:'mac',items:[
+      {text:user,reply:sample,phase:'complete',received:true},
+      {text:'Follow up',reply:plain},{reply:'## Receipt',phase:'stopped'}]}])
+    window.fetch=async path=>{
+      if(path!=='/v1/state') throw Error('Unexpected request')
+      return Response.json({self:'mac',account:{id:'owner',role:'owner'},profile:{},jobs:[],timers:[],goals:[],schedules:[],
+        notes:[],clips:[],accounts:[],managedDevices:[],shares:[],addresses:[],chatSessions:[],pool:{machines:[],offers:[],reserve:{}},
+        devices:[{id:'mac',name:'Studio',platform:'macos',accountId:'owner',online:true,capabilities:['note']}]})
+    }
+  },{portal,user,sample,plain})
+  await page.goto(origin)
+  const rich=page.locator('.chat-rich'),replies=page.locator(portal?'.assistant .body':'.answer .bubble')
+  const copy=rich.locator('[data-copy-code]').first()
+  await copy.waitFor()
+  assert.equal(await rich.count(),1)
+  assert.equal(await replies.nth(1).textContent(),plain)
+  assert.equal(await replies.nth(2).textContent(),'## Receipt')
+  assert.equal(await page.locator(portal?'.user .body':'.user.bubble').first().textContent(),user)
+  assert.equal(await rich.locator('h2').innerText(),'Design review')
+  assert.equal(await rich.locator('h3').innerText(),'Results')
+  assert.equal(await rich.locator('li li strong').textContent(),'item')
+  assert.equal(await rich.locator('li code').textContent(),'**literal**')
+  assert.equal(await rich.locator('ol').getAttribute('start'),'3')
+  assert.equal(await rich.locator('.chat-table th[scope=col]').count(),3)
+  assert.deepEqual(await rich.locator('.chat-table tbody tr:first-child td').allTextContents(),['A | B','1','8'])
+  assert.equal(await rich.locator('.chat-table tbody td').nth(2).evaluate(el=>getComputedStyle(el).textAlign),'right')
+  assert.equal(await rich.locator('.chat-code-bar>span').first().textContent(),'js')
+  assert.equal(await rich.locator('pre code').first().textContent(),code)
+  assert.equal(await rich.locator('a,img,script,iframe,[data-do],button:not([data-copy-code])').count(),0)
+  assert((await rich.innerText()).includes(literal))
+  assert(!await page.evaluate(()=>window.injected))
+  await copy.evaluate(el=>el.click())
+  assert.deepEqual(await page.evaluate(()=>window.writes),[])
+  await copy.press('Enter')
+  assert.deepEqual(await page.evaluate(()=>window.writes),[code])
+  assert.equal(await copy.innerText(),'Copied')
+  if(portal){
+    assert(await page.evaluate(()=>{
+      const focus=document.activeElement
+      window.paint()
+      return focus===document.activeElement
+    }))
+    assert.equal(await page.evaluate(()=>window.messages[1].text),sample)
+  }else{
+    await page.getByRole('button',{name:'Copy answer',exact:true}).first().click()
+    assert.equal(await page.evaluate(()=>window.writes.at(-1)),sample)
+    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.chats)[0].items[0].reply),sample)
+  }
+  await page.evaluate(()=>{window.fail=true})
+  await rich.locator('[data-copy-code]').last().press('Space')
+  await rich.getByText(/Copy unavailable/).waitFor()
+  for(const size of [320,1040]){
+    await page.setViewportSize({width:size,height:780})
+    const fit=await rich.evaluate(el=>el.getBoundingClientRect().right<=innerWidth+1 &&
+      el.scrollWidth<=el.clientWidth+1 && document.documentElement.scrollWidth<=innerWidth+1)
+    assert.ok(fit,'Rich replies stay within '+size+' px')
+  }
+  assert.deepEqual(await rich.evaluate(async el=>(await axe.run(el,{
+    runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}
+  })).violations.map(v=>v.id)),[])
+  await page.evaluate(async({fence,literal})=>{
+    const {renderRich}=await import('/chat-rich.js')
+    const host=document.createElement('div')
+    for(const text of ['a | b\n--- | not a delimiter\n1 | 2',fence+'html\n'+literal,
+      'A_B__C_D','**a '.repeat(31000),'- many\n'.repeat(5100),'## '+('x'.repeat(160000))]){
+      if(renderRich(host,text) || host.textContent!==text || host.childElementCount) throw Error('Unexpected Markdown '+text.slice(0,40))
+    }
+    if(!renderRich(host,'**bold** and __bold__') || host.querySelectorAll('strong').length!==2)
+      throw Error('Missing strong text')
+    if(renderRich(host,'Plain again') || host.classList.contains('chat-rich')) throw Error('Stale content')
+  },{fence,literal})
+  await page.close()
+}
+try{
+  await check(false)
+  await check(true)
+  assert.deepEqual(errors,[])
+  console.log('PASS Safe rich replies · desktop and portal, inert text, fenced code, copy, tables, plain fallback, 320px and accessibility')
+}finally{await browser.close()}

@@ -1,0 +1,121 @@
+// Synthetic controls only. No display, native input or external model access.
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {randomUUID} from 'node:crypto'
+import {readFileSync} from 'node:fs'
+import {setTimeout as delay} from 'node:timers/promises'
+import {fixture} from './cloud-fixture.js'
+
+const control={signature:'1'.repeat(64),label:'Gallery',role:'tab'}
+const inspection={ok:true,scope:'2'.repeat(64),application:'Studio',controls:[control]}
+const press={text:JSON.stringify({tool:'activate',input:'{"ref":1}',answer:''})}
+const done={text:JSON.stringify({tool:'finish',input:'{}',answer:''})}
+const goal='Choose the gallery in the sample'
+async function setup(t,{inspect=()=>inspection,model=()=>press,automation=true}={}){
+  const f=await fixture()
+  t.after(f.close)
+  const {hub}=f
+  const viewer=await f.pair('owner','web')
+  const calls=[],inputs=[],controller=hub.assistance,chatId=randomUUID()
+  const adapter=async cmd=>{
+    calls.push(cmd)
+    if(cmd.op==='inspect') return inspect()
+    if(cmd.op==='frame') return {ok:true,image:'data:image/jpeg;base64,TEST'}
+    return {ok:true}
+  }
+  controller.adapter=Object.assign(adapter,{automation:true})
+  const settings={enabled:true,runRevision:'fixture'}
+  hub.agent.state=()=>settings
+  hub.agent.callModel=(self,_,prompt,check,signal)=>{
+    assert.equal(viewer.id,self)
+    check()
+    inputs.push(JSON.parse(prompt.user))
+    return model(signal,inputs.length)
+  }
+  const host=(op,options={})=>controller.handle('mac',{op,id:controller.session?.id,...options})
+  await host('access',{accountId:'owner',allow:true})
+  const {session:{id}}=await viewer.call('assist',{op:'request',target:'mac'})
+  await host('approve',{agent:true,automation})
+  const call=(op,more={})=>viewer.call('assist',{op,id,chatId,...more})
+  const status=()=>controller.status(viewer.id).session?.work
+  const ready=async state=>{
+    for(let i=0;i<150 && status()?.stage!==state;i++) await delay(10)
+    assert.equal(status()?.stage,state)
+  }
+  return {call,host,ready,status,chatId,calls,settings,inputs,hub,viewer}
+}
+test('two model decisions activate one verified UI element, account for the chat and leave no prompt on disk',async t=>{
+  const extra=['Delete forever','Publish','Password','Select account','Select account','Page 2325567','Private@fixture.example']
+  const {call,status,ready,calls,inputs,chatId,hub,viewer}=await setup(t,{
+    model:(_,i)=>i===1?press:done,
+    inspect:()=>({...inspection,controls:[control,...extra.map((label,i)=>({...control,label,signature:String(i+2).repeat(64)}))]})
+  })
+  await assert.rejects(call('goal',{text:goal}),{status:409})
+  await call('frame')
+  await assert.rejects(call('goal',{text:'Enter my password'}),{status:400})
+  await call('goal',{text:goal})
+  await ready('complete')
+  assert.deepEqual(calls.map(c=>c.op),['frame','inspect','inspect','activate','inspect'])
+  assert.deepEqual(calls[3],{op:'activate',signature:control.signature,scope:inspection.scope})
+  assert.equal(inputs.length,2)
+  assert.deepEqual(inputs[0].controls,[{ref:1,label:'Gallery',role:'tab'}])
+  assert.doesNotMatch(JSON.stringify(inputs),/signature|base64|TEST|scope|Password|Private|account|Delete|Publish/)
+  assert.equal(status().steps,1)
+  assert.equal(hub.agent.metrics.view(viewer.id).sessions.filter(r=>r.id===chatId).length,1)
+  hub.save()
+  assert.doesNotMatch(readFileSync(hub.file,'utf8'),/Choose the gallery|Gallery|base64,TEST/)
+})
+test('a human taking over mid-decision cancels it and a handback inspects again',async t=>{
+  const first=Promise.withResolvers()
+  let signal
+  const {call,ready,calls,inputs}=await setup(t,{model:(s,n)=>{
+    if(n===1){signal=s;return first.promise}
+    return n===2?press:done
+  }})
+  await call('frame')
+  await call('goal',{text:goal})
+  assert.ok(signal && !signal.aborted)
+  const send=()=>call('input',{input:{op:'key',key:'tab'}})
+  await assert.rejects(send(),{status:409})
+  await assert.rejects(call('takeover',{chatId:randomUUID()}),{status:409})
+  await call('takeover')
+  assert.ok(signal.aborted)
+  first.resolve(press)
+  await ready('waiting')
+  await send()
+  assert.deepEqual(calls.map(c=>c.op),['frame','inspect','key'])
+  await call('resumeGoal')
+  await ready('complete')
+  assert.ok(inputs[1].completed[0].includes('Human'))
+  assert.equal(calls.filter(c=>c.op==='activate').length,1)
+})
+test('no autonomous input after a window change, replaced control, provider change or revoked session',async t=>{
+  for(const change of ['app','control','provider','revoke']){
+    let now=inspection
+    const step=Promise.withResolvers()
+    const {call,host,ready,calls,settings,status}=await setup(t,{model:()=>step.promise,inspect:()=>now})
+    await call('frame')
+    await call('goal',{text:goal})
+    if(change==='app') now={...inspection,scope:'3'.repeat(64)}
+    if(change==='control') now={...inspection,controls:[{...control,signature:'4'.repeat(64)}]}
+    if(change==='provider') settings.runRevision='other'
+    if(change==='revoke') await host('access',{accountId:'owner',allow:false})
+    step.resolve(press)
+    if(change==='revoke') assert.equal(status(),undefined)
+    else await ready('failed')
+    assert.equal(calls.filter(c=>c.op==='activate').length,0)
+  }
+})
+test('a repeated selection pauses for a person, and approval for reviewed steps alone cannot start a task',async t=>{
+  const restricted=await setup(t,{automation:false})
+  await restricted.call('frame')
+  await assert.rejects(restricted.call('goal',{text:goal}),{status:403})
+  const {call,ready,calls}=await setup(t)
+  await call('frame')
+  await call('goal',{text:goal})
+  await ready('waiting')
+  assert.equal(calls.filter(c=>c.op==='activate').length,1)
+  await call('stopGoal')
+  await ready('stopped')
+  await assert.rejects(call('resumeGoal'),{status:409})
+})

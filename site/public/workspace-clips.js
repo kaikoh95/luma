@@ -47,7 +47,7 @@ const safeFile=c=>Number.isSafeInteger(c.size) && c.size>0 && c.size<=32*MiB &&
 const playable=c=>Object.hasOwn(media,c.kind) && media[c.kind].test(c.mime)
 const invalid=()=>new Error('The attachment could not be verified. Refresh and try again.')
 
-async function attachment(task,clip,active,update){
+export async function attachment(task,clip,active,update){
   const file=new Uint8Array(clip.size)
   let offset=0
   while(offset<file.length){

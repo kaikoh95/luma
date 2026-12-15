@@ -43,6 +43,10 @@ const retryWindow=24*3600000,retiredLimit=1024
 const maxConcurrent=6
 
 export class ChatSessions {
+  // Only an exact reply can carry an inspector receipt. Never add it to
+  // summaries, persisted chat runs, watch events or a model's context.
+  #tmux=new WeakMap()
+  get inTurn(){return !!this.scope.getStore()?.row}
   constructor(hub,metrics,{grace=320}={}){
     this.hub=hub
     this.metrics=metrics
@@ -208,8 +212,9 @@ export class ChatSessions {
         try{canResume=this.hub.agent?.state(row.self)?.enabled===true}catch{}
       }
       const {checks}=row.agent
+      const takeoverJob=pending && this.handoffs.takeoverJob(row)
       agent={provider,...(row.agent.modelLed?{modelLed:true}:{maxSteps}),pending,autoSteps:!!autoSteps,rounds,usage:runUsage(row.agent.usage),
-        ...(handoff?{handoff}:{}),...(browserControl?{browserControl}:{}),
+        ...(takeoverJob?{takeoverJob}:{}),...(handoff?{handoff}:{}),...(browserControl?{browserControl}:{}),
         ...(checks?{checks:compact?{total:checks.total,verified:checks.verified}:checks}:{}),
         live:true,serial:this.events.serial(row),
         ...(Number.isSafeInteger(row.agent.stepCount)?{stepCount:row.agent.stepCount}:{}),
@@ -239,7 +244,8 @@ export class ChatSessions {
     if(busy(row.state)) return {session}
     const {job,goal}=this.references(row)
     const reply=row.state==='stopped'?row.detail:row.jobId?job?.result||session.detail:row.reply||row.detail
-    return {session,result:{reply,engine:row.engine,job:job||null,goal:goal||undefined,timing:row.timing?.mode==='agent' && !session.scheduleDraft?undefined:row.timing,offerId:row.offerId}}
+    const live=row.state==='complete' && this.#tmux.get(row)
+    return {session,result:{reply,...live,engine:row.engine,job:job||null,goal:goal||undefined,timing:row.timing?.mode==='agent' && !session.scheduleDraft?undefined:row.timing,offerId:row.offerId}}
   }
   finish(row,result){
     if(row.agent) delete row.agent.recovery
@@ -251,6 +257,15 @@ export class ChatSessions {
     row.offerId=result.offerId
     row.engine=result.engine
     row.reply=String(result.reply||'').slice(0,10000)
+    if(row.engine?.type==='observation' && row.engine.name==='tmux'){
+      if(result.tmux) this.#tmux.set(row,{tmux:result.tmux})
+      else if(row.reply.includes('\n• ')){
+        // Older readers may return a list. Keep exact duplicate requests
+        // idempotent without storing that list on disk.
+        this.#tmux.set(row,{reply:row.reply})
+        row.reply='Session details omitted. Ask for a fresh check.'
+      }
+    }
     this.mark(row,result.failed?'failed':'complete',result.failed?(row.agent?'Task needs attention':'Model request failed'):'Finished')
   }
   canPause(row){
@@ -349,6 +364,10 @@ export class ChatSessions {
     }
     const row=this.rows.find(r=>matches(r) && (!turnId || r.turnId===turnId))
     requireThat(row,404,'Chat turn unavailable.')
+    if(op==='takeover'){
+      requireThat(turnId===row.turnId && valid(data.jobId) && Object.keys(data).length===4,400,'Choose the exact turn and action.')
+      return this.handoffs.takeAction(row,data.jobId)
+    }
     if(op==='respond'){
       requireThat(turnId===row.turnId && valid(data.handoffId),400,'Choose the exact turn and request.')
       return this.handoffs.respond(row,data)

@@ -84,6 +84,18 @@ Window controls require permission in **System Settings → Privacy & Security �
 
 Apple Shortcuts may request additional permissions. A Shortcut still waiting after 30 seconds is reported as timed out. Check its state before retrying. Luma discards Shortcut output. See Apple’s [Shortcuts command-line guide](https://support.apple.com/guide/shortcuts-mac/run-shortcuts-from-the-command-line-apd455c82f02/mac). Timers use [local notifications](https://developer.apple.com/documentation/usernotifications/scheduling-a-notification-locally-from-your-app). Delivery depends on system notification preferences and Focus settings.
 
+## Supervised screen sharing
+
+Allow the account to request screen access, then review each request on the Mac being shared. Check the person and device before approving. Close private windows and notifications first. The viewer sees the whole main display and can click, scroll or type. Stay nearby and use **Stop Sharing** in the menu bar to end the session. Each approval lasts up to five minutes. Stop before entering sensitive information.
+
+Screen Recording and Accessibility permissions are required. The Mac sends scaled JPEG previews up to 1,280 pixels on the longest edge and 396,000 bytes per image. If the desktop cannot provide a suitable frame, sharing stops. The viewer needs a fresh preview before sending input.
+
+When reviewed steps are enabled, a request such as **Click “Compose”** highlights a unique visible button for review. Luma checks the foreground app, window, focus and button again before pressing it through Accessibility. If the button has changed or is covered, review the screen again.
+
+**Allow app tasks** is a separate opt-in for the current session. It lets the selected Agent model choose ordinary controls in one foreground app window without another approval for every press. The provider receives the goal, app name, filtered control labels, roles, checked states and recent steps. This can include an external provider. Screen pixels and editable field values are excluded from that request.
+
+For example, ask to switch to a week view. Luma can consider up to 40 uniquely named visible buttons, tabs, checkboxes and radio buttons at once. Browser content, security dialogs, terminals, Luma itself and windows with secure controls are excluded. Some apps expose too little accessibility information or have overly complex windows. If Luma pauses, take over and return to the same window before resuming. Check the outcome on the screen.
+
 ## Verify
 
 ```sh

@@ -8,8 +8,8 @@ The coordinator keeps Luma accounts, pairing records and permissions. Joining a 
 | --- | --- | --- |
 | Request an action on a machine you own | Supported actions available to your account | Pair only trusted senders. Supported requests can run immediately. Unpair to withdraw this access. |
 | Request an action on someone else’s machine | Off | The owner chooses which actions the recipient account may request. The receiver reviews each request. Revoke the grant to withdraw permission. |
-| See and control the hub screen | Off for every account, including the owner | On the hub, open **Accounts**, find the requesting account, select **This Mac · Screen control** and choose **Allow requests**. Each session needs separate approval. |
-| Agent input on a shared screen | Off for every session | The person at the Mac checks **Also allow reviewed agent steps** when approving. |
+| Request a screen | Off for every account, including the owner | Under **Accounts** on the host choose **This machine · Screen control** for a local account or **Linked pool · Screen control** for your own linked account. Choose **Allow requests**. |
+| Agent input on a shared screen | Off for every session | Choose **Also allow reviewed agent steps** for one plan at a time. **Allow app tasks** also allows the selected model to activate ordinary controls in a single supported window. |
 | Share clipboard history | Off on each installation | Enable sync on each direct device. Your linked portal can read clips from your own installed devices while those senders have sync enabled. |
 
 Granting screen control gives someone much broader access than allowing a specific app action. Close private windows before sharing. Do not enter passwords or codes during a session. Turning off screen control prevents future requests from that account and ends its active session. Revoke regular action permissions separately.
@@ -34,11 +34,20 @@ If a pinned machine is offline, unpaired or no longer allowed, the request stops
 
 ## Work together on screen
 
-1. From the portal, choose the supported Mac coordinator in **Companion** and select **Request control**. In a direct paired browser or another Mac’s **Linked workspace**, use the monitor beside the message field. The request expires after one minute.
-2. At the hub, open the native Luma window, choose **Review**, confirm the requesting account and device, and select **Share for 5 minutes**. macOS controls Screen Recording and Accessibility access. If macOS blocks the helper, review the permissions yourself in Privacy & Security. Leave them off if you do not want to share.
-3. Use the preview to click, scroll, send a named key or type a short line. **Expand** gives the screen more room. The preview updates about once a second. It covers the main display only.
-4. If the owner allowed agent steps, try `Agent: scroll down then press tab` in the same conversation. Luma shows the plan before sending input. Review each step against the preview and choose **Run on Mac** or **Discard**. Each plan lasts up to 30 seconds and applies only to this chat. You can combine up to six scroll, key or text steps. The planner can send the instruction to the coordinator’s selected model for phrasing. Screenshots stay out of model prompts.
-5. Choose **Stop** at either end or **Stop Sharing** on the Mac. The hub also ends sharing on revocation, expiry, lost contact or an adapter error. Starting another session requires fresh consent.
+1. On the receiving desktop, use its local Luma dashboard to enable requests in **Accounts**. For a linked host, pair that dashboard to the upstream pool first. Its screen is available only to the same paired account. A native task receiver by itself does not start a screen host. A coordinator can also accept requests from a different account if explicitly granted. Pair only with a trusted coordinator. It relays your screen and input.
+2. Choose the computer in the portal’s **Companion** view and use **Request control**. A coordinator can request a linked desktop, a paired workspace can request its coordinator, and a linked peer can request another eligible desktop. The request expires after one minute.
+3. At the sharing computer, select **Review**, confirm the requester and choose **Share for 5 minutes**. Mac approval requires the Luma app and macOS Screen Recording and Accessibility permissions. Windows uses a supported foreground window. On [compatible Linux desktops](linux-screen.md) confirm the display and input in the Wayland portal. Leave the host dashboard running.
+4. Click, scroll, send a named key or type a short line. **Expand** keeps the same session. The view updates roughly once a second depending on latency. An unchanged frame can use a short acknowledgement. A stale frame blocks input.
+5. With reviewed steps enabled, try `Agent: scroll down then press tab` in this chat. Check the plan before sending input. Each plan lasts up to 30 seconds and can include up to six scroll, key or text steps. The selected model may receive the instruction to interpret. Screenshots stay out of its prompt.
+6. Choose **Stop** at either end or **Stop Sharing** on Mac. Revocation, expiry, loss of contact or an uncertain input delivery ends the session. Check the result before retrying. To stop receiving requests use **Turn off** on the host, even when offline.
+
+### Run an app task
+
+Use a regular screen session in an owner workspace with Agent enabled on the coordinator. Have the person at the Mac or Windows desktop opt into **Allow app tasks**. Bring the app to the front and choose **App task**. Try “Switch to week view” in an app with a labeled Week tab. The coordinator’s selected AI provider gets your instruction, app name and filtered accessible labels, roles and selected states. Names can contain private information. Keep sensitive windows closed.
+
+Luma rechecks the window and exact control after each model decision. It can press ordinary labeled controls, with no automatic typing or model-directed pixel clicks. Support varies by app. If a step needs a person, select **Take over** and finish it. Choose **Hand back** from that same chat and window to inspect it again, or **End task**. The result still needs your review. A different window, uncertain step, repeated action or changed provider can pause or stop the task.
+
+The host and viewer must remain present. A guided manual step inside an Agent conversation keeps Agent input off in that view. The host must approve any other session separately.
 
 ### Click a named button
 
@@ -48,7 +57,7 @@ Luma checks the foreground Mac app with macOS Accessibility. The button title go
 
 Use standard native app windows. Luma declines named presses when the button is ambiguous, obscured or disabled, the app contains web content or secure fields in that window, or the window is a dialog or too complex to verify. Never use remote control for passwords, authentication or permission prompts. If you lose the connection after pressing a button, check the result before retrying.
 
-Only a hub Mac can share its main display in this build. A browser on another device or a linked Mac can control it. Windows supports app actions. On iOS and Android, use the web workspace until the native apps are available. Full-screen video, audio, multi-display control and unattended screen sessions are outside this build.
+Use the signed-in workspace in mobile browsers. This version supports one assisted session per coordinator. It does not provide high-frame-rate video, system audio streaming, multi-display switching, an embedded shell, unattended control or arbitrary app automation.
 
 ## Chat metrics
 

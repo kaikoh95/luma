@@ -561,3 +561,73 @@ dialog:has(#agent-config,.agent-preview,#chat-library){width:min(600px,calc(100v
 .agent-settings+.model-settings{margin-top:10px}
 #model-manual>summary{font-size:13px;font-weight:530;cursor:pointer}
 #model-manual[open]>summary{margin-bottom:10px}
+
+/* Keep application tasks distinguishable from manual control and visible
+   when a paused task needs attention. */
+#live-frame[aria-disabled=true]{cursor:default}
+#live-work:not([hidden]){display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:9px;
+  padding:8px 10px;background:var(--mint,#edf8f2);color:var(--ink,#173f3b);border-radius:14px}
+#live-work .work-state{font-size:13px;line-height:1.45;overflow-wrap:anywhere;min-width:0;flex:1 1 145px}
+#live-work .work-actions{display:flex;gap:5px;flex-wrap:wrap}
+#live-work .btn{flex:none;padding:8px 12px;font-size:13px;margin:0;border-radius:14px}
+#live-work .btn:not(.danger){background:var(--teal,#116653);color:var(--surface,#fff)}
+#live-work .danger{background:transparent;color:#ab4038}
+#live-goal{box-sizing:border-box;width:100%;min-width:0;padding:12px;border:1px solid var(--line,#d9e6db);border-radius:12px;resize:vertical;min-height:86px;margin-top:8px;font-size:16px}
+@media(max-width:520px){
+  #live-work .work-actions{flex:1 1 auto}
+  #live-work .btn{min-height:44px;padding:8px;flex:1 1 auto}
+  #live-work:not([hidden]){margin-inline:4px}
+}
+
+:root[data-theme=dark] #live-work .danger{color:#ffac98}
+.run-luma{display:none}
+#live-assist .live-bar .cut{min-width:0}
+#live-assist .live-bar button{flex:none}
+#request-peer-screen{color:var(--teal)}
+.screen-access:disabled{opacity:.7}
+@media(max-width:470px){
+  #composer .tools:has([data-do=assist-request]:not([hidden])){gap:3px;flex-wrap:wrap}
+  #composer .tools:has([data-do=assist-request]:not([hidden])) #target{max-width:100%;flex:1 0 100%;justify-content:flex-start}
+  #composer .tools:has([data-do=assist-request]:not([hidden])) #target svg:first-child{display:block}
+  #live-assist .live-bar{gap:6px;padding:6px 8px}
+  #live-assist .live-bar button{min-height:40px}
+  #live-assist .live-bar>svg{display:none}
+}
+#handoff-screen{padding:10px 12px;margin-top:12px;border-radius:13px;background:var(--mint);font-size:13px;line-height:1.45}
+#handoff-screen button{background:var(--surface,#fff);color:var(--teal);margin-top:8px}
+@media(max-width:430px){
+  #live-assist .live-tools{display:grid;grid-template-columns:auto auto minmax(0,1fr) 38px 38px;gap:4px;padding:8px}
+  #live-assist .live-tools :is(button,select){min-width:0;min-height:40px;padding-inline:7px}
+  #live-assist #live-key{width:100%}
+}
+
+/* The active Agent turn presents one immutable proposal. */
+#agent-decision{
+  border-color:color-mix(in srgb,var(--teal) 27%,var(--line));
+  padding:16px;overflow-wrap:anywhere;line-height:1.5
+}
+.decision-head{display:flex;align-items:center;gap:11px}
+.decision-head>div{min-width:0}
+.decision-by,#decision-label{color:color-mix(in srgb,var(--teal) 75%,var(--ink));font-size:12px;font-weight:560}
+#decision-title{color:var(--ink);font-weight:600;font-size:16px;line-height:1.4}
+.decision-summary{margin-top:10px;color:var(--ink);font-size:14px;white-space:pre-wrap}
+#decision-label{margin:12px 0 5px;color:var(--ink)}
+#decision-value{
+  background:var(--paper);color:var(--ink);padding:11px 12px;margin:0;border:1px solid var(--line);
+  border-radius:12px;max-height:clamp(140px,26dvh,380px);overflow:auto;scrollbar-width:thin;
+  font:14px/1.5 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text
+}
+#decision-value:focus-visible,#decision-status:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+#decision-status{font-size:13px;margin:9px 0 12px;color:color-mix(in srgb,var(--dim),var(--ink) 35%)}
+.decision-buttons{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.decision-buttons .btn{min-height:40px;padding:8px 12px;font-size:13px}
+#decision-takeover{color:color-mix(in srgb,var(--teal) 72%,var(--ink));background:var(--mint)}
+#decision-review,.decision-buttons [data-do]{background:transparent}
+#decision-review:hover,.decision-buttons [data-do]:hover{background:var(--paper)}
+@media(max-width:560px){
+  #agent-decision{padding:13px}
+  .agent-trace~#agent-decision{margin-inline-start:-50px}
+  .decision-buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .decision-buttons .btn{min-height:44px;padding-inline:6px;white-space:normal}
+  .decision-buttons:has(#decision-takeover) #decision-once,.decision-buttons:not(:has(#decision-once)) #decision-review{grid-column:1/-1}
+}

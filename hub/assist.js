@@ -1,6 +1,8 @@
 import {baseId} from './coordinator.js'
 import {randomUUID,createHash} from 'node:crypto'
-import {requireThat} from './core.js'
+import {LinkedScreen,ScreenRelay} from './screen-link.js'
+import {DesktopTask,permittedLabel} from './desktop-task.js'
+import {Problem,requireThat} from './core.js'
 
 const point=n=>Number.isFinite(n) && n>=0 && n<=1
 const keys=['return','escape','tab','backspace','left','right','up','down']
@@ -45,7 +47,13 @@ export class Assistance {
     this.now=now
     this.session=null
     this.busy=false
+    this.relay=new ScreenRelay(this)
     hub.data.assistAccounts??=[]
+    if(adapter?.begin) adapter.onStop=()=>{if(this.session && !this.session.remote) this.stop()}
+  }
+  attach(link){
+    this.link=new LinkedScreen(this,link)
+    if(this.link.enabled) this.link.poll()
   }
   allowed(self){
     const d=this.hub.data.devices.find(d=>d.id===self)
@@ -55,25 +63,121 @@ export class Assistance {
   }
   stop(){
     const s=this.session
+    if(!s) return
     this.session=null
-    s?.cancel?.abort()
+    s.task?.stop()
+    s.cancel.abort()
+    if(!s.remote) this.adapter?.end?.()
+    if(s.upstream) this.link.end(s)
   }
+  close(){this.stop();this.link?.close()}
   expire(){
+    this.relay.sweep()
     const s=this.session
     if(!s) return
     const now=this.now()
-    if(s.until<=now || !this.allowed(s.sender) || (s.active && (now-s.host>9000 || now-s.viewer>15000))) this.stop()
+    const mode=!s.upstream && this.hub.sessions?.handoffs?.screenMode?.(s.sender,s.target)
+    if(mode==='private' || (mode==='manual' && !s.manual && (s.agent || s.opening))) return this.stop()
+    if(mode==='manual'){s.manual=true;s.canAutomate=false}
+    const authorized=s.upstream?this.link.current===s:s.remote?
+      this.relay.eligible(s.sender,s.target)===s.remote:this.allowed(s.sender)
+    if(s.until<=now || !authorized || (s.active && (now-s.host>9000 || now-s.viewer>15000))) this.stop()
+  }
+  incoming(offer){
+    this.session={...offer,target:baseId,used:new Set(),cancel:new AbortController(),active:false,agent:false,automation:false}
   }
   status(self){
     this.expire()
     const owner=self===baseId
     const s=this.session
-    const visible=s && (owner || self===s.sender)
-    return {
-      available:!!this.adapter,namedButtons:!!this.adapter,
-      ...(owner?{accounts:this.hub.data.assistAccounts}:{canRequest:this.allowed(self)}),
-      session:visible?{id:s.id,sender:s.sender,name:s.name,account:s.account,until:s.until,active:s.active,agent:s.agent}:null
+    const hosting=owner && !!s && !s.remote
+    const visible=s && (hosting || s.sender===self)
+    const targets=[]
+    const hostAvailable=!!this.adapter
+    const namedButtons=hostAvailable && this.adapter.namedButtons!==false
+    if(!owner && hostAvailable){
+      const d=this.hub.allDevices()[0]
+      targets.push({id:baseId,name:this.hub.data.pool?.name||d.name,platform:d.platform,
+        canRequest:this.allowed(self),namedButtons,automation:!!this.adapter.automation})
     }
+    for(const [id,host] of this.relay.hosts){
+      if(!this.relay.eligible(self,id)) continue
+      const {name,platform}=host.device
+      targets.push({id,name,platform,canRequest:true,namedButtons:host.namedButtons,automation:host.automation})
+    }
+    const work=visible && s.task?.status()
+    return {
+      available:hostAvailable || !!targets.length,hostAvailable,hostPlatform:this.hub.hostPlatform,
+      namedButtons:visible && s.remote?s.remote.namedButtons:namedButtons,targets,
+      automation:!!(hostAvailable && this.adapter.automation && (!s || hosting && s.canAutomate)),
+      ...(owner && this.link?.link.info && hostAvailable?{upstream:{enabled:this.link.enabled}}:{}),
+      ...(owner?{accounts:this.hub.data.assistAccounts}:{canRequest:this.allowed(self)}),
+      session:visible?{id:s.id,sender:s.sender,name:s.name,account:s.account,until:s.until,active:s.active,agent:s.agent,
+        automation:!!s.automation,hosting,target:s.target,...(s.manual?{manual:true}:{}),...(work?{work}:{})}:null
+    }
+  }
+  dispatch(s,command,signal=s.cancel.signal){
+    requireThat(!signal.aborted && s===this.session && s.active,409,'Screen session ended.')
+    if(s.remote) return this.relay.forward(s,command,signal)
+    return this.adapter(command,['--assist'],signal)
+  }
+  async receive(s,raw){
+    // Treat upstream as untrusted. Reconstruct the exact native command on
+    // this desktop. No generic native command or selector crosses the link.
+    this.expire()
+    requireThat(this.link.current===s && s.active && raw && typeof raw.op==='string',403,'No active local approval.')
+    const {op}=raw
+    let command
+    const hash=v=>typeof v==='string' && /^[0-9a-f]{64}$/.test(v)
+    if(op==='frame') command={op}
+    else if(op==='locate' || op==='pressLabel'){
+      requireThat(s.agent && this.adapter.namedButtons!==false && typeof raw.label==='string' &&
+        raw.label.trim() && raw.label.length<=96 && !/[\p{C}]/u.test(raw.label),403,'Review a visible button first.')
+      if(op==='pressLabel') requireThat(hash(raw.signature) && s.match?.signature===raw.signature &&
+        s.match.label===raw.label && this.now()-s.match.at<30000,403,'Button changed.')
+      command={op,label:raw.label,...(op==='pressLabel'?{signature:raw.signature}:{})}
+      s.match=null
+    }else if(op==='inspect'||op==='activate'){
+      requireThat(s.agent && s.automation && this.adapter.automation,403,'App tasks are off.')
+      if(op==='inspect') command={op}
+      else{
+        requireThat(hash(raw.scope) && hash(raw.signature) && raw.scope===s.scope &&
+          s.offered?.has(raw.signature) && this.now()-s.inspected<6000,403,'Control changed.')
+        command={op,scope:raw.scope,signature:raw.signature}
+      }
+      s.offered=null
+    }else command=control(raw)
+    if(op!=='frame') requireThat(s.frameAt && this.now()-s.frameAt<6500,409,'Wait for a fresh screen.')
+    const result=await this.dispatch(s,command)
+    if(this.link.current===s && (op==='inspect' || op==='activate') && !result?.ok) return {ok:false}
+    requireThat(result?.ok && this.link.current===s,409,'Screen input unavailable.')
+    if(op==='frame'){
+      s.frameAt=this.now()
+      requireThat(typeof result.image==='string' && result.image.length<=530000 &&
+        result.image.startsWith('data:image/jpeg;base64,'),409,'Screen unavailable.')
+      // Suppress an unchanged picture before it traverses the first link.
+      // Never let a stale or reloaded viewer skip its initial full image.
+      const digest=createHash('sha256').update(result.image).digest('hex')
+      if(s.sentTag && s.sentTag===raw.known && digest===s.sentDigest)
+        return {ok:true,unchanged:true,tag:s.sentTag}
+      s.sentDigest=digest
+      s.sentTag=randomUUID()
+      return {ok:true,image:result.image,tag:s.sentTag}
+    }
+    if(op==='locate'){
+      s.match={label:raw.label,signature:result.signature,at:this.now()}
+      return {ok:true,signature:result.signature,x:result.x,y:result.y,application:result.application}
+    }
+    if(op==='inspect'){
+      if(!hash(result.scope) || (s.scope && s.scope!==result.scope) || !Array.isArray(result.controls)) return {ok:false}
+      s.scope=result.scope
+      s.inspected=this.now()
+      const controls=result.controls.slice(0,40).filter(c=>permittedLabel(c?.label) && hash(c.signature))
+        .map(({label,role,checked,signature})=>({label,role,checked,signature}))
+      s.offered=new Set(controls.map(c=>c.signature))
+      return {ok:true,application:result.application,scope:s.scope,controls}
+    }
+    return {ok:true}
   }
   async handle(self,data){
     const {op,id}=data
@@ -81,8 +185,14 @@ export class Assistance {
     const owner=self===baseId
     const hub=this.hub
     const s=this.session
+    if(op==='host') return this.relay.exchange(self,data)
+    if(op==='upstream'){
+      requireThat(owner && this.link,403,'Only the host can enable screen requests.')
+      this.link.set(data.allow)
+      return this.status(self)
+    }
     if(op==='access'){
-      requireThat(owner && typeof data.allow==='boolean',403,'Only this Mac can change its screen access.')
+      requireThat(owner && typeof data.allow==='boolean',403,'Only this desktop can change its screen access.')
       const account=hub.account(data.accountId)
       const grants=new Set(hub.data.assistAccounts)
       if(data.allow) grants.add(account.id)
@@ -91,28 +201,57 @@ export class Assistance {
       hub.save()
       return this.status(self)
     }
-    if(owner && op==='stop' && !id){this.stop();return {ok:true}}
+    if(owner && op==='stop' && !id && !s?.remote){this.stop();return {ok:true}}
     if(op==='request'){
-      requireThat(data.target===baseId && this.allowed(self),403,'The Mac owner must allow this account to request screen control.')
-      requireThat(!s,409,'The Mac is already reviewing or sharing a screen.')
+      const target=data.target
+      const remote=target!==baseId && this.relay.eligible(self,target)
+      requireThat(target===baseId?this.allowed(self):!!remote,403,'The receiving desktop must allow screen requests for your account.')
+      requireThat(!s,409,'Another screen request or session is already active.')
       const d=hub.device(self,self)
-      this.session={id:randomUUID(),cancel:new AbortController(),sender:self,account:d.accountName,name:d.name,active:false,agent:false,until:this.now()+60000}
+      const mode=hub.sessions?.handoffs?.screenMode?.(self,target)
+      requireThat(mode!=='private',403,'Finish the private step at the computer with sharing off.')
+      const manual=mode==='manual'
+      const revision=hub.agent?.state(self)?.runRevision
+      const canAutomate=!!(!manual && d.accountId==='owner' && revision && (remote||this.adapter).automation===true)
+      this.session={id:randomUUID(),cancel:new AbortController(),target,remote,sender:self,name:d.name,
+        account:d.accountName,active:false,agent:false,automation:false,manual,canAutomate,providerRevision:revision,until:this.now()+60000}
       return this.status(self)
     }
-    requireThat(s && s.id===id && (owner || s.sender===self),403,'Screen session unavailable.')
+    const hosting=owner && s && !s.remote
+    requireThat(s && s.id===id && (hosting || s.sender===self),403,'Screen session unavailable.')
     if(op==='stop'){this.stop();return {ok:true}}
-    requireThat(data.target===undefined || data.target===baseId,403,'The selected screen changed.')
+    requireThat(data.target===undefined || data.target===s.target,403,'The selected screen changed.')
     if(op==='approve'){
-      requireThat(owner && !s.active,403,'Approve only at the receiving Mac.')
+      requireThat(hosting && !s.active && !s.opening,403,'Approve only at the receiving desktop.')
+      s.agent=!s.manual && data.agent===true
+      s.automation=!!(s.agent && data.automation===true && s.canAutomate && this.adapter.automation)
+      const until=this.now()+300000
+      if(this.adapter.begin){
+        s.opening=true
+        try{
+          const grant=await this.adapter.begin({name:s.name,account:s.account,agent:s.agent,automation:s.automation,until},s.cancel.signal)
+          this.expire()
+          requireThat(grant?.ok===true && this.session===s,409,'Screen request ended.')
+        }catch{
+          if(this.session===s) this.stop()
+          throw new Problem(409,'The desktop did not start sharing. Check its local approval and permissions.')
+        }finally{s.opening=false}
+      }
       s.active=true
-      s.agent=data.agent===true
       s.host=s.viewer=this.now()
-      s.until=s.host+300000
+      s.until=until
+      if(s.upstream) this.link.poll()
       return this.status(self)
     }
-    requireThat(s.active,403,'Wait for approval on the receiving Mac.')
-    if(owner && op==='heartbeat'){s.host=this.now();return {ok:true}}
-    requireThat(!owner,403,'Only the approved requester can control this session.')
+    requireThat(s.active,403,'Wait for approval on the receiving desktop.')
+    if(hosting && op==='heartbeat'){s.host=this.now();return {ok:true}}
+    requireThat(!hosting && !s.upstream,403,'Only the approved requester can control this session.')
+    if(['goal','stopGoal','takeover','resumeGoal'].includes(op)){
+      requireThat(s.automation,403,'App tasks were not approved on the sharing computer.')
+      s.task??=new DesktopTask(this,s)
+      return s.task.handle(data)
+    }
+    requireThat(op==='frame' || !s.task?.running,409,'Take over the app task before sending input.')
     s.viewer=this.now()
     const recheck=()=>{
       this.expire()
@@ -123,7 +262,7 @@ export class Assistance {
       return {ok:true}
     }
     if(op==='plan'){
-      requireThat(s.agent,403,'The Mac owner has not enabled agent steps in this session.')
+      requireThat(s.agent,403,'The desktop owner has not enabled agent steps in this session.')
       // Replacing a review invalidates it even if lookup or planning fails.
       const ticket=s.review=randomUUID()
       s.plan=null
@@ -143,7 +282,7 @@ export class Assistance {
         requireThat(!this.locating,409,'Wait for the previous button check to finish.')
         this.locating=true
         try{
-          const match=await this.adapter({op:'locate',label:title},['--assist'],s.cancel.signal)
+          const match=await this.dispatch(s,{op:'locate',label:title})
           recheck()
           requireThat(match?.ok && point(match.x) && point(match.y) &&
             typeof match.signature==='string' && /^[0-9a-f]{64}$/.test(match.signature) &&
@@ -168,12 +307,20 @@ export class Assistance {
       requireThat(commands.length>0 && commands.length<=6 && commands.every(Boolean),422,'Use up to six explicit scroll, key or typing steps.')
       return reviewed(commands,commands.map(display))
     }
+    // One native operation per desktop. Let a running inspection finish
+    // before capturing, without ever queueing input or using a stale frame.
+    if(op==='frame' && s.task?.running && this.busy){
+      const pending=s.pendingAction
+      if(pending) await pending
+      recheck()
+    }
     requireThat(!this.busy,409,'Wait for the current screen update.')
     let controls
     if(op==='frame'){
       requireThat(!s.lastFrame || this.now()-s.lastFrame>=400,429,'Wait for the next frame.')
       s.lastFrame=this.now()
-      controls=[{op:'frame'}]
+      const known=s.remote && s.frameTag && data.frameTag===s.frameTag && s.receivedTag
+      controls=[{op:'frame',...(known?{known}:{})}]
     } else {
       requireThat(s.frameAt && this.now()-s.frameAt<6000,409,'Wait for a fresh screen before sending input.')
       if(op==='run'){
@@ -191,14 +338,20 @@ export class Assistance {
     try{
       for(const command of controls){
         recheck()
-        const result=await this.adapter(command,['--assist'],s.cancel.signal)
+        const result=await this.dispatch(s,command)
         recheck()
-        requireThat(result?.ok,409,result?.error||'Check Screen Recording and Accessibility permissions at the Mac.')
+        requireThat(result?.ok,409,(!s.remote && result?.error)||'Check screen access on the sharing computer.')
         if(op==='frame'){
+          if(s.remote && command.known && result.unchanged===true && result.tag===command.known){
+            s.frameAt=this.now()
+            return {unchanged:true,frameTag:s.frameTag,...(s.task?{work:s.task.status()}:{})}
+          }
+          if(s.remote) s.receivedTag=typeof result.tag==='string' && /^[a-f0-9-]{36}$/.test(result.tag)?result.tag:undefined
           requireThat(typeof result.image==='string' && result.image.length<650000 && result.image.startsWith('data:image/jpeg;base64,'),502,'Screen image unavailable.')
           s.frameAt=this.now()
           // Keep a private fingerprint for one live session only. Return a
           // random tag so viewers cannot compare screens across sessions.
+          const work=s.task?{work:s.task.status()}:{}
           if(data.frameTag!==undefined){
             const fingerprint=createHash('sha256').update(result.image).digest('hex')
             const same=fingerprint===s.fingerprint
@@ -206,10 +359,10 @@ export class Assistance {
               s.fingerprint=fingerprint
               s.frameTag=randomUUID()
             }
-            if(same && s.frameTag===data.frameTag) return {unchanged:true,frameTag:s.frameTag}
-            return {image:result.image,frameTag:s.frameTag}
+            if(same && s.frameTag===data.frameTag) return {unchanged:true,frameTag:s.frameTag,...work}
+            return {image:result.image,frameTag:s.frameTag,...work}
           }
-          return {image:result.image}
+          return {image:result.image,...work}
         }
         if(controls.length>1) await new Promise(done=>setTimeout(done,350))
       }

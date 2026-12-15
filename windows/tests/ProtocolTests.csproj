@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../ScreenLinks.cs" Link="ScreenLinks.cs"/>
+    <Compile Include="../ScreenProtocol.cs" Link="ScreenProtocol.cs"/>
     <Compile Include="../Client.cs" Link="Client.cs"/>
     <Compile Include="../AgentRecovery.cs" Link="AgentRecovery.cs"/>
     <Compile Include="../RunStream.cs" Link="RunStream.cs"/>

@@ -64,9 +64,10 @@ export async function cloudExchange(peer,path,body,send=service){
   const data=body?JSON.parse(body.toString()):{}
   const pin=peer.pin,key=hash(peer.token||data.code),request=randomUUID()
   const box=seal({op,data,id:job?.[1],request,at:Date.now(),token:peer.token},key,pin,'request')
-  requireThat(box.length<=32768,413,'Shorten your request.')
+  const screen=op==='assist' && data.op==='host' && !!data.reply?.result?.image && box.length>32768
+  requireThat(box.length<=(screen?760000:32768),413,'Shorten your request.')
   try{
-    const res=await send({op:'send',pin,box})
+    const res=await send({op:screen?'screen':'send',pin,box})
     const message=unseal(res.box,key,pin,'response')
     requireThat(message.request===request && Number.isInteger(message.status) && message.data && typeof message.data==='object',502,'Unexpected response.')
     if(message.status!==200) throw new Problem(message.status,String(message.data.error||'Request rejected.').slice(0,360))
@@ -81,15 +82,15 @@ const batchSize=8,capacity=24
 const retryDelay=attempt=>Math.min(15000,300*2**Math.min(attempt,6))
 const shortRead=({op,data})=>['resources','state','clips','catalog','inventory'].includes(op) ||
   (op==='organizer' && (data.op==='list'||data.op==='draft')) ||
-  (op==='sessions' && (data.op==='status'||data.op==='watch')) || (op==='assist' && data.op==='frame')
+  (op==='sessions' && (data.op==='status'||data.op==='watch')) || (op==='assist' && (data.op==='frame'||data.op==='host'))
 // Serialize changes from a pairing. Independent chats have their own worker
 // and turn IDs. Never queue Pause, Stop or a receipt behind a waiting turn.
 function lane({op,data,id},self){
   // Checks and file imports guard their own slots. Never hold an owner’s
   // permission change behind either operation while it is still pending.
   if(op==='agent' && (data.op==='check' || data.op==='import')) return
-  if(shortRead({op,data}) || op==='unpair' || (op==='sessions' && (data.op==='stop'||data.op==='pause'||data.op==='respond')) ||
-    (op==='assist' && data.op==='stop') || (op==='ask' && data.steer===true)) return
+  if(shortRead({op,data}) || op==='unpair' || (op==='sessions' && (data.op==='stop'||data.op==='pause'||data.op==='respond'||data.op==='takeover')) ||
+    (op==='assist' && ['stop','takeover','stopGoal'].includes(data.op)) || (op==='ask' && data.steer===true)) return
   if(['resolve','approve'].includes(op) && uuid.test(id)) return self+':job:'+id
   if(op==='shares') return self+':grants'
   if(['ask','sessions'].includes(op) && uuid.test(data.chatId)) return self+':chat:'+data.chatId
@@ -241,13 +242,13 @@ export class CloudTasks {
   }
   async process(task,key){
     if(task?.storage) return this.storage(task,key)
-    if(!this.current(key) || !task || typeof task.box!=='string' || task.box.length>32768 ||
+    if(!this.current(key) || !task || typeof task.box!=='string' || task.box.length>760000 ||
        typeof task.pinHash!=='string' || !pinPattern.test(task.pinHash) || typeof task.id!=='string' || task.id.length>64) return
     const received=performance.now()
     const hub=this.hub,i=hub.invite
     const pending=i?.cloudPin && hash(i.cloudPin)===task.pinHash && i.expires>Date.now()
     const peer=pending?null:hub.data.devices.find(d=>d.cloudPin && hash(d.cloudPin)===task.pinHash)
-    if(!pending && !peer) return
+    if((!pending && !peer) || (task.box.length>32768 && (!peer || peer.platform==='web'))) return
     const pin=pending?i.cloudPin:peer.cloudPin,secret=pending?hash(i.code):peer.hash
     const signal=AbortSignal.any([this.controller.signal,this.route(pin).controller.signal])
     let msg
@@ -261,7 +262,9 @@ export class CloudTasks {
       (recipient.platform!=='web' || Date.parse(recipient.expiresAt)>Date.now())
     try{
       requireThat(Number.isSafeInteger(msg.at) && Math.abs(Date.now()-msg.at)<60000,409,'Request expired. Check your clock.')
-      const limit=msg.op==='agent' && msg.data?.op==='import'?importBodyLimit:msg.op==='organizer' && msg.data?.op==='insights'?20480:16384
+      const screen=msg.op==='assist' && msg.data?.op==='host' && !!msg.data?.reply?.result?.image && peer && peer.platform!=='web'
+      requireThat(task.box.length<=32768 || screen,413,'Shorten your request.')
+      const limit=screen?550000:msg.op==='agent' && msg.data?.op==='import'?importBodyLimit:msg.op==='organizer' && msg.data?.op==='insights'?20480:16384
       requireThat(msg.data && typeof msg.data==='object' && !Array.isArray(msg.data) && JSON.stringify(msg.data).length<=limit,400,'Invalid task data.')
       if(pending){
         requireThat(msg.op==='pair' && msg.data.code===i.code && (msg.data.platform==='web')===i.browser,403,'Wrong invitation type.')
@@ -340,7 +343,8 @@ export class CloudTasks {
         return workspaceSnapshot({...state,intelligence:hub.ai?.info(self),clipSync:false,clips:[],jobs,metrics:metrics.view(self),pool:hub.pool.state(self),assistance:assistance.status(self)},data)
       }
       case 'assist': {
-        requireThat(assistance.status(self).available && ['request','frame','input','plan','run','discard','stop'].includes(data.op),403,'Screen assistance is unavailable.')
+        requireThat((data.op==='host' && hub.clipOwner(self)?.platform!=='web') ||
+          (assistance.status(self).available && ['request','frame','input','plan','run','discard','stop','goal','takeover','stopGoal','resumeGoal'].includes(data.op)),403,'Screen assistance is unavailable.')
         if(data.op==='plan' && assistance.status(self).session?.agent)
           return metrics.track(self,data.chatId,'Chat',()=>assistance.handle(self,data))
         return assistance.handle(self,data)

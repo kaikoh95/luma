@@ -567,8 +567,17 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
       (!reviewAction || step.target===j.target) &&
       ['pending','running'].includes(j.status) && (!j.fromAccountId || j.fromAccountId===state.account?.id))
     const device=job && state.devices.find(d=>d.id===job.target)
+    // Only a sender's current state can offer a decision. A stream event,
+    // saved chat message or an earlier step cannot grant a manual takeover.
+    const pending=job && job.status==='pending' && !job.approvedUntil && own && state.agent.enabled &&
+      state.chatSessions?.find(t=>t.chatId===id && t.turnId===turn.turnId && t.agent?.pending===job.id)
+    const quick=!!(pending && job.canReview===true && device?.online && device.shared===false &&
+      device.accountId===state.account.id && device.platform!=='web' && device.capabilities?.includes(job.action))
+    const takeover=quick && pending.agent.takeoverJob===job.id && pending.target===job.target &&
+      (!pending.requestedTarget || pending.requestedTarget===job.target) && !pending.scheduleId
     const key=JSON.stringify([id,turn?.turnId,turn?.state,opener.hidden,agent?.provider,agent?.steps,agent?.files,agent?.stepCount,agent?.elapsedMs,live?null:agent?.inputWaitMs,
-      job && [job.id,job.target,job.status,job.action,job.summary,job.value,job.canReview,job.approvedUntil,device?.name,device?.online]])
+      job && [job.id,job.target,job.createdAt,job.status,job.action,job.summary,job.value,job.canReview,job.approvedUntil,device?.name,device?.online,
+        quick,takeover,!!pending,pending?.target,pending?.updatedAt,state.agent?.revision,state.agent?.runRevision]])
     if(sameTurn && rendered===key){
       if(agent){
         usage(panel.querySelector('details'),agent,live)
@@ -579,6 +588,7 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     rendered=key
     usageKey=''
     const previous=agent && sameTurn && panel.querySelector('details')
+    const reviewing=sameTurn && panel.querySelector('.agent-request')?.contains(document.activeElement)
     const focused=sameTurn && panel.contains(document.activeElement)?document.activeElement.textContent:null
     panel.hidden=!agent
     if(!previous) panel.replaceChildren()
@@ -627,18 +637,31 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
       else{
         const buttons=make('div')
         buttons.className='outbound-buttons'
-        if(job.canReview===true){
-          const approve=make('button','Approve this action')
-          approve.type='button'
-          approve.setAttribute('aria-haspopup','dialog')
-          approve.onclick=()=>{if(approve.isConnected && chat===id && active?.turnId===turn.turnId) reviewAction?.(job,active)}
-          buttons.append(approve)
+        const add=(label,decision,style='minor')=>{
+          const button=make('button',label)
+          button.type='button'
+          button.className=style
+          if(decision==='review' || decision==='decline') button.setAttribute('aria-haspopup','dialog')
+          button.onclick=()=>{
+            if(!button.isConnected || chat!==id || active?.turnId!==turn.turnId) return
+            if(decision==='steer'){
+              const steer=$('session-steer')
+              if(!steer || steer.hidden || steer.disabled) return
+              if(steer.getAttribute('aria-pressed')==='true') focus()
+              else steer.click()
+            }else reviewAction?.(job,active,decision,button)
+          }
+          buttons.append(button)
         }
-        const decline=make('button','Decline')
-        decline.type='button'
-        decline.className='minor'
-        decline.onclick=()=>{if(decline.isConnected && chat===id && active?.turnId===turn.turnId) reviewAction?.(job,active,true)}
-        buttons.append(decline)
+        if(quick){
+          card.append(make('small',takeover?'Approve this step once, or take over to cancel the request and finish it yourself.':
+            'Approval lets the destination run this action once.'))
+          add('Approve once','approve','')
+          if(takeover) add('Take over','takeover')
+        }
+        if(pending) add('Steer','steer')
+        if(job.canReview===true) add(quick?'Review details':'Approve this action','review',quick?'quiet':'')
+        add('Decline','decline','quiet')
         card.append(buttons)
       }
       panel.append(card)
@@ -650,7 +673,9 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
       catch{buttons.textContent='File list unavailable. Open Chat files to refresh.'}
       panel.append(buttons)
     }
-    if(focused) [...panel.querySelectorAll('summary,button')].find(el=>el.textContent===focused)?.focus({preventScroll:true})
+    // A replacement proposal must never inherit focus on its approval button.
+    if(reviewing) (panel.querySelector('.agent-request')||title).focus({preventScroll:true})
+    else if(focused) [...panel.querySelectorAll('summary,button')].find(el=>el.textContent===focused)?.focus({preventScroll:true})
   }
   return {selected,controls,reset,render,checks,closeFiles,holdPicker,activate:()=>modes.set(chat,true),forget:id=>{modes.delete(id);known.delete(id)}}
 }

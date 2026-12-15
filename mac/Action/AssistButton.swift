@@ -50,6 +50,59 @@ enum AssistButton {
         return !["allow", "always allow", "allow once", "allow access"].contains(button.lowercased())
     }
 
+    // Inspect exposes short control titles, so it is narrower than the
+    // existing user-supplied exact button lookup.
+    static func scopedApp(bundle: String, application: String, window: String) -> Bool {
+        guard permits(bundle: bundle, application: application, window: window, button: "") else { return false }
+        let blocked = ["luma", "safari", "chrome", "chromium", "browser", "firefox", "msedge", "microsoftedge",
+                       "brave", "vivaldi", "opera", "webkit", "thebrowsercompany", "terminal", "iterm", "shell",
+                       "warpterminal", "ghostty", "alacritty", "wezterm", "kitty", "xterm", "console", "scripteditor",
+                       "automator", "shortcuts", "xcode", "vscode", "systemsettings", "systempreferences", "security",
+                       "permissions", "keychain", "wallet", "password", "authenticator", "1password", "bitwarden",
+                       "keepass", "controlcenter", "coreauth", "notificationcenter", "installer", "loginwindow"]
+        let id = (bundle + " " + application).lowercased().filter { $0.isLetter || $0.isNumber }
+        return !blocked.contains(where: id.contains) &&
+            window.range(of: #"\b(?:terminal|shell|security|authentication|verification|password|credential|payment|billing|passkey|two.factor|log.in|sign.in|accessibility|screen recording)\b"#,
+                         options: [.caseInsensitive, .regularExpression]) == nil
+    }
+
+    static func scopedLabel(_ label: String) -> Bool {
+        guard validLabel(label),
+              label.rangeOfCharacter(from: CharacterSet(charactersIn: "/\\@:<>{}")) == nil,
+              label.range(of: #"(?i)(?:\b(?:allow|authorize|grant|trust|admin|security|verify|verification|code|login|password|passcode|passkey|credentials?|token|keychain|payment|billing|secret|sign.in|log.in|terminal|shell|permission|sensitive|accessibility|install|sudo|run script|screen recording)\b|api[ _-]?key|(?:sk-|gh[pousr]_|xai-|github_pat_|AIza)[\w-]{6,}|\d{4}|[\w-]{32,})"#,
+                          options: .regularExpression) == nil else { return false }
+        return true
+    }
+
+    static func kind(role: String, subrole: String?, parent: String?) -> String? {
+        switch role {
+        case kAXRadioButtonRole: return parent == kAXTabGroupRole || subrole == "AXTabButton" ? "tab" : "radio"
+        case kAXCheckBoxRole: return "checkbox"
+        case kAXButtonRole: return subrole == "AXTabButton" ? "tab" : "button"
+        case "AXTab": return "tab"
+        default: return nil
+        }
+    }
+
+    struct Item: Encodable {
+        let label, role, signature: String
+        let checked: Bool?
+    }
+
+    struct Scope: Encodable {
+        let display: CGDirectDisplayID
+        let pid: pid_t
+        let launched: Double
+        let bundle: String
+        let window: CGWindowID
+    }
+
+    static func digest(_ value: some Encodable) throws -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return SHA256.hash(data: try encoder.encode(value)).map { String(format: "%02x", $0) }.joined()
+    }
+
     struct Node<Element> {
         let role: String
         var subrole: String?
@@ -58,15 +111,20 @@ enum AssistButton {
         var children: [Element] = []
     }
 
+    struct Hit<Element> {
+        let element: Element
+        let path: [Int]
+        let title, role, kind: String
+    }
+
     // Finish the whole bounded walk even after a match. Missing nodes, a second
     // match, cycles and timeouts must never become a first-match fallback.
-    static func find<Element>(_ label: String, in root: Element,
-                              read: (Element, Int) throws -> Node<Element>) throws
-        -> (element: Element, path: [Int], focus: [Int]) {
+    static func walkControls<Element>(in root: Element, read: (Element, Int) throws -> Node<Element>) throws
+        -> (hits: [Hit<Element>], focus: [Int]) {
         var remaining = 384
-        var match: (Element, [Int])?
+        var hits: [Hit<Element>] = []
         var focus: [Int]?
-        func walk(_ element: Element, _ path: [Int]) throws {
+        func walk(_ element: Element, _ path: [Int], _ parent: String?) throws {
             guard remaining > 0, path.count <= 18 else { throw complex }
             remaining -= 1
             let node = try read(element, remaining)
@@ -78,17 +136,32 @@ enum AssistButton {
                 guard focus == nil else { throw changed }
                 focus = path
             }
-            if node.role == kAXButtonRole, let title = node.title,
-               title.compare(label, options: .caseInsensitive) == .orderedSame {
-                guard match == nil else { throw Failure("More than one button has that title.") }
-                match = (element, path)
+            if let kind = kind(role: node.role, subrole: node.subrole, parent: parent), let title = node.title {
+                hits.append(Hit(element: element, path: path, title: title, role: node.role, kind: kind))
             }
-            for (index, child) in node.children.enumerated() { try walk(child, path + [index]) }
+            for (index, child) in node.children.enumerated() { try walk(child, path + [index], node.role) }
         }
-        try walk(root, [])
-        guard let match else { throw unavailable }
+        try walk(root, [], nil)
         guard let focus else { throw changed }
-        return (match.0, match.1, focus)
+        return (hits, focus)
+    }
+
+    static func unique<Element>(_ hits: [Hit<Element>], label: String?) throws -> [Hit<Element>] {
+        if let label {
+            let matches = hits.filter { $0.role == kAXButtonRole && $0.title.caseInsensitiveCompare(label) == .orderedSame }
+            guard !matches.isEmpty else { throw unavailable }
+            guard matches.count == 1 else { throw Failure("More than one button has that title.") }
+            return matches
+        }
+        let counts = Dictionary(grouping: hits, by: { $0.title.folding(options: .caseInsensitive, locale: nil) })
+        return hits.filter { scopedLabel($0.title) && counts[$0.title.folding(options: .caseInsensitive, locale: nil)]?.count == 1 }
+    }
+
+    static func find<Element>(_ label: String, in root: Element, read: (Element, Int) throws -> Node<Element>) throws
+        -> (element: Element, path: [Int], focus: [Int]) {
+        let scan = try walkControls(in: root, read: read)
+        let hit = try unique(scan.hits, label: label)[0]
+        return (hit.element, hit.path, scan.focus)
     }
 
     struct Window {
@@ -128,16 +201,24 @@ enum AssistButton {
         var window: CGRect
         var windowTitle, title: String
         var button, focus: Control
+        var kind: String?
+        var checked: Bool?
 
-        func reply(expected: String?, press: () throws -> Void) throws -> AssistCommand.Reply {
-            guard button.role == kAXButtonRole, button.bounds.width >= 4, button.bounds.height >= 4,
+        func signature() throws -> String {
+            guard button.bounds.width >= 4, button.bounds.height >= 4,
                   screen.contains(button.bounds), window.contains(button.bounds),
                   screen.contains(CGPoint(x: window.midX, y: window.midY)),
                   screen.contains(CGPoint(x: focus.bounds.midX, y: focus.bounds.midY)) else { throw unavailable }
             guard permits(bundle: bundle, application: application, window: windowTitle, button: title) else { throw restricted }
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-            let signature = SHA256.hash(data: try encoder.encode(self)).map { String(format: "%02x", $0) }.joined()
+            if let kind {
+                guard scopedLabel(title), scopedApp(bundle: bundle, application: application, window: windowTitle),
+                      kind == "button" ? checked == nil : checked != nil else { throw restricted }
+            } else if button.role != kAXButtonRole { throw unavailable }
+            return try digest(self)
+        }
+
+        func reply(expected: String?, press: () throws -> Void) throws -> AssistCommand.Reply {
+            let signature = try signature()
             if let expected {
                 guard expected == signature else { throw changed }
                 try press()
@@ -151,15 +232,21 @@ enum AssistButton {
 }
 
 extension AssistButton {
-    @MainActor static func run(label: String, expected: String?, display: CGDirectDisplayID,
+    @MainActor static func run(label: String?, expected: String?, scope: String? = nil, display: CGDirectDisplayID,
                                bounds: CGRect) throws -> AssistCommand.Reply {
         let deadline = ProcessInfo.processInfo.systemUptime + 1.8
         let system = AXUIElementCreateSystemWide()
         guard AXUIElementSetMessagingTimeout(system, 0.15) == .success,
               let app = NSWorkspace.shared.frontmostApplication, let bundle = app.bundleIdentifier,
               let name = app.localizedName?.precomposedStringWithCanonicalMapping, let launch = app.launchDate,
-              app.activationPolicy == .regular, permits(bundle: bundle, application: name, window: "", button: label)
+              app.activationPolicy == .regular, permits(bundle: bundle, application: name, window: "", button: label ?? "")
         else { throw restricted }
+        if label == nil {
+            guard scopedApp(bundle: bundle, application: name, window: ""), let location = app.bundleURL,
+                  !NSWorkspace.shared.urlsForApplications(toOpen: URL(string: "https://example.org/")!).contains(where: {
+                      $0.resolvingSymlinksInPath() == location.resolvingSymlinksInPath()
+                  }) else { throw restricted }
+        }
         let pid = app.processIdentifier
         let application = AXUIElementCreateApplication(pid)
 
@@ -233,61 +320,104 @@ extension AssistButton {
             return nodes.map { $0 as! AXUIElement }
         }
         try verifyFocus()
-        let result = try find(label, in: window) { node, remaining in
+        if label == nil && !scopedApp(bundle: bundle, application: name, window: windowTitle) { throw restricted }
+        let scan = try walkControls(in: window) { node, remaining in
             var owner: pid_t = 0
             guard AXUIElementGetPid(node, &owner) == .success, owner == pid,
                   let role = try attribute(node, kAXRoleAttribute) as? String else { throw changed }
-            // Never ask for AXValue or titles of text fields, even for matching.
+            let named = label == nil ? kind(role: role, subrole: nil, parent: nil) != nil : role == kAXButtonRole
             return try Node(role: role, subrole: attribute(node, kAXSubroleAttribute) as? String,
-                            title: role == kAXButtonRole ? attribute(node, kAXTitleAttribute) as? String : nil,
+                            title: named ? attribute(node, kAXTitleAttribute) as? String : nil,
                             focused: CFEqual(node, focus), children: children(node, remaining: remaining))
         }
-        let button = result.element
-        let mark = try identity(button, path: result.path)
-        let focused = try identity(focus, path: result.focus)
-        guard let title = try attribute(button, kAXTitleAttribute) as? String,
-              title.compare(label, options: .caseInsensitive) == .orderedSame else { throw changed }
-        func checkButton() throws {
+        let hits = try unique(scan.hits, label: label)
+        let focused = try identity(focus, path: scan.focus)
+        let windows = try visibleWindows()
+        let id = try windowID(windows, pid: pid, frame: windowBounds, button: .null)
+        let current = try digest(Scope(display: display, pid: pid, launched: launch.timeIntervalSinceReferenceDate,
+                                       bundle: bundle, window: id))
+        guard scope == nil || scope == current else { throw changed }
+
+        // Read only the binary state of an already verified checkbox, radio or
+        // tab. There is no general-purpose value lookup or editable role here.
+        func checked(_ hit: Hit<AXUIElement>) throws -> Bool? {
+            if label != nil || hit.kind == "button" { return nil }
+            guard [kAXCheckBoxRole, kAXRadioButtonRole, "AXTab", kAXButtonRole].contains(hit.role),
+                  try attribute(hit.element, kAXRoleAttribute) as? String == hit.role else { throw changed }
+            if hit.kind == "tab", let selected = try attribute(hit.element, kAXSelectedAttribute) as? Bool {
+                return selected
+            }
+            guard [kAXCheckBoxRole, kAXRadioButtonRole].contains(hit.role),
+                  let flag = try attribute(hit.element, kAXValueAttribute) as? NSNumber,
+                  flag == 0 || flag == 1 else { throw unavailable }
+            return flag.boolValue
+        }
+
+        func verify(_ hit: Hit<AXUIElement>, _ mark: Control, _ windows: [Window]) throws {
+            let button = hit.element
             var names: CFArray?
-            guard try attribute(button, kAXTitleAttribute) as? String == title,
+            guard mark.role == hit.role, try attribute(button, kAXTitleAttribute) as? String == hit.title,
                   CFEqual(try element(button, kAXWindowAttribute), window),
                   AXUIElementCopyActionNames(button, &names) == .success else { throw unavailable }
             try checkAction(enabled: attribute(button, kAXEnabledAttribute) as? Bool, actions: names as? [String])
-        }
-        try checkButton()
-        let box = mark.bounds
-        guard bounds.contains(box), windowBounds.contains(box) else { throw unavailable }
-        // An element still present in AXChildren may be scrolled offscreen, hidden
-        // under an overlay or clipped by its container. Require real hit tests.
-        for (x, y) in [(0.5, 0.5), (0.15, 0.5), (0.85, 0.5), (0.5, 0.2), (0.5, 0.8)] {
-            try withinBudget()
-            var hit: AXUIElement?
-            guard AXUIElementCopyElementAtPosition(system, Float(box.minX + x * box.width),
-                                                  Float(box.minY + y * box.height), &hit) == .success,
-                  var node = hit else { throw unavailable }
-            for _ in 0..<4 {
-                if CFEqual(node, button) { break }
-                guard let role = try attribute(node, kAXRoleAttribute) as? String,
-                      [kAXStaticTextRole, kAXImageRole, kAXGroupRole].contains(role) else { throw unavailable }
-                node = try element(node, kAXParentAttribute)
+            let box = mark.bounds
+            guard bounds.contains(box), windowBounds.contains(box), box.width >= 4, box.height >= 4,
+                  (try? windowID(windows, pid: pid, frame: windowBounds, button: box)) == id else { throw unavailable }
+            // AXChildren can include clipped or covered items. Require a hit
+            // on this exact control or one of its non-interactive descendants.
+            for (x, y) in [(0.5, 0.5), (0.15, 0.5), (0.85, 0.5), (0.5, 0.2), (0.5, 0.8)] {
+                try withinBudget()
+                var hitElement: AXUIElement?
+                guard AXUIElementCopyElementAtPosition(system, Float(box.minX + x * box.width),
+                                                      Float(box.minY + y * box.height), &hitElement) == .success,
+                      var node = hitElement else { throw unavailable }
+                for _ in 0..<4 {
+                    if CFEqual(node, button) { break }
+                    guard let role = try attribute(node, kAXRoleAttribute) as? String,
+                          [kAXStaticTextRole, kAXImageRole, kAXGroupRole].contains(role) else { throw unavailable }
+                    node = try element(node, kAXParentAttribute)
+                }
+                guard CFEqual(node, button) else { throw unavailable }
             }
-            guard CFEqual(node, button) else { throw unavailable }
         }
-        let windowID = try windowID(visibleWindows(), pid: pid, frame: windowBounds, button: box)
-        let match = Match(display: display, screen: bounds, pid: pid, launched: launch.timeIntervalSinceReferenceDate,
-                          bundle: bundle, application: name, windowID: windowID, window: windowBounds,
-                          windowTitle: windowTitle, title: title, button: mark, focus: focused)
-        try verifyFocus()
-        return try match.reply(expected: expected) {
-            try checkButton()
-            guard try identity(button, path: result.path) == mark, try identity(focus, path: result.focus) == focused,
-                  try self.windowID(visibleWindows(), pid: pid, frame: windowBounds, button: box) == windowID else { throw changed }
+        var controls: [Item] = []
+        for hit in hits {
+            let mark: Control
+            do {
+                mark = try identity(hit.element, path: hit.path)
+                try verify(hit, mark, windows)
+            } catch let error as Failure where label == nil && error.detail == unavailable.detail { continue }
+            let state: Bool?
+            do { state = try checked(hit) }
+            catch let error as Failure where label == nil && error.detail == unavailable.detail { continue }
+            let match = Match(display: display, screen: bounds, pid: pid, launched: launch.timeIntervalSinceReferenceDate,
+                              bundle: bundle, application: name, windowID: id, window: windowBounds,
+                              windowTitle: windowTitle, title: hit.title, button: mark, focus: focused,
+                              kind: label == nil ? hit.kind : nil, checked: state)
+            if label == nil {
+                guard permits(bundle: bundle, application: name, window: windowTitle, button: hit.title) else { continue }
+                let signature = try match.signature()
+                if expected != signature {
+                    controls.append(Item(label: hit.title, role: hit.kind, signature: signature, checked: state))
+                    if controls.count == 40 { break }
+                    continue
+                }
+            }
             try verifyFocus()
-            try withinBudget()
-            guard !IsSecureEventInputEnabled(), AXUIElementPerformAction(button, kAXPressAction as CFString) == .success else {
-                throw Failure("Couldn’t confirm the press. Check the Mac before trying again.")
+            return try match.reply(expected: expected) {
+                try verify(hit, mark, visibleWindows())
+                guard try identity(hit.element, path: hit.path) == mark, try identity(focus, path: scan.focus) == focused,
+                      try checked(hit) == state else { throw changed }
+                try verifyFocus()
+                try withinBudget()
+                guard !IsSecureEventInputEnabled(), AXUIElementPerformAction(hit.element, kAXPressAction as CFString) == .success else {
+                    throw Failure("Couldn’t confirm the press. Check the Mac before trying again.")
+                }
             }
         }
+        guard label == nil, expected == nil else { throw changed }
+        try verifyFocus()
+        return .init(ok: true, application: name, scope: current, controls: controls)
     }
 
     private static func visibleWindows() throws -> [Window] {

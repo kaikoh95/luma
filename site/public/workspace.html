@@ -17,6 +17,8 @@
 <link rel="stylesheet" href="/workspace-agent-settings.css">
 <link rel="stylesheet" href="/agent-routing.css">
 <link rel="stylesheet" href="/session-view.css">
+<link rel="stylesheet" href="/chat-rich.css">
+  <link rel="stylesheet" href="/work-preview.css">
 <link rel="stylesheet" href="/usage-chart.css">
 <link rel="stylesheet" href="/table-preview.css">
   <link rel="stylesheet" href="/note-editor.css">
@@ -179,7 +181,7 @@
             <header id="screen-access" hidden>
               <i data-icon="monitor"></i>
               <div>
-                <h2>Mac screen</h2>
+                <h2>Screen control</h2>
                 <p id="screen-help"></p>
               </div>
               <button type="button" id="request-screen" data-do="assist-request">Request control</button>
@@ -218,10 +220,12 @@
             <button id="handoff-check" type="button" class="minor" hidden>Check again</button>
           </section>
         </div>
+        <section id="work-preview" aria-label="Preview in chat" hidden></section>
         <div id="controls">
           <p id="agent-description" hidden></p>
           <p id="external-model" role="status" hidden></p>
           <div id="chat-session" hidden>
+            <span class="run-luma" aria-hidden="true"><i></i><b></b><em></em></span>
             <span id="session-detail" role="status" tabindex="-1"></span>
             <button id="session-goal" class="minor" type="button" hidden>View goal</button>
             <button id="session-schedule" class="minor" type="button" aria-haspopup="dialog" hidden>Review schedule</button>
@@ -244,6 +248,7 @@
           </form>
           <div id="quick" aria-label="Suggested messages"></div>
           <div class="chat-foot">
+            <button type="button" id="preview-open" aria-label="Preview a PDF, media, text or data file" title="Preview in chat" aria-controls="work-preview" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="m10 9 5 3-5 3Z"/></svg><span>Preview</span></button>
             <button class="quiet" id="chat-files" type="button" aria-haspopup="dialog" aria-controls="chat-file-dialog" hidden><i data-icon="note"></i>Chat files</button>
             <button class="quiet" id="chat-usage" data-nav="usage"><i data-icon="sparkles"></i><span id="chat-meter"></span></button>
           </div>

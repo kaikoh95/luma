@@ -663,3 +663,63 @@ test('regular Chat rejects a live terminal check paired with an unrelated machin
   assert.equal(hub.data.jobs.length,0)
   assert.equal(calls.length,0)
 })
+
+test('an owner takes over an exact proposal once and hands back without a fabricated receipt',async t=>{
+  const {settings,owner,pair,choices,hub,calls}=await setup(t)
+  await settings(accept((await settings({op:'scan'})).revision))
+  const another=await pair('owner','web')
+  const {chatId,turnId}=ask()
+  const info={chatId,turnId}
+  choices.push(step('machines.act',{command:'Note human example'}),finish('The rest is complete.'))
+  await owner.call('ask',{...ask(),...info,background:true})
+  const [job]=hub.data.jobs
+  const get=async()=> (await owner.call('sessions',{...info,op:'status'})).session
+  const before=await get()
+  assert.equal(before.agent.pending,job.id)
+  assert.equal(before.agent.takeoverJob,job.id)
+  assert.equal((await owner.call('state')).chatSessions[0].agent.takeoverJob,job.id)
+  const take={op:'takeover',...info,jobId:job.id}
+  await assert.rejects(another.call('sessions',take),{status:404})
+  await assert.rejects(owner.call('sessions',{...take,jobId:randomUUID()}),{status:409})
+  await assert.rejects(owner.call('sessions',{...take,value:'replacement'}),{status:400})
+  assert.equal(job.status,'pending')
+  assert.deepEqual(await owner.call('sessions',take),{ok:true})
+  assert.equal(job.status,'cancelled')
+  await assert.rejects(owner.call('sessions',take),{status:409})
+  assert.throws(()=>hub.approveOwn(owner.id,job.id),{status:409})
+  const active=await get()
+  assert.equal(active.agent.takeoverJob,undefined)
+  assert.equal(active.agent.handoff.kind,'computer')
+  assert.equal(active.agent.handoff.machineId,'mac')
+  assert.equal(calls.length,1)
+  const resume={op:'respond',...info,handoffId:active.agent.handoff.id,decision:'continue'}
+  await owner.call('sessions',resume)
+  await assert.rejects(owner.call('sessions',resume),{status:409})
+  for(let i=0;i<60 && (await get()).state==='running';i++) await new Promise(resolve=>setTimeout(resolve,10))
+  const final=await get()
+  assert.equal(final.state,'complete')
+  assert.equal(calls.length,2)
+  assert.match(calls[1].task.observations,/handled by user/)
+  assert.equal(hub.data.jobs.length,1)
+  assert.equal(hub.data.notes.length,0)
+  assert.doesNotMatch(JSON.stringify(hub.data),/takeoverJob|The pending action was cancelled/)
+})
+
+test('once a receipt wins the race, a stale takeover cannot cancel it or cause another run',async t=>{
+  const {settings,owner,choices,hub}=await setup(t)
+  await settings(accept((await settings({op:'scan'})).revision))
+  const input={...ask(),background:true}
+  choices.push(step('machines.act',{command:'Note manual race'}),finish('The note was saved.'))
+  await owner.call('ask',input)
+  const {chatId,turnId}=input
+  const [job]=hub.data.jobs
+  const state=await owner.call('state')
+  assert.equal(state.chatSessions[0].agent.takeoverJob,job.id)
+  await hub.approveOwn(owner.id,job.id)
+  await assert.rejects(owner.call('sessions',{op:'takeover',jobId:job.id,chatId,turnId}),{status:409})
+  assert.equal(job.status,'done')
+  assert.equal(hub.data.notes.length,1)
+  assert.equal(hub.data.jobs.length,1)
+  const result=await owner.call('sessions',{op:'status',chatId,turnId})
+  assert.equal(result.session.agent?.handoff,undefined)
+})

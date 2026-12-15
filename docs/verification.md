@@ -1,5 +1,12 @@
 # Build verification · 15 December 2026
 
+## Version 0.6.30
+
+- Two temporary coordinators exchanged a full synthetic frame and a single click through a pinned connection. The next identical frame returned an acknowledgement. Encrypted test routes covered account separation, oversized frame limits, approval, stop, loss of a receiver and a stale command.
+- A real Codex worker made two decisions on synthetic accessible controls, selecting the Gallery tab and then finishing. Synthetic tests cover takeover during a pending call, provider changes, replacement controls, repeated selections and revocation. No personal display was captured or controlled.
+- Browser tests used a synthetic PDF, audio and a shared image on both desktop and portal. They exercised PDF page and text views, zoom, playback through expansion, invalid files, table and Markdown rendering, and closing previews when the workspace changes.
+- Mac accessibility tests used synthetic controls. Windows cross-compilation, protocol checks and simulated Wayland tests cannot verify real Windows or Linux capture, permission pickers or input. Test on consenting physical desktops before relying on those features.
+
 ## Version 0.6.29
 
 - A live Codex provider in a temporary owner workspace used five calls to open an isolated Chromium tab, fill a field, click a button, hand the page to a test user and read the updated heading. The site, account and review decisions were synthetic. The test never used a real login.

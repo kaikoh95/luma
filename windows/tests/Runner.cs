@@ -4,6 +4,7 @@ using System.Text.Json;
 void Check(bool condition, string reason) {
     if (!condition) throw new Exception(reason);
 }
+ScreenChecks.Run();
 var deniedAccess = new UnauthorizedAccessException("private-file-name");
 foreach (string action in Hub.Capabilities) {
     string guidance = Hub.ActionFailure(action,deniedAccess);

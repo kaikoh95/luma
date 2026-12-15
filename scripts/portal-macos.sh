@@ -32,7 +32,7 @@ mkdir -p "$app/site/lib" "$app/site/public" "$stage/agents" "$stage/old"
 cp -X scripts/portal-{web,tunnel}.sb "$app/"
 cp -X site/lib/*.js "$app/site/lib/"
 cp -X site/{server.js,package.json,package-lock.json} "$app/site/"
-cp -X site/public/* web/note-{editor,recorder,library,source}.{js,css} web/note-passages.js web/note-rich.js web/agent-routing.{js,css} web/note-lines.js web/assist.js web/session-view.js web/session-view.css web/run-stream.js web/usage-chart.js web/usage-chart.css web/usage-search.js web/agent-files.js web/schedule-time.js web/usage-report.js web/table-data.js web/table-preview.js web/table-preview.css "$app/site/public/"
+cp -X site/public/* web/note-{editor,recorder,library,source}.{js,css} web/note-passages.js web/note-rich.js web/agent-routing.{js,css} web/note-lines.js web/assist.js web/session-view.js web/session-view.css web/run-stream.js web/usage-chart.js web/usage-chart.css web/usage-search.js web/agent-files.js web/schedule-time.js web/usage-report.js web/table-data.js web/table-preview.js web/table-preview.css web/work-preview.js web/work-preview.css web/chat-rich.js web/chat-rich.css web/tmux-card.js "$app/site/public/"
 cp -X "$node" "$app/node"
 export PATH="$(dirname "$node"):$PATH"
 if [[ -f "$base/supabase.json" ]]; then
@@ -43,7 +43,14 @@ if [[ -f "$base/supabase.json" ]]; then
   cp -X "$stage/public/auth-client.js" "$app/site/public/"
   cp -X "$base/supabase.json" "$app/site/supabase.json"
 fi
-(cd "$app/site" && npm ci --ignore-scripts --no-audit --no-fund --omit=dev --bin-links=false)
+(cd "$app/site" && npm ci --ignore-scripts --no-audit --no-fund --omit=dev --omit=optional --bin-links=false)
+# Ship only the matching browser module, worker and license.
+pdf="$app/site/node_modules/pdfjs-dist"
+mv "$pdf" "$stage/pdfjs-dist"
+mkdir -p "$pdf/build"
+cp -X "$stage/pdfjs-dist/LICENSE" "$pdf/"
+cp -X "$stage/pdfjs-dist/build/"{pdf.min.mjs,pdf.worker.min.mjs} "$pdf/build/"
+if [[ -f "$app/site/node_modules/.package-lock.json" ]]; then rm "$app/site/node_modules/.package-lock.json"; fi
 python3 - "$base" "$stage" <<'PY'
 import json,sys,os,plistlib,pathlib,uuid
 base,stage=map(pathlib.Path,sys.argv[1:])

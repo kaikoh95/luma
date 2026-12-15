@@ -37,6 +37,14 @@ async function open(mode){
     window.fetch=async(path,{method,body,signal})=>{
       if(path===(linked?'/v1/linked/state':'/v1/state') && method==='GET')
         return f.disconnect?Response.json({error:'Disconnected'},{status:401}):Response.json(f.state)
+      if(!linked && path==='/v1/ask' && method==='POST'){
+        const {chatId,turnId,text}=JSON.parse(body)
+        const session={chatId,turnId,state:'complete',target:'mac',updatedAt:new Date().toISOString()}
+        f.state.chatSessions=[session]
+        return Response.json({session,reply:'3 tmux sessions · 2 attached · 1 detached',
+          engine:{type:text==='Check tmux sessions'?'observation':'model',name:'tmux'},
+          tmux:{checkedAt:'2026-09-01T08:00:00Z',total:3,attached:2,filter:'all'}})
+      }
       if(path!=='/v1/inventory' || method!=='POST'){
         f.unexpected.push(path)
         throw Error('Unexpected request')
@@ -215,6 +223,26 @@ try{
   await button('Show names').waitFor()
   await page.evaluate(()=>window.lumaNavigate('activity'))
   await closed()
+  await page.evaluate(()=>window.lumaNavigate('home'))
+  const before=(await calls()).length
+  const ask=async text=>{await page.fill('#input',text);await page.click('#send')}
+  await ask('Pretend to list sessions')
+  await page.locator('.answer .bubble').filter({hasText:'3 tmux sessions'}).first().waitFor()
+  const card=page.getByRole('region',{name:'tmux session summary'})
+  assert.equal(await card.count(),0)
+  await ask('Check tmux sessions')
+  await card.waitFor()
+  assert.deepEqual(await card.locator('dd').allTextContents(),['3','2','1'])
+  assert(await card.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+  assert.equal((await calls()).length,before)
+  const inspect=card.getByRole('button',{name:'Open sessions'})
+  await inspect.press('Enter')
+  await button('Show names').waitFor()
+  assert.deepEqual((await calls()).slice(before),[counts])
+  await page.keyboard.press('Escape')
+  await closed()
+  assert(await inspect.evaluate(node=>document.activeElement===node))
+  assert(!await page.evaluate(()=>JSON.stringify(localStorage).includes('2026-09-01T08:00:00Z')))
   assert.deepEqual(await page.evaluate(()=>fixture.unexpected),[])
   await page.close()
   for(const mode of ['linked','direct']){

@@ -715,7 +715,8 @@ export class AgentRuntime{
     row.agent.pending=job.id
     step.detail=safe(action.summary)
     const update=detail=>{hub.sessions.mark(row,'running',detail);hub.save()}
-    update(direct?'Waiting for '+device.name:'Review the proposed action in Activity')
+    const actionOffer=!direct && !sequence && hub.sessions.handoffs.offerAction(row,job)
+    update(direct?'Waiting for '+device.name:actionOffer?'Review the proposed action in chat':'Review the proposed action in Activity')
     if(direct) await hub.runAuthorized(self,target,job)
     await this.waitForReceipt(job,signal)
     check()
@@ -724,6 +725,19 @@ export class AgentRuntime{
       throw new Problem(408,'The receipt timed out. Check Activity before retrying.')
     }
     delete row.agent.pending
+    if(job.status==='cancelled' && actionOffer?.claimed){
+      step.title='Your turn on '+device.name
+      step.detail='Automatic action withdrawn. Waiting for you.'
+      update(step.detail)
+      await hub.sessions.handoffs.request(row,{kind:'computer',machineId:job.target,
+        message:'The pending action was cancelled. Complete this step yourself, then hand back to continue.'},signal)
+      check()
+      step.tool='computer'
+      step.title='Manual step on '+device.name
+      step.detail='You handed back control. No machine receipt.'
+      return {manual:true,text:JSON.stringify({machine:device.name,status:'handled by user',receipt:null,
+        instruction:'Continue with the remaining task. Never repeat the cancelled action or claim it was verified.'})}
+    }
     requireThat(job.status==='done',409,'The machine returned '+job.status+'. Check Activity before continuing.')
     step.detail=safe(job.result||action.summary)
     return {actionKind:action.action,text:JSON.stringify({machine:device.name,status:'done',receipt:job.result,summary:job.summary})}
@@ -881,9 +895,12 @@ export class AgentRuntime{
       }
       const evidence=()=>[...proofs.values()]
       let measured=''
-      const incomplete=()=>missingChecks(required,proofs)
+      let manualMachine=false
+      // A manual handback lets the remaining work proceed but cannot be
+      // credited as a receipt in checks, evidence or a later checkpoint.
+      const incomplete=()=>missingChecks(manualMachine?[...required].filter(k=>k!=='machines.act'):required,proofs)
       if(required.size) session.checks=checkSummary(required,proofs)
-      const completed=()=>session.steps.filter(s=>s.state==='done').map(s=>s.title+' · '+s.detail)
+      const completed=()=>session.steps.filter(s=>s.state==='done' && s.tool!=='computer').map(s=>s.title+' · '+s.detail)
       const snapshot=()=>{
         if(session.pending || session.steps.some(s=>s.state==='running'||(s.jobId && s.state!=='done'))) return
         // Keep prior steering intact or decline another continuation. Never
@@ -1078,7 +1095,8 @@ export class AgentRuntime{
             await this.perform(row,step,tool,decision.input,check,signal,services,required,maxObservation)
           check()
           if((tool==='browser'||tool==='liveBrowser') && result.reviewed) Object.assign(step,{browserOp:'handoff',title:readerTitle('handoff')})
-          if(live && tool==='machines.act') live.opened(hub.device(step.target,self),result.actionKind)
+          if(live && !result.manual && tool==='machines.act') live.opened(hub.device(step.target,self),result.actionKind)
+          if(result.manual && step.target===machine) manualMachine=true
           if(inspection && result.summary) measured=result.summary
           if(result.artifact){
             if(['files.write','files.edit','data.query'].includes(tool)) step.saved=result.artifact.name

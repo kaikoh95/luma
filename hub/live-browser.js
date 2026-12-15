@@ -76,6 +76,10 @@ export class LiveBrowser{
   }
   async #snapshot(tab,limit,detail,humanFirst=false){
     this.#ensure(tab)
+    // An explicit takeover of a previously inspected public page may
+    // offer attended assistance. Private page transitions never do.
+    const allowed=humanFirst && tab.view && !tab.view.private && tab.window.readable && tab.serial===tab.window.serial
+    const before=tab.window.serial
     this.#forget(tab)
     await tab.window.page.bringToFront()
     let reviewed=false
@@ -95,6 +99,7 @@ export class LiveBrowser{
       tab.window.setHuman(true)
       try{
         await this.ask({kind:'browser',origin:tab.origin,liveTab:tab.id,
+          ...(allowed && !reviewed?{screenCheck:()=>!tab.window.signal.aborted && tab.window.serial===before}:{}),
           action:'Use tab '+tab.id+' on the coordinator',
           message:(reviewed?'This tab is still outside the approved site or needs your attention. ':
             'The agent is paused. ')+

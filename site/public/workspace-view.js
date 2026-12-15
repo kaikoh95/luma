@@ -1,5 +1,6 @@
 // Presentation only. The workspace controller owns account, pool and chat state.
 import {usageChart} from '/usage-chart.js'
+import {renderRich} from '/chat-rich.js'
 import {sessionSearch} from '/usage-search.js'
 const $=id=>document.getElementById(id)
 const root=document.querySelector('.workspace')
@@ -469,18 +470,14 @@ function caption({target,time}){
   return [target,time && date(time)].filter(Boolean).join(' · ')
 }
 function chat(messages=[]){
-  const key=JSON.stringify(messages)
+  // Compare the source and caption, never rendered text with code controls.
+  const key=JSON.stringify(messages.map(m=>[m.role,m.text,!!m.jobId,m.target,m.time]))
   if(key===chatKey) return
   chatKey=key
   const thread=$('chat'),log=$('transcript')
   const nearBottom=thread.scrollHeight-thread.scrollTop-thread.clientHeight<90 || !log.childElementCount
-  if(log.children.length===messages.length && messages.every((message,index)=>{
-    const item=log.children[index]
-    return item.classList.contains(message.role) && item.querySelector('.body').textContent===message.text &&
-      (item.querySelector('small')?.textContent||'')===caption(message)
-  })) return
   $('welcome').hidden=messages.length>0
-  log.replaceChildren(...messages.map(({role,text,time,target})=>{
+  log.replaceChildren(...messages.map(({role,text,time,target,jobId})=>{
     const user=role==='user'
     const block=el('div',null,'message '+(user?'user':'assistant'))
     const content=el('div')
@@ -490,7 +487,10 @@ function chat(messages=[]){
       image.alt=''
       block.append(image)
     }
-    content.append(el('span',user?'You':'Luma','sr-only'),el('div',text,'body'))
+    const body=el('div',null,'body')
+    if(role==='assistant' && !jobId) renderRich(body,text)
+    else body.textContent=text
+    content.append(el('span',user?'You':'Luma','sr-only'),body)
     const meta=caption({target,time})
     if(meta) content.append(el('small',meta))
     block.append(content)

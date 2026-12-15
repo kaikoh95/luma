@@ -1,12 +1,14 @@
 import {modelPicker,providerBadge} from './model-settings.js'
 import {agentPanel} from './agent.js'
 import {liveSessions,resumableSession,ownerRow as belongsToOwner,waitingChats,requestAttributes,manualDevice} from './live-sessions.js'
+import {renderRich} from './chat-rich.js'
 import {readChats,mergeChats} from './chat-history.js'
 import {localReader} from './local-snapshot.js'
 import {poolPanel} from './pool.js'
+import {tmuxReceipt,tmuxCard,chatReply} from './tmux-card.js'
 import {ownerScreens,overlays,screenPath,parsePage,writeRoute} from './routes.js'
 import {destinations,machines} from './destinations.js'
-import {assistancePanel} from './assist.js'
+import {assistancePanel,screenFor} from './assist.js'
 import {chatMeter,usageTotals,usageInfo,sessionPanel} from './metrics.js'
 import {usageChart} from './usage-chart.js'
 import {sessionSearch} from './usage-search.js'
@@ -187,7 +189,7 @@ let polling,pollTimer,reread=false,lastAuto
 function schedulePoll(elapsed=0){
   clearTimeout(pollTimer)
   if(polling) return
-  const idle=document.hidden && !handlers && !invite && !state.assistance?.session &&
+  const idle=document.hidden && !handlers && !invite && !state.assistance?.session && !state.assistance?.upstream?.enabled &&
     !state.timers.length && !state.goals.some(g=>g.state==='active') &&
     !historyList.some(activeTurn) && !state.jobs.some(j=>j.status==='running'||j.status==='pending')
   pollTimer=setTimeout(refresh,idle?10000:Math.max(250,2000-elapsed))
@@ -222,6 +224,7 @@ async function readState() {
     const activeGoals=new Set(state.goals.filter(g=>g.state==='active').map(g=>g.id))
     const finished=updated.goals.some(g=>g.state==='review' && activeGoals.has(g.id))
     if(scopeOf(updated)!==scopeOf(state)){
+      tmuxReceipts=new WeakMap()
       leaveNote()
       progress?.stop()
       drafts.delete(homeDraft)
@@ -272,6 +275,9 @@ async function readState() {
     if(reread) return
     if(online || !routed) toast(e.message)
     online=false
+    previews?.close()
+    assist.status()
+    $('#request-peer-screen').hidden=true
     progress?.stop()
     syncTakeover()
     if([401,403].includes(e.status)) clearHandoff()
@@ -280,7 +286,7 @@ async function readState() {
     sections.delete('privacy')
     $('#privacy').innerHTML=icon('WifiOff')+'Disconnected'
     $('#privacy').classList.add('offline')
-    if(outboundReview || view==='pool' || view==='schedules' || view==='notes' || $('#content [data-do=review-outbound], [data-handoff], .chat-state.input') ||
+    if(outboundReview || $('#agent-decision') || view==='pool' || view==='schedules' || view==='notes' || $('#content [data-do=review-outbound], [data-handoff], .chat-state.input') ||
       (view==='chat' && $('#content .agent-continue, #session-bar [data-do=pause-turn], #content [data-do=review-schedule], #schedule-agent[data-chat]')) ||
       (view==='activity' && $('#ready-heading'))) render()
     else validateResume?.()
@@ -372,11 +378,20 @@ function canPause(task){
 }
 function renderControls(){
   const d=targetDevice(target)
+  const request=$('#request-peer-screen')
+  request.hidden=!!(handoffRequest()?.device || state.assistance?.session || !online || !d?.online || input.dataset.reviewTarget ||
+    target===state.self || target==='mac' || !screenFor(state.assistance,target)?.canRequest)
+  if(!request.hidden){
+    const label='Request screen control on '+d.name
+    if(request.title!==label){request.title=label;request.setAttribute('aria-label',label)}
+  }
   if(!d) return
   syncTakeover()
   const task=visibleTurn(),steer=task && !locked()
   const pausable=canPause(task)
-  if(!changed('controls',[view,state.devices,target,input.dataset.reviewTarget,task?.turnId,task?.phase,task?.assigned,task?.target,pausable,locked(),agentMode(),state.agent,withAI(),state.profile.name,new Date().getHours()])) return
+  const proposal=task?.agent?.pending && state.jobs.find(j=>j.id===task.agent.pending)
+  const reviewing=proposal?.status==='pending' && !proposal.approvedUntil
+  if(!changed('controls',[view,state.devices,target,input.dataset.reviewTarget,task?.turnId,task?.phase,reviewing,task?.assigned,task?.target,pausable,locked(),agentMode(),state.agent,withAI(),state.profile.name,new Date().getHours()])) return
   const bar=$('#session-bar')
   const stop=bar.querySelector('[data-do=stop-turn]'),focus=document.activeElement
   let pause=bar.querySelector('[data-do=pause-turn]')
@@ -396,7 +411,7 @@ function renderControls(){
   bar.hidden=!task || ['sending','checking'].includes(task.phase)
   if(!bar.hidden){
     const name=targetDevice(task.assigned||task.target)?.name||'Unavailable machine'
-    const title=turnStates[task.phase]+' · '+name
+    const title=(reviewing?'Needs approval':turnStates[task.phase])+' · '+name
     if($('#session-state').textContent!==title) $('#session-state').textContent=title
     stop.dataset.id=task.turnId
     stop.disabled=locked()
@@ -443,14 +458,49 @@ function canReview(job){
     device.capabilities.includes(job.action)
 }
 const jobElement=id=>$$('#content .job[data-job]').find(node=>node.dataset.job===id)
-function reviewOutbound(id){
+// A proposal is actionable only in its originating owner's current turn.
+// The selected composer destination may already belong to the next message.
+const decidedJobs=new Set()
+function decisionFor(item,job){
+  const settings=state.agent
+  if(!job?.id || !online || locked() || !settings?.enabled || settings.canConfigure===false ||
+    item!==visibleTurn() || item!==current?.items.at(-1) || !historyList.includes(current) ||
+    !ownerRow(current) || !ownerRow(item) || !item.turnId || item.received || item.phase!=='running' ||
+    item.jobId || item.agent?.pending!==job.id || job.status!=='pending' || job.from!==state.self ||
+    job.approvedUntil || job.canApprove===false || job.canReview===false || approving.has(job.id) ||
+    !Object.hasOwn(actions,job.action) || ['shortcut','goal'].includes(job.action) ||
+    typeof job.value!=='string' || !job.value || (job.fromAccountId && job.fromAccountId!==state.account.id)) return
+  const row=state.chatSessions?.find(s=>s.chatId===current.id)
+  if(!ownerRow(row) || row.turnId!==item.turnId || row.state!=='running' || row.jobId || row.goalId ||
+    row.agent?.pending!==job.id || row.agent.handoff || row.target!==job.target ||
+    item.target!==(row.requestedTarget||row.target) || !settings.name || row.agent.provider!==settings.name ||
+    item.agent.provider!==settings.name) return
+  const local=job.target===state.self,device=targetDevice(job.target)
+  if(!device?.online || device.shared || device.accountId!==state.account.id ||
+    !device.capabilities.includes(job.action) || (!local && !canReview(job))) return
+  const takeover=row.agent.takeoverJob===job.id
+  const key=JSON.stringify([scopeOf(state),current.id,item.turnId,row.requestedTarget,job.id,job.createdAt,
+    job.target,device.name,device.platform,job.action,job.value,job.summary,settings.provider,settings.name,
+    settings.runRevision,settings.revision,settings.external,takeover])
+  return {key,takeover,local,item,job,chat:current}
+}
+function sameDecision(proposal){
+  const job=state.jobs.find(j=>j.id===proposal.job.id)
+  return proposal.chat===current && decisionFor(proposal.item,job)?.key===proposal.key
+}
+const valueTitle=action=>'Exact value'+(action==='timer'?' in seconds':action==='volume'?' in percent':'')
+const releaseJob=job=>job.target===state.self
+  ?api('jobs/'+encodeURIComponent(job.id)+'/resolve',{status:'running'})
+  :api('jobs/'+encodeURIComponent(job.id)+'/approve',{},AbortSignal.timeout(15000))
+function reviewOutbound(id,proposal){
   const find=()=>state.jobs.find(j=>j.id===id)
   const job=find()
-  if(!canReview(job)) return toast('This request is no longer available to review here.')
+  if(proposal?!sameDecision(proposal):!canReview(job)) return toast('This request is no longer available to review here.')
   const scope=scopeOf(state)
   const device=targetDevice(job.target)
   const matches=()=>{
     const next=find(),destination=targetDevice(job.target)
+    if(proposal) return sameDecision(proposal)
     return canReview(next) && next.target===job.target && next.createdAt===job.createdAt &&
       next.action===job.action && next.value===job.value && next.summary===job.summary &&
       destination.name===device.name && destination.platform===device.platform
@@ -459,7 +509,7 @@ function reviewOutbound(id){
     <div class="outbound-target">${deviceIcon(device)}<div>Destination<bdi>${esc(device.name)}</bdi></div></div>
     <div class="outbound-label">Action</div>
     <div class="outbound-action">${tile(job.action)}<div><b>${actions[job.action][2]}</b><div dir="auto">${esc(job.summary)}</div></div></div>
-    <div class="outbound-label" id="outbound-label">Exact value${job.action==='timer'?' in seconds':job.action==='volume'?' in percent':''}</div>
+    <div class="outbound-label" id="outbound-label">${valueTitle(job.action)}</div>
     <pre id="outbound-value" dir="auto" tabindex="0" aria-labelledby="outbound-label"></pre>
     <p id="outbound-hint" role="status">The destination can run this once without another prompt. Wait for its receipt to confirm it ran.</p>
     <div class="row"><button type="button" class="btn primary" id="outbound-confirm" aria-describedby="outbound-hint">
@@ -500,6 +550,7 @@ function reviewOutbound(id){
     // A dismissal, failed read, or change in either party cancels this check.
     await refresh(true)
     if(!validate()) return
+    if(proposal && document.hidden) return invalidate('Reopen this review when you’re ready.')
     sent=true
     approving.add(id)
     confirm.textContent='Sending approval…'
@@ -508,7 +559,7 @@ function reviewOutbound(id){
     render()
     let problem
     try{
-      await api('jobs/'+encodeURIComponent(id)+'/approve',{},AbortSignal.timeout(15000))
+      await releaseJob(job)
     }catch(error){
       problem=error.status && error.status<500?error.message:
         'Couldn’t confirm delivery. Check the destination before approving again.'
@@ -524,16 +575,95 @@ function reviewOutbound(id){
       'Approved. Waiting for the device receipt.':'Approval sent. Check the latest status.')
   }
 }
-function jobCard(job){
+function decisionCard(card,proposal){
+  const {job,item,chat,takeover,local}=proposal
+  const {id}=job,previous=decidedJobs.has(id)
+  card.classList.add('agent-decision')
+  card.id='agent-decision'
+  card.setAttribute('aria-labelledby','decision-title')
+  card.innerHTML=`<div class="decision-head">${tile(job.action)}
+    <div><div class="decision-by"><bdi>${esc(item.agent.provider)}</bdi> · Needs approval</div>
+      <h3 id="decision-title">${actions[job.action][2]} on <bdi>${deviceName(job.target)}</bdi></h3></div></div>
+    ${job.summary && job.summary!==job.value?`<p class="decision-summary" dir="auto">${esc(job.summary)}</p>`:''}
+    <div id="decision-label">${valueTitle(job.action)}</div>
+    <pre id="decision-value" tabindex="0" dir="auto" aria-labelledby="decision-label"></pre>
+    <p id="decision-status" tabindex="-1" role="status">${previous?'Check the device before trying again. Choose Review to check this request.':
+      takeover?'Choose Take over to cancel this step and do it yourself.':'Agent waits for a receipt before continuing.'}</p>
+    <div class="decision-buttons">
+      ${previous?'':'<button type="button" class="btn primary" id="decision-once" aria-describedby="decision-title decision-value">Approve once</button>'}
+      ${takeover && !previous?'<button type="button" class="btn" id="decision-takeover" aria-describedby="decision-status">Take over</button>':''}
+      <button type="button" class="btn" id="decision-steer" aria-describedby="session-hint">Steer</button>
+      <button type="button" class="btn" id="decision-review" aria-haspopup="dialog">Review</button>
+      ${button(local?'decline':'cancel','Decline','',id)}
+    </div>`
+  card.querySelector('#decision-value').textContent=job.value
+  const status=card.querySelector('#decision-status')
+  let checking=false
+  card.onclick=async event=>{
+    const pressed=event.target.closest('button')
+    if(!event.isTrusted || !pressed?.id || pressed.disabled || checking || event.detail>1) return
+    const valid=()=>card.isConnected && !document.hidden && !dialog.open && sameDecision(proposal)
+    if(!valid()) return toast('The request changed. Check the latest step.')
+    if(pressed.id==='decision-steer') return focusComposer()
+    if(pressed.id==='decision-review') return reviewOutbound(id,proposal)
+    const take=pressed.id==='decision-takeover'
+    if(decidedJobs.has(id) || (take?!takeover:pressed.id!=='decision-once')) return
+    checking=true
+    status.textContent='Checking this step and its destination…'
+    if(card.contains(document.activeElement)) status.focus({preventScroll:true})
+    for(const b of card.querySelectorAll('button')) b.disabled=true
+    // No optimistic execution. A new turn, host, permission, provider or
+    // navigation during this read invalidates this particular click.
+    await refresh(true)
+    if(!valid() || decidedJobs.has(id)){
+      if(card.isConnected){
+        checking=false
+        for(const b of card.querySelectorAll('button')) b.disabled=false
+        status.textContent='Check the latest step before trying again.'
+      }
+      return
+    }
+    decidedJobs.add(id)
+    if(decidedJobs.size>64) decidedJobs.delete(decidedJobs.values().next().value)
+    approving.add(id)
+    status.textContent=take?'Requesting control…':'Sending your approval…'
+    let notice
+    try{
+      if(take){
+        const result=await api('sessions',{op:'takeover',jobId:id,chatId:chat.id,turnId:item.turnId},AbortSignal.timeout(15000))
+        if(result?.ok!==true) throw Error()
+      }else await releaseJob(job)
+    }catch(error){
+      notice=error.status && error.status<500?error.message:
+        'Couldn’t confirm your decision. Check the machine before trying again.'
+    }finally{
+      await refresh(true)
+      approving.delete(id)
+      render()
+    }
+    if(current!==chat || view!=='chat') return
+    if(notice) toast(notice)
+    else if(take && visibleTurn()===item && handoff?.node && document.activeElement===document.body){
+      handoff.node.tabIndex=-1
+      handoff.node.focus()
+    }
+  }
+}
+function jobCard(job,turn){
   if(!job) return '<p class="meta">Receipt no longer available.</p>'
   const [symbol,status]=badges[job.status]
   const origin=job.fromDeviceName && job.from!=='mac'?esc(job.fromAccountName+' · '+job.fromDeviceName):deviceName(job.from)
   const route=job.from===job.target?deviceName(job.target):origin+' → '+deviceName(job.target)
   const approval=job.status==='pending' && job.target==='mac'
-  const sending=approving.has(job.id),review=canReview(job)
+  // Keep legacy job review available for ordinary requests. A stale Agent
+  // proposal must not turn back into an unguarded local Run button here.
+  const guarded=turn?.agent?.pending===job.id && job.action!=='shortcut' &&
+    (approval || state.agent?.canConfigure!==undefined || !state.agent?.enabled || job.canApprove===false)
+  const sending=approving.has(job.id),review=!guarded && canReview(job)
   const reviewButton=review?`<button class="btn primary" aria-haspopup="dialog" data-do="review-outbound" data-id="${esc(job.id)}">
     ${icon('ShieldCheck')}<span>Review on <bdi>${deviceName(job.target)}</bdi></span></button>`:''
-  const controls=approval?button('run','Approve & run','primary',job.id)+button('decline','Decline','',job.id):
+  const controls=approval && !sending?
+    (guarded?'':button('run','Approve & run','primary',job.id))+button('decline','Decline','',job.id):
     job.status==='pending' && job.from==='mac' && !sending?reviewButton+button('cancel','Cancel request','',job.id):
     job.status==='done' && job.from==='mac' && targetDevice(job.target)?button('sched-job',icon('CalendarClock')+'Schedule','',job.id):''
   const hint=job.approvedUntil>Date.now()?'Approved. Waiting for a receipt from the destination.':
@@ -542,7 +672,8 @@ function jobCard(job){
     <span class="status ${job.status}">${icon(symbol)}${status}</span></div><h3 dir="auto">${esc(job.summary)}</h3>
     ${job.result?'<div class="result">'+esc(job.result)+'</div>':''}
     ${approval && job.action==='shortcut'?'<div class="result">Review the named shortcut before running. It can perform multiple actions.</div>':''}
-    ${!approval && job.status==='pending'?`<div class="result">${hint}</div>`:''}
+    ${guarded && !sending && job.status==='pending' && !job.approvedUntil?'<div class="result">Check the current request and device access in Dashboard.</div>':
+      !approval && job.status==='pending'?`<div class="result">${hint}</div>`:''}
     ${controls?'<div class="row">'+controls+'</div>':''}</article>`
 }
 const avatar=(()=>{
@@ -565,7 +696,7 @@ function chatTurn(msg,i,job,activeGoal,files,canContinue,canSchedule){
   return `${msg.text?`<div class="user bubble">${esc(msg.text)}</div>`:''}
     <div class="answer ${job?.status==='pending'?'waiting':''}">${avatar}<div>
     ${agent.trace(msg,i,files)}
-    ${msg.jobId || (msg.agent?.pending && job)?jobCard(job):`<div class="bubble">${esc(msg.reply || progress || 'Request interrupted. Check the dashboard.')}</div>
+    ${msg.jobId || (msg.agent?.pending && job)?jobCard(job,msg):`<div class="bubble">${msg.reply?'':esc(progress || 'Request interrupted. Check the dashboard.')}</div>
     ${pool.choice(msg.offerId)}
     ${canContinue?`<div class="agent-continue">${button('continue-agent','Continue','',msg.turnId)}<span>Pick up from verified work</span></div>`:''}
     ${canSchedule?`<div class="row plan-chat"><button type="button" class="btn primary" data-do="review-schedule" data-id="${esc(msg.turnId)}" aria-haspopup="dialog">${icon('CalendarClock')}Review schedule</button></div>`:''}
@@ -576,6 +707,7 @@ function chatTurn(msg,i,job,activeGoal,files,canContinue,canSchedule){
 // A running Agent can report new steps every poll. Patch just that answer and
 // the meter, keeping earlier file buttons, selections and disclosures intact.
 let mountedChat,rows=new WeakMap()
+let tmuxReceipts=new WeakMap()
 function chatPatch(names){
   const fresh=current!==mountedChat
   const devicesChanged=changed('chatDevices',names)
@@ -587,15 +719,17 @@ function chatPatch(names){
   current.items.forEach((m,i)=>files(m).forEach(f=>latestFiles.set(f?.name,i)))
   const updates=[]
   const resumable=checkpoint(),draft=scheduleDraft()
+  const canInspect=pool.canInspect()
   current.items.forEach((msg,i)=>{
     const job=jobs.get(msg.jobId||msg.agent?.pending)
     const goal=goals.get(msg.goalId)
     const canContinue=!!resumable && resumable.turnId===msg.turnId && i===current.items.length-1
-    const key=JSON.stringify([versions.get(msg),job,canReview(job),approving.has(job?.id),goal?.state,offers.get(msg.offerId),canContinue,msg===draft,
-      files(msg).map(f=>latestFiles.get(f?.name))])
+    const decision=msg.agent?.pending && job?.status==='pending'?decisionFor(msg,job):null
+    const key=JSON.stringify([versions.get(msg),job,canReview(job),approving.has(job?.id),decision?.key,goal?.state,offers.get(msg.offerId),canContinue,msg===draft,
+      tmuxReceipts.has(msg) && canInspect,files(msg).map(f=>latestFiles.get(f?.name))])
     const row=rows.get(msg)
     if(!fresh && !devicesChanged && row?.key===key) return
-    updates.push({msg,key,markup:chatTurn(msg,i,job,goal,latestFiles,canContinue,msg===draft)})
+    updates.push({msg,key,decision,markup:chatTurn(msg,i,job,goal,latestFiles,canContinue,msg===draft)})
   })
   const meterChanged=changed('meter',state.metrics?.sessions?.find(m=>m.id===current.id && m.here)||null)
   if(!fresh && !updates.length && !meterChanged) return
@@ -607,11 +741,21 @@ function chatPatch(names){
       rows=new WeakMap()
     }
     const list=content.firstElementChild
-    for(const {msg,key,markup} of updates){
+    for(const {msg,key,decision,markup} of updates){
       const row=rows.get(msg)
       const node=row?.node||document.createElement('div')
       if(!row) node.className='chat-turn'
       node.innerHTML=markup
+      if(decision) decisionCard(node.querySelector('.job'),decision)
+      const bubble=node.querySelector('.answer .bubble')
+      if(bubble && msg.reply){
+        if(!msg.offerId && !msg.goalId && !msg.timing && (!msg.phase || msg.phase==='complete'))
+          renderRich(bubble,msg.reply)
+        else bubble.textContent=msg.reply
+      }
+      const check=canInspect && tmuxReceipts.get(msg)
+      if(check && check.chatId===current.id && check.turnId===msg.turnId)
+        tmuxCard(bubble,check,pool.inspect)
       if(!row) list.append(node)
       rows.set(msg,{node,key})
     }
@@ -894,7 +1038,7 @@ function openWaiting({id,turn,handoff:marker,kind}){
 }
 // The transcript holds progress only. The focused turn gets one transient
 // review, populated exclusively from an exact, owner-scoped status read.
-let handoff,handoffPulse
+let handoff,handoffPulse,manualShare
 const responding=new Set()
 const handoffKinds={
   question:['Agent has a question','Send answer','answer','Your answer goes to the Agent provider. Never share passwords, keys, verification codes or other secrets.'],
@@ -1002,6 +1146,10 @@ function clearHandoff(){
 }
 function syncHandoff(pulse){
   const request=handoffRequest(pulse)
+  const bar=$('#session-bar'),turn=visibleTurn()
+  const mood=!turn?.agent?'':['computer','browser'].includes(request?.kind)?'handback':
+    request || turn.phase!=='running' || turn.agent.pending || !online?'waiting':'working'
+  if(bar.dataset.mood!==mood) bar.dataset.mood=mood
   syncTakeover()
   if(!request){
     handoff?.dispose()
@@ -1019,7 +1167,10 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
   const card=$('#handoff-card').content.firstElementChild.cloneNode(true)
   const get=name=>card.querySelector('#handoff-'+name)
   const field=get('answer'),confirm=get('confirm'),decline=get('decline'),retry=get('retry')
-  const takeover=get('takeover')
+  const takeover=get('takeover'),request=get('request'),stop=get('stop')
+  let offered=false
+  const eligible=()=>device && offered && device.id!=='mac' && device.id===target &&
+    !input.dataset.reviewTarget && screenFor(state.assistance,target)?.canRequest===true && !state.assistance.session
   const [title,label,decision,hint]=handoffKinds[kind]
   const currentCard=()=>handoff?.node===card && key===handoffRequest()?.key
   const validAnswer=()=>!!field.value.trim() && field.value.length<=1000
@@ -1066,6 +1217,21 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
     confirm.disabled=blocked || (kind==='question' && !validAnswer())
     takeover.disabled=blocked || takeover.hidden
     decline.disabled=blocked
+    if(device){
+      const live=state.assistance?.session,connected=live?.id && live.id===manualShare?.id
+      const note=live?connected?(live.active?'Stop sharing before handing back.':'Waiting for approval. Cancel to work at the device instead.'):
+        'End screen sharing before handing back.':offered && target!==device.id?'Select '+device.name+' in the machine picker.':
+        eligible()?'Optional · Ask for up to five minutes of manual control. Someone at the other computer must approve. Sign in only with sharing off.':''
+      if(get('screen-note').textContent!==note) get('screen-note').textContent=note
+      get('screen').hidden=!note
+      request.hidden=!eligible()
+      request.disabled=blocked || request.hidden
+      stop.hidden=!connected
+      const label=live?.active?'Stop sharing':'Cancel request'
+      if(stop.textContent!==label) stop.textContent=label
+      confirm.disabled=blocked || !!live || (offered && target!==device.id)
+      decline.disabled=blocked || !!connected
+    }
   }
   function show(next,text){
     const pinned=content.scrollHeight-content.clientHeight-content.scrollTop<80
@@ -1085,6 +1251,7 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
     field.value=''
     reviewed=null
     website=liveTab=undefined
+    offered=false
     takeover.hidden=true
     hideLink()
     heading.innerHTML=symbol+title
@@ -1097,7 +1264,7 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
   }
   async function verify(choice){
     if(!online || !currentCard() || read || responding.has(key)) return
-    if(choice && (!liveTab || !reviewed || phase!=='ready' || locked() || document.hidden)) return
+    if(choice && ((!liveTab && choice!=='screen') || !reviewed || phase!=='ready' || locked() || document.hidden)) return
     const controller=read=new AbortController()
     const deadline=setTimeout(()=>controller.abort(),15000)
     show('checking','Checking this request…')
@@ -1113,19 +1280,34 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
       if(h.liveTab!==undefined && (!['approval','browser'].includes(kind) || h.website!==undefined ||
           typeof h.liveTab!=='string' || !/^b[1-9]\d{0,7}$/.test(h.liveTab) ||
           !h.machine?.trim() || !h.action?.trim() || !h.origin?.trim())) return changed()
-      if(device && (h.machineId!==device.id || h.canRequestScreen!==false || h.origin!==undefined ||
+      if(device && (h.machineId!==device.id || typeof h.canRequestScreen!=='boolean' || h.origin!==undefined ||
+        (h.canRequestScreen && (device.id==='mac' || !['macos','windows','linux'].includes(device.platform) || h.machine!==device.name)) ||
         !h.machine?.trim() || !h.action?.trim() ||
         manualDevice(state,session,visibleTurn())?.id!==device.id)) return changed()
-      const identity=JSON.stringify([h.message,h.machine,h.origin,h.action,h.website,h.machineId,h.liveTab,session.target])
+      const identity=JSON.stringify([h.message,h.machine,h.origin,h.action,h.website,h.machineId,h.canRequestScreen,h.liveTab,session.target])
       if(reviewed && reviewed!==identity) return changed()
       // A live tab can change independently while the person is using it.
       // Recheck the exact private status before returning or taking control.
       if(choice){
         if(!online || locked() || document.hidden) return show('error','Check the request again before responding.')
+        if(choice==='screen'){
+          if(!eligible()) return changed()
+          const result=await api('assist',{op:'request',target:device.id},controller.signal)
+          const next=result.session
+          if(next?.id && next.target===device.id && next.sender===state.self && !next.hosting) manualShare={id:next.id,key}
+          await refresh(true)
+          if(!currentCard() || controller!==read) return
+          if(!next?.id || manualShare?.id!==next.id || next.id!==state.assistance?.session?.id)
+            return show('error','Screen request unconfirmed. Check the other computer before trying again.')
+          show('ready','')
+          if(!stop.hidden) stop.focus({preventScroll:true})
+          return
+        }
         phase='ready'
         return respond(choice)
       }
       reviewed=identity
+      offered=h.canRequestScreen===true
       website=h.website
       liveTab=h.liveTab
       const returning=liveTab && kind==='browser'
@@ -1171,7 +1353,8 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
   }
   async function respond(choice){
     if(!currentCard() || !online || locked() || phase!=='ready' || responding.has(key) ||
-      (choice==='answer' && !validAnswer())) return
+      (choice==='answer' && !validAnswer()) || (device && choice==='continue' &&
+        (state.assistance?.session || (offered && target!==device.id)))) return
     responding.add(key)
     show('sending','Sending your response…')
     try{
@@ -1189,6 +1372,16 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
       responding.delete(key)
       void refresh(true)
     }
+  }
+  request.onclick=e=>{
+    if(e.isTrusted && !request.disabled && eligible()) void verify('screen')
+  }
+  stop.onclick=async e=>{
+    if(!e.isTrusted || !currentCard() || !manualShare || state.assistance?.session?.id!==manualShare.id) return
+    stop.disabled=true
+    try{await assist.command('assist-stop',manualShare.id)}
+    catch(error){toast(error.message)}
+    finally{stop.disabled=false}
   }
   field.oninput=update
   confirm.onclick=()=>liveTab?verify(decision):respond(decision)
@@ -1321,7 +1514,7 @@ function pagePatch(){
       state.goals.filter(g=>g.scheduleId).map(g=>[g.id,g.scheduleId,g.state,g.target,g.index,g.steps[g.index]]),
       state.jobs.map(j=>[j.id,j.status,j.approvedUntil>Date.now()])];break
     case 'accounts': data=[state.account,state.accounts,names,state.managedDevices,state.shares,state.addresses,
-      state.webOrigin,state.linkedMac,state.cloud?.enabled,state.assistance?.available,state.assistance?.accounts];break
+      state.webOrigin,state.linkedMac,state.cloud?.enabled,state.assistance?.available,state.assistance?.hostAvailable,state.assistance?.upstream,state.assistance?.accounts];break
   }
   const replace=changed('page',[view,data])
   // Reuse the mounted search field and selection across background reads.
@@ -1398,11 +1591,34 @@ function recoverFocus(node){
   }
   next?.focus({preventScroll:true})
 }
+let previews
+function previewScope(){
+  return online && (view==='chat'||view==='home') && JSON.stringify([scopeOf(state),current?.id||''])
+}
+$('#preview-open').onclick=async()=>{
+  const key=previewScope()
+  if(!key) return
+  try{
+    const {workPreview}=await import('/work-preview.js')
+    if(key!==previewScope()) return
+    previews??=workPreview({scope:previewScope,
+      list:async()=>state.clipSync?state.clips:[],
+      read:async(clip,signal)=>{
+        const result=await fetch('/v1/clips/'+clip.id,{headers:{Authorization:'Bearer '+token},signal})
+        if(!result.ok) throw Error()
+        return result.blob()
+      }})
+    previews.toggle()
+  }catch{toast('Could not open the preview. Try reopening Luma.')}
+}
 function render(scroll=false) {
+  $('#preview-open').hidden=!previewScope()
+  previews?.sync()
   pool.syncInventory()
   if(notePlan && !ownerRow({})) close(false)
   assist.status()
   const was=main.dataset.page
+  const lastDecision=view==='chat' && $('#agent-decision')?.dataset.job
   const focused=was===view?document.activeElement:null
   const patch=pagePatch()
   const old=patch?content.scrollTop:0
@@ -1449,8 +1665,15 @@ function render(scroll=false) {
   }
   followRun()
   syncHandoff()
-  if(scroll || follow) content.scrollTop=view==='chat'?content.scrollHeight:0
-  else if(patch) content.scrollTop=old
+  if(scroll || follow){
+    content.scrollTop=view==='chat'?content.scrollHeight:0
+    const decision=view==='chat' && $('#agent-decision')
+    if(decision && (scroll || lastDecision!==decision.dataset.job)){
+      // A small screen can fit the choices without the text being approved.
+      // Lead with the proposal, respecting the user's scroll during polls.
+      content.scrollTop+=Math.min(0,decision.getBoundingClientRect().top-content.getBoundingClientRect().top-8)
+    }
+  }else if(patch) content.scrollTop=old
   recoverFocus(focused)
   outboundReview?.validate()
   library?.syncPlan()
@@ -1516,6 +1739,10 @@ function focusComposer(position){
   }
 }
 function navigate(next,id,push=true) {
+  if(manualShare && manualShare.id===state.assistance?.session?.id && (next==='new' || next==='home' || (next==='chat' && current?.id!==id)))
+    return toast('Stop screen control before switching chats.')
+  if(assist.taskActive && (next==='new' || (next==='home' && current) || (next==='chat' && id && current?.id!==id)))
+    return toast('End the app task before switching chats.')
   if(notebook?.editor){
     notebook.editor.requestClose()
     if(notebook) return
@@ -1535,6 +1762,8 @@ function navigate(next,id,push=true) {
     else drafts.delete(current.id)
   }
   if(next==='new') {
+    screenChatID=crypto.randomUUID()
+    assist.changeChat()
     drafts.delete(homeDraft)
     agentDraft=newChatMode()
     delete input.dataset.reviewTarget
@@ -1606,8 +1835,8 @@ function celebrate(){
 // Keep the selected destination separate from the actual receipt destination.
 // A saved routing rule can send one action elsewhere without moving the chat.
 function transcriptAgent(agent){
-  if(!agent?.handoff && !agent?.browserControl) return agent
-  const {handoff,browserControl,...progress}=agent
+  if(!agent?.handoff && !agent?.browserControl && !agent?.takeoverJob) return agent
+  const {handoff,browserControl,takeoverJob,...progress}=agent
   return progress
 }
 function receiveTurn(chat,item,session,result){
@@ -1630,7 +1859,10 @@ function receiveTurn(chat,item,session,result){
   item.goalId=session?.goalId||result?.goal?.id
   if(result){
     item.received=true
-    if(!item.jobId) item.reply=result.reply
+    if(!item.jobId) item.reply=chatReply(result,result.reply)
+    const receipt=tmuxReceipt(session,result)
+    if(receipt) tmuxReceipts.set(item,receipt)
+    else tmuxReceipts.delete(item)
     item.offerId=result.offerId
     item.timing=result.timing
     if(result.engine?.type==='model') item.model=result.engine.name
@@ -1807,6 +2039,16 @@ async function ask(message,fromComposer=false,resume=null){
   if(!text) return
   const destination=resume?.target||target
   if((!resume && input.dataset.reviewTarget) || !targetDevice(destination)) return toast('Choose a destination before sending this draft.')
+  const share=state.assistance?.session
+  if(fromComposer && !resume && share?.hosting===false && share.target===target && /^(?:agent|control mac)\s*:/i.test(text)){
+    try{
+      const message=await assist.chat(text)
+      if(message) toast(message)
+      if(input.value.trim()===text && assist.reviewing){input.value='';adjust()}
+    }catch(error){toast(error.message)}
+    return
+  }
+  if(assist.taskActive && (!current || view!=='chat')) return toast('End the app task before starting a chat.')
   // Only a message the user submits in this composer may replace its active task.
   if(visibleTurn() && !fromComposer) navigate('new')
   if(locked()) return
@@ -1916,7 +2158,7 @@ function close(sync=true){
   if(review){
     $('#modal').replaceChildren()
     const card=jobElement(review.id)
-    const next=card?.querySelector('[data-do=review-outbound]') || card
+    const next=card?.querySelector('[data-do=review-outbound],#decision-review') || card
     if(next) return next.focus({preventScroll:true})
   }
   // Return synchronously. A queued close event must never move focus
@@ -1945,7 +2187,7 @@ function actionPalette(){
   }
   if(canListSessions()){
     const scope=scopeOf(state),title='List tmux sessions'
-    entries.splice(2,0,{title,detail:'Session names and attachment status · Review in chat',
+    entries.splice(2,0,{title,detail:'Check counts in chat · Show names on request',
       symbol:`<span class="tile blue">${icon('Monitor')}</span>`,run:()=>{
         if(!canListSessions() || scope!==scopeOf(state)) return toast('Check the selected coordinator and try again.')
         const away=!['home','chat'].includes(view)
@@ -2165,6 +2407,7 @@ async function command(action,id='',checkpointId,pointer=false){
   }
   if(action.startsWith('agent-')) return agent.command(action,id)
   for(const [screen,key] of sheets) if(key===action || (screen==='pair' && action==='people-pair')) writeRoute(screenPath(screen))
+  if(action==='assist-request' && handoffRequest()?.device) return toast('Review this step in chat to request a screen.')
   if(action.startsWith('assist-')) return assist.command(action,id)
   if(action.startsWith('dest-')) return destinationCommand(action,id)
   if(action.startsWith('link-')) return connections.command(action,id)
@@ -2248,6 +2491,7 @@ async function command(action,id='',checkpointId,pointer=false){
       break
     }
     case 'select':
+      if(state.assistance?.session?.hosting===false && state.assistance.session.target!==id) return toast('Stop screen control before switching machines.')
       if(!targetDevice(id)) throw new Error('Device no longer available.')
       delete input.dataset.reviewTarget
       target=id
@@ -2448,7 +2692,8 @@ document.addEventListener('pointermove',e=>{
 })
 const ui={state:()=>state,button,small,esc,icon,modal,confirmModal,close,post,toast,$,actions,listTitle,deviceIcon,pairForm,deviceName,navigate,when,goalForm,empty,withAI,handlers,token,refresh,dialog}
 const pool=poolPanel({...ui,owner:true,api,
-  inventoryScope:()=>online && view==='pool' && location.pathname===screenPath('pool') && scopeOf(state),
+  inventoryScope:()=>online && (view==='chat' && current?scopeOf(state)+':'+current.id:
+    view==='pool' && location.pathname===screenPath('pool') && scopeOf(state)),
   resolved(id,result){
   const chat=historyList.find(c=>c.items.some(m=>m.offerId===id))
   const msg=chat?.items.find(m=>m.offerId===id)
@@ -2460,7 +2705,19 @@ const pool=poolPanel({...ui,owner:true,api,
     persist()
   }
 }})
-const assist=assistancePanel({...ui,api,owner:true})
+let screenChatID=crypto.randomUUID()
+const assist=assistancePanel({...ui,api,owner:true,destination:()=>target,
+  state:()=>{
+    const s=state.assistance?.session
+    // A request opened from a manual handoff always stays manual, even
+    // if the host also permitted app tasks. Never feed inputs into Agent.
+    if(s && !s.hosting && s.id===manualShare?.id) return {...state,assistance:{...state.assistance,
+      session:{...s,agent:false,automation:false,work:undefined}}}
+    return state
+  },
+  selected:()=>online && !input.dataset.reviewTarget && target!=='mac' && target!==state.self && !!targetDevice(target)?.online &&
+    (!manualShare || state.assistance?.session?.id!==manualShare.id || manualShare.key===handoffRequest()?.key),
+  machineName:()=>targetDevice(target)?.name||'Selected computer',chatId:()=>current?.id||screenChatID})
 function fileDraft(thread,name){
   if(view!=='chat' || current!==thread || !online || !state.agent?.enabled || chatBusy(thread))
     return 'Wait until this chat is ready and try again.'

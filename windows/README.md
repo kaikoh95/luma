@@ -17,7 +17,18 @@ The coordinator owner can discover optional AI tools from the dashboard under **
 
 Pair only with a trusted coordinator and account. While Luma is open, devices and signed-in browsers paired to **your account** can send supported commands that run without another prompt. This includes opening HTTPS links and writing text to the clipboard. The operating system may ask for permission. Requests from a different account always require your review.
 
-Luma checks the destination and action when claiming a request. Automatic authorization lasts one minute. Expired requests need manual review. Eligible routines can run unattended after you start or schedule them. Clipboard writes, reminders and Apple Shortcuts are excluded from unattended routines. Screen sessions have a separate consent process on supported Macs.
+Luma checks the destination and action when claiming a request. Automatic authorization lasts one minute. Expired requests need manual review. Eligible routines can run unattended after you start or schedule them. Clipboard writes, reminders and Apple Shortcuts are excluded from unattended routines. A screen session always requires separate local consent.
+
+## Share a Windows document window
+
+1. Use the full Windows package. Start its coordinator and keep the local dashboard open. Allow requests only from trusted accounts. A PC linked through its local dashboard can also allow screen requests from its linked pool.
+2. Open the document on the main display. Supported windows include standard installations of Notepad, Paint, WordPad, Word, Excel and PowerPoint. Close private documents and notifications. Anything visible over the shared area can appear in the preview.
+3. Review the requester and permissions in the dashboard. In the Windows prompt, check the device and account, choose the window yourself and choose **Share & allow control**. Choose **Decline** if anything is unexpected.
+4. Stay at the PC and keep that window in front. Use **Stop sharing** in the red banner at any time. Changing windows, locking the desktop, covering Stop or losing the connection ends sharing. Approval lasts up to five minutes. Every new session needs another local decision.
+
+The viewer can click, scroll, send navigation keys and type plain text in supported fields. Never enter secrets during a session. Luma uses [Windows UI Automation](https://learn.microsoft.com/en-us/dotnet/api/system.windows.automation.automationelement.ispasswordproperty) to check focused controls. If Windows reports protected input or Luma cannot verify the window, sharing stops. Luma excludes elevated windows, browsers, command shells and system dialogs.
+
+Reviewed Agent steps are optional. **Allow app tasks** separately permits the Agent to choose from a small set of visible English formatting and view controls. Their labels, state and the app name can go to the selected provider. A control must still match when pressed. Windows does not offer named-button commands in chat. The helper communicates only with the local coordinator over temporary pipes. It does not save frames or remember consent.
 
 ## Pair directly
 
@@ -30,7 +41,7 @@ Luma checks the destination and action when claiming a request. Automatic author
 
 For a cloud pairing, paste the coordinator’s cloud task invitation into the same connection screen. Confirm **Use encrypted cloud tasks?** only for a coordinator you trust. Luma sends tasks, results and resource readings through the self-hosted [Luma portal](https://luma.kaikoh.io). The relay can see your routing ID, network address, timing and message sizes. Signing in to the portal alone grants no device access. Keep the entire invitation private.
 
-Luma uses normal HTTPS validation plus AES-256-GCM to encrypt requests and replies between this PC and its coordinator. Keep both connected. This PC checks for work about every eight seconds while you’re using Luma or waiting for a request. The check slows to about every 25 seconds in the background or after a minute without input. Cloud checks include an available resource reading in the same encrypted request. Disconnecting stops those checks. If a request times out, check activity before sending again. Shared clipboard history and file sync require a direct connection. This Windows client does not offer screen control. A linked browser can separately request a supervised session on a supported Mac coordinator. An explicit **Copy** request can still ask this PC to write text.
+Luma uses normal HTTPS validation plus AES-256-GCM to encrypt requests and replies between this PC and its coordinator. Keep both connected. This PC checks for work about every eight seconds while you’re using Luma or waiting for a request. The check slows to about every 25 seconds in the background or after a minute without input. Cloud checks include an available resource reading in the same encrypted request. Disconnecting stops those checks. If a request times out, check activity before sending again. Shared clipboard history and file sync require a direct connection. The client-only connection does not start screen sharing. Use the full coordinator dashboard for supervised sessions. An explicit **Copy** request can still ask this PC to write text.
 
 ## Optional screen links
 
@@ -55,7 +66,7 @@ Use the exact links above. Luma ignores extra arguments, parameters, fragments a
 
 Open **Account & sharing** to check your account, this PC’s name, the network type and the current grants. Use **Share…** next to another account, select the actions that person may request, then choose **Share this PC**. Use **Manage** to replace those permissions or **Revoke** to stop sharing. A permission allows a request only. Each action still needs your approval on the PC.
 
-Shared targets show their account and device names. Choose **Select** on a device shared with you or use the device menu. The info button shows the permitted actions. Incoming requests identify the sender’s account and device, even for one-way sharing. Removing a selected target returns the picker to this PC. The coordinator appears as an action target when it supports actions available to your account.
+Shared targets show their account and device names. Choose **Select** on a device shared with you or use the device menu. The info button shows the permitted actions. Incoming requests identify the sender’s account and device, even for one-way sharing. If the selected device disappears, choose a new destination before sending. The picker marks the **Coordinator** when available. The latest action receipt appears at the top of Companion. Scroll inside the result to read longer responses.
 
 ## Machine choices
 

@@ -17,7 +17,7 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
     const {self,account,pool}=state(),d=device('mac')
     if(self==='mac' && account?.id==='owner' && account.role==='owner' && pool?.coordinatorId==='mac' &&
       d?.online===true && !d.shared && d.accountId==='owner' && ['macos','linux'].includes(d.platform) &&
-      pool.machines.some(row=>row.id===d.id && row.coordinator && row.status!=='offline'))
+      pool.machines?.some(row=>row.id===d.id && row.coordinator && row.status!=='offline'))
       return JSON.stringify([scope,d.platform,d.name])
   }
   let inventory
@@ -32,7 +32,7 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
   function syncInventory(){
     if(inventory && !inventory.active()) dismissInventory()
   }
-  async function inspect(){
+  async function inspect(trigger){
     const key=inventoryKey()
     if(!key || inventory || document.hidden || $('#dialog').open) return
     const entry=inventory={events:new AbortController()}
@@ -46,7 +46,7 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
       const restore=active()
       dismissInventory()
       // Capacity polling can replace the original button behind the dialog.
-      if(restore) $('[data-do="pool-inventory"]')?.focus({preventScroll:true})
+      if(restore) (trigger?.isConnected?trigger:$('[data-do="pool-inventory"]'))?.focus({preventScroll:true})
     }
     const load=async({countOnly})=>{
       if(!active()) throw Error('Reopen Machine pool.')
@@ -183,5 +183,5 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
       }finally{sending.delete(offerId);await refresh(true)}
     }
   }
-  return {render,command,choice,warning,syncInventory,dismissInventory}
+  return {render,command,choice,warning,syncInventory,dismissInventory,inspect,canInspect:()=>!!inventoryKey()}
 }

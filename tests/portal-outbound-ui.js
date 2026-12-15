@@ -50,7 +50,7 @@ export async function portalFixture(test){
             return reply(result)
           }
         }
-        if(['/assist.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/agent-files.js','/agent-routing.js','/agent-routing.css','/session-view.js','/session-view.css','/schedule-time.js',
+        if(['/assist.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/agent-files.js','/agent-routing.js','/agent-routing.css','/tmux-card.js','/session-view.js','/chat-rich.js','/chat-rich.css','/work-preview.css','/work-preview.js','/session-view.css','/schedule-time.js',
             '/run-stream.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css','/note-source.css','/note-source.js','/note-passages.js','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js','/note-rich.js'].includes(path))
           return route.fulfill({path:'web'+path})
         if(/^\/[a-z0-9.-]+$/.test(path)) return route.fulfill({path:'site/public'+(path==='/workspace'?'/workspace.html':path)})
@@ -96,11 +96,19 @@ if(import.meta.main) await portalFixture(async({fixture,page,hub,web,desk,chatId
   const button=(parent,name)=>parent.getByRole('button',{name,exact:true})
   const card=page.getByRole('group',{name:'Proposed Agent action'})
   const review=page.getByRole('dialog',{name:'Confirm this action'})
-  const start=button(card,'Approve this action'),submit=button(review,'Approve & run on Desk PC')
+  const start=button(card,'Review details'),submit=button(review,'Approve & run on Desk PC')
   await settled()
   await open(chatId)
   await page.fill('#text','Draft stays here')
   await page.locator('#text').evaluate(el=>el.setSelectionRange(2,8,'backward'))
+  assert.equal(await button(card,'Take over').count(),0)
+  for(let i=0;i<2;i++){
+    await button(card,'Steer').press('Enter')
+    assert.equal(await page.getAttribute('#session-steer','aria-pressed'),'true')
+    assert.deepEqual(await page.locator('#text').evaluate(el=>[el===document.activeElement,el.value,
+      el.selectionStart,el.selectionEnd,el.selectionDirection]),[true,'Draft stays here',2,8,'backward'])
+  }
+  await page.click('#session-steer')
   await start.press('Enter')
   await review.locator('h2:focus').waitFor()
   for(const parent of [card,review]){
@@ -164,4 +172,98 @@ if(import.meta.main) await portalFixture(async({fixture,page,hub,web,desk,chatId
   await page.getByText(/Saved on PC/).first().waitFor({state:'attached'})
   assert.equal(history().revision,2,'Action data does not belong in the transcript')
   console.log('Portal sender review passed exact proposal, keyboard, phone, draft, isolation, stale state and one-shot approval checks.')
+})
+
+if(import.meta.main) await portalFixture(async({page,hub,cloud,web,desk,chatId,turnId,open,settled,refresh,history})=>{
+  const state=hub.state.bind(hub),handle=cloud.handle.bind(cloud)
+  const turn={chatId,turnId,state:'running',target:desk.id,updatedAt:new Date().toISOString(),
+    agent:{provider:'Fixture model',steps:[]}}
+  const decisions=[]
+  const device=hub.data.devices.find(d=>d.id===desk.id)
+  let revision='alpha'
+  function proposal(value){
+    const {job}=hub.enqueue(web.id,hub.device(desk.id,web.id),'Fixture',{action:'note',summary:'Save a note',value})
+    turn.agent.pending=job.id
+    turn.agent.steps.push({title:'Save a note',state:'running',jobId:job.id,target:desk.id})
+    return job
+  }
+  const first=proposal('First item')
+  hub.state=id=>{
+    const snapshot=state(id)
+    if(id!==web.id) return snapshot
+    return {...snapshot,agent:{...snapshot.agent,enabled:true,canConfigure:true,revision},chatSessions:[structuredClone(turn)]}
+  }
+  cloud.handle=async(self,request,signal)=>{
+    const {op,data}=request
+    if(op==='approve') decisions.push({op,id:request.id})
+    if(op==='sessions' && data.op==='takeover'){
+      decisions.push(data)
+      await hub.resolve(self,data.jobId,{status:'cancelled'})
+      delete turn.agent.pending
+      delete turn.agent.takeoverJob
+      turn.agent.handoff={kind:'computer',id:randomUUID()}
+      return {ok:true}
+    }
+    if(op==='sessions' && data.op==='status' && turn.agent.handoff){
+      const session=structuredClone(turn)
+      Object.assign(session.agent.handoff,{message:'Complete the step yourself.',action:'Only hand back after finishing.',
+        machine:'Desk PC',machineId:desk.id,canRequestScreen:false})
+      return {session}
+    }
+    return handle(self,request,signal)
+  }
+  await page.goto(site+'/workspace')
+  await settled()
+  await open(chatId)
+  const card=page.getByRole('group',{name:'Proposed Agent action'})
+  const button=name=>card.getByRole('button',{name,exact:true})
+  const approve=button('Approve once'),take=button('Take over')
+  const twice=control=>control.evaluate(el=>{el.click();el.click()})
+  await page.fill('#text','Keep this draft')
+  revision='beta'
+  await approve.press('Enter')
+  await settled()
+  assert.deepEqual(decisions,[],'A changed Agent revision requires a fresh decision')
+  device.capabilities=['timer']
+  await approve.click()
+  await settled()
+  assert.equal(await approve.count(),0)
+  assert.deepEqual(decisions,[],'A lost destination grant blocks one-click approval')
+  device.capabilities=['note','timer']
+  await refresh()
+  await twice(approve)
+  await card.getByText('Waiting for the machine’s receipt').waitFor()
+  assert.equal(await page.locator('dialog[open]').count(),0)
+  assert.deepEqual(decisions,[{op:'approve',id:first.id}])
+  assert(first.approvedUntil>Date.now())
+  await hub.resolve(desk.id,first.id,{status:'running'})
+  await hub.resolve(desk.id,first.id,{status:'done',result:'Saved on PC'})
+  turn.agent.steps[0].state='done'
+  const next=proposal('Second item')
+  turn.agent.takeoverJob=first.id
+  await refresh()
+  assert.equal(await take.count(),0)
+  turn.agent.takeoverJob=next.id
+  await refresh()
+  await page.setViewportSize({width:320,height:680})
+  await take.waitFor()
+  assert(await card.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth+1))
+  assert.deepEqual(await card.evaluate(async el=>(await window.axe.run(el,{
+    runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}
+  })).violations.map(v=>v.id)),[])
+  delete turn.agent.takeoverJob
+  await take.press('Enter')
+  await settled()
+  assert.equal(await take.count(),0)
+  assert.equal(decisions.length,1,'Taking over requires the same live marker on recheck')
+  turn.agent.takeoverJob=next.id
+  await refresh()
+  await twice(take)
+  await page.locator('#agent-handoff').getByText('Complete the step yourself.').waitFor()
+  assert.equal(await card.count(),0)
+  assert.equal(next.status,'cancelled')
+  assert.equal(await page.inputValue('#text'),'Keep this draft')
+  assert.deepEqual(decisions,[{op:'approve',id:first.id},{op:'takeover',jobId:next.id,chatId,turnId}])
+  assert.equal(history().revision,2)
+  console.log('Portal inline approval, destination grants, exact takeover, keyboard, narrow layout and receipt checks passed.')
 })

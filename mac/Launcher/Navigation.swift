@@ -128,3 +128,68 @@ enum ChatFilePicker {
         return file.isRegularFile == true && file.isSymbolicLink != true && file.isAliasFile != true
     }
 }
+
+/// Preview is a separate, local-only chooser. Never widen the set of files
+/// that a chat import or a Notes transcript can receive.
+@MainActor
+enum WorkPreviewPicker {
+    static let world = WKContentWorld.world(name: "LumaWorkPreview")
+    private static let text = ["txt", "log", "css", "html", "xml", "ts", "js", "jsx", "tsx", "py",
+                               "sh", "sql", "yaml", "yml", "toml", "md", "markdown", "csv", "json"]
+    private static let documents = ["pdf", "png", "jpg", "jpeg", "gif", "webp"]
+    private static let media = ["mp3", "m4a", "wav", "ogg", "oga", "flac", "webm", "mp4", "mov", "ogv"]
+    static let extensions = text + documents + media
+
+    static func isDocument(_ url: URL) -> Bool {
+        let ext = url.pathExtension.lowercased()
+        guard url.isFileURL, (url.host ?? "").isEmpty, !url.hasDirectoryPath, extensions.contains(ext),
+              url.user == nil, url.password == nil, url.port == nil, url.query == nil, url.fragment == nil,
+              !url.path.utf8.contains(0) else { return false }
+        let limit: off_t = text.contains(ext) ? 512 * 1024 : (media.contains(ext) ? 512 : 32) * 1024 * 1024
+        var file = stat()
+        guard lstat(url.path, &file) == 0, file.st_mode & S_IFMT == S_IFREG, file.st_nlink == 1,
+              (1...limit).contains(file.st_size),
+              let values = try? url.resourceValues(forKeys: [.isAliasFileKey, .volumeIsLocalKey])
+        else { return false }
+        return values.isAliasFile != true && values.volumeIsLocal == true
+    }
+
+    // WKOpenPanelParameters doesn't identify the input. In an isolated world,
+    // bind a trusted button click to its ensuing file.click() and recheck that
+    // same input on return, even if the page replaced the chat while choosing.
+    static let gesture = """
+        (() => {
+            let intent, requested, opened
+            const area = 'main:is([data-page="home"],[data-page="chat"]) #work-preview:not([hidden]) .wp-stage > '
+            const input = () => document.querySelector(area + 'input#work-preview-file[type=file]:enabled')
+            document.addEventListener('click', event => {
+                const node = event.target
+                if (node.matches?.('input[type=file]')) {
+                    requested = node.id === 'work-preview-file'
+                    if (!requested || node !== intent?.node || node.dataset.choosing !== 'true') intent = null
+                    return
+                }
+                if (!event.isTrusted) return
+                intent = requested = null
+                if (event.defaultPrevented || event.button !== 0 || document.hidden || !document.hasFocus()) return
+                const button = node.closest?.(area + 'button#work-preview-choose:enabled')
+                if (!button?.getClientRects().length || button.closest('[inert]')) return
+                const file = input()
+                if (file?.parentElement === button.parentElement)
+                    intent = {node: file, until: performance.now() + 3000}
+            }, true)
+            globalThis.takeWorkPreview = selected => {
+                const file = input(), token = selected ? opened : intent, clicked = requested
+                intent = requested = opened = null
+                if (!selected && !clicked && !token && file?.dataset.choosing !== 'true') return 'chat'
+                if (!file || token?.node !== file || file.multiple || file.webkitdirectory || document.hidden ||
+                    file.dataset.choosing !== 'true' || location.href !== '\(LocalServer.origin.absoluteString)') return 'deny'
+                if (!selected) {
+                    if (!clicked || performance.now() > token.until) return 'deny'
+                    opened = token
+                }
+                return 'preview'
+            }
+        })()
+        """
+}

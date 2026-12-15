@@ -99,11 +99,18 @@ def common(work):
     manifest = json.loads((work / "package.json").read_text())
     lock = json.loads((work / "package-lock.json").read_text())
     env = {k: v for k, v in os.environ.items() if k not in ("NODE_OPTIONS", "NODE_PATH")}
-    subprocess.run(["npm", "ci", "--omit=dev", "--ignore-scripts", "--no-audit",
+    subprocess.run(["npm", "ci", "--omit=dev", "--omit=optional", "--ignore-scripts", "--no-audit",
                     "--no-fund", "--bin-links=false"], cwd=work, env=env, check=True)
     modules = work / "node_modules"
+    # Match the Mac and portal layouts. These are static browser modules,
+    # with no platform-specific bindings or runtime package resolution.
+    pdf = modules / "pdfjs-dist"
+    full = pdf.rename(work / "pdfjs-dist")
+    (pdf / "build").mkdir(parents=True)
+    for filename in ("LICENSE", "build/pdf.min.mjs", "build/pdf.worker.min.mjs"):
+        (pdf / filename).write_bytes(source(full / filename))
     for name, pkg in lock["packages"].items():
-        if name and not pkg.get("dev"):
+        if name and not pkg.get("dev") and not pkg.get("optional"):
             folder = work / name
             if not any(p.name.lower().startswith("license") and p.is_file() for p in folder.iterdir()):
                 raise RuntimeError("Missing dependency license in " + name)

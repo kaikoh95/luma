@@ -314,6 +314,8 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         web.uiDelegate = self
         web.configuration.userContentController.addUserScript(WKUserScript(source: DashboardLink.gesture,
             injectionTime: .atDocumentStart, forMainFrameOnly: true, in: handoffWorld))
+        web.configuration.userContentController.addUserScript(WKUserScript(source: WorkPreviewPicker.gesture,
+            injectionTime: .atDocumentStart, forMainFrameOnly: true, in: WorkPreviewPicker.world))
         audio.install(in: web, window: window)
         NotificationCenter.default.addObserver(self, selector: #selector(cancelTranscription(_:)),
             name: NSWindow.willCloseNotification, object: window)
@@ -518,7 +520,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         audio.beginDownload(webView, action: navigationAction, transfer: download)
     }
 
-    private func canOpenSite(_ view: WKWebView, from frame: WKFrameInfo) -> Bool {
+    private func canUseLocalDocument(_ view: WKWebView, from frame: WKFrameInfo) -> Bool {
         let source = frame.securityOrigin, local = LocalServer.origin
         return view === web && frame.webView === view && view.window === window && !view.isLoading &&
             NSApp.isActive && window.isKeyWindow && window.isVisible && !window.isMiniaturized &&
@@ -540,12 +542,12 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             decisionHandler(.cancel)
             guard navigationAction.navigationType == .linkActivated, navigationAction.targetFrame == nil,
                   navigationAction.request.httpMethod == "GET", !navigationAction.shouldPerformDownload,
-                  canOpenSite(webView, from: source), DashboardLink.accepts(url) else { return }
+                  canUseLocalDocument(webView, from: source), DashboardLink.accepts(url) else { return }
             Task { @MainActor [weak self, weak webView] in
                 guard let self, let webView else { return }
                 let clicked = try? await webView.callAsyncJavaScript("return globalThis.takeDashboardLink?.(url) === true",
                     arguments: ["url": url.absoluteString], contentWorld: handoffWorld)
-                guard clicked as? Bool == true, canOpenSite(webView, from: source) else { return }
+                guard clicked as? Bool == true, canUseLocalDocument(webView, from: source) else { return }
                 NSWorkspace.shared.open(url)
             }
             return
@@ -599,30 +601,56 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
               !parameters.allowsMultipleSelection, !parameters.allowsDirectories,
               ChatFilePicker.allows(frame: frame.request.url, page: webView.url, main: frame.isMainFrame)
         else { completionHandler(nil); return }
-        if webView.url?.path == "/notes" {
-            Task { @MainActor in
-                guard await audio.transcriptGesture(webView, frame: frame, selected: false), importPanel == nil
+        Task { @MainActor in
+            let kind: FileChoice
+            if webView.url?.path == "/notes" {
+                guard await audio.transcriptGesture(webView, frame: frame, selected: false)
                 else { completionHandler(nil); return }
-                chooseFile(in: webView, frame: frame, transcript: true, completion: completionHandler)
+                kind = .transcript
+            } else {
+                switch await previewIntent(webView, selected: false) {
+                case "preview": kind = .preview
+                case "chat": kind = .chat
+                default: completionHandler(nil); return
+                }
             }
-        } else {
-            chooseFile(in: webView, frame: frame, transcript: false, completion: completionHandler)
+            guard importPanel == nil, canUseLocalDocument(webView, from: frame)
+            else { completionHandler(nil); return }
+            chooseFile(in: webView, frame: frame, kind: kind, completion: completionHandler)
         }
     }
 
-    private func chooseFile(in webView: WKWebView, frame: WKFrameInfo, transcript: Bool,
+    private enum FileChoice { case chat, transcript, preview }
+
+    private func previewIntent(_ view: WKWebView, selected: Bool) async -> String? {
+        let value = try? await view.callAsyncJavaScript("return globalThis.takeWorkPreview?.(selected)",
+            arguments: ["selected": selected], contentWorld: WorkPreviewPicker.world)
+        return value as? String
+    }
+
+    private func chooseFile(in webView: WKWebView, frame: WKFrameInfo, kind: FileChoice,
                             completion: @escaping ([URL]?) -> Void) {
         let panel = NSOpenPanel()
-        panel.title = transcript ? "Import a transcript" : "Add a file to this chat"
-        panel.message = transcript
-            ? "Choose one UTF-8 TXT, VTT, SRT or JSON file up to 2 MiB. Review the transcript locally before inserting text."
-            : "Choose a UTF-8 text file up to 16 KiB. Review it in Luma before adding a copy."
-        panel.prompt = "Review"
+        let extensions: [String]
+        switch kind {
+        case .chat:
+            panel.title = "Add a file to this chat"
+            panel.message = "Choose a UTF-8 text file up to 16 KiB. Review it in Luma before adding a copy."
+            extensions = ["txt", "md", "json", "csv"]
+        case .transcript:
+            panel.title = "Import a transcript"
+            panel.message = "Choose one UTF-8 TXT, VTT, SRT or JSON file up to 2 MiB. Review the transcript locally before inserting text."
+            extensions = NoteAudio.transcriptTypes
+        case .preview:
+            panel.title = "Preview a file"
+            panel.message = "Only on this Mac. Text and code up to 512 KiB, PDFs and images up to 32 MiB, audio and video up to 512 MiB."
+            extensions = WorkPreviewPicker.extensions
+        }
+        panel.prompt = kind == .preview ? "Preview" : "Review"
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = false
         panel.resolvesAliases = false
-        let extensions = transcript ? NoteAudio.transcriptTypes : ["txt", "md", "json", "csv"]
         panel.allowedContentTypes = extensions.compactMap { UTType(filenameExtension: $0) }
         importPanel = panel
         panel.beginSheetModal(for: window) { [weak self, weak webView] response in
@@ -632,11 +660,18 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
                   ChatFilePicker.allows(frame: frame.request.url, page: webView.url, main: frame.isMainFrame),
                   panel.urls.count == 1, let url = panel.url
             else { completion(nil); return }
-            guard transcript else {
+            if kind == .chat {
                 completion(webView.url?.path != "/notes" && ChatFilePicker.isDocument(url) ? [url] : nil)
                 return
             }
             Task { @MainActor in
+                if kind == .preview {
+                    guard await self.previewIntent(webView, selected: true) == "preview",
+                          self.canUseLocalDocument(webView, from: frame), webView.url == LocalServer.origin,
+                          WorkPreviewPicker.isDocument(url) else { completion(nil); return }
+                    completion([url])
+                    return
+                }
                 guard await self.audio.transcriptGesture(webView, frame: frame, selected: true),
                       NoteAudio.transcriptFile(url) else { completion(nil); return }
                 completion([url])

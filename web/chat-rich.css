@@ -1,0 +1,83 @@
+/* Shared with the private Markdown preview. Styles never affect the
+   composer, control cards or plain-text messages. */
+.chat-rich,#transcript .body.chat-rich{
+  --rich-label:#18594e;
+  min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;
+  text-align:start;color:var(--ink,#222724);line-height:1.65
+}
+:root[data-theme=dark] .chat-rich{--rich-label:#a4e3d1}
+.chat-rich>*{margin:0}
+.chat-rich>*+*{margin-top:.78em}
+.chat-rich p{white-space:pre-wrap;line-height:inherit;color:inherit}
+.chat-rich :is(h2,h3,h4,h5,h6){
+  line-height:1.35;letter-spacing:-.027em;font-weight:630;color:inherit;font-size:1.035em;text-wrap:pretty
+}
+.chat-rich h2{font-size:1.18em}
+.chat-rich h3{font-size:1.09em}
+.chat-rich *+:is(h2,h3,h4,h5,h6){margin-top:1.15em}
+.chat-rich :is(h2,h3,h4,h5,h6)+*{margin-top:.38em}
+.chat-rich strong{font-weight:650}
+.chat-rich :is(ul,ol){padding-inline-start:1.45em}
+.chat-rich ul{list-style:disc}
+.chat-rich ol{list-style:decimal}
+.chat-rich li{display:list-item;margin:0;padding:0 0 0 .16em;white-space:pre-wrap}
+.chat-rich li:before{content:none}
+.chat-rich li::marker{color:var(--rich-label);font-weight:560}
+.chat-rich li+li,.chat-rich li>:is(ul,ol){margin-top:.24em}
+.chat-rich li>:is(ul,ol){margin-bottom:0}
+.chat-rich code,.chat-rich pre{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:normal}
+.chat-rich :not(pre)>code{
+  font-size:.9em;color:var(--rich-label);background:var(--mint,#e9f6f1);border-radius:5px;
+  padding:.08em .28em;white-space:pre-wrap;box-decoration-break:clone;-webkit-box-decoration-break:clone
+}
+.chat-rich :is(.chat-code,.chat-table){
+  position:relative;min-width:0;max-width:100%;border-radius:14px;border:1px solid var(--line,#dae5df);
+  overflow:hidden;line-height:1.52;font-size:14px;letter-spacing:-.008em;background:var(--surface,#fff)
+}
+.chat-rich .chat-code-bar{
+  display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:3px 6px 3px 14px;
+  border-bottom:1px solid var(--line,#dae5df);color:var(--rich-label);
+  font-size:12.5px;font-weight:570;background:var(--paper,#f7f8f6)
+}
+.chat-rich .chat-code-bar span{min-width:0;flex:1;overflow-wrap:anywhere}
+.chat-rich .chat-code-bar button{
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;background:transparent;color:inherit;
+  border-radius:9px;border:0;padding:7px 10px;line-height:1.3;font:inherit;min-height:34px;min-width:104px
+}
+.chat-rich .chat-code-bar button:before{
+  content:'';display:block;box-sizing:border-box;width:10px;height:12px;border:1.35px solid;
+  border-radius:2px;box-shadow:-3px -3px 0 -1.3px var(--paper,#f7f8f6),-3px -3px 0 0 currentColor;margin-top:3px
+}
+.chat-rich .chat-code-bar button:hover{background:var(--mint,#e9f6f1)}
+.chat-rich .chat-code pre,.chat-rich .chat-table{
+  overflow:auto;scrollbar-width:thin;overscroll-behavior-x:contain;max-height:min(50dvh,28rem);tab-size:4
+}
+.chat-rich .chat-code pre{
+  padding:13px 15px;margin:0;text-align:left;white-space:pre;direction:ltr;
+  background:transparent;color:inherit;overflow-wrap:normal;font-size:13px;line-height:1.62
+}
+.chat-rich .chat-code code{font:inherit;white-space:inherit;word-break:normal}
+.chat-rich :is(.chat-table,pre,button):focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:-3px}
+.chat-rich .chat-copy-status:not(:empty){display:block;font-size:13px;padding:0 13px 12px}
+.chat-rich .chat-copy-status.chat-copy-ok{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.chat-rich .chat-table table{
+  border-spacing:0;text-align:start;width:100%;border:0;
+  font-size:inherit;line-height:inherit;font-variant-numeric:tabular-nums
+}
+.chat-rich .chat-table :is(th,td){
+  min-width:7em;max-width:28em;padding:10px 13px;text-align:left;vertical-align:top;
+  border:0;border-bottom:1px solid var(--line,#dae5df);white-space:normal;overflow-wrap:anywhere
+}
+.chat-rich .chat-table th{
+  position:sticky;top:0;z-index:1;background:var(--paper,#f7f8f6);
+  color:var(--rich-label);font-size:.95em;font-weight:600
+}
+.chat-rich .chat-table tr:last-child td{border-bottom:0}
+.chat-rich .chat-table .chat-right{text-align:right}
+.chat-rich .chat-table .chat-center{text-align:center}
+@media(max-width:520px),(pointer:coarse){
+  .chat-rich .chat-code-bar button{min-height:44px}
+  .chat-rich .chat-code-bar{padding-block:0}
+  .chat-rich .chat-table :is(th,td){padding:8px 10px;min-width:5.5em}
+  .chat-rich .chat-code pre{padding:11px 12px}
+}

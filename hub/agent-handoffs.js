@@ -37,6 +37,7 @@ export class AgentHandoffs {
   #turns=new WeakMap()
   #pending=new Map()
   #offers=new WeakMap()
+  #actions=new WeakMap()
   constructor(sessions){this.sessions=sessions}
   bind(row,info){
     if(!info?.canConfigure || !info.runRevision || row.scheduleId || row.account!=='owner') return
@@ -47,16 +48,17 @@ export class AgentHandoffs {
   }
   release(row){
     this.#turns.delete(row)
+    this.#actions.delete(row)
     this.#offers.delete(row)
     this.#pending.get(row)?.finish()
   }
-  #check(row){
+  #check(row,pending){
     const {hub,active,closed,rows}=this.sessions
     const turn=this.#turns.get(row)
     requireThat(turn,403,restricted)
     const {self,chatId,turnId,sender,revision,provider,name}=turn
     requireThat(!closed && active.has(row) && !active.get(row).signal.aborted &&
-      row.state==='running' && row.agent && !row.agent.pending && !row.scheduleId &&
+      row.state==='running' && row.agent && (!row.agent.pending || row.agent.pending===pending) && !row.scheduleId &&
       row.self===self && row.account==='owner' && row.chatId===chatId && row.turnId===turnId &&
       rows.find(r=>r.self===self && r.chatId===chatId)===row,409,expired)
     requireThat(sender===hub.clipOwner(self) && hub.identity(self).id==='owner' &&
@@ -75,6 +77,54 @@ export class AgentHandoffs {
       !target.shared && target.platform!=='web',403,'Choose the original device on your own account.')
     requireThat(target.online && plain(target.name,100),409,'The selected device is unavailable.')
     return target.name
+  }
+  // A manual takeover withdraws one immutable proposal. The cancel and
+  // claim happen in the same tick. Only this live worker can enter the wait.
+  offerAction(row,job){
+    if(!this.#turns.has(row) || row.scheduleId || row.requestedTarget!==job.target ||
+      row.account!=='owner' || job.action==='shortcut') return
+    const action={job,agent:row.agent,claimed:false}
+    this.#actions.set(row,action)
+    return action
+  }
+  takeoverJob(row){
+    const action=this.#actions.get(row)
+    if(!action || action.claimed || action.agent!==row.agent) return
+    const {job}=action
+    if(row.agent?.pending!==job.id || job.from!==row.self || job.status!=='pending' ||
+      job.approvedUntil || !this.sessions.hub.data.jobs.includes(job) || this.has(row) ||
+      !row.agent.steps.some(s=>s.jobId===job.id && s.state==='running' && s.target===job.target)) return
+    try{
+      const target=this.#check(row,job.id)
+      this.#computer(row,target,job.target)
+      this.sessions.hub.reviewTarget(row.self,job)
+      return job.id
+    }catch{return}
+  }
+  async takeAction(row,jobId){
+    requireThat(jobId && jobId===this.takeoverJob(row),409,'This action is no longer waiting for you.')
+    const action=this.#actions.get(row)
+    action.claimed=true
+    try{
+      await this.sessions.hub.resolve(row.self,jobId,{status:'cancelled'})
+      return {ok:true}
+    }catch(error){
+      this.#actions.delete(row)
+      throw error
+    }
+  }
+  // Advisory UI flags alone cannot authorize a guided session. Any
+  // applicable private browser step takes precedence over an ordinary one.
+  screenMode(self,target){
+    let mode
+    for(const [row,entry] of this.#pending){
+      if(row.self!==self || row.target!==target) continue
+      if(entry.kind==='browser'){
+        if(!entry.screenCheck?.()) return 'private'
+        mode='manual'
+      }else if(entry.kind==='computer') mode='manual'
+    }
+    return mode
   }
   has(row){return this.#pending.has(row)}
   // Only a completed wait belongs to the durable run. A live start time
@@ -130,7 +180,8 @@ export class AgentHandoffs {
       else reject(new Problem(409,error))
       if(row.agent===agent) this.sessions.events.handoff(row,false,end)
     }
-    this.#pending.set(row,{id:randomUUID(),kind,prompt,finish,controller,agent,started,target:row.target})
+    const screenCheck=kind==='browser' && prompt.liveTab && typeof input.screenCheck==='function'?input.screenCheck:undefined
+    this.#pending.set(row,{id:randomUUID(),kind,prompt,finish,controller,agent,started,target:row.target,screenCheck})
     abort.addEventListener('abort',cancel,{once:true})
     this.sessions.events.handoff(row,true,started)
     return promise
@@ -153,8 +204,13 @@ export class AgentHandoffs {
     const entry=this.#current(row)
     if(!entry) return
     const result={id:entry.id,kind:entry.kind,...(full?entry.prompt:{})}
-    if(full && entry.kind==='computer') result.canRequestScreen=row.self!==baseId && result.machineId===baseId &&
-      this.sessions.hub.assistance?.status(row.self)?.canRequest===true
+    if(full && row.self!==baseId && entry.screenCheck?.() &&
+      this.sessions.hub.assistance?.status(row.self)?.canRequest===true) result.canRequestScreen=true
+    if(full && entry.kind==='computer'){
+      const access=this.sessions.hub.assistance?.status(row.self)
+      result.canRequestScreen=result.machineId!==row.self && (access?.targets?.some(t=>
+        t.id===result.machineId && t.canRequest===true) ?? (result.machineId===baseId && access?.canRequest===true))
+    }
     return result
   }
   // Between browser operations, the owner can take control even while a
@@ -188,9 +244,12 @@ export class AgentHandoffs {
       (decision==='decline' || decision===decisions.get(entry.kind) ||
         (decision==='takeover' && entry.kind==='approval' && !!entry.prompt.liveTab)) &&
       (decision==='answer' || !Object.hasOwn(data,'answer')),400,'Choose a response for this request.')
-    // Only the host sees pending and live sessions belonging to other senders.
-    if(entry.kind==='computer' && entry.prompt.machineId===baseId && decision==='continue')
-      requireThat(!this.sessions.hub.assistance?.status(baseId)?.session,409,'End the screen request or sharing session before continuing.')
+    // The viewer may not see a competing request for the same host.
+    if((entry.kind==='computer' || entry.prompt.liveTab) && decision==='continue'){
+      const assistance=this.sessions.hub.assistance
+      assistance?.expire()
+      requireThat(assistance?.session?.target!==(entry.prompt.machineId||baseId),409,'End the screen request or sharing session before continuing.')
+    }
     if(decision==='answer'){
       requireThat(plain(answer,1000,true),400,'Write a plain-text answer of up to 1,000 characters.')
       requireThat(!sensitive(answer),400,privateAnswer)

@@ -179,3 +179,26 @@ test('timeouts, queue caps and client disconnects free pending requests', async 
   await request({op:'remove',...route})
   await Promise.all(senders)
 })
+
+test('large encrypted desktop replies are bounded, transient and restricted to active native routes',async t=>{
+  const {request,key,route,receive,signed}=await isolated(t)
+  const frame={op:'screen',pin:route.pin,box:box(540000)}
+  await request(frame,{},403)
+  await request({op:'activate',...route})
+  await request(frame,signed,403)
+  await request({...frame,op:'send'},{},400)
+  const first=request(frame)
+  await request(frame,{},429)
+  const second={key,pin:pin()}
+  await request({op:'create',...second})
+  await request({op:'activate',...second})
+  const next=request({...frame,pin:second.pin})
+  for(const pending of [first,next]){
+    const {tasks}=await request(receive)
+    assert.equal(tasks.length,1)
+    assert.equal(tasks[0].box.length,frame.box.length)
+    const reply=box()
+    await request({op:'result',key,id:tasks[0].id,box:reply})
+    assert.equal((await pending).box,reply)
+  }
+})

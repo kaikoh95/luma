@@ -14,7 +14,14 @@ const origin='https://luma.kaikoh.io'
 const mime={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8',txt:'text/plain; charset=utf-8',xml:'application/xml',png:'image/png',ico:'image/x-icon',woff2:'font/woff2',webmanifest:'application/manifest+json'}
 function assets(supabase){
   const pages=new Map(),source=new Map(),revision=createHash('sha256')
-  const shared=['note-source.js','note-source.css','note-passages.js','note-library.js','note-library.css','note-lines.js','note-rich.js','agent-routing.css','agent-routing.js','note-editor.js','note-editor.css','note-recorder.js','note-recorder.css','assist.js','session-view.js','session-view.css','run-stream.js','usage-chart.js','usage-chart.css','usage-search.js','agent-files.js','schedule-time.js','usage-report.js','table-data.js','table-preview.js','table-preview.css']
+  // Keep the worker and its matching module on the same immutable revision
+  // as the preview code. No other dependency files are public.
+  for(const [path,file] of [['/pdf-core.js','pdf.min.mjs'],['/pdf-worker.js','pdf.worker.min.mjs']]){
+    const bytes=readFileSync(new URL('./node_modules/pdfjs-dist/build/'+file,import.meta.url))
+    source.set(path,{type:'js',bytes,pdf:true})
+    revision.update(path).update(bytes)
+  }
+  const shared=['chat-rich.js','chat-rich.css','work-preview.js','work-preview.css','tmux-card.js','note-source.js','note-source.css','note-passages.js','note-library.js','note-library.css','note-lines.js','note-rich.js','agent-routing.css','agent-routing.js','note-editor.js','note-editor.css','note-recorder.js','note-recorder.css','assist.js','session-view.js','session-view.css','run-stream.js','usage-chart.js','usage-chart.css','usage-search.js','agent-files.js','schedule-time.js','usage-report.js','table-data.js','table-preview.js','table-preview.css']
   for(const file of ['index.html','site.js','site.css','auth.css',...(supabase?['auth-client.js']:[]),'privacy.html','privacy.css','workspace.html','workspace.js','workspace-view.js','workspace-agent.js','workspace-progress.js','workspace-chat.js','workspace-pools.js','workspace.css',
     ...['automations','clips','organizer','actions','agent-settings'].flatMap(part=>['workspace-'+part+'.js','workspace-'+part+'.css']),'orb.png','social.png','favicon.ico',
     'icon-96.png','icon-192.png','icon-512.png','apple-touch-icon.png','inter.woff2','manifest.webmanifest','robots.txt','sitemap.xml',...shared]){
@@ -31,20 +38,21 @@ function assets(supabase){
   for(const [path,entry] of source) {
     const {type}=entry
     let bytes=entry.bytes
-    if(type==='html'||path==='/workspace-organizer.js'||path==='/note-editor.js'||path==='/note-rich.js'||path==='/workspace-agent-settings.js'||path==='/note-source.js'||path==='/note-library.js'||path==='/site.js'||path==='/workspace.js'||path==='/workspace-view.js'||path==='/workspace-agent.js'||path==='/workspace-automations.js'||path==='/usage-chart.js'||path==='/agent-files.js'||path==='/table-preview.js'){
+    if(type==='html'||path==='/work-preview.js'||path==='/workspace-organizer.js'||path==='/note-editor.js'||path==='/note-rich.js'||path==='/workspace-agent-settings.js'||path==='/note-source.js'||path==='/note-library.js'||path==='/site.js'||path==='/workspace.js'||path==='/workspace-view.js'||path==='/workspace-agent.js'||path==='/workspace-automations.js'||path==='/usage-chart.js'||path==='/agent-files.js'||path==='/table-preview.js'){
       const text=bytes.toString('utf8').replace(/(["'])(\/[a-z-]+\.(?:js|css))\1/g,
         (original,quote,url)=>source.has(url)?quote+url+'?v='+version+quote:original)
       bytes=Buffer.from(text)
     }
     const files={identity:bytes}
-    if(bytes.length>800 && !['png','woff2','ico'].includes(type)){
+    if(entry.pdf) files.gzip=gzipSync(bytes,{level:3})
+    else if(bytes.length>800 && !['png','woff2','ico'].includes(type)){
       files.br=brotliCompressSync(bytes)
       files.gzip=gzipSync(bytes)
     }
     // Only a request for the exact current public code revision can be
     // reused without contacting the server. Never cache HTML or API traffic.
     const versioned=type==='js'||type==='css'?path+'?v='+version:null
-    pages.set(path,{type,files,versioned})
+    pages.set(path,{type,files,versioned,pdf:entry.pdf})
   }
   return {pages,version}
 }
@@ -58,7 +66,7 @@ function headers(res,login,supabase,workspace){
   res.setHeader('Permissions-Policy','camera=(), geolocation=(), display-capture='+(workspace?'(self)':'()')+', microphone='+(workspace?'(self), on-device-speech-recognition=(self)':'()'))
   const gis=login&&!supabase?' https://accounts.google.com/gsi/':''
   const connect=login&&supabase?' '+supabase.url+'/auth/v1/':gis
-  res.setHeader('Content-Security-Policy',`default-src 'none'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'; font-src 'self'; manifest-src 'self'; script-src 'self'${gis}; style-src 'self'${gis?" 'unsafe-inline'":''}${gis}; img-src 'self' data:${workspace?' blob:; media-src blob:':''}; connect-src 'self'${connect}; frame-src ${gis||"'none'"}`)
+  res.setHeader('Content-Security-Policy',`default-src 'none'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'; font-src 'self'; manifest-src 'self'; script-src 'self'${gis}; worker-src ${workspace?"'self'":"'none'"}; style-src 'self'${gis?" 'unsafe-inline'":''}${gis}; img-src 'self' data:${workspace?' blob:; media-src blob:':''}; connect-src 'self'${connect}; frame-src ${gis||"'none'"}`)
 }
 async function read(req,limit){
   if(Number(req.headers['content-length'])>limit) throw new Error()
@@ -116,7 +124,8 @@ export function portal({clientId,secret,dir,keys,trustTunnel=false,supabase:opti
         return await (path==='/api/session'?auth:inbox)(req,res)
       }
       if(!['GET','HEAD'].includes(req.method)||!pages.has(path)) return fail(404)
-      const {type,files,versioned}=pages.get(path)
+      const {type,files,versioned,pdf}=pages.get(path)
+      if(pdf) res.setHeader('Content-Security-Policy',"default-src 'none'; frame-ancestors 'none'; base-uri 'none'")
       const accept=String(req.headers['accept-encoding']||'').split(',').map(s=>s.trim())
       const coding=files.br && accept.includes('br')?'br':files.gzip && accept.includes('gzip')?'gzip':'identity'
       const bytes=files[coding]

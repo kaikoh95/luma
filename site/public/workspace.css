@@ -206,7 +206,7 @@ label{font-size:13px;font-weight:540}
 #chat-files:not([hidden])+#chat-usage{min-width:0;text-align:left;line-height:1.35}
 #chat-usage{font-size:12px;font-weight:430;color:#757f79}
 #chat-usage svg{width:14px;height:14px}
-#chat:has(#transcript:empty) .chat-foot{display:none}
+#chat:has(#transcript:empty) .chat-foot>:not(#preview-open){display:none}
 
 .page{width:min(760px,100% - 2 * var(--gap));margin:clamp(12px,5vh,56px) auto 56px}
 .page-title{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px}
@@ -740,9 +740,15 @@ progress.high{--fill:#d99c42}
 .outbound-review p[role=status]{margin-top:12px;font-size:13px}
 .outbound-buttons{display:flex;align-items:stretch;flex-wrap:wrap;gap:8px;margin-top:15px}
 .outbound-buttons button{min-width:0;white-space:normal;min-height:42px}
+.agent-request>small{margin-top:12px;color:#5d523e;text-wrap:pretty}
+.agent-request .outbound-buttons{margin-top:10px}
+.agent-request button{padding-inline:12px}
+.agent-request button.quiet{color:#515951}
+.agent-request button[aria-busy=true]{opacity:.75;cursor:progress}
 .outbound-review .outbound-buttons{justify-content:flex-end}
 @media(max-width:480px){
   .outbound-buttons button{min-height:44px;flex:1 1 100%}
+  .agent-request button:is(.minor,.quiet){flex:1 1 calc(50% - 4px);padding-inline:5px}
   .outbound-facts{grid-template-columns:minmax(0,1fr);gap:8px}
 }
 #chat-file-dialog,#agent-preview{border:0;border-radius:23px;width:min(94vw,710px);max-height:90dvh;padding:22px;color:var(--ink);box-shadow:0 16px 75px #152f273b}
@@ -818,3 +824,28 @@ progress.high{--fill:#d99c42}
 
 #jobs article{scroll-margin-block:18px}
 #jobs article:focus-visible{outline:2px solid #168673;outline-offset:3px}
+
+/* Keep application tasks distinguishable from manual control and visible
+   when a paused task needs attention. */
+#live-frame[aria-disabled=true]{cursor:default}
+#live-work:not([hidden]){display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:9px;
+  padding:8px 10px;background:var(--mint,#edf8f2);color:var(--ink,#173f3b);border-radius:14px}
+#live-work .work-state{font-size:13px;line-height:1.45;overflow-wrap:anywhere;min-width:0;flex:1 1 145px}
+#live-work .work-actions{display:flex;gap:5px;flex-wrap:wrap}
+#live-work .btn{flex:none;padding:8px 12px;font-size:13px;margin:0;border-radius:14px}
+#live-work .btn:not(.danger){background:var(--teal,#116653);color:var(--surface,#fff)}
+#live-work .danger{background:transparent;color:#ab4038}
+#live-goal{box-sizing:border-box;width:100%;min-width:0;padding:12px;border:1px solid var(--line,#d9e6db);border-radius:12px;resize:vertical;min-height:86px;margin-top:8px;font-size:16px}
+@media(max-width:520px){
+  #live-work .work-actions{flex:1 1 auto}
+  #live-work .btn{min-height:44px;padding:8px;flex:1 1 auto}
+  #live-work:not([hidden]){margin-inline:4px}
+}
+
+#live-assist .live-bar .cut,#screen-access h2{min-width:0;overflow-wrap:anywhere}
+#live-assist .live-bar .cut{flex:1}
+#screen-dialog-content{overflow-wrap:anywhere}
+#screen-dialog-content label{font-size:14px;font-weight:550}
+#screen-dialog-content .row{margin-top:12px}
+#screen-dialog-content .btn{min-height:44px}
+#live-work .btn:not(.danger){background:#146553;color:white}

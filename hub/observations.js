@@ -28,7 +28,7 @@ function inventory(raw){
   return rows
 }
 
-export async function tmuxSnapshot({run=execute,installed=existsSync,filter='all',countOnly=false,
+export async function tmuxSnapshot({run=execute,installed=existsSync,filter='all',countOnly=false,allowNames=true,
                                    deviceName='Coordinator',authorized=()=>true,signal}={}){
   const binary=binaries.find(installed)
   if(!binary) return failure('I couldn’t find tmux on this coordinator.')
@@ -63,7 +63,7 @@ export async function tmuxSnapshot({run=execute,installed=existsSync,filter='all
   const title=rows.length+' tmux session'+(rows.length===1?'':'s')+' · '+attached+' attached'
   const lines=[title,(rows.length-attached)+' detached'+(filter==='all'?'':' · '+filter+' only')+' · '+source]
   const snapshot={checkedAt,total:rows.length,attached}
-  if(countOnly || !rows.length) return {text:lines.join('\n'),inventory:snapshot}
+  if(countOnly || !allowNames || !rows.length) return {text:lines.join('\n'),inventory:snapshot}
 
   // Fixed, print-only lookup by validated numeric ID. Verify the same ID,
   // creation time and counters again before associating a name with a row.
@@ -192,7 +192,10 @@ export function observe(hub,self,device,message,{timing,readTmux=tmuxSnapshot}={
   if((/\bmac(?:book)?\b/.test(message.toLowerCase()) && device.platform!=='macos') ||
       (/\blinux\b/i.test(message) && device.platform!=='linux'))
     return reply('The named machine differs from the coordinator. Check the selected destination.',true)
-  const options={filter,countOnly,authorized,deviceName:device.name,signal:hub.sessions?.signal?.()}
+  // These two clients have the separate, owner-only inspector. A chat
+  // receipt needs only counts. Fetch names solely via Show names there.
+  const card=hub.sessions?.inTurn && (self===baseId || sender.platform==='web' && !!sender.cloudPin)
+  const options={filter,countOnly,allowNames:!card,authorized,deviceName:device.name,signal:hub.sessions?.signal?.()}
   return Promise.resolve().then(()=>authorized()?readTmux(options):failure(accessChanged)).catch(()=>failure(unavailable)).then(result=>{
     if(!authorized()) return reply(accessChanged,true)
     if(options.signal?.aborted) return reply('Session check stopped.',true)
@@ -207,6 +210,14 @@ export function observe(hub,self,device,message,{timing,readTmux=tmuxSnapshot}={
         return reply(count+' tmux session'+(count===1?'':'s')+(filter==='all'?'':' · '+filter+' only'))
       }
       return reply(result,result.startsWith('I couldn’t'))
+    }
+    if(card && result?.inventory){
+      const {total,attached,checkedAt}=result.inventory
+      if(result.failed || !Number.isSafeInteger(total) || !Number.isSafeInteger(attached) || attached<0 ||
+         attached>total || typeof checkedAt!=='string' || !Number.isFinite(Date.parse(checkedAt))) return reply(unavailable,true)
+      const summary=total+' tmux session'+(total===1?'':'s')+(filter==='all'?
+        ' · '+attached+' attached · '+(total-attached)+' detached':' · '+filter+' only')
+      return {...reply(summary),tmux:{total,attached,filter,checkedAt:new Date(checkedAt).toISOString()}}
     }
     if(!result?.text) return reply(unavailable,true)
     return reply(result.text,result.failed)

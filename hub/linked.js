@@ -80,6 +80,8 @@ export class LinkedMac {
       return info
     }
     if(path==='state' && !data) return this.snapshot()
+    if((path==='unpair'||path==='forget') && data) this.hub.assistance?.link?.disconnect()
+    if(path==='assist') requireThat(data?.op!=='host',403,'Screen offers must come from this desktop.')
     if(path==='unpair' && data) return this.link.unlink()
     if(path==='forget' && data) return this.link.forget()
     if(/^jobs\/[a-f0-9-]{36}\/resolve$/.test(path)){
