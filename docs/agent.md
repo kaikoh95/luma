@@ -79,11 +79,13 @@ Watch the step list and check **Activity** for the destination and receipt. Andr
 
 When Luma can safely reuse verified work, **Continue** appears on the latest incomplete Agent turn. For example, a task might save a table and reach its step limit before writing the summary. Check the saved file and receipts first.
 
+If the coordinator restarts while a model is planning the next step, Luma can keep the last verified checkpoint. A timeout or provider quota error can also leave one. Reopening the app does not submit another prompt. Wait for the original prompt and result to sync. A missing prompt, an unconfirmed write or an action awaiting a receipt prevents recovery through this path. Stopping a run deliberately ends it.
+
 1. Reopen the same conversation on the coordinator or in the linked web workspace that started it. Keep the original machine selected.
 2. Choose **Continue**. The coordinator opens a separate follow-up dialog. The portal prepares an editable message in an empty composer and preserves any existing draft. Edit the message, for example `Use the saved table and write just the missing summary.`
 3. Check the current Agent provider, tool permissions and machine. Choose **Send** to start a new turn. Opening Continue alone runs no tools.
 
-The coordinator brings forward the original goal and retained evidence, checks saved files again and guards against repeating verified actions. Your follow-up can refine what remains. If an action is unresolved, the checkpoint is stale or **Continue** is absent, check **Activity** and the receiving machine before requesting more work. A stopped turn or restart does not guarantee a checkpoint.
+The coordinator brings forward the original goal, earlier follow-ups and retained evidence. It checks saved files again and guards against repeating verified actions. Your follow-up can refine what remains. Changing Agent settings while reviewing a continuation requires a fresh review. If an action is unresolved, the checkpoint is stale or **Continue** is absent, check **Activity** and the receiving machine before requesting more work.
 
 ## Files, privacy and usage
 

@@ -1,5 +1,9 @@
 # Build verification · 15 December 2026
 
+## Version 0.6.5
+
+Node 24 passed 345 coordinator and shared module tests and 66 portal service tests. Eleven recovery cases start disposable coordinators from copies of interrupted tasks. Verified writes and calculations survive a restart. Two restarts preserve an edited follow-up. A simulated provider limit pauses after verified work. No recovery is offered for Stop, revoked access, a write awaiting verification, an unresolved machine action or a task without verified work. A continuation using a stale settings revision is rejected before sending a model request.
+
 ## Version 0.6.4
 
 Node 24 passed 334 coordinator and shared module tests and 66 portal service tests. The shared session search tests cover case and accent matching, a title and model in the same query, duplicate chat identifiers across senders and ambiguous or removed history entries. Search excludes draft text, message bodies and identifiers. The portal service test checks that the search module uses the same version as the workspace.

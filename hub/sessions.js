@@ -34,8 +34,16 @@ export class ChatSessions {
       if(!busy(row.state)) continue
       dirty=true
       if(row.agent){
+        const a=row.agent
+        // Decide before withdraw removes evidence of an unfinished action.
+        const recover=a.recovery && !row.jobId && !row.goalId && !a.pending &&
+          !a.steps.some(s=>s.state==='running'||(s.jobId && s.state!=='done'))
+        if(recover) Object.assign(a,{resume:true,checkpoint:a.recovery})
+        else {delete a.resume;delete a.checkpoint}
         this.withdraw(row)
-        this.mark(row,'failed','Interrupted by a coordinator restart. Check Activity and saved files before retrying.')
+        this.mark(row,'failed',recover?
+          'The coordinator restarted. Review verified work and choose Continue to finish the task.':
+          'Interrupted by a coordinator restart. Check Activity and saved files before retrying.')
       }else if(row.jobId || row.goalId) this.finish(row,{reply:'Check Activity for the latest result.'})
       else this.mark(row,'failed','Interrupted by a coordinator restart. Check Activity before retrying.')
     }
@@ -98,6 +106,7 @@ export class ChatSessions {
   }
   withdraw(row){
     if(!row.agent) return
+    delete row.agent.recovery
     const job=this.hub.data.jobs.find(j=>j.id===row.agent.pending && j.from===row.self)
     if(job?.status==='pending') Object.assign(job,{status:'cancelled',result:'Withdrawn by the agent session.'})
     delete row.agent.pending
@@ -134,8 +143,14 @@ export class ChatSessions {
     let agent
     if(row.agent){
       const {provider,maxSteps,pending,files,steps,autoSteps,rounds,resume}=row.agent
+      let canResume=false
+      if(resume && !pending && (state==='failed'||state==='complete')){
+        // A turn can outlive its sender or provider. Availability here is
+        // only for presentation. ask() verifies the current grant again.
+        try{canResume=this.hub.agent?.state(row.self)?.enabled===true}catch{}
+      }
       agent={provider,maxSteps,pending,autoSteps:!!autoSteps,rounds,usage:runUsage(row.agent.usage),
-        resume:!!(resume && !pending && ['failed','complete'].includes(state)),files:compact?[]:files,
+        resume:canResume,files:compact?[]:files,
         steps:(compact?steps.slice(-1):steps).map(({title,detail,state,target,jobId})=>({title,detail,state,target,jobId}))}
     }
     return {chatId,turnId,state,target,...(state==='review' && row.offerId?{offerId:row.offerId}:{}),...(agent?{agent}:{}),...(row.requestedTarget && row.requestedTarget!==target?{requestedTarget:row.requestedTarget}:{}),updatedAt,jobId,goalId,detail:String(detail||'').slice(0,140)}
@@ -157,6 +172,7 @@ export class ChatSessions {
     return {session,result:{reply,engine:row.engine,job:job||null,goal:goal||undefined,timing:row.timing,offerId:row.offerId}}
   }
   finish(row,result){
+    if(row.agent) delete row.agent.recovery
     if(result.job){row.jobId=result.job.id;row.target=result.job.target}
     if(result.goal) row.goalId=result.goal.id
     row.timing=result.timing
@@ -266,7 +282,9 @@ export class ChatSessions {
       409,'This turn has left chat history. Check Activity before sending a new request.')
     if(agent){
       requireThat(this.hub.agent && (!prefix || prefix[0].length<text.trim().length),400,'Describe your task after Agent.')
-      this.hub.agent.authorize(self)
+      const allowed=this.hub.agent.authorize(self)
+      if(resumeTurnId && input.agentRevision!==undefined) requireThat(allowed.revision && input.agentRevision===allowed.revision,
+        409,'Agent settings changed. Review the current provider and permissions before continuing.')
     }
     const thread=prev.filter(r=>r.chatId===chatId)
     const prior=thread[0]

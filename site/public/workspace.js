@@ -59,7 +59,7 @@ function focusEditor(){
 }
 function keepDraft(){
   if(!chatId) return
-  if(!editor.value){drafts.delete(chatId);return}
+  if(!editor.value && !continuation){drafts.delete(chatId);return}
   drafts.set(chatId,{value:editor.value,screenDraft,continuation,start:editor.selectionStart,end:editor.selectionEnd,
     direction:editor.selectionDirection,top:editor.scrollTop})
 }
@@ -77,7 +77,9 @@ function loadDraft(){
   }
 }
 editor.addEventListener('input',()=>{
-  if(continuation && !editor.value){continuation=null;paintTurn()}
+  // Replacing a follow-up (including Select All, Delete) must not turn it
+  // into a fresh Agent request. Only cancel or submission releases the link.
+  if(continuation) paintTurn()
   sizeEditor()
   refreshMode()
 })
@@ -107,11 +109,12 @@ const options={task,run,go:view.go,status,chatId:()=>chatId}
 const agentPreferences=agentSettings({task,session,run,status,
   // New Chat is available immediately after Save, even if the following
   // state read is slow. Keep the disclosure in sync with that saved model.
-  saved({enabled,startInAgent,provider,name,external,tools,maxSteps,autoSteps}){
+  saved({enabled,startInAgent,provider,name,external,tools,maxSteps,autoSteps,revision}){
     if(!latest?.agent?.canConfigure) return
-    latest.agent={...latest.agent,enabled,startInAgent,provider,name,external,tools,maxSteps,autoSteps}
+    latest.agent={...latest.agent,enabled,startInAgent,provider,name,external,tools,maxSteps,autoSteps,revision}
     agentPreferences.render(latest)
     agent.controls()
+    paintTurn()
   }
 })
 const palette=quickActions({...options,history:()=>chats,
@@ -214,6 +217,7 @@ function health(){
     bar.dataset.state=state
     label.textContent=({offline:'Offline',retry:'Reconnecting',connecting:lastSync?'Checking access':'Connecting',
       stale:'Waiting for coordinator',fresh:'Synced'})[state]
+    if(continuation || resumable(turns.get(chatId))) paintTurn()
   }
   const since=elapsed<10?'just now':elapsed<60?Math.floor(elapsed/5)*5+'s ago':elapsed<3600?Math.floor(elapsed/60)+'m ago':Math.floor(elapsed/3600)+'h ago'
   const relative=lastSync?(state==='fresh'?'':'Last sync ')+since:''
@@ -545,7 +549,8 @@ import('/assist.js').then(({assistancePanel})=>{
   latestAccess=null
 }).catch(()=>{clearScreen()})
 
-$('target').addEventListener('change',()=>{selectedMachine=$('target').value;destinations.set(chatId,selectedMachine)})
+$('target').addEventListener('change',()=>{selectedMachine=$('target').value;destinations.set(chatId,selectedMachine);paintTurn()})
+$('agent-mode').addEventListener('click',()=>{if(continuation) paintTurn()})
 function providerInfo(state,useAgent){
   if(useAgent){
     const {name,external}=state.agent
@@ -804,28 +809,48 @@ function render(state){
 }
 
 function resumable(t){
-  return latest?.agent?.enabled && t?.agent?.resume===true && !t.agent.pending && ['failed','complete'].includes(t.state)
+  return t?.agent?.resume===true && !t.agent.pending && ['failed','complete'].includes(t.state)
+}
+function resumeProblem(t,draft){
+  if(!peer || peer.expires<=Date.now() || latest?.self!==peer.id || !online || recheck || failures)
+    return 'Reconnect to verify this checkpoint.'
+  if(!resumable(t) || t.chatId!==chatId || (draft && (draft.turnId!==t.turnId || draft.chatId!==chatId ||
+     draft.self!==peer.id || draft.pool!==peer.pool || draft.target!==(t.requestedTarget||t.target))))
+    return 'This task changed. Cancel the continuation and review the chat.'
+  if(draft?.problem) return draft.problem
+  if(!latest.agent?.enabled) return 'Agent is unavailable. Review Agent settings before continuing.'
+  if(draft && (draft.revision!==latest.agent.revision || draft.provider!==latest.agent.provider))
+    return 'Agent settings changed. Cancel the continuation and review the new settings.'
+  if(staleHistory || chats?.needsReply(chatId,t.turnId)) return 'Waiting for the confirmed reply to sync before continuing.'
+  if(!chats?.hasReceipt(chatId,t.turnId)) return 'Continue needs the original prompt and reply in this chat.'
+  if(assistance?.session || screenDraft) return 'Finish the screen session before continuing.'
+  if(!$('target').value || $('target').value!==(t.requestedTarget||t.target)) return 'Select the original machine to continue this task.'
+  if(draft && (!agent.selected() || steering)) return 'Use Agent mode to continue, or cancel the continuation.'
+  return ''
 }
 function paintTurn(){
   const t=turns.get(chatId),active=inFlight(t)
   if(!active || t.turnId!==steering) steering=null
   const bar=$('chat-session')
   const next=$('agent-continue')
-  next.hidden=!continuation && !resumable(t)
+  const checkpoint=resumable(t)
+  const reason=continuation || checkpoint?resumeProblem(t,continuation):''
+  next.hidden=!continuation && (!checkpoint || !!reason)
   next.textContent=continuation?'Cancel continuation':'Continue'
-  bar.hidden=next.hidden && !active && t?.state!=='review' && t?.state!=='stopped' && !(t?.state==='failed' && t.goalId)
+  bar.hidden=!reason && next.hidden && !active && t?.state!=='review' && t?.state!=='stopped' && !(t?.state==='failed' && t.goalId)
   bar.toggleAttribute('data-working',active)
-  const name=latest?.devices.find(d=>d.id===t?.target)?.name
-  const detail=bar.hidden?'':continuation?'Edit the follow-up and send it to continue this task.':
+  const name=latest?.devices.find(d=>d.id===(checkpoint?t.requestedTarget||t.target:t?.target))?.name
+  const detail=bar.hidden?'':reason?reason:continuation?
+    [name,providerInfo(latest,true).engine,'Edit the follow-up and send to continue.'].filter(Boolean).join(' · '):
     steering?'Your next message replaces unfinished work. Started actions may still finish.':
-    resumable(t)?'Agent saved a checkpoint. Continue when you’re ready.':
+    checkpoint?'Agent saved a checkpoint. Review the reply before continuing.':
     [t.detail,name].filter(Boolean).join(' · ')
   if($('session-detail').textContent!==detail) $('session-detail').textContent=detail
   $('session-steer').hidden=$('session-stop').hidden=!active
   $('session-goal').hidden=!t?.goalId
   $('session-steer').setAttribute('aria-pressed',String(!!steering))
   $('session-steer').textContent=steering?'Cancel steering':'Steer'
-  const title=steering?'Send updated instructions':'Send message'
+  const title=continuation?'Send follow-up to continue':steering?'Send updated instructions':'Send message'
   $('send').title=title
   $('send').setAttribute('aria-label',title)
 }
@@ -858,7 +883,11 @@ async function recoverTurn(t){
     const {session:state,result}=await task('sessions',{op:'status',chatId:t.chatId,turnId:t.turnId})
     await session()
     current(version)
-    if(state?.turnId===t.turnId && turns.get(t.chatId)?.turnId===t.turnId) await recordResult(state,result)
+    const latestTurn=turns.get(t.chatId)
+    if(state?.turnId!==t.turnId || state.chatId!==t.chatId || latestTurn?.turnId!==t.turnId) return
+    if(resumable(latestTurn) && !resumable(state)) return
+    if(resumable(state) && (typeof result?.reply!=='string' || !result.reply.trim())) return
+    await recordResult(state,result)
   }catch(error){
     if(version!==generation) return
     if(error.status===429){
@@ -881,16 +910,14 @@ $('agent-continue').onclick=()=>{
     if(editor.value===followUp) editor.value=''
   }else{
     const t=turns.get(chatId)
-    if(!resumable(t)) return
-    if(assistance?.session || screenDraft) return status('Finish the screen session before continuing.',true)
+    if(resumeProblem(t)) return paintTurn()
     if(editor.value){
       status('Your draft is still here. Clear it before preparing a follow-up.',true)
       focusEditor()
       return
     }
-    const target=t.requestedTarget||t.target
-    if(!target || $('target').value!==target) return status('Select the original machine to continue this task.',true)
-    continuation={chatId,turnId:t.turnId,target}
+    const {provider,revision}=latest.agent
+    continuation={chatId,turnId:t.turnId,target:t.requestedTarget||t.target,provider,revision,self:peer.id,pool:peer.pool}
     agent.activate()
     editor.value=followUp
   }
@@ -932,9 +959,9 @@ function openUsageChat(source,id){
 function drawChats(){
   if(!chats) return
   const pinned=feed.scrollHeight-feed.clientHeight-feed.scrollTop<80
+  agent.render(latest,chatId,turns.get(chatId))
   paintTurn()
   for(const t of turns.values()) void recoverTurn(t)
-  agent.render(latest,chatId,turns.get(chatId))
   const source=chats,threads=source.list()
   work.render(latest,threads,turns)
   // A transcript refresh or deletion can change the titles independently
@@ -1314,6 +1341,32 @@ $('join').onsubmit=e=>{
     await connect(invitation(raw))
   },false)
 }
+async function verifyContinuation(draft,raw,version){
+  // A different browser can delete the prompt, replace this turn or change
+  // Agent while the follow-up is being edited. Recheck only on explicit Send.
+  const check=()=>{
+    current(version)
+    const reason=resumeProblem(turns.get(chatId),draft)
+    if(reason) throw new Error(reason)
+    if(draft!==continuation || editor.value!==raw) throw new Error('Review the edited follow-up before sending.')
+  }
+  check()
+  const active=chats
+  try{await active.refresh()}
+  catch(error){
+    if(chats===active){historyError(error);paintTurn()}
+    throw new Error('Chat history could not be verified. Check the conversation before continuing.')
+  }
+  current(version)
+  historySynced()
+  drawChats()
+  check()
+  const snapshot=await task('state')
+  await session()
+  current(version)
+  render(snapshot)
+  check()
+}
 $('ask').onsubmit=e=>{
   e.preventDefault()
   if(!peer || !chatId || working) return
@@ -1324,20 +1377,20 @@ $('ask').onsubmit=e=>{
   if(fine.matches || document.activeElement===editor) focusEditor()
   const clearSent=()=>{
     if(raw!==editor.value) return
+    if(continuation===resume) continuation=null
     editor.value=''
     drafts.delete(chatId)
     editor.dispatchEvent(new Event('input'))
+    if(resume) paintTurn()
   }
   const label=$('target').selectedOptions[0]?.textContent
   run(async()=>{
     current(version)
     if(!message) throw new Error('Enter a message.')
     if(resume){
-      const turn=turns.get(chatId)
-      if(!resumable(turn) || resume.turnId!==turn.turnId || chatId!==resume.chatId)
-        throw new Error('The checkpoint changed. Cancel the continuation and review this chat.')
-      if(!useAgent || assistance?.session || screenDraft || steering || target!==resume.target)
+      if(!useAgent || target!==resume.target)
         throw new Error('Continue in Agent mode on the original machine, or cancel the continuation.')
+      await verifyContinuation(resume,raw,version)
     }
     if(typed==='agent' && /^agent:\s*$/i.test(message)) throw new Error('Describe your task after “Agent:”.')
     if(typed==='screen' && !screen) throw new Error('Screen assistance is unavailable.')
@@ -1364,10 +1417,19 @@ $('ask').onsubmit=e=>{
     let answer,result
     try{
       result=await task('ask',{text:message,target,context,advise:true,chatId,...(useAgent?{agent:true}:{}),
-        ...(resume?{resumeTurnId:resume.turnId}:{}),
+        ...(resume?{resumeTurnId:resume.turnId,agentRevision:latest.agent.revision}:{}),
         ...(turnId?{turnId,background:true}:{}),...(previousTurnId?{previousTurnId,steer:true}:{})})
       answer=result.job?.result||result.reply||'Sent. Review the request in Activity.'
     }catch(error){
+      if(resume && error.status>=400 && error.status<500 && !editor.value){
+        current(version)
+        resume.problem='Continuation declined. Cancel and review this chat before continuing.'
+        continuation=resume
+        editor.value=raw
+        editor.dispatchEvent(new Event('input'))
+        paintTurn()
+        throw error
+      }
       answer=error.name==='Error'?error.message:'Delivery wasn’t confirmed. Check Activity before resending.'
     }
     // Background control is independent of the history queue. A slow
@@ -1388,7 +1450,7 @@ $('ask').onsubmit=e=>{
     }
     if(!result && turnId){
       // Delivery might have succeeded. Leave this turn available for recovery.
-      if(!editor.value && message && result===undefined && /^Enable an available provider|^Agent access|^Choose a tool/.test(answer)){
+      if(!resume && !editor.value && message && result===undefined && /^Enable an available provider|^Agent access|^Choose a tool/.test(answer)){
         editor.value=raw
         sizeEditor()
         refreshMode()
@@ -1396,6 +1458,7 @@ $('ask').onsubmit=e=>{
       status(answer,true)
       return
     }
+    if(resumable(result?.session) && (typeof result.reply!=='string' || !result.reply.trim())) return
     await reply(answer,machineLabel(result,label),result?.job?.id,turnId)
     current(version)
     if(result?.goal) automation.review(result.goal,result.timing)

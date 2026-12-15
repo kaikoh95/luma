@@ -178,6 +178,14 @@ export function createChats({pool,key,load,save,conditional=false}){
       return view.some(r=>r.chat===chat && r.role==='user' && r.id===id) &&
         !view.some(r=>r.chat===chat && r.id===answerId(id))
     },
+    // needsReply() is also false when the prompt was deleted or pruned.
+    // Continue needs both sides of the exact turn, visible and committed.
+    hasReceipt(chat,id){
+      if(typeof id!=='string' || !uuid.test(id) || id[14]==='8') return false
+      const answer=answerId(id)
+      return view.some(r=>r.chat===chat && r.role==='user' && r.id===id && current?.rows.includes(r)) &&
+        view.some(r=>r.chat===chat && r.role==='assistant' && r.id===answer && current?.rows.includes(r))
+    },
     async append(chat,{role,text,target,jobId,turnId,time=Date.now()}){
       if(turnId && (typeof turnId!=='string' || !uuid.test(turnId) || turnId[14]==='8'))
         throw new TypeError('Invalid conversation turn.')

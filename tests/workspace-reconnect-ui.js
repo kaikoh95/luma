@@ -265,6 +265,124 @@ async function concurrentProfiles(){
   console.log('PASS Independent cooldowns, immediate Stop, session and pool verification, no replay after a lost approval.')
   await main.profile.close()
 }
+async function resumeFixture(){
+  const row=await createPool('Resume fixture'),{hub}=row.source
+  const chats=createChats({pool:row.id,key:await crypto.subtle.importKey('raw',key,'AES-GCM',false,['encrypt','decrypt']),
+    load:async()=>row.history,save:async({revision,box})=>(row.history={revision:revision+1,box})})
+  const chatId=randomUUID(),turnId=randomUUID(),target='mac',asks=[],reads=[]
+  await chats.append(chatId,{role:'user',turnId,text:'Finish the report'})
+  const agent={enabled:true,provider:'current',name:'Local model',tools:['files.read'],maxSteps:8,revision:randomUUID()}
+  const first={chatId,turnId,target,state:'failed',detail:'Task needs attention',updatedAt:new Date().toISOString(),
+    agent:{provider:agent.name,resume:true,steps:[{title:'Read the report',state:'done',target}]}}
+  const state=hub.state.bind(hub)
+  let turn=first,reply,self=row.self
+  hub.state=id=>({...state(id),self,agent,chatSessions:turn?[turn]:[]})
+  hub.sessions.handle=(id,data)=>{
+    reads.push(data)
+    return {session:turn,result:{reply}}
+  }
+  hub.sessions.ask=(id,data)=>{
+    asks.push(data)
+    turn={...first,turnId:data.turnId,state:'complete',agent:{...first.agent,resume:false}}
+    reply='The report is ready.'
+    drop=true // The ask reached the coordinator, but its acknowledgement did not.
+    return {session:turn,reply}
+  }
+  const client=await signedInProfile(),{tab}=client
+  const next=tab.locator('#agent-continue')
+  const detail=text=>tab.locator('#session-detail').filter({hasText:text}).waitFor()
+  const refresh=async()=>{await tab.click('#refresh');await client.fresh()}
+  const send=async()=>{await tab.click('#send');await tab.waitForSelector('#ask:not([aria-busy])')}
+  await detail('confirmed reply')
+  assert(await next.isHidden())
+  assert.equal(asks.length,0)
+  const interrupted='Interrupted by a coordinator restart. Review saved files.'
+  reply=interrupted
+  await refresh()
+  await next.waitFor()
+  assert.deepEqual(reads[0],{op:'status',chatId,turnId})
+  await tab.reload()
+  await next.waitFor()
+  assert.equal(await tab.locator('#transcript').getByText(interrupted,{exact:true}).count(),1)
+  await next.click()
+  assert.equal(asks.length,0)
+  await detail('Local model')
+  await tab.fill('#text','')
+  await tab.fill('#text','Summarize the verified report')
+  agent.revision=randomUUID()
+  await send()
+  await detail('settings changed')
+  assert.equal(await tab.inputValue('#text'),'Summarize the verified report')
+  assert.equal(asks.length,0)
+  await next.click()
+  await tab.fill('#text','')
+  await next.click()
+  turn=null
+  await send()
+  await detail('task changed')
+  assert.equal(asks.length,0)
+  await next.click()
+  turn=first
+  await refresh()
+  await next.click()
+  const saved=row.history
+  await chats.refresh()
+  await chats.clear(chatId)
+  await chats.append(chatId,{role:'user',text:'Unrelated prompt'})
+  await send()
+  await detail('original prompt')
+  assert.equal(asks.length,0)
+  await next.click()
+  assert(await next.isHidden())
+  // Reopen from a verified snapshot, like a second browser after recovery.
+  row.history=saved
+  await tab.reload()
+  await next.waitFor()
+  await next.click()
+  await tab.fill('#text','')
+  await tab.fill('#text','Finish using the earlier result')
+  assert.equal(asks.length,0)
+  await send()
+  await tab.locator('#transcript').getByText('The report is ready.',{exact:true}).waitFor()
+  assert.equal(asks.length,1)
+  const sent=asks[0]
+  assert.equal(sent.agent,true)
+  assert.equal(sent.resumeTurnId,turnId)
+  assert.equal(sent.agentRevision,agent.revision)
+  assert.equal(sent.chatId,chatId)
+  assert.equal(sent.target,target)
+  assert.equal(sent.text,'Finish using the earlier result')
+  assert.notEqual(sent.turnId,turnId)
+  await refresh()
+  assert.equal(asks.length,1)
+  assert(await next.isHidden())
+  assert.equal(await tab.locator('#transcript').getByText(interrupted,{exact:true}).count(),1)
+  assert.equal(await tab.locator('#transcript').getByText(sent.text,{exact:true}).count(),1)
+  // A legacy coordinator has no settings revision. Its original prompt
+  // and receipt still work, but a changed peer cannot inherit a confirmation.
+  turn=first
+  reply=interrupted
+  row.history=saved
+  delete agent.revision
+  await tab.reload()
+  await next.click()
+  await send()
+  await tab.locator('#transcript').getByText('The report is ready.',{exact:true}).waitFor()
+  assert.equal(asks.length,2)
+  assert.equal(asks[1].resumeTurnId,turnId)
+  assert(!Object.hasOwn(asks[1],'agentRevision'))
+  turn=first
+  row.history=saved
+  await tab.reload()
+  await next.click()
+  self=randomUUID()
+  await tab.click('#send')
+  await tab.waitForSelector('#desk',{state:'hidden'})
+  assert.equal(asks.length,2)
+  await client.profile.close()
+  pools.delete(row.id)
+  console.log('PASS Explicit Agent Continue needs a retained prompt, verified reply, unchanged chat and settings. No replay after reconnect.')
+}
 async function progressFixture(row,self,target){
   const {hub}=row.source
   const chats=createChats({pool:row.id,key:await crypto.subtle.importKey('raw',key,'AES-GCM',false,['encrypt','decrypt']),
@@ -478,6 +596,7 @@ try{
   assert.equal(await page.locator('#machines article,#target option,#recent-chats button,#transcript .message').count(),0)
   assert.equal(await page.locator('#sync-health').isVisible(),false)
   assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length,document.cookie]),[0,0,''])
+  await resumeFixture()
   await concurrentProfiles()
   assert.deepEqual(errors,[])
   console.log('PASS Offline, resumed tab, conditional sync, receipt recovery, draft isolation, revocation and stale reads.')

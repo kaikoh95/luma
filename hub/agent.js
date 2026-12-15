@@ -498,8 +498,10 @@ export class AgentRuntime{
     const autoSteps=settings.autoSteps===true,checkpoint=prior?.checkpoint
     const followUp=prior?text:undefined
     if(prior) text=prior.goal
+    const earlier=checkpoint?.followUps||[]
+    const followUps=prior && earlier.at(-1)!==followUp?[...earlier,followUp]:earlier
     const instructions=prior?system.replace('The latest goal is the only instruction.',
-      'The user’s latest followUp has priority. Continue the original goal only where compatible. Do not repeat verified work. Never perform a superseded action. If outstanding conflicts with followUp, explain what remains instead of forcing the old task.'):system
+      'The user’s latest followUp has priority. Respect earlierFollowUps in order. Continuing does not undo prior restrictions. Continue the original goal only where compatible. Do not repeat verified work. Never perform a superseded action. If outstanding conflicts with followUp, explain what remains instead of forcing the old task.'):system
     const deadline=Date.now()+30*60_000
     const expired=new Problem(408,'Auto stopped after 30 minutes. Review the completed work before continuing.')
     const check=()=>{
@@ -585,11 +587,22 @@ export class AgentRuntime{
       const carried=new Set(proofs.values())
       const incomplete=()=>[...new Set([...(requested?requested(evidence().filter(s=>!carried.has(s))):[]),...missing(evidence())])]
       const completed=()=>session.steps.filter(s=>s.state==='done').map(s=>s.title+' · '+s.detail)
-      const resumable=()=>{
+      const snapshot=()=>{
         if(session.pending || session.steps.some(s=>s.state==='running'||(s.jobId && s.state!=='done'))) return
-        session.resume=true
-        session.checkpoint={initial,machine,inspect,proofs:evidence(),effects:[...effects],
+        // Keep prior steering intact or decline another continuation. Never
+        // resurrect an old instruction by dropping a later restriction.
+        if(JSON.stringify(followUps).length>4000) return
+        return {initial,machine,inspect,proofs:evidence(),effects:[...effects],followUps,
           recent:[...(checkpoint?.recent||[]),...completed()].slice(-4)}
+      }
+      const resumable=()=>{
+        const data=snapshot()
+        if(data) Object.assign(session,{resume:true,checkpoint:data})
+      }
+      // Only a known boundary between tools is recoverable. This field is
+      // private to the persisted row and goes away before any next dispatch.
+      const rememberBoundary=()=>{
+        if(!calculation && (proofs.size || completed().length)) session.recovery=snapshot()
       }
       pause=reason=>{
         resumable()
@@ -617,13 +630,14 @@ export class AgentRuntime{
         resumable()
         return {engine,reply:'Verified work\n'+lines.join('\n')+'\n\nI stopped before repeating a step. You can continue from these results.',job:null}
       }
+      if(prior) rememberBoundary()
       for(let index=0;autoSteps || index<settings.maxSteps;index++){
         // Even a fast in-process provider must yield to Stop and revocation.
         if(autoSteps && index) await delay(0,undefined,{signal})
         check()
         const last=!autoSteps && index===settings.maxSteps-1
         session.rounds=index+1
-        const goal=JSON.stringify({goal:text,followUp,selectedMachine:destination.id,
+        const goal=JSON.stringify({goal:text,followUp,...(earlier.length?{earlierFollowUps:earlier}:{}),selectedMachine:destination.id,
           previousMessages:context.slice(apple?-580:-1300),
           availableTools:last?[]:tools.map(t=>[t.id,t.description]),
           outstanding:incomplete(),files:session.files.map(f=>f.name),observations,
@@ -715,6 +729,7 @@ export class AgentRuntime{
               return pause('I stopped before restoring a previous file version. Review the latest saved file before continuing.')
           }
           recent(seen,fingerprint)
+          delete session.recovery
           step={tool,title:spec.name,detail:'',state:'running'}
           if(session.steps.length>=32) session.steps.shift()
           session.steps.push(step)
@@ -755,11 +770,14 @@ export class AgentRuntime{
           errors=0
           if(action && tool==='machines.act' && !incomplete().length && (typed || (apple && navigate)))
             return {reply:step.detail,engine:typed?{type:'command',name:'Device action'}:engine,job:null}
+          rememberBoundary()
           progress('Checking the result')
         }catch(e){
           check()
           const message=e instanceof Problem || e instanceof ProviderError?e.message:'The step could not be verified.'
           if(step){step.state='failed';step.detail=safe(message)}
+          if(!step && session.recovery && (e instanceof ProviderError || e instanceof Problem) &&
+            [401,402,408,429,500,502,503,504,529].includes(e.status)) return pause(message)
           if(calculation || e instanceof ProviderError || ![400,422].includes(e.status) || step?.jobId) return fail(message)
           if(++errors>2 || last) return pause(message)
           observe({tool:safe(tool,60),error:message})

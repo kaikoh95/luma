@@ -347,6 +347,152 @@ async function firstDraft(){
   console.log('PASS Desktop first draft · Back retains text, selection and mode, New and account changes discard it')
 }
 
+async function interruptedAgent(){
+  const page=await open(false)
+  const tick=()=>page.clock.runFor(2100)
+  const review=page.locator('[data-do=continue-agent]')
+  const send=page.locator('#resume-send')
+  const cancel=()=>page.locator('#dialog .modal-body [data-do=close]').click()
+  const count=()=>page.evaluate(()=>fixture.asks.length)
+  await page.evaluate(()=>{
+    const {data}=fixture
+    data.agent.revision='before-restart'
+    data.devices.push({id:'phone',name:'Other destination',platform:'ios',online:true,capabilities:['note']})
+    const chats=JSON.parse(localStorage.chats)
+    const chat=chats[14],session=data.chatSessions[14]
+    const step={state:'done',title:'Calculate',detail:'42'}
+    const agent={provider:'Fixture',autoSteps:true,steps:[step],files:[]}
+    Object.assign(session,{turnId:'interrupted',state:'running',requestedTarget:'mac',target:'phone',agent})
+    chat.agentMode=true
+    chat.items.push({text:'Calculate the answer and prepare a summary',turnId:session.turnId,target:'mac',phase:'running',agent})
+    localStorage.setItem('chats',JSON.stringify(chats))
+    dispatchEvent(new StorageEvent('storage',{key:'chats',storageArea:localStorage}))
+    document.querySelector('#recents [data-id=c14]').click()
+    const fetch=window.fetch
+    fixture.asks=[]
+    fixture.status=[]
+    fixture.session=session
+    window.fetch=async(path,init)=>{
+      const req=init?.body && JSON.parse(init.body)
+      if(path==='/v1/sessions' && req.op==='status' && req.turnId==='interrupted'){
+        fixture.status.push(req)
+        await new Promise(resolve=>{fixture.receipt=resolve})
+        return Response.json({session:{...session,agent:{...agent,resume:true}},result:{reply:'Interrupted after verifying 42.'}})
+      }
+      if(path==='/v1/ask'){
+        fixture.asks.push(req)
+        const next=data.chatSessions.find(s=>s.chatId===req.chatId)
+        Object.assign(next,{turnId:req.turnId,target:req.target,requestedTarget:req.target,state:'complete',agent:{...agent,resume:false}})
+        return Response.json({session:next,reply:'Finished explicitly.'})
+      }
+      return fetch(path,init)
+    }
+  })
+  await tick()
+  await page.evaluate(()=>{fixture.fail=true})
+  await tick()
+  await page.evaluate(()=>{
+    fixture.fail=false
+    fixture.data.agent.revision='after-restart'
+    Object.assign(fixture.session,{state:'failed',detail:'Coordinator restarted.',
+      agent:{provider:'Fixture',resume:true,steps:[],files:[]}})
+  })
+  await tick()
+  assert.equal(await review.count(),0,'Compact terminal state alone is insufficient')
+  assert.deepEqual(await page.evaluate(()=>fixture.status),[{op:'status',chatId:'c14',turnId:'interrupted'}])
+  await page.evaluate(()=>fixture.receipt())
+  await page.clock.runFor(60)
+  assert.equal(await review.count(),1)
+  assert.match(await page.locator('.agent-trace').innerText(),/42/)
+  await page.evaluate(()=>{
+    document.querySelector('aside [data-do=usage]').click()
+    document.querySelector('#recents [data-id=c14]').click()
+    document.querySelector('#target-menu [data-id=phone]').click()
+  })
+  const draft=page.locator('#input')
+  await draft.fill('A separate draft')
+  await draft.evaluate(el=>el.setSelectionRange(2,6,'backward'))
+  await review.click()
+  assert.doesNotMatch(await page.locator('#resume-scope').innerText(),/Other destination/)
+  await page.evaluate(()=>{fixture.fail=true})
+  await tick()
+  assert.equal(await review.count(),0)
+  assert.ok(await send.isDisabled())
+  await page.evaluate(()=>{fixture.fail=false})
+  await tick()
+  assert.ok(await send.isDisabled(),'Reconnection cannot revive a stale review')
+  await cancel()
+  await review.click()
+  await page.evaluate(()=>{fixture.data.agent.revision='changed-with-same-name'})
+  await send.click()
+  await page.locator('#modal-error').filter({hasText:/changed/}).waitFor()
+  assert.ok(await send.isDisabled())
+  await cancel()
+  await review.click()
+  await page.evaluate(()=>{fixture.block=true})
+  await send.click()
+  assert.ok(await send.isDisabled())
+  await cancel()
+  await page.evaluate(()=>{fixture.block=false;fixture.release()})
+  await page.clock.runFor(60)
+  assert.equal(await count(),0,'Reconnect, review, stale settings and Cancel never run Agent')
+  await review.click()
+  await page.locator('#resume-prompt').fill('Summarize only the verified result.')
+  await page.evaluate(()=>{document.querySelector('#resume-send').click();document.querySelector('#resume-send').click()})
+  await tick()
+  assert.equal(await count(),1)
+  const [request]=await page.evaluate(()=>fixture.asks)
+  assert.deepEqual([request.chatId,request.resumeTurnId,request.target,request.agentRevision,request.agent,request.steer,request.text],
+    ['c14','interrupted','mac','changed-with-same-name',true,false,'Summarize only the verified result.'])
+  assert.notEqual(request.turnId,'interrupted')
+  assert.equal(await review.count(),0)
+  assert.deepEqual(await draft.evaluate(el=>[el.value,el.selectionStart,el.selectionEnd,el.selectionDirection]),['A separate draft',2,6,'backward'])
+  assert.match(await page.locator('#target').innerText(),/Other destination/)
+  await page.evaluate(()=>{
+    // A legacy coordinator, a verified provider failure and an erased prompt.
+    delete fixture.data.agent.revision
+    fixture.data.devices[1].online=false
+    const chats=JSON.parse(localStorage.chats)
+    for(const index of [15,16,17]){
+      const turnId='unavailable-'+index
+      const agent={provider:'Fixture',resume:true,steps:[{state:'done',title:'Verified'}],files:[]}
+      const target='phone',reply='Provider temporarily unavailable.'
+      Object.assign(fixture.data.chatSessions[index],{turnId,target,state:'failed',detail:reply,agent})
+      chats[index].items.push({text:index===15?'':'Review the saved text',phase:'failed',turnId,agent,target,assigned:target,received:true,reply,detail:reply})
+    }
+    localStorage.setItem('chats',JSON.stringify(chats))
+    dispatchEvent(new StorageEvent('storage',{key:'chats',storageArea:localStorage}))
+    document.querySelector('#recents [data-id=c16]').click()
+  })
+  await tick()
+  assert.equal(await review.count(),0,'Offline recipient')
+  await page.evaluate(()=>{
+    fixture.data.devices[1].online=true
+    document.querySelector('#recents [data-id=c15]').click()
+  })
+  await tick()
+  assert.equal(await review.count(),0,'Cleared prompt')
+  await page.evaluate(()=>document.querySelector('#recents [data-id=c16]').click())
+  await review.click()
+  await send.click()
+  await tick()
+  assert.equal(await count(),2)
+  const legacy=await page.evaluate(()=>fixture.asks.at(-1))
+  assert.equal(legacy.resumeTurnId,'unavailable-16')
+  assert.match(await page.locator('.chat-turn:last-child .answer').innerText(),/Finished explicitly/)
+  assert.equal(Object.hasOwn(legacy,'agentRevision'),false)
+  await page.evaluate(()=>document.querySelector('#recents [data-id=c17]').click())
+  await review.click()
+  await page.evaluate(()=>localStorage.removeItem('chats'))
+  await send.click()
+  await tick()
+  assert.equal(await count(),2,'A concurrent history clear invalidates Send immediately')
+  assert.equal(await review.count(),0)
+  assert.equal(await page.evaluate(()=>fixture.unexpected),undefined)
+  await page.close()
+  console.log('PASS Desktop Agent recovery · verified receipt, original destination, review, revision, cancel and exact-once explicit Send')
+}
+
 async function scheduledRuns(){
   const page=await open(true)
   const go=name=>page.evaluate(name=>document.querySelector('nav [data-do="'+name+'"]').click(),name)
@@ -461,6 +607,7 @@ try{
   await usageTimeline()
   await usageSearch()
   await firstDraft()
+  await interruptedAgent()
   await scheduledRuns()
   const page=await open(true)
   const stats=()=>page.evaluate(()=>fixture.metrics)

@@ -242,6 +242,8 @@ async function readState() {
     sections.delete('privacy')
     $('#privacy').innerHTML=icon('WifiOff')+'Disconnected'
     $('#privacy').classList.add('offline')
+    if(view==='chat' && $('#content .agent-continue')) render()
+    else validateResume?.()
     if(!routed){
       main.dataset.view='list'
       content.innerHTML=empty('LockKeyhole','Open your private Luma link','Launch Luma.app or use the link printed by npm start.')
@@ -387,11 +389,19 @@ const avatar=(()=>{
 })()
 function checkpoint(){
   const last=current?.items.at(-1)
-  if(view!=='chat' || !last?.agent?.resume || !state.agent?.enabled || locked() || visibleTurn()) return
+  // A compact state update can arrive before the full terminal receipt. Never
+  // offer to continue a placeholder recovered after history was cleared.
+  if(!online || view!=='chat' || !last?.agent?.resume || !last.received || last.agent.pending ||
+    !last.text?.trim() || !last.reply?.trim() || !state.agent?.enabled || !state.self || !state.account?.id ||
+    !historyList.includes(current) || locked() || visibleTurn()) return
   const session=state.chatSessions?.find(s=>s.chatId===current.id)
-  if(session?.turnId!==last.turnId || !session?.agent?.resume || !['complete','failed'].includes(session.state)) return
+  if(!session || session.turnId!==last.turnId || session.agent?.resume!==true || session.agent.pending ||
+    session.state!==last.phase || !['complete','failed'].includes(session.state)) return
   const destination=session.requestedTarget||session.target
-  if(targetDevice(destination)) return {turnId:last.turnId,target:destination}
+  const device=targetDevice(destination)
+  if(last.target!==destination || !device?.online) return
+  const scope=JSON.stringify([scopeOf(state),state.agent,session.updatedAt,device.name,device.accountId,device.accountName])
+  return {turnId:last.turnId,target:destination,scope,revision:state.agent.revision}
 }
 function chatTurn(msg,i,job,activeGoal,files,canContinue){
   const progress=msg.detail || ({sending:'Sending…',checking:'Checking with the coordinator…',running:'Working in the background…',queued:'Queued on the coordinator.',waiting:'Waiting for a result.',stopped:'Stopped.',failed:'This request could not finish.',complete:'Complete.',review:'Ready for your review.'})[msg.phase]
@@ -678,6 +688,7 @@ function render(scroll=false) {
   if(scroll || follow) content.scrollTop=view==='chat'?content.scrollHeight:0
   else if(patch) content.scrollTop=old
   recoverFocus(focused)
+  validateResume?.()
   if(was!==view && !matchMedia('(prefers-reduced-motion: reduce)').matches)
     content.animate([{opacity:.4,transform:'translateY(5px)'},{opacity:1,transform:'translateY(0)'}],{duration:210,easing:'ease-out'})
   updateTimers()
@@ -927,28 +938,63 @@ async function stopTurn(id){
     render(view==='chat' && current===chat)
   }
 }
+let validateResume
+function resumeHistory(){
+  try{
+    if(reconcileHistory()) render()
+    return true
+  }catch{
+    toast('Could not verify the saved chat. Reopen the chat before continuing.')
+    return false
+  }
+}
 function continueAgent(id){
-  const resume=checkpoint(),chat=current,scope=JSON.stringify(state.agent)
+  if(!resumeHistory()) return
+  const resume=checkpoint(),chat=current,last=current?.items.at(-1)
   if(!resume || resume.turnId!==id) return toast('Check the latest result before continuing.')
+  const original=last.text,receipt=last.reply,owner=scopeOf(state)
   // Keep any unsent composer text, selection and destination independent.
-  modal('Continue Agent task',`<p id="resume-scope">Continue in this chat on ${deviceName(resume.target)} with ${esc(state.agent.name)}${state.agent.external?' · External':''}. Agent will use the previous results and your current tool permissions.</p>
+  modal('Continue Agent task',`<p id="resume-scope">Continue in this chat on ${deviceName(resume.target)} with ${esc(state.agent.name)}${state.agent.external?' · External':''}. Send starts a new turn using verified results and current tool permissions.</p>
     <label for="resume-prompt">Follow-up instructions</label>
     <textarea id="resume-prompt" rows="4" maxlength="2000" aria-describedby="resume-scope" dir="auto">Continue the task from the verified results. Finish the remaining work.</textarea>
     <div class="row"><button class="btn primary" id="resume-send" type="button">Send</button>${button('close','Cancel')}</div>`)
   const prompt=$('#resume-prompt'),send=$('#resume-send')
-  prompt.oninput=()=>{send.disabled=!prompt.value.trim()}
+  let checking=false
+  const valid=()=>{
+    if(validateResume!==valid || !dialog.open || !send.isConnected) return false
+    if(owner!==scopeOf(state) || !historyList.includes(chat)){
+      close(false)
+      $('#modal').replaceChildren()
+      toast('This chat is no longer available here.')
+      return false
+    }
+    const next=checkpoint()
+    if(chat===current && last===current.items.at(-1) && original===last.text && receipt===last.reply &&
+      next?.turnId===id && next.target===resume.target && next.scope===resume.scope) return true
+    validateResume=null
+    send.disabled=true
+    send.textContent='Send'
+    prompt.readOnly=true
+    $('#modal-error').textContent=online?'The chat, machine or Agent settings changed. Close and review the latest result.':
+      'Disconnected. Reconnect and reopen the latest result to continue.'
+    return false
+  }
+  validateResume=valid
+  prompt.oninput=()=>{if(!checking && valid()) send.disabled=!prompt.value.trim()}
   prompt.focus()
   prompt.select()
-  send.onclick=()=>{
-    const next=checkpoint()
-    if(chat!==current || !next || next.turnId!==id || next.target!==resume.target || JSON.stringify(state.agent)!==scope){
-      $('#modal-error').textContent='The task or Agent settings changed. Close this window and check the latest result.'
-      send.disabled=true
-      return
-    }
+  send.onclick=async()=>{
+    if(checking || !valid()) return
     const message=prompt.value.trim()
     if(!message) return
+    checking=true
+    prompt.readOnly=true
     send.disabled=true
+    send.textContent='Checking…'
+    // A restart, a new turn in another window or Cancel during this read
+    // invalidates this review. Only this explicit click may start a new turn.
+    await refresh(true)
+    if(!valid() || !resumeHistory() || !valid()) return
     close()
     ask(message,true,resume).catch(e=>toast(e.message))
   }
@@ -991,7 +1037,8 @@ async function ask(message,fromComposer=false,resume=null){
   persist()
   try {
     const result=await api('ask',{text,target:item.target,context,chatId:chat.id,turnId:item.turnId,advise:true,background:true,
-      ...(useAgent?{agent:true}:{}),...(resume?{resumeTurnId:resume.turnId}:{}),steer:!!prior,...(prior?{previousTurnId:prior.turnId}:{})})
+      ...(useAgent?{agent:true}:{}),...(resume?{resumeTurnId:resume.turnId,agentRevision:resume.revision}:{}),
+      steer:!!prior,...(prior?{previousTurnId:prior.turnId}:{})})
     if(!receiveTurn(chat,item,result.session,result.background?null:result)) throw Error('Session changed.')
     if(prior){
       changedTurn(chat,prior)
@@ -1025,8 +1072,9 @@ function clearPicker(){
   picker?.destroy()
   picker=null
 }
-window.addEventListener('pagehide',()=>{if(picker) close(false)})
+window.addEventListener('pagehide',()=>{if(picker || validateResume) close(false)})
 function modal(title,html){
+  validateResume=null
   clearPicker()
   if(!dialog.open) returnToComposer=['home','chat'].includes(view)?{position:selection(),view,chat:current}:null
   dialog.scrollTop=0
@@ -1034,6 +1082,7 @@ function modal(title,html){
   if(!dialog.open) dialog.showModal()
 }
 function close(sync=true){
+  validateResume=null
   clearPicker()
   $('.agent-preview')?.remove()
   if(sync && overlays.includes(parsePage(location.pathname)?.screen))
