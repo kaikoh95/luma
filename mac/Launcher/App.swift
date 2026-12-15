@@ -3,12 +3,56 @@ import WebKit
 import UserNotifications
 import UniformTypeIdentifiers
 
+// The dashboard supplies a canonical, reviewed public URL. Keep the native
+// boundary independent of page script and never navigate this web view there.
+private enum HandoffLink {
+    static func accepts(_ url: URL) -> Bool {
+        let raw = url.absoluteString
+        guard raw.utf8.count <= 495, url.scheme == "https", url.port == nil, url.user == nil, url.password == nil,
+              url.query == nil, url.fragment == nil, let host = url.host, host.utf8.count <= 253,
+              raw.hasPrefix("https://\(host)/"),
+              host.range(of: #"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$"#, options: .regularExpression) != nil,
+              host.range(of: #"(?:^|\.)(?:local|localhost|localdomain|internal|intranet|home|lan|private|corp|arpa|onion|i2p|test|example|invalid|ts\.net)$"#, options: .regularExpression) == nil,
+              let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath,
+              !path.contains("//") else { return false }
+        return path.split(separator: "/").allSatisfy { component in
+            guard let text = component.removingPercentEncoding?.precomposedStringWithCompatibilityMapping else { return false }
+            return text != "." && text != ".." && text.range(of: #"[^\p{L}\p{N}\p{M}._~()! '-]"#, options: .regularExpression) == nil
+        }
+    }
+
+    // A linkActivated navigation alone can also be produced by a script.
+    // Record a single short-lived, trusted click in an isolated content world.
+    static let gesture = """
+        (() => {
+            let pending
+            const valid = link => !!link?.isConnected && !document.hidden && document.hasFocus() &&
+                link.matches('main[data-page="chat"] #agent-handoff #handoff-site > a#handoff-open-site[href]') &&
+                link.target === '_blank' && link.rel === 'noopener noreferrer' && link.getClientRects().length > 0
+            document.addEventListener('click', event => {
+                pending = null
+                if (!event.isTrusted || event.defaultPrevented || event.button !== 0) return
+                const link = event.target.closest?.('#handoff-open-site')
+                if (!valid(link)) return
+                const click = pending = {node: new WeakRef(link), href: link.href, until: performance.now() + 2500}
+                setTimeout(() => { if (pending === click) pending = null }, 2500)
+            })
+            globalThis.takeHandoffLink = url => {
+                const click = pending, link = click?.node.deref()
+                pending = null
+                return valid(link) && click.href === url && link.href === url && performance.now() <= click.until
+            }
+        })()
+        """
+}
+
 @main
 @MainActor
 final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate {
     private let bridge = TimerBridge()
     private let sharing = AssistIndicator()
     private let audio = NoteAudio()
+    private let handoffWorld = WKContentWorld.world(name: "LumaBrowserLink")
     private let transcriber = NoteTranscriber()
     private let permissions = PermissionGuide()
     private let clipboard = ClipboardBridge()
@@ -224,6 +268,8 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         web = Dashboard.webView(frame: frame, timers: bridge, clipboard: clipboard)
         web.navigationDelegate = self
         web.uiDelegate = self
+        web.configuration.userContentController.addUserScript(WKUserScript(source: HandoffLink.gesture,
+            injectionTime: .atDocumentStart, forMainFrameOnly: true, in: handoffWorld))
         audio.install(in: web, window: window)
         NotificationCenter.default.addObserver(self, selector: #selector(cancelTranscription(_:)),
             name: NSWindow.willCloseNotification, object: window)
@@ -426,11 +472,35 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         audio.beginDownload(webView, action: navigationAction, transfer: download)
     }
 
+    private func canOpenSite(_ view: WKWebView, from frame: WKFrameInfo) -> Bool {
+        let source = frame.securityOrigin, local = LocalServer.origin
+        return view === web && frame.webView === view && view.window === window && !view.isLoading &&
+            NSApp.isActive && window.isKeyWindow && window.isVisible && !window.isMiniaturized &&
+            window.attachedSheet == nil && hub?.ready == true &&
+            source.protocol == local.scheme && source.host == local.host && source.port == local.port &&
+            ChatFilePicker.allows(frame: frame.request.url, page: view.url, main: frame.isMainFrame)
+    }
+
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         if navigationAction.request.url?.scheme == "blob" {
             Task { @MainActor in
                 decisionHandler(await audio.allowDownload(webView, action: navigationAction) ? .download : .cancel)
+            }
+            return
+        }
+        if let url = navigationAction.request.url, url.scheme == "https" {
+            let source = navigationAction.sourceFrame
+            decisionHandler(.cancel)
+            guard navigationAction.navigationType == .linkActivated, navigationAction.targetFrame == nil,
+                  navigationAction.request.httpMethod == "GET", !navigationAction.shouldPerformDownload,
+                  canOpenSite(webView, from: source), HandoffLink.accepts(url) else { return }
+            Task { @MainActor [weak self, weak webView] in
+                guard let self, let webView else { return }
+                let clicked = try? await webView.callAsyncJavaScript("return globalThis.takeHandoffLink?.(url) === true",
+                    arguments: ["url": url.absoluteString], contentWorld: handoffWorld)
+                guard clicked as? Bool == true, canOpenSite(webView, from: source) else { return }
+                NSWorkspace.shared.open(url)
             }
             return
         }

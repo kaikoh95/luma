@@ -58,6 +58,71 @@ function check(packet){
   return events.map(e=>e.text)
 }
 
+test('Reader streams use only trusted operation labels in events and watch summaries',async t=>{
+  const {hub,read}=open(t)
+  const row=seed(hub)
+  let cursor=(await read(row)).cursor
+  const labels=[],ops=['open','read','links','follow','handoff','tabs','switch','close','back','find']
+  for(const op of [...ops,undefined,'constructor','__proto__','private prompt',{private:'payload'},['find']]){
+    const known=ops.includes(op)
+    const stage=[]
+    for(const terminal of ['done','failed']){
+      const step={tool:'browser',browserOp:op,title:'Private title',detail:'https://private.example/',
+        input:{query:'private prompt'},jobId:'private payload',target:'mac'}
+      row.agent.steps=[step]
+      row.detail='Private receipt'
+      for(const state of ['running',terminal]){
+        step.state=state
+        hub.save()
+        hub.save()
+        const packet=await read(row,cursor)
+        const [label]=check(packet)
+        assert.equal(packet.cursor,++cursor)
+        assert.equal(packet.events[0].state,state==='done'?'complete':state)
+        assert.equal(packet.events[0].target,'mac')
+        assert.equal(packet.session.agent.steps[0].detail,label)
+        assert.equal(packet.session.detail,label)
+        assert.doesNotMatch(JSON.stringify(packet),/private|prompt|payload|https:|constructor|__proto__/i)
+        assert.equal(step.title,'Private title')
+        if(known) assert.match(label,/^Luma Browser · /)
+        else assert.equal(label,'Browser task '+({running:'started',done:'completed',failed:'stopped'})[state])
+        stage.push(label)
+      }
+    }
+    assert.equal(new Set(stage).size,3)
+    if(known) labels.push(stage)
+  }
+  for(const i of [0,1,3]) assert.equal(new Set(labels.map(group=>group[i])).size,ops.length)
+})
+
+test('Reader progress preserves a pending human review and generic terminal label',async t=>{
+  const {hub,sessions,read}=open(t)
+  const row=seed(hub)
+  const step={tool:'browser',browserOp:'open',state:'running',title:'Private page',detail:'Private action'}
+  row.agent.steps=[step]
+  hub.save()
+  const before=await read(row)
+  assert.equal(check(before).at(-1),'Luma Browser · Preparing to open a page')
+  sessions.handoffs.bind(row,hub.agent.state('mac'))
+  const waiting=read(row,before.cursor)
+  const result=sessions.handoffs.request(row,{kind:'approval',message:'Private question',origin:'https://private.example'})
+  const review=await waiting
+  assert.deepEqual(check(review),['Waiting for your input'])
+  assert.equal(review.session.detail,'Waiting for your input')
+  assert.doesNotMatch(JSON.stringify(review),/private/i)
+  const closed=read(row,review.cursor)
+  sessions.handle('mac',{op:'respond',chatId:row.chatId,turnId:row.turnId,
+    handoffId:review.session.agent.handoff.id,decision:'approve'})
+  assert.equal((await result).decision,'approve')
+  assert.deepEqual(check(await closed),['Review closed'])
+  step.state='done'
+  sessions.mark(row,'complete','Finished')
+  hub.save()
+  const done=await read(row)
+  assert.deepEqual(check(done).slice(-2),['Luma Browser · Page opened','Agent finished'])
+  assert.doesNotMatch(JSON.stringify(done),/private/i)
+})
+
 test('real Agent progress replays verified work without copying model, file or tool content',async t=>{
   const {hub,sessions,read}=open(t)
   const input=ask(),waiting=Promise.withResolvers(),finish=Promise.withResolvers()

@@ -724,7 +724,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
             ${version?`<small id="agent-version">Coordinator ${esc(version)}</small>`:''}</div>
           <p>The model chooses how to approach your task${data.modelLed===true?', with no fixed step cap':''}. Stop or steer it in chat. Provider charges can continue while the chat is closed.</p>
           ${interactive.has('askUser')?'<p>Agent can ask follow-up questions in chat when it needs your input.</p>':''}
-          ${interactive.has('browser')?'<p>With your approval, Agent can read public web pages in a separate, visible browser window on this coordinator.</p>':''}
+          ${interactive.has('browser')?'<p>With your approval, Agent can open, compare and search public pages in separate Luma Browser tabs on this computer. Your personal tabs stay private.</p>':''}
         </section>
         <div class="agent-switch">
           <label class="toggle"><input id="agent-enabled" type="checkbox" ${draft.enabled?'checked':''}>Allow Agent for the owner account</label>

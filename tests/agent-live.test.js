@@ -6,6 +6,7 @@ import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {setTimeout as delay} from 'node:timers/promises'
 import {start} from '../hub/server.js'
+import {Problem} from '../hub/core.js'
 
 const call=(tool,input={})=>({tool,input:JSON.stringify(input),answer:''})
 const finish={tool:'finish',input:'{}',answer:'Completed the fixture.'}
@@ -14,11 +15,17 @@ const browse=(op,extra={})=>call('browser',{op,...extra})
 const open=browse('open',{url})
 async function setup(t,decisions){
   const dir=mkdtempSync(join(tmpdir(),'luma-live-')),prompts=[],actions=[],visits=[]
-  const browser={detect:()=>'/fixture',fetch:async u=>{visits.push(u.href);return 'Synthetic content'},windows:0,
+  const browser={operations:[],detect:()=>'/fixture',fetch:async u=>{visits.push(u.href);return 'Synthetic content'},windows:0,
     async open(){
       this.windows++
-      return {check:()=>{},close:()=>{this.windows--},render:async()=>({title:'Synthetic article',
-        text:'Marker headline '+'🐚'.repeat(630)+' Article ending',links:[{label:'Article two',url:new URL('/more',url)}]})}
+      const operations=this.operations
+      return {check:()=>{},async show(){},close:()=>{this.windows--},async select(id){operations.push('select '+id)},
+        async closeTab(id){operations.push('close '+id)},
+        async render(address,html,id){
+          operations.push('render '+id)
+          return {title:'Synthetic article '+address.pathname,
+            text:'Marker headline '+'🐚'.repeat(630)+' Article ending',links:[{label:'Article two',url:new URL('/more',url)}]}
+        }}
     }}
   const app=await start({dir,port:0,lanPort:0,hosts:()=>[],hostPlatform:'macos',sample:()=>({cores:4}),
     catalog:{apps:['Calendar'],browsers:['Safari']},providerKey:null,providerFetch:async()=>Response.json({models:[]}),
@@ -166,4 +173,85 @@ test('two active turns cannot share a reader and a stopped turn releases its win
   f.handle('stop')
   await first
   assert.equal(f.browser.windows,0)
+})
+
+test('agent can compare public task tabs, search, switch and close with a single review of the site',async t=>{
+  const f=await setup(t,[open,browse('links'),browse('follow',{ref:'p1-1',newTab:true}),browse('tabs'),
+    browse('find',{query:'article ENDING'}),browse('switch',{tab:'t1'}),browse('close',{tab:'t2'}),
+    browse('tabs'),browse('handoff')])
+  const result=f.run()
+  f.respond(await f.prompt('approval'),'approve')
+  const handoff=await f.prompt('browser')
+  assert.equal(handoff.website,url)
+  assert.equal(handoff.origin,'https://example.com')
+  assert(!f.disk().includes(handoff.website))
+  assert.deepEqual(f.visits,[url,'https://example.com/more'])
+  assert.deepEqual(f.browser.operations,['render t1','render t2','select t1','close t2'])
+  const latest=index=>JSON.parse(f.prompts[index].observations.split('\n').at(-1)).result
+  const list=JSON.parse(latest(4))
+  assert.equal(list.active,'t2')
+  assert.deepEqual(list.tabs.map(item=>item.tab),['t1','t2'])
+  assert.match(latest(5),/Article ending/)
+  assert.equal(JSON.parse(latest(6).split('\n')[0]).tab,'t1')
+  assert.deepEqual(JSON.parse(latest(8)).tabs.map(item=>item.tab),['t1'])
+  f.respond(handoff,'continue')
+  const final=await result
+  assert.equal(final.session.state,'complete')
+  assert.deepEqual(final.session.agent.steps.map(step=>step.title),[
+    'Open page','List links','Follow link','List tabs','Find text','Switch tabs','Close tab','List tabs','Review page'])
+  assert.equal(f.browser.windows,0)
+  assert.doesNotMatch(f.disk(),/Article ending|Synthetic article|example\.com/)
+})
+
+test('Back renews references. Closing the last tab releases the browser without reusing its id',async t=>{
+  const next='https://example.com/second'
+  const f=await setup(t,[open,browse('follow',{ref:'p1-1'}),browse('back'),browse('follow',{ref:'p1-1'}),
+    browse('tabs'),browse('close',{tab:'t1'}),browse('open',{url:next})])
+  const result=f.run()
+  f.respond(await f.prompt('approval'),'approve')
+  const prompt=await f.prompt('approval')
+  assert.equal(prompt.action,'Read '+next)
+  assert.equal(f.browser.windows,0)
+  f.respond(prompt,'approve')
+  const final=await result
+  assert.equal(final.session.state,'complete')
+  assert.deepEqual(f.visits,[url,'https://example.com/more',url,next])
+  assert.match(f.prompts[4].observations,/exact reference/)
+  assert.deepEqual(f.browser.operations,['render t1','render t1','render t1','close t1','render t2'])
+  assert.equal(f.browser.windows,0)
+})
+
+test('a user-specified private handoff never sends the page to the agent or makes a site request',async t=>{
+  const f=await setup(t,[browse('handoff',{url:'https://example.org/other'}),browse('handoff',{url})])
+  const result=f.run('Let me check '+url+' myself before you go on')
+  const item=await f.prompt('browser')
+  assert.equal(item.website,url)
+  assert.equal(f.browser.windows,0)
+  assert.deepEqual(f.visits,[])
+  assert.deepEqual(f.actions,[])
+  f.respond(item,'continue')
+  const final=await result
+  assert.equal(final.session.state,'complete')
+  assert.match(f.prompts.at(-1).observations,/No sign-in, site action or outcome was observed/)
+  assert.doesNotMatch(f.prompts.at(-1).observations,/example.org/)
+})
+
+test('site refusal transfers to a human once, closes task tabs and prevents further website automation',async t=>{
+  const f=await setup(t,[open])
+  let attempts=0
+  f.browser.fetch=async()=>{attempts++;throw Object.assign(new Problem(409,'Declined'),{needsPerson:true})}
+  const result=f.run()
+  f.respond(await f.prompt('approval'),'approve')
+  const item=await f.prompt('browser')
+  assert.equal(item.website,url)
+  assert.match(item.message,/won’t retry/)
+  assert.equal(f.browser.windows,0)
+  f.respond(item,'continue')
+  const final=await result
+  assert.equal(attempts,1)
+  assert.equal(final.session.agent.steps[0].title,'Review page')
+  assert.doesNotMatch(f.disk(),/example\.com|No content was read/)
+  assert.match(f.prompts[1].observations,/Public page unavailable/)
+  assert.deepEqual(f.prompts[1].interactive,undefined)
+  assert(!f.prompts[1].availableTools.some(([id])=>id==='machines.act'))
 })

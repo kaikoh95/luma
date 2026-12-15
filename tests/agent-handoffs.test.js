@@ -239,6 +239,50 @@ test('approval and browser handoffs allow only the matching explicit decision or
   }
 })
 
+test('only the active browser review on exact owner status includes the canonical website',async t=>{
+  const {hub,sessions,pair,handle}=open(t)
+  const origin='https://www.example.com',website='https://WWW.example.com/synthetic-marker/東京'
+  const prompt={kind:'browser',message:'Review this page.',origin,website}
+  const outcome=worker(hub,prompt),ask=input()
+  const {session}=await sessions.ask('mac',ask)
+  const marker=session.agent.handoff
+  assert.deepEqual(marker,{id:marker.id,kind:'browser'})
+  const exact=()=>handle(status(session)).session.agent.handoff
+  assert.deepEqual(exact(),{...prompt,id:marker.id,website:new URL(website).href})
+  assert.throws(()=>sessions.handle(pair(),status(session)),{status:404})
+  assert.throws(()=>handle({...status(session),turnId:randomUUID()}),{status:404})
+  assert.throws(()=>handle(reply(session,'continue',{website})),{status:400})
+  const watch=()=>handle({...status(session),op:'watch',after:0})
+  const check=async()=>{
+    hub.save()
+    safe([hub.state('mac'),handle({op:'status',chatId:session.chatId}),await watch(),
+      await sessions.ask('mac',ask),hub.data,readFileSync(hub.file,'utf8')])
+  }
+  await check()
+  assert.deepEqual(handle(reply(session,'continue')),{ok:true})
+  assert.deepEqual(await outcome,{decision:'continue'})
+  await yieldLoop()
+  assert.equal(exact(),undefined)
+  await check()
+})
+
+test('website requires a matching origin and a public HTTPS page on a browser handoff',async t=>{
+  const {hub,sessions}=open(t)
+  const origin='https://www.example.com',website=origin+'/synthetic-marker'
+  for(const invalid of [{kind:'question'},{kind:'approval'},{origin:undefined},{origin:origin+'/'},
+    {origin:'https://other.example.com'},...[null,{},'http://www.example.com','javascript:alert(1)',
+      'https://user@www.example.com','https://www.example.com:443','https://localhost/',
+      website+'?key=value',website+'#fragment',website+'/login',website+'/%6ftp',website+'/<b>']
+      .map(website=>({website}))]){
+    const outcome=worker(hub,{kind:'browser',message:'Review this page.',origin,website,...invalid})
+    const {session}=await sessions.ask('mac',input())
+    const error=await outcome
+    assert.equal(error.status,400)
+    assert.equal(session.agent.handoff,undefined)
+    safe([error.message,session,hub.data])
+  }
+})
+
 test('only the configuring owner on an interactive turn may request or answer',async t=>{
   const {hub,sessions,pair}=open(t)
   const member=pair(hub.manage({op:'create',name:'Member'}).account.id)

@@ -10,7 +10,7 @@
     <ApplicationHighDpiMode>SystemAware</ApplicationHighDpiMode>
     <AssemblyName>Luma</AssemblyName>
     <ApplicationIcon>Luma.ico</ApplicationIcon>
-    <Version>0.6.25</Version>
+    <Version>0.6.26</Version>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>

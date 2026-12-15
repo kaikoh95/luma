@@ -188,6 +188,11 @@
             <header><i data-icon="chat"></i><h2 id="handoff-title" tabindex="-1"></h2></header>
             <div id="handoff-body" hidden>
               <p id="handoff-message" dir="auto"></p>
+              <template id="handoff-site-template">
+                <a id="handoff-site" target="_blank" rel="noopener noreferrer" aria-describedby="handoff-help">Open site
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg>
+                </a>
+              </template>
               <dl id="handoff-facts"></dl>
               <p id="handoff-help"></p>
               <div id="handoff-response" hidden>
@@ -394,7 +399,7 @@
             <div class="agent-heading agent-access"><h3>Capabilities and permissions</h3><span id="agent-mcp-count" hidden></span></div>
             <p class="agent-policy">Agent works on authorized machines. What it can do depends on the machine, provider and permissions. Explicit commands on your own machines can run automatically. Protected requests appear in chat for review.</p>
             <p class="agent-policy" id="agent-questions" hidden>Agent can ask follow-up questions in chat. Your answers go to the selected provider. Leave out secrets.</p>
-            <p class="agent-policy" id="agent-browser" hidden>With your approval, Agent can read public webpages in a visible browser window on the coordinator. If a step needs you, take over there and return to chat to continue.</p>
+            <p class="agent-policy" id="agent-browser" hidden>With your approval, Agent can open, compare and search public pages in separate Luma Browser tabs on the coordinator. Your personal tabs stay private.</p>
             <div id="agent-catalog"></div>
             <p>Each chat can hold 16 files totaling 256 KiB.</p>
             <div id="agent-permissions">

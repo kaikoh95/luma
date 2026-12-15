@@ -30,11 +30,15 @@ The Mac activity indicator counts requests waiting for you separately from activ
 
 ## Read a public page
 
-Select the coordinator as the destination and try `Use Luma Reader to read https://example.com/ and summarize the page.` Review the full address and model in chat. If you approve, a separate browser window opens on that computer. The model receives public text and can follow same-site links. A new address proposed independently requires its own review. The window closes at the end of the turn. One chat at a time can use Reader.
+Select the coordinator as the destination and try `Use Luma Browser to read https://example.com/ and summarize the page.` Review the address and provider in chat. If you approve, Luma opens a separate window on that computer. Each new address proposed independently gets its own review. Agent can follow links on the same site, open a related page in a new tab, find and highlight text, compare tabs, go back and close tabs. Ask it to report its findings in chat or save a file.
 
-Reader needs an installed Chrome, Edge or Chromium browser in a supported location and a graphical desktop. It identifies itself to sites. It reads anonymous, static HTTPS pages up to 1 MiB. It skips scripts, forms, downloads and private sessions. Pages requiring redirects, query strings, sign-in or interactive checks can be unavailable. After a page is read, the model can work with public pages, the calculator and files in this chat. Start a fresh turn for device or connector actions.
+One chat at a time can have up to eight task tabs open. Luma closes them at the end of the turn. A tab closed or navigated by a person cannot be adopted again. Luma Browser uses installed Chrome, Edge or Chromium and needs a graphical desktop. It identifies itself to sites. It reads anonymous, static HTTPS text up to 1 MiB per page. Scripts, forms, downloads, redirects, query strings and private sessions are outside its scope. After reading a public page, Agent can work with these tabs, the calculator and files in this chat. Start a fresh turn for device or connector actions.
 
-To work in your usual browser, ask Agent to open a site on an authorized machine. During a multi-step task, the model can pause while you complete a private step there. Choose **Continue** in the original chat when finished. Luma cannot verify what you did inside that browser. Scheduled tasks and native peer chats do not offer live questions or Reader.
+### Take over a private step
+
+Check the full address before choosing **Open site**. Use your own browser for sign-in or verification. **Hand back to Agent** resumes the original turn and shares only your decision. Luma cannot read your personal tab, inherit the sign-in or verify what you did there. A site that denies access with HTTP 401 or 403 stops automated reading for this turn. Decline an unexpected request.
+
+To open a site in an installed browser directly, ask for that browser on an authorized machine. If Agent pauses for you there, choose **Continue** in chat when ready. Scheduled tasks and native peer chats do not offer live questions or Luma Browser.
 
 ## Write without a chat
 

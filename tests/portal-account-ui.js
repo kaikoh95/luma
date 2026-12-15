@@ -501,7 +501,7 @@ async function agentPreferences(page){
       }else{
         assert((await page.textContent('#agent-coordinator')).startsWith('Coordinator v8.7.6'))
         assert.match(await page.innerText('#agent-questions'),/follow-up.*provider/)
-        assert.match(await page.innerText('#agent-browser'),/approval.*public webpages.*visible browser.*coordinator/)
+        assert.match(await page.innerText('#agent-browser'),/approval.*public pages.*Luma Browser tabs.*coordinator/)
         assert.equal(await page.textContent('#agent-mcp-count'),'1 MCP tool approved')
         assert.match(await page.textContent('#agent-provider-info'),/Unavailable.*Start the fixture provider/)
         await page.keyboard.press('Escape')

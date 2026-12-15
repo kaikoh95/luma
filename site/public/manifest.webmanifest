@@ -1,7 +1,7 @@
 {
   "name": "Luma Companion",
   "short_name": "Luma",
-  "description": "Download Luma and connect your computers and phones.",
+  "description": "Give Luma a multi-step task in chat. It can work across devices you authorize, from opening apps on your laptop to saving a report. Follow each step as it happens.",
   "start_url": "/",
   "scope": "/",
   "display": "browser",

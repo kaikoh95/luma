@@ -8,7 +8,7 @@ import {browserSupport} from './agent-browser.js'
 import {LiveTurn,afterReading,interactiveInstructions} from './agent-live.js'
 import {releaseTag} from '../web/release.js'
 import {Problem,requireThat} from './core.js'
-import {retryLabel} from './run-events.js'
+import {retryLabel,readerTitle} from './run-events.js'
 import {observe as liveCheck,readIntent} from './observations.js'
 import {invalidateSchedules} from './agent-schedules.js'
 import {draftReply,proposedDraft,scheduleDraft} from './agent-drafts.js'
@@ -208,7 +208,7 @@ export class AgentRuntime{
     const access=String(actions)+' supported device action'+(actions===1?'':'s')
     return ['Agent · '+current.name+' · Luma '+releaseTag,
       'The model chooses its next step. There is no fixed step count or total run timer. Stop or steer in chat.',
-      ...(current.canConfigure?['Live chat · Ask follow-up questions'+(device.id===baseId && this.browser.detect()?' · Read public pages in a separate browser window':'')]:[]),
+      ...(current.canConfigure?['Live chat · Ask follow-up questions'+(device.id===baseId && this.browser.detect()?' · Manage and compare public tabs in Luma Browser':'')]:[]),
       count+' built-in tool'+(count===1?'':'s')+' · '+additional+' approved MCP tool'+(additional===1?'':'s'),
       ...[...groups].map(([name,list])=>name+' · '+list.join(', ')),
       ...(additional?['Connector availability is checked when Agent connects.']:[]),
@@ -967,7 +967,7 @@ export class AgentRuntime{
           const effect=write || tool==='machines.act'
           // Reading again after a write is useful. Replaying a write with
           // a fresh digest or a paraphrased device command is not.
-          const revision=tool==='browser' && input.op!=='open'?live.version:
+          const revision=tool==='browser' && input.op!=='open'?live.tabs.revision:
             !write && (tool.startsWith('files.') || tool==='data.query')?
             session.files.filter(f=>!input.name||input.name===f.name).map(version):undefined
           let fingerprint=digest(JSON.stringify([tool,Object.keys(input).sort()
@@ -1002,12 +1002,14 @@ export class AgentRuntime{
           }
           recent(seen,fingerprint)
           delete session.recovery
-          step={tool,title:spec.name,detail:'',state:'running'}
+          const title=tool==='browser' && readerTitle(input.op)
+          step={tool,title:title||spec.name,detail:'',state:'running',...(title?{browserOp:input.op}:{})}
           addStep(session,step)
-          progress(spec.name+' · Step '+(index+1))
+          progress(step.title+' · Step '+(index+1))
           const result=interaction?await live.run(tool,input,maxObservation):
             await this.perform(row,step,tool,decision.input,check,signal,services,required,maxObservation)
           check()
+          if(tool==='browser' && result.reviewed) Object.assign(step,{browserOp:'handoff',title:readerTitle('handoff')})
           if(live && tool==='machines.act') live.opened(hub.device(step.target,self),result.actionKind)
           if(inspection && result.summary) measured=result.summary
           if(result.artifact){

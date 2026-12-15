@@ -245,8 +245,76 @@ await portalFixture(async({page,hub,web,cloud,open,refresh,settled,history,chatI
   assert.equal(await page.inputValue('#handoff-answer'),'')
   assert.doesNotMatch(await panel.textContent(),/Reconnect safely/)
 
-  // A newer stream packet can advertise a request before the next snapshot.
   owner=true
+  const origin='https://docs.example.com',website=origin+'/handbook'
+  const giveBack=button('Hand back to Agent'),link=panel.getByRole('link',{name:'Open site',exact:true})
+  // Malformed or changed instructions cannot expose an active link or
+  // silently turn into another kind of confirmation.
+  for(const extra of [
+    {website},{origin,website:'https://other.example.com/'},
+    ...['http://docs.example.com/','https://127.0.0.1/','https://[::1]/','https://team.local/',
+      'https://printer/','https://local.ts.net/','https://@docs.example.com/',
+      'https://user@docs.example.com/',origin+':443/',origin+':8000/',website+'?',website+'#',
+      website+'?x=1',website+'#section',website+'/%2e%2e/',website+'/%3f',website+'x'.repeat(495)]
+      .map(website=>({website,origin:new URL(website).origin}))
+  ]){
+    request('browser','Invalid website',extra)
+    await refresh()
+    await info.filter({hasText:'changed'}).waitFor()
+    assert.equal(await panel.locator('a').count(),0)
+    assert(await giveBack.isHidden() && await resume.isHidden())
+  }
+  request('approval','Only a browser request may link to a site.',{origin,website})
+  await refresh()
+  await info.filter({hasText:'changed'}).waitFor()
+  assert.equal(await panel.locator('a').count(),0)
+  request('browser','Complete the next step.',{origin,website})
+  await refresh()
+  await ready(giveBack)
+  assert.equal(await link.getAttribute('href'),website)
+  assert.equal(await link.getAttribute('target'),'_blank')
+  assert.equal(await link.getAttribute('rel'),'noopener noreferrer')
+  assert.match(await panel.innerText(),/new tab.*can’t see or control.*only your decision/s)
+  assert.equal(await panel.getByRole('textbox').count(),0)
+  await page.setViewportSize({width:320,height:640})
+  await checkLayout()
+  // Catch every activation inside the fixture. Even a trusted keyboard
+  // gesture stops here, before a tab can open or any request can leave.
+  await link.evaluate(el=>{
+    window.activations=[]
+    window.firstLink=el
+    el.addEventListener('click',event=>{
+      window.activations.push([event.isTrusted,event.defaultPrevented])
+      event.preventDefault()
+    })
+    el.click()
+  })
+  await link.press('Enter')
+  assert.deepEqual(await page.evaluate(()=>window.activations),[[false,true],[true,false]])
+  assert.equal(answers.length,6)
+  details.website=origin+'/changed'
+  await giveBack.press('Enter')
+  await info.filter({hasText:'changed'}).waitFor()
+  assert.equal(await panel.locator('a').count(),0)
+  assert.equal(answers.length,6)
+  const step=request('browser','Complete the private step.',{origin,website})
+  await refresh()
+  await ready(giveBack)
+  await page.evaluate(()=>window.firstLink.click())
+  assert.deepEqual(await page.evaluate(()=>window.activations.at(-1)),[false,true])
+  await page.evaluate(()=>window.dispatchEvent(new Event('offline')))
+  assert.equal(await panel.locator('a').count(),0)
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')))
+  await ready(giveBack)
+  assert.equal(await link.getAttribute('href'),website)
+  await once(giveBack)
+  confirm(step,'continue')
+  assert.equal(await panel.locator('a').count(),0)
+  assert(!await page.evaluate(url=>[localStorage,sessionStorage,history.state].some(s=>JSON.stringify(s)?.includes(url)),website))
+  assert.doesNotMatch(await page.locator('#transcript').innerText(),/example\.com/)
+  await page.setViewportSize({width:1160,height:820})
+
+  // A newer stream packet can advertise a request before the next snapshot.
   request('approval','Review from live progress')
   turn.agent.live=true
   stream=structuredClone(turn)
@@ -257,9 +325,9 @@ await portalFixture(async({page,hub,web,cloud,open,refresh,settled,history,chatI
   assert.match(await panel.innerText(),/Review from live progress/)
   await canControl()
   assert.equal(await editor.inputValue(),'Keep my chat draft')
-  assert.equal(answers.length,6)
+  assert.equal(answers.length,7)
   assert.equal(history().revision,saved)
   assert(!calls.includes('ask'))
   assert(!await page.evaluate(text=>[localStorage,sessionStorage].some(s=>JSON.stringify(s).includes(text)),rawAnswer))
-  console.log('Portal Agent handoffs passed exact status, stream, reload, keyboard, 320px, denial, isolation and one-shot responses.')
+  console.log('Portal Agent handoffs passed exact status, private tabs, URL validation, stream, reload, keyboard, 320px, denial, isolation and one-shot responses.')
 })

@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Luma Companion | Private Assistant for Computers &amp; Phones</title>
-  <meta name="description" content="Download Luma Companion for free. Pair your computer and phone directly on your private network to share files, schedule routines and review device requests.">
+  <title>Luma Companion | One AI agent across your devices</title>
+  <meta name="description" content="Give Luma a multi-step task in chat. It can work across devices you authorize, from opening apps on your laptop to saving a report. Follow each step as it happens.">
   <meta name="theme-color" content="#fbfcfa">
   <link rel="canonical" href="https://luma.kaikoh.io/">
   <link rel="icon" href="/favicon.ico?v=4" sizes="any">
@@ -15,16 +15,16 @@
   <meta name="robots" content="index,follow,max-image-preview:large">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Luma Companion">
-  <meta property="og:title" content="Luma Companion • Your private device assistant">
-  <meta property="og:description" content="Connect computers and phones, share files, and schedule tasks from a dashboard you control.">
+  <meta property="og:title" content="Luma Companion | One AI agent across your devices">
+  <meta property="og:description" content="Give Luma a multi-step task in chat. It can work across devices you authorize, from opening apps on your laptop to saving a report. Follow each step as it happens.">
   <meta property="og:url" content="https://luma.kaikoh.io/">
   <meta property="og:image" content="https://luma.kaikoh.io/social.png">
   <meta property="og:image:alt" content="Luma Companion, the smiling glass orb that connects your devices">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Luma Companion • Your private device assistant">
-  <meta name="twitter:description" content="Connect your computers and phones. Pair once and choose where to run your tasks.">
+  <meta name="twitter:title" content="Luma Companion | One AI agent across your devices">
+  <meta name="twitter:description" content="Give Luma a multi-step task in chat. It can work across devices you authorize, from opening apps on your laptop to saving a report. Follow each step as it happens.">
   <meta name="twitter:image" content="https://luma.kaikoh.io/social.png">
   <script type="application/ld+json">
   {
@@ -51,7 +51,7 @@
         "iOS",
         "Android"
       ],
-      "description": "A private device assistant for shared clipboard history, scheduled routines and approved requests between paired devices.",
+      "description": "Give Luma a multi-step task in chat. It can work across devices you authorize, from opening apps on your laptop to saving a report. Follow each step as it happens.",
       "downloadUrl": "https://luma.kaikoh.io/#downloads",
       "installUrl": "https://luma.kaikoh.io/#setup",
       "sameAs": "https://github.com/kaikoh95/companion-assistant",
@@ -61,8 +61,9 @@
         "priceCurrency": "USD"
       },
       "featureList": [
+        "Multi-step AI tasks from chat",
+        "Live progress and review",
         "Cross-device clipboard",
-        "Machine capacity monitoring",
         "Task scheduling",
         "Account and device permissions"
       ]
@@ -81,7 +82,6 @@
     <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
     <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
     <symbol id="external" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
-    <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2c3 2 6 3 9 3v6c0 5-4 9-9 11-5-2-9-6-9-11V5c3 0 6-1 9-3Z"/><path d="m8 12 2.5 2.5L16 9"/></symbol>
     <symbol id="laptop" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="12" rx="2"/><path d="M4 16 2 19a1 1 0 0 0 1 1h18a1 1 0 0 0 1-1l-2-3"/></symbol>
     <symbol id="desktop" viewBox="0 0 24 24"><rect x="2" y="3.5" width="20" height="14" rx="2.5"/><path d="M12 18v3m-4 0h8"/></symbol>
     <symbol id="phone" viewBox="0 0 24 24"><rect x="5.5" y="2" width="13" height="20" rx="3"/><path d="M10 5h4m-3 14h2"/></symbol>
@@ -98,7 +98,7 @@
       <a class="brand" href="/" aria-label="Luma Companion home"><img src="/orb.png" width="39" height="39" alt="">Luma</a>
       <nav aria-label="Main">
         <a href="#downloads">Downloads</a>
-        <a href="#setup">How to link</a>
+        <a href="#setup">Setup</a>
         <a href="/workspace">Workspace</a>
         <a href="#faq">FAQ</a>
       </nav>
@@ -156,9 +156,9 @@
   <main id="main">
     <section class="hero wrap" aria-label="Luma Companion">
       <div class="intro" id="public-home">
-        <div class="eyebrow"><span class="signal"></span>Private by default</div>
-        <h1>Luma Companion <br><em>for your devices.</em></h1>
-        <p>Send a file from your phone to your laptop. Start a timer across the room. Put everyday tasks on a schedule, all through a computer you control.</p>
+        <div class="eyebrow"><span class="signal"></span>Luma Companion</div>
+        <h1>One AI agent <br><em>across your devices.</em></h1>
+        <p>Give Luma a multi-step task in chat. From your phone, ask it to open Notes on your Mac and start a 25-minute timer. You choose which devices it can use.</p>
         <div class="actions">
           <a class="primary" id="recommended" href="#downloads"><svg aria-hidden="true"><use href="#download"/></svg><span>Choose a download</span></a>
           <a class="text-link" id="all-platforms" href="#downloads">All platforms <svg aria-hidden="true"><use href="#arrow"/></svg></a>
@@ -176,13 +176,12 @@
           <button id="register-passkey" type="button"><svg aria-hidden="true"><use href="#key"/></svg>Add a passkey</button>
           <span id="passkey-status" role="status"></span>
         </div>
-        <p>Open your conversations and choose a connected machine. You can access the same pools from any browser signed in to this account.</p>
+        <p>Choose an authorized device in chat. Ask Luma’s AI agent to total the expenses in a CSV and save a report. Follow each step, answer questions or change the plan as it works.</p>
         <div class="actions">
-          <a class="primary" href="/workspace">Web workspace</a>
+          <a class="primary" href="/workspace">Open workspace</a>
           <a id="open-app" class="text-link" href="luma://open/pool"><span>Open the app</span><svg aria-hidden="true"><use href="#external"/></svg></a>
-          <a class="text-link" href="#setup">How to link <svg aria-hidden="true"><use href="#arrow"/></svg></a>
         </div>
-        <p class="caption">Opening the app requires a compatible desktop installation. <a href="#downloads">Get the app</a></p>
+        <p class="caption">The app link opens Luma on supported computers. <a href="#downloads">Get the app</a></p>
       </div>
       <div class="illustration" aria-hidden="true">
         <div class="glow"></div>
@@ -203,98 +202,50 @@
       <div class="heading">
         <div>
           <h2 id="download-title">Get Luma</h2>
-          <p>Download free from GitHub. No sign-in or Tailscale required.</p>
+          <p>Free development builds. No sign-in required.</p>
         </div>
-        <a class="text-link" href="https://github.com/kaikoh95/companion-assistant/releases/latest/download/SHA256SUMS">Package checksums <svg aria-hidden="true"><use href="#external"/></svg></a>
       </div>
       <div class="builds">
         <a id="macos" class="build" href="https://github.com/kaikoh95/companion-assistant/releases/latest/download/Luma-macOS-arm64.dmg">
           <span class="platform teal"><svg aria-hidden="true"><use href="#laptop"/></svg></span>
-          <span><strong>macOS</strong><small>Apple silicon · macOS 14+ · DMG</small></span>
+          <span><strong>macOS</strong><small>Apple silicon · macOS 14+</small></span>
           <svg aria-hidden="true"><use href="#download"/></svg>
         </a>
         <a id="windows" class="build" href="https://github.com/kaikoh95/companion-assistant/releases/latest/download/Luma-Windows-x64.zip">
           <span class="platform blue"><svg aria-hidden="true"><use href="#desktop"/></svg></span>
-          <span><strong>Windows</strong><small>x64 · ZIP</small></span>
+          <span><strong>Windows</strong><small>x64 · Unsigned ZIP</small></span>
           <svg aria-hidden="true"><use href="#download"/></svg>
         </a>
         <a id="android" class="build" href="https://github.com/kaikoh95/companion-assistant/releases/latest/download/Luma-Android-debug.apk">
           <span class="platform green"><svg aria-hidden="true"><use href="#mobile"/></svg></span>
-          <span><strong>Android</strong><small>Android 8+ · APK</small></span>
+          <span><strong>Android</strong><small>Android 8+ · Development APK</small></span>
           <svg aria-hidden="true"><use href="#download"/></svg>
         </a>
         <a id="ios" class="build" href="https://github.com/kaikoh95/companion-assistant/releases/latest/download/Luma-iOS-unsigned.ipa">
           <span class="platform pink"><svg aria-hidden="true"><use href="#phone"/></svg></span>
-          <span><strong>iPhone</strong><small>iOS 17+ · Unsigned IPA · Re-signing required</small></span>
+          <span><strong>iPhone</strong><small>iOS 17+ · Unsigned IPA · Re-sign to install</small></span>
           <svg aria-hidden="true"><use href="#download"/></svg>
         </a>
         <a id="linux-x64" class="build" href="https://github.com/kaikoh95/companion-assistant/releases/latest/download/Luma-Linux-x64.tar.gz">
           <span class="platform amber"><svg aria-hidden="true"><use href="#terminal"/></svg></span>
-          <span><strong>Linux x64</strong><small>Coordinator · TAR.GZ</small></span>
+          <span><strong>Linux x64</strong><small>Intel or AMD · Desktop Linux</small></span>
           <svg aria-hidden="true"><use href="#download"/></svg>
         </a>
         <a id="linux-arm64" class="build" href="https://github.com/kaikoh95/companion-assistant/releases/latest/download/Luma-Linux-arm64.tar.gz">
           <span class="platform violet"><svg aria-hidden="true"><use href="#terminal"/></svg></span>
-          <span><strong>Linux Arm64</strong><small>Coordinator · TAR.GZ</small></span>
+          <span><strong>Linux Arm64</strong><small>Arm processors · Desktop Linux</small></span>
           <svg aria-hidden="true"><use href="#download"/></svg>
         </a>
       </div>
-      <nav class="release-links" aria-label="More downloads">
-        <a href="https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.25/Luma-macOS-arm64.zip">Mac ZIP</a>
-        <a id="ios-source" href="https://github.com/kaikoh95/companion-assistant/releases/latest/download/Luma-iOS-source.zip">iPhone Xcode source ZIP</a>
-        <a href="https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.25/Luma-App-Icons.zip">App icons</a>
-        <a href="https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.25/Luma-Extras-SHA256SUMS">DMG and icon checksums</a>
-      </nav>
-      <div class="setup-helper">
-        <div><h3>Installing with an AI assistant?</h3>
-          <p>Review the download, check for AI on your computer and choose device permissions.</p>
-        </div>
-        <button type="button" id="copy-setup" hidden>Copy setup prompt</button>
-        <details id="setup-guide">
-          <summary>Read setup prompt</summary>
-          <pre id="setup-prompt" tabindex="0" aria-label="Installation prompt">Help me install Luma v0.6.25 from the public GitHub release at
-https://github.com/kaikoh95/companion-assistant/releases/tag/v0.6.25
-
-Identify my operating system and CPU architecture. Confirm the matching
-macOS arm64 ZIP, Windows x64 ZIP, Linux x64 or arm64 tar.gz, Android APK
-or iPhone package. For iPhone ask me to choose the unsigned IPA or Xcode
-source ZIP. I will provision and re-sign both the app and widget myself.
-Ask before downloading, extracting or replacing files.
-Compare the package SHA-256 with its entry in that release’s SHA256SUMS.
-Stop on a mismatch, missing checksum or operating system warning.
-Keep system protections enabled. I will handle signing and permissions.
-
-On Mac, move Luma.app to Applications and verify its desktop window and
-Dock icon. On Windows keep the complete extracted folder. For Linux use
-the included Luma.sh as a regular user. Review the first-run permissions
-with me and let me decide each OS prompt. Leave protections enabled.
-
-On my coordinator open Settings → Agent settings → Scan this computer.
-Expand On this computer and report installed apps, Codex, Gemini and
-Claude tools, and Ollama, LM Studio or llama.cpp models. Separate
-detected tools from usable providers. Show which models may send data
-off this machine or incur charges. Show me the built-in tools and explain that Agent can keep working and using tokens until it finishes or stops. Let me choose the provider and optional connector tools.
-Do not inspect secrets, start servers or send a test prompt on my behalf.
-
-Help me choose a coordinator or join an existing one. Show me the local
-Wi-Fi option, encrypted Luma sync at https://luma.kaikoh.io and optional
-Tailscale for a direct connection across networks. Guide me to create an
-invitation for the correct account and client type. I’ll enter it myself.
-Never request credentials, private URLs or codes. Leave network settings,
-device actions, automatic approvals and screen sharing unchanged.</pre>
-        </details>
-        <span id="setup-copy-status" role="status"></span>
-      </div>
-      <p class="advisory">These are development builds. Check the SHA-256 checksum before installing and stop if your system blocks the app. <a href="#installation">Installation details</a></p>
     </section>
 
     <section id="setup" class="wrap setup" aria-labelledby="setup-title">
-      <h2 id="setup-title">Link your devices</h2>
-      <p>Devices on the same private network pair directly. Website sign-in is optional.</p>
+      <h2 id="setup-title">Set up Luma</h2>
+      <p>You can start with one computer. See <a href="#installation">installation help</a> or <a href="#setup-assistant">get a setup prompt</a> for your AI assistant.</p>
       <ol>
-        <li><h3>Start a coordinator</h3><p>Choose a computer that can stay awake. Open Luma on Mac, select <strong>Start coordinator</strong> on Windows, or run <code>./Luma.sh</code> on Linux.</p></li>
-        <li><h3>Invite a device</h3><p>On the coordinator, open <strong>Accounts → Pair device</strong>. Choose the person’s Luma account and your private network address.</p></li>
-        <li><h3>Confirm the pairing</h3><p>Scan the private code or paste its one-use link into the receiving app. Confirm the account and device name before connecting.</p></li>
+        <li><h3>Pick a computer</h3><p>Install Luma on a Mac, Windows PC or Linux computer. This is your coordinator. Keep it awake with Luma running so it can carry out tasks.</p></li>
+        <li><h3>Choose your AI</h3><p>On the coordinator, open <strong>Settings → Agent settings</strong>. Choose a model, review what it can access and save. Start a chat in Agent mode.</p></li>
+        <li><h3>Connect your phone</h3><p>On the same Wi-Fi, open <strong>Accounts → Pair device</strong> on the coordinator. Scan the code in the phone app and confirm the device name.</p></li>
       </ol>
     </section>
 
@@ -302,50 +253,94 @@ device actions, automatic approvals and screen sharing unchanged.</pre>
       <h2 id="faq-title">Common questions</h2>
       <div>
         <details>
-          <summary>What is Luma Companion?</summary>
-          <p>Luma Companion is a private assistant for your computers and phones. A computer you choose coordinates requests, shared clipboard history and scheduled routines. For example, you can ask your laptop to open a website from your phone.</p>
-        </details>
-        <details>
-          <summary>Which devices does Luma support?</summary>
-          <p>An Apple silicon Mac with macOS 14 or later, a Windows x64 PC, or a Linux x64 or Arm64 computer can host a coordinator. Android 8 and later and iPhones running iOS 17 and later can join. Linux currently provides the coordinator and browser dashboard. Native device actions vary by platform.</p>
+          <summary>What can I ask Luma to do?</summary>
+          <p>Luma is an AI agent that works through multi-step requests in chat. Try “Add up the expenses in this file, group them by category and save a report.” You can also ask it to open an app on a paired computer or schedule a recurring task.</p>
+          <p>The owner chooses the model and authorizes devices. Available actions depend on the device and its permissions. You can follow progress, answer questions and stop a task from chat.</p>
         </details>
         <details id="installation">
           <summary>How do I install Luma?</summary>
-          <p>On the coordinator, open Settings → Agent settings → Scan this computer. Expand On this computer to review the apps, command-line tools and model servers Luma found. Choose a provider and review access before saving. Your Mac shows Luma in the Dock. You can change optional access under Settings → Mac permissions.</p>
-          <p>Choose a <a href="#downloads">download</a> and compare its SHA-256 with the matching entry in the release checksums. The Mac build is ad hoc signed without Apple notarization. Open the DMG, drag Luma to Applications and eject the disk image. On Windows, extract the entire unsigned ZIP and keep the coordinator folder next to Luma.exe. Both include their runtimes.</p>
-          <p>On Linux, extract the archive and run <code>./Luma.sh</code> in a terminal. Use a desktop distribution with glibc 2.28 or later and xdg-open. Keep the terminal open. On Android, review the development APK in the system installer. The iPhone IPA is unsigned. Provision and re-sign both the app and widget with your Apple team before installing. For a source build, open <code>ios/Luma.xcodeproj</code> in Xcode 26.1 or later on a Mac, choose your team for both targets and run Luma on your phone.</p>
+          <p>Choose the <a href="#downloads">download for your device</a>. Keep system protections on. If your system blocks the app, stop the installation.</p>
+          <dl class="systems">
+            <dt>Mac</dt><dd>On an Apple silicon Mac with macOS 14 or later, open the DMG and drag Luma to Applications. The app has an ad hoc signature and no Apple notarization.</dd>
+            <dt>Windows</dt><dd>On an x64 PC, extract the whole ZIP. Keep the coordinator folder beside the unsigned <code>Luma.exe</code>. Open it and choose <strong>Start coordinator</strong>.</dd>
+            <dt>Linux</dt><dd>Choose x64 for Intel or AMD, or Arm64 for Arm. Extract the archive and run <code>./Luma.sh</code> as a regular user. Keep the terminal open. Desktop Linux needs glibc 2.28 or later and xdg-open.</dd>
+            <dt>Android</dt><dd>On Android 8 or later, open the development APK and review the installation prompt.</dd>
+            <dt>iPhone</dt><dd>The IPA is unsigned. On iOS 17 or later, you must provision and re-sign both the app and widget with your Apple team before installing.</dd>
+          </dl>
+        </details>
+        <details id="setup-assistant">
+          <summary>Can an AI assistant help me install Luma?</summary>
+          <div class="setup-helper">
+            <p>Copy these instructions into your assistant. You choose the model, approve downloads and handle device permissions yourself.</p>
+            <button type="button" id="copy-setup" hidden>Copy setup prompt</button>
+            <span id="setup-copy-status" role="status"></span>
+            <details id="setup-guide">
+              <summary>Read setup prompt</summary>
+              <pre id="setup-prompt" tabindex="0" aria-label="Installation prompt">Help me install Luma v0.6.26 from the public GitHub release at
+https://github.com/kaikoh95/companion-assistant/releases/tag/v0.6.26
+
+Choose the installer for my operating system and processor. Use the Apple
+silicon DMG, Windows x64 ZIP, Linux x64 or Arm64 archive, Android APK
+or unsigned iPhone IPA. Explain any signing requirements first.
+Ask before downloading, extracting or replacing files. Verify the file
+against the integrity information published with the release.
+Stop if verification fails or my operating system warns me.
+
+On Mac, open the DMG, drag Luma to Applications, then eject the disk image.
+On Windows keep the complete extracted folder. On Linux run Luma.sh as a
+regular user. On iPhone I will provision and sign the app and widget.
+Let me review permissions and keep system protections enabled.
+
+Help me choose a computer to run tasks or join one I already use.
+On that computer open Settings → Agent settings → Scan this computer.
+Check which installed apps, Codex, Gemini, Claude tools and
+Ollama, LM Studio or llama.cpp models are available. Tell me what each
+provider can access and what it might cost. Let me choose the provider
+and connectors. Do not send a test prompt without asking.
+
+Show me how to pair devices on private Wi-Fi or with encrypted Luma sync
+at https://luma.kaikoh.io. I will enter the invitation myself.
+Never request credentials, private URLs or codes. Leave network settings,
+automatic approvals and screen sharing unchanged.</pre>
+            </details>
+          </div>
+        </details>
+        <details>
+          <summary>Can Luma compare web pages?</summary>
+          <p>With your approval, Luma Browser can open multiple public pages in separate tabs on your computer, compare the text and summarize it in chat. You handle sign-ins and other private steps yourself in your own browser.</p>
+        </details>
+        <details>
+          <summary>Which AI model does Luma use?</summary>
+          <p>The owner can use a model on the coordinator or connect an external provider. Open <strong>Settings → Agent settings → Scan this computer</strong> to see available options. An external provider may receive chat context, file contents and results from your devices. Review the provider before sending a task.</p>
         </details>
         <details>
           <summary>How much does Luma cost?</summary>
-          <p>Luma is free to download and use. There is no Luma subscription. Optional third-party services may have their own charges.</p>
+          <p>Luma is free to download and use. External AI providers can charge for each model call. A single task may take several calls. Open <strong>Usage</strong> to see token counts and estimated costs where available.</p>
         </details>
         <details id="google-questions">
           <summary>Do I need a Google account?</summary>
-          <p>You can download and pair on a private network without signing in. Sign in to register a coordinator and open your workspace. Link each pool to your account once. Any browser signed in with the same account can use the machines and actions its owner has authorized.</p>
+          <p>You can download Luma and pair devices on your Wi-Fi without signing in. To use the web workspace, sign in and link your devices with a private invitation from the coordinator.</p>
         </details>
         <details>
           <summary>Can I use Luma away from home?</summary>
-          <p>Yes. Devices on the same private Wi-Fi connect directly. On different networks, use Luma sync invitations for encrypted tasks. Tailscale is optional for direct private connections. Use the web workspace to chat, schedule actions and read clips from your own devices that have sharing enabled. Keep the coordinator awake and Luma running.</p>
+          <p>Yes. Sign in to the <a href="/workspace">web workspace</a> and choose <strong>Connect coordinator</strong>. Follow the steps to set up encrypted Luma sync, then use a separate invitation for each app or web workspace. Keep the coordinator awake and online.</p>
         </details>
         <details>
           <summary>Who can control my devices?</summary>
-          <p>Pairing links a device to its Luma account. Other accounts have no access by default. To share a device, choose the account and the actions it can request. You can run direct requests on your own paired machines immediately. Review requests from other accounts on the receiving device. Clipboard sharing starts off. Live screen control on a Mac requires separate approval for each session.</p>
+          <p>Only the owner account can use Agent. Supported actions on your own paired devices can run immediately. Other accounts need permission for each type of action, and you review their requests on the receiving device. Clipboard sharing starts off. Live screen control requires approval on the Mac for each session.</p>
         </details>
-      </div>
-    </section>
-    <section class="wrap privacy" id="privacy" aria-labelledby="privacy-title">
-      <svg aria-hidden="true"><use href="#shield"/></svg>
-      <div>
-        <h2 id="privacy-title">Website privacy</h2>
-        <p>When you sign in, this site receives your name, email address and Google account identifier. The portal uses encrypted, HttpOnly session cookies for up to eight hours. It stores encrypted pool links and recent web chats for your account. Only linked pools can receive your requests. The service sees connection timing, sizes and network addresses. Only pair with a coordinator you trust. Sign out to clear this browser’s session.</p>
+        <details id="privacy">
+          <summary>What does the website store?</summary>
+          <p>When you sign in, this site receives your name, email address and Google account identifier. It uses encrypted session cookies for up to eight hours and stores encrypted links to your devices and recent web chats. Sign out to clear this browser’s session.</p>
+          <p>Only link to a coordinator you trust. See the <a href="/privacy">privacy policy</a> for details about your account, AI providers and synced data.</p>
+        </details>
       </div>
     </section>
   </main>
   <footer class="wrap">
     <span>Luma Companion</span>
     <a href="/privacy">Privacy policy</a>
-    <a href="https://github.com/kaikoh95/companion-assistant">GitHub <svg aria-hidden="true"><use href="#external"/></svg></a>
-    <a href="https://github.com/kaikoh95/companion-assistant/releases/latest">Release notes <svg aria-hidden="true"><use href="#external"/></svg></a>
+    <a href="/workspace">Workspace <svg aria-hidden="true"><use href="#arrow"/></svg></a>
   </footer>
 </body>
 </html>

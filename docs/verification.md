@@ -1,5 +1,11 @@
 # Build verification · 15 December 2026
 
+## Version 0.6.26
+
+The isolated Chromium suite checked two visible documents in one browser context, tab selection, closing a tab, reloading a page, stale references, safe text highlights and abort cleanup. Synthetic sessions compared pages, turned back and paused for a private step. A simulated access refusal stopped public requests without automatically retrying.
+
+The landing page test checks six direct installers, the iPhone signing disclosure and the setup prompt behind the FAQ. Desktop and linked owner tests exercise exact website review, keyboard activation and a decision-only response with no private browser content. These tests do not sign in to external websites or grant Agent a personal browser session.
+
 ## Version 0.6.25
 
 A disposable owner chat in Chrome paused for a question, survived reload, resumed the original model turn and showed one final answer. The linked workspace tests exercised all three card types, uncertain delivery, stale requests, offline recovery, keyboard input and a 320-pixel viewport. Coordinator tests checked a second chat, linked-owner encryption, permission changes, declined requests, expired turns, shutdown and absence of raw requests or answers from the saved run.

@@ -152,6 +152,10 @@ main[data-view=home] #controls{margin-bottom:0}
 #handoff-question label{display:block;font-size:13px;font-weight:540;margin:12px 0 5px}
 #handoff-answer{display:block;width:100%;resize:vertical;min-height:64px;max-height:30vh;line-height:1.45;border:1px solid #82978f;border-radius:11px;padding:9px 11px;background:transparent}
 #handoff-hint,#handoff-status{font-size:13px;line-height:1.45;color:var(--dim);margin-top:8px}
+#handoff-site:empty{display:none}
+#handoff-open-site{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 12px;margin-top:10px;font-size:14px;font-weight:550;color:color-mix(in srgb,var(--teal),var(--ink) 15%);background:var(--mint);border-radius:11px;text-decoration:none}
+#handoff-open-site:hover{text-decoration:underline;text-underline-offset:3px}
+#handoff-open-site svg{width:15px;height:15px}
 .handoff-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:13px}
 #agent-handoff .btn{min-height:42px;max-width:100%;white-space:normal}
 #handoff-retry{margin-top:9px}

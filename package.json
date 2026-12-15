@@ -2,7 +2,7 @@
   "name": "luma-companion",
   "private": true,
   "type": "module",
-  "version": "0.6.25",
+  "version": "0.6.26",
   "engines": {
     "node": ">=22.18"
   },

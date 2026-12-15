@@ -78,7 +78,11 @@ export async function fetchPublicPage(url,signal,{resolver,get=httpsGet}={}){
       if(error){
         response?.destroy()
         request?.destroy()
-        reject(new Problem(409,error))
+        const problem=new Problem(409,error)
+        // A person can check the public address independently. Never hand
+        // the site response or authentication state to a planner.
+        if([401,403].includes(response?.statusCode)) problem.needsPerson=true
+        reject(problem)
       }else resolve(text)
     }
     if(signal?.aborted) return abort()

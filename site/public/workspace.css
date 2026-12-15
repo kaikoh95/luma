@@ -627,6 +627,13 @@ progress.high{--fill:#d99c42}
 #handoff-facts:empty,#handoff-status:empty{display:none}
 #handoff-facts dt{color:var(--copy)}
 #handoff-facts dd{margin:0;min-width:0;white-space:pre-wrap;font-weight:530}
+#handoff-facts:has(.handoff-origin){align-items:baseline}
+.handoff-origin{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;column-gap:12px}
+.handoff-origin span{min-width:0}
+#handoff-site{display:inline-flex;align-items:center;gap:5px;min-height:44px;margin-block:-5px;color:#076658;font-weight:590;white-space:nowrap}
+#handoff-site svg{width:15px;height:15px}
+#handoff-site:hover{text-decoration:underline;text-underline-offset:3px}
+#handoff-site:not([href]){color:var(--copy);cursor:default}
 #handoff-status,#handoff-help{font-size:13px;color:#415c52;line-height:1.55;margin-top:10px}
 #handoff-response label{display:block;margin:12px 0 6px;font-weight:570}
 #handoff-answer{display:block;width:100%;padding:11px 13px;border:1px solid #a3bfb2;border-radius:12px;resize:vertical;min-height:82px;font-size:16px;line-height:1.5;scroll-margin-block:14px}

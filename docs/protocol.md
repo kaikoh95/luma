@@ -2,7 +2,7 @@
 
 ## Live owner requests
 
-Agent descriptions expose an optional `interactive` list. An active owner turn can include `session.agent.handoff` with `id` and `kind` in state and watch results. Send `{op:"status",chatId,turnId}` to the sessions endpoint from the original workspace to get the live message and optional action, origin and machine. Recheck this exact request before submission. Render all values as text.
+Agent descriptions expose an optional `interactive` list. An active owner turn can include `session.agent.handoff` with `id` and `kind` in state and watch results. Send `{op:"status",chatId,turnId}` to the sessions endpoint from the original workspace to get the live message and optional action, origin and machine. A browser request may include a canonical public HTTPS `website` matching its exact origin. Offer this address only as a user-activated external link. Returning from that site never submits a decision. Recheck this exact request before submission. Render all values as text.
 
 Send `{op:"respond",chatId,turnId,handoffId,decision}` with `answer` and a plain-text answer field for a question, `approve` for an approval or `continue` for a browser handoff. Use `decline` to stop any request. Only the question response may include an answer field of 1 to 1,000 characters. Never retry a response automatically. Acknowledgement confirms receipt only. Read the final turn for the outcome.
 

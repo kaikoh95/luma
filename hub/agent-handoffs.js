@@ -2,6 +2,7 @@
 // resolver out of chatRuns, checkpoints, activity receipts and stream events.
 import {randomUUID} from 'node:crypto'
 import {Problem,requireThat} from './core.js'
+import {publicPage} from './agent-public-page.js'
 
 const decisions=new Map([['question','answer'],['approval','approve'],['browser','continue']])
 const expired='This request is no longer active. Check the latest turn.'
@@ -61,7 +62,7 @@ export class AgentHandoffs {
   async request(row,input,signal){
     this.#check(row)
     requireThat(!signal?.aborted && !this.has(row),409,expired)
-    const {kind,message,origin,action,machine}=input||{}
+    const {kind,message,origin,action,machine,website}=input||{}
     requireThat(decisions.has(kind) && plain(message,1000,true),400,'Choose a short, plain-text request.')
     if(kind==='question') requireThat(!sensitive(message),400,privateAnswer)
     const prompt={message}
@@ -69,6 +70,13 @@ export class AgentHandoffs {
       if(value===undefined) continue
       requireThat(plain(value,max),400,'Use short, plain-text request details.')
       prompt[key]=value
+    }
+    if(website!==undefined){
+      const invalid='Choose a public page on the site under review.'
+      requireThat(kind==='browser' && origin,400,invalid)
+      const url=publicPage(website)
+      requireThat(url.origin===origin && !sensitive(decodeURIComponent(url.href)),400,invalid)
+      prompt.website=url.href
     }
     const controller=this.sessions.active.get(row),agent=row.agent,started=Date.now()
     const abort=signal && signal!==controller.signal?AbortSignal.any([controller.signal,signal]):controller.signal

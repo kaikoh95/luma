@@ -10,10 +10,31 @@ const tools=new Map(Object.entries({
   'files.list':'List files','files.write':'Save text','files.edit':'Edit text',
   'files.read':'Read text','files.search':'Search files','files.verify':'Verify file',
   'math.calculate':'Calculation','data.query':'Table query','machines.act':'Device action',
-  'askUser':'Question','browser':'Browser task','waitForUser':'Browser review',
+  'askUser':'Question','waitForUser':'Browser review',
   'machines.inspect':'Machine check','apps.search':'App search','notes.search':'Note search',
   'schedules.list':'Schedule check','shortcuts.list':'Shortcut search'
 }))
+// Only the operation ID selects these labels. In particular, opening a
+// page can start with an approval wait, and a search may find no matches.
+const reader=new Map([
+  ['open',   ['Open page','Preparing to open a page','Page opened','Page opening stopped']],
+  ['read',   ['Read text','Reading page text','Page text read','Text reading stopped']],
+  ['links',  ['List links','Listing page links','Page links listed','Link listing stopped']],
+  ['follow', ['Follow link','Following a link','Link followed','Navigation stopped']],
+  ['handoff',['Review page','Preparing a page for review','Review acknowledged','Review stopped']],
+  ['tabs',   ['List tabs','Listing tabs','Tabs listed','Tab listing stopped']],
+  ['switch', ['Switch tabs','Switching tabs','Tab selected','Tab switch stopped']],
+  ['close',  ['Close tab','Closing a tab','Tab closed','Tab closure stopped']],
+  ['back',   ['Go back','Returning to the previous page','Returned to the previous page','Back navigation stopped']],
+  ['find',   ['Find text','Searching this page','Page search complete','Page search stopped']]
+])
+export const readerTitle=op=>reader.get(op)?.[0]
+function readerLabel(step){
+  const labels=reader.get(step.browserOp)
+  const index=step.state==='running'?1:step.state==='done'?2:step.state==='failed'?3:0
+  return labels?{title:labels[0],detail:'Luma Browser · '+labels[index]}:{title:'Browser task',
+    detail:'Browser task'+['',' started',' completed',' stopped'][index]}
+}
 const progress=new Set(['Preparing the workspace','Checking missing deliverables',
   'Checking the result','Reviewing a failed step','Planning your request'])
 export const retryLabel=seconds=>Number.isInteger(seconds) && seconds>=1 && seconds<=120?
@@ -34,6 +55,12 @@ class Feed {
     for(const step of agent.steps){
       if(this.tools.get(step)===step.state) continue
       this.tools.set(step,step.state)
+      if(step.tool==='browser'){
+        const state=step.state==='done'?'complete':step.state
+        if(state==='running' || state==='complete' || state==='failed')
+          this.emit('tool',readerLabel(step).detail,state,step.target)
+        continue
+      }
       const name=tools.get(step.tool)||'Tool'
       if(step.state==='running') this.emit('tool',step.tool==='machines.act'?'Preparing device action':name+' started','running',step.target)
       if(step.state==='done') this.emit('tool',name+' completed','complete',step.target)
@@ -157,7 +184,16 @@ export class RunEvents {
       authorize()
     }
     const session=sessions.summary(row),cursor=session.agent.serial
-    const events=this.feeds.get(row)?.events.filter(e=>e.seq>after).map(e=>({...e}))||[]
+    const history=this.feeds.get(row)?.events||[]
+    // A watch also carries a fresh public summary. Do not use a Reader
+    // receipt or its original title as a second channel for page content.
+    row.agent.steps.forEach((step,i)=>{
+      if(step.tool==='browser') session.agent.steps[i]={...readerLabel(step),state:step.state,
+        ...(targetId(step.target)?{target:step.target}:{})}
+    })
+    if(row.agent.steps.at(-1)?.tool==='browser')
+      session.detail=history.at(-1)?.text||'Browser task'
+    const events=history.filter(e=>e.seq>after).map(e=>({...e}))
     return {session,events,cursor,ended:!working(session.state)}
   }
 }

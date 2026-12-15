@@ -28,6 +28,7 @@ async function open(kind,options={}){
     const marker={id:'ephemeral-id',kind}
     const handoff={...marker,message:'Private handoff <b>details</b> & next steps',...(kind==='question'?{}:{
       origin:'https://fixture.invalid',action:'Review <img src=x> '+ 'a'.repeat(62),machine:'Studio & Office'})}
+    if(options.website!==undefined) Object.assign(handoff,{website:options.website,origin:options.origin||'https://example.com'})
     const row={...ids,state:'running',target:'mac',self:'mac',accountId:'owner',detail:'Waiting for you',
       agent:{provider:'Fixture',steps:[],files:[],serial:1,live:!!options.watch,...(!options.watch?{handoff:marker}:{})}}
     const data={self:'mac',account:{id:'owner',role:'owner'},agent:{enabled:true,canConfigure:true,name:'Fixture',tools:[]},
@@ -40,6 +41,13 @@ async function open(kind,options={}){
       {id:'other',title:'Another chat',items:[{text:'Hello',reply:'Welcome',received:true}]}])
     history.replaceState(options.start==='home'?{}:{chat:options.start||ids.chatId},'',location.pathname)
     const f=window.fixture={...options,data,row,handoff,requests:[],watch:[],unexpected:[]}
+    // Inspect what the card allowed, then cancel every navigation in this fixture.
+    f.activations=[]
+    document.addEventListener('click',e=>{
+      if(!e.target.closest?.('#handoff-open-site')) return
+      f.activations.push([e.isTrusted,e.defaultPrevented])
+      e.preventDefault()
+    })
     f.push=(serial,marker)=>{
       const session={...row,agent:{...row.agent,serial,handoff:marker}}
       f.watch.shift()(Response.json({session,events:[],cursor:serial,ended:false}))
@@ -94,7 +102,7 @@ async function check(page){
   }))
   assert.ok(snapshot.fit)
   assert.deepEqual(snapshot.unexpected,[])
-  assert.doesNotMatch(snapshot.storage,/Private handoff|private answer|ephemeral-id|fixture\.invalid/)
+  assert.doesNotMatch(snapshot.storage,/Private handoff|private answer|ephemeral-id|fixture\.invalid|example\.com/)
 }
 async function priority(start){
   const page=await open('question',{width:320,start})
@@ -211,6 +219,84 @@ async function review(kind,decline=false){
   await page.evaluate(()=>fixture.finish())
   await page.close()
 }
+async function privateStep(){
+  const website='https://example.com/trail/caf%C3%A9'
+  const page=await open('browser',{website,width:320})
+  const link=page.getByRole('link',{name:'Open site',exact:true})
+  const done=page.getByRole('button',{name:'Hand back to Agent'})
+  await link.waitFor()
+  assert.deepEqual(await link.evaluate(el=>[el.href,el.target,el.rel]),[website,'_blank','noopener noreferrer'])
+  assert.match(await page.innerText('#handoff-hint'),/your own browser.*cannot see.*passwords or codes.*only when ready/)
+  assert.ok((await page.innerText('#agent-handoff')).includes(website))
+  await check(page)
+  assert.deepEqual(await page.evaluate(()=>fixture.activations),[])
+  await link.evaluate(el=>el.click())
+  await link.focus()
+  await page.keyboard.press('Enter')
+  await link.click()
+  assert.deepEqual(await page.evaluate(()=>fixture.activations),[[false,true],[true,false],[true,true]])
+  assert.deepEqual(await responses(page),[])
+  assert.equal(page.context().pages().length,1)
+  await poll(page,()=>{fixture.offline=true})
+  assert.equal(await link.count(),0)
+  assert.ok(await done.isDisabled())
+  await poll(page,()=>{fixture.offline=false})
+  await link.waitFor()
+  await done.click()
+  assert.equal(await link.count(),0)
+  await done.evaluate(el=>el.click())
+  assert.deepEqual(await responses(page),[{op:'respond',...ids,handoffId:'ephemeral-id',decision:'continue'}])
+  await page.evaluate(()=>fixture.finish())
+  await page.clock.runFor(100)
+  await check(page)
+  await page.close()
+
+  const changed=await open('browser',{website})
+  await changed.locator('#handoff-open-site').waitFor()
+  await poll(changed,()=>{fixture.offline=true})
+  await poll(changed,()=>{fixture.handoff.website='https://example.com/other';fixture.offline=false})
+  assert.match(await changed.innerText('#handoff-status'),/changed/)
+  assert.equal(await changed.locator('#handoff-open-site').count(),0)
+  assert.ok(await changed.isHidden('#handoff-confirm'))
+  assert.deepEqual(await responses(changed),[])
+  await check(changed)
+  await changed.close()
+
+  const site=await open('browser',{website})
+  await site.clock.resume()
+  for(const colorScheme of ['light','dark']){
+    await site.emulateMedia({colorScheme})
+    assert.deepEqual(await site.evaluate(async()=>(await axe.run('#agent-handoff')).violations.map(v=>v.id)),[])
+  }
+  await site.close()
+}
+async function invalidSites(){
+  const page=await open('browser',{website:'https://different.example.com/'})
+  for(const website of [
+    'http://example.com/','https://example.com:443/','https://example.com:9443/','https://user@example.com/',
+    'https://example.com/?','https://example.com/#','https://example.com/foo?abc=1','https://example.com/foo#bar',
+    'https://127.0.0.1/','https://app.local/','https://local/','https://agent.ts.net/','https://localhost/',
+    'https://example.com/foo%2Fbar','https://example.com/../','https://example.com/%00','https://example.com/login',
+    'https://example.com/'+'a-'.repeat(250)
+  ]){
+    await page.locator('#handoff-retry').waitFor()
+    assert.equal(await page.locator('#agent-handoff a').count(),0)
+    await page.evaluate(website=>Object.assign(fixture.handoff,{website,origin:new URL(website).origin}),website)
+    await page.click('#handoff-retry')
+  }
+  await page.locator('#handoff-retry').waitFor()
+  assert.equal(await page.locator('#agent-handoff a').count(),0)
+  assert.ok(await page.isHidden('#handoff-confirm'))
+  assert.deepEqual(await responses(page),[])
+  await check(page)
+  await page.close()
+  for(const options of [{kind:'approval'},{mismatch:{turnId:'other'}},{member:true}]){
+    const denied=await open(options.kind||'browser',{website:'https://example.com/',...options})
+    assert.ok(await denied.isHidden('#handoff-confirm'))
+    assert.equal(await denied.locator('#handoff-open-site').count(),0)
+    await denied.close()
+  }
+}
 async function stale(){
   for(const options of [{mismatch:{turnId:'other'}},{mismatch:{chatId:'other'}},{mismatch:{self:'other'}},{missing:true},{member:true}]){
     const page=await open('approval',options)
@@ -283,6 +369,8 @@ try{
   await question()
   await review('approval')
   await review('browser')
+  await privateStep()
+  await invalidSites()
   for(const kind of ['approval','question','browser']) await review(kind,true)
   await stale()
   await watch()
@@ -294,5 +382,5 @@ try{
   await page.locator('#agent-handoff').waitFor({state:'detached'})
   assert.deepEqual(await responses(page),[])
   assert.deepEqual(errors,[])
-  console.log('PASS Desktop Agent handoff cards · owner scope, watch, questions, approvals, browser, decline, stop, stale and offline, keyboard and 320 px')
+  console.log('PASS Desktop Agent handoff cards · owner scope, watch, questions, approvals, browser, private steps, decline, stop, stale and offline, keyboard and 320 px')
 }finally{await browser.close()}

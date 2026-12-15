@@ -1326,6 +1326,25 @@ function render(state){
 
 // The stream and state carry markers only. Keep the exact prompt and reply
 // out of the transcript, composer drafts, notifications and progress events.
+function publicHandoffSite(value,origin){
+  // Check the original authority too. URL normalizes away empty credentials,
+  // explicit default ports, traversal segments and some numeric hosts.
+  if(typeof value!=='string' || value.length>495 || /[\s\\?#\p{C}]/u.test(value)) return false
+  const raw=/^https:\/\/([a-z0-9.-]+)(\/.*)?$/i.exec(value)
+  if(!raw) return false
+  try{
+    const url=new URL(value),host=url.hostname
+    if(url.origin!==origin || url.href.length>495 || host!==raw[1].toLowerCase() || host.length>253 ||
+      !/\.[a-z]{2,63}$/.test(host) ||
+      /\.(?:local|localhost|localdomain|internal|intranet|home|lan|private|corp|arpa|onion|i2p|test|example|invalid|ts\.net)$/.test(host) ||
+      !host.split('.').every(label=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) ||
+      url.pathname.includes('//')) return false
+    return (raw[2]||'').split('/').every(part=>{
+      const text=decodeURIComponent(part).normalize('NFKC')
+      return text!=='.' && text!=='..' && /^[\p{L}\p{N}\p{M}._~()! '-]*$/u.test(text)
+    })
+  }catch{return false}
+}
 function agentHandoff(){
   const card=$('agent-handoff'),body=$('handoff-body'),answer=$('handoff-answer'),facts=$('handoff-facts')
   const confirm=$('handoff-confirm'),decline=$('handoff-decline'),retry=$('handoff-check'),info=$('handoff-status')
@@ -1390,8 +1409,22 @@ function agentHandoff(){
   function reset(){clear();sent.clear()}
   const ready=()=>currentHistory() && !document.hidden && !wakeQueued && $('connect').hidden && !$('desk').hidden
   const valid=item=>active===item && ready() && marker()?.key===item.key
+  function siteLink(item,website){
+    const link=$('handoff-site-template').content.firstElementChild.cloneNode(true)
+    link.onclick=link.onauxclick=event=>{
+      if(!event.isTrusted || working || !valid(item) || item.request || sent.has(item.key) ||
+        body.hidden || !facts.contains(link) || item.details?.website!==website || link.getAttribute('href')!==website)
+        event.preventDefault()
+    }
+    return link
+  }
   function controls(){
     const busy=!!active?.request || !active?.details || !ready() || working
+    const link=$('handoff-site')
+    if(link){
+      if(busy) link.removeAttribute('href')
+      else link.setAttribute('href',active.details.website)
+    }
     answer.readOnly=decline.disabled=busy
     confirm.disabled=busy || (active.kind==='question' && (!answer.value.trim() || answer.value.length>1000))
   }
@@ -1406,22 +1439,27 @@ function agentHandoff(){
     if(focused) (canRetry?retry:info).focus({preventScroll:true})
   }
   function present(item,details){
-    const {message,action,origin,machine}=details
+    const {message,action,origin,machine,website}=details
     const question=item.kind==='question'
     $('handoff-message').textContent=message
     for(const [label,value] of [['Machine',machine],['Website',origin],['Action',action]]){
       if(!value) continue
       const entry=node('dd',value)
       entry.dir='auto'
+      if(website && label==='Website'){
+        entry.className='handoff-origin'
+        entry.replaceChildren(node('span',origin),siteLink(item,website))
+      }
       facts.append(node('dt',label),entry)
     }
     const provider=latest.agent.name||'the selected provider'
     $('handoff-help').textContent=question?
       'Your answer goes to '+provider+'. Leave out passwords, keys, verification codes and other secrets.':
+      website?'Open the site in a new tab. Agent can’t see or control that tab. Complete the private step yourself, then return here. Handing back shares only your decision.':
       item.kind==='browser'?'Complete the step yourself in the visible browser'+(machine?' on the machine above':'')+'. Return here and choose Continue when finished.':
       'Approve only if you recognize this request and want Agent to proceed.'
     $('handoff-response').hidden=!question
-    confirm.textContent=choices[item.kind][1]
+    confirm.textContent=website?'Hand back to Agent':choices[item.kind][1]
     item.details=details
     body.hidden=false
     info.classList.add('sr-only')
@@ -1439,10 +1477,11 @@ function agentHandoff(){
     const h=row.agent?.handoff
     if(!h || h.id!==handoffId || h.kind!==item.kind || typeof h.message!=='string' ||
       !h.message.trim() || h.message.length>1000) return
-    const {message,action,origin,machine}=h
+    const {message,action,origin,machine,website}=h
+    if(website!==undefined && (item.kind!=='browser' || !publicHandoffSite(website,origin))) return
     for(const [field,max] of [[action,500],[origin,300],[machine,100]])
       if(field!==undefined && (typeof field!=='string' || field.length>max)) return
-    return {message,action,origin,machine}
+    return {message,action,origin,machine,website}
   }
   async function check(item,decision){
     if(!item || item.request || !valid(item) || sent.has(item.key) || (decision && !item.details)) return

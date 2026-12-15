@@ -911,6 +911,25 @@ const handoffKinds={
   approval:['Review this action','Approve once','approve','Approve only if you recognize this action and its destination.'],
   browser:['Your turn in the browser','Continue','continue','Complete this step yourself in the visible browser window. Continue when you’re done.']
 }
+// Only the canonical, public address from the exact owner status response.
+// Inspect the original spelling too. URL silently drops a default port.
+function handoffSite(address,origin){
+  if(typeof address!=='string' || address.length>495 || /[\s\\?#\p{C}]/u.test(address)) return false
+  try{
+    const url=new URL(address),host=url.hostname
+    if(url.href!==address || url.protocol!=='https:' || url.origin!==origin || url.username || url.password || url.port ||
+       host.length>253 || !/\.[a-z]{2,63}$/.test(host) || url.pathname.includes('//') ||
+       /(?:^|\.)(?:local|localhost|localdomain|internal|intranet|home|lan|private|corp|arpa|onion|i2p|test|example|invalid|ts\.net)$/.test(host)) return false
+    const safe=raw=>{
+      const part=decodeURIComponent(raw).normalize('NFKC')
+      return part!=='.' && part!=='..' && /^[\p{L}\p{N}\p{M}._~()! '-]*$/u.test(part) &&
+        !/(?:^|[-_. ])(?:log[-_ ]?(?:in|out|on)|sign[-_ ]?(?:in|out|up)|register|sso|oauth2?|auth|authorize|authentication|callback|accounts?|admin|sessions?|password|passcode|reset|verify|activate|confirm|invites?|join|pair|unsubscribe|webhooks?|checkout|payment|billing|delete|tokens?|secret|api[-_ ]?key|bearer|private)(?:$|[-_. ])/i.test(part) &&
+        !/(?:^|[._-])(?:sk-|xai-|gh[pousr]_|github_pat_|AIza|eyJ)[\w-]{8,}|[a-z\d]{32,}|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}/i.test(part)
+    }
+    return host.split('.').every(v=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(v) && safe(v)) &&
+      url.pathname.split('/').every(safe)
+  }catch{return false}
+}
 function handoffRequest(pulse){
   const item=visibleTurn()
   if(!item || item!==current.items.at(-1) || item.phase!=='running' || !state.agent?.enabled ||
@@ -956,13 +975,42 @@ function handoffCard({chatId,turnId,handoffId,kind,key}){
   const [title,label,decision,hint]=handoffKinds[kind]
   const currentCard=()=>handoff?.node===card && key===handoffRequest()?.key
   const validAnswer=()=>!!field.value.trim() && field.value.length<=1000
-  let read,phase='new',reviewed
+  let read,phase='new',reviewed,website,nextOpen=0
   get('heading').innerHTML=icon(kind==='browser'?'Globe':kind==='approval'?'ShieldCheck':'Sparkles')+title
   get('hint').textContent=hint
   get('question').hidden=kind!=='question'
   confirm.textContent=label
+  const site=get('site')
+  function hideLink(){
+    site.firstElementChild?.removeAttribute('href')
+    site.replaceChildren()
+  }
+  function enableLink(){
+    const link=document.createElement('a')
+    link.id='handoff-open-site'
+    link.href=website
+    link.target='_blank'
+    link.rel='noopener noreferrer'
+    link.draggable=false
+    link.setAttribute('aria-describedby','handoff-hint')
+    link.innerHTML='Open site'+icon('ArrowUpRight')
+    link.onauxclick=e=>e.preventDefault()
+    link.onclick=e=>{
+      if(!e.isTrusted || e.defaultPrevented || e.button!==0 || document.hidden || !document.hasFocus() ||
+         navigator.userActivation?.isActive===false || !link.isConnected || link.href!==website ||
+         link.target!=='_blank' || link.rel!=='noopener noreferrer' || !currentCard() ||
+         !online || locked() || phase!=='ready' || responding.has(key) || performance.now()<nextOpen){
+        e.preventDefault()
+        return
+      }
+      nextOpen=performance.now()+1500
+    }
+    site.append(link)
+  }
   function update(){
     const blocked=phase!=='ready' || !online || locked() || responding.has(key)
+    if(blocked && site.firstElementChild) hideLink()
+    else if(!blocked && website && !site.firstElementChild) enableLink()
     field.readOnly=blocked
     confirm.disabled=blocked || (kind==='question' && !validAnswer())
     decline.disabled=blocked
@@ -984,6 +1032,8 @@ function handoffCard({chatId,turnId,handoffId,kind,key}){
   function erase(){
     field.value=''
     reviewed=null
+    website=undefined
+    hideLink()
     get('message').textContent=''
     card.querySelector('dl').replaceChildren()
   }
@@ -1004,13 +1054,17 @@ function handoffCard({chatId,turnId,handoffId,kind,key}){
       if(!ownerRow(session) || session.chatId!==chatId || session.turnId!==turnId || session.state!=='running' ||
          h?.id!==handoffId || h.kind!==kind || typeof h.message!=='string' || !h.message.trim() || h.message.length>1000 ||
          [['origin',300],['action',500],['machine',100]].some(([k,max])=>h[k]!==undefined && (typeof h[k]!=='string' || h[k].length>max))) return changed()
-      const identity=JSON.stringify([h.message,h.machine,h.origin,h.action])
+      if(h.website!==undefined && (kind!=='browser' || !handoffSite(h.website,h.origin))) return changed()
+      const identity=JSON.stringify([h.message,h.machine,h.origin,h.action,h.website])
       if(reviewed && reviewed!==identity) return changed()
       reviewed=identity
+      website=h.website
+      confirm.textContent=website?'Hand back to Agent':label
+      get('hint').textContent=website?'Check the address yourself. Complete any private step in your own browser. Agent cannot see that browser or use your session. Never share passwords or codes in chat. Hand back to Agent only when ready.':hint
       get('message').textContent=h.message
       const details=card.querySelector('dl')
       details.replaceChildren()
-      for(const [label,value] of [['Machine',h.machine],['Origin',h.origin],['Action',h.action]]){
+      for(const [label,value] of [['Machine',h.machine],website?['Website',website]:['Origin',h.origin],['Action',h.action]]){
         if(!value) continue
         const term=document.createElement('dt'),item=document.createElement('dd')
         term.textContent=label

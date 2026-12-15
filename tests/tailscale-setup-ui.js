@@ -5,6 +5,7 @@ import {createHash,randomBytes} from 'node:crypto'
 import {existsSync,mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
+import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright'
 import {start} from '../hub/server.js'
 
@@ -14,7 +15,7 @@ const privateOrigin='http://100.99.99.4:9443'
 const builds={macos:'Luma-macOS-arm64.zip',windows:'Luma-Windows-x64.zip',android:'Luma-Android-debug.apk',ios:'Luma-iOS-source.zip'}
 const ipa='Luma-iOS-unsigned.ipa'
 const linux={'linux-x64':'Luma-Linux-x64.tar.gz','linux-arm64':'Luma-Linux-arm64.tar.gz'}
-const release='https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.25/'
+const release='https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.26/'
 const digest=name=>createHash('sha256').update(name).digest('hex')
 let browser,app
 try {
@@ -186,40 +187,91 @@ try {
     viewport:{width:390,height:844},reducedMotion:'reduce',serviceWorkers:'block'})
   phone.on('pageerror',e=>errors.push(e.message))
   const landing='https://landing.invalid'
+  let signedIn=false
+  await phone.addInitScript({path:fileURLToPath(import.meta.resolve('axe-core/axe.min.js'))})
   const allow=['index.html','site.css','auth.css','site.js','inter.woff2','orb.png','favicon.ico','manifest.webmanifest']
   await phone.route('**/*',route=>{
     const {origin,pathname}=new URL(route.request().url())
     if(origin!==landing || route.request().method()!=='GET') return route.abort()
-    if(pathname==='/api/session') return route.fulfill({status:503,json:{}})
+    if(pathname==='/api/session') return signedIn?
+      route.fulfill({json:{user:{name:'Mira',email:'mira@example.test'}}}):route.fulfill({status:503,json:{}})
     const name=pathname.slice(1)||'index.html'
     return allow.includes(name)?route.fulfill({path:join('site','public',name)}):route.abort()
   })
   await phone.addInitScript(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>window.copiedPrompt=text}}))
   await phone.goto(landing)
+  await phone.waitForSelector('#unavailable')
+  const installers={...builds,...linux,ios:ipa,macos:'Luma-macOS-arm64.dmg'}
+  const latest='https://github.com/kaikoh95/companion-assistant/releases/latest/download/'
+  const assertHome=async()=>{
+    const links=await phone.locator('#downloads a').evaluateAll(items=>items.map(a=>[a.id,a.href]))
+    assert.equal(links.length,6)
+    assert.deepEqual(Object.fromEntries(links),Object.fromEntries(Object.entries(installers).map(([id,name])=>[id,latest+name])))
+    assert.doesNotMatch(await phone.locator('#downloads').innerText(),/checksum|source|icons|Tailscale|GitHub|setup prompt/i)
+    assert.equal(await phone.locator('a[href*="SHA256"],a[href*="source.zip"],a[href*="App-Icons"],a[href*="arm64.zip"]').count(),0)
+    assert.match(await phone.locator('#windows').innerText(),/unsigned/i)
+    assert.match(await phone.locator('#android').innerText(),/development/i)
+    assert.match(await phone.locator('#ios').innerText(),/unsigned IPA.*re-sign/i)
+    assert.ok(await phone.locator('#faq #copy-setup').isHidden())
+  }
+  const fits=async width=>{
+    await phone.setViewportSize({width,height:844})
+    assert.ok(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth &&
+      [...document.querySelectorAll('.build,.intro,.setup-helper,#setup-prompt')].every(el=>el.scrollWidth<=el.clientWidth+1)),
+      'Homepage fits '+width+'px')
+  }
+  const accessible=async()=>assert.deepEqual(await phone.evaluate(async()=>(await window.axe.run(document,{
+    runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}
+  })).violations.map(v=>[v.id,v.nodes.map(n=>n.target)])),[])
+  await assertHome()
+  assert.match(await phone.locator('#public-home').innerText(),/AI agent.*multi-step task in chat.*timer/s)
+  const description=await phone.locator('meta[name=description]').getAttribute('content')
+  assert.match(description,/multi-step.*chat.*authorize/)
+  assert.equal(await phone.locator('meta[property="og:description"]').getAttribute('content'),description)
+  assert.equal(await phone.locator('meta[name="twitter:description"]').getAttribute('content'),description)
+  assert.equal(JSON.parse(await phone.locator('script[type="application/ld+json"]').textContent())['@graph'][1].description,description)
+  await fits(320)
+  await phone.click('#setup a[href="#installation"]')
+  await phone.waitForSelector('#installation[open]')
+  assert.match(await phone.locator('#installation').innerText(),/ad hoc.*notarization.*unsigned.*re-sign.*widget/s)
+  await phone.locator('#setup-assistant > summary').press('Enter')
+  await phone.waitForSelector('#copy-setup')
+  await phone.locator('#setup-guide > summary').press('Space')
+  assert.ok(await phone.locator('#setup-prompt').isVisible())
+  await fits(320)
+  await accessible()
+  await phone.locator('#setup-guide > summary').press('Enter')
   await phone.click('#copy-setup')
   const copied=await phone.evaluate(()=>window.copiedPrompt)
   assert.equal(copied,(await phone.locator('#setup-prompt').textContent()).trim())
   assert.match(copied,/Scan this computer/)
   assert.match(copied,/Ollama, LM Studio or llama.cpp/)
-  assert.ok(copied.includes('v0.6.25'))
+  assert.match(copied,/DMG.*widget/s)
+  assert.doesNotMatch(copied,/Tailscale|source ZIP/i)
+  assert.ok(copied.includes('v0.6.26'))
   await phone.evaluate(()=>{navigator.clipboard.writeText=async()=>{throw Error('denied')}})
   await phone.click('#copy-setup')
   assert.ok(await phone.locator('#setup-prompt').isVisible())
   assert.ok((await phone.evaluate(()=>getSelection().toString())).includes('Scan this computer'))
-  const latest='https://github.com/kaikoh95/companion-assistant/releases/latest/download/'
+  assert.ok(await phone.locator('#setup-prompt:focus').count())
   for(const selector of ['#recommended','#ios']){
     assert.equal(await phone.locator(selector).getAttribute('href'),latest+ipa)
     assert.match(await phone.locator(selector).innerText(),/unsigned IPA/i)
   }
   assert.match(await phone.locator('#build-note').innerText(),/re-sign.*widget/i)
-  assert.equal(await phone.locator('#ios-source').getAttribute('href'),latest+builds.ios)
-  assert.ok(await phone.locator('#ios-source').isVisible())
-  assert.ok(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  signedIn=true
+  await phone.goto(landing+'/?member')
+  await phone.waitForSelector('#member-home')
+  await assertHome()
+  assert.match(await phone.locator('#member-home').innerText(),/Mira.*authorized device in chat.*AI agent.*report/s)
+  assert.equal(await phone.locator('#member-home .primary').getAttribute('href'),'/workspace')
+  for(const width of [320,390,768,1160]) await fits(width)
+  await accessible()
   await phone.close()
   assert.deepEqual(errors,[])
   assert.equal(app.browserURL,'')
   assert.equal(app.hub.data.devices.length,0)
-  console.log('PASS Tailscale setup UI · seven public packages, iPhone recommendations and signing guidance, four private downloads, both Linux fallbacks, simulated private URL and clipboard fallback')
+  console.log('PASS Six homepage installers, Agent intro, FAQ prompt, sign-in, keyboard, axe and mobile. Private setup, signing, Linux, links and clipboard fallback passed.')
 } finally {
   await browser?.close()
   app?.close()

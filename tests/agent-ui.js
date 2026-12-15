@@ -185,12 +185,12 @@ try{
     assert.doesNotMatch(await page.innerText('#agent-config'),/built-in tools|\d+ tools available|adjust volume/i)
     if(legacy){
       assert.equal(await page.locator('#agent-version').count(),0)
-      assert.doesNotMatch(plan,/no fixed step cap|follow-up questions|public web pages/i)
+      assert.doesNotMatch(plan,/no fixed step cap|follow-up questions|Luma Browser tabs/i)
     }else{
       assert.equal(await page.innerText('#agent-version'),'Coordinator '+releaseTag.slice(1))
       assert.match(plan,/no fixed step cap/)
       assert.equal(plan.includes('follow-up questions'),interactive.includes('askUser'))
-      assert.equal(/With your approval.*public web pages.*visible browser window on this coordinator/.test(plan),interactive.includes('browser'))
+      assert.equal(/With your approval.*public pages.*Luma Browser tabs on this computer/.test(plan),interactive.includes('browser'))
       await see('#agent-config','Protected requests appear in chat for review')
     }
     assert.match(await page.innerText('#agent-config'),/depend on your provider and each machine’s permissions/)
