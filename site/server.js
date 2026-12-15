@@ -2,24 +2,38 @@
 // below are public. Task messages are opaque and never become HTTP requests.
 import {createServer} from 'node:http'
 import {isIP} from 'node:net'
-import {randomBytes} from 'node:crypto'
+import {randomBytes,createHash} from 'node:crypto'
 import {existsSync,readFileSync,writeFileSync,mkdirSync,lstatSync,unlinkSync} from 'node:fs'
 import {join} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {gzipSync,brotliCompressSync} from 'node:zlib'
 import {tasks} from './lib/tasks.js'
-import {identity} from './lib/auth.js'
+import {identity,publicSupabase} from './lib/auth.js'
 
 const origin='https://luma.kaikoh.io'
 const mime={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8',txt:'text/plain; charset=utf-8',xml:'application/xml',png:'image/png',ico:'image/x-icon',woff2:'font/woff2',webmanifest:'application/manifest+json'}
-function assets(){
-  const pages=new Map()
-  for(const file of ['index.html','site.js','site.css','privacy.html','privacy.css','workspace.html','workspace.js','workspace.css','orb.png','social.png','favicon.ico',
+function assets(supabase){
+  const pages=new Map(),source=new Map(),revision=createHash('sha256')
+  for(const file of ['index.html','site.js','site.css','auth.css',...(supabase?['auth-client.js']:[]),'privacy.html','privacy.css','workspace.html','workspace.js','workspace.css','orb.png','social.png','favicon.ico',
     'icon-96.png','icon-192.png','icon-512.png','apple-touch-icon.png','inter.woff2','manifest.webmanifest','robots.txt','sitemap.xml','assist.js']){
     const path=file==='index.html'?'/':file==='privacy.html'?'/privacy':file==='workspace.html'?'/workspace':'/'+file
     const type=file.split('.').at(-1)
     const local=new URL('./public/'+file,import.meta.url)
     const bytes=readFileSync(file==='assist.js'&&!existsSync(local)?new URL('../web/assist.js',import.meta.url):local)
+    source.set(path,{type,bytes})
+    if(type==='css'||type==='js') revision.update(path).update(bytes)
+  }
+  // Edge caches can keep an older script after deployment. Give the browser a
+  // new URL whenever the CSS, JS or authentication bundle changes.
+  const version=revision.digest('hex').slice(0,16)
+  for(const [path,entry] of source) {
+    const {type}=entry
+    let bytes=entry.bytes
+    if(type==='html'||path==='/site.js'||path==='/workspace.js'){
+      const text=bytes.toString('utf8').replace(/(["'])(\/[a-z-]+\.(?:js|css))\1/g,
+        (original,quote,url)=>source.has(url)?quote+url+'?v='+version+quote:original)
+      bytes=Buffer.from(text)
+    }
     const files={identity:bytes}
     if(bytes.length>800 && !['png','woff2','ico'].includes(type)){
       files.br=brotliCompressSync(bytes)
@@ -29,16 +43,17 @@ function assets(){
   }
   return pages
 }
-function headers(res,login){
+function headers(res,login,supabase){
   res.setHeader('X-Content-Type-Options','nosniff')
   res.setHeader('X-Frame-Options','DENY')
-  res.setHeader('Referrer-Policy',login?'strict-origin-when-cross-origin':'no-referrer')
+  res.setHeader('Referrer-Policy',login?'strict-origin':'no-referrer')
   res.setHeader('Cache-Control','no-store')
   res.setHeader('Strict-Transport-Security','max-age=86400')
   res.setHeader('Cross-Origin-Opener-Policy',login?'same-origin-allow-popups':'same-origin')
   res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=(), display-capture=()')
-  const gis=login?' https://accounts.google.com/gsi/':''
-  res.setHeader('Content-Security-Policy',`default-src 'none'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'; font-src 'self'; manifest-src 'self'; script-src 'self'${gis}; style-src 'self'${login?" 'unsafe-inline'":''}${gis}; img-src 'self' data:; connect-src 'self'${gis}; frame-src ${login?gis:"'none'"}`)
+  const gis=login&&!supabase?' https://accounts.google.com/gsi/':''
+  const connect=login&&supabase?' '+supabase.url+'/auth/v1/':gis
+  res.setHeader('Content-Security-Policy',`default-src 'none'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'; font-src 'self'; manifest-src 'self'; script-src 'self'${gis}; style-src 'self'${gis?" 'unsafe-inline'":''}${gis}; img-src 'self' data:; connect-src 'self'${connect}; frame-src ${gis||"'none'"}`)
 }
 async function read(req,limit){
   if(Number(req.headers['content-length'])>limit) throw new Error()
@@ -51,16 +66,19 @@ async function read(req,limit){
   }
   return Buffer.concat(chunks,size)
 }
-export function portal({clientId,secret,dir,keys,trustTunnel=false}){
-  const settings={clientId,secret,dir,origin,keys,sync:true}
+export function portal({clientId,secret,dir,keys,trustTunnel=false,supabase:options}){
+  const supabase=options==null?null:publicSupabase(options)
+  if(options!=null&&(!supabase||!(supabase.google||supabase.email||supabase.passkeys)))
+    throw new Error('Check the Supabase URL, publishable key and enabled sign-in methods.')
+  const settings={clientId,secret,dir,origin,keys,sync:true,supabase}
   const auth=identity(settings),inbox=tasks(settings)
-  const pages=assets()
+  const pages=assets(supabase)
   const byIP=new Map()
   let reset=0
   const server=createServer({maxHeaderSize:16384,requestTimeout:18000,headersTimeout:12000},async(req,res)=>{
     const path=req.url.split('?')[0]
     const fail=status=>{res.statusCode=status;res.end()}
-    headers(res,path==='/')
+    headers(res,path==='/',supabase)
     if(req.headers.host!==new URL(origin).host) return fail(404)
     if(trustTunnel && req.headers['x-forwarded-proto']!=='https'){
       if(req.headers['x-forwarded-proto']==='http' && req.method==='GET' && pages.has(path)){
@@ -115,10 +133,13 @@ if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url){
   mkdirSync(dir,{recursive:true,mode:0o700})
   const file=join(dir,'cookie.key')
   if(!existsSync(file)) writeFileSync(file,randomBytes(32).toString('base64url'),{mode:0o600,flag:'wx'})
-  const secret=readFileSync(file,'utf8').trim(),clientId=readFileSync(join(dir,'google-client-id'),'utf8').trim()
-  if(!/^\d+-[a-z0-9_-]+\.apps\.googleusercontent\.com$/.test(clientId) || Buffer.from(secret,'base64url').length!==32)
+  const config=new URL('./supabase.json',import.meta.url)
+  const supabase=existsSync(config)?JSON.parse(readFileSync(config,'utf8')):undefined
+  const googleId=join(dir,'google-client-id')
+  const secret=readFileSync(file,'utf8').trim(),clientId=existsSync(googleId)?readFileSync(googleId,'utf8').trim():''
+  if((!supabase&&!/^\d+-[a-z0-9_-]+\.apps\.googleusercontent\.com$/.test(clientId)) || Buffer.from(secret,'base64url').length!==32)
     throw new Error('Check the Google client ID and portal key.')
-  const server=portal({dir,secret,clientId,trustTunnel:true})
+  const server=portal({dir,secret,clientId,trustTunnel:true,supabase})
   const socket=join(dir,'portal.sock')
   if(lstatSync(socket,{throwIfNoEntry:false})?.isSocket()) unlinkSync(socket)
   server.listen(socket)

@@ -137,6 +137,8 @@ h2+p {margin-top:10px}
 .pink {color:#a15277;background:#fbeaf1}
 .amber {color:#976118;background:#fdf2d9}
 .violet {color:#774ba4;background:#f2ebfb}
+.release-links {display:flex;flex-wrap:wrap;gap:8px 21px;margin:20px 0 5px;color:var(--teal);font-size:14px;font-weight:550}
+.release-links a:hover {text-decoration:underline;text-underline-offset:4px}
 .advisory {font-size:13px;color:var(--soft);letter-spacing:-.012em;margin-top:17px}
 
 .setup {padding:clamp(32px,4vw,56px);border-radius:30px;background:#edf6f1}

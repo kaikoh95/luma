@@ -1,5 +1,5 @@
 import {createHash, createHmac, randomBytes} from 'node:crypto'
-import {mkdirSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
+import {constants,mkdirSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {signedInSubject} from './auth.js'
 
@@ -73,7 +73,10 @@ function registry(dir) {
     const data = {version:1, keys:[...nextKeys], pins:[...nextPins].map(([pin, g]) => [pin, g.key, g.expires])}
     const temp = file + '.' + randomBytes(12).toString('hex')
     try {
-      writeFileSync(temp, JSON.stringify(data), {flag:'wx', mode:0o600, flush:true})
+      // Node's permission model disables fsync, including writeFileSync's
+      // flush option. Request synchronous writes on the exclusive file itself.
+      const flag=constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_SYNC
+      writeFileSync(temp, JSON.stringify(data), {flag, mode:0o600})
       renameSync(temp, file)
     } finally {
       rmSync(temp, {force:true})
@@ -90,7 +93,7 @@ function registry(dir) {
 
 // Single-process only. Every claim, revocation and reply is synchronous up to
 // the point where a specific HTTP request must wait for its counterpart.
-export function tasks({clientId, secret, origin, dir, receiveMs = 39000, sendMs = 38000}) {
+export function tasks({clientId, secret, supabase, origin, dir, receiveMs = 39000, sendMs = 38000}) {
   const host = new URL(origin).host
   const root = Buffer.from(secret || '', 'base64url')
   const proof = (name, value) => createHmac('sha256', root).update('tasks:v1:'+name+':'+value).digest('hex')
@@ -148,7 +151,7 @@ export function tasks({clientId, secret, origin, dir, receiveMs = 39000, sendMs 
     const b = req.body, {op} = b
     if (op === 'issue') {
       requireThat(req.headers.origin === origin)
-      const sub = await signedInSubject(req, {clientId, secret, origin})
+      const sub = await signedInSubject(req, {clientId, secret, origin, supabase})
       requireThat(sub, 401)
       requireThat(routes, 503)
       limit(proof('account', sub), 6, 3600000)

@@ -10,7 +10,7 @@ Download the matching named asset from the release. **Verify it before extractin
 
 | Computer or phone | Download | Requirements |
 | --- | --- | --- |
-| [Mac](../mac/README.md) | [Luma-macOS-arm64.zip](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-macOS-arm64.zip) | Apple silicon, macOS 14 or later |
+| [Mac](../mac/README.md) | [Luma-macOS-arm64.dmg](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-macOS-arm64.zip) | Apple silicon, macOS 14 or later |
 | [Windows](../windows/README.md) | [Luma-Windows-x64.zip](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-Windows-x64.zip) | Windows x64 |
 | Linux x64 | [Luma-Linux-x64.tar.gz](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-Linux-x64.tar.gz) | Desktop Linux, `uname -m` returns `x86_64` |
 | Linux arm64 | [Luma-Linux-arm64.tar.gz](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-Linux-arm64.tar.gz) | Desktop Linux, `uname -m` returns `aarch64` |
@@ -19,14 +19,20 @@ Download the matching named asset from the release. **Verify it before extractin
 
 Linux packages need kernel 4.18+, glibc 2.28+ and `xdg-open` for automatic browser launch. Desktop packages include their runtimes. The [local build guide](../README.md#build-and-test) covers building from source.
 
+## Use your own browser again
+
+Pairing normally lasts for the current tab and sign-in session. In a Supabase workspace, select **Remember this browser** on a private computer to save an encrypted pairing in that browser profile. Reopen the [workspace](https://luma.kaikoh.io/workspace) and sign in with the same account. Each new browser profile needs its own invitation. Saved pairings and coordinator registrations last up to 30 days and can end sooner if you disconnect or revoke access.
+
+Signing out ends the web session. **Forget this browser** clears the saved copy locally. **Unpair** also asks the coordinator to revoke access. On a lost device, revoke the browser from **Accounts** on the coordinator.
+
 ## Verify the download
 
-Save [SHA256SUMS](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/SHA256SUMS) from the same release. In the folder containing the package, run the command for your system. Substitute the exact downloaded filename where needed.
+For the Mac DMG and [app icons](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-App-Icons.zip), save [Luma-Extras-SHA256SUMS](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-Extras-SHA256SUMS). For all other packages, save [SHA256SUMS](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/SHA256SUMS) from the same release. In the folder containing the package, run the command for your system. Substitute the exact downloaded filename where needed.
 
 **macOS**
 
 ```sh
-shasum -a 256 Luma-macOS-arm64.zip
+shasum -a 256 Luma-macOS-arm64.dmg
 ```
 
 **Windows PowerShell**
@@ -45,7 +51,7 @@ For Android, verify the APK with a trusted checksum tool or on a computer before
 
 ## Start your coordinator
 
-- **Mac** — Unzip the archive, move `Luma.app` to Applications and open it. Closing the window leaves the app running in the menu bar. Choose **Open web dashboard** there for the owner dashboard. Quitting Luma stops the coordinator.
+- **Mac** — Open the DMG, drag Luma to Applications and eject the image. If using the ZIP, unpack it first and move the app to Applications. Open Luma. Closing the window leaves the app running in the menu bar. Choose **Open web dashboard** there for the owner dashboard. Quitting Luma stops the coordinator.
 - **Windows** — Extract the whole ZIP to a folder in your Windows profile. Keep `coordinator` beside `Luma.exe`. Open `Luma.exe` and choose **Start coordinator** on the connection screen or in Settings. A browser opens the owner dashboard. Hosting and native app pairing are separate. To use Windows app launches, window positioning or the Windows clipboard, also pair the Windows app with your chosen coordinator.
 - **Linux** — Extract the archive into your home directory. Open its `Luma-Linux-x64` or `Luma-Linux-arm64` folder in a terminal. Run `./Luma.sh` as your usual user. Keep the terminal open while hosting. If the dashboard does not open, use the private link printed by the launcher on this computer. Press **Ctrl+C** in that terminal to stop hosting.
 
@@ -73,7 +79,7 @@ Luma sync works without Tailscale. The coordinator and participating clients nee
 3. **Join from the receiving device.** Enter an app invitation in Luma. For a web workspace, sign in to the portal on the intended browser profile, paste its web invitation under **Join a machine pool** and choose **Join workspace**. A browser can send requests and see results. Installed devices receive the actions.
 4. **Verify access.** Check the displayed account, destination name and allowed requests. A member sees other accounts’ machines only after the owner shares them. A newly created account may have an empty device list.
 
-Use the exact portal origin `https://luma.kaikoh.io`. If a previous invitation used a different portal, request a fresh one. Coordinator registration lasts up to 30 days. Check **Manage Luma sync** for expiry. The encrypted web workspace keeps its pairing in the signed-in tab. Choose **Unpair** before closing it to remove the browser from the coordinator. **Disconnect sync** unpairs cloud clients and removes their pending work, goals and schedules. Direct pairings remain connected.
+Use the exact portal origin `https://luma.kaikoh.io`. If a previous invitation used a different portal, request a fresh one. Coordinator registration lasts up to 30 days. Check **Manage Luma sync** for expiry. By default the workspace keeps its encrypted pairing in the signed-in tab. On a private device you can [remember a browser profile](#use-your-own-browser-again). Choose **Unpair** to remove the browser from the coordinator. **Disconnect sync** unpairs cloud clients and removes their pending work, goals and schedules. Direct pairings remain connected.
 
 Shared clipboard history and file transfers require a direct connection. An explicit `Copy welcome home` request can still send those words as an action. A paired encrypted web workspace can request a supervised session on an eligible Mac coordinator. See [permissions and approvals](#permissions-and-approvals). Hosting your own portal deployment is covered in [self-hosting](self-hosting.md).
 

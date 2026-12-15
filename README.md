@@ -16,14 +16,16 @@ Luma is an animated companion for computers, phones and browsers. Ask it to open
 
 | Platform | v0.4.0 package | First launch |
 | --- | --- | --- |
-| Apple silicon Mac | [macOS ZIP](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-macOS-arm64.zip) | Move `Luma.app` into Applications and open it. The [menu bar](mac/README.md) keeps the coordinator running when you close its window. |
+| Apple silicon Mac | [Mac installer](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-macOS-arm64.zip) | Open the DMG, drag Luma to Applications, eject the disk and open Luma. The [menu bar](mac/README.md) keeps the coordinator running when you close its window. |
 | Windows x64 | [Windows ZIP](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-Windows-x64.zip) | Extract the entire ZIP. Open `Luma.exe` and choose **Start coordinator**. To receive [native Windows actions](windows/README.md), pair the app with the chosen coordinator. |
 | Linux desktop | [x64 archive](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-Linux-x64.tar.gz) · [arm64 archive](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-Linux-arm64.tar.gz) | Extract the archive. In its folder run `./Luma.sh` as your regular user. Keep the terminal open. |
 | Android 8+ | [Development APK](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-Android-debug.apk) | Review the installer, open Luma and pair your phone. See [widgets and sharing](android/README.md). |
 | iOS 17+ | [Xcode project](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-iOS-source.zip) | On a Mac with Xcode 26.1+, sign the app and widget and run the Luma scheme on your iPhone. See [iPhone setup](ios/README.md). |
 | Browser | [Encrypted web workspace](https://luma.kaikoh.io/workspace) | Sign in and accept a separate web workspace invitation. The private owner dashboard opens locally on the coordinator. |
 
-These are development packages. The Mac app has an ad hoc signature without Apple notarization, Windows is unsigned, and Android uses a development key. Check the exact filename in [SHA256SUMS](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/SHA256SUMS). If the operating system blocks a build, stop and verify it with the publisher.
+These are development packages. The Mac app has an ad hoc signature without Apple notarization, Windows is unsigned, and Android uses a development key. Use [additional checksums](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-Extras-SHA256SUMS) for the Mac disk image and the [icon pack](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/Luma-App-Icons.zip). Check the other packages in [SHA256SUMS](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.0/SHA256SUMS). If the operating system blocks a build, stop and verify it with the publisher.
+
+On a Mac, enable [launch at login and automatic recovery](docs/mac-login.md) to keep a coordinator available after you log back in. The [portal monitor](docs/portal-monitor.md) runs separately on the portal host.
 
 ## Choose a connection
 

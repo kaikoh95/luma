@@ -1,0 +1,228 @@
+import assert from 'node:assert/strict'
+import {randomBytes, randomUUID} from 'node:crypto'
+import {mkdtemp, rm} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {beforeEach, test} from 'node:test'
+import {EncryptJWT, SignJWT, jwtDecrypt} from 'jose'
+import {identity, publicSupabase, signedInSubject} from './lib/auth.js'
+import {tasks} from './lib/tasks.js'
+
+const session='__Host-luma', challenge='__Host-luma-challenge'
+const origin='https://example.invalid', secret=randomBytes(32).toString('base64url')
+const clientId='123-fixture.apps.googleusercontent.com'
+const supabase={url:'https://exampleproject.supabase.co',publishableKey:'sb_publishable_fixture_only',google:true,email:true,passkeys:true}
+const options={origin,secret,supabase,sync:true}
+const profile={name:'Mira',email:'mira@example.test'}
+const id=randomUUID(), sessionId=randomUUID(), testKey=randomBytes(32)
+const user={id,role:'authenticated',aud:'authenticated',is_anonymous:false,email:profile.email,
+  email_confirmed_at:'2029-12-20T12:00:00Z',user_metadata:{full_name:profile.name}}
+
+// Nothing here uses real provider credentials, the network or a browser.
+let remote
+beforeEach(t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.UTC(2030,2,1)})
+  remote=t.mock.method(globalThis,'fetch',async()=>Response.json(user))
+})
+
+function token(changes={}){
+  const now=Math.floor(Date.now()/1000)
+  return new SignJWT({iss:supabase.url+'/auth/v1',aud:user.aud,role:user.role,sub:id,session_id:sessionId,
+    is_anonymous:false,email:profile.email,iat:now,exp:now+3600,...changes})
+    .setProtectedHeader({alg:'HS256'}).sign(testKey)
+}
+
+function browser(config=options){
+  const auth=identity(config), jar=new Map()
+  const headers=()=>({host:'example.invalid',origin,'sec-fetch-site':'same-origin','content-type':'application/json',
+    cookie:[...jar].map(([key,value])=>key+'='+value).join('; ')})
+  const request=async(method='GET',body,extra={},handler=auth)=>{
+    const output={}, ages={}
+    const res={setHeader(key,value){output[key]=value},end(value){this.data=JSON.parse(value)}}
+    await handler({method,body,headers:{...headers(),...extra}},res)
+    assert.equal(output['Cache-Control'],'private, no-store')
+    assert.equal(output.Vary,'Cookie, Origin')
+    for(const item of [output['Set-Cookie']||[]].flat()){
+      const [kv,...attrs]=item.split('; '), [key,value]=kv.split('=')
+      for(const flag of ['HttpOnly','Secure','Path=/','SameSite=Lax']) assert.ok(attrs.includes(flag))
+      assert.ok(!attrs.some(x=>/^domain=/i.test(x)))
+      ages[key]=Number(attrs.find(x=>x.startsWith('Max-Age=')).slice(8))
+      if(ages[key]) jar.set(key,value)
+      else jar.delete(key)
+    }
+    return {status:res.statusCode,json:res.data,ages}
+  }
+  const login=async(changes={})=>request('POST',{nonce:(await request()).json.nonce,accessToken:await token(changes)})
+  const subject=(current=config)=>signedInSubject({headers:headers()},current)
+  return {jar,request,login,subject}
+}
+
+test('only canonical pinned project settings and public fields reach the browser',async()=>{
+  const extra={...supabase,internal:'private',secret:'server-only'}
+  assert.deepEqual(publicSupabase(extra),supabase)
+  assert.deepEqual(publicSupabase({...extra,email:'true',passkeys:1}),{...supabase,email:false,passkeys:false})
+  const {request}=browser({...options,supabase:extra,clientId})
+  const first=await request()
+  assert.match(first.json.nonce,/^[\w-]{43}$/)
+  assert.deepEqual(first.json,{user:null,nonce:first.json.nonce,supabase})
+  assert.deepEqual(first.ages,{[challenge]:600})
+  assert.deepEqual((await request()).json,first.json)
+  for(const bad of [{publishableKey:'sb_secret_fixture_only'}, {publishableKey:'legacy.jwt.token'},
+    ...['http://exampleproject.supabase.co','https://supabase.co','https://user@exampleproject.supabase.co',
+      supabase.url+':443',supabase.url+'/',supabase.url+'?param',supabase.url+'#fragment',
+      supabase.url+'.example.invalid'].map(url=>({url}))]){
+    const invalid={...supabase,...bad}
+    assert.equal(publicSupabase(invalid),null)
+    const blocked=browser({...options,clientId,supabase:invalid})
+    assert.deepEqual((await blocked.request()).json,{user:null})
+    assert.equal((await blocked.request('POST',{})).status,503)
+  }
+  assert.equal(remote.mock.callCount(),0)
+})
+
+test('only a fresh token verified by the configured project opens an eight-hour profile',async t=>{
+  const {request,jar,subject}=browser()
+  const nonce=(await request()).json.nonce, accessToken=await token()
+  const signed=await request('POST',{nonce,accessToken})
+  assert.equal(signed.status,200)
+  assert.deepEqual(signed.ages,{[challenge]:0,[session]:28800})
+  assert.deepEqual(signed.json,{user:profile,provider:'supabase',supabase})
+  assert.equal(remote.mock.callCount(),1)
+  const [endpoint,init]=remote.mock.calls[0].arguments
+  assert.equal(endpoint,supabase.url+'/auth/v1/user')
+  assert.equal(init.method,'GET')
+  assert.equal(init.redirect,'error')
+  assert.equal(init.cache,'no-store')
+  assert.equal(init.headers.apikey,supabase.publishableKey)
+  assert.equal(init.headers.Authorization,'Bearer '+accessToken)
+  assert.ok(init.signal instanceof AbortSignal)
+  assert.equal(init.body,undefined)
+  const {payload}=await jwtDecrypt(jar.get(session),Buffer.from(secret,'base64url'),{issuer:origin,audience:session})
+  assert.equal(payload.exp-payload.iat,28800)
+  assert.equal(payload.sub,'supabase:exampleproject:'+id)
+  assert.equal(await subject(),payload.sub)
+  assert.ok(!JSON.stringify(payload).includes(accessToken))
+  assert.equal((await request('POST',{nonce,accessToken})).status,401)
+  assert.deepEqual((await request()).json,signed.json)
+  const workspace=await request('GET',undefined,{'x-luma-workspace':'1'})
+  assert.match(workspace.json.binding,/^[\w-]{43}$/)
+  assert.equal(workspace.json.sync,true)
+  t.mock.timers.tick(28_799_000)
+  assert.deepEqual((await request()).json,signed.json)
+  t.mock.timers.tick(1000)
+  assert.equal(await subject(),undefined)
+  assert.equal((await request()).json.user,null)
+  assert.equal(remote.mock.callCount(),1)
+})
+
+test('same-origin challenge and closed login schema are required before contacting Auth',async t=>{
+  const {request,jar}=browser({...options,clientId})
+  const nonce=(await request()).json.nonce, accessToken=await token()
+  const other=browser()
+  await other.request()
+  assert.equal((await other.request('POST',{nonce,accessToken})).status,401)
+  for(const headers of [{origin:'https://other.invalid'},{host:'other.invalid'},{'sec-fetch-site':'cross-site'}]){
+    assert.equal((await request('GET',undefined,headers)).status,403)
+    assert.equal((await request('POST',{nonce,accessToken},headers)).status,403)
+  }
+  assert.equal((await request('POST',{nonce,accessToken},{origin:undefined})).status,403)
+  for(const data of [null,{nonce},{accessToken},{nonce,credential:accessToken},{nonce,accessToken,refreshToken:'unused'},
+    {nonce,accessToken,refresh_token:'unused'},{nonce,accessToken,url:'https://other.invalid'},
+    {nonce,accessToken:'invalid'},{nonce,accessToken:'a'.repeat(10001)}]){
+    const result=await request('POST',data)
+    assert.equal(result.status,401)
+    assert.deepEqual(Object.keys(result.json),['error'])
+  }
+  t.mock.timers.tick(600000)
+  assert.equal((await request('POST',{nonce,accessToken:await token()})).status,401)
+  assert.equal(jar.has(session),false)
+  assert.equal(remote.mock.callCount(),0)
+})
+
+test('stale, anonymous, service and different-project claims cannot start a login',async()=>{
+  const {login,jar}=browser()
+  const now=Math.floor(Date.now()/1000)
+  for(const changes of [{iat:now-601},{iat:now+60},{exp:now},{exp:undefined},{iat:undefined},
+    {iss:'https://elsewhere.supabase.co/auth/v1'},{role:'service_role'},{role:'anon'},{aud:'other'},
+    {aud:['authenticated','other']},{sub:'invalid'},{sub:[id]},{session_id:undefined},{is_anonymous:true}]){
+    assert.equal((await login(changes)).status,401,JSON.stringify(changes))
+  }
+  assert.equal(jar.has(session),false)
+  assert.equal(remote.mock.callCount(),0)
+})
+
+test('failed remote checks never trust claims or unverified profile metadata',async()=>{
+  const {login,jar}=browser()
+  for(const changes of [{id:randomUUID()},{email:'another@example.test'},{role:'service_role'},{aud:'anon'},
+    {is_anonymous:true},{email_confirmed_at:null,confirmed_at:user.email_confirmed_at,user_metadata:{email_verified:true}},
+    {email_confirmed_at:'invalid'},{email_confirmed_at:'2040-01-01T00:00:00Z'}]){
+    remote.mock.mockImplementationOnce(async()=>Response.json({...user,...changes}))
+    assert.equal((await login()).status,401)
+  }
+  for(const reply of [()=>Response.json(user,{status:401}),()=>Response.redirect('https://example.invalid'),
+    ()=>new Response('invalid'),()=>{throw new Error('private upstream detail')}]){
+    remote.mock.mockImplementationOnce(reply)
+    const result=await login()
+    assert.equal(result.status,401)
+    assert.ok(!JSON.stringify(result.json).includes('private upstream detail'))
+  }
+  assert.equal(jar.has(session),false)
+})
+
+test('existing Google profiles retain original binding and expiry without email-based migration',async t=>{
+  const legacy=browser(), fresh=browser()
+  const binding=randomBytes(32).toString('base64url')
+  const old=await new EncryptJWT({...profile,sub:'legacy-google-id',binding})
+    .setProtectedHeader({alg:'dir',enc:'A256GCM'}).setIssuer(origin).setAudience(session)
+    .setIssuedAt().setExpirationTime('1m').encrypt(Buffer.from(secret,'base64url'))
+  legacy.jar.set(session,old)
+  const active=await legacy.request('GET',undefined,{'x-luma-workspace':'1'})
+  assert.deepEqual(active.json,{user:profile,provider:'google',supabase,binding,sync:true})
+  assert.deepEqual(active.ages,{})
+  assert.equal(await legacy.subject(),'legacy-google-id')
+  assert.equal((await fresh.login()).status,200)
+  const signed=await fresh.request('GET',undefined,{'x-luma-workspace':'1'})
+  assert.notEqual(signed.json.binding,binding)
+  assert.notEqual(await fresh.subject(),await legacy.subject())
+  for(const config of [{origin,secret,clientId},{...options,supabase:{...supabase,url:'https://different.supabase.co'}}]){
+    const changed=browser(config)
+    changed.jar.set(session,fresh.jar.get(session))
+    assert.equal((await changed.request()).json.user,null)
+    assert.equal(await changed.subject(),undefined)
+  }
+  t.mock.timers.tick(60000)
+  assert.equal((await legacy.request()).json.user,null)
+  assert.equal(await legacy.subject(),undefined)
+  assert.equal((await fresh.request()).json.provider,'supabase')
+})
+
+test('reusing an email on a new account never reuses the original subject or workspace binding',async()=>{
+  const first=browser(), second=browser(), replacement=randomUUID()
+  assert.equal((await first.login()).status,200)
+  remote.mock.mockImplementationOnce(async()=>Response.json({...user,id:replacement}))
+  assert.equal((await second.login({sub:replacement})).status,200)
+  const workspace=async client=>(await client.request('GET',undefined,{'x-luma-workspace':'1'})).json
+  const before=await workspace(first), after=await workspace(second)
+  assert.deepEqual(before.user,after.user)
+  assert.notEqual(before.binding,after.binding)
+  assert.equal(await first.subject(),'supabase:exampleproject:'+id)
+  assert.equal(await second.subject(),'supabase:exampleproject:'+replacement)
+})
+
+test('a portal profile can issue a setup ticket but does not act as a machine grant',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'luma-supabase-'))
+  t.after(()=>rm(dir,{recursive:true,force:true}))
+  const inbox=tasks({...options,dir})
+  const {request,login}=browser()
+  const issue=(headers={})=>request('POST',{op:'issue'},headers,inbox)
+  assert.equal((await issue()).status,401)
+  assert.equal((await issue({cookie:session+'='+await token()})).status,401)
+  assert.equal((await login()).status,200)
+  assert.equal((await issue({origin:'https://other.invalid'})).status,403)
+  const {ticket}= (await issue()).json
+  assert.match(ticket,/^[\w-]{43}$/)
+  assert.equal((await request('POST',{op:'peek',key:ticket},{},inbox)).status,403)
+  assert.equal((await request('POST',{op:'issue',accessToken:await token()},{},inbox)).status,400)
+  assert.deepEqual((await request('DELETE')).ages,{[challenge]:0,[session]:0})
+  assert.equal((await issue()).status,401)
+})

@@ -21,7 +21,7 @@
   <div class="eyebrow"><span class="signal"></span>Web workspace</div>
   <h1 id="headline">Connect your devices</h1>
   <p id="status" role="status">Checking your session…</p>
-  <div id="signin" hidden><a class="primary" href="/">Sign in on the homepage</a></div>
+  <div id="signin" hidden><a class="primary" href="/#signin-workspace">Sign in to your workspace</a></div>
   <section id="connect" hidden>
     <article>
       <h2>Connect a coordinator</h2>
@@ -33,10 +33,14 @@
     </article>
     <article>
       <h2>Join a machine pool</h2>
-      <p>On the coordinator, choose <b>Pair machine → Pair web workspace</b> for your account. Paste its invitation here. Other owners should invite you as a separate member.</p>
+      <p>On the coordinator, choose <b>Pair machine → Pair web workspace</b> for your account. Each new browser profile needs its own invitation, even when you use the same sign-in. Other owners should invite you as a separate member.</p>
       <form id="join">
         <label for="link">Private invitation</label>
         <input id="link" type="password" placeholder="luma://pair?…" required autocomplete="off" maxlength="1024">
+        <label id="remember-option" class="remember-choice" hidden>
+          <input type="checkbox" id="remember" autocomplete="off">
+          <span>Remember this browser<small>Reconnect after signing in with this account. Use only on a personal device.</small></span>
+        </label>
         <button>Join workspace</button>
       </form>
     </article>
@@ -69,11 +73,15 @@
     <div id="offers"></div>
     <h2>Recent requests</h2>
     <div id="jobs"></div>
-    <button class="minor" id="forget">Forget this tab</button>
+    <div class="pairing-preference">
+      <p id="remember-note" role="status" hidden></p>
+      <button type="button" class="minor" id="remember-now" hidden>Remember this browser</button>
+      <button type="button" class="minor" id="forget">Forget this tab</button>
+    </div>
   </section>
   <aside><strong>What stays private</strong>
-    <p>Pairing is separate from your Google sign-in. Your browser encrypts tasks before sending them through Luma sync. The service handles encrypted data and can observe connection timing, transfer sizes and network addresses. Your coordinator can read tasks. Pair only with a host you trust.</p>
-    <p>Only permitted devices appear. Files and shared clipboard history require a direct private connection. Screen control starts off. A Mac owner must allow requests for your account and approve each session on the Mac. Close private windows first. Do not enter passwords or codes. No VPN is needed for Luma sync. Pairings in this browser last for the signed-in tab. Unpair before closing to remove this browser from the coordinator.</p>
+    <p>Pairing is separate from your website sign-in. Your browser encrypts tasks before sending them through Luma sync. The service handles encrypted data and can observe connection timing, transfer sizes and network addresses. Your coordinator can read tasks. Pair only with a host you trust.</p>
+    <p>Only permitted devices appear. Files and shared clipboard history require a direct private connection. Screen control starts off. A Mac owner must allow requests for your account and approve each session on the Mac. Close private windows first. Do not enter passwords or codes. No VPN is needed for Luma sync. Pairing lasts for this signed-in tab by default. If you choose to remember this browser, Luma stores an encrypted pairing for this account for up to 30 days. Forgetting removes the local copy. Choose Unpair to revoke access on the coordinator.</p>
   </aside>
 </main>
 </body></html>

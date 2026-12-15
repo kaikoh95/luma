@@ -1,0 +1,15 @@
+(version 1)
+; No access to credentials, portal data, other user documents or service logs.
+(allow default)
+(deny file-read* file-write*
+  (subpath "/Users") (subpath "/Volumes")
+  (subpath "/System/Volumes/Data/Users") (subpath "/System/Volumes/Data/Volumes")
+  (subpath (param "HOME_DIR")))
+(allow file-read-metadata
+  (literal "/Users") (literal (param "HOME_DIR"))
+  (literal (string-append (param "HOME_DIR") "/Library"))
+  (literal (string-append (param "HOME_DIR") "/Library/Application Support"))
+  (literal (string-append (param "HOME_DIR") "/Library/Application Support/LumaPortal")))
+(allow file-read* (subpath (param "MONITOR_DIR")))
+(allow file-read* file-write* (subpath (string-append (param "MONITOR_DIR") "/health")))
+(allow file-read* file-write* (literal (param "SOCKET")))

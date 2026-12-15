@@ -5,7 +5,18 @@ const googleSlot = byId('google-signin')
 const signout = byId('signout')
 const unavailable = byId('unavailable')
 const notice = byId('notice')
+const signin = byId('signin')
+const dialog = byId('auth-dialog')
+const email = byId('auth-email')
+const password = byId('auth-password')
+const confirmation = byId('auth-confirm')
+const register = byId('register-passkey')
 let busy = false
+let auth, authConfig, challenge, mode, switchToken
+let fresh = false
+// The signed-out workspace has a single local return destination.
+let workspaceLogin = location.hash === '#signin-workspace' && !location.search
+let challengeTime = 0
 
 // All packages remain available without JavaScript, an account or a working API.
 function recommend() {
@@ -42,22 +53,29 @@ function showError(message) {
   notice.hidden = false
 }
 
-async function session(method = 'GET', credential) {
+async function session(method = 'GET', payload) {
   const options = {
     method, credentials: 'same-origin', cache: 'no-store', redirect: 'error',
     signal: AbortSignal.timeout(12000)
   }
   if (method === 'POST') {
     options.headers = { 'Content-Type': 'application/json' }
-    options.body = JSON.stringify({ credential })
+    options.body = JSON.stringify(payload)
   }
   const response = await fetch('/api/session', options)
   if (!response.ok) throw new Error('Session unavailable')
   return response.json()
 }
 
-function showMember(user) {
+function showMember(user, provider) {
   if (typeof user?.email !== 'string' || !user.email) throw new Error('Missing profile')
+  if (workspaceLogin) {
+    location.replace('/workspace')
+    return
+  }
+  if (dialog.open) dialog.close()
+  signin.hidden = true
+  if (authConfig && provider !== 'google') byId('account-kind').textContent = 'Account'
   byId('name').textContent = user.name?.trim() || user.email
   byId('email').textContent = user.email
   byId('public-home').hidden = true
@@ -66,6 +84,12 @@ function showMember(user) {
   signout.hidden = false
   unavailable.hidden = true
   notice.hidden = true
+  if (authConfig?.passkeys && auth) {
+    const available = fresh && auth.canRegister()
+    byId('passkey-settings').hidden = false
+    register.hidden = !available
+    byId('passkey-status').textContent = available ? '' : 'Sign out and sign in again on a supported browser to add a passkey.'
+  }
 }
 
 async function signIn(response) {
@@ -73,7 +97,7 @@ async function signIn(response) {
   busy = true
   try {
     if (typeof response?.credential !== 'string' || !response.credential) throw new Error('Missing credential')
-    const { user } = await session('POST', response.credential)
+    const { user } = await session('POST', {credential:response.credential})
     showMember(user)
   } catch {
     showError('Google sign-in could not be verified. Refresh to try again.')
@@ -87,6 +111,8 @@ signout.addEventListener('click', async () => {
   busy = true
   signout.disabled = true
   try {
+    // A provider error must not prevent expiry of the local portal cookie.
+    if (auth) try { await auth.signOut() } catch {}
     const result = await session('DELETE')
     if (!result.ok) throw new Error('Sign-out failed')
     byId('name').textContent = ''
@@ -114,9 +140,266 @@ function loadGoogle() {
   })
 }
 
+function errorText(error) {
+  // The provider adapter supplies user-safe messages. Don't show transport or
+  // module load failures, redirects, or any credential in the page.
+  const text = error?.message
+  if (typeof text !== 'string' || !text || text.length > 320 ||
+      /https?:\/\/|[a-z0-9_-]{40}|access_token|refresh_token/i.test(text)) {
+    return 'Something went wrong. Try again in a moment.'
+  }
+  return text
+}
+
+function authError(message = '') {
+  const error = byId('auth-error')
+  error.textContent = message
+  error.hidden = !message
+  if (message) error.scrollIntoView({block:'nearest'})
+}
+
+function visibility(visible) {
+  password.type = visible ? 'text' : 'password'
+  byId('show-password').classList.toggle('revealed', visible)
+  byId('show-password').setAttribute('aria-label', visible ? 'Hide password' : 'Show password')
+}
+
+function changeView(next) {
+  if (next === 'signup' && (!authConfig.email || authConfig.signup === false)) next = 'login'
+  if (['forgot','recovery'].includes(next) && (!authConfig.email || authConfig.recovery === false)) next = 'login'
+  mode = next
+  const login = mode === 'login'
+  const signup = mode === 'signup'
+  const forgot = mode === 'forgot'
+  const recovery = mode === 'recovery'
+  const switching = mode === 'switch'
+  const fields = authConfig.email && (login || signup || forgot)
+  const providers = (login || signup) && (authConfig.google || (login && authConfig.passkeys))
+  const [title, subtitle, submit] = {
+    login: ['Sign in to Luma','Open your web workspace.','Sign in'],
+    signup: ['Create your account','Get started with Luma on the web.','Create account'],
+    forgot: ['Reset your password','Enter your account email to get a reset link.','Send reset link'],
+    recovery: ['Choose a new password','Use a password you don’t use elsewhere.','Save password and sign in'],
+    confirm: ['Check your email','Open the confirmation link in this browser within 30 minutes to finish signing up.'],
+    sent: ['Check your email','If this address matches an account, open the reset link in this browser within 30 minutes.'],
+    switch: ['Continue signing in?','This will replace the Luma session in this browser.','Continue']
+  }[mode]
+  byId('auth-title').textContent = title
+  byId('auth-subtitle').textContent = login && authConfig.signup === false
+    ? 'Use an existing account. New registrations are closed.' : subtitle
+  byId('auth-options').hidden = !providers
+  byId('auth-google').hidden = !providers || !authConfig.google
+  byId('auth-passkey').hidden = !login || !authConfig.passkeys
+  byId('auth-divider').hidden = !(fields && providers)
+  byId('auth-form').hidden = !(fields || recovery || switching)
+  byId('auth-submit').textContent = submit || ''
+  byId('email-field').hidden = email.disabled = !fields
+  byId('password-field').hidden = password.disabled = !(recovery || signup || (login && fields))
+  byId('confirm-field').hidden = confirmation.disabled = !recovery
+  byId('password-label').textContent = recovery ? 'New password' : 'Password'
+  byId('forgot-password').hidden = !login || !fields || authConfig.recovery === false
+  byId('password-hint').hidden = !(signup || recovery)
+  password.autocomplete = signup || recovery ? 'new-password' : 'current-password'
+  password.minLength = signup || recovery ? 8 : 1
+  if (signup || recovery) password.setAttribute('aria-describedby','password-hint')
+  else password.removeAttribute('aria-describedby')
+  password.value = confirmation.value = ''
+  visibility(false)
+  byId('auth-switch').hidden = !authConfig.email || recovery || switching || (login && authConfig.signup === false)
+  byId('auth-switch').querySelector('span').textContent = login ? 'New to Luma?' : signup ? 'Already registered?' : ''
+  byId('change-auth').textContent = login ? 'Create an account' : signup ? 'Sign in' : 'Back to sign in'
+  authError()
+  if (!dialog.open) dialog.showModal()
+  dialog.scrollTop = 0
+  byId('auth-title').focus({preventScroll:true})
+}
+
+async function attempt(label, action) {
+  if (busy || !dialog.open) return
+  busy = true
+  authError()
+  const controls = dialog.querySelectorAll('button:not(:disabled),input:not(:disabled)')
+  for (const el of controls) el.disabled = true
+  dialog.setAttribute('aria-busy','true')
+  byId('auth-progress').textContent = label
+  const screen = mode
+  try {
+    await action()
+  } catch (error) {
+    authError(errorText(error))
+  } finally {
+    for (const el of controls) {
+      if (el.tagName === 'BUTTON' || mode === screen) el.disabled = false
+    }
+    byId('auth-progress').textContent = ''
+    dialog.removeAttribute('aria-busy')
+    busy = false
+  }
+}
+
+async function finishLogin(accessToken) {
+  if (!accessToken) throw new Error('No sign-in response. Please try again.')
+  let result
+  try {
+    if (challenge && Date.now() - challengeTime > 9 * 60000) {
+      const current = await session()
+      challenge = current.nonce
+      challengeTime = Date.now()
+      if (current.user) {
+        // Another tab signed in while this page was idle.
+        switchToken = accessToken
+        return changeView('switch')
+      }
+    }
+    if (!challenge && (mode === 'switch' || mode === 'recovery')) {
+      // A callback may arrive in an already signed-in tab. Only replace that
+      // session after an explicit confirmation or password form submission.
+      const cleared = await session('DELETE')
+      if (!cleared.ok) throw new Error()
+      byId('member-home').hidden = signout.hidden = true
+      byId('name').textContent = byId('email').textContent = ''
+      byId('public-home').hidden = signin.hidden = false
+      challenge = (await session()).nonce
+      challengeTime = Date.now()
+    }
+    if (!challenge) throw new Error()
+    result = await session('POST', {accessToken, nonce:challenge})
+  } catch {
+    throw new Error('Couldn’t verify your sign-in. Refresh the page and try again.')
+  }
+  challenge = switchToken = undefined
+  fresh = true
+  showMember(result.user, result.provider)
+  byId('member-title').tabIndex = -1
+  byId('member-title').focus({preventScroll:true})
+}
+
+signin.addEventListener('click', () => changeView('login'))
+byId('auth-close').addEventListener('click', () => dialog.close())
+dialog.addEventListener('cancel', event => { if (busy) event.preventDefault() })
+dialog.addEventListener('close', () => {
+  if (workspaceLogin && signout.hidden) {
+    workspaceLogin = false
+    if (location.hash === '#signin-workspace') history.replaceState(null,'','/')
+  }
+  email.value = password.value = confirmation.value = ''
+  switchToken = undefined
+  visibility(false)
+})
+byId('show-password').addEventListener('click', () => visibility(password.type === 'password'))
+byId('change-auth').addEventListener('click', () => changeView(mode === 'login' ? 'signup' : 'login'))
+byId('forgot-password').addEventListener('click', () => changeView('forgot'))
+byId('auth-google').addEventListener('click', () => attempt('Opening Google…', () => auth.google()))
+byId('auth-passkey').addEventListener('click', () => attempt('Waiting for your passkey…', async () => {
+  await finishLogin((await auth.passkeySignIn()).accessToken)
+}))
+
+byId('auth-form').addEventListener('submit', event => {
+  event.preventDefault()
+  if (mode === 'recovery' && password.value !== confirmation.value) {
+    authError('The passwords don’t match. Check both entries.')
+    confirmation.focus()
+    return
+  }
+  const address = email.value.trim()
+  const secret = password.value
+  const label = {forgot:'Sending reset link…', signup:'Creating account…', recovery:'Updating password…'}
+  attempt(label[mode] || 'Signing in…', async () => {
+    if (mode === 'switch') return finishLogin(switchToken)
+    if (mode === 'forgot') {
+      await auth.forgot(address)
+      return changeView('sent')
+    }
+    if (mode === 'signup') {
+      const result = await auth.signUp(address, secret)
+      if (result.pending) return changeView('confirm')
+      return finishLogin(result.accessToken)
+    }
+    if (mode === 'recovery') return finishLogin((await auth.setPassword(secret)).accessToken)
+    if (mode === 'login') return finishLogin((await auth.emailSignIn(address, secret)).accessToken)
+  })
+})
+
+register.addEventListener('click', async () => {
+  if (busy || !auth || !fresh) return
+  const status = byId('passkey-status')
+  status.removeAttribute('data-error')
+  if (!auth.canRegister()) {
+    register.hidden = true
+    status.textContent = 'Sign out and sign in again to add a passkey.'
+    return
+  }
+  busy = register.disabled = signout.disabled = true
+  status.textContent = 'Follow the prompt on your device.'
+  try {
+    await auth.registerPasskey()
+    status.textContent = 'Passkey added. You can use it next time you sign in.'
+    register.hidden = true
+  } catch (error) {
+    status.setAttribute('data-error','')
+    status.textContent = errorText(error)
+  } finally {
+    busy = register.disabled = signout.disabled = false
+  }
+})
+
+async function configureAccount({user, provider, nonce, supabase}) {
+  authConfig = supabase
+  challenge = nonce
+  challengeTime = Date.now()
+  const faq = byId('google-questions')
+  faq.querySelector('summary').textContent = 'Do I need to sign in?'
+  faq.querySelector('p').textContent = 'You can download and pair on a private network without signing in. Sign in to register a coordinator for Luma sync or use the web workspace. Pair each app or browser separately. Signing in alone grants no device access.'
+  const privacy = byId('privacy').querySelector('p')
+  privacy.textContent = privacy.textContent.replace('Google account identifier', 'account identifier from Supabase')
+  if (!authConfig.google && !authConfig.email && !authConfig.passkeys) {
+    if (user) showMember(user, provider)
+    else unavailable.hidden = false
+    return
+  }
+  try {
+    const { createAuth } = await import('/auth-client.js')
+    auth = createAuth(authConfig)
+  } catch {
+    if (!user) throw new Error()
+    showMember(user, provider)
+    showError('Extra sign-in options could not load. You’re still signed in.')
+    return
+  }
+  if (user) showMember(user, provider)
+  let result
+  try {
+    result = await auth.callback()
+    if (result?.recovery) {
+      if (!authConfig.email || authConfig.recovery === false) throw new Error('Password changes are unavailable.')
+      if (!user) signin.hidden = false
+      return changeView('recovery')
+    }
+    if (result?.accessToken) {
+      workspaceLogin = result.workspace === true
+      if (!user) return await finishLogin(result.accessToken)
+      switchToken = result.accessToken
+      return changeView('switch')
+    }
+  } catch (error) {
+    if (user) showError(errorText(error))
+    else {
+      signin.hidden = false
+      changeView('login')
+      authError(errorText(error))
+    }
+    return
+  }
+  if (user) return
+  signin.hidden = false
+  if (workspaceLogin || location.hash === '#signin') changeView('login')
+}
+
 async function initialize() {
   try {
-    const { user, clientId, nonce } = await session()
+    const result = await session()
+    const { user, clientId, nonce } = result
+    if (result.supabase) return await configureAccount(result)
     if (user) return showMember(user)
     if (!clientId || !nonce) {
       unavailable.hidden = false
@@ -133,7 +416,7 @@ async function initialize() {
     })
   } catch {
     googleSlot.replaceChildren()
-    unavailable.hidden = false
+    unavailable.hidden = !signout.hidden
     showError('Sign-in is temporarily unavailable. You can still download and pair Luma.')
   }
 }

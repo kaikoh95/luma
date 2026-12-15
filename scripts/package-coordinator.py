@@ -156,6 +156,9 @@ to host a dashboard on this PC. Windows opens the dashboard in your browser.
 To use a different coordinator, choose Connect to coordinator and enter the
 one-use invitation for your account.
 
+Luma.exe includes its own icon. To customize a shortcut, choose Properties,
+then Change Icon, and select Luma.ico from the extracted folder.
+
 The app includes .NET and Node.js. No separate OpenSSL installation is required.
 Your coordinator's private data lives in %LOCALAPPDATA%\Luma\Hub by default.
 """
@@ -167,6 +170,9 @@ Extract the archive, open its folder in a terminal and run ./Luma.sh as your
 usual user. The launcher uses the bundled Node.js runtime. You do not need to
 install Node.js, npm or OpenSSL. Keep this terminal open while hosting.
 Press Ctrl+C in that terminal to stop the coordinator.
+
+For a desktop shortcut, point your launcher at the full path to Luma.sh,
+enable terminal mode and choose the included Luma.png as the icon.
 
 By default Luma saves its private data in $XDG_DATA_HOME/luma, or in
 ~/.local/share/luma when XDG_DATA_HOME is unset.
@@ -194,6 +200,7 @@ are under coordinator/web.
 
 def package_windows(files, target):
     release = ROOT / "windows/build/release"
+    files["Luma.ico"] = source(ROOT / "windows/Luma.ico")
     for name in ("Luma.exe", "Desktop-LICENSE.txt", "Runtime-LICENSE.txt", "Third-party-notices.txt", "README.md"):
         files[name] = source(release / name)
     if not windows_x64(files["Luma.exe"]):
@@ -210,6 +217,7 @@ def package_windows(files, target):
 def package_linux(files, target, architecture):
     root = "Luma-Linux-" + architecture
     files["Luma.sh"] = LINUX_LAUNCH
+    files["Luma.png"] = source(ROOT / "site/public/icon-512.png")
     files["README.txt"] = (LINUX_GUIDE.format(architecture=architecture) + PAIRING).encode()
     with target.open("wb") as sink, gzip.GzipFile(filename="", fileobj=sink, mode="wb", mtime=0, compresslevel=6) as stream:
         with tarfile.open(mode="w|", fileobj=stream) as archive:

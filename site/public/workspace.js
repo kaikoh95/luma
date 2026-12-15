@@ -26,7 +26,138 @@ let generation=0, refreshID=0, screen, assistance, dismissed='', expiry, freshne
 const dialog=$('screen-dialog')
 const previewText='Set a 10 minute timer'
 const screenError='Screen session ended. Check access on the Mac before reconnecting.'
-const signInError='Sign in with Google to open your web workspace.'
+const signInError='Sign in to open your web workspace.'
+const rememberedStorage='luma.workspace.remember.v1'
+const rememberedAAD=rememberedStorage+'|'+location.origin
+const rememberLifetime=30*86400000
+let changes
+try{changes=new BroadcastChannel(storage)}catch{}
+let canRemember=false, remembered='', until=0, forgetTimer
+function localCopy(){
+  try{return localStorage.getItem(rememberedStorage)||''}catch{return ''}
+}
+function removeCopy(expected){
+  if(!expected || localCopy()!==expected) return
+  try{localStorage.removeItem(rememberedStorage)}catch{}
+}
+function validPeer(p){
+  return typeof p?.id==='string' && p.id.length>0 && p.id.length<=128 &&
+    typeof p.pin==='string' && /^[a-f0-9]{64}$/.test(p.pin) &&
+    typeof p.token==='string' && /^[\w-]{43}$/.test(p.token)
+}
+function preference(){
+  $('remember-option').hidden=!canRemember
+  $('remember-now').hidden=!canRemember || !!remembered
+  $('forget').textContent=remembered?'Forget this browser':'Forget this tab'
+  $('remember-note').hidden=!canRemember
+  $('remember-note').textContent=remembered
+    ? 'Saved for this account on this browser. Sign in again to reconnect.'
+    : 'Only this tab is paired. Remember it on a personal device to reconnect after signing in.'
+}
+function invalidate(message){
+  const previous=remembered, id=peer?.id
+  reset()
+  removeCopy(previous)
+  if(id) changes?.postMessage({forget:id})
+  status(message,true)
+}
+function checkCopy(){
+  if(!remembered) return true
+  if(localCopy()!==remembered || Date.now()>=until){
+    invalidate('This browser’s saved pairing has ended. Join with a fresh invitation.')
+    return false
+  }
+  return true
+}
+function watchCopy(packet,expires){
+  remembered=packet
+  until=expires
+  clearTimeout(forgetTimer)
+  // Timeouts are signed 32-bit values. Recheck the expiry once a day.
+  function expire(){
+    if(remembered && checkCopy()) forgetTimer=setTimeout(expire,Math.min(86400000,until-Date.now()))
+  }
+  expire()
+  preference()
+}
+function observeForget(){
+  if(!peer && !remembered) return
+  removeCopy(remembered)
+  reset()
+  status('The pairing was removed in another tab.')
+}
+changes?.addEventListener('message',e=>{
+  if(e.data?.forget && e.data.forget===peer?.id) observeForget()
+})
+window.addEventListener('storage',e=>{
+  if((e.key===null || e.key===rememberedStorage) && remembered && localCopy()!==remembered) observeForget()
+})
+
+// A fresh server check supplies a stable account key only on explicit save or
+// restore. Import directly as a non-exportable key and never store that key.
+function importKey(next){
+  if(next.provider!=='supabase' || next.sync!==true || !/^[a-zA-Z0-9_-]{43}$/.test(next.rememberKey||''))
+    throw new Error('Sign in again to remember this browser.')
+  return crypto.subtle.importKey('raw',decode(next.rememberKey),'AES-GCM',false,['encrypt','decrypt'])
+}
+async function wrappingKey(){
+  return importKey(await session(true))
+}
+async function rememberPeer(){
+  const version=generation, current=peer, previous=localCopy()
+  if(!canRemember || !current || remembered) throw new Error(signInError)
+  const key=await wrappingKey()
+  const expires=Date.now()+rememberLifetime
+  const packet=await seal(key,rememberedAAD,{peer:current,expires})
+  const tab=await seal(await digest(binding),storage,{...current,remembered:packet})
+  await session()
+  if(!canRemember || version!==generation || peer!==current || localCopy()!==previous) throw new Error(signInError)
+  try{
+    localStorage.setItem(rememberedStorage,packet)
+    sessionStorage.setItem(storage,tab)
+  }catch{
+    removeCopy(packet)
+    throw new Error('This browser could not save the pairing. Storage may be disabled.')
+  }
+  watchCopy(packet,expires)
+}
+
+async function restore(){
+  const version=generation
+  let current
+  const stored=sessionStorage.getItem(storage)
+  if(stored) try{
+    const value=await read(await digest(binding),storage,stored)
+    if(validPeer(value)) current=value
+  }catch{sessionStorage.removeItem(storage)}
+  if(version!==generation) throw new Error(signInError)
+  // Existing tab-only v1 pairings keep their original behavior and never opt in.
+  if(current && !current.remembered){peer=current;return}
+  const packet=localCopy()
+  if(!packet || !canRemember){
+    if(!canRemember) removeCopy(packet)
+    return
+  }
+  const key=await wrappingKey()
+  if(version!==generation || localCopy()!==packet) return
+  let value
+  try{
+    if(packet.length>4096) throw new Error()
+    value=await read(key,rememberedAAD,packet)
+    if(!validPeer(value?.peer) || !Number.isSafeInteger(value.expires) ||
+       value.expires<=Date.now() || value.expires>Date.now()+rememberLifetime) throw new Error()
+  }catch{
+    removeCopy(packet)
+    return
+  }
+  const tab=await seal(await digest(binding),storage,{...value.peer,remembered:packet})
+  await session()
+  if(version!==generation || localCopy()!==packet || !canRemember) return
+  sessionStorage.setItem(storage,tab)
+  peer=value.peer
+  watchCopy(packet,value.expires)
+}
+
 function notice(message=''){
   $('screen-notice').textContent=message
   $('screen-notice').hidden=!message
@@ -48,7 +179,7 @@ function clearScreen(){
 }
 function lostSession(){
   account=binding=null
-  available=false
+  available=canRemember=false
   reset()
   $('account-name').textContent=''
   status(signInError,true)
@@ -67,7 +198,12 @@ function reset(){
   notice()
   clearTimeout(timer)
   peer=null
-  sessionStorage.removeItem(storage)
+  clearTimeout(forgetTimer)
+  remembered=''
+  until=0
+  $('remember').checked=false
+  preference()
+  try{sessionStorage.removeItem(storage)}catch{}
   $('machines').replaceChildren()
   $('jobs').replaceChildren()
   $('offers').replaceChildren()
@@ -80,26 +216,45 @@ function reset(){
   $('ticket').hidden=$('copy').hidden=true
   $('expires').textContent=''
 }
-async function session(){
+async function session(remember=false){
+  if(!checkCopy()) throw new Error('This pairing has been forgotten.')
   const version=generation
-  const response=await fetch('/api/session',{cache:'no-store',redirect:'error',headers:{'X-Luma-Workspace':'1'},signal:AbortSignal.timeout(8000)})
+  const headers={'X-Luma-Workspace':'1'}
+  if(remember) headers['X-Luma-Remember']='1'
+  const response=await fetch('/api/session',{cache:'no-store',redirect:'error',headers,signal:AbortSignal.timeout(8000)})
   if(version!==generation) throw new Error(signInError)
   if(response.status===401 || response.status===403) lostSession()
   if(!response.ok) throw new Error('Unable to verify sign-in.')
   const next=await response.json()
   if(version!==generation) throw new Error(signInError)
-  if(!next.user?.email || typeof next.binding!=='string' || !next.binding ||
-    (binding && binding!==next.binding) || (account && account.email!==next.user.email)) lostSession()
+  if(!next.user?.email || typeof next.binding!=='string' || !next.binding) lostSession()
+  if((binding && binding!==next.binding) || (account && account.email!==next.user.email)){
+    // Never use an in-memory pairing across sessions. If a new login arrived
+    // in a different tab, retain the ciphertext only for the same subject.
+    const previous=remembered
+    if(previous){
+      if(!remember) return session(true)
+      try{await read(await importKey(next),rememberedAAD,previous)}
+      catch{removeCopy(previous)}
+    }
+    lostSession()
+  }
   account=next.user
   binding=next.binding
   available=next.sync===true
+  canRemember=available && next.provider==='supabase'
   $('account-name').textContent=account.email
   if(!available) clearScreen()
+  return next
 }
 async function send(payload){
   const response=await fetch('/api/tasks',{method:'POST',cache:'no-store',redirect:'error',
     headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(50000)})
-  if(!response.ok) throw new Error('No delivery confirmation. Check your coordinator and activity before resending.')
+  if(!response.ok){
+    const error=new Error('No delivery confirmation. Check your coordinator and activity before resending.')
+    error.status=response.status
+    throw error
+  }
   return response.json()
 }
 async function task(op,data={},id,invite){
@@ -111,12 +266,21 @@ async function task(op,data={},id,invite){
   const box=await seal(key,'luma.task.v1:request:'+pin,{op,data,id,request,at:Date.now(),token})
   if(box.length>32768) throw new Error('Shorten your request.')
   if(generation!==version || (!invite && peer!==target)) throw new Error(signInError)
-  const result=await send({op:'send',pin,box})
+  let result
+  try{result=await send({op:'send',pin,box})}
+  catch(error){
+    if(!invite && version===generation && target===peer && [401,403].includes(error.status)){
+      error.message='The pairing expired or was revoked. Join with a fresh invitation.'
+      invalidate(error.message)
+    }
+    throw error
+  }
   const message=await read(key,'luma.task.v1:response:'+pin,result.box)
   if(message.request!==request) throw new Error('Unverified response. Check the coordinator.')
   if(version!==generation || (!invite && peer!==target)) throw new Error(signInError)
   if(message.status!==200){
-    if(message.status===401 && !invite) reset()
+    if(!invite && (message.status===401 || (op==='state' && message.status===403)))
+      invalidate('The coordinator no longer recognizes this pairing.')
     const error=new Error(String(message.data?.error||'The coordinator declined this request.').slice(0,320))
     error.status=message.status
     throw error
@@ -256,7 +420,7 @@ import('/assist.js').then(({assistancePanel})=>{
 
 function render(state){
   if(state.self!==peer.id){
-    reset()
+    invalidate('The account changed. Verify your pairing.')
     throw new Error('The account changed. Verify your pairing.')
   }
   $('headline').textContent=state.account.name+'’s pool'
@@ -324,7 +488,9 @@ async function refreshState(){
     await session()
     if(id!==refreshID || !available || !peer) return
     const snapshot=await task('state')
-    if(id===refreshID && !document.hidden) render(snapshot)
+    if(id!==refreshID || document.hidden) return
+    await session()
+    if(id===refreshID && available && !document.hidden) render(snapshot)
   }catch(e){
     if(id!==refreshID) return
     clearScreen()
@@ -376,12 +542,19 @@ $('join').onsubmit=e=>{
     if(!raw.startsWith('luma://pair?') || params.size!==3 || params.get('url')!==location.origin ||
       !/^[a-f0-9]{64}$/.test(pin) || !/^[A-Za-z0-9_-]{43}$/.test(code))
       throw new Error('Use a fresh Pair web workspace invitation from your coordinator.')
+    const version=generation, optIn=canRemember && $('remember').checked
     const r=await task('pair',{platform:'web',capabilities:[],name:'Web workspace',code},undefined,{pin,code})
-    if(!r.deviceId || !/^[a-zA-Z0-9_-]{43}$/.test(r.token)) throw new Error('Pairing could not be confirmed.')
-    peer={id:r.deviceId,pin,token:r.token}
-    sessionStorage.setItem(storage,await seal(await digest(binding),storage,peer))
+    const joined={id:r.deviceId,pin,token:r.token}
+    if(!validPeer(joined)) throw new Error('Pairing could not be confirmed.')
+    const packet=await seal(await digest(binding),storage,joined)
+    await session()
+    if(version!==generation || !available) throw new Error(signInError)
+    peer=joined
+    sessionStorage.setItem(storage,packet)
     $('connect').hidden=true
     $('desk').hidden=false
+    preference()
+    if(optIn) await rememberPeer()
   })
 }
 $('ask').onsubmit=e=>{
@@ -401,14 +574,26 @@ $('ask').onsubmit=e=>{
     $('text').value=''
   })
 }
-$('disconnect').onclick=()=>run(async()=>{
-  if(confirm('Unpair this web workspace and remove its pending requests, goals and schedules?')){
-    await task('unpair')
-    reset()
-    status('Workspace unpaired.')
+$('remember-now').onclick=()=>run(async()=>{
+  const current=peer
+  const response=await task('state')
+  if(current!==peer || response.self!==current.id){
+    invalidate('The pairing changed. Join with a fresh invitation.')
+    return
   }
-})
-$('forget').onclick=()=>{reset();status('Forgotten here. Remove this browser in Accounts on the coordinator.')}
+  await rememberPeer()
+},false)
+$('disconnect').onclick=()=>{
+  if(working || !peer || !confirm('Unpair this web workspace and remove its pending requests, goals and schedules?')) return
+  const current=peer
+  invalidate('Removed from this browser. Contacting the coordinator…')
+  run(async()=>{
+    try{await task('unpair',{},undefined,current)}
+    catch{throw new Error('Forgotten here. Remove the browser on the coordinator to confirm revocation.')}
+    status('Workspace unpaired.')
+  },false)
+}
+$('forget').onclick=()=>invalidate('Forgotten here. Remove this browser in Accounts on the coordinator.')
 $('refresh').onclick=refreshState
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden){
@@ -420,8 +605,11 @@ document.addEventListener('visibilitychange',()=>{
 window.addEventListener('pagehide',clearScreen)
 window.addEventListener('pageshow',e=>{if(e.persisted) location.reload()})
 await run(async()=>{
-  const stored=sessionStorage.getItem(storage)
-  if(stored) try{peer=await read(await digest(binding),storage,stored)}catch{sessionStorage.removeItem(storage)}
+  await restore()
   if(!peer){reset();status('Set up sync on a coordinator or join a pool by invitation.')}
-  else $('desk').hidden=false
+  else {
+    preference()
+    $('desk').hidden=false
+    status('Checking this pairing with the coordinator…')
+  }
 })

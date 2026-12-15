@@ -21,3 +21,25 @@ The following files appear in `tmp/pool-builds` after all three packages are rea
 | `Luma-Linux-arm64.tar.gz` | Extract, enter `Luma-Linux-arm64` and run `./Luma.sh`. |
 
 Before publishing, check the matching operating systems where available. Verify the dashboard opens, the coordinator appears in its machine pool, and a fresh profile can pair a test client. Keep the profile and any invitation links outside the release directory.
+
+## Branded downloads
+
+New Windows packages include `Luma.ico` for custom shortcuts. Windows Explorer also uses the seven icon sizes embedded in `Luma.exe`. New Linux packages include `Luma.png` for desktop launchers. Set the launcher command to the absolute path of `Luma.sh` and enable terminal mode.
+
+To add a disk image and shortcut artwork to a release, download its Mac and Windows ZIPs and its trusted `SHA256SUMS` into one folder. On macOS with Xcode command line tools and uv, run the following with the input folder and a new output path.
+
+```sh
+uv run scripts/package-downloads.py tmp/pool-downloads tmp/installer-artifacts
+cd tmp/installer-artifacts
+shasum -a 256 -c Luma-Extras-SHA256SUMS
+```
+
+The script verifies both original downloads and compares the embedded icons with the checkout. It mounts only its own images in private temporary folders with Finder browsing disabled. It checks the finished image read-only, compares every app file and permission with the ZIP and verifies the existing app signature.
+
+Publish the three new files together alongside the original downloads. Keep the release’s original `SHA256SUMS` intact.
+
+| Additional asset | Purpose |
+| --- | --- |
+| `Luma-macOS-arm64.dmg` | Open the image, drag Luma to Applications, then eject the image. The existing development app retains its ad hoc signature and lacks Apple notarization. |
+| `Luma-App-Icons.zip` | Includes the Mac and Windows icons plus the 512 px PNG used for Linux shortcuts. |
+| `Luma-Extras-SHA256SUMS` | SHA-256 checksums of the disk image and icon pack. |

@@ -1,0 +1,193 @@
+import {AuthClient} from '@supabase/auth-js'
+
+const home='https://luma.kaikoh.io/'
+const recoveryURL=home+'?auth=recovery'
+const lifetime=30*60*1000
+const unavailable='Sign-in is unavailable. Try again later.'
+const linkError='This link has expired or was opened in a different browser. Start again and open the newest link in the same browser within 30 minutes.'
+const storageError='Allow browser storage for Luma, then try again.'
+const verifierPattern=/^[A-Za-z0-9._~-]{43,128}(?:\/recovery)?$/
+
+// Only the single-use PKCE verifier may survive navigation. Email links often
+// open in another tab. Google always comes back to the tab that started sign-in.
+function verifiers(project){
+  const key='luma.auth.pkce.'+project
+  const area=google=>google?sessionStorage:localStorage
+  function expire(store,saved,delay){
+    setTimeout(()=>{
+      try{if(store.getItem(key)===saved) store.removeItem(key)}catch{}
+    },delay)
+  }
+  function read(google){
+    try{
+      const store=area(google), saved=store.getItem(key)
+      if(!saved) return
+      const {value,expires,workspace}=JSON.parse(saved), remaining=expires-Date.now()
+      if(typeof value==='string' && verifierPattern.test(value) &&
+         Number.isSafeInteger(expires) && remaining>0 && remaining<=lifetime){
+        expire(store,saved,remaining)
+        return {value,workspace:workspace===true}
+      }
+      store.removeItem(key)
+    }catch{ /* Missing or disabled storage cannot complete a redirect. */ }
+  }
+  function clear(){
+    for(const google of [true,false]) try{area(google).removeItem(key)}catch{}
+  }
+  read(true)
+  read(false)
+  return {
+    clear,
+    save(google,value){
+      if(typeof value!=='string' || !verifierPattern.test(value)) throw new Error()
+      const store=area(google)
+      // Carry only a fixed destination alongside the one-time verifier.
+      const saved=JSON.stringify({value,expires:Date.now()+lifetime,workspace:location.hash==='#signin-workspace'})
+      store.setItem(key,saved)
+      expire(store,saved,lifetime)
+    },
+    consume(){
+      const google=read(true), email=read(false)
+      clear()
+      return {...(google||email),google:!!google}
+    }
+  }
+}
+
+export function createAuth(config){
+  const {url,publishableKey,google,email,passkeys}=config||{}
+  const allowSignup=email===true && config.signup!==false
+  const allowRecovery=email===true && config.recovery!==false
+  if(typeof url!=='string' || !/^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.supabase\.co$/.test(url) ||
+     typeof publishableKey!=='string' || !/^sb_publishable_[A-Za-z0-9_-]{8,128}$/.test(publishableKey) ||
+     location.origin+'/'!==home || location.pathname!=='/' || !globalThis.crypto?.subtle)
+    throw new Error(unavailable)
+
+  const project=new URL(url), pkce=verifiers(project.hostname)
+  const memory=new Map()
+  let busy=false, recovering=false, signedInUntil=0, redirect=null
+  // auth-js only uses a supplied storage adapter with persistSession enabled.
+  // The adapter is private to this page. An empty key also disables the SDK's
+  // cross-tab session broadcasts. Only its fixed PKCE slot is copied out.
+  const verifierKey='-code-verifier'
+  const client=new AuthClient({
+    url:project.origin+'/auth/v1',headers:{apikey:publishableKey},
+    flowType:'pkce',experimental:{passkey:passkeys===true},
+    autoRefreshToken:false,detectSessionInUrl:false,persistSession:true,storageKey:'',
+    storage:{
+      getItem:key=>memory.get(key)??null,
+      removeItem:key=>{memory.delete(key)},
+      setItem(key,value){
+        if(key===verifierKey && redirect!==null){
+          try{pkce.save(redirect,JSON.parse(value))}
+          catch{throw new Error(storageError)}
+        }
+        memory.set(key,value)
+      }
+    },
+    fetch:(url,options)=>fetch(url,{...options,redirect:'error',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'})
+  })
+  async function attempt(enabled,message,action){
+    if(!enabled) throw new Error(unavailable)
+    if(busy) throw new Error('Finish the current sign-in step first.')
+    busy=true
+    try{return await action()}
+    catch(e){
+      if(redirect!==null) pkce.clear()
+      throw new Error(e?.message===storageError?storageError:message)
+    }finally{
+      redirect=null
+      busy=false
+    }
+  }
+  function begin(useGoogle){
+    pkce.clear()
+    redirect=useGoogle
+  }
+  function result({data,error}){
+    if(error || !data) throw new Error()
+    return data
+  }
+  function success({session}){
+    if(typeof session?.access_token!=='string' || !session.access_token) throw new Error()
+    recovering=false
+    signedInUntil=session.expires_at*1000
+    pkce.clear()
+    return {accessToken:session.access_token}
+  }
+  const supportsPasskeys=()=>passkeys===true && !!globalThis.PublicKeyCredential &&
+    typeof navigator.credentials?.get==='function' && typeof navigator.credentials?.create==='function'
+  const canRegister=()=>supportsPasskeys() && !recovering && signedInUntil>Date.now()
+  return {
+    google:()=>attempt(google===true,'Google sign-in could not start. Try again.',async()=>{
+      begin(true)
+      const data=result(await client.signInWithOAuth({provider:'google',options:{redirectTo:home,skipBrowserRedirect:true}}))
+      const destination=new URL(data.url)
+      if(destination.origin!==project.origin || destination.pathname!=='/auth/v1/authorize' ||
+         destination.searchParams.get('redirect_to')!==home ||
+         destination.searchParams.get('code_challenge_method')!=='s256') throw new Error()
+      location.assign(destination.href)
+    }),
+    emailSignIn:(address,password)=>attempt(email===true,'Check your email and password and confirm your email before signing in.',async()=>{
+      return success(result(await client.signInWithPassword({email:address.trim(),password})))
+    }),
+    signUp:(address,password)=>attempt(allowSignup,'Could not create an account. Check your email and use a stronger password.',async()=>{
+      begin(false)
+      const data=result(await client.signUp({email:address.trim(),password,options:{emailRedirectTo:home}}))
+      return data.session?success(data):{pending:true}
+    }),
+    forgot:address=>attempt(allowRecovery,'Could not request a reset link. Wait a moment and try again.',async()=>{
+      begin(false)
+      result(await client.resetPasswordForEmail(address.trim(),{redirectTo:recoveryURL}))
+    }),
+    async callback(){
+      const here=new URL(location.href), query=here.searchParams
+      const fragment=new URLSearchParams(here.hash.slice(1))
+      const markers=['auth','code','error','error_code','error_description','access_token','refresh_token','token_type']
+      if(!markers.some(k=>query.has(k)||fragment.has(k))) return null
+      if(here.origin+'/'!==home || here.pathname!=='/' || here.username || here.password) throw new Error(linkError)
+      try{history.replaceState(null,'',home)}catch{throw new Error(linkError)}
+      return attempt(true,linkError,async()=>{
+        const code=query.get('code'), recovery=query.get('auth')==='recovery'
+        if((recovery && !allowRecovery) || here.hash || !code || !/^[a-zA-Z0-9._~-]{1,1024}$/.test(code) ||
+           query.size!==(recovery?2:1)) throw new Error()
+        const saved=pkce.consume()
+        if(!saved.value || (saved.google?google:email)!==true ||
+           recovery!==saved.value.endsWith('/recovery')) throw new Error()
+        memory.set(verifierKey,JSON.stringify(saved.value))
+        const data=result(await client.exchangeCodeForSession(code))
+        if(recovery || data.redirectType==='recovery'){
+          if(!allowRecovery) throw new Error()
+          signedInUntil=0
+          recovering=true
+          return {recovery:true}
+        }
+        return {...success(data),workspace:saved.workspace}
+      })
+    },
+    setPassword:password=>attempt(allowRecovery && recovering,'Could not update your password. Try a stronger password or request a new link.',async()=>{
+      if(typeof password!=='string' || !password) throw new Error()
+      result(await client.updateUser({password}))
+      return success(result(await client.getSession()))
+    }),
+    canRegister,
+    async registerPasskey(){
+      if(!canRegister()) throw new Error('Sign in again in this tab to add a passkey.')
+      return attempt(true,'Passkey setup did not finish. Try again on a supported device.',async()=>{
+        result(await client.registerPasskey())
+      })
+    },
+    passkeySignIn:()=>attempt(supportsPasskeys(),'Passkey sign-in did not finish. Try again or choose another sign-in method.',async()=>{
+      return success(result(await client.signInWithPasskey()))
+    }),
+    signOut:()=>attempt(true,'Could not confirm sign-out with the sign-in provider.',async()=>{
+      signedInUntil=0
+      recovering=false
+      pkce.clear()
+      try{
+        const {error}=await client.signOut({scope:'local'})
+        if(error) throw new Error()
+      }finally{memory.clear()}
+    })
+  }
+}

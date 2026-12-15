@@ -1,0 +1,12 @@
+(version 1)
+; The local tunnel needs its two configuration files and a Unix socket.
+(allow default)
+(deny file-read* file-write*
+  (subpath "/Users") (subpath "/Volumes")
+  (subpath "/System/Volumes/Data/Users") (subpath "/System/Volumes/Data/Volumes")
+  (subpath (param "HOME_DIR")))
+(allow file-read* (literal (param "CONFIG")) (literal (param "CREDENTIAL")))
+(allow file-read* file-write* (literal (param "SOCKET")))
+(deny process-fork)
+(allow file-read-metadata file-write-data
+  (literal (string-append (param "HOME_DIR") "/Library/Application Support/LumaPortal/tunnel.log")))

@@ -1,0 +1,20 @@
+(version 1)
+; Additional OS file restrictions on the Mac hosting the public portal.
+; The user has not given this service access to personal or coordinator files.
+(allow default)
+(deny file-read* file-write*
+  (subpath "/Users") (subpath "/Volumes")
+  (subpath "/System/Volumes/Data/Users") (subpath "/System/Volumes/Data/Volumes")
+  (subpath (param "HOME_DIR")))
+(allow file-read* (subpath (param "APP_DIR")))
+(allow file-read* file-write* (subpath (param "STATE_DIR")))
+(deny process-fork)
+; Node resolves module paths by checking the parent directories themselves.
+(allow file-read-metadata
+  (literal "/Users") (literal (param "HOME_DIR"))
+  (literal (string-append (param "HOME_DIR") "/Library"))
+  (literal (string-append (param "HOME_DIR") "/Library/Application Support"))
+  (literal (string-append (param "HOME_DIR") "/Library/Application Support/LumaPortal")))
+; launchd opens the service's own error stream before applying the profile.
+(allow file-read-metadata file-write-data
+  (literal (string-append (param "HOME_DIR") "/Library/Application Support/LumaPortal/web.log")))
