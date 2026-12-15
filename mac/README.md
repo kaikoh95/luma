@@ -20,6 +20,8 @@ If you previously declined a permission, use **Open Settings…** on its card. F
 
 In **AI & devices**, choose **Explore Agent tools…** to discover installed assistants, local Ollama models and registered MCP servers. You can also use **View → Explore Agent tools…**. Scanning installs nothing. Review the provider and individual tools before saving. External providers may receive prompts, recent chat context and tool results, and may charge for use.
 
+Press **⌘R** or choose **View → Reload Luma** to refresh the current page. Running tasks stay on the coordinator. Save unfinished edits and stop a Notes recording before reloading.
+
 Choose **Settings → AI provider** (⌘ ,) to select the regular chat model, connect a provider or set an Ollama address. Luma stores the wrapping key for saved provider credentials in Keychain. See [AI and background chats](../docs/ai.md).
 
 **AI & devices** also opens device pairing and Clipboard History. On macOS 15 and later, connecting over Wi-Fi may cause macOS to request [Local Network access](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy). Review this under **System Settings → Privacy & Security → Local Network**.

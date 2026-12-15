@@ -1,4 +1,16 @@
-# Build verification · 15 December 2026
+# Verify Luma
+
+[Build and test](../README.md#build-and-test) · [First device](#first-live-device-check) · [Release checks](../scripts/build-release.md)
+
+## Version 0.6.37
+
+- Test chats, goals, schedules and workflow edits in both the app and web workspace.
+- Check the portal at 320 and 390 pixels, then at desktop width. Open a page link and reload it. Confirm the keyboard focus ring follows the control.
+- Attach to a disposable tmux session, type, detach and confirm the session survives. Check that revoking access ends input.
+- Record a short sample with permission. Stop, play the file and check that it stays on the original computer.
+
+<details>
+<summary>Earlier release checks</summary>
 
 ## Version 0.6.31
 
@@ -309,14 +321,15 @@ The tests used disposable hubs and synthetic devices for pairing and actions. An
 
 Client integration suites use deterministic model outputs to make the writing cases repeatable. The real model checks were separate. With the Mac helpers built and Apple Intelligence enabled, run `node tests/model-smoke.js` to check the live writing workflow in isolation. The [walkthrough](Luma-preview.mp4) is a recording of a local two-step routine. The [dashboard screenshot](screens/dashboard.png) uses isolated test devices and example receipts. No paid API or cloud service was provisioned.
 
+</details>
+
 ## First live device check
 
-1. Download from GitHub Releases and connect a second device to the same private Wi-Fi as the Mac. Verify its build hash. Install and pair that device using a fresh native code. Open Dashboard and confirm it is online.
-2. Send a harmless test note between devices on the same account. Verify one receipt and one saved note. With a separate account and an explicit note grant, decline a second request and verify that the destination saved nothing.
-3. On the Mac, preview a note and timer routine. Assign the note to the paired device and keep the timer on the Mac. Leave the receiver closed for more than one minute. Verify that the timer waits until someone reopens the receiver, approves the expired request manually and returns a receipt.
-4. Opt into clipboard sharing on two test devices. Share harmless text, a picture and a document. Copy them on the receiver and check a file checksum. Open the same account’s portal Clipboard and download the file. Disable sync on the sender, refresh the portal and check that its clips disappear. Remove the originals using a direct client.
-5. Start a writing goal if on-device intelligence is available. Review the output, then accept it. Test any required native permissions with a harmless example.
-6. Unpair the device. Check that the previous pairing no longer receives updates.
+1. [Install](install.md) and pair two test computers. Use non-sensitive test data.
+2. Send a note to the second computer. Check the receipt and the saved note.
+3. Start a goal. Open its chat and verify the result and usage.
+4. Test clipboard sync with text, an image and a document. Check each file on the receiving computer.
+5. Check that an unrelated account cannot control the device. Unpair it and confirm updates stop.
 
 ## Reproduction
 

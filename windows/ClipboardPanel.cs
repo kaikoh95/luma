@@ -275,7 +275,7 @@ sealed partial class MainWindow {
         Btn(prefs,auto ? "Stop auto-text" : "Auto-text…",174,99,150,38,()=>ToggleAuto(false));
         if (cloud) LabelFor(prefs,"Encrypted tasks",336,99,width-355,38,10,true,Teal);
         else Btn(prefs,autoMedia ? "Stop auto-media" : "Auto-media…",336,99,161,38,()=>ToggleAuto(true));
-        var field = Put(prefs,new TextBox { Text=clipDraft, MaxLength=1800, PlaceholderText="Paste or type text to share", AccessibleName="Shared text" },
+        var field = Put(prefs,new TextBox { Name="ClipDraft", Text=clipDraft, MaxLength=1800, PlaceholderText="Paste or type text to share", AccessibleName="Shared text" },
             18,164,width-168,32);
         field.TextChanged += (_,_) => clipDraft=field.Text;
         Btn(prefs,"Share",width-133,158,115,38,async () => {

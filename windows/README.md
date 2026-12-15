@@ -121,6 +121,8 @@ You can navigate away or reopen Luma. The coordinator keeps working and the clie
 
 While the main Luma window is active, use **Ctrl+1** for Chats, **Ctrl+2** for Notes, **Ctrl+3** for Goals and **Ctrl+4** for Schedules. **Ctrl+5** through **Ctrl+9** open Clipboard, Companion, Usage, Account & sharing and Settings in sidebar order.
 
+Press **Ctrl+R** to refresh the current page while keeping your chat and clipboard drafts. Refresh reads the latest information without resending a request or starting a device action. The shortcut is inactive during pairing, dialogs and other operations.
+
 ## Usage
 
 Choose **Details** on the Agent card to review the current turn. You can use Tab and Space to expand and collapse the breakdown. Model calls, time, tokens and costs update as the coordinator reports them. Cached tokens are already part of input. Missing prices appear as unknown or as a partial total. Older coordinators may omit this breakdown.

@@ -1,5 +1,7 @@
 # Luma device API v1
 
+[Pairing](#direct-client-connections) · [Access](#authorization-and-claims) · [Agent](#agent-tasks) · [Clipboard](#shared-clipboard) · [Portal](#encrypted-web-workspace) · [tmux](#tmux-inventory-and-human-input)
+
 ## Live owner requests
 
 Agent descriptions expose an optional `interactive` list. An active owner turn can include `session.agent.handoff` with `id` and `kind` in state and watch results. Send `{op:"status",chatId,turnId}` to the sessions endpoint from the original workspace to get the live message and optional action, origin and machine. A browser request may include a canonical public HTTPS `website` matching its exact origin. Offer this address only as a user-activated external link. Returning from that site never submits a decision. Recheck this exact request before submission. Render all values as text.

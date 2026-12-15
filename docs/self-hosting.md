@@ -1,8 +1,14 @@
 # Self-host the Luma portal
 
-**For private pairing only**, leave Luma sync off. Pair directly over trusted [Wi-Fi or Tailscale](install.md#connect-another-device). That path needs no public website, domain or portal account. Model providers and other services you enable can still use the network.
+Choose your setup first.
 
-**For a web workspace on your own domain**, run the portal and a dedicated Cloudflare Tunnel on an always-on host. Use the Mac installer or [run the Linux portal manually](#run-the-portal-manually-on-linux). To keep your subdomain and pairings while changing computers, see [Move hosts](#move-hosts). The [portal](../site/server.js) serves the website, verifies accounts and relays encrypted requests. A **coordinator** runs the models, enforces machine permissions and stores workspace data. It can run on the same host or a different computer.
+| Goal | What to do |
+| --- | --- |
+| Private network | [Pair directly](install.md#connect-another-device) and leave Luma sync off. No domain required. |
+| Existing portal, new computer | [Move hosts](#move-hosts). Keep the hostname and paired apps. |
+| New portal | [Configure your domain](#clone-and-set-the-exact-origin), [set up sign-in](#choose-portal-sign-in), [build](#test-and-deploy) and [verify pairing](#verify-a-fresh-installation). |
+
+Use a dedicated hostname and Cloudflare Tunnel on an always-on [Mac](#start-the-mac-portal-and-connect-dns) or [Linux machine](#run-the-portal-manually-on-linux). The portal handles sign-in and encrypted delivery. Your coordinator runs tasks, checks permissions and stores workspace data.
 
 ```text
 Browser → https://portal.example.org → Cloudflare Tunnel → private Unix socket → portal
@@ -30,9 +36,7 @@ git diff --stat
 git diff
 ```
 
-[The script](../scripts/configure-portal.js) edits a fixed list of sources for the coordinator, client origin checks, website, authentication callbacks, Mac tunnel, health monitor, installer links, setup instructions and tests. **Avoid global find and replace.** The coordinator must retain the original address in its legacy registration check so a new build rejects credentials issued for the old portal. No accounts, profiles, credentials, services or DNS records change. Keep using the same checkout and shell below.
-
-Use `--check` after building to verify the source settings and any generated sign-in client. Each build trusts one exact origin. There is no environment variable to switch a published app to another portal. For an upgrade, start with fresh upstream sources, reapply your configuration and review the diff again. To undo the edits, discard the throwaway checkout or restore just the listed files from the clean Git index and rebuild. Do not restore over unrelated work.
+[The script](../scripts/configure-portal.js) edits source files only. Review the diff, build, then run `--check` below. Each build trusts one origin. To upgrade, reapply the configuration to a fresh checkout. Avoid global replacements because the legacy registration check must retain the original hostname.
 
 **Switching an existing installation?** Finish outstanding work and back up the coordinator. Disconnect sync in the old build before changing origin, or start with a separate OS user and a fresh profile. Disconnecting removes sync pairings and their pending work, goals and schedules. Direct pairings stay connected. Issue new invitations after registering with the new portal. A domain change also requires updating identity-provider settings and re-enrolling passkeys.
 

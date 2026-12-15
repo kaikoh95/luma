@@ -87,6 +87,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     private var spinner: NSProgressIndicator!
     private var hub: Hub?
     private var retrying = false
+    private var checkingReload = false
     private var badgeTask: Task<Void, Never>?
     private var pending = 0
     private var showItem: NSMenuItem!
@@ -297,7 +298,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         view.addItem(.separator())
         view.addItem(withTitle: "Explore Agent tools…", action: #selector(openAgent), keyEquivalent: "").target = self
         view.addItem(.separator())
-        view.addItem(withTitle: "Reload Dashboard", action: #selector(reload), keyEquivalent: "").target = self
+        view.addItem(withTitle: "Reload Luma", action: #selector(reloadPage), keyEquivalent: "r").target = self
         let windows = submenu("Window")
         windows.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         windows.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
@@ -557,6 +558,39 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     @objc private func openBrowser() {
         guard let hub, hub.ready else { return }
         NSWorkspace.shared.open(hub.dashboard)
+    }
+
+    // A user reload keeps the visible page and the running coordinator.
+    // Ask the page about work at risk without copying draft text into AppKit.
+    @objc private func reloadPage() {
+        guard !checkingReload, hub?.ready == true, window.attachedSheet == nil,
+              window.isKeyWindow, !web.isLoading else { return }
+        guard let page = web.url, DashboardNavigation.isDashboard(page) else { reload(); return }
+        checkingReload = true
+        Task { @MainActor in
+            defer { checkingReload = false }
+            let state = try? await web.evaluateJavaScript("window.lumaReloadStatus?.() ?? 'unknown'") as? String
+            guard web.url == page, !web.isLoading, window.attachedSheet == nil,
+                  hub?.ready == true, window.isKeyWindow else { return }
+            if audio.active || state == "busy" {
+                let alert = NSAlert()
+                alert.messageText = "Finish the current operation before reloading"
+                alert.informativeText = "Stop any Notes recording or wait for the current save to finish, then press ⌘R."
+                _ = await alert.beginSheetModal(for: window)
+                return
+            }
+            if state != "ready" {
+                let alert = NSAlert()
+                alert.messageText = "Reload Luma?"
+                alert.informativeText = "Unsent drafts and changes in open forms may be lost. Tasks already running on your machines will continue."
+                alert.addButton(withTitle: "Cancel")
+                alert.addButton(withTitle: "Reload")
+                let answer = await alert.beginSheetModal(for: window)
+                guard answer == .alertSecondButtonReturn, web.url == page, !web.isLoading,
+                      !audio.active, hub?.ready == true else { return }
+            }
+            web.reloadFromOrigin()
+        }
     }
 
     @objc private func reload() {

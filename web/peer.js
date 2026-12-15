@@ -194,6 +194,8 @@ function turnBar(){
   if(notice.textContent!==summary) notice.textContent=summary
   input.placeholder=target?(agentMode?'Give Agent a task…':'Ask Luma anything…'):machines(data).length?'Choose a machine…':'Ask the owner for device access'
 }
+if(linked) window.lumaReloadStatus=()=>busy?'busy':
+  input.value || document.querySelector('dialog[open]') || $('#code')?.value?'draft':'ready'
 let data, target='mac', view='home', messages=[], busy=false, timer, generation=0, fingerprint=''
 const device=id=>data.devices.find(d=>d.id===id)
 const deviceName=id=>{

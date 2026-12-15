@@ -471,9 +471,9 @@ sealed partial class Hub : IDisposable {
         sample with { AutoRun = !string.IsNullOrEmpty(Session.AutoRunAccount) };
     public Task<Ok> ReportResources(ResourceSample sample) => Call<Ok>("/v1/resources",WithConsent(sample));
 
-    public async Task<Snapshot> State() {
+    public async Task<Snapshot> State(bool reportResources=true) {
         object? data = null;
-        if (Cloud && await Resources.ForCloudState() is ResourceSample sample)
+        if (reportResources && Cloud && await Resources.ForCloudState() is ResourceSample sample)
             data = new { report=WithConsent(sample) };
         var state = await Call<Snapshot>("/v1/state",data);
         if (state.Self != Session.DeviceId) throw new Revoked();

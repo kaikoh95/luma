@@ -1940,6 +1940,12 @@ function requestAgentSetup(){
   agent.command('agent-setup').catch(e=>toast(e.message))
 }
 window.addEventListener('lumaAgentSetup',requestAgentSetup)
+window.lumaReloadStatus=()=>{
+  if(notebook?.editor?.busy || submitting.size) return 'busy'
+  if(notebook?.editor?.dirty || input.value || document.querySelector('dialog[open]')) return 'draft'
+  for(const draft of drafts.values()) if(draft.value) return 'draft'
+  return 'ready'
+}
 window.lumaNavigate=screen=>{
   if(!ownerScreens.includes(screen)) return false
   if(dialog.open && invite) return false

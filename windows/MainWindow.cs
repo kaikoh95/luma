@@ -237,6 +237,7 @@ sealed partial class MainWindow : Form {
         shell.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
         int width = Dip(shell.Width);
         header = LabelFor(shell,"Companion",0,0,width-312,49,19,true);
+        shortcuts.SetToolTip(header,"Refresh this page    Ctrl+R");
         header.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         devices = Put(shell,new ComboBox { DropDownStyle=ComboBoxStyle.DropDownList, AccessibleName="Target device" },
             width-274,14,258,35);
@@ -304,25 +305,37 @@ sealed partial class MainWindow : Form {
         PairView(message);
     }
 
-    async Task Run(Func<Task>? action = null) {
+    async Task Run(Func<Task>? action = null,bool refreshOnly = false) {
         if (busy || hub == null) return;
+        // Windows notes are local and can be refreshed while disconnected.
+        if (refreshOnly && page=="Notes" && state!=null) {
+            stamp = "";
+            Draw();
+            return;
+        }
         busy = true;
         bool refreshing = false;
+        var requestedPage = page;
         try {
-            if (action != null) await action();
+            if (refreshOnly) header.Text = page+"  ·  Refreshing…";
+            else if (action != null) await action();
             refreshing = true;
             var previous=state;
-            state = await hub.State();
+            state = await hub.State(reportResources:!refreshOnly);
             connected = true;
             FollowProgress();
             if (hub.Session.AutoRunAccount != null && !hub.ReceivesApproved(state))
                 throw new UserError("The paired account changed. Disconnect and pair this PC again.");
-            if (!hub.Cloud) _ = hub.Resources.ReportIfDue(Environment.TickCount64);
-            var approved = await hub.RunApproved(state,desktop.Execute,SaveSession);
-            if (approved != null) {
-                status.Text = approved.Result;
-                state = await hub.State();
-                FollowProgress();
+            // Ctrl+R only reads. Leave resource reports and already-approved
+            // actions on their normal polling schedule.
+            if (!refreshOnly) {
+                if (!hub.Cloud) _ = hub.Resources.ReportIfDue(Environment.TickCount64);
+                var approved = await hub.RunApproved(state,desktop.Execute,SaveSession);
+                if (approved != null) {
+                    status.Text = approved.Result;
+                    state = await hub.State();
+                    FollowProgress();
+                }
             }
             online.Text = hub.Cloud ? "●  Cloud tasks" : "●  Connected";
             online.ForeColor = Teal;
@@ -333,7 +346,8 @@ sealed partial class MainWindow : Form {
                 try { state=await hub.LoadCloudClips(state,previous); }
                 catch { older=null; Draw(); throw; }
             }
-            try { await RefreshChat(); }
+            if (refreshOnly && page==requestedPage) stamp = ""; // Repaint without resetting scroll.
+            try { if (!refreshOnly || page=="Companion") await RefreshChat(); }
             finally { Draw(); }
         } catch (Revoked) { Reset("The coordinator removed this pairing. Create a new link to reconnect."); }
         catch (Exception error) {
@@ -357,14 +371,15 @@ sealed partial class MainWindow : Form {
             status.Text = Summary(error);
         } finally {
             busy = false;
-            if (refreshing && hub?.Cloud==true && poll.Enabled && !IsDisposed && !Disposing) {
+            if (refreshOnly && !header.IsDisposed) header.Text = page;
+            if (!refreshOnly && refreshing && hub?.Cloud==true && poll.Enabled && !IsDisposed && !Disposing) {
                 lastCheck = Environment.TickCount64;
                 // Anchor the next poll to this refresh, including manual actions.
                 poll.Stop();
                 poll.Start();
                 ScheduleCloudPoll();
             }
-            RefreshIfPending();
+            if (!refreshOnly) RefreshIfPending();
         }
     }
 
@@ -423,6 +438,9 @@ sealed partial class MainWindow : Form {
                 feed.Controls.Find(name,true).Any(c=>c.Focused && Equals(c.Tag,turn.ReceiptKey()))) : null;
         var focusChat = page=="Chats" && feed.ContainsFocus
             ? feed.Controls.Find("ChooseChat",true).FirstOrDefault(c=>c.Focused)?.Tag : null;
+        (int Start,int Length)? editing = page=="Clipboard" && feed.ContainsFocus &&
+            feed.Controls.Find("ClipDraft",true).FirstOrDefault() is TextBox { Focused:true } draft
+            ? (draft.SelectionStart,draft.SelectionLength) : null;
         var scroll = reset ? 0 : -feed.AutoScrollPosition.Y;
         feed.SuspendLayout();
         try {
@@ -444,6 +462,10 @@ sealed partial class MainWindow : Form {
             if (focusReceipt) ReceiptToggle()?.Focus();
             if (focusAction!=null) feed.Controls.Find(focusAction,true).FirstOrDefault()?.Focus();
             if (focusChat!=null) feed.Controls.Find("ChooseChat",true).FirstOrDefault(c=>Equals(c.Tag,focusChat))?.Focus();
+            if (editing is {} selection && feed.Controls.Find("ClipDraft",true).FirstOrDefault() is TextBox editor) {
+                editor.Focus();
+                editor.Select(selection.Start,selection.Length);
+            }
             if (reading.Tag!=null && feed.Controls.Find("ChatReceipt",true).FirstOrDefault() is TextBox field &&
                 Equals(reading.Tag,field.Tag)) {
                 field.Select(reading.SelectionStart,reading.SelectionLength);

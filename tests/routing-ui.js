@@ -65,6 +65,12 @@ try{
   await page.waitForSelector('dialog',{state:'hidden'})
   await click('new')
   await width('#composer')
+  const reloadStatus=()=>page.evaluate(()=>window.lumaReloadStatus())
+  assert.equal(await reloadStatus(),'ready')
+  await page.fill('#input','An unsent message')
+  assert.equal(await reloadStatus(),'draft')
+  await page.fill('#input','')
+  assert.equal(await reloadStatus(),'ready')
   await page.setViewportSize({width:1160,height:800})
   const ask=async text=>{
     await page.fill('#input',text)

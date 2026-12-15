@@ -62,6 +62,13 @@ static class CloudChecks {
         Verify(CloudPolling.Delay(state,true,60000,0)==25000);
         Verify(CloudPolling.Delay(state,true,0,7000)==1000);
         Verify(CloudPolling.Delay(state,true,0,23000)==250);
+        // Ctrl+R reads a snapshot without sampling this PC or reporting resources.
+        bool sampled=false;
+        var read=new RelayMock { Mode="missing" };
+        using (var manual=new Hub(hub.Session,read,()=>{ sampled=true; return Capture(); })) {
+            var result=await manual.State(reportResources:false);
+            Verify(result.Self==state.Self && manual.ChatId==hub.ChatId && !sampled && read.Requests==1);
+        }
         mock.Mode="missing";
         Verify((await hub.State()).Self==state.Self && mock.Requests==3);
         string stored="";

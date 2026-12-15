@@ -1,5 +1,7 @@
 # Portal accounts with Supabase
 
+[New project](#configure-a-project) · [Sign-in methods](#select-the-methods-luma-offers) · [Move an existing portal](#move-a-portal-to-a-different-supabase-project) · [Rollback](#verify-and-roll-back)
+
 Supabase Auth is optional. Without `supabase.json`, the [Mac portal installer](self-hosting.md#choose-portal-sign-in) uses direct Google sign-in. Both modes issue an encrypted, HttpOnly website cookie valid for up to eight hours. New accounts have no machine access.
 
 ## What follows the account

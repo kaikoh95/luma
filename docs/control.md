@@ -1,5 +1,7 @@
 # Control a paired machine
 
+[Permissions](#choose-who-can-do-what) · [Screen control](#work-together-on-screen) · [tmux](#share-a-tmux-session) · [App tasks](#run-an-app-task)
+
 The coordinator keeps Luma accounts, pairing records and permissions. Joining a Tailscale network grants no Luma account. The [public release](install.md) provides the packages without requiring network access to the coordinator. The owner creates a separate one-use invitation for each app or browser profile.
 
 ## Choose who can do what
@@ -86,7 +88,7 @@ Built-in commands can use zero model calls. Luma uses reported provider counts w
 | Web portal | `/workspace/notes`, `/workspace/workflows`, `/workspace/advanced`, `/workspace/clipboard` |
 | Installed app | `luma://open/advanced`, `luma://open/workflows`, `luma://open/home`, `luma://open/goals`, `luma://open/schedules`, `luma://open/clipboard`, `luma://open/usage`, `luma://open/pair` |
 
-For example, [open Advanced in the portal](https://luma.kaikoh.io/workspace/advanced) and choose **Account menu → Open in Luma** on Mac. The link opens Advanced with the app’s current account. It carries no terminal, pairing or chat data. Opening a link never attaches to a terminal. Existing links such as `/workspace#advanced` still work. Windows shows the app option on supported screens after installation. Linux and mobile browsers can use the workspace directly.
+For example, open `/workspace/advanced` on your portal and choose **Account menu → Open in Luma** on Mac. The link opens Advanced with the app’s current account. It carries no terminal, pairing or chat data. Opening a link never attaches to a terminal. Existing links such as `/workspace#advanced` still work. Windows shows the app option on supported screens after installation. Linux and mobile browsers can use the workspace directly.
 
 Keep the original hub address when sharing a browser path. Browser history, reload and sign-in preserve the requested screen. Windows users opt in under **Settings → Enable links**. App routes are navigation only. Never put a private invitation in a navigation link.
 

@@ -1,5 +1,7 @@
 # Notes and recordings
 
+[Editor commands](#commands-while-writing) · [Record](#record-with-permission) · [Recover](#recover-an-interrupted-recording) · [Transcribe](#use-a-transcript) · [Writing tools](#use-the-writing-tools)
+
 On your coordinator, open **Notes**. In the linked owner web workspace, open **Notes & timers**. Choose **New note** or **Edit** on a saved note. You can type while recording, paste a transcript or write without a microphone. Saving text updates the coordinator. A note can hold 5,000 characters.
 
 If another device saves an edit first, your draft stays open and Luma refuses to overwrite the newer version. Choose **Save a copy** to retain both versions.

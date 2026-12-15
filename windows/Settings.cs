@@ -12,6 +12,12 @@ sealed partial class MainWindow {
     // Form-local shortcuts only. Do not intercept keys in a modal review,
     // in a device picker or during pairing. Ignore auto-repeat.
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData) {
+        if (keyData==(Keys.Control | Keys.R) && ActiveForm==this && Enabled && hub!=null &&
+            !devices.DroppedDown && ActiveControl is not ComboBox { DroppedDown:true }) {
+            if (!busy && (msg.LParam.ToInt64() & (1L << 30))==0)
+                _ = Run(refreshOnly:true);
+            return true;
+        }
         if ((keyData & Keys.Modifiers)==Keys.Control && ActiveForm==this && Enabled &&
             hub!=null && state!=null && !devices.DroppedDown &&
             ScreenLinks.Shortcut((int)(keyData & Keys.KeyCode) - (int)Keys.D0) is {} destination) {

@@ -459,7 +459,10 @@ await receiver.ReportResources(cool);
 var autoOffer = await Offer("Note small green book");
 Check(autoOffer.AutoRun && saved.AutoRunAccount=="owner","Explicit opt-in was not advertised.");
 var approvedJob = (await hub.Place(autoOffer,spare,true)).Job!;
-var preview = await receiver.State();
+var previousChat = receiver.ChatId;
+var preview = await receiver.State(reportResources:false);
+Check(preview.Jobs.Single(j=>j.Id==approvedJob.Id).Status=="pending" && receiver.ChatId==previousChat,
+    "Manual refresh must not claim a queued action or switch chats.");
 long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 Check(receiver.EligibleApproval(preview,approvedJob,now),"Expected approved note.");
 foreach (var invalid in new[] {

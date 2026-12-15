@@ -578,6 +578,9 @@ function keyboard({panel,output,feedback,platform,enqueue,signal}){
     if(e.isComposing || e.keyCode===229 || composing || e.metaKey || e.getModifierState('AltGraph')) return
     if(e.target!==output && e.target!==field) return
     if(e.key==='Tab') return // Keep keyboard navigation possible.
+    // Browser reload follows the viewer's keyboard, independent of the
+    // selected terminal layout. On-screen Ctrl + R still targets the pane.
+    if(e.ctrlKey && !e.altKey && e.key.toLowerCase()==='r' && !/Mac|iPhone|iPad/.test(navigator.platform)) return
     if(e.ctrlKey && !e.altKey && (e.key.toLowerCase()==='v' ||
         e.key.toLowerCase()==='c' && !window.getSelection().isCollapsed)) return
     const named=Object.hasOwn(special,e.key) || /^F([1-9]|1[0-2])$/.test(e.key)

@@ -29,6 +29,7 @@ async function exercise(portal){
   await page.addInitScript({path:fileURLToPath(import.meta.resolve('axe-core/axe.min.js'))})
   await page.goto(origin)
   await page.evaluate(async({ref,other,remote})=>{
+    Object.defineProperty(navigator,'platform',{value:remote?'Win32':'MacIntel'})
     const {sessionView}=await import('/session-view.js')
     const f=window.f={active:true,calls:[],count:0,closed:0,frame:{pane:'%12',lines:['Sample <b> & plain','Ready'],
       cols:80,rows:24,x:4,y:1,clipped:false},rows:[
@@ -159,6 +160,9 @@ async function exercise(portal){
   await page.waitForFunction(()=>f.hold===null)
   const frames=(await calls('frame')).length
   await pre.focus()
+  assert(await pre.evaluate((el,win)=>el.dispatchEvent(new KeyboardEvent('keydown',{
+    key:'r',ctrlKey:win,metaKey:!win,bubbles:true,cancelable:true
+  })),portal),'The viewer’s reload shortcut belongs to the browser')
   await page.keyboard.type('abc')
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Control+l')
@@ -196,6 +200,8 @@ async function exercise(portal){
   await press(button('Ctrl'))
   assert.equal(await button('Ctrl').getAttribute('aria-pressed'),'true')
   await press(char('a'))
+  await press(button('Ctrl'))
+  await press(char('r'))
   assert.equal(await button('Ctrl').getAttribute('aria-pressed'),'false')
   await press(alt)
   await press(char('b'))
@@ -230,7 +236,7 @@ async function exercise(portal){
   await pre.focus()
   assert.equal(await field.inputValue(),'')
   assert.deepEqual((await calls('input')).slice(typed),[
-    {key:'C-a'},{key:'M-b'},{text:'Z'},{text:' '},{text:'/'},{key:'F10'},{key:'BTab'},{key:'C-Left'},{key:'Enter'},
+    {key:'C-a'},{key:'C-r'},{key:'M-b'},{text:'Z'},{text:' '},{text:'/'},{key:'F10'},{key:'BTab'},{key:'C-Left'},{key:'Enter'},
     {key:'BSpace'},{text:'猫'},{text:'你'},{key:'Enter'}
   ].map(packet=>['input',ref,{pane:'%12',...packet}]))
   const before=(await calls('input')).length

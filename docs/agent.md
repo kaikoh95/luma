@@ -1,18 +1,18 @@
 # Work with Agent
 
-Agent lets the coordinator work through a task in chat. A model picks a tool, Luma checks the request and the model can use the result to decide what to do next. You can close the requesting client while the coordinator works. Leave the coordinator running, awake and connected.
+Keep the coordinator awake and online. You can close the browser while work continues.
+
+[Set up a model](#choose-the-model-and-tools) · [Connect tools](#skills-and-connectors) · [Control a device](#work-across-machines) · [Schedule work](#schedule-agent-tasks) · [Check usage](#read-the-usage-for-one-run)
 
 ## Try a small task
 
-1. Open **Companion** on the coordinator. Choose **Agent** beside the composer. If setup opens, follow the steps below. Check the model name before you send.
-2. Try `Use the calculator to find 18% of 120. Save the calculation and result in tip.md.`
-3. Look for a calculation of 21.6 and a verified save. Open **tip.md** to check the contents. **Download** saves a separate copy on your device.
+1. Select a computer and **Agent** beside the composer. Check the provider name.
+2. Ask `Calculate (45 + 22) × 8 and save the result to total.txt`.
+3. Open the file in the reply. Check that it contains **536**. Choose **Download** to keep a local copy.
 
-Choose **Chat** or **Agent** in the composer on the desktop or web. On a paired installation, check the displayed provider before sending a task or steering a run. To request Agent explicitly, you can still type `Agent: Use the calculator to find 18% of 120`. When you reopen an existing conversation, check its mode before sending the next message.
+Simple arithmetic and an optional new text, Markdown or JSON file can use the calculator directly. Luma verifies the saved bytes. Formatted reports and multi-step tasks use your chosen model.
 
-When Agent is enabled, new owner chats start in Agent mode by default on updated clients. An older coordinator that does not advertise a default leaves new native chats in Chat mode. Clear **Start new chats in Agent mode** to prefer regular chat. Existing drafts keep their mode. During a [supervised screen session](control.md), the web workspace handles screen instructions separately. End screen sharing before trying the example above. Agent tools do not grant screen access. For a [reviewed button press](control.md#click-a-named-button), select the Mac coordinator and request control. Ask the person at the Mac to allow reviewed steps. Type `Agent: click "Compose"` using the exact title in the foreground app. Review the proposed press before confirming. Background agents and schedules cannot click buttons.
-
-For an exact transfer of a calculator result, try `Calculate (45 + 22) × 8 and save the result to total.txt`. When the request contains just a literal arithmetic expression and an optional new text, Markdown or JSON filename, Luma can use **Calculate** and **Save text** directly with no model call. It checks the saved bytes against the calculator output. Choose a new filename to keep an existing file intact. Arithmetic uses floating-point numbers. Rounding instructions, formatted reports and multi-part tasks still use the model.
+New owner chats default to Agent when enabled. Clear **Start new chats in Agent mode** to change this. Existing drafts keep their mode. For work in an app window, see [screen control](control.md#work-together-on-screen).
 
 ## Answer a live question
 
@@ -97,18 +97,14 @@ For names shared by multiple providers, specify the provider in the request. Own
 
 ## Choose the model and tools
 
-The pool owner can configure Agent on the coordinator or in an owner-linked web workspace. Check the pool and coordinator name before saving. The choice applies to **all clients linked to this pool’s owner account**. A member account cannot use or configure Agent even if the owner shares a machine.
+The owner’s choice applies to the pool. Finish current work first. Changing settings or adding or removing a server stops active agent runs. Actions already sent to a device may still finish.
 
-An enabled local model makes Agent available by default. Choosing an external model for Agent requires confirmation. The provider can receive excerpts of tool results, including notes and machine details.
+1. Open **Settings → Agent settings** on the coordinator or **Workspace settings → Configure Agent** on the web.
+2. Scan the coordinator. Choose **Allow Agent for the owner account**, then pick a model or assistant. Review provider access before sharing text or tool results with an external service.
+3. Select any trusted MCP tools and choose **Save Agent settings**.
+4. Optionally run **Check connection**. It sends a fixed prompt that may incur a charge. It checks the model’s response format. Test machine access separately.
 
-1. On the coordinator, open **Settings → Agent settings** and expand **On this computer**. In the portal, open **Workspace settings → Configure Agent** and expand **On the coordinator**. Check the last scan time. After installing a client or starting a model server, choose **Scan this computer** or **Scan coordinator**. Both check the computer hosting Luma. Discovery does not send a chat prompt or verify a provider account.
-2. Turn on **Allow Agent for the owner account**. Choose a model or assistant. A **Native agent · External** choice requires separate consent for its planning tools. Add credentials, model endpoints and trusted servers on the coordinator.
-3. Review all available built-ins. Choose any additional tools from registered MCP servers you trust. Review what the provider can receive, confirm access and choose **Save Agent settings**.
-4. Reopen Agent settings and choose **Check connection** if you want a live test. This sends one fixed prompt to the enabled, saved provider. It includes no chats, files or Luma tools. An external provider may charge for the check. Luma requests cancellation after 20 seconds and never retries automatically.
-
-A successful check means the model replied in the format Agent needs. It does not test individual tools or machine permissions. If the check fails, verify the sign-in or model on the coordinator and scan again. **Usage** lists each check under **Provider check**. Missing token counts and unknown prices can occur even when a provider charges for a request.
-
-To turn it off, clear the owner-account switch and choose **Disable Agent**. Saving settings or registering or removing a server stops running Agent tasks. Actions already sent to a device can still finish. If another owner client saved changes while the portal was open, choose **Reload settings** and review the latest permissions before saving.
+To stop using Agent, clear the owner switch and choose **Disable Agent**.
 
 ### Follow a long-running task
 
