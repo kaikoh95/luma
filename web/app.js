@@ -633,19 +633,41 @@ function dashboard(){
     <div class="heading">Recent activity</div>
     <div class="list">${finished.map(jobCard).join('')||empty('History','No finished actions yet','Receipts for requests on this machine will appear here.')}</div>`
 }
-let notebook,openingNote,deleteVersion
+let notebook,openingNote,noteRemoval,library,notesSeen,noteReads
 function leaveNote(){
+  noteReads?.abort()
   openingNote=undefined
   notebook?.close()
+  if(noteRemoval && dialog.open) close(false)
+  library?.dispose()
+  library=notesSeen=noteRemoval=noteReads=undefined
+  if(view==='notes') sections.delete('page')
 }
 window.addEventListener('pagehide',leaveNote)
+window.addEventListener('pageshow',event=>{if(event.persisted && view==='notes') void refresh(true)})
+const noteConflict=error=>error?.status===404 || error?.status===409
+function focusNote(id){
+  if(!id || view!=='notes' || dialog.open || document.activeElement!==document.body) return
+  const edit=$$('#note-library [data-do="edit-note"]').find(button=>button.dataset.id===id)
+  ;(edit||$('#note-library input[type="search"]'))?.focus({preventScroll:true})
+}
+function sameNotes(a,b){
+  // Small unchanged sections are sent in full. The larger ones reuse their
+  // immutable array until the snapshot changes.
+  return a===b || a?.length===b?.length && a?.every((row,i)=>{
+    const next=b[i]
+    return next.id===row.id && next.text===row.text && next.pinned===row.pinned &&
+      next.createdAt===row.createdAt && next.updatedAt===row.updatedAt
+  })
+}
 async function editNote(id,pointer){
-  if(view!=='notes' || notebook || openingNote) return
-  const attempt=openingNote={}
+  if(view!=='notes' || notebook || openingNote || dialog.open || !noteReads) return
+  const attempt=openingNote={},signal=noteReads.signal
   try{
     const [{noteEditor},{note,writing}]=await Promise.all([
-      import('/note-editor.js'),api('organizer',{op:'draft',id:id||undefined})])
-    if(view!=='notes' || dialog.open || openingNote!==attempt) return
+      import('/note-editor.js'),api('organizer',{op:'draft',id:id||undefined},signal)])
+    if(signal.aborted || view!=='notes' || dialog.open || openingNote!==attempt) return
+    if(id && (note?.id!==id || !note.version)) throw Error('Reopen this note from the current list.')
     const pane=document.createElement('dialog'),content=document.createElement('div')
     pane.setAttribute('aria-label',note?'Edit note':'New note')
     pane.append(content)
@@ -658,6 +680,7 @@ async function editNote(id,pointer){
       editor?.dispose()
       pane.close()
       pane.remove()
+      if(!signal.aborted) focusNote(id)
     }
     attempt.close=finish
     notebook=attempt
@@ -670,20 +693,94 @@ async function editNote(id,pointer){
         generate:options=>api('organizer',{...options,op:'insights'}),
         save:async text=>{
           const action=note?{op:'edit',id:note.id,version:note.version}:{op:'create'}
-          await api('organizer',{...action,kind:'notes',text})
-          if(notebook===attempt) toast('Note saved.')
+          let saved
+          try{saved=await api('organizer',{...noteFilters(),...action,kind:'notes',text})}
+          catch(error){
+            if(notebook===attempt && noteConflict(error)){
+              void library?.reload()
+              throw Error(error.message+' Your draft is still here. Copy it before closing.')
+            }
+            throw error
+          }
+          if(notebook===attempt){
+            library?.update(saved)
+            toast('Note saved.')
+          }
           void refresh(true)
         }
       })
       if(pointer) pane.querySelector('.ne-draft:focus')?.toggleAttribute('data-quiet-focus',true)
     }catch(error){finish();throw error}
+  }catch(error){
+    if(signal.aborted || openingNote!==attempt) return
+    if(noteConflict(error)) void library?.reload()
+    throw error
   }finally{if(openingNote===attempt) openingNote=undefined}
 }
 function notes(){
   return listTitle('Notes',button('edit-note',icon('Plus')+'New note','primary'))+
-    `<div class="list">${state.notes.map(n=>`<div class="note"><div class="row"><span class="meta">${n.updatedAt?'Edited ':''}${when(n.updatedAt||n.createdAt)}</span>
-      ${small('edit-note','SquarePen','Edit note and open writing tools',n.id)}${small('copy-note','Copy','Copy note',n.id)}${small('delete-note','Trash2','Delete note',n.id)}</div><p dir="auto">${esc(n.text)}</p></div>`).join('')||
-    empty('StickyNote','A place for your thoughts','Write a note, record a conversation or turn a draft into next steps.')}</div>`
+    '<div id="note-library" aria-busy="true"></div>'
+}
+
+const noteFilters=()=>library?{notePage:library.page,noteQuery:library.query,noteFilter:library.filter}:{}
+async function removeNote(id){
+  const review=noteRemoval
+  if(!review || review.id!==id || view!=='notes' || !dialog.open) return
+  try{
+    const result=await api('organizer',{...noteFilters(),op:'remove',kind:'notes',id,version:review.version})
+    if(noteRemoval===review){
+      library?.update(result)
+      close()
+      focusNote(id)
+    }
+    void refresh(true)
+  }catch(error){
+    if(noteRemoval!==review) return
+    if(noteConflict(error)){
+      $('#modal [data-do="erase-note"]')?.remove()
+      $('#modal .row [data-do="close"]')?.focus()
+      void library?.reload()
+    }
+    throw error
+  }
+}
+async function mountLibrary(host){
+  noteReads?.abort()
+  const {signal}=noteReads=new AbortController()
+  const active=()=>!signal.aborted && view==='notes' && host.isConnected && host===document.getElementById('note-library')
+  try{
+    const {noteLibrary}=await import('/note-library.js')
+    if(!active()) return
+    notesSeen=state.notes
+    const pane=library=noteLibrary(host,{
+      load:async data=>{
+        if(!active()) throw Error('Reopen Notes.')
+        const snapshot=await api('organizer',data,data.op==='list'?signal:undefined)
+        if(active() && data.op!=='list') void refresh(true)
+        return snapshot
+      },
+      edit:(note,event)=>editNote(note.id,event?.detail>0).catch(error=>toast(error.message)),
+      copy:note=>copy(note.text),
+      remove:note=>{
+        if(!active() || notebook || openingNote || dialog.open) return
+        confirmModal('Delete this note?','The note will be removed from this machine. Its action receipt or goal may still contain the original text.','erase-note','Delete',note.id)
+        noteRemoval={id:note.id,version:note.version}
+      },
+      status:toast
+    })
+    host.removeAttribute('aria-busy')
+    await pane.reload()
+  }catch{
+    if(!active()) return
+    library?.dispose()
+    library=undefined
+    host.removeAttribute('aria-busy')
+    const retry=document.createElement('button')
+    retry.className='btn'
+    retry.textContent='Reload notes'
+    retry.onclick=()=>{retry.disabled=true;void mountLibrary(host)}
+    host.replaceChildren(retry)
+  }
 }
 const goalStatus={planned:'Ready to start',active:'In progress',blocked:'Needs help',review:'Ready to review',complete:'Complete',cancelled:'Stopped'}
 function withAI(){return state.canThink && state.profile.intelligence}
@@ -803,7 +900,7 @@ function pagePatch(){
     case 'activity': data=[state.jobs,state.devices,online,scopeOf(state),[...approving],state.goals.filter(g=>!g.scheduleId),
       state.goals.filter(g=>!['complete','cancelled'].includes(g.state)).length,state.notes.length,state.lanProblem];break
     case 'goals': data=[state.goals,state.jobs,names,state.unattended,state.jobs.map(canReview),[...approving]];break
-    case 'notes': data=[state.notes,withAI()];break
+    case 'notes': data=scopeOf(state);break
     case 'pool': data=[state.pool,state.devices,state.cloud?.enabled,!!state.linkedMac];break
     case 'usage': data=scopeOf(state);break
     case 'schedules': data=[state.schedules,names,state.devices.map(d=>d.online),state.canSkipNext,
@@ -815,6 +912,12 @@ function pagePatch(){
       state.webOrigin,state.linkedMac,state.cloud?.enabled,state.assistance?.available,state.assistance?.accounts];break
   }
   const replace=changed('page',[view,data])
+  // Reuse the mounted search field and selection across background reads.
+  if(!replace && view==='notes' && library && notesSeen!==state.notes){
+    const stale=!sameNotes(notesSeen,state.notes)
+    notesSeen=state.notes
+    if(stale) return ()=>{void library?.reload()}
+  }
   if(view==='activity'){
     const live=liveSessions({state,history:dashboardChats(),esc,icon,online,busy:chatBusy})
     const {live:scheduled,next}=schedules.agenda()
@@ -867,6 +970,7 @@ function pagePatch(){
     content.innerHTML=({pool:pool.render,notes,goals,clipboard:media.render,accounts:people.render})[view]?.()||''
     media.prune()
     if(view==='clipboard') media.search()
+    if(view==='notes') void mountLibrary($('#note-library'))
   }
 }
 function recoverFocus(node){
@@ -1330,6 +1434,7 @@ function clearPicker(){
 }
 window.addEventListener('pagehide',()=>{if(picker || validateResume || outboundReview || agent.hasFilesOpen()) close(false)})
 function modal(title,html){
+  noteRemoval=undefined
   agent.releaseFiles()
   outboundReview=null
   validateResume=null
@@ -1340,6 +1445,7 @@ function modal(title,html){
   if(!dialog.open) dialog.showModal()
 }
 function close(sync=true){
+  noteRemoval=undefined
   const review=outboundReview
   outboundReview=null
   validateResume=null
@@ -1733,16 +1839,7 @@ async function command(action,id='',checkpointId,pointer=false){
       break
     }
     case 'edit-note':await editNote(id,pointer);break
-    case 'delete-note':{
-      const source=state.notes.find(n=>n.id===id)
-      const {note}=await api('organizer',{op:'draft',id})
-      if(view!=='notes' || dialog.open || notebook) return
-      if(!source || note.text!==source.text || note.updatedAt!==source.updatedAt) return toast('Note changed. Check the latest version before deleting.')
-      deleteVersion=note.version
-      confirmModal('Delete this note?','The note will be removed from this machine. Its action receipt or goal may still contain the original text.','erase-note','Delete',id);break
-    }
-    case 'erase-note':await post('organizer',{op:'remove',kind:'notes',id,version:deleteVersion});close();break
-    case 'copy-note':await copy(state.notes.find(n=>n.id===id)?.text);break
+    case 'erase-note':await removeNote(id);break
     case 'clip-settings':clipSettings();break
     case 'save-clips': {
       const enabled=$('#enabled').checked, auto=$('#automatic')?.checked, autoMedia=$('#automatic-media')?.checked

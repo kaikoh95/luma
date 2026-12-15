@@ -87,7 +87,7 @@ assert.equal(request({op:'list',notePage:1}).notes.length,2)
 hub.data.notes=[]
 
 const html=`<!doctype html><html><head><link rel="stylesheet" href="/workspace.css">
-<link rel="stylesheet" href="/workspace-organizer.css"><link rel="stylesheet" href="/note-editor.css"><link rel="stylesheet" href="/note-recorder.css"></head><body>
+<link rel="stylesheet" href="/workspace-organizer.css"><link rel="stylesheet" href="/note-editor.css"><link rel="stylesheet" href="/note-library.css"><link rel="stylesheet" href="/note-recorder.css"></head><body>
 <main class="stage"><p id="status"></p><section class="page" id="organizer" hidden></section></main>
 <script type="module">
 import {organizer} from '/workspace-organizer.js'
@@ -109,7 +109,7 @@ try{
     const url=new URL(route.request().url())
     if(url.origin!=='https://fixture.test')return route.abort()
     if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:html})
-    if(/^\/note-(?:editor|recorder)\.(?:js|css)$/.test(url.pathname))
+    if(/^\/note-(?:editor|recorder|library|lines)\.(?:js|css)$/.test(url.pathname))
       return route.fulfill({path:fileURLToPath(new URL('../web'+url.pathname,import.meta.url))})
     if(!['workspace.css','workspace-organizer.js','workspace-organizer.css','inter.woff2'].includes(url.pathname.slice(1)))return route.abort()
     return route.fulfill({path:fileURLToPath(new URL('../site/public'+url.pathname,import.meta.url))})

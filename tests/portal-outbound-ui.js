@@ -51,7 +51,7 @@ export async function portalFixture(test){
           }
         }
         if(['/assist.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/agent-files.js','/schedule-time.js',
-            '/run-stream.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js'].includes(path))
+            '/run-stream.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js'].includes(path))
           return route.fulfill({path:'web'+path})
         if(/^\/[a-z0-9.-]+$/.test(path)) return route.fulfill({path:'site/public'+(path==='/workspace'?'/workspace.html':path)})
       }

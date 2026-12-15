@@ -4,12 +4,28 @@ On your coordinator, open **Notes**. In the linked owner web workspace, open **N
 
 If another device saves an edit first, your draft stays open and Luma refuses to overwrite the newer version. Copy your changes before reopening the latest version.
 
+## Find a note
+
+Search across the coordinator’s notes by word, phrase or tag. Try `#Atlas budget` to find notes with the complete tag `#Atlas` and the word "budget". Terms can appear in any order. Search ignores case and accents. Select a tag in a note to search for it. Press Escape in the search field to clear it.
+
+Pin a note to keep it above the other results. **Pinned** shows your pinned notes. **Open tasks** shows notes with at least one unchecked item. The number beside **Open tasks** counts individual unfinished items across all notes. Search narrows the displayed notes. Clear it and choose **All** if a new or edited note does not match your current view.
+
+## Keep a checklist
+
+- In the editor, select lines and choose **Insert checklist**, or type `- [ ] Send the map` on a separate line. Use `- [x]` for a finished item.
+- For an AI suggestion, choose **Action items** under **Writing tools**. Check each owner, date and commitment against your notes. If the preview has regular bullets, choose **Convert list to checklist**. You can also select specific lines. **Undo formatting** restores the original preview.
+- Add the reviewed text and save. Check an item on a saved note to update that line on the coordinator. If another person or device already changed the note, refresh and review the latest version first.
+
+Checking a box records progress in the note. It never creates a schedule, sends a message or starts an Agent run. Fenced code blocks stay intact.
+
 ## Record with permission
 
 1. Tell everyone how the recording and any transcript will be used. Proceed only with their permission.
 2. Choose **Record audio**. Confirm permission and choose **Start recording**. Grant the microphone prompt only if you intend to record. This records the microphone. It may miss sound from a call played through headphones.
 3. Choose **Insert timestamp** to mark a point in the note. You can also pause and resume. Capture can continue while using another app or tab, but a browser or device may suspend it.
 4. Choose **Stop recording** and play it back. Choose **Download audio** to keep your own copy before closing. A recording ends at two hours or 64 MiB, whichever comes first. Some browsers can reach the size limit earlier.
+
+During playback, select an inserted timestamp and choose **Jump**. Use **Back 10 seconds** to replay a detail or adjust **Speed**. Seeking depends on the playable range of the recording. Playback never starts automatically. The marker list belongs to this take and clears when you discard it. Any timestamps inserted into saved note text remain as text.
 
 **Only the note text is saved to the coordinator.** The audio and draft transcript are temporary. Discarding or leaving the editor, signing out, reloading or changing pools can remove them. Downloaded files stay on the device where you saved them. Closing the Mac window stops capture. No camera or screen permission is needed.
 

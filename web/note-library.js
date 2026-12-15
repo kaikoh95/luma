@@ -1,0 +1,350 @@
+import {noteLines,noteTags,noteTagSpans} from '/note-lines.js'
+
+const icons={
+  search:'M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0Zm-2 6 6 6',
+  clear:'m6 6 12 12M6 18 18 6',
+  pin:'m15 3 6 6-4 1-4 5v4L5 11h4l5-4 1-4Zm-6 12-6 6',
+  edit:'m16 4 4 4M4 20l5-1L21 7a1.5 1.5 0 0 0 0-2l-2-2a1.5 1.5 0 0 0-2 0L5 15l-1 5Z',
+  copy:'M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2Zm-5 5V5a2 2 0 0 1 2-2h10',
+  remove:'M4 6h16M9 6V3h6v3M6 6l1 14a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-14M10 10v7m4-7v7',
+  tasks:'m3 6 2 2 4-5m3 3h9M3 16l2 2 4-5m3 3h9',
+  back:'m15 5-7 7 7 7',next:'m9 5 7 7-7 7'
+}
+const dates=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',year:'numeric'})
+const counts=new Intl.NumberFormat()
+const mounted=new WeakMap()
+function make(tag,style,...children){
+  const node=document.createElement(tag)
+  if(style) node.className='nl-'+style
+  node.append(...children)
+  return node
+}
+function icon(name){
+  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg')
+  const path=document.createElementNS(ns,'path')
+  path.setAttribute('d',icons[name])
+  svg.setAttribute('aria-hidden','true')
+  svg.setAttribute('viewBox','0 0 24 24')
+  svg.append(path)
+  return svg
+}
+function button(label,style,action,symbol){
+  const node=make('button',style,symbol?icon(symbol):label)
+  node.type='button'
+  node.title=label
+  node.setAttribute('aria-label',label)
+  node.onclick=event=>{
+    event.stopPropagation()
+    if(node.isConnected && node.getAttribute('aria-disabled')!=='true') action(event)
+  }
+  return node
+}
+
+export function noteLibrary(host,{load,edit,remove,copy,status}){
+  mounted.get(host)?.dispose()
+  const root=make('div'),search=make('input','query')
+  root.className='note-library'
+  Object.assign(search,{type:'search',placeholder:'Search notes or #tags',maxLength:120,autocomplete:'off',
+    autocapitalize:'off',spellcheck:false})
+  search.setAttribute('aria-label','Search notes')
+  const clear=button('Clear search','clear',()=>searchFor(''),'clear')
+  const filters=make('div','filters'),summary=make('span','summary')
+  filters.setAttribute('role','group')
+  filters.setAttribute('aria-label','Filter notes')
+  summary.setAttribute('role','status')
+  summary.setAttribute('aria-atomic','true')
+  const cards=make('div','cards'),empty=make('div','empty'),warning=make('div','error')
+  const retry=button('Refresh notes','retry',()=>reload())
+  warning.setAttribute('role','alert')
+  const previous=button('Previous','page',()=>move(-1),'back')
+  const next=button('Next','page',()=>move(1),'next')
+  const position=make('span','position'),pages=make('div','pages',previous,position,next)
+  const results=make('div','results',cards,empty,pages)
+  root.append(make('div','search',icon('search'),search,clear),make('div','tools',filters,summary),warning,results)
+  clear.hidden=empty.hidden=warning.hidden=pages.hidden=true
+  host.replaceChildren(root)
+  let filter='all',page=0,disposed=false,composing=false,version=0,timer,queued,running,loaded=false
+  const active=()=>!disposed && root.parentNode===host && root.isConnected
+  const query=()=>search.value.trim()
+  const blocked=()=>!active() || !!queued || !!running || !warning.hidden
+  const choices=[['all','All','noteCount'],['pinned','Pinned','pinnedCount'],['tasks','Open tasks','openTaskCount']]
+  const tabs=choices.map(([key,name])=>{
+    const node=button(name,'filter',()=>{
+      if(filter===key) return
+      filter=key
+      page=0
+      request()
+    })
+    // The visible count belongs to the button's accessible name too.
+    node.removeAttribute('aria-label')
+    node.append(' ',make('span','count'))
+    filters.append(node)
+    return node
+  })
+  function controls(){
+    clear.hidden=!search.value
+    tabs.forEach((tab,i)=>tab.setAttribute('aria-pressed',String(filter===choices[i][0])))
+    const busy=!!queued || !!running
+    results.setAttribute('aria-busy',String(busy))
+    results.classList.toggle('nl-locked',busy || !warning.hidden)
+  }
+  function searchFor(value){
+    search.value=value
+    search.focus()
+    page=0
+    request()
+  }
+  function changed(){
+    page=0
+    request(null,260)
+  }
+  search.oncompositionstart=()=>{
+    composing=true
+    version++
+    clearTimeout(timer)
+    queued=null
+    controls()
+  }
+  search.oncompositionend=()=>{composing=false;changed()}
+  search.oninput=()=>{if(!composing) changed()}
+  search.onkeydown=event=>{
+    if(event.isComposing || composing) return
+    if(event.key==='Escape' && search.value){
+      event.preventDefault()
+      event.stopPropagation()
+      searchFor('')
+    }else if(event.key==='Enter'){
+      event.preventDefault()
+      if(!running || queued) reload()
+    }
+  }
+  function move(step){
+    if(blocked()) return
+    page+=step
+    request(null,0,true)
+  }
+  function problem(message){
+    warning.replaceChildren(make('span','',message||'Couldn’t load notes. Check the connection.'),retry)
+    warning.hidden=false
+    controls()
+  }
+  // Portal requests run one at a time. Typing replaces only the next read.
+  // A mutation is sent once, using the version the user actually reviewed.
+  function request(change,delay=0,paging=false){
+    if(!active()) return
+    clearTimeout(timer)
+    queued={ticket:++version,paging,data:{op:'list',notePage:page,noteQuery:query(),noteFilter:filter,...change}}
+    warning.hidden=true
+    controls()
+    if(!delay) return drain()
+    timer=setTimeout(drain,delay)
+  }
+  function drain(){
+    timer=null
+    if(!queued || running || !active()) return running
+    const {ticket,data,paging}=queued
+    queued=null
+    running=(async()=>{
+      try{
+        const result=await load(data)
+        if(!active() || version!==ticket) return
+        if(!apply(result)) throw Error('The notes changed. Refresh to see the latest list.')
+        if(paging && [next,previous,document.body].includes(document.activeElement)){
+          const first=cards.firstElementChild||search
+          first.focus()
+          first.scrollIntoView({block:'start'})
+        }
+        if(data.op==='pin') status?.(data.pinned?'Note pinned.':'Note unpinned.')
+        if(data.op==='toggle') status?.(data.checked?'Task completed.':'Task reopened.')
+      }catch(error){
+        if(active() && ticket===version) problem(error?.message)
+      }
+    })().finally(()=>{
+      running=null
+      if(!active()) return
+      controls()
+      if(queued && !timer) return drain()
+    })
+    return running
+  }
+  function reload(){
+    // A change observed mid-read needs a fresh snapshot after that read.
+    if(composing) return running
+    return request()
+  }
+  function update(snapshot){
+    if(!active() || queued || composing) return
+    if(apply(snapshot,!loaded && !running)) version++
+    controls()
+  }
+  function mutate(note,change){
+    if(!blocked()) request({kind:'notes',id:note.id,version:note.version,...change})
+  }
+  function card(note,expanded){
+    const pinned=!!note.pinned,when=new Date(note.updatedAt||note.createdAt)
+    const date=make('time','date')
+    if(Number.isFinite(+when)){
+      date.dateTime=when.toISOString()
+      date.title=when.toLocaleString()
+      date.textContent=(note.updatedAt?'Edited ':'')+dates.format(when)
+    }
+    const pin=button(pinned?'Unpin note':'Pin note','pin',()=>mutate(note,{op:'pin',pinned:!pinned}),'pin')
+    pin.setAttribute('aria-pressed',String(pinned))
+    const action=(title,name,handler)=>button(title,name,async event=>{
+      if(blocked()) return
+      try{await handler(note,event)}
+      catch(error){if(active()) status?.(error?.message||'Couldn’t complete this action.',true)}
+    },name)
+    const pencil=action('Edit','edit',edit)
+    pencil.dataset.do='edit-note'
+    pencil.dataset.id=note.id
+    pencil.append(make('span','','Edit'))
+    const head=make('div','head',pin,date,pencil,action('Copy','copy',copy),action('Delete','remove',remove))
+    const tasks=noteLines(note.text),tags=new Set(noteTags(note.text).slice(0,3))
+    const node=make('article','card',head)
+    node.classList.add('note')
+    node.classList.toggle('nl-pinned',pinned)
+    node.tabIndex=-1
+    node.dataset.note=note.id
+    node.dataset.version=note.version
+    const body=make(tasks.length?'div':'p','body')
+    body.classList.add('org-note')
+    node.append(body)
+    const lines=note.text.split(/\r\n?|\n/),byLine=new Map(tasks.map(t=>[t.line,t]))
+    const long=lines.length>8 || note.text.length>520
+    const more=button('Show full note','more',()=>{expanded=!expanded;drawBody()})
+    function tagButton(tag){
+      const find=button(tag,'tag',()=>searchFor(tag))
+      find.title='Find '+tag
+      return find
+    }
+    // Keep controls out of checkbox labels and clipped text. Any remaining
+    // tags can still be searched using the buttons at the foot of the note.
+    function write(parent,value){
+      let pos=0
+      if(!long && tags.size) for(const {tag,offset} of noteTagSpans(value)){
+        if(!tags.delete(tag)) continue
+        parent.append(value.slice(pos,offset),tagButton(tag))
+        pos=offset+tag.length
+      }
+      parent.append(value.slice(pos))
+    }
+    function drawBody(){
+      body.replaceChildren()
+      const label=expanded?'Show less':'Show full note'
+      more.textContent=more.title=label
+      more.setAttribute('aria-label',label)
+      more.setAttribute('aria-expanded',String(expanded))
+      node.classList.toggle('nl-compact',long && !expanded)
+      const lead=lines[0].trim() && lines[0].length<=100 && lines.length>1 && !byLine.has(0)
+      if(!tasks.length){
+        body.dir='auto'
+        if(lead){
+          const title=make('strong','lead')
+          write(title,lines[0])
+          body.append(title)
+          write(body,note.text.slice(lines[0].length))
+        }else write(body,note.text)
+        return
+      }
+      for(let line=0;line<(expanded?lines.length:Math.min(lines.length,8));line++){
+        const task=byLine.get(line)
+        if(!task){
+          const text=make(line===0 && lead?'strong':'span',line===0 && lead?'lead':'line')
+          write(text,lines[line])
+          text.dir='auto'
+          body.append(text)
+          continue
+        }
+        const input=make('input','check')
+        input.type='checkbox'
+        input.checked=task.checked
+        input.dataset.line=line
+        input.autocomplete='off'
+        // A checkbox changes only when the coordinator confirms this line.
+        input.onclick=event=>{
+          event.preventDefault()
+          event.stopPropagation()
+          if(input.isConnected) mutate(note,{op:'toggle',line,checked:!task.checked})
+        }
+        body.append(make('label','task',input,make('bdi','',task.text)))
+      }
+    }
+    drawBody()
+    if(long) node.append(more)
+    if(tags.size || tasks.length){
+      const foot=make('div','foot')
+      for(const tag of tags) foot.append(tagButton(tag))
+      if(tasks.length){
+        const open=tasks.filter(t=>!t.checked).length
+        foot.append(make('span','tasks',icon('tasks'),open?open+' open':'All done'))
+      }
+      node.append(foot)
+    }
+    return node
+  }
+
+  function apply(snapshot,initial=false){
+    if(!snapshot?.libraryV1 || !Array.isArray(snapshot.notes)) return false
+    const {notes,notePage,noteQuery,noteFilter,pageSize,noteCount,totalNotes}=snapshot
+    if(initial){search.value=noteQuery;filter=noteFilter}
+    if(noteFilter!==filter || noteQuery!==query()) return false
+    const focus=document.activeElement
+    const old=[...cards.children],byId=new Map(old.map(row=>[row.dataset.note,row]))
+    const focused=old.find(row=>row.contains(focus))
+    const order=notes.map(note=>{
+      const row=byId.get(note.id)
+      if(row?.dataset.version===note.version) return row
+      return card(note,row?.querySelector('.nl-more')?.getAttribute('aria-expanded')==='true')
+    })
+    for(const row of old) if(!order.includes(row)) row.remove()
+    for(const [i,row] of order.entries()) if(cards.children[i]!==row) cards.insertBefore(row,cards.children[i]||null)
+    loaded=true
+    page=notePage
+    warning.hidden=true
+    tabs.forEach((tab,i)=>{
+      const count=counts.format(snapshot[choices[i][2]])
+      if(tab.lastElementChild.textContent!==count) tab.lastElementChild.textContent=count
+      tab.title=choices[i][1]+' · '+count
+    })
+    const total=Math.ceil(totalNotes/pageSize)
+    const label=totalNotes===1?'1 note':counts.format(totalNotes)+' notes'
+    const message=total>1?(page*pageSize+1)+'–'+(page*pageSize+notes.length)+' of '+label:label
+    if(summary.textContent!==message) summary.textContent=message
+    pages.hidden=total<2
+    position.textContent='Page '+(page+1)+' of '+total
+    previous.disabled=page===0
+    next.disabled=page>=total-1
+    empty.hidden=!!notes.length
+    if(!notes.length){
+      const [title,detail]=!noteCount?['No notes yet','Select New note to capture an idea or make a checklist.']:
+        query()?['No matching notes','Try a different phrase or #tag.']:
+        filter==='pinned'?['No pinned notes','Pin a note to keep it at the top.']:
+        ['No open tasks','Start a line with [ ] and a space to add a task.']
+      empty.replaceChildren(make('strong','',title),make('span','',detail))
+      if(filter!=='all' || query()) empty.append(button('Show all notes','retry',()=>{filter='all';searchFor('')}))
+    }
+    if(focused && focus!==document.activeElement){
+      const dest=order.find(row=>row.dataset.note===focused.dataset.note)
+      const row=dest||order[Math.min(order.length-1,old.indexOf(focused))]
+      const same=dest && [...dest.querySelectorAll('button,input')].find(el=>
+        el.className===focus.className && el.dataset.line===focus.dataset.line)
+      ;(same||row||search).focus()
+    }else if(focus===retry) search.focus()
+    return true
+  }
+  function dispose(){
+    if(disposed) return
+    disposed=true
+    clearTimeout(timer)
+    queued=null
+    search.value=''
+    root.remove()
+    root.replaceChildren()
+    mounted.delete(host)
+  }
+  controls()
+  const library={dispose,update,reload,get query(){return query()},get filter(){return filter},get page(){return page}}
+  mounted.set(host,library)
+  return library
+}

@@ -35,6 +35,23 @@ export function noteRecorder(host,{insert,announce}){
     <progress max="7200" value="0" aria-label="Recording time used" hidden></progress>
     <div class="nr-player" hidden>
       <audio controls preload="metadata" aria-label="Play recording"></audio>
+      <div class="nr-review" role="group" aria-label="Playback review">
+        <div>
+          <button type="button" data-nr="back" aria-label="Back 10 seconds">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4v6h6M4 10a8 8 0 1 1 1.5 7"/></svg>Back 10 s
+          </button>
+          <label>Speed<select data-nr="speed" aria-label="Playback speed" autocomplete="off">
+            <option value="0.5">0.5×</option><option value="0.75">0.75×</option>
+            <option value="1" selected>1×</option><option value="1.25">1.25×</option>
+            <option value="1.5">1.5×</option><option value="1.75">1.75×</option><option value="2">2×</option>
+          </select></label>
+        </div>
+        <div class="nr-times" hidden>
+          <label>Timestamps<select data-nr="timestamps" autocomplete="off"></select></label>
+          <button type="button" data-nr="jump" aria-label="Jump to selected timestamp">Jump</button>
+        </div>
+      </div>
+      <p class="nr-seek-hint" hidden></p>
     </div>
     <div class="nr-transcript" hidden>
       <label>Draft transcript<textarea dir="auto" rows="3" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off"></textarea></label>
@@ -61,6 +78,7 @@ export function noteRecorder(host,{insert,announce}){
   const find=selector=>root.querySelector(selector)
   const el=Object.fromEntries([...root.querySelectorAll('[data-nr]')].map(node=>[node.dataset.nr,node]))
   const clock=find('time'),meter=find('progress'),audio=find('audio'),draft=find('textarea')
+  const reviewBar=find('.nr-review'),times=find('.nr-times'),seekHint=find('.nr-seek-hint')
   const support=find('.nr-support'),status=find('.nr-status'),confirmation=find('.nr-confirm')
   const supported=!!(window.isSecureContext && navigator.mediaDevices?.getUserMedia && window.MediaRecorder)
   const speech=[window.SpeechRecognition,window.webkitSpeechRecognition].find(C=>
@@ -98,13 +116,17 @@ export function noteRecorder(host,{insert,announce}){
     el.pause.textContent=phase==='paused'?'Resume':'Pause'
     el.stop.hidden=!active
     el.mark.hidden=!active && !(ready && take.url && !review)
+    if(active) el.mark.disabled=false
     el.mark.title=ready?'Insert the current playback position':'Insert the current recording time'
     el.discard.hidden=!ready || review
     el.download.hidden=!ready || !take.url || review
     find('.nr-transcript').hidden=!(active && take.dictate || ready && (take.dictate || draft.value))
     el.insert.hidden=!ready || review
     draft.readOnly=!ready || review
-    if(ready) updateInsert()
+    if(ready){
+      updateInsert()
+      updateReview()
+    }
     if(move) focus.focus({preventScroll:true})
   }
   function setup(){
@@ -205,6 +227,80 @@ export function noteRecorder(host,{insert,announce}){
     release(r.stream)
     r.stream=r.track=null
   }
+  // Only successfully inserted timestamps from this take are jump targets.
+  // A note may also contain unrelated times from older or pasted transcripts.
+  function showTimes(r,selected){
+    times.hidden=!r.marks.size
+    el.timestamps.replaceChildren(...[...r.marks].sort((a,b)=>a-b).map(t=>new Option(stamp(t),String(t))))
+    if(selected!==undefined) el.timestamps.value=String(selected)
+  }
+  const reviewing=()=>phase==='ready' && !disposed && take?.url && take.url===audio.src && confirmation.hidden
+  function reachable(seconds,ranges=audio.seekable){
+    if(!reviewing() || audio.error || !audio.readyState || !Number.isFinite(seconds) || seconds<0) return false
+    for(let i=0;i<ranges?.length;i++){
+      if(ranges.end(i)>ranges.start(i) && ranges.start(i)<=seconds && seconds<=ranges.end(i)) return true
+    }
+    return false
+  }
+  const earlier=()=>Math.max(0,audio.currentTime-10)
+  function updateReview(){
+    if(!take?.url || phase!=='ready') return
+    const loaded=!!audio.readyState && !audio.error,ranges=audio.seekable
+    const canJump=!!take.marks.size && reachable(Number(el.timestamps.value),ranges)
+    const canRewind=audio.currentTime>0 && reachable(earlier(),ranges)
+    const hint=audio.error?'Playback is unavailable here. Download the recording to play it on your device.':
+      !loaded?'Waiting for audio details. You can still download this recording.':
+      !ranges?.length?'Seeking is unavailable. Try playing the recording or download a copy.':
+      take.marks.size && !canJump?'The selected timestamp is outside the available audio.':''
+    // Native timeupdate may be the only signal that a range is now seekable.
+    // Skip DOM writes until a control or its explanation actually changes.
+    const speed=String(audio.playbackRate)
+    const key=[loaded,canJump,canRewind,hint,confirmation.hidden].join('|')
+    if(take.review===key && el.speed.value===speed) return
+    take.review=key
+    if(seekHint.textContent!==hint) seekHint.textContent=hint
+    seekHint.hidden=!hint || !confirmation.hidden
+    reviewBar.hidden=!!audio.error || !confirmation.hidden
+    el.mark.disabled=!loaded
+    el.back.disabled=!canRewind
+    el.jump.disabled=!canJump
+    el.speed.disabled=!loaded
+    if(el.speed.value!==speed && Number.isFinite(audio.playbackRate)){
+      el.speed.querySelector('[data-other]')?.remove()
+      if(![...el.speed.options].some(o=>o.value===speed)){
+        const rate=new Option(speed+'×',speed)
+        rate.dataset.other=''
+        el.speed.append(rate)
+      }
+    }
+    if(el.speed.value!==speed) el.speed.value=speed
+  }
+  function seek(seconds){
+    if(!reviewing()) return
+    if(reachable(seconds)){
+      try{
+        audio.currentTime=seconds
+        if(audio.seeking || Math.abs(audio.currentTime-seconds)<1){
+          updateReview()
+          return say((audio.seeking?'Seeking to ':'At ')+stamp(seconds)+'.')
+        }
+      }catch{}
+    }
+    updateReview()
+    say('Couldn’t jump to that position. Try playing or downloading the audio.')
+  }
+  el.back.onclick=()=>seek(earlier())
+  el.timestamps.onchange=updateReview
+  el.jump.onclick=()=>{if(take?.marks.has(Number(el.timestamps.value))) seek(Number(el.timestamps.value))}
+  el.speed.onchange=()=>{
+    if(!reviewing() || audio.error || !audio.readyState) return
+    const speed=Number(el.speed.value)
+    try{audio.playbackRate=speed}catch{}
+    if(audio.playbackRate!==speed) say('Playback speed couldn’t be changed in this browser.')
+    updateReview()
+  }
+  audio.onloadedmetadata=audio.ondurationchange=audio.oncanplay=audio.onprogress=audio.onratechange=updateReview
+  audio.onseeked=audio.ontimeupdate=updateReview
   function clear(message='',focus=el.record){
     cancelProbe()
     removal.disconnect()
@@ -215,10 +311,15 @@ export function noteRecorder(host,{insert,announce}){
       if(r.rec && r.rec.state!=='inactive') try{r.rec.stop()}catch{}
       releaseInput(r)
       r.parts=[]
+      r.marks.clear()
+      el.timestamps.replaceChildren()
       if(r.url){
         audio.pause()
         audio.removeAttribute('src')
         audio.load()
+        try{audio.playbackRate=1}catch{}
+        el.speed.querySelector('[data-other]')?.remove()
+        el.speed.value='1'
         URL.revokeObjectURL(r.url)
       }
     }
@@ -243,11 +344,13 @@ export function noteRecorder(host,{insert,announce}){
       r.url=URL.createObjectURL(new Blob(r.parts,{type}))
       r.name='Luma-audio-'+new Date().toISOString().slice(0,19).replaceAll(':','-')+'.'+extension(type)
       audio.src=r.url
+      showTimes(r)
     }
     r.parts=[]
     r.rec=null
     if(!r.url && !draft.value) return clear('No audio was captured. Check microphone access and try again.')
     clock.textContent=stamp(r.ms/1000)
+    clock.dateTime='PT'+Math.floor(r.ms/1000)+'S'
     paint('ready',r.url?audio:draft)
     say(!r.url?'No audio was captured. You can still review the draft transcript.':
       r.reason||'Microphone off. Play the recording or download a copy.')
@@ -263,7 +366,7 @@ export function noteRecorder(host,{insert,announce}){
   }
   el.start.onclick=async event=>{
     if(!event.isTrusted || disposed || phase!=='setup' || !root.isConnected || !el.consent.checked || probe) return
-    const r=take={parts:[],bytes:0,ms:0,dictate:localReady && el.live.checked}
+    const r=take={parts:[],bytes:0,ms:0,marks:new Set(),dictate:localReady && el.live.checked}
     removal.observe(document,{childList:true,subtree:true})
     try{
       // No asynchronous work between the permission gesture and this call.
@@ -369,10 +472,16 @@ export function noteRecorder(host,{insert,announce}){
     }
   }
   el.mark.onclick=()=>{
-    if(!take || !['recording','paused','ready'].includes(phase)) return
-    const seconds=phase==='ready'?audio.currentTime:elapsed(take)/1000
-    if(!Number.isFinite(seconds) || seconds<0) return
-    add('['+stamp(seconds)+']','Timestamp inserted.')
+    const r=take
+    if(!r || !['recording','paused'].includes(phase) && !(reviewing() && audio.readyState && !audio.error)) return
+    const seconds=Math.floor(phase==='ready'?audio.currentTime:elapsed(r)/1000)
+    if(!Number.isFinite(seconds) || seconds<0 || seconds>maxTime/1000) return
+    if(!add('['+stamp(seconds)+']','Timestamp inserted.') || take!==r) return
+    r.marks.add(seconds)
+    if(phase==='ready'){
+      showTimes(r,seconds)
+      updateReview()
+    }
   }
   el.download.onclick=()=>{
     if(phase!=='ready' || !take?.url || !confirmation.hidden) return
@@ -385,7 +494,10 @@ export function noteRecorder(host,{insert,announce}){
     say('Check your downloads before discarding the recording.')
   }
   audio.onerror=()=>{
-    if(phase==='ready' && take?.url) say('Playback is unavailable here. Download the recording to play it on your device.')
+    if(reviewing() && audio.error){
+      updateReview()
+      say('Audio playback failed.')
+    }
   }
   el.discard.onclick=()=>{
     if(phase!=='ready' || !take) return

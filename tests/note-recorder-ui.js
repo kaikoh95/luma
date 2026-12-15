@@ -27,7 +27,8 @@ await page.route('**/*',async route=>{
 })
 await page.addInitScript(()=>{
   const f=window.fixture={access:'yes',tracks:[],attempts:[],recorders:[],inserts:[],announcements:[],checks:[],
-    recognition:[],installs:0,pack:'available',accept:true,downloads:[],urls:new Map(),submits:0,offset:0}
+    recognition:[],installs:0,pack:'available',accept:true,downloads:[],urls:new Map(),submits:0,offset:0,
+    plays:0,metadata:true,ranges:[[0,70]],rate:1}
   const now=performance.now.bind(performance)
   Object.defineProperty(performance,'now',{value:()=>now()+f.offset})
   f.advance=ms=>{f.offset+=ms;document.dispatchEvent(new Event('visibilitychange'))}
@@ -51,7 +52,7 @@ await page.addInitScript(()=>{
     chunk(n=120){this.ondataavailable?.({data:new Blob([new Uint8Array(n)],{type:this.mimeType})})}
     stop(){
       this.state='inactive'
-      const final=()=>{this.chunk();this.onstop?.()}
+      const final=()=>{if(!f.silent) this.chunk();this.onstop?.()}
       if(f.holdFinal) f.final=final
       else queueMicrotask(final)
     }
@@ -80,8 +81,15 @@ await page.addInitScript(()=>{
   }
   URL.revokeObjectURL=url=>f.urls.delete(url)
   // Never ask the browser's decoder to interpret the synthetic encoded bytes.
-  Object.defineProperty(HTMLMediaElement.prototype,'src',{get(){return this.fakeUrl},set(url){this.fakeUrl=url}})
-  Object.defineProperty(HTMLMediaElement.prototype,'currentTime',{get(){return this.position||0},set(v){this.position=v}})
+  Object.defineProperties(HTMLMediaElement.prototype,{
+    src:{get(){return this.fakeUrl},set(url){this.fakeUrl=url;this.position=0}},
+    currentTime:{get(){return this.position||0},set(v){if(f.cannotSeek) throw Error('Private decoder detail');this.position=v}},
+    seekable:{get(){return {length:f.ranges.length,start:i=>f.ranges[i][0],end:i=>f.ranges[i][1]}}},
+    readyState:{get(){return f.metadata?1:0}},
+    error:{get(){return f.decodeError?{message:'Private audio failure'}:null}},
+    playbackRate:{get(){return f.rate},set(value){if(f.fixedRate) throw Error('Private rate detail');f.rate=value}},
+    play:{value:async()=>{f.plays++}}
+  })
   document.addEventListener('click',event=>{
     const link=event.target.closest('a[download]')
     if(!link) return
@@ -176,6 +184,23 @@ try{
   assert(await busy())
   assert(await page.evaluate(()=>fixture.tracks[0].stopped && fixture.recognition[1].aborted))
   assert(await root.locator('audio[controls]').evaluate(el=>el.src.startsWith('blob:')))
+  const audio=root.locator('audio')
+  const position=()=>audio.evaluate(el=>el.currentTime)
+  const stamps=()=>control('timestamps').locator('option').allTextContents()
+  assert.deepEqual(await stamps(),[clock])
+  assert(await control('back').isDisabled())
+  assert(await root.getByRole('combobox',{name:'Timestamps'}).isVisible())
+  await root.getByRole('combobox',{name:'Playback speed'}).selectOption('1.5')
+  assert.equal(await page.evaluate(()=>fixture.rate),1.5)
+  await control('jump').press('Enter')
+  const recorded=60+Number(clock.slice(-2))
+  assert.equal(await position(),recorded)
+  await root.getByRole('button',{name:'Back 10 seconds'}).click()
+  assert.equal(await position(),recorded-10)
+  await page.evaluate(()=>fixture.accept=false)
+  await click('mark')
+  assert.deepEqual(await stamps(),[clock])
+  await page.evaluate(()=>fixture.accept=true)
   await layout(320,'dark')
   await layout(720)
   await click('download')
@@ -186,6 +211,38 @@ try{
   await root.locator('audio').evaluate(el=>el.currentTime=8.4)
   await click('mark')
   assert.equal(await page.evaluate(()=>fixture.inserts.at(-1)),'[00:08]')
+  await click('mark')
+  assert.deepEqual(await stamps(),['00:08',clock])
+  assert.equal(await control('timestamps').inputValue(),'8')
+  await click('back')
+  assert.equal(await position(),0)
+  await click('jump')
+  assert.equal(await position(),8)
+  await control('timestamps').selectOption(String(recorded))
+  assert.equal(await position(),8)
+  await click('jump')
+  assert.equal(await position(),recorded)
+  await audio.evaluate(el=>{fixture.ranges=[[0,3],[6,15]];el.dispatchEvent(new Event('progress'))})
+  assert(await control('jump').isDisabled())
+  assert.match(await root.innerText(),/outside the available audio/)
+  await control('timestamps').selectOption('8')
+  assert(!await control('jump').isDisabled())
+  await audio.evaluate(el=>{fixture.ranges=[];el.dispatchEvent(new Event('durationchange'))})
+  assert(await control('jump').isDisabled())
+  assert(await control('back').isDisabled())
+  assert.match(await root.innerText(),/Seeking is unavailable/)
+  await audio.evaluate(el=>{fixture.ranges=[[0,70]];fixture.cannotSeek=true;el.dispatchEvent(new Event('timeupdate'))})
+  assert(!await control('jump').isDisabled())
+  await click('jump')
+  assert.match(await root.innerText(),/Couldn’t jump/)
+  assert.equal(await position(),recorded)
+  await page.evaluate(()=>{fixture.cannotSeek=false;fixture.fixedRate=true})
+  await control('speed').selectOption('2')
+  assert.equal(await control('speed').inputValue(),'1.5')
+  assert.doesNotMatch(await root.innerText(),/Private/)
+  await audio.evaluate(el=>{fixture.fixedRate=false;el.playbackRate=0.25;el.dispatchEvent(new Event('ratechange'))})
+  assert.equal(await control('speed').inputValue(),'0.25')
+  assert.equal(await page.evaluate(()=>fixture.plays),0)
   const draft=root.locator('textarea')
   assert.equal(await draft.inputValue(),'Start <b>literal</b> next after pause')
   await draft.fill('Reviewed transcript')
@@ -200,9 +257,14 @@ try{
   await root.getByRole('button',{name:'Insert selection'}).click()
   assert.equal(await page.evaluate(()=>fixture.inserts.at(-1)),'Reviewed')
   await click('discard')
+  assert(!await control('jump').isVisible())
   await click('keep')
+  assert.deepEqual(await stamps(),['00:08',clock])
   assert(await busy())
   await discard()
+  assert.deepEqual(await stamps(),[])
+  assert.equal(await page.evaluate(()=>fixture.rate),1)
+  assert.equal(await control('speed').locator('[data-other]').count(),0)
 
   await page.evaluate(()=>fixture.access='denied')
   await prepare()
@@ -211,7 +273,7 @@ try{
   assert.match(await root.innerText(),/denied/)
   assert.doesNotMatch(await root.innerText(),/Private microphone/)
   assert.equal(await busy(),false)
-  await page.evaluate(()=>{fixture.access='yes';fixture.pack='downloadable'})
+  await page.evaluate(()=>{fixture.access='yes';fixture.pack='downloadable';fixture.metadata=false})
   await prepare()
   await click('live')
   assert(!(await control('live').isChecked()))
@@ -221,7 +283,51 @@ try{
   await state('ready')
   assert.match(await root.innerText(),/disconnected/)
   assert.equal(await page.evaluate(()=>fixture.recognition.length),2)
+  assert(!await control('jump').isVisible())
+  assert(await control('mark').isDisabled())
+  assert.match(await root.innerText(),/Waiting for audio/)
+  await audio.evaluate(el=>{fixture.metadata=true;el.dispatchEvent(new Event('loadedmetadata'))})
+  assert(!await control('mark').isDisabled())
+  await audio.evaluate(el=>{fixture.decodeError=true;el.dispatchEvent(new Event('error'))})
+  assert(!await control('speed').isVisible())
+  assert(await control('mark').isDisabled())
+  assert(await control('download').isVisible())
+  assert.match(await root.innerText(),/Playback is unavailable/)
+  assert.doesNotMatch(await root.innerText(),/Private audio failure/)
   await discard()
+  await page.evaluate(()=>{fixture.decodeError=false;fixture.silent=true})
+  await prepare()
+  await click('start')
+  await click('mark')
+  await click('stop')
+  await state('idle')
+  assert.equal(await busy(),false)
+  assert.match(await root.innerText(),/No audio was captured/)
+  assert.deepEqual(await stamps(),[])
+  await page.evaluate(()=>fixture.silent=false)
+  await prepare()
+  await click('start')
+  await click('mark')
+  await click('stop')
+  await state('ready')
+  assert.deepEqual(await stamps(),['00:00'])
+  await audio.evaluate(el=>{
+    for(let seconds=1;seconds<=70;seconds++){
+      el.currentTime=seconds
+      document.querySelector('[data-nr=mark]').click()
+    }
+  })
+  assert.equal((await stamps()).length,71)
+  assert.equal(await root.locator('.nr-review button').count(),2)
+  await layout(320)
+  await page.evaluate(()=>{
+    fixture.oldRecorder=document.querySelector('.note-recorder')
+    recorder.dispose()
+    mount()
+  })
+  assert.equal(await page.evaluate(()=>fixture.oldRecorder.querySelector('[data-nr=timestamps]').options.length),0)
+  assert.equal(await page.evaluate(()=>fixture.urls.size),0)
+  assert.deepEqual(await stamps(),[])
   await page.evaluate(()=>{fixture.pack='available';fixture.blockLocal=true})
   await prepare()
   await click('live')
@@ -292,7 +398,7 @@ try{
   await page.evaluate(()=>{window.MediaRecorder=undefined;mount()})
   await state('unavailable')
   assert.equal(await control('record').isVisible(),false)
-  assert.deepEqual(await page.evaluate(()=>[fixture.installs,fixture.submits,fixture.urls.size]),[0,0,0])
+  assert.deepEqual(await page.evaluate(()=>[fixture.installs,fixture.submits,fixture.urls.size,fixture.plays]),[0,0,0,0])
   assert.deepEqual(errors,[])
-  console.log('Note recorder passed explicit consent, local-only speech, review, timestamps, pause, native audio, caps, races, 320px, keyboard and axe.')
+  console.log('Note recorder passed consent, local speech, timestamp jumps, rewind, speed, playback errors, pause, caps, races, 320px, keyboard and axe.')
 }finally{await browser.close()}

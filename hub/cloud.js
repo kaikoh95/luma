@@ -78,6 +78,7 @@ export async function cloudExchange(peer,path,body,send=service){
 const batchSize=8,capacity=24
 const retryDelay=attempt=>Math.min(15000,300*2**Math.min(attempt,6))
 const shortRead=({op,data})=>['resources','state','clips','catalog'].includes(op) ||
+  (op==='organizer' && (data.op==='list'||data.op==='draft')) ||
   (op==='sessions' && (data.op==='status'||data.op==='watch')) || (op==='assist' && data.op==='frame')
 // Serialize changes from a pairing. Independent chats have their own worker
 // and turn IDs. Never queue Pause, Stop or a receipt behind a waiting turn.

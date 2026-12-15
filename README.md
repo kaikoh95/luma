@@ -2,7 +2,7 @@
 
 Luma is an animated companion for computers, phones and browsers. Ask it to open a site, save a note or run a routine across your devices. Choose a **Mac, Windows PC or Linux computer** to coordinate your machines. That computer manages your accounts, permissions, requests and results.
 
-[Download v0.6.17](https://github.com/kaikoh95/companion-assistant/releases/tag/v0.6.17) · [Installation guide and AI prompt](docs/install.md) · [Luma portal](https://luma.kaikoh.io) · [Watch the walkthrough](docs/Luma-preview.mp4) · [Build checks and known gaps](docs/verification.md)
+[Download v0.6.18](https://github.com/kaikoh95/companion-assistant/releases/tag/v0.6.18) · [Installation guide and AI prompt](docs/install.md) · [Luma portal](https://luma.kaikoh.io) · [Watch the walkthrough](docs/Luma-preview.mp4) · [Build checks and known gaps](docs/verification.md)
 
 ![Luma running on a Mac](docs/screens/welcome.png)
 
@@ -20,7 +20,7 @@ Open [**Dashboard → Work in progress**](docs/screens/work-in-progress.png) on 
 
 The pool owner can open **Settings → Agent settings** on the coordinator or **Workspace settings → Configure Agent** in a linked owner browser. Choose a provider, tools and **Auto** or a limit of 2–20 steps. Auto can continue for hours while the task makes progress. Each provider call can incur charges even when the browser is closed. These choices apply across the owner’s linked clients. [Set up tools and review access](docs/agent.md).
 
-[Take notes and record audio](docs/notes.md) in the local dashboard and your owner workspace. Review a meeting brief, decisions, action items or a cleaner draft before you save.
+[Take notes and record audio](docs/notes.md) in the local dashboard and your owner workspace. Search by words or #tags, pin notes, review a meeting brief and tick off action items. Jump back to marked moments while reviewing a recording.
 
 [Review verified results](docs/agent.md#check-what-was-delivered) as Agent saves named files, runs calculations or receives machine receipts. Open the file to check the work.
 
@@ -40,16 +40,16 @@ Scan the coordinator for installed assistants and models served by Ollama, LM St
 4. Install Luma on another device. On trusted Wi-Fi, open **Accounts → Pair device** on the coordinator, select your account and the reachable address, then choose **Create pairing code**. Scan or paste the one-use invitation in the receiving app within five minutes.
 5. Select your new device under the message box. Send `Note bring the tickets`. With both devices on your account, Luma can save the note immediately. Check the receipt on the sender. Keep mobile clients open while they receive work.
 
-| Platform | v0.6.17 package | First launch |
+| Platform | v0.6.18 package | First launch |
 | --- | --- | --- |
-| Apple silicon Mac | [Mac installer](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.17/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.17/Luma-macOS-arm64.zip) | Open the DMG, drag Luma to Applications, eject the disk and open Luma. The [menu bar](mac/README.md) keeps the coordinator running when you close its window. |
-| Windows x64 | [Windows ZIP](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.17/Luma-Windows-x64.zip) | Extract the entire ZIP. Open `Luma.exe` and choose **Start coordinator**. To receive [native Windows actions](windows/README.md), pair the app with the chosen coordinator. |
-| Linux desktop | [x64 archive](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.17/Luma-Linux-x64.tar.gz) · [arm64 archive](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.17/Luma-Linux-arm64.tar.gz) | Extract the archive. In its folder run `./Luma.sh` as your regular user. Keep the terminal open. |
-| Android 8+ | [Development APK](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.17/Luma-Android-debug.apk) | Review the installer, open Luma and pair your phone. See [widgets and sharing](android/README.md). |
-| iOS 17+ | [Unsigned IPA](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.17/Luma-iOS-unsigned.ipa) · [Xcode source ZIP](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.17/Luma-iOS-source.zip) | Re-sign and provision the app and widget before installing the IPA. You can also build from source on a Mac with Xcode 26.1+. See [iPhone setup](docs/install.md#install-the-iphone-app). |
+| Apple silicon Mac | [Mac installer](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.18/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.18/Luma-macOS-arm64.zip) | Open the DMG, drag Luma to Applications, eject the disk and open Luma. The [menu bar](mac/README.md) keeps the coordinator running when you close its window. |
+| Windows x64 | [Windows ZIP](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.18/Luma-Windows-x64.zip) | Extract the entire ZIP. Open `Luma.exe` and choose **Start coordinator**. To receive [native Windows actions](windows/README.md), pair the app with the chosen coordinator. |
+| Linux desktop | [x64 archive](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.18/Luma-Linux-x64.tar.gz) · [arm64 archive](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.18/Luma-Linux-arm64.tar.gz) | Extract the archive. In its folder run `./Luma.sh` as your regular user. Keep the terminal open. |
+| Android 8+ | [Development APK](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.18/Luma-Android-debug.apk) | Review the installer, open Luma and pair your phone. See [widgets and sharing](android/README.md). |
+| iOS 17+ | [Unsigned IPA](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.18/Luma-iOS-unsigned.ipa) · [Xcode source ZIP](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.18/Luma-iOS-source.zip) | Re-sign and provision the app and widget before installing the IPA. You can also build from source on a Mac with Xcode 26.1+. See [iPhone setup](docs/install.md#install-the-iphone-app). |
 | Browser | [Encrypted web workspace](https://luma.kaikoh.io/workspace) | Link a pool once. Sign in to the same account in any browser to use your authorized machines and continue recent web chats. |
 
-These are development packages. The Mac app has an ad hoc signature without Apple notarization, Windows is unsigned, and Android uses a development key. Use [additional checksums](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.17/Luma-Extras-SHA256SUMS) for the Mac disk image and the [icon pack](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.17/Luma-App-Icons.zip). Check the other packages in [SHA256SUMS](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.17/SHA256SUMS). If the operating system blocks a build, stop and verify it with the publisher.
+These are development packages. The Mac app has an ad hoc signature without Apple notarization, Windows is unsigned, and Android uses a development key. Use [additional checksums](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.18/Luma-Extras-SHA256SUMS) for the Mac disk image and the [icon pack](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.18/Luma-App-Icons.zip). Check the other packages in [SHA256SUMS](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.18/SHA256SUMS). If the operating system blocks a build, stop and verify it with the publisher.
 
 On a Mac, enable [launch at login and automatic recovery](docs/mac-login.md) to keep a coordinator available after you log back in. The [portal monitor](docs/portal-monitor.md) runs separately on the portal host.
 

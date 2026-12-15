@@ -1,13 +1,39 @@
 import {noteRecorder} from '/note-recorder.js'
+import {noteRows} from '/note-lines.js'
 
 const editors=new WeakMap()
 let sequence=0
 const max=5000
 const modes={
   brief:['Meeting brief','Summarize the discussion, decisions, actions and open questions.'],
-  actions:['Action items','Extract next steps, with owners and dates where stated.'],
+  actions:['Action items','Make a checklist of confirmed open tasks, with owners and dates where stated.'],
   decisions:['Decisions','Pull out what was decided and any reasons given.'],
   tidy:['Tidy up','Improve the wording and structure while keeping the meaning.']
+}
+
+// Offer formatting only for an explicit list in the Action items preview.
+// Never infer commitments from prose, mutate the model reply automatically
+// or let formatting reach the original note without a separate insertion.
+function listPreview(field){
+  const {value:before,selectionStart:start,selectionEnd:end,selectionDirection:direction}=field
+  const part=start!==end
+  let count=0,after='',from=0,first=start,last=end
+  for(const {raw,offset,fenced,task} of noteRows(before)){
+    if(fenced || task || part && (end<=offset || start>=offset+raw.length)) continue
+    const item=/^([ \t]*)([-*+•]|\d{1,3}[.)])([ \t]+)(\S.*)$/.exec(raw)
+    if(!item || /^(?:\[[ xX]\]|[☐☑✅])/.test(item[4]) || /[?？:：]\s*$/.test(item[4])) continue
+    const [,indent,bullet,gap,label]=item
+    const marker=bullet==='*'?'*':'-'
+    // Keep numbering when it might also be a reference within the note.
+    const line=indent+marker+gap+'[ ] '+(bullet.length>1?bullet+gap:'')+label
+    after+=before.slice(from,offset)+line
+    from=offset+raw.length
+    count++
+    if(count===1) first=Math.min(start,offset)
+    last=Math.max(end,from)+after.length-from
+  }
+  if(!part) first=last=after.length
+  if(count) return {before,start,end,direction,after:after+before.slice(from),first,last}
 }
 
 // Nothing is written to chat or browser storage. The caller owns the dialog
@@ -28,8 +54,13 @@ export function noteEditor(host,{text='',writing,save,close,generate}){
       <textarea class="ne-draft" aria-label="Note" dir="auto" rows="6" maxlength="5000" autocomplete="off"
         placeholder="Write a thought, paste meeting notes or add a transcript…"></textarea>
       <div class="ne-boundary">
-        <p>Only note text is saved on the coordinator. Audio stays in this tab.</p>
+        <button type="button" class="ne-btn ne-checklist">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 2 2 4-5m3 3h9M3 14h6v6H3zM12 17h9"/></svg>
+          Insert checklist
+        </button>
+        <span class="ne-check-help" hidden>Add a checkbox to this line or each selected line. Existing tasks and code blocks stay unchanged.</span>
         <button type="button" class="ne-btn ne-undo" hidden>Undo insertion</button>
+        <p>Only note text is saved on the coordinator. Audio stays in this tab.</p>
       </div>
       <div class="note-audio"></div>
       <details class="ne-write" hidden>
@@ -47,7 +78,11 @@ export function noteEditor(host,{text='',writing,save,close,generate}){
           <div class="ne-caption"></div>
           <p class="ne-changed" hidden>The note has changed since this request. Review before adding text.</p>
           <textarea aria-label="Writing preview" dir="auto" rows="5" maxlength="5000" autocomplete="off"></textarea>
-          <p>Edit or select part of the preview. Insert adds text after the note’s cursor or selection.</p>
+          <p class="ne-placement"></p>
+          <div class="ne-format" hidden>
+            <button class="ne-btn" type="button"></button>
+            <p>Convert only tasks you’ve confirmed. Select lines to leave the rest unchanged.</p>
+          </div>
           <div class="ne-buttons">
             <button class="ne-btn ne-append" type="button">Append to note</button>
             <button class="ne-btn ne-insert" type="button">Insert at cursor</button>
@@ -75,9 +110,12 @@ export function noteEditor(host,{text='',writing,save,close,generate}){
   const body=find('body'),review=find('confirm'),status=find('status'),submit=find('save')
   const {enabled,name,external,revision}=writing||{}
   const radioGroup='note-writing-'+(++sequence)
+  find('check-help').id=radioGroup+'-check-help'
+  find('checklist').setAttribute('aria-describedby',find('check-help').id)
+  find('checklist').title=find('check-help').textContent
   find('confirm p').id=radioGroup+'-warning'
   find('keep').setAttribute('aria-describedby',find('confirm p').id)
-  let disposed=false,saving=false,generating=false,original,addition,source,added,confirming
+  let disposed=false,saving=false,generating=false,original,addition,source,added,confirming,formatted
   const current=()=>!disposed && root.isConnected && root.parentNode===host
   const valid=()=>draft.value.length<=max && !!draft.value.trim()
   const hasPreview=()=>!find('result').hidden && !!preview.value.trim() && added!==preview.value
@@ -107,16 +145,29 @@ export function noteEditor(host,{text='',writing,save,close,generate}){
     else if(!generating) announce()
   }
   // Never replace a selection, even if it changed while a request was in flight.
-  function insert(value,append=false){
+  function insert(value,append=false,list=false){
     if(blocked() || typeof value!=='string' || !value.trim()) return false
     const {value:before,selectionStart:start,selectionEnd:end,selectionDirection:direction}=draft
-    const at=append?before.length:end
-    let gap=''
+    let at=append?before.length:end,gap='',suffix=''
     if(append && before && !before.endsWith('\n\n')) gap=before.endsWith('\n')?'\n':'\n\n'
+    else if(list){
+      // Keep a whole checklist separate from both halves of an existing line.
+      if(at && before[at-1]!=='\n'){
+        const edge=before.indexOf('\n',at)
+        at=edge<0?before.length:edge
+        if(!value.startsWith('\n')) gap='\n'
+      }
+      if(before[at] && before[at]!=='\n' && !value.endsWith('\n')) suffix='\n'
+    }
     else if(!append && start!==end && /[\p{L}\p{N}]$/u.test(before.slice(0,end)) && /^[\p{L}\p{N}]/u.test(value)) gap=' '
-    const extra=gap+value
+    const extra=gap+value+suffix
     if(before.length+extra.length>max){
       announce('That won’t fit. Select less text or shorten the note to stay within 5,000 characters.',true)
+      return false
+    }
+    if(list && ![...noteRows(before.slice(0,at)+extra+before.slice(at))].some(row=>
+      row.task && row.offset>=at && row.offset<at+extra.length)){
+      announce('Move the cursor outside the code block before inserting a checklist.',true)
       return false
     }
     draft.setRangeText(extra,at,at,'end')
@@ -124,6 +175,40 @@ export function noteEditor(host,{text='',writing,save,close,generate}){
     changed()
     draft.focus()
     return true
+  }
+  find('checklist').onclick=()=>{
+    if(blocked()) return
+    const {value:before,selectionStart:start,selectionEnd:end,selectionDirection:direction}=draft
+    const caret=start===end
+    let after='',from=0,count=0,first=start,last=end,code=false
+    // Only insert prefixes. Keep the original spacing, bullets, line breaks
+    // and selection, including a selection ending at the next line's start.
+    for(const {raw,offset,fenced,task} of noteRows(before)){
+      const edge=offset+raw.length
+      if(caret?start<offset || start>edge:end<=offset || start>=edge || !raw.trim()) continue
+      if(fenced){code=true;continue}
+      const [lead,bullet]=raw.match(/^[ \t]*([-*](?:[ \t]+|$))?/)
+      if(task || /^\[[ xX]\](?:[ \t]|$)/.test(raw.slice(lead.length))) continue
+      const at=offset+lead.length
+      const prefix=bullet?(bullet.length===1?' [ ] ':'[ ] '):'- [ ] '
+      after+=before.slice(from,at)+prefix
+      from=at
+      count++
+      if(caret) first=last=Math.max(start,at)+prefix.length
+      else{
+        if(at<start) first+=prefix.length
+        last+=prefix.length
+      }
+    }
+    draft.focus()
+    if(!count) return announce(code?'Code blocks stay unchanged.':'Choose a line without a checkbox.')
+    after+=before.slice(from)
+    if(after.length>max) return announce('That won’t fit. Select fewer lines or shorten the note to stay within 5,000 characters.',true)
+    draft.value=after
+    draft.setSelectionRange(first,last,direction)
+    addition={before,start,end,direction,after}
+    changed()
+    announce((count===1?'Checkbox added.':count+' checkboxes added.')+(code?' Code blocks stayed unchanged.':''))
   }
   undo.onclick=()=>{
     if(blocked() || !addition || draft.value!==addition.after) return
@@ -195,16 +280,36 @@ export function noteEditor(host,{text='',writing,save,close,generate}){
   }
   const selected=()=>preview.selectionStart!==preview.selectionEnd
   const excerpt=()=>selected()?preview.value.slice(preview.selectionStart,preview.selectionEnd):preview.value
+  const hasTasks=value=>[...noteRows(value)].some(row=>row.task)
+  const format=find('format button')
   function selection(){
     const part=selected()
+    find('placement').textContent=hasTasks(excerpt())?
+      'Review each task. Insert keeps the checklist on separate lines at the cursor or after the current line.':
+      'Edit or select part of the preview. Insert adds text after the note’s cursor or selection.'
+    find('format').hidden=mode!=='actions' || !formatted && !listPreview(preview)
+    format.textContent=formatted?'Undo formatting':part?'Convert selected lines':'Convert list to checklist'
     find('append').textContent=part?'Append selection':'Append to note'
     find('insert').textContent=part?'Insert selection':'Insert at cursor'
     find('copy').textContent=part?'Copy selection':'Copy preview'
     for(const action of ['append','insert','copy']) find(action).disabled=!excerpt().trim()
   }
-  preview.oninput=preview.onselect=preview.onselectionchange=selection
+  preview.oninput=()=>{formatted=undefined;selection()}
+  preview.onselect=preview.onselectionchange=selection
+  format.onclick=()=>{
+    if(blocked() || find('result').hidden || mode!=='actions') return
+    const undoing=!!formatted,edit=formatted||listPreview(preview)
+    if(!edit) return
+    if(!undoing && edit.after.length>max) return announce('Select fewer list items to fit the 5,000-character preview.',true)
+    formatted=undoing?undefined:edit
+    preview.value=undoing?edit.before:edit.after
+    preview.setSelectionRange(undoing?edit.start:edit.first,undoing?edit.end:edit.last,edit.direction)
+    selection()
+    preview.focus()
+    announce(undoing?'Preview formatting undone.':'Checklist preview ready. Review before adding it to your note.')
+  }
   function include(append){
-    if(find('result').hidden || !insert(excerpt(),append)) return
+    if(find('result').hidden || !insert(excerpt(),append,hasTasks(excerpt()))) return
     if(!selected()) added=preview.value
     announce('Text added to the note. You can undo this insertion.')
   }
@@ -225,7 +330,7 @@ export function noteEditor(host,{text='',writing,save,close,generate}){
   find('reset').onclick=()=>{
     if(blocked()) return
     preview.value=''
-    source=added=undefined
+    source=added=formatted=undefined
     find('caption').textContent=''
     find('result').hidden=true
     find('plan').hidden=false
@@ -263,7 +368,7 @@ export function noteEditor(host,{text='',writing,save,close,generate}){
     dialog?.removeEventListener('close',closed)
     recorder.dispose()
     draft.value=preview.value=''
-    text=original=addition=source=added=confirming=undefined
+    text=original=addition=source=added=confirming=formatted=undefined
     status.textContent=find('caption').textContent=''
     root.remove()
     editors.delete(host)

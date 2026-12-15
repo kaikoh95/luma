@@ -1,0 +1,203 @@
+// Simulated Notes inventory and real projection logic, with no server, disk
+// store, clipboard or network. Exercise the two different dashboard shells.
+import assert from 'node:assert/strict'
+import {existsSync} from 'node:fs'
+import {fileURLToPath} from 'node:url'
+import {chromium} from 'playwright'
+import {handleOrganizer} from '../hub/organizer.js'
+
+const origin='https://library.test',errors=[]
+const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
+async function exercise(portal){
+  const page=await browser.newPage({offline:true,serviceWorkers:'block',locale:'en-US',viewport:{width:1024,height:800},
+    reducedMotion:'reduce'})
+  page.setDefaultTimeout(4500)
+  page.on('pageerror',e=>errors.push(e.message))
+  const styles=portal?['workspace.css','workspace-organizer.css']:['app.css','panels.css','appearance.css']
+  const body=portal?'<main class="stage"><section class="page" id="organizer"><div id="host"></div></section></main>':
+    '<div id="app"><main data-view="list"><section id="content"><div id="host"></div></section></main></div>'
+  await page.route('**/*',r=>{
+    const url=new URL(r.request().url()),name=url.pathname.slice(1)
+    if(url.origin===origin && r.request().method()==='GET'){
+      if(!name) return r.fulfill({contentType:'text/html',body:`<!doctype html><html lang="en"><meta charset="utf-8">
+        <title>Notes</title>${[...styles,'note-library.css'].map(s=>'<link rel="stylesheet" href="/'+s+'">').join('')}
+        <body>${body}</body></html>`})
+      if([...styles,'note-lines.js','note-library.js','note-library.css','inter.woff2'].includes(name))
+        return r.fulfill({path:fileURLToPath(new URL((name.startsWith('workspace')?'../site/public/':'../web/')+name,import.meta.url))})
+    }
+    errors.push('Unexpected network request')
+    return r.abort()
+  })
+  await page.addInitScript({path:fileURLToPath(import.meta.resolve('axe-core/axe.min.js'))})
+  const brief='Field guide\r\n- [ ] Pack camera\r\n* [X] Check the weather\n~~~\n[ ] Code sample\n~~~\n#Café'
+  const literal='<img src=x>\nSample text #workshop'
+  const data={timers:[],notes:[literal,brief,'Weekend plans\nMeet at the garden after lunch. #work',
+    'A large note\n'+'x'.repeat(680)+' #'+('t'.repeat(116)),
+    ...Array.from({length:8},(_,i)=>'Draft '+(i+1))].map((text,id)=>({
+      id:String(id),text,createdAt:'2026-06-05T17:03:00Z',...(id===2?{pinned:true}:{})}))}
+  const hub={data,identity:()=>({id:'owner'}),save(){}}
+  const list=options=>handleOrganizer(hub,'browser',{op:'list',...options})
+  const requests=[]
+  let hold
+  function stall(){
+    const entered=Promise.withResolvers(),ready=Promise.withResolvers()
+    hold={entered,ready}
+    return {entered:entered.promise,release:ready.resolve}
+  }
+  await page.exposeFunction('project',async payload=>{
+    requests.push(payload)
+    const result=list(payload)
+    if(hold){
+      const {entered,ready}=hold
+      hold=null
+      entered.resolve()
+      await ready.promise
+    }
+    return result
+  })
+  await page.goto(origin)
+  await page.evaluate(async seed=>{
+    const {noteLibrary}=await import('/note-library.js')
+    const f=window.f={actions:[],bubbled:0,feedback:[]}
+    const notify=name=>(note,event)=>{f.actions.push([name,note.id,event.currentTarget.tagName])}
+    document.addEventListener('click',e=>{if(e.target.closest('[data-do]')) f.bubbled++})
+    const library=f.library=noteLibrary(document.querySelector('#host'),{
+      load:project,edit:notify('edit'),remove:notify('delete'),copy:notify('copy'),status:text=>f.feedback.push(text)
+    })
+    if(seed) library.update(seed)
+    else await library.reload()
+  },portal?list():null)
+  const field=page.getByRole('searchbox',{name:'Search notes'})
+  const cards=page.locator('article.note'),note=id=>page.locator('article[data-note="'+id+'"]')
+  const btn=(name,scope=page)=>scope.getByRole('button',{name,exact:true})
+  const settled=()=>page.locator('.nl-results[aria-busy=false]').waitFor({state:'attached'})
+  const select=async name=>{await btn(name).click();await settled()}
+  const check=page.getByRole('checkbox',{name:'Pack camera'})
+  const params=()=>page.evaluate(()=>[f.library.page,f.library.query,f.library.filter])
+  const layout=async(width,theme)=>{
+    await page.setViewportSize({width,height:725})
+    await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme)
+    const issues=await page.evaluate(async()=>(await axe.run('#host',{
+      runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}})).violations.map(v=>[v.id,v.nodes.map(n=>n.target)]))
+    assert.deepEqual(issues,[],theme+' mode at '+width+'px')
+    const clipped=await page.locator('#host, #host *').evaluateAll(nodes=>nodes.filter(n=>n.clientWidth &&
+      (n.scrollWidth>n.clientWidth+1 || n.getBoundingClientRect().right>innerWidth+1)).map(node=>node.className))
+    assert.deepEqual(clipped,[])
+  }
+  assert.equal(await cards.count(),10)
+  assert.equal(await cards.first().getAttribute('data-note'),'2')
+  assert.equal(await note(0).locator('p.org-note').textContent(),literal)
+  assert.equal(await note(0).locator('p.org-note .nl-tag').textContent(),'#workshop')
+  assert.equal(await page.locator('#host img').count(),0)
+  assert.equal(await page.getByRole('checkbox').count(),2,'Code examples stay literal')
+  assert.equal(await field.getAttribute('maxlength'),'120')
+  assert.equal(await note(0).locator('[data-do=edit-note]').getAttribute('data-id'),'0')
+  for(const name of ['Edit','Copy','Delete']) await btn(name,note(0)).click()
+  assert.deepEqual(await page.evaluate(()=>[f.actions,f.bubbled]),[[['edit','0','BUTTON'],['copy','0','BUTTON'],['delete','0','BUTTON']],0])
+  await layout(940,'light')
+  await layout(320,portal?'light':'dark')
+  await btn('Show full note').click()
+  await page.evaluate(()=>f.library.reload())
+  assert(await btn('Show less').isVisible())
+  await select('Next')
+  assert.equal(await cards.count(),2)
+  assert.deepEqual(await params(),[1,'','all'])
+  assert(await cards.first().evaluate(el=>el===document.activeElement))
+  await select('Previous')
+
+  // A delayed coordinator read must not replace a later query or reset the caret.
+  const held=stall()
+  await field.fill('Weekend')
+  await field.press('Enter')
+  await held.entered
+  await field.fill('draft')
+  await field.fill('  CAFE  ')
+  await field.evaluate(el=>el.setSelectionRange(3,5,'backward'))
+  await page.waitForTimeout(300)
+  held.release()
+  await settled()
+  assert.equal(await cards.count(),1)
+  assert.deepEqual(await params(),[0,'CAFE','all'])
+  assert.deepEqual(await field.evaluate(el=>[el===document.activeElement,el.value,el.selectionStart,el.selectionEnd,el.selectionDirection]),
+    [true,'  CAFE  ',3,5,'backward'])
+  assert.deepEqual(requests.slice(-2).map(x=>x.noteQuery),['Weekend','CAFE'])
+  await page.evaluate(stale=>f.library.update(stale),list({noteQuery:'Weekend'}))
+  assert.equal(await cards.first().getAttribute('data-note'),'1')
+  await field.press('Escape')
+  await settled()
+  await select('#work')
+  assert.equal(await cards.count(),1,'Exact tag search excludes longer tags')
+  await select('Clear search')
+
+  const pin=btn('Pin note',note(1))
+  await pin.focus()
+  await page.keyboard.press('Enter')
+  await settled()
+  assert.equal(await cards.first().getAttribute('data-note'),'1')
+  assert(await btn('Unpin note',note(1)).evaluate(el=>el===document.activeElement))
+  assert.equal(requests.at(-1).pinned,true)
+  await select(/^Pinned [0-9,]+$/)
+  assert.equal(await cards.count(),2)
+  const before=list().notes[0]
+  const saving=stall()
+  await check.focus()
+  await page.keyboard.press('Space')
+  await saving.entered
+  await page.keyboard.press('Space')
+  assert(!await check.isChecked(),'Wait for the confirmed mutation')
+  saving.release()
+  await settled()
+  assert.deepEqual(requests.filter(p=>p.op==='toggle'),[
+    {op:'toggle',kind:'notes',noteFilter:'pinned',notePage:0,noteQuery:'',line:1,checked:true,id:'1',version:before.version}
+  ])
+  assert(await check.isChecked())
+  assert(await check.evaluate(el=>el===document.activeElement))
+  await check.click()
+  await settled()
+  await select(/^Open tasks [0-9,]+$/)
+  assert.equal(await cards.count(),1)
+  await check.click()
+  await settled()
+  assert.match(await page.locator('.nl-empty').innerText(),/No open tasks/)
+  await select('Show all notes')
+
+  // Stale writes require an explicit refresh. Never auto-retry a mutation.
+  data.notes[1].text='Other browser edit'
+  await btn('Unpin note',note(1)).click()
+  await page.getByRole('alert').waitFor()
+  assert.equal(requests.at(-1).op,'pin')
+  assert.equal(data.notes[1].pinned,true)
+  await select('Refresh notes')
+  assert.equal(await note(1).locator('p').textContent(),'Other browser edit')
+  await select('Next')
+  data.notes.length=3
+  await page.evaluate(snapshot=>f.library.update(snapshot),list({notePage:1}))
+  assert.deepEqual(await params(),[0,'','all'])
+  assert.equal(await cards.count(),3)
+  // Coalesce external updates into one fresh request behind the in-flight read.
+  const sync=stall(),count=requests.length
+  await page.evaluate(()=>{void f.library.reload()})
+  await sync.entered
+  data.notes[0].text='Incoming update'
+  await page.evaluate(()=>{void f.library.reload();void f.library.reload()})
+  sync.release()
+  await settled()
+  assert.equal(await note(0).locator('p').textContent(),'Incoming update')
+  assert.equal(requests.length,count+2)
+  const gone=stall()
+  await field.fill('Other')
+  await field.press('Enter')
+  await gone.entered
+  await page.evaluate(()=>f.library.dispose())
+  gone.release()
+  await page.evaluate(()=>f.library.update({libraryV1:true,notes:[]}))
+  assert.equal(await page.locator('#host').textContent(),'')
+  assert.deepEqual(await page.evaluate(()=>[sessionStorage.length,localStorage.length]),[0,0])
+  await page.close()
+}
+try{
+  await exercise(false)
+  await exercise(true)
+  assert.deepEqual(errors,[])
+  console.log('PASS Notes library · desktop, portal, 320px, accessibility, queries, tags, pinning, tasks, versions and late reads')
+}finally{await browser.close()}

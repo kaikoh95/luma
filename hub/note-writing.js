@@ -4,11 +4,12 @@ import {randomUUID} from 'node:crypto'
 import {baseId} from './coordinator.js'
 import {Problem,requireThat} from './core.js'
 
+const steps='Use checkboxes only for confirmed, still-open actions or explicit unchecked tasks. Never turn suggestions, questions, conditional plans, completed or cancelled work or items marked [x] or [X] into tasks. Start each task on its own line with "- [ ] ". Keep owners and deadlines only when explicitly stated.'
 const modes=new Map([
-  ['brief','Give a short overview, followed by Decisions, Next steps and Open questions. Include only sections supported by these notes.'],
-  ['actions','Extract next steps as a plain checklist, one line per item. Include assigned people and deadlines only when explicit. If none are present, say so.'],
+  ['brief','Give a short overview, followed by Decisions, Next steps and Open questions. Include only sections supported by these notes. Use checkboxes only under Next steps. '+steps],
+  ['actions','Return just an action checklist without a heading, numbering or code fences. '+steps+' If there are no confirmed open actions, say so in one plain sentence without a list marker or checkbox.'],
   ['decisions','List decisions, their stated reasons and unresolved questions. Keep proposals separate from confirmed decisions. If none are present, say so.'],
-  ['tidy','Edit the notes for clarity. Keep their meaning, uncertainty, names, numbers and chronology. Preserve all tasks. Return only the edited notes.']
+  ['tidy','Edit the notes for clarity. Keep their meaning, uncertainty, names, numbers and chronology. Preserve every task and its exact checked or unchecked state. Return only the edited notes.']
 ])
 
 // Metrics installs a fresh writer on every provider change, even when two

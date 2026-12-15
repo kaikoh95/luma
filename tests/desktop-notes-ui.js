@@ -3,28 +3,70 @@ import {chromium} from 'playwright'
 import {mkdtempSync,rmSync,existsSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
+import {randomUUID} from 'node:crypto'
 import assert from 'node:assert/strict'
 import {start} from '../hub/server.js'
+import {handleOrganizer} from '../hub/organizer.js'
 
 const dir=mkdtempSync(join(tmpdir(),'luma-notes-'))
 const calls=[]
 const app=await start({dir,catalog:{apps:[],browsers:[]},port:0,lanPort:0,hosts:()=>[],execute:null,
+  token:randomUUID(),sample:null,providerKey:null,
   hostPlatform:'macos',think:async(payload,args)=>{
     if(args[0]==='--check') return {available:true}
     assert.equal(args[0],'--write')
     calls.push(payload)
     return {reply:'Decision\nReview the first draft on Tuesday.\n\nAction items\nMira will prepare the map.',usage:{input:78,output:20}}
   }})
-const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
+let browser
 try{
+  browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
   const page=await browser.newPage({viewport:{width:1220,height:870},reducedMotion:'reduce'})
   const errors=[]
   page.on('pageerror',e=>errors.push(e.message))
   page.setDefaultTimeout(5000)
+  const origin='http://127.0.0.1:'+app.port,requests=[]
+  let hold
+  function delay(op){
+    const started=Promise.withResolvers(),resume=Promise.withResolvers(),done=Promise.withResolvers()
+    hold={op,started,resume,done}
+    const guard=setTimeout(()=>{
+      started.reject(Error('Timed out waiting for organizer '+op))
+      resume.resolve()
+    },8000).unref()
+    done.promise.then(()=>clearTimeout(guard))
+    return {ready:started.promise,release:()=>{resume.resolve();return done.promise}}
+  }
+  await page.route('**/*',async route=>{
+    const request=route.request(),url=new URL(request.url())
+    if(url.origin!==origin) return route.abort()
+    if(url.pathname==='/v1/organizer'){
+      const data=request.postDataJSON()
+      requests.push(data)
+      if(data.op===hold?.op){
+        const gate=hold
+        hold=null
+        const response=await route.fetch()
+        gate.started.resolve()
+        await gate.resume.promise
+        try{await route.fulfill({response})}
+        finally{gate.done.resolve()}
+        return
+      }
+    }
+    return route.continue()
+  })
+  const owner=data=>handleOrganizer(app.hub,'mac',data)
+  const poll=async()=>{
+    const response=page.waitForResponse(origin+'/v1/state')
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+    await (await response).finished()
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+  }
   const root=page.locator('main[data-page=notes] .note-editor')
   const click=selector=>page.locator(selector).first().click()
   const drafts=root.locator('.ne-draft')
-  await page.goto('http://127.0.0.1:'+app.port+'/#token='+app.token)
+  await page.goto(origin+'/#token='+app.token)
   await page.waitForSelector('#target svg')
   await click('[data-do=notes]:visible')
   await click('[data-do=edit-note]:visible')
@@ -46,8 +88,15 @@ try{
   const saved=await drafts.inputValue()
   assert.match(saved,/Action items/)
   await click('.ne-save')
-  await page.waitForSelector('main .note p')
+  await page.waitForSelector('main .nl-card')
   assert.equal(app.hub.data.notes[0].text,saved)
+  await poll()
+  await page.locator('.nl-results[aria-busy="false"]').waitFor()
+  const loads=()=>requests.filter(r=>r.op==='list').length
+  const baseline=loads()
+  await poll()
+  await poll()
+  assert.equal(loads(),baseline,'small unchanged notes should not reload with the dashboard')
   await click('[data-do=edit-note][data-id]:not([data-id=""])')
   assert.equal(await drafts.inputValue(),saved)
   await page.setViewportSize({width:320,height:650})
@@ -63,16 +112,124 @@ try{
   await page.keyboard.press('Escape')
   await click('.ne-accept')
   await root.waitFor({state:'detached'})
+  await page.setViewportSize({width:1120,height:820})
+  const rows=Array.from({length:13},(_,i)=>({id:randomUUID(),text:'Session '+i+' #Oríon\n[ ] Follow up',
+    createdAt:new Date().toISOString()}))
+  app.hub.data.notes.push(...rows)
+  app.hub.save()
+  await poll()
+  const card=i=>page.locator('article[data-note="'+rows[i].id+'"]')
+  const search=page.getByRole('searchbox',{name:'Search notes'})
+  const listReady=()=>page.locator('.nl-results[aria-busy="false"]').waitFor()
+  const query='#orion'
+  await card(0).waitFor()
+  const waiting=delay('list')
+  await search.fill(query)
+  await search.press('Enter')
+  await waiting.ready
+  // A remote change must survive the slower, already-computed search answer.
+  rows[0].text='Revised session 0 #Oríon\n[ ] Follow up'
+  app.hub.save()
+  await poll()
+  await waiting.release()
+  await card(0).getByText(/Revised session/).waitFor()
+  await listReady()
+  assert(await search.evaluate(e=>document.activeElement===e))
+  assert.equal(await search.inputValue(),query)
+  await page.getByRole('button',{name:/^Open tasks [0-9,]+$/}).click()
+  await listReady()
+  await page.getByRole('button',{name:'Next',exact:true}).click()
+  await card(10).waitFor()
+  await listReady()
+  const assertFiltered=async n=>{
+    assert.equal(await search.inputValue(),query)
+    assert.match(await page.locator('.nl-filter[aria-pressed=true]').textContent(),/^Open tasks [0-9,]+$/)
+    assert.equal(await page.locator('.nl-position').textContent(),'Page '+n+' of '+n)
+  }
+  const pencil=i=>card(i).getByRole('button',{name:'Edit',exact:true})
+  await pencil(10).press('Enter')
+  assert.equal(await drafts.inputValue(),rows[10].text)
+  const edited='Reviewed #orion\n[ ] One more call'
+  await drafts.fill(edited)
+  await click('.ne-save')
+  await root.waitFor({state:'detached'})
+  await card(10).getByText(/Reviewed/).waitFor()
+  await listReady()
+  await assertFiltered(2)
+  const savedRequest=requests.findLast(r=>r.op==='edit')
+  assert.deepEqual([savedRequest.id,savedRequest.notePage,savedRequest.noteFilter,savedRequest.noteQuery],
+    [rows[10].id,1,'tasks',query])
+  assert(await pencil(10).evaluate(e=>document.activeElement===e))
+
+  // A note removed elsewhere cannot be resurrected by saving an open draft.
+  await pencil(10).click()
+  assert.equal(await drafts.inputValue(),edited)
+  await drafts.fill('My private correction')
+  app.hub.edit({kind:'notes',id:rows[10].id})
+  await click('.ne-save')
+  await root.getByText(/no longer exists.*draft is still here/).waitFor()
+  assert.equal(await drafts.inputValue(),'My private correction')
+  await page.keyboard.press('Escape')
+  await click('.ne-accept')
+  await root.waitFor({state:'detached'})
+  await card(10).waitFor({state:'detached'})
+  await listReady()
+  await assertFiltered(2)
+
+  // A confirmation authorizes one exact version, even while the list updates.
+  const remove=i=>card(i).getByRole('button',{name:'Delete',exact:true}).click()
+  const confirm=page.locator('#dialog [data-do=erase-note]')
+  await remove(11)
+  const {id,version}=owner({op:'draft',id:rows[11].id}).note
+  owner({op:'edit',kind:'notes',id,version,text:'Second edit #orion\n[ ] Refresh'})
+  await confirm.click()
+  await page.locator('#modal-error').getByText(/changed on another device/).waitFor()
+  assert.equal(await confirm.count(),0)
+  await page.keyboard.press('Escape')
+  await card(11).getByText(/Second edit/).waitFor()
+  await listReady()
+  await assertFiltered(2)
+  const pendingDelete=delay('remove')
+  await remove(11)
+  await confirm.click()
+  await pendingDelete.ready
+  await page.keyboard.press('Escape')
+  await remove(12)
+  await pendingDelete.release()
+  await poll()
+  await card(11).waitFor({state:'detached'})
+  assert.equal(await confirm.getAttribute('data-id'),rows[12].id)
+  await confirm.click()
+  await page.locator('#dialog').waitFor({state:'hidden'})
+  await card(12).waitFor({state:'detached'})
+  await listReady()
+  await assertFiltered(1)
+  assert.equal(await page.locator('.nl-card').count(),10)
+  assert.equal(requests.filter(r=>r.op==='remove').length,3)
+
+  // A pending draft cannot reappear after navigation or leak the search.
+  const opening=delay('draft')
+  await pencil(0).click()
+  await opening.ready
+  await page.evaluate(()=>window.lumaNavigate('activity'))
+  await page.locator('#note-library').waitFor({state:'detached'})
+  await opening.release()
+  await page.evaluate(()=>window.lumaNavigate('notes'))
+  await search.waitFor()
+  await listReady()
+  assert.equal(await search.inputValue(),'')
+  assert.equal(await root.count(),0)
+  assert.match(await page.locator('.nl-filter[aria-pressed=true]').textContent(),/^All [0-9,]+$/)
   await click('[data-do=edit-note]:visible')
   await root.waitFor()
   await page.goBack()
   await root.waitFor({state:'detached'})
   assert.equal(await page.locator('.note-recorder').count(),0)
-  assert.equal((await page.evaluate(()=>JSON.stringify(localStorage))).includes('Mira will prepare'),false)
+  assert.equal(await page.evaluate(()=>/Mira will prepare|private correction|#orion/i.test(JSON.stringify([localStorage,sessionStorage]))),false)
   assert.deepEqual(errors,[])
-  console.log('Desktop Notes passed real local routing, model consent, review, edit conflicts, teardown and 320px checks.')
+  console.log('Desktop Notes passed consent, search, pagination, delayed responses, edit and delete conflicts, navigation and 320px checks.')
 }finally{
-  await browser.close()
+  await browser?.close()
   app.close()
   rmSync(dir,{recursive:true,force:true})
 }

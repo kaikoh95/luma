@@ -1,5 +1,13 @@
 # Build verification · 15 December 2026
 
+## Version 0.6.18
+
+All 519 coordinator and shared tests, 67 portal service tests, 15 packaging tests and 10 retention and wrapper tests passed. The full browser suite caught a mismatch between visible filter counts and accessible button names. Both now use the same text. The full rerun and the focused regression test with WCAG 2.1 A checks passed.
+
+The owner workspace test created a note using a reviewed AI preview, verified no automatic save, then pinned, searched and updated it through the encrypted connection. The workflow kept the note out of chat history and browser storage. A blocked clipboard still offered the original Markdown. A separate test completed 125 consecutive searches and verified that pinning and completing a task still succeeded afterward.
+
+The desktop tests exercised delayed searches, out-of-order refreshes, editing and deletion conflicts, preserved drafts and keyboard focus. Shared UI tests covered 320-pixel layouts, selected checklist lines, code blocks, open tasks and exact tag searches. Recording playback tests used synthetic data and covered unseekable audio, marker cleanup, 71 time markers and no automatic playback. Audio capture quality was not assessed.
+
 ## Version 0.6.17
 
 Node 24 passed 510 coordinator and shared tests and 67 portal service tests. Fifteen release checks and ten retention and wrapper checks passed. Android compiled and passed transport tests. Windows passed the cross-build checks. The Mac launcher and iPhone protocol tests ran on Apple silicon without a mobile simulator.

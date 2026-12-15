@@ -27,7 +27,57 @@ export function organizer({task,run,status}){
   let current,owner=false,version=0,loadedAt,items,busy=false,pending=false,kind='notes',interval
   const now=()=>items.now+performance.now()-loadedAt
 
-  let editor
+  let editor,library,notesTab,timersTab
+  const filters=()=>library?{notePage:library.page,noteQuery:library.query,noteFilter:library.filter}:{}
+  function dropLibrary(){
+    library?.dispose()
+    library=undefined
+  }
+  function syncTabs(data){
+    if(notesTab) notesTab.textContent='Notes · '+(data.noteCount??data.totalNotes)
+    if(timersTab) timersTab.textContent='Timers · '+data.totalTimers
+  }
+  function displayChanges(){
+    if(library && items?.libraryV1){
+      syncTabs(items)
+      library.update(items)
+    }else paint()
+  }
+
+  async function mountLibrary(body){
+    const scope=version
+    const active=()=>scope===version && owner && kind==='notes' && body.isConnected
+    const load=async data=>{
+      let value,error
+      await run(async()=>{
+        if(!active() || host.hidden) return
+        try{value=await task('organizer',{timerPage:items?.timerPage||0,...data})}
+        catch(e){error=e;throw e}
+      },false)
+      if(error) throw error
+      if(!active() || host.hidden || !value) throw new Error('Reopen Notes when the workspace is ready.')
+      items=value
+      loadedAt=performance.now()
+      syncTabs(items)
+      return value
+    }
+    try{
+      const {noteLibrary}=await import('/note-library.js')
+      if(!active()) return
+      library=noteLibrary(body,{load,status,
+        edit:(item,event)=>note(item,event?.detail>0),
+        remove:item=>remove(item,'notes'),
+        copy:item=>copyNote(item,active)
+      })
+      library.update(items)
+    }catch{
+      if(active()){
+        dropLibrary()
+        const retry=button('Try loading notes again',()=>{retry.disabled=true;void mountLibrary(body)})
+        body.replaceChildren(retry)
+      }
+    }
+  }
   function close(){
     editor?.dispose()
     editor=undefined
@@ -44,7 +94,7 @@ export function organizer({task,run,status}){
     if(editor && event.target===dialog) editor.requestClose()
   })
   window.addEventListener('pagehide',close)
-  new MutationObserver(()=>{if(host.hidden && editor) close()}).observe(host,{attributes:true,attributeFilter:['hidden']})
+  new MutationObserver(()=>{if(host.hidden && dialog.open) close()}).observe(host,{attributes:true,attributeFilter:['hidden']})
   function form(title,description,children,caption,build,{danger=false}={}){
     const h=el('h2','',title)
     h.id='org-title'
@@ -94,12 +144,12 @@ export function organizer({task,run,status}){
       generate:options=>requestDraft({...options,op:'insights'}),
       save:async text=>{
         const result=await requestDraft({notePage:items?.notePage||0,timerPage:items?.timerPage||0,
-          ...adapter(item),kind:'notes',text})
+          ...filters(),...adapter(item),kind:'notes',text})
         if(!current()) return
         items=result
         loadedAt=performance.now()
         pending=false
-        paint()
+        displayChanges()
         status('Note saved.')
       }
     })
@@ -146,13 +196,13 @@ export function organizer({task,run,status}){
         if(token!==version || !owner) return
         started=true
         try{
-          const result=await task('organizer',{notePage:items?.notePage||0,timerPage:items?.timerPage||0,...data})
+          const result=await task('organizer',{notePage:items?.notePage||0,timerPage:items?.timerPage||0,...filters(),...data})
           if(token!==version || !owner) return
           items=result
           loadedAt=performance.now()
           pending=false
           close()
-          paint()
+          displayChanges()
           if(data.op!=='list') status(data.op==='remove'?'Removed from the coordinator.':data.kind==='notes'?'Note saved.':'Timer started.')
         }catch(e){
           if(token===version && dialog.open) dialog.querySelector('.org-error').textContent=e.message
@@ -171,18 +221,35 @@ export function organizer({task,run,status}){
     }
   }
 
+  async function copyNote(item,active){
+    const scope=version
+    const current=()=>scope===version && owner && !host.hidden && active() && !dialog.open
+    if(!current()) return
+    try{
+      await navigator.clipboard.writeText(item.text)
+      if(current()) status('Note copied.')
+    }catch{
+      if(!current()) return
+      // A rendered checkbox, folded paragraph or tag chip loses source text
+      // when selected. Always offer the complete original for manual copy.
+      const title=el('h2','','Copy note')
+      title.id='org-title'
+      const source=el('textarea')
+      source.readOnly=true
+      source.rows=8
+      source.value=item.text
+      source.setAttribute('aria-label','Original note')
+      dialog.replaceChildren(title,el('p','','Use your keyboard or the selection menu to copy the full note.'),
+        source,row(button('Done',close,'')))
+      dialog.showModal()
+      source.focus()
+      source.select()
+    }
+  }
+
   function noteCard(item){
     const body=el('p','org-note',item.text)
-    const copy=button('Copy',async()=>{
-      try{await navigator.clipboard.writeText(item.text);status('Note copied.')}
-      catch{
-        if(body.isConnected){
-          const selection=window.getSelection()
-          selection?.selectAllChildren(body)
-          status('Use your keyboard to copy the selected note.',true)
-        }
-      }
-    })
+    const copy=button('Copy',()=>copyNote(item,()=>body.isConnected))
     return el('article','org-card',small((item.updatedAt?'Edited ':'')+when(item.updatedAt||item.createdAt)),
       body,row(button('Edit',event=>note(item,event.detail>0)),copy,button('Delete',()=>remove(item,'notes'),'org-danger')))
   }
@@ -225,6 +292,7 @@ export function organizer({task,run,status}){
     return b
   }
   function paint(){
+    dropLibrary()
     clearTimeout(interval)
     const title=el('h1','','Notes & timers')
     const intro=el('div','page-title',title)
@@ -233,8 +301,10 @@ export function organizer({task,run,status}){
       return
     }
     const notes=kind==='notes'
-    const header=row(tabs('notes','Notes',items?.totalNotes),tabs('timers','Timers',items?.totalTimers))
-    const refresh=button('Refresh',()=>request({op:'list'}),'quiet')
+    notesTab=tabs('notes','Notes',items?.noteCount??items?.totalNotes)
+    timersTab=tabs('timers','Timers',items?.totalTimers)
+    const header=row(notesTab,timersTab)
+    const refresh=button('Refresh',()=>library?library.reload():request({op:'list'}),'quiet')
     refresh.id='refresh-organizer'
     header.append(refresh)
     const create=button(notes?'New note':'New timer',event=>notes?note(undefined,event.detail>0):timer(),'')
@@ -243,6 +313,12 @@ export function organizer({task,run,status}){
     host.replaceChildren(intro,el('p','','Luma’s notes and timers on this coordinator. Only the pool owner has access.'),header)
     if(!items){
       host.append(el('p','org-empty',busy||pending?'Loading from the coordinator…':'Refresh to load your notes and timers.'))
+      return
+    }
+    if(notes && items.libraryV1){
+      const body=el('div','org-library')
+      host.append(body)
+      void mountLibrary(body)
       return
     }
     const cards=items[kind].map(notes?noteCard:timerCard)
@@ -264,6 +340,8 @@ export function organizer({task,run,status}){
     tick()
   }
   function reset(){
+    dropLibrary()
+    notesTab=timersTab=undefined
     version++
     current=items=undefined
     busy=owner=pending=false
@@ -291,6 +369,7 @@ export function organizer({task,run,status}){
     if(!current || !owner) return paint()
     if(busy || editor) return
     pending=false
+    if(library) return library.reload()
     const load=request({op:'list'})
     if(!items) paint()
     return load

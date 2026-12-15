@@ -65,6 +65,27 @@ test('note insights travel privately over the owner link and remain drafts until
   await assert.rejects(send({op:'edit',id:note.id,kind:'notes',version:note.version,text:'Old draft'}),{status:409})
   assert.equal((await local({op:'draft',id:note.id})).note.text,thought)
 })
+test('checklist previews ask for open commitments and leave ambiguous output for human review',async t=>{
+  const {hub,local,send,calls,preview,setNext}=await setup(t)
+  const text='[03:12] Mira will print the map by Friday.\n- [x] Call Alex\nCould we visit again?'
+  const note=(await local({op:'create',kind:'notes',text})).notes[0]
+  for(const [mode,reply] of [
+    ['brief','Next steps\n- [ ] Mira will print the map by Friday. [03:12]\nOpen questions\nCould we visit again?'],
+    ['actions','- Mira will print the map by Friday. [03:12]\n- Could we visit again?'],
+    ['actions','No confirmed open actions.']
+  ]){
+    setNext(()=>({reply}))
+    const result=await send({...preview,mode,text:reply.startsWith('No confirmed')?'No decisions yet.':text})
+    assert.equal(result.text,reply)
+    const instruction=calls.at(-1).input.text
+    assert.match(instruction,/confirmed, still-open/)
+    assert.match(instruction,/marked \[x\] or \[X\]/)
+    assert.match(instruction,/"- \[ \] "/)
+    if(mode==='actions') assert.match(instruction,/plain sentence without a list marker/)
+  }
+  assert.deepEqual((await local({op:'draft',id:note.id})).note,note)
+  assert.equal(hub.data.jobs.length,0)
+})
 test('note preview rejects members, stale consent, incompatible options and missing consent before dispatch',async t=>{
   const {f,hub,send,preview,calls,install}=await setup(t)
   const member=await f.pair(hub.manage({op:'create',name:'Member'}).account.id,'web')
@@ -103,4 +124,23 @@ test('local AI previews ignore action-shaped results and never expose internal p
   setNext(()=>{throw Error('Private failure')})
   await assert.rejects(send(preview),e=>e.status===503 && !e.message.includes('Private'))
   assert.equal(hub.data.notes.length,0)
+})
+
+test('library search and draft reads keep write receipts available, pin and checklist changes retain them',async t=>{
+  const {hub,owner,send}=await setup(t)
+  const note=(await send({op:'create',kind:'notes',text:'- [ ] Draft map #field'})).notes[0]
+  const peer=hub.clipOwner(owner.id),writes=peer.history.length
+  for(let i=0;i<125;i++){
+    const result=await send({op:'list',noteQuery:i%2?'#field':'map'})
+    assert.equal(result.notes[0].id,note.id)
+  }
+  assert.equal((await send({op:'draft',id:note.id})).note.version,note.version)
+  assert.equal(peer.history.length,writes)
+  const target={kind:'notes',id:note.id}
+  const pinned=(await send({...target,op:'pin',version:note.version,pinned:true})).notes[0]
+  const next=await send({...target,op:'toggle',line:0,checked:true,version:pinned.version,noteFilter:'tasks'})
+  assert.equal(peer.history.length,writes+2)
+  assert.equal(next.totalNotes,0)
+  assert.equal(next.pinnedCount,1)
+  assert.equal(next.openTaskCount,0)
 })
