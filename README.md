@@ -1,8 +1,21 @@
 # Luma
 
-Luma is an animated companion for computers, phones and browsers. Ask it to open a site, save a note or run a routine across your devices. Choose a **Mac, Windows PC or Linux computer** to coordinate your machines. That computer manages your accounts, permissions, requests and results.
+Luma uses the apps, AI assistants, models and tools already available on your computers. Ask it to open a site, turn meeting notes into a checklist or run a routine across your machines. Choose a **Mac, Windows PC or Linux computer** as your coordinator.
 
 [Download v0.6.28](https://github.com/kaikoh95/luma/releases/tag/v0.6.28) · [Installation guide and AI prompt](docs/install.md) · [Luma portal](https://luma.kaikoh.io) · [Watch the walkthrough](docs/Luma-preview.mp4) · [Build checks and known gaps](docs/verification.md)
+
+## Your machines and your data
+
+**Your computers do the work.** The [web workspace](https://luma.kaikoh.io/workspace) lets you choose a machine in your account or shared group, send requests and follow progress. Your coordinator checks permissions and sends each action to the selected computer. You can close the tab while work continues.
+
+**You choose who can use each machine.** New accounts start with no device access. Group members and Luma staff have no default control permissions. To share a machine with another account, its owner must grant specific actions under **Accounts** and can revoke them there. Live screen control also requires approval on the Mac for each session.
+
+**Choose how to connect.**
+
+- **Direct pairing** lets you work on your private network without a Luma portal account. Leave Luma sync off to keep your tasks and chat history off Luma’s hosted servers.
+- **Hosted sync** lets any browser signed in to your verified account use your linked machines and resume recent web chats. The service stores account and routing records, encrypted pool access details and recent encrypted web chats. The portal can derive the key to read those details and chats. Use hosted sync only if you trust the portal operator.
+
+Your coordinator stores notes, schedules and synced clipboard history. Anything you include in a web chat can become part of its history. If you choose an external AI provider or connector, it receives the information sent to it. [How data is handled](#privacy-and-limits) · [Privacy policy](https://luma.kaikoh.io/privacy)
 
 ![Luma running on a Mac](docs/screens/welcome.png)
 
@@ -36,7 +49,7 @@ Try `Every Monday at 8:10 am UTC, summarize my meeting notes` in Agent chat and 
 
 Follow [live progress in chat](docs/agent.md#follow-a-long-running-task) from the desktop, web portal, linked Mac or Windows app. For example, try `On Studio, open Calendar then on Desk PC, set a 5 minute timer` in Agent mode. Use names from your own pool. Luma checks the list first and waits for each machine’s receipt before sending the next action. Eligible commands on your own devices can run immediately.
 
-Scan the coordinator for installed assistants and models served by Ollama, LM Studio and llama.cpp. On a compatible Mac, you can separately authorize a [native agent](docs/agent-cli.md#native-agents-on-mac) to plan with its own command-line client. Luma checks and carries out permitted device and chat-file actions. Discovery cannot confirm the provider account is signed in.
+Open **Agent settings → Models by feature** to see what this coordinator can use. Choose separate models for Chat and Agent. In Notes, use **Writing tools** to set a writing model. **Skills & connectors** shows which integrations run through another assistant. Finding an installed tool does not grant permission to use it or confirm that you’re signed in. [Set up your AI providers](docs/ai.md)
 
 ## Start here
 
@@ -44,7 +57,7 @@ Scan the coordinator for installed assistants and models served by Ollama, LM St
 2. Start the coordinator. In its dashboard, open **Machine pool → Set up pool** and give the computer a name such as `Studio`. Keep it running and awake while other devices need it.
 3. Send `Set a 5 minute timer` to that computer. Review the duration and choose **Approve & run**. You can try this before adding another device.
 4. Install Luma on another device. On trusted Wi-Fi, open **Accounts → Pair device** on the coordinator, select your account and the reachable address, then choose **Create pairing code**. Scan or paste the one-use invitation in the receiving app within five minutes.
-5. Select your new device under the message box. Send `Note bring the tickets`. With both devices on your account, Luma can save the note immediately. Check the receipt on the sender. Keep mobile clients open while they receive work.
+5. Select your new device under the message box. Send `Note bring the tickets`. With both devices on your account, Luma can save the note immediately. Check the receipt on the sender. On a phone, open the [web workspace](https://luma.kaikoh.io/workspace). The iOS and Android apps are coming soon.
 
 | Platform | v0.6.28 package | First launch |
 | --- | --- | --- |
