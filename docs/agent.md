@@ -10,7 +10,7 @@ Agent lets the coordinator work through a task in chat. A model picks a tool, Lu
 
 In the linked web workspace, choose **Agent** in a chat. On a paired app you can start a message with `Agent: `, as in `Agent: Use the calculator to find 18% of 120`. Check the selected mode for follow-up messages. In a client that uses the prefix, include it again to steer with another Agent task.
 
-New chats start in regular mode. During a [supervised screen session](control.md), the web workspace handles screen instructions separately. End screen sharing before trying the example above. Agent tools do not grant screen access.
+New chats start in regular mode by default. Turn on **Start new chats in Agent mode** in Agent settings to use the selected agent in new conversations. This option does not change existing drafts, grant tools or approve new actions. During a [supervised screen session](control.md), the web workspace handles screen instructions separately. End screen sharing before trying the example above. Agent tools do not grant screen access.
 
 ## Choose the model and tools
 
@@ -91,3 +91,10 @@ The model can receive recent conversation context, machine identifiers, file nam
 **Usage** tracks Luma’s model calls for the chat and account. One Agent turn can make several calls. Some explicit commands use none. A native client may do additional work internally. Luma can only count what the client reports or estimate from the visible exchange. Review [usage limits](agent-cli.md#usage-and-limits) before relying on these totals.
 
 Download important files before deleting a chat. In the portal, stop active work and use **Settings → Delete current chat** while the coordinator is reachable. The coordinator dashboard’s **Clear history** removes its inactive chats and finished receipts. Saved workspaces can also be removed as older chats drop out of coordinator history or a sender is unpaired. Downloads, changes on devices, provider records and usage totals have separate lifetimes.
+
+
+## Read the usage for one run
+
+Open **Agent activity** in the web workspace or the run’s usage details in the desktop dashboard. Counts update after each model response and cover just this turn. A continuation starts its own count. The chat totals include both turns. Opening a chat or recovering an existing turn does not repeat the model request.
+
+Model time measures calls to the model. Waiting for a device, approval or a free slot can make a task take longer. The cache breakdown is part of input. An estimate means some counts were inferred or costs came from configured rates. If a provider omits a price, Luma shows unknown spend or a known subtotal. An action routed directly to a machine may finish without a model call.

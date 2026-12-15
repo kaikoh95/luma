@@ -31,10 +31,16 @@ Build, verify and atomically replace the local set.
 uv run --python 3.12 scripts/build-release.py
 ```
 
-Only one build runs at a time. A private temporary directory holds an allowlisted Git snapshot of the main commit, the selected native inputs and build products. The Mac build uses `mac/build.sh --bundle`. Windows and Linux use [the portable packager](package-coordinator.md). The branded download builder verifies the Mac signature, disk image and icons. Empty caches may require network access for dependencies and Node distributions.
+Only one build runs at a time. The private workspace `tmp/luma-release-work/` holds an allowlisted Git snapshot of the main commit, the selected native inputs, subprocess temporary files and build products. The Mac build uses `mac/build.sh --bundle`. Windows and Linux use [the portable packager](package-coordinator.md). The branded download builder verifies the Mac signature, disk image and icons. Empty caches may require network access for dependencies and Node distributions.
 
 The final checks cover both manifests, all nine downloads, bounded archive members, private file and content markers, packaged runtime sources, Windows inputs and Mac app bytes. Offline verification checks the current hashes, archive structure, private markers and disk image. It allows the working tree to be newer. For additional installer smoke tests, run `python3 scripts/verify-installers.py releases` on the matching checkout.
 
-The builder rechecks the checkout and previous release immediately before the atomic directory exchange. Use the same volume for `tmp/` and `releases/`. The temporary directory is removed on exit. The previous set stays in place if verification or the exchange fails. A successful exchange removes the superseded set and exact duplicate portable packages under `tmp/pool-builds/`. Runtime and dependency caches remain available. The checkout's `mac/bin/` stays unchanged.
+The builder rechecks the checkout and previous release immediately before the atomic directory exchange. Use the same volume for `tmp/` and `releases/`. The previous set stays in place if verification or the exchange fails. A successful exchange removes the superseded set and exact duplicate portable packages under `tmp/pool-builds/`. Runtime and dependency caches remain available. The checkout's `mac/bin/` stays unchanged.
+
+## Recover an interrupted build
+
+The builder clears its generated files on exit, retaining only its ownership marker inside the fixed workspace and a separate `tmp/release.lock` file. Keep personal files out of this workspace. A forced shutdown can leave one partial build. Retry the same command to recover it. The builder takes the lock, verifies the marker against the checkout and directory, and checks for a surviving build process or mounted disk image before removing generated files.
+
+If a previous process is still running, let it finish. If a temporary disk image is still mounted, confirm it belongs to the interrupted build and eject it before retrying. The builder refuses recovery for an invalid marker, unsafe permissions, linked workspace or unexpected top-level contents. Inspect the workspace manually in that case. Keep the lock and marker intact while any build is running. Older randomly named staging directories are outside automatic cleanup.
 
 Run the isolated packaging tests with `uv run --offline --python 3.12 tests/build-release.test.py`. They use synthetic inputs and disposable directories.

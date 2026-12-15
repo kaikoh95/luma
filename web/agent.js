@@ -3,6 +3,15 @@
 const groups={Workspace:'File',Analysis:'LineChart',Machines:'Laptop',Connectors:'Link2'}
 const welcomeKey='luma.agent.intro.v1'
 const count=(n,label)=>n+' '+label+(n===1?'':'s')
+const numeric=n=>Number.isSafeInteger(n) && n>=0?n:0
+const digits=new Intl.NumberFormat()
+const usd=precision=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:precision})
+const shortUSD=usd(6),exactUSD=usd(12)
+function modelTime(ms){
+  if(ms<1000) return ms+' ms'
+  if(ms<60000) return (ms/1000).toFixed(1)+' s'
+  return Math.floor(ms/60000)+' min '+Math.floor(ms%60000/1000)+' s'
+}
 const validLimit=n=>Number.isInteger(n) && n>=2 && n<=20
 const limit=n=>validLimit(n)?n:8
 // A saved numeric limit from an older coordinator stays manual.
@@ -79,6 +88,44 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     const label=a.enabled?agentLabel(a):'Choose a model, steps and tools'
     return `<button data-do="agent-setup" class="agent-settings">${icon('Layers3')}<span>Agent settings<small>${esc(label)}</small></span>${icon('ChevronRight')}</button>`
   }
+  // This is the turn's own snapshot. A chat can contain several unrelated runs.
+  function runUsage(msg,index){
+    const a=msg.agent,m=a.usage
+    if(!m || !Number.isSafeInteger(m.calls) || m.calls<0) return ''
+    const live=['sending','checking','queued','running','waiting'].includes(msg.phase)
+    const n=key=>numeric(m[key]),format=value=>digits.format(value)
+    const total=n('input')+n('output'),missing=n('missingUsage'),unknown=n('unpriced')
+    const estimated=Math.max(0,m.calls+n('unavailable')-n('measured')-missing)
+    const tokens=missing && !total?'Tokens unknown':
+      (estimated?'~':'')+format(total)+(total===1?' token':' tokens')+(missing?' + unknown':'')
+    const cost=Number.isFinite(m.cost) && m.cost>=0?m.cost:null
+    const priced=cost!==null && (!unknown || cost>0)
+    const shortCost=!priced?'Cost unknown':(cost>0 && cost<1e-6?'Under $0.000001':
+      (n('external')?'~':'')+shortUSD.format(cost))+(unknown?' + unknown':'')
+    const noCalls=!m.calls && !missing && !n('failed')
+    const rounds=numeric(a.rounds)
+    const summary=noCalls?(live?'No completed calls yet':'No model calls'):
+      tokens+' · '+shortCost+' · '+modelTime(n('ms'))+' model time'
+    const metric=(title,value)=>`<div><dt>${title}</dt><dd>${value}</dd></div>`
+    const source=[n('measured') && format(n('measured'))+' reported',estimated && format(estimated)+' estimated',
+      missing && format(missing)+' missing'].filter(Boolean).join(' · ')
+    const price=priced?(cost>0 && cost<1e-12?'Under $0.000000000001':exactUSD.format(cost)):'Unknown'
+    return `<details class="agent-usage" data-key="run-usage-${esc(msg.turnId||index)}">
+      <summary><span>${live?'Usage so far':'Run usage'}</span><span>${summary}</span>${icon('ChevronDown')}</summary>
+      <dl>
+        ${metric('Model calls',format(m.calls))}${metric('External calls',format(n('external')))}${metric('Failed calls',format(n('failed')))}
+        ${metric('Input tokens',missing && !total?'Unknown':format(n('input')))}${metric('Output tokens',missing && !total?'Unknown':format(n('output')))}
+        ${metric('Model time',format(n('ms'))+' ms')}
+        ${metric('Cached input',format(n('cached')))}${metric('Cache writes',format(n('cacheWrite')))}
+        ${metric(unknown && priced?'Subtotal · USD':'API cost · USD',price)}
+      </dl>
+      ${rounds?`<p>${count(rounds,'planning round')} · ${a.autoSteps?'Auto':'Up to '+count(limit(a.maxSteps),'step')}</p>`:''}
+      ${source?`<p>Token counts by call · ${source}</p>`:''}
+      ${n('cached') || n('cacheWrite')?'<p>Input includes cache reads and writes.</p>':''}
+      ${unknown?`<p>Cost unknown for ${count(unknown,'external call')}.</p>`:''}
+      ${n('external') && priced?'<p>External costs are estimates. Your provider’s bill may differ.</p>':''}
+    </details>`
+  }
   function trace(msg,index,latestFiles){
     const a=msg.agent
     if(!a) return ''
@@ -86,7 +133,9 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     // the active step and any approval it is waiting for.
     const steps=(Array.isArray(a.steps)?a.steps:[]).slice(-32)
     const files=(Array.isArray(a.files)?a.files:[]).slice(0,16)
-    if(!steps.length && !files.length) return ''
+    const usage=runUsage(msg,index)
+    if(!steps.length && !files.length && !usage) return ''
+    const progress=steps.length?count(steps.length,'step'):count(numeric(a.rounds),'round')
     const badges={done:['CircleCheck','Done'],failed:['CircleAlert','Failed'],running:['RefreshCw','Running']}
     const step=s=>{
       const phase=Object.hasOwn(badges,s?.state)?s.state:'running'
@@ -105,10 +154,10 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     }
     const earlier=steps.length>5?steps.length-3:0
     return `<section class="agent-trace" aria-label="Agent progress">
-      <div class="agent-line">${icon('Layers3')}<strong>Agent</strong><span class="cut">${esc(a.provider)}</span><span class="flex"></span>${a.autoSteps?'Auto · ':''}${count(steps.length,'step')}</div>
+      <div class="agent-line">${icon('Layers3')}<strong>Agent</strong><span class="cut">${esc(a.provider)}</span><span class="flex"></span>${a.autoSteps?'Auto · ':''}${progress}</div>
       ${earlier?`<details data-key="agent-${esc(msg.turnId)}"><summary>Show ${earlier} earlier steps</summary><ol>${steps.slice(0,earlier).map(step).join('')}</ol></details>`:''}
       <ol>${steps.slice(earlier).map(step).join('')}</ol>
-      ${files.map(file).join('')}</section>`
+      ${files.map(file).join('')}${usage}</section>`
   }
   async function artifact(action,id){
     const [i,n]=id.split('/').map(Number),thread=chat()
@@ -143,9 +192,11 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     const selected=()=>all('[data-tool]:checked:not(:disabled)').map(el=>el.value)
     const provider=()=>descriptor.providers.find(c=>c.id===get('agent-provider').value)
     function options(){
+      const enabled=get('agent-enabled').checked
       const autoSteps=get('agent-auto-steps').checked
       const maxSteps=get('agent-limit').valueAsNumber
-      return {enabled:get('agent-enabled').checked,provider:get('agent-provider').value,
+      return {enabled,provider:get('agent-provider').value,
+        ...(enabled?{startInAgent:get('agent-start').checked}:{}),
         tools:selected(),autoSteps,maxSteps:limit(maxSteps)}
     }
     function counts(){
@@ -160,6 +211,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       const available=p?.available
       const worker=p?.kind==='worker'
       const enabled=get('agent-enabled').checked
+      get('agent-start').disabled=!enabled
       const detail=get('agent-provider-info')
       detail.textContent=providerStatus(p)+(p?.detail?' · '+p.detail:'')
       detail.classList.toggle('problem',!available)
@@ -239,7 +291,9 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       descriptor=data
       root.innerHTML=`<div class="agent-switch">
           <label class="toggle"><input id="agent-enabled" type="checkbox" ${draft.enabled?'checked':''}>Allow Agent for the owner account</label>
-          <p>Available here and on the owner’s linked clients. Each new chat starts in regular mode.</p>
+          <p>Available here and on the owner’s linked clients.</p>
+          <label class="toggle"><input id="agent-start" type="checkbox" aria-describedby="agent-start-hint" ${draft.startInAgent===true?'checked':''}>Start new chats in Agent mode</label>
+          <p id="agent-start-hint">Existing chats and drafts keep their mode. Use the Agent button to switch before sending.</p>
         </div>
         <div class="agent-line agent-heading"><label for="agent-provider">Model or assistant</label><span class="flex"></span>
           <button class="model-link" id="agent-scan" type="button">${icon('RefreshCw')}Scan this computer</button>
@@ -354,7 +408,10 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
         if(!live()) return
         if(data.op==='set'){
           await refresh(true)
-          if(live()){close();toast(data.enabled?'Agent ready. Choose Agent in a chat to use it.':'Agent disabled.')}
+          if(live()){
+            close()
+            toast(!data.enabled?'Agent disabled.':data.startInAgent?'New chats will start in Agent mode.':'Agent ready. Choose Agent in a chat to use it.')
+          }
           return
         }
         if(data.op==='add') expanded.add('Connectors')

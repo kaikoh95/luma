@@ -13,7 +13,7 @@ const names=Object.keys(workerNames)
 const runner='/usr/bin/sandbox-exec'
 const off='Native agent unavailable. Check its installation and sign-in on the Mac, then scan again.'
 const invalid='The native agent could not return a verified decision. No new Luma action was dispatched.'
-const setup='Uses the CLI’s own sign-in and native planning tools in a temporary workspace. Device and file actions use the Luma tools you select. Provider charges may apply.'
+const setup='Compatible installation. Sign-in hasn’t been checked. Uses the CLI’s own sign-in and native planning tools in a temporary workspace. Device and file actions use the Luma tools you select. Provider charges may apply.'
 const geminiSetup='Sign in to a separate Gemini profile on the Mac. In Terminal, run mkdir -p -m 700 "$HOME/.luma-gemini" && cd "$HOME/.luma-gemini" && HOME="$PWD" gemini then sign in with Google, exit and scan again.'
 const claudeSignature='=anchor apple generic and identifier "com.anthropic.claude-code" and certificate leaf[subject.OU] = "Q6L2SF6YDW"'
 const codexSignature='=anchor apple generic and identifier "codex" and certificate leaf[subject.OU] = "2DC432GLL2"'
@@ -164,24 +164,30 @@ function usage(input,output,cached=0,cacheWrite=0){
     return {input,output,...(cached?{cached}:{}),...(cacheWrite?{cacheWrite}:{})}
 }
 export function workerResult(id,{code,output}){
-  let text,tokens,reportedCost,success=false
+  let text,tokens,reportedCost,providerFailure,success=false
   try{
     if(id==='codex'){
       let unexpected=false
       for(const line of output.split('\n').filter(l=>l.trim())){
         const event=JSON.parse(line)
         if(event.type==='turn.completed'){
+          if(success) unexpected=true
           const u=event.usage
           tokens=usage(u?.input_tokens,u?.output_tokens,u?.cached_input_tokens)
           success=true
         }else if(event.type==='item.completed' && event.item?.type==='agent_message'){
           text=event.item.text
-        }else if(event.type==='turn.failed' || event.type==='error' || (event.item &&
-          !['agent_message','reasoning','todo_list','plan'].includes(event.item.type))) unexpected=true
+        }else if(event.type==='turn.failed' || event.type==='error'){
+          const detail=event.error?.message??event.message
+          if(event.type==='error' && typeof detail==='string' && /^Reconnecting\.\.\./.test(detail)) continue
+          providerFailure=detail
+          unexpected=true
+        }else if(event.item && !['agent_message','reasoning','todo_list','plan'].includes(event.item.type)) unexpected=true
       }
       success=success && !unexpected
     }else if(id==='claude'){
       const result=JSON.parse(output),u=result.usage
+      if(result.is_error) providerFailure=result.result
       const cached=u?.cache_read_input_tokens??0,write=u?.cache_creation_input_tokens??0
       if(count(u?.input_tokens)) tokens=usage(u.input_tokens+cached+write,u.output_tokens,cached,write)
       if(typeof result.total_cost_usd==='number' && Number.isFinite(result.total_cost_usd) && result.total_cost_usd>=0 &&
@@ -191,6 +197,7 @@ export function workerResult(id,{code,output}){
       text=result.result
     }else if(id==='gemini'){
       const result=JSON.parse(output),stats=result.stats
+      if(result.error) providerFailure=result.error.message
       const models=Object.values(stats?.models||{}).map(m=>m.tokens)
       const sum=key=>models.reduce((total,t)=>total+(t?.[key]??0),0)
       if(models.length && models.every(t=>count(t?.prompt) && count(t?.candidates) &&
@@ -200,6 +207,15 @@ export function workerResult(id,{code,output}){
       text=result.response
     }
   }catch{success=false}
+  // Only display a known remedy. CLI diagnostics may contain prompt text,
+  // sensitive directories, account details or links that cannot be trusted.
+  if(typeof providerFailure==='string'){
+    const name=workerNames['worker:'+id]
+    if(/not (?:logged|signed) in|login required|authentication required|unauthenticated|please (?:log|sign) in/i.test(providerFailure))
+      throw new ProviderError(name+' needs sign-in. Open its CLI on the Mac, sign in and try again.',401,tokens)
+    if(/rate limit|usage limit|quota exceeded|resource_exhausted|too many requests/i.test(providerFailure))
+      throw new ProviderError(name+' reached its provider limit. Try later or select a different provider.',429,tokens)
+  }
   if(code!==0) throw new ProviderError(off,502,tokens)
   if(!success || typeof text!=='string' || !text.trim() || text.length>64000) throw new ProviderError(invalid,502,tokens)
   return {text,...(tokens?{usage:tokens}:{}),...(reportedCost!==undefined?{reportedCost}:{})}
@@ -252,7 +268,7 @@ export function nativeWorkers({find=installation,start=spawn}={}){
       return workerResult(id,result)
     }catch(error){
       if(signal?.aborted || error.status===408) throw new ProviderError('The native agent stopped or timed out.',408,error.usage)
-      if(error.message===invalid) throw error
+      if(error instanceof ProviderError && (error.message===invalid || [401,429].includes(error.status))) throw error
       throw new ProviderError(off,error.status===503?503:502,error.usage)
     }
   }

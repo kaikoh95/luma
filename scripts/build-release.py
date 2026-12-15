@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Refresh the fixed local Luma release set from a clean main checkout on Apple silicon."""
 import argparse
+from contextlib import contextmanager
+from contextvars import ContextVar
 import ctypes
 import fcntl
 import hashlib
@@ -15,7 +17,6 @@ import stat
 import subprocess
 import sys
 import tarfile
-import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,6 +37,9 @@ RUNTIME = re.compile(r"(hub/[^/.][^/]*\.js|web/[^/.][^/]*\.(js|css|html))")
 PRIVATE = re.compile(r"(^|/)(\.git|\.ds_store|__macosx|\.env(?:\.[^/]*)?|\.npmrc|\.netrc|xcuserdata|secrets|attachments|"
                      r"(?:luma|profile|supabase|tunnel|credentials)\.json)(/|$)|\.(pem|pfx|key|p12|mobileprovision|keystore|jks)$")
 MIB = 1024 * 1024
+WORK = "luma-release-work"
+MARKER = ".luma-release-owner"
+ACTIVE = ContextVar("active_release", default=None)
 
 
 def require(ok, message):
@@ -87,6 +91,85 @@ def write_core(folder):
     (folder / "SHA256SUMS").write_text("".join(f"{digest(folder / n)}  {n}\n" for n in sorted(CORE)), "ascii")
 
 
+def owner_stamp(work):
+    info = work.lstat()
+    require(stat.S_ISDIR(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o700 and
+            info.st_uid == os.geteuid() and info.st_dev == work.parent.stat().st_dev and not work.is_mount(),
+            "Unsafe release workspace. Check its ownership, permissions and mount status")
+    return f"Luma release v1 {ROOT.stat().st_ino} {info.st_dev} {info.st_ino}\n".encode("ascii")
+
+
+def ensure_idle(group):
+    try:
+        os.killpg(group, 0)  # Existence check only. Never signal an earlier build.
+    except ProcessLookupError:
+        return
+    raise ValueError("An earlier release process is still active")
+
+
+def check_tree(folder):
+    # Stop before descending into any disk images left by the DMG packager.
+    require(not folder.is_mount(), "Eject the release disk image before retrying")
+    with os.scandir(folder) as contents:
+        for item in contents:
+            if item.is_dir(follow_symlinks=False):
+                check_tree(Path(item.path))
+
+
+def clear_work(work):
+    # Check the entire ownership boundary before deleting anything. A marker
+    # copied from another checkout or directory does not authorize recovery.
+    require(work == ROOT / "tmp" / WORK, "Unexpected release workspace")
+    stamp = owner_stamp(work)
+    marker = work / MARKER
+    require(marker.exists() and not marker.is_symlink(), "Missing release workspace marker")
+    info = marker.lstat()
+    require(stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid() and info.st_nlink == 1 and
+            stat.S_IMODE(info.st_mode) == 0o600 and info.st_size == len(stamp) and marker.read_bytes() == stamp,
+            "Invalid release workspace marker")
+    entries = sorted(entry for entry in work.iterdir() if entry != marker)
+    for entry in entries:
+        data = entry.lstat()
+        folder = entry.name in {"source", "release", "extras", "temp"}
+        regular = entry.name in {"source.tar", ".child"}
+        require(data.st_uid == os.geteuid() and
+                ((folder and stat.S_ISDIR(data.st_mode)) or (regular and stat.S_ISREG(data.st_mode))),
+                "Unexpected release workspace contents. Inspect before retrying")
+        if entry.name == ".child":
+            raw = normal(entry, 16).read_bytes()
+            require(re.fullmatch(rb"[1-9][0-9]{0,8}", raw), "Invalid release process marker")
+            ensure_idle(int(raw))
+        if folder:
+            check_tree(entry)
+    require(shutil.rmtree.avoids_symlink_attacks, "Release cleanup requires safe directory removal")
+    for entry in entries:
+        if entry.is_dir():
+            shutil.rmtree(entry)
+        else:
+            entry.unlink()
+
+
+@contextmanager
+def workspace(lock):
+    work = ROOT / "tmp" / WORK
+    try:
+        work.mkdir(mode=0o700)
+    except FileExistsError:
+        clear_work(work)
+    else:
+        stamp = owner_stamp(work)
+        fd = os.open(work / MARKER, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "wb") as marker:
+            marker.write(stamp)
+    (work / "temp").mkdir(mode=0o700)
+    state = ACTIVE.set((work, lock.fileno()))
+    try:
+        yield work
+    finally:
+        ACTIVE.reset(state)
+        clear_work(work)
+
+
 def command(argv, cwd, timeout=60, capture=False):
     # Do not pass profile settings, login tokens or runtime injection options to builds.
     env = {k: os.environ[k] for k in ("HOME", "PATH", "LANG", "LC_ALL", "TMPDIR", "DEVELOPER_DIR",
@@ -96,9 +179,18 @@ def command(argv, cwd, timeout=60, capture=False):
         env["JAVA_HOME"] = str(studio)
     env.update(COPYFILE_DISABLE="1", GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0",
                npm_config_userconfig=os.devnull, UV_NO_CONFIG="1")
+    active = ACTIVE.get()
+    if active:
+        work, lock_fd = active
+        env["TMPDIR"] = str(work / "temp")
     proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                            pass_fds=(lock_fd,) if active else (),
                             stdout=subprocess.PIPE if capture else None, start_new_session=True)
     try:
+        if active:
+            # The child holds the same advisory lock if the builder dies.
+            # Its process group covers longer-lived grandchildren as well.
+            (work / ".child").write_text(str(proc.pid), encoding="ascii")
         out, _ = proc.communicate(timeout=timeout)
     except BaseException:
         # Give a mounted installer build a chance to detach in its finally block.
@@ -112,6 +204,9 @@ def command(argv, cwd, timeout=60, capture=False):
             except subprocess.TimeoutExpired:
                 continue
         raise
+    if active:
+        ensure_idle(proc.pid)
+        (work / ".child").unlink()
     require(proc.returncode == 0, "Build command failed: " + str(argv[0]))
     return out
 
@@ -154,11 +249,28 @@ def snapshot(work, commit):
     windows.mkdir(parents=True)
     for name in WINDOWS_INPUTS:
         shutil.copyfile(normal(ROOT / "windows/build/release" / name), windows / name)
+    return source, runtime
+
+
+def package_coordinator(source):
+    # Keep incomplete downloads in the owned tree. Share only the named,
+    # verified Node distributions with the persistent dependency cache.
     cache = ROOT / "tmp/pool-node"
     cache.mkdir(exist_ok=True)
-    (source / "tmp").mkdir()
-    (source / "tmp/pool-node").symlink_to(directory(cache), target_is_directory=True)
-    return source, runtime
+    directory(cache)
+    local = source / "tmp/pool-node"
+    local.mkdir(parents=True)
+    recipe = (source / "scripts/package-coordinator.py").read_text("utf8")
+    version = re.search(r'^NODE = "(v\d+\.\d+\.\d+)"$', recipe, re.MULTILINE)
+    require(version, "Expected the pinned Node distribution version")
+    names = [f"node-{version[1]}-{suffix}" for suffix in ("win-x64.zip", "linux-x64.tar.xz", "linux-arm64.tar.xz")]
+    for name in names:
+        if (cache / name).exists():
+            os.link(normal(cache / name), local / name)
+    command(["uv", "run", "--python", "3.12", "scripts/package-coordinator.py"], source, timeout=1200)
+    for name in names:
+        if not (cache / name).exists():
+            os.link(normal(local / name), cache / name)
 
 
 def required(name):
@@ -267,7 +379,7 @@ def build(work, current, hashes, commit):
         require(digest(stage / name) == hashes[name], "Mobile input changed: " + name)
     command(["/bin/bash", "mac/build.sh", "--bundle"], source, timeout=900)
     command(["/usr/bin/zip", "-Xqry", stage / MAC, "Luma.app"], source / "mac/bin", timeout=180)
-    command(["uv", "run", "--python", "3.12", "scripts/package-coordinator.py"], source, timeout=1200)
+    package_coordinator(source)
     for name in PORTABLE:
         normal(source / "tmp/pool-builds" / name).replace(stage / name)
     write_core(stage)
@@ -306,14 +418,17 @@ def refresh(check_only=False):
     temp.mkdir(exist_ok=True)
     fd = os.open(directory(temp) / "release.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "rb+") as lock:
+        info = os.fstat(fd)
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid() and info.st_nlink == 1 and
+                stat.S_IMODE(info.st_mode) == 0o600, "Unsafe release lock")
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise ValueError("Another release build is already running") from None
         commit = head()
         old = checksums(current, allow_legacy=True, rebuilding=True)
-        with tempfile.TemporaryDirectory(dir=temp, prefix="luma-release-") as scratch:
-            stage, new = build(Path(scratch), current, old, commit)
+        with workspace(lock) as scratch:
+            stage, new = build(scratch, current, old, commit)
             require(head() == commit and checksums(current, allow_legacy=True, rebuilding=True) == old,
                     "The checkout or current releases changed during packaging")
             if check_only:

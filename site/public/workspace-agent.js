@@ -1,6 +1,25 @@
 // Chat activity uses only owner-authorized tools. Permission changes live
 // in the separate owner settings dialog.
-export function workspaceAgent({task,run,session,current,focus,status,typedMode,showProvider}){
+const exact=new Intl.NumberFormat()
+const compact=new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:1})
+const dollars=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:6})
+const preciseUSD=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:12})
+const count=(n,label)=>exact.format(n)+' '+label+(n===1?'':'s')
+function apiCost(usage,short=false){
+  const {cost,unpriced,external}=usage
+  if(!Number.isFinite(cost) || (unpriced && unpriced>=external)) return short?'Cost unknown':'Unknown'
+  const prefix=external?'~':''
+  if(!short) return prefix+(cost>0 && cost<1e-12?'$'+cost.toExponential():preciseUSD.format(cost))
+  const amount=cost>0 && cost<0.000001?'<$0.000001':prefix+(cost>=1000?'$'+compact.format(cost):dollars.format(cost))
+  return amount+(unpriced?' + unknown':'')
+}
+function duration(ms){
+  if(ms<1000) return exact.format(ms)+' ms'
+  if(ms<60000) return (ms/1000).toFixed(1)+' s'
+  return Math.floor(ms/60000)+' min '+Math.floor(ms%60000/1000)+' s'
+}
+
+export function workspaceAgent({task,run,session,current,focus,status,typedMode,showProvider,modes=new Map()}){
   const $=id=>document.getElementById(id)
   const make=(tag,text)=>{
     const element=document.createElement(tag)
@@ -8,8 +27,7 @@ export function workspaceAgent({task,run,session,current,focus,status,typedMode,
     return element
   }
   const toggle=$('agent-mode'),panel=$('agent-log'),preview=$('agent-preview')
-  const modes=new Map()
-  let chat,state,active,rendered='',latestFile
+  let chat,state,active,rendered='',usageKey='',latestFile
   const selected=()=>{
     const typed=typedMode()
     return !!(state?.agent?.enabled && (typed?typed==='agent':(modes.get(chat)??!!active?.agent)))
@@ -17,7 +35,7 @@ export function workspaceAgent({task,run,session,current,focus,status,typedMode,
   function reset(){
     modes.clear()
     chat=state=active=latestFile=null
-    rendered=''
+    rendered=usageKey=''
     toggle.hidden=panel.hidden=$('agent-description').hidden=true
     toggle.setAttribute('aria-pressed','false')
     $('agent-description').textContent=''
@@ -85,6 +103,61 @@ export function workspaceAgent({task,run,session,current,focus,status,typedMode,
     latestFile=null
     $('agent-text').textContent=$('agent-filename').textContent=''
   })
+  function usage(detail,agent,live){
+    const {usage:u,rounds,autoSteps,maxSteps}=agent
+    const key=JSON.stringify([u,rounds,autoSteps,maxSteps,live])
+    if(usageKey===key) return
+    usageKey=key
+    detail.querySelector('.agent-brief')?.remove()
+    detail.querySelector('.agent-usage')?.remove()
+    // An older coordinator may report steps without per-turn accounting.
+    // Never substitute the cumulative chat or account numbers here.
+    if(!Number.isSafeInteger(u?.calls) || u.calls<0) return
+    const title=detail.querySelector('summary')
+    const brief=make('span')
+    brief.className='agent-brief'
+    title.append(brief)
+    if(!u.calls && !u.failed && !u.missingUsage && !u.unpriced){
+      brief.textContent=live?'Waiting for model usage…':'No model calls'
+      return
+    }
+    const estimated=Math.max(0,u.calls+(u.unavailable||0)-(u.measured||0)-(u.missingUsage||0))
+    const tokens=(u.input||0)+(u.output||0)
+    const amount=(n,short=false)=>{
+      if(u.missingUsage && !n) return 'Unknown'
+      return (estimated?'~':'')+(short?compact:exact).format(n)+(short && u.missingUsage?' + unknown':'')
+    }
+    for(const label of [amount(tokens,true)+' tokens',apiCost(u,true),duration(u.ms)+' model time']){
+      brief.append(make('span',label))
+    }
+    const box=make('div'),stats=make('dl')
+    box.className='agent-usage'
+    stats.setAttribute('aria-label','Usage for this Agent run')
+    const readings=[
+      [u.missingUsage && u.input?'Input subtotal':'Input tokens',amount(u.input)],
+      [u.missingUsage && u.output?'Output subtotal':'Output tokens',amount(u.output)],
+      [u.unpriced && u.unpriced<u.external?'Subtotal · USD':'API cost · USD',apiCost(u)],['Model time',exact.format(u.ms)+' ms']
+    ]
+    for(const [label,value] of readings){
+      const cell=make('div')
+      cell.append(make('dt',label),make('dd',value))
+      stats.append(cell)
+    }
+    const info=[
+      tokens>0 && amount(tokens)+(u.missingUsage?' tokens (partial)':' tokens'),
+      Number.isSafeInteger(rounds) && (autoSteps?count(rounds,'round')+' (Auto)':
+        maxSteps?exact.format(rounds)+' of '+maxSteps+' rounds':count(rounds,'round')),
+      count(u.calls,'model call'),u.external && exact.format(u.external)+' external',
+      u.measured && exact.format(u.measured)+' reported',estimated && exact.format(estimated)+' estimated',
+      u.failed && exact.format(u.failed)+' failed',u.missingUsage && exact.format(u.missingUsage)+' without full token counts'
+    ].filter(Boolean)
+    box.append(stats,make('p',info.join(' · ')))
+    const cache=[u.cached && exact.format(u.cached)+' cached',u.cacheWrite && exact.format(u.cacheWrite)+' written to cache'].filter(Boolean)
+    if(cache.length) box.append(make('p','Included in input · '+cache.join(' · ')))
+    if(u.unpriced) box.append(make('p','Cost unknown for '+count(u.unpriced,'external call')+'.'))
+    if(estimated || (u.external && u.unpriced<u.external)) box.append(make('p','~ marks estimates.'+(u.external?' Provider bills may differ.':'')))
+    title.after(box)
+  }
   function render(snapshot,id,turn){
     const sameTurn=chat===id && active?.turnId===turn?.turnId
     state=snapshot
@@ -93,21 +166,35 @@ export function workspaceAgent({task,run,session,current,focus,status,typedMode,
     controls()
     const agent=turn?.agent
     const job=agent?.pending && state?.jobs.find(j=>j.id===agent.pending && j.from===state.self && j.status==='pending')
-    const key=JSON.stringify([id,turn?.turnId,turn?.state,agent,job?.status,job?.canReview,job?.approvedUntil])
-    if(rendered===key) return
+    const key=JSON.stringify([id,turn?.turnId,turn?.state,agent?.provider,agent?.steps,agent?.files,job?.id,job?.status,job?.canReview,job?.approvedUntil])
+    const working=['running','queued'].includes(turn?.state)
+    const live=working || turn?.state==='waiting'
+    if(rendered===key){
+      if(agent) usage(panel.querySelector('details'),agent,live)
+      return
+    }
     rendered=key
-    const expanded=sameTurn?panel.querySelector('details')?.open:undefined
-    const focused=panel.contains(document.activeElement)?document.activeElement.textContent:null
+    usageKey=''
+    const previous=agent && sameTurn && panel.querySelector('details')
+    const focused=sameTurn && panel.contains(document.activeElement)?document.activeElement.textContent:null
     panel.hidden=!agent
-    panel.replaceChildren()
+    if(!previous) panel.replaceChildren()
     if(!agent) return
-    const detail=make('details'),title=make('summary')
+    const detail=previous||make('details'),title=detail.querySelector('summary')||make('summary')
     const steps=agent.steps
-    const working=['running','queued'].includes(turn.state)
     const total=steps.length+' step'+(steps.length===1?'':'s')
-    title.append(make('strong','Agent activity'),make('span',[agent.provider,total].filter(Boolean).join(' · ')))
-    detail.append(title)
-    detail.open=expanded??working
+    title.replaceChildren(make('strong','Agent activity'),make('span',[agent.provider,total].filter(Boolean).join(' · ')))
+    if(previous){
+      // Keep the native disclosure, its open state and keyboard focus as
+      // steps arrive. Metric-only updates also leave review buttons intact.
+      detail.querySelectorAll(':scope > :not(summary)').forEach(el=>el.remove())
+      panel.querySelectorAll(':scope > :not(details)').forEach(el=>el.remove())
+    }else{
+      detail.append(title)
+      detail.open=working
+      panel.append(detail)
+    }
+    usage(detail,agent,live)
     const list=make('ol')
     for(const step of steps){
       const line=make('li')
@@ -118,8 +205,8 @@ export function workspaceAgent({task,run,session,current,focus,status,typedMode,
       list.append(line)
     }
     if(steps.length) detail.append(list)
-    else detail.append(make('p',working?'Waiting for the first step…':'This turn used the model directly.'))
-    panel.append(detail)
+    else detail.append(make('p',working?'Waiting for the first step…':
+      agent.usage?.calls===0?'No steps ran.':'This turn used the model directly.'))
     if(job && !job.approvedUntil){
       const device=state.devices.find(d=>d.id===job.target)
       const card=make('div')

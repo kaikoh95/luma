@@ -6,6 +6,22 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {chromium} from 'playwright'
 import {start} from '../hub/server.js'
+import {agentPanel} from '../web/agent.js'
+
+// No new calls are required to render historical turns. Older saved chats may
+// have steps but no counters. A run with no tool steps can still have usage.
+const panel=agentPanel({esc:value=>String(value),icon:()=>''})
+const renderUsage=usage=>panel.trace({turnId:'old',phase:'complete',agent:{provider:'Synthetic',usage,rounds:1}},0,new Map())
+assert.equal(renderUsage(undefined),'')
+assert.equal(renderUsage({calls:'bad'}),'')
+const old=panel.trace({agent:{steps:[{state:'done',title:'Old action'}]}},0,new Map())
+assert.match(old,/Old action/)
+assert.doesNotMatch(old,/agent-usage/)
+assert.match(renderUsage({calls:0,cost:0}),/No model calls/)
+assert.match(renderUsage({calls:1,measured:1,input:8,output:5,cost:0}),/13 tokens · \$0.00/)
+assert.match(renderUsage({calls:1,missingUsage:1,external:1,unpriced:1,cost:0}),/Tokens unknown · Cost unknown/)
+assert.match(renderUsage({calls:1,input:17,external:1,cost:0.00000032}),/~17 tokens · Under \$0.000001/)
+assert.match(renderUsage({calls:1,input:17,external:1,cost:0.00000032}),/\$0.00000032/)
 
 const dir=mkdtempSync(join(tmpdir(),'luma-agent-ui-'))
 const originalFetch=globalThis.fetch
@@ -105,6 +121,7 @@ try{
   assert.equal(await page.locator('[data-do="mac-permissions"]').count(),0)
   await page.evaluate(()=>window.dispatchEvent(new CustomEvent('lumaAgentSetup')))
   await page.waitForSelector('#agent-discovery')
+  assert.ok(!await page.isChecked('#agent-start'))
   await page.click('#agent-discovery summary')
   await see('#agent-discovery','Codex Desktop')
   await see('#agent-discovery','Detected only')
@@ -176,10 +193,12 @@ try{
   await see('.agent-settings','External')
   await page.click('.agent-settings')
   await page.uncheck('#agent-enabled')
+  assert.ok(await page.isDisabled('#agent-start'))
   await page.click('#agent-save')
   await page.waitForSelector('#dialog',{state:'hidden'})
   assert.equal(actions.at(-1).revision,disabling)
   assert.equal(actions.at(-1).enabled,false)
+  assert.ok(!actions.at(-1).startInAgent)
   assert.ok(!actions.at(-1).workerConsent)
   await open()
   await page.selectOption('#agent-provider','current')
@@ -222,7 +241,51 @@ try{
   await click('new')
   await click('chat')
   assert.deepEqual(await cursor(),scrolling)
+  const defaultMode=async enabled=>{
+    const before=requests.length
+    await open()
+    const start=page.getByRole('checkbox',{name:'Start new chats in Agent mode'})
+    assert.equal(await start.isChecked(),!enabled)
+    await page.check('#agent-consent')
+    await start.setChecked(enabled)
+    assert.ok(!await page.isChecked('#agent-consent'))
+    await page.check('#agent-consent')
+    await page.click('#agent-save')
+    await page.waitForSelector('#dialog',{state:'hidden'})
+    assert.equal(actions.at(-1).startInAgent,enabled)
+    assert.equal(requests.length,before)
+  }
+  const mode=async enabled=>assert.equal(await page.getAttribute('#agent-toggle','aria-pressed'),String(enabled))
+  // A settings change cannot redirect an existing regular chat or unsent draft.
+  await defaultMode(true)
+  await mode(false)
+  assert.deepEqual(await cursor(),scrolling)
   await click('new')
+  await mode(true)
+  await page.reload()
+  await page.waitForSelector('#agent-context')
+  await mode(true)
+  await page.click('#agent-toggle')
+  await page.waitForResponse(r=>r.url()===origin+'/v1/state')
+  await mode(false)
+  await send('A regular chat by choice')
+  await see('.answer','Ordinary answer')
+  assert.ok(!requests.at(-1).agent)
+  await page.reload()
+  await see('.answer','Ordinary answer')
+  await mode(false)
+  await click('new')
+  await mode(true)
+  await page.fill('#input','Keep this Agent draft')
+  await defaultMode(false)
+  await mode(true)
+  assert.equal(await page.inputValue('#input'),'Keep this Agent draft')
+  await page.press('#input','Enter')
+  await see('.answer','Agent finished Keep this Agent draft')
+  assert.ok(requests.at(-1).agent)
+  actions.length=0
+  await click('new')
+  await mode(false)
   await open()
   assert.equal(await page.inputValue('#agent-provider'),'current')
   app.hub.data.profile.name='Alex'
@@ -270,24 +333,60 @@ try{
   await page.waitForSelector('#dialog',{state:'hidden'})
   assert.ok(actions.find(a=>a.op==='set').tools.some(t=>t.startsWith('mcp.')))
   assert.equal(actions.find(a=>a.op==='set').autoSteps,false)
+  assert.equal(actions.find(a=>a.op==='set').startInAgent,false)
   assert.equal(actions.find(a=>a.op==='set').maxSteps,8)
   assert.ok(!actions.find(a=>a.op==='set').workerConsent)
   assert.equal(await page.getAttribute('#agent-toggle','aria-pressed'),'false')
   await page.click('#agent-toggle')
   assert.ok((await cursor())[0])
   await see('#agent-config-label','Up to 8 steps')
+  // Simulate changing usage independently of step changes on the existing
+  // state poll. The normal coordinator still runs the task and approvals.
+  const sessions=app.hub.sessions,summary=sessions.summary
+  const liveUsage={calls:2,external:2,measured:1,input:88,output:10,cost:0.0125,ms:250}
+  const finalUsage={...liveUsage,calls:3,failed:1,missingUsage:1,unpriced:1,cached:12,cacheWrite:4,ms:2450}
+  sessions.summary=function(...args){
+    const value=summary.apply(this,args)
+    if(value.agent) value.agent.usage=value.state==='complete'?finalUsage:liveUsage
+    return value
+  }
   await send('Prepare the report')
   await page.waitForSelector('.agent-trace .running')
   assert.equal(requests.at(-1).agent,true)
   await page.waitForSelector('.agent-machine')
   assert.ok(await page.innerText('.agent-machine'))
   assert.equal(app.hub.data.notes.length,0)
+  const usage=page.locator('.agent-usage')
+  const usageToggle=usage.locator('summary')
+  await see('.agent-usage summary','Usage so far')
+  assert.match(await usageToggle.innerText(),/~98 tokens/)
+  await usageToggle.press('Space')
+  liveUsage.input=90
+  await see('.agent-usage summary','~100 tokens')
+  assert.ok(await usageToggle.evaluate(el=>el===document.activeElement && el.parentElement.open))
+  assert.equal(await usage.count(),1)
   await click('run')
   await see('.answer','Agent finished Prepare the report')
+  await see('.agent-usage summary','Run usage')
+  assert.ok(await usage.evaluate(el=>el.open))
+  assert.match(await usageToggle.innerText(),/~98 tokens \+ unknown · ~\$0.0125 \+ unknown/)
+  await see('.agent-usage','1 reported · 1 estimated · 1 missing')
+  const breakdown=await usage.locator('dl div').evaluateAll(cells=>Object.fromEntries(cells.map(c=>
+    [c.firstElementChild.textContent,c.lastElementChild.textContent])))
+  assert.equal(breakdown['Cached input'],'12')
+  assert.equal(breakdown['Cache writes'],'4')
+  assert.equal(breakdown['Model time'],(2450).toLocaleString()+' ms')
+  assert.equal(breakdown['Failed calls'],'1')
+  assert.equal(breakdown['Subtotal · USD'],'$0.0125')
+  await page.setViewportSize({width:355,height:720})
+  assert.ok(await fits())
+  await page.setViewportSize({width:1160,height:800})
+  delete sessions.summary
   assert.equal(app.hub.data.notes.length,1)
   await page.waitForSelector('.agent-file')
   await page.reload()
   await page.waitForSelector('.agent-file')
+  await see('.agent-usage summary','Run usage')
   assert.equal(await page.getAttribute('#agent-toggle','aria-pressed'),'true')
   assert.equal(await page.locator('.agent-trace li.done').count(),2)
   assert.equal(actions.filter(a=>a.op==='read').length,0)
@@ -316,8 +415,17 @@ try{
   corrupt=false
   await send('Wait for a change')
   await see('#session-state','Running')
+  // Use the actual coordinator counters after restoring its normal summaries.
+  const newest='.chat-turn:last-child .agent-usage'
+  await see(newest+' summary','No completed calls yet')
   await send('Follow the new instructions')
   await see('.answer','Agent finished Follow the new instructions')
+  await see(newest+' summary','Run usage')
+  const actual=app.hub.sessions.list('mac').find(row=>row.turnId===requests.at(-1).turnId).agent.usage
+  assert.equal(actual.calls,1)
+  const realSummary=await page.innerText(newest+' summary')
+  assert.ok(realSummary.includes((actual.input+actual.output).toLocaleString()+' tokens'))
+  assert.match(realSummary,/\$0.00/)
   assert.ok(requests.at(-1).steer && requests.at(-1).agent)
   await send('Wait for a change')
   await see('#session-state','Running')
@@ -416,7 +524,7 @@ try{
   assert.deepEqual(await page.evaluate(()=>window.grants),['open'])
   assert.deepEqual(unexpected,[])
   assert.deepEqual(errors,[])
-  console.log('PASS Coordinator · caret, focus, discovery, native consent, Auto and manual steps, revisions, MCP, inline approval, file integrity, steering, stop and Continue')
+  console.log('PASS Coordinator · caret, focus, discovery, native consent, default chat mode, Auto and manual steps, per-run usage, revisions, MCP, inline approval, file integrity, steering, stop and Continue')
 }finally{
   await browser?.close()
   app?.close()

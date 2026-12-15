@@ -33,6 +33,7 @@
 #agent-limit{width:82px}
 #agent-form :is(select,button,input,summary):focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 #agent-form .agent-check{display:flex;align-items:flex-start;gap:11px;line-height:1.45;cursor:pointer;font-size:13.5px}
+#agent-form #agent-start-option{padding:13px 14px;margin-top:13px;background:#f1f8f5;border-radius:13px}
 #agent-form .agent-heading .agent-check{min-height:36px;align-items:center}
 #agent-form details{border:1px solid var(--line);border-radius:14px;margin-top:7px}
 #agent-form summary{list-style:none;padding:12px 14px;font-size:14px;font-weight:560;border-radius:14px;line-height:1.45}

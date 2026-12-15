@@ -23,9 +23,10 @@ function node(tag,text){
 const description=t=>permission[t.id]||String(t.description||'').replace(/^\{[^}]*\}\s*/,'').replace(/\s*\{[^}]*\}$/,'')
 const optionLabel=p=>[p.name,p.kind==='worker'?'Native agent · External':p.external?'External':'',p.available?'':'Unavailable'].filter(Boolean).join(' · ')
 
-export function agentSettings({task,session,run,status}){
+export function agentSettings({task,session,run,status,saved}){
   const dialog=$('agent-config'),form=$('agent-form'),options=$('agent-options')
   const enabled=$('agent-enabled'),picker=$('agent-provider'),limit=$('agent-limit'),auto=$('agent-auto')
+  const start=$('agent-start')
   const save=$('agent-save'),reload=$('agent-reload'),scan=$('agent-scan'),feedback=$('agent-feedback')
   const catalog=$('agent-catalog'),consent=$('agent-consent'),workerConsent=$('agent-worker-consent')
   const fields=selector=>[...catalog.querySelectorAll(selector)]
@@ -49,7 +50,7 @@ export function agentSettings({task,session,run,status}){
     picker.replaceChildren()
     catalog.replaceChildren()
     $('agent-found').replaceChildren()
-    for(const id of ['provider-info','scanned','count','worker-label','consent-label']) $('agent-'+id).textContent=''
+    for(const id of ['provider-info','scanned','count','worker-label','consent-label','start-info']) $('agent-'+id).textContent=''
     save.hidden=reload.hidden=options.hidden=true
     $('agent-discovery').open=false
     message('')
@@ -81,13 +82,15 @@ export function agentSettings({task,session,run,status}){
     const host=state.devices.find(d=>d.id===coordinator?.id)
     const hostLabel=host?'Coordinator · '+host.name:'Owner account'
     if($('agent-coordinator').textContent!==hostLabel) $('agent-coordinator').textContent=hostLabel
-    const summary=a.enabled?[a.name,a.external?'External':'',count(a.tools?.length||0,'tool'),stepLabel(a)].filter(Boolean).join(' · '):
+    const summary=a.enabled?[a.name,a.external?'External':'',count(a.tools?.length||0,'tool'),stepLabel(a),
+      a.startInAgent?'Agent for new chats':''].filter(Boolean).join(' · '):
       'Agent is off. Choose a model and the tools it can use for the owner account.'
     if($('agent-summary').textContent!==summary) $('agent-summary').textContent=summary
     if(dialog.open && !busy && !stale && descriptor && a.revision!=null && a.revision!==descriptor.revision) changed()
   }
   function values(){
     return {enabled:enabled.checked,provider:picker.value,autoSteps:auto.checked,maxSteps:limit.valueAsNumber,
+      ...(typeof descriptor?.startInAgent==='boolean' && enabled.checked?{startInAgent:start.checked}:{}),
       tools:fields('input:checked:not(:disabled)').map(el=>el.value)}
   }
   function counts(){
@@ -99,6 +102,9 @@ export function agentSettings({task,session,run,status}){
   }
   function explain(){
     const p=provider(),worker=p?.kind==='worker'
+    $('agent-start-option').hidden=!enabled.checked || typeof descriptor.startInAgent!=='boolean'
+    $('agent-start-info').textContent='Existing chats and drafts keep their mode. You can switch to Chat before sending.'+
+      (start.checked && p?.external?' New Agent messages go to '+p.name+'. Provider charges may apply.':'')
     const info=$('agent-provider-info')
     info.classList.toggle('problem',!p?.available)
     info.textContent=p?[p.available?'Available':'Unavailable',p.detail].filter(Boolean).join(' · '):
@@ -194,6 +200,7 @@ export function agentSettings({task,session,run,status}){
     descriptor=data
     const initial=draft||data
     enabled.checked=initial.enabled
+    start.checked=initial.startInAgent===true
     picker.replaceChildren(new Option('Choose a provider',''))
     for(const p of data.providers){
       const option=new Option(optionLabel(p),p.id)
@@ -257,8 +264,10 @@ export function agentSettings({task,session,run,status}){
         return
       }
       if(saving){
+        saved(result)
         close()
-        status(result.enabled?'Agent settings saved. Choose Agent in a chat to use it.':'Agent disabled.')
+        status(!result.enabled?'Agent disabled.':result.startInAgent?'New chats will start in Agent mode.':
+          'Agent settings saved. Choose Agent in a chat to use it.')
         return
       }
       $('agent-discovery').open=scanning

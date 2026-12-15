@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 import importlib.util
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -93,11 +94,141 @@ class ReleaseTests(unittest.TestCase):
                         release.refresh()
                     release.refresh(check_only=True)
                 self.assertEqual(release.checksums(current), old)
-                self.assertFalse(list((root / "tmp").glob("luma-release-*")))
+                work = root / "tmp" / release.WORK
+                self.assertEqual(list(work.iterdir()), [work / release.MARKER])
                 with patch.object(release, "head", side_effect=["revision", "different"]):
                     with self.assertRaisesRegex(ValueError, "changed"):
                         release.refresh()
                 self.assertEqual(release.checksums(current), old)
+
+    def test_recovers_only_a_stamped_fixed_stage_and_never_follows_nested_links(self):
+        with checkout() as root:
+            old = fixture(root / "releases", b"old")
+            outside = root / "other"
+            outside.mkdir()
+            keep = outside / "keep"
+            keep.write_text("unrelated")
+            temp = root / "tmp"
+            temp.mkdir()
+            work = temp / release.WORK
+            with (temp / "test-lock").open("wb") as lock, release.workspace(lock) as scratch:
+                self.assertEqual(scratch, work)
+            # Simulate a killed build with partially written outputs.
+            identity = work.stat().st_ino
+            for entry in ("source", "extras", "release", "temp"):
+                (work / entry).mkdir()
+                (work / entry / "partial").write_bytes(b"partial")
+            (work / "source.tar").write_bytes(b"unfinished")
+            (work / "temp" / "link").symlink_to(outside, target_is_directory=True)
+            (work / ".child").write_text("456789")
+            sibling = temp / "luma-release-other"
+            sibling.mkdir()
+
+            def staged(active, *_):
+                self.assertEqual(active.stat().st_ino, identity)
+                self.assertEqual(set(active.iterdir()), {work / release.MARKER, work / "temp"})
+                self.assertEqual(list((active / "temp").iterdir()), [])
+                raise ValueError("synthetic build failure")
+
+            with patch.object(release, "head", return_value="revision"), patch.object(release, "build", staged), \
+                    patch.object(release.os, "killpg", side_effect=ProcessLookupError) as check:
+                with self.assertRaisesRegex(ValueError, "synthetic build failure"):
+                    release.refresh()
+                check.assert_called_once_with(456789, 0)
+            self.assertEqual(release.checksums(root / "releases"), old)
+            self.assertEqual(keep.read_text(), "unrelated")
+            self.assertTrue(sibling.is_dir())
+            self.assertEqual(list(work.iterdir()), [work / release.MARKER])
+
+    def test_invalid_marker_unknown_files_and_linked_stage_refuse_recovery_before_any_deletion(self):
+        with checkout() as root:
+            fixture(root / "releases", b"old")
+            work = root / "tmp" / release.WORK
+            work.mkdir(mode=0o700, parents=True)
+            marker, payload = work / release.MARKER, work / "source.tar"
+            payload.write_text("keep")
+            with patch.object(release, "head", return_value="revision"), patch.object(release, "build") as build:
+                with self.assertRaisesRegex(ValueError, "Missing release workspace marker"):
+                    release.refresh()
+                marker.write_bytes(b"x" * len(release.owner_stamp(work)))
+                marker.chmod(0o600)
+                with self.assertRaisesRegex(ValueError, "Invalid release workspace marker"):
+                    release.refresh()
+                marker.write_bytes(release.owner_stamp(work))
+                unknown = work / "unknown"
+                unknown.write_text("unrelated")
+                with self.assertRaisesRegex(ValueError, "Unexpected release workspace contents"):
+                    release.refresh()
+                self.assertEqual(unknown.read_text(), "unrelated")
+                unknown.unlink()
+                (work / "source").symlink_to(root / "releases", target_is_directory=True)
+                with self.assertRaisesRegex(ValueError, "Unexpected release workspace contents"):
+                    release.refresh()
+                (work / "source").unlink()
+                moved = work.rename(root / "moved")
+                work.symlink_to(moved, target_is_directory=True)
+                with self.assertRaisesRegex(ValueError, "Unsafe release workspace"):
+                    release.refresh()
+                build.assert_not_called()
+                self.assertEqual(payload.read_text(), "keep")
+
+    def test_live_process_or_mounted_image_keeps_all_scratch_intact(self):
+        with checkout() as root:
+            temp = root / "tmp"
+            temp.mkdir()
+            with (temp / "test-lock").open("wb") as lock, release.workspace(lock) as work:
+                self.assertIsNotNone(release.ACTIVE.get())
+            child = work / ".child"
+            child.write_text("98765")
+            source = work / "source"
+            source.mkdir()
+            with patch.object(release.os, "killpg", return_value=None) as check:
+                with self.assertRaisesRegex(ValueError, "still active"):
+                    release.clear_work(work)
+                check.assert_called_once_with(98765, 0)
+            child.unlink()
+            volume = work / "temp" / "mount"
+            volume.mkdir(parents=True)
+            with patch.object(Path, "is_mount", lambda p: p == volume):
+                with self.assertRaisesRegex(ValueError, "Eject"):
+                    release.clear_work(work)
+            self.assertTrue(source.is_dir())
+            self.assertTrue(volume.is_dir())
+
+    def test_child_inherits_release_lock_and_private_temp(self):
+        with checkout() as root:
+            temp = root / "tmp"
+            temp.mkdir()
+            with (temp / "test-lock").open("wb") as lock, release.workspace(lock) as work:
+                program = ("import os,sys; os.fstat(int(sys.argv[1])); print(os.environ['TMPDIR'])")
+                value = release.command([sys.executable, "-c", program, str(lock.fileno())], root, capture=True)
+                self.assertEqual(os.fsdecode(value.strip()), str(work / "temp"))
+                self.assertFalse((work / ".child").exists())
+
+    def test_only_completed_runtime_files_leave_scratch(self):
+        with checkout() as root:
+            temp = root / "tmp"
+            temp.mkdir()
+            cache = temp / "pool-node"
+            cache.mkdir()
+            names = ["node-v1.2.3-" + n for n in ("win-x64.zip", "linux-x64.tar.xz", "linux-arm64.tar.xz")]
+            (cache / names[0]).write_text("cached")
+            with (temp / "test-lock").open("wb") as lock, release.workspace(lock) as work:
+                source = work / "source"
+                (source / "scripts").mkdir(parents=True)
+                (source / "scripts/package-coordinator.py").write_text('NODE = "v1.2.3"')
+
+                def package(*_, **kwargs):
+                    local = source / "tmp/pool-node"
+                    self.assertTrue((local / names[0]).samefile(cache / names[0]))
+                    (local / "partial").mkdir()
+                    for name in names[1:]:
+                        (local / name).write_text("new")
+
+                with patch.object(release, "command", package):
+                    release.package_coordinator(source)
+            self.assertEqual(sorted(p.name for p in cache.iterdir()), sorted(names))
+            self.assertEqual((cache / names[0]).read_text(), "cached")
 
     @unittest.skipUnless(sys.platform == "darwin", "Darwin atomic directory exchange")
     def test_atomic_exchange_and_duplicate_cleanup_on_private_fixture(self):

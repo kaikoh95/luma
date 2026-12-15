@@ -292,8 +292,12 @@
           <fieldset id="agent-options" hidden>
             <legend class="sr-only">Owner permissions</legend>
             <label class="agent-enable">
-              <span>Allow Agent for the owner account<small>Applies on the coordinator and the owner’s linked clients. New chats start in regular mode.</small></span>
+              <span>Allow Agent for the owner account<small>Applies on the coordinator and the owner’s linked clients.</small></span>
               <input id="agent-enabled" type="checkbox" role="switch">
+            </label>
+            <label id="agent-start-option" class="agent-check" hidden>
+              <input id="agent-start" type="checkbox" aria-labelledby="agent-start-label" aria-describedby="agent-start-info">
+              <span><strong id="agent-start-label">Start new chats in Agent mode</strong><small id="agent-start-info"></small></span>
             </label>
             <div class="agent-heading">
               <label for="agent-provider">Model or assistant</label>

@@ -45,6 +45,9 @@ function changedTurn(chat,item){
 const activeTurn=chat=>chat && watch(chat).active
 const visibleTurn=()=>view==='chat'?activeTurn(current):null
 let agentDraft=false,agentSetupQueued=false
+// Sample the owner's preference only when creating a fresh composer. Polling
+// settings must never change the mode of an existing chat or draft.
+const newChatMode=()=>state.agent?.enabled===true && state.agent.startInAgent===true
 const agentMode=()=>!!state.agent?.enabled && (view==='chat'?!!current?.agentMode:view==='home' && agentDraft)
 const locked=()=>view==='chat' && (submitting.has(current) || ['sending','checking'].includes(visibleTurn()?.phase))
 let routed=false
@@ -185,6 +188,7 @@ async function readState() {
     const activeGoals=new Set(state.goals.filter(g=>g.state==='active').map(g=>g.id))
     const finished=updated.goals.some(g=>g.state==='review' && activeGoals.has(g.id))
     state=updated
+    if(!state.agent?.enabled) agentDraft=false
     if(finished) celebrate()
     if(!targetDevice(target)){
       target='mac'
@@ -217,6 +221,7 @@ async function readState() {
       celebrate()
     }
     if(!routed) {
+      if(!current && !input.value && !history.state?.chat) agentDraft=newChatMode()
       routed=true
       await restoreRoute()
     } else render()
@@ -678,7 +683,7 @@ function navigate(next,id,push=true) {
     else drafts.delete(current.id)
   }
   if(next==='new') {
-    agentDraft=false
+    agentDraft=newChatMode()
     delete input.dataset.reviewTarget
     current=null
     input.value=''

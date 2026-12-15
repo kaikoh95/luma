@@ -215,3 +215,73 @@ for(const reason of ['unpair','settings changed']){
     assert.equal(hub.data.agentSettings,undefined)
   })
 }
+
+test('a live turn shows only its own usage, replays stay free and a second turn starts fresh',{timeout:7000},async t=>{
+  const {owner,pair,settings,choices,calls,hub}=await setup(t)
+  const second=await pair('owner','web')
+  await settings(accept((await settings({op:'describe'})).revision))
+  const entered=Promise.withResolvers(),held=Promise.withResolvers()
+  choices.push(step('math.calculate',{expression:'17*5'}),()=>{entered.resolve();return held.promise})
+  const input=ask(),pending=owner.call('ask',input)
+  const read=(who,q)=>who.call('sessions',{op:'status',chatId:q.chatId,turnId:q.turnId})
+  let before
+  try{
+    await entered.promise
+    const {session}=await read(owner,input)
+    assert.equal(session.state,'running')
+    before=session.agent.usage
+    assert.equal(before.calls,1)
+    assert.equal(before.input,17)
+    assert.equal(before.output,4)
+    assert.equal(before.unpriced,1)
+    assert.ok(before.ms>=0)
+    assert.equal((await owner.call('state')).chatSessions.find(row=>row.turnId===input.turnId).agent.usage.calls,1)
+    await assert.rejects(read(second,input),{status:404})
+  }finally{held.resolve(finish('85'))}
+  const first=(await pending).session.agent.usage
+  assert.equal(first.calls,2)
+  assert.equal(first.input,34)
+  assert.equal(first.output,8)
+  assert.equal(first.cached,6)
+  assert.equal(first.measured,2)
+  assert.equal(first.unpriced,2)
+  assert.equal(first.cost,0)
+  assert.equal(before.calls,1)
+  assert.deepEqual((await owner.call('ask',input)).session.agent.usage,first)
+  const followUp={...input,turnId:randomUUID(),text:'What did we calculate?'}
+  choices.push(finish('85'))
+  const next=(await owner.call('ask',followUp)).session.agent.usage
+  assert.equal(next.calls,1)
+  assert.equal(calls.length,3)
+  assert.equal(next.input,17)
+  assert.equal(next.requests,1)
+  assert.deepEqual((await read(owner,input)).session.agent.usage,first)
+  assert.equal((await owner.call('state')).metrics.sessions[0].calls,3)
+  const row=hub.sessions.rows.find(r=>r.turnId===input.turnId)
+  row.agent.usage.someOtherData='private'
+  assert.deepEqual((await read(owner,input)).session.agent.usage,first)
+  delete row.agent.usage
+  assert.equal((await read(owner,input)).session.agent.usage,undefined)
+})
+
+test('owner chooses the initial mode across linked browsers without changing the meaning of a regular request',async t=>{
+  const {owner,pair,settings,choices,calls,hub}=await setup(t)
+  const other=await pair('owner','web')
+  const initial=await settings({op:'describe'})
+  assert.equal(initial.startInAgent,false)
+  await assert.rejects(settings(accept(initial.revision,{startInAgent:1})),{status:400})
+  await assert.rejects(settings(accept(initial.revision,{startInAgent:true,consent:false})),{status:400})
+  const saved=await settings(accept(initial.revision,{startInAgent:true}))
+  assert.equal(saved.startInAgent,true)
+  assert.equal((await other.call('state')).agent.startInAgent,true)
+  assert.equal(hub.agent.state('mac').startInAgent,true)
+  await owner.call('ask',{...ask(),agent:false,text:'What time is it?'})
+  assert.equal(calls.length,0)
+  choices.push(finish('Ready'))
+  await other.call('ask',ask())
+  assert.equal(calls.length,1)
+  const disabled=await settings({op:'set',enabled:false,revision:saved.revision})
+  assert.equal(disabled.startInAgent,false)
+  const old=await settings(accept(disabled.revision))
+  assert.equal(old.startInAgent,false)
+})

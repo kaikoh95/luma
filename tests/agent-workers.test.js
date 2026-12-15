@@ -289,3 +289,17 @@ test('bad stream bytes and process failures resolve to safe errors without retri
     assert.equal(f.calls.filter(c=>c.stage==='request').length,1)
   }
 })
+
+test('native sign-in and usage errors show a fixed remedy, hiding CLI details and retaining measured counts',()=>{
+  const sensitive=' /synthetic/private/secret'
+  assert.throws(()=>parse('claude',{...clean,is_error:true,result:'Not logged in'+sensitive},1),e=>{
+    assert.deepEqual(e.usage,claudeCounts)
+    return safe(e) && e.status===401 && /sign-in/.test(e.message)
+  })
+  assert.throws(()=>parse('gemini',{...gemini(),error:{message:'Quota exceeded'+sensitive}},1),e=>safe(e) && e.status===429)
+  assert.throws(()=>parse('codex',stream({type:'turn.failed',error:{message:'Usage limit'+sensitive}}),1),e=>safe(e) && e.status===429)
+  const retry={type:'error',message:'Reconnecting... 1/5'+sensitive}
+  assert.equal(parse('codex',stream(retry,message,completed)).text,text)
+  assert.throws(()=>parse('codex',stream(retry,message)),safe)
+  assert.throws(()=>parse('codex',stream(message,completed,completed)),safe)
+})

@@ -24,6 +24,17 @@ function modelInfo(hub,self,info=hub.ai?.info(self)){
 function increment(total,counts){
   for(const key of counters) total[key]=(total[key]||0)+(counts[key]||0)
 }
+// A new object for each API response, including when a turn is still
+// running. Expose counters only, never a provider response or sender ID.
+export function runUsage(source){
+  if(!source) return
+  const view=blank()
+  for(const key of counters){
+    const n=source[key]
+    if(typeof n==='number' && n>=0 && Number.isFinite(n)) view[key]=n
+  }
+  return view
+}
 function byModel(total,model,counts,limit){
   const models=total.models??=[]
   // Existing usage files predate per-model history. Preserve their totals
@@ -111,6 +122,15 @@ export class Metrics {
       }
     }
   }
+  startRun(self,chatId){
+    const entry=this.context.getStore()
+    if(!entry || entry.row.sender!==self || entry.row.id!==chatId.toLowerCase() || entry.run)
+      throw new Error('Missing or active chat usage scope')
+    // The per-turn count belongs to this async invocation. Two turns can
+    // share a chat when Stop or steering interrupts a pending response.
+    entry.run={...blank(),requests:1}
+    return entry.run
+  }
   async agent(self,selected,prompt,call){
     const entry=this.context.getStore()
     if(!entry || entry.row.sender!==self) throw new Error('Missing chat usage scope')
@@ -124,7 +144,9 @@ export class Metrics {
       throw error
     }finally{
       const reported=selected.provider==='claude'?output?.reportedCost:undefined
-      this.record(entry,usage(prompt,output,info.local,selected.rates,Math.round(performance.now()-start),reported),info)
+      const counts=usage(prompt,output,info.local,selected.rates,Math.round(performance.now()-start),reported)
+      if(entry.run) increment(entry.run,counts)
+      this.record(entry,counts,info)
     }
   }
   entry(self,id,category){

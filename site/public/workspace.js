@@ -27,7 +27,8 @@ const turns=new Map(),destinations=new Map(),recovering=new Set()
 let steering,continuation
 const followUp='Continue from the last verified step and finish the remaining work.'
 const inFlight=t=>['queued','running','waiting'].includes(t?.state)
-const drafts=new Map()
+const drafts=new Map(),chatModes=new Map()
+let initialBlank
 const editor=$('text')
 const fine=matchMedia('(hover:hover) and (pointer:fine)')
 // A draft addressed to an approved screen must stay out of synced chats,
@@ -98,12 +99,21 @@ $('ask').addEventListener('click',e=>{
   if(!e.target.closest('textarea,button,input,select,label,a')) focusEditor()
 })
 $('send').addEventListener('mousedown',e=>{if(e.button===0 && document.activeElement===editor) e.preventDefault()})
-const agent=workspaceAgent({task,run,session,status,typedMode,showProvider,focus:focusEditor,current:()=>{
+const agent=workspaceAgent({task,run,session,status,typedMode,showProvider,modes:chatModes,focus:focusEditor,current:()=>{
   const version=generation
   return ()=>current(version)
 }})
 const options={task,run,go:view.go,status,chatId:()=>chatId}
-const agentPreferences=agentSettings({task,session,run,status})
+const agentPreferences=agentSettings({task,session,run,status,
+  // New Chat is available immediately after Save, even if the following
+  // state read is slow. Keep the disclosure in sync with that saved model.
+  saved({enabled,startInAgent,provider,name,external,tools,maxSteps,autoSteps}){
+    if(!latest?.agent?.canConfigure) return
+    latest.agent={...latest.agent,enabled,startInAgent,provider,name,external,tools,maxSteps,autoSteps}
+    agentPreferences.render(latest)
+    agent.controls()
+  }
+})
 const palette=quickActions({...options,history:()=>chats,
   async catalogRead(read){
     const version=generation
@@ -239,6 +249,7 @@ function reset(keepDrafts=false){
   turns.clear()
   lastRequests=''
   drafts.clear()
+  initialBlank=null
   screenDraft=false
   agent.reset()
   agentPreferences.reset()
@@ -768,6 +779,13 @@ function render(state){
   }
   if(screen) renderScreen(state.assistance)
   else latestAccess=state.assistance
+  // An empty account can load before its coordinator. Never change modes
+  // under a draft written while that first state request was in flight.
+  if(firstSnapshot && initialBlank){
+    if(initialBlank===chatId && !editor.value && !screenDraft && !turns.has(chatId) &&
+        !chatModes.has(chatId) && !chats.messages(chatId).length) startMode(chatId)
+    initialBlank=null
+  }
   drawChats()
   view.render(state,{chatId,name:account.name||state.account.name})
   if(firstSnapshot){
@@ -932,9 +950,20 @@ function drawChats(){
   if(pinned && $('transcript').childElementCount) feed.scrollTop=feed.scrollHeight
   if($('clear-chat')) $('clear-chat').disabled=!threads.some(t=>t.id===chatId)
 }
-function showChat(id=crypto.randomUUID(),page='chat'){
+function startMode(id){
+  if(latest.agent?.enabled && latest.agent.startInAgent===true && !assistance?.session && !latest.assistance?.session)
+    chatModes.set(id,true)
+}
+function blankChat(){
+  const id=crypto.randomUUID()
+  if(latest) startMode(id)
+  else initialBlank=id
+  return id
+}
+function showChat(id,page='chat'){
   if(working || !chats) return
   keepDraft()
+  id??=blankChat()
   follow=true
   if(selectedMachine && chatId) destinations.set(chatId,selectedMachine)
   chatId=id
@@ -974,7 +1003,7 @@ if($('clear-chat')) $('clear-chat').onclick=()=>{
       destinations.delete(id)
       drafts.delete(id)
       agent.forget(id)
-      chatId=crypto.randomUUID()
+      chatId=blankChat()
       view.go('chat')
       loadDraft()
       status('Chat deleted.')
@@ -1028,7 +1057,7 @@ async function syncChats(first=false,force=false){
     await active.refresh()
     if(active!==chats) return
     historySynced()
-    if(first && !chatId) chatId=active.list()[0]?.id||crypto.randomUUID()
+    if(first && !chatId) chatId=active.list()[0]?.id||blankChat()
   }catch(error){
     if(active===chats){
       chatId??=crypto.randomUUID()
@@ -1055,7 +1084,7 @@ function expireGrant(){
 async function selectPool(selected,snapshot,switching=false){
   if(switching && peer){
     keepDraft()
-    poolDrafts.set(peer.pool,{chatId,drafts:new Map(drafts),destinations:new Map(destinations),selectedMachine})
+    poolDrafts.set(peer.pool,{chatId,drafts:new Map(drafts),modes:new Map(chatModes),destinations:new Map(destinations),selectedMachine})
   }
   reset(switching)
   if(!selected) return
@@ -1080,6 +1109,7 @@ async function selectPool(selected,snapshot,switching=false){
     chatId=saved.chatId
     selectedMachine=saved.selectedMachine
     for(const entry of saved.drafts) drafts.set(...entry)
+    for(const entry of saved.modes) chatModes.set(...entry)
     for(const entry of saved.destinations) destinations.set(...entry)
     poolDrafts.delete(id)
     loadDraft()

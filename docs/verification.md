@@ -1,5 +1,11 @@
 # Build verification · 15 December 2026
 
+## Version 0.6.1
+
+Node 24 passed 319 coordinator tests and 65 portal service tests. The run-usage tests verify a partial turn, replay of the completed request, the next turn in the same chat, older saved history and access from a different sender. Browser fixtures cover unknown costs, partial costs, estimated tokens, keyboard focus and mobile displays. Native tests check sign-in and provider-limit messages using simulated responses.
+
+Eleven release tests cover integrity checks, concurrent builds, failed replacement, automatic cleanup and restoring a marked workspace after interruption. Starting a second build while the first holds the lock fails before staging more files.
+
 ## Version 0.6.0
 
 Node 24 passed 316 coordinator tests and 65 portal service tests. A synthetic task completed 49 planning rounds and kept the latest 32 activity entries. Resuming work checks the latest checkpoint, sender, chat and machine. The linked owner can change settings. Tests covered stale settings, withdrawal of permission during a model call, tool consent and account isolation.

@@ -6,6 +6,7 @@ import {AsyncLocalStorage} from 'node:async_hooks'
 import {setTimeout as delay} from 'node:timers/promises'
 import {baseId} from './coordinator.js'
 import {Problem,requireThat} from './core.js'
+import {runUsage} from './metrics.js'
 
 const valid=value=>typeof value==='string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
 const busy=state=>state==='queued'||state==='running'
@@ -133,7 +134,7 @@ export class ChatSessions {
     let agent
     if(row.agent){
       const {provider,maxSteps,pending,files,steps,autoSteps,rounds,resume}=row.agent
-      agent={provider,maxSteps,pending,autoSteps:!!autoSteps,rounds,
+      agent={provider,maxSteps,pending,autoSteps:!!autoSteps,rounds,usage:runUsage(row.agent.usage),
         resume:!!(resume && !pending && ['failed','complete'].includes(state)),files:compact?[]:files,
         steps:(compact?steps.slice(-1):steps).map(({title,detail,state,target,jobId})=>({title,detail,state,target,jobId}))}
     }

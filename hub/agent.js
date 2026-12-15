@@ -125,12 +125,13 @@ export class AgentRuntime{
   }
   state(self){
     if(!this.owner(self)) return
-    const {enabled,provider,tools,maxSteps,name,autoSteps,workerConsent}=this.settings()
+    const {enabled,provider,tools,maxSteps,name,autoSteps,workerConsent,startInAgent}=this.settings()
     let model
     try{model=this.model(provider)}catch{}
     const allowed=!Object.hasOwn(workerNames,provider) || (workerConsent===true &&
       (!this.cache || this.cache.workers.some(item=>item.id===provider && item.available)))
-    return {enabled:!!(enabled && allowed && model?.enabled && model.name===name),provider,name:model?.name||name||'Unavailable',
+    const ready=!!(enabled && allowed && model?.enabled && model.name===name)
+    return {enabled:ready,startInAgent:ready && startInAgent===true,provider,name:model?.name||name||'Unavailable',
       external:model?.local===false,tools,maxSteps,autoSteps:autoSteps===true,canConfigure:this.canConfigure(self)}
   }
   async scan(){
@@ -246,13 +247,13 @@ export class AgentRuntime{
       if(op==='scan'){await this.scan();return await this.describe(self)}
       requireThat(['add','remove','set'].includes(op),400,'Choose a valid operation.')
       if(op==='set'){
-        const {enabled,provider,tools,maxSteps,consent,autoSteps=false,revision}=data
+        const {enabled,provider,tools,maxSteps,consent,autoSteps=false,startInAgent=false,revision}=data
         const validate=()=>{
           requireThat(this.canConfigure(self),403,'Your access to Agent settings changed.')
           requireThat((self===baseId && revision===undefined) || revision===this.revision,409,'Settings changed. Reopen Agent settings to review them.')
         }
         validate()
-        requireThat(typeof enabled==='boolean',400,'Select whether to enable Agent.')
+        requireThat(typeof enabled==='boolean' && typeof startInAgent==='boolean',400,'Select whether to enable Agent and which chats start in Agent mode.')
         if(enabled){
           const available=await this.describe(self)
           validate()
@@ -266,8 +267,8 @@ export class AgentRuntime{
           const connectors={}
           for(const entry of this.cache.services) for(const tool of entry.catalog) if(tools.includes(tool.id)) connectors[tool.id]=entry.id
           this.hub.data.agentSettings={enabled,provider,name:this.model(provider).name,tools:[...tools],maxSteps,autoSteps,connectors,
-            ...(native?{workerConsent:true}:{})}
-        }else this.hub.data.agentSettings={...this.settings(),enabled:false}
+            ...(startInAgent?{startInAgent:true}:{}),...(native?{workerConsent:true}:{})}
+        }else this.hub.data.agentSettings={...this.settings(),enabled:false,startInAgent:false}
       }else{
         if(this.scanning) await this.scanning
         if(op==='add'){
@@ -432,7 +433,8 @@ export class AgentRuntime{
       if(autoSteps && Date.now()>=deadline) throw expired
     }
     const progress=detail=>{check();hub.sessions.mark(row,'running',detail);hub.save()}
-    row.agent={goal:text,steps:[],files:[],provider:settings.name,maxSteps:settings.maxSteps,autoSteps,rounds:0}
+    row.agent={goal:text,steps:[],files:[],provider:settings.name,maxSteps:settings.maxSteps,autoSteps,rounds:0,
+      usage:this.metrics.startRun(self,row.chatId)}
     const session=row.agent
     this.running.add(row)
     const engine={name:settings.name,type:'model'}
