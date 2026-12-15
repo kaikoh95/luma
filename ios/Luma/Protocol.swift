@@ -364,8 +364,10 @@ struct AgentRun: Decodable, Equatable {
     let usage: RunUsage?
     let rounds, maxSteps: Int
     let autoSteps: Bool
+    let liveCursor, stepCount, elapsedMs: Int?
+    let startedAt: Date?
 
-    private enum CodingKeys: CodingKey { case usage, rounds, maxSteps, autoSteps }
+    private enum CodingKeys: CodingKey { case usage, rounds, maxSteps, autoSteps, live, serial, startedAt, stepCount, elapsedMs }
 
     init(from decoder: Decoder) throws {
         let box = try? decoder.container(keyedBy: CodingKeys.self)
@@ -374,11 +376,31 @@ struct AgentRun: Decodable, Equatable {
         let limit = (try? box?.decode(Int.self, forKey: .maxSteps)) ?? 8
         maxSteps = (2...20).contains(limit) ? limit : 8
         autoSteps = (try? box?.decode(Bool.self, forKey: .autoSteps)) == true
+        func count(_ key: CodingKeys) -> Int? {
+            guard let n = try? box?.decode(Int.self, forKey: key), (0...9_007_199_254_740_991).contains(n) else { return nil }
+            return n
+        }
+        liveCursor = (try? box?.decode(Bool.self, forKey: .live)) == true ? count(.serial) : nil
+        stepCount = count(.stepCount)
+        elapsedMs = count(.elapsedMs)
+        if let iso = try? box?.decode(String.self, forKey: .startedAt) {
+            startedAt = (try? Date(iso, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))) ??
+                (try? Date(iso, strategy: Date.ISO8601FormatStyle()))
+        } else { startedAt = nil }
     }
 
     var roundLabel: String {
-        rounds.formatted() + (rounds == 1 ? " planning round" : " planning rounds") +
+        if !autoSteps && stepCount != nil { return "\(rounds.formatted()) of \(maxSteps) planning rounds" }
+        return rounds.formatted() + (rounds == 1 ? " planning round" : " planning rounds") +
             (autoSteps ? " · Auto" : " · Up to \(maxSteps) steps")
+    }
+
+    // A step can generate several events. Only the coordinator knows the total.
+    func workLabel(active: Bool) -> String? {
+        var parts: [String] = []
+        if let n = stepCount { parts.append(n.formatted() + (n == 1 ? " tool step attempted" : " tool steps attempted")) }
+        if !active, let ms = elapsedMs { parts.append(RunUsage.duration(ms) + " elapsed") }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
 
@@ -430,13 +452,14 @@ struct RunUsage: Decodable, Equatable {
         return cost > 0 && cost < 1e-12 ? "Under $0.000000000001" :
             cost.formatted(.currency(code: "USD").precision(.fractionLength(2...12)))
     }
-    var modelTime: String {
-        let ms = self[.ms]
+    var modelTime: String { Self.duration(self[.ms]) }
+    static func duration(_ ms: Int) -> String {
         if ms < 1000 { return ms.formatted() + " ms" }
         if ms < 60_000 {
             return (Double(ms) / 1000).formatted(.number.precision(.fractionLength(1))) + " s"
         }
-        return "\(ms / 60_000) min \((ms % 60_000) / 1000) s"
+        if ms < 3_600_000 { return "\(ms / 60_000) min \((ms % 60_000) / 1000) s" }
+        return "\(ms / 3_600_000) h \((ms / 60_000) % 60) min"
     }
     var sourceLabel: String {
         let measured = self[.measured], missing = self[.missingUsage]
@@ -495,6 +518,35 @@ struct ChatStatus: Decodable {
     let result: Reply?
 }
 
+struct RunEvent: Decodable, Equatable {
+    let seq: Int
+    let kind, state, text: String
+    let target: String?
+}
+
+// Keep only the two latest public labels in memory. The status endpoint is
+// still authoritative for the final reply, receipts and other actions.
+struct RunPacket: Decodable {
+    let session: ChatSession
+    let cursor: Int
+    let ended: Bool
+    let events: [RunEvent]
+
+    func valid(for turn: ChatSession, after: Int) -> Bool {
+        let states = ["running", "queued", "waiting", "review", "complete", "failed", "stopped"]
+        guard turn.planning, let floor = turn.agent?.liveCursor, after >= 0,
+              session.chatId == turn.chatId, session.turnId == turn.turnId,
+              session.agent?.liveCursor == cursor, cursor >= max(floor, after),
+              states.contains(session.state), ended == !session.planning, events.count <= 32,
+              events.isEmpty ? cursor == after : cursor - events.count >= after else { return false }
+        return events.enumerated().allSatisfy { index, event in
+            event.seq == cursor - events.count + index + 1 &&
+            ["progress", "tool", "job", "terminal"].contains(event.kind) && states.contains(event.state) &&
+            !event.text.isEmpty && event.text.utf16.count <= 220 && !event.text.contains(/\p{C}/)
+        }
+    }
+}
+
 struct AgentService: Decodable {
     let enabled: Bool
     let external: Bool?
@@ -532,6 +584,26 @@ struct Snapshot: Decodable {
     let account: Account?
     let accounts: [Account]?
     var shares: [DeviceShare]?
+
+    func allowsProgress(_ turn: ChatSession, sender: String) -> Bool {
+        guard me == sender, account?.id == "owner", account?.role == "owner", agent?.enabled == true,
+              turn.planning, turn.agent?.liveCursor != nil,
+              devices.contains(where: { $0.id == me && $0.accountId == account?.id && $0.shared == false }),
+              devices.contains(where: { $0.id == turn.target }) else { return false }
+        return chatSessions?.first(where: { $0.chatId == turn.chatId })?.turnId == turn.turnId
+    }
+
+    // A slower state request may have left before a newer progress packet.
+    // A terminal state (including a restart with cursor zero) always wins.
+    mutating func preserveProgress(_ turn: ChatSession?) {
+        guard let turn, let serial = turn.agent?.liveCursor,
+              let index = chatSessions?.firstIndex(where: { $0.chatId == turn.chatId }),
+              let incoming = chatSessions?[index], incoming.turnId == turn.turnId,
+              allowsProgress(incoming, sender: me), let previous = incoming.agent?.liveCursor,
+              devices.contains(where: { $0.id == turn.target }),
+              serial > previous || (!turn.planning && serial == previous) else { return }
+        chatSessions?[index] = turn
+    }
 
     func allowsApproval(_ offer: PlacementOffer) -> Bool {
         guard offer.autoRun == true, let alternative = offer.alternative, alternative != offer.original,

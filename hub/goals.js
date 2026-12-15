@@ -194,12 +194,9 @@ export class Goals {
           check:'Review the draft against the brief. Identify omissions, unsupported claims and practical improvements in three short points.\n'+context+request+'Draft:\n'+draft.detail?.slice(0,2500),
           revise:'Produce the final deliverable only. Use the review to improve the draft and follow the original brief.\n'+context+request+'Draft:\n'+draft.detail?.slice(0,2500)+'\nReview:\n'+check.detail?.slice(0,1200)
         }
-        hub.thinking=true
-        let result
         const correction=step.correction?'\nRequired correction: '+step.correction:''
         const write=()=>hub.think({text:prompts[step.kind]+correction,context:'',capabilities:[]},['--write'],goal,goal.owner||baseId)
-        try { result=await (hub.sessions?hub.sessions.write(goal,write):write()) }
-        finally { hub.thinking=false }
+        const result=await hub.withModel(()=>hub.sessions?hub.sessions.write(goal,write):write())
         if(goal.state!=='active') return
         if(result?.error) throw new Error(result.error)
         if(typeof result.reply!=='string' || !result.reply.trim()) throw new Error('No usable output. Check the configured model and retry.')

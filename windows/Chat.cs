@@ -6,6 +6,53 @@ sealed partial class MainWindow {
     static readonly Color ReceiptInk = Color.FromArgb(8,121,110);
     string? restoredTarget;
     Button send = null!;
+    readonly RunStream progress;
+    bool foreground, connected;
+    (Guid Chat,Guid Turn)? pendingReceipt;
+    sealed record LiveFields((Guid Chat,Guid Turn) Key,Label Title,Label Step,Label Previous,Label Clock,Label? Count);
+    LiveFields? liveFields;
+
+    bool ViewingChat => foreground && connected && Visible && !Disposing && !IsDisposed &&
+        WindowState!=FormWindowState.Minimized && page=="Companion";
+
+    void FollowProgress() {
+        progress.Follow(hub,state,turn,ViewingChat);
+        UpdateLiveLabels();
+    }
+
+    void OnProgress(bool ended) {
+        if (!ViewingChat || turn?.Working!=true || turn.ChatId!=hub?.ChatId) return;
+        if (ended) {
+            pendingReceipt = turn.ReceiptKey();
+            RefreshIfPending();
+        } else UpdateLiveLabels();
+    }
+
+    void RefreshIfPending() {
+        if (busy || pendingReceipt is not {} key) return;
+        pendingReceipt = null;
+        // A concurrent state read may already have taken care of this result.
+        if (ViewingChat && turn?.Working==true && turn.ReceiptKey()==key && hub?.ChatId==key.Chat)
+            _ = Run();
+    }
+
+    // No timer per turn. The normal state poll also advances the minute
+    // label, separately from the screen reader's polite stage announcement.
+    void UpdateLiveLabels() {
+        if (liveFields is not {} fields || fields.Step.IsDisposed || page!="Companion" ||
+            turn?.Working!=true || fields.Key!=turn.ReceiptKey() || turn.ChatId!=hub?.ChatId) return;
+        var live = progress.Current;
+        string text = live?.Text ?? turn.Detail;
+        if (live!=null && live.Target!=turn.Target) text += "  ·  "+DeviceName(live.Target);
+        string previous = live?.Previous is string prior ? "Earlier  ·  "+prior : "";
+        fields.Title.Text = live!=null ? "Agent  ·  Live" : turn.State=="queued" ? "Agent  ·  Queued" : "Agent  ·  Working";
+        fields.Step.Height = Px(previous.Length==0 ? 48 : 25);
+        if (fields.Step.Text!=text) fields.Step.Text = text;
+        fields.Previous.Text = previous;
+        fields.Previous.Visible = previous.Length>0;
+        fields.Clock.Text = LiveStep.Elapsed(live?.StartedAt ?? turn.Agent?.StartedAt,DateTimeOffset.UtcNow);
+        if (fields.Count!=null) fields.Count.Text = turn.Agent!.StepLabel(live?.StepCount);
+    }
 
     void ShowAgent(AgentService? service) {
         bool enabled = service?.Enabled == true;
@@ -90,6 +137,7 @@ sealed partial class MainWindow {
 
     async Task StopTurn(ChatTurn selected) {
         if (turn != selected || !selected.Active || busy) return;
+        progress.Stop();
         await Run(async () => {
             status.Text = "Stopping this request…";
             var stopped = await hub!.CheckTurn(selected,true);
@@ -158,6 +206,7 @@ sealed partial class MainWindow {
         page = "Companion";
         Draw(true);
         await Run(async () => {
+            if (replace!=null) progress.Stop();
             status.Text = replace == null ? "Asking Luma…" : "Sending revised instructions…";
             var proposal = await hub.SendTurn(snapshot,request,destination,replace);
             if (input.Text == sentDraft) input.Clear();
@@ -190,7 +239,7 @@ sealed partial class MainWindow {
         if (usage.NoCalls) return;
         string info = usage.Details();
         if (run.Rounds > 0)
-            info += $"\nPlanning rounds  {run.Rounds:N0}  ·  " + (run.AutoSteps ? "Auto" : $"Up to {run.MaxSteps} steps");
+            info += $"\nPlanning rounds  {run.Rounds:N0}  ·  " + (run.AutoSteps ? "Auto" : $"Limit {run.MaxSteps} rounds");
         var details = TextBlock(info,bottom,width-36,false);
         var toggle = Put(card,new CheckBox {
             Appearance=Appearance.Button,TextAlign=ContentAlignment.MiddleCenter,Cursor=Cursors.Hand,
@@ -222,27 +271,51 @@ sealed partial class MainWindow {
             "review" => "Ready for review", "failed" => "Needs attention", _ => "Latest turn"
         };
         var destination = DeviceName(current.Target);
+        Label? summary = null;
         if (current.Agent is AgentProgress run) {
             if (current.State == "complete") title = "Complete";
             if (current.State == "stopped") title = "Stopped";
             title = "Agent  ·  "+title;
             destination = AgentService.DisplayName(run.Provider)+"  ·  "+destination;
-            if (run.Steps is { Length: > 3 }) destination += "  ·  Latest 3 of "+run.Steps.Length+" steps";
+            string count = run.StepLabel(), duration = current.Working ? "" : run.RunTime();
+            if (count.Length>0 || duration.Length>0) {
+                string caption = string.Join("  ·  ",new[] { count,duration.Length>0 ? "Run time  "+duration : "" }
+                    .Where(value=>value.Length>0));
+                summary = LabelFor(card,caption,18,120,width-36,26,10,true,ReceiptInk);
+                summary.AccessibleDescription = "Attempted tool steps. Run time includes waiting.";
+                card.Height += Px(26);
+            }
         }
-        LabelFor(card,title,18,10,width-242,32,13,true,ReceiptInk);
-        LabelFor(card,destination,18,45,width-36,26,10,true);
-        LabelFor(card,current.Detail,18,71,width-36,49,10,false,Muted);
+        var heading = LabelFor(card,title,18,10,width-242,32,13,true,ReceiptInk);
+        if (current.Working && current.Agent?.Live==true) {
+            LabelFor(card,destination,18,45,width-164,26,10,true);
+            var elapsed = LabelFor(card,"",width-146,45,128,26,10,false,Muted);
+            elapsed.TextAlign = ContentAlignment.MiddleRight;
+            var stage = LabelFor(card,current.Detail,18,71,width-36,48,10,true,ReceiptInk);
+            var prior = LabelFor(card,"",18,96,width-36,23,10,false,Muted);
+            liveFields = new(current.ReceiptKey(),heading,stage,prior,elapsed,summary);
+            UpdateLiveLabels();
+            stage.LiveSetting = System.Windows.Forms.Automation.AutomationLiveSetting.Polite;
+        } else {
+            LabelFor(card,destination,18,45,width-36,26,10,true);
+            LabelFor(card,current.Detail,18,71,width-36,49,10,false,Muted);
+        }
+        int top = summary!=null ? 146 : 120;
         for(int i=0;i<steps.Length;i++) {
             var step = steps[i];
-            var line = LabelFor(card,step.Line,18,120+34*i,width-36,32,10,false,
+            var line = LabelFor(card,step.Line,18,top+34*i,width-36,32,10,false,
                 step.State=="failed" ? Color.FromArgb(143,69,24) : Ink);
             line.AccessibleName = step.State+" · "+step.Title+" · "+step.Detail;
         }
         if (current.Agent is { Usage:{ Calls: >= 0 } counts } progress)
-            RenderRunUsage(card,width,126+steps.Length*34,current,progress,counts);
+            RenderRunUsage(card,width,top+6+steps.Length*34,current,progress,counts);
         if (current.Active) {
-            Btn(card,"Stop",width-222,12,90,38,async () => await StopTurn(current)).ForeColor = ReceiptInk;
-            Btn(card,"Steer…",width-122,12,104,38,async () => await Steer(current),true);
+            var stop = Btn(card,"Stop",width-222,12,90,38,async () => await StopTurn(current));
+            stop.ForeColor = ReceiptInk;
+            stop.Name = "TurnStop";
+            var steer = Btn(card,"Steer…",width-122,12,104,38,async () => await Steer(current),true);
+            steer.Name = "TurnSteer";
+            stop.Tag = steer.Tag = current.ReceiptKey();
         } else if (current.GoalId != null && state?.Goals?.Any(g => g.Id == current.GoalId) == true) {
             Btn(card,"View goal",width-148,15,130,38,() => {
                 selectedGoal=current.GoalId;

@@ -5,6 +5,7 @@ import {promisify} from 'node:util'
 import {setTimeout as delay} from 'node:timers/promises'
 import {baseId} from './coordinator.js'
 import {Problem,requireThat} from './core.js'
+import {retryLabel} from './run-events.js'
 import {browserMention,wantsNavigation} from './navigation.js'
 import {eligible,matchesIntent,separateSteps} from './requests.js'
 import {plan,routeCommand,windowsApps} from './planner.js'
@@ -117,6 +118,14 @@ function requirements(text,initial,machine,inspection){
     for(const name of requested) if(!done.some(s=>s.saved===name)) missing.push('Create or update '+name+' in the workspace.')
     return missing
   }
+}
+
+// Count every attempted tool, including an unsuccessful step. Keep only
+// recent details here. Proofs and replay guards have their own lifetime.
+function addStep(session,step){
+  session.stepCount++
+  if(session.steps.length>=32) session.steps.shift()
+  session.steps.push(step)
 }
 
 export class AgentRuntime{
@@ -426,16 +435,31 @@ export class AgentRuntime{
   }
   async callModel(self,settings,prompt,check,signal=this.hub.sessions.signal()){
     const {hub}=this
-    if(hub.thinking) await hub.sessions.waitForModel()
-    check()
-    requireThat(!hub.thinking,429,'The model is busy. Try again shortly.')
-    const model=this.model(settings.provider)
-    hub.thinking=true
-    try{
-      return await this.metrics.agent(self,model,prompt,()=>Object.hasOwn(workerNames,settings.provider)?
+    return hub.withModel(()=>{
+      check()
+      const model=this.model(settings.provider)
+      return this.metrics.agent(self,model,prompt,()=>Object.hasOwn(workerNames,settings.provider)?
         this.worker(settings.provider,prompt,signal):Object.hasOwn(cliNames,settings.provider)?
         this.cli(settings.provider,prompt,signal):hub.ai.agentCompletion(settings.provider,prompt,signal,self))
-    }finally{hub.thinking=false}
+    })
+  }
+  async planStep(self,settings,prompt,check,session,progress,planning,signal){
+    // This loop wraps only the planner. Each attempt is metered separately,
+    // yields the model to other chats, and rechecks grants before resuming.
+    for(let attempt=0;;attempt++){
+      if(attempt) progress(planning)
+      try{
+        return await this.callModel(self,settings,prompt,check,signal)
+      }catch(error){
+        if(!session.autoSteps || attempt>=2 || !(error instanceof ProviderError) ||
+          error.status!==429 || error.usage || !retryLabel(error.retrySeconds)) throw error
+        session.retrySeconds=error.retrySeconds
+        try{
+          progress(retryLabel(session.retrySeconds))
+          await delay(session.retrySeconds*1000,undefined,{signal})
+        }finally{delete session.retrySeconds}
+      }
+    }
   }
   async perform(row,step,tool,input,check,signal,services){
     const {hub}=this
@@ -536,7 +560,7 @@ export class AgentRuntime{
         const index=++session.rounds
         step={tool:'machines.act',title:index+' of '+items.length+' · '+item.name,
           target:item.machine,state:'running',detail:'Preparing the action'}
-        session.steps.push(step)
+        addStep(session,step)
         await this.act(row,step,{command:item.command,machine:item.machine},check,signal,true)
         check()
         step.state='done'
@@ -604,7 +628,7 @@ export class AgentRuntime{
       requireThat(epoch===this.epoch && current.provider===settings.provider && current.name===settings.name,409,'Agent permissions changed. Start a fresh turn.')
     }
     const progress=detail=>{check();hub.sessions.mark(row,'running',detail);hub.save()}
-    row.agent={goal:text,startedAt:new Date().toISOString(),steps:[],files:[],provider:settings.name,maxSteps:settings.maxSteps,autoSteps,rounds:0,
+    row.agent={goal:text,startedAt:new Date(Date.now()).toISOString(),stepCount:0,steps:[],files:[],provider:settings.name,maxSteps:settings.maxSteps,autoSteps,rounds:0,
       usage:this.metrics.startRun(self,row.chatId)}
     const session=row.agent
     this.running.add(row)
@@ -655,7 +679,7 @@ export class AgentRuntime{
         const choice=hub.pool?.offer(self,target,text,command)
         if(choice){
           hub.pool.offers.get(choice.offerId).agent=true
-          session.steps.push({title:'Check capacity',tool:'machines.act',state:'done',target:target.id,
+          addStep(session,{title:'Check capacity',tool:'machines.act',state:'done',target:target.id,
             detail:'Near the configured limit. Choose a machine before this action runs.'})
           return {...choice,engine:{type:'command',name:'Machine pool'}}
         }
@@ -751,7 +775,8 @@ export class AgentRuntime{
           ...(autoSteps?{mode:'auto',round:session.rounds}:{remaining:settings.maxSteps-index}),
           action:last?'Finish now with verified results and any incomplete parts.':stalled?'No new evidence. Finish or choose a different approach.':
             index>0 || prior?'If completed, choose tool finish. Do not repeat a step. Otherwise choose the next tool.':'Choose a tool or finish.'})
-        progress('Planning step '+session.rounds+(autoSteps?' · Auto':' of '+settings.maxSteps))
+        const planning='Planning step '+session.rounds+(autoSteps?' · Auto':' of '+settings.maxSteps)
+        progress(planning)
         let step,tool
         try{
           const requiredMath=apple && !last && !prior && incomplete()[0]?.startsWith('Use math.calculate') && tools.some(t=>t.id==='math.calculate')
@@ -770,7 +795,7 @@ export class AgentRuntime{
           else{
             const prompt={system:instructions,user:goal,format:agentSchema,...(requiredFile?{requiredFile}:{}),...(requiredMath?{requiredMath:true}:{})}
             if(apple && navigate && index===0) Object.assign(prompt,{navigate:true,user:intent.message,browser:browserMention(intent.message,destination.browsers),machine:destination.id})
-            const output=await this.callModel(self,settings,prompt,check)
+            const output=await this.planStep(self,settings,prompt,check,session,progress,planning,signal)
             check()
             decision=decode(output.text)
           }
@@ -842,8 +867,7 @@ export class AgentRuntime{
           recent(seen,fingerprint)
           delete session.recovery
           step={tool,title:spec.name,detail:'',state:'running'}
-          if(session.steps.length>=32) session.steps.shift()
-          session.steps.push(step)
+          addStep(session,step)
           progress(spec.name+' · Step '+(index+1))
           const result=await this.perform(row,step,tool,decision.input,check,signal,services)
           check()

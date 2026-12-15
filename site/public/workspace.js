@@ -99,7 +99,8 @@ function watchedTurn(){
 function elapsedRun(){
   const el=$('live-elapsed'),stamp=progress?.session.agent.startedAt
   const minutes=Math.floor((Date.now()-Date.parse(stamp))/60000)
-  const label=minutes>=0?(minutes?minutes+' min':'<1 min')+' elapsed':''
+  const label=minutes>=60?Math.floor(minutes/60)+' hr '+minutes%60+' min elapsed':
+    minutes>=0?(minutes?minutes+' min':'<1 min')+' elapsed':''
   if(el.textContent===label) return
   el.textContent=label
   el.hidden=!label

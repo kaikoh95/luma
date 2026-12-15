@@ -247,3 +247,23 @@ test('invalid credentials, transport failures, oversized responses and redirects
   await assert.rejects(listModels({provider:'unknown'},noCalls),safeFailure(400))
   assert.equal(noCalls.calls.length,0)
 })
+
+test('only a rejected completion with an explicit bounded retry delay and no content or usage is retryable',async()=>{
+  const limited={error:{type:'rate_limit_error',message:'private synthetic message'}}
+  for(const [hint,data=limited,retrySeconds,status=429] of [
+    ['0',limited,1],['15',limited,15],['120',limited,120],['121'],['-1'],['.2'],['1, 9'],
+    ['private synthetic header'],[null],['2',{...limited,usage:{input_tokens:7}}],['2',{...limited,output:[]}],
+    ['2',{error:{message:'empty balance',code:'insufficient_quota'}}],['2',{error:{...limited.error,usage:{}}}],
+    ['2',{message:'failed'}],['2',limited,undefined,503],['2',limited,undefined,408]
+  ]){
+    const response=Response.json(data,{status,headers:hint?{'Retry-After':hint}:{}})
+    const fetcher=transport(response)
+    await assert.rejects(complete(openai,prompt,fetcher),error=>{
+      assert.equal(error.status,status)
+      assert.equal(error.retrySeconds,retrySeconds)
+      assert.doesNotMatch(JSON.stringify(error)+error.message,/private synthetic/)
+      return true
+    })
+    assert.equal(fetcher.calls.length,1)
+  }
+})

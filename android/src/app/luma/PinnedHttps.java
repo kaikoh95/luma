@@ -3,6 +3,7 @@ package app.luma;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.net.Proxy;
 import java.net.URL;
@@ -10,6 +11,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocketFactory;
@@ -18,6 +21,32 @@ import javax.net.ssl.X509TrustManager;
 
 /** Trust is scoped to the exact certificate printed in the invitation, including on the first POST. */
 final class PinnedHttps {
+    /** A single foreground read can be abandoned without touching any other connection. */
+    static final class Cancellation {
+        private static final Executor RELEASE = Executors.newSingleThreadExecutor(r -> {
+            Thread t = new Thread(r, "Luma disconnect");
+            t.setDaemon(true);
+            return t;
+        });
+        private HttpsURLConnection connection;
+        private boolean cancelled;
+
+        synchronized void attach(HttpsURLConnection current) throws IOException {
+            check();
+            connection = current;
+        }
+        synchronized void check() throws IOException {
+            if (cancelled) throw new InterruptedIOException();
+        }
+        synchronized void cancel() {
+            cancelled = true;
+            // Android may perform socket IO on disconnect. Never do that on the UI thread.
+            if (connection != null) RELEASE.execute(connection::disconnect);
+            connection = null;
+        }
+        synchronized void finished() { connection = null; }
+    }
+
     static final class Response {
         final int status;
         final String body;
@@ -58,22 +87,26 @@ final class PinnedHttps {
     }
 
     Response request(String path, String json, String token) throws Exception {
-        return exchange(path, json, token, null, null, 0, null, null);
+        return exchange(path, json, token, null, null, 0, null, null, null);
+    }
+
+    Response watch(String json, String token, Cancellation read) throws Exception {
+        return exchange("/v1/sessions", json, token, null, null, 0, null, null, read);
     }
 
     Response upload(String token, String name, String mime, long size, InputStream source) throws Exception {
         if (size < 1 || size > ClipTransfer.LIMIT || source == null) throw new IllegalArgumentException();
-        return exchange("/v1/clips", null, token, source, null, size, ClipTransfer.encoded(name), ClipTransfer.mime(mime));
+        return exchange("/v1/clips", null, token, source, null, size, ClipTransfer.encoded(name), ClipTransfer.mime(mime), null);
     }
 
     Response download(String token, String id, long size, OutputStream destination) throws Exception {
         if (!id.matches("[a-f0-9-]{36}") || size < 1 || size > ClipTransfer.LIMIT || destination == null)
             throw new IllegalArgumentException();
-        return exchange("/v1/clips/" + id, null, token, null, destination, size, null, null);
+        return exchange("/v1/clips/" + id, null, token, null, destination, size, null, null, null);
     }
 
     private Response exchange(String path, String json, String token, InputStream source, OutputStream destination,
-                              long size, String encodedName, String mime) throws Exception {
+                              long size, String encodedName, String mime, Cancellation read) throws Exception {
         if (!path.startsWith("/v1/")) throw new IllegalArgumentException();
         URL url = new URL(origin + path);
         HttpsURLConnection c = (HttpsURLConnection) url.openConnection(Proxy.NO_PROXY);
@@ -98,6 +131,10 @@ final class PinnedHttps {
             if (destination != null) c.setRequestProperty("Accept-Encoding", "identity");
             c.setRequestProperty("Accept", destination == null ? "application/json" : "*/*");
             if (token != null) c.setRequestProperty("Authorization", "Bearer " + token);
+            if (read != null) {
+                c.setReadTimeout(15000);
+                read.attach(c);
+            }
             if (source != null) {
                 c.setRequestMethod("POST");
                 c.setDoOutput(true);
@@ -113,6 +150,7 @@ final class PinnedHttps {
                 c.setRequestProperty("Content-Type", "application/json");
                 try (OutputStream out = c.getOutputStream()) { out.write(payload); }
             }
+            if (read != null) read.check();
             int status = c.getResponseCode();
             if (status >= 300 && status < 400) throw new IOException("Redirect refused");
             if (status == 200 && destination != null) {
@@ -128,8 +166,12 @@ final class PinnedHttps {
                     if (out.size() + n > 4 * 1024 * 1024) throw new IOException("Oversized response");
                     out.write(buffer, 0, n);
                 }
+                if (read != null) read.check();
                 return new Response(status, out.toString("UTF-8"));
             }
-        } finally { c.disconnect(); }
+        } finally {
+            if (read != null) read.finished();
+            c.disconnect();
+        }
     }
 }

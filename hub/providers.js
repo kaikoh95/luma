@@ -141,7 +141,22 @@ async function request(client,path,payload,fetcher,signal){
     throw new ProviderError(response?invalid:unavailable)
   }
   const usage=usageFor(client.kind,data)
-  if(!response.ok) throw failure(response.status,usage)
+  if(!response.ok){
+    const error=failure(response.status,usage)
+    // Only an explicit error envelope and a short delay in seconds can
+    // qualify. Never forward a raw header, error body or a partial result.
+    if(body && response.status===429 && !usage && data?.error &&
+      Object.keys(data).every(k=>['error','type','request_id'].includes(k)) &&
+      (typeof data.error==='string' || (typeof data.error==='object' &&
+        typeof data.error.message==='string' &&
+        Object.keys(data.error).every(k=>['message','type','code','status','param'].includes(k)))) &&
+      ![data.error.type,data.error.code].includes('insufficient_quota')){
+      const hint=response.headers?.get('retry-after')
+      if(typeof hint==='string' && /^\d{1,3}$/.test(hint) && Number(hint)<=120)
+        error.retrySeconds=Math.max(1,Number(hint))
+    }
+    throw error
+  }
   if(!data || typeof data!=='object' || Array.isArray(data) || data.error)
     throw new ProviderError(invalid,502,usage)
   return data

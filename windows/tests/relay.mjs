@@ -57,6 +57,12 @@ export function syntheticRelay({mode,body}){
       result={reply:'Fixture response',job:null}
       break
     case 'sessions':
+      if(data.op==='watch'){
+        assert.deepEqual(data,{op:'watch',chatId:turn.chatId,turnId:turn.turnId,after:3})
+        result={session:{...turn,agent:{live:true,serial:4,steps:[],startedAt:turn.updatedAt}},
+          events:[{seq:4,kind:'progress',text:'Checking the result',state:'running'}],cursor:4,ended:false}
+        break
+      }
       assert.deepEqual(data,{op:data.op,chatId:turn.chatId,turnId:turn.turnId})
       assert.ok(data.op==='stop' || data.op==='status')
       if(data.op==='stop') turn={...turn,state:'stopped',detail:'Stopped'}

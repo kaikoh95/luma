@@ -46,6 +46,7 @@ sealed partial class MainWindow : Form {
     }
 
     public MainWindow(ScreenPage? initial = null) {
+        progress = new(OnProgress);
         AutoScaleMode = AutoScaleMode.None;
         scale = DeviceDpi / 96f;
         Text = "Luma";
@@ -63,10 +64,10 @@ sealed partial class MainWindow : Form {
         desktop = new Desktop(this);
         ClipboardFiles.Prune();
         poll.Tick += async (_,_) => await Run();
-        Activated += (_,_) => Activity();
-        Deactivate += (_,_) => ScheduleCloudPoll();
-        VisibleChanged += (_,_) => ScheduleCloudPoll();
-        Resize += (_,_) => ScheduleCloudPoll();
+        Activated += (_,_) => { foreground=true; Activity(); FollowProgress(); };
+        Deactivate += (_,_) => { foreground=false; progress.Stop(); ScheduleCloudPoll(); };
+        VisibleChanged += (_,_) => { FollowProgress(); ScheduleCloudPoll(); };
+        Resize += (_,_) => { FollowProgress(); ScheduleCloudPoll(); };
         KeyPreview = true;
         KeyDown += (_,_) => Activity();
         monitor.Tick += async (_,_) => await ObserveCopy();
@@ -89,7 +90,7 @@ sealed partial class MainWindow : Form {
             if (desktop.Timers > 0 && e.CloseReason == CloseReason.UserClosing &&
                 !Confirm("Closing Luma stops your timers. Close anyway?")) e.Cancel = true;
         };
-        FormClosed += (_,_) => { poll.Dispose(); monitor.Dispose(); hub?.Dispose(); orb.Dispose(); };
+        FormClosed += (_,_) => { foreground=false; progress.Stop(); poll.Dispose(); monitor.Dispose(); hub?.Dispose(); orb.Dispose(); };
     }
 
     static Font Face(float size, bool bold = false) => new("Segoe UI", size, bold ? FontStyle.Bold : FontStyle.Regular);
@@ -145,6 +146,10 @@ sealed partial class MainWindow : Form {
     };
 
     void PairView(string message = "") {
+        progress.Stop();
+        liveFields = null;
+        pendingReceipt = null;
+        connected = false;
         poll.Stop(); StopMonitor();
         state = null; turn = null; restoredTarget = null; stamp = answer = clipDraft = writingDraft = routineDraft = "";
         Empty(this);
@@ -265,6 +270,7 @@ sealed partial class MainWindow : Form {
 
     async Task Disconnect() {
         if (busy || hub == null || !Confirm("Unpair this PC? Your Luma notes will stay on this PC.")) return;
+        progress.Stop();
         busy = true;
         try { await hub.Unpair(); }
         catch (Revoked) { }
@@ -274,6 +280,7 @@ sealed partial class MainWindow : Form {
     }
 
     void Reset(string message) {
+        progress.Stop();
         hub?.Dispose(); hub = null;
         try { Vault.Forget(); }
         catch { message = "Windows couldn’t remove the saved session file."; }
@@ -288,6 +295,8 @@ sealed partial class MainWindow : Form {
             if (action != null) await action();
             refreshing = true;
             state = await hub.State();
+            connected = true;
+            FollowProgress();
             if (hub.Session.AutoRunAccount != null && !hub.ReceivesApproved(state))
                 throw new UserError("The paired account changed. Disconnect and pair this PC again.");
             if (!hub.Cloud) _ = hub.Resources.ReportIfDue(Environment.TickCount64);
@@ -295,6 +304,7 @@ sealed partial class MainWindow : Form {
             if (approved != null) {
                 status.Text = approved.Result;
                 state = await hub.State();
+                FollowProgress();
             }
             online.Text = hub.Cloud ? "●  Cloud tasks" : "●  Connected";
             online.ForeColor = Teal;
@@ -305,6 +315,11 @@ sealed partial class MainWindow : Form {
             finally { Draw(); }
         } catch (Revoked) { Reset("The coordinator removed this pairing. Create a new link to reconnect."); }
         catch (Exception error) {
+            if (refreshing) {
+                connected = false;
+                progress.Stop();
+                UpdateLiveLabels();
+            }
             if (error is HttpRequestException or TaskCanceledException) {
                 online.Text = "●  Reconnecting";
                 online.ForeColor = Muted;
@@ -319,11 +334,13 @@ sealed partial class MainWindow : Form {
                 poll.Start();
                 ScheduleCloudPoll();
             }
+            RefreshIfPending();
         }
     }
 
     void Draw(bool reset = false) {
         if (state == null) return;
+        FollowProgress();
         ShowAgent(state.Agent);
         provider.Text = state.Intelligence?.Label ?? "This coordinator does not report its AI provider.";
         provider.ForeColor = state.Intelligence?.External == true ? Color.FromArgb(143,69,24) : Teal;
@@ -356,13 +373,17 @@ sealed partial class MainWindow : Form {
             button.BackColor = name == page ? Mist : Color.White;
             button.ForeColor = name == page ? Teal : Muted;
         }
-        // Polling replaces the feed. Restore keyboard focus only when the
-        // same disclosure was focused in this chat before a live update.
+        // Watch packets update labels in place. If normal polling replaces a
+        // card, restore focus only on the same control of the same turn.
         bool focusReceipt = page == "Companion" && turn != null && feed.ContainsFocus &&
             ReceiptToggle() is { Focused:true } toggle && Equals(toggle.Tag,turn.ReceiptKey());
+        var focusAction = page=="Companion" && turn?.Active==true && feed.ContainsFocus
+            ? new[] { "TurnStop","TurnSteer" }.FirstOrDefault(name =>
+                feed.Controls.Find(name,true).Any(c=>c.Focused && Equals(c.Tag,turn.ReceiptKey()))) : null;
         var scroll = reset ? 0 : -feed.AutoScrollPosition.Y;
         feed.SuspendLayout();
         try {
+            liveFields = null;
             Empty(feed);
             int width = Dip(feed.Width-SystemInformation.VerticalScrollBarWidth)-8;
             if (page == "Companion") RenderActivity(width);
@@ -376,6 +397,7 @@ sealed partial class MainWindow : Form {
             feed.ResumeLayout(true);
             feed.AutoScrollPosition = new Point(0,scroll);
             if (focusReceipt) ReceiptToggle()?.Focus();
+            if (focusAction!=null) feed.Controls.Find(focusAction,true).FirstOrDefault()?.Focus();
         }
     }
 

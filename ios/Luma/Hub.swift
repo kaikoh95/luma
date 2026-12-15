@@ -34,6 +34,12 @@ private final class ServerTrust: NSObject, URLSessionTaskDelegate {
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask,
+                    didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        urlSession(session, didReceive: challenge, completionHandler: completionHandler)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask,
                     willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
                     completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(nil)
@@ -45,22 +51,29 @@ final class Hub: Sendable {
     private let token: String?
     private let cloudPin: String?
     private let session: URLSession
+    private let trust: ServerTrust
 
-    private init(base: URL, pin: String, token: String?) {
+    private init(base: URL, pin: String, token: String?, progress: Bool = false) {
         self.base = base
         self.token = token
         cloudPin = base.absoluteString == Invitation.cloudOrigin ? pin : nil
         let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 10
-        config.timeoutIntervalForResource = 50
+        config.timeoutIntervalForRequest = progress ? 16 : 10
+        config.timeoutIntervalForResource = progress ? 18 : 50
         config.urlCredentialStorage = nil
         config.httpCookieStorage = nil
         config.urlCache = nil
-        session = URLSession(configuration: config, delegate: ServerTrust(base: base, pin: pin), delegateQueue: nil)
+        trust = ServerTrust(base: base, pin: pin)
+        session = URLSession(configuration: config, delegate: trust, delegateQueue: nil)
     }
 
     convenience init(_ connection: Connection) {
         self.init(base: connection.base, pin: connection.pin, token: connection.token)
+    }
+
+    // A held watch never shares its connection queue with Stop or Steer.
+    convenience init(progressFor connection: Connection) {
+        self.init(base: connection.base, pin: connection.pin, token: connection.token, progress: true)
     }
 
     deinit { session.invalidateAndCancel() }
@@ -76,7 +89,7 @@ final class Hub: Sendable {
     private func request<T: Decodable>(_ path: String, _ json: [String: Any]? = nil) async throws -> T {
         if let cloudPin {
             let task = try CloudTask(path: path, json: json, token: token, pin: cloudPin)
-            let (status, data) = try await task.send(using: session)
+            let (status, data) = try await task.send(using: session, delegate: trust)
             return try decode(data, status: status)
         }
         var request = URLRequest(url: base.appendingPathComponent("v1/" + path))
@@ -88,6 +101,20 @@ final class Hub: Sendable {
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONSerialization.data(withJSONObject: json)
+        }
+        if path == "sessions", json?["op"] as? String == "watch" {
+            request.timeoutInterval = 16
+            let (bytes, raw) = try await session.bytes(for: request, delegate: trust)
+            defer { bytes.task.cancel() }
+            let limit = 256 * 1024
+            guard let http = raw as? HTTPURLResponse, http.url == request.url,
+                  http.expectedContentLength <= limit else { throw LumaError("Progress unavailable.") }
+            var data = Data()
+            for try await byte in bytes {
+                guard data.count < limit else { throw LumaError("Progress unavailable.") }
+                data.append(byte)
+            }
+            return try decode(data, status: http.statusCode)
         }
         let (data, raw) = try await session.data(for: request)
         guard let response = raw as? HTTPURLResponse else { throw LumaError("The coordinator returned an unexpected response.") }
@@ -166,6 +193,19 @@ final class Hub: Sendable {
             throw LumaError("This chat has changed. Refresh and check its latest status.")
         }
         return response
+    }
+
+    func watch(_ turn: ChatSession, after: Int) async throws -> RunPacket {
+        try Task.checkCancellation()
+        guard token != nil, turn.planning, let serial = turn.agent?.liveCursor,
+              (0...serial).contains(after) else { throw LumaError("Progress unavailable.") }
+        let update: RunPacket = try await request("sessions", [
+            "op": "watch", "chatId": turn.chatId.uuidString.lowercased(),
+            "turnId": turn.turnId.uuidString.lowercased(), "after": after
+        ])
+        try Task.checkCancellation()
+        guard update.valid(for: turn, after: after) else { throw LumaError("Progress changed.") }
+        return update
     }
 
     func choose(_ id: String, target: String?, approve: Bool = false) async throws -> Reply? {

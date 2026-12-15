@@ -32,6 +32,7 @@ final class Workspace {
     @ObservationIgnored private var reportTask: Task<Void, Never>?
     private var revision = 0
     private var refreshing = false
+    @ObservationIgnored private var recovering = Set<UUID>()
     private var storageAvailable = false
     private let notifications = TimerNotifications()
     var cloud: Bool { connection?.cloud == true }
@@ -157,7 +158,11 @@ final class Workspace {
         } catch { issue = error.localizedDescription }
     }
 
-    private func accept(_ state: Snapshot) {
+    private func accept(_ incoming: Snapshot) {
+        var state = incoming
+        if snapshot?.me == state.me && snapshot?.account?.id == state.account?.id {
+            state.preserveProgress(chat)
+        }
         if snapshot == nil, target == "mac", state.devices.first(where: { $0.id == target })?.shared == true {
             target = state.me
         }
@@ -438,14 +443,68 @@ final class Workspace {
         }
     }
 
-    // The state feed already includes progress. Read a completed result only once
-    // per transition. An interrupted request is never re-sent on resume.
-    private func recoverChat(on hub: Hub) async {
-        guard !working, let turn = chat, turn.replyIdentity != displayed, !turn.active else { return }
+    struct StreamScope: Equatable {
+        let endpoint: ObjectIdentifier
+        let sender: String
+        let chat, turn: UUID
+    }
+
+    var streamScope: StreamScope? {
+        guard !working, online, let hub, let connection, connection.supportedOrigin,
+              let chat, snapshot?.allowsProgress(chat, sender: connection.id) == true else { return nil }
+        return StreamScope(endpoint: ObjectIdentifier(hub), sender: connection.id, chat: chatID, turn: chat.turnId)
+    }
+
+    // The visible chat owns this task. A missed or unsupported read falls
+    // back to the ordinary state feed without locking any controls.
+    func follow(_ scope: StreamScope, show: ([RunEvent]) -> Void) async {
+        guard scope == streamScope, let connection, let hub else { return }
+        let reader = Hub(progressFor: connection)
+        var recent: [RunEvent] = []
+        var cursor = 0
+        do {
+            while !Task.isCancelled, scope == streamScope, let turn = chat {
+                let packet = try await reader.watch(turn, after: cursor)
+                guard !Task.isCancelled, scope == streamScope, let state = snapshot,
+                      let index = chats.firstIndex(where: { $0.chatId == scope.chat && $0.turnId == scope.turn }),
+                      let floor = chats[index].agent?.liveCursor else { return }
+                let devices = Set(state.devices.map(\.id))
+                guard devices.contains(packet.session.target),
+                      packet.events.allSatisfy({ $0.target.map(devices.contains) ?? true }) else { return }
+                if packet.cursor >= floor {
+                    if packet.ended {
+                        await recoverChat(on: hub, completed: packet.session)
+                        return
+                    }
+                    if !packet.events.isEmpty {
+                        recent = Array((recent + packet.events).suffix(2))
+                        snapshot?.chatSessions?[index] = packet.session
+                        show(recent)
+                    }
+                }
+                cursor = packet.cursor
+                try await Task.sleep(for: .milliseconds(350))
+            }
+        } catch { /* State refresh handles connection and pairing failures. */ }
+    }
+
+    // Watch and refresh can observe completion together. Fetch one reply
+    // for the selected turn and never resend the original request.
+    private func recoverChat(on hub: Hub, completed: ChatSession? = nil) async {
+        guard !working, let current = chat else { return }
+        let turn = completed ?? current
+        guard turn.turnId == current.turnId, turn.chatId == chatID, turn.replyIdentity != displayed,
+              !turn.active, recovering.insert(turn.turnId).inserted else { return }
+        defer { recovering.remove(turn.turnId) }
         let start = revision
         do {
             let update = try await hub.session(turn)
-            guard revision == start, !working, !Task.isCancelled, chat?.replyIdentity == turn.replyIdentity else { return }
+            guard revision == start, !working, !Task.isCancelled,
+                  chat?.replyIdentity == current.replyIdentity || chat?.replyIdentity == turn.replyIdentity else { return }
+            if completed != nil {
+                guard let sender = connection?.id, let state = snapshot, state.allowsProgress(current, sender: sender),
+                      state.devices.contains(where: { $0.id == update.session.target }) else { return }
+            }
             display(update.session, result: update.result)
         } catch {
             guard revision == start, !Task.isCancelled else { return }

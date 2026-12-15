@@ -17,6 +17,7 @@ function apiCost(usage,short=false){
 function duration(ms){
   if(ms<1000) return exact.format(ms)+' ms'
   if(ms<60000) return (ms/1000).toFixed(1)+' s'
+  if(ms>=3600000) return Math.floor(ms/3600000)+' hr '+Math.floor(ms%3600000/60000)+' min'
   return Math.floor(ms/60000)+' min '+Math.floor(ms%60000/1000)+' s'
 }
 
@@ -507,7 +508,7 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
       (!reviewAction || step.target===j.target) &&
       ['pending','running'].includes(j.status) && (!j.fromAccountId || j.fromAccountId===state.account?.id))
     const device=job && state.devices.find(d=>d.id===job.target)
-    const key=JSON.stringify([id,turn?.turnId,turn?.state,opener.hidden,agent?.provider,agent?.steps,agent?.files,
+    const key=JSON.stringify([id,turn?.turnId,turn?.state,opener.hidden,agent?.provider,agent?.steps,agent?.files,agent?.stepCount,agent?.elapsedMs,
       job && [job.id,job.target,job.status,job.action,job.summary,job.value,job.canReview,job.approvedUntil,device?.name,device?.online]])
     if(rendered===key){
       if(agent) usage(panel.querySelector('details'),agent,live)
@@ -522,8 +523,9 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     if(!agent) return
     const detail=previous||make('details'),title=detail.querySelector('summary')||make('summary')
     const steps=agent.steps
-    const total=steps.length+' step'+(steps.length===1?'':'s')
-    title.replaceChildren(make('strong','Agent activity'),make('span',[agent.provider,total].filter(Boolean).join(' · ')))
+    const total=Number.isSafeInteger(agent.stepCount)?Math.max(steps.length,agent.stepCount):steps.length
+    const elapsed=!live && Number.isSafeInteger(agent.elapsedMs) && agent.elapsedMs>=0?duration(agent.elapsedMs)+' elapsed':''
+    title.replaceChildren(make('strong','Agent activity'),make('span',[agent.provider,count(total,'step'),elapsed].filter(Boolean).join(' · ')))
     if(previous){
       // Keep the native disclosure, its open state and keyboard focus as
       // steps arrive. Metric-only updates also leave review buttons intact.
@@ -535,6 +537,7 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
       panel.append(detail)
     }
     usage(detail,agent,live)
+    if(total>steps.length) detail.append(make('p','Showing the latest '+count(steps.length,'step')+' of '+exact.format(total)+'.'))
     const list=make('ol')
     for(const step of steps){
       const line=make('li')

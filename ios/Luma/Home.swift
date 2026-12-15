@@ -1,10 +1,18 @@
 import SwiftUI
+import Accessibility
 
 struct Home: View {
     @Bindable var workspace: Workspace
+    let visible: Bool
+    @Environment(\.scenePhase) private var phase
+    @State private var feed: [RunEvent] = []
+    @State private var reading: Workspace.StreamScope?
     @FocusState private var focused: Bool
     @State private var steering: ChatSession?
     @Environment(\.dynamicTypeSize) private var textSize
+    private var stream: Workspace.StreamScope? {
+        visible && phase == .active && steering == nil && workspace.issue == nil ? workspace.streamScope : nil
+    }
     private var controls: AnyLayout {
         textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) :
             AnyLayout(HStackLayout(spacing: 10))
@@ -113,6 +121,15 @@ struct Home: View {
             SteerTurn(workspace: workspace, turn: turn)
         }
         .refreshable { await workspace.refresh() }
+        .task(id: stream) {
+            feed = []
+            reading = stream
+            guard let stream else { return }
+            await workspace.follow(stream) { events in
+                if !Task.isCancelled && reading == stream { feed = events }
+            }
+            if !Task.isCancelled && reading == stream { feed = [] }
+        }
         .onChange(of: workspace.focusTrigger, initial: true) { _, value in
             if value > 0 { focused = true }
         }
@@ -163,7 +180,8 @@ struct Home: View {
     }
 
     private func progress(_ turn: ChatSession) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let live = stream != nil && reading == stream && feed.last?.seq == turn.agent?.liveCursor && !feed.isEmpty
+        return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
                 if workspace.online {
                     ProgressView().accessibilityHidden(true)
@@ -171,12 +189,19 @@ struct Home: View {
                     Image(systemName: "wifi.exclamationmark")
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(workspace.online ? turn.title : "Reconnecting…").font(.headline)
-                    Text(turn.detail + " · " + workspace.label(turn.target))
+                    controls {
+                        Text(workspace.online ? turn.title : "Reconnecting…").font(.headline)
+                        if stream != nil, let start = turn.agent?.startedAt, start <= .now {
+                            Text(start, style: .timer).font(.subheadline).monospacedDigit()
+                                .foregroundStyle(Color.muted).accessibilityLabel("Elapsed time")
+                        }
+                    }
+                    Text(verbatim: (live ? "" : turn.detail + " · ") + workspace.label(turn.target))
                         .font(.subheadline).foregroundStyle(Color.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }.accessibilityElement(children: .combine)
+            if live { LiveSteps(events: feed) }
             controls {
                 Button {
                     focused = false
@@ -280,6 +305,38 @@ struct Home: View {
             focused = true
         } label: {
             Label(title, systemImage: icon).font(.subheadline).frame(minHeight: 32)
+        }
+    }
+}
+
+private struct LiveSteps: View {
+    let events: [RunEvent]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text("Recent updates").font(.caption.weight(.semibold)).foregroundStyle(Color.muted)
+            ForEach(events, id: \.seq) { event in
+                let current = event.seq == events.last?.seq
+                HStack(alignment: .firstTextBaseline, spacing: 9) {
+                    Image(systemName: event.state == "complete" ? "checkmark.circle.fill" :
+                            event.state == "waiting" ? "clock" : current ? "waveform" : "circle")
+                        .frame(width: 16).foregroundStyle(Color.lagoon).accessibilityHidden(true)
+                    Text(verbatim: event.text).font(current ? .subheadline.weight(.semibold) : .footnote)
+                        .foregroundStyle(current ? Color.ink : Color.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12).background(Color.foam, in: RoundedRectangle(cornerRadius: 15))
+        .accessibilityElement(children: .combine)
+        .task(id: events.last?.text) {
+            // Let fast steps settle. Never move focus away from Stop or Steer.
+            guard UIAccessibility.isVoiceOverRunning, let latest = events.last else { return }
+            do { try await Task.sleep(for: .milliseconds(1200)) } catch { return }
+            var message = AttributedString(latest.text)
+            message.accessibilitySpeechAnnouncementPriority = .low
+            AccessibilityNotification.Announcement(message).post()
         }
     }
 }

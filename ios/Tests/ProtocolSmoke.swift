@@ -18,6 +18,18 @@ struct ProtocolSmoke {
             precondition(old.agent?.usage == nil)
         }
         let initial = try read(#"{"usage":{"calls":0,"cost":0}}"#)
+        precondition(initial.agent?.workLabel(active: true) == nil)
+        let long = try read(#"{"stepCount":83,"elapsedMs":3723000,"steps":[{}],"usage":{"calls":2,"ms":308}}"#, phase: "complete")
+        precondition(long.agent?.workLabel(active: false) == "83 tool steps attempted · 1 h 2 min elapsed")
+        precondition(long.agent?.usage?.modelTime == "308 ms")
+        let attempted = try read(#"{"stepCount":1,"rounds":2,"maxSteps":7,"elapsedMs":63400}"#)
+        precondition(attempted.agent?.roundLabel == "2 of 7 planning rounds")
+        precondition(attempted.agent?.workLabel(active: true) == "1 tool step attempted")
+        precondition(attempted.agent?.workLabel(active: false) == "1 tool step attempted · 1 min 3 s elapsed")
+        let zero = try read(#"{"stepCount":0,"elapsedMs":0}"#)
+        precondition(zero.agent?.workLabel(active: false) == "0 tool steps attempted · 0 ms elapsed")
+        let invalid = try read(#"{"stepCount":2.5,"elapsedMs":-1,"steps":[{},{}]}"#)
+        precondition(invalid.agent?.workLabel(active: false) == nil)
         precondition(initial.agent?.usage?.summary(for: initial) == "No completed calls yet")
         precondition(initial.agent?.usage?.recordedCost(for: initial) == "Pending")
         let local = try read(#"{"usage":{"calls":0,"cost":0}}"#, phase: "complete")
@@ -63,6 +75,98 @@ struct ProtocolSmoke {
             try await Task.sleep(for: .milliseconds(250))
         }
         throw LumaError("Goal did not reach " + expected)
+    }
+
+    static func checkProgressPackets() throws {
+        let chat = UUID(), id = UUID()
+        func turn(_ serial: String, _ state: String = "running", _ key: UUID? = nil) throws -> ChatSession {
+            let json = """
+            {"chatId":"\(chat)","turnId":"\(key ?? id)","state":"\(state)","target":"mac","detail":"Working",
+             "updatedAt":"2026-12-01T10:00:30Z","agent":{"live":true,"serial":\(serial),"startedAt":"2026-12-01T10:00:00.000Z"}}
+            """
+            return try JSONDecoder().decode(ChatSession.self, from: Data(json.utf8))
+        }
+        let first = try turn("2"), latest = try turn("4")
+        precondition(first.replyIdentity == latest.replyIdentity && first.agent?.startedAt != nil)
+        for bad in ["null", "-1", "0.5", "9007199254740992", "\"3\""] {
+            let legacy = try turn(bad)
+            precondition(legacy.agent?.liveCursor == nil)
+        }
+        let three = RunEvent(seq: 3, kind: "tool", state: "complete", text: "Save text completed", target: nil)
+        let four = RunEvent(seq: 4, kind: "progress", state: "running", text: "Planning step 2", target: nil)
+        let packet = RunPacket(session: latest, cursor: 4, ended: false, events: [three, four])
+        precondition(packet.valid(for: first, after: 2))
+        precondition(!packet.valid(for: first, after: 3))
+        let other = try turn("2", "running", UUID())
+        precondition(!packet.valid(for: other, after: 2))
+        let ahead = try turn("5")
+        precondition(!packet.valid(for: ahead, after: 2))
+        let empty = RunPacket(session: latest, cursor: 4, ended: false, events: [])
+        precondition(empty.valid(for: latest, after: 4))
+        precondition(!empty.valid(for: first, after: 2))
+        for events in [[four, three], [three, three], [four, four],
+                       [RunEvent(seq: 4, kind: "raw", state: "running", text: "Unknown", target: nil)],
+                       [RunEvent(seq: 4, kind: "tool", state: "running", text: "Bad\nlabel", target: nil)]] {
+            precondition(!RunPacket(session: latest, cursor: 4, ended: false, events: events).valid(for: first, after: 2))
+        }
+        precondition(!RunPacket(session: latest, cursor: 4, ended: true, events: [four]).valid(for: first, after: 2))
+        precondition(!RunPacket(session: latest, cursor: 5, ended: false, events: [four]).valid(for: first, after: 2))
+        let body = """
+        {"self":"phone","devices":[
+          {"id":"phone","name":"Phone","platform":"ios","accountId":"owner","shared":false,"online":true,"capabilities":[]},
+          {"id":"mac","name":"Mac","platform":"macos","accountId":"owner","shared":false,"online":true,"capabilities":[]}],
+         "account":{"id":"owner","name":"Test","role":"owner"},"agent":{"enabled":true},"jobs":[]}
+        """
+        var state = try JSONDecoder().decode(Snapshot.self, from: Data(body.utf8))
+        state.chatSessions = [first]
+        precondition(state.allowsProgress(first, sender: "phone"))
+        precondition(!state.allowsProgress(first, sender: "other") && !state.allowsProgress(other, sender: "phone"))
+        state.preserveProgress(latest)
+        precondition(state.chatSessions == [latest])
+        let terminal = try turn("0", "failed")
+        state.chatSessions = [terminal]
+        state.preserveProgress(latest)
+        precondition(state.chatSessions == [terminal])
+        state.chatSessions = [other]
+        state.preserveProgress(latest)
+        precondition(state.chatSessions == [other])
+        state.agent = nil
+        precondition(!state.allowsProgress(other, sender: "phone"))
+    }
+
+    static func checkProgress(hub: Hub, saved: Connection) async throws {
+        let chat = UUID(), id = UUID()
+        let started = try await hub.ask("Agent: Note private fixture", target: saved.id, chatID: chat, turnID: id)
+        guard let turn = started.session, turn.planning, turn.agent?.liveCursor != nil,
+              try await hub.state().allowsProgress(turn, sender: saved.id) else { throw LumaError("Missing live Agent turn.") }
+        let wrong = Connection(base: saved.base, pin: String(repeating: "1", count: 64), token: saved.token, id: saved.id)
+        do {
+            _ = try await Hub(progressFor: wrong).watch(turn, after: 0)
+            throw LumaError("Incorrect progress certificate accepted.")
+        } catch is URLError {}
+        let reader = Hub(progressFor: saved)
+        let replay = try await reader.watch(turn, after: 0)
+        precondition(replay.events.last?.seq == replay.cursor && !replay.events.contains { $0.text.contains("private") })
+        let cancel = Task { try await reader.watch(turn, after: replay.cursor) }
+        try await Task.sleep(for: .milliseconds(80))
+        let start = ContinuousClock.now
+        cancel.cancel()
+        switch await cancel.result {
+        case .success: preconditionFailure("Cancelled progress was delivered.")
+        case .failure: break
+        }
+        precondition(start.duration(to: .now) < .seconds(2))
+        async let waiting = reader.watch(turn, after: replay.cursor)
+        try await Task.sleep(for: .milliseconds(50))
+        let stopped = try await hub.session(turn, stop: true)
+        let update = try await waiting
+        precondition(update.ended && update.session.state == "stopped")
+        precondition(update.events.last?.kind == "terminal" && update.cursor > replay.cursor)
+        precondition(update.session == stopped.session)
+        let status = try await hub.session(turn)
+        precondition(status.result?.reply == stopped.result?.reply)
+        let final = try await hub.state()
+        precondition(final.metrics?.current(chat)?.requests == 1 && final.jobs.filter { $0.value == "private fixture" }.count == 1)
     }
 
     static func checkSessions(hub: Hub, saved: Connection) async throws {
@@ -387,6 +491,8 @@ struct ProtocolSmoke {
             ("pair", ["name":"Fixture", "code":code, "platform":"ios", "capabilities":["note"]]),
             ("state", nil), ("state", ["report":["cores":4, "autoRun":true]]), ("ask", ["text":"Note Café"]), (jobs, ["status":"running"]),
             ("sessions", ["op":"stop", "chatId":"8f4e0d98-2b9e-4b83-9eb7-b9e1d9c33ab7",
+                          "turnId":"a45d09d2-a6fc-42ca-b95e-0a27c4c6ef29"]),
+            ("sessions", ["op":"watch", "after":2, "chatId":"8f4e0d98-2b9e-4b83-9eb7-b9e1d9c33ab7",
                           "turnId":"a45d09d2-a6fc-42ca-b95e-0a27c4c6ef29"])
         ]
         for (path, data) in samples {
@@ -399,6 +505,13 @@ struct ProtocolSmoke {
             guard let line = readLine() else { throw LumaError("No cloud reply") }
             let (status, body) = try task.open(Data(line.utf8))
             precondition(status == (path == "ask" ? 409 : 200))
+            if data?["op"] as? String == "watch" {
+                let packet = try JSONDecoder().decode(RunPacket.self, from: body)
+                precondition(packet.valid(for: packet.session, after: 2) && packet.cursor == 3)
+                precondition(packet.session.chatId.uuidString.lowercased() == data?["chatId"] as? String)
+                precondition(packet.session.turnId.uuidString.lowercased() == data?["turnId"] as? String)
+                continue
+            }
             let payload = try JSONDecoder().decode([String:Bool].self, from: body)
             precondition(payload["ok"] == true)
         }
@@ -520,12 +633,14 @@ struct ProtocolSmoke {
         precondition(priced.metrics?.sessions.first?.totals.costLabel == "Unknown")
         precondition(priced.metrics?.sessions.first?.totals.tokenLabel == "Tokens unavailable")
         try checkRunUsage()
+        try checkProgressPackets()
         try await checkSessions(hub: hub, saved: saved)
+        try await checkProgress(hub: hub, saved: saved)
         try await checkGoals(hub: hub, me: saved.id)
         try await checkSchedule(hub: hub, me: saved.id)
         try await checkPlacement(hub, me: saved.id)
         try await checkRemoteApproval(hub, me: saved.id)
         try await hub.unpair()
-        print("PASS · Background turn recovery, deduplication, Stop and Steer, Luma sync encryption and correlation, opt-in remote approval, placement choices, CPU delta, resource cadence and pinned upload, chat usage, account totals, navigation, widget links, Tailscale address parsing, TLS pinning, account-scoped sharing and revocation, text, PNG and binary attachment transport, goals, recurring schedules, approvals, receipts, cancellation and unpair")
+        print("PASS · Live Agent replay, cancellation and stale updates, background turn recovery, deduplication, Stop and Steer, Luma sync encryption and correlation, opt-in remote approval, placement choices, CPU delta, resource cadence and pinned upload, chat usage, account totals, navigation, widget links, Tailscale address parsing, TLS pinning, account-scoped sharing and revocation, text, PNG and binary attachment transport, goals, recurring schedules, approvals, receipts, cancellation and unpair")
     }
 }

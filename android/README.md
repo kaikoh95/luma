@@ -47,6 +47,8 @@ When the coordinator enables Agent for your account, tap the **Agent** card abov
 
 On a coordinator with chat sessions, a request can keep running when you leave the app. Keep the coordinator awake. Android checks for updates while open and retrieves the latest reply for the selected chat when you return. It never resends a request to recover the response. Actions that need this phone still need the app open.
 
+When the coordinator supports live Agent updates, the owner’s selected chat shows the latest stage, machine and elapsed minutes when available. Updates work over direct pairing and encrypted Luma sync. They pause when you switch chats, open another screen or leave the app. Progress is temporary. The final reply comes from the coordinator’s record for that turn. Older coordinators keep the ordinary refresh schedule.
+
 Use **Chats** beside the usage count to switch to another conversation or start a new one. The list shows the task state, destination, date and a short identifier. The phone remembers the selected chat and destination, and reads task summaries and the latest reply from the coordinator. It keeps no extra transcript on the phone.
 
 While a task is queued, working or waiting, enter new instructions and tap **Steer**. Check the destination and confirm to replace the current task. **Stop** asks the coordinator to end that task. An action already running on a device may still finish. Check its receipt before sending it again. Plans and completed drafts remain available in **Goals** for review. Older coordinators keep the original Send button and usage tracking.

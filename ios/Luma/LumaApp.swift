@@ -11,7 +11,7 @@ struct LumaApp: App {
             NavigationStack(path: $route) {
                 Group {
                     if workspace.connection == nil { PairingView(workspace: workspace) }
-                    else { Home(workspace: workspace) }
+                    else { Home(workspace: workspace, visible: route.isEmpty) }
                 }.background(Color.canvas.ignoresSafeArea())
                     .toolbar {
                         ToolbarItem(placement: .topBarLeading) {

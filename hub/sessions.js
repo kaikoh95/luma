@@ -3,7 +3,6 @@
 // operation after restart. Only typed actions reach authorized machines.
 import {randomUUID,createHash} from 'node:crypto'
 import {AsyncLocalStorage} from 'node:async_hooks'
-import {setTimeout as delay} from 'node:timers/promises'
 import {baseId} from './coordinator.js'
 import {Problem,requireThat} from './core.js'
 import {runUsage} from './metrics.js'
@@ -12,7 +11,7 @@ import {RunEvents} from './run-events.js'
 const valid=value=>typeof value==='string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
 const busy=state=>state==='queued'||state==='running'
 const current=state=>busy(state)||state==='waiting'
-const stamp=()=>new Date().toISOString()
+const stamp=()=>new Date(Date.now()).toISOString()
 const stopped='Stopped. Actions already running on a machine may still finish.'
 const paused='Paused by you. Review the verified work before continuing.'
 // The worker drops this private snapshot before starting any tool. Check
@@ -60,6 +59,13 @@ export class ChatSessions {
     row.state=state
     row.detail=detail
     row.updatedAt=stamp()
+    // Freeze the wall clock once. An interrupted run loaded at startup has
+    // no trustworthy end time, so never count downtime as a running task.
+    const agent=row.agent
+    if(agent && !busy(state) && this.active.has(row) && agent.elapsedMs===undefined){
+      const elapsed=Date.parse(row.updatedAt)-Date.parse(agent.startedAt)
+      if(Number.isSafeInteger(elapsed) && elapsed>=0) agent.elapsedMs=elapsed
+    }
   }
   signal(){return this.scope.getStore()?.controller.signal}
   check(){
@@ -69,19 +75,41 @@ export class ChatSessions {
     requireThat(!this.closed && !controller.signal.aborted,409,stopped)
     requireThat(this.hub.identity(row.self).id===row.account,403,'This account lost access.')
   }
-  async waitForModel(){
-    const entry=this.scope.getStore()
-    if(!entry || !this.hub.thinking) return
-    const {row,controller}=entry
+  // One cancellable ticket per waiting turn. Only the individual model
+  // call occupies the slot. Tool use and human review can run concurrently.
+  #modelQueue=new Set()
+  waitForModel(){
+    this.check()
+    const entry=this.scope.getStore(),{row,controller:{signal}}=entry
+    entry.beforeQueue=row.agent?row.detail:'Planning your request'
     this.mark(row,'queued','Waiting for the model')
     this.hub.save()
-    const end=Date.now()+60000
-    while(this.hub.thinking){
-      requireThat(Date.now()<end,429,'The model is busy. Please retry.')
-      await delay(80,undefined,{signal:controller.signal})
-      this.check()
-    }
-    this.mark(row,'running','Planning your request')
+    return new Promise((resolve,reject)=>{
+      const cancel=()=>{
+        this.#modelQueue.delete(grant)
+        reject(new Problem(409,stopped))
+      }
+      const grant=()=>{
+        this.#modelQueue.delete(grant)
+        signal.removeEventListener('abort',cancel)
+        resolve()
+      }
+      if(signal.aborted) return cancel()
+      this.#modelQueue.add(grant)
+      signal.addEventListener('abort',cancel,{once:true})
+    })
+  }
+  handoffModel(){
+    const next=this.#modelQueue.values().next().value
+    if(!next) return false
+    next()
+    return true
+  }
+  modelReady(){
+    const {row,beforeQueue}=this.scope.getStore()
+    this.hub.device(row.requestedTarget||row.target,row.self)
+    this.mark(row,'running',beforeQueue)
+    this.hub.save()
   }
   trackJob(job){
     const row=this.scope.getStore()?.row
@@ -158,6 +186,8 @@ export class ChatSessions {
       }
       agent={provider,maxSteps,pending,autoSteps:!!autoSteps,rounds,usage:runUsage(row.agent.usage),
         live:true,serial:this.events.serial(row),
+        ...(Number.isSafeInteger(row.agent.stepCount)?{stepCount:row.agent.stepCount}:{}),
+        ...(Number.isSafeInteger(row.agent.elapsedMs)?{elapsedMs:row.agent.elapsedMs}:{}),
         ...(typeof row.agent.startedAt==='string'?{startedAt:row.agent.startedAt}:{}),
         ...(wasPaused?{paused:true}:{}),...(this.canPause(row)?{canPause:true}:{}),
         resume:canResume,files:compact?[]:files,

@@ -38,6 +38,8 @@ import org.json.JSONObject;
 public final class MainActivity extends Activity {
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private final Handler ui = new Handler(Looper.getMainLooper());
+    private final ProgressWatch progress = new ProgressWatch(ui, this::showProgress, this::finishProgress);
+    private boolean ownerSynced;
     private final Runnable tick = this::refresh;
     private Design d;
     private ScrollView scroll;
@@ -258,6 +260,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onPause() {
         active = false;
+        ownerSynced = false;
         invalidateTurnRead();
         resources.pause();
         ui.removeCallbacks(tick);
@@ -440,10 +443,13 @@ public final class MainActivity extends Activity {
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) followProgress();
+        else progress.stop();
         if (hasFocus) focusIfRequested();
     }
 
     @Override protected void onDestroy() {
+        progress.close();
         ui.removeCallbacks(tick);
         dismissPanels();
         super.onDestroy();
@@ -591,6 +597,7 @@ public final class MainActivity extends Activity {
         message("");
         updateTarget();
         updateComposer();
+        followProgress();
         recoverTurn();
     }
 
@@ -630,6 +637,7 @@ public final class MainActivity extends Activity {
                 displayedTurn = chats.signature();
                 if (!response.optBoolean("background")) handleRequest(response);
                 updateComposer();
+                followProgress();
             } else message("Check this chat before sending again.");
         });
     }
@@ -643,14 +651,33 @@ public final class MainActivity extends Activity {
     }
 
     private void invalidateTurnRead() {
+        progress.stop();
         turnRevision++;
         readingTurn = "";
+    }
+
+    private void followProgress() {
+        if (!active || !hasWindowFocus() || working || !ownerSynced || hub == null || chats == null ||
+                isFinishing() || isDestroyed()) {
+            progress.stop();
+            return;
+        }
+        progress.follow(hub, chats.selectedTurn());
+    }
+
+    private void showProgress(AgentProgress update) {
+        if (chats != null) chats.progress(update);
+    }
+
+    private void finishProgress() {
+        displayedTurn = "";
+        recoverTurn();
     }
 
     // State carries summaries only. Fetch the exact reply once per transition,
     // including after process death. A failed read never re-submits a request.
     private void recoverTurn() {
-        if (!active || hub == null || working || chats == null) return;
+        if (!active || hub == null || working || chats == null || progress.active()) return;
         String key = chats.signature();
         if (key.isEmpty() || key.equals(displayedTurn) || key.equals(readingTurn)) return;
         Hub current = hub;
@@ -681,6 +708,7 @@ public final class MainActivity extends Activity {
 
     private void showTurn(JSONObject response, String turn) {
         if (!chats.accept(response.optJSONObject("session"), turn)) return;
+        followProgress();
         displayedTurn = chats.signature();
         JSONObject result = response.optJSONObject("result");
         // A recovered receipt is informational. Never open or execute an action from it.
@@ -964,6 +992,7 @@ public final class MainActivity extends Activity {
         ui.removeCallbacks(tick);
         resources.pause();
         hub = null;
+        ownerSynced = false;
         pendingScreen = null;
         if (settingsMenu != null) settingsMenu.dismiss();
         if (usage != null) usage.close();
@@ -1013,6 +1042,7 @@ public final class MainActivity extends Activity {
 
     private void setWorking(boolean busy) {
         working = busy;
+        if (busy) progress.stop();
         if (goals != null) goals.setBusy(busy);
         if (clipboard != null) clipboard.setBusy(busy);
         updateComposer();
@@ -1078,6 +1108,7 @@ public final class MainActivity extends Activity {
                     jobs = state.optJSONArray("jobs");
                     JSONObject identity = state.optJSONObject("account");
                     accountId = identity == null ? "" : identity.optString("id");
+                    ownerSynced = active && "owner".equals(accountId) && "owner".equals(identity.optString("role"));
                     placement.update(state);
                     sharing.update(state);
                     clipboard.update(state);
@@ -1102,6 +1133,7 @@ public final class MainActivity extends Activity {
                     if (!working) {
                         chats.update(chatId, state.optJSONArray("chatSessions"));
                         updateComposer();
+                        followProgress();
                     }
                     renderFeed();
                     showPendingScreen();
@@ -1114,6 +1146,8 @@ public final class MainActivity extends Activity {
                     polling = false;
                     if (hub != current || isDestroyed() || isFinishing()) { refresh(); return; }
                     if (unauthorized(e)) return;
+                    ownerSynced = false;
+                    progress.stop();
                     goals.offline();
                     usage.offline();
                     placement.hide();

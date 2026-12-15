@@ -62,6 +62,14 @@ public final class CloudTaskTest {
             {"jobs/a45d09d2-a6fc-42ca-b95e-0a27c4c6ef29/resolve", "{\"status\":\"running\"}"}
         };
         BufferedReader reader = new BufferedReader(new InputStreamReader(System.in));
+        AgentProgress live = new AgentProgress(ChatSession.restore(null), ChatSession.restore(null));
+        TaskBox watch = new TaskBox("/v1/sessions", pin, token, null, fixture(live.request()));
+        String request = watch.seal(fixture(watch.fields()));
+        System.out.println("TEST_WATCH_BOX " + request);
+        String response = watch.open(reader.readLine());
+        check(watch.verifiedStatus(field(response, "request"), 200) == 200);
+        check(live.matches(field(response, "chatId"), field(response, "turnId")));
+        check(response.contains("\"cursor\":1") && response.contains("Planning step 1"));
         for (String[] entry : samples) {
             boolean pair = "pair".equals(entry[0]);
             TaskBox task = new TaskBox("/v1/" + entry[0], pin, pair ? null : token, pair ? code : null, entry[1]);

@@ -132,15 +132,36 @@ sealed record RunUsage(long Calls = -1, decimal? Cost = null, long Input = 0, lo
 }
 
 sealed record AgentProgress(string? Provider,int MaxSteps,AgentStep[]? Steps,
-    RunUsage? Usage = null,int Rounds = 0,bool AutoSteps = false) {
+    RunUsage? Usage = null,int Rounds = 0,bool AutoSteps = false,
+    bool Live = false,long? Serial = null,DateTimeOffset? StartedAt = null,
+    long? StepCount = null,long? ElapsedMs = null) {
     public IEnumerable<AgentStep> Recent => (Steps ?? []).TakeLast(3);
+    // A watch can advance before the next state snapshot replaces the trace.
+    // Count only the rows on screen, never infer the total from a compact list.
+    public string StepLabel(long? live = null) {
+        int available = Steps?.Length ?? 0, shown = Math.Min(3,available);
+        long total = Math.Max(StepCount ?? -1,live ?? -1);
+        if (total<available) return available>shown ? $"{shown} recent steps" : "";
+        return $"{total:N0} "+(total==1 ? "step" : "steps")+
+            (shown>0 && shown<total ? $"  ·  {shown} shown" : "");
+    }
+    public string RunTime() {
+        if (ElapsedMs is not >=0) return "";
+        long ms = ElapsedMs.Value, seconds = ms/1000, minutes = seconds/60;
+        if (ms<1000) return $"{ms} ms";
+        if (seconds<60) return $"{seconds} s";
+        if (minutes<60) return $"{minutes} min"+(seconds%60==0 ? "" : $" {seconds%60} s");
+        return $"{minutes/60:N0} hr"+(minutes%60==0 ? "" : $" {minutes%60} min");
+    }
     // System.Text.Json allocates a fresh array on every poll. Compare values so
     // unchanged chats don't trigger a redraw or an extra status request.
     public bool Equals(AgentProgress? other) => other != null && Provider==other.Provider &&
         MaxSteps==other.MaxSteps && Rounds==other.Rounds && AutoSteps==other.AutoSteps && Usage==other.Usage &&
+        Live==other.Live && Serial==other.Serial && StartedAt==other.StartedAt &&
+        StepCount==other.StepCount && ElapsedMs==other.ElapsedMs &&
         (Steps ?? []).SequenceEqual(other.Steps ?? []);
-    public override int GetHashCode() => HashCode.Combine(Provider,MaxSteps,Steps?.Length ?? 0,Usage,Rounds,AutoSteps);
-    public override string ToString() => AgentService.DisplayName(Provider)+$"|{MaxSteps}|{Rounds}|{AutoSteps}|{Usage}|"+
+    public override int GetHashCode() => HashCode.Combine(Provider,MaxSteps,Steps?.Length ?? 0,Usage,Rounds,Serial,StepCount,ElapsedMs);
+    public override string ToString() => AgentService.DisplayName(Provider)+$"|{MaxSteps}|{Rounds}|{AutoSteps}|{Usage}|{Live}|{Serial}|{StartedAt:O}|{StepCount}|{ElapsedMs}|"+
         string.Join("|",Recent.Select(s=>s.Line));
 }
 
@@ -177,7 +198,7 @@ record Session(string Endpoint, string Pin, string Token, string DeviceId,
 }
 record Proposal(string Reply, Job? Job, string? OfferId = null, ChatTurn? Session = null, bool Background = false);
 record ChatTurn(Guid ChatId, Guid TurnId, string State, string Target, string Detail,
-    DateTimeOffset UpdatedAt, string? JobId = null, string? GoalId = null, AgentProgress? Agent = null) {
+    DateTimeOffset UpdatedAt, string? JobId = null, string? GoalId = null, AgentProgress? Agent = null, string? Self = null) {
     public bool Working => State is "running" or "queued";
     public bool Active => Working || State == "waiting";
     public bool Interrupted => State is "stopped" or "failed";
@@ -187,14 +208,17 @@ record ChatTurn(Guid ChatId, Guid TurnId, string State, string Target, string De
     // the state feed compacts it, without fetching the same reply again.
     public ChatTurn? RefreshReceipt(ChatTurn? latest) =>
         latest is { Active:false, Agent:{} summary } && Agent is {} previous && (latest with { Agent=previous }) == this
-            ? latest with { Agent=summary with { Steps=previous.Steps } } : null;
+            ? latest with { Agent=summary with { Steps=previous.Steps, StepCount=summary.StepCount ?? previous.StepCount,
+                ElapsedMs=summary.ElapsedMs ?? previous.ElapsedMs } } : null;
 }
 record TurnStatus(ChatTurn Session, Proposal? Result);
 record Receipt(Job Job);
 record Ticket(string Token, string DeviceId);
 record Ok(bool Success = true);
 class Revoked : Exception;
-class UserError(string message) : Exception(message);
+class UserError(string message,int? status = null) : Exception(message) {
+    public int? Status { get; } = status;
+}
 
 record Invite(string Endpoint, string Pin, string Code) {
     public override string ToString() => "Luma invitation";
@@ -280,13 +304,15 @@ sealed partial class Hub : IDisposable {
         Session = new Session(Session.Endpoint,Session.Pin,ticket.Token,ticket.DeviceId,ChatId:Guid.NewGuid());
     }
 
-    async Task<T> Call<T>(string route, object? body = null) {
-        if (Cloud) return await TaskRelay.Call<T>(http,Session,route,body);
+    async Task<T> Call<T>(string route, object? body = null,CancellationToken cancel = default,int seconds = 8) {
+        if (Cloud) return await TaskRelay.Call<T>(http,Session,route,body,cancel);
         using var request = new HttpRequestMessage(body == null ? HttpMethod.Get : HttpMethod.Post, route);
         if (body != null) request.Content = JsonContent.Create(body);
         if (route != "/v1/pair") request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Session.Token);
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(route == "/v1/ask" ? 47 : 8));
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        timeout.CancelAfter(TimeSpan.FromSeconds(route == "/v1/ask" ? 47 : seconds));
         using var response = await http.SendAsync(request, timeout.Token);
+        timeout.Token.ThrowIfCancellationRequested();
         if (response.StatusCode == HttpStatusCode.Unauthorized) throw new Revoked();
         if (!response.IsSuccessStatusCode) {
             string message = "The coordinator could not complete this request.";
@@ -295,9 +321,9 @@ sealed partial class Hub : IDisposable {
                 if (error.RootElement.TryGetProperty("error", out var value) && value.GetString() is string description)
                     message = description;
             } catch (JsonException) { }
-            throw new UserError(message);
+            throw new UserError(message,(int)response.StatusCode);
         }
-        return await response.Content.ReadFromJsonAsync<T>() ?? throw new UserError("Empty response from the coordinator.");
+        return await response.Content.ReadFromJsonAsync<T>(timeout.Token) ?? throw new UserError("Empty response from the coordinator.");
     }
 
     ResourceSample WithConsent(ResourceSample sample) =>

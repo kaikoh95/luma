@@ -17,8 +17,7 @@ export async function outline(hub,{brief,target=baseId},self=baseId) {
   }
   const capabilities=device.capabilities.filter(k=>Object.hasOwn(catalog,k))
   const context=capabilities.map(k=>catalog[k]).concat('Wait [integer] minutes between actions').join('\n')
-  hub.thinking=true
-  try {
+  return hub.withModel(async()=>{
     const output=await hub.think({text:brief,capabilities,context},['--outline'],undefined,self)
     requireThat(!output?.error,422,output?.error||'Unable to make a plan.')
     const current=hub.device(target,self)
@@ -32,7 +31,7 @@ export async function outline(hub,{brief,target=baseId},self=baseId) {
     }
     requireThat(accepted.length && accepted.join('\n').length<=1500,422,'I couldn’t make a supported routine. Try listing the actions and their values.')
     return {commands:accepted,skipped:commands.length-accepted.length}
-  } finally {hub.thinking=false}
+  })
 }
 
 // Enforce an explicit maximum mechanically. Other writing criteria remain reviewable.

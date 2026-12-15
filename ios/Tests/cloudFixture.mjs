@@ -30,6 +30,8 @@ export function cloudFixture(packet) {
     sessions:{op:'stop',chatId:'8f4e0d98-2b9e-4b83-9eb7-b9e1d9c33ab7',turnId:job}
   }
   if (message.op === 'state' && message.data.report) data.state = {report:{cores:4,autoRun:true}}
+  const watch = message.op === 'sessions' && message.data.op === 'watch'
+  if (watch) data.sessions = {...data.sessions,op:'watch',after:2}
   if (message.op === 'pair' && message.data.platform === 'android') data.pair.platform = 'android'
   assert.ok(Object.hasOwn(data, message.op))
   assert.deepEqual(message.data, data[message.op])
@@ -37,6 +39,11 @@ export function cloudFixture(packet) {
   assert.equal(message.id, message.op === 'resolve' ? job : undefined)
   assert.equal(key, hash(message.op === 'pair' ? code : token))
   const result = {request:message.request,status:message.op === 'ask' ? 409 : 200,data:{ok:true}}
+  if (watch) result.data = {
+    session:{chatId:data.sessions.chatId,turnId:job,detail:'Planning step 2',target:'mac',state:'running',
+      updatedAt:new Date().toISOString(),agent:{live:true,serial:3,rounds:2}},
+    events:[{seq:3,kind:'progress',state:'running',text:'Planning step 2'}],cursor:3,ended:false
+  }
   const good = seal(result, key, fixturePin, 'response')
   const wrongID = seal({...result, request:randomUUID()}, key, fixturePin, 'response')
   const wrongDirection = seal(result, key, fixturePin, 'request')

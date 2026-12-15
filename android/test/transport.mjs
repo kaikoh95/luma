@@ -1,4 +1,6 @@
 import { start } from '../../hub/server.js'
+import { seal, unseal } from '../../hub/cloud.js'
+import { createHash } from 'node:crypto'
 import { cloudFixture } from '../../ios/Tests/cloudFixture.mjs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
@@ -20,6 +22,24 @@ async function run(tool, args, input) {
   if (input) child.stdin.write(input)
   else if (!args.includes('app.luma.CloudTaskTest')) child.stdin.end()
   for await (const line of createInterface({ input: child.stdout })) {
+    if (line.startsWith('TEST_WATCH_BOX ')) {
+      const pin = 'a'.repeat(64), token = 't'.repeat(43)
+      const key = createHash('sha256').update(token).digest('hex')
+      const { request, op, data, token:identity } = unseal(line.slice(15), key, pin, 'request')
+      const { chatId, turnId } = data
+      assert.equal(op, 'sessions')
+      assert.equal(identity, token)
+      assert.deepEqual(data, { op:'watch', chatId, turnId, after:0 })
+      const session = { chatId, turnId, state:'running', agent:{live:true,serial:1} }
+      const events = [{seq:1,kind:'progress',text:'Planning step 1',state:'running'}]
+      child.stdin.write(seal({request,status:200,data:{session,events,cursor:1,ended:false}},key,pin,'response') + '\n')
+      continue
+    }
+    if (line === 'TEST_WATCH_HELD') {
+      for (let i=0; i<150 && !app.hub.sessions.events.readers.size; i++) await new Promise(resolve=>setTimeout(resolve,20))
+      child.stdin.write((app.hub.sessions.events.readers.size ? 'held' : 'absent')+'\n')
+      continue
+    }
     if (line.startsWith('TEST_CLOUD ')) {
       try { child.stdin.write(cloudFixture(line.slice(11))) }
       catch (error) { child.kill(); throw error }
@@ -64,13 +84,19 @@ async function owner(path, body) {
 }
 try {
   await run('javac', ['-d',dir,'src/app/luma/AccessGuide.java','src/app/luma/Pairing.java','src/app/luma/ClipTransfer.java','src/app/luma/PinnedHttps.java','src/app/luma/ScreenLink.java','src/app/luma/ChatSession.java','src/app/luma/ResourceReading.java','src/app/luma/RemoteApproval.java','src/app/luma/TaskBox.java','test/CloudTaskTest.java','test/TransportTest.java','test/ScreenLinkTest.java',
-    'src/app/luma/AgentUsage.java','test/AgentUsageTest.java'])
+    'src/app/luma/AgentUsage.java','test/AgentUsageTest.java','src/app/luma/AgentProgress.java','test/AgentProgressTest.java'])
   await run('java', ['-cp',dir,'app.luma.AgentUsageTest'])
   await run('java', ['-cp',dir,'app.luma.ScreenLinkTest'])
   await run('java', ['-cp',dir,'app.luma.CloudTaskTest'])
   // Keep the production runner and TLS route. Only the on-device language model is a fixture.
   const think = async ({ text }, args, signal) => {
     if (args?.includes('--check')) return { available: true }
+    if (args?.includes('--agent')) {
+      if (JSON.parse(text).goal === 'Compose the held greeting')
+        await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}))
+      else await new Promise(resolve=>setTimeout(resolve,850))
+      return {tool:'finish',input:'{}',answer:'Verified fixture answer'}
+    }
     if (text === 'A gentle greeting') return { action: 'chat', reply: 'Good morning' }
     if (text === 'Hold this thought') {
       await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}))
@@ -83,13 +109,20 @@ try {
     if (!args?.includes('--write')) throw new Error('Unexpected model request')
     return { reply: text.startsWith('Produce') ? 'Final fixture draft' : 'A test draft or review' }
   }
-  app = await start({dir, port:0, lanPort:0, hosts: () => [{host:'127.0.0.1'}], execute:null, sample:()=>({cores:4, memoryTotalBytes:8000000000,memoryAvailableBytes:6000000000}), think})
+  const options = {port:0, lanPort:0, hosts: () => [{host:'127.0.0.1'}], execute:null, sample:()=>({cores:4, memoryTotalBytes:8000000000,memoryAvailableBytes:6000000000}), think}
+  app = await start({dir,...options})
   await owner('accounts', {op:'rename', accountId:'owner', name:'Fixture owner'})
   const { account } = await owner('accounts', {op:'create', name:'Household test'})
   await owner('clipboard', {enabled:true})
   await owner('clipboard', {text:'Owner clipboard item'})
   const { link } = await owner('invite', {accountId:account.id})
   await run('java', ['-cp', dir, 'app.luma.TransportTest'], link + '\n')
+  app.close()
+  // The existing transport suite can consume nearly a full minute of the
+  // per-address budget. Keep owner progress reads on an isolated fixture.
+  app = await start({dir:join(dir,'progress'),...options})
+  const live = await owner('invite', {accountId:'owner'})
+  await run('java', ['-cp', dir, 'app.luma.AgentProgressTest'], live.link + '\n')
 } finally {
   app?.close()
   await rm(dir, {recursive:true, force:true})

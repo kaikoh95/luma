@@ -17,6 +17,11 @@ assert.equal(renderUsage(undefined),'')
 assert.equal(renderUsage({calls:'bad'}),'')
 const old=panel.trace({agent:{steps:[{state:'done',title:'Old action'}]}},0,new Map())
 assert.match(old,/Old action/)
+const longRun=panel.trace({phase:'complete',agent:{stepCount:83,elapsedMs:11880000,usage:{calls:7},
+  steps:Array.from({length:32},()=>({state:'done',title:'Checked'}))}},0,new Map())
+assert.match(longRun,/83 steps/)
+assert.match(longRun,/Showing the latest 32 steps of 83/)
+assert.match(longRun,/Total run time.*3 hr 18 min/)
 assert.doesNotMatch(old,/agent-usage/)
 assert.match(renderUsage({calls:0,cost:0}),/No model calls/)
 for(const phase of ['queued','running','stopped','failed']){

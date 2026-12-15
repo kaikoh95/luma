@@ -11,6 +11,7 @@ const shortUSD=usd(6),exactUSD=usd(12)
 function modelTime(ms){
   if(ms<1000) return ms+' ms'
   if(ms<60000) return (ms/1000).toFixed(1)+' s'
+  if(ms>=3600000) return Math.floor(ms/3600000)+' hr '+Math.floor(ms%3600000/60000)+' min'
   return Math.floor(ms/60000)+' min '+Math.floor(ms%60000/1000)+' s'
 }
 const validLimit=n=>Number.isInteger(n) && n>=2 && n<=20
@@ -126,6 +127,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
         ${n('unavailable')?metric('Unavailable',format(n('unavailable'))):''}
         ${metric('Input tokens',missing && !total?'Unknown':format(n('input')))}${metric('Output tokens',missing && !total?'Unknown':format(n('output')))}
         ${metric('Model time',format(n('ms'))+' ms')}
+        ${!live && Number.isSafeInteger(a.elapsedMs) && a.elapsedMs>=0?metric('Total run time',modelTime(a.elapsedMs)):''}
         ${metric('Cached input',format(n('cached')))}${metric('Cache-write tokens',format(n('cacheWrite')))}
         ${metric(unknown && priced?'Subtotal · USD':'API cost · USD',price)}
       </dl>
@@ -146,7 +148,8 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     const files=(Array.isArray(a.files)?a.files:[]).slice(0,16)
     const usage=runUsage(msg,index)
     if(!steps.length && !files.length && !usage) return ''
-    const progress=steps.length?count(steps.length,'step'):count(numeric(a.rounds),'round')
+    const total=Math.max(numeric(a.stepCount),steps.length)
+    const progress=total?count(total,'step'):count(numeric(a.rounds),'round')
     const badges={done:['CircleCheck','Done'],failed:['CircleAlert','Failed'],running:['RefreshCw','Running']}
     const step=s=>{
       const phase=Object.hasOwn(badges,s?.state)?s.state:'running'
@@ -166,6 +169,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     const earlier=steps.length>5?steps.length-3:0
     return `<section class="agent-trace" aria-label="Agent progress">
       <div class="agent-line">${icon('Layers3')}<strong>Agent</strong><span class="cut">${esc(a.provider)}</span><span class="flex"></span>${a.autoSteps?'Auto · ':''}${progress}</div>
+      ${total>steps.length?`<p class="meta">Showing the latest ${count(steps.length,'step')} of ${total}.</p>`:''}
       ${earlier?`<details data-key="agent-${esc(msg.turnId)}"><summary>Show ${earlier} earlier steps</summary><ol>${steps.slice(0,earlier).map(step).join('')}</ol></details>`:''}
       <ol>${steps.slice(earlier).map(step).join('')}</ol>
       ${files.map(file).join('')}${usage}</section>`

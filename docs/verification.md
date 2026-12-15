@@ -1,5 +1,11 @@
 # Build verification · 15 December 2026
 
+## Version 0.6.13
+
+Node 24 passed 460 coordinator and shared tests, 67 portal tests, 14 packaging tests and 10 wrapper and retention cases. A held model, four waiting chats and a simulated three-hour jump exercised first-in, first-out scheduling, cancellation at handoff, shutdown and independent usage. The rate limit fixture wrote one file, delayed a rejected planning request and let a second chat finish during the delay. Tests also covered Stop during the delay, retry exhaustion, malformed responses, usage and manual limits.
+
+A 49-round run counted all 48 tool steps while retaining details for 32. The browser suites checked distinct elapsed and model times, narrow layouts, keyboard focus and older records. Protocol fixtures exercised iPhone, Android and Windows over pinned and encrypted transports, including cancellation, replay, stale deliveries and final receipt recovery. The iPhone client typechecked against the arm64 iPhoneOS SDK. The Android and Windows projects cross-built on macOS. Physical phone and Windows UI tests remain outstanding.
+
 ## Version 0.6.12
 
 Node 24 passed 453 hub and shared tests and 67 portal tests. The release suite passed 14 cases, plus 10 wrapper and portal retention cases. The Windows protocol tests ran under the Mac SDK. The phone checks used host-side protocol fixtures.

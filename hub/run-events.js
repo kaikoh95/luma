@@ -14,6 +14,8 @@ const tools=new Map(Object.entries({
 }))
 const progress=new Set(['Preparing the workspace','Checking missing deliverables',
   'Checking the result','Reviewing a failed step','Planning your request'])
+export const retryLabel=seconds=>Number.isInteger(seconds) && seconds>=1 && seconds<=120?
+  'Rate limited · waiting '+seconds+(seconds===1?' second':' seconds'):undefined
 const targetId=value=>value===baseId || (typeof value==='string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value))
 
 class Feed {
@@ -64,7 +66,7 @@ class Feed {
       return
     }
     const label=state==='queued'?'Waiting for the model':
-      progress.has(row.detail)?row.detail:
+      progress.has(row.detail) || row.detail===retryLabel(agent.retrySeconds)?row.detail:
       Number.isSafeInteger(agent.rounds) && agent.rounds>0 && row.detail?.startsWith('Planning step ')?
         'Planning step '+agent.rounds:undefined
     if(label && label!==this.label) this.emit('progress',label,state)

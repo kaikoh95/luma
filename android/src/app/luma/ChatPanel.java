@@ -30,6 +30,7 @@ final class ChatPanel {
     private boolean expanded;
     private JSONArray sessions;
     private JSONObject turn;
+    private AgentProgress live;
     private String chatId;
     private AlertDialog chooser;
 
@@ -54,6 +55,7 @@ final class ChatPanel {
         d.inline(top, stop, 8, false);
         d.add(card, top, 0);
         detail = d.label("", 14, INK, false);
+        detail.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         d.add(card, detail, 2);
         steps = d.label("", 14, INK, false);
         steps.setTextIsSelectable(true);
@@ -86,6 +88,12 @@ final class ChatPanel {
     String id() { return turn == null ? "" : turn.optString("turnId"); }
     String phase() { return turn == null ? "" : turn.optString("state"); }
     String signature() { return turn == null ? "" : chatId + "/" + id() + "/" + phase(); }
+    JSONObject selectedTurn() { return turn; }
+
+    void progress(AgentProgress update) {
+        live = update;
+        if (turn != null) renderStage(turn.optJSONObject("agent"));
+    }
 
     private boolean valid(JSONObject s) {
         return s != null && ChatSession.valid(s.optString("chatId")) && ChatSession.valid(s.optString("turnId"));
@@ -152,18 +160,25 @@ final class ChatPanel {
         card.setVisibility(turn != null && (agent != null || !"complete".equals(phase())) ? View.VISIBLE : View.GONE);
         updateUsage(agent);
         if (turn == null) return;
-        String status = title(turn) + "  ·  " + device.apply(turn.optString("target"));
-        if (!status.contentEquals(headline.getText())) headline.setText(status);
-        headline.setTextColor("failed".equals(phase()) ? RUST : TEAL);
-        String note = turn.optString("detail");
-        detail.setText(note);
-        detail.setVisibility(note.isEmpty() ? View.GONE : View.VISIBLE);
-        String progress = agent == null ? "" : agentProgress(agent);
-        if (!progress.contentEquals(steps.getText())) steps.setText(progress);
-        steps.setVisibility(progress.isEmpty() ? View.GONE : View.VISIBLE);
+        renderStage(agent);
         stop.setVisibility(active() ? View.VISIBLE : View.GONE);
         hint.setVisibility(active() ? View.VISIBLE : View.GONE);
         goal.setVisibility(turn.optString("goalId").isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    private void renderStage(JSONObject agent) {
+        boolean watching = live != null && agent != null && live.matches(chatId, id()) && AgentProgress.running(phase());
+        String machine = watching && !live.target().isEmpty() ? live.target() : turn.optString("target");
+        String status = title(turn) + "  ·  " + device.apply(machine);
+        if (!status.contentEquals(headline.getText())) headline.setText(status);
+        headline.setTextColor("failed".equals(phase()) ? RUST : TEAL);
+        String note = watching && !live.label().isEmpty() ? live.label() : turn.optString("detail");
+        if (!note.contentEquals(detail.getText())) detail.setText(note);
+        detail.setVisibility(note.isEmpty() ? View.GONE : View.VISIBLE);
+        // The clock is deliberately outside both polite announcement regions.
+        String progress = agent == null ? "" : agentProgress(agent, watching ? live : null);
+        if (!progress.contentEquals(steps.getText())) steps.setText(progress);
+        steps.setVisibility(progress.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
     private void updateUsage(JSONObject agent) {
@@ -199,11 +214,15 @@ final class ChatPanel {
         if (!rows.contentEquals(usageDetail.getText())) usageDetail.setText(rows);
     }
 
-    private String agentProgress(JSONObject agent) {
+    private String agentProgress(JSONObject agent, AgentProgress watching) {
         StringBuilder summary = new StringBuilder("Agent · ").append(ChatSession.agentName(agent.optString("provider")));
+        String elapsed = watching != null ? watching.elapsed(System.currentTimeMillis()) :
+                active() ? "" : AgentProgress.totalTime(agent.opt("elapsedMs"));
+        if (!elapsed.isEmpty()) summary.append("  ·  ").append(elapsed);
         JSONArray history = agent.optJSONArray("steps");
         int size = history == null ? 0 : history.length();
-        if (size > 3) summary.append("\nLatest 3 of ").append(size).append(" steps");
+        String count = AgentProgress.steps(agent.opt("stepCount"), watching, size);
+        if (!count.isEmpty()) summary.append("\n").append(count);
         for (int i = Math.max(0, size - 3); i < size; i++) {
             JSONObject step = history.optJSONObject(i);
             if (step == null) continue;

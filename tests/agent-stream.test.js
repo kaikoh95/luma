@@ -1,3 +1,4 @@
+import {complete} from '../hub/providers.js'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {mkdtempSync,readFileSync,rmSync} from 'node:fs'
@@ -284,3 +285,63 @@ test('encrypted watch is a read, consumes no mutation history and never blocks S
   assert.equal(count(),before+1)
   assert.equal(hub.sessions.events.readers.size,0)
 })
+
+const limited=(prompt,seconds='1')=>complete({provider:'openai',apiKey:'fixture',model:'fixture'},prompt,
+  async()=>Response.json({error:{message:'Private rate limit response'}},{status:429,headers:{'retry-after':seconds}}))
+
+test('Auto defers a rejected decision, streams it and makes space for another chat without repeating the write',async t=>{
+  const {hub,sessions,read}=open(t),task=ask(),other={...ask(),text:'Another private question'}
+  const attempts=[]
+  hub.ai.agentCompletion=async(_,prompt)=>{
+    if(JSON.parse(prompt.user).goal===other.text) return {text:JSON.stringify(completed)}
+    attempts.push(prompt.user)
+    if(attempts.length===1) return {text:JSON.stringify({tool:'files.write',input:{name:'draft.md',text:'Private'}})}
+    if(attempts.length===2) return limited(prompt)
+    return {text:JSON.stringify(completed)}
+  }
+  await sessions.ask('mac',{...task,background:true})
+  let packet=await read(task)
+  while(!packet.ended && !packet.session.detail.startsWith('Rate limited')) packet=await read(task,packet.cursor)
+  assert.equal(packet.ended,false)
+  assert.equal(packet.session.agent.canPause,true)
+  assert.equal(hub.thinking,false)
+  assert.equal((await sessions.ask('mac',other)).session.state,'complete')
+  while(!packet.ended) packet=await read(task,packet.cursor)
+  const events=check(await read(task))
+  assert.equal(events.filter(e=>e==='Save text completed').length,1)
+  assert.ok(events.includes('Rate limited · waiting 1 second'))
+  assert.equal(events.filter(e=>e==='Planning step 2').length,2)
+  assert.equal(packet.session.state,'complete')
+  assert.equal(packet.session.agent.rounds,2)
+  assert.equal(packet.session.agent.usage.calls,3)
+  assert.equal(attempts.length,3)
+  assert.equal(attempts[1],attempts[2])
+})
+
+test('Stop during a server-requested wait prevents any further call', {timeout:2500},async t=>{
+  const {hub,sessions,read}=open(t),task=ask()
+  let calls=0
+  hub.ai.agentCompletion=async(_,prompt)=>{calls++;return limited(prompt,'120')}
+  const worker=sessions.ask('mac',task)
+  let packet=await read(task)
+  while(!packet.ended && !packet.session.detail.startsWith('Rate limited')) packet=await read(task,packet.cursor)
+  assert.equal(packet.session.state,'running')
+  sessions.handle('mac',{...watch(task),op:'stop'})
+  await worker
+  assert.equal((await read(task)).session.state,'stopped')
+  assert.equal(hub.thinking,false)
+  assert.equal(calls,1)
+})
+
+for(const autoSteps of [true,false]){
+  test('repeated rejection is bounded and accounted for in '+(autoSteps?'Auto':'manual mode'),async t=>{
+    const {hub,sessions}=open(t)
+    hub.data.agentSettings={...hub.agent.settings(),autoSteps}
+    hub.ai.agentCompletion=async(_,prompt)=>limited(prompt)
+    const result=await sessions.ask('mac',ask())
+    assert.equal(result.session.state,'failed')
+    assert.equal(result.session.agent.usage.calls,autoSteps?3:1)
+    assert.equal(hub.thinking,false)
+    assert.equal(hub.data.jobs.length,0)
+  })
+}

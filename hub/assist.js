@@ -161,12 +161,9 @@ export class Assistance {
       if(commands.some(c=>!c)){
         requireThat(hub.hasAI(self),400,'Use one step per line, for example “Scroll down” or “Press tab”.')
         requireThat(!hub.thinking,429,'The selected model is already working.')
-        hub.thinking=true
-        try{
-          const result=await hub.think({text,capabilities:[],context:'Only propose explicit instructions. Formats are Scroll up, Scroll down, Type [exact requested text], Press [tab, escape, return, left, right, up, down or backspace]. Never infer coordinates or invent content. Return an empty array if unsure.'},['--outline'],s.cancel.signal,self)
-          recheck()
-          commands=Array.isArray(result?.commands)?result.commands.map(x=>typeof x==='string'&&interpret(x)):[]
-        }finally{hub.thinking=false}
+        const result=await hub.withModel(()=>hub.think({text,capabilities:[],context:'Only propose explicit instructions. Formats are Scroll up, Scroll down, Type [exact requested text], Press [tab, escape, return, left, right, up, down or backspace]. Never infer coordinates or invent content. Return an empty array if unsure.'},['--outline'],s.cancel.signal,self))
+        recheck()
+        commands=Array.isArray(result?.commands)?result.commands.map(x=>typeof x==='string'&&interpret(x)):[]
       }
       requireThat(commands.length>0 && commands.length<=6 && commands.every(Boolean),422,'Use up to six explicit scroll, key or typing steps.')
       return reviewed(commands,commands.map(display))

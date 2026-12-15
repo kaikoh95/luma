@@ -31,9 +31,19 @@ To turn it off, clear the owner-account switch and choose **Disable Agent**. Sav
 
 ### Follow a long-running task
 
-On the desktop, in a direct paired browser or in the linked workspace, open the chat that started the run. While Agent is working, the chat shows the current stage, elapsed time, machine and recent progress. The coordinator sends these updates as work changes. When you return, the chat can catch up on missed changes. The final answer arrives when Luma verifies the turn. This is a stream of activity. Model reasoning, raw tool arguments and partial drafts stay out of it.
+Open the chat that started the run on the desktop, in a paired browser, in the linked workspace or in Luma on Android, iPhone or Windows. While Agent is working, the chat shows the current stage, elapsed time, machine and recent progress. The coordinator sends these updates as work changes. When you return, the chat can catch up on missed changes. The final answer arrives when Luma verifies the turn. This is a stream of activity. Model reasoning, raw tool arguments and partial drafts stay out of it.
 
 Keep the coordinator awake and online. You can close the browser without cancelling a run. **Stop** cancels work that has not started. **Pause** is available at verified boundaries. **Steer** replaces unfinished work with new instructions. If the coordinator restarts, check the last confirmed work before using **Continue**. A missing receipt means the action could have run. Check the destination before retrying.
+
+On mobile and Windows, the visible conversation follows live updates in the foreground. Switching away disconnects the progress reader. The coordinator keeps working. On return, the session can catch up and retrieve the result for that exact turn. Older coordinators can still provide regular status updates.
+
+**Total run time** includes model calls, time in the queue, tools, machine receipts and time waiting for a person. **Model time** adds up only the model attempts. Each turn counts attempted tool steps separately from planning rounds. For a long run, the counter continues past 32 while Luma retains details for the most recent 32. Smaller screens can show fewer details.
+
+### When the model is busy
+
+Chat and Agent turns share the coordinator’s model one call at a time. Waiting chats get their turn in order. A busy model no longer causes another chat to time out after one minute. Stop or steer a queued turn from the conversation.
+
+In Auto, if a provider explicitly rejects a planning request with HTTP 429 and asks for a wait of up to 120 seconds, Luma can retry that decision twice. Chat shows the delay. Other chats can use the model during the wait. The retry never repeats a tool call or sends a machine command. Each attempt appears in usage, and the provider may charge for attempts. A missing delay, partial response, reported usage or timeout rules out automatic retry. With a manual limit, Luma always leaves the decision to retry to you.
 
 ### Choose a step limit
 

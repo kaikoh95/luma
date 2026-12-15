@@ -325,3 +325,44 @@ test('spoken step destinations apply only to their own action, including a final
   assert.equal(hub.data.jobs.length,0)
   assert.equal(hub.data.goals.length,2)
 })
+
+test('a slow model releases the next chat in order even after hours and a cancellation at handoff',async t=>{
+  const held=Promise.withResolvers(),called=[]
+  const {sessions,hub,pair,handle,drain}=fixture(t,q=>{
+    called.push(q.text)
+    return {action:'chat',reply:'Ready'}
+  })
+  const sender=pair(),owner=hub.withModel(()=>held.promise)
+  const inputs=['First','Second','Third','Fourth'].map(x=>turn(x+' story please',{background:true}))
+  let now=Date.now()
+  t.mock.method(Date,'now',()=>now)
+  for(const input of inputs) assert.equal((await sessions.ask(sender,input)).session.state,'queued')
+  now+=3*60*60*1000
+  await delay(100)
+  assert.ok(inputs.every(input=>handle(sender,input).session.state==='queued'))
+  assert.equal(handle(sender,inputs[2],'stop').session.state,'stopped')
+  held.resolve()
+  // The first ticket has the slot, but its worker hasn't resumed yet.
+  await Promise.resolve()
+  assert.equal(hub.thinking,true)
+  assert.equal(handle(sender,inputs[0],'stop').session.state,'stopped')
+  await assert.rejects(hub.withModel(()=>assert.fail('jumped ahead of a queued chat')),{status:429})
+  await owner
+  await drain()
+  assert.deepEqual(called,[inputs[1].text,inputs[3].text])
+  assert.deepEqual(inputs.map(input=>handle(sender,input).session.state),['stopped','complete','stopped','complete'])
+  assert.equal(hub.thinking,false)
+})
+
+test('closing the coordinator clears queued turns before a late model releases',async t=>{
+  const held=Promise.withResolvers()
+  const {sessions,hub,queries,pair,drain}=fixture(t)
+  const sender=pair(),owner=hub.withModel(()=>held.promise)
+  assert.equal((await sessions.ask(sender,turn('Write me a poem',{background:true}))).session.state,'queued')
+  sessions.close()
+  await drain()
+  held.resolve()
+  await owner
+  assert.equal(hub.thinking,false)
+  assert.deepEqual(queries,[])
+})

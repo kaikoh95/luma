@@ -78,6 +78,10 @@ struct RunReceipt: View {
                 VStack(alignment: .leading, spacing: 5) {
                     Label(turn.active ? "Usage so far" : "Run usage", systemImage: "chart.bar.doc.horizontal")
                         .font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink)
+                    if let total = run.workLabel(active: turn.active) {
+                        Text(total).font(.footnote.weight(.medium)).monospacedDigit().foregroundStyle(Color.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     Text(usage.summary(for: turn))
                         .font(.footnote).monospacedDigit().foregroundStyle(Color.ink)
                         .fixedSize(horizontal: false, vertical: true)
@@ -88,6 +92,9 @@ struct RunReceipt: View {
             .padding(.horizontal, 16).padding(.vertical, 12)
             .background(Color.foam, in: RoundedRectangle(cornerRadius: 18))
             .id(turn.turnId)
+        } else if let total = turn.agent?.workLabel(active: turn.active) {
+            Label(total, systemImage: "clock").font(.footnote).monospacedDigit()
+                .foregroundStyle(Color.ink).fixedSize(horizontal: false, vertical: true)
         }
     }
 }

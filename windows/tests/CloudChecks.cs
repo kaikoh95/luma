@@ -10,6 +10,7 @@ static class CloudChecks {
     sealed class RelayMock : HttpMessageHandler {
         public int Requests;
         public string Mode = "normal";
+        public readonly TaskCompletionSource Held = new(TaskCreationOptions.RunContinuationsAsynchronously);
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token) {
             Requests++;
             Verify(request.Method == HttpMethod.Post && request.RequestUri?.OriginalString == "https://luma.kaikoh.io/api/tasks");
@@ -18,6 +19,10 @@ static class CloudChecks {
             var encrypted=await request.Content!.ReadAsStringAsync(token);
             Verify(!encrypted.Contains("Synthetic PC") && !encrypted.Contains("Note cr") && !encrypted.Contains(new string('T',43))
                 && !encrypted.Contains(new string('C',43)));
+            if (Mode=="hold") {
+                Held.SetResult();
+                await Task.Delay(Timeout.Infinite,token);
+            }
             if (Mode=="redirect") return new HttpResponseMessage(HttpStatusCode.TemporaryRedirect);
             if (Mode=="down") throw new HttpRequestException("Synthetic outage.");
             if (Mode=="oversize") return new HttpResponseMessage(HttpStatusCode.OK) { Content=new ByteArrayContent(new byte[TaskRelay.MaxResponse+1]) };
@@ -76,6 +81,18 @@ static class CloudChecks {
         Verify(started.Background && started.Session?.Working==true);
         var turn=started.Session!;
         Verify((await hub.CheckTurn(turn)).Session.TurnId == turn.TurnId);
+        var live=await hub.WatchTurn(turn.ChatId,turn.TurnId,3,CancellationToken.None);
+        Verify(!live.Ended && live.Cursor==4 && live.Session.Agent?.Serial==4 &&
+            live.Events.Single().Text=="Checking the result");
+        mock.Mode="hold";
+        using (var cancel = new CancellationTokenSource()) {
+            var held=hub.WatchTurn(turn.ChatId,turn.TurnId,4,cancel.Token);
+            await mock.Held.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            cancel.Cancel();
+            try { await held.WaitAsync(TimeSpan.FromSeconds(2)); throw new Exception("Cancelled cloud read returned."); }
+            catch (OperationCanceledException) { }
+        }
+        mock.Mode="turn";
         var revised=await hub.SendTurn(sessions with { ChatSessions=[turn] },"Revise a fixture","mac",turn);
         Verify(revised.Session?.TurnId!=turn.TurnId && revised.Session?.Working==true);
         mock.Mode="mismatched";

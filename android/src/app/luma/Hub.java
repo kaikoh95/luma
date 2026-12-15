@@ -158,6 +158,13 @@ final class Hub {
         return post("/v1/sessions", new JSONObject(ChatSession.task(chat, turn, stop)));
     }
 
+    JSONObject watch(JSONObject request, PinnedHttps.Cancellation read) throws Exception {
+        read.check();
+        if (!"watch".equals(request.getString("op"))) throw new IllegalArgumentException();
+        return response(cloud() ? relay.request("/v1/sessions", request, token, read)
+                : https.watch(request.toString(), token, read));
+    }
+
     JSONObject choose(String id, String target, boolean approve) throws Exception {
         JSONObject body = new JSONObject().put("id", id).put("target", target == null ? JSONObject.NULL : target);
         if (approve && target != null) body.put("approve", true);

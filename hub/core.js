@@ -32,13 +32,29 @@ const plainName = v => {
 }
 
 export class Hub {
+  thinking=false
+  async withModel(call){
+    const queued=this.thinking
+    if(queued){
+      requireThat(this.sessions?.signal(),429,'I’m finishing another request. Try again in a moment.')
+      await this.sessions.waitForModel()
+    }else this.thinking=true
+    try{
+      this.sessions?.check()
+      if(queued) this.sessions.modelReady()
+      return await call()
+    }finally{
+      // Reserve the next turn synchronously, before a new request or a
+      // background job can jump ahead of the worker that's waking up.
+      this.thinking=!!this.sessions?.handoffModel()
+    }
+  }
   constructor(dir,{hostPlatform=platformFor(),execute,think,name='',catalog={apps:[],browsers:[]}}={}) {
     this.hostPlatform=hostPlatform
     this.file = join(dir,'luma.json')
     this.catalog=catalog
     this.execute = execute
     this.think = think
-    this.thinking = false
     this.seen = new Map()
     this.data = existsSync(this.file) ? JSON.parse(readFileSync(this.file,'utf8')) :
       { devices:[], jobs:[], notes:[], timers:[], profile:{ name, intelligence:true }, network:null }
@@ -382,15 +398,15 @@ export class Hub {
     const navigation=(!proposal || proposal.unmatched) && intent.allowNavigation && wantsNavigation(message,device)
     const conversational=!navigation && !intent.actions.length
     if ((!proposal || proposal.unmatched) && this.hasAI(self)) {
-      if(this.thinking && this.sessions?.signal()) await this.sessions.waitForModel()
-      this.sessions?.check()
-      requireThat(!this.thinking,429,'I’m finishing another request. Try again in a moment.')
-      this.thinking=true
       try {
         const query={text:message,context:typeof context==='string'?context.slice(-1300):'',
           apps:intent.actions.includes('launch')?device.apps?.slice(0,140):undefined,
           browsers:navigation?device.browsers:undefined,capabilities:intent.actions}
-        const result=await this.think(query,navigation?['--navigate']:conversational?['--chat']:[],undefined,self)
+        const result=await this.withModel(()=>{
+          this.device(target,self)
+          requireThat(this.hasAI(self),409,'The selected model changed. Review AI settings.')
+          return this.think(query,navigation?['--navigate']:conversational?['--chat']:[],undefined,self)
+        })
         const engine={type:'model',name:this.ai?.info(self).name||'On-device AI'}
         if(!result || result.error || result.available===false)
           proposal={reply:result?.error || 'The model is unavailable. Check AI settings on the coordinator or use an explicit command.',job:null,engine,failed:true}
@@ -406,7 +422,6 @@ export class Hub {
         if(e instanceof Problem) throw e
         proposal={reply:'The selected model couldn’t finish this request. Try a shorter message or an explicit command.',job:null,failed:true}
       }
-      finally { this.thinking=false }
     }
     this.identity(self)
     this.device(target,self)

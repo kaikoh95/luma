@@ -52,12 +52,12 @@ static class TaskRelay {
             if (root.GetProperty("request").GetString()!=request || !root.GetProperty("status").TryGetInt32(out int status)
                 || !root.TryGetProperty("data",out var data) || status is < 100 or > 599) throw new UserError(Invalid);
             if (status == 401) throw new Revoked();
-            if (status is < 200 or >= 300) throw new UserError("The coordinator declined this task. Refresh and review its status.");
+            if (status is < 200 or >= 300) throw new UserError("The coordinator declined this task. Refresh and review its status.",status);
             return data.Deserialize<T>(Web) ?? throw new UserError(Invalid);
         } finally { CryptographicOperations.ZeroMemory(plain); }
     }
 
-    public static async Task<T> Call<T>(HttpClient client,Session session,string route,object? body) {
+    public static async Task<T> Call<T>(HttpClient client,Session session,string route,object? body,CancellationToken cancel = default) {
         if (session.Endpoint != Origin || !Regex.IsMatch(session.Pin,@"\A[0-9a-f]{64}\z")) throw new UserError(Invalid);
         var (op,id) = Operation(route);
         var data = JsonSerializer.SerializeToElement(body ?? new {},Web);
@@ -78,10 +78,12 @@ static class TaskRelay {
             using var message=new HttpRequestMessage(HttpMethod.Post,Origin+"/api/tasks") {
                 Content=JsonContent.Create(new { op="send",pin=session.Pin,box })
             };
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(50));
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+            timeout.CancelAfter(TimeSpan.FromSeconds(50));
             using var response = await client.SendAsync(message,timeout.Token);
+            timeout.Token.ThrowIfCancellationRequested();
             if (!response.IsSuccessStatusCode)
-                throw new UserError("Cloud task delivery failed. Check the coordinator and activity before submitting again.");
+                throw new UserError("Cloud task delivery failed. Check the coordinator and activity before submitting again.",(int)response.StatusCode);
             using var envelope = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(timeout.Token));
             return Unseal<T>(cipher,session.Pin,request,envelope.RootElement.GetProperty("box").GetString());
         } catch (Exception e) when (e is CryptographicException or FormatException or JsonException

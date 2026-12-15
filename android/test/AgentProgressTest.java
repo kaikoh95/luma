@@ -1,0 +1,133 @@
+package app.luma;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.util.Map;
+import java.util.StringJoiner;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** A temporary loopback coordinator, a fixed language model and synthetic chat IDs. */
+public final class AgentProgressTest {
+    private static void check(boolean ok) { if (!ok) throw new AssertionError(); }
+    private static void rejected(Runnable parse) {
+        try { parse.run(); throw new AssertionError(); } catch (IllegalArgumentException expected) { }
+    }
+    private static void packets() {
+        String chat = ChatSession.restore(null), turn = ChatSession.restore(null);
+        AgentProgress run = new AgentProgress(chat, turn);
+        check(run.elapsed(1000).isEmpty());
+        check(AgentProgress.totalTime(null).isEmpty() && AgentProgress.totalTime(-5).isEmpty());
+        check(AgentProgress.totalTime(0).equals("0 ms total"));
+        check(AgentProgress.totalTime(63000L).equals("1 min 3 s total"));
+        check(AgentProgress.steps(null, null, 2).isEmpty());
+        check(AgentProgress.steps(null, null, 6).equals("Latest 3 available steps"));
+        check(AgentProgress.steps(0, null, 0).equals("0 tool steps"));
+        check(AgentProgress.steps(1, null, 1).equals("1 tool step"));
+        check(AgentProgress.steps(9, null, 1).equals("Showing 1 of 9 tool steps"));
+        check(AgentProgress.steps(9, null, 0).endsWith("Details unavailable"));
+        run.observeCount(27);
+        run.observeCount(15);
+        check(AgentProgress.steps(15, run, 5).equals("Showing 3 of 27 tool steps"));
+        run.observe(1, "2026-01-01T00:00:00Z");
+        check(run.elapsed(1767225600000L).equals("<1 min elapsed"));
+        check(run.elapsed(1767225720000L).equals("2 min elapsed"));
+        check(run.elapsed(1000).isEmpty());
+        check(!AgentProgress.running("waiting") && AgentProgress.running("queued"));
+        check(AgentProgress.sequence(null) == -1 && AgentProgress.sequence(1.5) == -1 &&
+                AgentProgress.sequence("1") == -1 && AgentProgress.sequence(Long.MAX_VALUE) == -1);
+        AgentProgress.Stage stage = new AgentProgress.Stage(2, "tool", "Calculation started", "running", "mac");
+        AgentProgress.Stage[] batch = {stage};
+        rejected(() -> run.accept(chat, chat, "running", true, 2, 2, false, null, batch));
+        rejected(() -> run.accept(turn, turn, "running", true, 2, 2, false, null, batch));
+        rejected(() -> run.accept(chat, turn, "running", false, 2, 2, false, null, batch));
+        rejected(() -> run.accept(chat, turn, "running", true, 1, 2, false, null, batch));
+        rejected(() -> run.accept(chat, turn, "running", true, 2, 2, true, null, batch));
+        rejected(() -> run.accept(chat, turn, "running", true, 2, 2, false, null, new AgentProgress.Stage[]{stage,stage}));
+        rejected(() -> new AgentProgress.Stage(3,"tool","unsafe\ntext","running",null));
+        rejected(() -> new AgentProgress.Stage(3,"reply","model output","running",null));
+        rejected(() -> new AgentProgress.Stage(3,"tool","x".repeat(221),"running",null));
+        rejected(() -> new AgentProgress.Stage(3,"tool","Stage","running","not a device"));
+        check(run.accept(chat, turn, "running", true, 2, 2L, false, null, batch));
+        check(run.request().get("after").equals(2L) && "mac".equals(run.target()));
+        check(!run.accept(chat, turn, "running", true, 2, 2, false, null, new AgentProgress.Stage[0]));
+        run.observe(1, null);
+        check(run.label().equals("Calculation started"));
+        run.observe(5, null);
+        check(!run.accept(chat, turn, "running", true, 2, 2, false, null, batch) && run.label().isEmpty());
+        check(run.accept(chat, turn, "complete", true, 6, 6, true, null, new AgentProgress.Stage[]{
+                new AgentProgress.Stage(6,"terminal","Agent finished","complete",null)}));
+        check(run.ended() && run.label().equals("Agent finished"));
+    }
+
+    private static String field(String json, String key) {
+        Matcher m = Pattern.compile("\"" + key + "\":\"?([a-zA-Z0-9_-]+)").matcher(json);
+        check(m.find());
+        return m.group(1);
+    }
+
+    // Only fixed ASCII fixture values, UUIDs, booleans and counters.
+    private static String packet(Map<String,Object> data) {
+        StringJoiner out = new StringJoiner(",", "{", "}");
+        data.forEach((k,v) -> out.add("\"" + k + "\":" + (v instanceof String ? "\"" + v + "\"" : v)));
+        return out.toString();
+    }
+
+    public static void main(String[] args) throws Exception {
+        packets();
+        BufferedReader input = new BufferedReader(new InputStreamReader(System.in));
+        Pairing invite = Pairing.parse(input.readLine());
+        PinnedHttps client = new PinnedHttps(invite.origin, invite.pin);
+        String pair = client.request("/v1/pair", "{\"name\":\"Live test\",\"platform\":\"android\","
+                + "\"capabilities\":[\"note\"],\"code\":\"" + invite.code + "\"}", null).body;
+        String token = field(pair,"token"), id = field(pair,"deviceId");
+        String chat = ChatSession.restore(null), turn = ChatSession.restore(null);
+        AgentProgress progress = new AgentProgress(chat, turn);
+        String ask = packet(ChatSession.ask("Agent: Compose the held greeting", id, chat, turn, null));
+        String ack = client.request("/v1/ask",ask,token).body;
+        check(ack.contains("\"background\":true") && ack.contains("\"live\":true"));
+        String query = packet(progress.request());
+        String first = client.watch(query,token,new PinnedHttps.Cancellation()).body;
+        check(first.contains("Planning step 1") && !first.contains("held greeting"));
+        check(first.contains("\"startedAt\"") && first.contains("\"ended\":false"));
+        check(client.watch(query.replace(chat,ChatSession.restore(null)),token,new PinnedHttps.Cancellation()).status == 404);
+        String waiting = query.replace("\"after\":0", "\"after\":" + field(first,"cursor"));
+        PinnedHttps.Cancellation cancel = new PinnedHttps.Cancellation();
+        CompletableFuture<Boolean> held = CompletableFuture.supplyAsync(() -> {
+            try { client.watch(waiting,token,cancel); return false; }
+            catch (IOException cancelled) { return true; }
+            catch (Exception unexpected) { return false; }
+        });
+        System.out.println("TEST_WATCH_HELD");
+        check("held".equals(input.readLine()));
+        cancel.cancel();
+        check(held.get(4, TimeUnit.SECONDS));
+        check(client.request("/v1/sessions",packet(ChatSession.task(chat,turn,false)),token).body.contains("\"state\":\"running\""));
+        CompletableFuture<String> end = CompletableFuture.supplyAsync(() -> {
+            try { return client.watch(waiting,token,new PinnedHttps.Cancellation()).body; }
+            catch (Exception failed) { throw new AssertionError(failed); }
+        });
+        System.out.println("TEST_WATCH_HELD");
+        check("held".equals(input.readLine()));
+        check(client.request("/v1/sessions",packet(ChatSession.task(chat,turn,true)),token).body.contains("\"state\":\"stopped\""));
+        String finalEvent = end.get(4, TimeUnit.SECONDS);
+        check(finalEvent.contains("Agent stopped") && finalEvent.contains("\"ended\":true"));
+        String next = ChatSession.restore(null);
+        client.request("/v1/ask",packet(ChatSession.ask("Agent: Compose a short greeting",id,chat,next,null)),token);
+        Map<String,Object> request = new AgentProgress(chat,next).request();
+        String packet = "";
+        for (int i=0; i<10 && !packet.contains("\"ended\":true"); i++) {
+            packet = client.watch(packet(request),token,new PinnedHttps.Cancellation()).body;
+            check(!packet.contains("Verified fixture answer"));
+            request.put("after",Long.parseLong(field(packet,"cursor")));
+        }
+        check(packet.contains("Agent finished") && packet.contains("\"ended\":true"));
+        PinnedHttps.Response finalReply = client.request("/v1/sessions",packet(ChatSession.task(chat,next,false)),token);
+        check(finalReply.status == 200 && finalReply.body.contains("Verified fixture answer"));
+        check(client.request("/v1/unpair","{}",token).status == 200);
+        System.out.println("PASS  Agent stage validation, encrypted watch, pinned live reads, cancel, concurrent Stop and exact final reply.");
+    }
+}

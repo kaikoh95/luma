@@ -69,13 +69,13 @@ struct CloudTask {
         return (response.status, try JSONSerialization.data(withJSONObject: payload))
     }
 
-    func send(using session: URLSession) async throws -> (Int, Data) {
+    func send(using session: URLSession, delegate: URLSessionTaskDelegate) async throws -> (Int, Data) {
         var request = URLRequest(url: URL(string: Invitation.cloudOrigin + "/api/tasks")!)
         request.httpMethod = "POST"
         request.httpBody = body
         request.timeoutInterval = 50
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let (bytes, response) = try await session.bytes(for: request)
+        let (bytes, response) = try await session.bytes(for: request, delegate: delegate)
         defer { bytes.task.cancel() }
         guard let http = response as? HTTPURLResponse, http.statusCode == 200,
               http.url == request.url, http.expectedContentLength <= Self.limit else {

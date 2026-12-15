@@ -29,7 +29,7 @@ final class AgentUsage {
         return count(n) + " " + unit + (n == 1 ? "" : "s");
     }
 
-    private static String duration(long ms) {
+    static String duration(long ms) {
         if (ms < 1000) return count(ms) + " ms";
         if (ms < 60000) return String.format(Locale.getDefault(), "%.1f s", ms / 1000d);
         return count(ms / 60000) + " min " + count(ms % 60000 / 1000) + " s";
