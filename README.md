@@ -1,8 +1,12 @@
 # Luma
 
-Luma uses the apps, AI assistants, models and tools already available on your computers. Ask it to open a site, turn meeting notes into a checklist or run a routine across your machines. Choose a **Mac, Windows PC or Linux computer** as your coordinator.
+Coordinate AI agents across your paired computers. Give each task its own chat, follow the work as it happens and schedule routines to run again. Luma uses the apps, models, assistants and tools already available on your machines. Choose a **Mac, Windows PC or Linux computer** as your coordinator.
 
 [Download v0.6.33](https://github.com/kaikoh95/luma/releases/tag/v0.6.33) · [Installation guide and AI prompt](docs/install.md) · [Luma portal](https://luma.kaikoh.io) · [Self-host the portal](docs/self-hosting.md) · [Watch the walkthrough](docs/Luma-preview.mp4) · [Build checks and known gaps](docs/verification.md)
+
+## Work on several tasks at once
+
+Ask an agent in one chat to analyse an expense report while another turns a meeting transcript into a checklist. Choose a machine for each task, switch chats without losing progress and pause or steer the run that needs attention. The coordinator accepts up to six queued or running chats per sender. Model calls take turns, while tool work and human review can overlap. Screen control is exclusive to one live session at a time.
 
 ## Your machines and your data
 
@@ -233,3 +237,7 @@ LUMA_TAILSCALE_SMOKE=1 node tests/tailscale-smoke.js
 The browser suite uses a local Chrome installation or Playwright Chromium. If necessary run `npx playwright install chromium` first. The packaged Mac app uses the first standalone Node.js binary on PATH or a path selected with `LUMA_NODE`. Use the individual platform guides for build prerequisites.
 
 [Design exploration](docs/brainstorm.md) · [Device protocol](docs/protocol.md) · [Verification](docs/verification.md)
+
+## License
+
+Luma is available under the [MIT License](LICENSE). Keep the copyright and permission notice when redistributing it. Bundled dependencies, fonts, icons and runtimes retain their own licenses. The license covers the software. Hosted accounts and external services remain subject to their own access rules.

@@ -213,6 +213,10 @@ def app_files(app, volume, verify=False):
 
 
 def disk_image(app, work, output):
+    notice = ROOT / "LICENSE"
+    check(not notice.is_symlink() and notice.is_file() and notice.stat().st_size > 0 and
+          app.read("Luma.app/Contents/Resources/Luma-LICENSE.txt") == notice.read_bytes(),
+          "Missing or outdated Luma license in the Mac app")
     info = plistlib.loads(app.read("Luma.app/Contents/Info.plist"))
     check(info["CFBundleIconFile"] == "luma.icns" and info["CFBundleIdentifier"] == "local.luma.mac",
           "Expected the branded Luma app")

@@ -104,6 +104,7 @@ ln -s /usr/bin/true "$2" """)
 
     def windows(self):
         base = self.root / "windows"
+        (self.root / "LICENSE").write_text("MIT fixture")
         build = base / "build"
         (build / "release").mkdir(parents=True)
         shutil.copyfile(ROOT / "windows/build-mac.sh", base / "build-mac.sh")
@@ -130,7 +131,7 @@ fi""")
             archive.writestr("obsolete.txt", "old bytes")
         return build
 
-    def test_windows_only_packages_five_outputs_and_drops_only_verified_archives(self):
+    def test_windows_only_packages_six_outputs_and_drops_only_verified_archives(self):
         build = self.windows()
         shutil.copyfile(self.archive, self.next)
         self.invoke("windows/build-mac.sh")
@@ -139,8 +140,9 @@ fi""")
         self.assertTrue((build / "dotnet/dotnet").is_file())
         self.assertTrue((build / "release/unknown.txt").is_file())
         with zipfile.ZipFile(self.archive) as archive:
-            self.assertEqual(set(archive.namelist()), {"Luma.exe", "README.md", "Desktop-LICENSE.txt",
+            self.assertEqual(set(archive.namelist()), {"Luma.exe", "README.md", "Luma-LICENSE.txt", "Desktop-LICENSE.txt",
                                                        "Runtime-LICENSE.txt", "Third-party-notices.txt"})
+            self.assertEqual(archive.read("Luma-LICENSE.txt"), b"MIT fixture")
             self.assertEqual(archive.read("Luma.exe"), b"current\n")
         (build / "sdk.tar.gz").write_text("unrelated")
         self.invoke("windows/build-mac.sh")

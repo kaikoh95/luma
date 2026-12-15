@@ -1,7 +1,7 @@
 {
   "name": "Luma Companion",
   "short_name": "Luma",
-  "description": "Give Luma a multi-step task in chat. It can work across devices you authorize, from opening apps on your laptop to saving a report. Follow each step as it happens.",
+  "description": "Coordinate AI agents across paired computers. Run multiple chats at once, follow each task and schedule recurring work.",
   "start_url": "/",
   "scope": "/",
   "display": "browser",

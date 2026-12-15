@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Luma Companion | One AI agent across your devices</title>
-  <meta name="description" content="Give Luma a multi-step task in chat. Run tasks across paired machines you authorize, schedule recurring work and follow each step as it happens.">
+  <title>Luma Companion | Coordinate AI agents across your machines</title>
+  <meta name="description" content="Coordinate multiple AI agents across paired machines. Run multi-step tasks in separate chats at the same time on desktop or web, and schedule recurring work.">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fbfcfa">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#111c1a">
   <meta http-equiv="x-dns-prefetch-control" content="off">
@@ -17,17 +17,18 @@
   <meta name="robots" content="index,follow,max-image-preview:large">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Luma Companion">
-  <meta property="og:title" content="Luma Companion | One AI agent across your devices">
-  <meta property="og:description" content="Give Luma a multi-step task in chat. Run tasks across paired machines you authorize, schedule recurring work and follow each step as it happens.">
+  <meta property="og:title" content="Luma Companion | Coordinate AI agents across your machines">
+  <meta property="og:description" content="Coordinate multiple AI agents across paired machines. Run multi-step tasks in separate chats at the same time on desktop or web, and schedule recurring work.">
   <meta property="og:url" content="https://luma.kaikoh.io/">
   <meta property="og:image" content="https://luma.kaikoh.io/social.png">
-  <meta property="og:image:alt" content="Luma Companion, the smiling glass orb that connects your devices">
+  <meta property="og:image:alt" content="Luma’s smiling glass orb beside the headline “Coordinate AI agents across your machines.”">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Luma Companion | One AI agent across your devices">
-  <meta name="twitter:description" content="Give Luma a multi-step task in chat. Run tasks across paired machines you authorize, schedule recurring work and follow each step as it happens.">
+  <meta name="twitter:title" content="Luma Companion | Coordinate AI agents across your machines">
+  <meta name="twitter:description" content="Coordinate multiple AI agents across paired machines. Run multi-step tasks in separate chats at the same time on desktop or web, and schedule recurring work.">
   <meta name="twitter:image" content="https://luma.kaikoh.io/social.png">
+  <meta name="twitter:image:alt" content="Luma’s smiling glass orb beside the headline “Coordinate AI agents across your machines.”">
   <script type="application/ld+json">
   {
   "@context": "https://schema.org",
@@ -51,7 +52,7 @@
         "Windows",
         "Linux"
       ],
-      "description": "Give Luma a multi-step task in chat. Run tasks across paired machines you authorize, schedule recurring work and follow each step as it happens.",
+      "description": "Coordinate multiple AI agents across paired machines. Run multi-step tasks in separate chats at the same time on desktop or web, and schedule recurring work.",
       "downloadUrl": "https://luma.kaikoh.io/#downloads",
       "installUrl": "https://luma.kaikoh.io/#setup",
       "sameAs": "https://github.com/kaikoh95/luma",
@@ -61,7 +62,8 @@
         "priceCurrency": "USD"
       },
       "featureList": [
-        "Multi-step AI tasks from chat",
+        "Multiple AI agents working in separate chats at the same time",
+        "Multi-step tasks on desktop and web",
         "Tasks across authorized paired machines",
         "Live progress and review",
         "Cross-device clipboard",
@@ -159,8 +161,8 @@
     <section class="hero wrap" aria-label="Luma Companion">
       <div class="intro" id="public-home">
         <div class="eyebrow"><span class="signal"></span>Luma Companion</div>
-        <h1>One AI agent <br><em>across your devices.</em></h1>
-        <p>Give Luma a multi-step task in chat. <strong>Run it across paired machines</strong> or <strong>schedule recurring work</strong>, like opening Notes on your Mac and starting a 25-minute timer every weekday.</p>
+        <h1>Coordinate AI agents <br><em>across your machines.</em></h1>
+        <p><strong>Run several chats at once</strong> on desktop or web. Give each agent its own multi-step task, track progress and <strong>schedule recurring work</strong> on paired machines.</p>
         <div class="actions">
           <a class="primary" id="recommended" href="#downloads"><svg aria-hidden="true"><use href="#download"/></svg><span>Choose a download</span></a>
           <a class="text-link" id="all-platforms" href="#downloads">All platforms <svg aria-hidden="true"><use href="#arrow"/></svg></a>
@@ -178,7 +180,7 @@
           <button id="register-passkey" type="button"><svg aria-hidden="true"><use href="#key"/></svg>Add a passkey</button>
           <span id="passkey-status" role="status"></span>
         </div>
-        <p><strong>Run tasks across paired machines</strong> or <strong>schedule recurring work.</strong> Choose an authorized device in chat and ask your AI agent to turn a CSV of expenses into a report.</p>
+        <p><strong>Coordinate multiple AI agents</strong> across your paired machines. Open separate chats to run multi-step tasks at the same time, or <strong>schedule recurring work</strong> from your coordinator.</p>
         <div class="actions">
           <a class="primary" href="/workspace">Open workspace</a>
           <a id="open-app" class="text-link" href="luma://open/pool"><span>Open the app</span><svg aria-hidden="true"><use href="#external"/></svg></a>
@@ -274,8 +276,13 @@
       <div>
         <details>
           <summary>What can I ask Luma to do?</summary>
-          <p>Luma is an AI agent that works through multi-step requests in chat. Try “Add up the expenses in this file, group them by category and save a report.”</p>
+          <p>Ask one agent to group expenses in a CSV by category and save a report. In another chat, ask a second agent to open Notes on your Mac and start a 25-minute timer.</p>
           <p>The owner chooses the model and authorizes devices. Available actions depend on the device and its permissions. You can follow progress, answer questions and stop a task from chat.</p>
+        </details>
+        <details id="multiple-agents">
+          <summary>How do I run multiple AI agents at once?</summary>
+          <p>On desktop or web, start a separate chat in <strong>Agent mode</strong> for each task. One coordinator manages all the chats. Luma won’t automatically split a single request among agents.</p>
+          <p>Each sender can have up to six chats running or queued at once, including scheduled Agent runs. Tools can run in one chat while another waits for your input. The coordinator handles one model request at a time.</p>
         </details>
         <details id="recurring-work">
           <summary>Can I schedule recurring work?</summary>

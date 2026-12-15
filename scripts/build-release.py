@@ -30,7 +30,7 @@ EXTRA = {"Luma-App-Icons.zip", "Luma-macOS-arm64.dmg"}
 MANIFESTS = {"SHA256SUMS": CORE, "Luma-Extras-SHA256SUMS": EXTRA}
 WINDOWS_INPUTS = {"Luma.exe", "README.md", "Desktop-LICENSE.txt", "Runtime-LICENSE.txt", "Third-party-notices.txt"}
 ASSETS = {"web/inter.woff2", "web/orb.png", "web/favicon.png", "web/inter-LICENSE.txt", "web/lucide-LICENSE.txt"}
-SOURCES = ASSETS | {"package.json", "package-lock.json", "mac/build.sh", "mac/ProviderKey.swift",
+SOURCES = ASSETS | {"LICENSE", "package.json", "package-lock.json", "mac/build.sh", "mac/ProviderKey.swift",
                     "scripts/verify-installers.py",
                     "mac/Launcher/Info.plist", "mac/Launcher/Luma.entitlements",
                     "hub/Intelligence.swift", "site/public/icon-512.png",
@@ -296,8 +296,11 @@ def verify_archive(path, source=None, runtime=()):
     if prefix:
         needed |= {prefix + n for n in ("hub/server.js", "web/index.html", "Node-LICENSE.txt", "package.json",
                                         "node.exe" if path.name == WIN else "node")}
+        # Ship Luma's notice beside the portable launcher or inside the signed Mac app.
+        notice = prefix.removesuffix("coordinator/") + "Luma-LICENSE.txt"
+        compare[notice] = digest((source or ROOT) / "LICENSE")
         if source:
-            compare = {prefix + n: digest(source / n) for n in runtime}
+            compare.update({prefix + n: digest(source / n) for n in runtime})
             if path.name == WIN:
                 compare.update({n: digest(source / "windows/build/release" / n) for n in WINDOWS_INPUTS})
             if path.name == MAC:

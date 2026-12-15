@@ -6,7 +6,8 @@ if [[ $# -gt 1 || ( $# -eq 1 && "$1" != --test ) ]]; then
     echo "Usage: ./build-mac.sh [--test]" >&2
     exit 2
 fi
-for path in build build/dotnet build/release build/sdk.tar.gz build/.publish.lock; do
+[[ -f ../LICENSE && -s ../LICENSE && ! -L ../LICENSE ]] || { echo 'Missing or invalid Luma license.' >&2; exit 1; }
+for path in build build/dotnet build/release build/release/Luma-LICENSE.txt build/sdk.tar.gz build/.publish.lock; do
     if [[ -L "$path" ]]; then echo "Expected a local build path: $path" >&2; exit 1; fi
 done
 mkdir -p build/dotnet
@@ -33,9 +34,10 @@ cp build/packages/microsoft.windowsdesktop.app.runtime.win-x64/10.0.16/LICENSE b
 cp build/packages/microsoft.netcore.app.runtime.win-x64/10.0.16/LICENSE.TXT build/release/Runtime-LICENSE.txt
 cp build/packages/microsoft.netcore.app.runtime.win-x64/10.0.16/THIRD-PARTY-NOTICES.TXT build/release/Third-party-notices.txt
 cp README.md build/release/
+cp -X ../LICENSE build/release/Luma-LICENSE.txt
 (
     cd build/release
-    files=(Luma.exe README.md Desktop-LICENSE.txt Runtime-LICENSE.txt Third-party-notices.txt)
+    files=(Luma.exe README.md Luma-LICENSE.txt Desktop-LICENSE.txt Runtime-LICENSE.txt Third-party-notices.txt)
     for file in "${files[@]}"; do
         [[ -f "$file" && -s "$file" && ! -L "$file" ]] || { echo "Invalid release input: $file" >&2; exit 1; }
     done

@@ -32,6 +32,11 @@ if [[ -f ../hub/Intelligence.swift && -d "$SDKROOT/System/Library/Frameworks/Fou
 fi
 
 if [[ ${1:-} == --bundle ]]; then
+    [[ -f ../LICENSE && -s ../LICENSE && ! -L ../LICENSE ]] || {
+        echo 'Missing or invalid Luma license.' >&2
+        exit 1
+    }
+    cp -X ../LICENSE "$resources/Luma-LICENSE.txt"
     test -r ../hub/server.js && test -r ../web/index.html || {
         echo 'Build the hub and web assets before bundling.' >&2
         exit 1

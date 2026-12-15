@@ -226,13 +226,27 @@ try {
     runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}
   })).violations.map(v=>[v.id,v.nodes.map(n=>n.target)])),[])
   await assertHome()
-  assert.match(await phone.locator('#public-home').innerText(),/AI agent.*multi-step task in chat.*timer/s)
+  const headline='Coordinate AI agents across your machines'
+  assert.equal(await phone.locator('#public-home h1').textContent(),headline+'.')
+  assert.match(await phone.locator('#public-home p').first().innerText(),/several chats at once.*desktop or web.*each agent.*multi-step task.*schedule recurring work/)
+  assert.equal(await phone.title(),'Luma Companion | '+headline)
+  for(const [attribute,format] of [['property','og'],['name','twitter']]){
+    const meta=key=>phone.locator(`meta[${attribute}="${format}:${key}"]`).getAttribute('content')
+    assert.equal(await meta('title'),await phone.title())
+    assert.ok((await meta('image:alt')).includes(headline))
+  }
   const description=await phone.locator('meta[name=description]').getAttribute('content')
-  assert.match(description,/multi-step.*chat.*authorize/)
+  assert.match(description,/multiple AI agents across paired machines.*multi-step tasks in separate chats at the same time.*schedule recurring work/)
   assert.equal(await phone.locator('meta[property="og:description"]').getAttribute('content'),description)
   assert.equal(await phone.locator('meta[name="twitter:description"]').getAttribute('content'),description)
-  assert.equal(JSON.parse(await phone.locator('script[type="application/ld+json"]').textContent())['@graph'][1].description,description)
-  await fits(320)
+  const appInfo=JSON.parse(await phone.locator('script[type="application/ld+json"]').textContent())['@graph'].find(node=>node['@type']==='SoftwareApplication')
+  assert.equal(appInfo.description,description)
+  assert.ok(appInfo.featureList.some(text=>/Multiple AI agents.*separate chats/.test(text)))
+  await phone.evaluate(()=>document.fonts.ready)
+  for(const width of [390,768,1160,320]){
+    await fits(width)
+    assert.equal(await phone.locator('#public-home h1').evaluate(el=>Math.round(el.offsetHeight/parseFloat(getComputedStyle(el).lineHeight))),2,'Balanced headline at '+width+'px')
+  }
   await phone.click('#setup a[href="#installation"]')
   await phone.waitForSelector('#installation[open]')
   assert.match(await phone.locator('#installation').innerText(),/ad hoc.*notarization.*unsigned.*coming soon.*web workspace/is)
@@ -264,7 +278,7 @@ try {
   await phone.goto(landing+'/?member')
   await phone.waitForSelector('#member-home')
   await assertHome()
-  assert.match(await phone.locator('#member-home').innerText(),/Mira.*authorized device in chat.*AI agent.*report/s)
+  assert.match(await phone.locator('#member-home').innerText(),/Mira.*multiple AI agents.*paired machines.*separate chats.*multi-step tasks at the same time.*schedule recurring work/s)
   assert.equal(await phone.locator('#member-home .primary').getAttribute('href'),'/workspace')
   for(const width of [320,390,768,1160]) await fits(width)
   await accessible()

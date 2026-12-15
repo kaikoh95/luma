@@ -59,7 +59,7 @@ nav a:hover, footer a:hover, .text-link:hover {color:var(--teal)}
 .eyebrow {display:flex;align-items:center;gap:10px;color:var(--teal);font-size:14px;font-weight:570}
 .signal {display:block;width:8px;height:8px;background:#24a988;box-shadow:0 0 0 4px #29b7931e;border-radius:50%;margin-left:4px}
 h1, h2, h3, #member-title {line-height:1.1;text-wrap:balance}
-h1, #member-title {margin:21px 0 24px;font-size:clamp(41px,5vw,66px);font-weight:565;letter-spacing:-.067em;line-height:1.06}
+h1, #member-title {margin:21px 0 24px;font-size:clamp(39px,4.75vw,62px);font-weight:565;letter-spacing:-.067em;line-height:1.06}
 h1 em, #member-title em {color:var(--teal);font-style:normal}
 .intro p {font-size:clamp(17px,1.38vw,19px);line-height:1.6;letter-spacing:-.026em;max-width:490px}
 .actions {display:flex;align-items:center;flex-wrap:wrap;gap:12px clamp(18px,2.3vw,34px);margin-top:32px}
@@ -186,7 +186,7 @@ footer svg {width:14px;height:14px}
   nav {gap:16px}
   .hero {grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}
   .intro p {font-size:16px}
-  h1 {font-size:5.65vw}
+  h1 {font-size:5.2vw}
   ol {gap:20px}
   h3 {font-size:19px}
   .build {padding:18px;gap:12px}
@@ -213,7 +213,7 @@ footer svg {width:14px;height:14px}
   .phone {right:7%;bottom:8%}
   .intro {text-align:center}
   .eyebrow {justify-content:center;font-size:13px}
-  h1, #member-title {font-size:clamp(31px,9.4vw,51px);margin:14px 0 17px}
+  h1, #member-title {font-size:clamp(29px,9.2vw,51px);margin:14px 0 17px}
   .intro p {margin-inline:auto;text-wrap:balance}
   .actions, .identity {justify-content:center}
   .actions {margin-top:23px;gap:9px 22px}

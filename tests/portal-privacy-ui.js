@@ -27,8 +27,15 @@ try {
   for(const file of ['index','privacy','workspace']){
     await page.goto(site+'/'+file+'.html')
     if(file==='index'){
-      for(const home of ['#public-home','#member-home'])
-        assert.match(await page.locator(home+' p').first().textContent(),/across paired machines.*schedule recurring work/)
+      for(const home of ['#public-home','#member-home']){
+        const copy=await page.locator(home+' p').first().textContent()
+        assert.match(copy,/paired machines/)
+        assert.match(copy,/multi-step task.*schedule recurring work/)
+      }
+      await page.locator('#multiple-agents>summary').press('Enter')
+      const agents=await page.locator('#multiple-agents').innerText()
+      assert.match(agents,/separate chat.*Agent mode.*One coordinator.*won’t automatically split/)
+      assert.match(agents,/Each sender.*up to six chats running or queued.*one model request at a time/)
       assert.match(await page.locator('#setup').innerText(),/awake with Luma running.*scheduled tasks/)
       assert.match(await page.locator('meta[name=description]').getAttribute('content'),/across paired machines.*schedule recurring work/)
       await page.locator('#recurring-work>summary').press('Enter')
@@ -102,7 +109,7 @@ try {
       const rect=await support.boundingBox()
       assert.ok(rect.x>=0&&rect.x+rect.width<=width&&rect.height>=44&&rect.y>=0&&rect.y+rect.height<=801)
       assert.ok(await page.evaluate(()=>[document.documentElement,document.querySelector('.stage')].every(el=>!el||el.scrollWidth<=el.clientWidth)))
-      const scope=file==='workspace'?'[data-page=settings]':file==='privacy'?'main,footer':'#setup,#hosting,#recurring-work,#privacy,#self-hosting,footer'
+      const scope=file==='workspace'?'[data-page=settings]':file==='privacy'?'main,footer':'.hero,#setup,#hosting,#multiple-agents,#recurring-work,#privacy,#self-hosting,footer'
       const violations=await page.evaluate(async selector=>(await window.axe.run(document.querySelectorAll(selector),{
         runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}
       })).violations.map(v=>[v.id,v.nodes.map(n=>n.target)]),scope)

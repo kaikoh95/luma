@@ -247,6 +247,7 @@ def package_linux(files, target, architecture):
 def build(target, path, shared, stage):
     binary, notice = runtime(target, path)
     files = dict(shared)
+    files["Luma-LICENSE.txt"] = source(ROOT / "LICENSE")
     files["coordinator/Node-LICENSE.txt"] = notice
     arch = target.split("-")[1]
     if target == "win-x64":

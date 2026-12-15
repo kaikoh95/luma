@@ -23,6 +23,7 @@ def load(name, path):
 
 release = load("build_release", script)
 installer = load("verify_installers", script.with_name("verify-installers.py"))
+coordinator = load("package_coordinator", script.with_name("package-coordinator.py"))
 
 
 def fixture(folder, payload):
@@ -183,8 +184,62 @@ class ReleaseTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     release.verify_archive(package)
 
+    def test_portable_archives_include_exact_luma_license_and_separate_notices(self):
+        with checkout() as root, patch.object(coordinator, "ROOT", root):
+            notice = b"MIT fixture\n"
+            (root / "LICENSE").write_bytes(notice)
+            win = root / "windows/build/release"
+            win.mkdir(parents=True)
+            for name in release.WINDOWS_INPUTS:
+                (win / name).write_bytes(b"third-party")
+            (win / "Luma.exe").write_bytes(b"MZ" + bytes(58) + b"\x40\0\0\0PE\0\0\x64\x86")
+            (root / "windows/Luma.ico").write_bytes(b"icon")
+            (root / "site/public").mkdir(parents=True)
+            (root / "site/public/icon-512.png").write_bytes(b"image")
+            runtime = ("hub/server.js", "web/index.html")
+            for name in runtime:
+                (root / name).parent.mkdir()
+                (root / name).write_bytes(b"source")
+            shared = {"coordinator/" + name: b"source" for name in (*runtime, "package.json")}
+            for target in ("win-x64", "linux-x64", "linux-arm64"):
+                with self.subTest(target=target), patch.object(coordinator, "runtime", return_value=(b"node", b"node notice")):
+                    path = coordinator.build(target, None, shared, root)
+                    release.verify_archive(path, root, runtime)
+                    unpacked = root / target
+                    unpacked.mkdir()
+                    installer.unpack(path, unpacked)
+                    base = unpacked if target == "win-x64" else unpacked / path.name.removesuffix(".tar.gz")
+                    self.assertEqual((base / "Luma-LICENSE.txt").read_bytes(), notice)
+                    self.assertEqual((base / "coordinator/Node-LICENSE.txt").read_bytes(), b"node notice")
+                    if target == "win-x64":
+                        self.assertEqual((base / "Desktop-LICENSE.txt").read_bytes(), b"third-party")
+                    (root / "LICENSE").write_bytes(b"new license")
+                    with self.assertRaisesRegex(ValueError, "Stale packaged file.*Luma-LICENSE"):
+                        release.verify_archive(path)
+                    (root / "LICENSE").write_bytes(notice)
+
+    def test_mac_archive_requires_license_inside_resources(self):
+        self.assertIn("LICENSE", release.SOURCES)
+        with checkout() as root:
+            path = root / release.MAC
+            (root / "LICENSE").write_bytes(b"MIT fixture")
+            prefix, entries = release.required(path.name)
+            for license_path in ("Luma-LICENSE.txt", "Luma.app/Contents/Resources/Luma-LICENSE.txt"):
+                with zipfile.ZipFile(path, "w") as archive:
+                    for name in entries:
+                        archive.writestr(name, b"placeholder")
+                    for name in ("hub/server.js", "web/index.html", "package.json", "node", "Node-LICENSE.txt"):
+                        archive.writestr(prefix + name, b"placeholder")
+                    archive.writestr(license_path, b"MIT fixture")
+                if "/" in license_path:
+                    release.verify_archive(path)
+                else:
+                    with self.assertRaisesRegex(ValueError, "Missing release contents"):
+                        release.verify_archive(path)
+
     def test_desktop_archive_rejects_embedded_mobile_packages_and_stale_download_links(self):
         with checkout() as root:
+            (root / "LICENSE").write_bytes(b"fixture")
             package = root / release.WIN
             prefix, required = release.required(release.WIN)
             for name, payload in [("old.apk", b"unused"), ("other.ipa", b"unused"),
