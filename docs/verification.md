@@ -2,7 +2,9 @@
 
 ## Version 0.6.2
 
-Node 24 passed 325 coordinator tests and 65 portal service tests. The provider check tests cover the saved model and owner grants, quota and sign-in errors, invalid responses, use of reported counts, interruption, a second tab and coordinator shutdown. They verify that a response suggesting an action cannot create a machine job.
+Node 24 passed 328 coordinator tests and 65 portal service tests. The provider check tests cover the saved model and owner grants, quota and sign-in errors, invalid responses, use of reported counts, interruption, a second tab and coordinator shutdown. They verify that a response suggesting an action cannot create a machine job.
+
+Calculator tests verify that a literal expression can write its result without sending a model prompt. They compare the tool receipt, saved text and reply and check handling of existing files, malformed formulas, permissions and manual limits.
 
 The Apple silicon desktop tests passed with a rebuilt development app. The Windows build passed protocol tests on the Mac and the Android package passed signature verification. Four isolated script tests exercise local build behavior. The release verifier compares the iPhone app and widget versions to the Xcode project and [installation guide](install.md).
 

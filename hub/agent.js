@@ -61,6 +61,20 @@ const asQuery=input=>{
   return input.query.toLowerCase().trim()
 }
 const checkId=id=>typeof id==='string' && /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id)
+// Bind an unambiguous literal expression directly to the calculator and,
+// optionally, one new numeric file. Formatting, prose, rounding, additional
+// steps and edits remain planning tasks. Never evaluate text as code.
+function calculationPlan(text){
+  if(text.length>512 || /[\r\n]/.test(text)) return
+  const input=text.trim().replace(/\s+/g,' ').replace(/[.?!]$/,'')
+  const command=input.match(/^(?:(?:can|could|would) you )?(?:please )?(?:calculate|compute|evaluate|use (?:the )?calculator(?: tool)? to (?:calculate|compute|evaluate)) (.+)$/i)
+  if(!command) return
+  const write=command[1].match(/(?:,? (?:and |then |and then )?)(?:save|write|store) (?:only )?(?:the )?(?:numeric )?(?:result|answer|value|total) (?:in|to|as|into) ([\p{L}\p{N}][\p{L}\p{N}\p{M}._-]*\.(?:txt|md|json))$/iu)
+  const formula=command[1].slice(0,write?.index).replace(/ (?:with|using) (?:the )?calculator(?: tool)?$/i,'')
+    .replaceAll('×','*').replaceAll('÷','/').replaceAll('−','-')
+  if(formula.length<=256 && /^[\d.eE()+*/^ -]+$/.test(formula) && /\d/.test(formula))
+    return {expression:formula,name:write?.[1]}
+}
 const decode=value=>{
   let decision
   try{decision=JSON.parse(value.replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/,'$1'))}catch{}
@@ -521,6 +535,11 @@ export class AgentRuntime{
       const navigate=single && !typed && /^(?:(?:can|could|would) you )?(?:please )?(?:open|visit|launch|browse|take me to|go to|navigate to|load)\s/i.test(intent.message) &&
         wantsNavigation(intent.message,destination)
       const action=!!(typed || navigate)
+      const calculation=!prior && !action && calculationPlan(intent.message)
+      if(calculation && (!tools.some(t=>t.id==='math.calculate') || (calculation.name && !tools.some(t=>t.id==='files.write'))))
+        return fail('Enable Calculate'+(calculation.name?' and Save text':'')+' in Agent settings for this request.')
+      if(calculation?.name && session.files.some(f=>f.name===calculation.name))
+        return fail('This file already exists. Choose a new name or request an edit.')
       const inspection=!prior && !action && /^(?:(?:can|could|would) you )?(?:please )?(?:list|show|check|which|how|what)\b/i.test(text) &&
         /\b(?:connected|paired|my)\s+(?:devices|machines|computers)\b/i.test(text)
       if(action && !tools.some(t=>t.id==='machines.act')) return fail('Enable machine actions in Agent settings before running this command.')
@@ -625,6 +644,11 @@ export class AgentRuntime{
           let decision
           if(index===0 && typed) decision={tool:'machines.act',input:{machine:destination.id,command:intent.message}}
           else if(index===0 && inspection) decision={tool:'machines.inspect',input:{}}
+          else if(calculation){
+            if(last) return pause('The step limit was reached. Review completed work before continuing.')
+            decision=index===0?{tool:'math.calculate',input:{expression:calculation.expression}}:
+              {tool:'files.write',input:{name:calculation.name,text:measured}}
+          }
           else{
             const prompt={system:instructions,user:goal,format:agentSchema,...(requiredFile?{requiredFile}:{}),...(requiredMath?{requiredMath:true}:{})}
             if(apple && navigate && index===0) Object.assign(prompt,{navigate:true,user:intent.message,browser:browserMention(intent.message,destination.browsers),machine:destination.id})
@@ -710,6 +734,15 @@ export class AgentRuntime{
             effects.add(version(result.artifact))
           }
           remember(step)
+          if(calculation){
+            if(tool==='math.calculate') measured=result.text
+            if(tool==='files.write') requireThat(result.artifact?.name===calculation.name && result.artifact.sha256===digest(measured),
+              409,'The saved value could not be verified against the calculator.')
+            if(!calculation.name || tool==='files.write'){
+              const details=calculation.name?'\n\nSaved and verified · '+calculation.name:''
+              return {reply:measured+details,engine:{type:'command',name:'Calculator'},job:null}
+            }
+          }
           if(autoSteps){
             // A parade of differently worded searches with identical
             // evidence must not keep an unattended task alive.
@@ -727,7 +760,7 @@ export class AgentRuntime{
           check()
           const message=e instanceof Problem || e instanceof ProviderError?e.message:'The step could not be verified.'
           if(step){step.state='failed';step.detail=safe(message)}
-          if(e instanceof ProviderError || ![400,422].includes(e.status) || step?.jobId) return fail(message)
+          if(calculation || e instanceof ProviderError || ![400,422].includes(e.status) || step?.jobId) return fail(message)
           if(++errors>2 || last) return pause(message)
           observe({tool:safe(tool,60),error:message})
           progress('Reviewing a failed step')

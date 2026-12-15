@@ -12,6 +12,8 @@ In the linked web workspace, choose **Agent** in a chat. On a paired app you can
 
 New chats start in regular mode by default. Turn on **Start new chats in Agent mode** in Agent settings to use the selected agent in new conversations. This option does not change existing drafts, grant tools or approve new actions. During a [supervised screen session](control.md), the web workspace handles screen instructions separately. End screen sharing before trying the example above. Agent tools do not grant screen access.
 
+For an exact transfer of a calculator result, try `Calculate (45 + 22) × 8 and save the result to total.txt`. When the request contains just a literal arithmetic expression and an optional new text, Markdown or JSON filename, Luma can use **Calculate** and **Save text** directly with no model call. It checks the saved bytes against the calculator output. Choose a new filename to keep an existing file intact. Arithmetic uses floating-point numbers. Rounding instructions, formatted reports and multi-part tasks still use the model.
+
 ## Choose the model and tools
 
 The pool owner can configure Agent on the coordinator or in an owner-linked web workspace. Check the pool and coordinator name before saving. The choice applies to **all clients linked to this pool’s owner account**. A member account cannot use or configure Agent even if the owner shares a machine.

@@ -76,6 +76,62 @@ test('iterates on tool observations, reports per-chat usage, verifies edited out
   await assert.rejects(agent.handle(sender,read),{status:404})
 })
 
+test('literal formulas bind the exact calculator receipt to the saved bytes without a model transcription',async t=>{
+  const {sessions,agent,calls,pair}=await setup(t,[decide('files.write',{name:'wrong.txt',text:'3742'})])
+  const self=pair()
+  for(const [question,name,expected] of [
+    ['Calculate 87 * 43 using the calculator tool and then save the result to totals.txt.','totals.txt','3741'],
+    ['Please compute (6 + 4) × 8 ÷ 2, then write only the numeric answer as value.json','value.json','40'],
+    ['Evaluate −2^3 + 5.125 and save the answer in my_notes.md','my_notes.md','-2.875'],
+    ['Use the calculator to compute 1.25e2 / 4, store the total into 结果.txt','结果.txt','31.25']
+  ]){
+    const input=ask(question),result=await sessions.ask(self,input)
+    assert.equal(result.session.state,'complete')
+    assert.equal(result.engine.name,'Calculator')
+    assert.equal(result.session.agent.usage.calls,0)
+    assert.equal(result.session.agent.steps[0].detail,expected)
+    assert.equal(result.reply,expected+'\n\nSaved and verified · '+name)
+    const read={op:'read',chatId:input.chatId,name}
+    assert.equal((await agent.handle(self,read)).text,expected)
+    assert.equal((await sessions.ask(self,input)).reply,result.reply)
+    const duplicate=await sessions.ask(self,ask('Compute 1 + 2 then save the result as '+name,{chatId:input.chatId}))
+    assert.equal(duplicate.session.state,'failed')
+    assert.equal((await agent.handle(self,read)).text,expected)
+  }
+  assert.equal((await sessions.ask(self,ask('Calculate 1 + 2 * 4'))).reply,'9')
+  assert.equal(calls.length,0)
+})
+
+test('calculator file handoff respects permissions, invalid formulas and the manual limit',async t=>{
+  const {sessions,agent,calls,pair}=await setup(t)
+  const self=pair()
+  const input=()=>ask('Compute (42 + 3) / 9 then save the answer to output.txt')
+  const invalid=await sessions.ask(self,ask('Calculate 1 / 0 and save the result to a.txt'))
+  assert.equal(invalid.session.state,'failed')
+  assert.deepEqual(invalid.session.agent.files,[])
+  for(const tools of [['math.calculate'],['files.write'],['math.calculate','files.write']]){
+    await agent.handle('mac',{op:'set',enabled:true,provider:'current',consent:true,tools,maxSteps:2})
+    const answer=await sessions.ask(self,input())
+    assert.equal(answer.session.state,'failed')
+    assert.equal(answer.session.agent.steps.length,tools.length-1)
+    assert.deepEqual(answer.session.agent.files,[])
+  }
+  assert.equal(calls.length,0)
+})
+
+test('formatting, other goals and edits remain open-ended model requests',async t=>{
+  const {sessions,calls}=await setup(t)
+  for(const request of [
+    'Compute 33 / 8 and round to two places then save the result in rounded.txt',
+    'Calculate 7 * 8 then save the result to a.txt and explain it',
+    'Calculate 7 * 8 then save the result to a.txt unless the file exists',
+    'Compute 4 then edit the total in a.txt'
+  ]){
+    await sessions.ask('mac',ask(request))
+    assert.equal(calls.at(-1).goal,request)
+  }
+})
+
 test('descriptions, credentials, discovery and tool grants stay local and owner-scoped',async t=>{
   const {hub,agent,sessions,pair,calls}=await setup(t)
   const sender=pair(),member=hub.manage({op:'create',name:'Friend'}).account,guest=pair(member.id)
