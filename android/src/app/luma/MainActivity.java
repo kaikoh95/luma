@@ -43,7 +43,7 @@ public final class MainActivity extends Activity {
     private ScrollView scroll;
     private LinearLayout page, suggestions, feed;
     private TextView connection, reply;
-    private Button targetButton, submit;
+    private Button targetButton, submit, agentHint;
     private EditText invite, composer;
     private Hub hub;
     private final ResourceReporter resources = new ResourceReporter();
@@ -207,6 +207,7 @@ public final class MainActivity extends Activity {
 
     private void receiveText(String text) {
         if (text.isEmpty()) return;
+        if (text.equalsIgnoreCase("Agent:")) { toast("Describe a task after Agent:"); focusComposer(); return; }
         if (text.contains("luma://pair")) {
             if (hub == null && text.startsWith("luma://pair?")) {
                 invitation = text;
@@ -346,6 +347,19 @@ public final class MainActivity extends Activity {
         if (target.isEmpty()) target = hub.id;
         usage = new UsageScreen(this, d, chatId, this::newChat);
         d.add(card, usage.provider, 0);
+        agentHint = d.button("", TEAL, MINT, v -> {
+            String next = ChatSession.agentDraft(composer.getText().toString());
+            if (next.length() > 1800) { toast("Shorten your draft before adding Agent."); return; }
+            composer.setText(next);
+            composer.setSelection(next.length());
+            focusComposer();
+        });
+        agentHint.setSingleLine(false);
+        agentHint.setMaxLines(Integer.MAX_VALUE);
+        agentHint.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        agentHint.setTextSize(14);
+        agentHint.setVisibility(View.GONE);
+        d.add(card, agentHint, 8);
         chats = new ChatPanel(this, d, chatId, this::name, this::openChat, this::newChat,
                 this::stopTurn, () -> { if (goals != null) goals.browse(false); });
         d.add(card, chats.card, 8);
@@ -1049,6 +1063,15 @@ public final class MainActivity extends Activity {
                     clipboard.update(state);
                     goals.update(state);
                     usage.update(state);
+                    JSONObject agent = state.optJSONObject("agent");
+                    if (agent != null && agent.optBoolean("enabled")) {
+                        boolean external = agent.optBoolean("external", true);
+                        String hint = ChatSession.agentLabel(agent.optString("name"), external);
+                        agentHint.setText(hint + "\nTap to add Agent: to your draft");
+                        agentHint.setContentDescription(hint + ". Add Agent prefix to draft.");
+                        agentHint.setTextColor(external ? RUST : TEAL);
+                        agentHint.setVisibility(View.VISIBLE);
+                    } else agentHint.setVisibility(View.GONE);
                     connection.setTextColor(TEAL);
                     String account = sharing.accountName();
                     connection.setText(account.isEmpty() ? "●  Connected" : "●  " + account);

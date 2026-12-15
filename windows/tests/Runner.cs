@@ -258,7 +258,20 @@ var usage = (await hub.State()).Metrics!;
 Check(usage.Total.Requests == 4 && usage.Total.Cost == 0 && usage.Current(hub.ChatId)?.Requests == 1 &&
     usage.Current(chat)?.Requests == 3, "New chat did not preserve account totals.");
 var legacy = System.Text.Json.JsonSerializer.Deserialize<Snapshot>("""{"Self":"pc","Devices":[],"Jobs":[],"Clips":[]}""");
-Check(legacy != null && legacy.Metrics == null && legacy.Intelligence == null && legacy.ChatSessions == null, "Legacy hub metrics should remain optional.");
+Check(legacy != null && legacy.Metrics == null && legacy.Intelligence == null && legacy.ChatSessions == null && legacy.Agent == null, "Legacy hub metrics should remain optional.");
+var agentJson = """
+    {"self":"pc","devices":[],"jobs":[],"clips":[],"agent":{"enabled":true,"external":true,"name":"Claude Code"},
+    "chatSessions":[{"chatId":"c9c4ea73-54d2-498f-ab78-29bb4cd370eb","turnId":"25e1caf9-852b-4687-90bd-e9b9cb3aeada",
+    "state":"running","target":"mac","detail":"Checking the result","updatedAt":"2026-12-13T12:13:14Z",
+    "agent":{"provider":"Claude Code","maxSteps":8,"steps":[{"title":"Calculate","detail":"42","state":"done"}]}}]}
+    """;
+Snapshot AgentSnapshot() => JsonSerializer.Deserialize<Snapshot>(agentJson,JsonSerializerOptions.Web)!;
+var agentState = AgentSnapshot();
+Check(agentState.Agent is { Enabled:true,External:true } && agentState.Agent.Label.Contains("Claude Code · External AI"),"Missing Agent provider.");
+Check(!AgentService.DisplayName("https://private.invalid").Contains("private"),"Agent name echoed an endpoint.");
+Check(AgentService.Prepare("DRAFT")=="Agent: DRAFT" && AgentService.Prepare(" aGent: test")==" aGent: test","Agent prefix changed a draft.");
+Check(agentState.ChatSessions![0].Agent!.Recent.Single().Line.Contains("42"),"Missing Agent progress.");
+Check(agentState.ChatSessions[0]==AgentSnapshot().ChatSessions![0],"Unchanged progress should not trigger a second status request.");
 var priced = System.Text.Json.JsonSerializer.Deserialize<Snapshot>("""
     {"Self":"pc","Devices":[],"Jobs":[],"Clips":[],"Intelligence":{"Provider":"openai","Model":"gpt-5.2","Enabled":true,"Local":false,"Name":"private"},
     "Metrics":{"Total":{"Calls":2,"External":2,"Unpriced":1,"Cost":0.002,"Input":9,"Output":6,"MissingUsage":1,"Measured":1},

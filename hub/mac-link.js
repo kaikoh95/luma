@@ -165,7 +165,7 @@ export class MacLink {
   }
   async call(path,data){
     const resolve=typeof path==='string' && /^jobs\/[a-f0-9-]{36}\/resolve$/.test(path) && uuid.test(path.split('/')[1])
-    requireThat(data===undefined?path==='state':resolve || ['ask','sessions','assist','destinations','shares','goals','schedules','clipboard','resources','placement','unpair'].includes(path),
+    requireThat(data===undefined?path==='state':resolve || ['ask','sessions','agent','assist','destinations','shares','goals','schedules','clipboard','resources','placement','unpair'].includes(path),
       400,'Unsupported pool link operation.')
     const result=await this.#send(path,json(data))
     if(path==='unpair') this.forget()

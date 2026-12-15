@@ -1,4 +1,5 @@
 import {modelPicker,providerBadge} from './model-settings.js'
+import {agentPanel} from './agent.js'
 import {poolPanel} from './pool.js'
 import {ownerScreens,overlays,screenPath,parsePage,writeRoute} from './routes.js'
 import {destinations,machines} from './destinations.js'
@@ -26,6 +27,8 @@ const submitting=new Set(),statusRequests=new WeakMap(),drafts=new Map()
 const turnStates={sending:'Sending',checking:'Checking status',running:'Running',queued:'Queued',waiting:'Waiting',review:'Review',complete:'Complete',stopped:'Stopped',failed:'Failed'}
 const activeTurn=chat=>chat?.items.findLast(item=>['sending','checking','queued','running','waiting'].includes(item.phase))
 const visibleTurn=()=>view==='chat'?activeTurn(current):null
+let agentDraft=false
+const agentMode=()=>!!state.agent?.enabled && (view==='chat'?!!current?.agentMode:view==='home' && agentDraft)
 const locked=()=>view==='chat' && (submitting.has(current) || ['sending','checking'].includes(visibleTurn()?.phase))
 let routed=false
 let historyList=[]
@@ -187,16 +190,24 @@ function renderControls(){
     stop.dataset.id=task.turnId
     stop.disabled=locked()
   }
-  input.placeholder=steer?'What should I change?':withAI()?'Ask Luma anything…':'What should I do on this device?'
+  agent.controls(agentMode(),view==='home')
+  const hint=steer?'What should I change?':agentMode()?'Give Agent a task…':withAI()?'Ask Luma anything…':'What should I do on this device?'
+  if(input.placeholder!==hint) input.placeholder=hint
   $('#send').title=steer?'Steer this chat':'Send message'
   $('#send').setAttribute('aria-label',$('#send').title)
   if(steer) input.setAttribute('aria-describedby','session-hint')
   else input.removeAttribute('aria-describedby')
   $('#target').innerHTML=input.dataset.reviewTarget?icon('CircleAlert')+'<span class="cut">Choose device</span>'+icon('ChevronDown'):
     deviceIcon(d)+`<span class="cut">${deviceName(d.id)}</span>`+(!d.online?presence(d):'')+icon('ChevronDown')
-  $('#target-menu').innerHTML='<div class="side-heading">Send to</div>'+machines(state).map(dst=>
+  const menu=$('#target-menu')
+  const menuFocus=menu.contains(document.activeElement)?document.activeElement.dataset:null
+  menu.innerHTML='<div class="side-heading">Send to</div>'+machines(state).map(dst=>
     `<button role="menuitem" data-do="select" data-id="${esc(dst.id)}">${deviceIcon(dst)}<span class="cut">${deviceName(dst.id)}</span>${presence(dst)}${dst.id===target?icon('Check','icon-check'):''}</button>`).join('')+
     '<button data-do="dest-edit">'+icon('Settings')+'Saved destinations</button><button data-do="pair">'+icon('Plus')+'Pair device</button>'
+  if(menuFocus){
+    const same=$$('#target-menu button').find(b=>b.dataset.do===menuFocus.do && b.dataset.id===menuFocus.id)
+    ;(same||menu.querySelector('button'))?.focus({preventScroll:true})
+  }
   const quick=['timer','note','launch','maps','clipboard'].filter(k=>d.capabilities.includes(k)).slice(0,3)
   $('#quick').innerHTML=[...quick,'goal'].map(key=>{
     const [ico,color,title]=actions[key]
@@ -233,12 +244,13 @@ const avatar=()=>{
 function renderChat(){
   const items=current?.items||[]
   return `<div class="chat">${items.map((msg,i)=>{
-    const job=msg.jobId && state.jobs.find(j=>j.id===msg.jobId)
+    const job=state.jobs.find(j=>j.id===(msg.jobId||msg.agent?.pending))
     const progress=msg.detail || ({sending:'Sending…',checking:'Checking with the coordinator…',running:'Working in the background…',queued:'Queued on the coordinator.',waiting:'Waiting for a result.',stopped:'Stopped.',failed:'This request could not finish.',complete:'Complete.',review:'Ready for your review.'})[msg.phase]
     const activeGoal=msg.goalId && state.goals.find(g=>g.id===msg.goalId)
     return `${msg.text?`<div class="user bubble">${esc(msg.text)}</div>`:''}
       <div class="answer ${job?.status==='pending'?'waiting':''}">${avatar()}<div>
-      ${msg.jobId?jobCard(job):`<div class="bubble">${esc(msg.reply || progress || 'Request interrupted. Check the dashboard.')}</div>
+      ${agent.trace(msg,i)}
+      ${msg.jobId || (msg.agent?.pending && job)?jobCard(job):`<div class="bubble">${esc(msg.reply || progress || 'Request interrupted. Check the dashboard.')}</div>
       ${pool.choice(msg.offerId)}
       ${activeGoal?`${msg.detail && activeGoal.state!=='planned'?`<p class="meta turn-detail">${esc(msg.detail)}</p>`:''}<div class="row plan-chat">${msg.timing?button('plan-time',icon('CalendarClock')+'Review schedule','primary',i):''}${button('sched-view',activeGoal.state==='planned'?'Review plan':'View goal',msg.timing?'':'primary',msg.goalId)}</div>`:''}
       ${msg.reply?`<div class="answer-label">${msg.model?`<span dir="auto">${esc(msg.model)}</span>`:''}${small('copy-answer','Copy','Copy answer',i)}${small('save-answer','StickyNote','Save answer as note',i)}</div>`:''}`}
@@ -318,7 +330,8 @@ function render(scroll=false) {
   const old=content.scrollTop
   const was=main.dataset.page
   main.dataset.page=view
-  const openDetails=$$('details[open]').map(n=>n.dataset.key)
+  const openDetails=$$('#content details[open][data-key]').map(n=>n.dataset.key)
+  const follow=view==='chat' && was==='chat' && content.scrollHeight-content.clientHeight-old<80
   const search=$('#search')?.value,searchFocused=document.activeElement===$('#search')
   main.dataset.view=['home','chat'].includes(view)?view:'list'
   $('#page').textContent=({home:'Companion',pool:'Machine pool',chat:current?.title,goals:'Goals',activity:'Dashboard',notes:'Notes',clipboard:'Clipboard',accounts:'Accounts',schedules:'Schedules',usage:'Usage'})[view]
@@ -344,10 +357,10 @@ function render(scroll=false) {
     if(searchFocused) $('#search').focus()
     media.search()
   }
-  for(const d of $$('details')) if(openDetails.includes(d.dataset.key)) d.open=true
-  content.scrollTop=scroll?(view==='chat'?content.scrollHeight:0):old
+  for(const d of $$('#content details[data-key]')) if(openDetails.includes(d.dataset.key)) d.open=true
+  content.scrollTop=scroll || follow?(view==='chat'?content.scrollHeight:0):old
   if(was!==view && !matchMedia('(prefers-reduced-motion: reduce)').matches)
-    $('#workspace').animate([{opacity:.4,transform:'translateY(5px)'},{opacity:1,transform:'translateY(0)'}],{duration:210,easing:'ease-out'})
+    content.animate([{opacity:.4,transform:'translateY(5px)'},{opacity:1,transform:'translateY(0)'}],{duration:210,easing:'ease-out'})
   updateTimers()
 }
 const sheets=new Map([['install','link-access'],['tailscale','link-guide'],['join','link-mac'],['pair','pair'],['settings','settings']])
@@ -371,24 +384,40 @@ window.lumaNavigate=screen=>{
   if(online) restoreRoute().catch(e=>toast(e.message))
   return true
 }
+function selection(){
+  return {value:input.value,start:input.selectionStart,end:input.selectionEnd,direction:input.selectionDirection,scroll:input.scrollTop}
+}
+function focusComposer(position){
+  if(dialog.open || !['home','chat'].includes(view) || $('#app').classList.contains('nav-open')) return
+  const range=position||selection()
+  if(document.activeElement!==input) input.focus({preventScroll:true})
+  if(range.value===input.value){
+    if(input.selectionStart!==range.start || input.selectionEnd!==range.end || input.selectionDirection!==range.direction)
+      input.setSelectionRange(range.start,range.end,range.direction)
+    input.scrollTop=range.scroll
+  }
+}
 function navigate(next,id,push=true) {
   $('#app').classList.remove('nav-open')
   $('#target-menu').hidden=true
+  $('#target').setAttribute('aria-expanded','false')
+  let position
   if(view==='chat' && current && (next!=='chat' || id && current.id!==id)){
-    if(input.value) drafts.set(current.id,input.value)
+    if(input.value) drafts.set(current.id,selection())
     else drafts.delete(current.id)
   }
   if(next==='new') {
+    agentDraft=false
     delete input.dataset.reviewTarget
     current=null
     input.value=''
-    adjust()
     next='home'
   }
   if(next==='chat' && id && (view!=='chat' || current?.id!==id)){
     current=historyList.find(c=>c.id===id)
     const dst=current?.target||current?.items.at(-1)?.target||'mac'
-    input.value=drafts.get(id)||''
+    position=drafts.get(id)
+    input.value=position?.value||''
     if(targetDevice(dst)){
       target=dst
       delete input.dataset.reviewTarget
@@ -397,18 +426,36 @@ function navigate(next,id,push=true) {
       input.dataset.reviewTarget='required'
       toast('The previous machine is unavailable. Choose a destination before sending.')
     }
-    adjust()
   }
   if(next==='chat' && !current) next='home'
   view=next
   if(push) writeRoute(screenPath(next==='chat'?'home':next),false,next==='chat'?{chat:current.id}:null)
   document.title='Luma'+(next==='chat'||next==='home'?'':' · '+next[0].toUpperCase()+next.slice(1))
   render(true)
-  if(['home','chat'].includes(view)) input.focus()
+  if(['home','chat'].includes(view)){adjust();focusComposer(position)}
 }
-function adjust(){
+// Native field sizing follows wrapping and composition. On older WebKit,
+// measure only once the composer is visible and never collapse it during polling.
+const nativeSize=CSS.supports('field-sizing','content')
+function sizeComposer(){
+  if(nativeSize || !input.clientWidth) return
+  const top=input.scrollTop
   input.style.height='auto'
-  input.style.height=Math.min(112,input.scrollHeight)+'px'
+  input.style.height=input.scrollHeight+'px'
+  if(top) input.scrollTop=top
+}
+if(!nativeSize){
+  let width
+  new ResizeObserver(([entry])=>{
+    if(width!==entry.contentRect.width){width=entry.contentRect.width;sizeComposer()}
+  }).observe(input)
+  document.fonts.ready.then(sizeComposer)
+}
+$('#composer').addEventListener('click',e=>{
+  if(!e.target.closest('button,textarea,label,input,select')) focusComposer()
+})
+function adjust(){
+  sizeComposer()
   $('#send').disabled=locked() || !input.value.trim()
 }
 function celebrate(){
@@ -422,6 +469,10 @@ function receiveTurn(chat,item,session,result){
   item.phase=result?.failed?'failed':session?.state||'complete'
   item.detail=session?.detail||''
   item.assigned=session?.target
+  if(session?.agent) {
+    // Older completed summaries omit files and all but the final step.
+    if(!item.agent || !item.received || ['queued','running','waiting'].includes(item.phase)) item.agent=session.agent
+  }
   item.jobId=session?.jobId||result?.job?.id
   item.goalId=session?.goalId||result?.goal?.id
   if(result){
@@ -457,7 +508,7 @@ function syncTurns(sessions){
   for(const s of sessions){
     if(!['running','queued','waiting'].includes(s.state) || historyList.some(c=>c.id===s.chatId)) continue
     // The local transcript may have been erased while the coordinator was busy.
-    historyList.push({id:s.chatId,title:'Background task',target:s.target,items:[]})
+    historyList.push({id:s.chatId,title:'Background task',target:s.requestedTarget||s.target,agentMode:!!s.agent,items:[]})
     changed=true
   }
   for(const chat of historyList){
@@ -469,7 +520,8 @@ function syncTurns(sessions){
       chat.items.push(item)
       changed=true
     }
-    if(item && (item.phase!==session.state || item.detail!==session.detail || item.assigned!==session.target)){
+    if(item && (item.phase!==session.state || item.detail!==session.detail || item.assigned!==session.target ||
+      (!item.received || ['queued','running','waiting'].includes(session.state)) && JSON.stringify(item.agent)!==JSON.stringify(session.agent))){
       statusRequests.delete(item)
       if(receiveTurn(chat,item,session)) changed=true
     }
@@ -506,7 +558,8 @@ async function ask(message,fromComposer=false){
   if(visibleTurn() && !fromComposer) navigate('new')
   if(locked()) return
   const prior=visibleTurn()
-  if(!prior && /^(?:goal|routine|plan actions):\s*./i.test(text)) {
+  const useAgent=fromComposer && (agentMode() || !!state.agent?.enabled && /^agent:\s*\S/i.test(text))
+  if(!prior && !useAgent && /^(?:goal|routine|plan actions):\s*./i.test(text)) {
     const kind=text.split(':')[0].toLowerCase()
     const selection=kind==='goal'?'write':kind==='routine'?'routine':'suggest'
     if(selection!=='routine' && !withAI()) return toast('Choose an AI model in Settings or try a routine.')
@@ -514,10 +567,12 @@ async function ask(message,fromComposer=false){
     return
   }
   if(!current || view!=='chat') {
-    current={id:crypto.randomUUID(),title:text.split('\n')[0].slice(0,72),items:[]}
+    current={id:crypto.randomUUID(),title:text.split('\n')[0].slice(0,72),agentMode:useAgent,items:[]}
+    agentDraft=false
     historyList.unshift(current)
   }
   const chat=current,item={text,target,turnId:crypto.randomUUID(),phase:'sending'}
+  if(useAgent) chat.agentMode=true
   const context=chat.items.slice(-3).filter(m=>m.text).map(m=>'Human: '+m.text+(m.reply?'\nLuma: '+m.reply:'')).join('\n')
   if(prior) statusRequests.delete(prior)
   chat.target=target
@@ -529,12 +584,14 @@ async function ask(message,fromComposer=false){
   persist()
   try {
     const result=await api('ask',{text,target:item.target,context,chatId:chat.id,turnId:item.turnId,advise:true,background:true,
-      steer:!!prior,...(prior?{previousTurnId:prior.turnId}:{})})
+      ...(useAgent?{agent:true}:{}),steer:!!prior,...(prior?{previousTurnId:prior.turnId}:{})})
     if(!receiveTurn(chat,item,result.session,result.background?null:result)) throw Error('Session changed.')
     if(prior){
       prior.phase='stopped'
       prior.detail='Stopped for your new instructions. Actions already running can still finish.'
-      prior.received=true
+      // The new turn replaces the previous summary. Read its final steps by
+      // turn ID so a withdrawn proposal never looks like it's still running.
+      prior.received=!prior.agent
     }
   }catch(error){
     if(error.status && error.status<500){
@@ -554,7 +611,7 @@ async function ask(message,fromComposer=false){
   }
 }
 
-let picker
+let picker,returnToComposer
 function clearPicker(){
   picker?.destroy()
   picker=null
@@ -562,19 +619,24 @@ function clearPicker(){
 window.addEventListener('pagehide',()=>{if(picker) close(false)})
 function modal(title,html){
   clearPicker()
+  if(!dialog.open) returnToComposer=['home','chat'].includes(view)?{position:selection(),view,chat:current}:null
   dialog.scrollTop=0
   $('#modal').innerHTML=`<div class="modal-head"><h2 id="modal-title">${title}</h2>${small('close','X','Close')}</div><div class="modal-body">${html}<div role="status" class="error" id="modal-error"></div></div>`
   if(!dialog.open) dialog.showModal()
 }
 function close(sync=true){
   clearPicker()
+  $('.agent-preview')?.remove()
   if(sync && overlays.includes(parsePage(location.pathname)?.screen))
     writeRoute(screenPath(view==='chat'?'home':view),true,view==='chat'?{chat:current?.id}:null)
   if(invite){
     invite=null
     api('invite/cancel',{}).catch(()=>{})
   }
+  const restore=returnToComposer
+  returnToComposer=null
   dialog.close()
+  if(restore && restore.view===view && restore.chat===current && restore.position.value===input.value) focusComposer(restore.position)
 }
 function confirmModal(title,description,action,label,id){
   modal(title,`<p>${description}</p><div class="row">${button(action,label,'danger',id)}${button('close','Cancel')}</div>`)
@@ -599,6 +661,7 @@ function actionPalette(){
   extra('Machine pool','Layers3','Capacity and machine choices',()=>navigate('pool'))
   extra('Usage','Sparkles','AI tokens and costs by chat',()=>navigate('usage'))
   extra('AI settings','Settings','Local models, Ollama, GPT, Claude, Gemini and Grok',settings)
+  if(state.agent) extra('Agent settings','Layers3','Choose providers, tools and local MCP servers',()=>agent.command('agent-setup'))
   extra('Dashboard','History','Check devices and approvals',()=>navigate('activity'))
   extra('New chat','SquarePen','Start fresh',()=>navigate('new'))
   if(device.capabilities.includes('launch')){
@@ -651,6 +714,7 @@ function actionPalette(){
 }
 function settings(){
   modal('Settings',`<section class="model-settings" aria-label="AI settings"></section>
+    ${agent.settingsEntry()}
     <div class="profile-fields"><div>
     <label for="name">Your first name</label><input id="name" maxlength="40" value="${esc(state.profile.name)}"></div>
     <div><label for="appearance">Appearance</label>
@@ -772,6 +836,17 @@ function draft(key){
   adjust()
 }
 async function command(action,id=''){
+  if(action==='agent-toggle'){
+    if(!state.agent?.enabled) return agent.command('agent-setup')
+    const next=!agentMode()
+    if(view==='chat' && current){current.agentMode=next;persist()}
+    else agentDraft=next
+    agent.command('agent-dismiss')
+    renderControls()
+    focusComposer()
+    return
+  }
+  if(action.startsWith('agent-')) return agent.command(action,id)
   for(const [screen,key] of sheets) if(key===action || (screen==='pair' && action==='people-pair')) writeRoute(screenPath(screen))
   if(action.startsWith('assist-')) return assist.command(action,id)
   if(action.startsWith('dest-')) return destinationCommand(action,id)
@@ -830,6 +905,7 @@ async function command(action,id=''){
       menu.hidden=!menu.hidden
       $('#target').setAttribute('aria-expanded',String(!menu.hidden))
       if(!menu.hidden) menu.querySelector('button')?.focus()
+      else focusComposer()
       break
     }
     case 'target-list':
@@ -851,7 +927,7 @@ async function command(action,id=''){
       $('#app').classList.remove('nav-open')
       if(!['chat','home'].includes(view)) navigate('new')
       render()
-      input.focus()
+      focusComposer()
       break
     case 'disconnect':confirmModal('Unpair device?','Future requests and clipboard sync will stop. Existing data on the other device stays there.','unpair','Unpair',id);break
     case 'unpair':await post('unpair',{id});close();break
@@ -860,7 +936,7 @@ async function command(action,id=''){
     case 'copy-invite':await copy(invite?.link);break
     case 'settings':settings();break
     case 'save-settings':await saveSettings();break
-    case 'clear-history':confirmModal('Clear local history?','This removes local chats and finished receipts. Active tasks keep running and remain available to stop.','erase','Clear history');break
+    case 'clear-history':confirmModal('Clear local history?','This removes local chats, their Agent files and finished receipts. Active tasks keep running and remain available to stop.','erase','Clear history');break
     case 'erase':
       await post('edit',{kind:'history'})
       historyList=[];current=null;drafts.clear();syncTurns(state.chatSessions||[]);persist();close();navigate('new');break
@@ -994,9 +1070,11 @@ document.addEventListener('keydown',e=>{
   if(dialog.open || e.isComposing) return
   if((e.metaKey||e.ctrlKey) && e.key==='/') {e.preventDefault();actionPalette();return}
   if(e.key==='Escape') {
+    const restore=!$('#target-menu').hidden || $('#app').classList.contains('nav-open')
     $('#target-menu').hidden=true
     $('#target').setAttribute('aria-expanded','false')
     $('#app').classList.remove('nav-open')
+    if(restore) focusComposer()
   }
   if((e.metaKey||e.ctrlKey) && ['k',','].includes(e.key.toLowerCase())){
     e.preventDefault()
@@ -1008,7 +1086,7 @@ document.addEventListener('keydown',e=>{
     ask(input.value,true)
   }
 })
-window.addEventListener('lumaFocus',()=>{if(!dialog.open && ['chat','home'].includes(view)) input.focus()})
+window.addEventListener('lumaFocus',()=>focusComposer())
 window.addEventListener('lumaReview',()=>{close();navigate('activity')})
 for(const [event,open] of [
   ['lumaHistory',()=>{navigate('clipboard');$('#search')?.focus()}],
@@ -1043,6 +1121,7 @@ const pool=poolPanel({...ui,owner:true,api,resolved(id,result){
   }
 }})
 const assist=assistancePanel({...ui,api,owner:true})
+const agent=agentPanel({...ui,api,copy,chat:()=>view==='chat'?current:null})
 const destinationCommand=destinations({...ui,api})
 const connections=connectionControls({...ui,api,copy,createInvite})
 const people=accountsPanel({...ui,connections}),schedules=schedulesPanel(ui),media=mediaPanel(ui)

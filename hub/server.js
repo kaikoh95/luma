@@ -4,6 +4,7 @@ import {MachinePool} from './pool.js'
 import {systemSampler} from './resources.js'
 import {baseId,platformFor} from './coordinator.js'
 import http from 'node:http'
+import {AgentRuntime} from './agent.js'
 import {ChatSessions} from './sessions.js'
 import { Metrics } from './metrics.js'
 import { Assistance } from './assist.js'
@@ -98,7 +99,7 @@ const security={
 }
 
 export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatform=platformFor(),sample=systemSampler(dir),cloudSend,
-  providerKey=helper('credentials'),providerFetch=fetch,
+  providerKey=helper('credentials'),providerFetch=fetch,agentOptions,
   port=9043,lanPort=9044,browserOrigin,releaseDir,token=process.env.LUMA_MAC_TOKEN||secret(),instance=process.env.LUMA_MAC_INSTANCE,
   hosts=interfaces,execute=helper('action'),assistAdapter=execute,think=helper('intelligence'),catalog}={}) {
   mkdirSync(dir,{recursive:true,mode:0o700})
@@ -123,6 +124,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   const linked=new LinkedMac(dir,hub)
   const goals=new Goals(hub)
   hub.goalRunner=goals
+  hub.agent=new AgentRuntime(hub,metrics,agentOptions)
   const sessions=hub.sessions=new ChatSessions(hub,metrics)
   const schedules=new Schedules(hub)
   const cloud=new CloudTasks(hub,{metrics,goals,schedules,assistance},cloudSend)
@@ -298,6 +300,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if (!get && local && path==='/v1/outline') return metrics.track(self,data.chatId,'Plan',()=>outline(hub,data))
     if (!get && path==='/v1/schedules') return schedules.handle(data,self)
     if (!get && path==='/v1/goals') return goals.handle(data,self)
+    if (!get && path==='/v1/agent') return hub.agent.handle(self,data)
     if (!get && path==='/v1/ask') return sessions.ask(self,data)
     if (!get && path==='/v1/sessions') return sessions.handle(self,data)
     if (!get && /^\/v1\/jobs\/[\w-]+\/resolve$/.test(path)) return hub.resolve(self,path.split('/')[3],data)

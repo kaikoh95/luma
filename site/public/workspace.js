@@ -1,3 +1,4 @@
+import {workspaceAgent} from '/workspace-agent.js'
 import {quickActions} from '/workspace-actions.js'
 import {automations} from '/workspace-automations.js'
 import {clipboardPanel} from '/workspace-clips.js'
@@ -17,6 +18,75 @@ let initiatedScreen,loadingChats=false,staleHistory=false,selectedMachine=''
 const turns=new Map(),destinations=new Map(),recovering=new Set()
 let steering
 const inFlight=t=>['queued','running','waiting'].includes(t?.state)
+const drafts=new Map()
+const editor=$('text')
+const fine=matchMedia('(hover:hover) and (pointer:fine)')
+// A draft addressed to an approved screen must stay out of synced chats,
+// even if the screen session ends while its author is still typing.
+let screenDraft=false
+function typedMode(){
+  if(!/^\s*(?:agent|control mac)\s*:/i.test(editor.value)) return ''
+  if(/^\s*agent:/i.test(editor.value) && latest?.agent?.enabled && !assistance?.session && !screenDraft) return 'agent'
+  return 'screen'
+}
+function refreshMode(){
+  if(!/^\s*agent:/i.test(editor.value)) screenDraft=false
+  else if(assistance?.session) screenDraft=true
+  agent.controls()
+}
+function sizeEditor(){
+  if(!editor.offsetWidth) return
+  const top=editor.scrollTop
+  editor.style.height='24px'
+  const max=Math.max(48,Math.min(120,Math.floor(innerHeight/100)*24))
+  editor.style.height=Math.min(max,Math.max(24,editor.scrollHeight))+'px'
+  editor.style.overflowY=editor.scrollHeight>max?'auto':'hidden'
+  editor.scrollTop=top
+}
+function focusEditor(){
+  if(!editor.offsetWidth || document.querySelector('dialog[open]') || $('desk').hidden || !$('connect').hidden) return
+  editor.focus({preventScroll:true})
+}
+function keepDraft(){
+  if(!chatId) return
+  if(!editor.value){drafts.delete(chatId);return}
+  drafts.set(chatId,{value:editor.value,screenDraft,start:editor.selectionStart,end:editor.selectionEnd,
+    direction:editor.selectionDirection,top:editor.scrollTop})
+}
+function loadDraft(){
+  const item=drafts.get(chatId)
+  editor.value=item?.value||''
+  screenDraft=!!item?.screenDraft
+  refreshMode()
+  sizeEditor()
+  if(item){
+    editor.setSelectionRange(item.start,item.end,item.direction)
+    editor.scrollTop=item.top
+  }
+}
+editor.addEventListener('input',()=>{sizeEditor();refreshMode()})
+const feed=$('chat')
+let follow=true
+feed.addEventListener('scroll',()=>{
+  follow=feed.scrollHeight-feed.clientHeight-feed.scrollTop<80
+},{passive:true})
+const followTail=()=>{
+  if(follow && !feed.hidden && !document.querySelector('dialog[open]') && $('transcript').childElementCount)
+    feed.scrollTop=feed.scrollHeight
+}
+window.addEventListener('resize',()=>{sizeEditor();followTail()})
+const tailWatcher=new ResizeObserver(followTail)
+tailWatcher.observe($('chat-feed'))
+tailWatcher.observe($('controls'))
+document.fonts.ready.then(sizeEditor)
+$('ask').addEventListener('click',e=>{
+  if(!e.target.closest('textarea,button,input,select,label,a')) focusEditor()
+})
+$('send').addEventListener('mousedown',e=>{if(e.button===0 && document.activeElement===editor) e.preventDefault()})
+const agent=workspaceAgent({task,run,session,status,typedMode,showProvider,focus:focusEditor,current:()=>{
+  const version=generation
+  return ()=>current(version)
+}})
 const options={task,run,go:view.go,status,chatId:()=>chatId}
 const palette=quickActions(options)
 $('command-palette').onclick=()=>palette.open()
@@ -24,6 +94,10 @@ if(!/Mac|iPhone|iPad/.test(navigator.platform)) $('action-shortcut').textContent
 const automation=automations(options),clipboard=clipboardPanel(options),organize=organizer(options)
 document.querySelector('.workspace').addEventListener('workspacepage',({detail})=>{
   if(!peer || !latest) return
+  if(detail==='chat'){
+    sizeEditor()
+    if(fine.matches && !document.querySelector('dialog[open]')) focusEditor()
+  }
   if(detail==='clips') clipboard.render(latest)
   if(detail==='organizer') void organize.open()
 })
@@ -53,6 +127,9 @@ function reset(){
   staleHistory=loadingChats=false
   selectedMachine=''
   turns.clear()
+  drafts.clear()
+  screenDraft=false
+  agent.reset()
   destinations.clear()
   recovering.clear()
   steering=null
@@ -66,9 +143,13 @@ function reset(){
   organize.reset()
   view.reset()
   $('external-model').hidden=true
+  $('model').classList.remove('external')
+  editor.removeAttribute('aria-describedby')
   $('model').removeAttribute('aria-label')
   $('model').title='How chat works'
   $('external-model').textContent=$('model').textContent=$('ai-description').textContent=''
+  $('agent-settings').textContent=''
+  $('agent-settings').hidden=true
   $('destinations').replaceChildren()
   delete $('destinations').dataset.key
   $('load-failed').hidden=true
@@ -166,12 +247,14 @@ function clearScreen(){
   clearTimeout(expiry)
   clearTimeout(freshness)
   nextFrameAt=0
+  const wasLive=!!assistance?.session
   assistance=null
+  if(wasLive) refreshMode()
   $('live-frame')?.removeAttribute('src')
   closeDialog()
   screen?.status()
   $('screen-access').hidden=true
-  $('text').placeholder=previewText
+  if(!latest) editor.placeholder=previewText
 }
 function node(type,content){
   const el=document.createElement(type)
@@ -195,6 +278,7 @@ function renderScreen(next){
     closeDialog()
   }
   assistance=next
+  if(live) refreshMode()
   clearTimeout(expiry)
   if(live){
     expiry=setTimeout(()=>{clearScreen();void refreshState()},Math.max(0,live.until-Date.now()))
@@ -204,7 +288,10 @@ function renderScreen(next){
   $('screen-help').textContent=next.canRequest
     ? 'The Mac owner approves each session for up to five minutes. You can stop at any time.'
     : 'Off. Ask the Mac owner to allow screen control requests for your account in Accounts.'
-  $('text').placeholder=live?.active && live.agent ? 'Try “Agent: scroll down then press tab” to preview steps' : previewText
+  if(live){
+    const placeholder=live.active && live.agent?'Try “Agent: scroll down then press tab” to preview steps':previewText
+    if(editor.placeholder!==placeholder) editor.placeholder=placeholder
+  }
   screen.status()
 }
 
@@ -305,24 +392,61 @@ import('/assist.js').then(({assistancePanel})=>{
 }).catch(()=>{clearScreen()})
 
 $('target').addEventListener('change',()=>{selectedMachine=$('target').value;destinations.set(chatId,selectedMachine)})
-function renderSettings(state,devices,name){
+function providerInfo(state,useAgent){
+  if(useAgent){
+    const {name,external}=state.agent
+    const engine=name||'Agent provider'
+    return {engine,external:!!external,
+      disclosure:engine+' receives your prompt, recent messages and tool results. Provider charges may apply.'}
+  }
   const model=state.intelligence
   const enabled=state.canThink && model?.enabled!==false
   const engine=enabled?(model?.name||'On-device AI'):'Built-in commands'
   const external=enabled && model?.local===false
+  return {enabled,engine,external,disclosure:engine+' can receive prompts, recent messages and app names for matching. API charges may apply.'}
+}
+function showProvider(state,useAgent,typed){
+  const {engine,external,disclosure}=providerInfo(state,useAgent)
   const label=(external?'External · ':'')+engine
-  $('model').textContent=label
-  $('model').title=label+' · How chat works'
-  $('model').setAttribute('aria-label',$('model').title)
-  $('model').classList.toggle('external',external)
-  const alert=$('external-model')
+  const button=$('model'),alert=$('external-model'),hint=$('agent-description')
+  const title=(useAgent?'Agent · ':'')+label+' · How chat works'
+  if(button.textContent!==label) button.textContent=label
+  if(button.title!==title){
+    button.title=title
+    button.setAttribute('aria-label',title)
+  }
+  button.classList.toggle('external',!!external)
+  const agentText=useAgent?(external?'Agent':engine)+' · Up to '+state.agent.maxSteps+' steps':
+    typed==='screen'?'Mac screen command · Kept out of chat history':''
+  hint.hidden=!agentText
+  if(hint.textContent!==agentText) hint.textContent=agentText
   alert.hidden=!external
-  const disclosure=external?engine+' can receive prompts, recent messages and app names for matching. API charges may apply.':''
-  if(alert.textContent!==disclosure) alert.textContent=disclosure
+  const warning=!external?'':typed==='screen'
+    ?engine+' can receive screen instructions to suggest steps. API charges may apply.':disclosure
+  if(alert.textContent!==warning) alert.textContent=warning
+  const description=[agentText && hint.id,warning && alert.id].filter(Boolean).join(' ')
+  if(description!==(editor.getAttribute('aria-describedby')||'')){
+    if(description) editor.setAttribute('aria-describedby',description)
+    else editor.removeAttribute('aria-describedby')
+  }
+  if(!assistance?.session){
+    const placeholder=steering?'Change the plan…':useAgent?'Give Agent a task…':previewText
+    if(editor.placeholder!==placeholder) editor.placeholder=placeholder
+  }
+}
+function renderSettings(state,devices,name){
+  const {enabled,engine,external,disclosure}=providerInfo(state,false)
   $('ai-description').textContent=enabled
     ?(external?disclosure+' Writing goals and AI plans also use this provider.':engine+' runs on the coordinator for questions, writing and plans.')+
       ' Exact commands and live checks run directly. Change the model in Settings on the coordinator.'
     :'Built-in commands and live checks are available. To chat with AI, enable a model in Settings on your coordinator.'
+  const agentSettings=$('agent-settings')
+  agentSettings.hidden=!state.agent?.enabled
+  if(state.agent?.enabled){
+    const ai=providerInfo(state,true)
+    agentSettings.textContent='In Agent mode, '+(ai.external?ai.disclosure:ai.engine+' runs on the coordinator.')+
+      ' Agent uses only tools the owner allows. Change the provider and permissions in Agent settings on the coordinator.'
+  }else agentSettings.textContent=''
   const parent=$('destinations')
   const pins=new Map((state.destinations||[]).map(p=>[p.action,p.target]))
   const key=JSON.stringify([state.destinations,devices.map(d=>[d.id,name(d.id),d.capabilities])])
@@ -376,6 +500,7 @@ function render(state){
   const focusLabel=section && (focused.getAttribute('aria-label')||focused.textContent)
   $('headline').textContent=state.account.name+'’s pool'
   $('desk').hidden=false
+  const firstSnapshot=!latest
   latest=state
   turns.clear()
   for(const t of state.chatSessions||[]) turns.set(t.chatId,t)
@@ -479,6 +604,10 @@ function render(state){
   else latestAccess=state.assistance
   drawChats()
   view.render(state,{chatId,name:account.name||state.account.name})
+  if(firstSnapshot){
+    sizeEditor()
+    if(fine.matches && document.activeElement===document.body) focusEditor()
+  }
   if(section && focusLabel && !focused.isConnected){
     const same=[...section.querySelectorAll('button,summary')].find(el=>(el.getAttribute('aria-label')||el.textContent)===focusLabel)
     same?.focus({preventScroll:true})
@@ -503,7 +632,6 @@ function paintTurn(){
   const title=steering?'Send updated instructions':'Send message'
   $('send').title=title
   $('send').setAttribute('aria-label',title)
-  if(!assistance?.session) $('text').placeholder=steering?'Change the plan…':previewText
 }
 function rememberTurn(t){
   if(!t) return
@@ -548,6 +676,7 @@ $('session-steer').onclick=()=>{
   if(working || !inFlight(t)) return
   steering=steering?null:t.turnId
   paintTurn()
+  agent.controls()
   $('text').focus()
 }
 $('session-stop').onclick=()=>{
@@ -565,8 +694,10 @@ $('session-stop').onclick=()=>{
 }
 function drawChats(){
   if(!chats) return
+  const pinned=feed.scrollHeight-feed.clientHeight-feed.scrollTop<80
   paintTurn()
   for(const t of turns.values()) void recoverTurn(t)
+  agent.render(latest,chatId,turns.get(chatId))
   const threads=chats.list()
   const list=threads.map(({id,title})=>{
     const item=node('button',title||'Untitled chat')
@@ -590,10 +721,13 @@ function drawChats(){
     const text=job.result || (job.status==='pending' && job.approvedUntil?row.text:job.summary||note)
     return {...row,target:[row.target,note].filter(Boolean).join(' · '),text}
   }))
+  if(pinned && $('transcript').childElementCount) feed.scrollTop=feed.scrollHeight
   if($('clear-chat')) $('clear-chat').disabled=!threads.some(t=>t.id===chatId)
 }
 function showChat(id=crypto.randomUUID()){
   if(working || !chats) return
+  keepDraft()
+  follow=true
   if(selectedMachine && chatId) destinations.set(chatId,selectedMachine)
   chatId=id
   if(latest){
@@ -606,13 +740,12 @@ function showChat(id=crypto.randomUUID()){
       select.value=''
     }else select.value=selectedMachine
   }
-  $('text').value=''
   $('reply').textContent=''
-  $('text').focus()
   drawChats()
   if(latest) view.render(latest,{chatId,name:account.name||latest.account.name})
   view.go('chat')
-  $('text').focus()
+  loadDraft()
+  focusEditor()
 }
 $('new-chat').onclick=()=>showChat()
 if($('clear-chat')) $('clear-chat').onclick=()=>{
@@ -628,8 +761,11 @@ if($('clear-chat')) $('clear-chat').onclick=()=>{
       }
       await active.clear(chatId)
       if(chats!==active) return
+      drafts.delete(chatId)
+      agent.forget(chatId)
       chatId=crypto.randomUUID()
       view.go('chat')
+      loadDraft()
       status('Chat deleted.')
     }catch(error){
       if(error.status===409) throw new Error('New messages arrived. Review the conversation before deleting.')
@@ -826,18 +962,30 @@ $('join').onsubmit=e=>{
 $('ask').onsubmit=e=>{
   e.preventDefault()
   if(!peer || !chatId || working) return
-  const version=generation, message=$('text').value.trim(), target=$('target').value
+  if(!latest) return status('Wait for the coordinator to finish connecting.',true)
+  const raw=editor.value,useAgent=agent.selected(),typed=typedMode()
+  const version=generation, message=raw.trim(), target=$('target').value
+  if(fine.matches || document.activeElement===editor) focusEditor()
+  const clearSent=()=>{
+    if(raw!==editor.value) return
+    editor.value=''
+    drafts.delete(chatId)
+    editor.dispatchEvent(new Event('input'))
+  }
   const label=$('target').selectedOptions[0]?.textContent
   run(async()=>{
     current(version)
     if(!message) throw new Error('Enter a message.')
-    const screenReply=await screen?.chat(message)
+    if(typed==='agent' && /^agent:\s*$/i.test(message)) throw new Error('Describe your task after “Agent:”.')
+    if(typed==='screen' && !screen) throw new Error('Screen assistance is unavailable.')
+    const screenReply=typed==='agent'?undefined:await screen?.chat(message)
+    if(typed==='screen' && screenReply===undefined) throw new Error('Screen assistance is unavailable.')
     if(screenReply!==undefined){
       // Do not include screen input or live images in synced history.
       if(version!==generation) return
       $('reply').textContent=screenReply
       notice(screenReply)
-      $('text').value=''
+      clearSent()
       return
     }
     if(!target || target!==$('target').value) throw new Error('Select an available machine.')
@@ -845,14 +993,14 @@ $('ask').onsubmit=e=>{
     if(inFlight(prior) && !previousTurnId) throw new Error('Choose Steer to change this task or start a new chat.')
     const turnId=Array.isArray(latest?.chatSessions)?crypto.randomUUID():undefined
     const context=chats.messages(chatId).slice(-8).map(m=>m.role+': '+m.text).join('\n').slice(-1300)
-    $('text').value=''
-    $('text').dispatchEvent(new Event('input'))
+    if(typed==='agent') agent.activate()
+    clearSent()
     $('reply').textContent=''
     status('Sending to '+label+'…')
     const writing=append('user',message,label.slice(0,160),undefined,turnId)
     let answer,result
     try{
-      result=await task('ask',{text:message,target,context,advise:true,chatId,
+      result=await task('ask',{text:message,target,context,advise:true,chatId,...(useAgent?{agent:true}:{}),
         ...(turnId?{turnId,background:true}:{}),...(previousTurnId?{previousTurnId,steer:true}:{})})
       answer=result.job?.result||result.reply||'Sent. Review the request in Activity.'
     }catch(error){
@@ -872,6 +1020,11 @@ $('ask').onsubmit=e=>{
     }
     if(!result && turnId){
       // Delivery might have succeeded. Leave this turn available for recovery.
+      if(!editor.value && message && result===undefined && /^Enable an available provider|^Agent access|^Choose a tool/.test(answer)){
+        editor.value=raw
+        sizeEditor()
+        refreshMode()
+      }
       status(answer,true)
       return
     }

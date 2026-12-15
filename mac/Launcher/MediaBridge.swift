@@ -3,7 +3,7 @@ import WebKit
 import UniformTypeIdentifiers
 import ImageIO
 
-/// Only accepts clipboard operations from the local dashboard. A web page can never
+/// Only accepts clipboard and explicit file export operations from the local dashboard. A web page can never
 /// supply a source or destination filesystem path.
 @MainActor final class MediaBridge: NSObject, WKScriptMessageHandlerWithReply {
     weak var hub: Hub?
@@ -43,6 +43,15 @@ import ImageIO
                         let item = try await self.attachment(file)
                         _ = try await self.request(clips,payload:item)
                     }
+                case "saveArtifact":
+                    guard let name=args["name"], let text=args["text"], Self.validArtifact(name,text) else {
+                        throw Issue("Choose a Luma text file no larger than 64 KiB.")
+                    }
+                    let panel = NSSavePanel()
+                    panel.nameFieldStringValue = name
+                    guard await panel.begin() == .OK, let url=panel.url else {replyHandler(false,nil); return}
+                    guard Self.validArtifact(url.lastPathComponent,text) else {throw Issue("Use a text, Markdown, JSON or CSV file extension.")}
+                    try self.save(Data(text.utf8),to:url)
                 case "copy", "save":
                     guard let id = args["id"], UUID(uuidString:id) != nil,
                           let name = args["name"], Self.validName(name) else {
@@ -137,6 +146,12 @@ import ImageIO
         let value="0081;"+String(Int(Date().timeIntervalSince1970),radix:16)+";Luma;"
         _ = value.withCString { setxattr(url.path,"com.apple.quarantine",$0,strlen($0),0,0) }
         try FileManager.default.setAttributes([.posixPermissions:0o600],ofItemAtPath:url.path)
+    }
+    static func validArtifact(_ name:String,_ text:String) -> Bool {
+        validName(name) && name.utf8.count <= 96 && text.utf8.count <= 64 * 1024 &&
+            !name.contains("..") && !text.utf8.contains(0) &&
+            name.range(of:#"^[\p{L}\p{N}][\p{L}\p{N}\p{M} ._-]*\.(txt|md|csv|json)\z"#,
+                       options:[.regularExpression,.caseInsensitive]) != nil
     }
     private static func validName(_ name:String) -> Bool {
         !name.isEmpty && !name.hasPrefix(".") && !name.contains("/") &&

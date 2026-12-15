@@ -44,7 +44,7 @@ export async function service(payload){
     throw new Problem(503,'Luma sync is unavailable. Check connectivity and the coordinator before retrying.')
   }
 }
-const typed=['state','pair','ask','sessions','resources','shares','placement','unpair','destinations','goals','schedules','resolve','assist']
+const typed=['state','pair','ask','sessions','agent','resources','shares','placement','unpair','destinations','goals','schedules','resolve','assist']
 export async function cloudExchange(peer,path,body,send=service){
   const job=/^jobs\/([0-9a-f-]{36})\/resolve$/.exec(path)
   const op=job?'resolve':path
@@ -190,6 +190,7 @@ export class CloudTasks {
         return assistance.handle(self,data)
       }
       case 'ask': return hub.sessions.ask(self,data)
+      case 'agent': return hub.agent.handle(self,data)
       case 'sessions': return hub.sessions.handle(self,data)
       case 'catalog': {
         requireThat(hub.clipOwner(self)?.platform==='web',403,'Open your web workspace to search installed apps.')

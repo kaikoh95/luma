@@ -6,6 +6,12 @@ import Foundation
 @main @MainActor
 struct MediaTests {
     static func main() async throws {
+        precondition(MediaBridge.validArtifact("Report.md","Hello"))
+        precondition(MediaBridge.validArtifact("résumé.txt",String(repeating:"a",count:65536)))
+        for bad in ["bad.sh","../secret.txt","x\n.txt","file.txt\n",".env","a:bad.md","bad\\name.csv"] {
+            precondition(!MediaBridge.validArtifact(bad,"test"))
+        }
+        precondition(!MediaBridge.validArtifact("out.txt",String(repeating:"🪐",count:20000)))
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         let bridge = MediaBridge()

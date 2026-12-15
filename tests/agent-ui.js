@@ -1,0 +1,273 @@
+// A real disposable coordinator, fake assistants/providers, fake clipboard,
+// and a simulated read-only MCP service. No installed program is discovered.
+import assert from 'node:assert/strict'
+import {existsSync,mkdtempSync,readFileSync,rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {chromium} from 'playwright'
+import {start} from '../hub/server.js'
+
+const dir=mkdtempSync(join(tmpdir(),'luma-agent-ui-'))
+const originalFetch=globalThis.fetch
+const content='Meeting notes · 東京\n<script>test.only()</script>\n'
+const requests=[],actions=[],unexpected=[],errors=[]
+let scans=0,app,browser,corrupt=false
+const think=async(input,args,signal)=>{
+  if(args[0]==='--check') return {available:true}
+  if(args[0]!=='--agent') return {action:'chat',reply:'Ordinary answer'}
+  const {goal,observations}=JSON.parse(input.text)
+  if(goal==='Wait for a change'){
+    await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}))
+    return {tool:'finish',answer:'This turn was stopped.'}
+  }
+  if(goal==='Prepare the report'){
+    if(!observations) return {tool:'machines.act',input:JSON.stringify({command:'Note Review this sample'})}
+    if(!observations.includes('files.write')) return {tool:'files.write',input:JSON.stringify({name:'brief.md',text:content})}
+  }
+  return {tool:'finish',input:'{}',answer:'Agent finished '+goal}
+}
+const fakeServer=async(url,request)=>{
+  if(url!=='http://127.0.0.1:8484/mcp' || request.method!=='POST') unexpected.push('Unexpected connector request')
+  const {method,id}=JSON.parse(request.body)
+  if(method==='notifications/initialized') return new Response(null,{status:202})
+  const tools=[{name:'catalog',annotations:{readOnlyHint:true},description:'Read inventory',inputSchema:{type:'object',properties:{}}},
+    {name:'unsafe',annotations:{readOnlyHint:false},inputSchema:{type:'object'}}]
+  const result=method==='initialize'?{protocolVersion:'2025-11-25',capabilities:{tools:{}}}:{tools}
+  return Response.json({jsonrpc:'2.0',id,result})
+}
+try{
+  globalThis.fetch=async()=>{unexpected.push('Unexpected coordinator request');throw Error('Offline fixture')}
+  const providerFetch=async(url,init)=>{
+    if(url!=='http://127.0.0.1:11434/api/tags' || init.method!=='GET') unexpected.push('Unexpected provider request')
+    return Response.json({models:[{name:'studio:3b',size:3000000}]})
+  }
+  const agentOptions={fetcher:fakeServer,scanCLI:async()=>{
+    scans++
+    return [{id:'codex',name:'Codex',available:false,detail:'Fixture unavailable'},
+      {id:'claude',name:'Claude',available:true,detail:'Fixture installed'}]
+  },cli:async()=>{unexpected.push('Unexpected CLI');throw Error('Offline fixture')}}
+  app=await start({dir,releaseDir:dir,port:0,lanPort:0,hosts:()=>[],execute:null,think,providerKey:null,providerFetch,
+    agentOptions,sample:()=>({cores:4})})
+  app.hub.data.profile.name='Alex'
+  const origin='http://127.0.0.1:'+app.port
+  browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
+  const page=await browser.newPage({viewport:{width:1160,height:800},reducedMotion:'reduce'})
+  page.setDefaultTimeout(7500)
+  page.on('pageerror',error=>errors.push(error.message))
+  await page.addInitScript(()=>{
+    window.copied=[]
+    Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>window.copied.push(text)}})
+  })
+  await page.route('**/*',async route=>{
+    const req=route.request(),url=new URL(req.url())
+    if(url.origin!==origin){unexpected.push('Unexpected browser request');return route.abort()}
+    if(url.pathname==='/v1/ask') requests.push(req.postDataJSON())
+    if(url.pathname==='/v1/agent'){
+      const data=req.postDataJSON()
+      actions.push(data)
+      if(corrupt && data.op==='read'){
+        const response=await route.fetch()
+        return route.fulfill({response,json:{...await response.json(),text:'Changed bytes'}})
+      }
+    }
+    return route.continue()
+  })
+  const click=name=>page.locator('[data-do="'+name+'"]:visible').first().click()
+  const see=(selector,label)=>page.locator(selector).filter({hasText:label}).last().waitFor()
+  const send=async text=>{
+    await page.fill('#input',text)
+    await page.press('#input','Enter')
+  }
+  const open=async()=>{
+    await page.click('#privacy')
+    await page.click('.agent-settings')
+    await page.waitForSelector('#agent-provider')
+  }
+  const close=async()=>{await page.keyboard.press('Escape');await page.waitForSelector('#dialog',{state:'hidden'})}
+  const cursor=()=>page.locator('#input').evaluate(e=>[document.activeElement===e,e.selectionStart,e.selectionEnd,e.selectionDirection,e.scrollTop])
+  const fits=()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth &&
+    Array.from(document.querySelectorAll('dialog[open],#composer,.agent-trace')).every(e=>e.scrollWidth<=e.clientWidth+1))
+  await page.goto(origin+'/#token='+app.token)
+  await page.waitForSelector('#agent-intro')
+  assert.equal(scans,0)
+  assert.equal(await page.getAttribute('#agent-toggle','aria-pressed'),'false')
+  await page.fill('#input','one\ntwo\nthree')
+  await page.locator('#input').evaluate(e=>e.setSelectionRange(1,6,'backward'))
+  const initial=await cursor()
+  await page.click('#privacy')
+  await close()
+  assert.deepEqual(await cursor(),initial)
+  await page.click('#target')
+  app.hub.data.profile.name='Alex Sample'
+  await page.waitForResponse(r=>r.url()===origin+'/v1/state')
+  assert.ok(await page.locator('#target-menu button:focus').count())
+  await page.keyboard.press('Escape')
+  assert.deepEqual(await cursor(),initial)
+  await click('agent-dismiss')
+  await page.reload()
+  await page.waitForSelector('#agent-toggle')
+  assert.ok(await page.isHidden('#agent-intro'))
+  await send('An ordinary conversation')
+  await see('.answer','Ordinary answer')
+  assert.ok(!requests[0].agent)
+  await page.fill('#input','one\ntwo\nthree')
+  await page.locator('#input').evaluate(e=>e.setSelectionRange(1,6,'backward'))
+  await click('goals')
+  await click('chat')
+  assert.deepEqual(await cursor(),initial)
+  assert.deepEqual(await page.locator('#input').evaluate(e=>[e.clientHeight,e.scrollHeight]),[76,76])
+  await page.fill('#input',Array(10).fill('line').join('\n'))
+  await page.locator('#input').evaluate(e=>{e.setSelectionRange(20,24);e.scrollTop=33})
+  const scrolling=await cursor()
+  await page.waitForResponse(r=>r.url()===origin+'/v1/state')
+  assert.deepEqual(await cursor(),scrolling)
+  await click('new')
+  await click('chat')
+  assert.deepEqual(await cursor(),scrolling)
+  await click('new')
+  await open()
+  assert.equal(await page.inputValue('#agent-provider'),'current')
+  app.hub.data.profile.name='Alex'
+  await page.waitForResponse(r=>r.url()===origin+'/v1/state')
+  assert.equal(await page.locator('#agent-config details[open]').count(),1)
+  await page.selectOption('#agent-provider','codex')
+  await page.click('#agent-save')
+  await see('#agent-feedback','Choose an available provider')
+  await page.selectOption('#agent-provider','local:studio:3b')
+  await page.click('#agent-scan')
+  await see('#agent-feedback','Scan complete')
+  assert.equal(await page.inputValue('#agent-provider'),'local:studio:3b')
+  assert.ok(scans>=2)
+  await page.selectOption('#agent-provider','current')
+  await page.click('#agent-servers summary')
+  await page.fill('#agent-server-name','Inventory')
+  for(const invalid of ['https://127.0.0.1:8484/mcp','http://example.invalid:8484','http://localhost:20','http://localhost:8484/?key=sample']){
+    await page.fill('#agent-endpoint',invalid)
+    await page.click('#agent-add')
+    await see('#agent-feedback','Use HTTP')
+  }
+  assert.ok(!actions.some(a=>a.op==='add'))
+  await page.fill('#agent-endpoint','http://localhost:8484/mcp')
+  await page.click('#agent-add')
+  await see('#agent-feedback','Confirm that you trust')
+  await page.check('#agent-trust')
+  await page.click('#agent-add')
+  await see('#agent-feedback','Server registered')
+  const connector=page.locator('input[data-tool][value^="mcp."]')
+  assert.equal(await connector.count(),1)
+  assert.equal(await connector.isChecked(),false)
+  await connector.check()
+  await page.fill('#agent-limit','21')
+  await page.check('#agent-consent')
+  await page.click('#agent-save')
+  await see('#agent-feedback','between 2 and 20')
+  await page.fill('#agent-limit','8')
+  await page.click('#agent-save')
+  await see('#agent-feedback','Confirm model access')
+  assert.ok(await fits())
+  await page.check('#agent-consent')
+  await page.click('#agent-save')
+  await page.waitForSelector('#dialog',{state:'hidden'})
+  assert.ok(actions.find(a=>a.op==='set').tools.some(t=>t.startsWith('mcp.')))
+  assert.equal(await page.getAttribute('#agent-toggle','aria-pressed'),'false')
+  await page.click('#agent-toggle')
+  assert.ok((await cursor())[0])
+  await send('Prepare the report')
+  await page.waitForSelector('.agent-trace .running')
+  assert.equal(requests.at(-1).agent,true)
+  await page.waitForSelector('.agent-machine')
+  assert.ok(await page.innerText('.agent-machine'))
+  assert.equal(app.hub.data.notes.length,0)
+  await click('run')
+  await see('.answer','Agent finished Prepare the report')
+  assert.equal(app.hub.data.notes.length,1)
+  await page.waitForSelector('.agent-file')
+  await page.reload()
+  await page.waitForSelector('.agent-file')
+  assert.equal(await page.getAttribute('#agent-toggle','aria-pressed'),'true')
+  assert.equal(await page.locator('.agent-trace li.done').count(),2)
+  assert.equal(actions.filter(a=>a.op==='read').length,0)
+  await click('agent-open')
+  await page.waitForSelector('.agent-preview pre')
+  assert.equal(await page.textContent('.agent-preview pre'),content)
+  assert.equal(await page.locator('.agent-preview script').count(),0)
+  await page.click('#agent-copy-preview')
+  await close()
+  assert.deepEqual(await page.evaluate(()=>window.copied),[content])
+  assert.ok(!await page.evaluate(s=>JSON.stringify(localStorage).includes(s),content))
+  const [download]=await Promise.all([page.waitForEvent('download'),click('agent-download')])
+  assert.equal(download.suggestedFilename(),'brief.md')
+  assert.equal(readFileSync(await download.path(),'utf8'),content)
+  await page.evaluate(()=>{
+    window.nativeSave=[]
+    window.webkit={messageHandlers:{lumaMedia:{postMessage:async request=>{window.nativeSave.push(request);return true}}}}
+  })
+  await click('agent-download')
+  await see('#toast','File saved')
+  assert.deepEqual(await page.evaluate(()=>window.nativeSave),[{op:'saveArtifact',name:'brief.md',text:content}])
+  corrupt=true
+  await click('agent-copy')
+  await see('#toast','This file changed')
+  assert.deepEqual(await page.evaluate(()=>window.copied),[content])
+  corrupt=false
+  await send('Wait for a change')
+  await see('#session-state','Running')
+  await send('Follow the new instructions')
+  await see('.answer','Agent finished Follow the new instructions')
+  assert.ok(requests.at(-1).steer && requests.at(-1).agent)
+  await send('Wait for a change')
+  await see('#session-state','Running')
+  await click('stop-turn')
+  await page.waitForSelector('#session-bar',{state:'hidden'})
+  await click('new')
+  assert.equal(await page.getAttribute('#agent-toggle','aria-pressed'),'false')
+  await send('Agent: Prepare the report')
+  await page.waitForSelector('.agent-trace .running')
+  assert.equal(await page.getAttribute('#agent-toggle','aria-pressed'),'true')
+  await send('Skip the proposed action')
+  await see('.answer','Agent finished Skip the proposed action')
+  await page.waitForSelector('.agent-trace .failed')
+  assert.equal(await page.locator('.agent-trace .running,[data-do="run"]').count(),0)
+  assert.equal(app.hub.data.notes.length,1)
+  assert.ok(requests.at(-1).steer && requests.at(-1).agent)
+  await page.setViewportSize({width:355,height:720})
+  assert.ok(await fits())
+  await open()
+  assert.ok(await fits())
+  await page.click('#agent-servers summary')
+  await page.click('[data-remove]')
+  await page.click('[data-remove]')
+  await see('#agent-feedback','Server removed')
+  assert.equal(await connector.count(),0)
+  await page.uncheck('#agent-enabled')
+  await page.click('#agent-save')
+  await page.waitForSelector('#dialog',{state:'hidden'})
+  assert.equal(await page.getAttribute('#agent-toggle','aria-pressed'),'false')
+  await page.click('#agent-toggle')
+  await page.waitForSelector('#agent-provider')
+  await close()
+  // Exercise the sizing fallback used by older macOS web views.
+  await page.addInitScript(()=>{
+    const supports=CSS.supports.bind(CSS)
+    CSS.supports=(...args)=>args[0]!=='field-sizing' && supports(...args)
+  })
+  await page.reload()
+  await page.waitForSelector('#input')
+  await page.locator('#input').evaluate(e=>{e.style.fieldSizing='fixed'})
+  await page.fill('#input','one\ntwo\nthree')
+  await page.locator('#input').evaluate(e=>e.setSelectionRange(1,6,'backward'))
+  await page.click('#privacy')
+  await page.evaluate(()=>window.dispatchEvent(new Event('lumaFocus')))
+  assert.ok(!((await cursor())[0]))
+  await close()
+  assert.deepEqual(await cursor(),initial)
+  assert.deepEqual(await page.locator('#input').evaluate(e=>[e.clientHeight,e.scrollHeight]),[76,76])
+  assert.deepEqual(unexpected,[])
+  assert.deepEqual(errors,[])
+  console.log('PASS Coordinator · caret, focus, consent, discovery, MCP, Agent steps, inline approval, file integrity, steering and stop')
+}finally{
+  await browser?.close()
+  app?.close()
+  globalThis.fetch=originalFetch
+  rmSync(dir,{recursive:true,force:true})
+}

@@ -12,8 +12,9 @@ const root=mkdtempSync(join(tmpdir(),'luma-setup-ui-'))
 const releaseDir=join(root,'releases')
 const privateOrigin='http://100.99.99.4:9443'
 const builds={macos:'Luma-macOS-arm64.zip',windows:'Luma-Windows-x64.zip',android:'Luma-Android-debug.apk',ios:'Luma-iOS-source.zip'}
+const ipa='Luma-iOS-unsigned.ipa'
 const linux={'linux-x64':'Luma-Linux-x64.tar.gz','linux-arm64':'Luma-Linux-arm64.tar.gz'}
-const release='https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.2/'
+const release='https://github.com/kaikoh95/companion-assistant/releases/download/v0.5.0/'
 const digest=name=>createHash('sha256').update(name).digest('hex')
 let browser,app
 try {
@@ -107,7 +108,8 @@ try {
     await action('accounts').click()
     await action('link-access').click()
     const publicPrompt=await copy(action('link-release-prompt'),true)
-    for(const file of Object.values({...builds,...linux})) assert.ok(publicPrompt.includes(release+file))
+    for(const file of Object.values({...builds,...linux,ipa})) assert.ok(publicPrompt.includes(release+file))
+    assert.match(publicPrompt,/re-sign.*widget/i)
     assert.match(publicPrompt,/Start coordinator/)
     assert.match(publicPrompt,/\.\/Luma\.sh/)
     await action('link-guide').click()
@@ -131,7 +133,30 @@ try {
       assert.equal(prompt,await page.locator('#prompt').textContent())
       const publicFile=origin===mac || platform in linux
       const download=page.locator('#download')
-      assert.equal(await download.getAttribute('href'),(publicFile?release:'/releases/')+name)
+      const selectedName=publicFile && platform==='ios'?ipa:name
+      assert.equal(await download.getAttribute('href'),(publicFile?release:'/releases/')+selectedName)
+      assert.equal(await page.locator('#ios-options').isVisible(),platform==='ios')
+      if(platform==='ios'){
+        const alternate=page.locator('#ios-alternate')
+        assert.equal(await alternate.getAttribute('href'),release+(publicFile?name:ipa))
+        assert.match(await alternate.getAttribute('rel'),/noreferrer/)
+        assert.equal(await page.locator('#ios-checksums').isVisible(),!publicFile)
+        assert.equal(await page.locator('#ios-checksums').getAttribute('href'),release+'SHA256SUMS')
+        assert.match(await page.locator('#steps').innerText(),/widget/i)
+        if(publicFile){
+          assert.match(await download.innerText(),/unsigned IPA/i)
+          assert.match(await page.locator('#requirements').innerText(),/re-signing required/i)
+          assert.match(await alternate.innerText(),/Xcode source ZIP/i)
+          assert.ok(prompt.includes(release+ipa) && prompt.includes(release+name))
+          assert.match(prompt,/re-sign.*widget/i)
+        }else{
+          assert.match(await alternate.innerText(),/IPA.*re-signing required/i)
+          assert.match(await download.innerText(),/source ZIP/i)
+          assert.ok(!prompt.includes(ipa),'Private prompts use only the private source ZIP')
+        }
+        await checkWidth(320)
+        await checkWidth(390)
+      }
       if(publicFile) assert.ok(prompt.includes(release+'SHA256SUMS'))
       else {
         assert.ok(prompt.includes(digest(name)),platform+' checksum')
@@ -154,10 +179,34 @@ try {
       }
     }
   }
+  // The public site recommends the IPA even when sign-in is unavailable.
+  const phone=await browser.newPage({userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)',
+    viewport:{width:390,height:844},reducedMotion:'reduce',serviceWorkers:'block'})
+  phone.on('pageerror',e=>errors.push(e.message))
+  const landing='https://landing.invalid'
+  const allow=['index.html','site.css','auth.css','site.js','inter.woff2','orb.png','favicon.ico','manifest.webmanifest']
+  await phone.route('**/*',route=>{
+    const {origin,pathname}=new URL(route.request().url())
+    if(origin!==landing || route.request().method()!=='GET') return route.abort()
+    if(pathname==='/api/session') return route.fulfill({status:503,json:{}})
+    const name=pathname.slice(1)||'index.html'
+    return allow.includes(name)?route.fulfill({path:join('site','public',name)}):route.abort()
+  })
+  await phone.goto(landing)
+  const latest='https://github.com/kaikoh95/companion-assistant/releases/latest/download/'
+  for(const selector of ['#recommended','#ios']){
+    assert.equal(await phone.locator(selector).getAttribute('href'),latest+ipa)
+    assert.match(await phone.locator(selector).innerText(),/unsigned IPA/i)
+  }
+  assert.match(await phone.locator('#build-note').innerText(),/re-sign.*widget/i)
+  assert.equal(await phone.locator('#ios-source').getAttribute('href'),latest+builds.ios)
+  assert.ok(await phone.locator('#ios-source').isVisible())
+  assert.ok(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await phone.close()
   assert.deepEqual(errors,[])
   assert.equal(app.browserURL,'')
   assert.equal(app.hub.data.devices.length,0)
-  console.log('PASS Tailscale setup UI · six public packages, four private downloads, both Linux fallbacks, simulated private URL and clipboard fallback')
+  console.log('PASS Tailscale setup UI · seven public packages, iPhone recommendations and signing guidance, four private downloads, both Linux fallbacks, simulated private URL and clipboard fallback')
 } finally {
   await browser?.close()
   app?.close()

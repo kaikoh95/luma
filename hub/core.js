@@ -251,6 +251,7 @@ export class Hub {
     const clipSync=!!this.clipOwner(self).clipSync
     return {self,account,accounts:this.data.accounts,devices,destinations:destinations(this,self),
       ...(this.sessions?{chatSessions:this.sessions.list(self)}:{}),
+      ...(this.agent?{agent:this.agent.state(self)}:{}),
       unattended:[...unattended],canAutoRun:true,
       shares:this.data.shares.filter(s=>devices.some(d=>d.id===s.deviceId && !d.shared)),
       clipSync,clips:clipSync?this.data.clips.filter(c=>c.accountId===account.id):[],

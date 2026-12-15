@@ -120,7 +120,7 @@ struct Home: View {
     private var composer: some View {
         VStack(alignment: .leading, spacing: 16) {
             if workspace.snapshot?.chatSessions != nil { chatPicker }
-            ProviderNotice(service: workspace.snapshot?.intelligence)
+            ChatProvider(state: workspace.snapshot, draft: workspace.draft)
             if let turn = workspace.chat, turn.active {
                 progress(turn)
             } else {
@@ -251,6 +251,9 @@ struct Home: View {
             Divider()
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 16) {
+                    if workspace.snapshot?.agent?.enabled == true {
+                        suggestion("Agent", "sparkles", "Agent: ")
+                    }
                     if selected.capabilities.contains("launch") {
                         if selected.platform == "windows" { suggestion("Notepad", "note.text", "Open Notepad") }
                         else { suggestion("Safari", "safari", "Open Safari") }
@@ -280,6 +283,31 @@ struct Home: View {
     }
 }
 
+private struct ChatProvider: View {
+    let state: Snapshot?
+    let draft: String
+
+    var body: some View {
+        if AgentService.requested(draft) {
+            VStack(alignment: .leading, spacing: 5) {
+                if let service = state?.agent, service.enabled {
+                    Label("Agent · \(service.provider)", systemImage: "sparkles")
+                        .font(.footnote.weight(.semibold)).foregroundStyle(Color.lagoon)
+                    Text(service.external == false
+                         ? "The agent can use enabled tools and devices. Files stay in this chat’s workspace on the coordinator."
+                         : "The agent can use enabled tools and devices. Prompts and tool results may go to an external provider and incur charges.")
+                        .font(.footnote).foregroundStyle(Color.muted)
+                } else {
+                    Text("Agent is unavailable for this account. Check settings on the coordinator.")
+                        .font(.footnote).foregroundStyle(Color.muted)
+                }
+            }.accessibilityElement(children: .combine)
+        } else {
+            ProviderNotice(service: state?.intelligence)
+        }
+    }
+}
+
 private struct SteerTurn: View {
     let workspace: Workspace
     let turn: ChatSession
@@ -302,7 +330,7 @@ private struct SteerTurn: View {
                          ? "New instructions replace the rest of this task. Actions already running may still finish."
                          : "This turn has changed. Check the latest result before sending another request.")
                         .font(.subheadline).foregroundStyle(Color.muted)
-                    ProviderNotice(service: workspace.snapshot?.intelligence)
+                    ChatProvider(state: workspace.snapshot, draft: text)
                     TextField("What should Luma do instead?", text: $text, axis: .vertical)
                         .lineLimit(4...10).focused($focused)
                         .accessibilityLabel("Replacement instructions").card()

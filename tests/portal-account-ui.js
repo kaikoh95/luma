@@ -51,15 +51,31 @@ const slowAsk='Which mountains would be fun to paint?',cancelAsk='Why does the s
 const resumeAsk='How does rain fall?',delayed=new Map(),cancelled=[]
 const think=async({text},args,signal)=>{
   if(args[0]==='--check') return {available:true}
+  if(args[0]==='--agent'){
+    const plan=JSON.parse(text)
+    assert.equal(plan.goal,'Make result.md')
+    if(plan.files.includes('result.md')) return {tool:'finish',input:'{}',answer:'The report is ready.'}
+    return {tool:'files.write',input:JSON.stringify({name:'result.md',text:'My report'}),answer:''}
+  }
   if(![slowAsk,cancelAsk,resumeAsk].includes(text)) return {action:'chat',reply:'A synthetic answer.'}
   return new Promise(resolve=>{
     delayed.set(text,reply=>{delayed.delete(text);resolve({action:'chat',reply})})
     signal.addEventListener('abort',()=>{cancelled.push(text);delayed.get(text)?.('Obsolete response.')},{once:true})
   })
 }
+const cliTurns=[]
 const hub=await start({dir:mkdtempSync(join(path,'hub-')),port:0,lanPort:0,hosts:()=>[],execute:null,think,
+  agentOptions:{
+    scanCLI:async()=>[{id:'claude',name:'Claude Code',available:true,detail:'Simulated assistant'}],
+    cli:async(id,prompt)=>{
+      assert.equal(id,'claude')
+      cliTurns.push(JSON.parse(prompt.user).goal)
+      return {text:JSON.stringify({tool:'finish',input:'{}',answer:'Simulated assistant reply '+cliTurns.length})}
+    }
+  },providerFetch:async()=>Response.json({models:[]}),
   hostPlatform:'macos',cloudSend,sample:()=>({cpuPercent:7})})
 hub.hub.readTmux=async()=> '3 tmux sessions · 2 attached'
+hub.hub.data.accounts[0].name='Studio'
 let user={id:randomUUID(),aud:'authenticated',role:'authenticated',is_anonymous:false,
   user_metadata:{name:'Cleo'},email:'cleo@example.test',email_confirmed_at:new Date().toISOString()}
 const b64=data=>Buffer.from(JSON.stringify(data)).toString('base64url')
@@ -231,6 +247,17 @@ try {
   assert.equal(await fresh.locator('#recent-chats button').count(),1)
   assert.deepEqual(await fresh.evaluate(()=>[localStorage.length,sessionStorage.length,document.cookie]),[0,0,''])
   await accessibility(fresh,'desktop')
+  const draft='Line one\nLine two\nLine three'
+  await fresh.fill('#text',draft)
+  await fresh.evaluate(()=>document.getElementById('text').setSelectionRange(5,12,'backward'))
+  await fresh.click('#new-chat')
+  assert.equal(await fresh.inputValue('#text'),'')
+  await fresh.locator('#recent-chats button').first().click()
+  const selection=()=>fresh.locator('#text').evaluate(el=>[el===document.activeElement,el.selectionStart,el.selectionEnd,el.selectionDirection,el.clientHeight,el.scrollHeight])
+  assert.deepEqual(await selection(),[true,5,12,'backward',72,72])
+  await fresh.click('#rail [data-nav=goals]')
+  await fresh.click('#rail [data-nav=chat]')
+  assert.deepEqual(await selection(),[true,5,12,'backward',72,72])
   await fresh.click('#new-chat')
   await accessibility(fresh,'welcome')
   await fresh.click('#command-palette')
@@ -296,6 +323,81 @@ try {
   await fresh.locator('#transcript').getByText('A recovered reply after leaving.').waitFor()
   assert.equal(hub.hub.data.chatRuns.filter(t=>t.text===resumeAsk).length,1)
   console.log('Headless turn recovered, steered and interrupted on reload.')
+  await fresh.click('#agent-mode')
+  assert.equal(await fresh.getAttribute('#agent-mode','aria-pressed'),'true')
+  await fresh.fill('#text','Make result.md')
+  await fresh.click('#send')
+  await fresh.locator('#transcript').getByText(/The report is ready/).waitFor()
+  await fresh.waitForSelector('#ask:not([aria-busy])')
+  assert((await selection())[0])
+  await fresh.click('#agent-log .agent-file')
+  await fresh.waitForSelector('#agent-preview[open]')
+  assert.equal(await fresh.textContent('#agent-text'),'My report')
+  await accessibility(fresh,'agent-file')
+  await fresh.click('#agent-close')
+  await fresh.setViewportSize({width:360,height:740})
+  await fresh.waitForFunction(()=>document.querySelector('.agent-file').getBoundingClientRect().bottom<=document.querySelector('#controls').getBoundingClientRect().top+1)
+  await accessibility(fresh,'agent-mobile')
+  await fresh.setViewportSize({width:1340,height:850})
+  await fresh.click('#agent-mode')
+  assert((await selection())[0])
+  console.log('Verified agent file creation, signed-in recovery and multiline caret on the web.')
+  // Change only the displayed regular chat model. The Agent still runs on the
+  // local fixture and must never inherit an unrelated provider warning.
+  const normal=hub.hub.ai.info
+  hub.hub.ai.info=(...args)=>({...normal(...args),name:'Other provider',local:false})
+  await fresh.click('#refresh')
+  const model=fresh.locator('#model'),warning=fresh.locator('#external-model')
+  await warning.filter({hasText:'Other provider'}).waitFor()
+  assert.equal(await model.textContent(),'External · Other provider')
+  await fresh.click('#agent-mode')
+  assert.equal(await model.textContent(),'Apple Intelligence')
+  assert(await warning.isHidden())
+  assert.equal(await warning.textContent(),'')
+  assert.match(await fresh.textContent('#agent-description'),/Apple Intelligence/)
+  await fresh.click('#agent-mode')
+  await warning.filter({hasText:'Other provider'}).waitFor()
+  hub.hub.ai.info=normal
+  await hub.hub.agent.handle('mac',{op:'set',provider:'claude',enabled:true,tools:['files.read'],maxSteps:6,consent:true})
+  await fresh.click('#refresh')
+  await model.filter({hasText:'Apple Intelligence'}).waitFor()
+  assert(await warning.isHidden())
+  await fresh.click('#agent-mode')
+  assert.match(await fresh.textContent('#agent-log summary'),/Apple Intelligence/)
+  assert.equal(await model.textContent(),'External · Claude Code')
+  assert.match(await warning.textContent(),/Claude Code.*recent messages.*tool results.*charges/)
+  assert.match(await fresh.textContent('#ai-description'),/Apple Intelligence/)
+  assert.match(await fresh.textContent('#agent-settings'),/Claude Code/)
+  await fresh.click('#agent-mode')
+  await fresh.fill('#text','Agent: draft only')
+  assert.equal(await fresh.getAttribute('#agent-mode','aria-pressed'),'true')
+  assert(await warning.isVisible())
+  await fresh.fill('#text','draft only')
+  assert.equal(await fresh.getAttribute('#agent-mode','aria-pressed'),'false')
+  assert(await warning.isHidden())
+  await fresh.fill('#text','  Agent: Outline an example')
+  await fresh.setViewportSize({width:340,height:710})
+  await warning.filter({hasText:'Claude Code'}).waitFor()
+  assert(await fresh.locator('#ask').evaluate(e=>e.scrollWidth<=e.clientWidth+1))
+  await accessibility(fresh,'agent-disclosure-phone')
+  await fresh.click('#send')
+  await fresh.locator('#transcript').getByText('Simulated assistant reply 1').waitFor()
+  await fresh.waitForSelector('#ask:not([aria-busy])')
+  assert.equal(await fresh.getAttribute('#agent-mode','aria-pressed'),'true')
+  await fresh.fill('#text','Keep the example short')
+  await fresh.click('#send')
+  await fresh.locator('#transcript').getByText('Simulated assistant reply 2').waitFor()
+  await fresh.waitForSelector('#ask:not([aria-busy])')
+  assert.deepEqual(cliTurns,['Outline an example','Keep the example short'])
+  await fresh.setViewportSize({width:1340,height:850})
+  await fresh.reload()
+  await warning.filter({hasText:'Claude Code'}).waitFor()
+  assert.equal(await fresh.getAttribute('#agent-mode','aria-pressed'),'true')
+  assert.equal(await model.textContent(),'External · Claude Code')
+  await fresh.click('#agent-mode')
+  assert.equal(await model.textContent(),'Apple Intelligence')
+  assert(await warning.isHidden())
+  console.log('Agent provider disclosure follows the mode, prefix, follow-up and restored chat.')
   await fresh.fill('#text','Every day at 9 am, set a 10 minute timer')
   await fresh.press('#text','Enter')
   await fresh.waitForSelector('#schedule-time')

@@ -64,15 +64,21 @@
             <button type="button" class="btn" data-do="stop-turn" aria-describedby="session-hint">Stop</button>
           </section>
           <form id="composer">
+            <button type="button" id="agent-context" data-do="agent-setup" hidden><i data-icon="SlidersHorizontal"></i><span id="agent-config-label" class="cut"></span></button>
             <textarea id="input" aria-label="Message Luma" maxlength="2000" rows="1" placeholder="Ask Luma anything…" autofocus></textarea>
             <div class="tools">
               <button id="target" type="button" data-do="target" aria-haspopup="menu"></button>
+              <button type="button" id="agent-toggle" data-do="agent-toggle" aria-pressed="false" hidden><i data-icon="Layers3"></i>Agent</button>
               <div class="flex"></div>
               <button type="button" data-do="actions" class="icon tools-actions" aria-label="Browse actions" title="Browse actions" data-icon="Zap"></button>
               <button type="submit" id="send" title="Send" aria-label="Send message" data-icon="ArrowUp" disabled></button>
             </div>
           </form>
           <div id="quick"></div>
+          <div id="agent-intro" hidden>
+            <button type="button" data-do="agent-setup"><i data-icon="Sparkles"></i>Explore Agent tools<i data-icon="ChevronRight"></i></button>
+            <button type="button" data-do="agent-dismiss" aria-label="Dismiss Agent introduction" data-icon="X"></button>
+          </div>
           <div id="target-menu" role="menu" hidden></div>
         </div>
         <div id="tip"></div>

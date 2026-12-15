@@ -477,6 +477,16 @@ final class Workspace {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard online, !working, !text.isEmpty, let hub,
               snapshot?.devices.contains(where: { $0.id == destination }) == true else { return false }
+        if AgentService.requested(text) {
+            guard snapshot?.agent?.enabled == true else {
+                issue = "Agent is unavailable for this account. Check settings on the coordinator."
+                return false
+            }
+            guard !text.dropFirst(6).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                issue = "Add a task after the Agent prefix."
+                return false
+            }
+        }
         let turnID = snapshot?.chatSessions == nil ? nil : UUID()
         guard prior == nil || turnID != nil else { return false }
         revision += 1

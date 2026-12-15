@@ -137,6 +137,7 @@
           </div>
           <div id="transcript" aria-label="Conversation" role="log" aria-live="off"></div>
           <p id="reply" class="sr-only" role="status"></p>
+          <section id="agent-log" aria-label="Agent activity" hidden></section>
           <div id="offers"></div>
           <div class="assisted">
             <header id="screen-access" hidden>
@@ -151,6 +152,7 @@
           </div>
         </div>
         <div id="controls">
+          <p id="agent-description" hidden></p>
           <p id="external-model" role="status" hidden></p>
           <div id="chat-session" hidden>
             <span id="session-detail" role="status"></span>
@@ -163,6 +165,7 @@
             <textarea id="text" maxlength="2000" placeholder="Ask Luma anything…" required rows="1"></textarea>
             <div class="tools">
               <label class="picker machine"><i data-icon="monitor"></i><select id="target" aria-label="Run on"></select><span id="no-target">No machines online</span><i data-icon="down"></i></label>
+              <button id="agent-mode" type="button" aria-pressed="false" aria-label="Agent mode" hidden><i data-icon="sparkles"></i>Agent</button>
               <span class="grow"></span>
               <button type="button" class="quiet" id="model" data-nav="settings" title="How chat works"></button>
               <button id="send" title="Send message" aria-label="Send message"><i data-icon="up"></i></button>
@@ -214,6 +217,7 @@
           <div>
             <h2>How chat works</h2>
             <p id="ai-description"></p>
+            <p id="agent-settings" hidden></p>
             <p>Choose a machine in chat to run actions there. Direct requests to your own paired machines can run immediately. Shared machines, unverified suggestions and sensitive actions can still need review.</p>
             <p>Try “Check my tmux sessions” on a Mac or Linux coordinator, “Show CPU usage” on a paired machine, or “Every day at 9 am, set a 10 minute timer” to draft a schedule.</p>
           </div>
@@ -252,6 +256,11 @@
         </article>
       </section>
     </div>
+    <dialog id="agent-preview" aria-labelledby="agent-filename">
+      <header><h2 id="agent-filename"></h2><button class="minor" type="button" id="agent-close">Close</button></header>
+      <pre id="agent-text" tabindex="0"></pre>
+      <footer><span id="agent-copied" role="status"></span><button class="minor" id="agent-copy" type="button">Copy</button><button type="button" id="agent-download">Download</button></footer>
+    </dialog>
     <dialog id="screen-dialog" aria-labelledby="screen-title">
       <div class="toolbar"><h2 id="screen-title"></h2><button type="button" class="minor" data-do="close">Close</button></div>
       <div id="screen-dialog-content"></div>

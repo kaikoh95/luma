@@ -1,5 +1,13 @@
 # Build verification · 15 December 2026
 
+## Version 0.5.0
+
+Node 24 passed 243 coordinator tests and 52 portal service tests. Agent cases include per-account and per-tool permissions, revocation during a run, duplicate submissions, steering, file verification and cleanup, connector grants, model usage and waiting for a receiving device to finish. The browser tests check focus, multiline selections, progress, reviewing actions and opening saved files.
+
+On an Apple silicon Mac, Apple Intelligence calculated 87 × 43, saved 3741 to a verified text file and created a separate Markdown checklist. A live navigation prediction for “Open Safari and go to Reddit” produced a Safari request for https://www.reddit.com/. An isolated receiver recorded the action and returned the receipt. No browser was opened for this test.
+
+The iPhone app and widget were built for arm64 physical devices. The public IPA is unsigned, uses standalone light icons and requires provisioning and signing. Android passed APK signature and alignment checks. The Windows client was cross-compiled. No physical phone installation, simulator, Windows GUI session or paid model call was used in these tests. Provider and connector integration tests used local fixtures.
+
 ## Version 0.4.2
 
 Node 24 passed 202 coordinator tests and 52 portal service tests. Session cases cover the same turn arriving twice, a browser leaving and returning, two browsers recovering the same reply, interruption during a model response, restart during a pending receipt, changed account permissions and one reviewed plan spanning a Mac and a phone. A private HTTP fixture verified that stopping a custom Ollama request closes its connection and frees the coordinator for a new turn.

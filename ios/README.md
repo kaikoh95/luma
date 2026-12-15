@@ -2,6 +2,12 @@
 
 Luma is a SwiftUI client for the [Luma coordinator](../README.md). It requires iOS 17 or later. The Xcode project includes the app, Shortcuts support and a WidgetKit extension. It has no third-party Swift dependencies.
 
+## Device package
+
+This release uses iPhone app and widget version **1.0.3**, build **4**. The prebuilt **Luma-iOS-unsigned.ipa** contains an arm64 Release build for iOS 17 or later. Installation requires signing and provisioning **both** the app and the embedded widget with your own team. The widget identifier must be the app identifier plus `.quick`. The simplest way to run on your own phone is to open the source project in Xcode and follow the steps below. Apple explains [development device registration and distribution](https://developer.apple.com/documentation/xcode/distributing-apps-to-your-development-devices).
+
+The unsigned archive supports personal re-signing. It includes the light Luma icon in iPhone 2× and 3× sizes using Apple’s [bundle icon files](https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleicons/cfbundleprimaryicon/cfbundleiconfiles). For dark icons or App Store distribution, use Xcode with the full asset catalog and the appropriate signing and distribution workflow.
+
 ## Try it
 
 1. Open `Luma.xcodeproj` in Xcode 26.1 or later. For a physical iPhone, select your signing team on both targets. If the identifiers are unavailable, use a unique app bundle identifier and append `.quick` to it for the widget.
@@ -58,6 +64,12 @@ Luma sync excludes shared clipboard history, attachments and screen control. An 
 ## Connecting over Tailscale
 
 When the phone and coordinator are on different networks, [install and connect Tailscale on iOS](https://tailscale.com/docs/install/ios) and connect the coordinator to a network where the phone can reach it. On the coordinator choose the [Tailscale IPv4 address](https://tailscale.com/docs/concepts/tailscale-ip-addresses) for your Luma invitation. Luma accepts the `100.64.0.0/10` range and verifies the same TLS certificate fingerprint used on Wi-Fi. Luma accounts and device approvals apply on either connection.
+
+## Start an agent task
+
+With Agent enabled for the coordinator owner, tap **Agent** in the suggestion row or begin a chat message with `Agent: `. For example, send `Agent: Calculate the total of 14.95, 29 and 8.50. Save a breakdown in costs.md and verify the file.` Review the selected device and provider notice before sending. The coordinator chooses which tools the agent may use. Prompts and tool results can go to an external provider when one is selected. Keep private keys, passwords and invitations out of requests.
+
+Files an agent creates belong to the sending device and chat on the coordinator. Ask for the contents in the same chat to see them in a reply. To revise a running task and continue using agent tools, include `Agent: ` in the revised instructions.
 
 ## Chats, Stop and Steer
 
@@ -130,6 +142,12 @@ After a successful foreground sync, Luma sends the paired coordinator a reading 
 ## Icon artwork
 
 The checked-in light and dark icons are ready to build. To regenerate them, run `python3 ios/Tools/AppIcons.py` from the repository root with Pillow and NumPy installed. The script reads the bundled orb and also refreshes the Android adaptive layers and Play listing icon when the Android client is present.
+
+## Build a device IPA locally
+
+From this iOS source folder on a Mac with Xcode 26.1 or later, run `./package-ipa.sh`. The default output is `.build/Luma-iOS-unsigned.ipa`. The script builds both targets for physical iPhones, checks architecture, app identifiers, versions and Shortcuts metadata, embeds opaque icons and checks for signing and developer metadata. It uses the device SDK, Python 3 and the system image tool. It requires no account or simulator. A maintainer can add `--release` to write the unsigned IPA and a source ZIP into the local `../releases` directory. Both replace any previous copies at those paths.
+
+For a private signed development build, first configure your team, app identifiers and existing local provisioning profiles for both targets in Xcode. Run `./package-ipa.sh --signed-local`. This mode uses the normal Xcode asset compiler and verifies both signatures before writing `.build/Luma-iOS-local.ipa`. Keep signed packages private because profiles can include account and device information. If your Mac needs new profiles, you can explicitly add `--allow-provisioning-updates` to let Xcode contact Apple and update signing resources. The script never requests automatic device registration. Signed builds cannot use `--release`.
 
 ## Verify from macOS
 

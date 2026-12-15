@@ -1,4 +1,4 @@
-import {releasePage,releasePrompt,assetRoot,packages} from './release.js'
+import {releasePage,releasePrompt,assetRoot,packages,iosSource,publicPlatforms} from './release.js'
 import icons from './icons.js'
 
 const $ = id => document.getElementById(id)
@@ -45,8 +45,13 @@ function drawIcon(element, name) {
 for (const icon of document.querySelectorAll('[data-icon]')) drawIcon(icon, icon.dataset.icon)
 
 function render() {
-  const platform = platforms[selected]
-  const publicBuild=local || platform.publicOnly
+  const publicBuild=local || platforms[selected].publicOnly
+  const platform=(publicBuild?publicPlatforms:platforms)[selected]
+  $('ios-options').hidden=selected!=='ios'
+  $('ios-checksums').hidden=!!publicBuild
+  $('ios-checksums').href=assetRoot+'SHA256SUMS'
+  $('ios-alternate').href=assetRoot+(publicBuild?iosSource:packages.ios)
+  $('ios-alternate').querySelector('span').textContent=publicBuild?'Xcode source ZIP':'GitHub IPA · Re-signing required'
   $('local').hidden=!publicBuild
   $('private').hidden=!!publicBuild
   if(!local) {

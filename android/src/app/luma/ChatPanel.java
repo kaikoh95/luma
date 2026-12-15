@@ -23,7 +23,7 @@ final class ChatPanel {
     private final Consumer<JSONObject> select;
     private final Runnable newChat;
     private final Button stop, goal;
-    private final TextView headline, detail, hint;
+    private final TextView headline, detail, hint, steps;
     private JSONArray sessions;
     private JSONObject turn;
     private String chatId;
@@ -51,6 +51,9 @@ final class ChatPanel {
         d.add(card, top, 0);
         detail = d.label("", 14, INK, false);
         d.add(card, detail, 2);
+        steps = d.label("", 14, INK, false);
+        steps.setTextIsSelectable(true);
+        d.add(card, steps, 8);
         hint = d.label("Steer replaces this task. Actions already running can still finish.", 13, MUTED, false);
         d.add(card, hint, 6);
         goal = d.button("View goals", TEAL, WHITE, v -> goals.run());
@@ -126,7 +129,8 @@ final class ChatPanel {
         entry.setVisibility(supported() ? View.VISIBLE : View.GONE);
         entry.setText(count > 0 ? "Chats · " + count : "Chats");
         entry.setContentDescription("Chats, " + count + " active. Switch or start a new chat.");
-        card.setVisibility(turn != null && !"complete".equals(phase()) ? View.VISIBLE : View.GONE);
+        JSONObject agent = turn == null ? null : turn.optJSONObject("agent");
+        card.setVisibility(turn != null && (agent != null || !"complete".equals(phase())) ? View.VISIBLE : View.GONE);
         if (turn == null) return;
         String status = title(turn) + "  ·  " + device.apply(turn.optString("target"));
         if (!status.contentEquals(headline.getText())) headline.setText(status);
@@ -134,9 +138,29 @@ final class ChatPanel {
         String note = turn.optString("detail");
         detail.setText(note);
         detail.setVisibility(note.isEmpty() ? View.GONE : View.VISIBLE);
+        String progress = agent == null ? "" : agentProgress(agent);
+        if (!progress.contentEquals(steps.getText())) steps.setText(progress);
+        steps.setVisibility(progress.isEmpty() ? View.GONE : View.VISIBLE);
         stop.setVisibility(active() ? View.VISIBLE : View.GONE);
         hint.setVisibility(active() ? View.VISIBLE : View.GONE);
         goal.setVisibility(turn.optString("goalId").isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    private String agentProgress(JSONObject agent) {
+        StringBuilder summary = new StringBuilder("Agent · ").append(ChatSession.agentName(agent.optString("provider")));
+        JSONArray history = agent.optJSONArray("steps");
+        int size = history == null ? 0 : history.length();
+        if (size > 3) summary.append("\nLatest 3 of ").append(size).append(" steps");
+        for (int i = Math.max(0, size - 3); i < size; i++) {
+            JSONObject step = history.optJSONObject(i);
+            if (step == null) continue;
+            String status = step.optString("state");
+            summary.append("\n").append("done".equals(status) ? "✓  " : "failed".equals(status) ? "!  " : "…  ")
+                    .append(step.optString("title", "Step"));
+            String detail = step.optString("detail");
+            if (!detail.isEmpty()) summary.append(" · ").append(detail);
+        }
+        return summary.toString();
     }
 
     void close() { if (chooser != null) chooser.dismiss(); }

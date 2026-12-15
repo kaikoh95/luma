@@ -9,9 +9,8 @@ const blank=()=>({requests:0,calls:0,input:0,output:0,cost:0,failed:0,ms:0,measu
 const counters=Object.keys(blank())
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
 const providers={apple:'Apple Intelligence',ollama:'Ollama',commands:'Built-in commands',
-  openai:'OpenAI',anthropic:'Claude',gemini:'Gemini',xai:'Grok','ollama-custom':'Ollama endpoint'}
-function modelInfo(hub,self){
-  const info=hub.ai?.info(self)
+  codex:'Codex CLI',claude:'Claude Code',geminiCLI:'Gemini CLI',openai:'OpenAI',anthropic:'Claude',gemini:'Gemini',xai:'Grok','ollama-custom':'Ollama endpoint'}
+function modelInfo(hub,self,info=hub.ai?.info(self)){
   const provider=Object.hasOwn(providers,info?.provider)?info.provider:'unknown'
   const local=info?.local!==false
   const label=providers[provider]||(local?'On-device':'External model')
@@ -109,6 +108,21 @@ export class Metrics {
         const elapsed=Math.round(performance.now()-start)
         this.record(entry,usage(query,output,info.local,rates,elapsed),info)
       }
+    }
+  }
+  async agent(self,selected,prompt,call){
+    const entry=this.context.getStore()
+    if(!entry || entry.row.sender!==self) throw new Error('Missing chat usage scope')
+    const info=modelInfo(this.hub,self,selected),start=performance.now()
+    let output
+    try{
+      output=await call()
+      return output
+    }catch(error){
+      output={error:true,usage:error?.usage}
+      throw error
+    }finally{
+      this.record(entry,usage(prompt,output,info.local,selected.rates,Math.round(performance.now()-start)),info)
     }
   }
   entry(self,id,category){

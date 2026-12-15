@@ -384,10 +384,30 @@ struct ChatStatus: Decodable {
     let result: Reply?
 }
 
+struct AgentService: Decodable {
+    let enabled: Bool
+    let external: Bool?
+    let name: String?
+
+    static func requested(_ text: String) -> Bool {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(6).lowercased() == "agent:"
+    }
+
+    var provider: String {
+        let family = name?.components(separatedBy: " · ").first ?? ""
+        switch family {
+        case "Apple Intelligence", "Ollama", "Ollama endpoint", "OpenAI", "Claude", "Gemini", "Grok",
+             "Claude Code", "Codex CLI", "Gemini CLI": return family
+        default: return external == false ? "On coordinator" : "External AI"
+        }
+    }
+}
+
 struct Snapshot: Decodable {
     // An absent list means the coordinator only supports synchronous requests.
     var chatSessions: [ChatSession]?
     var intelligence: AIService?
+    var agent: AgentService?
     var pool: MachinePool?
     let me: String
     let devices: [Device]
@@ -441,7 +461,7 @@ struct Snapshot: Decodable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case me = "self", devices, jobs, chatSessions, clipSync, clips, goals, canThink, account, accounts, shares, schedules, metrics, pool, intelligence
+        case me = "self", devices, jobs, chatSessions, clipSync, clips, goals, canThink, account, accounts, shares, schedules, metrics, pool, intelligence, agent
     }
 }
 

@@ -2,6 +2,7 @@
 // client calls and paired workspaces cannot set a model or connection.
 import {dirname} from 'node:path'
 import {isIP} from 'node:net'
+import {webURL} from './navigation.js'
 import {baseId} from './coordinator.js'
 import {Problem,requireThat} from './core.js'
 import {listModels,complete,ProviderError} from './providers.js'
@@ -202,6 +203,42 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
       return {error:safe?error.message:'The AI returned an unusable response. Try a supported chat model.',usage:usage||error?.usage}
     }
   }
+  // Agent sessions can select an already authorized model without changing
+  // ordinary chat or the model used by other accounts and schedules.
+  function agentModel(id){
+    if(id==='current') return {...info(),rates:rates()}
+    if(typeof id!=='string') return
+    if(id.startsWith('local:') && modelName(id.slice(6))){
+      const model=id.slice(6)
+      return {provider:'ollama',local:true,enabled:true,model,name:'Ollama · '+model}
+    }
+    if(!id.startsWith('saved:') || !external(id.slice(6))) return
+    const provider=id.slice(6),config=store.all()[provider]
+    if(!config || !modelName(config.model)) return
+    return {provider,enabled:true,local:false,model:config.model,name:labels[provider]+' · '+config.model,rates:config.rates}
+  }
+  async function agentCompletion(id,prompt,signal,self){
+    requireThat(owner(self),403,'This agent connection is for the owner account.')
+    const selected=agentModel(id)
+    requireThat(selected?.enabled,409,'Choose an available provider in Agent settings.')
+    if(selected.provider==='apple'){
+      if(prompt.navigate){
+        const result=await apple({text:prompt.user,context:'',capabilities:[]},['--navigate'],signal)
+        const url=webURL(result?.url)
+        requireThat(url && !result.question?.trim(),409,'Specify the full HTTPS destination and browser to continue.')
+        const command=prompt.browser?'Open '+prompt.browser+' and go to '+url:'Open '+url
+        return {text:JSON.stringify({tool:'machines.act',input:{command,machine:prompt.machine}})}
+      }
+      const result=await apple({text:prompt.user,context:prompt.system,capabilities:[],requiredFile:prompt.requiredFile,requiredMath:prompt.requiredMath},['--agent'],signal)
+      requireThat(result && typeof result.tool==='string',502,'Apple Intelligence could not plan this step. Try a shorter task.')
+      return {text:JSON.stringify(result)}
+    }
+    const config=selected.local?classic(selected.model):await connection(selected.provider,store.all()[selected.provider])
+    requireThat(owner(self) && agentModel(id)?.name===selected.name,403,'The agent connection changed.')
+    const response=await complete(config,prompt,fetcher,signal)
+    requireThat(!config.apiKey || !response.text.includes(config.apiKey),502,'The model returned an invalid response.')
+    return response
+  }
   function engine(){return ready()?generate:null}
   let saving=false
   function idle(){
@@ -224,7 +261,12 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
       if(op==='remove'){
         next={...store.all()}
         delete next[provider]
-        if(profile.aiProvider!==provider){store.save(next);return info()}
+        if(profile.aiProvider!==provider){
+          store.save(next)
+          hub.agent?.providerChanged(provider,false)
+          hub.save()
+          return info()
+        }
       }else if(provider==='ollama'){
         requireThat(typeof model==='string' && (!model || (modelName(model) && (await catalog(classic())).includes(model))),400,'Choose an installed local model.')
         local=model
@@ -245,10 +287,11 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
       if(local) profile.ollama=local
       if(active) Object.assign(profile,{aiProvider:active,aiModel:model})
       profile.intelligence=!!engine() && (op==='remove'?profile.intelligence!==false:data.enabled!==false)
+      hub.agent?.providerChanged(provider,true)
       hub.save()
       metrics.install(engine())
       return info()
     }finally{saving=false}
   }
-  return {info,settings,engine,enabled,ready,rates}
+  return {info,settings,engine,enabled,ready,rates,agentModel,agentCompletion}
 }

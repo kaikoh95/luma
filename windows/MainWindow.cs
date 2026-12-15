@@ -20,7 +20,10 @@ sealed partial class MainWindow : Form {
     uint change;
     string page = "Companion", stamp = "", answer = "";
     FlowLayoutPanel feed = null!;
-    Label provider = null!, status = null!, header = null!, online = null!;
+    Label provider = null!, status = null!, header = null!, online = null!, agentHint = null!;
+    Button agent = null!;
+    Surface compose = null!;
+    bool agentVisible;
     TextBox input = null!;
     ComboBox devices = null!;
 
@@ -234,7 +237,7 @@ sealed partial class MainWindow : Form {
         feed = Put(shell,new FlowLayoutPanel { AutoScroll=true, WrapContents=false, FlowDirection=FlowDirection.TopDown },
             0,96,width,Dip(shell.Height)-226);
         feed.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-        var compose = Put(shell,new Surface(),0,Dip(shell.Height)-117,width-16,113);
+        compose = Put(shell,new Surface(),0,Dip(shell.Height)-117,width-16,113);
         compose.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
         provider = LabelFor(compose,"Checking AI provider…",20,62,Dip(compose.Width)-40,43,10,true,Teal);
         provider.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
@@ -248,6 +251,12 @@ sealed partial class MainWindow : Form {
         };
         send = Btn(compose,"Send  →",Dip(compose.Width)-110,14,96,44,async () => await Ask(),true);
         send.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        agentVisible = false;
+        agent = Btn(compose,"Agent:  +",16,108,98,40,PrepareAgent);
+        agent.AccessibleName = "Add Agent prefix to draft";
+        agentHint = LabelFor(compose,"",126,103,Dip(compose.Width)-145,50,10,true,Teal);
+        agentHint.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        agent.Visible = agentHint.Visible = false;
         shell.SizeChanged += (_,_) => { if (state != null) Draw(true); };
         lastActivity = lastCheck = Environment.TickCount64;
         poll.Interval = hub!.Cloud ? CloudPolling.Active : 3000;
@@ -316,6 +325,7 @@ sealed partial class MainWindow : Form {
 
     void Draw(bool reset = false) {
         if (state == null) return;
+        ShowAgent(state.Agent);
         provider.Text = state.Intelligence?.Label ?? "This coordinator does not report its AI provider.";
         provider.ForeColor = state.Intelligence?.External == true ? Color.FromArgb(143,69,24) : Teal;
         send.Text = turn?.Active == true ? "Steer…" : "Send  →";
@@ -376,7 +386,7 @@ sealed partial class MainWindow : Form {
     void RenderActivity(int width) {
         var snapshot = state!;
         var tasks = snapshot.Jobs.OrderByDescending(j => j.Status == "pending" && j.Target == snapshot.Self);
-        bool showTurn = turn != null && (turn.Active || turn.GoalId != null);
+        bool showTurn = turn != null && (turn.Active || turn.GoalId != null || turn.Agent != null);
         if (showTurn) RenderTurn(width,turn!);
         foreach (var offer in snapshot.Offers.Reverse()) RenderChoice(snapshot,offer,width);
         if (answer != "") {

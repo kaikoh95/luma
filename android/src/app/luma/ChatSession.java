@@ -53,6 +53,22 @@ final class ChatSession {
         return data;
     }
 
+    static String agentDraft(String current) {
+        return current.trim().regionMatches(true, 0, "Agent:", 0, 6) ? current : "Agent: " + current;
+    }
+
+    static String agentName(String name) {
+        if (name == null || !name.matches("[\\p{L}\\p{N} .·_:@+-]{1,150}") || name.trim().isEmpty())
+            return "Selected model";
+        return name.trim();
+    }
+
+    static String agentLabel(String name, boolean external) {
+        return "Agent: " + agentName(name) + (external
+                ? " · External AI\nTask data may go to this provider and incur charges."
+                : " · On coordinator");
+    }
+
     static String count(long value) {
         return NumberFormat.getIntegerInstance().format(Math.max(0, value));
     }

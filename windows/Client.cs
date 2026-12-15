@@ -87,12 +87,38 @@ record AIService(string? Provider, string? Model, bool Enabled, bool Local) {
         }
     }
 }
+record AgentService(bool Enabled,string? Name,bool External = true) {
+    public static string DisplayName(string? name) =>
+        !string.IsNullOrWhiteSpace(name) && Regex.IsMatch(name,@"\A[\p{L}\p{N} .·_:@+-]{1,150}\z")
+        ? name.Trim() : "Selected model";
+    public string Label => DisplayName(Name) + (External
+        ? " · External AI\nTask data may go to this provider and incur charges."
+        : " · On coordinator");
+    public static bool Requested(string text) => text.TrimStart().StartsWith("Agent:",StringComparison.OrdinalIgnoreCase);
+    public static string Prepare(string draft) => Requested(draft) ? draft : "Agent: "+draft;
+}
+
+record AgentStep(string Title,string Detail,string State,string? Target=null,string? JobId=null) {
+    public string Marker => State switch { "done" => "✓", "failed" => "!", _ => "…" };
+    public string Line => Marker+"  "+Title+(string.IsNullOrWhiteSpace(Detail) ? "" : "  ·  "+Detail);
+}
+
+sealed record AgentProgress(string? Provider,int MaxSteps,AgentStep[]? Steps) {
+    public IEnumerable<AgentStep> Recent => (Steps ?? []).TakeLast(3);
+    // System.Text.Json allocates a fresh array on every poll. Compare values so
+    // unchanged chats don't trigger a redraw or an extra status request.
+    public bool Equals(AgentProgress? other) => other != null && Provider==other.Provider &&
+        MaxSteps==other.MaxSteps && (Steps ?? []).SequenceEqual(other.Steps ?? []);
+    public override int GetHashCode() => HashCode.Combine(Provider,MaxSteps,Steps?.Length ?? 0);
+    public override string ToString() => AgentService.DisplayName(Provider)+"|"+string.Join("|",Recent.Select(s=>s.Line));
+}
+
 record PoolMachine(string Id,ResourceSample? Metrics);
 record PlacementOffer(string Id,string Original,string? Alternative,string Summary,long Expires,bool AutoRun = false);
 record PoolSummary(PoolMachine[] Machines,PlacementOffer[]? Offers = null);
 record Snapshot(string Self, Device[] Devices, Job[] Jobs, bool ClipSync, Clip[] Clips, bool CanThink,
     Goal[]? Goals, Account? Account, Account[]? Accounts, Grant[]? Shares, Schedule[]? Schedules, UsageReport? Metrics = null, PoolSummary? Pool = null, AIService? Intelligence = null,
-    ChatTurn[]? ChatSessions = null) {
+    ChatTurn[]? ChatSessions = null, AgentService? Agent = null) {
     public ChatTurn? Latest(Guid chatId) => ChatSessions?.FirstOrDefault(t => t.ChatId == chatId && t.TurnId != Guid.Empty);
     public ResourceSample? Resources => Pool?.Machines?.FirstOrDefault(m => m.Id == Self)?.Metrics;
     public PlacementOffer[] Offers => Pool?.Offers ?? [];
@@ -120,7 +146,7 @@ record Session(string Endpoint, string Pin, string Token, string DeviceId,
 }
 record Proposal(string Reply, Job? Job, string? OfferId = null, ChatTurn? Session = null, bool Background = false);
 record ChatTurn(Guid ChatId, Guid TurnId, string State, string Target, string Detail,
-    DateTimeOffset UpdatedAt, string? JobId = null, string? GoalId = null) {
+    DateTimeOffset UpdatedAt, string? JobId = null, string? GoalId = null, AgentProgress? Agent = null) {
     public bool Working => State is "running" or "queued";
     public bool Active => Working || State == "waiting";
 }

@@ -109,7 +109,7 @@ export class LinkedMac {
         catch {throw new Error('Receipt not delivered. Check this computer before retrying.')}
       } finally {this.claims.delete(id)}
     }
-    requireThat(data && ['goals','schedules','ask','sessions','assist','destinations','shares','clipboard','placement'].includes(path),404,'Unknown linked operation.')
+    requireThat(data && ['goals','schedules','ask','sessions','agent','assist','destinations','shares','clipboard','placement'].includes(path),404,'Unknown linked operation.')
     return this.link.call(path,data)
   }
 }

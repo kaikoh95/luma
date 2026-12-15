@@ -120,7 +120,7 @@ struct ProtocolSmoke {
               let member = state.accounts?.first(where: { $0.role == "member" }) else {
             throw LumaError("Missing account directory")
         }
-        for invalid in ["/tmp/a", "../file", "path\\a", "..", ".hidden"] {
+        for invalid in ["/absolute/a", "../file", "path\\a", "..", ".hidden"] {
             precondition((try? Attachment(name: invalid, data: Data([1]))) == nil)
         }
         precondition((try? Attachment(name: "empty", data: Data())) == nil)
@@ -440,7 +440,11 @@ struct ProtocolSmoke {
         precondition(metrics.current(nextChat)?.requests == 1)
         precondition(metrics.total.requests == 3 && metrics.total.cost == 0)
         let legacy = try JSONDecoder().decode(Snapshot.self, from: Data(#"{"self":"pc","devices":[],"jobs":[]}"#.utf8))
-        precondition(legacy.metrics == nil && legacy.intelligence == nil && legacy.chatSessions == nil)
+        precondition(legacy.metrics == nil && legacy.intelligence == nil && legacy.chatSessions == nil && legacy.agent == nil)
+        let agentState = try JSONDecoder().decode(Snapshot.self, from: Data(#"{"self":"pc","devices":[],"jobs":[],"agent":{"enabled":true,"name":"Claude · fixture","external":true}}"#.utf8))
+        precondition(agentState.agent?.enabled == true && agentState.agent?.provider == "Claude")
+        precondition(AgentService.requested("  AGENT: calculate 5 + 2") && !AgentService.requested("Tell me about an agent:"))
+        precondition(AgentService(enabled: true, external: true, name: "https://private.invalid").provider == "External AI")
         let priced = try JSONDecoder().decode(Snapshot.self, from: Data(#"{"self":"pc","devices":[],"jobs":[],"intelligence":{"provider":"openai","name":"private","enabled":true,"local":false,"model":"gpt-5.2"},"metrics":{"total":{"requests":2,"calls":2,"input":5,"output":10,"measured":1,"missingUsage":1,"external":2,"cost":0.01,"unpriced":1},"sessions":[{"id":"a","category":"Chat","updatedAt":"","requests":1,"calls":1,"input":0,"output":0,"missingUsage":1,"cost":0,"external":1,"unpriced":1}]}}"#.utf8))
         precondition(priced.intelligence?.label == "External AI · OpenAI · gpt-5.2")
         let custom = AIService(provider: "ollama-custom", model: "https://private.invalid", enabled: true, local: false)

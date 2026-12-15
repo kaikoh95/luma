@@ -134,11 +134,11 @@ label{font-size:13px;font-weight:540}
 .user .body{background:#f1f4f2;border-radius:20px 20px 5px 20px;padding:10px 16px}
 .user small{text-align:right;padding-right:4px}
 #controls{padding:12px 0 max(14px,env(safe-area-inset-bottom))}
-#chat:has(#transcript:not(:empty)) #controls{margin-top:auto;position:sticky;bottom:0;background:linear-gradient(transparent,white 14%);z-index:2}
+#chat:has(#transcript:not(:empty)) #controls{margin-top:auto;position:sticky;bottom:0;background:#fff;box-shadow:0 -8px 14px #ffffffea;z-index:2}
 #ask{position:relative;background:white;border:1px solid #dbe1dd;border-radius:24px;padding:20px 15px 14px 19px;box-shadow:0 10px 35px #243b3010,0 2px 6px #233e3008,0 1px 2px #2d51390b;transition:border-color .2s,box-shadow .2s}
 #ask:focus-within{border-color:#a6c9bf;box-shadow:0 12px 40px #39756012,0 2px 6px #23433708,0 0 0 3px #50b69d0a}
-#text{width:100%;border:none;outline:none;background:transparent;resize:none;padding:0 5px;display:block;font-size:16px;line-height:24px;min-height:24px;max-height:min(120px,24dvh);field-sizing:content;box-shadow:none;letter-spacing:-.022em}
-#text::placeholder{color:#88928c}
+#text{width:100%;border:none;outline:none;background:transparent;resize:none;padding:0 5px;display:block;font-size:16px;line-height:24px;min-height:24px;height:24px;max-height:120px;overflow-y:hidden;box-shadow:none;letter-spacing:normal;caret-color:#086c60;appearance:none;word-break:normal;overflow-wrap:anywhere}
+#text::placeholder{color:#88928c;line-height:inherit;letter-spacing:inherit}#ask{cursor:text}
 .tools{margin-top:25px;display:flex;align-items:center;gap:10px}
 .machine{max-width:calc(100% - 66px)}
 #no-target{display:none}
@@ -495,3 +495,43 @@ progress.high{--fill:#d99c42}
 #chat-session button:hover,#session-steer[aria-pressed=true]{background:#d3e9df}
 #chat-session #session-stop{color:#8e403b}
 @media(max-width:480px){#session-detail{flex-basis:100%}#chat-session button{flex-grow:1;min-height:40px}}
+
+/* Agent workspace */
+#agent-mode{gap:5px;padding:7px 11px;min-height:34px;flex:none;color:#3f5b53;background:#f8faf9;border:1px solid #dbe6e0;font-size:13px;font-weight:540;border-radius:20px}
+#agent-mode:hover{background:#ecf5f0}
+#agent-mode svg{width:15px;height:15px}
+#agent-mode[aria-pressed=true]{color:#06584b;background:#dcf5eb;border-color:#8ccdbd}
+#agent-mode:disabled{opacity:.82}
+#agent-description{margin:0 8px 9px;color:#355d53;font-size:12px;text-align:center;line-height:1.5;overflow-wrap:anywhere}
+#agent-log{margin:6px 0 12px 41px;max-width:610px;overflow-wrap:anywhere}
+#agent-log details{border:1px solid #dfe9e4;border-radius:16px;background:#fbfdfc;color:#364e47;padding:3px 14px;font-size:13px}
+#agent-log summary{padding:10px 0;line-height:1.6}
+#agent-log summary span{font-size:12px;color:#536d66;margin-left:9px}
+#agent-log ol{list-style:none;margin:0 0 0 6px;padding:4px 0 0;border-left:1px solid #d0e5db}
+#agent-log li{position:relative;padding:0 0 15px 17px;line-height:1.5}
+#agent-log li:before{content:"";width:8px;height:8px;position:absolute;left:-5px;top:5px;border-radius:50%;background:#18826c;box-shadow:0 0 0 4px #ebf6ef}
+#agent-log [data-state=failed]:before{background:#a34436}
+#agent-log [data-state=running]:before{background:#956417}
+#agent-log li span{display:block;color:#516c65;font-size:12px}
+.agent-files{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}
+.agent-files .agent-file{flex:1 1 172px;background:#eff7f3;color:#154f42;border:1px solid #d8ede4;text-align:left;display:grid;gap:4px;justify-content:start;min-width:0;padding:12px 14px}
+.agent-files button:hover{background:#dceee6}
+.agent-files small{color:#41645b}
+.agent-request{background:#fff8e9;padding:16px;border:1px solid #efdfb9;border-radius:15px;margin-top:9px}
+.agent-request p,.agent-request pre{line-height:1.45;white-space:pre-wrap;margin:8px 0}
+.agent-request button+button{margin-left:8px}
+#agent-preview{border:0;border-radius:23px;width:min(94vw,710px);max-height:90dvh;padding:22px;color:var(--ink);box-shadow:0 16px 75px #152f273b}
+#agent-preview::backdrop{background:#1f342d77}
+#agent-preview header,#agent-preview footer{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+#agent-preview h2{flex:1;font-size:19px;min-width:0;overflow-wrap:anywhere}
+#agent-copied{font-size:13px;margin-right:auto}
+#agent-preview pre{background:#f5f7f6;white-space:pre-wrap;overflow:auto;line-height:1.6;font:14px/1.6 ui-monospace,monospace;padding:14px;max-height:58dvh;overflow-wrap:anywhere;border-radius:11px;user-select:text}
+#ask:has(#agent-mode:not([hidden])) .machine{min-width:0;max-width:36%}
+#ask:has(#agent-mode:not([hidden])) .machine select{min-width:0;width:100%}
+@media(max-width:540px){
+  #agent-log{margin-left:2px}
+  #ask:has(#agent-mode:not([hidden])) .tools{gap:6px}
+  #ask:has(#agent-mode:not([hidden])) .machine{max-width:44%}
+  #ask:has(#agent-mode:not([hidden])) #model{display:none}
+  #agent-mode{font-size:12px;padding:7px 9px}
+}

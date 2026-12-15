@@ -209,6 +209,12 @@ public final class TransportTest {
         String next = ChatSession.restore(null);
         check(!next.equals(chat) && !ChatSession.restore("invalid").equals("invalid"));
         check(java.util.UUID.fromString(next).version() == 4);
+        check("Agent: ".equals(ChatSession.agentDraft("")));
+        check("Agent: unfinished".equals(ChatSession.agentDraft("unfinished")));
+        check(" aGENT: request".equals(ChatSession.agentDraft(" aGENT: request")));
+        check(ChatSession.agentLabel("Claude Code", true).contains("Claude Code · External AI"));
+        check(ChatSession.agentLabel("Apple Intelligence", false).contains("On coordinator"));
+        check(!ChatSession.agentLabel("https://private.invalid", true).contains("private"));
         check("Unknown".equals(ChatSession.cost(0, 1, 1)));
         check("Est. $0.02 + unknown".equals(ChatSession.cost(0.02, 1, 2)));
         check("$0.00".equals(ChatSession.cost(0, 0, 0)));

@@ -41,6 +41,8 @@ An unpaired phone shows the connection screen for Goals, Schedules, Clipboard an
 
 ## Chat tasks
 
+When the coordinator enables Agent for your account, tap the **Agent** card above the composer to prefix your draft with `Agent: `. Check the provider and destination, describe a task and tap **Send**. For example, try `Agent: Calculate 18% of 120` with the calculator enabled. The card shows recent steps. External providers can receive task data and charge for usage. Type the prefix again when steering if the new request also needs Agent.
+
 On a coordinator with chat sessions, a request can keep running when you leave the app. Keep the coordinator awake. Android checks for updates while open and retrieves the latest reply for the selected chat when you return. It never resends a request to recover the response. Actions that need this phone still need the app open.
 
 Use **Chats** beside the usage count to switch to another conversation or start a new one. The list shows the task state, destination, date and a short identifier. The phone remembers the selected chat and destination, and reads task summaries and the latest reply from the coordinator. It keeps no extra transcript on the phone.

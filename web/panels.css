@@ -185,6 +185,15 @@ dialog:has(.model-settings){width:min(510px,calc(100vw - 24px));scroll-padding-b
 .local-history p{margin:8px 0 12px}
 .answer-label span,.usage-detail{overflow-wrap:anywhere}
 #app:has(#session-bar) #privacy{white-space:nowrap;flex:none}
+/* Let the native caret and placeholder share one line box. Include five
+   complete lines before scrolling and avoid fractional character tracking. */
+#composer textarea#input{
+  appearance:none;-webkit-appearance:none;box-sizing:border-box;
+  padding:2px 5px;margin:0;font-size:16px;line-height:24px;letter-spacing:normal;
+  min-height:28px;max-height:124px;overflow-y:auto;overflow-wrap:anywhere;
+  font-variant-ligatures:none;caret-color:var(--teal)
+}
+@media(max-height:555px){#composer textarea#input{max-height:52px}}
 .chat-state{margin-left:auto;flex:none;color:var(--teal);font-size:11px;font-weight:520}
 .chat-state.failed{color:var(--error,#a03535)}
 #session-bar:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:14px;background:var(--mint);border-radius:17px;margin:0 0 10px;padding:11px 14px}
@@ -226,3 +235,98 @@ aside button.settings.selected{background:var(--mint);border-radius:12px;color:v
 .release-preview summary{color:var(--teal);cursor:pointer}
 .release-preview p{user-select:text;margin-top:8px}
 #modal-error.copy-ok{color:var(--teal);font-weight:540}
+
+/* Owner chat tools and Agent setup */
+#agent-toggle,#agent-context,#agent-intro button{gap:6px;font-size:13px;font-weight:510;line-height:1.35}
+#agent-toggle{border-radius:24px;border:1px solid var(--line);color:var(--ink);padding:7px 11px;flex:none}
+#agent-toggle:hover,#agent-toggle[aria-pressed=true],#agent-context:hover{background:var(--mint);color:var(--teal)}
+#agent-toggle[aria-pressed=true]{border-color:var(--teal)}
+#agent-toggle svg,#agent-context svg,#agent-intro svg{width:15px;height:15px}
+#agent-toggle:not([hidden])~#send{flex:none}
+#agent-context{max-width:100%;color:var(--teal);padding:4px 6px;border-radius:8px;margin:-7px 0 9px;font-size:12px}
+#agent-intro:not([hidden]){display:flex;margin:13px auto -8px;justify-content:center;gap:3px;color:var(--teal)}
+#agent-intro button{border-radius:12px;min-height:30px;padding:3px 8px}
+#agent-intro button:hover{background:var(--mint)}
+#agent-intro button+button{color:var(--dim)}
+#composer:has(#agent-toggle:not([hidden])) #target{min-width:0}
+#composer:has(#agent-toggle:not([hidden])) #target .cut{min-width:1ch}
+@media(max-width:500px){
+  #composer:has(#agent-toggle:not([hidden])) .tools{gap:6px}
+  #agent-toggle{padding:7px 9px}
+  #composer:has(#agent-toggle:not([hidden])) #target{padding-inline:8px;gap:4px}
+  #agent-toggle svg{display:none}
+}
+@media(max-width:350px){#composer:has(#agent-toggle:not([hidden])) #target svg:first-child{display:none}}
+@media(max-height:595px){#agent-intro:not([hidden]){display:none}}
+.agent-settings{display:flex;align-items:center;justify-content:flex-start;text-align:left;padding:11px 14px;border:1px solid var(--line);border-radius:15px;color:var(--ink);width:100%;margin-top:12px;font-weight:540}
+.agent-settings>svg{color:var(--teal)}
+.agent-settings>svg:last-child{margin-left:auto}
+.agent-settings small,.agent-tool small,.agent-server small{display:block;font-size:12.5px;font-weight:430;color:var(--dim);line-height:1.5}
+.agent-settings:hover,.agent-group summary:hover,#agent-servers summary:hover,.agent-file:hover{background:var(--paper)}
+dialog:has(#agent-config,.agent-preview){width:min(600px,calc(100vw - 28px));scroll-padding-block:22px 125px}
+.agent-line{display:flex;align-items:center;gap:8px;min-width:0}
+#agent-config{color:var(--ink);overflow-wrap:anywhere}
+#agent-config p{font-size:13px;line-height:1.45;margin-top:7px}
+#agent-config :is(label,input){margin:0}
+#agent-config label.toggle{align-items:flex-start}
+#agent-config input[type=checkbox]{flex:none;margin-top:2px}
+.agent-switch,#agent-permission{border-radius:15px;padding:13px 15px;background:var(--mint)}
+.agent-switch p{margin-left:24px}
+.agent-heading{margin:14px 0 6px;flex-wrap:wrap}
+#agent-config .agent-heading label,.agent-heading b{font-size:14px;font-weight:580}
+.agent-grid{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px}
+#agent-config label.agent-limit{display:flex;align-items:center;gap:7px}
+#agent-config #agent-limit{width:70px;padding-inline:8px}
+#agent-provider{min-width:0;text-overflow:ellipsis}
+#agent-config :is(#agent-count,#agent-provider-info){font-size:12.5px;color:var(--teal)}
+#agent-config .problem,#agent-config #agent-provider-info.problem{color:var(--error,#a03535)}
+.agent-groups{border:1px solid var(--line);border-radius:15px;overflow:hidden}
+.agent-group+.agent-group{border-top:1px solid var(--line)}
+#agent-config summary{display:flex;list-style:none;cursor:pointer;font-size:13.5px;font-weight:540;align-items:center;gap:10px;padding:12px 14px}
+#agent-config summary::-webkit-details-marker{display:none}
+#agent-config summary small{margin-left:auto;font-weight:470}
+#agent-config summary svg{color:var(--teal);width:16px;height:16px}
+#agent-config summary svg:last-child{color:var(--dim);width:14px}
+#agent-config details[open] summary svg:last-child{transform:rotate(180deg)}
+#agent-config label.agent-tool{display:flex;align-items:flex-start;gap:10px;padding:7px 15px 9px;cursor:pointer}
+#agent-config label.agent-tool:has(input:disabled){cursor:default;color:var(--dim)}
+#agent-config label.agent-tool:last-child{padding-bottom:14px}
+#agent-servers{margin:10px 0 15px;border-block:1px solid var(--line);font-size:13px}
+#agent-servers summary{padding-inline:2px}
+#agent-servers summary svg:last-child{margin-left:auto}
+#agent-servers[open]{padding-bottom:15px}
+#agent-servers .agent-server{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:12px 0;gap:12px}
+#agent-servers .agent-server button{color:var(--error,#a03535);flex:none}
+#agent-config #agent-servers label{margin:13px 0 5px}
+#agent-add{margin-top:8px}
+.agent-footer{position:sticky;bottom:-1px;background:var(--surface,#fff);padding:8px 0 12px}
+#agent-feedback:not(:empty){color:var(--teal);margin-bottom:9px}
+#agent-feedback:empty{display:none}
+.sr-agent{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+.agent-trace{margin:3px 0 14px;border:1px solid var(--line);border-radius:17px;padding:14px 16px;font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+.agent-trace>.agent-line{color:var(--teal);font-size:12px;white-space:nowrap}
+.agent-trace>.agent-line strong{font-size:14px;font-weight:590}
+.agent-trace ol{list-style:none;margin:0;padding:0}
+.agent-trace li{margin-top:12px;display:flex;align-items:flex-start;gap:9px}
+.agent-trace li>svg{margin-top:2px;width:16px;height:16px;color:var(--teal)}
+.agent-trace .failed>svg{color:var(--error,#a03535)}
+.agent-trace li .agent-line{gap:5px 9px;flex-wrap:wrap;font-weight:530}
+.agent-trace li p{color:var(--dim);font-size:12.5px;margin:4px 0 0;white-space:pre-wrap}
+.agent-trace summary{font-size:12px;margin-top:10px;cursor:pointer;color:var(--dim)}
+.agent-machine{display:inline-flex;align-items:center;gap:5px;border-radius:9px;background:var(--paper);padding:2px 7px;font-size:11.5px;font-weight:460}
+.agent-machine svg{width:13px;height:13px}
+.agent-file{border-top:1px solid var(--line);display:flex;align-items:center;margin-top:10px;padding-top:8px}
+.agent-file button:first-child{min-width:0;flex:1;justify-content:flex-start;text-align:left;font-size:13px;font-weight:520;gap:7px;min-height:38px}
+.agent-file button:first-child svg{color:var(--teal)}
+.agent-file small{color:var(--dim);white-space:nowrap}
+.agent-preview .agent-line{color:var(--ink);font-size:14px;overflow-wrap:anywhere}
+.agent-preview pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:52dvh;background:var(--paper);color:var(--ink);border-radius:14px;padding:15px;overflow:auto;font-size:13px;line-height:1.6}
+@media(max-width:460px){
+  dialog:has(#agent-config,.agent-preview) #modal{padding:16px}
+  .agent-grid{grid-template-columns:minmax(0,1fr);gap:7px}
+  #agent-config #agent-limit{padding-block:7px}
+  #agent-config .agent-heading{gap:5px}
+  #agent-config .agent-heading .model-link{font-size:12px}
+  .agent-trace{padding:12px}
+  .agent-file small{display:none}
+}

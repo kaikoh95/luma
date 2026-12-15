@@ -223,9 +223,9 @@
           <span><strong>Android</strong><small>Android 8+ · APK</small></span>
           <svg aria-hidden="true"><use href="#download"/></svg>
         </a>
-        <a id="ios" class="build" href="https://github.com/kaikoh95/companion-assistant/releases/latest/download/Luma-iOS-source.zip">
+        <a id="ios" class="build" href="https://github.com/kaikoh95/companion-assistant/releases/latest/download/Luma-iOS-unsigned.ipa">
           <span class="platform pink"><svg aria-hidden="true"><use href="#phone"/></svg></span>
-          <span><strong>iPhone</strong><small>iOS 17+ · Xcode source ZIP</small></span>
+          <span><strong>iPhone</strong><small>iOS 17+ · Unsigned IPA · Re-signing required</small></span>
           <svg aria-hidden="true"><use href="#download"/></svg>
         </a>
         <a id="linux-x64" class="build" href="https://github.com/kaikoh95/companion-assistant/releases/latest/download/Luma-Linux-x64.tar.gz">
@@ -240,9 +240,10 @@
         </a>
       </div>
       <nav class="release-links" aria-label="More downloads">
-        <a href="https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.2/Luma-macOS-arm64.zip">Mac ZIP</a>
-        <a href="https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.2/Luma-App-Icons.zip">App icons</a>
-        <a href="https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.2/Luma-Extras-SHA256SUMS">DMG and icon checksums</a>
+        <a href="https://github.com/kaikoh95/companion-assistant/releases/download/v0.5.0/Luma-macOS-arm64.zip">Mac ZIP</a>
+        <a id="ios-source" href="https://github.com/kaikoh95/companion-assistant/releases/latest/download/Luma-iOS-source.zip">iPhone Xcode source ZIP</a>
+        <a href="https://github.com/kaikoh95/companion-assistant/releases/download/v0.5.0/Luma-App-Icons.zip">App icons</a>
+        <a href="https://github.com/kaikoh95/companion-assistant/releases/download/v0.5.0/Luma-Extras-SHA256SUMS">DMG and icon checksums</a>
       </nav>
       <p class="advisory">These are development builds. Check the SHA-256 checksum before installing and stop if your system blocks the app. <a href="#installation">Installation details</a></p>
     </section>
@@ -271,7 +272,7 @@
         <details id="installation">
           <summary>How do I install Luma?</summary>
           <p>Choose a <a href="#downloads">download</a> and compare its SHA-256 with the matching entry in the release checksums. The Mac build is ad hoc signed without Apple notarization. Open the DMG, drag Luma to Applications and eject the disk image. On Windows, extract the entire unsigned ZIP and keep the coordinator folder next to Luma.exe. Both include their runtimes.</p>
-          <p>On Linux, extract the archive and run <code>./Luma.sh</code> in a terminal. Use a desktop distribution with glibc 2.28 or later and xdg-open. Keep the terminal open. On Android, review the development APK in the system installer. For iPhone, open the source in Xcode 26.1 or later on a Mac, sign both targets and run the Luma scheme on your phone.</p>
+          <p>On Linux, extract the archive and run <code>./Luma.sh</code> in a terminal. Use a desktop distribution with glibc 2.28 or later and xdg-open. Keep the terminal open. On Android, review the development APK in the system installer. The iPhone IPA is unsigned. Provision and re-sign both the app and widget with your Apple team before installing. For a source build, open <code>ios/Luma.xcodeproj</code> in Xcode 26.1 or later on a Mac, choose your team for both targets and run Luma on your phone.</p>
         </details>
         <details>
           <summary>How much does Luma cost?</summary>

@@ -5,12 +5,43 @@ sealed partial class MainWindow {
     string? restoredTarget;
     Button send = null!;
 
+    void ShowAgent(AgentService? service) {
+        bool enabled = service?.Enabled == true;
+        if (enabled != agentVisible) {
+            int extra = enabled ? Px(46) : -Px(46);
+            agentVisible = enabled;
+            compose.SetBounds(compose.Left,compose.Top-extra,compose.Width,compose.Height+extra);
+            feed.Height -= extra;
+            agent.Visible = agentHint.Visible = enabled;
+        }
+        if (enabled && service != null) {
+            agentHint.Text = service.Label;
+            agentHint.ForeColor = service.External ? Color.FromArgb(143,69,24) : Teal;
+            agent.AccessibleDescription = "Prepare an Agent task with "+service.Label;
+        }
+    }
+
+    void PrepareAgent() {
+        if (busy || state?.Agent?.Enabled != true) return;
+        string next = AgentService.Prepare(input.Text);
+        if (next.Length > input.MaxLength) {
+            status.Text = "Shorten your draft before adding Agent.";
+            return;
+        }
+        input.Text = next;
+        input.Select(input.TextLength,0);
+        input.Focus();
+    }
+
     // A state summary is sufficient while the coordinator works. Read a final
     // result once per transition, including after app restart or reopening a chat.
     async Task RefreshChat() {
         if (hub == null || state?.ChatSessions == null) return;
         var latest = state.Latest(hub.ChatId);
-        if (latest == turn) {
+        // Older completed summaries compact their steps to one. Keep the full
+        // receipt from CheckTurn while that terminal state remains unchanged.
+        if (latest == turn || latest is { Active:false, Agent:not null } && turn != null &&
+            (latest with { Agent=turn.Agent }) == turn) {
             if (latest == null && status.Text == "Checking for the latest result…")
                 status.Text = "This chat is no longer available.";
             return;
@@ -86,7 +117,18 @@ sealed partial class MainWindow {
         var field = Put(dialog,new TextBox { Text=draft, Multiline=true, AcceptsReturn=true,
             MaxLength=2000, ScrollBars=ScrollBars.Vertical, AccessibleName="Revised instructions",
             PlaceholderText="What should Luma do instead?" },24,144,506,154);
-        LabelFor(dialog,provider.Text,24,305,506,50,10,false,provider.ForeColor);
+        var notice = LabelFor(dialog,provider.Text,24,305,506,50,10,false,provider.ForeColor);
+        void UpdateService() {
+            if (state?.Agent is { Enabled:true } service && AgentService.Requested(field.Text)) {
+                notice.Text = "Agent: "+service.Label;
+                notice.ForeColor = agentHint.ForeColor;
+            } else {
+                notice.Text = provider.Text;
+                notice.ForeColor = provider.ForeColor;
+            }
+        }
+        field.TextChanged += (_,_) => UpdateService();
+        UpdateService();
         dialog.CancelButton = Btn(dialog,"Back",257,372,108,42,() => dialog.DialogResult=DialogResult.Cancel);
         var submit = Btn(dialog,"Steer and send",377,372,153,42,() => {
             if (!string.IsNullOrWhiteSpace(field.Text)) dialog.DialogResult=DialogResult.OK;
@@ -103,6 +145,11 @@ sealed partial class MainWindow {
 
     async Task Submit(string request,string destination,ChatTurn? replace = null) {
         if (state == null || hub == null || busy) return;
+        if (request.Trim().Equals("Agent:",StringComparison.OrdinalIgnoreCase)) {
+            status.Text = "Describe the task after Agent.";
+            input.Focus();
+            return;
+        }
         var snapshot = state;
         string sentDraft = input.Text;
         page = "Companion";
@@ -117,16 +164,31 @@ sealed partial class MainWindow {
     }
 
     void RenderTurn(int width,ChatTurn current) {
-        var card = Card(width,134);
+        var steps = current.Agent?.Recent.ToArray() ?? [];
+        var card = Card(width,134+steps.Length*34);
         card.BackColor = Mist;
         string title = current.State switch {
             "running" => "Working", "queued" => "Queued",
             "waiting" => current.GoalId != null ? "Goal in progress" : "Waiting for a device",
             "review" => "Ready for review", "failed" => "Needs attention", _ => "Latest turn"
         };
+        var destination = DeviceName(current.Target);
+        if (current.Agent is AgentProgress run) {
+            if (current.State == "complete") title = "Complete";
+            if (current.State == "stopped") title = "Stopped";
+            title = "Agent  ·  "+title;
+            destination = AgentService.DisplayName(run.Provider)+"  ·  "+destination;
+            if (run.Steps is { Length: > 3 }) destination += "  ·  Latest 3 of "+run.Steps.Length+" steps";
+        }
         LabelFor(card,title,18,10,width-242,32,13,true,Teal);
-        LabelFor(card,DeviceName(current.Target),18,45,width-36,26,10,true);
+        LabelFor(card,destination,18,45,width-36,26,10,true);
         LabelFor(card,current.Detail,18,71,width-36,49,10,false,Muted);
+        for(int i=0;i<steps.Length;i++) {
+            var step = steps[i];
+            var line = LabelFor(card,step.Line,18,120+34*i,width-36,32,10,false,
+                step.State=="failed" ? Color.FromArgb(143,69,24) : Ink);
+            line.AccessibleName = step.State+" · "+step.Title+" · "+step.Detail;
+        }
         if (current.Active) {
             Btn(card,"Stop",width-222,12,90,38,async () => await StopTurn(current));
             Btn(card,"Steer…",width-122,12,104,38,async () => await Steer(current),true);

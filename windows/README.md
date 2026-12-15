@@ -85,6 +85,12 @@ The PC’s local notes are visible to anyone using Luma in that Windows profile.
 | Open https://example.org | Hands an HTTPS link to the default browser. |
 | Map Raffles Place | Sends the place name to Bing Maps in the browser. |
 
+## Agent tasks
+
+If the coordinator enables Agent for your account, the composer shows the selected provider beside **Agent: +**. Select it to prefix the current draft with `Agent: `. For example, try `Agent: Calculate 18% of 120` with the calculator enabled. Review the destination and provider before sending. An external provider can receive task data and charge for usage.
+
+The progress card shows the latest three steps. **Stop** and **Steer** work the same as in other chats. Include the prefix in a revision to run another Agent task. The coordinator controls which tools are available.
+
 ## Stop, steer and resume
 
 When a compatible coordinator is still working, **Companion** shows the current device and progress. Choose **Stop** to interrupt this request and cancel pending work. Actions already running on a machine may still finish. Review their receipts before sending another request.

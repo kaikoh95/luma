@@ -14,7 +14,7 @@ The coordinator dashboard creates a one-use QR/paste string, valid for 5 minutes
 
 ## Authorization and claims
 
-The coordinator derives the sender and account from the authenticated device. A supported, matched, direct request on the same account may run immediately. A local dashboard’s direct requests on its own coordinator still require approval. Shared actions require a grant and individual review. Apple Shortcuts always require review. Screen control has a separate session protocol.
+The coordinator derives the sender and account from the authenticated device. A supported, matched, direct request on the same account may run immediately. In regular chat, a local dashboard’s direct requests on its own coordinator still require approval. Agent can run an eligible action on the coordinator when the action and destination match the owner’s explicit instruction. Shared actions require a grant and individual review. Apple Shortcuts always require review. Screen control has a separate session protocol.
 
 A newly authorized remote job carries `accountRun:true`, `fromAccountId` and a one-minute `approvedUntil` deadline in Unix milliseconds. Only the coordinator issues these fields. A receiving client checks the following before automatic execution.
 
@@ -25,6 +25,53 @@ A newly authorized remote job carries `accountRun:true`, `fromAccountId` and a o
 When `advise:true` yields an `offerId`, consult `state.pool.offers`. POST `/v1/placement` with the offer ID as `id` and a permitted `target`, or use `null` to discard it. A normal placement goes to review. An eligible alternative may accept `approve:true` for this one request. Remote placement approvals without `accountRun:true` require the receiver’s separate, per-pairing opt-in for notes and timers, advertised through `/v1/resources` as `autoRun:true`.
 
 A restart clears pending automatic approvals. An expired approval leaves the job available for manual review. A pending request expires after 24 hours. A running job without a receipt fails after five minutes. Never infer completion from a lost response.
+
+## Agent tasks
+
+See the [Agent guide](agent.md) for setup and examples. The coordinator authenticates every call. Only clients on its owner account receive `state.agent` and can start an Agent turn. Treat an absent object or `enabled:false` as unavailable. When present it contains `enabled`, `provider`, `name`, `external`, `maxSteps` and the selected tool IDs in `tools`. Show the provider and external-processing notice before sending. A paired owner client cannot change these settings.
+
+### Configure on the coordinator
+
+POST `/v1/agent` from the authenticated local dashboard. Each operation below returns the current Agent settings plus `providers`, `catalog` and `connectors`. Providers have an ID, name, availability and detail. Tool entries also include their description and group. Use IDs returned by discovery. Never send executable paths or credentials to this endpoint.
+
+| `op` | Additional fields and behavior |
+| --- | --- |
+| `describe` | Load discovery results, scanning on first use. |
+| `scan` | Refresh installed clients, local models and registered MCP tool catalogs. Scanning grants no permissions. |
+| `set` | Supply `enabled:true`, an available `provider`, 1–32 distinct available tool IDs in `tools`, integer `maxSteps` from 2 to 20 and explicit `consent:true`. Send `enabled:false` to disable. |
+| `add` | Register a trusted local MCP server with unique `name` and `endpoint`, plus `consent:true`. Up to six servers. Select and approve tools separately with `set`. |
+| `remove` | Supply the saved connector `id`. Revokes that server’s tools and disables Agent if no selected tools remain. |
+
+The initial default allows an enabled local current model, eight decisions, workspace and analysis tools, `machines.inspect` and `machines.act`. A saved selection can use `current`, an installed `local:<model>`, a configured `saved:<provider>` or an available CLI ID. [CLI discovery](agent-cli.md) can also return unavailable entries. Saving a setting, adding a connector or removing one stops active Agent turns. Each model call is metered in the originating chat. The final decision is reserved for finishing.
+
+Local MCP uses Streamable HTTP POST with JSON-RPC 2.0 and JSON or SSE responses. Endpoints require HTTP on `127.0.0.1`, `localhost` or `[::1]`, port 1024–65535, without credentials, queries, fragments or redirects. Luma negotiates a supported version and lists up to 24 eligible tools across up to four pages per server. Each tool must declare `readOnlyHint:true`, omit a destructive hint or set it false, and use an object schema with at most 12 flat string, number, integer or boolean fields. Treat the server as trusted code. Luma checks argument types, required fields, enums and string lengths before calling. It lists tools again at invocation and checks a fingerprint covering the registration, endpoint, tool name, description, annotations and input schema. A changed tool requires new approval. Luma caps responses at 256 KiB and tool text at 4,500 characters.
+
+### Submit and recover a turn
+
+POST `/v1/ask` with the normal session fields and `agent:true`. A leading `Agent: ` in the message also selects this mode. Use fresh UUIDs for a new chat and turn. The encrypted sync operation is `ask`.
+
+```json
+{
+  "chatId": "75d157ec-7cdf-44c1-ada1-07990019deec",
+  "turnId": "b86f1ac7-4b42-4842-8aa0-615fe8664efd",
+  "target": "mac",
+  "background": true,
+  "agent": true,
+  "text": "Use the calculator to find 18% of 120."
+}
+```
+
+Use `state.chatSessions` for progress and POST `/v1/sessions` with `op:"status"`, `chatId` and `turnId` for a specific turn. An Agent session includes `agent.provider` (display name), `agent.maxSteps`, `agent.steps`, `agent.files` and optional `agent.pending` (job ID). Steps contain `title`, `detail`, `state` (`running`, `done` or `failed`) and optional `target` and `jobId`. Older summaries can omit file metadata and include only the last step. Request full status before displaying an older turn. The visible tool list can be shorter than the number of model decisions.
+
+An Agent turn can stay `running` during device review. Match a pending job by its ID, sender and status. Reuse the normal review and receipt flow. Supported explicit same-account actions may run immediately. New proposals need review. The coordinator checks saved destinations and waits up to four minutes for a receipt. A failed or interrupted Agent turn withdraws pending work. A claimed action may still finish. A restart marks interrupted Agent work failed without replaying it.
+
+Use the same exact-turn Stop and Steer calls as other background chats. To continue with Agent when steering, include `agent:true` or the prefix again. An idempotent retry must preserve the sender, chat ID, turn ID, text, target and Agent mode. A conflict returns 409.
+
+### Read a chat workspace
+
+An authenticated owner client can POST `/v1/agent` with `op:"files"` and `chatId` to receive `{files:[{name,size,sha256}]}`. Use `op:"read"`, `chatId` and `name` to receive `{name,text,sha256}`. The corresponding sync operation is `agent`. The coordinator requires a retained Agent turn for this sender and chat. Check the filename, UTF-8 byte length and SHA-256 against the listed version before preview, copy or download. Show previews as plain text.
+
+Each workspace holds up to 16 text files and 256 KiB in total, with a 64 KiB per-file limit. The coordinator allows up to 64 stored workspaces per sender and 256 overall. File names are flat labels inside private JSON records. The endpoint provides no filesystem path access or arbitrary tool invocation. Stop active work before using `/v1/sessions` with `op:"forget"` to delete the chat and its workspace.
 
 ## Shared clipboard
 
