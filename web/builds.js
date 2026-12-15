@@ -1,3 +1,10 @@
+export const discoveryStep='On the coordinator, open Settings → Agent settings → Scan this computer. Expand On this computer to check for installed apps and command-line tools such as Codex, Claude and Gemini, plus models served by Ollama, LM Studio or llama.cpp. Start a missing local server yourself and scan again.'
+export const permissionStep='Review permissions on each device and grant only what you need. On Mac, open Settings → Mac permissions for notifications, Accessibility or Screen Recording. Pairing does not approve system prompts.'
+export const assistantSetup=[
+  discoveryStep,
+  'Report available models separately from detected apps and tools. Show me which ones may send data outside this machine or incur charges. Let me choose the provider and tools. Leave sign-in, operating system prompts and Agent consent to me. Never read or copy tokens, credentials or configuration secrets. Do not start models or submit a test prompt without asking.',
+  permissionStep
+]
 function linuxBuild(arch){
   const folder='Luma-Linux-'+arch
   return {
@@ -19,10 +26,10 @@ export const platforms = {
     destination: 'the current user’s ~/Applications/Luma.app on an Apple silicon Mac running macOS 14 or later',
     steps: [
       'Unzip the download and move Luma.app to the Applications folder in your home folder.',
-      'Open Luma and check for the dashboard and menu bar icon. This build is ad hoc signed and has no Apple notarization. Stop if macOS blocks it.',
+      'Open Luma from Applications and check for its main window and Dock icon. Click the Dock icon to reopen a closed window. This build is ad hoc signed and has no Apple notarization. Stop if macOS blocks it.',
       'Keep Luma running to host your devices. To join another coordinator, ask its owner for a one-use app invitation for your account.'
     ],
-    verify: 'Verify the local app signature and confirm the dashboard and menu bar icon appear. Leave account setup and pairing to me.'
+    verify: 'Verify the local app signature and confirm the desktop window, Dock icon and menu bar icon appear. Leave account setup and pairing to me.'
   },
   windows: {
     title: 'Windows', requirements: 'Windows x64 · Unsigned development build', action: 'Download ZIP',

@@ -341,6 +341,19 @@ sealed partial class Hub : IDisposable {
         return (await Call<Receipt>($"/v1/jobs/{job.Id}/resolve", new { status, result })).Job;
     }
 
+    // Receipts cross devices. Avoid exception details, local paths and application names.
+    internal static string ActionFailure(string action, Exception error) {
+        if (error is UserError) return error.Message;
+        return action switch {
+            "clipboard" => "Windows couldn’t replace the clipboard. Copy the text manually or try again later.",
+            "open_url" or "maps" => "Couldn’t open the link. Check your default browser or choose another device.",
+            "window" => "Windows couldn’t arrange the window. Try a regular app window behind Luma.",
+            "launch" => "Windows couldn’t open this app. Check that it’s installed and allowed for your account.",
+            "note" => "Couldn’t save the note. Check available storage and access to your app data.",
+            _ => "Windows could not complete the action."
+        };
+    }
+
     public async Task<Job> Approve(Job preview, Func<Job, string> perform) {
         if (preview.Target != Session.DeviceId || preview.Status != "pending") throw new UserError("Request is unavailable.");
         var claimed = await Resolve(preview, "running");
@@ -351,7 +364,7 @@ sealed partial class Hub : IDisposable {
         try { result = perform(claimed); }
         catch (Exception error) {
             status = "failed";
-            result = error is UserError ? error.Message : "Windows could not complete the action.";
+            result = ActionFailure(claimed.Action,error);
         }
         // Never repeat an action if a connection drops while posting the receipt.
         try { return await Resolve(claimed, status, result); }

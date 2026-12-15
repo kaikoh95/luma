@@ -1,6 +1,6 @@
 // Shared between the host's pre-connection guide and the install page.
 // Never include an account invitation, the current page URL or arbitrary caller text.
-import {platforms,valid} from './builds.js'
+import {platforms,valid,assistantSetup} from './builds.js'
 import {assetRoot,packages} from './release.js'
 import {installerPath} from './routes.js'
 
@@ -64,6 +64,7 @@ export function onboardingPrompt(options={}){
       'Choose the compatible build on the private installer page. Verify the downloaded file’s SHA-256 against the value displayed there before opening it. Stop on a mismatch.',
     build?'Check compatibility ('+build.requirements+'). Use '+build.destination+'. '+build.steps.slice(0,2).join(' ')+' '+build.verify:
       'For Apple silicon macOS 14+, unzip into ~/Applications and open Luma.app. For Windows x64, extract the entire ZIP under my user profile and open Luma.exe. Choose Start coordinator only if I want to host a dashboard. For Linux, verify the matching x64 or arm64 GitHub package, extract it and run ./Luma.sh as my normal user. Keep the terminal open. For Android 8+, use the system installer on the APK. For iOS 17+, use Xcode 26.1+ on a Mac to open ios/Luma.xcodeproj, sign the app and widget and run on my iPhone. Leave signing and device confirmations to me.',
+    ...assistantSetup,
     'Stop if the OS blocks installation. Keep system protections enabled. Check that Luma opens. Ask the owner to create a five-minute invitation under Accounts → Pair device for my Luma account using the Tailscale address. I will enter it myself in the app (Accounts → Join another coordinator in a second desktop dashboard). Verify the intended machine appears under my account. Do not request secrets or run a test action.'
   ].join('\n\n')
 }

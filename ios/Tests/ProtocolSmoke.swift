@@ -352,6 +352,19 @@ struct ProtocolSmoke {
     }
 
     static func main() async throws {
+        // Synthetic authorization states only. Never interact with the host's permissions.
+        precondition(PhonePermission.alerts(.notDetermined).shouldPrompt(requested: true))
+        precondition(PhonePermission.reminders(.notDetermined).shouldPrompt(requested: true))
+        precondition(!PhonePermission.ask.shouldPrompt(requested: false))
+        precondition(PhonePermission.alerts(.authorized) == .allowed)
+        precondition(PhonePermission.reminders(.fullAccess) == .allowed)
+        precondition(PhonePermission.alerts(.denied) == .settings)
+        precondition(PhonePermission.alerts(.provisional) == .settings)
+        precondition(PhonePermission.reminders(.denied) == .settings)
+        precondition(PhonePermission.reminders(.restricted) == .restricted)
+        for status in [PhonePermission.allowed, .settings, .restricted] {
+            precondition(!status.shouldPrompt(requested: true))
+        }
         checkResources()
         try checkNavigation()
         guard let line = readLine() else { throw LumaError("Missing test invite.") }

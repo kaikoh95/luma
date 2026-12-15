@@ -7,6 +7,7 @@ import {baseId} from './coordinator.js'
 import {Problem,requireThat} from './core.js'
 import {listModels,complete,ProviderError} from './providers.js'
 import {providerStore} from './provider-store.js'
+import {completeFromServer,completeOllama,discoverServers,serverModel} from './agent-discovery.js'
 
 const localEndpoint='http://127.0.0.1:11434/api/'
 const labels={openai:'OpenAI',anthropic:'Claude',gemini:'Gemini',xai:'Grok','ollama-custom':'Ollama endpoint'}
@@ -208,6 +209,8 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
   function agentModel(id){
     if(id==='current') return {...info(),rates:rates()}
     if(typeof id!=='string') return
+    const compatible=serverModel(id)
+    if(compatible) return compatible
     if(id.startsWith('local:') && modelName(id.slice(6))){
       const model=id.slice(6)
       return {provider:'ollama',local:true,enabled:true,model,name:'Ollama · '+model}
@@ -233,7 +236,9 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
       requireThat(result && typeof result.tool==='string',502,'Apple Intelligence could not plan this step. Try a shorter task.')
       return {text:JSON.stringify(result)}
     }
-    const config=selected.local?classic(selected.model):await connection(selected.provider,store.all()[selected.provider])
+    if(selected.local) return completeOllama(selected.model,prompt,signal,fetcher)
+    if(serverModel(id)) return completeFromServer(id,prompt,signal,fetcher)
+    const config=await connection(selected.provider,store.all()[selected.provider])
     requireThat(owner(self) && agentModel(id)?.name===selected.name,403,'The agent connection changed.')
     const response=await complete(config,prompt,fetcher,signal)
     requireThat(!config.apiKey || !response.text.includes(config.apiKey),502,'The model returned an invalid response.')
@@ -293,5 +298,5 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
       return info()
     }finally{saving=false}
   }
-  return {info,settings,engine,enabled,ready,rates,agentModel,agentCompletion}
+  return {info,settings,engine,enabled,ready,rates,agentModel,agentCompletion,discoverServers:()=>discoverServers(fetcher)}
 }

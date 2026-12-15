@@ -4,7 +4,7 @@ Luma is a SwiftUI client for the [Luma coordinator](../README.md). It requires i
 
 ## Device package
 
-This release uses iPhone app and widget version **1.0.3**, build **4**. The prebuilt **Luma-iOS-unsigned.ipa** contains an arm64 Release build for iOS 17 or later. Installation requires signing and provisioning **both** the app and the embedded widget with your own team. The widget identifier must be the app identifier plus `.quick`. The simplest way to run on your own phone is to open the source project in Xcode and follow the steps below. Apple explains [development device registration and distribution](https://developer.apple.com/documentation/xcode/distributing-apps-to-your-development-devices).
+This release uses iPhone app and widget version **1.0.4**, build **5**. The prebuilt **Luma-iOS-unsigned.ipa** contains an arm64 Release build for iOS 17 or later. Installation requires signing and provisioning **both** the app and the embedded widget with your own team. The widget identifier must be the app identifier plus `.quick`. The simplest way to run on your own phone is to open the source project in Xcode and follow the steps below. Apple explains [development device registration and distribution](https://developer.apple.com/documentation/xcode/distributing-apps-to-your-development-devices).
 
 The unsigned archive supports personal re-signing. It includes the light Luma icon in iPhone 2× and 3× sizes using Apple’s [bundle icon files](https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleicons/cfbundleprimaryicon/cfbundleiconfiles). For dark icons or App Store distribution, use Xcode with the full asset catalog and the appropriate signing and distribution workflow.
 
@@ -19,7 +19,13 @@ The unsigned archive supports personal re-signing. It includes the light Luma ic
 
 ## What pairing allows
 
-The camera is optional. Paste the link to skip scanning. Allow Local Network if iOS asks while making a direct connection. Timers request notifications and adding a reminder requires full Reminders access. Declining either leaves the other features available. Clipboard history starts off.
+On the pairing screen, choose **Review iPhone access** after entering an invitation, or pair directly and open **Devices → iPhone access** later. Set up only the features you want. **Skip for now** leaves your permissions unchanged.
+
+- Paste a link to skip the camera prompt. If you decline Local Network during direct pairing, choose **Open Settings**, enable Local Network for Luma and try again.
+- Timer alerts use [notifications](https://developer.apple.com/documentation/usernotifications/asking-permission-to-use-notifications). You can use Clock instead.
+- Adding a reminder requires [full Reminders access](https://developer.apple.com/documentation/eventkit/accessing-the-event-store). If you decline, you can still save notes in Luma.
+- Review or revoke permissions with **Open Settings**. Photos and files use system pickers.
+- The coordinator owner can look for optional AI tools under **Settings → Agent settings → Scan this computer**. Clipboard history starts off.
 
 Pair only with a trusted coordinator and account. While Luma is open, devices and signed-in browsers paired to **your account** can send supported commands that run without another prompt. This includes opening HTTPS links and writing text to the clipboard. The operating system may ask for permission. Requests from a different account always require your review.
 
@@ -146,6 +152,8 @@ The checked-in light and dark icons are ready to build. To regenerate them, run 
 ## Build a device IPA locally
 
 From this iOS source folder on a Mac with Xcode 26.1 or later, run `./package-ipa.sh`. The default output is `.build/Luma-iOS-unsigned.ipa`. The script builds both targets for physical iPhones, checks architecture, app identifiers, versions and Shortcuts metadata, embeds opaque icons and checks for signing and developer metadata. It uses the device SDK, Python 3 and the system image tool. It requires no account or simulator. A maintainer can add `--release` to write the unsigned IPA and a source ZIP into the local `../releases` directory. Both replace any previous copies at those paths.
+
+You can pass a team identifier in the local environment variable `LUMA_DEVELOPMENT_TEAM` for the signed build only. This keeps the team selection out of the public project.
 
 For a private signed development build, first configure your team, app identifiers and existing local provisioning profiles for both targets in Xcode. Run `./package-ipa.sh --signed-local`. This mode uses the normal Xcode asset compiler and verifies both signatures before writing `.build/Luma-iOS-local.ipa`. Keep signed packages private because profiles can include account and device information. If your Mac needs new profiles, you can explicitly add `--allow-provisioning-updates` to let Xcode contact Apple and update signing resources. The script never requests automatic device registration. Signed builds cannot use `--release`.
 

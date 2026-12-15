@@ -4,6 +4,16 @@ using System.Text.Json;
 void Check(bool condition, string reason) {
     if (!condition) throw new Exception(reason);
 }
+var deniedAccess = new UnauthorizedAccessException("private-file-name");
+foreach (string action in Hub.Capabilities) {
+    string guidance = Hub.ActionFailure(action,deniedAccess);
+    Check(!guidance.Contains("private-file-name") && !guidance.Contains("administrator"),"Unsafe permission recovery.");
+}
+Check(Hub.ActionFailure("window",deniedAccess).Contains("regular app"), "Missing window guidance.");
+Check(Hub.ActionFailure("clipboard",deniedAccess).Contains("manually"), "Missing clipboard fallback.");
+Check(Hub.ActionFailure("open_url",deniedAccess).Contains("browser"), "Missing browser fallback.");
+Check(Hub.ActionFailure("note",new UserError("Review the request.")) == "Review the request.",
+    "Expected an explicit user-facing error to survive.");
 var destinations = new Dictionary<string, ScreenPage> {
     ["usage"]=ScreenPage.Usage, ["home"]=ScreenPage.Home, ["pair"]=ScreenPage.Pair, ["settings"]=ScreenPage.Settings,
     ["accounts"]=ScreenPage.Accounts, ["pool"]=ScreenPage.Accounts, ["devices"]=ScreenPage.Accounts, ["notes"]=ScreenPage.Notes,

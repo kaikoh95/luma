@@ -145,7 +145,13 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       const detail=get('agent-provider-info')
       detail.textContent=(available?'Available':'Unavailable')+(p?.detail?' · '+p.detail:'')
       detail.classList.toggle('problem',!available)
-      get('agent-ai-link').hidden=p?.id!=='current'
+      get('agent-ai-link').hidden=!!available && p?.id!=='current'
+      get('agent-ai-link').textContent=available?'Change the current model in Settings':'Set up an AI provider in Settings'
+      for(const btn of all('[data-choose-model]')){
+        const selected=btn.dataset.chooseModel===p?.id
+        btn.disabled=selected
+        btn.textContent=selected?'Selected':'Choose'
+      }
       get('agent-permission').hidden=!get('agent-enabled').checked
       get('agent-save').textContent=get('agent-enabled').checked?'Save Agent settings':'Disable Agent'
       counts()
@@ -169,7 +175,36 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
         <button class="model-link" type="button" data-remove="${i}">Remove</button>
       </div>`).join('')
     }
-    function draw(data,draft=data,expanded,keepServers=false){
+    function discoveryPanel(data,keepOpen){
+      if(!data.discovery) return ''
+      const {apps=[],servers=[],scannedAt}=data.discovery
+      const models=data.providers.filter(p=>p.kind==='model' && p.available)
+      const clients=data.providers.filter(p=>p.kind==='cli')
+      const detected=clients.filter(p=>p.detected)
+      const installed=apps.filter(a=>a.detected)
+      const time=new Date(scannedAt)
+      const recent=Number.isFinite(time.getTime())?'Last checked '+time.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):''
+      const summary=[count(installed.length,'app'),count(detected.length,'CLI'),count(models.length,'model')].join(' · ')
+      function item({name,detail,id,available,detected},status,kind){
+        return `<li><span class="scan-dot ${available?'ready':detected?'present':''}" aria-hidden="true"></span>
+          <div><b>${esc(name)}</b> <span>${esc(status)}</span>
+          ${detail?`<small>${esc(detail)}</small>`:''}</div>
+          ${available && kind!=='server'?`<button class="model-link" type="button" data-choose-model="${esc(id)}" aria-label="Choose ${esc(name)}">Choose</button>`:''}</li>`
+      }
+      const group=(name,list)=>list.length?`<h3>${esc(name)}</h3><ul>${list.join('')}</ul>`:''
+      return `<details id="agent-discovery" ${keepOpen?'open':''}>
+        <summary>${icon('Laptop')}<span>On this computer<small>${esc(summary)}</small></span>${icon('ChevronDown')}</summary>
+        <div class="scan-results">
+          <p>${esc(recent)}. Detection checks supported apps, command-line tools and local model servers. It never signs you in or starts a chat.</p>
+          ${group('Models on this computer',models.map(p=>item(p,p.external?'Check routing':'Available')))}
+          ${group('Command-line tools',clients.map(p=>item(p,p.available?'Available':p.detected?'Detected only':'Not found')))}
+          ${group('Desktop apps',installed.map(a=>item(a,'Installed')))}
+          ${group('Local servers',servers.map(s=>item(s,(s.detected?'Listening':'Not detected')+' · Port '+s.port,'server')))}
+          <p>Installing an app doesn’t grant access to its account. For a missing model, start the local server and scan again. For other services, add a connection in AI settings.</p>
+        </div>
+      </details>`
+    }
+    function draw(data,draft=data,expanded,keepServers=false,keepDiscovery=false){
       descriptor=data
       root.innerHTML=`<div class="agent-switch">
           <label class="toggle"><input id="agent-enabled" type="checkbox" ${draft.enabled?'checked':''}>Allow Agent for the owner account</label>
@@ -185,7 +220,8 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
         </div>
         <p id="agent-provider-info"></p>
         <button class="model-link" id="agent-ai-link" type="button" data-do="settings">Change the current model in Settings ${icon('ArrowUpRight')}</button>
-        <p>Scan checks installed assistants, local models and registered MCP servers. Each model decision uses one step, up to 20.</p>
+        ${discoveryPanel(data,keepDiscovery)}
+        <p>Scan checks this computer and registered MCP servers. Select a model and its tools, then review access before saving.</p>
         <div class="agent-line agent-heading"><b>Allowed tools</b><span class="flex"></span><span id="agent-count"></span></div>
         <div class="agent-groups">${toolGroups(draft.tools,expanded)}</div>
         <p>Each chat holds up to 16 files and 256 KiB in total. Review proposed device actions in chat or on the Dashboard. Explicit commands on your own machines can run automatically.</p>
@@ -210,6 +246,12 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
         get('agent-feedback').textContent=''
         if(e.target.id==='agent-endpoint' || e.target.id==='agent-server-name') get('agent-trust').checked=false
         explain()
+      }
+      for(const btn of all('[data-choose-model]')) btn.onclick=()=>{
+        const select=get('agent-provider')
+        select.value=btn.dataset.chooseModel
+        select.dispatchEvent(new Event('input',{bubbles:true}))
+        select.focus()
       }
       get('agent-scan').onclick=()=>change({op:'scan'})
       get('agent-save').onclick=()=>{
@@ -252,6 +294,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       const before=options()
       const expanded=new Set(all('.agent-group[open]').map(el=>el.dataset.group))
       const servers=get('agent-servers').open
+      const showDiscovery=data.op==='scan' || !!get('agent-discovery')?.open
       const feedback=get('agent-feedback')
       feedback.classList.remove('problem')
       feedback.textContent=data.op==='scan'?'Scanning this computer…':'Saving…'
@@ -265,7 +308,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
           return
         }
         if(data.op==='add') expanded.add('Connectors')
-        draw(next,before,expanded,servers)
+        draw(next,before,expanded,servers,showDiscovery)
         get('agent-feedback').textContent=data.op==='scan'?'Scan complete. Review available tools.':data.op==='add'?'Server registered. Select its tools above and save.':'Server removed.'
         root.inert=false
         get(data.op==='scan'?'agent-scan':'agent-server-name').focus({preventScroll:true})
@@ -275,7 +318,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       }finally{root.inert=false}
     }
     try{
-      const data=await api('agent',{op:'describe'})
+      const data=await api('agent',{op:'scan'})
       if(live()) draw(data)
     }catch{
       if(live()) root.innerHTML='<p>Couldn’t load Agent settings. Check the coordinator and try again.</p>'+button('agent-setup','Try again')

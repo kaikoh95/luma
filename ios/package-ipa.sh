@@ -47,6 +47,13 @@ if [[ "$mode" == unsigned ]]; then
 else
     # Keep both bundle IDs, teams and provisioning selections as configured in Xcode.
     build+=(CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES)
+    if [[ -n "${LUMA_DEVELOPMENT_TEAM:-}" ]]; then
+        if [[ ! "$LUMA_DEVELOPMENT_TEAM" =~ ^[A-Z0-9]{10}$ ]]; then
+            echo 'Check your Apple team identifier.' >&2
+            exit 2
+        fi
+        build+=("DEVELOPMENT_TEAM=$LUMA_DEVELOPMENT_TEAM")
+    fi
     if [[ "$updates" == yes ]]; then build+=(-allowProvisioningUpdates); fi
 fi
 echo "Building $mode iPhone Release app and widget…"

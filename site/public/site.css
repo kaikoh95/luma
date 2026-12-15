@@ -247,3 +247,17 @@ footer svg {width:14px;height:14px}
 @media(prefers-reduced-motion:reduce){
   *, *::before, *::after {animation:none !important;transition:none !important}
 }
+
+.setup-helper {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 20px;padding:20px 22px;border-radius:20px;background:#eff6f2;margin:24px 0 18px}
+.setup-helper h3 {font-size:17px;font-weight:580;letter-spacing:-.035em}
+.setup-helper p,.setup-helper [role=status] {font-size:14px;color:var(--copy);margin-top:3px}
+.setup-helper [role=status]:empty {display:none}
+.setup-helper button {color:white;background:#126956;border-radius:99px;min-height:44px;padding:10px 18px;font-size:14px;font-weight:550}
+.setup-helper button:hover {background:#145244}
+.setup-helper details,.setup-helper [role=status] {grid-column:1 / -1;min-width:0}
+.setup-helper summary {cursor:pointer;width:fit-content;color:var(--teal);font-size:14px;font-weight:540}
+.setup-helper pre {font:400 14px/1.55 Inter,system-ui,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;margin:14px 0 0;border-radius:12px;padding:16px;background:var(--paper);max-height:320px;overflow:auto}
+@media (max-width:680px) {
+  .setup-helper {grid-template-columns:minmax(0,1fr);padding:16px;gap:14px}
+  .setup-helper button {width:100%}
+}

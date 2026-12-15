@@ -19,7 +19,7 @@ final class DashboardNavigation {
 
     enum Destination {
         case screen(Screen)
-        case review, history, actions, schedules
+        case review, history, actions, schedules, agentSetup
 
         var arguments: [String: String] {
             switch self {
@@ -28,6 +28,7 @@ final class DashboardNavigation {
             case .history: return ["kind": "menu", "routeName": "lumaHistory"]
             case .actions: return ["kind": "menu", "routeName": "lumaActions"]
             case .schedules: return ["kind": "menu", "routeName": "lumaSchedules"]
+            case .agentSetup: return ["kind": "menu", "routeName": "lumaAgentSetup"]
             }
         }
     }
@@ -69,7 +70,8 @@ final class DashboardNavigation {
                 do {
                     let result = try await dashboard.callAsyncJavaScript("""
                         if (kind === 'menu') {
-                            window.dispatchEvent(new Event(routeName))
+                            if (routeName === 'lumaAgentSetup' && typeof window.lumaNavigate !== 'function') return false
+                            window.dispatchEvent(new CustomEvent(routeName))
                         } else {
                             if (typeof window.lumaNavigate !== 'function') return false
                             window.lumaNavigate(routeName)
@@ -89,5 +91,25 @@ final class DashboardNavigation {
                 }
             }
         }
+    }
+}
+
+/// This bridge can reveal the guide. Only its native buttons request access.
+@MainActor
+final class PermissionEntry: NSObject, WKScriptMessageHandler {
+    private let show: () -> Void
+    init(show: @escaping () -> Void) { self.show = show }
+
+    static func accepts(_ body: Any, frame: URL?, page: URL?, main: Bool) -> Bool {
+        main && body as? String == "open" &&
+            DashboardNavigation.isDashboard(frame) && !LocalServer.linked(frame) &&
+            DashboardNavigation.isDashboard(page) && !LocalServer.linked(page)
+    }
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "lumaPermissions", let web = message.webView,
+              web.window?.isKeyWindow == true, NSApp.isActive,
+              Self.accepts(message.body, frame: message.frameInfo.request.url,
+                           page: web.url, main: message.frameInfo.isMainFrame) else { return }
+        show()
     }
 }

@@ -139,6 +139,7 @@ sealed partial class MainWindow : Form {
         UserError => error.Message,
         HttpRequestException => "Cannot reach the coordinator. Check your connection and pairing.",
         TaskCanceledException => "The coordinator took too long. Check activity before retrying.",
+        UnauthorizedAccessException => "Access denied. Choose a folder you can use, or cancel to skip.",
         IOException => "Windows could not save the change.",
         _ => "This operation could not be completed. Please try again."
     };
@@ -156,9 +157,7 @@ sealed partial class MainWindow : Form {
         LabelFor(card,"Meet Luma",44,142,448,48,24,true).TextAlign = ContentAlignment.MiddleCenter;
         LabelFor(card,"Join a coordinator or start one on this PC.",44,195,448,30,11,false,Muted).TextAlign = ContentAlignment.MiddleCenter;
         LabelFor(card,"Name this PC",44,248,280,22,10,true);
-        Btn(card,"What can Luma do?",307,232,185,36,() => {
-            MessageBox.Show(this,"Pair only with an account you trust. While Luma is open, requests from your account can open links and write clipboard text. Requests from other accounts require your review.\n\nYour coordinator receives requests and CPU, memory and disk readings. Clipboard history and automatic sharing are optional on direct connections. Keep them off to skip clipboard monitoring.\n\nOpening Luma links from other apps is optional under Settings. Pairing requires no administrator access.","Access on this PC",MessageBoxButtons.OK,MessageBoxIcon.Information);
-        });
+        Btn(card,"Review PC access",307,232,185,36,() => AccessGuide(this));
         var name = Put(card,new TextBox { Text=Environment.MachineName, MaxLength=60, AccessibleName="Device name" },44,275,448,30);
         LabelFor(card,"Paste your invitation from the coordinator.",44,320,448,26,10,true);
         var link = Put(card,new TextBox { UseSystemPasswordChar=true, MaxLength=2048,

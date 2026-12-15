@@ -179,6 +179,15 @@ By default Luma saves its private data in $XDG_DATA_HOME/luma, or in
 """
 
 PAIRING = """
+Set up AI and permissions
+
+Open Settings > Agent settings > Scan this computer on the coordinator.
+Expand On this computer to check Codex, Claude, Gemini, Ollama, LM Studio
+and llama.cpp. A detected app may have no usable model. Start a local
+server if needed, then scan again. Check external connections and costs.
+Choose a model and tools yourself. Review system permission prompts on
+each device and allow only the features you need.
+
 Add another device
 
 1. Keep this computer awake and the coordinator running.

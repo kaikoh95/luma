@@ -43,3 +43,9 @@ Publish the three new files together alongside the original downloads. Keep the 
 | `Luma-macOS-arm64.dmg` | Open the image, drag Luma to Applications, then eject the image. The existing development app retains its ad hoc signature and lacks Apple notarization. |
 | `Luma-App-Icons.zip` | Includes the Mac and Windows icons plus the 512 px PNG used for Linux shortcuts. |
 | `Luma-Extras-SHA256SUMS` | SHA-256 checksums of the disk image and icon pack. |
+
+## Validate a full local release
+
+On the Apple silicon build Mac run `python3 scripts/verify-installers.py <distribution-folder>` against the local build before publishing. Supply the folder containing both SHA-256 manifests, the Mac ZIP and DMG, Windows ZIP, both Linux archives, Android APK, iPhone IPA and source ZIP, and app icon archive. Use Node 24 and the Android SDK with Build Tools 35.0.0 and a JDK.
+
+The verifier checks archive contents, platform metadata, the Mac signature, the DMG checksum, Android launcher and signature, and the iOS app and widget versions. It loads the staged coordinator code from each desktop archive using the Mac’s Node runtime with isolated data and fixture services. Only run it on trusted builds. The checksums are for comparing artifacts, and the script does not establish who published them. Test native behavior separately on each target OS.

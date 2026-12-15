@@ -45,6 +45,17 @@ struct NavigationTests {
         precondition(!LocalServer.linked(URL(string: "http://127.0.0.1:9044/linked/clipboard")))
         precondition(DashboardNavigation.isDashboard(LocalServer.origin.appendingPathComponent("setup/tailscale")))
         precondition(!DashboardNavigation.isDashboard(LocalServer.origin.appendingPathComponent("install/windows")))
+        let local = LocalServer.origin, linked = local.appendingPathComponent("linked")
+        let other = URL(string: "https://example.invalid/settings")
+        precondition(PermissionEntry.accepts("open", frame: local, page: local.appendingPathComponent("settings"), main: true))
+        for invalid: Any in ["grant", "open ", ["op": "open"], ["request": "accessibility"], true] {
+            precondition(!PermissionEntry.accepts(invalid, frame: local, page: local, main: true))
+        }
+        precondition(!PermissionEntry.accepts("open", frame: local, page: local, main: false))
+        for bad in [linked, other, nil] {
+            precondition(!PermissionEntry.accepts("open", frame: bad, page: local, main: true))
+            precondition(!PermissionEntry.accepts("open", frame: local, page: bad, main: true))
+        }
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         let page = WKWebView(frame: NSRect(x: 0, y: 0, width: 900, height: 640), configuration: config)
@@ -67,7 +78,7 @@ struct NavigationTests {
         let script = """
             window.seen = []
             window.lumaNavigate = name => window.seen.push(name)
-            for(const event of ['lumaReview','lumaHistory','lumaActions','lumaSchedules'])
+            for(const event of ['lumaReview','lumaHistory','lumaActions','lumaSchedules','lumaAgentSetup'])
                 window.addEventListener(event, () => window.seen.push(event))
             void 0
             """
@@ -101,6 +112,15 @@ struct NavigationTests {
         try await expect("lumaActions")
         routes.request(.schedules)
         try await expect("lumaSchedules")
+
+        routes.detach()
+        expected.removeAll()
+        routes.request(.agentSetup)
+        try await load(LocalServer.origin)
+        routes.attach(page)
+        try await Task.sleep(nanoseconds: 130_000_000)
+        _ = try await page.evaluateJavaScript(script)
+        try await expect("lumaAgentSetup")
 
         routes.detach()
         routes.request(.screen(.settings))

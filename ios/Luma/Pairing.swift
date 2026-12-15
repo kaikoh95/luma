@@ -7,6 +7,7 @@ struct PairingView: View {
     @State private var name = "My iPhone"
     @State private var input = ""
     @State private var scanning = false
+    @State private var cameraDenied = false
     private var invite: Invitation? { try? Invitation(input) }
     private var deviceName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -50,11 +51,16 @@ struct PairingView: View {
                     } else {
                         Text("Camera access is optional. Paste a link to skip scanning.")
                             .font(.footnote).foregroundStyle(Color.muted)
+                        if cameraDenied {
+                            Button("Check camera access in Settings") { openPhoneSettings() }
+                                .font(.subheadline)
+                        }
                         Button {
                             Task {
                                 guard DataScannerViewController.isSupported,
                                       await AVCaptureDevice.requestAccess(for: .video),
                                       DataScannerViewController.isAvailable else {
+                                    cameraDenied = AVCaptureDevice.authorizationStatus(for: .video) == .denied
                                     workspace.issue = "Camera scanning isn’t available. Paste your pairing link instead."
                                     return
                                 }
@@ -78,7 +84,13 @@ struct PairingView: View {
                         if !invite.cloud {
                             Text("Allow Local Network if asked to reach your coordinator. Clipboard history starts off. You choose any files or photos to share.")
                         }
-                        Text("Timers use notifications. Adding a reminder needs full Reminders access. You can decline either prompt and keep using other features.")
+                        Text("Timer alerts and Reminders are optional. Set up access now or skip to pairing. You can change it later under Devices.")
+                        NavigationLink {
+                            PhoneAccessView(direct: !invite.cloud)
+                        } label: {
+                            Label("Review iPhone access", systemImage: "slider.horizontal.3")
+                                .font(.subheadline.weight(.semibold)).frame(minHeight: 40)
+                        }.disabled(workspace.working)
                     }.font(.footnote).foregroundStyle(Color.muted).frame(maxWidth: .infinity, alignment: .leading)
                 }
                 Button {
@@ -94,6 +106,8 @@ struct PairingView: View {
                 Text(invite?.cloud == true ? "Keep your invitation private. Both devices need internet access."
                      : "Use a Wi-Fi, Tailscale or Luma sync invitation. Direct pairing may require Local Network access.")
                     .font(.footnote).multilineTextAlignment(.center).foregroundStyle(Color.muted)
+                Label(PhoneAccessView.aiHint, systemImage: "sparkles")
+                    .font(.footnote).foregroundStyle(Color.muted)
             }.padding(.horizontal, 22).padding(.bottom, 30)
         }
         .scrollDismissesKeyboard(.interactively)
@@ -146,5 +160,100 @@ private struct Scanner: UIViewControllerRepresentable {
                 }
             }
         }
+    }
+}
+
+@MainActor
+private func openPhoneSettings() {
+    if let url = URL(string: UIApplication.openSettingsURLString) {
+        UIApplication.shared.open(url)
+    }
+}
+
+struct PhoneAccessView: View {
+    static let aiHint = "For optional AI, open Settings → Agent settings → Scan this computer on the coordinator."
+    let direct: Bool
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.dismiss) private var dismiss
+    @State private var permissions: [PhoneFeature: PhonePermission] = [:]
+    @State private var requesting: PhoneFeature?
+    @State private var notice: String?
+    @State private var changed = false
+
+    var body: some View {
+        Form {
+            Section {
+                Text("Choose only the features you’ll use. You can skip both and still send requests or save notes.")
+                    .foregroundStyle(Color.muted)
+            }
+            Section("Optional permissions") {
+                feature(.timers, "Timer notifications", "bell",
+                        "Show an alert and play a sound when a Luma timer ends. You can also set a timer in Clock.")
+                feature(.reminders, "Reminders", "checklist",
+                        "iOS requires full access to add reminders to your default list. Luma adds the requested item without importing your lists. You can save a Luma note instead.")
+                if let notice { Text(notice).font(.footnote).foregroundStyle(Color.muted) }
+                Button("Open Settings") { openPhoneSettings() }
+                    .accessibilityHint("Manage or revoke access for Luma.")
+            }
+            if direct {
+                Section("Direct connection") {
+                    Label("Local Network", systemImage: "wifi")
+                    Text("iOS may ask when you connect to your coordinator. If you declined, allow Local Network for Luma in Settings before pairing again.")
+                        .font(.footnote).foregroundStyle(Color.muted)
+                    Text("Clipboard history starts off. Select individual photos or files in the system picker to share them.")
+                        .font(.footnote).foregroundStyle(Color.muted)
+                }
+            }
+            Section("On the coordinator") {
+                Label(Self.aiHint, systemImage: "sparkles")
+                    .font(.subheadline)
+            }
+        }
+        .navigationTitle("iPhone access")
+        .navigationBarTitleDisplayMode(.inline)
+        .scrollContentBackground(.hidden).background(Color.canvas)
+        .toolbar {
+            Button(changed ? "Done" : "Skip for now") { dismiss() }.disabled(requesting != nil)
+        }
+        .task(id: phase) {
+            guard phase == .active else { return }
+            for item in PhoneFeature.allCases {
+                let result = await item.status()
+                if !Task.isCancelled { permissions[item] = result }
+            }
+        }
+    }
+
+    private func feature(_ item: PhoneFeature, _ name: String, _ symbol: String, _ detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(name, systemImage: symbol).font(.headline)
+            Text(detail).font(.footnote).foregroundStyle(Color.muted)
+            switch permissions[item] {
+            case nil: ProgressView().accessibilityLabel("Checking access")
+            case .ask:
+                Button("Set up " + name) {
+                    guard requesting == nil else { return }
+                    requesting = item
+                    notice = nil
+                    Task {
+                        _ = await item.authorize(prompt: true)
+                        let result = await item.status()
+                        permissions[item] = result
+                        if result == .ask { notice = "Couldn’t request access. Try again later." }
+                        changed = true
+                        requesting = nil
+                    }
+                }.buttonStyle(.bordered).disabled(requesting != nil)
+            case .allowed:
+                Label("Allowed", systemImage: "checkmark.circle.fill")
+                    .font(.subheadline).foregroundStyle(Color.lagoon)
+            case .settings:
+                Label("Off · Use Open Settings to allow access.", systemImage: "minus.circle")
+                    .font(.subheadline).foregroundStyle(Color.muted)
+            case .restricted:
+                Text("This iPhone restricts access. You can skip this feature.")
+                    .font(.subheadline).foregroundStyle(Color.muted)
+            }
+        }.padding(.vertical, 6)
     }
 }

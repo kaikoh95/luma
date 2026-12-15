@@ -39,7 +39,7 @@ sealed partial class MainWindow {
                 await Coordinator.Open();
                 coordinatorOpened = true;
                 if (!launch.IsDisposed) launch.Text = "Open dashboard";
-                if (!info.IsDisposed) info.Text = "Use your local dashboard to manage this coordinator and invite devices.";
+                if (!info.IsDisposed) info.Text = "Find optional AI under Settings → Agent settings → Scan this computer on the dashboard.";
             } catch (Exception error) {
                 if (!info.IsDisposed) info.Text = error is UserError ? error.Message : "Windows couldn’t open the coordinator. Check the extracted package.";
             } finally {
@@ -47,6 +47,18 @@ sealed partial class MainWindow {
                 if (!launch.IsDisposed) launch.Enabled = true;
             }
         });
+    }
+
+    void AccessGuide(IWin32Window owner) {
+        var sharing = hub?.Cloud == true
+            ? "Luma sync excludes shared history and file transfers."
+            : "On a direct connection, open Clipboard → Enable sync for shared history. Keep Auto-text and Auto-media off to skip clipboard monitoring.";
+        MessageBox.Show(owner,
+            "Pair only with a trusted account. While Luma is open, your account can save notes, start timers, replace clipboard text, open links and supported apps, and arrange windows. Other accounts need your review.\n\n" +
+            "Your coordinator receives requests and CPU, memory and disk readings. " + sharing + "\n\n" +
+            "Use Settings → Enable links only if you want Luma screen links to open here. If Windows blocks a request, skip it or try a regular app window. No administrator access is needed.\n\n" +
+            "For optional AI, open Settings → Agent settings → Scan this computer on the coordinator.",
+            "Access on this PC",MessageBoxButtons.OK,MessageBoxIcon.Information);
     }
 
     void LinkSettings() {
@@ -81,7 +93,8 @@ sealed partial class MainWindow {
         LabelFor(dialog,"Local coordinator",24,335,462,34,14,true);
         var info = LabelFor(dialog,"Start a coordinator on this PC or reopen its dashboard. Your current pairing stays the same.",
             24,371,462,54,10,false,Muted);
-        CoordinatorButton(dialog,24,440,220,info);
+        CoordinatorButton(dialog,24,440,190,info);
+        Btn(dialog,"PC access",224,440,124,40,() => AccessGuide(dialog));
         var done = Btn(dialog,"Done",358,440,128,40,dialog.Close);
         dialog.CancelButton = done;
         void UpdateState() {

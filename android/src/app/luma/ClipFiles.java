@@ -137,6 +137,8 @@ final class ClipFiles {
                 if (bytes == 0 || bytes > ClipTransfer.LIMIT)
                     throw new Hub.Error(0, "Choose a nonempty file no larger than 32 MiB.");
                 return new Document(name, resolver.getType(uri), bytes);
+            } catch (SecurityException denied) {
+                throw new Hub.Error(0, "Access denied. Use Choose file to select a readable copy or cancel to skip.");
             } catch (RuntimeException error) {
                 throw new Hub.Error(0, "Can’t read this item. Choose a file with a short, valid name.");
             }
@@ -154,6 +156,8 @@ final class ClipFiles {
                 // A bounded snapshot provides a reliable Content-Length even for virtual documents.
                 try (InputStream in = resolver.openInputStream(uri); OutputStream out = new FileOutputStream(file)) {
                     ClipTransfer.copy(in, out, doc.size);
+                } catch (SecurityException denied) {
+                    throw new Hub.Error(0, "File access expired. Pick the file again or skip sharing.");
                 } catch (Exception error) {
                     throw new Hub.Error(0, "Could not read the complete file. Choose a nonempty item up to 32 MiB.");
                 }
@@ -181,6 +185,8 @@ final class ClipFiles {
                         ClipTransfer.copy(in, out, clip.getLong("size"));
                     }
                     return Boolean.TRUE;
+                } catch (SecurityException denied) {
+                    throw new Hub.Error(0, "Access denied. Use Save as and choose another folder.");
                 } catch (Exception e) {
                     throw new Hub.Error(0, preview ? "Preview unavailable. Try Save as." : "Could not save the file.");
                 }

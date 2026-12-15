@@ -1,10 +1,11 @@
 // Local discovery never starts a chat. The coordinator must check the owner's
 // provider choice and consent before calling cliComplete.
 import {spawn} from 'node:child_process'
-import {access,constants,mkdtemp,open,realpath,rm,stat} from 'node:fs/promises'
+import {access,constants,lstat,mkdtemp,open,realpath,rm,stat} from 'node:fs/promises'
 import {tmpdir,userInfo} from 'node:os'
 import {basename,dirname,join} from 'node:path'
 import {ProviderError} from './providers.js'
+import {installations} from './agent-installations.js'
 
 const names={codex:'Codex CLI',claude:'Claude Code',gemini:'Gemini CLI'}
 const disabled='Detected only. This CLI cannot reliably disable every built-in tool and extension.'
@@ -65,19 +66,24 @@ async function trustedFile(file,uid){
 async function locate(id){
   const {homedir:home,uid}=userInfo()
   const windows=process.platform==='win32'
+  if(windows && !/^[a-z]:[\\/]/i.test(home)) return
   const folders=[join(home,'.local','bin'),...(windows?[join(home,'AppData','Local','Programs','Claude'),
     join(home,'AppData','Roaming','npm')]:['/usr/bin','/usr/local/bin','/opt/homebrew/bin','/opt/local/bin'])]
   let detected
   for(const folder of folders) for(const suffix of windows?['.exe','.cmd']:['']){
     try{
       const candidate=join(folder,id+suffix)
+      if(windows || id!=='claude'){
+        const hint=await lstat(candidate)
+        if(hint.isFile() || hint.isSymbolicLink()) return {home}
+        continue
+      }
       const file=await realpath(candidate)
       if(!(await stat(file)).isFile()) continue
       await access(file,constants.X_OK)
       detected={home}
       // A launcher script, package-manager shim or unknown symlink target is
       // useful for detection only. Never run a shell or resolve PATH/PATHEXT.
-      if(id!=='claude' || windows) return detected
       const version=/^\d+\.\d+\.\d+$/
       const installed=version.test(basename(file)) && dirname(file)===join(home,'.local','share','claude','versions')
       const cask=basename(file)==='claude' && version.test(basename(dirname(file))) &&
@@ -178,14 +184,14 @@ function parse({code,output}){
 
 // This construction seam is for offline fixtures. Public operations below take
 // only a fixed provider ID and the prompt, never an executable or its options.
-export function agentAdapters({find,start,platform,timeout=45000}){
+export function agentAdapters({find,start,platform,timeout=45000,hints=async()=>new Set()}){
   let verified
   async function lookup(id){
     try{return await find(id)}catch{throw new ProviderError(unavailable,503)}
   }
   async function inspect(id,signal){
     const entry=await lookup(id)
-    if(!entry) return {detail:'Not found in the standard installation folders.'}
+    if(!entry) return {missing:true,detail:'Not found in the standard installation folders.'}
     if(id!=='claude') return {detail:disabled}
     if(!['darwin','linux'].includes(platform)) return {detail:'Detected only. Isolated process cleanup requires macOS or Linux.'}
     if(!entry.file) return {detail:'Detected only. Install the native Claude Code executable in a protected location.'}
@@ -205,11 +211,15 @@ export function agentAdapters({find,start,platform,timeout=45000}){
     return {entry,detail:'Text only. Uses Claude Code sign-in. Administrator-managed hooks may still run.'}
   }
   async function discoverCLI(){
+    const extra=hints().catch(()=>new Set())
     return Promise.all(Object.entries(names).map(async([id,name])=>{
+      const item={id,name,kind:'cli',external:true,available:false,detected:false}
       try{
-        const {entry,detail}=await inspect(id)
-        return {id,name,available:!!entry,detail}
-      }catch{return {id,name,available:false,detail:'Couldn’t verify the local installation.'}}
+        const {entry,detail,missing}=await inspect(id)
+        if(missing && (await extra).has(id)) return {...item,detected:true,
+          detail:id==='claude'?'Detected only. Install the native Claude Code executable in a protected location.':disabled}
+        return {...item,available:!!entry,detected:!missing,detail}
+      }catch{return {...item,detail:'Couldn’t verify the local installation.'}}
     }))
   }
   async function cliComplete(id,request,signal){
@@ -227,4 +237,5 @@ export function agentAdapters({find,start,platform,timeout=45000}){
   return {discoverCLI,cliComplete}
 }
 
-export const {discoverCLI,cliComplete}=agentAdapters({find:locate,start:spawn,platform:process.platform})
+export const {discoverCLI,cliComplete}=agentAdapters({find:locate,start:spawn,platform:process.platform,
+  hints:()=>installations().cliHints()})

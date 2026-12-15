@@ -38,12 +38,17 @@ const fakeServer=async(url,request)=>{
 try{
   globalThis.fetch=async()=>{unexpected.push('Unexpected coordinator request');throw Error('Offline fixture')}
   const providerFetch=async(url,init)=>{
+    if(init.method==='GET' && ['http://127.0.0.1:1234/v1/models','http://127.0.0.1:8080/v1/models'].includes(url))
+      return Response.json({object:'list',data:url.includes('1234')?[{object:'model',id:'sample-model'}]:[]})
     if(url!=='http://127.0.0.1:11434/api/tags' || init.method!=='GET') unexpected.push('Unexpected provider request')
     return Response.json({models:[{name:'studio:3b',size:3000000}]})
   }
-  const agentOptions={fetcher:fakeServer,scanCLI:async()=>{
+  const agentOptions={fetcher:fakeServer,scanApps:async()=>[
+    {id:'codex',name:'Codex Desktop',detected:true,detail:'Desktop app only.'},
+    {id:'lmstudio',name:'LM Studio',detected:false,detail:'Not installed.'}
+  ],scanCLI:async()=>{
     scans++
-    return [{id:'codex',name:'Codex',available:false,detail:'Fixture unavailable'},
+    return [{id:'codex',name:'Codex',detected:true,available:false,detail:'Fixture unavailable'},
       {id:'claude',name:'Claude',available:true,detail:'Fixture installed'}]
   },cli:async()=>{unexpected.push('Unexpected CLI');throw Error('Offline fixture')}}
   app=await start({dir,releaseDir:dir,port:0,lanPort:0,hosts:()=>[],execute:null,think,providerKey:null,providerFetch,
@@ -91,6 +96,20 @@ try{
   await page.waitForSelector('#agent-intro')
   assert.equal(scans,0)
   assert.equal(await page.getAttribute('#agent-toggle','aria-pressed'),'false')
+  assert.equal(await page.locator('[data-do="mac-permissions"]').count(),0)
+  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('lumaAgentSetup')))
+  await page.waitForSelector('#agent-discovery')
+  await page.click('#agent-discovery summary')
+  await see('#agent-discovery','Codex Desktop')
+  await see('#agent-discovery','Detected only')
+  await see('#agent-discovery','Port 8080')
+  assert.equal(await page.locator('#agent-discovery [data-choose-model="codex"]').count(),0)
+  await page.check('#agent-consent')
+  await page.click('[data-choose-model="lmstudio:sample-model"]')
+  assert.equal(await page.inputValue('#agent-provider'),'lmstudio:sample-model')
+  assert.equal(await page.isChecked('#agent-consent'),false)
+  assert.ok(await fits())
+  await close()
   await page.fill('#input','one\ntwo\nthree')
   await page.locator('#input').evaluate(e=>e.setSelectionRange(1,6,'backward'))
   const initial=await cursor()
@@ -103,7 +122,7 @@ try{
   assert.ok(await page.locator('#target-menu button:focus').count())
   await page.keyboard.press('Escape')
   assert.deepEqual(await cursor(),initial)
-  await click('agent-dismiss')
+  if(await page.isVisible('#agent-intro')) await click('agent-dismiss')
   await page.reload()
   await page.waitForSelector('#agent-toggle')
   assert.ok(await page.isHidden('#agent-intro'))
@@ -262,6 +281,13 @@ try{
   await close()
   assert.deepEqual(await cursor(),initial)
   assert.deepEqual(await page.locator('#input').evaluate(e=>[e.clientHeight,e.scrollHeight]),[76,76])
+  await page.addInitScript(()=>{window.grants=[];window.webkit={messageHandlers:{lumaPermissions:{postMessage:value=>window.grants.push(value)}}}})
+  await page.reload()
+  await page.waitForSelector('#input')
+  await page.click('#privacy')
+  assert.deepEqual(await page.evaluate(()=>window.grants),[])
+  await page.click('[data-do="mac-permissions"]')
+  assert.deepEqual(await page.evaluate(()=>window.grants),['open'])
   assert.deepEqual(unexpected,[])
   assert.deepEqual(errors,[])
   console.log('PASS Coordinator · caret, focus, consent, discovery, MCP, Agent steps, inline approval, file integrity, steering and stop')

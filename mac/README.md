@@ -1,12 +1,26 @@
 # Luma for Mac
 
-The menu bar app starts the local hub and displays your dashboard in an app-specific WebKit session. The circular menu bar icon shows the number of requests awaiting approval. Closing the window keeps your Mac available for paired devices. Quitting Luma shuts down the hub.
+Luma opens its dashboard as a [regular macOS app](https://developer.apple.com/documentation/appkit/nsapplication/activationpolicy-swift.enum/regular) in the Dock and ⌘ Tab switcher. Click the Dock icon or choose **File → Show Luma** (⌘ 1) to bring back a closed or minimized dashboard. Reopening Luma reuses the existing window and coordinator. The circular menu bar icon gives quick access to tools and shows the number of requests awaiting approval.
+
+Closing the window keeps your Mac available to paired devices. **Luma → Quit Luma** (⌘ Q) stops the coordinator. Luma keeps its WebKit session separate from your default browser.
 
 ## First launch
 
-Luma offers a skippable permission guide. **Mac permissions…** in the menu bar reopens it. Request Accessibility for window positioning and approved remote input. Request Screen Recording for supervised display sharing. Both grants are optional. Pairing and permission to start an individual session are separate decisions.
+Choose **Review setup…** in the first-launch banner or **Not now** to start chatting immediately. Reopen the guide from **Luma → Mac permissions…**, the dashboard’s Settings, or the menu bar icon. The guide only asks macOS for permission when you choose the corresponding request button.
 
-Choose **Settings → AI provider** on the coordinator to use a local model, connect a provider or set an Ollama address. Luma stores the wrapping key for saved provider credentials in Keychain. See [AI and background chats](../docs/ai.md).
+| Permission | When to allow it |
+|---|---|
+| Timer notifications | Get [alerts and sounds](https://developer.apple.com/documentation/usernotifications/asking-permission-to-use-notifications) for Mac timers. Active timers can receive alerts if you opt in before they finish. A restored or paired timer cannot trigger the system permission prompt. |
+| Accessibility | Arrange windows or send input during approved screen sessions. This gives Luma broad control over other apps. |
+| Screen Recording | Share your main display in supervised sessions. Each session still requires approval on the Mac. Use **Stop Sharing** to end it. |
+
+If you previously declined a permission, use **Open Settings…** on its card. Follow any restart instructions from macOS, then choose **Check again**. These grants are independent of device pairing and per-session approvals.
+
+In **AI & devices**, choose **Explore Agent tools…** to discover installed assistants, local Ollama models and registered MCP servers. You can also use **View → Explore Agent tools…**. Scanning installs nothing. Review the provider and individual tools before saving. External providers may receive prompts, recent chat context and tool results, and may charge for use.
+
+Choose **Settings → AI provider** (⌘ ,) to select the regular chat model, connect a provider or set an Ollama address. Luma stores the wrapping key for saved provider credentials in Keychain. See [AI and background chats](../docs/ai.md).
+
+**AI & devices** also opens device pairing and Clipboard History. On macOS 15 and later, connecting over Wi-Fi may cause macOS to request [Local Network access](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy). Review this under **System Settings → Privacy & Security → Local Network**.
 
 ## Menu bar shortcuts
 
@@ -15,8 +29,8 @@ Choose **Settings → AI provider** on the coordinator to use a local model, con
 | Show Luma | ⌥ Space | Shows or hides the companion. Choose **Review requests** when the menu shows pending approvals. |
 | Clipboard History | ⌥ ⇧ V | Opens the clipboard view, including when the window is hidden. Opening it leaves your sharing and capture settings unchanged. |
 | Quick actions | ⌘ / while Luma is active | Opens the searchable action picker. |
-| Schedules | Menu only | Opens schedules and their run controls. |
-| Open web dashboard | Menu only | Opens the same Mac hub in your default browser. |
+| Schedules | View menu or menu bar icon | Opens schedules and their run controls. |
+| Open web dashboard | File menu or menu bar icon | Opens the same Mac hub in your default browser. |
 
 Luma registers the two global shortcuts independently. If another app already owns a shortcut, its menu item remains available without the shortcut hint.
 
@@ -24,7 +38,7 @@ Luma registers the two global shortcuts independently. If another app already ow
 
 Use an **Open URLs** action in Shortcuts with a link such as `luma://open/goals` or `luma://open/clipboard`. The Mac app brings its window forward and waits for the dashboard to load. If several links arrive during startup, the latest valid destination wins.
 
-The supported screen names are `home`, `goals`, `clipboard`, `schedules`, `activity`, `notes`, `accounts`, `usage`, `settings`, `install`, `tailscale`, `pair` and `join`. These links only open screens. The launcher ignores query strings, fragments, pairing invitations and extra path segments by rejecting the entire link. Enter a private invitation inside Luma when pairing.
+The supported screen names are `home`, `pool`, `goals`, `clipboard`, `schedules`, `activity`, `notes`, `accounts`, `usage`, `settings`, `install`, `tailscale`, `pair` and `join`. These links only open screens. The launcher ignores query strings, fragments, pairing invitations and extra path segments by rejecting the entire link. Enter a private invitation inside Luma when pairing.
 
 ## Build and open
 
@@ -42,7 +56,7 @@ For a movable app on the same architecture, run `./mac/build.sh --bundle`. The s
 
 ## Share clipboard items
 
-Open **Clipboard History → Manage** to turn on sync for the Mac. Choose automatic capture separately for text and for images and files. File capture uploads the whole file. Keep it off for sensitive documents. The menu bar app must be running for automatic capture. **Add files** opens a file picker and **Paste file** imports up to ten items from Finder or a picture. Saving an attachment uses the native save dialog. For an image, choose **Copy image** to paste its pixels or **Copy as file** to paste the original into Finder. To find a clip, search and use the arrow keys and Return. See [clipboard limits and settings](../README.md#clipboard-history).
+Open **Clipboard History → Manage** to turn on sync for the Mac. Choose automatic capture separately for text and for images and files. File capture uploads the whole file. Keep it off for sensitive documents. The desktop app must be running for automatic capture. **Add files** opens a file picker and **Paste file** imports up to ten items from Finder or a picture. Saving an attachment uses the native save dialog. For an image, choose **Copy image** to paste its pixels or **Copy as file** to paste the original into Finder. To find a clip, search and use the arrow keys and Return. See [clipboard limits and settings](../README.md#clipboard-history).
 
 ## What happens when you approve
 
@@ -66,11 +80,12 @@ Apple Shortcuts may request additional permissions. A Shortcut still waiting aft
 
 ```sh
 ./mac/build.sh
+./mac/test.sh --desktop
 ./mac/test.sh
 ./mac/test.sh --hub
 ./mac/test.sh --web
 ```
 
-The first test suite checks argument validation, discovered apps and browsers, display geometry, URL handling and the app signature. It also checks native image and file capture and restoration on a uniquely named test pasteboard. A synthetic offline WebKit page checks startup, reload and menu navigation without registering a URL handler. The optional integration suites need port 9043 free. They launch a disposable hub, use a fresh data directory and decline a proposed action. The WebKit suite also loads the dashboard offscreen. No tests approve device actions, change macOS permissions, pair phones or register global shortcuts.
+`--desktop` checks app metadata, duplicate-launch selection, display recovery, simulated permissions, timer delivery and the app signature. It uses an offline WebKit page to check startup, reload, menu navigation and the permission guide bridge without launching Luma. The full suite also checks argument validation, installed apps and browsers, display geometry and image and file capture on a uniquely named test pasteboard. The optional integration suites need port 9043 free. They launch a disposable hub, use a fresh data directory and decline a proposed action. The WebKit suite also loads the dashboard offscreen. No tests approve device actions, change macOS permissions, pair phones or register global shortcuts.
 
 For a one-off validation, run `printf '%s' '{"action":"window","value":"left"}' | mac/bin/luma-action --check`. The helper takes one JSON object on stdin and returns an object with `ok` and `result`. Running it without `--check` executes the action immediately. The dashboard handles user approval before invoking the helper.

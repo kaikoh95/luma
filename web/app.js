@@ -27,7 +27,7 @@ const submitting=new Set(),statusRequests=new WeakMap(),drafts=new Map()
 const turnStates={sending:'Sending',checking:'Checking status',running:'Running',queued:'Queued',waiting:'Waiting',review:'Review',complete:'Complete',stopped:'Stopped',failed:'Failed'}
 const activeTurn=chat=>chat?.items.findLast(item=>['sending','checking','queued','running','waiting'].includes(item.phase))
 const visibleTurn=()=>view==='chat'?activeTurn(current):null
-let agentDraft=false
+let agentDraft=false,agentSetupQueued=false
 const agentMode=()=>!!state.agent?.enabled && (view==='chat'?!!current?.agentMode:view==='home' && agentDraft)
 const locked=()=>view==='chat' && (submitting.has(current) || ['sending','checking'].includes(visibleTurn()?.phase))
 let routed=false
@@ -136,6 +136,7 @@ async function refresh(force=false) {
       routed=true
       await restoreRoute()
     } else render()
+    if(agentSetupQueued) requestAgentSetup()
   } catch(e) {
     if(request!==nextPoll) return
     if(online || !previous) toast(e.message)
@@ -377,6 +378,15 @@ async function restoreRoute(){
   navigate(screen,null,false)
 }
 window.addEventListener('popstate',()=>{if(online) restoreRoute().catch(e=>toast(e.message))})
+function requestAgentSetup(){
+  agentSetupQueued=!online
+  if(!online) return
+  if(!state.agent) return toast('Open Agent settings on the coordinator.')
+  if(dialog.open && invite) return toast('Finish pairing before setting up Agent.')
+  if(dialog.open && $('#agent-config')) return
+  agent.command('agent-setup').catch(e=>toast(e.message))
+}
+window.addEventListener('lumaAgentSetup',requestAgentSetup)
 window.lumaNavigate=screen=>{
   if(!ownerScreens.includes(screen)) return false
   if(dialog.open && invite) return false
@@ -715,6 +725,7 @@ function actionPalette(){
 function settings(){
   modal('Settings',`<section class="model-settings" aria-label="AI settings"></section>
     ${agent.settingsEntry()}
+    ${handlers?.lumaPermissions?`<button class="agent-settings permissions-entry" data-do="mac-permissions">${icon('ShieldCheck')}<span>Mac permissions<small>Review access for this Mac and choose what to allow</small></span>${icon('ChevronRight')}</button>`:''}
     <div class="profile-fields"><div>
     <label for="name">Your first name</label><input id="name" maxlength="40" value="${esc(state.profile.name)}"></div>
     <div><label for="appearance">Appearance</label>
@@ -934,6 +945,9 @@ async function command(action,id=''){
     case 'pair':pairForm();break
     case 'invite':await createInvite();break
     case 'copy-invite':await copy(invite?.link);break
+    case 'mac-permissions':
+      if(handlers?.lumaPermissions){close();handlers.lumaPermissions.postMessage('open')}
+      break
     case 'settings':settings();break
     case 'save-settings':await saveSettings();break
     case 'clear-history':confirmModal('Clear local history?','This removes local chats, their Agent files and finished receipts. Active tasks keep running and remain available to stop.','erase','Clear history');break

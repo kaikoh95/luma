@@ -25,9 +25,10 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
 
     static func main() {
         let app = NSApplication.shared
+        if Desktop.activateExisting() { return }
         let delegate = Luma()
         app.delegate = delegate
-        app.setActivationPolicy(.accessory)
+        app.setActivationPolicy(.regular)
         withExtendedLifetime(delegate) { app.run() }
     }
 
@@ -35,6 +36,14 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         UNUserNotificationCenter.current().delegate = bridge
         configureWindow()
         configureMenus()
+        permissions.navigate = { [weak self] destination in
+            self?.showCoordinator(destination)
+        }
+        permissions.notificationAccessChanged = { [weak self] in self?.bridge.refresh() }
+        bridge.offerAlerts = { [weak self] in
+            guard let self, self.hub?.ready == true else { return }
+            self.permissions.offerAlerts(on: self.window)
+        }
         start()
     }
 
@@ -47,7 +56,11 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
+        // Command-Tab can activate an app that has no visible windows.
+        if let window, (!window.isVisible || window.isMiniaturized),
+           !permissions.isVisible, NSApp.modalWindow == nil { show() }
         permissions.refreshIfVisible()
+        bridge.refresh()
         if let window, hub?.ready == true, DashboardNavigation.isDashboard(web?.url) {
             permissions.offerIfNeeded(on: window)
         }
@@ -64,8 +77,11 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         show()
-        return true
+        return false
     }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+    func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool { false }
 
     private func configureMenus() {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -99,6 +115,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         }
         shortcut("Quick actions", symbol: "bolt", action: #selector(openActions))
         shortcut("Schedules", symbol: "calendar.badge.clock", action: #selector(openSchedules))
+        shortcut("Explore Agent tools…", symbol: "sparkles", action: #selector(openAgent))
         shortcut("Mac permissions…", symbol: "hand.raised", action: #selector(openPermissions))
         statusMenu.addItem(.separator())
         statusMenu.addItem(withTitle: "Open web dashboard", action: #selector(openBrowser), keyEquivalent: "").target = self
@@ -110,18 +127,48 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
 
         let menu = NSMenu()
         NSApp.mainMenu = menu
-        let app = NSMenu(title: "Luma")
-        menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = app
-        app.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        func submenu(_ name: String) -> NSMenu {
+            let sub = NSMenu(title: name)
+            menu.addItem(withTitle: name, action: nil, keyEquivalent: "").submenu = sub
+            return sub
+        }
+        let app = submenu("Luma")
+        app.addItem(withTitle: "About Luma", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
+        app.addItem(withTitle: "Mac permissions…", action: #selector(openPermissions), keyEquivalent: "").target = self
+        app.addItem(.separator())
+        app.addItem(withTitle: "Hide Luma", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        app.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+            .keyEquivalentModifierMask = [.command, .option]
+        app.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        app.addItem(.separator())
         app.addItem(withTitle: "Quit Luma", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        let edit = NSMenu(title: "Edit")
-        menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = edit
+        let file = submenu("File")
+        file.addItem(withTitle: "Show Luma", action: #selector(openDashboard), keyEquivalent: "1").target = self
+        file.addItem(withTitle: "Open Web Dashboard", action: #selector(openBrowser), keyEquivalent: "").target = self
+        file.addItem(.separator())
+        file.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let edit = submenu("Edit")
         for (name, key, selector) in [
             ("Undo", "z", "undo:"), ("Redo", "Z", "redo:"), ("Cut", "x", "cut:"),
             ("Copy", "c", "copy:"), ("Paste", "v", "paste:"), ("Select All", "a", "selectAll:")
         ] {
             edit.addItem(withTitle: name, action: NSSelectorFromString(selector), keyEquivalent: key)
         }
+        let view = submenu("View")
+        view.addItem(withTitle: "Quick Actions", action: #selector(openActions), keyEquivalent: "/").target = self
+        view.addItem(withTitle: "Clipboard History", action: #selector(openHistory(_:)), keyEquivalent: "").target = self
+        view.addItem(withTitle: "Schedules", action: #selector(openSchedules), keyEquivalent: "").target = self
+        view.addItem(withTitle: "Explore Agent tools…", action: #selector(openAgent), keyEquivalent: "").target = self
+        view.addItem(.separator())
+        view.addItem(withTitle: "Reload Dashboard", action: #selector(reload), keyEquivalent: "").target = self
+        let windows = submenu("Window")
+        windows.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windows.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        windows.addItem(.separator())
+        windows.addItem(withTitle: "Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
+        NSApp.windowsMenu = windows
     }
 
     private func configureWindow() {
@@ -131,12 +178,19 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         window.title = "Luma"
         window.contentMinSize = NSSize(width: 780, height: 600)
         window.isReleasedWhenClosed = false
+        window.isRestorable = false
+        window.tabbingMode = .disallowed
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenPrimary]
         window.center()
         window.setFrameAutosaveName("LumaDashboard")
         web = Dashboard.webView(frame: frame, timers: bridge, clipboard: clipboard)
         web.navigationDelegate = self
         web.uiDelegate = self
+        let entry = PermissionEntry { [weak self] in
+            guard let self, self.hub?.ready == true else { return }
+            self.openPermissions()
+        }
+        web.configuration.userContentController.add(entry, name: "lumaPermissions")
         window.contentView = web
         spinner = NSProgressIndicator()
         spinner.style = .spinning
@@ -151,14 +205,28 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     @objc private func openActions() { show(.actions) }
     @objc private func openSchedules() { show(.schedules) }
     @objc private func openPermissions() { permissions.open() }
+    @objc private func openDashboard() { show() }
+    @objc private func openSettings() { showCoordinator(.screen(.settings)) }
+    @objc private func openAgent() { showCoordinator(.agentSetup) }
+
+    private func showCoordinator(_ destination: DashboardNavigation.Destination) {
+        if LocalServer.linked(web.url) { reload() }
+        show(destination)
+    }
 
     private func show(_ destination: DashboardNavigation.Destination? = nil) {
         if let destination { routes.request(destination) }
         // Launch Services may deliver the first request before applicationDidFinishLaunching.
         guard let window else { return }
+        if NSApp.isHidden { NSApp.unhideWithoutActivation() }
         if window.isMiniaturized { window.deminiaturize(nil) }
+        if !window.styleMask.contains(.fullScreen),
+           let frame = Desktop.recoveryFrame(window.frame, visible: NSScreen.screens.map(\.visibleFrame)) {
+            window.setFrame(frame, display: true)
+        }
         window.makeKeyAndOrderFront(nil)
-        NSApp.activate()
+        if !NSApp.isActive { NSApp.activate() }
+        if let sheet = window.attachedSheet { sheet.makeKeyAndOrderFront(nil); return }
         window.makeFirstResponder(web)
         if destination == nil, hub?.ready == true {
             web.evaluateJavaScript("window.dispatchEvent(new Event('lumaFocus'))")
@@ -194,7 +262,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     }
 
     @objc private func toggle(_ notification: Notification) {
-        if window.isKeyWindow { window.orderOut(nil) } else { show() }
+        if window.isKeyWindow { NSApp.hide(nil) } else { show() }
     }
 
     private func start() {

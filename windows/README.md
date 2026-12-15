@@ -11,7 +11,9 @@ Manage accounts, pair devices and review connections from that dashboard. Closin
 
 ## What pairing allows
 
-Choose **What can Luma do?** on the pairing screen for a summary of access. Pairing works without administrator privileges. Clipboard monitoring and opening Luma links from other apps are optional and start off.
+Choose **Review PC access** before pairing or **Settings → PC access** later. Use a regular Windows account. If Windows blocks an action, skip it or try another app window. Clipboard monitoring and opening Luma links from other apps are optional and start off. To share manually, open **Clipboard → Enable sync** on a direct connection and leave **Auto-text** and **Auto-media** off.
+
+The coordinator owner can discover optional AI tools from the dashboard under **Settings → Agent settings → Scan this computer**.
 
 Pair only with a trusted coordinator and account. While Luma is open, devices and signed-in browsers paired to **your account** can send supported commands that run without another prompt. This includes opening HTTPS links and writing text to the clipboard. The operating system may ask for permission. Requests from a different account always require your review.
 

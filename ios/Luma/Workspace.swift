@@ -100,6 +100,10 @@ final class Workspace {
                 throw error
             }
             connect(saved)
+        } catch is URLError {
+            issue = invitation.cloud
+                ? "Couldn’t reach Luma sync. Check your internet connection and try a new invitation."
+                : "Check your Wi-Fi or Tailscale connection. If you declined Local Network, open Review iPhone access → Open Settings and allow it for Luma."
         } catch { handle(error) }
     }
 

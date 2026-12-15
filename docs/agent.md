@@ -18,7 +18,7 @@ Only the local coordinator dashboard can change Agent settings. The choice appli
 
 With no saved Agent settings, an enabled local model makes Agent available with eight model decisions, the workspace and analysis tools, machine inspection and device actions. An external model requires a separate Agent selection and confirmation.
 
-1. Open **Settings → Agent settings** or **Explore Agent tools**. Choose **Scan this computer** to refresh the list. Luma checks local Ollama, supported installation folders and previously registered servers. A scan does not submit a chat prompt or verify a provider subscription.
+1. Open **Settings → Agent settings** or **Explore Agent tools**. Opening this panel runs discovery. Expand **On this computer** to see desktop apps, command-line tools and available models. Choose **Scan this computer** after changing an installation or starting a server. Luma checks standard installation folders, three local model services and previously registered MCP servers. A scan does not submit a chat prompt or verify a provider subscription.
 2. Select **Allow Agent for the owner account**. Choose a model or assistant and set a limit of 2–20 model decisions. The last decision is reserved for the answer. A limit of four allows up to three tool calls. A model can also finish sooner or spend a decision correcting a request.
 3. Select 1–32 tools. Start with just the tools the task needs. Review the data the model can receive, confirm permission and choose **Save Agent settings**.
 
@@ -28,6 +28,8 @@ To turn it off, clear the owner-account switch and choose **Disable Agent**. Sav
 | --- | --- |
 | Current model | Uses the coordinator’s active [AI provider](ai.md), including Apple Intelligence where available. |
 | Local Ollama | Choose an installed model exposed by the local service. A listed model may still struggle with tool selection. |
+| LM Studio and llama.cpp | Start a compatible server on this computer. Luma checks the model lists on ports 1234 and 8080. Choose an available text model. Check the service settings first. Luma treats these providers as external because a local endpoint can forward data. Costs may be unknown. |
+| Desktop apps | Discovery can find standard installations of Claude, Codex, Gemini, ChatGPT, Ollama and LM Studio. A desktop app alone cannot grant access to its chat account. |
 | Saved external connection | Choose a connection configured in **Settings → AI provider**, including a custom Ollama endpoint. Agent can use a different model from regular chat. |
 | Claude Code | Supported native installations on macOS and Linux use the CLI’s own sign-in for text generation. Luma disables model tools and user customizations. Administrator-managed hooks can still run. |
 | Codex CLI and Gemini CLI | Discovery only. Luma cannot reliably disable all tools and extensions for these clients. Windows detects installed CLIs but does not run them. See [installed AI clients](agent-cli.md). |

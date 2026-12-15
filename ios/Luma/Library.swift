@@ -44,6 +44,15 @@ struct DevicesView: View {
                     }
                 }
                 Section {
+                    NavigationLink {
+                        PhoneAccessView(direct: !workspace.cloud)
+                    } label: {
+                        Label("iPhone access", systemImage: "hand.raised")
+                    }
+                } footer: {
+                    Text("Review permissions for timers and Reminders.")
+                }
+                Section {
                     Toggle("Run approved notes and timers", isOn: Binding(
                         get: { workspace.autoRun }, set: { workspace.setAutoRun($0) }
                     )).disabled(workspace.working)

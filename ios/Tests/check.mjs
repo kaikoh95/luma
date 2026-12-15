@@ -16,7 +16,7 @@ const binary = join(dir, 'ProtocolSmoke')
 let server
 try {
   await promisify(execFile)('swiftc', [
-    '-swift-version', '6', 'Tests/ProtocolSmoke.swift', 'Luma/Routing.swift', 'Luma/Resources.swift', 'Luma/CloudTask.swift', 'Luma/Protocol.swift', 'Luma/Hub.swift', '-o', binary
+    '-swift-version', '6', 'Tests/ProtocolSmoke.swift', 'Luma/Routing.swift', 'Luma/Actions.swift', 'Luma/Resources.swift', 'Luma/CloudTask.swift', 'Luma/Protocol.swift', 'Luma/Hub.swift', '-o', binary
   ], {cwd})
   const responses = ['Draft', 'Check the time', 'Meet at eleven']
   server = await start({

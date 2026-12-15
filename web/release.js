@@ -1,8 +1,8 @@
 // Public distribution never needs a profile, a coordinator’s address or a pairing code.
 // Keep the versioned asset paths separate from the private installer.
-import {platforms} from './builds.js'
+import {platforms,assistantSetup} from './builds.js'
 export const repository='https://github.com/kaikoh95/companion-assistant'
-export const releaseTag='v0.5.0'
+export const releaseTag='v0.5.1'
 export const releasePage=repository+'/releases/tag/'+releaseTag
 export const assetRoot=repository+'/releases/download/'+releaseTag+'/'
 export const packages={macos:'Luma-macOS-arm64.zip',windows:'Luma-Windows-x64.zip','linux-x64':'Luma-Linux-x64.tar.gz','linux-arm64':'Luma-Linux-arm64.tar.gz',android:'Luma-Android-debug.apk',ios:'Luma-iOS-unsigned.ipa'}
@@ -24,7 +24,9 @@ export function releasePrompt(platform=''){
     ...(!build || platform==='ios'?['For iPhone, ask me to choose the unsigned IPA or the Xcode source ZIP. Download only my choice. I will provision and sign both targets myself. The source ZIP is at '+assetRoot+iosSource]:[]),
     'Download '+assetRoot+'SHA256SUMS and compare the SHA-256 of the file with its exact entry before extracting, signing or opening it. Stop if an asset or checksum is missing, the digest differs or the OS blocks installation. Keep system protections enabled. These are development builds.',
     ...steps,
+    ...assistantSetup,
     'Verify the app opens. Downloads need no VPN or Luma account. Joining a coordinator is a separate step.',
-    'For pairing, connect both machines to the same trusted private Wi-Fi. The owner opens Accounts → Pair device on the coordinator, chooses the correct account and local Wi-Fi address and generates a one-use invitation. I will enter it directly in the receiving app within five minutes. In a second desktop dashboard use Accounts → Join another coordinator. Leave all permissions and signing to me. Never ask for credentials, invitation links or codes. Do not expose a coordinator, change firewall or DNS settings, or start a remote control session.'
+    'For different networks, offer encrypted Luma sync on the coordinator. Let me sign in to https://luma.kaikoh.io/workspace to link my pool. Do not change network settings.',
+    'For direct pairing, connect both machines to the same trusted private Wi-Fi. The owner opens Accounts → Pair device on the coordinator, chooses the correct account and local Wi-Fi address and generates a one-use invitation. I will enter it directly in the receiving app within five minutes. In a second desktop dashboard use Accounts → Join another coordinator. Leave all permissions and signing to me. Never ask for credentials, invitation links or codes. Do not expose a coordinator, change firewall or DNS settings, or start a remote control session.'
   ].join('\n\n')
 }

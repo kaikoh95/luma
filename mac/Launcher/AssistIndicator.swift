@@ -48,6 +48,7 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
                             backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
+        panel.canHide = false
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true

@@ -8,7 +8,7 @@ const blank=()=>({requests:0,calls:0,input:0,output:0,cost:0,failed:0,ms:0,measu
   cached:0,cacheWrite:0,external:0,unpriced:0,missingUsage:0,unavailable:0})
 const counters=Object.keys(blank())
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
-const providers={apple:'Apple Intelligence',ollama:'Ollama',commands:'Built-in commands',
+const providers={apple:'Apple Intelligence',ollama:'Ollama',lmstudio:'LM Studio',llamacpp:'llama.cpp',commands:'Built-in commands',
   codex:'Codex CLI',claude:'Claude Code',geminiCLI:'Gemini CLI',openai:'OpenAI',anthropic:'Claude',gemini:'Gemini',xai:'Grok','ollama-custom':'Ollama endpoint'}
 function modelInfo(hub,self,info=hub.ai?.info(self)){
   const provider=Object.hasOwn(providers,info?.provider)?info.provider:'unknown'

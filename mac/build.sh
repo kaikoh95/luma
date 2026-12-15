@@ -5,6 +5,9 @@ if [[ $# -gt 1 || ( $# -eq 1 && "$1" != --bundle ) ]]; then
     echo "Usage: mac/build.sh [--bundle]" >&2
     exit 2
 fi
+# Use the active Xcode macOS SDK even if this shell inherited a different SDK.
+SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+export SDKROOT
 node_binary="$(node -p 'process.execPath')"
 mkdir -p bin
 stage="$(mktemp -d "$PWD/bin/build.XXXXXXXX")"
@@ -24,7 +27,7 @@ compiler=(xcrun swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5 -O
 "${compiler[@]}" ProviderKey.swift -o "$stage/luma-credentials"
 "${compiler[@]}" Action/*.swift -o "$stage/luma-action"
 "${compiler[@]}" Launcher/*.swift -o "$contents/MacOS/Luma"
-if [[ -f ../hub/Intelligence.swift && -d "$(xcrun --show-sdk-path)/System/Library/Frameworks/FoundationModels.framework" ]]; then
+if [[ -f ../hub/Intelligence.swift && -d "$SDKROOT/System/Library/Frameworks/FoundationModels.framework" ]]; then
     "${compiler[@]}" ../hub/Intelligence.swift -o "$stage/luma-intelligence"
 fi
 

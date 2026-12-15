@@ -1,5 +1,11 @@
 # Build verification · 15 December 2026
 
+## Version 0.5.1
+
+All 248 coordinator and 52 portal service tests passed on Node 24. The Mac build passed checks for Dock metadata, duplicate launch selection, window recovery, menu navigation and the optional permission guide. Permission tests used synthetic states. A separate discovery run used the bundled Mac build and a minimal launch environment. It identified all three installed CLIs, checked their eligibility and left the active model unchanged. The packaged Apple Intelligence helper wrote and recovered a verified file across restarts.
+
+Run `python3 scripts/verify-installers.py <distribution-folder>` on the build Mac to repeat the release checks. All nine deliverables matched their SHA-256 manifests. The verifier loaded each packaged desktop coordinator with the build Mac’s Node and a disposable profile. It checked Linux and Windows CPU targets, the Android APK signature and launcher, the Mac signature, app metadata and DMG checksum, and the physical iPhone app and widget metadata. Tests used the signed Mac app, a development-signed Android package and unsigned Windows and iPhone builds. No physical phone, simulator, native Linux session or Windows desktop was used. iPhone installation requires separate signing.
+
 ## Version 0.5.0
 
 Node 24 passed 243 coordinator tests and 52 portal service tests. Agent cases include per-account and per-tool permissions, revocation during a run, duplicate submissions, steering, file verification and cleanup, connector grants, model usage and waiting for a receiving device to finish. The browser tests check focus, multiline selections, progress, reviewing actions and opening saved files.

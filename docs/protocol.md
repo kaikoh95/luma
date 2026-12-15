@@ -32,7 +32,7 @@ See the [Agent guide](agent.md) for setup and examples. The coordinator authenti
 
 ### Configure on the coordinator
 
-POST `/v1/agent` from the authenticated local dashboard. Each operation below returns the current Agent settings plus `providers`, `catalog` and `connectors`. Providers have an ID, name, availability and detail. Tool entries also include their description and group. Use IDs returned by discovery. Never send executable paths or credentials to this endpoint.
+POST `/v1/agent` from the authenticated local dashboard. Each operation below returns the current Agent settings plus `providers`, `discovery`, `catalog` and `connectors`. The discovery object contains `apps`, `servers` and `scannedAt`. Providers have an ID, name, kind, detection status, availability, external processing flag and detail. Only available entries may be selected. Tool entries also include their description and group. Use IDs returned by discovery. Never send executable paths or credentials to this endpoint.
 
 | `op` | Additional fields and behavior |
 | --- | --- |
@@ -42,7 +42,7 @@ POST `/v1/agent` from the authenticated local dashboard. Each operation below re
 | `add` | Register a trusted local MCP server with unique `name` and `endpoint`, plus `consent:true`. Up to six servers. Select and approve tools separately with `set`. |
 | `remove` | Supply the saved connector `id`. Revokes that server’s tools and disables Agent if no selected tools remain. |
 
-The initial default allows an enabled local current model, eight decisions, workspace and analysis tools, `machines.inspect` and `machines.act`. A saved selection can use `current`, an installed `local:<model>`, a configured `saved:<provider>` or an available CLI ID. [CLI discovery](agent-cli.md) can also return unavailable entries. Saving a setting, adding a connector or removing one stops active Agent turns. Each model call is metered in the originating chat. The final decision is reserved for finishing.
+The initial default allows an enabled local current model, eight decisions, workspace and analysis tools, `machines.inspect` and `machines.act`. A saved selection can use `current`, a discovered `local:<model>` (Ollama), `lmstudio:<model>` or `llamacpp:<model>`, a configured `saved:<provider>` or an available CLI ID. [CLI discovery](agent-cli.md) can also return unavailable entries. Saving a setting, adding a connector or removing one stops active Agent turns. Each model call is metered in the originating chat. The final decision is reserved for finishing.
 
 Local MCP uses Streamable HTTP POST with JSON-RPC 2.0 and JSON or SSE responses. Endpoints require HTTP on `127.0.0.1`, `localhost` or `[::1]`, port 1024–65535, without credentials, queries, fragments or redirects. Luma negotiates a supported version and lists up to 24 eligible tools across up to four pages per server. Each tool must declare `readOnlyHint:true`, omit a destructive hint or set it false, and use an object schema with at most 12 flat string, number, integer or boolean fields. Treat the server as trusted code. Luma checks argument types, required fields, enums and string lengths before calling. It lists tools again at invocation and checks a fingerprint covering the registration, endpoint, tool name, description, annotations and input schema. A changed tool requires new approval. Luma caps responses at 256 KiB and tool text at 4,500 characters.
 

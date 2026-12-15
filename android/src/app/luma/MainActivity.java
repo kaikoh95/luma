@@ -309,6 +309,8 @@ public final class MainActivity extends Activity {
         reply = d.label("Only use a private invitation for your account.", 14, MUTED, false);
         reply.setGravity(Gravity.CENTER);
         d.add(page, reply, 14);
+        d.add(page, d.button("Review phone access", TEAL, SOFT, v -> phoneAccess()), 12);
+        d.add(page, d.label(AccessGuide.AI, 14, MUTED, false), 12);
         page.requestFocus();
     }
 
@@ -320,7 +322,7 @@ public final class MainActivity extends Activity {
         catch (Exception invalid) { message("Paste the complete luma://pair link from your coordinator."); return; }
         String details = link.cloud()
                 ? "The Luma sync relay can see routing and connection details. Task content is encrypted between this phone and your coordinator. Shared clipboard, files and screen control are unavailable.\n\n" : "";
-        String access = "\n\nAccess on this phone\nLuma connects over the internet or your private network. Clock handles timers. You can skip widgets and decline requests from other accounts."
+        String access = "\n\nAccess on this phone\nLuma connects over the internet or your private network. Clock, maps and browser apps handle requests when available. You can skip widgets and decline requests from other accounts."
                 + (link.cloud() ? "" : " Clipboard history starts off. You choose the files and photos to share.");
         new AlertDialog.Builder(this).setTitle(link.cloud() ? "Pair with Luma sync?" : "Pair with this coordinator?")
             .setMessage(link.origin + "\n\n" + details + "Confirm the address and account with the coordinator owner. The coordinator stores requests. While Luma is open, this phone shares core count, memory and storage readings. Supported requests from your account can run automatically, including clipboard writes." + access)
@@ -854,7 +856,7 @@ public final class MainActivity extends Activity {
             }
             try { receipt(current, claimed, "done", Actions.run(this, claimed)); }
             catch (Exception failed) {
-                receipt(current, claimed, "failed", "This phone could not complete the action. Check available apps and permissions.");
+                receipt(current, claimed, "failed", AccessGuide.failure(claimed.optString("action")));
             }
         });
     }
@@ -864,18 +866,36 @@ public final class MainActivity extends Activity {
         work(() -> current.resolve(job.getString("id"), status, result), updated -> message(result));
     }
 
+    private void phoneAccess() {
+        JSONArray features = Actions.capabilities(this);
+        boolean timers = false, maps = false, web = false;
+        for (int i = 0; i < features.length(); i++) {
+            switch (features.optString(i)) {
+                case "timer": timers = true; break;
+                case "maps": maps = true; break;
+                case "open_url": web = true; break;
+            }
+        }
+        settingsMenu = new AlertDialog.Builder(this).setTitle("Access on this phone")
+                .setMessage(AccessGuide.describe(hub != null && hub.cloud(), timers, maps, web))
+                .setPositiveButton("Done", null)
+                .setNeutralButton("Add home widget", (dialog, which) -> pinWidget()).show();
+        settingsMenu.setOnDismissListener(menu -> { if (settingsMenu == menu) settingsMenu = null; });
+    }
+
     private void settings() {
-        String[] entries = hub == null ? new String[]{"Saved notes", "Add home widget"} :
-            new String[]{"Saved notes", "Add home widget", "Account & sharing", "Usage",
+        String[] entries = hub == null ? new String[]{"Saved notes", "Add home widget", "Phone access"} :
+            new String[]{"Saved notes", "Add home widget", "Phone access", "Account & sharing", "Usage",
                     "Remote approval · " + (hub.autoRun(this) ? "On" : "Off"), "Disconnect phone"};
         settingsMenu = new AlertDialog.Builder(this).setTitle("Luma")
             .setItems(entries, (dialog, which) -> {
                 if (which == 0) notes();
                 if (which == 1) pinWidget();
-                if (which == 2 && sharing != null) sharing.open();
-                if (which == 3 && usage != null) usage.open();
-                if (which == 4) remoteApproval();
-                if (which == 5) disconnect();
+                if (which == 2) phoneAccess();
+                if (which == 3 && sharing != null) sharing.open();
+                if (which == 4 && usage != null) usage.open();
+                if (which == 5) remoteApproval();
+                if (which == 6) disconnect();
             }).setNegativeButton("Close", null).show();
         settingsMenu.setOnDismissListener(menu -> { if (settingsMenu == menu) settingsMenu = null; });
     }

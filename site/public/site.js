@@ -436,6 +436,26 @@ window.addEventListener('pageshow', event => {
   if (event.persisted) location.reload()
 })
 byId('retry').addEventListener('click', () => location.reload())
+function offerSetupPrompt(){
+  const copy=byId('copy-setup'),prompt=byId('setup-prompt'),status=byId('setup-copy-status')
+  if(!copy || !prompt?.textContent.trim()) return
+  copy.hidden=false
+  copy.addEventListener('click',async()=>{
+    try{
+      await navigator.clipboard.writeText(prompt.textContent.trim())
+      status.textContent='Prompt copied. Paste it into your assistant on the new device.'
+    }catch{
+      byId('setup-guide').open=true
+      prompt.focus()
+      const selection=window.getSelection(),range=document.createRange()
+      range.selectNodeContents(prompt)
+      selection.removeAllRanges()
+      selection.addRange(range)
+      status.textContent='Select Copy to copy the highlighted prompt.'
+    }
+  })
+}
+offerSetupPrompt()
 recommend()
 revealAnswer()
 initialize()

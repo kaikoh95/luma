@@ -140,7 +140,7 @@ sealed class Desktop(Form form) {
                         break;
                 }
                 if (!SetWindowPos(current, 0, target.X, target.Y, target.Width, target.Height, 0x0014))
-                    throw new UserError("Windows denied this move.");
+                    throw new UserError("Windows denied this move. Try a regular app window behind Luma.");
             }
             return $"Requested {placement} placement for {process.ProcessName}.";
         }

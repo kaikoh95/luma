@@ -23,7 +23,8 @@ final class Actions {
     }
 
     private static boolean canOpen(Context context, Intent intent) {
-        return intent.resolveActivity(context.getPackageManager()) != null;
+        try { return intent.resolveActivity(context.getPackageManager()) != null; }
+        catch (SecurityException restricted) { return false; }
     }
 
     private static Intent timer(int seconds) {

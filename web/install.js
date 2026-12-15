@@ -2,7 +2,7 @@ import {releasePage,releasePrompt,assetRoot,packages,iosSource,publicPlatforms} 
 import icons from './icons.js'
 
 const $ = id => document.getElementById(id)
-import {platforms,valid} from './builds.js'
+import {platforms,valid,discoveryStep,permissionStep} from './builds.js'
 import {setupSteps,setupText,privacy,troubleshooting,onboardingPrompt,installerURL,privateInstaller} from './tailscale-setup.js'
 import {parsePage,installerPath,writeRoute} from './routes.js'
 function detect() {
@@ -35,7 +35,7 @@ if (location.hash || location.search) history.replaceState(null, '', location.pa
 $('public-sums').href=assetRoot+'SHA256SUMS'
 if(local){
   document.querySelector('.subtitle').textContent='Download from GitHub. Pair privately on your Wi-Fi.'
-  $('ai-info').textContent='Includes the GitHub download, checksum verification and private pairing.'
+  $('ai-info').textContent='Covers the download, checksums, AI discovery, permissions and private pairing.'
   guide.hidden=!guide.open
 }
 
@@ -56,7 +56,7 @@ function render() {
   $('private').hidden=!!publicBuild
   if(!local) {
     document.querySelector('.subtitle').textContent=publicBuild?'Linux builds are available from GitHub. Pair privately with your coordinator.':'Use Tailscale to reach your coordinator’s downloads.'
-    $('ai-info').textContent=publicBuild?'Includes the GitHub download, checksum verification and private pairing.':'Includes Tailscale, download verification and installation.'
+    $('ai-info').textContent=publicBuild?'Covers the download, checksums, AI discovery, permissions and private pairing.':'Includes Tailscale, download verification and installation.'
   }
   const file = files?.find(item => item.platform === selected)
   const options={platform:selected,origin:location.origin,file}
@@ -88,7 +88,7 @@ function render() {
   $('feedback').textContent = ''
   $('download').removeAttribute('href')
   $('prompt').textContent = $('checksum').textContent = $('file').textContent = ''
-  const steps = [...platform.steps]
+  const steps = [...platform.steps,permissionStep,discoveryStep]
   if (platform.publicOnly) {
     steps.push('To join an existing coordinator, choose Accounts → Join another coordinator and paste your private invitation.')
   } else if (selected !== 'macos') {

@@ -11,6 +11,7 @@ import {plan,routeCommand,windowsApps} from './planner.js'
 import {checkTarget} from './destinations.js'
 import {ProviderError} from './providers.js'
 import {discoverCLI,cliComplete} from './agent-cli.js'
+import {discoverApps} from './agent-installations.js'
 import {agentTools} from './agent-tools.js'
 import {localConnector,listConnector,callConnector} from './agent-connectors.js'
 
@@ -87,8 +88,9 @@ function requirements(text,initial,machine,inspection){
 }
 
 export class AgentRuntime{
-  constructor(hub,metrics,{scanCLI=discoverCLI,cli=cliComplete,fetcher=fetch,tools=agentTools(dirname(hub.file)),receiptTimeout=240000}={}){
-    Object.assign(this,{hub,metrics,scanCLI,cli,fetcher,tools,receiptTimeout})
+  constructor(hub,metrics,{scanCLI=discoverCLI,scanApps=scanCLI===discoverCLI?discoverApps:async()=>[],
+    cli=cliComplete,fetcher=fetch,tools=agentTools(dirname(hub.file)),receiptTimeout=240000}={}){
+    Object.assign(this,{hub,metrics,scanCLI,scanApps,cli,fetcher,tools,receiptTimeout})
     this.entries=hub.data.agentConnectors??=[]
     this.epoch=0
     this.running=new Set()
@@ -122,9 +124,10 @@ export class AgentRuntime{
     return this.scanning
   }
   async find(){
-    const [clients,models,services]=await Promise.all([
+    const [clients,apps,models,services]=await Promise.all([
       this.scanCLI().catch(()=>[]),
-      this.hub.ai.settings({op:'list'}).then(output=>output.models).catch(()=>[]),
+      this.scanApps().catch(()=>[]),
+      this.hub.ai.discoverServers?.().catch(()=>null),
       Promise.all(this.entries.map(async entry=>{
         try{
           const catalog=await listConnector(entry,{fetcher:this.fetcher})
@@ -132,7 +135,8 @@ export class AgentRuntime{
         }catch{return {...entry,catalog:[],detail:'Unavailable. Check the local server and scan again.'}}
       }))
     ])
-    this.cache={clients,models,services}
+    this.cache={clients,models:models?.providers||[],services,
+      discovery:{apps,servers:models?.servers||[],scannedAt:new Date().toISOString()}}
   }
   async servicesFor(settings){
     const allowed=new Set(Object.values(settings.connectors||{}))
@@ -169,19 +173,25 @@ export class AgentRuntime{
   }
   async describe(){
     if(!this.cache) await this.scan()
-    const {clients,models,services}=this.cache
+    const {clients,models,services,discovery}=this.cache
     const current=this.model('current')
-    const providers=[{id:'current',name:'Current model · '+current.name,available:current.enabled,
+    const providers=[{id:'current',kind:'current',detected:!!current.enabled,external:current.local===false,
+      name:'Current model · '+current.name,available:current.enabled,
       detail:current.enabled?(current.local?'Runs on this coordinator.':'Uses the external connection in AI settings.'):'Enable a model under AI provider.'}]
     const saved=await this.hub.ai.settings({op:'describe'}).catch(()=>({configs:{}}))
     for(const id of Object.keys(saved.configs)){
       const selection=this.model('saved:'+id)
-      if(selection) providers.push({id:'saved:'+id,name:selection.name,available:true,detail:'Saved external connection. Provider charges may apply.'})
+      if(selection) providers.push({id:'saved:'+id,kind:'saved',detected:true,external:true,name:selection.name,
+        available:true,detail:'Saved external connection. Provider charges may apply.'})
     }
-    for(const model of models.slice(0,60)) providers.push({id:'local:'+model,name:'Ollama · '+model,available:true,detail:'Installed model on this coordinator.'})
-    providers.push(...clients)
+    providers.push(...models,...clients.map(c=>({kind:'cli',external:true,detected:c.available,...c})))
+    const selected=this.state(baseId)
+    if(/^(local|lmstudio|llamacpp):/.test(selected.provider) && !models.some(m=>m.id===selected.provider))
+      providers.push({id:selected.provider,name:selected.name,detected:false,available:false,external:selected.external,kind:'model',
+        service:selected.provider.startsWith('local:')?'ollama':selected.provider.split(':')[0],
+        detail:'Selected model unavailable. Start its server, then scan again.'})
     const catalog=this.catalog(services)
-    return {...this.state(baseId),providers,catalog,connectors:services.map(({catalog,...entry})=>entry)}
+    return {...selected,providers,discovery,catalog,connectors:services.map(({catalog,...entry})=>entry)}
   }
   async handle(self,data){
     requireThat(this.owner(self),403,'Agent access is limited to the owner account.')

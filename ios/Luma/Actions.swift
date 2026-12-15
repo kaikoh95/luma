@@ -1,6 +1,62 @@
 import EventKit
+@preconcurrency import UserNotifications
+
+/// Status checks are passive. Only the request path can present a system prompt.
+enum PhonePermission: Equatable {
+    case ask, allowed, settings, restricted
+
+    static func alerts(_ status: UNAuthorizationStatus) -> Self {
+        switch status {
+        case .notDetermined: return .ask
+        case .authorized: return .allowed
+        default: return .settings
+        }
+    }
+
+    static func reminders(_ status: EKAuthorizationStatus) -> Self {
+        switch status {
+        case .notDetermined: return .ask
+        case .fullAccess: return .allowed
+        case .restricted: return .restricted
+        default: return .settings
+        }
+    }
+
+    func shouldPrompt(requested: Bool) -> Bool { requested && self == .ask }
+}
+
+#if os(iOS)
 import UIKit
-import UserNotifications
+
+@MainActor
+enum PhoneFeature: CaseIterable {
+    case timers, reminders
+
+    func status() async -> PhonePermission {
+        switch self {
+        case .timers:
+            let settings = await UNUserNotificationCenter.current().notificationSettings()
+            return .alerts(settings.authorizationStatus)
+        case .reminders:
+            return .reminders(EKEventStore.authorizationStatus(for: .reminder))
+        }
+    }
+
+    func authorize(prompt: Bool, store: EKEventStore? = nil) async -> Bool {
+        let current = await status()
+        guard current.shouldPrompt(requested: prompt) else { return current == .allowed }
+        guard UIApplication.shared.applicationState == .active else { return false }
+        do {
+            switch self {
+            case .timers:
+                return try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+            case .reminders:
+                let eventStore = store ?? EKEventStore()
+                return try await eventStore.requestFullAccessToReminders()
+            }
+        } catch { return false }
+    }
+}
 
 final class TimerNotifications: NSObject, UNUserNotificationCenterDelegate {
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
@@ -20,19 +76,14 @@ extension Command {
             return "Copied to this iPhone."
         case .timer(let seconds):
             let center = UNUserNotificationCenter.current()
+            guard await PhoneFeature.timers.authorize(prompt: approvedUntil == nil || accountRun) else {
+                throw LumaError("Allow timer notifications in Luma → Devices → iPhone access, or use Clock.")
+            }
             if let approvedUntil {
-                var settings = await center.notificationSettings()
-                if accountRun && settings.authorizationStatus == .notDetermined {
-                    _ = try await center.requestAuthorization(options: [.alert, .sound])
-                    settings = await center.notificationSettings()
-                }
-                guard settings.authorizationStatus == .authorized,
-                      UIApplication.shared.applicationState == .active,
+                guard UIApplication.shared.applicationState == .active,
                       approvedUntil > Int64(Date.now.timeIntervalSince1970 * 1000) else {
-                    throw LumaError("Timer unavailable. Allow notifications and keep Luma open during approval.")
+                    throw LumaError("Approval expired. Keep Luma open while approving the timer.")
                 }
-            } else if try await !center.requestAuthorization(options: [.alert, .sound]) {
-                throw LumaError("Allow Luma notifications in Settings to use timers.")
             }
             let content = UNMutableNotificationContent()
             content.title = "Time’s up"
@@ -47,8 +98,8 @@ extension Command {
             return "Handed the link to iOS."
         case .reminder(let title):
             let store = EKEventStore()
-            guard try await store.requestFullAccessToReminders() else {
-                throw LumaError("Allow Luma access to Reminders in Settings.")
+            guard await PhoneFeature.reminders.authorize(prompt: true, store: store) else {
+                throw LumaError("Allow Reminders in Luma → Devices → iPhone access, or save a Luma note.")
             }
             if let approvedUntil {
                 guard UIApplication.shared.applicationState == .active,
@@ -67,3 +118,4 @@ extension Command {
         }
     }
 }
+#endif

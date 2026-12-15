@@ -48,8 +48,20 @@ public final class ScreenLinkTest {
             check(ScreenLink.parse(invalid) == null);
 
         // The OS should offer only these paths, with invitations in a separate filter.
-        NodeList filters = DocumentBuilderFactory.newInstance().newDocumentBuilder()
-                .parse(new File("AndroidManifest.xml")).getElementsByTagName("intent-filter");
+        Element manifest = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+                .parse(new File("AndroidManifest.xml")).getDocumentElement();
+        check(values(manifest, "uses-permission", "name").equals(Set.of("android.permission.INTERNET",
+                "com.android.alarm.permission.SET_ALARM")));
+        check(values(manifest, "uses-permission-sdk-23", "name").isEmpty());
+        String direct = AccessGuide.describe(false, true, true, true);
+        check(direct.contains("Clock") && direct.contains("HTTPS") && direct.contains("Enable on this phone"));
+        String cloud = AccessGuide.describe(true, false, false, false);
+        check(!cloud.contains("Enable on this phone") && cloud.contains("unavailable with Luma sync"));
+        check(cloud.contains("No timer app") && cloud.contains("Maps unavailable") && cloud.contains("No browser"));
+        check(AccessGuide.failure("timer").contains("manually"));
+        check(AccessGuide.failure("open_url").contains("browser"));
+        check(!AccessGuide.failure("private user input").contains("private user input"));
+        NodeList filters = manifest.getElementsByTagName("intent-filter");
         int navigation = 0, pairing = 0;
         for (int i = 0; i < filters.getLength(); i++) {
             Element filter = (Element)filters.item(i);

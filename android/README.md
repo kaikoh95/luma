@@ -17,7 +17,9 @@ Tap the glass character for a greeting. Its blinking, floating and glances use A
 
 ## What pairing allows
 
-Use your camera app to scan the invitation or paste it into Luma. Clock handles timer requests. Widgets and direct clipboard history are optional. You choose which files and photos to share.
+Choose **Review phone access** during setup or **••• → Phone access** later. This shows which [Android apps](https://developer.android.com/guide/components/intents-common) can handle timers, maps and HTTPS links. If an app is unavailable, use another target or set your timer manually. The coordinator owner can find optional AI tools under **Settings → Agent settings → Scan this computer**.
+
+Use your camera app to scan the invitation or paste it into Luma. You can skip adding a widget or enabling clipboard history. To share a file over a direct connection, use the [system picker](https://developer.android.com/training/data-storage/shared/documents) and confirm the selected item. You can cancel or choose another file if access is denied.
 
 Pair only with a trusted coordinator and account. While Luma is open, devices and signed-in browsers paired to **your account** can send supported commands that run without another prompt. This includes opening HTTPS links and writing text to the clipboard. The operating system may ask for permission. Requests from a different account always require your review.
 

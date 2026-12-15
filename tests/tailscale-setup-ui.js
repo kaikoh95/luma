@@ -14,7 +14,7 @@ const privateOrigin='http://100.99.99.4:9443'
 const builds={macos:'Luma-macOS-arm64.zip',windows:'Luma-Windows-x64.zip',android:'Luma-Android-debug.apk',ios:'Luma-iOS-source.zip'}
 const ipa='Luma-iOS-unsigned.ipa'
 const linux={'linux-x64':'Luma-Linux-x64.tar.gz','linux-arm64':'Luma-Linux-arm64.tar.gz'}
-const release='https://github.com/kaikoh95/companion-assistant/releases/download/v0.5.0/'
+const release='https://github.com/kaikoh95/companion-assistant/releases/download/v0.5.1/'
 const digest=name=>createHash('sha256').update(name).digest('hex')
 let browser,app
 try {
@@ -131,6 +131,8 @@ try {
       await page.locator('[data-platform="'+platform+'"]').click()
       const prompt=await copy(page.locator('#copy-prompt'),origin===mac)
       assert.equal(prompt,await page.locator('#prompt').textContent())
+      for(const name of ['Scan this computer','Mac permissions','Codex','Gemini','Claude','LM Studio','llama.cpp','Ollama'])
+        assert.ok(prompt.includes(name),'Prompt includes '+name)
       const publicFile=origin===mac || platform in linux
       const download=page.locator('#download')
       const selectedName=publicFile && platform==='ios'?ipa:name
@@ -192,7 +194,18 @@ try {
     const name=pathname.slice(1)||'index.html'
     return allow.includes(name)?route.fulfill({path:join('site','public',name)}):route.abort()
   })
+  await phone.addInitScript(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>window.copiedPrompt=text}}))
   await phone.goto(landing)
+  await phone.click('#copy-setup')
+  const copied=await phone.evaluate(()=>window.copiedPrompt)
+  assert.equal(copied,(await phone.locator('#setup-prompt').textContent()).trim())
+  assert.match(copied,/Scan this computer/)
+  assert.match(copied,/Ollama, LM Studio or llama.cpp/)
+  assert.ok(copied.includes('v0.5.1'))
+  await phone.evaluate(()=>{navigator.clipboard.writeText=async()=>{throw Error('denied')}})
+  await phone.click('#copy-setup')
+  assert.ok(await phone.locator('#setup-prompt').isVisible())
+  assert.ok((await phone.evaluate(()=>getSelection().toString())).includes('Scan this computer'))
   const latest='https://github.com/kaikoh95/companion-assistant/releases/latest/download/'
   for(const selector of ['#recommended','#ios']){
     assert.equal(await phone.locator(selector).getAttribute('href'),latest+ipa)
