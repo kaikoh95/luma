@@ -146,7 +146,7 @@ struct Home: View {
                 let prefixed = AgentService.requested(workspace.draft)
                 if workspace.snapshot?.ownerAgent != nil || workspace.mode.selected {
                     Picker("Conversation mode", selection: Binding(
-                        get: { workspace.mode.usesAgent(workspace.draft) }, set: workspace.selectAgent
+                        get: { workspace.mode.usesAgent(workspace.draft) }, set: { workspace.selectAgent($0) }
                     )) {
                         Text("Chat").tag(false)
                         Text("Agent").tag(true)
