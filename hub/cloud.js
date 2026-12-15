@@ -6,6 +6,7 @@ import {sessionInventory} from './session-inventory.js'
 import {handleOrganizer} from './organizer.js'
 import {outline} from './outline.js'
 import {handleClips} from './remote-clips.js'
+import {workspaceStore,fingerprint} from './workspace-store.js'
 import {workspaceSnapshot} from './state-sync.js'
 import {importBodyLimit} from './agent-tools.js'
 import {Problem,requireThat} from './core.js'
@@ -98,6 +99,7 @@ function lane({op,data,id},self){
 export class CloudTasks {
   constructor(hub,services,send=service){
     this.hub=hub
+    this.workspace=workspaceStore(hub)
     this.services=services
     this.send=send
     this.routes=new Map()
@@ -135,7 +137,11 @@ export class CloudTasks {
     this.stopped=true
     this.cancel()
   }
-  get active(){return this.hub.data.cloud?.expires>Date.now()}
+  get samePortal(){
+    // Profiles before 0.6.29 were only issued by the original service.
+    return (this.hub.data.cloud?.origin??'https://luma.kaikoh.io')===site
+  }
+  get active(){return this.samePortal && this.hub.data.cloud?.expires>Date.now()}
   get status(){
     return {enabled:this.active,connected:this.active && this.last>Date.now()-65000,
       expires:this.hub.data.cloud?.expires,available:this.hub.data.devices.filter(d=>d.cloudPin).length}
@@ -143,7 +149,7 @@ export class CloudTasks {
   async setup({ticket,disable}){
     const hub=this.hub
     if(disable===true){
-      const key=hub.data.cloud?.key
+      const key=this.samePortal && hub.data.cloud?.key
       this.cancel()
       delete hub.data.cloud
       if(hub.invite?.cloudPin) hub.invite=null
@@ -161,7 +167,7 @@ export class CloudTasks {
       const {key,expires}=await this.send({op:'register',ticket:value},{signal,timeout:12000})
       requireThat(!signal.aborted && !this.stopped,409,'Sync settings changed.')
       requireThat(credential.test(key) && Number.isSafeInteger(expires) && expires>Date.now(),502,'Invalid registration.')
-      hub.data.cloud={key,expires}
+      hub.data.cloud={key,expires,origin:site}
       hub.save()
       this.delay=0
       this.last=Date.now()
@@ -208,7 +214,33 @@ export class CloudTasks {
       resolve()
     }
   }
+  // These messages only handle bounded, already encrypted records. Keep
+  // them separate from the authenticated device command dispatcher.
+  async storage(task,key){
+    if(!this.current(key) || typeof task.id!=='string' || !/^[a-f0-9]{32}$/.test(task.id) ||
+       typeof task.pinHash!=='string' || !pinPattern.test(task.pinHash)) return
+    const peer=this.hub.data.devices.find(d=>d.cloudPin && hash(d.cloudPin)===task.pinHash)
+    let result={status:403}
+    if(peer){
+      try{result=this.workspace.run(peer,task.storage)}catch{result={status:503}}
+    }
+    await this.send({op:'stored',key,id:task.id,result},{signal:this.controller.signal,timeout:10000})
+  }
+  async migrate(key){
+    const {signal}=this.controller
+    for(const d of this.hub.data.devices.slice()){
+      if(signal.aborted || !this.current(key)) return
+      if(d.platform!=='web' || !d.cloudPin || !(Date.parse(d.expiresAt)>Date.now())) continue
+      const pin=d.cloudPin
+      try{
+        const {record}=await this.send({op:'legacy',key,pin},{signal,timeout:12000})
+        if(!record || signal.aborted || !this.current(key) || !this.workspace.restore(d,record)) continue
+        await this.send({op:'migrated',key,pin,id:record.pool,baseHash:fingerprint(record)},{signal,timeout:12000})
+      }catch{} // A later poll retries without deleting or replacing either copy.
+    }
+  }
   async process(task,key){
+    if(task?.storage) return this.storage(task,key)
     if(!this.current(key) || !task || typeof task.box!=='string' || task.box.length>32768 ||
        typeof task.pinHash!=='string' || !pinPattern.test(task.pinHash) || typeof task.id!=='string' || task.id.length>64) return
     const received=performance.now()
@@ -354,6 +386,7 @@ export class CloudTasks {
   // unpair or account revocation while a long poll is still outstanding.
   maintain(){
     if(this.stopped) return
+    try{this.workspace.prune()}catch{}
     if(!this.active){
       if(this.routes.size || this.receiving || this.timer) this.cancel()
       return
@@ -428,10 +461,14 @@ export class CloudTasks {
     const controller=this.receiving=new AbortController()
     const signal=AbortSignal.any([controller.signal,this.controller.signal])
     try{
-      const {tasks}=await this.send({op:'receive',key},{signal,timeout:46000})
+      const {tasks,migrate}=await this.send({op:'receive',key},{signal,timeout:46000})
       if(signal.aborted || !this.current(key)) return
       requireThat(Array.isArray(tasks) && tasks.length<=batchSize,502,'Malformed task data.')
       this.last=Date.now()
+      if(migrate===true && !this.migrating && !(this.migrateAfter>this.last)){
+        this.migrateAfter=this.last+30000
+        this.migrating=this.migrate(key).catch(()=>{}).finally(()=>{this.migrating=null})
+      }
       this.failures=0
       this.empty=tasks.length || this.last-now>=5000?0:this.empty+1
       this.delay=this.empty?this.last+Math.min(2000,250*2**Math.min(this.empty-1,3)):0

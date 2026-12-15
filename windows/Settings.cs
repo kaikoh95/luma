@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace Luma;
 
 sealed partial class MainWindow {
@@ -64,7 +66,7 @@ sealed partial class MainWindow {
     void LinkSettings() {
         using var dialog = new Form {
             Text="Settings", AutoScaleMode=AutoScaleMode.None, StartPosition=FormStartPosition.CenterParent,
-            ClientSize=new Size(Px(510),Px(506)), BackColor=Cloud, ForeColor=Ink,
+            ClientSize=new Size(Px(510),Px(536)), BackColor=Cloud, ForeColor=Ink,
             ShowInTaskbar=false, FormBorderStyle=FormBorderStyle.FixedDialog, MaximizeBox=false, MinimizeBox=false
         };
         Orb(dialog,24,24,42);
@@ -97,6 +99,24 @@ sealed partial class MainWindow {
         Btn(dialog,"PC access",224,440,124,40,() => AccessGuide(dialog));
         var done = Btn(dialog,"Done",358,440,128,40,dialog.Close);
         dialog.CancelButton = done;
+        void HelpLink(string title, string url, bool support) {
+            var link = Put(dialog,new LinkLabel {
+                Text=title, Font=Face(10), UseMnemonic=false, TabStop=true, LinkColor=ReceiptInk,
+                TextAlign=support ? ContentAlignment.MiddleRight : ContentAlignment.MiddleLeft,
+                AccessibleDescription=support ? "Optional support for Luma. Opens Buy Me a Coffee in your browser."
+                    : "Opens the guide on GitHub in your browser."
+            },support ? 276 : 24,490,210,36);
+            link.LinkClicked += (_,_) => {
+                try {
+                    Process.Start(new ProcessStartInfo(url) { UseShellExecute=true })?.Dispose();
+                } catch (Exception) {
+                    MessageBox.Show(dialog,"Windows couldn’t open your browser. You can visit this address directly:\n\n" + url,
+                        "Luma",MessageBoxButtons.OK,MessageBoxIcon.Information);
+                }
+            };
+        }
+        HelpLink("Privacy & self-hosting","https://github.com/kaikoh95/luma/blob/main/docs/self-hosting.md",false);
+        HelpLink("Buy Me a Coffee","https://buymeacoffee.com/kaikoh",true);
         void UpdateState() {
             registration = LinkRegistration.State();
             toggle.Visible = registration is LinkState.Enabled or LinkState.Off;

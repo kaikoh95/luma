@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict'
 import {createHash, createHmac, randomBytes, randomUUID} from 'node:crypto'
-import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, readdirSync, statSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import test from 'node:test'
 import {EncryptJWT,SignJWT} from 'jose'
 import {identity} from './lib/auth.js'
 import {tasks} from './lib/tasks.js'
+import {CloudTasks} from '../hub/cloud.js'
+import {setImmediate as tick,setTimeout as delay} from 'node:timers/promises'
 
 const token = (bytes=32) => randomBytes(bytes).toString('base64url')
 const route = () => randomBytes(32).toString('hex')
@@ -30,12 +32,33 @@ async function signin(config, id, extra={}) {
   return {origin,'sec-fetch-site':'same-origin',cookie:'__Host-luma='+value,'x-luma-binding':binding}
 }
 
-function caller(handler) {
+function caller(handler, machine) {
   return async (body, session={}, status=200) => {
     const response = {setHeader(k,v){this[k]=v}, end(data){this.body=JSON.parse(data)}}
-    await handler({body,method:body?'POST':'GET',headers:{...headers,...session}},response)
+    const done=handler({body,method:body?'POST':'GET',headers:{...headers,...session}},response)
+    // Exercise the real queue, coordinator and storage handler. A restarted
+    // handler gets the same coordinator directory but no in-memory records.
+    if(machine && ['link','pools','transcript','saveTranscript'].includes(body?.op)){
+      const relay=caller(handler)
+      const cloud=new CloudTasks(machine,{},payload=>relay(payload))
+      const key=machine.data.cloud.key
+      for(let i=0;i<40;i++){
+        if(i>2) await delay(3)
+        else await tick()
+        if(response.body) break
+        if(machine.data.cloud.expires<=Date.now()) break
+        if(!(await relay({op:'peek',key},{},-1)).pending) continue
+        const batch=await relay({op:'receive',key})
+        for(const task of batch.tasks){
+          assert(task.storage)
+          await cloud.process(task,key)
+        }
+      }
+      cloud.close()
+    }
+    await done
     assert.equal(response['Cache-Control'],'private, no-store')
-    if (status) assert.equal(response.statusCode,status,body?.op)
+    if (status>0) assert.equal(response.statusCode,status,body?.op)
     if (response.statusCode !== 200 && body) assert.deepEqual(response.body,{error:'Task unavailable.'})
     return status ? response.body : response.statusCode
   }
@@ -46,11 +69,16 @@ async function setup(t, backend=google) {
   t.after(()=>rmSync(dir,{recursive:true,force:true}))
   const config = {dir,secret:token(),origin,sync:true,sendMs:3000,receiveMs:1500,...backend}
   const id = randomUUID(), alice = await signin(config,id), bob = await signin(config,randomUUID())
-  const restart = () => caller(tasks(config))
+  const storage=mkdtempSync(join(tmpdir(),'luma-machine-'))
+  t.after(()=>rmSync(storage,{recursive:true,force:true}))
+  const machine={file:join(storage,'luma.json'),data:{devices:[]}}
+  const restart = () => caller(tasks(config),machine)
   const post = restart()
   const {ticket} = await post({op:'issue'},alice)
   const {key,expires} = await post({op:'register',ticket})
+  machine.data.cloud={key,expires}
   async function create(pin=route(), activate=true) {
+    machine.data.devices.push({id:randomUUID(),platform:'web',cloudPin:pin,expiresAt:new Date(expires).toISOString()})
     await post({op:'create',key,pin})
     if (activate) await post({op:'activate',key,pin})
     return pin
@@ -72,7 +100,7 @@ async function setup(t, backend=google) {
     const receipt = await exchange(pin,user)
     return post({op:'link',pin,receipt,box},user)
   }
-  return {dir,file:join(dir,'tasks.json'),config,id,alice,bob,post,restart,key,expires,create,exchange,link}
+  return {machine,storage,dir,file:join(dir,'tasks.json'),config,id,alice,bob,post,restart,key,expires,create,exchange,link}
 }
 
 for (const [name,backend] of [['direct Google',google],['Supabase',provider]]) {
@@ -110,7 +138,7 @@ for (const [name,backend] of [['direct Google',google],['Supabase',provider]]) {
     assert.deepEqual(await post(list,bob),empty)
     assert.deepEqual(await post(list,fresh),{pools:[{...bound,box}]})
     const raw = readFileSync(file,'utf8')
-    for (const value of [pin,receipt,key,config.secret,alice.cookie,profile.binding,profile.poolKey,id,profile.user.email])
+    for (const value of [pin,receipt,key,box,config.secret,alice.cookie,profile.binding,profile.poolKey,id,profile.user.email])
       assert.equal(raw.includes(value),false)
     const subject = backend===google?id:'supabase:fixture:'+id
     const hashed = createHmac('sha256',Buffer.from(config.secret,'base64url')).update('tasks:v1:account:'+subject).digest('hex')
@@ -243,7 +271,7 @@ for (const op of ['leave','remove','disable','expiry']) {
     const {id} = await link(pin)
     await post({op:'saveTranscript',id,revision:0,box:token()},alice)
     const transcript = join(dir,'transcripts',id+'.json')
-    assert.ok(existsSync(transcript))
+    assert.equal(existsSync(transcript),false)
     const receive = post({op:'receive',key})
     const waiting = post({op:'send',pin,box:token()},alice,403)
     const {tasks:[item]} = await receive
@@ -277,7 +305,7 @@ test('v1 grants reopen conservatively and migrate on the first write',async t=>{
   const receipt = await exchange(active,alice,false,resumed)
   await resumed({op:'link',pin:active,receipt,box:token()},alice)
   const upgraded = JSON.parse(readFileSync(file,'utf8'))
-  assert.equal(upgraded.version,2)
+  assert.equal(upgraded.version,3)
   assert.equal((await restart()(list,alice)).pools.length,1)
   const [linked,unlinked] = upgraded.pins
   for (const pins of [[linked,linked], [linked,[...unlinked.slice(0,4),linked[4]]],
@@ -303,10 +331,10 @@ test('quota is per account and a released slot can be used again',async t=>{
 })
 
 test('ACL cookies belong to one login and remote approval cannot override a revoked local grant',async t=>{
-  const {config,alice,id,key,create,exchange,file} = await setup(t,provider)
+  const {config,alice,id,key,create,exchange,file,machine} = await setup(t,provider)
   const pin = await create(), racing = await create()
   const options = {...config,supabase:{...provider.supabase,acl:true}}
-  const post = caller(tasks(options)), identify = identity(options), get = caller(identify)
+  const post = caller(tasks(options),machine), identify = identity(options), get = caller(identify)
   const user = {id,email:'fake@example.test',aud:'authenticated',role:'authenticated',is_anonymous:false,
     email_confirmed_at:new Date(Date.now()-10000).toISOString()}
   const jwt = await new SignJWT({sub:id,email:user.email,role:user.role,is_anonymous:false,
@@ -415,4 +443,103 @@ test('matching ciphertext checks stay account-scoped and conditional saves rejec
   await another({op:'leave',id},alice)
   await another(read,alice,403)
   await another(next,alice,403)
+})
+
+test('no hosted copy of new access details or chats, even after restarting both sides',async t=>{
+  const {machine,storage,dir,alice,create,link,restart,file}=await setup(t)
+  const access=token(340),box=token(98304)
+  const {id}=await link(await create(),alice,access)
+  await restart()({op:'saveTranscript',id,revision:0,box},alice)
+  const paths=readdirSync(join(storage,'web-workspaces'))
+  assert.equal(paths.length,1)
+  const path=join(storage,'web-workspaces',paths[0])
+  assert.equal(statSync(path).mode&0o077,0)
+  assert.deepEqual(JSON.parse(readFileSync(path)),{pool:id,access,box,revision:1})
+  assert.deepEqual(readdirSync(dir),['tasks.json'])
+  for(const value of [access,box]) assert(!readFileSync(file,'utf8').includes(value))
+  assert.deepEqual(await restart()({op:'transcript',id},alice),{revision:1,box})
+  const c=new CloudTasks(machine,{})
+  machine.data.devices=[]
+  c.workspace.prune()
+  assert(!existsSync(path))
+  c.close()
+})
+
+test('legacy migration keeps an intact copy until durable receipt, then erases both portal ciphertexts',async t=>{
+  const {machine,dir,alice,bob,create,link,restart,file,key,config,storage}=await setup(t)
+  const pin=await create(),access=token(200),box=token(600)
+  const {id}=await link(pin,alice,access)
+  const registry=JSON.parse(readFileSync(file))
+  const entry=registry.pins[0][4]
+  registry.version=2
+  delete entry.route
+  entry.box=access
+  writeFileSync(file,JSON.stringify(registry))
+  rmSync(join(storage,'web-workspaces'),{recursive:true})
+  mkdirSync(join(dir,'transcripts'))
+  const path=join(dir,'transcripts',id+'.json')
+  writeFileSync(path,JSON.stringify({revision:7,box}))
+  const post=caller(tasks(config))
+  assert((await post({op:'receive',key})).migrate)
+  await post({op:'legacy',key:token(),pin},{},403)
+  await post({op:'legacy',key,pin:route()},{},403)
+  await post({op:'migrated',key,pin,id,baseHash:route()},{},409)
+  await post({op:'saveTranscript',id,revision:7,box:token()},alice,426)
+  assert(existsSync(path))
+  const c=new CloudTasks(machine,{},async b=>{
+    if(b.op==='migrated') throw Error('connection lost')
+    return post(b)
+  })
+  await c.migrate(key)
+  assert(existsSync(path))
+  assert.equal(readdirSync(join(storage,'web-workspaces')).length,1)
+  const confirmed=restart()
+  c.send=payload=>confirmed(payload)
+  await c.migrate(key)
+  c.close()
+  assert(!existsSync(path))
+  assert(!readFileSync(file,'utf8').includes(access))
+  assert.deepEqual(await restart()({op:'legacy',key,pin}),{})
+  assert.equal((await restart()(list,alice)).pools[0].box,access)
+  assert.deepEqual(await restart()({op:'transcript',id},alice),{revision:7,box})
+  await restart()({op:'transcript',id},bob,403)
+})
+
+test('offline coordinator retains a revocable opaque link without a stored machine name or key',async t=>{
+  const {create,link,alice,config,restart,expires}=await setup(t)
+  const {id}=await link(await create())
+  const cold=caller(tasks({...config,sendMs:20}))
+  assert.deepEqual(await cold(list,alice),{pools:[{id,expires,offline:true}]})
+  await cold({op:'leave',id},alice)
+  assert.deepEqual(await restart()(list,alice),empty)
+})
+
+test('startup prunes interrupted registry writes, keeping unrelated files and active records',async t=>{
+  const {file,dir,restart,alice,create,link}=await setup(t)
+  const {id}=await link(await create())
+  const interrupted=file+'.'+randomBytes(12).toString('hex'),other=join(dir,'tasks.json.notes')
+  writeFileSync(interrupted,'prior registry')
+  writeFileSync(other,'keep')
+  const after=restart()
+  assert(!existsSync(interrupted))
+  assert(existsSync(other))
+  assert.equal((await after(list,alice)).pools[0].id,id)
+})
+
+test('a storage receipt cannot stand in for a command result and late reads lose access',async t=>{
+  const {config,key,alice,create,link}=await setup(t)
+  const pin=await create(),{id}=await link(pin)
+  const post=caller(tasks(config))
+  const pending=post({op:'send',pin,box:token(60)},alice)
+  const [task]=(await post({op:'receive',key})).tasks
+  await post({op:'stored',key,id:task.id,result:{status:200}},{},403)
+  await post({op:'result',key,id:task.id,box:token(70)})
+  await pending
+  const reading=post({op:'transcript',id},alice,403)
+  const [read]=(await post({op:'receive',key})).tasks
+  assert.equal(read.storage.op,'transcript')
+  await post({op:'result',key,id:read.id,box:token(70)},{},403)
+  await post({op:'remove',pin,key})
+  await reading
+  await post({op:'stored',key,id:read.id,result:{status:200,box:null,revision:0}},{},403)
 })

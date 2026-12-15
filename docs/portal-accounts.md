@@ -8,7 +8,7 @@ The owner uses **Connect coordinator** to register each coordinator. A separate 
 
 Any browser signed in to the same identity can open those pools, use authorized machines and continue recent web chats. The identity includes the provider, project where applicable and user ID. Matching email addresses cannot transfer a grant. Keep this distinction in mind when switching between direct Google and Google through Supabase.
 
-The portal derives the account key at login and can decrypt the stored access details and recent chat history. Each pool link holds up to 128 KiB of encoded encrypted messages across all threads. Installed app chats stay separate.
+Keep the coordinator online. It stores encrypted workspace access details and recent web chats in its local `web-workspaces` directory. The portal relays these in memory, retains routing and access records, and derives the account key at login. It can therefore read data passing through it. Use an operator you trust or [host your own portal](self-hosting.md). Each pool link holds up to 128 KiB of encoded encrypted messages across all threads. Installed app chats stay separate.
 
 A signed-in browser can resume a web chat, steer ongoing work and stop an exact turn. The coordinator retains up to 80 recent turns per sender plus active work. Closing a tab or signing out leaves that work running. The coordinator must be online to delete its copy. Usage, receipts and separate goals remain. See [AI and background chats](ai.md) for model access and external processing.
 
@@ -22,7 +22,11 @@ Use the **Chats**, **Goals** and **Schedules** filters in Quick actions to find 
 
 **Clipboard** retrieves that Luma account’s shared clips directly from the coordinator through encrypted tasks. Senders must be installed devices with clipboard sync enabled. The browser can copy text and download attachments. Adding and deleting clips requires a direct client. See the [workspace guide](install.md#use-clipboard-across-devices).
 
-Sign-out ends the current login. **Remove pool access for this account** revokes the selected link across browsers and deletes its portal transcript. The link expires with coordinator registration after at most 30 days. The coordinator owner can revoke it sooner.
+Sign-out ends the current login. **Remove pool access for this account** revokes the selected link across browsers and removes older copies on the portal. If the coordinator is offline, ask its owner to remove the web pairing under **Accounts** and check active work. The link expires with coordinator registration after at most 30 days. The coordinator owner can revoke it sooner.
+
+## Upgrade from an earlier portal
+
+Update both the portal and coordinator to 0.6.29 or later. Old encrypted access records and transcript files on the portal are read-only. The connected coordinator automatically saves them locally and reads them back before confirming the transfer. The portal then removes its copies. A failed transfer can retry without overwriting different local work. Revocation or expiry also removes the old records. A link to an older coordinator may still open existing history, but cannot sync new messages until the coordinator is updated.
 
 ## Database access checks
 

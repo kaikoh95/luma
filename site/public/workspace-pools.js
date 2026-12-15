@@ -33,7 +33,10 @@ export function accountKey(value){
   return crypto.subtle.importKey('raw',decode(value),'AES-GCM',false,['encrypt','decrypt'])
 }
 export async function openPools(key,pools){
-  return Promise.all(pools.map(async({id,box,expires})=>{
+  return Promise.all(pools.map(async({id,box,expires,offline},index)=>{
+    if(offline===true && box===undefined && typeof id==='string' && /^[a-f0-9]{32}$/.test(id) &&
+       Number.isSafeInteger(expires) && expires>Date.now())
+      return {pool:id,expires,offline:true,title:'Pool '+(index+1)+' · Offline'}
     const entry=await read(key,membership,box)
     if(!validPeer(entry) || !/^[a-f0-9]{32}$/.test(id) || !Number.isSafeInteger(expires) || expires<=Date.now())
       throw new Error('This pool is unavailable. Refresh your account.')

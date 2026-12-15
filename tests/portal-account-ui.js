@@ -876,8 +876,12 @@ try {
   await fresh.click('#agent-mode')
   assert((await selection())[0])
   console.log('Verified agent file creation, signed-in recovery and multiline caret on the web.')
+  // Coordinator-backed chats now require a relay poll and a receipt as
+  // well. Separate the high-frequency test phases without relaxing limits.
+  if(firstDelivery) await delay(Math.max(0,firstDelivery+60600-Date.now()))
+  const preferencesStarted=Date.now()
   await agentPreferences(fresh)
-  if(firstDelivery) await delay(Math.max(0,firstDelivery+60100-Date.now()))
+  await delay(Math.max(0,preferencesStarted+60600-Date.now()))
   // Change only the displayed regular chat model. The Agent still runs on the
   // local fixture and must never inherit an unrelated provider warning.
   const normal=hub.hub.ai.info

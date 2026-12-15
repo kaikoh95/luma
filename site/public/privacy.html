@@ -3,6 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="x-dns-prefetch-control" content="off">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#fbfcfa">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#111c1a">
 <title>Privacy Policy | Luma Companion</title>
 <meta name="description" content="How Luma handles sign-in, linked machine pools, synced web chats, Agent tasks and files, device requests, clipboard history and supervised screen sessions.">
 <link rel="canonical" href="https://luma.kaikoh.io/privacy">
@@ -15,7 +19,15 @@
 <main>
   <div class="eyebrow">Luma Companion · December 15, 2026</div>
   <h1>Privacy policy</h1>
-  <p>This policy covers the Luma Companion website, Luma sync and the companion apps published through <a href="https://github.com/kaikoh95/luma">our GitHub repository</a>. You can download an app and pair devices directly on your own network without a Google account.</p>
+  <p>This policy covers the Luma Companion website, Luma sync and the companion apps.</p>
+  <section class="privacy-summary" aria-labelledby="history">
+    <h2 id="history">Where your chats live</h2>
+    <p><strong>Your coordinator stores new web chats and pool access details in encrypted form.</strong> Keep it online to open the pool and its chats. The portal relays these encrypted records in memory and does not save new copies.</p>
+    <p>Older encrypted copies stay on the portal until the coordinator confirms a successful transfer or the link expires or is removed.</p>
+    <p>Only use a portal and coordinator you trust. The portal serves the workspace code and can derive your account key at sign-in. This means its operator could read encrypted records. The coordinator reads your requests to carry them out.</p>
+  </section>
+  <h2>Direct pairing and self-hosting</h2>
+  <p>You can leave Luma sync off and pair devices directly on a trusted private network without a website account. To run the portal on your own domain, clone the <a href="https://github.com/kaikoh95/luma" target="_blank" rel="noopener noreferrer">Luma repository</a> and follow the <a href="https://github.com/kaikoh95/luma/blob/main/docs/self-hosting.md" target="_blank" rel="noopener noreferrer">self-hosting guide</a>. Your choice of AI provider still determines where model requests go.</p>
   <h2>Website accounts</h2>
   <p>We use your provider’s account identifier, verified email address and display name to authenticate you, show your profile, restore your linked machine pools and limit requests for coordinator registration. A temporary sign-in cookie lasts up to ten minutes. A successful sign-in creates a secure, encrypted browser cookie for up to eight hours.</p>
   <p>For direct Google sign-in, our server checks Google’s signed identity response. It can include a profile picture URL, which Luma does not retain. Luma does not ask for access to your Gmail, Drive, contacts or calendars. We do not sell Google account information, use it for advertising or send it to an AI model.</p>
@@ -25,10 +37,10 @@
   <p>Supabase access controls use your account ID, an opaque access ID, creation and expiry times and a revocation flag. These records contain no machine addresses, control keys, chat text or files. Access ends on expiry or revocation. Expired records are cleaned up when that account links a pool again. A coordinator can revoke its route sooner, even if the database still lists the access ID.</p>
   <p>A new website account starts with no device access. The coordinator owner registers a coordinator and issues a separate invitation for your local account. The owner chooses which machines and actions to share. Access to another account’s devices starts off. Each installed app needs its own invitation.</p>
   <p>When you link a pool, <strong>every browser signed in to that verified account</strong> can use the authorized machines and see that pool’s recent web chats. You can link multiple pools. We match the provider, project where applicable and account ID. A matching email address alone cannot restore access. If an older pairing is available in your browser, choosing <strong>Link existing pool to my account</strong> extends access to your other signed-in browsers.</p>
-  <p>The portal stores keyed hashes of account and registration identifiers, route associations, expiry times and encrypted workspace access details. Setup codes and invitations expire after five minutes. A link ends when revoked or when the coordinator registration expires, within 30 days.</p>
+  <p>The portal stores keyed hashes of account and registration identifiers, opaque access IDs, routing associations and expiry times. It also keeps server configuration and cryptographic keys. Setup codes and invitations expire after five minutes. A link ends when revoked or when the coordinator registration expires, within 30 days.</p>
   <h2>Synced web chats</h2>
-  <p>The portal stores recent web conversations so you can continue in another browser. They include prompts, replies, machine labels and timestamps. Each pool link holds up to 128 KiB of encoded encrypted history across all conversations. Older messages drop off first. Installed app chat histories, clipboard history and live screen input and images stay separate. Text you paste into an ordinary chat becomes part of that chat.</p>
-  <p>The browser encrypts access details and chats with an account key. <strong>The portal can derive this key and read the stored data.</strong> You rely on the identity provider to verify your account and on the portal to protect the key and serve the workspace code. Only sign in on browsers you trust.</p>
+  <p>Your browser encrypts recent web conversations and pool access details with an account key. Synced chats include prompts, replies, machine labels and timestamps. Older messages drop off first. Installed app chat histories, clipboard history and live screen input and images stay separate. Text you paste into a chat becomes part of that chat.</p>
+  <p>You rely on the identity provider to verify your account and on the portal to protect the key. Only sign in on browsers you trust.</p>
   <h2>Where tasks run</h2>
   <p>Your browser or app encrypts cross-network requests for your coordinator. A web request can include an excerpt from recent messages in that conversation for context. The coordinator reads the request, checks permissions and assigns work to a machine. The portal holds encrypted delivery messages in memory while they are in transit. Pending delivery times out after about 38 seconds. The portal can observe route identifiers, network addresses, message sizes and timing.</p>
   <p>Coordinators store local accounts, device details, requests, results, goals, schedules and usage information. Resource reports include available processor, memory and storage measurements. Current readings stay in memory. Shared machines show availability to other authorized accounts. Local actions can create files, notes or reminders that remain on the target after unpairing.</p>
@@ -62,9 +74,15 @@
   <p><a href="https://policies.google.com/privacy">Google</a> and <a href="https://supabase.com/privacy">Supabase</a> provide authentication depending on your sign-in method. <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare</a> carries portal traffic, terminates HTTPS and provides delivery and security services. <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub</a> hosts source code and downloads. These providers can process connection and technical information under their respective policies.</p>
   <h2>Manage your data</h2>
   <p><strong>Sign out</strong> ends this browser’s current login. Other logins, pool links and chats remain. If a device is lost, ask the coordinator owner to revoke its access. You can also remove Luma from <a href="https://myaccount.google.com/connections">your Google connections</a>.</p>
-  <p>In workspace Settings, <strong>Delete current chat</strong> removes that conversation across your browsers. <strong>Remove pool access for this account</strong> revokes the selected link everywhere you sign in and deletes its synced chats. The owner can revoke the workspace from the coordinator. Expired links lose access and their portal transcripts are removed during cleanup.</p>
+  <p>In workspace Settings, <strong>Delete current chat</strong> removes that conversation from synced history across your browsers. <strong>Remove pool access for this account</strong> revokes the selected link everywhere you sign in. The owner can also revoke the workspace from the coordinator. Removing a link clears any remaining encrypted copies on the portal. Expired links lose access and their remaining portal copies are removed during cleanup.</p>
   <p>Removing a pool also asks the coordinator to cancel its pending work, goals and schedules. If it is offline, confirm cancellation with the owner. Deleting chats leaves machine activity, usage and files already saved on devices intact. Contact the coordinator owner to revoke other permissions or delete a local account.</p>
   <p>For privacy questions or deletion requests about the portal, use the support email listed on Luma Companion’s Google sign-in screen. Please keep personal information, pairing links and screenshots out of public issue reports.</p>
-  <a class="primary" href="/">Back to Luma</a>
 </main>
+<footer class="wrap">
+  <a href="/">Back to Luma</a>
+  <p>Support is optional. Luma sends nothing to Buy Me a Coffee until you open its site. Its privacy policy then applies.</p>
+  <a class="coffee-link" href="https://buymeacoffee.com/kaikoh" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" aria-label="Buy me a coffee (opens in a new tab)">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h13v5a6 6 0 0 1-6 6h-1a6 6 0 0 1-6-6Zm13 1h1.5a3 3 0 0 1 0 6h-2M8 6c1-1.5-1-2 0-3.5M13 6c1-1.5-1-2 0-3.5"/></svg>Buy me a coffee
+  </a>
+</footer>
 </body></html>

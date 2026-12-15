@@ -253,6 +253,17 @@ article>button{margin:10px 5px 0 0}
 .setting>svg,.step{width:34px;height:34px;border-radius:11px;background:var(--mint);color:var(--teal);flex:none;padding:8px}
 .setting>div,.setup-step>div{flex:1;min-width:0}
 .setting button{margin-top:10px}
+.workspace-resources{display:flex;flex-wrap:wrap;align-items:center;gap:16px 34px;margin-top:32px;border-top:1px solid var(--line);padding:24px 2px 6px}
+.workspace-resources>div{flex:1 1 350px;min-width:0}
+.workspace-resources h2{font-size:15px;margin-bottom:6px}
+.workspace-resources p{font-size:13px}
+.workspace-resources p a,.setting p a,#connect .note a{color:#075f54;text-decoration:underline;text-underline-offset:3px}
+.workspace-resources .coffee-link{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:8px 15px;background:#fcf2dd;color:#724719;border-radius:24px;font-weight:560;font-size:14px}
+.workspace-resources .coffee-link:hover{color:#562f0f;background:#f8e6c7}
+@media(prefers-color-scheme:dark){
+  .workspace-resources .coffee-link{background:#3b3124;color:#ffdb9e}
+  .workspace-resources .coffee-link:hover{background:#51402b;color:#ffebc7}
+}
 #run-alert-toggle{margin:0;min-height:44px;background:var(--paper);color:var(--copy);padding:9px 12px}
 #run-alert-toggle:before{content:"";width:24px;height:14px;border:1px solid currentColor;border-radius:20px;background:radial-gradient(circle at 7px center,currentColor 4px,transparent 5px)}
 #run-alert-toggle[aria-checked=true]{background:var(--mint);color:#106859}

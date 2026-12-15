@@ -240,6 +240,10 @@ dialog:has(.model-settings){width:min(510px,calc(100vw - 24px));scroll-padding-b
 .local-history{border-top:1px solid var(--line);margin-top:16px;padding-top:14px}
 .local-history summary{font-size:13px;font-weight:530;color:var(--ink);cursor:pointer}
 .local-history p{margin:8px 0 12px}
+.settings-help{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 16px;border-top:1px solid var(--line);margin:14px 0 -10px;padding-top:5px}
+.settings-help a{display:inline-flex;align-items:center;gap:5px;min-height:42px;color:var(--teal);font-size:13px;font-weight:540;text-decoration:none;border-radius:5px}
+.settings-help a:is(:hover,:focus-visible){text-decoration:underline;text-underline-offset:3px}
+.settings-help span{font-size:15px}
 .answer-label span,.usage-detail{overflow-wrap:anywhere}
 #app:has(#session-bar) #privacy{white-space:nowrap;flex:none}
 /* Let the native caret and placeholder share one line box. Include five

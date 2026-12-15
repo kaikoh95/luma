@@ -1,27 +1,51 @@
-# Self-host the Luma portal on macOS
+# Self-host Luma on a Mac
 
-This guide is for the operator of **luma.kaikoh.io**. People installing Luma can follow the [device setup guide](install.md#encrypted-luma-sync-across-networks). Direct private-network pairing works independently of the portal.
+**For private pairing only**, leave Luma sync off. Pair directly over trusted [Wi-Fi or Tailscale](install.md#connect-another-device). That path needs no public website, domain or portal account. Model providers and other services you enable can still use the network.
 
-Run **one** copy of [the portal server](../site/server.js) on a Mac that stays awake, online and logged in. A dedicated `cloudflared` tunnel routes only `luma.kaikoh.io` to the server’s private Unix socket. Unmatched tunnel hostnames return 404. The public site serves a fixed set of assets, the web workspace, `/api/session` and `/api/tasks`. Keep the coordinator’s local dashboard, pairing listener and private-network services out of the tunnel.
+**For a web workspace on your own domain**, run the portal and a dedicated Cloudflare Tunnel on a Mac that stays online, awake and logged in. The [portal](../site/server.js) serves the website, verifies accounts and relays encrypted requests. A **coordinator** runs the models, enforces machine permissions and stores workspace data. It can run on the same Mac or a different computer.
 
-The server, website, coordinator and published clients expect the exact origin `https://luma.kaikoh.io`. A fork using another domain needs matching changes across those components, authentication redirects, tunnel rules and client builds before issuing invitations.
+```text
+Browser → https://portal.example.org → Cloudflare Tunnel → private Unix socket → portal
+Coordinator → outbound HTTPS to https://portal.example.org/api/tasks
+```
 
-## Who has access
+**Never point the tunnel at the coordinator.** The private dashboard at `127.0.0.1:9043`, pairing listener on 9044 and optional Tailscale service on 9443 stay private. The tunnel connects to a [local Unix socket](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/routing-to-tunnel/protocols/). The portal has no local TCP port. Run only one instance per portal because delivery queues live in memory.
 
-| Role | Authority |
-| --- | --- |
-| Portal operator | Runs the website, protects its cookie and routing key, and maintains the tunnel. The service can observe addresses, routing relationships, timing and message sizes. |
-| Signed-in portal user | Gets a website session and can generate a one-use coordinator setup code. A new account has no machine access. Later sign-ins restore existing pool links and recent web chats in any browser. |
-| Coordinator owner | Enters the setup code locally, creates Luma accounts, issues app and workspace invitations and chooses which actions to share. The coordinator reads requests and enforces access. |
-| Paired app or web workspace | Supported requests to machines on the same account can run immediately. Actions on another account’s machines require a grant and review. Screen assistance requires an eligible Mac, permission for that account and approval on the Mac for each session. |
+## Clone and set the exact origin
 
-Paired clients and the coordinator encrypt tasks for delivery. The portal also stores encrypted workspace access details and recent web chats. It derives an account key from its private root key, portal origin and verified identity. **Operators must protect both the deployment and the key.** The server can derive the decryption key during a login and serves the browser code. Users depend on the portal and identity provider to protect their data. Installed app chats stay separate. A linked portal workspace can retrieve synced clips and download attachments from that account’s installed devices through encrypted tasks. Each sender must still have clipboard sync enabled. Direct clients can add or delete items. Only a pool owner link can manage coordinator notes and timers. See [pool access](portal-accounts.md).
+You need a DNS zone in Cloudflare, a dedicated hostname with working HTTPS, a GitHub repository you control for desktop builds, and either a Google OAuth web client or a Supabase project. Domain registration, hosting, email and model providers may cost money. The Mac installer uses Node.js 24, npm, Git, Python 3 and `cloudflared`.
+
+1. Fork [the Luma source](https://github.com/kaikoh95/luma) and choose a trusted version. Start with an otherwise unmodified checkout of that source. Replace both example values below with your domain and fork.
+2. Preview the affected files. Confirm the two destinations before using `--apply`. The tool accepts a lowercase HTTPS DNS origin with no path, port or trailing slash. Use the repository's HTTPS page URL without `.git`.
+
+```sh
+origin=https://portal.example.org
+repository=https://github.com/your-org/luma
+git clone "$repository.git" luma-self-hosted
+cd luma-self-hosted
+git status --short
+node scripts/configure-portal.js "$origin" --repository "$repository"
+node scripts/configure-portal.js "$origin" --repository "$repository" --apply
+git diff --stat
+git diff
+```
+
+[The script](../scripts/configure-portal.js) edits a fixed list of sources for the coordinator, client origin checks, website, authentication callbacks, Mac tunnel, health monitor, installer links, setup instructions and tests. **Avoid global find and replace.** The coordinator must retain the original address in its legacy registration check so a new build rejects credentials issued for the old portal. No accounts, profiles, credentials, services or DNS records change. Keep using the same checkout and shell below.
+
+Use `--check` after building to verify the source settings and any generated sign-in client. Each build trusts one exact origin. There is no environment variable to switch a published app to another portal. For an upgrade, start with fresh upstream sources, reapply your configuration and review the diff again. To undo the edits, discard the throwaway checkout or restore just the listed files from the clean Git index and rebuild. Do not restore over unrelated work.
+
+**Switching an existing installation?** Finish outstanding work and back up the coordinator. Disconnect sync in the old build before changing origin, or start with a separate OS user and a fresh profile. Disconnecting removes sync pairings and their pending work, goals and schedules. Direct pairings stay connected. Issue new invitations after registering with the new portal. A domain change also requires updating identity-provider settings and re-enrolling passkeys.
 
 ## Prepare the host
 
-1. Install Node.js 24, npm, Python 3 and `cloudflared`. Use a logged-in macOS account with access to the repository and its own private application data. Run commands from the repository root as that user.
-2. On a trusted administration machine, create a [locally managed Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/features/locally-managed-tunnels/create-local-tunnel/) dedicated to this hostname. Securely transfer only that tunnel’s JSON credential to the host. Keep the broader account certificate separate. [Cloudflare explains the different permissions](https://developers.cloudflare.com/tunnel/features/locally-managed-tunnels/tunnel-permissions/).
-3. Set `TUNNEL_CREDENTIAL` to the private source filename in your shell. For a **new** installation, prepare the inputs below. Keep them outside the repository and any synced folder.
+On a trusted administration machine, create a [locally managed Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/local-management/create-local-tunnel/) for this hostname. For example, sign in to the account managing `example.org` and create a tunnel named `luma-portal`.
+
+```sh
+cloudflared tunnel login
+cloudflared tunnel create luma-portal
+```
+
+Record the tunnel UUID. Transfer only the tunnel's UUID-named JSON credential securely to the Mac. Keep the more powerful [account certificate](https://developers.cloudflare.com/tunnel/features/locally-managed-tunnels/tunnel-permissions/) on the administration machine. On the Mac, set `TUNNEL_CREDENTIAL` to the private file path. Use a dedicated macOS user for a new installation. The service names and data directory are shared by all builds under one user.
 
 ```sh
 umask 077
@@ -33,76 +57,110 @@ install -m 600 "${TUNNEL_CREDENTIAL:?Choose the dedicated tunnel credential}" "$
 
 ## Choose portal sign-in
 
-**Supabase Auth** supports existing email accounts, optional registration and recovery, Google OAuth and experimental passkeys. Follow [Portal accounts](portal-accounts.md) to configure the project and place `supabase.json` in the portal directory. The installer builds the browser client when this file exists. It takes precedence over direct Google sign-in.
+Choose one method and configure it for your exact hostname. Keep private configuration outside the repository and synced folders.
 
-**Direct Google sign-in** works when `supabase.json` is absent. Create a [Google OAuth web application](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid) with authorized JavaScript origin `https://luma.kaikoh.io`. Set `GOOGLE_CLIENT_ID` to the public web client ID and run the following in the same shell. Keep client secrets off this host.
+**Direct Google sign-in** works without Supabase. Create a [Google OAuth web application](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid) with authorized JavaScript origin `https://portal.example.org` and configure the intended audience. Set `GOOGLE_CLIENT_ID` to the public web client ID. The portal needs no Google client secret.
 
 ```sh
 printf '%s\n' "${GOOGLE_CLIENT_ID:?Set the web client ID}" > "$base/google-client-id"
 chmod 600 "$base/google-client-id"
 ```
 
+**Supabase Auth** takes precedence when `$base/supabase.json` exists. Follow [Portal accounts](portal-accounts.md#configure-a-project) for the file template, email confirmation, recovery, Google, experimental passkeys and optional database access checks. Auth users and policies apply to the entire project. Use its canonical project URL and public `sb_publishable_` key only. If enabling `acl`, first apply the documented [database migration and permissions](portal-accounts.md#database-access-checks).
+
+- Set the [Site URL and allowed redirects](https://supabase.com/docs/guides/auth/redirect-urls) to your exact root `https://portal.example.org/`. Also allow `https://portal.example.org/?auth=recovery` for password resets. Disable signup and recovery in the configuration until registration, delivery and confirmation work.
+- For [Google through Supabase](https://supabase.com/docs/guides/auth/social-sign-in/auth-google), register the same JavaScript origin with Google and use the project's exact `https://<project-ref>.supabase.co/auth/v1/callback` redirect URI. Enter the OAuth secret in Supabase only.
+
 ## Test and deploy
 
-Install dependencies and run the isolated checks. The tests use synthetic identities, local listeners and temporary files. The sandbox test verifies separation between web and tunnel files. The browser test requires Chrome or Playwright Chromium.
+Run these checks in the configured checkout on the Mac. The browser test uses installed Chrome or Playwright Chromium, synthetic accounts and a loopback server. The sandbox test uses temporary files.
 
 ```sh
 npm ci --ignore-scripts
 npm ci --prefix site --include=dev --ignore-scripts
 npm --prefix site run build
+node scripts/configure-portal.js "$origin" --repository "$repository" --check
+node scripts/sync-setup-prompt.js --check
+node --test tests/configure-portal.test.js tests/cloud.test.js site/*.test.js
+node tests/portal-account-ui.js
+node tests/portal-privacy-ui.js
 bash -n scripts/portal-macos.sh
 ./scripts/check-portal-macos.sh
-node --check site/server.js
-node --test site/*.test.js tests/cloud.test.js
-node tests/portal-account-ui.js
 ```
 
-Run `./scripts/portal-macos.sh` to install or update. Set `LUMA_NODE` if the Node 24 executable differs from the one on your path. The [installer](../scripts/portal-macos.sh) stages a copy of Node, public assets and production dependencies. It creates the tunnel configuration and two per-user LaunchAgents, validates ingress, starts the web process and checks the session API over the socket. It starts the tunnel agent if needed. An already running tunnel keeps its loaded configuration.
+### Build the coordinator and desktop clients
 
-The installer takes an exclusive lock in the portal folder and stages one update in `build.pending`. It keeps the previous app through the startup checks, then removes the staging folder. If startup fails, the installer attempts to restore the app and configuration. A forced shutdown or incomplete restore can leave `build.pending` behind. Inspect it before retrying. It may contain the only previous copy of the app or service configuration. The installer refuses to overwrite it. Portal state stays in a separate directory.
+Build from these configured sources. **Upstream releases use the upstream portal.** A published app, cached installer or older private download can still point there. The portal can serve its own web workspace before you distribute any desktop installers.
 
-The web agent uses the portal directory’s private `state` folder as `LUMA_PORTAL_DATA`. Its socket is `state/portal.sock`. The generated `cloudflared.yml` sets the expected host header and routes to that socket. The server requires the forwarded HTTPS scheme for API access and a valid Cloudflare client address. Keep the socket private so only trusted local processes can supply these headers.
+- For a source coordinator, run `npm start` on the chosen machine and open the private URL it prints **on that computer only**. Keep the terminal open. Native Mac controls require the [Mac helpers](../mac/README.md).
+- For a movable Mac app, install Xcode developer tools and a standalone Node 24 distribution with its license. Run `./mac/build.sh --bundle` and use `mac/bin/Luma.app`. Set `LUMA_NODE` to the standalone executable if necessary. Quit any other local coordinator before opening it.
+- For Windows and Linux, use the [portable packaging guide](../scripts/package-coordinator.md). Rebuild both the Windows executable and its bundled coordinator. Mobile apps are coming soon. Use your own `/workspace` in a phone browser.
 
-The installer leaves DNS to the administrator. Pass the portal configuration and exact tunnel UUID to the DNS command, then check the destination in Cloudflare. A default cloudflared configuration may point to an unrelated tunnel. When the local check passes, [route only the exact hostname](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/routing-to-tunnel/dns/) to the dedicated tunnel. During migration, coordinate the cutover with the previous host. Avoid wildcard routes and parallel portal instances.
+Before advertising downloads, publish only matching builds and [checksum manifests](../scripts/build-release.md) under the tag in `web/release.js` in your repository. The site also points to its latest desktop release. Replace old private installers and regenerate any setup handouts. Verify the package links, setup prompt, privacy notice and branding for your deployment. The configuration tool cannot check repository ownership or published files.
 
-**Verify the public service separately.** Use a designated test account with no previous grants.
+### Start the Mac portal and connect DNS
 
-1. Sign in and open the [web workspace](https://luma.kaikoh.io/workspace). Choose **Connect coordinator** and enter the code in the test coordinator’s **Luma sync** panel. Confirm registration alone leaves the account without machines.
-2. On the coordinator, issue a **Pair web workspace** invitation for the test account. Choose **Link pool** on the portal and verify only authorized machines appear. No desktop update is needed for existing Luma sync installations.
-3. Send a harmless chat message. Sign in to the same verified account in a second browser. Check that the selected pool and recent chat are available without another invitation. Confirm a different account cannot see either.
-4. Choose **Settings → Remove pool access for this account** on the test pool. Refresh both browsers and verify the link and its transcript are gone.
+Run the [Mac installer](../scripts/portal-macos.sh) as the logged-in host user from the configured checkout.
 
-If startup fails, inspect `web.log` and `tunnel.log` privately under the portal directory. The installer rejects socket paths of 104 bytes or more. If the web startup check times out, the installer attempts to restore the previous application. A successful socket check verifies only local startup. For public errors also check DNS, tunnel status, the exact host and the provider’s redirects. See [account verification and rollback](portal-accounts.md#verify-and-roll-back).
+```sh
+./scripts/portal-macos.sh
+```
 
-## Availability and limits
+It stages Node, the portal assets and dependencies, builds the sign-in client if needed, generates `$base/cloudflared.yml` and installs separate web and tunnel LaunchAgents. The web process uses `$base/state` as `LUMA_PORTAL_DATA`. The installer checks the private socket before starting the tunnel. Rerun it after updates.
 
-The portal’s web and tunnel agents start at macOS login. The optional [portal monitor](portal-monitor.md) checks for stalled services. The separate [Mac login helper](mac-login.md) starts the desktop app if this Mac also runs a coordinator.
+For example, the generated ingress for a Mac user named `operator` routes only your selected hostname. The installer generates the actual paths. No manual config edit is needed.
 
-[The inbox](../site/lib/tasks.js) runs in one Node process. Both ends must reach that process. Sleep, logout, a restart or loss of connectivity interrupts pending work. Check **Activity** on the coordinator before retrying a timed-out action. A missing reply can occur after an action ran.
+```yaml
+ingress:
+  - hostname: portal.example.org
+    service: "unix:/Users/operator/Library/Application Support/LumaPortal/state/portal.sock"
+    originRequest:
+      httpHostHeader: portal.example.org
+  - service: http_status:404
+```
+
+Verify the web process locally before adding DNS. This example uses HTTP **inside the Unix socket** and prints only a status code. Expect 200. The production API also checks the forwarded HTTPS scheme and Cloudflare client address. Keep the socket private.
+
+```sh
+curl -q --noproxy '*' -fsS --max-time 4 --unix-socket "$base/state/portal.sock" \
+  -H 'X-Forwarded-Proto: https' -H 'CF-Connecting-IP: 127.0.0.1' \
+  -o /dev/null -w '%{http_code}\n' "http://${origin#https://}/api/session"
+```
+
+In the same Cloudflare account, add a [proxied CNAME](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/routing-to-tunnel/dns/) for `portal` in the `example.org` zone, targeting `<tunnel-uuid>.cfargotunnel.com`. Use the actual subdomain, zone and UUID. Avoid wildcard routes. Confirm the exact HTTPS hostname works externally. Never cache authenticated API traffic.
+
+### Verify a fresh installation
+
+1. Sign in at your origin and open `/workspace`. Choose **Connect coordinator**. Enter the one-use code under **Luma sync** on your rebuilt coordinator. Registration alone grants no machine access.
+2. Create a **Pair web workspace** invitation on the coordinator. Use **Link pool** on the website. Check that only authorized machines appear. Never paste an invitation into a chat or public log.
+3. Send a harmless message. Check it in a second browser signed into the same verified account, then verify an unrelated test account cannot see that pool. If the coordinator is offline, reconnect it before checking history.
+4. Choose **Settings → Remove pool access for this account** on the test pool. Verify both browsers lose the link. Signing out alone ends only the current login.
+
+## Trust, data and availability
+
+The portal and identity provider must be trusted. The portal serves the browser code and can derive the workspace key at sign-in. It can observe routing, timing, traffic sizes and addresses. The coordinator keeps encrypted workspace access details and synchronized chat history. The portal retains account, routing and access-control metadata plus operational keys. Older encrypted workspace records on the portal remain until transfer is confirmed, the link is removed or it expires. Keep old state through migration. **Encrypted storage does not protect users from a malicious portal operator.**
+
+The coordinator enforces permissions. Requests to a user's own machines may run immediately. Other accounts' machines need explicit grants and review. A linked browser can read eligible shared clips and request supervised Mac assistance with separate consent. Review [pool access](portal-accounts.md) and [AI provider settings](ai.md) before inviting users.
+
+The portal requires an awake, signed-in Mac. The optional [portal monitor](portal-monitor.md) checks stalled services. The [Mac login helper](mac-login.md) starts a separate desktop coordinator. A restart interrupts in-memory delivery queues and unused codes. Check Activity before retrying a timed-out request because an action may already have run.
 
 | Resource | Limit |
 | --- | --- |
-| Website session | Encrypted, Secure, HttpOnly cookie, up to 8 hours |
-| Setup code and pending route | 5 minutes each. A setup code works once. |
-| Coordinator registration | 30 days. Activated routes expire with their registration. |
-| Web workspace | Up to 16 pool links per portal identity |
-| Web chat history | 128 KiB of encrypted, base64url-encoded data per link, shared by all chats. Oldest messages drop off first. |
-| Coordinators and routes | 128 coordinators, 64 routes per coordinator, 2,048 routes total |
-| In-flight tasks | 24 per coordinator, 256 total, up to 8 per receive |
-| Encrypted request and reply | 32 KiB and 768 KiB respectively, measured after base64url encoding |
-| Waits | Send waits up to 38 seconds. Receive waits up to 39 seconds. Coordinators with paired clients keep an outbound request open while idle. |
+| Website session | Up to 8 hours, shorter if the database access token expires |
+| Setup code and pending route | 5 minutes each, one-use code |
+| Coordinator registration and linked web access | Up to 30 days, up to 16 pool links per portal identity |
+| In-flight requests | 24 per coordinator, 256 total |
+| Request and reply | 32 KiB and 768 KiB after base64url encoding |
+| Waits | Up to 38 seconds to send, up to 39 seconds to receive |
 
-The server caps connections at 512. Rate limits include six setup codes per portal identity per hour and 150 sends per route per minute. Back off on HTTP 429. Delivery queues and unredeemed codes live in memory. The web workspace saves conversation history separately on disk.
+## Recovery and maintenance
 
-## Back up, migrate and revoke
+- **Startup failures.** Inspect `web.log` and `tunnel.log` privately under the portal directory. The socket path must be shorter than 104 bytes. A failed install attempts rollback. Preserve any `build.pending` directory until you verify it contains no needed backup. If local checks pass but public access fails, check DNS, tunnel status, host headers and identity redirects.
+- **Backups.** Protect the portal's `state/cookie.key`, `state/tasks.json`, any remaining legacy `state/transcripts/` and provider settings in a consistent encrypted backup. Store the tunnel credential separately. Back up coordinator data independently, including the `web-workspaces/` directory next to its data file. Exclude sockets, logs and staged builds.
+- **Move hosts.** Stop both old services before the final backup. Restore matching state and provider settings with private directories and owner-only files. Keep the old host offline. Reconcile revocations after restoring an older backup.
+- **Revoke access.** The owner can revoke a workspace in **Accounts** on the coordinator. For a compromised portal key, retire the key and registry together, revoke registrations on coordinators and issue fresh invitations. Follow [account verification and rollback](portal-accounts.md#verify-and-roll-back) when changing sign-in methods.
 
-- **Back up state together.** Protect `state/cookie.key`, `state/tasks.json`, `state/transcripts/` and the active provider settings (`supabase.json` or `google-client-id`) in an encrypted backup. The registry includes keyed credential hashes, routes, account links, encrypted access details and expiry times. The transcript directory contains encrypted snapshots. Restoring mismatched files can lose access or restore deleted conversations. Store the tunnel credential separately. Skip the socket, logs and staged application copies. Back up coordinator data independently.
-- **Migrate from another portal address.** Update clients to builds that use this origin. After reviewing outstanding work, disconnect the old sync registration. Sign in again, register the coordinator and issue fresh invitations. Links from other origins cannot be reused.
-- **Move to another Mac.** Drain active work. Stop both old agents with the commands below, then take a final backup. Restore the matching state files on the new host before first launch, with private directories and owner-only files. Install the same provider settings and dedicated tunnel credential, run the installer and verify the public service. Keep the previous host offline to prevent split delivery. An old registry backup may restore withdrawn grants, so reconcile revocations before reconnecting.
-- **Remove access.** Sign-out ends the current login only. A user can remove a pool for their account in workspace Settings. The owner can revoke the workspace in **Accounts** on the coordinator. Removing a link or letting it expire revokes it across browsers and deletes the corresponding portal transcript. **Disconnect sync** unpairs the coordinator’s sync clients and removes their pending work, goals and schedules. Direct pairings stay connected.
-- **Replace compromised credentials.** Stop the affected agents first. Replace a compromised tunnel credential through Cloudflare and update the private input before rerunning the installer. For a portal key compromise, retire the key, registry and transcripts together. A fresh key invalidates prior sessions and routing proofs and cannot unlock old transcripts. Reconnect coordinators and issue new invitations. Never publish credentials, invitation links, private logs or backups.
-
-To stop the agents for maintenance in the logged-in user’s session, run the following commands. Rerun the installer to bring them back. For permanent retirement also remove their LaunchAgent definitions and withdraw the dedicated DNS route.
+For maintenance, stop the optional monitor first so it cannot restart a service. Run the following in the logged-in host session. Rerun the installer to bring the portal back. Withdraw the dedicated DNS record if retiring it.
 
 ```sh
 domain="gui/$(id -u)"

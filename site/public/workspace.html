@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
+<meta http-equiv="x-dns-prefetch-control" content="off">
 <title>Workspace · Luma Companion</title>
 <link rel="icon" href="/icon-96.png">
 <link rel="preload" href="/inter.woff2" as="font" type="font/woff2" crossorigin>
@@ -83,7 +84,7 @@
       <div class="intro">
         <div class="connect-mark"><img src="/orb.png" alt="" width="64" height="64"><i data-icon="layers"></i></div>
         <h1 id="connect-title" tabindex="-1">Connect your machines</h1>
-        <p>Link a pool once to open it when you sign in on any device.</p>
+        <p>Link a pool once to use it across your signed-in browsers. Keep the coordinator online to open the pool.</p>
       </div>
       <article class="setup-step">
         <span class="step">1</span>
@@ -110,7 +111,7 @@
           </form>
         </div>
       </article>
-      <p class="note"><i data-icon="shield"></i>Only link coordinators you trust. The pool owner chooses which machines and actions you can use.</p>
+      <p class="note"><i data-icon="shield"></i><span>Trust both the portal and the coordinator before linking. The portal can derive your access key at sign-in. The owner chooses which machines and actions you can use. <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></span></p>
     </div>
   </section>
 
@@ -294,7 +295,7 @@
           <i data-icon="layers"></i>
           <div>
             <h2 id="headline">Your machine pool</h2>
-            <p>This pool opens when you sign in. Use the pool menu at the top of your workspace to switch between linked pools.</p>
+            <p>Keep your coordinator online to open this pool and its chats. Use the pool menu at the top of your workspace to switch between linked pools.</p>
             <button class="minor" id="link-pool"><i data-icon="plus"></i>Link another pool</button>
           </div>
         </article>
@@ -339,7 +340,8 @@
           <i data-icon="shield"></i>
           <div>
             <h2>Access &amp; privacy</h2>
-            <p>The coordinator can read requests. Luma sync carries encrypted tasks and can see timing, transfer sizes and network addresses. Only machines and actions shared with your account are available.</p>
+            <p>The coordinator reads requests and checks your permissions. The portal keeps account and routing records, delivers encrypted tasks and sees timing, transfer sizes and network addresses.</p>
+            <p>Only use a portal and coordinator you trust. The portal serves the workspace and can derive your key at sign-in. <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></p>
             <p>Clipboard only shows items shared with sync by your own devices. The portal never watches your browser clipboard. Screen control is off by default. The Mac owner must allow requests and approve each session. Close private windows first and keep passwords and codes off the shared screen.</p>
           </div>
         </article>
@@ -347,7 +349,8 @@
           <i data-icon="chat"></i>
           <div>
             <h2>Chat history</h2>
-            <p>Deleting the current conversation removes it from your synced chat history.</p>
+            <p>Your coordinator stores new web chats and pool access details in encrypted form. Older encrypted copies stay on the portal until the coordinator confirms the transfer or the link expires or is removed.</p>
+            <p>Deleting the current chat removes it from your synced history across browsers.</p>
             <button id="clear-chat" class="destructive">Delete current chat</button>
           </div>
         </article>
@@ -355,10 +358,19 @@
           <i data-icon="unlink"></i>
           <div>
             <h2>Remove this pool</h2>
-            <p>This affects access to this pool everywhere you sign in with your account.</p>
+            <p>This revokes access across your signed-in browsers. Files and activity records can remain on your machines.</p>
             <button id="disconnect" class="destructive">Remove pool access for this account</button>
           </div>
         </article>
+        <footer class="workspace-resources">
+          <div>
+            <h2>Run Luma yourself</h2>
+            <p>Pair devices directly on a private network with Luma sync off. For a portal on your own domain, clone <a href="https://github.com/kaikoh95/luma" target="_blank" rel="noopener noreferrer">Luma on GitHub</a> and follow the <a href="https://github.com/kaikoh95/luma/blob/main/docs/self-hosting.md" target="_blank" rel="noopener noreferrer">self-hosting guide</a>.</p>
+          </div>
+          <a class="coffee-link" href="https://buymeacoffee.com/kaikoh" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" aria-label="Buy me a coffee (opens in a new tab)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h13v5a6 6 0 0 1-6 6h-1a6 6 0 0 1-6-6Zm13 1h1.5a3 3 0 0 1 0 6h-2M8 6c1-1.5-1-2 0-3.5M13 6c1-1.5-1-2 0-3.5"/></svg>Buy me a coffee
+          </a>
+        </footer>
       </section>
     </div>
     <dialog id="agent-config" aria-labelledby="agent-config-title">

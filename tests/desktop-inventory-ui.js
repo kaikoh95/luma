@@ -57,6 +57,49 @@ async function open(mode){
   return page
 }
 
+// Hide glyphs for one screenshot, keeping their layout and computed color.
+// Sampling the rendered pixels accounts for gradients, transparency and hover.
+async function poolContrast(page,theme){
+  await page.evaluate(()=>document.fonts.ready)
+  const shot=await page.screenshot({animations:'disabled',style:'.pool-board *{-webkit-text-fill-color:transparent!important}'})
+  const readings=await page.evaluate(async encoded=>{
+    const image=await createImageBitmap(new Blob([Uint8Array.from(atob(encoded),c=>c.charCodeAt(0))],{type:'image/png'}))
+    const canvas=document.createElement('canvas')
+    canvas.width=image.width
+    canvas.height=image.height
+    const ctx=canvas.getContext('2d',{willReadFrequently:true})
+    ctx.drawImage(image,0,0)
+    image.close()
+    const light=rgb=>{
+      const [r,g,b]=Array.from(rgb,n=>n/255).map(n=>n<=.04045?n/12.92:((n+.055)/1.055)**2.4)
+      return .2126*r+.7152*g+.0722*b
+    }
+    const values=[]
+    const nodes=document.createTreeWalker(document.querySelector('.pool-board'),NodeFilter.SHOW_TEXT)
+    while(nodes.nextNode()){
+      const node=nodes.currentNode
+      if(!node.textContent.trim()) continue
+      const range=document.createRange()
+      range.selectNodeContents(node)
+      ctx.fillStyle=getComputedStyle(node.parentElement).color
+      ctx.fillRect(0,0,1,1)
+      const fg=light(ctx.getImageData(0,0,1,1).data)
+      for(const rect of range.getClientRects()){
+        if(!rect.width || !rect.height) continue
+        const bg=light(ctx.getImageData(rect.x+rect.width/2,rect.y+rect.height/2,1,1).data)
+        values.push({label:node.textContent.trim().slice(0,30),bg,ratio:(Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05)})
+      }
+    }
+    return values
+  },shot.toString('base64'))
+  for(const name of ['Pair machine','Add account','Manage sync','Join another pool','Near capacity','Available','Use machine','Discard'])
+    assert(readings.some(row=>row.label===name),name)
+  assert.deepEqual(readings.filter(r=>r.ratio<4.5),[],theme+' pool text or controls need stronger contrast')
+  const banner=readings.find(r=>r.label.startsWith('Reserved'))
+  assert.equal(banner.bg<.2,theme==='dark','Pool overview should match the selected theme')
+  return Math.min(...readings.map(r=>r.ratio))
+}
+
 try{
   const page=await open('desktop')
   const trigger=page.getByRole('button',{name:'tmux sessions',exact:true})
@@ -74,6 +117,28 @@ try{
       .some(value=>value.includes('synthetic-label'))))
   }
   const counts={target:'mac',countOnly:true},names={target:'mac',countOnly:false}
+  await page.setViewportSize({width:1160,height:1640})
+  await page.evaluate(()=>{
+    const state=fixture.state
+    state.cloud={enabled:true}
+    Object.assign(state.pool,{reserve:{cpu:20,memory:20,disk:10},configured:true,
+      offers:[{id:'demo',summary:'Review this request',autoRun:true,alternative:'peer',original:'mac'}]})
+    Object.assign(state.pool.machines[0],{status:'limited',metrics:{cores:6},usage:{cpu:94,memory:22,disk:40},
+      pressure:['cpu'],series:[35,94]})
+    window.dispatchEvent(new Event('focus'))
+  })
+  await page.locator('.pool-choice').waitFor()
+  for(const theme of ['dark','light']){
+    await page.emulateMedia({colorScheme:theme})
+    await page.locator('html[data-theme="'+theme+'"]').waitFor()
+    await page.mouse.move(0,0)
+    const normal=await poolContrast(page,theme)
+    await page.locator('.pool-overview [data-do="people-add"]').hover()
+    const hover=await poolContrast(page,theme)
+    console.log(theme+' pool minimum contrast '+Math.min(normal,hover).toFixed(2)+':1 including hover')
+  }
+  await page.setViewportSize({width:1120,height:820})
+  await set()
   assert.equal(await trigger.count(),1)
   assert.equal(await trigger.getAttribute('aria-haspopup'),'dialog')
   assert.equal(await page.locator('.machine-card').first().getByRole('button',{name:'tmux sessions'}).count(),1)

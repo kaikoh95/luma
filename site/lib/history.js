@@ -1,7 +1,6 @@
-// The caller verifies the signed-in account against an active grant. Only
-// server-generated grant IDs select files. No names, messages or keys here.
-import {constants,mkdirSync,readFileSync,renameSync,readdirSync,rmSync,writeFileSync} from 'node:fs'
-import {createHash,randomBytes} from 'node:crypto'
+// Read-only compatibility for pre-0.6.29 hosted chats. A confirmed copy
+// on the coordinator, revocation or grant expiry removes the old file.
+import {readFileSync,readdirSync,rmSync} from 'node:fs'
 import {join} from 'node:path'
 
 function validBox(box){
@@ -25,21 +24,6 @@ export function transcripts(dir){
       throw error
     }
   }
-  function save(id,revision,box,baseHash){
-    if(!Number.isSafeInteger(revision) || revision<0 || !Number.isSafeInteger(revision+1) || !validBox(box))
-      throw Error('Invalid history')
-    const before=read(id)
-    if(before.revision!==revision) return null
-    if(baseHash!==undefined && (!before.box || createHash('sha256').update(before.box).digest('hex')!==baseHash)) return null
-    mkdirSync(folder,{recursive:true,mode:0o700})
-    const path=file(id),temp=path+'.'+randomBytes(12).toString('hex')
-    try{
-      const flag=constants.O_CREAT|constants.O_EXCL|constants.O_WRONLY|constants.O_SYNC
-      writeFileSync(temp,JSON.stringify({revision:revision+1,box}),{flag,mode:0o600})
-      renameSync(temp,path)
-    }finally{rmSync(temp,{force:true})}
-    return {revision:revision+1}
-  }
   function remove(id){rmSync(file(id),{force:true})}
   function prune(activeIds){
     let entries
@@ -49,5 +33,5 @@ export function transcripts(dir){
       if(match && (match[2] || !activeIds.has(match[1]))) rmSync(join(folder,entry),{force:true})
     }
   }
-  return {read,save,remove,prune}
+  return {read,remove,prune}
 }

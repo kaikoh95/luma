@@ -394,6 +394,7 @@ function reset(keepDrafts=false){
   delete $('destinations').dataset.key
   $('load-failed').hidden=true
   $('legacy-link')?.remove()
+  $('offline-pools')?.remove()
   for(const id of ['machines','grants','jobs','offers','target','pool-picker','recent-chats']) $(id).replaceChildren()
   $('desk').hidden=true
   $('connect').hidden=!account || !available
@@ -514,7 +515,7 @@ function invalidate(message){
   pools=pools.filter(p=>p.pool!==peer?.pool)
   reset()
   status(message,true)
-  if(pools.length && !document.hidden) void selectPool(pools[0]).catch(()=>status(message,true))
+  if(pools.length && !document.hidden) void selectPool(firstPool()).catch(()=>status(message,true))
 }
 async function task(op,data={},id,stop){
   const target=peer,version=generation
@@ -2165,7 +2166,7 @@ function historyError(error){
   followRun()
   hideStaleCheckpoints()
   historyAfter=retryAt(error,++historyFailures)||Date.now()+Math.min(30000,2500*2**Math.min(historyFailures-1,4))
-  status('Chat history is waiting to sync.',true)
+  status(error?.status===426?'Update Luma on the coordinator to sync chats.':'Chat history is waiting to sync.',true)
 }
 // Chat storage has its own account-wide quota. A successful conditional
 // write already incorporates the latest verified transcript. Ongoing
@@ -2204,13 +2205,57 @@ function expireGrant(){
   if(left<=0) return invalidate(revoked)
   grantTimer=setTimeout(expireGrant,Math.min(left,2147483647))
 }
+function firstPool(){
+  return pools.find(p=>!p.offline)||pools[0]
+}
+// Without the coordinator, the portal can verify a grant but cannot retrieve
+// its encrypted name or device access. Never send a task to a placeholder.
+function waitForPool(selected){
+  const article=node('article'),content=node('div'),actions=node('div')
+  article.id='offline-pools'
+  article.className='setup-step'
+  actions.className='row'
+  content.append(node('h2','Waiting for your coordinator'),
+    node('p','Open Luma on the computer that manages this pool. Its name, access details and web chats load from that computer.'))
+  button(actions,'Try again',async()=>{
+    const list=await listPools()
+    const match=list.find(p=>p.pool===selected.pool)
+    if(match?.offline) return status('Still waiting for your coordinator.',true)
+    await selectPool(match||firstPool(),null,true)
+  })
+  for(const p of pools.filter(p=>!p.offline)){
+    button(actions,'Open '+p.title,async()=>{
+      const match=(await listPools()).find(item=>item.pool===p.pool)
+      if(!match) throw new Error(revoked)
+      await selectPool(match,null,true)
+    })
+  }
+  const detail=node('details'),label='Link ending in '+selected.pool.slice(-6)
+  detail.append(node('summary',label+' · Manage access'),node('p','Expires '+new Date(selected.expires).toLocaleString()+'. Removing this link signs all your browsers out of this pool. Check pending work on the coordinator.'))
+  button(detail,'Remove this pool link',async()=>{
+    if(!confirm(label+'. Remove this link for all your browsers? Work on the offline computer may continue.')) return
+    await sender()({op:'leave',id:selected.pool})
+    changes?.postMessage({removed:selected.pool})
+    pools=pools.filter(p=>p.pool!==selected.pool)
+    await selectPool(firstPool(),null,true)
+  })
+  content.append(actions,detail)
+  const icon=node('span','…')
+  icon.className='step'
+  article.append(icon,content)
+  $('connect-title').closest('.intro').after(article)
+  $('connect-title').textContent='Your machine pool'
+  status('Coordinator offline. Your pool is still linked.')
+}
 async function selectPool(selected,snapshot,switching=false){
   if(switching && peer){
     keepDraft()
     poolDrafts.set(peer.pool,{chatId,drafts:new Map(drafts),modes:new Map(chatModes),destinations:new Map(destinations),selectedMachine})
   }
   reset(switching)
+  $('connect-title').textContent='Connect your machines'
   if(!selected) return
+  if(selected.offline) return waitForPool(selected)
   peer=selected
   const version=generation
   chatId=null
@@ -2248,9 +2293,11 @@ async function listPools(stop){
   const list=await openPools(key,grants)
   stop?.throwIfAborted()
   current(version)
-  pools=list
+  // An active browser can lose a coordinator temporarily. Never mistake
+  // an acknowledged, still-authorized offline grant for account revocation.
+  pools=list.map(p=>p.offline && p.pool===peer?.pool && p.expires===peer.expires ? peer : p)
   for(const id of poolDrafts.keys()) if(!list.some(p=>p.pool===id)) poolDrafts.delete(id)
-  return list
+  return pools
 }
 async function connect(target,old){
   status('Checking your access with the coordinator…')
@@ -2270,8 +2317,8 @@ async function restore(){
   current(version)
   const matching=old && pools.find(p=>p.id===old.id && p.pin===old.pin)
   if(matching) removeLegacy(old)
-  await selectPool(matching||pools[0])
-  if(!peer) status('No pools linked yet.')
+  await selectPool(matching||firstPool())
+  if(!pools.length) status('No pools linked yet.')
   if(old && !matching){
     const box=node('article')
     box.id='legacy-link'
@@ -2549,7 +2596,7 @@ $('ask').onsubmit=e=>{
   })
 }
 $('disconnect').onclick=()=>{
-  if(working || !peer || !confirm('Remove this pool from every browser signed in to this account? This deletes the synced chats and cancels its pending work, goals and schedules.')) return
+  if(working || !peer || !confirm('Remove this pool from every browser signed in to this account? The coordinator will be asked to remove the link, synced chats and pending work. If it is offline, check that computer separately.')) return
   run(async()=>{
     const id=peer.pool
     // The coordinator may revoke its route before the final reply is delivered.
@@ -2623,7 +2670,7 @@ function wake(){
     // Switching to the installed app to copy an invitation is part of setup.
     // Keep the form and any unexpired setup code if the pool is still unlinked.
     const availablePools=await listPools()
-    if(availablePools.length) await selectPool(availablePools[0])
+    if(availablePools.length && !firstPool().offline) await selectPool(firstPool())
   },false)
   else if($('signin').hidden) void run(restore,false)
 }

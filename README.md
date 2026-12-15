@@ -2,7 +2,7 @@
 
 Luma uses the apps, AI assistants, models and tools already available on your computers. Ask it to open a site, turn meeting notes into a checklist or run a routine across your machines. Choose a **Mac, Windows PC or Linux computer** as your coordinator.
 
-[Download v0.6.28](https://github.com/kaikoh95/luma/releases/tag/v0.6.28) · [Installation guide and AI prompt](docs/install.md) · [Luma portal](https://luma.kaikoh.io) · [Watch the walkthrough](docs/Luma-preview.mp4) · [Build checks and known gaps](docs/verification.md)
+[Download v0.6.29](https://github.com/kaikoh95/luma/releases/tag/v0.6.29) · [Installation guide and AI prompt](docs/install.md) · [Luma portal](https://luma.kaikoh.io) · [Self-host the portal](docs/self-hosting.md) · [Watch the walkthrough](docs/Luma-preview.mp4) · [Build checks and known gaps](docs/verification.md)
 
 ## Your machines and your data
 
@@ -13,9 +13,12 @@ Luma uses the apps, AI assistants, models and tools already available on your co
 **Choose how to connect.**
 
 - **Direct pairing** lets you work on your private network without a Luma portal account. Leave Luma sync off to keep your tasks and chat history off Luma’s hosted servers.
-- **Hosted sync** lets any browser signed in to your verified account use your linked machines and resume recent web chats. The service stores account and routing records, encrypted pool access details and recent encrypted web chats. The portal can derive the key to read those details and chats. Use hosted sync only if you trust the portal operator.
+- **Hosted sync** lets you sign in from any browser. Keep your coordinator online. It stores your encrypted pool access details and recent web chats. The portal relays these in memory. It retains account, access and routing records, and it can derive the workspace key at sign-in. Use a portal operator you trust.
+- **Your own portal** is an option if you prefer to run the service yourself. [Clone Luma and follow the Mac setup guide](docs/self-hosting.md) to serve the web workspace from a local Mac through a dedicated Cloudflare Tunnel. The example keeps the owner dashboard private. Build the clients for your domain before pairing. You can use Luma without our portal.
 
 Your coordinator stores notes, schedules and synced clipboard history. Anything you include in a web chat can become part of its history. If you choose an external AI provider or connector, it receives the information sent to it. [How data is handled](#privacy-and-limits) · [Privacy policy](https://luma.kaikoh.io/privacy)
+
+[Buy Me a Coffee](https://buymeacoffee.com/kaikoh) to support Luma’s development. Contributions are optional.
 
 ![Luma running on a Mac](docs/screens/welcome.png)
 
@@ -59,15 +62,15 @@ Open **Agent settings → Models by feature** to see what this coordinator can u
 4. Install Luma on another device. On trusted Wi-Fi, open **Accounts → Pair device** on the coordinator, select your account and the reachable address, then choose **Create pairing code**. Scan or paste the one-use invitation in the receiving app within five minutes.
 5. Select your new device under the message box. Send `Note bring the tickets`. With both devices on your account, Luma can save the note immediately. Check the receipt on the sender. On a phone, open the [web workspace](https://luma.kaikoh.io/workspace). The iOS and Android apps are coming soon.
 
-| Platform | v0.6.28 package | First launch |
+| Platform | v0.6.29 package | First launch |
 | --- | --- | --- |
-| Apple silicon Mac | [Mac installer](https://github.com/kaikoh95/luma/releases/download/v0.6.28/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.28/Luma-macOS-arm64.zip) | Open the DMG, drag Luma to Applications, eject the disk and open Luma. The [menu bar](mac/README.md) keeps the coordinator running when you close its window. |
-| Windows x64 | [Windows ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.28/Luma-Windows-x64.zip) | Extract the entire ZIP. Open `Luma.exe` and choose **Start coordinator**. To receive [native Windows actions](windows/README.md), pair the app with the chosen coordinator. |
-| Linux desktop | [x64 archive](https://github.com/kaikoh95/luma/releases/download/v0.6.28/Luma-Linux-x64.tar.gz) · [arm64 archive](https://github.com/kaikoh95/luma/releases/download/v0.6.28/Luma-Linux-arm64.tar.gz) | Extract the archive. In its folder run `./Luma.sh` as your regular user. Keep the terminal open. |
+| Apple silicon Mac | [Mac installer](https://github.com/kaikoh95/luma/releases/download/v0.6.29/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.29/Luma-macOS-arm64.zip) | Open the DMG, drag Luma to Applications, eject the disk and open Luma. The [menu bar](mac/README.md) keeps the coordinator running when you close its window. |
+| Windows x64 | [Windows ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.29/Luma-Windows-x64.zip) | Extract the entire ZIP. Open `Luma.exe` and choose **Start coordinator**. To receive [native Windows actions](windows/README.md), pair the app with the chosen coordinator. |
+| Linux desktop | [x64 archive](https://github.com/kaikoh95/luma/releases/download/v0.6.29/Luma-Linux-x64.tar.gz) · [arm64 archive](https://github.com/kaikoh95/luma/releases/download/v0.6.29/Luma-Linux-arm64.tar.gz) | Extract the archive. In its folder run `./Luma.sh` as your regular user. Keep the terminal open. |
 | iOS and Android | Coming soon | Use the [web workspace](https://luma.kaikoh.io/workspace) in a mobile browser. |
 | Browser | [Encrypted web workspace](https://luma.kaikoh.io/workspace) | Link a pool once. Sign in to the same account in any browser to use your authorized machines and continue recent web chats. |
 
-These are development packages. The Mac app has an ad hoc signature without Apple notarization, and Windows is unsigned. Use [additional checksums](https://github.com/kaikoh95/luma/releases/download/v0.6.28/Luma-Extras-SHA256SUMS) for the Mac disk image and the [icon pack](https://github.com/kaikoh95/luma/releases/download/v0.6.28/Luma-App-Icons.zip). Check the other packages in [SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.28/SHA256SUMS). If the operating system blocks a build, stop and verify it with the publisher.
+These are development packages. The Mac app has an ad hoc signature without Apple notarization, and Windows is unsigned. Use [additional checksums](https://github.com/kaikoh95/luma/releases/download/v0.6.29/Luma-Extras-SHA256SUMS) for the Mac disk image and the [icon pack](https://github.com/kaikoh95/luma/releases/download/v0.6.29/Luma-App-Icons.zip). Check the other packages in [SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.29/SHA256SUMS). If the operating system blocks a build, stop and verify it with the publisher.
 
 On a Mac, enable [launch at login and automatic recovery](docs/mac-login.md) to keep a coordinator available after you log back in. The [portal monitor](docs/portal-monitor.md) runs separately on the portal host.
 
@@ -183,8 +186,8 @@ The built-in parser handles common commands first. The coordinator’s selected 
 - The owner dashboard runs on the coordinator at loopback port 9043. Its private launch URL grants owner access. Keep it on that computer. Use the paired workspace for another browser.
 - Direct apps connect over HTTPS on TCP port 9044 and verify the certificate fingerprint in the invitation. If an address changes, reconnect or issue a fresh invitation. Optional Tailscale browser access uses port 9443. Anyone your network allows to reach that port can fetch staged downloads. Account access requires an invitation.
 - Luma sync encrypts messages between paired clients and the coordinator. The portal can see routing identifiers, network addresses, timing and message sizes. The coordinator can read your work. Keep its host account, private setup codes and device invitations secure. Check activity after a timeout before sending an action again.
-- The portal stores encrypted access details and up to 128 KiB of encoded recent web chats per pool link. Its server can derive your account key when you sign in. Trust the portal and identity provider with that access. Installed app chats stay separate. The portal retrieves eligible synced clips from the coordinator when you open Clipboard.
-- **Sign out** ends only the current login. **Settings → Remove pool access for this account** revokes the selected link in every browser and deletes its synced chats. The coordinator owner can also revoke the workspace from **Accounts**.
+- The coordinator stores up to 128 KiB of encrypted web chat history per pool link. When upgrading, the portal keeps older encrypted chats and pool access details until your coordinator verifies its copy, the link expires or you revoke it. The portal can derive your account key and serves the browser code. Trust the portal and identity provider with that access. Installed app chats stay separate. The portal retrieves eligible synced clips from the coordinator when you open Clipboard.
+- **Sign out** ends only the current login. **Settings → Remove pool access for this account** revokes the selected link in every browser. If the coordinator was offline, remove the pairing under **Accounts** on that computer to clear its copy and check pending work.
 - The coordinator keeps accounts, full requests, receipts, goals, notes and synced clips on disk. The computer’s administrator can read them. Default storage is `~/Library/Application Support/Luma` on macOS, `%LOCALAPPDATA%\Luma\Hub` on Windows and `$XDG_DATA_HOME/luma` or `~/.local/share/luma` on Linux. Keep the directory private and out of release packages.
 - Granting actions to another account leaves your clipboard history private. Automatic desktop capture can include sensitive text and the entire contents of eligible copied files. Pause it before copying private material. Disabling sync hides existing history. Delete clips to remove them from synced history. Saved copies, requests, notes or goals may retain the content.
 - Clearing local history removes the chat list and finished local receipts. Notes, timers, clips and goals have separate controls. Unpair a lost installation under **Accounts**. Its goals and schedules are removed from the coordinator. Local notes may remain on the device.

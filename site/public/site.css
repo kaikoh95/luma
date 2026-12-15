@@ -157,8 +157,11 @@ details p {padding:0 36px 22px 0;line-height:1.7}
 .systems dd {color:var(--copy)}
 footer {padding:28px 0 38px;border-top:1px solid var(--line);display:flex;align-items:center;gap:26px;flex-wrap:wrap;color:var(--soft);font-size:14px}
 footer span {margin-right:auto;font-weight:600;color:var(--ink)}
-footer a {display:flex;align-items:center;gap:5px}
+footer a {display:flex;align-items:center;gap:5px;min-height:44px}
 footer svg {width:14px;height:14px}
+.coffee-link {display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:8px 15px;background:#fcf2dd;color:#724719;border-radius:24px;font-weight:560}
+.coffee-link svg {width:19px;height:19px}
+.coffee-link:hover {color:#562f0f;background:#f8e6c7}
 
 @media(max-width:1080px){
   .builds {grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -219,8 +222,12 @@ footer svg {width:14px;height:14px}
   details p {padding-right:6px;font-size:15px}
   .systems {display:block}
   .systems dt {margin-top:12px}
-  footer {gap:14px 22px;padding:22px 0 34px}
+  footer {gap:8px 22px;padding:22px 0 34px}
   footer span {width:100%}
+}
+@media(max-width:560px) {
+  footer.wrap {display:grid;grid-template-columns:repeat(3,auto);justify-content:space-between;gap:8px 4px}
+  footer.wrap>span,footer.wrap>.coffee-link {grid-column:1/-1;justify-self:start}
 }
 @media(max-width:440px){
   .actions {flex-direction:column;gap:5px}
@@ -254,4 +261,19 @@ footer svg {width:14px;height:14px}
 @media (max-width:680px) {
   .setup-helper {grid-template-columns:minmax(0,1fr);padding:16px;gap:14px}
   .setup-helper button {width:100%}
+}
+@media (prefers-color-scheme:dark) {
+  :root {color-scheme:dark;--ink:#eff9f4;--copy:#c4d5cf;--soft:#acc3bb;--teal:#84e4cc;--line:#344c45;--paper:#111c1a}
+  .skip,#unavailable,#signout,.build:not(.soon) {background:#192926}
+  .setup,.setup-helper {background:#1a302a}
+  li::before {border-color:var(--line)}
+  .setup-helper summary {color:var(--teal)}
+  :root #signin,.primary {color:#102e27;background:var(--teal)}
+  :root #signin:hover,.primary:hover {background:#a4f3da}
+  .glow {opacity:.23}
+  .inner {border-color:#bcffed66;box-shadow:0 0 20px #abffed20}
+  .coffee-link {background:#3b3124;color:#ffdb9e}
+  .coffee-link:hover {background:#51402b;color:#ffebc7}
+  :root #passkey-status[data-error] {color:#ffbfae}
+  #auth-dialog {color-scheme:light;--ink:#182823;--copy:#52635e;--soft:#5d6e68;--teal:#087a68;--line:#dce6e1;--paper:#fbfcfa}
 }

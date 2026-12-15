@@ -3,9 +3,12 @@ import WebKit
 import UserNotifications
 import UniformTypeIdentifiers
 
-// The dashboard supplies a canonical, reviewed public URL. Keep the native
-// boundary independent of page script and never navigate this web view there.
-private enum HandoffLink {
+// Only the two fixed Help destinations and reviewed browser handoffs may
+// open in the default browser. Never navigate the dashboard web view there.
+private enum DashboardLink {
+    static let guide = URL(string: "https://github.com/kaikoh95/luma/blob/main/docs/self-hosting.md")!
+    static let support = URL(string: "https://buymeacoffee.com/kaikoh")!
+
     static func accepts(_ url: URL) -> Bool {
         let raw = url.absoluteString
         guard raw.utf8.count <= 495, url.scheme == "https", url.port == nil, url.user == nil, url.password == nil,
@@ -26,18 +29,23 @@ private enum HandoffLink {
     static let gesture = """
         (() => {
             let pending
-            const valid = link => !!link?.isConnected && !document.hidden && document.hasFocus() &&
-                link.matches('main[data-page="chat"] #agent-handoff #handoff-site > a#handoff-open-site[href]') &&
-                link.target === '_blank' && link.rel === 'noopener noreferrer' && link.getClientRects().length > 0
+            const valid = link => {
+                if (!link?.isConnected || document.hidden || !document.hasFocus() || !link.getClientRects().length ||
+                    link.target !== '_blank' || link.rel !== 'noopener noreferrer') return false
+                if (link.matches('main[data-page="chat"] #agent-handoff #handoff-site > a#handoff-open-site[href]')) return true
+                if (!link.matches('dialog#dialog[open] #modal .modal-body > footer.settings-help > a[href]')) return false
+                return (link.id === 'self-hosting-guide' && link.href === '\(guide.absoluteString)') ||
+                    (link.id === 'support-luma' && link.href === '\(support.absoluteString)')
+            }
             document.addEventListener('click', event => {
                 pending = null
                 if (!event.isTrusted || event.defaultPrevented || event.button !== 0) return
-                const link = event.target.closest?.('#handoff-open-site')
+                const link = event.target.closest?.('a[href]')
                 if (!valid(link)) return
                 const click = pending = {node: new WeakRef(link), href: link.href, until: performance.now() + 2500}
                 setTimeout(() => { if (pending === click) pending = null }, 2500)
             })
-            globalThis.takeHandoffLink = url => {
+            globalThis.takeDashboardLink = url => {
                 const click = pending, link = click?.node.deref()
                 pending = null
                 return valid(link) && click.href === url && link.href === url && performance.now() <= click.until
@@ -202,6 +210,8 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         statusMenu.addItem(.separator())
         statusMenu.addItem(withTitle: "Open web dashboard", action: #selector(openBrowser), keyEquivalent: "").target = self
         statusMenu.addItem(withTitle: "Reload dashboard", action: #selector(reload), keyEquivalent: "").target = self
+        let statusHelp = NSMenu(title: "Help")
+        statusMenu.addItem(withTitle: "Help", action: nil, keyEquivalent: "").submenu = statusHelp
         statusMenu.addItem(.separator())
         statusMenu.addItem(withTitle: "Quit Luma", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         sharing.install(in: web, menu: statusMenu)
@@ -273,6 +283,18 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         windows.addItem(.separator())
         windows.addItem(withTitle: "Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
         NSApp.windowsMenu = windows
+        let help = submenu("Help")
+        NSApp.helpMenu = help
+        for menu in [help, statusHelp] {
+            let guide = menu.addItem(withTitle: "Privacy & Self-Hosting", action: #selector(openGuide), keyEquivalent: "")
+            guide.target = self
+            guide.image = NSImage(systemSymbolName: "book", accessibilityDescription: nil)
+            guide.toolTip = "Open the guide on GitHub in your browser"
+            let support = menu.addItem(withTitle: "Buy Me a Coffee", action: #selector(openSupport), keyEquivalent: "")
+            support.target = self
+            support.image = NSImage(systemSymbolName: "cup.and.saucer", accessibilityDescription: nil)
+            support.toolTip = "Optional support for Luma. Opens Buy Me a Coffee in your browser."
+        }
     }
 
     private func configureWindow() {
@@ -290,7 +312,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         web = Dashboard.webView(frame: frame, timers: bridge, clipboard: clipboard)
         web.navigationDelegate = self
         web.uiDelegate = self
-        web.configuration.userContentController.addUserScript(WKUserScript(source: HandoffLink.gesture,
+        web.configuration.userContentController.addUserScript(WKUserScript(source: DashboardLink.gesture,
             injectionTime: .atDocumentStart, forMainFrameOnly: true, in: handoffWorld))
         audio.install(in: web, window: window)
         NotificationCenter.default.addObserver(self, selector: #selector(cancelTranscription(_:)),
@@ -322,6 +344,8 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         transcriber.open(from: window)
     }
     @objc private func openSettings() { showCoordinator(.screen(.settings)) }
+    @objc private func openGuide() { NSWorkspace.shared.open(DashboardLink.guide) }
+    @objc private func openSupport() { NSWorkspace.shared.open(DashboardLink.support) }
     @objc private func openAgent() { showCoordinator(.agentSetup) }
     @objc private func openWork() { showCoordinator(.screen(.activity)) }
 
@@ -516,10 +540,10 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             decisionHandler(.cancel)
             guard navigationAction.navigationType == .linkActivated, navigationAction.targetFrame == nil,
                   navigationAction.request.httpMethod == "GET", !navigationAction.shouldPerformDownload,
-                  canOpenSite(webView, from: source), HandoffLink.accepts(url) else { return }
+                  canOpenSite(webView, from: source), DashboardLink.accepts(url) else { return }
             Task { @MainActor [weak self, weak webView] in
                 guard let self, let webView else { return }
-                let clicked = try? await webView.callAsyncJavaScript("return globalThis.takeHandoffLink?.(url) === true",
+                let clicked = try? await webView.callAsyncJavaScript("return globalThis.takeDashboardLink?.(url) === true",
                     arguments: ["url": url.absoluteString], contentWorld: handoffWorld)
                 guard clicked as? Bool == true, canOpenSite(webView, from: source) else { return }
                 NSWorkspace.shared.open(url)

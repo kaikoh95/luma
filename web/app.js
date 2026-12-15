@@ -1956,6 +1956,7 @@ function settings(){
     <details class="local-history"><summary>Local history</summary>
       <p class="meta">Clearing history removes this browser’s chats and the coordinator’s finished requests. Goals, notes, timers, shared clips and separate web workspace chats stay.</p>
       ${button('clear-history','Clear history','danger')}</details>`)
+  $('#modal .modal-body').append($('#settings-help').content.cloneNode(true))
   picker=modelPicker({root:$('.model-settings'),api,dialog,icon,state:()=>state,refresh})
 }
 async function saveSettings(){

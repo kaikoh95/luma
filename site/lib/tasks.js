@@ -1,5 +1,5 @@
 import {createHash, createHmac, randomBytes} from 'node:crypto'
-import {constants,mkdirSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
+import {constants,mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {signedInSubject, workspaceSession} from './auth.js'
 import {transcripts} from './history.js'
@@ -23,6 +23,7 @@ function requireThat(ok, status = 403) {
 const fields = {
   issue: [], register: ['ticket'], create: ['key', 'pin'], activate: ['key', 'pin'],
   remove: ['key', 'pin'], disable: ['key'], peek: ['key'], receive: ['key'],
+  legacy: ['key','pin'], migrated: ['key','pin','id','baseHash'], stored: ['key','id','result'],
   result: ['key', 'id', 'box'], send: ['pin', 'box'],
   pools: [], link: ['pin', 'receipt', 'box'], leave: ['id'],
   transcript: ['id'], saveTranscript: ['id', 'revision', 'box']
@@ -35,6 +36,16 @@ function box(value, max) {
   return typeof value === 'string' && value.length >= 38 && value.length <= max &&
     /^[A-Za-z0-9_-]+$/.test(value) && Buffer.from(value, 'base64url').toString('base64url') === value
 }
+function stored(r){
+  if(!r || typeof r!=='object' || !Object.hasOwn(r,'status')) return false
+  const n=Object.keys(r).length
+  if(r.status!==200) return n===1 && [400,403,409,503].includes(r.status)
+  if(n===1) return true
+  if(n===2 && box(r.box,4096)) return true
+  if(!Number.isSafeInteger(r.revision) || r.revision<0) return false
+  return n===2 || n===3 && (r.revision===0 ? r.box===null : box(r.box,131072)) ||
+    n===4 && r.unchanged===true && hash(r.baseHash)
+}
 function valid(body) {
   if (!body || !Object.hasOwn(body, 'op') || typeof body.op !== 'string' || !Object.hasOwn(fields, body.op)) return false
   const conditional = ['transcript','saveTranscript'].includes(body.op) && Object.hasOwn(body,'baseHash')
@@ -43,6 +54,7 @@ function valid(body) {
   return names.every(name => {
     const value = body[name]
     if (!Object.hasOwn(body, name)) return false
+    if (name === 'result') return stored(value)
     if (name === 'revision') return Number.isSafeInteger(value) && value >= 0
     if (typeof value !== 'string') return false
     if (name === 'id') return identifier(value)
@@ -52,15 +64,20 @@ function valid(body) {
   })
 }
 
-// Account ciphertext is attached to the route itself. A successful atomic
-// rename revokes the pin and its account link together, even across restarts.
+// New links persist only opaque routing and account references. Older
+// ciphertext is retained until its own coordinator confirms the handoff.
 function registry(dir, changed, removedKey) {
   mkdirSync(dir, {recursive:true, mode:0o700})
   const file = join(dir, 'tasks.json')
+  // This process is the only writer. A crash before atomic replacement may
+  // have left an obsolete temporary registry containing pre-upgrade records.
+  for(const name of readdirSync(dir)){
+    if(/^tasks\.json\.[0-9a-f]{24}$/.test(name)) rmSync(join(dir,name),{force:true})
+  }
   let keys = new Map(), pins = new Map(), nextExpiry = Infinity, timer
   try {
     const saved = JSON.parse(readFileSync(file, 'utf8'))
-    if (![1,2].includes(saved.version) || !Array.isArray(saved.keys) || !Array.isArray(saved.pins) ||
+    if (![1,2,3].includes(saved.version) || !Array.isArray(saved.keys) || !Array.isArray(saved.pins) ||
         saved.keys.length > 128 || saved.pins.length > 2048) throw Error('Invalid inbox configuration')
     for (const row of saved.keys) {
       if (!Array.isArray(row) || row.length !== 2) throw Error('Invalid coordinator')
@@ -81,7 +98,7 @@ function registry(dir, changed, removedKey) {
       }
       if (link !== null) {
         if (!active || !hash(link.account) || !identifier(link.id) || ids.has(link.id) ||
-            !box(link.box,4096) || Object.keys(link).length !== 3) throw Error('Invalid account link')
+            !(box(link.box,4096) || saved.version===3 && hash(link.route)) || Object.keys(link).length !== 3) throw Error('Invalid account link')
         ids.add(link.id)
         const count = (counts.get(link.account) || 0) + 1
         if (count > maxPools) throw Error('Invalid pool count')
@@ -117,7 +134,7 @@ function registry(dir, changed, removedKey) {
     const nextKeys = new Map([...keys].filter(([, expires]) => expires > now))
     const nextPins = new Map([...pins].filter(([, g]) => g.expires > now))
     edit(nextKeys, nextPins)
-    const data = {version:2, keys:[...nextKeys], pins:[...nextPins].map(([pin, g]) =>
+    const data = {version:3, keys:[...nextKeys], pins:[...nextPins].map(([pin, g]) =>
       [pin, g.key, g.expires, g.active, g.link ?? null])}
     const temp = file + '.' + randomBytes(12).toString('hex')
     try {
@@ -162,10 +179,10 @@ export function tasks({clientId, secret, supabase, origin, dir, receiveMs = 3900
   const root = Buffer.from(secret || '', 'base64url')
   const proof = (name, value) => createHmac('sha256', root).update('tasks:v1:'+name+':'+value).digest('hex')
   const tickets = new Map(), rates = new Map(), pending = new Map(), receivers = new Map()
-  const receipts = new WeakMap()
+  const receipts = new WeakMap(), migrationUntil=new Map()
   const history = dir && root.length === 32 ? transcripts(dir) : null
-  const routes = history ? registry(dir, changed, key => receivers.get(key)?.finish(null,403)) : null
-  if (routes) history.prune(new Set(routes.linked().map(([,g]) => g.link.id)))
+  const routes = history ? registry(dir,changed,key=>{migrationUntil.delete(key); receivers.get(key)?.finish(null,403)}) : null
+  if (routes) history.prune(new Set(routes.linked().filter(([,g])=>g.link.box).map(([,g]) => g.link.id)))
   function changed(pin, before, after) {
     receipts.delete(before)
     const removed = !after || before.key !== after.key || before.expires <= Date.now()
@@ -173,7 +190,7 @@ export function tasks({clientId, secret, supabase, origin, dir, receiveMs = 3900
       if (item.pin === pin && (removed || (after.link && after.link.account !== item.user?.account)))
         item.finish(null,403)
     }
-    if (before.link && before.link.id !== after?.link?.id) history.remove(before.link.id)
+    if (before.link && (before.link.id !== after?.link?.id || before.link.box && !after?.link?.box)) history.remove(before.link.id)
   }
   async function account(req) {
     requireThat(req.headers.origin === origin)
@@ -211,7 +228,25 @@ export function tasks({clientId, secret, supabase, origin, dir, receiveMs = 3900
     issued.set(proof('receipt',value), {...item.user, expires:Math.min(item.user.expires,now+receiptLifetime)})
     return value
   }
-  async function poolRequest(b, auth) {
+  // Relay storage operations only after the same checks as a machine
+  // request. The queue is bounded, never spooled, and shared with send().
+  function deliver(res,item,ms=sendMs){
+    let count=0
+    for(const row of pending.values()) if(row.key===item.key) count++
+    requireThat(pending.size<256 && count<24,429)
+    const waiting=wait(res,pending,randomBytes(16).toString('hex'),item,ms)
+    receivers.get(item.key)?.finish(true)
+    return waiting
+  }
+  async function storage(res,user,pin,grant,pinHash,storage){
+    const ms=Math.min(sendMs,storage.op==='access'?2600:6800)
+    const reply=await deliver(res,{key:grant.key,pin,pinHash,storage,user,expires:Date.now()+ms},ms)
+    fresh(user)
+    requireThat(routes.pin(pin)===grant)
+    return reply
+  }
+  const linking=new WeakSet()
+  async function poolRequest(b, auth, res) {
     const {user,jwt} = auth
     const {op} = b
     const owned = () => routes.linked().filter(([,g]) => g.link.account === user.account)
@@ -219,8 +254,21 @@ export function tasks({clientId, secret, supabase, origin, dir, receiveMs = 3900
     if (op === 'pools') {
       limit('list:'+user.account,120)
       const ids = acl ? await membership(auth) : null
-      return {pools:owned().filter(([,g]) => !ids || ids.has(g.link.id))
-        .map(([,g]) => ({id:g.link.id, box:g.link.box, expires:g.expires}))}
+      const links=owned().filter(([,g]) => !ids || ids.has(g.link.id))
+      const pools=await Promise.all(links.map(async([pin,g])=>{
+        const {id,route}=g.link, expires=g.expires
+        if(g.link.box) return {id,box:g.link.box,expires}
+        try{
+          const reply=await storage(res,user,pin,g,route,{op:'access',pool:id})
+          requireThat(box(reply.box,4096),503)
+          return {id,box:reply.box,expires}
+        }catch(error){
+          if(![403,503,504].includes(error.status)) throw error
+          return {id,offline:true,expires}
+        }
+      }))
+      fresh(user)
+      return {pools:pools.filter((_,i)=>routes.pin(links[i][0])===links[i][1])}
     }
     if (op === 'link') {
       limit('link:'+user.account,30)
@@ -235,7 +283,9 @@ export function tasks({clientId, secret, supabase, origin, dir, receiveMs = 3900
         requireThat(owned().length < maxPools,429)
       }
       check()
-      const id = randomBytes(16).toString('hex')
+      requireThat(!linking.has(grant))
+      linking.add(grant)
+      const id=randomBytes(16).toString('hex'),route=digest(b.pin)
       try {
         if (acl) {
           await remote(() => acl.add(jwt,id,grant.expires))
@@ -243,16 +293,18 @@ export function tasks({clientId, secret, supabase, origin, dir, receiveMs = 3900
           // may have revoked it while the membership write was in flight.
           check()
         }
+        await storage(res,user,pin,grant,route,{op:'bind',pool:id,access:b.box})
+        check()
         routes.commit((_,pins) => {
           requireThat(pins.get(pin) === grant && user.expires > Date.now())
-          pins.set(pin, {...grant, link:{id, account:user.account, box:b.box}})
+          pins.set(pin, {...grant, link:{id, account:user.account, route}})
         })
       } catch (error) {
         if (acl && routes.pin(pin)?.link?.id !== id) {
           try { await acl.revoke(jwt,id) } catch { /* No local grant exists for this id. */ }
         }
         throw error
-      }
+      } finally {linking.delete(grant)}
       return {id, expires:grant.expires}
     }
     const match = owned().find(([,g]) => g.link.id === b.id)
@@ -274,17 +326,15 @@ export function tasks({clientId, secret, supabase, origin, dir, receiveMs = 3900
       })
       return {ok:true}
     }
-    if (op === 'transcript') {
-      const snapshot = history.read(b.id)
-      if (b.baseHash && snapshot.box && snapshot.revision === b.revision && digest(snapshot.box) === b.baseHash)
-        return {revision:snapshot.revision,unchanged:true,baseHash:b.baseHash}
-      return snapshot
+    if(grant.link.box){
+      // An old coordinator can read its existing history during upgrade.
+      // Never add to it or overwrite the only copy on the hosted service.
+      requireThat(op==='transcript',426)
+      return history.read(b.id)
     }
-    requireThat(op === 'saveTranscript',400)
-    requireThat(b.revision < Number.MAX_SAFE_INTEGER,409)
-    const result = history.save(b.id,b.revision,b.box,b.baseHash)
-    requireThat(result,409)
-    return result
+    const {id,...request}=b
+    if(op==='saveTranscript') requireThat(b.revision<Number.MAX_SAFE_INTEGER,409)
+    return storage(res,user,pin,grant,grant.link.route,{pool:id,...request})
   }
   function limit(name, max, span = 60000) {
     const now = Date.now()
@@ -331,9 +381,12 @@ export function tasks({clientId, secret, supabase, origin, dir, receiveMs = 3900
       if (!available(item)) { item.finish(null, 403); continue }
       if (item.claimed) continue
       if (peek) return true
-      batch.push({pinHash:item.pinHash, id, box:item.box})
+      // Keep an eight-item delivery below the coordinator's 1 MiB ceiling.
+      if(item.storage?.box && batch.filter(t=>t.storage?.box).length>=5) break
+      batch.push({pinHash:item.pinHash,id,...(item.storage?{storage:item.storage}:{box:item.box})})
       item.claimed = true
       item.box = undefined
+      if(item.storage){item.operation=item.storage.op;item.storage=undefined}
       if (batch.length === 8) break
     }
     return peek ? false : batch
@@ -361,7 +414,7 @@ export function tasks({clientId, secret, supabase, origin, dir, receiveMs = 3900
     }
     requireThat(routes, 503)
     if (accountOps.has(op)) {
-      return poolRequest(b,await account(req))
+      return poolRequest(b,await account(req),res)
     }
     if (op === 'send') {
       const pin = proof('pin', b.pin)
@@ -379,16 +432,8 @@ export function tasks({clientId, secret, supabase, origin, dir, receiveMs = 3900
         const ids = await membership(auth)
         requireThat(routes.pin(pin) === grant && ids.has(grant.link.id))
       }
-      let count = 0
-      for (const item of pending.values()) if (item.key === key) count++
-      requireThat(pending.size < 256 && count < 24, 429)
-      const item = {key, pin, pinHash:digest(b.pin), box:b.box, expires:Date.now()+sendMs,
-        user, active:grant.active && !grant.link ? grant : null}
-      const waiting = wait(res, pending, randomBytes(16).toString('hex'), item, sendMs)
-      const receiver = receivers.get(key)
-      // Wake the poller. It claims work synchronously at the response write.
-      if (receiver) receiver.finish(true)
-      return waiting
+      return deliver(res,{key,pin,pinHash:digest(b.pin),box:b.box,expires:Date.now()+sendMs,
+        user,active:grant.active && !grant.link ? grant : null})
     }
     routes.sweep()
     if (op === 'register') {
@@ -410,12 +455,45 @@ export function tasks({clientId, secret, supabase, origin, dir, receiveMs = 3900
       limit('poll:'+key, 300)
       if (op === 'peek') return {pending:read(key, true)}
       if (read(key, true) || receivers.has(key)) return true
+      if(routes.linked().some(([,g])=>g.key===key && g.link.box) && !(migrationUntil.get(key)>Date.now())){
+        migrationUntil.set(key,Date.now()+30000)
+        return true
+      }
       return wait(res, receivers, key, {}, receiveMs, true)
+    }
+    if(op==='legacy' || op==='migrated'){
+      limit('transfer:'+key,150)
+      const grant=routes.pin(pin)
+      requireThat(grant?.key===key && grant.active)
+      if(!grant.link?.box) return {}
+      const {id,box:access}=grant.link
+      const {revision,box:sealed}=history.read(id)
+      if(op==='legacy') return {record:{pool:id,access,revision,box:sealed}}
+      requireThat(id===b.id && digest(JSON.stringify([id,access,revision,sealed]))===b.baseHash,409)
+      routes.commit((_,pins)=>{
+        requireThat(pins.get(pin)===grant)
+        pins.set(pin,{...grant,link:{id,account:grant.link.account,route:digest(b.pin)}})
+      })
+      return {ok:true}
+    }
+    if(op==='stored'){
+      limit('result:'+key,300)
+      const item=pending.get(b.id)
+      requireThat(item?.key===key && item.claimed && item.operation && available(item))
+      const {status,...value}=b.result
+      if(status===200){
+        const expected={bind:0,access:1,transcript:value.unchanged?3:2,saveTranscript:1}[item.operation]
+        requireThat(Object.keys(value).length===expected &&
+          (item.operation!=='access' || box(value.box,4096)) &&
+          (item.operation!=='saveTranscript' || Number.isSafeInteger(value.revision)),400)
+      }
+      item.finish(value,status===200?0:status)
+      return {ok:true}
     }
     if (op === 'result') {
       limit('result:'+key, 300)
       const item = pending.get(b.id)
-      requireThat(item?.key === key && item.claimed && available(item))
+      requireThat(item?.key === key && item.claimed && !item.operation && available(item))
       item.finish({box:b.box, receipt:receipt(item)})
       return {ok:true}
     }
@@ -457,6 +535,7 @@ export function tasks({clientId, secret, supabase, origin, dir, receiveMs = 3900
         const key = proof('key', req.body.key)
         requireThat(routes.key(key))
         data = {tasks:read(key)}
+        if(routes.linked().some(([,g])=>g.key===key && g.link.box)) data.migrate=true
       }
       res.statusCode = status
       res.end(JSON.stringify(data))

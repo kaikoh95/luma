@@ -680,8 +680,19 @@ try{
   const a=await createPool('Studio'),b=await createPool('Travel')
   const other=await a.source.pair()
   await page.route('**/*',route=>intercept(route).catch(e=>{errors.push(e.message);return route.abort().catch(()=>{})}))
+  const original=[a.metadata,b.metadata]
+  for(const row of [a,b]) row.metadata={id:row.id,expires:row.metadata.expires,offline:true}
   await page.goto(site+'/workspace')
+  await page.locator('#offline-pools').waitFor()
+  assert.equal(sends,0)
+  assert(!await page.locator('#desk').isVisible())
+  assert(!/Studio|Travel/.test(await page.locator('#offline-pools').innerText()))
+  a.metadata=original[0]
+  await page.getByRole('button',{name:'Try again',exact:true}).click()
   await fresh()
+  assert.match(await page.locator('#pool-picker').textContent(),/Offline/)
+  b.metadata=original[1]
+  console.log('PASS Offline cold start shows no machine names, sends nothing and reconnects without a new invitation.')
   await page.selectOption('#target',other.id)
   await page.fill('#text','Draft A\nSecond line\nThird line')
   await page.locator('#text').evaluate(el=>el.setSelectionRange(2,8,'backward'))

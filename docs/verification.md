@@ -1,5 +1,11 @@
 # Build verification · 15 December 2026
 
+## Version 0.6.29
+
+- Temporary portal and coordinator profiles verify that new encrypted access details and chat snapshots persist only on the coordinator. Tests cover cross-account rejection, simultaneous claims, revision conflicts, a lost migration acknowledgement, an offline pool and removal.
+- Custom-domain checks exercise a disposable checkout and verify that a build for another portal cannot reuse the original registration. The [self-hosting guide](self-hosting.md) includes a Mac and Cloudflare Tunnel example.
+- Machine pool contrast tests sample actual backgrounds in light and dark mode. Portal checks cover support and privacy links at desktop and phone widths.
+
 ## Version 0.6.28
 
 - Synthetic user directories and provider fixtures verify that discovery returns labels only. Tests exercise opt-in sharing, stale revisions, provider handoffs, skill loading, revocation and rejection of a different account.
