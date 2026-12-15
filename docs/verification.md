@@ -1,5 +1,20 @@
 # Build verification · 15 December 2026
 
+## Version 0.5.2
+
+Node 24 passed 282 coordinator tests and 55 portal service tests with zero skips. A second window joined a running conversation, preserved its own draft and respected a history clear. Recovery cases covered a disconnected receiver, lost acknowledgments, blocked actions, interrupted model responses and unpairing while offline. The schedule tests reopened an older writing run, prevented overlap and checked receipts after a restart.
+
+These measurements use disposable local fixtures. They exclude internet latency and are reproducible with the tests below. Compression depends strongly on the actual data.
+
+| Fixture | Observation |
+| --- | --- |
+| `tests/cloud-dispatch.test.js` | During a 731 ms synthetic model wait, 12 state reads completed with a 2.5 ms median and 6.3 ms maximum. |
+| `tests/workspace-sync.test.js` | A 43,842-byte encrypted state response became 626 bytes when only machine presence and CPU changed. A separate highly repetitive 845,542-byte multilingual history fit in a roughly 14 KB encrypted response. |
+| `site/account-links.test.js` and `site/workspace-chat.test.js` | An unchanged 131,095-byte history response became 109 bytes. A second append needed a single request. |
+| `tests/desktop-performance-ui.js` | With 2,100 turns, 100 jobs and 50 clips, a burst of focus events kept one state read in flight. Twelve result recoveries used at most four concurrent reads and two local history writes. |
+
+The bundled Apple silicon runtime used Apple Intelligence in a disposable profile. The calculator saved 3741 to a file and its SHA-256 matched after restart. Retrying a completed chat returned the same reply without a second model call. Non-Mac platform checks have the same limits as 0.5.1.
+
 ## Version 0.5.1
 
 All 248 coordinator and 52 portal service tests passed on Node 24. The Mac build passed checks for Dock metadata, duplicate launch selection, window recovery, menu navigation and the optional permission guide. Permission tests used synthetic states. A separate discovery run used the bundled Mac build and a minimal launch environment. It identified all three installed CLIs, checked their eligibility and left the active model unchanged. The packaged Apple Intelligence helper wrote and recovered a verified file across restarts.

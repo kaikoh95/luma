@@ -48,19 +48,83 @@ export function invitation(raw){
     throw new Error('Use a fresh Pair web workspace invitation from your coordinator.')
   return {pin,code}
 }
+// A cache belongs to one in-memory peer object. Each request captures its
+// own immutable base so overlapping refreshes cannot combine two versions.
+const snapshots=new WeakMap()
+const largeSections=['jobs','goals','schedules','chatSessions','metrics']
+// Authenticate the envelope first. Cap the decoded output as it arrives,
+// before parsing it or replacing any verified pool state.
+async function unpack(data){
+  if(!data?.gzipV1) return data
+  const failed=()=>new Error('Could not read the workspace update. Refresh to try again.')
+  const {size,gzipV1}=data
+  if(!Number.isSafeInteger(size) || size<1 || size>24*1024*1024 ||
+    typeof gzipV1!=='string' || !/^[\w-]+$/.test(gzipV1)) throw failed()
+  try{
+    const reader=new Blob([decode(gzipV1)]).stream().pipeThrough(new DecompressionStream('gzip')).getReader()
+    const bytes=new Uint8Array(size)
+    let offset=0
+    for(;;){
+      const {done,value}=await reader.read()
+      if(done) break
+      if(offset+value.length>size){await reader.cancel();throw failed()}
+      bytes.set(value,offset)
+      offset+=value.length
+    }
+    if(offset!==size) throw failed()
+    const state=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes))
+    if(!state?.snapshotV1) throw failed()
+    return state
+  }catch{throw failed()}
+}
+function restore(target,base,data){
+  if(!data?.snapshotV1){
+    if(snapshots.get(target)===base) snapshots.delete(target)
+    return data
+  }
+  const {snapshotV1:tags,...state}=data
+  const invalid=()=>new Error('Could not verify the workspace update. Refresh to try again.')
+  if(state.self!==target.id || !state.account?.id || !state.browserSession ||
+     typeof tags!=='object' || Array.isArray(tags)) throw invalid()
+  const saved={}
+  for(const [name,tag] of Object.entries(tags)){
+    if(!largeSections.includes(name) || typeof tag!=='string' || !tokenPattern.test(tag)) throw invalid()
+    if(Object.hasOwn(state,name)) saved[name]=structuredClone(state[name])
+    else{
+      if(!base || base.account!==state.account.id || base.tags[name]!==tag || !Object.hasOwn(base.saved,name)) throw invalid()
+      saved[name]=base.saved[name]
+      state[name]=structuredClone(saved[name])
+    }
+  }
+  if(snapshots.get(target)===base) snapshots.set(target,{account:state.account.id,tags,saved})
+  return state
+}
 export async function exchange(target,op,data,id,send){
+  const sync=op==='state' && !!target.pool
+  const base=sync?snapshots.get(target):undefined
+  if(sync) data={...data,snapshotV1:base?.tags||{},gzipV1:typeof DecompressionStream==='function'}
   const {pin,code,token}=target
   const request=crypto.randomUUID()
   const key=await digest(token||code)
   const box=await seal(key,'luma.task.v1:request:'+pin,{op,data,id,request,at:Date.now(),token})
   if(box.length>32768) throw new Error('Shorten your request.')
-  const result=await send({op:'send',pin,box})
+  let result
+  try{result=await send({op:'send',pin,box})}
+  catch(error){
+    if(error.status===401 || error.status===403) snapshots.delete(target)
+    throw error
+  }
   const message=await read(key,'luma.task.v1:response:'+pin,result.box)
   if(message.request!==request) throw new Error('Unverified response. Check the coordinator.')
   if(message.status!==200){
     const error=new Error(String(message.data?.error||'The coordinator declined this request.').slice(0,320))
+    if(message.status===401 || message.status===403) snapshots.delete(target)
     error.status=message.status
     throw error
+  }
+  if(sync){
+    try{return {data:restore(target,base,await unpack(message.data)),receipt:result.receipt}}
+    catch(error){snapshots.delete(target);throw error}
   }
   return {data:message.data,receipt:result.receipt}
 }

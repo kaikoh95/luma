@@ -3,13 +3,13 @@ import { randomUUID } from 'node:crypto'
 import { Temporal } from '@js-temporal/polyfill'
 import { requireThat } from './core.js'
 import {checkPlan} from './destinations.js'
+import {inFlight,activeRun,runDescription} from './run-history.js'
 import {canAutomate} from './requests.js'
 export {unattended} from './requests.js'
 
 const iso=t=>new Date(t).toISOString()
 const cadenceTypes=['once','interval','daily','weekdays','weekly']
 const fromMs=(ms,zone)=>Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO(zone)
-const inFlight=g=>g && ['active','blocked'].includes(g.state)
 
 // Calculate from the original calendar date and wall clock, never by adding a fixed
 // number of milliseconds to yesterday's run. A missed interval gets a single catch-up.
@@ -35,13 +35,6 @@ export function nextTime(s,after) {
 function cleanStep(s) {
   const {kind,title,text,action,value,target}=s
   return {kind,title,text,action,value,target,state:'queued',detail:''}
-}
-function runDescription(g) {
-  if(g.state==='active') return 'Running · '+g.index+' of '+g.steps.length
-  if(g.state==='blocked') return g.steps[g.index]?.detail||'Needs help'
-  if(g.state==='cancelled') return 'Stopped'
-  if(g.state==='review') return 'Ready for review'
-  return 'Complete'
 }
 export class Schedules {
   constructor(hub){this.hub=hub}
@@ -100,8 +93,8 @@ export class Schedules {
   }
   startRun(s,now,due){
     const {goals}=this.hub.data
-    const previous=goals.find(g=>g.id===s.lastGoalId)
-    requireThat(!inFlight(previous),409,'Finish or stop the current run first.')
+    const trigger=due?{scheduledAt:s.nextAt}:{manual:true}
+    requireThat(!activeRun(goals,s.id),409,'Finish or stop the current run first.')
     const instance={...s.template,steps:s.template.steps.map(cleanStep),owner:s.owner,id:randomUUID(),
       state:'active',index:0,createdAt:iso(now),scheduleId:s.id,scheduleName:s.name,autoRun:s.autoRun}
     const next=due || s.cadence==='once'?nextTime(s,Math.max(now,Date.parse(s.firstAt))):s.nextAt
@@ -110,7 +103,7 @@ export class Schedules {
     s.lastGoalId=instance.id
     s.lastAt=instance.createdAt
     s.lastResult=runDescription(instance)
-    s.history.unshift({id:instance.id,at:s.lastAt,result:s.lastResult})
+    s.history.unshift({id:instance.id,at:s.lastAt,result:s.lastResult,...trigger})
     s.history=s.history.slice(0,12)
     goals.unshift(instance)
     const retained=new Set(s.history.map(h=>h.id))
@@ -118,17 +111,31 @@ export class Schedules {
   }
   tick(now=Date.now()){
     let changed=false
-    for(const s of this.hub.data.schedules){
-      const run=this.hub.data.goals.find(g=>g.id===s.lastGoalId)
-      if(run && runDescription(run)!==s.lastResult) {
-        s.lastResult=runDescription(run)
-        s.history[0].result=s.lastResult
-        changed=true
+    const {schedules,goals}=this.hub.data
+    if(!schedules.length) return
+    // Build one index for all retained results, including databases that
+    // predate immediate receipt updates. Avoid rescanning goals per timer.
+    const instances=new Map(),busy=new Map()
+    for(const g of goals) if(g.scheduleId){
+      instances.set(g.id,g)
+      if(inFlight(g)) busy.set(g.scheduleId,g.id)
+    }
+    for(const s of schedules){
+      for(const h of s.history){
+        const run=instances.get(h.id)
+        if(!run || run.owner!==s.owner || run.scheduleId!==s.id) continue
+        const result=runDescription(run)
+        if(h.result!==result){h.result=result;changed=true}
+        if(h.id===s.lastGoalId && s.lastResult!==result){s.lastResult=result;changed=true}
       }
       if(s.status!=='active' || Date.parse(s.nextAt)>now) continue
-      if(inFlight(run)) {
-        // A one-time manual run already consumed its original slot.
-        if(s.cadence!=='once') s.nextAt=nextTime(s,now)
+      if(busy.has(s.id)){
+        // Record the first missed time in this batch without replaying it
+        // or adding synthetic runs to the twelve-entry receipt history.
+        const entry=s.history.find(h=>h.id===busy.get(s.id))
+        if(entry) entry.skippedAt=s.nextAt
+        s.nextAt=nextTime(s,now)
+        if(!s.nextAt) s.status='finished'
         changed=true
         continue
       }

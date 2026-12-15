@@ -25,6 +25,10 @@
     <label class="picker linked" title="Machine pool"><i data-icon="layers"></i><select id="pool-picker" aria-label="Machine pool"></select><i data-icon="down"></i></label>
     <span class="grow"></span>
     <button id="resume-assist" class="linked" data-nav="chat"><i data-icon="monitor"></i>Return to Mac screen</button>
+    <div id="sync-health" class="linked" hidden>
+      <span id="sync-label" role="status" aria-atomic="true"></span>
+      <time id="sync-age" aria-live="off"></time>
+    </div>
     <p id="status" role="status">Checking your session…</p>
     <button class="icon linked" id="refresh" title="Refresh workspace" aria-label="Refresh workspace"><i data-icon="refresh"></i></button>
     <button class="icon mobile-new linked" id="new-mobile" title="New chat" aria-label="New chat"><i data-icon="edit"></i></button>
@@ -196,6 +200,12 @@
       <section class="page" data-page="activity" hidden>
         <div class="page-title"><h1>Activity</h1></div>
         <p>Recent requests, approvals and results from this pool.</p>
+        <section id="work-progress" aria-labelledby="work-title" hidden>
+          <h2 id="work-title">Work in progress <span id="work-count"></span></h2>
+          <ul id="work-list"></ul>
+          <details id="work-more" hidden><summary></summary><ul></ul></details>
+        </section>
+        <h2 class="work-history">Recent requests</h2>
         <div id="jobs"></div>
       </section>
       <section class="page" data-page="usage" hidden>

@@ -46,7 +46,7 @@ function area(value,limit,rows,placeholder){
   return Object.assign(element('textarea'),{required:true,value,rows,maxLength:limit,placeholder})
 }
 const goalLabels={planned:'Ready to start',active:'In progress',blocked:'Needs attention',review:'For review',complete:'Complete',cancelled:'Stopped'}
-const scheduleLabels={active:'Active',paused:'Paused',finished:'Finished'}
+const scheduleLabels={active:'Active',paused:'Paused',finished:'No future runs'}
 const repeats={once:'Once',daily:'Every day',weekdays:'Weekdays',weekly:'Every week',interval:'At an interval'}
 const stepLabels={queued:'Waiting',running:'Running',done:'Done',blocked:'Blocked',cancelled:'Stopped'}
 const actionNames={timer:'Timer',note:'Note',launch:'Open app',open_url:'Open link',maps:'Maps',browse:'Browser',volume:'Volume',window:'Window',shortcut:'Shortcut',clipboard:'Clipboard',reminder:'Reminder'}
@@ -63,6 +63,7 @@ const concise=value=>String(value||'').replace(/\s+/g,' ').trim()
 const titleFor=goal=>concise(goal.brief).slice(0,60).trim()
 const canSchedule=goal=>['planned','complete','review'].includes(goal.state)
 const terminal=goal=>['complete','cancelled'].includes(goal.state)
+const unfinished=goal=>['active','blocked'].includes(goal?.state)
 const repeatLabel=s=>s.cadence==='interval'?'Every '+(s.minutes%60===0?count(s.minutes/60,'hour'):count(s.minutes,'minute')):repeats[s.cadence]
 const calendarDay=(day,offset)=>new Date(Date.parse(day+'T00:00Z')+offset*86400000).toISOString().slice(0,10)
 const weekday=day=>new Date(day+'T00:00Z').getUTCDay()
@@ -93,14 +94,17 @@ export function automations({task,run,go,status,chatId}){
   dialog.addEventListener('keydown',e=>e.stopPropagation())
   document.body.append(dialog)
   let state,version=0,busy=false,snapshot='',currentForm
+  const starting=new Set()
   const filters={goals:'all',schedules:'all'}
   const limits={goals:12,schedules:12}
   const findGoal=id=>state.goals.find(g=>g.id===id)
+  // A previously reviewed draft can be reopened, even after a newer run.
+  const currentRun=s=>state.goals.find(g=>g.scheduleId===s.id && unfinished(g))||findGoal(s.lastGoalId)
   const machines=()=>state.devices.filter(d=>d.platform!=='web' && d.capabilities?.length)
   const machine=id=>machines().find(d=>d.id===id)
   const machineName=d=>(d.shared?d.accountName+' · ':'')+d.name+(d.online?'':' · Offline')
   const destination=id=>machine(id)?machineName(machine(id)):'Unavailable machine'
-  const stepTarget=(goal,step)=>step.kind==='wait'?'Coordinator':step.kind==='action'?destination(step.target||goal.target):'On-device writing'
+  const stepTarget=(goal,step)=>step.kind==='action'?destination(step.target||goal.target):'Coordinator'
   const canAuto=goal=>state.canAutoRun===true && goal.mode==='routine' && goal.steps.some(s=>s.kind==='action') &&
     goal.steps.every(step=>{
       if(step.kind==='wait') return true
@@ -120,9 +124,15 @@ export function automations({task,run,go,status,chatId}){
   }
 
   function close(){
+    const scheduleId=currentForm?.dataset.confirmRun
     currentForm=null
     if(dialog.open) dialog.close()
     dialog.replaceChildren()
+    if(scheduleId && state && !schedules.hidden && document.activeElement===document.body){
+      const card=[...schedules.querySelectorAll('article[data-id]')].find(el=>el.dataset.id===scheduleId)
+      const target=card||schedules.querySelector('h1')
+      target?.focus({preventScroll:true})
+    }
   }
   dialog.addEventListener('close',()=>{if(!dialog.open) close()})
   function modal(title,description,build){
@@ -206,8 +216,8 @@ export function automations({task,run,go,status,chatId}){
         }else line.append(text(step.detail))
       }
       if(!preview && step.state==='running' && step.jobId){
-        const job=state.jobs?.find(job=>job.id===step.jobId)
-        if(job?.status==='pending') line.append(detail(job.accountRun?'Sent to the receiving machine.':'Waiting for approval on '+target+'.'))
+        const job=state.jobs?.find(job=>job.id===step.jobId && job.from===state.self)
+        if(job?.status==='pending') line.append(detail(job.accountRun || job.approvedUntil?'Sent to the receiving machine.':'Waiting for approval on '+target+'.'))
       }
       if(!preview && goal.state==='planned' && step.kind==='action'){
         const choices=machines().filter(d=>d.capabilities.includes(step.action))
@@ -477,7 +487,13 @@ export function automations({task,run,go,status,chatId}){
     })
   }
   function scheduleAction(s,op){
+    if(op==='run' && !checkRun()) return
     perform('schedules',{op,id:s.id},()=>{
+      if(op==='run'){
+        // Delivery and the next verified snapshot are separate requests.
+        starting.add(s.id)
+        paint()
+      }
       if(op==='remove'){
         state.schedules=state.schedules.filter(item=>item.id!==s.id)
         paint()
@@ -485,10 +501,63 @@ export function automations({task,run,go,status,chatId}){
       status(({pause:'Schedule paused.',resume:'Schedule resumed.',remove:'Schedule deleted.',run:'Run started. Follow its progress in Goals.'})[op])
     })
   }
+  function checkRun(){
+    const id=currentForm?.dataset.confirmRun
+    if(!id || busy) return false
+    const s=state.schedules.find(item=>item.id===id)
+    if(s && !starting.has(id) && !unfinished(currentRun(s)) && JSON.stringify(s)===currentForm.runSnapshot) return true
+    currentForm.querySelector('[type=submit]').disabled=true
+    currentForm.querySelector('.auto-error').textContent='This schedule changed. Close this dialog and check the current run.'
+    return false
+  }
+  function confirmRun(s){
+    const message=s.cadence!=='once'?'This starts an extra run without changing the repeat time.':
+      s.status==='finished'?'This starts another run. No future runs will be scheduled.':'This will use the one-time run.'
+    confirm('Run “'+s.name+'” now?',message,'Run now',()=>scheduleAction(s,'run'))
+    currentForm.dataset.confirmRun=s.id
+    currentForm.runSnapshot=JSON.stringify(s)
+  }
+  function runLabel(goal){
+    if(goal.state!=='active') return goal.state==='review'?'Ready for review':goalLabels[goal.state]
+    const jobId=goal.steps[goal.index]?.jobId
+    const job=jobId && state.jobs.find(j=>j.id===jobId && j.from===state.self)
+    if(job?.status==='pending') return job.accountRun || job.approvedUntil?'Waiting for device':'Waiting for approval'
+    return 'Running'
+  }
+  function timingNotes(entry,timeZone){
+    if(!entry) return []
+    const notes=[]
+    if(Date.parse(entry.at)-Date.parse(entry.scheduledAt)>60000)
+      notes.push(detail('Scheduled for '+when(entry.scheduledAt,timeZone)))
+    if(entry.skippedAt) notes.push(detail('Skipped '+when(entry.skippedAt,timeZone)+' while this run was unfinished.'))
+    return notes
+  }
+  function runShortcut(goal,history=false){
+    const label=history?'View run':goal.state==='review'?'Review run':'Open run'
+    const b=button(label,()=>show('goals',goal.id),history?'quiet':terminal(goal)?'minor':'')
+    b.dataset.run=goal.id
+    return b
+  }
+  function runPanel(s,goal,entry){
+    const step=goal.steps[goal.index]
+    const at=entry?.at||goal.createdAt
+    const title=div('auto-run-heading',pill(runLabel(goal),goal.state),
+      at?detail((entry?.manual?'Manual run':'Started')+' · '+when(at,s.timeZone)):null)
+    const body=div('auto-run-info',title)
+    if(unfinished(goal) && step){
+      const info=['Step '+(goal.index+1)+' of '+goal.steps.length,step.title,stepTarget(goal,step)]
+      if(step.kind==='wait' && step.until) info.push('Resumes '+when(step.until,s.timeZone))
+      body.append(text(info.join(' · ')))
+    }
+    if(goal.state==='blocked') body.append(detail(s.status==='active'?
+      'Upcoming runs are skipped while this run is unfinished. Open it to retry or stop.':'Open this run to retry the step or stop it.'))
+    body.append(...timingNotes(entry,s.timeZone))
+    return div('auto-current '+goal.state,body,runShortcut(goal))
+  }
   function scheduleCard(s){
     const active=s.status==='active',finished=s.status==='finished'
-    const latest=findGoal(s.lastGoalId)
-    const inFlight=latest && ['blocked','active'].includes(latest.state)
+    const latest=currentRun(s)
+    const inFlight=unfinished(latest)
     const history=s.history||[]
     const template=s.template
     const plan=element('details','auto-plan',element('summary','',count(template.steps.length,'step')+' · '+count(history.length,'recent run')),
@@ -496,26 +565,26 @@ export function automations({task,run,go,status,chatId}){
     if(history.length){
       plan.append(element('strong','auto-log-title','Run history'))
       for(const run of history){
-        plan.append(div('auto-run',div('',detail(when(run.at,s.timeZone)),element('span','',run.result)),
-          findGoal(run.id)?button('View run',()=>show('goals',run.id),'quiet'):null))
+        const goal=findGoal(run.id),current=goal && goal===latest
+        plan.append(div('auto-run',div('',detail((run.manual?'Manual · ':'')+when(run.at,s.timeZone)),
+          element('span','',goal?runLabel(goal):run.result),...(current?[]:timingNotes(run,s.timeZone))),
+          goal && !current?runShortcut(goal,true):null))
       }
     }
-    const label=active?'Next run':finished?'Last run':'Paused'
-    const next=active?s.nextAt:finished?s.lastAt:null
+    const label=active?(inFlight?'Next scheduled time':'Next run'):'Last start'
+    const next=active?s.nextAt:finished && !latest?s.lastAt:null
     const card=element('article','auto-card',div('auto-bar',pill(scheduleLabels[s.status],s.status),detail(repeatLabel(s)+' · '+s.timeZone)),
       element('h2','',s.name),next?div('auto-when',element('strong','',label+' · '+when(next,s.timeZone)),
         s.timeZone!==zone?detail(when(next)+' your time'):null):null,
-      text(template.mode==='write'?'On-device writing · Results saved in Goals':s.autoRun?'Automatic for eligible steps on your machines':'Approval on the receiving machines'),
-      s.lastResult?detail('Last result · '+s.lastResult):null,plan)
+      text(template.mode==='write'?'Writing · Results saved in Goals':s.autoRun?'Automatic for eligible steps on your machines':'Approval on the receiving machines'),
+      latest?runPanel(s,latest,history.find(h=>h.id===latest.id)):s.lastResult?detail('Last result · '+s.lastResult):null,plan)
     card.dataset.id=s.id
     card.tabIndex=-1
     const buttons=actions()
-    if(inFlight) buttons.append(button(latest.state==='blocked'?'Resolve last run':'View current run',()=>show('goals',latest.id),''))
-    else buttons.append(button('Run now',()=>confirm('Run “'+s.name+'” now?',s.cadence==='once'?'This will use the one-time run.':
-      'This starts an extra run without changing the repeat time.','Run now',()=>scheduleAction(s,'run')),''))
+    if(starting.has(s.id)) buttons.append(detail('Starting run…'))
+    else if(!inFlight) buttons.append(button('Run now',()=>confirmRun(s),latest?.state==='review'?'minor':''))
     if(!finished) buttons.append(button(active?'Pause':'Resume',()=>scheduleAction(s,active?'pause':'resume')))
     buttons.append(button('Edit',()=>timingForm(template,s,true)))
-    if(latest && !inFlight) buttons.append(button('View last run',()=>show('goals',latest.id),'quiet'))
     buttons.append(button('Delete',()=>confirm('Delete this schedule?','Future runs and schedule history will be removed. Any current run can still finish.','Delete schedule',()=>scheduleAction(s,'remove'),true),'auto-danger'))
     card.append(buttons)
     return card
@@ -536,6 +605,28 @@ export function automations({task,run,go,status,chatId}){
     focus?.focus({preventScroll:true})
     focus?.scrollIntoView({block:'start'})
   }
+  function restoreFocus(host,old){
+    const before=old.closest('article[data-id]')
+    const card=before && [...host.querySelectorAll('article[data-id]')].find(el=>el.dataset.id===before.dataset.id)
+    let replacement
+    if(before && card){
+      if(old===before) replacement=card
+      else if(old.dataset.run) replacement=[...card.querySelectorAll('[data-run]')].find(el=>el.dataset.run===old.dataset.run)
+      else if(old.matches('summary,input')){
+        const controls=el=>[...el.querySelectorAll(old.localName)]
+        replacement=controls(card)[controls(before).indexOf(old)]
+      }else{
+        const matching=el=>[...el.querySelectorAll('button')].filter(button=>button.textContent===old.textContent)
+        replacement=matching(card)[matching(before).indexOf(old)]
+      }
+      if(!replacement?.getClientRects().length) replacement=card
+    }else if(!before){
+      if(old.dataset.filter) replacement=[...host.querySelectorAll('[data-filter]')].find(el=>el.dataset.filter===old.dataset.filter)
+      else if(old.id) replacement=document.getElementById(old.id)
+      else replacement=[...host.querySelectorAll('button')].find(el=>el.textContent===old.textContent)
+    }
+    ;(replacement||host.querySelector('h1')).focus({preventScroll:true})
+  }
   function page(host,name,rows){
     const isGoal=name==='goals'
     const heading=element('h1','',isGoal?'Goals':'Schedules')
@@ -548,7 +639,7 @@ export function automations({task,run,go,status,chatId}){
     const content=div('auto-list')
     const controls=div('auto-filters')
     const options=isGoal?[['all','All'],['open','Open'],['review','For review'],['closed','Finished']]:
-      [['all','All'],['active','Active'],['paused','Paused'],['finished','Finished']]
+      [['all','All'],...Object.entries(scheduleLabels)]
     const matches=(item,value)=>value==='all' || (isGoal?
       (value==='open'?!terminal(item) && item.state!=='review':value==='closed'?terminal(item):item.state===value):item.status===value)
     for(const [value,label] of options){
@@ -557,6 +648,7 @@ export function automations({task,run,go,status,chatId}){
         limits[name]=12
         paint()
       },'auto-chip')
+      b.dataset.filter=value
       b.setAttribute('aria-pressed',String(filters[name]===value))
       controls.append(b)
     }
@@ -590,12 +682,9 @@ export function automations({task,run,go,status,chatId}){
       content.append(empty)
     }
     const focus=document.activeElement
-    const focusIndex=host.contains(focus)?[...host.querySelectorAll('button,input,summary')].indexOf(focus):-1
+    const restore=host.contains(focus)
     host.replaceChildren(intro,description,...(rows.length?[controls]:[]),content)
-    if(focusIndex>=0){
-      const replacement=host.querySelectorAll('button,input,summary')[focusIndex]
-      if(replacement?.textContent===focus.textContent) replacement.focus({preventScroll:true})
-    }
+    if(restore) restoreFocus(host,focus)
   }
   function paint(){
     if(!state) return
@@ -609,8 +698,10 @@ export function automations({task,run,go,status,chatId}){
       jobs:next.jobs||[],destinations:next.destinations||[],canThink:next.canThink===true,canAutoRun:next.canAutoRun===true,unattended:next.unattended}
     const signature=JSON.stringify({...state,
       devices:state.devices.map(({id,name,shared,accountName,platform,online,capabilities})=>[id,name,shared,accountName,platform,online,capabilities]),
-      jobs:state.jobs.map(({id,status,accountRun})=>[id,status,accountRun])})
-    if(snapshot===signature) return
+      jobs:state.jobs.map(({id,from,status,accountRun,approvedUntil})=>[id,from,status,accountRun,!!approvedUntil])})
+    if(snapshot===signature && !starting.size) return
+    starting.clear()
+    if(currentForm?.dataset.confirmRun) checkRun()
     snapshot=signature
     paint()
   }
@@ -630,6 +721,7 @@ export function automations({task,run,go,status,chatId}){
     busy=false
     state=null
     snapshot=''
+    starting.clear()
     filters.goals=filters.schedules='all'
     limits.goals=limits.schedules=12
     close()

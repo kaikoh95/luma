@@ -45,12 +45,21 @@ export function mediaPanel({state,button,small,esc,icon,modal,toast,$,listTitle,
       }).catch(()=>{})
     }
   },{root:$('#content'),rootMargin:'100px'})
+  function summary(data){
+    const total=data.clips.reduce((n,c)=>n+(c.size||0),0)
+    return esc(data.account.name)+' · '+data.clips.length+' / 50 clips · '+size(total)+' of 256 MiB<br>Synced with this account for 24 hours.'
+  }
+  function sync(){
+    const label=$('#clip-summary'),text=summary(state())
+    if(label.innerHTML!==text) label.innerHTML=text
+    prune()
+    search()
+  }
   function render(){
     const data=state()
     const header=listTitle('Clipboard',data.clipSync?'<div class="row">'+button('share-clip',icon('AlignLeft')+'Share text')+button('files-add',icon('Plus')+'Add files','primary')+'</div>':'')
     if(!data.clipSync) return header+empty('Clipboard','Shared history is off','Share text, pictures, audio, video and files across your devices.<br>Automatic capture is optional.<br><br>'+button('clip-settings','Set up clipboard sync','primary'))
-    const total=data.clips.reduce((n,c)=>n+(c.size||0),0)
-    return header+`<div class="sync"><div class="meta">${esc(data.account.name)} · ${data.clips.length} / 50 clips · ${size(total)} of 256 MiB<br>Synced with this account for 24 hours.</div>${button('clip-settings','Manage')}</div>
+    return header+`<div class="sync"><div class="meta" id="clip-summary">${summary(data)}</div>${button('clip-settings','Manage')}</div>
       <section class="dropbox" id="dropbox"><span class="tile teal">${icon('Upload')}</span>
         <div class="flex"><b>Drop files or paste an image</b><div class="meta" id="upload-state" role="status">${esc(progress)||'Up to 32 MiB per file'}</div></div>
         ${native?button('files-paste',icon('Clipboard')+'Paste file'):''}</section>
@@ -76,6 +85,7 @@ export function mediaPanel({state,button,small,esc,icon,modal,toast,$,listTitle,
   function highlight(row,scroll){
     const search=$('#search')
     const selected=$('#clip-results .highlight')
+    if(row && selected===row && !scroll) return
     selected?.classList.remove('highlight')
     if(!row) {search?.removeAttribute('aria-activedescendant');return}
     row.classList.add('highlight')
@@ -97,19 +107,40 @@ export function mediaPanel({state,button,small,esc,icon,modal,toast,$,listTitle,
     if(i<0 && e.key==='ArrowUp') i=0
     highlight(rows[(i+(e.key==='ArrowDown'?1:-1)+rows.length)%rows.length],true)
   })
+  // Keep search composition, keyboard selection, focus and loaded images on
+  // their existing nodes when a different device prepends or removes a clip.
+  const stamps=new WeakMap()
   function search(){
-    if(!active()) return
-    const selected=$('#clip-results .highlight')?.id
+    const results=active()
+    if(!results) return
+    const selected=results.querySelector('.highlight')?.id
     observer.disconnect()
     const query=$('#search').value.trim().toLocaleLowerCase()
-    $('#clip-results').innerHTML=state().clips.filter(c=>{
+    const existing=new Map(Array.from(results.children,node=>[node.id,node]))
+    const next=[]
+    for(const c of state().clips){
       const kind=c.kind||'text'
       const shown=filter==='all'||filter===kind||filter==='media' && ['video','audio'].includes(kind)
-      return shown && [c.text,c.mime,kind].join(' ').toLocaleLowerCase().includes(query)
-    }).map(card).join('')||empty('Clipboard',query || filter!=='all'?'No matching clips':'No shared clips yet','Add a file or share text to see it here.')
-    for(const row of document.querySelectorAll('#clip-results .clip-entry')) row.id='clip-'+row.querySelector('[data-id]').dataset.id
-    highlight(selected && document.getElementById(selected)|| (query?$('#clip-results .clip-entry'):null),false)
-    for(const node of document.querySelectorAll('[data-preview]')) observer.observe(node.parentElement)
+      if(!shown || query && ![c.text,c.name,c.mime,kind].join(' ').toLocaleLowerCase().includes(query)) continue
+      const id='clip-'+c.id,stamp=JSON.stringify([c,deviceName(c.from),withAI()])
+      let row=existing.get(id)
+      if(!row || stamps.get(row)!==stamp){
+        const template=document.createElement('template')
+        template.innerHTML=card(c)
+        row=template.content.firstElementChild
+        row.id=id
+        stamps.set(row,stamp)
+      } else existing.delete(id)
+      next.push(row)
+    }
+    for(const node of existing.values()) node.remove()
+    next.forEach((node,i)=>{
+      const before=results.children[i]||null
+      if(node!==before) results.insertBefore(node,before)
+    })
+    if(!next.length) results.innerHTML=empty('Clipboard',query || filter!=='all'?'No matching clips':'No shared clips yet','Add a file or share text to see it here.')
+    highlight(selected && document.getElementById(selected)|| (query?next[0]:null),false)
+    for(const node of results.querySelectorAll('[data-preview]:not([src])')) observer.observe(node.parentElement)
   }
   function status(text){
     progress=text
@@ -217,5 +248,5 @@ export function mediaPanel({state,button,small,esc,icon,modal,toast,$,listTitle,
     if(e.dataTransfer.files.length) upload(Array.from(e.dataTransfer.files))
   })
   window.addEventListener('lumaMediaSkipped',()=>toast('Skipped an automatic file transfer. Use Add files to try again.'))
-  return {render,search,prune,command}
+  return {render,sync,search,prune,command}
 }

@@ -67,7 +67,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     const label=a.enabled?(a.name||'Enabled')+' · '+count(a.tools?.length||0,'tool')+' · '+count(a.maxSteps,'step')+' max':'Choose a model and tools'
     return `<button data-do="agent-setup" class="agent-settings">${icon('Layers3')}<span>Agent settings<small>${esc(label)}</small></span>${icon('ChevronRight')}</button>`
   }
-  function trace(msg,index){
+  function trace(msg,index,latestFiles){
     const a=msg.agent
     if(!a) return ''
     const steps=(Array.isArray(a.steps)?a.steps:[]).slice(0,20)
@@ -83,7 +83,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     }
     const file=(f,n)=>{
       if(!validFile(f)) return ''
-      if(chat().items.slice(index+1).some(m=>m.agent?.files?.some(later=>later.name===f.name))) return ''
+      if(latestFiles.get(f.name)>index) return ''
       const id=index+'/'+n
       return `<div class="agent-file">
         <button data-do="agent-open" data-id="${id}" title="Open file">${icon('File')}<span class="cut">${esc(f.name)}</span><small>${f.size<1024?f.size+' B':(f.size/1024).toFixed(1)+' KB'}</small></button>

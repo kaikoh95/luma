@@ -160,6 +160,8 @@ export class AgentRuntime{
   invalidate(){
     this.epoch++
     for(const row of this.running) this.hub.sessions.stop(row)
+    // Never carry a pending handoff past a change to Agent permissions.
+    for(const [id,offer] of this.hub.pool?.offers||[]) if(offer.agent) this.hub.pool.offers.delete(id)
   }
   providerChanged(provider,current){
     const selection=this.settings().provider
@@ -370,7 +372,7 @@ export class AgentRuntime{
     step.detail=safe(job.result||action.summary)
     return {text:JSON.stringify({machine:device.name,status:'done',receipt:job.result,summary:job.summary})}
   }
-  async run(self,{text,context},row){
+  async run(self,{text,context,advise},row){
     const {hub}=this
     const settings=this.authorize(self),epoch=this.epoch,signal=hub.sessions.signal()
     const check=()=>{
@@ -398,7 +400,8 @@ export class AgentRuntime{
       if(intent.error) return fail(intent.error)
       const destination=hub.device(intent.selected,self)
       const single=separateSteps(intent.message).length===1 && !/[\r\n]/.test(intent.message)
-      const typed=single && plan(intent.message,destination,devices)?.action
+      const command=single && plan(intent.message,destination,devices)
+      const typed=command?.action
       const navigate=single && !typed && /^(?:(?:can|could|would) you )?(?:please )?(?:open|visit|launch|browse|take me to|go to|navigate to|load)\s/i.test(intent.message) &&
         wantsNavigation(intent.message,destination)
       const action=!!(typed || navigate)
@@ -406,6 +409,19 @@ export class AgentRuntime{
         /\b(?:connected|paired|my)\s+(?:devices|machines|computers)\b/i.test(text)
       if(action && !tools.some(t=>t.id==='machines.act')) return fail('Enable machine actions in Agent settings before running this command.')
       if(inspection && !tools.some(t=>t.id==='machines.inspect')) return fail('Enable machine inspection in Agent settings to see current device information.')
+      // Suggest another machine only for a single explicit action. An
+      // in-progress workflow must not migrate mid-step or leave a second job.
+      if(typed && advise===true && intent.message===text && eligible(destination,command,true) && destination.online){
+        check()
+        const target=checkTarget(hub,self,destination.id,typed)
+        const choice=hub.pool?.offer(self,target,text,command)
+        if(choice){
+          hub.pool.offers.get(choice.offerId).agent=true
+          session.steps.push({title:'Check capacity',tool:'machines.act',state:'done',target:target.id,
+            detail:'Near the configured limit. Choose a machine before this action runs.'})
+          return {...choice,engine:{type:'command',name:'Machine pool'}}
+        }
+      }
       const missing=requirements(text,session.files,action && destination.id,inspection)
       let measured=''
       const incomplete=()=>missing(session.steps)

@@ -3,6 +3,7 @@ import {quickActions} from '/workspace-actions.js'
 import {automations} from '/workspace-automations.js'
 import {clipboardPanel} from '/workspace-clips.js'
 import {organizer} from '/workspace-organizer.js'
+import {workPanel} from '/workspace-progress.js'
 import {view} from '/workspace-view.js'
 import {createChats} from '/workspace-chat.js'
 import {accountKey,openPools,exchange,linkPool,invitation,legacyAccess,removeLegacy} from '/workspace-pools.js'
@@ -14,6 +15,10 @@ const signInError='Sign in to open your web workspace.'
 const screenError='Screen session ended. Check access on the Mac before reconnecting.'
 let peer,account,binding,key,pools=[],chats,chatId,latest,working=false,timer,available=false
 let generation=0, refreshID=0, screen, assistance, dismissed='', expiry, freshness, nextFrameAt=0
+let online=navigator.onLine!==false, refreshRead, recheck=false, grantTimer, healthTimer
+let lastSync=0, failures=0, wakeQueued=false, paused=false
+const revoked='This pool has expired or its owner removed access.'
+const poolDrafts=new Map()
 let initiatedScreen,loadingChats=false,staleHistory=false,selectedMachine=''
 const turns=new Map(),destinations=new Map(),recovering=new Set()
 let steering
@@ -92,7 +97,28 @@ const palette=quickActions(options)
 $('command-palette').onclick=()=>palette.open()
 if(!/Mac|iPhone|iPad/.test(navigator.platform)) $('action-shortcut').textContent='Ctrl /'
 const automation=automations(options),clipboard=clipboardPanel(options),organize=organizer(options)
+const work=workPanel({open:({id,route,goalId})=>{
+  if(working || !latest || !turns.has(id)) return
+  if(route==='goal') return automation.review(latest.goals.find(g=>g.id===goalId && g.owner===latest.self))
+  if(route==='machines'){
+    showChat(id,'machines')
+    const offerId=turns.get(id).offerId
+    const choice=[...$('offers').children].find(el=>el.dataset.offer===offerId)||
+      $('offers').querySelector('article')||document.querySelector('[data-page="machines"] h1')
+    choice.tabIndex=-1
+    choice.focus()
+    return
+  }
+  showChat(id)
+  if(route==='proposal'){
+    const card=$('agent-log').querySelector('.agent-request')
+    if(card){card.tabIndex=-1;card.focus();card.scrollIntoView({block:'nearest'})}
+  }
+}})
 document.querySelector('.workspace').addEventListener('workspacepage',({detail})=>{
+  // One set of review controls, reachable from chat and the Machine pool.
+  if(detail==='machines') $('machines').before($('offers'))
+  else if($('offers').previousElementSibling!==$('agent-log')) $('agent-log').after($('offers'))
   if(!peer || !latest) return
   if(detail==='chat'){
     sizeEditor()
@@ -114,16 +140,59 @@ function lostSession(){
   throw new Error(signInError)
 }
 function status(value,warn=false){
-  // Avoid interrupting screen readers with every background heartbeat.
-  $('status').setAttribute('aria-live',value.startsWith('Synced at ')?'off':'polite')
-  $('status').textContent=value
+  if($('status').textContent!==value) $('status').textContent=value
   $('status').classList.toggle('warn',warn)
 }
-function reset(){
-  generation++
+// Only changes of connection state are announced. Relative age and the
+// unambiguous local timestamp update independently of assistive announcements.
+function health(){
+  clearTimeout(healthTimer)
+  const bar=$('sync-health'),label=$('sync-label'),age=$('sync-age'),refresh=$('refresh')
+  bar.hidden=!peer
+  refresh.setAttribute('aria-busy',String(!!refreshRead))
+  if(!peer){
+    label.textContent=age.textContent=''
+    age.removeAttribute('datetime')
+    bar.removeAttribute('title')
+    delete bar.dataset.state
+    refresh.title='Refresh workspace'
+    return
+  }
+  const elapsed=Math.max(0,Math.floor((Date.now()-lastSync)/1000))
+  const state=!online?'offline':failures?'retry':!lastSync || recheck?'connecting':elapsed>=20?'stale':'fresh'
+  if(bar.dataset.state!==state){
+    bar.dataset.state=state
+    label.textContent=({offline:'Offline',retry:'Reconnecting',connecting:lastSync?'Checking access':'Connecting',
+      stale:'Waiting for coordinator',fresh:'Synced'})[state]
+  }
+  const since=elapsed<10?'just now':elapsed<60?Math.floor(elapsed/5)*5+'s ago':elapsed<3600?Math.floor(elapsed/60)+'m ago':Math.floor(elapsed/3600)+'h ago'
+  const relative=lastSync?(state==='fresh'?'':'Last sync ')+since:''
+  if(age.textContent!==relative) age.textContent=relative
+  if(lastSync && age.dateTime!==new Date(lastSync).toISOString()){
+    age.dateTime=new Date(lastSync).toISOString()
+    bar.title='Last coordinator update '+new Date(lastSync).toLocaleString()
+    refresh.title='Refresh workspace · '+bar.title
+  }
+  $('send').disabled=working || !online || recheck || !latest || failures>0
+  if(!document.hidden && lastSync) healthTimer=setTimeout(health,elapsed<60?1000:15000)
+}
+function cancelRead(){
   refreshID++
+  refreshRead?.abort()
+  refreshRead=null
+  clearTimeout(timer)
+}
+function reset(keepDrafts=false){
+  generation++
+  cancelRead()
+  clearTimeout(grantTimer)
+  if(!keepDrafts) poolDrafts.clear()
+  recheck=wakeQueued=false
+  lastSync=failures=0
   dismissed=''
   latestAccess=initiatedScreen=latest=chats=peer=null
+  health()
+  status('')
   staleHistory=loadingChats=false
   selectedMachine=''
   turns.clear()
@@ -138,6 +207,7 @@ function reset(){
   notice()
   clearTimeout(timer)
   palette.reset()
+  work.reset()
   automation.reset()
   clipboard.reset()
   organize.reset()
@@ -166,16 +236,22 @@ function reset(){
 function current(version){
   if(version!==generation || !binding) throw new Error(signInError)
 }
-async function session(legacy=false){
+function signalFor(ms,stop){
+  const timeout=AbortSignal.timeout(ms)
+  return stop && AbortSignal.any?AbortSignal.any([stop,timeout]):timeout
+}
+async function session(legacy=false,stop){
   const version=generation
   const headers={'X-Luma-Workspace':'1'}
   if(!key) headers['X-Luma-Pools']='1'
   if(legacy) headers['X-Luma-Remember']='1'
-  const response=await fetch('/api/session',{cache:'no-store',redirect:'error',headers,signal:AbortSignal.timeout(8000)})
+  const response=await fetch('/api/session',{cache:'no-store',redirect:'error',headers,signal:signalFor(8000,stop)})
+  stop?.throwIfAborted()
   if(version!==generation) throw new Error(signInError)
   if(response.status===401 || response.status===403) lostSession()
   if(!response.ok) throw new Error('Unable to verify sign-in.')
   const next=await response.json()
+  stop?.throwIfAborted()
   if(version!==generation) throw new Error(signInError)
   if(!next.user?.email || typeof next.binding!=='string' || !next.binding ||
      (binding && binding!==next.binding) || (account && account.email!==next.user.email)) lostSession()
@@ -191,16 +267,25 @@ async function session(legacy=false){
 }
 // Bind the request to the initiating session as well as the HttpOnly cookie.
 // A sign-in change in a different tab cannot redirect an in-flight message.
-function sender(){
+function sender(stop,operation){
   const version=generation,login=binding
   return async payload=>{
     current(version)
+    stop?.throwIfAborted()
     const response=await fetch('/api/tasks',{method:'POST',cache:'no-store',redirect:'error',
       headers:{'Content-Type':'application/json','X-Luma-Binding':login},
-      body:JSON.stringify(payload),signal:AbortSignal.timeout(50000)})
+      body:JSON.stringify(payload),signal:signalFor(['transcript','pools'].includes(payload.op)?8000:50000,stop)})
+    stop?.throwIfAborted()
     current(version)
     if(response.status===401) lostSession()
     if(!response.ok){
+      // A portal-level denial is a revoked account grant. An encrypted
+      // per-action denial from the coordinator is handled separately.
+      if(response.status===403 && peer && operation!=='unpair' && (payload.pin===peer.pin && payload.op==='send' ||
+          payload.id===peer.pool && ['transcript','saveTranscript'].includes(payload.op))){
+        invalidate(revoked)
+        throw new Error(revoked)
+      }
       const error=new Error(response.status===429?'Too many requests. Wait a moment before trying again.':
         response.status===403?'Access has changed. Refresh to check your account.':
         payload.op==='send'?'No delivery confirmation. Check your coordinator and activity before resending.':
@@ -209,6 +294,7 @@ function sender(){
       throw error
     }
     const value=await response.json()
+    stop?.throwIfAborted()
     current(version)
     return value
   }
@@ -219,19 +305,17 @@ function invalidate(message){
   status(message,true)
   if(pools.length) void selectPool(pools[0]).catch(()=>status(message,true))
 }
-async function task(op,data={},id){
+async function task(op,data={},id,stop){
   const target=peer,version=generation
   if(!target) throw new Error(signInError)
   try{
-    const result=await exchange(target,op,data,id,sender())
+    const result=await exchange(target,op,data,id,sender(stop,op))
+    stop?.throwIfAborted()
     current(version)
     return result.data
   }catch(error){
-    if(version===generation && (error.status===401 || (op==='state' && error.status===403))){
-      await session()
-      current(version)
-      invalidate('This pool has expired or its owner removed access.')
-    }
+    if(version===generation && !stop?.aborted && (error.status===401 || (op==='state' && error.status===403)))
+      invalidate(revoked)
     throw error
   }
 }
@@ -502,6 +586,9 @@ function render(state){
   $('desk').hidden=false
   const firstSnapshot=!latest
   latest=state
+  lastSync=Date.now()
+  failures=0
+  recheck=false
   turns.clear()
   for(const t of state.chatSessions||[]) turns.set(t.chatId,t)
   const devices=state.devices.filter(d=>d.platform!=='web')
@@ -565,10 +652,14 @@ function render(state){
   selectedMachine=previous||select.value
   const offers=state.pool.offers.map(o=>{
     const article=node('article')
+    article.dataset.offer=o.id
+    const source=state.chatSessions?.find(t=>t.offerId===o.id)?.chatId
     article.append(node('strong',name(o.original)+' is near capacity'),node('p',o.summary))
     const choose=(target,approve=false)=>async()=>{
       const r=await task('placement',{id:o.id,target,approve})
-      await reply(r.reply||'Request discarded.',name(target||o.original),r.job?.id)
+      const text=r.reply||'Request discarded.',label=name(target||o.original)
+      if(!source || chatId===source) await reply(text,label,r.job?.id)
+      else if(chats.list().some(t=>t.id===source)) await append('assistant',text,label,r.job?.id,undefined,source)
     }
     if(o.alternative){
       if(o.autoRun) button(article,'Approve & run on '+name(o.alternative),choose(o.alternative,true),false)
@@ -612,7 +703,8 @@ function render(state){
     const same=[...section.querySelectorAll('button,summary')].find(el=>(el.getAttribute('aria-label')||el.textContent)===focusLabel)
     same?.focus({preventScroll:true})
   }
-  status(staleHistory?'Chat history is waiting to sync.':'Synced at '+new Date().toLocaleTimeString(),staleHistory)
+  status(staleHistory?'Chat history is waiting to sync.':'',staleHistory)
+  health()
 }
 
 function paintTurn(){
@@ -699,6 +791,7 @@ function drawChats(){
   for(const t of turns.values()) void recoverTurn(t)
   agent.render(latest,chatId,turns.get(chatId))
   const threads=chats.list()
+  work.render(latest,threads,turns)
   const list=threads.map(({id,title})=>{
     const item=node('button',title||'Untitled chat')
     item.title=title
@@ -724,7 +817,7 @@ function drawChats(){
   if(pinned && $('transcript').childElementCount) feed.scrollTop=feed.scrollHeight
   if($('clear-chat')) $('clear-chat').disabled=!threads.some(t=>t.id===chatId)
 }
-function showChat(id=crypto.randomUUID()){
+function showChat(id=crypto.randomUUID(),page='chat'){
   if(working || !chats) return
   keepDraft()
   follow=true
@@ -743,9 +836,9 @@ function showChat(id=crypto.randomUUID()){
   $('reply').textContent=''
   drawChats()
   if(latest) view.render(latest,{chatId,name:account.name||latest.account.name})
-  view.go('chat')
+  view.go(page)
   loadDraft()
-  focusEditor()
+  if(page==='chat') focusEditor()
 }
 $('new-chat').onclick=()=>showChat()
 if($('clear-chat')) $('clear-chat').onclick=()=>{
@@ -817,15 +910,29 @@ function selector(){
   $('pool-picker').replaceChildren(...pools.map((p,i)=>new Option(p.title||'Pool '+(i+1),p.pool)))
   if(peer) $('pool-picker').value=peer.pool
 }
-async function selectPool(selected,snapshot){
-  reset()
+function expireGrant(){
+  clearTimeout(grantTimer)
+  if(!peer) return
+  const left=peer.expires-Date.now()
+  if(left<=0) return invalidate(revoked)
+  grantTimer=setTimeout(expireGrant,Math.min(left,2147483647))
+}
+async function selectPool(selected,snapshot,switching=false){
+  if(switching && peer){
+    keepDraft()
+    poolDrafts.set(peer.pool,{chatId,drafts:new Map(drafts),destinations:new Map(destinations),selectedMachine})
+  }
+  reset(switching)
   if(!selected) return
   peer=selected
   const version=generation
   chatId=null
   selector()
+  health()
+  expireGrant()
+  current(version)
   const send=sender(),id=peer.pool
-  chats=createChats({pool:id,key,load:()=>send({op:'transcript',id}),
+  chats=createChats({pool:id,key,conditional:true,load:known=>send({op:'transcript',id,...known}),
     save:data=>send({op:'saveTranscript',id,...data})})
   $('connect').hidden=true
   $('desk').hidden=false
@@ -833,18 +940,28 @@ async function selectPool(selected,snapshot){
   // Linking a new pool starts in its chat. A page reload restores the existing tab.
   if(snapshot && location.hash) history.replaceState(null,'',location.pathname+location.search)
   view.go(view.route(),false)
-  status('Connecting to your pool…')
+  const saved=poolDrafts.get(id)
+  if(saved){
+    chatId=saved.chatId
+    selectedMachine=saved.selectedMachine
+    for(const entry of saved.drafts) drafts.set(...entry)
+    for(const entry of saved.destinations) destinations.set(...entry)
+    poolDrafts.delete(id)
+    loadDraft()
+  }
   await syncChats(true)
   current(version)
   if(snapshot) render(snapshot)
   else void refreshState()
 }
-async function listPools(){
+async function listPools(stop){
   const version=generation
-  const {pools:grants}=await sender()({op:'pools'})
+  const {pools:grants}=await sender(stop)({op:'pools'})
   const list=await openPools(key,grants)
+  stop?.throwIfAborted()
   current(version)
   pools=list
+  for(const id of poolDrafts.keys()) if(!list.some(p=>p.pool===id)) poolDrafts.delete(id)
   return list
 }
 async function connect(target,old){
@@ -881,41 +998,71 @@ async function restore(){
 }
 $('pool-picker').onchange=e=>{
   const selected=pools.find(x=>x.pool===e.target.value)
-  if(!selected || selected===peer) return
+  if(!selected || selected.pool===peer?.pool) return
   if(working || assistance?.session){selector();status('Finish the current request or screen session before switching.',true);return}
-  run(()=>selectPool(selected),false)
+  if(!online){selector();status('Reconnect to switch pools.',true);return}
+  run(async()=>{
+    const list=await listPools()
+    const active=list.find(x=>x.pool===selected.pool)
+    if(!active){selector();throw new Error(revoked)}
+    await selectPool(active,null,true)
+  },false).finally(()=>{if(peer) selector()})
 }
 function schedule(){
   clearTimeout(timer)
+  if(!peer || !online || document.hidden || refreshRead || paused) return
   const active=[...turns.values()].filter(inFlight)
-  const delay=active.some(t=>t.state!=='waiting')?1100:active.length?2600:8500
-  if(peer && !document.hidden) timer=setTimeout(refreshState,assistance?.session && !assistance.session.active ? 2000 : delay)
+  const delay=failures?Math.min(30000,2000*2**Math.min(failures-1,4)):
+    active.some(t=>t.state!=='waiting')?1100:active.length?2600:8500
+  timer=setTimeout(()=>refreshState(),assistance?.session && !assistance.session.active ? 2000 : delay)
 }
-// A long reply and a state refresh may overlap. A stale refresh must never
-// render data from an earlier account or a different pool.
-async function refreshState(){
+// Only reads are replaceable. A lost acknowledgement for a write must be
+// reconciled with its original turn ID, never replayed on reconnect.
+async function refreshState(verify=false){
   clearTimeout(timer)
-  if(!peer || document.hidden) return
+  if(!peer || document.hidden || paused || !online || refreshRead) return
   const id=++refreshID
+  const control=refreshRead=new AbortController()
+  const stop=control.signal
+  health()
   try{
-    await session()
+    await session(false,stop)
     if(id!==refreshID || !available || !peer) return
+    if(verify || recheck || failures){
+      const list=await listPools(stop)
+      if(id!==refreshID) return
+      if(!list.some(p=>p.pool===peer.pool && p.id===peer.id && p.pin===peer.pin && p.token===peer.token))
+        return invalidate(revoked)
+      selector()
+    }
     if(!assistance?.session) void syncChats()
-    const snapshot=await task('state')
+    const snapshot=await task('state',{},undefined,stop)
     if(id!==refreshID || document.hidden) return
-    await session()
+    await session(false,stop)
     if(id===refreshID && available && !document.hidden) render(snapshot)
   }catch(e){
     if(id!==refreshID) return
     clearScreen()
-    status(e.name==='Error'?e.message:'Could not refresh this workspace.',true)
-  }finally{if(id===refreshID) schedule()}
+    failures++
+    if(!$('status').classList.contains('warn')) status('')
+  }finally{
+    if(id===refreshID){
+      refreshRead=null
+      health()
+      schedule()
+    }
+  }
 }
 async function run(fn,refresh=true){
   if(working) return
+  if(!online){
+    status(peer?'Reconnect before sending a request.':'You’re offline. Reconnect to open your workspace.',true)
+    return
+  }
+  const version=generation
   working=true
-  clearTimeout(timer)
-  refreshID++
+  cancelRead()
+  health()
   if(assistance?.session && !assistance.session.active) schedule()
   const controls=[...document.querySelectorAll('#issue,#join button,#send,#disconnect,#pool-picker,#new-chat,#session-stop,#session-steer,#legacy-link button,#refresh')]
     .filter(el=>!el.disabled)
@@ -925,8 +1072,9 @@ async function run(fn,refresh=true){
     await session()
     if(!available) throw new Error('Cross-network sync is not enabled. Open Luma on a paired computer.')
     await fn?.()
-    if(refresh && peer) void refreshState()
+    if(refresh && peer && !wakeQueued) void refreshState()
   }catch(e){
+    if(version!==generation) return
     status(e.name==='Error'?e.message:'The connection could not be verified. Check activity before retrying.',true)
     if($('desk').hidden && $('connect').hidden && $('signin').hidden){
       $('load-failed').hidden=false
@@ -935,7 +1083,9 @@ async function run(fn,refresh=true){
     working=false
     controls.forEach(el=>el.disabled=false)
     $('ask').removeAttribute('aria-busy')
-    schedule()
+    health()
+    if(wakeQueued){wakeQueued=false;wake()}
+    else schedule()
   }
 }
 $('issue').onclick=()=>run(async()=>{
@@ -962,7 +1112,7 @@ $('join').onsubmit=e=>{
 $('ask').onsubmit=e=>{
   e.preventDefault()
   if(!peer || !chatId || working) return
-  if(!latest) return status('Wait for the coordinator to finish connecting.',true)
+  if(!latest || recheck || !online || failures) return status('Wait for the coordinator to finish connecting.',true)
   const raw=editor.value,useAgent=agent.selected(),typed=typedMode()
   const version=generation, message=raw.trim(), target=$('target').value
   if(fine.matches || document.activeElement===editor) focusEditor()
@@ -1061,37 +1211,63 @@ $('signout').onclick=async()=>{
     location.replace('/workspace')
   }catch{status('Could not sign out. Check your connection and try again.',true)}
 }
-$('refresh').onclick=()=>run(async()=>{
-  const active=peer
-  if(!active) return
-  await listPools()
-  if(!pools.some(x=>x.pool===active.pool)){
-    invalidate('This pool has expired or its owner removed access.')
-    return
-  }
-  selector()
-})
+$('refresh').onclick=()=>{
+  if(!peer || working || refreshRead) return
+  if(!online) return status('You’re offline. Luma will refresh when you reconnect.',true)
+  void refreshState(true)
+}
 changes?.addEventListener('message',event=>{
   if(event.data?.signedOut){try{lostSession()}catch{}}
-  else if(peer && event.data?.removed===peer.pool) invalidate('This pool was removed from the account.')
+  else if(event.data?.removed){
+    const id=event.data.removed
+    poolDrafts.delete(id)
+    if(peer && id===peer.pool) return invalidate('This pool was removed from the account.')
+    pools=pools.filter(p=>p.pool!==id)
+    if(peer) selector()
+  }
   else if(event.data?.linked && !working && account){
     if(!peer) void run(restore,false)
     else void listPools().then(selector).catch(()=>{})
   }
 })
-document.addEventListener('visibilitychange',()=>{
-  if(document.hidden){
-    refreshID++
-    clearTimeout(timer)
-    clearScreen()
-  }else if(peer) void refreshState()
-  else if(account && !working) void run(async()=>{
+function pause(){
+  paused=true
+  cancelRead()
+  clearTimeout(healthTimer)
+  clearScreen()
+}
+function wake(){
+  if(peer && peer.expires<=Date.now()) return invalidate(revoked)
+  if(document.hidden || !online) return
+  paused=false
+  if(working){wakeQueued=true;return}
+  if(peer){
+    if(refreshRead) return
+    recheck=true
+    void refreshState(true)
+  }else if(account) void run(async()=>{
     // Switching to the installed app to copy an invitation is part of setup.
     // Keep the form and any unexpired setup code if the pool is still unlinked.
     const availablePools=await listPools()
     if(availablePools.length) await selectPool(availablePools[0])
   },false)
+  else if($('signin').hidden) void run(restore,false)
+}
+document.addEventListener('visibilitychange',()=>document.hidden?pause():wake())
+window.addEventListener('offline',()=>{
+  online=false
+  cancelRead()
+  clearScreen()
+  if(peer){
+    recheck=true
+    status('')
+    health()
+  }else status('Offline. Waiting for a connection.',true)
 })
-window.addEventListener('pagehide',clearScreen)
-window.addEventListener('pageshow',e=>{if(e.persisted) location.reload()})
+window.addEventListener('online',()=>{online=true;wake()})
+window.addEventListener('pagehide',pause)
+window.addEventListener('pageshow',e=>{if(e.persisted) wake()})
+window.addEventListener('focus',()=>{
+  if(peer && !working && !document.hidden && (paused || failures || Date.now()-lastSync>=15000)) wake()
+})
 await run(restore,false)

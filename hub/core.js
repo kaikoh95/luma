@@ -80,6 +80,15 @@ export class Hub {
   }
   maintain() {
     let dirty = false
+    if(this.data.retiredTurns?.[0]?.[1]<=Date.now()){
+      this.data.retiredTurns=this.data.retiredTurns.filter(([,until])=>until>Date.now())
+      if(!this.data.retiredTurns.length) delete this.data.retiredTurns
+      dirty=true
+    }
+    if(this.data.cloud?.removals && !(this.data.cloud.expires>Date.now())){
+      delete this.data.cloud.removals
+      dirty=true
+    }
     for(const d of this.data.devices.slice()) if(d.platform==='web' && !(Date.parse(d.expiresAt)>Date.now())) {
       this.unpair(d.id,false)
       dirty=true
@@ -222,6 +231,13 @@ export class Hub {
   unpair(id,persist=true) {
     requireThat(id!==baseId,400,'The coordinator cannot unpair itself.')
     this.identity(id)
+    // Persist removal with the same atomic write that drops the device. The
+    // relay accepts at most 64 routes per key. Only the opaque route handle
+    // survives, never a device token, account, name or request history.
+    const pin=this.data.devices.find(d=>d.id===id)?.cloudPin
+    const cloud=this.data.cloud
+    if(pin && cloud?.expires>Date.now())
+      cloud.removals=[...new Set([...(cloud.removals||[]),pin])].slice(-64)
     this.data.shares=this.data.shares.filter(s=>s.deviceId!==id)
     this.data.devices=this.data.devices.filter(d=>d.id!==id)
     this.data.destinations=this.data.destinations.filter(d=>d.sender!==id)

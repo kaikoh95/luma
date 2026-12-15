@@ -6,6 +6,7 @@ import {eligible} from './requests.js'
 import {handleOrganizer} from './organizer.js'
 import {outline} from './outline.js'
 import {handleClips} from './remote-clips.js'
+import {workspaceSnapshot} from './state-sync.js'
 import {Problem,requireThat} from './core.js'
 
 export const site='https://luma.kaikoh.io'
@@ -27,11 +28,18 @@ export function unseal(box,key,pin,dir){
   decipher.setAuthTag(bytes.subarray(-16))
   return JSON.parse(Buffer.concat([decipher.update(bytes.subarray(12,-16)),decipher.final()]).toString('utf8'))
 }
-export async function service(payload){
+export async function service(payload,{signal,timeout=50000}={}){
+  let relayStatus
   try{
+    const deadline=AbortSignal.timeout(timeout)
     const response=await fetch(site+'/api/tasks',{method:'POST',redirect:'error',
-      headers:{'content-type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(50000)})
-    if(!response.ok) throw new Error()
+      headers:{'content-type':'application/json'},body:JSON.stringify(payload),
+      signal:signal?AbortSignal.any([signal,deadline]):deadline})
+    if(!response.ok){
+      relayStatus=response.status
+      await response.body?.cancel()
+      throw new Error()
+    }
     const chunks=[]
     let total=0
     for await(const chunk of response.body){
@@ -41,7 +49,9 @@ export async function service(payload){
     }
     return JSON.parse(Buffer.concat(chunks).toString())
   }catch{
-    throw new Problem(503,'Luma sync is unavailable. Check connectivity and the coordinator before retrying.')
+    const error=new Problem(503,'Luma sync is unavailable. Check connectivity and the coordinator before retrying.')
+    if(relayStatus) error.relayStatus=relayStatus
+    throw error
   }
 }
 const typed=['state','pair','ask','sessions','agent','resources','shares','placement','unpair','destinations','goals','schedules','resolve','assist']
@@ -65,6 +75,21 @@ export async function cloudExchange(peer,path,body,send=service){
   }
 }
 
+const batchSize=8,capacity=24
+const retryDelay=attempt=>Math.min(15000,300*2**Math.min(attempt,6))
+const shortRead=({op,data})=>['resources','state','clips','catalog'].includes(op) ||
+  (op==='sessions' && data.op==='status') || (op==='assist' && data.op==='frame')
+// Serialize changes from a pairing. Independent chats have their own worker
+// and turn IDs. Never put Stop or a device receipt behind a turn awaiting it.
+function lane({op,data,id},self){
+  if(shortRead({op,data}) || op==='unpair' || (op==='sessions' && data.op==='stop') ||
+    (op==='assist' && data.op==='stop') || (op==='ask' && data.steer===true)) return
+  if(['resolve','approve'].includes(op) && uuid.test(id)) return self+':job:'+id
+  if(op==='shares') return self+':grants'
+  if(['ask','sessions'].includes(op) && uuid.test(data.chatId)) return self+':chat:'+data.chatId
+  return self
+}
+
 export class CloudTasks {
   constructor(hub,services,send=service){
     this.hub=hub
@@ -74,7 +99,36 @@ export class CloudTasks {
     this.stopped=false
     this.last=0
     this.delay=0
-    this.busy=false
+    this.controller=new AbortController()
+    this.work=new Set()
+    this.lanes=new Map()
+    this.queued=new Map()
+    this.leaving=new Set()
+    this.readIds=new Map()
+    this.polls=[]
+    this.failures=0
+    this.empty=0
+  }
+  get busy(){return !!this.receiving}
+  current(key){return !this.stopped && this.active && this.hub.data.cloud?.key===key}
+  route(pin){
+    if(!this.routes.has(pin)) this.routes.set(pin,{controller:new AbortController()})
+    return this.routes.get(pin)
+  }
+  cancel(){
+    clearTimeout(this.timer)
+    this.timer=null
+    this.controller.abort()
+    this.controller=new AbortController()
+    this.receiving=null
+    this.routes.clear()
+    this.readIds.clear()
+    this.leaving.clear()
+    this.last=this.delay=this.failures=this.empty=0
+  }
+  close(){
+    this.stopped=true
+    this.cancel()
   }
   get active(){return this.hub.data.cloud?.expires>Date.now()}
   get status(){
@@ -85,12 +139,12 @@ export class CloudTasks {
     const hub=this.hub
     if(disable===true){
       const key=hub.data.cloud?.key
+      this.cancel()
       delete hub.data.cloud
       if(hub.invite?.cloudPin) hub.invite=null
       for(const d of [...hub.data.devices]) if(d.cloudPin) hub.unpair(d.id,false)
-      this.routes.clear()
       hub.save()
-      if(key) await this.send({op:'disable',key}).catch(()=>{})
+      if(key) await this.send({op:'disable',key},{timeout:5000,signal:this.controller.signal}).catch(()=>{})
       return {ok:true}
     }
     requireThat(!hub.data.cloud && !this.enabling,409,'Disconnect the previous cloud link first.')
@@ -98,7 +152,9 @@ export class CloudTasks {
     requireThat(credential.test(value),400,'Paste the setup code from your signed-in Luma website.')
     this.enabling=true
     try{
-      const {key,expires}=await this.send({op:'register',ticket:value})
+      const {signal}=this.controller
+      const {key,expires}=await this.send({op:'register',ticket:value},{signal,timeout:12000})
+      requireThat(!signal.aborted && !this.stopped,409,'Sync settings changed.')
       requireThat(credential.test(key) && Number.isSafeInteger(expires) && expires>Date.now(),502,'Invalid registration.')
       hub.data.cloud={key,expires}
       hub.save()
@@ -111,63 +167,127 @@ export class CloudTasks {
     this.hub.account(accountId)
     requireThat(this.active,403,'Connect Luma sync first.')
     const pin=randomBytes(32).toString('hex'),key=this.hub.data.cloud.key
-    await this.send({op:'create',key,pin})
-    requireThat(this.hub.data.cloud?.key===key,409,'Sync settings changed.')
+    await this.send({op:'create',key,pin},{signal:this.controller.signal,timeout:12000})
+    requireThat(this.current(key),409,'Sync settings changed.')
+    this.route(pin)
     const ticket=this.hub.createInvite(accountId)
     ticket.cloudPin=pin
     ticket.browser=browser===true
     this.delay=0
+    this.wake()
     return {link:'luma://pair?'+new URLSearchParams({url:site,pin,code:ticket.code}),expires:ticket.expires}
   }
+  // Hold a queue slot only during ordered work. Slow result uploads must
+  // never serialize subsequent changes or repeats of an already claimed ID.
+  async ordered(self,msg,perform){
+    // An existing turn is a status lookup (or a conflict). The session
+    // manager validates its sender, signature and target without replay.
+    if(msg.op==='ask' && uuid.test(msg.data.turnId) &&
+      this.hub.sessions.rows.some(r=>r.self===self && r.turnId===msg.data.turnId)) return perform()
+    const name=lane(msg,self)
+    if(!name) return perform()
+    const waiting=this.queued.get(self)||0
+    requireThat(waiting<8,429,'Finish a pending task before sending another.')
+    const prior=this.lanes.get(name)
+    const {promise,resolve}=Promise.withResolvers()
+    this.lanes.set(name,promise)
+    this.queued.set(self,waiting+1)
+    try{
+      if(prior) await prior
+      return await perform()
+    }finally{
+      if(this.lanes.get(name)===promise) this.lanes.delete(name)
+      const left=this.queued.get(self)-1
+      if(left) this.queued.set(self,left)
+      else this.queued.delete(self)
+      resolve()
+    }
+  }
   async process(task,key){
-    if(this.stopped || key!==this.hub.data.cloud?.key || !this.active || !task || typeof task.box!=='string' ||
-       task.box.length>32768 || !pinPattern.test(task.pinHash) || typeof task.id!=='string') return
+    if(!this.current(key) || !task || typeof task.box!=='string' || task.box.length>32768 ||
+       typeof task.pinHash!=='string' || !pinPattern.test(task.pinHash) || typeof task.id!=='string' || task.id.length>64) return
+    const received=performance.now()
     const hub=this.hub,i=hub.invite
     const pending=i?.cloudPin && hash(i.cloudPin)===task.pinHash && i.expires>Date.now()
     const peer=pending?null:hub.data.devices.find(d=>d.cloudPin && hash(d.cloudPin)===task.pinHash)
     if(!pending && !peer) return
     const pin=pending?i.cloudPin:peer.cloudPin,secret=pending?hash(i.code):peer.hash
+    const signal=AbortSignal.any([this.controller.signal,this.route(pin).controller.signal])
     let msg
     try{msg=unseal(task.box,secret,pin,'request')}catch{return}
     const request=msg?.request
-    if(!uuid.test(request)) return
+    if(typeof request!=='string' || !uuid.test(request)) return
     let status=200,data
+    let recipient=peer,leaving=false
+    const live=()=>this.current(key) && !signal.aborted
+    const paired=()=>hub.data.devices.includes(recipient) && recipient.cloudPin===pin &&
+      (recipient.platform!=='web' || Date.parse(recipient.expiresAt)>Date.now())
     try{
       requireThat(Number.isSafeInteger(msg.at) && Math.abs(Date.now()-msg.at)<60000,409,'Request expired. Check your clock.')
       requireThat(msg.data && typeof msg.data==='object' && !Array.isArray(msg.data) && JSON.stringify(msg.data).length<=16384,400,'Invalid task data.')
       if(pending){
         requireThat(msg.op==='pair' && msg.data.code===i.code && (msg.data.platform==='web')===i.browser,403,'Wrong invitation type.')
-        await this.send({op:'activate',key,pin})
-        requireThat(!this.stopped && i===hub.invite && key===hub.data.cloud?.key,409,'Pairing changed.')
-        data=hub.pair(msg.data,i.browser)
-        this.routes.set(pin,true)
+        data=await this.ordered(pin,msg,async()=>{
+          requireThat(live() && i===hub.invite && i.expires>Date.now(),409,'Pairing changed.')
+          await this.send({op:'activate',key,pin},{signal,timeout:12000})
+          requireThat(live() && i===hub.invite,409,'Pairing changed.')
+          const result=hub.pair(msg.data,i.browser)
+          recipient=hub.data.devices.find(device=>device.id===result.deviceId)
+          return result
+        })
       }else{
         requireThat(typeof msg.token==='string' && credential.test(msg.token) && hash(msg.token)===peer.hash,401,'Unpaired device.')
         const self=hub.authenticate(msg.token,peer.platform==='web',pin)
         requireThat(self===peer.id,403,'Device mismatch.')
         // Persist mutation IDs before execution. A delayed duplicate across a
         // process restart can only retrieve a conflict, never repeat an action.
-        if(!['resources','state','clips','catalog'].includes(msg.op) && !(msg.op==='sessions' && msg.data.op==='status') && !(msg.op==='assist' && msg.data.op==='frame')){
+        if(!shortRead(msg)){
           peer.history=(peer.history||[]).filter(r=>r.until>Date.now())
           requireThat(peer.history.length<120 && !peer.history.some(r=>r.id===request),409,'Duplicate or too many requests. Check activity.')
           peer.history.push({id:request,until:msg.at+61000})
           hub.save()
         }else{
-          this.readIds??=new Map()
+          const readId=self+':'+request
           for(const [r,end] of this.readIds) if(end<Date.now()) this.readIds.delete(r)
-          requireThat(!this.readIds.has(request) && msg.at>this.started,409,'Refresh this request.')
-          this.readIds.set(request,msg.at+61000)
+          requireThat(this.readIds.size<1200 && !this.readIds.has(readId) && msg.at>this.started,409,'Refresh this request.')
+          this.readIds.set(readId,msg.at+61000)
         }
-        data=await this.handle(self,msg)
+        data=await this.ordered(self,msg,()=>{
+          requireThat(live() && paired(),401,'Your device is no longer paired.')
+          requireThat(Date.now()-msg.at<60000 && performance.now()-received<32000,409,'This request expired while waiting.')
+          const result=this.handle(self,msg)
+          if(msg.op==='unpair'){
+            leaving=true
+            this.leaving.add(pin)
+          }
+          return result
+        })
       }
     }catch(e){
       status=e instanceof Problem?e.status:400
       data={error:e instanceof Problem?e.message:'Unable to process this task.'}
     }
-    if(this.stopped || key!==hub.data.cloud?.key) return
-    let box=seal({request,status,data},secret,pin,'response')
-    if(box.length>760000) box=seal({request,status:413,data:{error:'Task history is too large. Connect directly.'}},secret,pin,'response')
-    await this.send({op:'result',key,id:task.id,box})
+    try{
+      if(!live() || (recipient && !leaving && !paired())) return
+      let box=seal({request,status,data},secret,pin,'response')
+      if(box.length>760000) box=seal({request,status:413,data:{error:'Task history is too large. Connect directly.'}},secret,pin,'response')
+      // A lost acknowledgment can be retried with the identical result, never
+      // the original command. The relay accepts the first delivery only.
+      for(let n=0;n<2;n++){
+        if(!live() || (recipient && !leaving && !paired()) || performance.now()-received>38000) return
+        try{
+          await this.send({op:'result',key,id:task.id,box},{signal,timeout:6500})
+          break
+        }catch(e){
+          if(n || (e?.relayStatus && e.relayStatus<500)) return
+        }
+      }
+    }finally{
+      if(leaving){
+        this.leaving.delete(pin)
+        this.maintain()
+      }
+    }
   }
   handle(self,{op,data,id}){
     const hub=this.hub,{metrics,goals,schedules,assistance}=this.services
@@ -181,7 +301,7 @@ export class CloudTasks {
             const own=state.devices.find(d=>d.id===job.target && !d.shared && d.online)
             return own && eligible(hub.device(own.id,self),job,true)?{...job,canReview:true}:job
           })
-        return {...state,intelligence:hub.ai?.info(self),clipSync:false,clips:[],jobs,metrics:metrics.view(self),pool:hub.pool.state(self),assistance:assistance.status(self)}
+        return workspaceSnapshot({...state,intelligence:hub.ai?.info(self),clipSync:false,clips:[],jobs,metrics:metrics.view(self),pool:hub.pool.state(self),assistance:assistance.status(self)},data)
       }
       case 'assist': {
         requireThat(assistance.status(self).available && ['request','frame','input','plan','run','stop'].includes(data.op),403,'Screen assistance is unavailable.')
@@ -221,25 +341,113 @@ export class CloudTasks {
     }
   }
   started=Date.now()-1
-  async poll(){
-    if(this.busy || this.stopped || !this.active || this.delay>Date.now()) return
-    const hub=this.hub,key=hub.data.cloud.key
-    const pins=new Set(hub.data.devices.map(d=>d.cloudPin).filter(Boolean))
-    for(const pin of this.routes.keys()) if(!pins.has(pin)){
-      this.routes.delete(pin)
-      this.send({op:'remove',pin,key}).catch(()=>{})
+  start(){
+    this.watching=true
+    this.maintain()
+  }
+  // The regular server maintenance tick also covers an expired invitation,
+  // unpair or account revocation while a long poll is still outstanding.
+  maintain(){
+    if(this.stopped) return
+    if(!this.active){
+      if(this.routes.size || this.receiving || this.timer) this.cancel()
+      return
     }
-    for(const pin of pins) this.routes.set(pin,true)
-    if(!pins.size && !hub.invite?.cloudPin) return
-    this.busy=true
+    const {hub}=this,key=hub.data.cloud.key
+    const pins=new Set(hub.data.devices.map(d=>d.cloudPin).filter(Boolean))
+    if(hub.invite?.cloudPin && hub.invite.expires>Date.now()) pins.add(hub.invite.cloudPin)
+    for(const pin of pins) this.route(pin)
+    for(const pin of hub.data.cloud.removals||[]) if(pinPattern.test(pin)) this.route(pin)
+    let removing=Array.from(this.routes.values()).filter(row=>row.busy).length
+    for(const [pin,row] of this.routes){
+      if(pins.has(pin) || this.leaving.has(pin)) continue
+      row.controller.abort()
+      if(removing>=2 || row.busy || row.retry>Date.now()) continue
+      row.busy=true
+      removing++
+      this.remove(key,pin,row).catch(()=>{})
+    }
+    if(!pins.size){
+      this.receiving?.abort()
+      clearTimeout(this.timer)
+      this.timer=null
+    }else this.wake()
+  }
+  async remove(key,pin,row){
+    const {signal}=this.controller
     try{
-      const {tasks}=await this.send({op:'receive',key})
-      if(this.stopped || key!==hub.data.cloud?.key) return
-      requireThat(Array.isArray(tasks),502,'Malformed task data.')
+      await this.send({op:'remove',key,pin},{signal,timeout:5000})
+    }catch(e){
+      if(signal.aborted) return
+      if(![400,403,404].includes(e?.relayStatus)){
+        row.failures=(row.failures||0)+1
+        row.retry=Date.now()+retryDelay(row.failures)
+        return
+      }
+    }finally{row.busy=false}
+    if(signal.aborted || !this.current(key)) return
+    const cloud=this.hub.data.cloud
+    if(cloud.removals?.includes(pin)){
+      const before=cloud.removals
+      const remaining=before.filter(p=>p!==pin)
+      if(remaining.length) cloud.removals=remaining
+      else delete cloud.removals
+      try{this.hub.save()}catch{
+        cloud.removals=before
+        row.retry=Date.now()+5000
+        return
+      }
+    }
+    this.routes.delete(pin)
+  }
+  wake(){
+    if(!this.watching || this.stopped || !this.active || this.busy || this.timer ||
+      this.work.size>capacity-batchSize) return
+    this.timer=setTimeout(()=>{
+      this.timer=null
+      this.poll().catch(()=>{})
+    },Math.max(0,this.delay-Date.now()))
+    this.timer.unref()
+  }
+  async poll(){
+    if(this.busy || this.stopped || !this.active || this.work.size>capacity-batchSize) return
+    const hub=this.hub,key=hub.data.cloud.key
+    if(!hub.data.devices.some(d=>d.cloudPin) && !(hub.invite?.cloudPin && hub.invite.expires>Date.now())) return
+    // Reserve space for a full relay batch. Rapid empty replies (for example
+    // from a stale receiver after a restart) must not burn the poll allowance.
+    const now=Date.now()
+    this.polls=this.polls.filter(at=>at>now-60000)
+    if(this.polls.length>=220) this.delay=Math.max(this.delay,this.polls[0]+60010)
+    if(this.delay>now) return this.wake()
+    this.polls.push(now)
+    const controller=this.receiving=new AbortController()
+    const signal=AbortSignal.any([controller.signal,this.controller.signal])
+    try{
+      const {tasks}=await this.send({op:'receive',key},{signal,timeout:46000})
+      if(signal.aborted || !this.current(key)) return
+      requireThat(Array.isArray(tasks) && tasks.length<=batchSize,502,'Malformed task data.')
       this.last=Date.now()
-      this.delay=Date.now()+(tasks.length?0:150)
-      await Promise.allSettled(tasks.slice(0,8).map(t=>this.process(t,key)))
-    }catch{this.delay=Date.now()+12000}
-    finally{this.busy=false}
+      this.failures=0
+      this.empty=tasks.length || this.last-now>=5000?0:this.empty+1
+      this.delay=this.empty?this.last+Math.min(2000,250*2**Math.min(this.empty-1,3)):0
+      for(const task of tasks){
+        // Do not await inference, another peer's receipt, or an upload before
+        // listening again. Release a slot on every terminal path.
+        const job=this.process(task,key).catch(()=>{}).finally(()=>{
+          this.work.delete(job)
+          this.wake()
+        })
+        this.work.add(job)
+      }
+    }catch(e){
+      if(signal.aborted || !this.current(key)) return
+      const forbidden=e?.relayStatus===403
+      const wait=forbidden?60000:e?.relayStatus===429?12000:retryDelay(this.failures++)
+      if(forbidden) this.last=0
+      this.delay=Date.now()+wait
+    }finally{
+      if(this.receiving===controller) this.receiving=null
+      this.wake()
+    }
   }
 }

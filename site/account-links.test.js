@@ -386,3 +386,33 @@ test('ACL cookies belong to one login and remote approval cannot override a revo
   await post({op:'leave',id:grant.id},first.session)
   assert.ok(!readFileSync(file,'utf8').includes(grant.id))
 })
+
+test('matching ciphertext checks stay account-scoped and conditional saves reject stale copies',async t=>{
+  const {alice,bob,post,create,link,restart}=await setup(t)
+  const {id}=await link(await create())
+  const box=token(98304)
+  const baseHash=createHash('sha256').update(box).digest('hex')
+  const read={op:'transcript',id,revision:1,baseHash}
+  const next={...read,op:'saveTranscript',box:token()}
+  assert.deepEqual(await post({op:'saveTranscript',id,revision:0,box},alice),{revision:1})
+  const another=restart()
+  const reply=await another(read,alice)
+  assert.deepEqual(reply,{revision:1,unchanged:true,baseHash})
+  const bytes=JSON.stringify(reply).length,full=JSON.stringify({revision:1,box}).length
+  assert.ok(bytes<128 && full>131072)
+  t.diagnostic('Unchanged history response body '+bytes+' bytes vs '+full+' bytes')
+  for(const op of [read,next]){
+    await another(op,bob,403)
+    for(const value of ['',null,'x'.repeat(64),7]) await another({...op,baseHash:value},alice,400)
+  }
+  await another({op:'transcript',id,baseHash},alice,400)
+  await another({op:'transcript',id,revision:1},alice,400)
+  await another({...next,baseHash:'0'.repeat(64)},alice,409)
+  assert.deepEqual(await another({...read,baseHash:'0'.repeat(64)},alice),{revision:1,box})
+  assert.deepEqual(await another(next,alice),{revision:2})
+  await another(next,alice,409)
+  assert.deepEqual(await another(read,alice),{revision:2,box:next.box})
+  await another({op:'leave',id},alice)
+  await another(read,alice,403)
+  await another(next,alice,403)
+})

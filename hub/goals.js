@@ -1,4 +1,5 @@
 import {baseId} from './coordinator.js'
+import {recordRun,activeRun} from './run-history.js'
 import { randomUUID } from 'node:crypto'
 import { requireThat, Problem } from './core.js'
 import { replayCommand, canAutomate } from './requests.js'
@@ -93,6 +94,7 @@ export class Goals {
       checkTarget(hub,owner,target,entry.action)
       entry.target=target
     } else if(op==='revise' && goal.mode==='write' && goal.state==='review') {
+      if(goal.scheduleId) requireThat(!activeRun(goals,goal.scheduleId),409,'Finish or stop the current run before revising an earlier one.')
       requireThat(typeof brief==='string' && brief.trim() && brief.length<=700,400,'Give up to 700 characters of feedback.')
       goal.feedback=brief.trim()
       goal.steps[0].detail=goal.steps[2].detail
@@ -118,12 +120,14 @@ export class Goals {
       if(step) mark(step,'cancelled','Stopped. Actions already running may still finish.')
     } else if(op==='remove' && terminal(goal)) goals.splice(goals.indexOf(goal),1)
     else throw new Problem(409,'The goal has already changed. Check its latest status.')
+    recordRun(hub.data,goal)
     hub.save()
     return {goal}
   }
   block(goal,step,message) {
     goal.state='blocked'
     mark(step,'blocked',message)
+    recordRun(this.hub.data,goal)
     this.hub.save()
   }
   async tick() {
@@ -215,6 +219,7 @@ export class Goals {
       if(goal.state==='active') {
         step.state='done'
         if(++goal.index>=goal.steps.length) goal.state='review'
+        recordRun(hub.data,goal)
         hub.save()
       }
     } catch(e) {

@@ -1,5 +1,7 @@
 import {modelPicker,providerBadge} from './model-settings.js'
 import {agentPanel} from './agent.js'
+import {liveSessions} from './live-sessions.js'
+import {readChats,mergeChats} from './chat-history.js'
 import {poolPanel} from './pool.js'
 import {ownerScreens,overlays,screenPath,parsePage,writeRoute} from './routes.js'
 import {destinations,machines} from './destinations.js'
@@ -25,18 +27,67 @@ let state={profile:{},devices:[],jobs:[],timers:[],notes:[],goals:[],clips:[],ad
 let view='home',target='mac',current=null,toastTimer,online=false,invite=null
 const submitting=new Set(),statusRequests=new WeakMap(),drafts=new Map()
 const turnStates={sending:'Sending',checking:'Checking status',running:'Running',queued:'Queued',waiting:'Waiting',review:'Review',complete:'Complete',stopped:'Stopped',failed:'Failed'}
-const activeTurn=chat=>chat?.items.findLast(item=>['sending','checking','queued','running','waiting'].includes(item.phase))
+// A large transcript is immutable between turns. Track only messages still
+// requiring recovery, and refresh the index when a turn changes.
+const watches=new WeakMap(),versions=new WeakMap()
+const activePhase=phase=>['sending','checking','queued','running','waiting'].includes(phase)
+function watch(chat){
+  if(!watches.has(chat)){
+    const pending=chat.items.filter(m=>m.turnId && (activePhase(m.phase)||!m.received))
+    watches.set(chat,{pending,active:pending.findLast(m=>activePhase(m.phase))})
+  }
+  return watches.get(chat)
+}
+function changedTurn(chat,item){
+  watches.delete(chat)
+  versions.set(item,(versions.get(item)||0)+1)
+}
+const activeTurn=chat=>chat && watch(chat).active
 const visibleTurn=()=>view==='chat'?activeTurn(current):null
 let agentDraft=false,agentSetupQueued=false
 const agentMode=()=>!!state.agent?.enabled && (view==='chat'?!!current?.agentMode:view==='home' && agentDraft)
 const locked=()=>view==='chat' && (submitting.has(current) || ['sending','checking'].includes(visibleTurn()?.phase))
 let routed=false
-let historyList=[]
-try { historyList=JSON.parse(localStorage.getItem('chats')||'[]') } catch {}
-const persist=()=>{
-  historyList=historyList.filter((c,i)=>i<35 || activeTurn(c))
-  try { localStorage.setItem('chats',JSON.stringify(historyList)) }
-  catch { toast('Chat storage is full. Clear old history in Settings.') }
+let historyList=[],historyBase=''
+const localChats=()=>localStorage.getItem('chats')||'[]'
+try { historyBase=localChats();historyList=readChats(historyBase) } catch {}
+function reconcileHistory(){
+  const raw=localChats()
+  if(raw===historyBase) return false
+  const previous=new Map(historyList.map(c=>[c.id,c]))
+  historyList=mergeChats(readChats(historyBase),historyList,readChats(raw),chat=>{
+    watches.delete(chat)
+    for(const item of chat.items) statusRequests.delete(item)
+    if(chat===current) mountedChat=null
+  })
+  historyBase=raw
+  const retained=new Set(historyList)
+  for(const c of previous.values()) if(!retained.has(c)) drafts.delete(c.id)
+  if(current && !retained.has(current)){
+    current=null
+    if(view==='chat'){
+      view='home'
+      input.value=''
+      adjust()
+      writeRoute(screenPath('home'),true)
+    }
+  }
+  return true
+}
+window.addEventListener('storage',event=>{
+  if(event.storageArea!==localStorage || event.key!==null && event.key!=='chats') return
+  try{
+    if(reconcileHistory() && routed) render()
+  }catch{toast('Could not refresh the local chat list.')}
+})
+const persist=(replace=false)=>{
+  try{
+    if(!replace) reconcileHistory()
+    historyList=historyList.filter((c,i)=>i<35 || activeTurn(c) || c===current)
+    const raw=JSON.stringify(historyList)
+    if(replace || raw!==historyBase) localStorage.setItem('chats',raw)
+    historyBase=raw
+  }catch { toast('Chat storage is full. Clear old history in Settings.') }
 }
 const actions={
   timer:['Timer','violet','Set a timer','Set a 25 minute timer','Start a countdown'],
@@ -62,7 +113,11 @@ const catalogFor=d=>d.id==='mac'?state.appCatalog:state.macCatalogs?.[d.id]
 const installed=d=>d.platform==='windows'?state.windowsApps||[]:catalogFor(d)?.apps||[]
 const deviceIcon = d=>icon(d?.platform==='web'?'Globe':['macos','windows','linux'].includes(d?.platform)?'Laptop':'Smartphone')
 const presence = d=>`<i class="dot ${d.online?'online':''}" title="${d.online?'Online':'Offline'}"></i>`
-const when = date=>new Date(date).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
+const dates=new Intl.DateTimeFormat([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
+const when=value=>{
+  const date=new Date(value)
+  return Number.isFinite(+date)?dates.format(date):'—'
+}
 const button=(action,title,style='',id='')=>`<button class="btn ${style}" data-do="${action}" data-id="${esc(id)}">${title}</button>`
 const small=(action,key,title,id='')=>`<button class="icon" data-do="${action}" aria-label="${title}" title="${title}" data-id="${esc(id)}">${icon(key)}</button>`
 const tile=key=>`<span class="tile ${actions[key]?.[1]||'teal'}">${icon(actions[key]?.[0])}</span>`
@@ -80,27 +135,55 @@ function toast(message) {
   clearTimeout(toastTimer)
   toastTimer=setTimeout(()=>$('#toast').hidden=true,3500)
 }
-async function api(path,data) {
+async function api(path,data,signal) {
   const res=await fetch('/v1/'+path,{
-    method:data?'POST':'GET',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
+    signal,method:data?'POST':'GET',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
     body:data?JSON.stringify(data):undefined
   })
   const result=await res.json()
   if(!res.ok) throw Object.assign(new Error(result.error||'Unable to reach Luma.'),{status:res.status})
   return result
 }
-let nextPoll=0, previous='', lastAuto
-async function refresh(force=false) {
-  const request=++nextPoll
+// One state read per window. If a mutation finishes mid-read, wait for a
+// fresh snapshot before acknowledging it. Ordinary focus events share the read.
+let polling,pollTimer,reread=false,lastAuto
+function schedulePoll(elapsed=0){
+  clearTimeout(pollTimer)
+  if(polling) return
+  const idle=document.hidden && !handlers && !invite && !state.assistance?.session &&
+    !state.timers.length && !state.goals.some(g=>g.state==='active') &&
+    !historyList.some(activeTurn) && !state.jobs.some(j=>j.status==='running'||j.status==='pending')
+  pollTimer=setTimeout(refresh,idle?10000:Math.max(250,2000-elapsed))
+}
+function refresh(force=false) {
+  if(polling){
+    if(force) reread=true
+    return polling
+  }
+  clearTimeout(pollTimer)
+  polling=(async()=>{
+    let start
+    try{
+      do {
+        start=performance.now()
+        reread=false
+        await readState()
+      } while(reread)
+    }finally{
+      polling=null
+      schedulePoll(performance.now()-start)
+    }
+  })()
+  return polling
+}
+async function readState() {
   try {
-    const updated=await api('state')
-    if(request!==nextPoll) return
-    const fingerprint=JSON.stringify(updated)
-    const changed=syncTurns(updated.chatSessions||[])
-    if(!changed && !force && online && fingerprint===previous) return
-    previous=fingerprint
+    const updated=await api('state',undefined,AbortSignal.timeout(15000))
+    if(reread) return
+    syncTurns(updated.chatSessions||[])
     online=true
-    const finished=updated.goals.some(g=>g.state==='review' && state.goals.some(old=>g.id===old.id && old.state==='active'))
+    const activeGoals=new Set(state.goals.filter(g=>g.state==='active').map(g=>g.id))
+    const finished=updated.goals.some(g=>g.state==='review' && activeGoals.has(g.id))
     state=updated
     if(finished) celebrate()
     if(!targetDevice(target)){
@@ -121,7 +204,8 @@ async function refresh(force=false) {
       handlers?.lumaTimer?.postMessage({id:t.id,endsAt:t.endsAt})
       nativeTimers.add(t.id)
     }
-    for(const id of nativeTimers) if(!state.timers.some(t=>t.id===id)){
+    const timerIDs=new Set(state.timers.map(t=>t.id))
+    for(const id of nativeTimers) if(!timerIDs.has(id)){
       handlers?.lumaTimer?.postMessage({id,cancel:true})
       nativeTimers.delete(id)
     }
@@ -138,12 +222,13 @@ async function refresh(force=false) {
     } else render()
     if(agentSetupQueued) requestAgentSetup()
   } catch(e) {
-    if(request!==nextPoll) return
-    if(online || !previous) toast(e.message)
+    if(reread) return
+    if(online || !routed) toast(e.message)
     online=false
+    sections.delete('privacy')
     $('#privacy').innerHTML=icon('WifiOff')+'Disconnected'
     $('#privacy').classList.add('offline')
-    if(!previous){
+    if(!routed){
       main.dataset.view='list'
       content.innerHTML=empty('LockKeyhole','Open your private Luma link','Launch Luma.app or use the link printed by npm start.')
     }
@@ -154,33 +239,77 @@ async function post(path,data) {
   await refresh(true)
   return result
 }
+let countdownTimer
 function updateTimers(){
+  clearTimeout(countdownTimer)
+  if(!invite && !state.timers.length && view!=='goals') return
+  let ticking=false
+  const now=Date.now()
   for(const el of $$('[data-deadline]')) {
-    let seconds=Math.max(0,Math.ceil((+el.dataset.deadline-Date.now())/1000))
+    const seconds=Math.max(0,Math.ceil((+el.dataset.deadline-now)/1000))
+    if(seconds) ticking=true
     const time=[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60]
     if(!time[0]) time.shift()
-    el.textContent=seconds?time.map(n=>String(n).padStart(2,'0')).join(':'):'Time’s up'
+    const label=seconds?time.map(n=>String(n).padStart(2,'0')).join(':'):'Time’s up'
+    if(el.textContent!==label) el.textContent=label
   }
-  if(invite && invite.expires<Date.now() && $('#invitation')) {
+  if(invite && invite.expires<=now && $('#invitation')) {
     invite=null
     $('#invitation').innerHTML='<p>This code expired.</p>'+button('pair','Create a new code','primary')
   }
+  if(ticking || invite) countdownTimer=setTimeout(updateTimers,500)
 }
-function renderRail(){
-  $('#recents').innerHTML=historyList.length?'<div class="side-heading">Recent</div>'+historyList.map(c=>{
+// Cache only the data a mounted region displays. Background samples, catalogs
+// and unrelated conversations must not tear down focused controls.
+const sections=new Map()
+function changed(key,fields){
+  const next=JSON.stringify(fields)
+  if(sections.get(key)===next) return false
+  sections.set(key,next)
+  return true
+}
+function renderRail(waiting){
+  const rows=historyList.map(c=>{
     const item=activeTurn(c)||c.items.at(-1)
     const phase=item && ['sending','checking','queued','running','waiting','review','failed'].includes(item.phase)?item.phase:''
-    return `<button class="${current?.id===c.id && view==='chat'?'selected':''}" data-do="chat" data-id="${esc(c.id)}"><span class="cut">${esc(c.title)}</span>${phase?`<span class="chat-state ${phase}">${turnStates[phase]}</span>`:''}</button>`
-  }).join(''):''
-  $('#devices').innerHTML=machines(state).map(d=>`<button data-do="device" data-id="${esc(d.id)}">${deviceIcon(d)}<span class="cut">${deviceName(d.id)}</span>${presence(d)}</button>`).join('')
-  $('#count').textContent=(pending().length+(state.linkedMac?.pending||0))||''
-  if(state.linkedMac) $('#devices').insertAdjacentHTML('beforeend',`<button data-do="link-open">${icon('Link2')}<span class="cut">${esc(state.linkedMac.accountName)} · Linked</span>${presence(state.linkedMac)}</button>`)
-  for(const item of $$('nav [data-do],aside button[data-do=usage]')) item.classList.toggle('selected',item.dataset.do===view)
+    return [c.id,c.title,phase]
+  })
+  if(changed('recent',[view==='chat'?current?.id:null,rows])){
+    const list=$('#recents')
+    const existing=new Map(Array.from(list.querySelectorAll('button'),n=>[n.dataset.id,n]))
+    if(!rows.length) list.replaceChildren()
+    else if(!list.firstElementChild) list.innerHTML='<div class="side-heading">Recent</div>'
+    rows.forEach(([id,title,phase],index)=>{
+      let entry=existing.get(id)
+      if(!entry){
+        entry=document.createElement('button')
+        entry.dataset.do='chat'
+        entry.dataset.id=id
+      }
+      existing.delete(id)
+      if(entry.querySelector('.cut')?.textContent!==title || entry.dataset.phase!==phase){
+        entry.dataset.phase=phase
+        entry.innerHTML=`<span class="cut">${esc(title)}</span>${phase?`<span class="chat-state ${phase}">${turnStates[phase]}</span>`:''}`
+      }
+      entry.classList.toggle('selected',current?.id===id && view==='chat')
+      const before=list.children[index+1]||null
+      if(entry!==before) list.insertBefore(entry,before)
+    })
+    for(const entry of existing.values()) entry.remove()
+  }
+  if(changed('devices',[state.devices,state.linkedMac?.accountName,state.linkedMac?.online])){
+    $('#devices').innerHTML=machines(state).map(d=>`<button data-do="device" data-id="${esc(d.id)}">${deviceIcon(d)}<span class="cut">${deviceName(d.id)}</span>${presence(d)}</button>`).join('')+
+      (state.linkedMac?`<button data-do="link-open">${icon('Link2')}<span class="cut">${esc(state.linkedMac.accountName)} · Linked</span>${presence(state.linkedMac)}</button>`:'')
+  }
+  const count=String(waiting+(state.linkedMac?.pending||0)||'')
+  if($('#count').textContent!==count) $('#count').textContent=count
+  if(changed('nav',view)) for(const item of $$('nav [data-do],aside button[data-do=usage]')) item.classList.toggle('selected',item.dataset.do===view)
 }
 function renderControls(){
   const d=targetDevice(target)
   if(!d) return
   const task=visibleTurn(),steer=task && !locked()
+  if(!changed('controls',[view,state.devices,target,input.dataset.reviewTarget,task?.turnId,task?.phase,task?.assigned,task?.target,locked(),agentMode(),state.agent,withAI(),state.profile.name,new Date().getHours()])) return
   const bar=$('#session-bar')
   bar.hidden=!task || ['sending','checking'].includes(task.phase)
   if(!bar.hidden){
@@ -237,37 +366,78 @@ function jobCard(job){
     ${!approval && job.status==='pending'?`<div class="result">${job.approvedUntil>Date.now()?'Approved. Waiting for a receipt from the destination.':'Open Luma on the destination to review this request.'}</div>`:''}
     ${controls?'<div class="row">'+controls+'</div>':''}</article>`
 }
-const avatar=()=>{
+const avatar=(()=>{
   const mark=$('.art .orb').cloneNode(true)
   mark.querySelector('.face').removeAttribute('style')
   return mark.outerHTML
+})()
+function chatTurn(msg,i,job,activeGoal,files){
+  const progress=msg.detail || ({sending:'Sending…',checking:'Checking with the coordinator…',running:'Working in the background…',queued:'Queued on the coordinator.',waiting:'Waiting for a result.',stopped:'Stopped.',failed:'This request could not finish.',complete:'Complete.',review:'Ready for your review.'})[msg.phase]
+  return `${msg.text?`<div class="user bubble">${esc(msg.text)}</div>`:''}
+    <div class="answer ${job?.status==='pending'?'waiting':''}">${avatar}<div>
+    ${agent.trace(msg,i,files)}
+    ${msg.jobId || (msg.agent?.pending && job)?jobCard(job):`<div class="bubble">${esc(msg.reply || progress || 'Request interrupted. Check the dashboard.')}</div>
+    ${pool.choice(msg.offerId)}
+    ${activeGoal?`${msg.detail && activeGoal.state!=='planned'?`<p class="meta turn-detail">${esc(msg.detail)}</p>`:''}<div class="row plan-chat">${msg.timing?button('plan-time',icon('CalendarClock')+'Review schedule','primary',i):''}${button('sched-view',activeGoal.state==='planned'?'Review plan':'View goal',msg.timing?'':'primary',msg.goalId)}</div>`:''}
+    ${msg.reply?`<div class="answer-label">${msg.model?`<span dir="auto">${esc(msg.model)}</span>`:''}${small('copy-answer','Copy','Copy answer',i)}${small('save-answer','StickyNote','Save answer as note',i)}</div>`:''}`}
+    </div></div>`
 }
-function renderChat(){
-  const items=current?.items||[]
-  return `<div class="chat">${items.map((msg,i)=>{
-    const job=state.jobs.find(j=>j.id===(msg.jobId||msg.agent?.pending))
-    const progress=msg.detail || ({sending:'Sending…',checking:'Checking with the coordinator…',running:'Working in the background…',queued:'Queued on the coordinator.',waiting:'Waiting for a result.',stopped:'Stopped.',failed:'This request could not finish.',complete:'Complete.',review:'Ready for your review.'})[msg.phase]
-    const activeGoal=msg.goalId && state.goals.find(g=>g.id===msg.goalId)
-    return `${msg.text?`<div class="user bubble">${esc(msg.text)}</div>`:''}
-      <div class="answer ${job?.status==='pending'?'waiting':''}">${avatar()}<div>
-      ${agent.trace(msg,i)}
-      ${msg.jobId || (msg.agent?.pending && job)?jobCard(job):`<div class="bubble">${esc(msg.reply || progress || 'Request interrupted. Check the dashboard.')}</div>
-      ${pool.choice(msg.offerId)}
-      ${activeGoal?`${msg.detail && activeGoal.state!=='planned'?`<p class="meta turn-detail">${esc(msg.detail)}</p>`:''}<div class="row plan-chat">${msg.timing?button('plan-time',icon('CalendarClock')+'Review schedule','primary',i):''}${button('sched-view',activeGoal.state==='planned'?'Review plan':'View goal',msg.timing?'':'primary',msg.goalId)}</div>`:''}
-      ${msg.reply?`<div class="answer-label">${msg.model?`<span dir="auto">${esc(msg.model)}</span>`:''}${small('copy-answer','Copy','Copy answer',i)}${small('save-answer','StickyNote','Save answer as note',i)}</div>`:''}`}
-      </div></div>`
-  }).join('')}</div>${chatMeter(state.metrics,current?.id,icon)}`
+// A running Agent can report new steps every poll. Patch just that answer and
+// the meter, keeping earlier file buttons, selections and disclosures intact.
+let mountedChat,rows=new WeakMap()
+function chatPatch(names){
+  const fresh=current!==mountedChat
+  const devicesChanged=changed('chatDevices',names)
+  const latestFiles=new Map()
+  const jobs=new Map(state.jobs.map(job=>[job.id,job]))
+  const goals=new Map(state.goals.map(g=>[g.id,g]))
+  const offers=new Map(state.pool?.offers?.map(o=>[o.id,o]))
+  const files=m=>Array.isArray(m.agent?.files)?m.agent.files:[]
+  current.items.forEach((m,i)=>files(m).forEach(f=>latestFiles.set(f?.name,i)))
+  const updates=[]
+  current.items.forEach((msg,i)=>{
+    const job=jobs.get(msg.jobId||msg.agent?.pending)
+    const goal=goals.get(msg.goalId)
+    const key=JSON.stringify([versions.get(msg),job,goal?.state,offers.get(msg.offerId),
+      files(msg).map(f=>latestFiles.get(f?.name))])
+    const row=rows.get(msg)
+    if(!fresh && !devicesChanged && row?.key===key) return
+    updates.push({msg,key,markup:chatTurn(msg,i,job,goal,latestFiles)})
+  })
+  const meterChanged=changed('meter',state.metrics?.sessions?.find(m=>m.id===current.id && m.here)||null)
+  if(!fresh && !updates.length && !meterChanged) return
+  return ()=>{
+    if(fresh){
+      content.innerHTML='<div class="chat"></div>'
+      media.prune()
+      mountedChat=current
+      rows=new WeakMap()
+    }
+    const list=content.firstElementChild
+    for(const {msg,key,markup} of updates){
+      const row=rows.get(msg)
+      const node=row?.node||document.createElement('div')
+      if(!row) node.className='chat-turn'
+      node.innerHTML=markup
+      if(!row) list.append(node)
+      rows.set(msg,{node,key})
+    }
+    if(fresh || meterChanged){
+      const meter=chatMeter(state.metrics,current.id,icon)
+      if(fresh) content.insertAdjacentHTML('beforeend',meter)
+      else content.lastElementChild.outerHTML=meter
+    }
+  }
 }
 function listTitle(title,action=''){
   return `<div class="list-title"><h2>${title}</h2>${action}</div>`
 }
 function dashboard(){
-  const waiting=state.jobs.filter(j=>['pending','running'].includes(j.status))
-  const finished=state.jobs.filter(j=>!waiting.includes(j))
+  const waiting=[],finished=[]
+  for(const job of state.jobs) (['pending','running'].includes(job.status)?waiting:finished).push(job)
   const active=state.goals.filter(g=>!['complete','cancelled'].includes(g.state))
-  const blocked=active.filter(g=>g.state==='blocked')
-  const happening=active.filter(g=>g.state==='active')
-  const upcoming=state.schedules.filter(s=>s.status==='active').sort((a,b)=>a.nextAt.localeCompare(b.nextAt)).slice(0,3)
+  const blocked=active.filter(g=>!g.scheduleId && g.state==='blocked')
+  const happening=active.filter(g=>!g.scheduleId && g.state==='active')
   const focus=[...blocked,...happening].slice(0,4)
   return listTitle('Dashboard',button('pair',icon('Plus')+'Pair device'))+
     `<div class="stats">
@@ -275,12 +445,13 @@ function dashboard(){
       <button class="stat" data-do="goals"><strong>${active.length}</strong>Open goals</button>
       <button class="stat" data-do="notes"><strong>${state.notes.length}</strong>Saved notes</button>
     </div>${state.lanProblem?'<div class="error">'+esc(state.lanProblem)+'</div>':''}
+    <div id="work-panel"></div>
+    <div id="scheduled-work"></div>
     ${focus.length?`<div class="heading">Goals in progress</div>
     <div class="agenda">${focus.map(g=>`<button data-do="sched-view" data-id="${g.id}">${icon(g.state==='blocked'?'CircleAlert':'ListChecks')}<span class="flex cut">${esc(g.scheduleName||g.brief)}</span><span class="meta">${g.state==='blocked'?'Needs help':g.index+' / '+g.steps.length+' steps'}</span>${icon('ChevronRight')}</button>`).join('')}</div>`:''}
-    ${upcoming.length?`<div class="heading">Up next</div>
-    <div class="agenda">${upcoming.map(s=>`<button data-do="schedules">${icon('CalendarClock')}<span class="flex cut">${esc(s.name)}</span><span class="meta">${when(s.nextAt)}</span>${icon('ChevronRight')}</button>`).join('')}</div>`:''}
-    <div class="heading">In progress</div>
-    <div class="list">${waiting.map(jobCard).join('')||'<div class="meta">No requests in progress.</div>'}</div>
+    <div id="scheduled-next"></div>
+    <div class="heading">Device requests</div>
+    <div class="list">${waiting.map(jobCard).join('')||'<div class="meta">No pending device requests.</div>'}</div>
     <div class="heading">Recent activity</div>
     <div class="list">${finished.map(jobCard).join('')||empty('History','No finished actions yet','Receipts for requests on this machine will appear here.')}</div>`
 }
@@ -305,9 +476,9 @@ function goals(){
     const job=state.jobs.find(j=>j.id===active?.jobId)
     const next={planned:['start','Approve plan'],blocked:['retry','Retry this step'],review:['accept','Mark complete']}
     const done=['cancelled','complete'].includes(g.state)
-    return `<article class="goal" id="goal-${g.id}"><div class="row"><span class="badge">${goalStatus[g.state]}</span><span class="meta">${g.index} / ${g.steps.length} · ${g.steps.some(s=>s.target && s.target!==g.target)?'Across devices':deviceName(g.target)}</span></div>
+    return `<article class="goal" id="goal-${g.id}" tabindex="-1" aria-labelledby="goal-title-${g.id}"><div class="row"><span class="badge">${goalStatus[g.state]}</span><span class="meta">${g.index} / ${g.steps.length} · ${g.steps.some(s=>s.target && s.target!==g.target)?'Across devices':deviceName(g.target)}</span></div>
       ${g.scheduleName?`<div class="schedule-note meta">${icon('CalendarClock')} ${esc(g.scheduleName)} · ${when(g.createdAt)}</div>`:''}
-      <h3>${esc(g.brief)}</h3>
+      <h3 id="goal-title-${g.id}">${esc(g.brief)}</h3>
       ${g.steps.map((s,i)=>`<div class="step ${s.state}">${icon(({done:'CircleCheck',running:'Hourglass',blocked:'CircleAlert',queued:'CircleDashed'})[s.state]||'CircleX')}<div>${esc(s.title)} ${stepTarget(g,s,i)}
         ${s.kind==='wait' && s.state==='running'?`<time class="remaining" data-deadline="${s.until}"></time>`:''}
         ${s.detail && ['draft','check','revise'].includes(s.kind) && s.state==='done'?
@@ -326,40 +497,119 @@ function goals(){
       ${button(done?'g-remove':'g-cancel',done?'Remove':'Stop','',g.id)}</div></article>`
   }).join('')||empty('ListChecks','What would you like to finish?','Give Luma a writing brief or build a sequence of actions.'))
 }
+// Only the visible page needs a comparison. Keep pool telemetry and the
+// complete clipboard out of chat snapshots, and vice versa.
+function pagePatch(){
+  const names=state.devices.map(d=>[d.id,d.name,d.shared,d.accountName])
+  if(view==='chat'){
+    sections.delete('page')
+    sections.delete('work')
+    sections.delete('scheduled')
+    sections.delete('upcoming')
+    return chatPatch(names)
+  }
+  if(mountedChat){mountedChat=null;rows=new WeakMap()}
+  let data
+  switch(view){
+    case 'clipboard': data=[state.clipSync,state.account?.name,state.clips,names,withAI()];break
+    case 'activity': data=[state.jobs,state.devices,state.goals.filter(g=>!g.scheduleId),
+      state.goals.filter(g=>!['complete','cancelled'].includes(g.state)).length,state.notes.length,state.lanProblem];break
+    case 'goals': data=[state.goals,state.jobs,names,state.unattended];break
+    case 'notes': data=[state.notes,withAI()];break
+    case 'pool': data=[state.pool,state.devices,state.cloud?.enabled,!!state.linkedMac];break
+    case 'usage': data=[state.metrics,current?.id,historyList.map(c=>[c.id,c.title])];break
+    case 'schedules': data=[state.schedules,names,state.devices.map(d=>d.online),
+      state.goals.filter(g=>g.scheduleId).map(g=>[g.id,g.scheduleId,g.state,g.target,g.index,g.steps[g.index]]),
+      state.jobs.map(j=>[j.id,j.status,j.approvedUntil>Date.now()])];break
+    case 'accounts': data=[state.account,state.accounts,names,state.managedDevices,state.shares,state.addresses,
+      state.webOrigin,state.linkedMac,state.cloud?.enabled,state.assistance?.available,state.assistance?.accounts];break
+  }
+  const replace=changed('page',[view,data])
+  if(view==='activity'){
+    const live=liveSessions({state,history:historyList,esc,icon})
+    const {live:scheduled,next}=schedules.agenda()
+    const updateLive=changed('work',live)
+    const updateScheduled=changed('scheduled',scheduled)
+    const updateNext=changed('upcoming',next)
+    if(!updateLive && !updateScheduled && !updateNext && !replace) return
+    return ()=>{
+      if(replace){content.innerHTML=dashboard();media.prune()}
+      if(replace || updateLive) $('#work-panel').innerHTML=live
+      if(replace || updateScheduled) $('#scheduled-work').innerHTML=scheduled
+      if(replace || updateNext) $('#scheduled-next').innerHTML=next
+    }
+  }
+  sections.delete('work')
+  sections.delete('scheduled')
+  sections.delete('upcoming')
+  if(!replace) return
+  if(view==='schedules'){
+    const patch=schedules.patch(content)
+    if(patch) return ()=>{patch();media.prune()}
+    return
+  }
+  return ()=>{
+    if(view==='clipboard' && state.clipSync && $('#clip-results')) return media.sync()
+    content.innerHTML=({pool:pool.render,usage:()=>usagePage({metrics:state.metrics,id:current?.id,history:historyList,esc,icon}),notes,goals,clipboard:media.render,accounts:people.render})[view]?.()||''
+    media.prune()
+    if(view==='clipboard') media.search()
+  }
+}
+function recoverFocus(node){
+  if(!node || node.isConnected || dialog.open) return
+  let next
+  if(node.id) next=document.getElementById(node.id)
+  else if(node.dataset.do) next=$$('[data-do]').find(el=>el.dataset.do===node.dataset.do &&
+    el.dataset.id===node.dataset.id && el.getClientRects().length)
+  else if(node.matches('summary')){
+    const key=node.parentElement?.dataset.key
+    if(key) next=$$('#content details[data-key]').find(el=>el.dataset.key===key)?.querySelector('summary')
+  }
+  next?.focus({preventScroll:true})
+}
 function render(scroll=false) {
   assist.status()
-  const old=content.scrollTop
   const was=main.dataset.page
-  main.dataset.page=view
-  const openDetails=$$('#content details[open][data-key]').map(n=>n.dataset.key)
-  const follow=view==='chat' && was==='chat' && content.scrollHeight-content.clientHeight-old<80
-  const search=$('#search')?.value,searchFocused=document.activeElement===$('#search')
-  main.dataset.view=['home','chat'].includes(view)?view:'list'
-  $('#page').textContent=({home:'Companion',pool:'Machine pool',chat:current?.title,goals:'Goals',activity:'Dashboard',notes:'Notes',clipboard:'Clipboard',accounts:'Accounts',schedules:'Schedules',usage:'Usage'})[view]
-  $('#page').className='cut'
-  $('#privacy').classList.remove('offline')
-  const model=withAI()?state.intelligence?.name||'AI':'Built-in commands'
-  const external=withAI() && state.intelligence?.local===false
-  $('#privacy').innerHTML=icon(external?'Globe':'ShieldCheck')+(withAI()?providerBadge(state.intelligence):'Local mode')
-  $('#privacy').title='Settings · '+model
+  const focused=was===view?document.activeElement:null
+  const patch=pagePatch()
+  const old=patch?content.scrollTop:0
+  const follow=patch && view==='chat' && was==='chat' && content.scrollHeight-content.clientHeight-old<80
+  if(was!==view){
+    main.dataset.page=view
+    main.dataset.view=['home','chat'].includes(view)?view:'list'
+  }
+  if(changed('title',[view,current?.title])){
+    $('#page').textContent=({home:'Companion',pool:'Machine pool',chat:current?.title,goals:'Goals',activity:'Dashboard',notes:'Notes',clipboard:'Clipboard',accounts:'Accounts',schedules:'Schedules',usage:'Usage'})[view]
+    $('#page').className='cut'
+  }
+  if(online && changed('privacy',[withAI(),state.intelligence])){
+    $('#privacy').classList.remove('offline')
+    const model=withAI()?state.intelligence?.name||'AI':'Built-in commands'
+    const external=withAI() && state.intelligence?.local===false
+    $('#privacy').innerHTML=icon(external?'Globe':'ShieldCheck')+(withAI()?providerBadge(state.intelligence):'Local mode')
+    $('#privacy').title='Settings · '+model
+  }
   $('#app').classList.toggle('plain',localStorage.getItem('plain')==='true')
   $('#app').classList.toggle('thinking',['sending','checking','queued','running'].includes(visibleTurn()?.phase))
-  renderRail()
+  const waiting=pending().length
+  renderRail(waiting)
   renderControls()
-  $('#alerts').innerHTML=(['chat','home'].includes(view)?pool.warning(target):'')+(state.linkedMac?.pending?`<div class="alert">${icon('Inbox')}${state.linkedMac.pending} on linked coordinator<span class="flex"></span><button data-do="link-open">Review ${icon('ChevronRight')}</button></div>`:'')+(pending().length && !['activity','goals','chat'].includes(view)?
-    `<div class="alert">${icon('Inbox')}${pending().length} awaiting approval<span class="flex"></span><button data-do="activity">Review ${icon('ChevronRight')}</button></div>`:'')+
-    state.timers.map(t=>`<div class="alert">${icon('Timer')}<time data-deadline="${t.endsAt}"></time><span class="flex"></span>${small('stop-timer','X','Dismiss timer',t.id)}</div>`).join('')
-  const checked=$$('.approve-steps input:checked').map(n=>n.id)
-  content.innerHTML=({pool:pool.render,chat:renderChat,usage:()=>usagePage({metrics:state.metrics,id:current?.id,history:historyList,esc,icon}),activity:dashboard,notes,goals,clipboard:media.render,accounts:people.render,schedules:schedules.render})[view]?.()||''
-  for(const checkbox of $$('.approve-steps input')) checkbox.checked=checked.includes(checkbox.id)
-  media.prune()
-  if(view==='clipboard' && $('#search')){
-    $('#search').value=search||''
-    if(searchFocused) $('#search').focus()
-    media.search()
+  const warning=['chat','home'].includes(view)?pool.warning(target):''
+  if(changed('alerts',[view,warning,state.linkedMac?.pending,waiting,state.timers])){
+    $('#alerts').innerHTML=warning+(state.linkedMac?.pending?`<div class="alert">${icon('Inbox')}${state.linkedMac.pending} on linked coordinator<span class="flex"></span><button data-do="link-open">Review ${icon('ChevronRight')}</button></div>`:'')+(waiting && !['activity','goals','chat'].includes(view)?
+      `<div class="alert">${icon('Inbox')}${waiting} awaiting approval<span class="flex"></span><button data-do="activity">Review ${icon('ChevronRight')}</button></div>`:'')+
+      state.timers.map(t=>`<div class="alert">${icon('Timer')}<time data-deadline="${t.endsAt}"></time><span class="flex"></span>${small('stop-timer','X','Dismiss timer',t.id)}</div>`).join('')
   }
-  for(const d of $$('#content details[data-key]')) if(openDetails.includes(d.dataset.key)) d.open=true
-  content.scrollTop=scroll || follow?(view==='chat'?content.scrollHeight:0):old
+  if(patch){
+    const details=new Map($$('#content details[data-key]').map(n=>[n.dataset.key,n.open]))
+    const checked=new Set($$('.approve-steps input:checked').map(n=>n.id))
+    patch()
+    for(const checkbox of $$('.approve-steps input')) checkbox.checked=checked.has(checkbox.id)
+    for(const d of $$('#content details[data-key]')) if(details.has(d.dataset.key)) d.open=details.get(d.dataset.key)
+  }
+  if(scroll || follow) content.scrollTop=view==='chat'?content.scrollHeight:0
+  else if(patch) content.scrollTop=old
+  recoverFocus(focused)
   if(was!==view && !matchMedia('(prefers-reduced-motion: reduce)').matches)
     content.animate([{opacity:.4,transform:'translateY(5px)'},{opacity:1,transform:'translateY(0)'}],{duration:210,easing:'ease-out'})
   updateTimers()
@@ -476,6 +726,7 @@ function celebrate(){
 // A saved routing rule can send one action elsewhere without moving the chat.
 function receiveTurn(chat,item,session,result){
   if(session && (session.chatId!==chat.id || session.turnId!==item.turnId || !Object.hasOwn(turnStates,session.state))) return false
+  changedTurn(chat,item)
   item.phase=result?.failed?'failed':session?.state||'complete'
   item.detail=session?.detail||''
   item.assigned=session?.target
@@ -494,50 +745,80 @@ function receiveTurn(chat,item,session,result){
   }
   return true
 }
-async function checkTurn(chat,item){
+// Keep connections free for the user's actions during large recoveries.
+const statusQueue=[]
+let statusCount=0,saveTimer
+function checkTurn(chat,item){
   if(statusRequests.has(item) || submitting.has(chat)) return
   const token={}
   statusRequests.set(item,token)
+  statusQueue.push({chat,item,token})
+  drainStatuses()
+}
+function drainStatuses(){
+  while(statusCount<4 && statusQueue.length){
+    const entry=statusQueue.shift()
+    statusCount++
+    readTurn(entry).finally(()=>{statusCount--;drainStatuses()})
+  }
+}
+async function readTurn({chat,item,token}){
   const valid=()=>statusRequests.get(item)===token && historyList.includes(chat) && !submitting.has(chat)
   try{
-    const {session,result}=await api('sessions',{op:'status',chatId:chat.id,turnId:item.turnId})
-    if(!valid() || !session || !receiveTurn(chat,item,session,result)) return
+    if(!valid()) return
+    const {session,result}=await api('sessions',{op:'status',chatId:chat.id,turnId:item.turnId},AbortSignal.timeout(15000))
+    if(!valid() || !session) return
+    if(!result && !summaryChanged(item,session)) return
+    if(!receiveTurn(chat,item,session,result)) return
   }catch(error){
     if(!valid() || ![400,403,404,410].includes(error.status)) return
+    changedTurn(chat,item)
     item.phase='failed'
     item.received=true
     item.detail='This turn is unavailable. Check the dashboard before trying again.'
   }finally{if(statusRequests.get(item)===token) statusRequests.delete(item)}
+  if(!saveTimer) saveTimer=setTimeout(flushStatuses,32)
+}
+function flushStatuses(){
+  if(!saveTimer) return
+  clearTimeout(saveTimer)
+  saveTimer=null
   persist()
-  const nearEnd=content.scrollHeight-content.clientHeight-content.scrollTop<100
-  render(nearEnd && view==='chat' && chat===current)
+  render()
+}
+window.addEventListener('pagehide',flushStatuses)
+function summaryChanged(item,session){
+  return item.phase!==session.state || (item.detail||'')!==(session.detail||'') || item.assigned!==session.target ||
+    session.jobId && item.jobId!==session.jobId || session.goalId && item.goalId!==session.goalId ||
+    (!item.received || ['queued','running','waiting'].includes(session.state)) && JSON.stringify(item.agent)!==JSON.stringify(session.agent)
 }
 function syncTurns(sessions){
   let changed=false
   const summaries=new Map(sessions.map(s=>[s.chatId,s]))
+  const known=new Set(historyList.map(c=>c.id))
   for(const s of sessions){
-    if(!['running','queued','waiting'].includes(s.state) || historyList.some(c=>c.id===s.chatId)) continue
+    if(!['running','queued','waiting'].includes(s.state) || known.has(s.chatId)) continue
     // The local transcript may have been erased while the coordinator was busy.
+    known.add(s.chatId)
     historyList.push({id:s.chatId,title:'Background task',target:s.requestedTarget||s.target,agentMode:!!s.agent,items:[]})
     changed=true
   }
   for(const chat of historyList){
     if(submitting.has(chat)) continue
     const session=summaries.get(chat.id)
-    let item=session && chat.items.find(msg=>msg.turnId===session.turnId)
+    let item=session && chat.items.findLast(msg=>msg.turnId===session.turnId)
     if(session && !item && ['running','queued','waiting'].includes(session.state)){
       item={text:'',turnId:session.turnId,target:session.target}
       chat.items.push(item)
+      changedTurn(chat,item)
       changed=true
     }
-    if(item && (item.phase!==session.state || item.detail!==session.detail || item.assigned!==session.target ||
-      (!item.received || ['queued','running','waiting'].includes(session.state)) && JSON.stringify(item.agent)!==JSON.stringify(session.agent))){
+    if(item && summaryChanged(item,session)){
       statusRequests.delete(item)
       if(receiveTurn(chat,item,session)) changed=true
     }
-    for(const msg of chat.items){
-      if(!msg.turnId) continue
-      const unfinished=['sending','checking','queued','running','waiting'].includes(msg.phase)
+    for(const msg of watch(chat).pending){
+      const unfinished=activePhase(msg.phase)
       if((msg!==item && unfinished) || (!msg.received && !['queued','running'].includes(msg.phase)))
         checkTurn(chat,msg)
     }
@@ -587,6 +868,7 @@ async function ask(message,fromComposer=false){
   if(prior) statusRequests.delete(prior)
   chat.target=target
   chat.items.push(item)
+  changedTurn(chat,item)
   submitting.add(chat)
   input.value=''
   adjust()
@@ -597,6 +879,7 @@ async function ask(message,fromComposer=false){
       ...(useAgent?{agent:true}:{}),steer:!!prior,...(prior?{previousTurnId:prior.turnId}:{})})
     if(!receiveTurn(chat,item,result.session,result.background?null:result)) throw Error('Session changed.')
     if(prior){
+      changedTurn(chat,prior)
       prior.phase='stopped'
       prior.detail='Stopped for your new instructions. Actions already running can still finish.'
       // The new turn replaces the previous summary. Read its final steps by
@@ -604,6 +887,7 @@ async function ask(message,fromComposer=false){
       prior.received=!prior.agent
     }
   }catch(error){
+    changedTurn(chat,item)
     if(error.status && error.status<500){
       item.phase='failed'
       item.received=true
@@ -953,7 +1237,7 @@ async function command(action,id=''){
     case 'clear-history':confirmModal('Clear local history?','This removes local chats, their Agent files and finished receipts. Active tasks keep running and remain available to stop.','erase','Clear history');break
     case 'erase':
       await post('edit',{kind:'history'})
-      historyList=[];current=null;drafts.clear();syncTurns(state.chatSessions||[]);persist();close();navigate('new');break
+      historyList=[];current=null;drafts.clear();persist(true);syncTurns(state.chatSessions||[]);close();navigate('new');break
     case 'actions':actionPalette();break
     case 'quick':
       if(view==='notes') target='mac'
@@ -1126,8 +1410,10 @@ document.addEventListener('pointermove',e=>{
 })
 const ui={state:()=>state,button,small,esc,icon,modal,confirmModal,close,post,toast,$,actions,listTitle,deviceIcon,pairForm,deviceName,navigate,when,goalForm,empty,withAI,handlers,token,refresh,dialog}
 const pool=poolPanel({...ui,owner:true,api,resolved(id,result){
-  const msg=historyList.flatMap(c=>c.items||[]).find(m=>m.offerId===id)
+  const chat=historyList.find(c=>c.items.some(m=>m.offerId===id))
+  const msg=chat?.items.find(m=>m.offerId===id)
   if(msg){
+    changedTurn(chat,msg)
     delete msg.offerId
     msg.jobId=result.job?.id
     msg.reply=result.reply||'Request discarded.'
@@ -1140,6 +1426,5 @@ const destinationCommand=destinations({...ui,api})
 const connections=connectionControls({...ui,api,copy,createInvite})
 const people=accountsPanel({...ui,connections}),schedules=schedulesPanel(ui),media=mediaPanel(ui)
 window.addEventListener('focus',()=>refresh())
+document.addEventListener('visibilitychange',()=>document.hidden?schedulePoll():refresh())
 await refresh(true)
-setInterval(()=>refresh(),2000)
-setInterval(updateTimers,500)

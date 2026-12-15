@@ -53,6 +53,8 @@ You can register up to six servers. A changed tool description, schema or annota
 
 ## Review progress and device actions
 
+Open **Dashboard → Work in progress** on the coordinator or **Activity → Work in progress** in the web workspace to see active conversations. Pick a row to return to the chat or review its next step. If a device is near its reserve, an eligible single device command can offer a second destination. Confirm the machine or discard the request. A named target or saved destination stays fixed. A workflow that is already running stays on its assigned machines.
+
 Watch the step list and check **Activity** for the destination and receipt. Android and Windows show the latest three steps. Each approved tool can run during the task without another prompt, subject to device review rules.
 
 - An eligible action that matches your explicit request and chosen destination can run immediately on a machine in your account. This includes the coordinator itself in Agent mode.

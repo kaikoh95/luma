@@ -272,6 +272,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if (!get && local && path==='/v1/accounts') {
       const result=hub.manage(data)
       if(data.op==='remove'){
+        cloud.maintain()
         delete hub.data.usage[data.accountId]
         hub.data.assistAccounts=hub.data.assistAccounts.filter(id=>id!==data.accountId)
         hub.save()
@@ -306,6 +307,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if (!get && /^\/v1\/jobs\/[\w-]+\/resolve$/.test(path)) return hub.resolve(self,path.split('/')[3],data)
     if (!get && path==='/v1/unpair') {
       const result=hub.unpair(local?data.id:self)
+      if(local) cloud.maintain()
       if(browser) browsers.setCookie(res)
       setImmediate(idle)
       return result
@@ -326,7 +328,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       const qr=await QRCode.toDataURL(link,{margin:2,width:500,errorCorrectionLevel:'M'})
       return {link,qr,expires}
     }
-    if (!get && local && path==='/v1/invite/cancel') { hub.invite=null;idle();return {ok:true} }
+    if (!get && local && path==='/v1/invite/cancel') { hub.invite=null;cloud.maintain();idle();return {ok:true} }
     throw new Problem(404,'Unknown endpoint.')
   }
   function listener(local,hostAddress) {
@@ -357,15 +359,15 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   watchPeer.unref()
   const worker=setInterval(()=>{
     assistance.expire()
+    cloud.maintain()
     try { schedules.tick() } catch { console.error('Unable to update scheduled runs.') }
     goals.tick().catch(()=>console.error('Unable to persist goal progress.'))
   },1000)
   worker.unref()
-  const sync=setInterval(()=>void cloud.poll(),150)
-  sync.unref()
+  cloud.start()
   const cleanup=setInterval(reconcile,10000)
   cleanup.unref()
-  return {hub,port,token,cloud,get browserURL(){return browsers.origin},close(){sessions.close();cloud.stopped=true;clearInterval(sync);browsers.close();clearInterval(sampling);clearInterval(watchPeer);clearInterval(worker);clearInterval(cleanup);closed=true;for(const host of networks.keys())closeLan(host);local.close();local.closeIdleConnections()}}
+  return {hub,port,token,cloud,get browserURL(){return browsers.origin},close(){sessions.close();cloud.close();browsers.close();clearInterval(sampling);clearInterval(watchPeer);clearInterval(worker);clearInterval(cleanup);closed=true;for(const host of networks.keys())closeLan(host);local.close();local.closeIdleConnections()}}
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {

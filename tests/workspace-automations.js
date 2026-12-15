@@ -15,6 +15,7 @@ const state=window.state={self:'me',goals:[],schedules:[],jobs:[],canThink:true,
   devices:[{id:'mac',name:'Studio',platform:'macos',shared:false,online:true,capabilities:['note','timer','maps']},
     {id:'another',name:'Tablet',platform:'android',shared:true,accountName:'Member',online:true,capabilities:['timer','note']}]}
 const go=page=>document.querySelectorAll('section').forEach(e=>e.hidden=e.id!==page)
+window.schedulesPage=()=>go('schedules')
 const calls=window.calls=[]
 let sequence=0
 const goal=(brief,target,mode)=>({id:'g'+(++sequence),brief,target,mode,owner:'me',state:'planned',createdAt:new Date().toISOString(),
@@ -42,14 +43,15 @@ const task=async(kind,data)=>{
     if(op==='resume') s.status='active'
     if(op==='remove') state.schedules=[]
     if(op==='run'){
-      const item=state.goals[0]
-      s.history=[{id:item.id,at:s.nextAt,result:'Stopped'}]
+      const item={...structuredClone(s.template),id:'r1',owner:'me',state:'active',scheduleId:s.id,scheduleName:s.name}
+      state.goals.unshift(item)
+      s.history=[{id:item.id,at:s.nextAt,result:'Stale status',manual:true}]
       s.lastGoalId=item.id
     }
   }
   return {ok:true}
 }
-const run=async action=>{try{await action();ui.render(state)}catch(e){status(e.message)}}
+const run=async action=>{try{await action();if(window.hold) await new Promise(r=>window.resume=r);ui.render(state)}catch(e){status(e.message)}}
 const status=message=>document.getElementById('status').textContent=message
 const ui=window.ui=automations({task,run,go,status,chatId:()=>'session-id'})
 ui.render(state)
@@ -132,11 +134,96 @@ try{
   await submit()
   assert.deepEqual((await last())[1],{op:'edit',id:'s1',name:'Daily test',cadence:'daily',timeZone:schedule.timeZone,firstAt:schedule.firstAt,autoRun:true,minutes:0})
   await button('Resume').click()
+  await page.evaluate(()=>window.hold=true)
   await button('Run now').click()
   await submit()
+  await page.getByText('Starting run…').waitFor()
+  assert.equal(await button('Run now').count(),0)
+  await page.evaluate(()=>{window.hold=false;window.resume()})
+  const current=page.locator('#schedules .auto-current')
+  await current.waitFor()
+  const runStatus=()=>current.locator('.auto-pill').textContent()
+  assert.equal(await runStatus(),'Running')
+  assert.match(await current.textContent(),/Manual run.*Step 1 of 2.*Studio/)
+  assert.equal(await button('Run now').count(),0)
   if(!await page.isVisible('#schedules .auto-plan[open]')) await page.click('#schedules .auto-plan>summary')
-  await button('View run').click()
+  assert.equal(await page.locator('#schedules [data-run=r1]').count(),1)
+  assert(!/Stale status/.test(await page.textContent('#schedules')))
+  await button('Open run').press('Enter')
   assert(await page.isVisible('#goals'))
+  assert(await page.isVisible('#goals article[data-id=r1]:focus .auto-plan[open]'))
+  await page.evaluate(()=>{
+    const {goals,schedules,jobs}=window.state
+    Object.assign(schedules[0],{status:'finished',nextAt:'',cadence:'once',lastResult:'Stale status'})
+    jobs.push({id:'j1',from:'me',status:'pending'})
+    Object.assign(goals[0].steps[0],{jobId:'j1',state:'running'})
+    window.ui.render(window.state)
+  })
+  assert(await page.isVisible('#goals article[data-id=r1]:focus'))
+  await page.evaluate(()=>window.schedulesPage())
+  assert.equal(await runStatus(),'Waiting for approval')
+  assert.equal(await page.textContent('#schedules .auto-bar .auto-pill'),'No future runs')
+  assert(!/Stale status|Finished/.test(await page.textContent('#schedules')))
+  assert.equal(await button('Run now').count(),0)
+  await button('Open run').focus()
+  await page.evaluate(()=>{
+    window.state.jobs[0].approvedUntil=Date.now()+30000
+    window.ui.render(window.state)
+  })
+  assert.equal(await runStatus(),'Waiting for device')
+  assert.equal(await page.textContent('button:focus'),'Open run')
+  await page.evaluate(()=>{
+    const {goals,schedules}=window.state
+    goals[0].state='review'
+    goals[0].mode='write'
+    Object.assign(schedules[0],{status:'active',nextAt:'2099-11-02T06:30:00.000Z',cadence:'daily'})
+    window.ui.render(window.state)
+  })
+  assert.equal(await runStatus(),'Ready for review')
+  assert.equal(await page.textContent('button:focus'),'Review run')
+  assert.equal(await button('Review run').count(),1)
+  const count=await page.evaluate(()=>window.calls.length)
+  await button('Run now').click()
+  // An earlier draft may have been reopened in another browser. No overlapping runs.
+  await page.evaluate(()=>{
+    const {goals,schedules}=window.state
+    const old=structuredClone(goals[0])
+    Object.assign(old,{id:'r0',state:'blocked',createdAt:'2099-10-29T07:30:00.000Z'})
+    old.steps=[{kind:'revise',title:'Revise draft',state:'blocked',detail:'Offline'}]
+    // A linked run can be beyond the first page of results.
+    for(let n=0;n<15;n++) goals.push({...goals[1],id:'prior-'+n,state:'complete'})
+    goals.push(old)
+    schedules[0].history.push({id:'r0',at:old.createdAt,scheduledAt:'2099-10-29T06:30:00.000Z',skippedAt:'2099-10-30T06:30:00.000Z',result:'Complete'})
+    window.ui.render(window.state)
+  })
+  assert(await page.isDisabled('dialog button[type=submit]'))
+  assert.match(await page.textContent('.auto-error'),/schedule changed/)
+  await button('Cancel').click()
+  assert(await page.isVisible('#schedules article[data-id=s1]:focus'))
+  assert.equal(await page.evaluate(()=>window.calls.length),count)
+  assert.equal(await runStatus(),'Needs attention')
+  assert.match(await current.textContent(),/Revise draft.*retry or stop.*Scheduled for.*Skipped.*unfinished/)
+  assert.equal(await button('Run now').count(),0)
+  assert.equal(await page.locator('#schedules [data-run=r0]').count(),1)
+  assert.equal(await page.locator('#schedules [data-run=r1]').count(),1)
+  for(const width of [320,375,768,1180]){
+    await page.setViewportSize({width,height:680})
+    await checkWidth()
+  }
+  await button('Open run').press('Enter')
+  assert(await page.isVisible('#goals article[data-id=r0]:focus .auto-plan[open]'))
+  await page.evaluate(()=>{
+    window.state.goals.find(g=>g.id==='r0').state='complete'
+    window.state.goals[0].state='cancelled'
+    window.ui.render(window.state)
+    window.schedulesPage()
+  })
+  assert.equal(await runStatus(),'Stopped')
+  assert.equal(await button('Run now').count(),1)
+  assert.match(await page.textContent('#schedules .auto-plan'),/Scheduled for.*Skipped.*unfinished/)
+  await button('View run').press('Enter')
+  assert(await page.isVisible('#goals article[data-id=r0]:focus'))
+  console.log('Passed schedule cadence, waiting, review, blocked older draft, skipped times, overlap protection and run focus.')
   await page.evaluate(()=>{
     window.state.goals.push({...window.state.goals[0],id:'x',owner:'other',brief:'not mine'})
     window.state.schedules.push({...window.state.schedules[0],id:'y',owner:'other',name:'not mine'})

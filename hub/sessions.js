@@ -14,6 +14,8 @@ const stamp=()=>new Date().toISOString()
 const stopped='Stopped. Actions already running on a machine may still finish.'
 const safeError=e=>e instanceof Problem?e.message:'This turn couldn’t finish. Check Activity before retrying.'
 const signature=({text,target,agent})=>createHash('sha256').update(JSON.stringify(agent?[text,target,'agent']:[text,target])).digest('hex')
+const retiredId=(self,turn)=>createHash('sha256').update('luma.turn.v1:'+self+':'+turn.toLowerCase()).digest('base64url')
+const retryWindow=24*3600000,retiredLimit=1024
 
 export class ChatSessions {
   constructor(hub,metrics,{grace=320}={}){
@@ -133,7 +135,7 @@ export class ChatSessions {
       agent={provider,maxSteps,pending,files:compact?[]:files,
         steps:(compact?steps.slice(-1):steps).map(({title,detail,state,target,jobId})=>({title,detail,state,target,jobId}))}
     }
-    return {chatId,turnId,state,target,...(agent?{agent}:{}),...(row.requestedTarget && row.requestedTarget!==target?{requestedTarget:row.requestedTarget}:{}),updatedAt,jobId,goalId,detail:String(detail||'').slice(0,140)}
+    return {chatId,turnId,state,target,...(state==='review' && row.offerId?{offerId:row.offerId}:{}),...(agent?{agent}:{}),...(row.requestedTarget && row.requestedTarget!==target?{requestedTarget:row.requestedTarget}:{}),updatedAt,jobId,goalId,detail:String(detail||'').slice(0,140)}
   }
   list(self){
     const seen=new Set(),result=[]
@@ -171,7 +173,20 @@ export class ChatSessions {
     if(row.offerId) this.hub.pool?.offers.delete(row.offerId)
     this.hub.save()
   }
-  prune(oldRows){
+  // A delayed client retry can arrive after deletion or history eviction.
+  // Store only the opaque proof and its expiry with the history update.
+  retire(rows){
+    if(!rows.length) return
+    const expires=Date.now()+retryWindow
+    const ledger=this.hub.data.retiredTurns??=[]
+    for(const row of rows) if(valid(row.turnId)) ledger.push([retiredId(row.self,row.turnId),expires])
+    if(ledger.length>retiredLimit) ledger.splice(0,ledger.length-retiredLimit)
+  }
+  prune(oldRows,remember=true){
+    const retained=new Set(this.rows)
+    const discarded=oldRows.filter(row=>!retained.has(row))
+    if(remember) this.retire(discarded)
+    for(const row of discarded) if(row.offerId) this.hub.pool?.offers.delete(row.offerId)
     if(!this.hub.agent) return
     const keep=new Set(this.rows.map(r=>r.self+'|'+r.chatId)),removed=new Set()
     for(const row of oldRows){
@@ -193,7 +208,7 @@ export class ChatSessions {
     }
     const old=this.rows
     this.hub.data.chatRuns=this.rows.filter(r=>r.self!==self)
-    this.prune(old)
+    this.prune(old,false)
   }
   close(){
     this.closed=true
@@ -206,8 +221,10 @@ export class ChatSessions {
     const matches=r=>r.self===self && r.account===account && r.chatId===chatId
     if(op==='forget'){
       requireThat(!this.rows.some(r=>matches(r) && current(this.summary(r).state)),409,'Stop active work in this chat before deleting it.')
-      for(const r of this.rows) if(matches(r) && r.offerId) this.hub.pool?.offers.delete(r.offerId)
-      const artifacts=this.rows.some(r=>matches(r) && (r.agent || r.hadAgent))
+      const discarded=this.rows.filter(matches)
+      for(const r of discarded) if(r.offerId) this.hub.pool?.offers.delete(r.offerId)
+      const artifacts=discarded.some(r=>r.agent || r.hadAgent)
+      this.retire(discarded)
       this.hub.data.chatRuns=this.rows.filter(r=>!matches(r))
       this.hub.save()
       if(artifacts) return this.hub.agent.forget(self,chatId).then(()=>({ok:true}))
@@ -238,6 +255,9 @@ export class ChatSessions {
       const {session,result}=this.status(repeat)
       return result?{...result,session}:{session,background:true}
     }
+    const proof=retiredId(self,turnId)
+    requireThat(!this.hub.data.retiredTurns?.some(([id,until])=>id===proof && until>Date.now()),
+      409,'This turn has left chat history. Check Activity before sending a new request.')
     if(agent){
       requireThat(this.hub.agent && (!prefix || prefix[0].length<text.trim().length),400,'Describe your task after Agent.')
       this.hub.agent.authorize(self)
@@ -268,7 +288,7 @@ export class ChatSessions {
     const worker=this.scope.run({row,controller},async()=>{
       try{
         const result=await this.metrics.track(self,chatId,'Chat',()=>agent?
-          this.hub.agent.run(self,{text:prefix?text.trim().slice(prefix[0].length):text,context},row):
+          this.hub.agent.run(self,{text:prefix?text.trim().slice(prefix[0].length):text,context,advise:input.advise},row):
           this.hub.ask(self,{...input,context}))
         this.check()
         if(result.failed) this.withdraw(row)

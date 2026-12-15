@@ -251,3 +251,53 @@ test('two clients recovering the same reply converge on one message and respect 
   await a.refresh()
   assert.deepEqual(a.messages(one),[])
 })
+
+test('conditional refresh skips repeated snapshots and direct append rebases racing edits',async t=>{
+  const {server}=fixture(),reads=[],writes=[]
+  const hash=async value=>Buffer.from(await crypto.subtle.digest('SHA-256',Buffer.from(value))).toString('hex')
+  const load=async known=>{
+    reads.push(known)
+    if(known && known.revision===server.revision && known.baseHash===await hash(server.box))
+      return {...known,unchanged:true}
+    return {...server}
+  }
+  const save=async data=>{
+    writes.push(data)
+    if(data.revision!==server.revision || data.baseHash && data.baseHash!==await hash(server.box))
+      throw {status:409}
+    server.box=data.box
+    return {revision:++server.revision}
+  }
+  const client=()=>createChats({pool,key,load,save,conditional:true})
+  const a=client(),b=client()
+  await a.append(one,user('start',1))
+  await b.refresh()
+  const firstReads=reads.length
+  await a.append(one,assistant('initial answer',2))
+  assert.equal(writes.length,2)
+  assert.match(writes[1].baseHash,/^[a-f0-9]{64}$/)
+  assert.equal(reads.length,firstReads)
+  await b.append(two,user('other thread',3))
+  await a.refresh()
+  assert.equal(writes.length,4)
+  assert.deepEqual(b.messages(one),[user('start',1),assistant('initial answer',2)])
+  assert.deepEqual(a.messages(two),[user('other thread',3)])
+  await a.refresh()
+  assert.deepEqual(reads.at(-1),{revision:3,baseHash:await hash(server.box)})
+  server.box=server.box.slice(0,-3)+'---'
+  await assert.rejects(a.append(one,user('preserved',4)),/verified/)
+  assert.equal(server.revision,3)
+  assert.equal(a.messages(one).at(-1).text,'preserved')
+  t.diagnostic('Second append used 1 request. Stale client retried after a conflicting write.')
+})
+
+test('a conditional response requires an exact match to a previously verified snapshot',async()=>{
+  const {client}=fixture()
+  await assert.rejects(client({conditional:true,load:async()=>({revision:1,unchanged:true,baseHash:'a'.repeat(64)})}).refresh(),/verified/)
+  let change
+  const a=client({conditional:true,load:async known=>known?{...known,unchanged:true,...change}:{revision:0,box:null}})
+  await a.append(one,user('private',1))
+  for(change of [{revision:0},{unchanged:false},{baseHash:'a'.repeat(64)},{box:null}])
+    await assert.rejects(a.refresh(),/verified/)
+  assert.equal(a.messages(one)[0].text,'private')
+})

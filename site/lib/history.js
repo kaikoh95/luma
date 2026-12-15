@@ -1,7 +1,7 @@
 // The caller verifies the signed-in account against an active grant. Only
 // server-generated grant IDs select files. No names, messages or keys here.
 import {constants,mkdirSync,readFileSync,renameSync,readdirSync,rmSync,writeFileSync} from 'node:fs'
-import {randomBytes} from 'node:crypto'
+import {createHash,randomBytes} from 'node:crypto'
 import {join} from 'node:path'
 
 function validBox(box){
@@ -25,10 +25,12 @@ export function transcripts(dir){
       throw error
     }
   }
-  function save(id,revision,box){
+  function save(id,revision,box,baseHash){
     if(!Number.isSafeInteger(revision) || revision<0 || !Number.isSafeInteger(revision+1) || !validBox(box))
       throw Error('Invalid history')
-    if(read(id).revision!==revision) return null
+    const before=read(id)
+    if(before.revision!==revision) return null
+    if(baseHash!==undefined && (!before.box || createHash('sha256').update(before.box).digest('hex')!==baseHash)) return null
     mkdirSync(folder,{recursive:true,mode:0o700})
     const path=file(id),temp=path+'.'+randomBytes(12).toString('hex')
     try{

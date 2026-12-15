@@ -37,7 +37,7 @@ function newest(rows){
   return rows
 }
 
-export function createChats({pool,key,load,save}){
+export function createChats({pool,key,load,save,conditional=false}){
   if(typeof pool!=='string' || !/^(?:[a-f0-9]{32}){1,2}$/i.test(pool) ||
      key?.algorithm?.name!=='AES-GCM' || !key.usages?.includes('encrypt') || !key.usages.includes('decrypt') ||
      typeof load!=='function' || typeof save!=='function') throw new TypeError('Invalid conversation settings.')
@@ -80,8 +80,26 @@ export function createChats({pool,key,load,save}){
   function update(){
     view=newest([...(current?.rows||[]),...pending])
   }
+  // The fingerprint covers the serialized ciphertext, never plaintext.
+  // Retain it only for this client's last verified revision.
+  async function snapshotCondition(){
+    const snapshot=current
+    if(!conditional || !snapshot?.box) return
+    if(!snapshot.baseHash){
+      const bytes=await crypto.subtle.digest('SHA-256',utf8.encode(snapshot.box))
+      snapshot.baseHash=Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('')
+    }
+    return {revision:snapshot.revision,baseHash:snapshot.baseHash}
+  }
   async function pull(){
-    const {revision,box}=await load()
+    const condition=await snapshotCondition()
+    const reply=await load(condition)
+    if(reply?.unchanged!==undefined){
+      if(!condition || reply.unchanged!==true || reply.revision!==condition.revision ||
+         reply.baseHash!==condition.baseHash || Object.hasOwn(reply,'box')) throw invalid()
+      return
+    }
+    const {revision,box}=reply
     if(!Number.isSafeInteger(revision) || revision<0 || revision<(current?.revision||0)) throw invalid()
     if(current?.revision===revision){
       if(current.box!==box) throw invalid()
@@ -100,10 +118,13 @@ export function createChats({pool,key,load,save}){
     current={revision,box,rows}
     update()
   }
-  async function sync(removing){
+  async function sync(removing,appending=false){
     let known=removing && current ? new Set(view.map(row=>row.id)) : null
     for(let attempt=0;attempt<4;attempt++){
-      await pull()
+      // A single fresh append can go directly to a conditional write.
+      // Keep read-before-write for deletes, recovery and every conflict.
+      const direct=appending && attempt===0 && pending.length===1 ? await snapshotCondition() : undefined
+      if(!direct) await pull()
       const {revision,rows}=current
       let next=view
       if(removing){
@@ -120,7 +141,7 @@ export function createChats({pool,key,load,save}){
       if(revision>=Number.MAX_SAFE_INTEGER) throw invalid()
       const box=await seal(next,revision+1)
       let reply
-      try{reply=await save({revision,box})}
+      try{reply=await save({revision,box,...direct})}
       catch(error){
         if(error?.status!==409) throw error
         if(attempt===3) throw conflict()
@@ -148,7 +169,7 @@ export function createChats({pool,key,load,save}){
         if(turnId && role==='assistant' && !view.some(r=>r.chat===chat && r.id===turnId && r.role==='user')) return
         pending=newest([...pending,row])
         update()
-        return sync()
+        return sync(undefined,true)
       })
     },
     messages(chat){

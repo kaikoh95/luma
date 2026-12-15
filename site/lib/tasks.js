@@ -37,7 +37,8 @@ function box(value, max) {
 }
 function valid(body) {
   if (!body || !Object.hasOwn(body, 'op') || typeof body.op !== 'string' || !Object.hasOwn(fields, body.op)) return false
-  const names = fields[body.op]
+  const conditional = ['transcript','saveTranscript'].includes(body.op) && Object.hasOwn(body,'baseHash')
+  const names = conditional ? ['id','revision','baseHash',...(body.op==='saveTranscript'?['box']:[])] : fields[body.op]
   if (Object.keys(body).length !== 1 + names.length) return false
   return names.every(name => {
     const value = body[name]
@@ -45,7 +46,7 @@ function valid(body) {
     if (name === 'revision') return Number.isSafeInteger(value) && value >= 0
     if (typeof value !== 'string') return false
     if (name === 'id') return identifier(value)
-    if (name === 'pin') return hash(value)
+    if (name === 'pin' || name === 'baseHash') return hash(value)
     if (name !== 'box') return /^[A-Za-z0-9_-]{43}$/.test(value)
     return box(value, {send:32768, result:maxResult, link:4096, saveTranscript:131072}[body.op])
   })
@@ -273,10 +274,15 @@ export function tasks({clientId, secret, supabase, origin, dir, receiveMs = 3900
       })
       return {ok:true}
     }
-    if (op === 'transcript') return history.read(b.id)
+    if (op === 'transcript') {
+      const snapshot = history.read(b.id)
+      if (b.baseHash && snapshot.box && snapshot.revision === b.revision && digest(snapshot.box) === b.baseHash)
+        return {revision:snapshot.revision,unchanged:true,baseHash:b.baseHash}
+      return snapshot
+    }
     requireThat(op === 'saveTranscript',400)
     requireThat(b.revision < Number.MAX_SAFE_INTEGER,409)
-    const result = history.save(b.id,b.revision,b.box)
+    const result = history.save(b.id,b.revision,b.box,b.baseHash)
     requireThat(result,409)
     return result
   }
@@ -380,7 +386,8 @@ export function tasks({clientId, secret, supabase, origin, dir, receiveMs = 3900
         user, active:grant.active && !grant.link ? grant : null}
       const waiting = wait(res, pending, randomBytes(16).toString('hex'), item, sendMs)
       const receiver = receivers.get(key)
-      if (receiver) receiver.finish({tasks:read(key)})
+      // Wake the poller. It claims work synchronously at the response write.
+      if (receiver) receiver.finish(true)
       return waiting
     }
     routes.sweep()
@@ -402,9 +409,8 @@ export function tasks({clientId, secret, supabase, origin, dir, receiveMs = 3900
     if (op === 'peek' || op === 'receive') {
       limit('poll:'+key, 300)
       if (op === 'peek') return {pending:read(key, true)}
-      const tasks = read(key)
-      if (tasks.length || receivers.has(key)) return {tasks}
-      return wait(res, receivers, key, {}, receiveMs, {tasks:[]})
+      if (read(key, true) || receivers.has(key)) return true
+      return wait(res, receivers, key, {}, receiveMs, true)
     }
     if (op === 'result') {
       limit('result:'+key, 300)
@@ -443,7 +449,15 @@ export function tasks({clientId, secret, supabase, origin, dir, receiveMs = 3900
     res.setHeader('Cache-Control', 'private, no-store')
     res.setHeader('Vary', 'Cookie, Origin')
     const reply = (status, data = {error:'Task unavailable.'}) => {
-      if (res.destroyed || res.writableEnded) return
+      if (res.destroyed || res.writableEnded || res.socket?.destroyed) return
+      // A matched receiver can disappear while run() is settling. Until this
+      // synchronous handoff the original boxes stay available to a reconnect.
+      // Never requeue after res.end, when delivery is uncertain.
+      if (status === 200 && req.body.op === 'receive') {
+        const key = proof('key', req.body.key)
+        requireThat(routes.key(key))
+        data = {tasks:read(key)}
+      }
       res.statusCode = status
       res.end(JSON.stringify(data))
     }
