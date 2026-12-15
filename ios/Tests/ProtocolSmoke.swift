@@ -1,0 +1,262 @@
+import Foundation
+
+@main
+struct ProtocolSmoke {
+    static func waitFor(_ expected: String, goalID: String, on hub: Hub) async throws -> Goal {
+        for _ in 0..<42 {
+            let current = try await hub.state().goals?.first { $0.id == goalID }
+            if let current, current.state == expected,
+               expected != "active" || current.current?.jobId != nil { return current }
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        throw LumaError("Goal did not reach " + expected)
+    }
+
+    static func checkSchedule(hub: Hub, me: String) async throws {
+        let goal = try await hub.apply(.create(mode: "routine", brief: "Note schedule test", target: me))
+        let draft = ScheduleDraft(name: "Weekly note", goalID: goal.id, firstAt: .now.addingTimeInterval(3600),
+                                  cadence: .weekly, minutes: 0, zone: "Asia/Singapore")
+        try await hub.schedule(.create(draft))
+        guard let item = try await hub.state().schedules?.first else { throw LumaError("No schedule") }
+        precondition(item.goalId == goal.id && !item.autoRun && item.status == "active")
+        precondition(item.nextAt == draft.timestamp && item.nextDate != nil)
+        try await hub.schedule(.update(.pause, id: item.id))
+        let paused = try await hub.state()
+        precondition(paused.schedules?.first?.status == "paused")
+        try await hub.schedule(.update(.resume, id: item.id))
+        try await hub.schedule(.update(.run, id: item.id))
+        guard let runID = try await hub.state().schedules?.first?.lastGoalId else {
+            throw LumaError("No run ID")
+        }
+        let active = try await waitFor("active", goalID: runID, on: hub)
+        let pending = try await hub.state()
+        guard let job = pending.jobs.first(where: { $0.id == active.current?.jobId }) else {
+            throw LumaError("Missing scheduled job")
+        }
+        precondition(job.status == "pending" && job.target == me)
+        try await hub.schedule(.update(.remove, id: item.id))
+        let removed = try await hub.state()
+        precondition(removed.schedules?.isEmpty == true && removed.goals?.contains(where: { $0.id == runID }) == true)
+        for remove in [runID, goal.id] {
+            _ = try await hub.apply(.update(.cancel, id: remove))
+            _ = try await hub.apply(.update(.remove, id: remove))
+        }
+    }
+
+    static func checkGoals(hub: Hub, me: String) async throws {
+        let planned = try await hub.apply(.create(mode: "routine", brief: "Note test request", target: me))
+        precondition(planned.state == "planned" && planned.steps.count == 1)
+        _ = try await hub.apply(.update(.start, id: planned.id))
+        let active = try await waitFor("active", goalID: planned.id, on: hub)
+        guard let first = active.current?.jobId else { throw LumaError("Expected a device approval") }
+        _ = try await hub.resolve(first, status: "declined")
+        _ = try await waitFor("blocked", goalID: planned.id, on: hub)
+        _ = try await hub.apply(.update(.retry, id: planned.id))
+        let retried = try await waitFor("active", goalID: planned.id, on: hub)
+        guard let second = retried.current?.jobId, second != first else { throw LumaError("Missing new approval") }
+        _ = try await hub.apply(.update(.cancel, id: planned.id))
+        _ = try await hub.apply(.update(.remove, id: planned.id))
+        let state = try await hub.state()
+        precondition(state.jobs.first(where: { $0.id == second })?.status == "cancelled")
+        precondition(state.goals?.isEmpty == true && state.canThink == true)
+
+        let writing = try await hub.apply(.create(mode: "write", brief: "Write an invitation", target: me))
+        _ = try await hub.apply(.update(.start, id: writing.id))
+        let reviewed = try await waitFor("review", goalID: writing.id, on: hub)
+        precondition(reviewed.finalDraft == "Meet at eleven")
+        let usage = try await hub.state().metrics
+        guard let totals = usage?.sessions.first(where: { $0.id == writing.id })?.totals else {
+            throw LumaError("Missing usage for the writing goal.")
+        }
+        precondition(totals.calls == 3 && totals.input > 0 && totals.output > 0 && totals.cost == 0)
+        let accepted = try await hub.apply(.update(.accept, id: writing.id))
+        precondition(accepted.finished && accepted.state == "complete")
+        _ = try await hub.apply(.update(.remove, id: writing.id))
+    }
+
+    static func checkAccounts(owner: Hub) async throws {
+        let state = try await owner.state()
+        guard let mine = state.account, mine.role == "owner",
+              let member = state.accounts?.first(where: { $0.role == "member" }) else {
+            throw LumaError("Missing account directory")
+        }
+        for invalid in ["/tmp/a", "../file", "path\\a", "..", ".hidden"] {
+            precondition((try? Attachment(name: invalid, data: Data([1]))) == nil)
+        }
+        precondition((try? Attachment(name: "empty", data: Data())) == nil)
+        let png = try Attachment.read(URL(fileURLWithPath: CommandLine.arguments[1]))
+        let image = try Attachment(name: "Thé & mint.png", data: png.data)
+        let item = try await owner.upload(image)
+        precondition(item.kind == "image" && item.mime == "image/png" && item.name == image.name)
+        let restored = try await owner.download(item)
+        precondition(restored.data == png.data)
+        let sample = Data([0, 255, 34, 0, 171])
+        let file = try await owner.upload(Attachment(name: "Zip sample.bin", data: sample))
+        precondition(file.kind == "file" && file.mime == "application/octet-stream")
+        let raw = try await owner.download(file)
+        precondition(raw.data == sample)
+        FileHandle.standardOutput.write(Data("member-invite\n".utf8))
+        guard let line = readLine() else { throw LumaError("No member invitation") }
+        let guest = try await Hub.pair(Invitation(line), name: "Second phone")
+        let other = Hub(guest)
+        let fresh = try await other.state()
+        precondition(fresh.account?.id == member.id && fresh.devices.map(\.id) == [guest.id])
+        precondition(fresh.target(orSelf: "mac") == guest.id)
+        try await other.clipboard(.enabled(true))
+        try await owner.share(DeviceShare(deviceId: state.me, accountId: member.id, capabilities: ["timer"]))
+        let shared = try await other.state()
+        guard let device = shared.devices.first(where: { $0.id == state.me }) else {
+            throw LumaError("Shared iPhone unavailable")
+        }
+        precondition(device.shared == true && device.capabilities == ["timer"])
+        precondition(device.displayName(selfID: guest.id).contains(mine.name))
+        precondition(shared.clips?.isEmpty == true)
+        do {
+            _ = try await other.download(item)
+            preconditionFailure("Another account received a private attachment")
+        } catch is LumaError {}
+        try await owner.clipboard(.delete(item.id))
+        try await owner.clipboard(.delete(file.id))
+        let memberChat = UUID()
+        let unsupported = try await other.ask("Note green tea", target: state.me, chatID: memberChat)
+        precondition(unsupported.job == nil)
+        let ask = try await other.ask("Timer 1 minute", target: state.me, chatID: memberChat)
+        let memberUsage = try await other.state().metrics
+        precondition(memberUsage?.current(memberChat)?.requests == 2)
+        let incoming = try await owner.state()
+        precondition(incoming.metrics?.current(memberChat) == nil)
+        guard let job = incoming.jobs.first(where: { $0.id == ask.job?.id }) else {
+            throw LumaError("Shared request missing")
+        }
+        precondition(job.status == "pending")
+        precondition(!incoming.devices.contains(where: { $0.id == guest.id }))
+        precondition(incoming.sender(of: job) == "Test member · Second phone")
+        precondition(incoming.grant(to: member.id) == ["timer"])
+        try await owner.share(DeviceShare(deviceId: state.me, accountId: member.id, capabilities: []))
+        let revoked = try await other.state()
+        precondition(revoked.target(orSelf: state.me) == guest.id)
+        precondition(revoked.jobs.first(where: { $0.id == job.id })?.status == "cancelled")
+        try await other.unpair()
+    }
+
+    static func checkNavigation() throws {
+        let screens: [String: LumaURL.Screen] = [
+            "home": .home, "notes": .notes, "goals": .goals, "clipboard": .clipboard,
+            "devices": .devices, "accounts": .accounts, "schedules": .schedules,
+            "settings": .devices, "pair": .devices, "usage": .usage
+        ]
+        for (name, screen) in screens {
+            let link = "luma://open/" + name
+            guard let url = URL(string: link) else { throw LumaError("Invalid test link") }
+            precondition(LumaURL(url, paired: true) == .screen(screen))
+            precondition(LumaURL(url, paired: false) == .screen(screen == .notes ? .notes : .home))
+            precondition((try? Invitation(link)) == nil)
+        }
+        for widget in LumaURL.Widget.allCases {
+            let url = URL(string: "lumaquick://" + widget.rawValue)!
+            precondition(LumaURL(url, paired: true) == .widget(widget))
+            precondition(LumaURL(url, paired: false) == .widget(widget))
+        }
+        let invalid = [
+            "luma://open", "luma://open/", "luma://open/unknown", "luma://open/goals/1",
+            "luma://open//notes", "luma://open/notes/", "luma://open/../notes", "luma://open/%6Eotes",
+            "luma://open/notes%2F", "luma://open/notes?", "luma://open/notes#", "luma://open/notes#run",
+            "luma://open/notes?text=hello", "luma://user@open/notes", "luma://open:80/notes",
+            "luma://open.example/notes", "luma://%6Fpen/notes", "luma:///open/notes", "luma:open/notes",
+            "luma://pair?url=x&code=y", "luma://open/pair?code=y", "luma://open/timer", "luma://open/run",
+            "https://open/notes", "lumaquick://note?text=x", "lumaquick://timer/5", "lumaquick://open/home"
+        ]
+        for link in invalid {
+            guard let url = URL(string: link) else { continue }
+            for paired in [false, true] {
+                precondition(LumaURL(url, paired: paired) == nil, "Unexpected navigation for " + link)
+            }
+        }
+        let relative = URL(string: "goals", relativeTo: URL(string: "luma://open/")!)!
+        precondition(LumaURL(relative, paired: true) == nil)
+    }
+
+    static func main() async throws {
+        try checkNavigation()
+        guard let line = readLine() else { throw LumaError("Missing test invite.") }
+        let invite = try Invitation(line)
+        precondition(LumaURL(URL(string: line)!, paired: false) == nil)
+        precondition(invite.base.host == "127.0.0.1")
+        for allowed in ["100.64.0.0", "100.91.15.32", "100.127.255.255"] {
+            let address = try Invitation(line.replacingOccurrences(of: "127.0.0.1", with: allowed))
+            precondition(address.base.host == allowed && address.pin == invite.pin)
+        }
+        for bad in [
+            line.replacingOccurrences(of: "127.0.0.1", with: "100.63.255.255"),
+            line.replacingOccurrences(of: "127.0.0.1", with: "100.128.0.0"),
+            line.replacingOccurrences(of: "https", with: "http"),
+            line.replacingOccurrences(of: "127.0.0.1", with: "example.com"),
+            line + "&code=second",
+            line.replacingOccurrences(of: invite.pin, with: "123")
+        ] {
+            precondition((try? Invitation(bad)) == nil)
+        }
+        for (action, argument) in [("timer", "0"), ("timer", "86401"), ("open_url", "file:///"),
+                                   ("open_url", "https://user@example.org"), ("script", "foo")] {
+            precondition((try? Command(action: action, value: argument)) == nil)
+        }
+        // A failed pin match must leave the one-use code redeemable.
+        let invalid = try Invitation(line.replacingOccurrences(of: invite.pin, with: String(repeating: "1", count: 64)))
+        do {
+            _ = try await Hub.pair(invalid, name: "Bad pin")
+            throw LumaError("Unexpected pairing with a different certificate.")
+        } catch is URLError {}
+
+        let saved = try await Hub.pair(invite, name: "Ephemeral iPhone")
+        let hub = Hub(saved)
+        let snapshot = try await hub.state()
+        precondition(snapshot.me == saved.id && snapshot.devices.count == 2)
+        precondition(snapshot.clipSync == false && snapshot.clips?.isEmpty == true)
+        try await hub.clipboard(.enabled(true))
+        try await hub.clipboard(.share("Shared tea"))
+        let shared = try await hub.state()
+        guard shared.clipSync == true, let clip = shared.clips?.first,
+              clip.text == "Shared tea", clip.from == saved.id else {
+            throw LumaError("Missing shared clipboard entry.")
+        }
+        try await checkAccounts(owner: hub)
+        try await hub.clipboard(.enabled(false))
+        let hidden = try await hub.state()
+        precondition(hidden.clipSync == false && hidden.clips?.isEmpty == true)
+        try await hub.clipboard(.enabled(true))
+        try await hub.clipboard(.delete(clip.id))
+        let empty = try await hub.state()
+        precondition(empty.clips?.isEmpty == true)
+        let chat = UUID()
+        let request = try await hub.ask("note Green tea", target: saved.id, chatID: chat)
+        guard let job = request.job, job.action == "note", job.value == "Green tea" else {
+            throw LumaError("Incorrect note proposal.")
+        }
+        let claim = try await hub.resolve(job.id, status: "running")
+        precondition(claim.isClaim(of: job, by: saved.id))
+        let changed = Job(id: job.id, from: job.from, fromAccountName: job.fromAccountName,
+                          fromDeviceName: job.fromDeviceName, target: job.target, text: job.text,
+                          action: "note", value: "Coffee", summary: job.summary,
+                          status: "running", result: "", createdAt: job.createdAt)
+        precondition(!changed.isClaim(of: job, by: saved.id))
+        let done = try await hub.resolve(job.id, status: "done", result: "Test receipt")
+        precondition(done.status == "done" && done.result == "Test receipt")
+        guard let pending = try await hub.ask("Set a 5 minute timer", target: "mac", chatID: chat).job else {
+            throw LumaError("No timer proposal.")
+        }
+        let cancel = try await hub.resolve(pending.id, status: "cancelled")
+        precondition(cancel.status == "cancelled")
+        let nextChat = UUID()
+        _ = try await hub.ask("What can you do?", target: saved.id, chatID: nextChat)
+        guard let metrics = try await hub.state().metrics else { throw LumaError("Missing usage report.") }
+        precondition(metrics.current(chat)?.requests == 2)
+        precondition(metrics.current(nextChat)?.requests == 1)
+        precondition(metrics.total.requests == 3 && metrics.total.cost == 0)
+        let legacy = try JSONDecoder().decode(Snapshot.self, from: Data(#"{"self":"pc","devices":[],"jobs":[]}"#.utf8))
+        precondition(legacy.metrics == nil)
+        try await checkGoals(hub: hub, me: saved.id)
+        try await checkSchedule(hub: hub, me: saved.id)
+        try await hub.unpair()
+        print("PASS · chat usage, account totals, navigation, widget links, Tailscale address parsing, TLS pinning, account-scoped sharing and revocation, text, PNG and binary attachment transport, goals, recurring schedules, approvals, receipts, cancellation and unpair")
+    }
+}

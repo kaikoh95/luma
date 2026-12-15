@@ -1,0 +1,224 @@
+import { randomUUID } from 'node:crypto'
+import { requireThat, Problem } from './core.js'
+import { replayCommand } from './requests.js'
+import { plan, delayStep } from './planner.js'
+import { unattended } from './schedules.js'
+import { checkLength } from './outline.js'
+import {checkPlan,checkTarget,routing} from './destinations.js'
+
+const stageNames = {draft:'Draft the requested text',check:'Check it against your brief',
+  revise:'Revise the draft',save:'Save the final version to Luma Notes'}
+const mark = (s,state,detail='') => Object.assign(s,{state,detail})
+const terminal = g=>['cancelled','complete'].includes(g.state)
+
+// Persist the next work item before any side effect. Never replay an indeterminate operation.
+export class Goals {
+  constructor(hub) {
+    this.hub=hub
+    this.inFlight=new Set()
+    for(const goal of hub.data.goals) {
+      const step=goal.steps[goal.index]
+      if (goal.state==='active' && step?.state==='running' && !step.jobId && !(step.kind==='wait' && Number.isFinite(step.until)))
+        this.block(goal, step, 'Interrupted. Check the output before retrying.')
+    }
+  }
+  handle({op,id,brief,target='mac',mode,index,autoRun},owner='mac',requestRoute) {
+    const hub=this.hub
+    const goals=hub.data.goals
+    hub.identity(owner)
+    if(op==='fromJob') {
+      const job=hub.data.jobs.find(j=>j.id===id && j.from===owner && j.status==='done')
+      requireThat(job,404,'No matching completed request.')
+      checkTarget(hub,owner,job.target,job.action)
+      const line=replayCommand(job)
+      const parsed=plan(line,hub.device(job.target,owner),hub.devices(owner))
+      requireThat(line && !/[\r\n]|\s+then\s+/i.test(line) && job.action===parsed?.action && job.value===parsed?.value,400,'This action needs a new plan. Check its arguments and try again.')
+      return this.handle({op:'create',mode:'routine',brief:line,target:job.target},owner)
+    }
+    if(op==='create') {
+      requireThat(typeof brief==='string' && brief.trim() && brief.length<=1500,400,'Write a goal of up to 1,500 characters.')
+      const device=hub.device(mode==='write'?owner:target,owner)
+      const steps=[]
+      if(mode==='write') {
+        requireThat(hub.think && hub.data.profile.intelligence,400,'Enable available on-device intelligence first.')
+        for(const [kind,title] of Object.entries(stageNames)) steps.push({kind,title:kind==='save' && owner!=='mac'?'Save the final draft in this goal':title,state:'queued',detail:''})
+      } else {
+        const route=requestRoute || routing(hub,owner,device)
+        const lines=brief.split(/\n|,\s*then\s+|\s+then\s+/i).map(line=>line.trim()).filter(Boolean)
+        requireThat(lines.length<=8 && lines.length,400,'Choose one to eight actions.')
+        for(const line of lines) {
+          const pause=delayStep(line)
+          if(pause){
+            requireThat(!pause.error,400,pause.error)
+            steps.push(pause)
+            continue
+          }
+          const found=route.parse(line)
+          requireThat(found?.action,400,found?.reply || 'Unrecognized step “'+line+'”. Use a command from Actions, one per line.')
+          const destination=route.choose(found.action)
+          const receiver=checkTarget(hub,owner,destination.id,found.action)
+          const checked=plan(line,receiver,hub.devices(owner))
+          requireThat(checked?.action===found.action && checked.value===found.value,409,'The destination changed. Review the plan and try again.')
+          steps.push({kind:'action',title:found.summary,action:found.action,value:found.value,text:line,state:'queued',detail:'',
+            ...(receiver.id!==target?{target:receiver.id}:{})})
+        }
+      }
+      const recipients=new Set(steps.filter(s=>s.kind==='action').map(s=>s.target||target))
+      if(recipients.size===1) target=[...recipients][0]
+      requireThat(goals.filter(g=>!g.scheduleId && (g.owner||'mac')===owner).length<(owner==='mac'?100:20),409,'Remove an old goal first.')
+      const goal={id:randomUUID(),owner,mode:mode==='write'?'write':'routine',brief:brief.trim(),
+        target:mode==='write'?owner:target,steps,index:0,state:'planned',createdAt:new Date().toISOString()}
+      goals.unshift(goal)
+      hub.save()
+      return {goal}
+    }
+    const goal=goals.find(g=>g.id===id && (g.owner||'mac')===owner)
+    requireThat(goal,404,'Goal not found.')
+    const step=goal.steps[goal.index]
+    if(op==='start' && goal.state==='planned') {
+      checkPlan(hub,owner,goal)
+      if(autoRun===true) {
+        requireThat(owner==='mac' && goal.mode==='routine' && goal.steps.every(s=>
+          s.kind==='wait' || (s.target||goal.target)==='mac' && unattended.has(s.action)),403,'Only eligible local Mac actions can be approved together.')
+        goal.autoRun=true
+      }
+      goal.state='active'
+    }
+    else if(op==='retarget' && goal.state==='planned' && goal.mode==='routine' && owner==='mac') {
+      const entry=Number.isInteger(index) && goal.steps[index]
+      requireThat(entry,400,'Select an existing step.')
+      const next=plan(entry.text,hub.device(target,owner),hub.devices(owner))
+      requireThat(next?.action===entry.action && next?.value===entry.value,400,'That device cannot perform this step.')
+      checkTarget(hub,owner,target,entry.action)
+      entry.target=target
+    } else if(op==='revise' && goal.mode==='write' && goal.state==='review') {
+      requireThat(typeof brief==='string' && brief.trim() && brief.length<=700,400,'Give up to 700 characters of feedback.')
+      goal.feedback=brief.trim()
+      goal.steps[0].detail=goal.steps[2].detail
+      goal.index=1
+      for(const step of goal.steps.slice(1)) {
+        delete step.attempts
+        delete step.correction
+        mark(step,'queued')
+      }
+      goal.state='active'
+    } else if(op==='retry' && goal.state==='blocked') {
+      checkPlan(hub,owner,goal,goal.index)
+      goal.state='active'
+      delete step.jobId
+      delete step.attempts
+      mark(step,'queued')
+    } else if(op==='accept' && goal.state==='review') goal.state='complete'
+    else if(op==='cancel' && !terminal(goal)) {
+      const job=hub.data.jobs.find(j=>j.id===step?.jobId)
+      if(job?.status==='pending') Object.assign(job,{status:'cancelled',result:'Goal stopped.'})
+      goal.state='cancelled'
+      if(step) mark(step,'cancelled','Stopped. Actions already running may still finish.')
+    } else if(op==='remove' && terminal(goal)) goals.splice(goals.indexOf(goal),1)
+    else throw new Problem(409,'The goal has already changed. Check its latest status.')
+    hub.save()
+    return {goal}
+  }
+  block(goal,step,message) {
+    goal.state='blocked'
+    mark(step,'blocked',message)
+    this.hub.save()
+  }
+  async tick() {
+    if(this.inFlight.size>=4) return
+    const hub=this.hub
+    hub.maintain()
+    // Waiting on a person shouldn't hold up other goals.
+    const goal=hub.data.goals.find(g=>{
+      if(g.state!=='active' || this.inFlight.has(g.id)) return false
+      const step=g.steps[g.index]
+      if(step.kind==='wait') return !step.until || Date.now()>=step.until
+      if (step.jobId) return !hub.data.jobs.some(j=>j.id===step.jobId && ['pending','running'].includes(j.status))
+      return !hub.thinking || step.kind==='action'
+    })
+    if(!goal) return
+    this.inFlight.add(goal.id)
+    const step=goal.steps[goal.index]
+    try {
+      if(!step.jobId) checkPlan(hub,goal.owner||'mac',goal,goal.index)
+      mark(step,'running')
+      if(step.kind==='wait' && !step.until){
+        step.until=Date.now()+Number(step.value)*1000
+        step.detail='Resumes '+new Date(step.until).toLocaleString()
+        hub.save()
+        return
+      }
+      hub.save()
+      if(step.kind==='action') {
+        let job=hub.data.jobs.find(j=>j.id===step.jobId)
+        if(!step.jobId) {
+          const owner=goal.owner||'mac'
+          const device=hub.device(step.target||goal.target,owner)
+          const proposal=plan(step.text,device,hub.devices(owner))
+          if(!proposal || proposal.action!==step.action || proposal.value!==step.value)
+            throw new Error('The device or request has changed. Check it before retrying.')
+          job=hub.enqueue(owner,device,step.text,proposal,step).job
+          // Persist the link before yielding, so a cancellation can withdraw the pending job.
+          await Promise.resolve()
+          if(goal.state!=='active') return
+          if(owner==='mac' && device.id==='mac' && (['note','timer'].includes(step.action) || (goal.autoRun && unattended.has(step.action))))
+            await hub.resolve('mac',job.id,{status:'running'})
+        }
+        if(!job) throw new Error('Receipt unavailable. Check the device before retrying.')
+        if(['pending','running'].includes(job.status)) {
+          step.detail='Waiting for the receiving device.'
+          hub.save()
+          return
+        }
+        if(job.status!=='done') throw new Error(job.result||'Step '+job.status+'. Check the device before retrying.')
+        step.detail=job.result||'Received completion confirmation.'
+      } else if(step.kind==='wait'){
+        step.detail='Wait completed.'
+      } else if(step.kind==='save') {
+        const output=goal.steps[2].detail
+        requireThat(output,400,'No revised draft was available.')
+        if((goal.owner||'mac')==='mac') {
+          hub.data.notes=hub.data.notes.filter(note=>note.id!==goal.id)
+          hub.data.notes.unshift({id:goal.id,text:output,createdAt:new Date().toISOString()})
+          step.detail='Saved in Luma Notes.'
+        } else step.detail='Final draft saved in this goal.'
+      } else {
+        requireThat(hub.think && hub.data.profile.intelligence,400,'On-device intelligence is unavailable.')
+        const [draft,check]=goal.steps
+        const context='Brief:\n'+goal.brief+'\n'
+        const request=goal.feedback?'Requested changes: '+goal.feedback+'\n':''
+        const prompts={
+          draft:'Write the requested deliverable in full.\n'+context,
+          check:'Review the draft against the brief. Identify omissions, unsupported claims and practical improvements in three short points.\n'+context+request+'Draft:\n'+draft.detail?.slice(0,2500),
+          revise:'Produce the final deliverable only. Use the review to improve the draft and follow the original brief.\n'+context+request+'Draft:\n'+draft.detail?.slice(0,2500)+'\nReview:\n'+check.detail?.slice(0,1200)
+        }
+        hub.thinking=true
+        let result
+        const correction=step.correction?'\nRequired correction: '+step.correction:''
+        try { result=await hub.think({text:prompts[step.kind]+correction,context:'',capabilities:[]},['--write'],goal) }
+        finally { hub.thinking=false }
+        if(goal.state!=='active') return
+        if(typeof result.reply!=='string' || !result.reply.trim()) throw new Error('No usable output. Check Apple Intelligence availability and retry.')
+        step.detail=result.reply.trim().slice(0,5000)
+        if(step.kind==='revise') {
+          const issue=checkLength(goal.brief,step.detail)
+          if(issue) {
+            step.correction=issue
+            step.attempts=(step.attempts||0)+1
+            if(step.attempts>=3) throw new Error('The draft missed the requested length after three attempts. '+issue)
+            mark(step,'queued',issue+' Retrying…')
+            hub.save()
+            return
+          }
+        }
+      }
+      if(goal.state==='active') {
+        step.state='done'
+        if(++goal.index>=goal.steps.length) goal.state='review'
+        hub.save()
+      }
+    } catch(e) {
+      if(goal.state==='active') this.block(goal,step,e.message)
+    } finally { this.inFlight.delete(goal.id) }
+  }
+}

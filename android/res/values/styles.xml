@@ -1,0 +1,15 @@
+<resources>
+    <color name="launcher_bg">#F8F8F5</color>
+    <style name="LumaTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F8F8F5</item>
+        <item name="android:statusBarColor">#F8F8F5</item>
+        <item name="android:navigationBarColor">#F8F8F5</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#087F73</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+    <string name="widget_description">Open Luma to ask a device or check a request.</string>
+    <string name="widget_label">Ask Luma</string>
+</resources>

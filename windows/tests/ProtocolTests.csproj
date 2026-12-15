@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../ScreenLinks.cs" Link="ScreenLinks.cs"/>
+    <Compile Include="../Client.cs" Link="Client.cs"/>
+    <Compile Include="../Media.cs" Link="Media.cs"/>
+  </ItemGroup>
+</Project>

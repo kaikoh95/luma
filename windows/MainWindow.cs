@@ -1,0 +1,418 @@
+using System.Drawing.Drawing2D;
+
+namespace Luma;
+
+sealed partial class MainWindow : Form {
+    static readonly Color Ink = Color.FromArgb(32,39,37), Teal = Color.FromArgb(8,127,115),
+        Cloud = Color.FromArgb(248,248,245), Mist = Color.FromArgb(232,244,240), Muted = Color.FromArgb(92,105,100);
+    static float scale = 1;
+    static int Px(int points) => (int)Math.Round(points * scale);
+    static int Dip(int pixels) => (int)Math.Round(pixels / scale);
+    readonly Image orb;
+    readonly Desktop desktop;
+    readonly System.Windows.Forms.Timer poll = new() { Interval = 3000 }, monitor = new() { Interval = 900 };
+    readonly Dictionary<string,Button> nav = [];
+    Hub? hub;
+    Snapshot? state;
+    bool busy, auto;
+    string clipDraft = "";
+    uint change;
+    string page = "Companion", stamp = "", answer = "";
+    FlowLayoutPanel feed = null!;
+    Label status = null!, header = null!, online = null!;
+    TextBox input = null!;
+    ComboBox devices = null!;
+
+    sealed class Surface : Panel {
+        public Surface() { DoubleBuffered = true; BackColor = Color.White; }
+        protected override void OnResize(EventArgs e) {
+            base.OnResize(e);
+            if (Width < 32 || Height < 32) return;
+            using GraphicsPath path = new();
+            int d = 26;
+            path.AddArc(0,0,d,d,180,90);
+            path.AddArc(Width-d,0,d,d,270,90);
+            path.AddArc(Width-d,Height-d,d,d,0,90);
+            path.AddArc(0,Height-d,d,d,90,90);
+            path.CloseFigure();
+            var old = Region;
+            Region = new Region(path);
+            old?.Dispose();
+        }
+    }
+
+    public MainWindow(ScreenPage? initial = null) {
+        AutoScaleMode = AutoScaleMode.None;
+        scale = DeviceDpi / 96f;
+        Text = "Luma";
+        Font = Face(10);
+        BackColor = Cloud;
+        ForeColor = Ink;
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        StartPosition = FormStartPosition.CenterScreen;
+        MinimumSize = new Size(Px(850),Px(640));
+        var area = Screen.PrimaryScreen!.WorkingArea;
+        ClientSize = new Size(Math.Min(Px(1000),area.Width-Px(32)),Math.Min(Px(740),area.Height-Px(62)));
+        using var stream = typeof(MainWindow).Assembly.GetManifestResourceStream("Luma.orb.png")!;
+        using var image = Image.FromStream(stream);
+        orb = new Bitmap(image);
+        desktop = new Desktop(this);
+        ClipboardFiles.Prune();
+        poll.Tick += async (_,_) => await Run();
+        monitor.Tick += async (_,_) => await ObserveCopy();
+        Shown += async (_,_) => {
+            try {
+                if (Vault.Read<Session>("session.bin") is Session saved) hub = new Hub(saved);
+            } catch { PairView("Windows could not read the saved connection. Pair again."); return; }
+            if (hub == null) PairView();
+            else Dashboard();
+            if (initial.HasValue) BeginInvoke(() => OpenScreen(initial.Value));
+            if (hub != null) await Run();
+        };
+        FormClosing += (_,e) => {
+            if (desktop.Timers > 0 && e.CloseReason == CloseReason.UserClosing &&
+                !Confirm("Closing Luma stops your timers. Close anyway?")) e.Cancel = true;
+        };
+        FormClosed += (_,_) => { poll.Dispose(); monitor.Dispose(); hub?.Dispose(); orb.Dispose(); };
+    }
+
+    static Font Face(float size, bool bold = false) => new("Segoe UI", size, bold ? FontStyle.Bold : FontStyle.Regular);
+    static T Put<T>(Control parent, T child, int x, int y, int width, int height) where T : Control {
+        child.SetBounds(Px(x),Px(y),Px(width),Px(height));
+        parent.Controls.Add(child);
+        return child;
+    }
+    static void Empty(Control parent) { while (parent.Controls.Count > 0) parent.Controls[0].Dispose(); }
+    static Label LabelFor(Control parent, string text, int x, int y, int width, int height,
+        float size = 10, bool bold = false, Color? color = null) =>
+        Put(parent, new Label { Text = text, Font = Face(size,bold), ForeColor = color ?? Ink, AutoEllipsis = true,
+            UseMnemonic = false, TextAlign = ContentAlignment.MiddleLeft }, x,y,width,height);
+
+    static Button Btn(Control parent, string text, int x, int y, int w, int h, Action click, bool accent = false) {
+        var result = Put(parent, new Button { Text = text, Font = Face(10,true), Cursor = Cursors.Hand,
+            UseMnemonic = false, BackColor = accent ? Teal : Mist, ForeColor = accent ? Color.White : Teal,
+            FlatStyle = FlatStyle.Flat, UseVisualStyleBackColor = false }, x,y,w,h);
+        result.FlatAppearance.BorderSize = 0;
+        result.Click += (_,_) => click();
+        return result;
+    }
+
+    void Orb(Control parent, int x, int y, int size) =>
+        Put(parent, new PictureBox { Image = orb, SizeMode = PictureBoxSizeMode.Zoom }, x,y,size,size);
+    bool Confirm(string text) => MessageBox.Show(this, text, "Luma", MessageBoxButtons.YesNo,
+        MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+    static string Summary(Exception error) => error switch {
+        UserError => error.Message,
+        HttpRequestException => "Cannot reach the hub. Check Wi-Fi or Tailscale and your pairing.",
+        TaskCanceledException => "The Mac took too long. Check activity before retrying.",
+        IOException => "Windows could not save the change.",
+        _ => "This operation could not be completed. Please try again."
+    };
+
+    void PairView(string message = "") {
+        poll.Stop(); StopMonitor();
+        state = null; stamp = answer = clipDraft = writingDraft = routineDraft = "";
+        Empty(this);
+        var panel = Put(this, new Panel { Dock = DockStyle.Fill }, 0,0,Dip(ClientSize.Width),Dip(ClientSize.Height));
+        var card = Put(panel, new Surface(), 0,0,536,554);
+        void CenterCard() => card.Location = new((panel.Width-card.Width)/2,(panel.Height-card.Height)/2);
+        CenterCard();
+        panel.Resize += (_,_) => CenterCard();
+        Orb(card,214,28,108);
+        LabelFor(card,"Meet Luma",44,142,448,48,24,true).TextAlign = ContentAlignment.MiddleCenter;
+        LabelFor(card,"Connect to your Mac over Wi-Fi or Tailscale.",44,195,448,30,11,false,Muted).TextAlign = ContentAlignment.MiddleCenter;
+        LabelFor(card,"Name this PC",44,248,448,22,10,true);
+        var name = Put(card,new TextBox { Text=Environment.MachineName, MaxLength=60, AccessibleName="Device name" },44,275,448,30);
+        LabelFor(card,"Paste the invitation for your account from the Mac.",44,320,448,26,10,true);
+        var link = Put(card,new TextBox { UseSystemPasswordChar=true, MaxLength=2048,
+            AccessibleName="Pairing link", PlaceholderText="Paste the luma://pair link" },44,351,448,28);
+        var info = LabelFor(card,message,44,390,448,46,10,false,Muted);
+        AcceptButton = Btn(card,"Connect to Mac",44,452,448,48,async () => {
+            if (busy) return;
+            Hub? candidate = null;
+            busy = true;
+            try {
+                var invite = Invite.Parse(link.Text);
+                if (string.IsNullOrWhiteSpace(name.Text)) throw new UserError("Choose a name for this PC.");
+                info.Text = "Connecting…";
+                candidate = new Hub(new Session(invite.Endpoint,invite.Pin,"",""));
+                await candidate.Pair(invite.Code,name.Text.Trim());
+                try { Vault.Write("session.bin",candidate.Session); }
+                catch { try { await candidate.Unpair(); } catch { } throw; }
+                hub = candidate;
+                candidate = null;
+                Dashboard();
+            } catch (Exception error) { info.Text = Summary(error); }
+            finally { candidate?.Dispose(); busy=false; }
+            if (hub != null) await Run();
+        },true);
+        Btn(card,"Settings",178,508,180,34,LinkSettings);
+        link.Focus();
+    }
+
+    void Dashboard() {
+        AcceptButton = null;
+        Empty(this);
+        nav.Clear();
+        page = "Companion";
+        selectedGoal = null;
+        var side = Put(this,new Panel { BackColor=Color.White },0,0,200,Dip(ClientSize.Height));
+        side.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Bottom;
+        Orb(side,22,23,39);
+        LabelFor(side,"Luma",72,18,118,50,19,true);
+        int top = 86;
+        foreach (string label in new[] { "Companion","Goals","Schedules","Clipboard","Notes","Usage",AccountPage }) {
+            var button = Btn(side,"    "+label,12,top,176,43,() => { page=label; selectedGoal=null; Draw(true); });
+            button.TextAlign = ContentAlignment.MiddleLeft;
+            nav[label] = button;
+            top += 45;
+        }
+        Btn(side,"    Settings",12,top,176,43,LinkSettings).TextAlign = ContentAlignment.MiddleLeft;
+        identity = LabelFor(side,"",22,Dip(side.Height)-134,158,28,10,true);
+        identity.Anchor = AnchorStyles.Left | AnchorStyles.Bottom;
+        online = LabelFor(side,"Connecting…",22,Dip(side.Height)-105,160,30,10,true,Teal);
+        online.Anchor = AnchorStyles.Left | AnchorStyles.Bottom;
+        Btn(side,"Disconnect",20,Dip(side.Height)-64,154,38,async () => await Disconnect())
+            .Anchor = AnchorStyles.Left | AnchorStyles.Bottom;
+        var shell = Put(this,new Panel(),228,16,Dip(ClientSize.Width)-252,Dip(ClientSize.Height)-32);
+        shell.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+        int width = Dip(shell.Width);
+        header = LabelFor(shell,"Companion",0,0,width-312,49,19,true);
+        header.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        devices = Put(shell,new ComboBox { DropDownStyle=ComboBoxStyle.DropDownList, AccessibleName="Target device" },
+            width-274,14,258,35);
+        devices.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        devices.DropDownWidth = Px(455);
+        devices.SelectionChangeCommitted += (_,_) => BeginInvoke(() => {
+            if (state != null && devices.SelectedItem is Device target) {
+                status.Text = TargetInfo(target);
+                Draw(true);
+            }
+        });
+        Btn(shell,"ⓘ",width-308,9,28,31,ShowCapabilities).Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        status = LabelFor(shell,"Connecting to your Mac…",0,53,width-15,34,10,false,Muted);
+        status.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        feed = Put(shell,new FlowLayoutPanel { AutoScroll=true, WrapContents=false, FlowDirection=FlowDirection.TopDown },
+            0,96,width,Dip(shell.Height)-185);
+        feed.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+        var compose = Put(shell,new Surface(),0,Dip(shell.Height)-76,width-16,72);
+        compose.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+        input = Put(compose,new TextBox { BorderStyle=BorderStyle.None, Font=Face(12), MaxLength=2000,
+            AccessibleName="Ask Luma", PlaceholderText="Ask Luma to do something…" },20,23,Dip(compose.Width)-166,30);
+        input.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        input.KeyDown += async (_,e) => {
+            if (e.KeyCode != Keys.Enter) return;
+            e.SuppressKeyPress = true;
+            await Ask();
+        };
+        Btn(compose,"Send  →",Dip(compose.Width)-110,14,96,44,async () => await Ask(),true)
+            .Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        shell.SizeChanged += (_,_) => { if (state != null) Draw(true); };
+        poll.Start();
+        input.Focus();
+    }
+
+    async Task Disconnect() {
+        if (busy || hub == null || !Confirm("Unpair this PC? Your Luma notes will stay on this PC.")) return;
+        busy = true;
+        try { await hub.Unpair(); }
+        catch (Revoked) { }
+        catch { if (!Confirm("The Mac is unavailable. Forget this connection locally? Remove this PC on the Mac later.")) return; }
+        finally { busy = false; }
+        Reset("This PC is disconnected.");
+    }
+
+    void Reset(string message) {
+        hub?.Dispose(); hub = null;
+        try { Vault.Forget(); }
+        catch { message = "Windows couldn’t remove the saved session file."; }
+        PairView(message);
+    }
+
+    async Task Run(Func<Task>? action = null) {
+        if (busy || hub == null) return;
+        busy = true;
+        try {
+            if (action != null) await action();
+            state = await hub.State();
+            online.Text = "●  Hub connected";
+            online.ForeColor = Teal;
+            if (status.Text.StartsWith("Connecting") || status.Text.StartsWith("Cannot reach"))
+                status.Text = "Select a device, then send a request. Review actions on the receiving device.";
+            if (!state.ClipSync) { StopMonitor(); clipDraft=""; }
+            Draw();
+        } catch (Revoked) { Reset("Your Mac removed this pairing. Create a new link to reconnect."); }
+        catch (Exception error) {
+            if (error is HttpRequestException or TaskCanceledException) {
+                online.Text = "●  Reconnecting";
+                online.ForeColor = Muted;
+            }
+            status.Text = Summary(error);
+        } finally { busy = false; }
+    }
+
+    async Task Ask() {
+        if (string.IsNullOrWhiteSpace(input.Text) || devices.SelectedItem is not Device target || busy) return;
+        string request = input.Text;
+        await Run(async () => {
+            status.Text = "Asking Luma…";
+            var proposal = await hub!.Ask(request,target.Id);
+            if (input.Text == request) input.Clear();
+            page = "Companion";
+            answer = proposal.Job == null ? proposal.Reply : "";
+            status.Text = proposal.Job == null ? "Luma replied." : "Request sent. Review it on the receiving device.";
+        });
+    }
+
+    void Draw(bool reset = false) {
+        if (state == null) return;
+        string version = $"{page}|{auto}|{autoMedia}|{state.ClipSync}|{answer}|" +
+            DirectoryStamp() + "|" + (page == "Usage" ? UsageStamp() : "") +
+            string.Join(';',state.Jobs.Select(j => j.Id+j.Status)) + "|" +
+            string.Join(';',state.Clips.Select(c => c.Id)) + (page == "Goals" ? GoalStamp() : "") +
+            (page == "Schedules" ? GoalStamp() + string.Join('|',state.Schedules?.Select(s=>s.ToString()) ?? []) : "");
+        if (!reset && version == stamp) return;
+        stamp = version;
+        string selected = (devices.SelectedItem as Device)?.Id ?? state.Self;
+        var device = state.Target(selected);
+        if (device.Id != selected) status.Text = "The previous target is unavailable. This PC is now selected.";
+        identity.Text = state.Account?.Name ?? "This PC";
+        devices.BeginUpdate();
+        devices.Items.Clear();
+        devices.Items.AddRange(state.Devices);
+        devices.SelectedItem = device;
+        devices.EndUpdate();
+        header.Text = page;
+        int pending = state.Jobs.Count(j => j.Target == state.Self && j.Status == "pending");
+        nav["Companion"].Text = pending > 0 ? $"    Companion  ·  {pending}" : "    Companion";
+        nav["Clipboard"].Text = (auto || autoMedia) ? "    Clipboard  ·  On" : "    Clipboard";
+        foreach (var (name,button) in nav) {
+            button.BackColor = name == page ? Mist : Color.White;
+            button.ForeColor = name == page ? Teal : Muted;
+        }
+        var scroll = reset ? 0 : -feed.AutoScrollPosition.Y;
+        feed.SuspendLayout();
+        try {
+            Empty(feed);
+            int width = Dip(feed.Width-SystemInformation.VerticalScrollBarWidth)-8;
+            if (page == "Companion") RenderActivity(width);
+            else if (page == "Clipboard") RenderClipboard(width);
+            else if (page == "Goals") RenderGoals(width);
+            else if (page == "Usage") RenderUsage(width);
+            else if (page == AccountPage) RenderAccount(width);
+            else if (page == "Schedules") RenderSchedules(width);
+            else RenderNotes(width);
+        } finally {
+            feed.ResumeLayout(true);
+            feed.AutoScrollPosition = new Point(0,scroll);
+        }
+    }
+
+    Surface Card(int width,int height) {
+        var card = new Surface { Width=Px(width),Height=Px(height),Margin=new Padding(0,0,0,12) };
+        feed.Controls.Add(card);
+        return card;
+    }
+    string DeviceName(string id) => id == state?.Self ? "This PC" :
+        state?.Devices.FirstOrDefault(d => d.Id == id)?.Label ?? "Disconnected device";
+
+    void RenderActivity(int width) {
+        var snapshot = state!;
+        var tasks = snapshot.Jobs.OrderByDescending(j => j.Status == "pending" && j.Target == snapshot.Self);
+        if (answer != "") {
+            var reply = Card(width,166);
+            LabelFor(reply,"Luma",18,11,width-36,28,11,true,Teal);
+            Put(reply,new TextBox { Text=answer, ReadOnly=true, Multiline=true, ScrollBars=ScrollBars.Vertical,
+                BorderStyle=BorderStyle.None, BackColor=Color.White },20,46,width-40,106);
+        }
+        if (snapshot.Jobs.Length == 0 && answer == "") {
+            var welcome = Card(width,348);
+            Orb(welcome,(width-126)/2,25,126);
+            LabelFor(welcome,"What can I do for you?",0,164,width,46,20,true).TextAlign = ContentAlignment.MiddleCenter;
+            LabelFor(welcome,"Your paired devices are a request away.",0,217,width,30,11,false,Muted)
+                .TextAlign = ContentAlignment.MiddleCenter;
+            var examples = Examples(snapshot.Target((devices.SelectedItem as Device)?.Id)).Take(3).ToArray();
+            int start = (width-159*examples.Length+11)/2;
+            foreach (var (label,prompt) in examples) {
+                Btn(welcome,label,start,269,148,42,() => { input.Text=prompt; input.Select(input.TextLength,0); input.Focus(); });
+                start += 159;
+            }
+        }
+        foreach (var job in tasks) {
+            bool incoming = job.Target == snapshot.Self;
+            bool pending = job.Status == "pending";
+            var card = Card(width,pending ? 135 : 106);
+            string line = $"{snapshot.Sender(job)}   →   {DeviceName(job.Target)}    ·    {job.CreatedAt.LocalDateTime:g}";
+            LabelFor(card,line,18,10,width-145,22,9,false,Muted);
+            LabelFor(card,job.Status.ToUpperInvariant(),width-120,10,101,22,9,true,pending ? Teal : Muted)
+                .TextAlign = ContentAlignment.MiddleRight;
+            LabelFor(card,job.Summary,18,34,width-36,33,12,true);
+            if (!pending) {
+                LabelFor(card,job.Result.Length > 0 ? job.Result : job.Text,18,68,width-36,23,10,false,Muted);
+                continue;
+            }
+            if (incoming) {
+                Btn(card,"Review",18,81,108,38,async () => await Review(job),true);
+                Btn(card,"Decline",138,81,100,38,async () => await Run(async () => {
+                    await hub!.Resolve(job,"declined"); status.Text = "Request declined.";
+                }));
+            } else {
+                Btn(card,"Cancel",18,81,100,38,async () => await Run(async () => {
+                    await hub!.Resolve(job,"cancelled"); status.Text = "Request cancelled.";
+                }));
+                LabelFor(card,"Waiting for approval",138,81,width-164,38,10,false,Muted);
+            }
+        }
+    }
+
+    async Task Review(Job job) {
+        if (busy) return;
+        using var dialog = new Form { Text="Review request", AutoScaleMode=AutoScaleMode.None, ClientSize=new Size(Px(520),Px(364)), MaximizeBox=false,
+            MinimizeBox=false, FormBorderStyle=FormBorderStyle.FixedDialog, StartPosition=FormStartPosition.CenterParent,
+            Font=Font, BackColor=Cloud, Icon=Icon };
+        LabelFor(dialog,$"From {state!.Sender(job)}",22,8,476,44,10,true,Teal);
+        LabelFor(dialog,job.Action switch {
+            "window" => "Move the window behind Luma", "note" => "Save a note on this PC", "timer" => "Start a timer",
+            "launch" => "Open a Windows app", "open_url" => "Open a link", "clipboard" => "Replace this PC’s clipboard",
+            "maps" => "Search Bing Maps", _ => job.Action
+        },22,49,474,40,16,true);
+        Put(dialog,new TextBox { Text=job.Action=="timer" ? job.Value+" seconds" : job.Value,
+            ReadOnly=true, Multiline=true, ScrollBars=ScrollBars.Vertical, BackColor=Color.White },24,105,472,174);
+        dialog.CancelButton = Btn(dialog,"Back",254,301,105,42,() => dialog.DialogResult=DialogResult.Cancel);
+        Btn(dialog,"Run on PC",370,301,126,42,() => dialog.DialogResult=DialogResult.OK,true);
+        busy=true;
+        DialogResult decision;
+        try { decision=dialog.ShowDialog(this); } finally { busy=false; }
+        if (decision != DialogResult.OK) return;
+        await Run(async () => {
+            var receipt = await hub!.Approve(job,desktop.Execute);
+            status.Text = receipt.Result;
+        });
+    }
+
+    static void TextBody(Control parent,string value,int width) {
+        Put(parent,new TextBox { Text=value, Multiline=true, ReadOnly=true, BackColor=Color.White,
+            ScrollBars=ScrollBars.Vertical, BorderStyle=BorderStyle.None },18,51,width-36,60);
+    }
+
+    void RenderNotes(int width) {
+        List<Note> notes;
+        try { notes = Vault.Read<List<Note>>("notes.bin") ?? []; }
+        catch { status.Text = "Unable to read notes on this PC."; return; }
+        if (notes.Count == 0) {
+            LabelFor(Card(width,106),"Select this PC and ask Luma to “Note buy coffee” to save a note here.",
+                18,18,width-36,66,12,true);
+        }
+        foreach (var note in notes) {
+            var card = Card(width,122);
+            LabelFor(card,note.Created.LocalDateTime.ToString("g"),18,9,width-223,28,9,false,Muted);
+            Btn(card,"Copy",width-192,11,76,32,() => CopyText(note.Text));
+            Btn(card,"Delete",width-104,11,86,32,() => {
+                if (!Confirm("Delete this note from the PC?")) return;
+                try { notes.Remove(note); Vault.Write("notes.bin",notes); Draw(true); }
+                catch { status.Text = "Windows could not save the change."; }
+            });
+            TextBody(card,note.Text,width);
+        }
+    }
+}

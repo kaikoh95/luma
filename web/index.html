@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>Luma</title>
+  <link rel="icon" type="image/png" href="/orb.png">
+  <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/panels.css">
+  <link rel="stylesheet" href="/appearance.css">
+  <script src="/appearance.js"></script>
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <div id="app">
+    <button class="veil" data-do="sidebar" aria-label="Close navigation"></button>
+    <aside>
+      <div class="brand"><img src="/orb.png" width="34" height="34" alt="">Luma<button class="icon close-nav" data-do="sidebar" aria-label="Close navigation" data-icon="X"></button></div>
+      <nav aria-label="Main">
+        <button class="new" data-do="new"><i data-icon="SquarePen"></i>New chat<kbd>⌘ K</kbd></button>
+        <button data-do="goals"><i data-icon="ListChecks"></i>Goals</button>
+        <button data-do="schedules"><i data-icon="CalendarClock"></i>Schedules</button>
+        <button data-do="activity"><i data-icon="History"></i>Dashboard<span id="count"></span></button>
+        <button data-do="notes"><i data-icon="StickyNote"></i>Notes</button>
+        <button data-do="clipboard"><i data-icon="Clipboard"></i>Clipboard</button>
+        <button data-do="accounts"><i data-icon="UsersRound"></i>Accounts</button>
+        <button data-do="actions"><i data-icon="Grid2x2"></i>Actions<kbd>⌘ /</kbd></button>
+      </nav>
+      <div class="recents" id="recents"></div>
+      <div class="connected">
+        <div class="side-heading">Devices<button class="icon" data-do="pair" aria-label="Pair a device" title="Pair a device" data-icon="Plus"></button></div>
+        <div id="devices"></div>
+        <button class="pair-link" data-do="pair"><i data-icon="ScanLine"></i>Pair device</button>
+      </div>
+      <button class="settings" data-do="usage"><i data-icon="Sparkles"></i>Usage</button>
+      <button class="settings" data-do="settings"><i data-icon="Settings"></i>Settings<kbd>⌘ ,</kbd></button>
+    </aside>
+    <main>
+      <header><button class="icon" data-do="sidebar" title="Toggle sidebar" aria-label="Toggle sidebar" data-icon="PanelLeft"></button>
+        <span class="divider"></span><span id="page">Companion</span>
+        <div class="flex"></div>
+        <button id="privacy" data-do="settings" title="Connection and privacy"><i data-icon="ShieldCheck"></i><span>On device</span></button>
+        <button class="icon mobile-new" data-do="new" aria-label="New chat" data-icon="SquarePen"></button>
+      </header>
+      <div id="alerts"></div>
+      <div id="workspace">
+        <div id="welcome">
+          <div class="art">
+            <div class="aurora"></div>
+            <div class="orb"><img src="/orb.png" alt=""><div class="face"><span></span><em></em><span></span></div></div>
+            <b class="star s1"></b><b class="star s2"></b><b class="star s3"></b><b class="star s4"></b>
+          </div>
+          <h1 id="greeting">Hello</h1>
+          <p>What can I do for you?</p>
+        </div>
+        <section id="content" aria-label="Workspace"></section>
+        <div id="controls">
+          <form id="composer">
+            <textarea id="input" aria-label="Message Luma" maxlength="2000" rows="1" placeholder="Ask Luma anything…" autofocus></textarea>
+            <div class="tools">
+              <button id="target" type="button" data-do="target" aria-haspopup="menu"></button>
+              <div class="flex"></div>
+              <button type="button" data-do="actions" class="icon tools-actions" aria-label="Browse actions" title="Browse actions" data-icon="Zap"></button>
+              <button type="submit" id="send" title="Send" aria-label="Send message" data-icon="ArrowUp" disabled></button>
+            </div>
+          </form>
+          <div id="quick"></div>
+          <div id="target-menu" role="menu" hidden></div>
+        </div>
+        <div id="tip"></div>
+      </div>
+    </main>
+  </div>
+  <dialog id="dialog" aria-labelledby="modal-title"><div id="modal"></div></dialog>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

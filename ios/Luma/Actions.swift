@@ -1,0 +1,52 @@
+import EventKit
+import UIKit
+import UserNotifications
+
+final class TimerNotifications: NSObject, UNUserNotificationCenterDelegate {
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound])
+    }
+}
+
+extension Command {
+    @MainActor func run(save: (String) throws -> Void) async throws -> String {
+        switch self {
+        case .note(let text):
+            try save(text)
+            return "Saved in Luma on this iPhone."
+        case .clipboard(let value):
+            UIPasteboard.general.setItems([["public.utf8-plain-text": value]], options: [.localOnly: true])
+            return "Copied to this iPhone."
+        case .timer(let seconds):
+            let center = UNUserNotificationCenter.current()
+            guard try await center.requestAuthorization(options: [.alert, .sound]) else {
+                throw LumaError("Allow Luma notifications in Settings to use timers.")
+            }
+            let content = UNMutableNotificationContent()
+            content.title = "Time’s up"
+            content.body = "Your Luma countdown has finished."
+            content.sound = .default
+            content.userInfo = ["endsAt": Date.now.addingTimeInterval(TimeInterval(seconds)).timeIntervalSince1970]
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: TimeInterval(seconds), repeats: false)
+            try await center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: trigger))
+            return "Scheduled a timer notification in \(seconds) seconds."
+        case .open(let url), .maps(let url):
+            guard await UIApplication.shared.open(url) else { throw LumaError("iOS couldn’t open this link.") }
+            return "Handed the link to iOS."
+        case .reminder(let title):
+            let store = EKEventStore()
+            guard try await store.requestFullAccessToReminders() else {
+                throw LumaError("Allow Luma access to Reminders in Settings.")
+            }
+            guard let calendar = store.defaultCalendarForNewReminders() else {
+                throw LumaError("Choose a default list in Reminders first.")
+            }
+            let reminder = EKReminder(eventStore: store)
+            reminder.calendar = calendar
+            reminder.title = title
+            try store.save(reminder, commit: true)
+            return "Added to Reminders without a due date."
+        }
+    }
+}

@@ -1,0 +1,416 @@
+import { randomBytes, randomUUID, createHash } from 'node:crypto'
+import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { readTiming, separateSteps, replayCommand } from './requests.js'
+import {ClipStorage} from './files.js'
+import {destinations,setDestination,checkTarget,routing} from './destinations.js'
+import {modelNavigation,wantsNavigation} from './navigation.js'
+import { desktop, mobile, plan, validate, routeCommand, windowsApps, delayStep } from './planner.js'
+
+export class Problem extends Error {
+  constructor(status,message) { super(message); this.status = status }
+}
+export function requireThat(condition,status,message) {
+  if (!condition) throw new Problem(status,message)
+}
+export const secret = () => randomBytes(32).toString('base64url')
+const digest = s => createHash('sha256').update(s).digest('hex')
+const active = job => ['pending','running'].includes(job.status)
+const involved = (job,id) => job.target===id || job.from===id
+const timestamp = () => new Date().toISOString()
+const text = (v,max=2000) => {
+  requireThat(typeof v==='string' && v.trim() && v.length<=max,400,'Check the message length and try again.')
+  return v.trim()
+}
+const plainName = v => {
+  const value = text(v,60)
+  requireThat(!/[\p{C}]/u.test(value),400,'Please use a name without control characters.')
+  return value
+}
+
+export class Hub {
+  constructor(dir,{execute,think,name='',catalog={apps:[],browsers:[]}}={}) {
+    this.file = join(dir,'luma.json')
+    this.catalog=catalog
+    this.execute = execute
+    this.think = think
+    this.thinking = false
+    this.seen = new Map()
+    this.data = existsSync(this.file) ? JSON.parse(readFileSync(this.file,'utf8')) :
+      { devices:[], jobs:[], notes:[], timers:[], profile:{ name, intelligence:true }, network:null }
+    this.data.clips ??= []
+    this.data.goals ??= []
+    this.data.accounts ??= [{id:'owner',role:'owner',name:this.data.profile.name||'Owner'}]
+    this.data.shares ??= []
+    this.data.schedules ??= []
+    this.data.destinations ??= []
+    for (const d of this.data.devices) {
+      d.accountId ??= 'owner'
+      d.host ??= this.data.network
+      if(d.platform==='web'){
+        d.capabilities=[]
+        this.data.shares=this.data.shares.filter(s=>s.deviceId!==d.id)
+        for(const job of this.data.jobs) if(job.target===d.id && job.status==='pending')
+          Object.assign(job,{status:'cancelled',result:'Browsers can only send requests. Choose an installed device.'})
+      }
+    }
+    for (const c of this.data.clips) c.accountId ??= 'owner'
+    this.files=new ClipStorage(dir,this.data.clips)
+    this.invite = null
+    this.maintain()
+  }
+  // Always replace the file atomically. There is one writer per running hub.
+  save() {
+    const tmp=this.file+'.next'
+    writeFileSync(tmp,JSON.stringify(this.data),{mode:0o600})
+    renameSync(tmp,this.file)
+    this.files.prune(this.data.clips)
+  }
+  maintain() {
+    let dirty = false
+    for(const d of this.data.devices.slice()) if(d.platform==='web' && !(Date.parse(d.expiresAt)>Date.now())) {
+      this.unpair(d.id,false)
+      dirty=true
+    }
+    const current = this.data.clips.filter(c=>Date.now()-Date.parse(c.createdAt)<86400000)
+    if (current.length!==this.data.clips.length) {
+      this.data.clips=current
+      dirty=true
+    }
+    for (const job of this.data.jobs) {
+      if (job.status==='pending' && Date.now()-Date.parse(job.createdAt)>24*3600000) {
+        Object.assign(job,{status:'expired', result:'No response within 24 hours.'})
+        dirty=true
+      }
+      if (job.status==='running' && Date.now()-Date.parse(job.startedAt)>300000) {
+        Object.assign(job,{status:'failed', result:'No receipt. Check the device before trying again.'})
+        dirty=true
+      }
+    }
+    if (dirty) this.save()
+  }
+  account(id) {
+    const account=this.data.accounts.find(a=>a.id===id)
+    requireThat(account,404,'No such Luma account.')
+    return account
+  }
+  identity(self) {
+    if(self==='mac') return this.account('owner')
+    const d=this.data.devices.find(d=>d.id===self)
+    requireThat(d,401,'Your device is no longer paired.')
+    return this.account(d.accountId)
+  }
+  manage({op,accountId,name}) {
+    const accounts=this.data.accounts
+    if(op==='remove') {
+      const member=this.account(accountId)
+      requireThat(member.role==='member',403,'The hub owner must stay on this Mac.')
+      if(this.invite?.accountId===accountId) this.invite=null
+      for(const device of this.data.devices.filter(d=>d.accountId===accountId))
+        this.unpair(device.id,false)
+      this.data.accounts=accounts.filter(a=>a.id!==accountId)
+      this.data.shares=this.data.shares.filter(s=>s.accountId!==accountId)
+      this.data.clips=this.data.clips.filter(c=>c.accountId!==accountId)
+      this.save()
+      return {ok:true}
+    }
+    requireThat(['create','rename'].includes(op),400,'Unknown account action.')
+    const display=plainName(name).normalize('NFKC').replace(/\s+/g,' ').trim()
+    requireThat(display.length>0 && display.length<=40,400,'Enter an account name of up to 40 characters.')
+    const account=op==='rename'?this.account(accountId):{id:randomUUID(),role:'member'}
+    requireThat(!accounts.some(a=>a.id!==account.id && a.name.toLowerCase()===display.toLowerCase()),409,'That account name is already in use.')
+    if(op==='create') {
+      requireThat(accounts.length<20,409,'Remove an old member first.')
+      accounts.push(account)
+    }
+    account.name=display
+    this.save()
+    return {ok:true,account}
+  }
+  allDevices() {
+    return [{id:'mac',name:'This Mac',platform:'macos',accountId:'owner',online:true,
+      capabilities:this.execute?desktop:['note','timer']},
+      ...this.data.devices.map(({id,name,platform,accountId,capabilities})=>({
+        id,name,platform,accountId,capabilities,online:Date.now()-(this.seen.get(id)||0)<12000
+      }))]
+  }
+  devices(self='mac') {
+    const viewer=this.identity(self)
+    const list=[]
+    for(const device of this.allDevices()) {
+      const shared=device.accountId!==viewer.id
+      const grant=shared && this.data.shares.find(s=>s.deviceId===device.id && s.accountId===viewer.id)
+      if(shared && !grant) continue
+      if(shared) device.capabilities=device.capabilities.filter(c=>grant.capabilities.includes(c))
+      if(device.id==='mac' && self!=='mac') device.name='Mac'
+      list.push({...device,shared,accountName:this.account(device.accountId).name})
+    }
+    return list
+  }
+  device(id,self='mac') {
+    const d=this.devices(self).find(d=>d.id===id)
+    requireThat(d,404,'That device is unavailable to your account.')
+    const catalog=d.id==='mac'?this.catalog:this.data.devices.find(x=>x.id===id)?.catalog
+    if(catalog){
+      if(d.capabilities.includes('launch')) d.apps=catalog.apps
+      if(d.capabilities.includes('browse')) d.browsers=catalog.browsers
+    }
+    return d
+  }
+  destination(self,data) { return setDestination(this,self,data) }
+  share(self,{deviceId,accountId,capabilities}) {
+    const account=this.identity(self)
+    const d=this.device(deviceId,self)
+    requireThat(!d.shared && (deviceId===self || self==='mac'),403,'Only the device owner can share this device.')
+    requireThat(this.account(accountId).id!==account.id,400,'This account already owns the device.')
+    requireThat(Array.isArray(capabilities) && capabilities.every(c=>d.capabilities.includes(c)),400,'Choose only actions supported by this device.')
+    const allowed=d.capabilities.filter(c=>capabilities.includes(c))
+    this.data.shares=this.data.shares.filter(s=>s.deviceId!==deviceId || s.accountId!==accountId)
+    if(allowed.length) this.data.shares.push({deviceId,accountId,capabilities:allowed})
+    // An old request cannot become actionable again after access is withdrawn.
+    for(const job of this.data.jobs) {
+      if(job.target===deviceId && job.status==='pending' && this.identity(job.from).id===accountId && !allowed.includes(job.action))
+        Object.assign(job,{status:'cancelled',result:'Sharing permission withdrawn.'})
+    }
+    this.save()
+    return {ok:true}
+  }
+  createInvite(accountId='owner',host=null) {
+    this.account(accountId)
+    this.invite = {code:secret(),expires:Date.now()+300000,accountId,host}
+    return this.invite
+  }
+  pair({name,platform,capabilities,code,catalog},browser=false) {
+    const i=this.invite
+    requireThat(i && i.expires>Date.now() && i.code===code,403,'This invite is invalid or has expired. Create a fresh code on the Mac.')
+    requireThat((browser?platform==='web' && i.browser===true:!i.browser && ['ios','android','windows','macos'].includes(platform)) && Array.isArray(capabilities),400,'Unsupported device.')
+    const supported=browser?[]:platform==='macos'?desktop:platform==='windows'?[...mobile.filter(c=>c!=='reminder'),'launch','window']:mobile
+    const allowed=supported.filter(c=>capabilities.includes(c))
+    const extra=browser?{expiresAt:new Date(Date.now()+30*86400000).toISOString()}:{}
+    if(platform==='macos'){
+      const names=list=>Array.isArray(list)?[...new Set(list.filter(n=>typeof n==='string' && n.trim() && n.length<=180 && !/[\p{C}\/\\]/u.test(n)))].slice(0,300):[]
+      extra.catalog={apps:names(catalog?.apps),browsers:names(catalog?.browsers)}
+    }
+    requireThat(browser || allowed.length,400,'No supported actions.')
+    requireThat(this.data.devices.length<20,409,'Remove a device before adding another.')
+    const token=secret(), id=randomUUID()
+    this.account(i.accountId)
+    this.data.devices.push({id, accountId:i.accountId, host:i.host, name:plainName(name), platform, capabilities:allowed, hash:digest(token),...extra})
+    this.invite=null
+    this.seen.set(id,Date.now())
+    this.save()
+    return {token,deviceId:id,account:this.account(i.accountId)}
+  }
+  authenticate(token,browser=false) {
+    const d=this.data.devices.find(d=>d.hash===digest(token))
+    requireThat(d && (d.platform==='web')===browser && (!browser||Date.parse(d.expiresAt)>Date.now()),401,'Your device is no longer paired.')
+    this.seen.set(d.id,Date.now())
+    return d.id
+  }
+  unpair(id,persist=true) {
+    requireThat(id!=='mac',400,'The Mac is the hub.')
+    this.identity(id)
+    this.data.shares=this.data.shares.filter(s=>s.deviceId!==id)
+    this.data.devices=this.data.devices.filter(d=>d.id!==id)
+    this.data.destinations=this.data.destinations.filter(d=>d.sender!==id)
+    this.seen.delete(id)
+    for (const goal of this.data.goals) if(goal.owner===id) goal.state='cancelled'
+    this.data.goals=this.data.goals.filter(goal=>goal.owner!==id)
+    this.data.schedules=this.data.schedules.filter(s=>s.owner!==id)
+    for (const job of this.data.jobs) {
+      if (involved(job,id) && job.status==='pending') Object.assign(job,{status:'cancelled',result:'Device unpaired.'})
+    }
+    if(persist) this.save()
+    return {ok:true}
+  }
+  state(self) {
+    this.maintain()
+    const {jobs,notes,timers,profile}=this.data
+    const visible=jobs.filter(j=>involved(j,self))
+    const account=this.identity(self)
+    // Native clients use this list directly for their destination picker.
+    // Session management remains in managedDevices on the host.
+    const devices=this.devices(self).filter(d=>d.id===self || d.platform!=='web')
+    const clipSync=!!this.clipOwner(self).clipSync
+    return {self,account,accounts:this.data.accounts,devices,destinations:destinations(this,self),
+      shares:this.data.shares.filter(s=>devices.some(d=>d.id===s.deviceId && !d.shared)),
+      clipSync,clips:clipSync?this.data.clips.filter(c=>c.accountId===account.id):[],
+      schedules:this.data.schedules.filter(s=>s.owner===self),
+      goals:this.data.goals.filter(goal=>(goal.owner||'mac')===self),
+      canThink:!!this.think && (self==='mac' || profile.intelligence),jobs:visible.filter((j,i)=>i<100 || active(j)),
+      ...(self!=='mac' && this.clipOwner(self).platform==='web'?{browserSession:{expiresAt:this.clipOwner(self).expiresAt}}:{}),
+      ...(self==='mac'?{notes,timers,profile,appCatalog:this.catalog,windowsApps,macCatalogs:Object.fromEntries(this.data.devices.filter(d=>d.catalog && d.accountId===account.id).map(d=>[d.id,d.catalog])),
+        managedDevices:this.data.devices.map(({id,accountId,name,platform,host,expiresAt})=>({id,accountId,name,platform,host,expiresAt}))}: {})}
+  }
+  clipOwner(self) {
+    return self==='mac'?this.data.profile:this.data.devices.find(d=>d.id===self)
+  }
+  clipboard(self,data) {
+    this.maintain()
+    const accountId=this.identity(self).id
+    const owner=this.clipOwner(self)
+    if (typeof data.enabled==='boolean') {
+      owner.clipSync=data.enabled
+      if (!data.enabled && self==='mac') {owner.autoClip=false;owner.autoMedia=false}
+    } else {
+      requireThat(owner.clipSync,403,'Enable clipboard sync on this device first.')
+      if (data.delete) this.data.clips=this.data.clips.filter(c=>c.id!==data.delete || c.accountId!==accountId)
+      else if (self==='mac' && data.clear===true) this.data.clips=this.data.clips.filter(c=>c.accountId!==accountId)
+      else if (self==='mac' && typeof data.autoMedia==='boolean') owner.autoMedia=data.autoMedia
+      else if (self==='mac' && typeof data.auto==='boolean') owner.autoClip=data.auto
+      else {
+        text(data.text,1800)
+        if (this.data.clips.find(c=>c.accountId===accountId && !c.size)?.text===data.text) return {ok:true}
+        let kept=0
+        this.data.clips=this.data.clips.filter(c=>c.accountId!==accountId || ((c.size || c.text!==data.text) && ++kept<50))
+        this.data.clips.unshift({id:randomUUID(),from:self,accountId,kind:'text',text:data.text,createdAt:timestamp()})
+      }
+    }
+    this.save()
+    return {ok:true}
+  }
+  async ask(self,input) {
+    try {return await this.planRequest(self,input)}
+    catch(error){
+      if(error.destination) return {reply:error.message,job:null}
+      throw error
+    }
+  }
+  async planRequest(self,{text:raw,target=self,context=''}) {
+    const original=text(raw)
+    const timing=this.goalRunner && !/^(?:note|copy|clipboard)\b/i.test(original)?readTiming(original):undefined
+    if(timing?.error) return {reply:timing.error,job:null}
+    const request=timing?.message||original
+    const {message,selected,error}=routeCommand(request,this.devices(self),target)
+    if(error) return {reply:error,job:null}
+    target=selected
+    const route=routing(this,self,this.device(target,self),request!==message)
+    const parts=this.goalRunner?separateSteps(message):[message]
+    if(parts.length>8) return {reply:'Choose up to eight actions for each plan.',job:null}
+    const writing=timing && /^(?:draft|write|summari[sz]e|compose)\b/i.test(message) && !/^write (?:a )?note\b/i.test(message)
+    const commands=[]
+    for(const line of writing?[]:parts) {
+      const pause=delayStep(line)
+      if(pause && (timing || parts.length>1)){
+        if(pause.error) return {reply:pause.error,job:null}
+        commands.push(line)
+        continue
+      }
+      const proposal=await this.suggest(self,route.planner,line,context,route.parse(line))
+      route.unchanged()
+      if(proposal.reply) return proposal
+      if(proposal.routine) {
+        commands.push(proposal.routine)
+        continue
+      }
+      const device=route.choose(proposal.action)
+      if(!timing && parts.length===1) return this.enqueue(self,device,original,proposal)
+      const normalized=replayCommand(proposal)
+      const check=plan(normalized,device,this.devices(self))
+      if(!normalized || /[\r\n]|\s+then\s+/i.test(normalized) || check?.action!==proposal.action || check?.value!==proposal.value)
+        return {reply:'I can’t safely repeat that step. Try a shorter, single-line command.',job:null}
+      commands.push(normalized)
+    }
+    const {goal}=this.goalRunner.handle({op:'create',mode:writing?'write':'routine',target,brief:writing?message:commands.join('\n')},self,route)
+    return {reply:timing?'I prepared a plan. Review the steps and timing before scheduling it.':'I prepared a step-by-step plan. Review it before starting.',job:null,goal,timing}
+  }
+  async suggest(self,device,message,context,proposal) {
+    const target=device.id
+    const navigation=(!proposal || proposal.unmatched) && wantsNavigation(message,device)
+    if ((!proposal || proposal.unmatched) && this.think && this.data.profile.intelligence) {
+      requireThat(!this.thinking,429,'I’m finishing another request. Try again in a moment.')
+      this.thinking=true
+      try {
+        const query={text:message,context:typeof context==='string'?context.slice(-1300):'',
+          apps:device.apps?.slice(0,140),browsers:device.browsers,
+          capabilities:device.capabilities.filter(c=>!['open_url','shortcut'].includes(c))}
+        const result=await this.think(query,navigation?['--navigate']:[])
+        if(result?.error || result?.available===false) proposal={reply:'The Mac language model is unavailable. Check Apple Intelligence in System Settings or use an explicit command.',job:null}
+        else if(navigation) proposal=modelNavigation(result,message,device,validate)
+        else if(result.action==='chat' && typeof result.reply==='string' && result.reply.trim())
+          proposal={reply:result.reply.trim().slice(0,4000),job:null}
+        else if(result.action==='routine' && typeof result.value==='string' && this.goalRunner) {
+          proposal={routine:result.value}
+        } else if(['browse','open_url'].includes(result.action) && /\b(?:open|visit|load|take me|go to|browse)\b/i.test(message))
+          proposal=modelNavigation(result,message,device,validate)
+        else if (['timer','volume','window','note','reminder','launch','maps','clipboard'].includes(result.action))
+          proposal=validate(result.action,result.value,device)
+      } catch (e) {
+        if(e instanceof Problem) throw e
+        proposal={reply:'The Mac model couldn’t finish this request. Please try again or specify the app and full HTTPS link.',job:null}
+      }
+      finally { this.thinking=false }
+    }
+    this.identity(self)
+    this.device(target,self)
+    if (navigation && (!this.think || !this.data.profile.intelligence)) return {reply:'The Mac model is unavailable. Include a full HTTPS address and the browser name.',job:null}
+    if (!proposal) return {reply:'I couldn’t turn that into an action. Try “Set a 10 minute timer” or ask “What can you do?”',job:null}
+    return proposal
+  }
+  enqueue(self,device,message,proposal,step) {
+    const target=device.id
+    const from=this.device(self,self)
+    checkTarget(this,self,target,proposal.action)
+    const jobs=this.data.jobs
+    requireThat(jobs.filter(j=>j.from===self && active(j)).length<30,429,'Finish a pending request first.')
+    const job={id:randomUUID(),from:self,fromAccountName:from.accountName,fromDeviceName:from.name,target,text:message,...proposal,status:'pending',result:'',createdAt:timestamp()}
+    if (step) step.jobId=job.id
+    jobs.unshift(job)
+    this.data.jobs=jobs.filter((j,i)=>i<500 || active(j))
+    this.save()
+    return {reply:self===target?'Ready for your approval.':'Waiting for '+device.name+' to approve.',job}
+  }
+  async resolve(self,id,{status,result}) {
+    this.maintain()
+    const job=this.data.jobs.find(j=>j.id===id && involved(j,self))
+    requireThat(job,404,'Request not found.')
+    const receipt=['failed','done'].includes(status)
+    requireThat((status==='cancelled'?job.from:job.target)===self,403,'Only the assigned device can do that.')
+    requireThat(['cancelled','declined','running','done','failed'].includes(status),400,'Invalid status.')
+    requireThat((receipt?'running':'pending')===job.status,409,'This request was already handled.')
+    if (status==='running') checkTarget(this,job.from,job.target,job.action)
+    if (receipt) {
+      requireThat(self!=='mac',403,'The Mac supplies its own receipt.')
+      job.result=typeof result==='string'?result.trim().slice(0,600):''
+    }
+    job.status=status
+    if (status==='running') job.startedAt=timestamp()
+    this.save()
+    if (self==='mac' && status==='running') await this.runLocal(job)
+    return {job}
+  }
+  async runLocal(job) {
+    const id=job.id
+    try {
+      if (job.action==='note') {
+        this.data.notes.unshift({id,text:job.value,createdAt:timestamp()})
+        job.result='Saved in Luma Notes.'
+      } else if (job.action==='timer') {
+        this.data.timers.unshift({id,endsAt:Date.now()+Number(job.value)*1000,seconds:Number(job.value)})
+        job.result='Timer started.'
+      } else {
+        const response=await this.execute({action:job.action,value:job.value})
+        if (!response.ok) throw new Error(response.result||'The Mac couldn’t complete that action.')
+        job.result=response.result||'Completed on this Mac.'
+      }
+      job.status='done'
+    } catch(e) {
+      job.status='failed'
+      job.result=e.message
+    }
+    this.save()
+    return {job}
+  }
+  edit({kind,id,name,intelligence}) {
+    if (kind==='profile') {
+      if (name!==undefined) this.data.profile.name=name===''?'':plainName(name)
+      if (typeof intelligence==='boolean') this.data.profile.intelligence=intelligence
+    } else if (kind==='notes' || kind==='timers') {
+      this.data[kind]=this.data[kind].filter(item=>item.id!==id)
+    } else if (kind==='history') {
+      this.data.jobs=this.data.jobs.filter(j=>!involved(j,'mac') || active(j))
+    } else throw new Problem(400,'Unknown change.')
+    this.save()
+    return {ok:true}
+  }
+}

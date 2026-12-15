@@ -1,0 +1,140 @@
+import Foundation
+
+enum LocalServer {
+    static let origin = URL(string: "http://127.0.0.1:9043/")!
+    static func linked(_ url: URL?) -> Bool {
+        guard owns(url), let path = url?.path else { return false }
+        return path == "/linked" || path.hasPrefix("/linked/")
+    }
+    static func owns(_ url: URL?) -> Bool {
+        guard let url else { return false }
+        return url.scheme == origin.scheme && url.host == origin.host && url.port == origin.port
+            && url.user == nil && url.password == nil
+    }
+}
+
+struct StartupError: Error, LocalizedError {
+    let errorDescription: String?
+    init(_ message: String) { errorDescription = message }
+}
+
+@MainActor
+final class Hub {
+    private let process = Process()
+    private let parentPipe = Pipe()
+    private let instance = UUID().uuidString
+    private let token = UUID().uuidString
+    private(set) var ready = false
+    var stopped: (() -> Void)?
+
+    func localRequest(_ path: String) -> URLRequest {
+        var request = URLRequest(url:LocalServer.origin.appendingPathComponent("v1/"+path),cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:45)
+        request.setValue("Bearer "+token,forHTTPHeaderField:"Authorization")
+        return request
+    }
+
+    var dashboard: URL {
+        var components = URLComponents(url: LocalServer.origin, resolvingAgainstBaseURL: false)!
+        components.fragment = "token=" + token
+        return components.url!
+    }
+
+    func start(bundle: Bundle = .main) async throws {
+        guard let resources = bundle.resourceURL else {
+            throw StartupError("Luma’s application resources are missing. Rebuild the app.")
+        }
+        let bundled = resources.appendingPathComponent("node")
+        let root: URL
+        if FileManager.default.isExecutableFile(atPath: bundled.path) {
+            root = resources
+            process.executableURL = bundled
+        } else {
+            // In a development build, open the live hub and web UI from the source tree.
+            root = bundle.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+                .deletingLastPathComponent()
+            let path = try String(contentsOf: resources.appendingPathComponent("node-path"), encoding: .utf8)
+            process.executableURL = URL(fileURLWithPath: path.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        let script = root.appendingPathComponent("hub/server.js")
+        guard FileManager.default.isReadableFile(atPath: script.path) else {
+            throw StartupError("Can’t locate the hub. Keep the development app in mac/bin, or build with --bundle.")
+        }
+        process.currentDirectoryURL = root
+        process.arguments = [script.path]
+        process.standardInput = parentPipe
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        process.environment = [
+            "HOME": NSHomeDirectory(), "TMPDIR": NSTemporaryDirectory(),
+            "PATH": "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin",
+            "LUMA_MAC_TOKEN": token, "LUMA_MAC_INSTANCE": instance
+        ]
+        if let home = ProcessInfo.processInfo.environment["LUMA_HOME"], home.hasPrefix("/") {
+            process.environment?["LUMA_HOME"] = home
+        }
+        process.terminationHandler = { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.ready else { return }
+                self.ready = false
+                self.stopped?()
+            }
+        }
+        try process.run()
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 0.75
+        config.connectionProxyDictionary = [:]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let url = LocalServer.origin.appendingPathComponent("health")
+        let deadline = Date().addingTimeInterval(15)
+        while process.isRunning && Date() < deadline {
+            if let (_, raw) = try? await session.data(from: url),
+               let response = raw as? HTTPURLResponse,
+               LocalServer.owns(response.url), response.statusCode == 200 {
+                guard response.value(forHTTPHeaderField: "X-Luma-Instance") == instance else {
+                    throw StartupError("Another service is using port 9043. Stop any running Luma hub before retrying.")
+                }
+                guard process.isRunning else { break }
+                ready = true
+                return
+            }
+            try await Task.sleep(nanoseconds: 200_000_000)
+        }
+        throw StartupError("The local hub didn’t start. Check ports 9043 and 9044 and make sure another copy of Luma isn’t running.")
+    }
+
+    // WebKit can throttle a hidden window. Keep approvals visible in the menu bar
+    // using an independent read that decodes only the fields needed for the count.
+    func pendingCount() async throws -> Int { try await status().pending }
+
+    func status() async throws -> (pending: Int, sharing: Bool) {
+        struct Snapshot: Decodable {
+            struct Assistance: Decodable {
+                struct Session: Decodable { let active: Bool }
+                let session: Session?
+            }
+            let assistance: Assistance?
+            struct Job: Decodable { let target: String; let status: String }
+            struct Peer: Decodable { let pending:Int }
+            let linkedMac: Peer?
+            let jobs: [Job]
+        }
+        guard ready, process.isRunning else { throw StartupError("Hub unavailable.") }
+        let url = LocalServer.origin.appendingPathComponent("v1/state")
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 3)
+        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let reply = response as? HTTPURLResponse, reply.statusCode == 200,
+              LocalServer.owns(reply.url) else { throw StartupError("Hub unavailable.") }
+        let state = try JSONDecoder().decode(Snapshot.self, from: data)
+        let requests = state.jobs.filter { $0.target == "mac" && $0.status == "pending" }.count
+        let approval = state.assistance?.session?.active == false ? 1 : 0
+        return (requests + (state.linkedMac?.pending ?? 0) + approval, state.assistance?.session?.active == true)
+    }
+
+    func stop() {
+        ready = false
+        try? parentPipe.fileHandleForWriting.close()
+        if process.isRunning { process.terminate() }
+    }
+}

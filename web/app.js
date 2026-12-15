@@ -1,0 +1,833 @@
+import {ownerScreens,overlays,screenPath,parsePage,writeRoute} from './routes.js'
+import {destinations,machines} from './destinations.js'
+import {assistancePanel} from './assist.js'
+import {chatMeter,usagePage} from './metrics.js'
+import icons from './icons.js'
+import { accountsPanel } from './accounts.js'
+import { schedulesPanel } from './schedules.js'
+import { connectionControls } from './links.js'
+import { mediaPanel } from './media.js'
+
+const $ = selector=>document.querySelector(selector)
+const $$ = selector=>Array.from(document.querySelectorAll(selector))
+const esc = value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))
+const icon = (key,cls='')=>`<svg aria-hidden="true" class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">${icons[key]||icons.Sparkles}</svg>`
+for(const node of $$('[data-icon]')) node.innerHTML=icon(node.dataset.icon)
+const input=$('#input'), dialog=$('#dialog'), content=$('#content'), main=$('main')
+const handlers=window.webkit?.messageHandlers
+const token = new URLSearchParams(location.hash.slice(1)).get('token') || sessionStorage.getItem('luma')
+if(token) sessionStorage.setItem('luma',token)
+if(location.hash) history.replaceState(null,'',location.pathname)
+let state={profile:{},devices:[],jobs:[],timers:[],notes:[],goals:[],clips:[],addresses:[]}
+let view='home',target='mac',current=null,working=false,toastTimer,online=false,invite=null
+let routed=false
+let historyList=[]
+try { historyList=JSON.parse(localStorage.getItem('chats')||'[]') } catch {}
+const persist=()=>{
+  historyList=historyList.slice(0,35)
+  try { localStorage.setItem('chats',JSON.stringify(historyList)) }
+  catch { toast('Chat storage is full. Clear old history in Settings.') }
+}
+const actions={
+  timer:['Timer','violet','Set a timer','Set a 25 minute timer','Start a countdown'],
+  note:['StickyNote','amber','Save a note','Note ','Keep a thought on this device'],
+  launch:['AppWindow','teal','Open an app','Open ','Launch a supported app'],
+  clipboard:['Clipboard','blue','Copy text','Copy ','Write text to the clipboard'],
+  window:['PanelsTopLeft','blue','Tile a window','Tile window left','Left, right, center or maximize'],
+  volume:['Volume2','violet','Set volume','Set volume to 35%','Change the system output level'],
+  browse:['Globe','teal','Open in a browser','Open ','Choose an installed browser and a website'],
+  open_url:['Globe','teal','Open a link','Open https://','Send an HTTPS link to the browser'],
+  maps:['MapPin','amber','Search Maps','Map ','Find a place or address'],
+  shortcut:['Layers3','blue','Run a Shortcut','Run shortcut ','Use a named Apple Shortcut'],
+  reminder:['ListChecks','violet','Add reminder','Remind me to ','Create an undated reminder'],
+  goal:['Sparkles','teal','Start a goal','','Turn a writing brief or routine into steps']
+}
+const badges={pending:['Clock3','Pending'],running:['RefreshCw','Running'],done:['CircleCheck','Done'],failed:['CircleAlert','Failed'],cancelled:['CircleX','Cancelled'],declined:['CircleX','Declined'],expired:['Clock3','Expired']}
+const targetDevice = id=>state.devices.find(d=>d.id===id)
+const deviceName = id=>{
+  const d=targetDevice(id)
+  return esc(d?.shared?d.accountName+' · '+d.name:d?.name||'Unpaired device')
+}
+const catalogFor=d=>d.id==='mac'?state.appCatalog:state.macCatalogs?.[d.id]
+const installed=d=>d.platform==='windows'?state.windowsApps||[]:catalogFor(d)?.apps||[]
+const deviceIcon = d=>icon(d?.platform==='web'?'Globe':['macos','windows'].includes(d?.platform)?'Laptop':'Smartphone')
+const presence = d=>`<i class="dot ${d.online?'online':''}" title="${d.online?'Online':'Offline'}"></i>`
+const when = date=>new Date(date).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
+const button=(action,title,style='',id='')=>`<button class="btn ${style}" data-do="${action}" data-id="${esc(id)}">${title}</button>`
+const small=(action,key,title,id='')=>`<button class="icon" data-do="${action}" aria-label="${title}" title="${title}" data-id="${esc(id)}">${icon(key)}</button>`
+const tile=key=>`<span class="tile ${actions[key]?.[1]||'teal'}">${icon(actions[key]?.[0])}</span>`
+const empty=(key,title,detail)=>`<div class="empty">${icon(key)}<strong>${title}</strong><p>${detail}</p></div>`
+const pending=()=>state.jobs.filter(j=>j.status==='pending' && j.target==='mac')
+const nativeTimers=new Set()
+function toast(message) {
+  if(dialog.open){
+    $('#modal-error').classList.remove('copy-ok')
+    $('#modal-error').textContent=message
+    return
+  }
+  $('#toast').textContent=message
+  $('#toast').hidden=false
+  clearTimeout(toastTimer)
+  toastTimer=setTimeout(()=>$('#toast').hidden=true,3500)
+}
+async function api(path,data) {
+  const res=await fetch('/v1/'+path,{
+    method:data?'POST':'GET',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
+    body:data?JSON.stringify(data):undefined
+  })
+  const result=await res.json()
+  if(!res.ok) throw new Error(result.error||'Unable to reach Luma.')
+  return result
+}
+let nextPoll=0, previous='', lastAuto
+async function refresh(force=false) {
+  const request=++nextPoll
+  try {
+    const updated=await api('state')
+    if(request!==nextPoll) return
+    const fingerprint=JSON.stringify(updated)
+    if(!force && online && fingerprint===previous) return
+    previous=fingerprint
+    online=true
+    const finished=updated.goals.some(g=>g.state==='review' && state.goals.some(old=>g.id===old.id && old.state==='active'))
+    state=updated
+    if(finished) celebrate()
+    if(!targetDevice(target)){
+      target='mac'
+      if(input.value.trim()) {
+        input.dataset.reviewTarget='required'
+        toast('Your previous machine is unavailable. Choose a destination before sending.')
+      }
+    }
+    const opted=!!(state.clipSync && state.profile.autoClip)
+    const media=!!(state.clipSync && state.profile.autoMedia)
+    const capture=opted+'/'+media
+    if(lastAuto!==capture) {
+      handlers?.lumaClipboard?.postMessage({enabled:opted,media})
+      lastAuto=capture
+    }
+    for(const t of state.timers) if(!nativeTimers.has(t.id) && t.endsAt>Date.now()) {
+      handlers?.lumaTimer?.postMessage({id:t.id,endsAt:t.endsAt})
+      nativeTimers.add(t.id)
+    }
+    for(const id of nativeTimers) if(!state.timers.some(t=>t.id===id)){
+      handlers?.lumaTimer?.postMessage({id,cancel:true})
+      nativeTimers.delete(id)
+    }
+    if(invite && state.managedDevices.some(d=>d.accountId===invite.accountId && !invite.ids.includes(d.id))){
+      const paired=state.managedDevices.find(d=>d.accountId===invite.accountId && !invite.ids.includes(d.id))
+      invite=null
+      close()
+      toast(paired.name+' connected')
+      celebrate()
+    }
+    if(!routed) {
+      routed=true
+      await restoreRoute()
+    } else render()
+  } catch(e) {
+    if(request!==nextPoll) return
+    if(online || !previous) toast(e.message)
+    online=false
+    $('#privacy').innerHTML=icon('WifiOff')+'Disconnected'
+    $('#privacy').classList.add('offline')
+    if(!previous){
+      main.dataset.view='list'
+      content.innerHTML=empty('LockKeyhole','Open your private Luma link','Launch Luma.app or use the link printed by npm start.')
+    }
+  }
+}
+async function post(path,data) {
+  const result=await api(path,data)
+  await refresh(true)
+  return result
+}
+function updateTimers(){
+  for(const el of $$('[data-deadline]')) {
+    let seconds=Math.max(0,Math.ceil((+el.dataset.deadline-Date.now())/1000))
+    const time=[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60]
+    if(!time[0]) time.shift()
+    el.textContent=seconds?time.map(n=>String(n).padStart(2,'0')).join(':'):'Time’s up'
+  }
+  if(invite && invite.expires<Date.now() && $('#invitation')) {
+    invite=null
+    $('#invitation').innerHTML='<p>This code expired.</p>'+button('pair','Create a new code','primary')
+  }
+}
+function renderRail(){
+  $('#recents').innerHTML=historyList.length?'<div class="side-heading">Recent</div>'+historyList.map(c=>
+    `<button class="${current?.id===c.id && view==='chat'?'selected':''}" data-do="chat" data-id="${esc(c.id)}"><span class="cut">${esc(c.title)}</span></button>`).join(''):''
+  $('#devices').innerHTML=machines(state).map(d=>`<button data-do="device" data-id="${esc(d.id)}">${deviceIcon(d)}<span class="cut">${deviceName(d.id)}</span>${presence(d)}</button>`).join('')
+  $('#count').textContent=(pending().length+(state.linkedMac?.pending||0))||''
+  if(state.linkedMac) $('#devices').insertAdjacentHTML('beforeend',`<button data-do="link-open">${icon('Link2')}<span class="cut">${esc(state.linkedMac.accountName)} · Linked</span>${presence(state.linkedMac)}</button>`)
+  for(const item of $$('nav [data-do],aside button[data-do=usage]')) item.classList.toggle('selected',item.dataset.do===view)
+}
+function renderControls(){
+  const d=targetDevice(target)
+  if(!d) return
+  input.placeholder=withAI()?'Ask Luma anything…':'What should I do on this device?'
+  $('#target').innerHTML=deviceIcon(d)+`<span class="cut">${deviceName(d.id)}</span>`+(!d.online?presence(d):'')+icon('ChevronDown')
+  $('#target-menu').innerHTML='<div class="side-heading">Send to</div>'+machines(state).map(dst=>
+    `<button role="menuitem" data-do="select" data-id="${esc(dst.id)}">${deviceIcon(dst)}<span class="cut">${deviceName(dst.id)}</span>${presence(dst)}${dst.id===target?icon('Check','icon-check'):''}</button>`).join('')+
+    '<button data-do="dest-edit">'+icon('Settings')+'Saved destinations</button><button data-do="pair">'+icon('Plus')+'Pair device</button>'
+  const quick=['timer','note','launch','maps','clipboard'].filter(k=>d.capabilities.includes(k)).slice(0,3)
+  $('#quick').innerHTML=[...quick,'goal'].map(key=>{
+    const [ico,color,title]=actions[key]
+    return `<button data-do="quick" data-id="${key}" title="${title}">${icon(ico,color)}<span>${title}</span></button>`
+  }).join('')
+  $('#tip').innerHTML=handlers?.lumaTimer?'Press <kbd>⌥</kbd><kbd>Space</kbd> to bring Luma forward':'Press <kbd>⌘</kbd><kbd>K</kbd> to start a new chat'
+  const hour=new Date().getHours()
+  const first=state.profile.name?.split(' ')[0]?.slice(0,25)
+  $('#greeting').textContent='Good '+(hour<12?'morning':hour<18?'afternoon':'evening')+(first?', '+first:'')
+  $('#send').disabled=working || !input.value.trim()
+  $('#send').innerHTML=working?icon('RefreshCw','spin'):icon('ArrowUp')
+}
+function jobCard(job){
+  if(!job) return '<p class="meta">Receipt no longer available.</p>'
+  const [symbol,status]=badges[job.status]
+  const origin=job.fromDeviceName && job.from!=='mac'?esc(job.fromAccountName+' · '+job.fromDeviceName):deviceName(job.from)
+  const route=job.from===job.target?deviceName(job.target):origin+' → '+deviceName(job.target)
+  const approval=job.status==='pending' && job.target==='mac'
+  const controls=approval?button('run','Approve & run','primary',job.id)+button('decline','Decline','',job.id):
+    job.status==='pending' && job.from==='mac'?button('cancel','Cancel request','',job.id):
+    job.status==='done' && job.from==='mac' && targetDevice(job.target)?button('sched-job',icon('CalendarClock')+'Schedule','',job.id):''
+  return `<article class="job"><div class="job-head">${tile(job.action)}<div class="meta">${route}<br>${when(job.createdAt)}</div>
+    <span class="status ${job.status}">${icon(symbol)}${status}</span></div><h3 dir="auto">${esc(job.summary)}</h3>
+    ${job.result?'<div class="result">'+esc(job.result)+'</div>':''}
+    ${approval && job.action==='shortcut'?'<div class="result">Review the named shortcut before running. It can perform multiple actions.</div>':''}
+    ${!approval && job.status==='pending'?'<div class="result">Open Luma on the destination and approve this request.</div>':''}
+    ${controls?'<div class="row">'+controls+'</div>':''}</article>`
+}
+const avatar=()=>{
+  const mark=$('.art .orb').cloneNode(true)
+  mark.querySelector('.face').removeAttribute('style')
+  return mark.outerHTML
+}
+function renderChat(){
+  const items=current?.items||[]
+  return `<div class="chat">${items.map((msg,i)=>{
+    const job=msg.jobId && state.jobs.find(j=>j.id===msg.jobId)
+    return `<div class="user bubble">${esc(msg.text)}</div>
+      <div class="answer ${job?.status==='pending'?'waiting':''}">${avatar()}<div>
+      ${msg.jobId?jobCard(job):`<div class="bubble">${esc(msg.reply || (working?'Thinking…':'Request interrupted. Check the dashboard.'))}</div>
+      ${msg.goalId && state.goals.some(g=>g.id===msg.goalId)?`<div class="row plan-chat">${msg.timing?button('plan-time',icon('CalendarClock')+'Review schedule','primary',i):''}${button('sched-view','Review plan',msg.timing?'':'primary',msg.goalId)}</div>`:''}
+      ${msg.reply?`<div class="answer-label">${small('copy-answer','Copy','Copy answer',i)}${small('save-answer','StickyNote','Save answer as note',i)}</div>`:''}`}
+      </div></div>`
+  }).join('')}</div>${chatMeter(state.metrics,current?.id,icon)}`
+}
+function listTitle(title,action=''){
+  return `<div class="list-title"><h2>${title}</h2>${action}</div>`
+}
+function dashboard(){
+  const waiting=state.jobs.filter(j=>['pending','running'].includes(j.status))
+  const finished=state.jobs.filter(j=>!waiting.includes(j))
+  const active=state.goals.filter(g=>!['complete','cancelled'].includes(g.state))
+  const blocked=active.filter(g=>g.state==='blocked')
+  const happening=active.filter(g=>g.state==='active')
+  const upcoming=state.schedules.filter(s=>s.status==='active').sort((a,b)=>a.nextAt.localeCompare(b.nextAt)).slice(0,3)
+  const focus=[...blocked,...happening].slice(0,4)
+  return listTitle('Dashboard',button('pair',icon('Plus')+'Pair device'))+
+    `<div class="stats">
+      <button class="stat" data-do="target-list"><strong>${state.devices.filter(d=>d.online).length} / ${state.devices.length}</strong>Online devices</button>
+      <button class="stat" data-do="goals"><strong>${active.length}</strong>Open goals</button>
+      <button class="stat" data-do="notes"><strong>${state.notes.length}</strong>Saved notes</button>
+    </div>${state.lanProblem?'<div class="error">'+esc(state.lanProblem)+'</div>':''}
+    ${focus.length?`<div class="heading">Goals in progress</div>
+    <div class="agenda">${focus.map(g=>`<button data-do="sched-view" data-id="${g.id}">${icon(g.state==='blocked'?'CircleAlert':'ListChecks')}<span class="flex cut">${esc(g.scheduleName||g.brief)}</span><span class="meta">${g.state==='blocked'?'Needs help':g.index+' / '+g.steps.length+' steps'}</span>${icon('ChevronRight')}</button>`).join('')}</div>`:''}
+    ${upcoming.length?`<div class="heading">Up next</div>
+    <div class="agenda">${upcoming.map(s=>`<button data-do="schedules">${icon('CalendarClock')}<span class="flex cut">${esc(s.name)}</span><span class="meta">${when(s.nextAt)}</span>${icon('ChevronRight')}</button>`).join('')}</div>`:''}
+    <div class="heading">In progress</div>
+    <div class="list">${waiting.map(jobCard).join('')||'<div class="meta">No requests waiting for approval.</div>'}</div>
+    <div class="heading">Recent activity</div>
+    <div class="list">${finished.map(jobCard).join('')||empty('History','No finished actions yet','Receipts for your Mac requests will appear here.')}</div>`
+}
+function notes(){
+  return listTitle('Notes',button('quick',icon('Plus')+'New note','primary','note'))+
+    `<div class="list">${state.notes.map(n=>`<div class="note"><div class="row"><span class="meta">${when(n.createdAt)}</span>
+      ${withAI()?small('ai-note','Sparkles','Work on this note with AI',n.id):''}${small('copy-note','Copy','Copy note',n.id)}${small('delete-note','Trash2','Delete note',n.id)}</div><p dir="auto">${esc(n.text)}</p></div>`).join('')||
+    empty('StickyNote','A place for your thoughts','Save a note or finish a writing goal to keep it here.')}</div>`
+}
+const goalStatus={planned:'Ready to start',active:'In progress',blocked:'Needs help',review:'Ready to review',complete:'Complete',cancelled:'Stopped'}
+function withAI(){return state.canThink && state.profile.intelligence}
+function stepTarget(g,s,i){
+  if(s.kind!=='action' || state.devices.length<2 && !s.target) return ''
+  const id=s.target||g.target
+  if(g.state!=='planned') return `<span class="step-target">${deviceName(id)}</span>`
+  return `<button class="step-target" data-do="retarget" data-id="${g.id}/${i}">${deviceName(id)}${icon('ChevronDown')}</button>`
+}
+function goals(){
+  return listTitle('Goals',button('goal',icon('Plus')+'New goal','primary'))+ (state.goals.map(g=>{
+    const active=g.steps[g.index]
+    const job=state.jobs.find(j=>j.id===active?.jobId)
+    const next={planned:['start','Approve plan'],blocked:['retry','Retry this step'],review:['accept','Mark complete']}
+    const done=['cancelled','complete'].includes(g.state)
+    return `<article class="goal" id="goal-${g.id}"><div class="row"><span class="badge">${goalStatus[g.state]}</span><span class="meta">${g.index} / ${g.steps.length} · ${g.steps.some(s=>s.target && s.target!==g.target)?'Across devices':deviceName(g.target)}</span></div>
+      ${g.scheduleName?`<div class="schedule-note meta">${icon('CalendarClock')} ${esc(g.scheduleName)} · ${when(g.createdAt)}</div>`:''}
+      <h3>${esc(g.brief)}</h3>
+      ${g.steps.map((s,i)=>`<div class="step ${s.state}">${icon(({done:'CircleCheck',running:'Hourglass',blocked:'CircleAlert',queued:'CircleDashed'})[s.state]||'CircleX')}<div>${esc(s.title)} ${stepTarget(g,s,i)}
+        ${s.kind==='wait' && s.state==='running'?`<time class="remaining" data-deadline="${s.until}"></time>`:''}
+        ${s.detail && ['draft','check','revise'].includes(s.kind) && s.state==='done'?
+          `<details data-key="${g.id}-${i}" ${i===2?'open':''}><summary>${i===2?'Final draft':'Read '+(i===1?'review':'draft')}</summary><p class="pre">${esc(s.detail)}</p></details>`:
+          s.detail?`<div class="meta">${esc(s.detail)}</div>`:''}</div></div>`).join('')}
+      ${g.state==='active' && job?jobCard(job):''}
+      ${g.state==='planned'?'<p class="meta">Approval starts these steps in order. Mac notes and timers run automatically. Other device actions require a separate confirmation.</p>':''}
+      ${g.state==='planned' && g.mode==='routine' && g.steps.some(s=>s.kind==='action' && !['note','timer'].includes(s.action)) && g.steps.every(s=>s.kind==='wait' || (s.target||g.target)==='mac' && state.unattended.includes(s.action))?
+        `<label class="toggle approve-steps"><input type="checkbox" id="approve-${g.id}">Approve all listed Mac actions for this run</label>`:''}
+      ${g.state==='review'?'<p class="meta">Check the results before marking this goal complete.</p>':''}
+      <div class="row">${next[g.state]?button('g-'+next[g.state][0],next[g.state][1],'primary',g.id):''}
+      ${g.mode==='write' && g.steps[2].state==='done'?button('final-copy',icon('Copy')+'Copy draft','',g.id):''}
+      ${g.mode==='write' && g.state==='review'?button('revise','Request changes','',g.id):''}
+      ${['complete','planned','review'].includes(g.state)?button('sched-add',icon('CalendarClock')+'Schedule','',g.id):''}
+      ${done?button('repeat','Use again','',g.id):''}
+      ${button(done?'g-remove':'g-cancel',done?'Remove':'Stop','',g.id)}</div></article>`
+  }).join('')||empty('ListChecks','What would you like to finish?','Give Luma a writing brief or build a sequence of actions.'))
+}
+function render(scroll=false) {
+  assist.status()
+  const old=content.scrollTop
+  const was=main.dataset.page
+  main.dataset.page=view
+  const openDetails=$$('details[open]').map(n=>n.dataset.key)
+  const search=$('#search')?.value,searchFocused=document.activeElement===$('#search')
+  main.dataset.view=['home','chat'].includes(view)?view:'list'
+  $('#page').textContent=({home:'Companion',chat:current?.title,goals:'Goals',activity:'Dashboard',notes:'Notes',clipboard:'Clipboard',accounts:'Accounts',schedules:'Schedules',usage:'Usage'})[view]
+  $('#page').className='cut'
+  $('#privacy').classList.remove('offline')
+  $('#privacy').innerHTML=icon('ShieldCheck')+(state.canThink && state.profile.intelligence?'On-device AI':'Local mode')
+  $('#app').classList.toggle('plain',localStorage.getItem('plain')==='true')
+  $('#app').classList.toggle('thinking',working)
+  renderRail()
+  renderControls()
+  $('#alerts').innerHTML=(state.linkedMac?.pending?`<div class="alert">${icon('Inbox')}${state.linkedMac.pending} on linked hub<span class="flex"></span><button data-do="link-open">Review ${icon('ChevronRight')}</button></div>`:'')+(pending().length && !['activity','goals','chat'].includes(view)?
+    `<div class="alert">${icon('Inbox')}${pending().length} awaiting approval<span class="flex"></span><button data-do="activity">Review ${icon('ChevronRight')}</button></div>`:'')+
+    state.timers.map(t=>`<div class="alert">${icon('Timer')}<time data-deadline="${t.endsAt}"></time><span class="flex"></span>${small('stop-timer','X','Dismiss timer',t.id)}</div>`).join('')
+  const checked=$$('.approve-steps input:checked').map(n=>n.id)
+  content.innerHTML=({chat:renderChat,usage:()=>usagePage({metrics:state.metrics,id:current?.id,history:historyList,esc,icon}),activity:dashboard,notes,goals,clipboard:media.render,accounts:people.render,schedules:schedules.render})[view]?.()||''
+  for(const checkbox of $$('.approve-steps input')) checkbox.checked=checked.includes(checkbox.id)
+  media.prune()
+  if(view==='clipboard' && $('#search')){
+    $('#search').value=search||''
+    if(searchFocused) $('#search').focus()
+    media.search()
+  }
+  for(const d of $$('details')) if(openDetails.includes(d.dataset.key)) d.open=true
+  content.scrollTop=scroll?(view==='chat'?content.scrollHeight:0):old
+  if(was!==view && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+    $('#workspace').animate([{opacity:.4,transform:'translateY(5px)'},{opacity:1,transform:'translateY(0)'}],{duration:210,easing:'ease-out'})
+  updateTimers()
+}
+const sheets=new Map([['install','link-access'],['tailscale','link-guide'],['join','link-mac'],['pair','pair'],['settings','settings']])
+async function restoreRoute(){
+  const route=parsePage(location.pathname)
+  const chat=history.state?.chat
+  if(dialog.open) close(false)
+  if(chat && historyList.some(c=>c.id===chat)) return navigate('chat',chat,false)
+  const screen=route?.screen||'home'
+  if(overlays.includes(screen)){
+    navigate(screen==='settings'?'home':'accounts',null,false)
+    return command(sheets.get(screen))
+  }
+  navigate(screen,null,false)
+}
+window.addEventListener('popstate',()=>{if(online) restoreRoute().catch(e=>toast(e.message))})
+window.lumaNavigate=screen=>{
+  if(!ownerScreens.includes(screen)) return false
+  if(dialog.open && invite) return false
+  writeRoute(screenPath(screen))
+  if(online) restoreRoute().catch(e=>toast(e.message))
+  return true
+}
+function navigate(next,id,push=true) {
+  $('#app').classList.remove('nav-open')
+  $('#target-menu').hidden=true
+  if(next==='new') {
+    delete input.dataset.reviewTarget
+    current=null
+    input.value=''
+    adjust()
+    next='home'
+  }
+  if(next==='chat' && id) current=historyList.find(c=>c.id===id)
+  if(next==='chat' && !current) next='home'
+  view=next
+  if(push) writeRoute(screenPath(next==='chat'?'home':next),false,next==='chat'?{chat:current.id}:null)
+  document.title='Luma'+(next==='chat'||next==='home'?'':' · '+next[0].toUpperCase()+next.slice(1))
+  render(true)
+  if(['home','chat'].includes(view)) input.focus()
+}
+function adjust(){
+  input.style.height='auto'
+  input.style.height=Math.min(112,input.scrollHeight)+'px'
+  $('#send').disabled=working || !input.value.trim()
+}
+function celebrate(){
+  $('#app').classList.add('celebrate')
+  setTimeout(()=>$('#app').classList.remove('celebrate'),1200)
+}
+async function ask(message){
+  const text=message.trim()
+  if(!text || working) return
+  if(input.dataset.reviewTarget) return toast('Choose a destination before sending this draft.')
+  if(/^(?:goal|routine|plan actions):\s*./i.test(text)) {
+    const kind=text.split(':')[0].toLowerCase()
+    const selection=kind==='goal'?'write':kind==='routine'?'routine':'suggest'
+    if(selection!=='routine' && !withAI()) return toast('On-device intelligence is unavailable. Try a routine.')
+    goalForm(text.slice(text.indexOf(':')+1).trim(),selection)
+    return
+  }
+  if(!current || view!=='chat') {
+    current={id:crypto.randomUUID(),title:text.split('\n')[0].slice(0,72),items:[]}
+    historyList.unshift(current)
+  }
+  const context=current.items.slice(-3).map(m=>'Human: '+m.text+'\nLuma: '+(m.reply||'Action proposed.')).join('\n')
+  const item={text}
+  current.items.push(item)
+  working=true
+  input.value=''
+  adjust()
+  navigate('chat')
+  persist()
+  try {
+    const result=await api('ask',{text,target,context,chatId:current.id})
+    if(result.job) item.jobId=result.job.id
+    else {item.reply=result.reply;item.goalId=result.goal?.id;item.timing=result.timing}
+  } catch(e) {item.reply=e.message}
+  finally {
+    working=false
+    persist()
+    await refresh(true)
+    render(view==='chat')
+  }
+}
+
+function modal(title,html){
+  dialog.scrollTop=0
+  $('#modal').innerHTML=`<div class="modal-head"><h2 id="modal-title">${title}</h2>${small('close','X','Close')}</div><div class="modal-body">${html}<div role="status" class="error" id="modal-error"></div></div>`
+  if(!dialog.open) dialog.showModal()
+}
+function close(sync=true){
+  if(sync && overlays.includes(parsePage(location.pathname)?.screen))
+    writeRoute(screenPath(view==='chat'?'home':view),true,view==='chat'?{chat:current?.id}:null)
+  if(invite){
+    invite=null
+    api('invite/cancel',{}).catch(()=>{})
+  }
+  dialog.close()
+}
+function confirmModal(title,description,action,label,id){
+  modal(title,`<p>${description}</p><div class="row">${button(action,label,'danger',id)}${button('close','Cancel')}</div>`)
+}
+function actionPalette(){
+  const device=targetDevice(target)
+  if(!device) return
+  const entries=device.capabilities.map(key=>({
+    title:actions[key][2],detail:actions[key][4],symbol:tile(key),
+    run:()=>quick(key)
+  }))
+  const extra=(title,key,detail,run)=>entries.push({title,detail,symbol:`<span class="tile teal">${icon(key)}</span>`,run})
+  extra('New goal','ListChecks','Preview a plan',()=>goalForm())
+  if(withAI()) extra('Plan actions with AI','Sparkles','Turn a request into editable steps',()=>goalForm('','suggest'))
+  extra('Clipboard history','Clipboard','Search shared clips',()=>{navigate('clipboard');$('#search')?.focus()})
+  extra('Saved destinations','Settings','Always use a specific machine for an action',()=>command('dest-edit'))
+  extra('Schedules','CalendarClock','Set up recurring work',()=>navigate('schedules'))
+  extra('Install on another device','Download','Download apps and copy AI setup prompts',()=>command('link-access'))
+  extra('Set up Tailscale','ShieldCheck','Copy instructions and an AI installation prompt',()=>command('link-guide'))
+  extra('Join another Mac','Link2','Manage a linked machine',()=>command('link-mac'))
+  extra('Accounts','UsersRound','Link or share a device',()=>navigate('accounts'))
+  extra('Usage','Sparkles','AI tokens and costs by chat',()=>navigate('usage'))
+  extra('Dashboard','History','Check devices and approvals',()=>navigate('activity'))
+  extra('New chat','SquarePen','Start fresh',()=>navigate('new'))
+  if(device.capabilities.includes('launch')){
+    const apps=installed(device)
+    for(const name of apps) extra('Open '+name,'AppWindow',device.name,()=>ask('Open '+name))
+  }
+  for(const d of state.devices) extra('Use '+d.name,d.platform==='macos'?'Laptop':'Monitor',d.online?'Online':'Offline',()=>command('select',d.id))
+  for(const [key,name] of [['5','Short break'],['25','Focus session'],['45','Deep work']]) {
+    if(device.capabilities.includes('timer')) extra(name,'Timer',key+' minutes',()=>ask('Set a '+key+' minute timer'))
+  }
+  modal('Quick actions',`<input aria-label="Search actions" autocomplete="off" class="search" id="palette" placeholder="Search actions, apps and devices…">
+    <div id="matches" role="listbox" aria-label="Actions"></div>
+    <div class="meta row">${deviceIcon(device)}${deviceName(target)}<span class="flex"></span><kbd>↑ ↓</kbd> Navigate <kbd>↵</kbd> Select</div>`)
+  const box=$('#palette'),list=$('#matches')
+  let items=[],index=0
+  function fill(){
+    const query=box.value.toLowerCase().trim()
+    items=entries.filter(item=>query.split(/\s+/).every(q=>(item.title+' '+item.detail).toLowerCase().includes(q)))
+    index=0
+    list.innerHTML=items.map((item,i)=>`<button type="button" tabindex="-1" role="option" aria-selected="${i===0}" id="result-${i}" data-search-index="${i}">${item.symbol}<span>${esc(item.title)}<small>${esc(item.detail)}</small></span>${icon('ArrowUpRight')}</button>`).join('')||'<p class="meta">No matches. Try “timer” or “clipboard”.</p>'
+    list.scrollTop=0
+    box.setAttribute('aria-activedescendant','result-0')
+  }
+  function select(i){
+    const item=items[i]
+    if(!item) return
+    close()
+    Promise.resolve(item.run()).catch(e=>toast(e.message))
+  }
+  list.onclick=e=>{
+    const option=e.target.closest('[data-search-index]')
+    if(option) select(+option.dataset.searchIndex)
+  }
+  box.oninput=fill
+  box.onkeydown=e=>{
+    if(e.isComposing) return
+    if(e.key==='Enter') {e.preventDefault();select(index)}
+    else if(items.length && ['ArrowDown','ArrowUp'].includes(e.key)){
+      e.preventDefault()
+      list.children[index].setAttribute('aria-selected','false')
+      index=(index+(e.key==='ArrowDown'?1:-1)+items.length)%items.length
+      const active=list.children[index]
+      active.setAttribute('aria-selected','true')
+      active.scrollIntoView({block:'nearest'})
+      box.setAttribute('aria-activedescendant',active.id)
+    }
+  }
+  fill()
+  box.focus()
+}
+function settings(){
+  modal('Settings',`<p>Requests run through this Mac on your network. No cloud key is required.</p>
+    <label for="name">Your first name</label><input id="name" maxlength="40" value="${esc(state.profile.name)}">
+    <label class="toggle"><input type="checkbox" id="ai" ${state.canThink?'':'disabled'} ${state.profile.intelligence&&state.canThink?'checked':''}>On-device AI</label>
+    <p class="meta">${state.canThink?'Use Apple Intelligence for chat, writing and interpreting requests. Actions still need approval.':'Unavailable here. Built-in commands and routines still work.'}</p>
+    <label for="appearance">Appearance</label>
+    <select id="appearance">${[['system','Use system setting'],['light','Light'],['dark','Dark']].map(([id,title])=>`<option value="${id}" ${localStorage.getItem('appearance')===id?'selected':''}>${title}</option>`).join('')}</select>
+    <label class="toggle"><input type="checkbox" id="character" ${localStorage.getItem('plain')==='true'?'':'checked'}>Animated character</label>
+    <div class="row">${button('save-settings','Save settings','primary')}${button('clip-settings','Clipboard sync')}</div>
+    <hr><strong>Local history</strong>
+    <p class="meta">Chats stay in this browser or app. The Mac stores requests, results, goals, clips and notes locally. Clearing history removes this chat list and finished Mac requests. Goals, notes, timers and shared clips stay.</p>
+    <div class="row">${button('clear-history','Clear history','danger')}</div>`)
+}
+function clipSettings(){
+  modal('Clipboard sync',`<p>Devices on ${esc(state.account.name)} with sync on can read text, images and files. The Mac keeps 50 clips for up to 24 hours. Avoid sharing sensitive information.</p>
+    <label class="toggle"><input type="checkbox" id="enabled" ${state.clipSync?'checked':''}>Enable shared clipboard</label>
+    ${handlers?.lumaClipboard?`<label class="toggle"><input type="checkbox" id="automatic" ${state.profile.autoClip?'checked':''} ${state.clipSync?'':'disabled'}>Automatically share new text copies</label>
+    <p class="meta">New plain text copies are shared while Luma is open. Sensitive text filters can miss secrets.</p>
+    <label class="toggle"><input type="checkbox" id="automatic-media" ${state.profile.autoMedia?'checked':''} ${state.clipSync?'':'disabled'}>Automatically share copied images and files</label>
+    <p class="meta">Uploads the full contents of new images and files you copy, up to 32 MiB each. This can include confidential documents. Leave off to choose each file.</p>`:
+    '<p class="meta">Paste to share manually here. Luma.app on Mac also supports optional automatic capture.</p>'}
+    <p class="meta">Turning off sync stops sharing on this device. Existing clips stay until deleted or expired.</p>
+    <div class="row">${button('save-clips','Save','primary')}${state.clipSync?button('clear-clips','Clear shared clips','danger'):''}</div>`)
+}
+function goalForm(brief='',mode='',destination=target,forSchedule=false){
+  const ai=state.canThink && state.profile.intelligence
+  modal(forSchedule?'Plan a scheduled task':'New goal',`<input type="hidden" id="for-schedule" value="${forSchedule?'yes':'no'}"><label for="mode">Workflow</label>
+    <select id="mode">${ai?'<option value="write">Write, review and revise with AI</option><option value="suggest">Plan actions with AI</option>':''}<option value="routine">Run actions in sequence</option></select>
+    <div id="brief-prompt"></div>
+    <label for="brief">Your brief</label><textarea rows="5" id="brief" maxlength="1500"></textarea>
+    <div class="row">${button('create-goal','Preview steps','primary')}</div>`)
+  const update=()=>{
+    const write=$('#mode').value==='write'
+    const suggest=$('#mode').value==='suggest'
+    $('#modal [data-do="create-goal"]').textContent=suggest?'Suggest actions':'Preview steps'
+    $('#brief-prompt').innerHTML=write?
+      '<p class="meta">Luma will draft, critique, revise and save a written deliverable on the Mac. Check facts before using it.</p>':
+      `<label for="goal-device">Destination</label><select id="goal-device">${machines(state).map(d=>`<option value="${d.id}" ${destination===d.id?'selected':''}>${esc(d.name)}</option>`).join('')}</select>
+        <p class="meta">${suggest?'Describe what you want to do. You can edit the suggestions before approving anything.':'Use one command per line. Add “Wait 10 minutes” between actions to pause and resume.'}</p>`
+    $('#brief').placeholder=write?'Draft a friendly invite for a Saturday picnic at 11 am. Include what to bring.':suggest?'Prepare for 20 minutes of focus. Set the volume to 20%, open Notes and start a timer.':'Note start a focus session\nSet a 25 minute timer'
+  }
+  if(mode && (ai || mode==='routine')) $('#mode').value=mode
+  $('#brief').value=brief.slice(0,1500)
+  $('#mode').onchange=update
+  update()
+  $('#brief').focus()
+}
+function pairForm(accountId=state.account.id){
+  const hosts=state.addresses
+  const selected=hosts.find(h=>h.kind==='lan')?.host || state.network || hosts.find(h=>h.kind==='tailscale')?.host
+  modal('Pair a device',hosts.length?`<p>Open Luma on the new device. Use the same private Wi-Fi or connect both devices through Tailscale.</p>
+    <label for="pair-account">Link to account</label>
+    <select id="pair-account">${state.accounts.map(a=>`<option value="${a.id}" ${a.id===accountId?'selected':''}>${esc(a.name)} · ${a.role==='owner'?'Owner':'Member'}</option>`).join('')}</select>
+    <label for="address">Mac network address</label>
+    <select id="address">${hosts.map(h=>`<option value="${esc(h.host)}" ${h.host===selected?'selected':''}>${esc(h.name)} · ${esc(h.host)}</option>`).join('')}</select>
+    <p class="meta schedule-note">The link works once for five minutes. A linked device joins this account and can opt into its clipboard. For another person, add an account first.</p>
+    <div class="row">${button('invite','Create pairing code','primary')}${button('people-add','Add account')}</div>
+    <hr><div class="row">${button('link-access',icon('Download')+'Get the apps')}${state.webOrigin?button('link-browser','Link browser','',accountId):''}${button('link-mac',state.linkedMac?'Linked Mac':'Join another Mac')}</div>`:
+    '<p>Connect this Mac to a private network or Tailscale and try again.</p><div class="row">'+button('link-access','Get the apps')+'</div>')
+}
+async function createInvite(browser=false){
+  const accountId=$('#pair-account').value
+  const ids=state.managedDevices.map(d=>d.id)
+  const info=browser?await api('browser/invite',{accountId}):await api('invite',{host:$('#address').value,accountId})
+  if(!dialog.open) {await api('invite/cancel',{});return}
+  invite={...info,ids,accountId}
+  modal(browser?'Sign in to this browser':'Scan with your device',`<div class="center" id="invitation"><p>This device will join ${esc(state.accounts.find(a=>a.id===accountId)?.name)}. Keep this invitation private.</p>
+    <img class="qr" alt="One-time pairing QR code" src="${info.qr}">
+    <p>Expires in <time data-deadline="${info.expires}"></time></p><br>
+    ${button('copy-invite',icon('Copy')+'Copy pairing link','primary')}</div>`)
+  updateTimers()
+}
+async function copy(value){
+  if(!value) return
+  try {
+    await navigator.clipboard.writeText(value)
+  } catch {
+    const el=document.createElement('textarea')
+    el.value=value
+    ;(dialog.open?dialog:document.body).append(el)
+    el.focus()
+    el.select()
+    const ok=document.execCommand('copy')
+    el.remove()
+    if(!ok) throw new Error('Copy failed. Allow clipboard access first.')
+  }
+  if(dialog.open) {$('#modal-error').textContent='Copied';$('#modal-error').classList.add('copy-ok')}
+  else toast('Copied')
+}
+function quick(key){
+  if(key==='goal') return goalForm()
+  const d=targetDevice(target)
+  if(key==='browse' && catalogFor(d)?.browsers.length) return modal('Open in a browser',`<div class="choices">${catalogFor(d).browsers.map(b=>`<button data-do="draft-browser" data-id="${esc(b)}">${icon('Globe')}${esc(b)}${icon('ArrowUpRight')}</button>`).join('')}</div>`)
+  const list=key==='timer'?['5 minutes','15 minutes','25 minutes','1 hour']:
+    key==='launch'?installed(d):[]
+  if(list.length) return modal(actions[key][2],`<p>On ${deviceName(target)}</p><div class="choices">${list.map(name=>
+    `<button data-do="preset" data-id="${key==='timer'?'Set a timer for ':'Open '}${esc(name)}">${tile(key)}${esc(name)}${icon('ArrowUpRight')}</button>`).join('')}</div>
+    ${button('draft','Type a different request','',key)}`)
+  draft(key)
+}
+function draft(key){
+  close()
+  if(!['home','chat'].includes(view)) navigate('new')
+  input.value=actions[key][3]
+  input.focus()
+  adjust()
+}
+async function command(action,id=''){
+  for(const [screen,key] of sheets) if(key===action || (screen==='pair' && action==='people-pair')) writeRoute(screenPath(screen))
+  if(action.startsWith('assist-')) return assist.command(action,id)
+  if(action.startsWith('dest-')) return destinationCommand(action,id)
+  if(action.startsWith('link-')) return connections.command(action,id)
+  if(action.startsWith('people-')) return people.command(action,id)
+  if(action.startsWith('sched-')) return schedules.command(action,id)
+  if(action.startsWith('files-')) return media.command(action,id)
+  if(action.startsWith('g-')) {
+    const op=action.slice(2)
+    if(op==='retry') return confirmModal('Retry this step?','Check the receiving device first. An action with a missing receipt may have already run.','retry-confirm','Retry',id)
+    if(op==='remove') return confirmModal('Remove this goal?','The plan and drafts will be removed. Saved notes and action receipts stay.','remove-confirm','Remove',id)
+    await post('goals',{op,id,autoRun:op==='start' && !!$('#approve-'+id)?.checked})
+    if(op==='accept') celebrate()
+    return
+  }
+  switch(action){
+    case 'usage': case 'accounts': case 'schedules': case 'new': case 'activity': case 'goals': case 'notes': case 'clipboard': case 'chat':
+      navigate(action,id)
+      if(action==='clipboard' && handlers?.lumaMedia) $('#search')?.focus()
+      break
+    case 'sidebar':
+      $('#app').classList.toggle(matchMedia('(max-width:760px)').matches?'nav-open':'folded');break
+    case 'close':close();break
+    case 'target': {
+      const menu=$('#target-menu')
+      menu.hidden=!menu.hidden
+      $('#target').setAttribute('aria-expanded',String(!menu.hidden))
+      if(!menu.hidden) menu.querySelector('button')?.focus()
+      break
+    }
+    case 'target-list':
+      modal('Devices','<div class="choices">'+machines(state).map(d=>
+        `<button data-do="device" data-id="${d.id}">${deviceIcon(d)}${esc(d.name)}${presence(d)}</button>`).join('')+'</div>'+button('pair','Pair device'));break
+    case 'device': {
+      const d=targetDevice(id)
+      modal(deviceName(id),`<p>${d.online?'Online':'Offline'} · ${esc(d.platform)}</p><strong>Available actions</strong>
+        <p>${d.capabilities.map(k=>actions[k]?.[2]).join(' · ')}</p>
+        <div class="row">${button('select','Send a request','primary',id)}${d.shared?'':button('people-grant','Share device','','/'+id)}${id==='mac'?button('pair','Pair a device'):d.shared?'':button('disconnect','Unpair','danger',id)}</div>`)
+      break
+    }
+    case 'select':
+      if(!targetDevice(id)) throw new Error('Device no longer available.')
+      delete input.dataset.reviewTarget
+      target=id
+      close()
+      $('#app').classList.remove('nav-open')
+      if(!['chat','home'].includes(view)) navigate('new')
+      renderControls()
+      input.focus()
+      break
+    case 'disconnect':confirmModal('Unpair device?','Future requests and clipboard sync will stop. Existing data on the other device stays there.','unpair','Unpair',id);break
+    case 'unpair':await post('unpair',{id});close();break
+    case 'pair':pairForm();break
+    case 'invite':await createInvite();break
+    case 'copy-invite':await copy(invite?.link);break
+    case 'settings':settings();break
+    case 'save-settings':
+      localStorage.setItem('plain',String(!$('#character').checked))
+      localStorage.setItem('appearance',$('#appearance').value)
+      window.dispatchEvent(new Event('lumaTheme'))
+      await post('edit',{kind:'profile',name:$('#name').value.trim(),intelligence:$('#ai').disabled?undefined:$('#ai').checked})
+      close();break
+    case 'clear-history':confirmModal('Clear local history?','This will remove this chat list and finished Mac action receipts.','erase','Clear history');break
+    case 'erase':
+      await post('edit',{kind:'history'})
+      historyList=[];persist();close();navigate('new');break
+    case 'actions':actionPalette();break
+    case 'quick':
+      if(view==='notes') target='mac'
+      quick(id);break
+    case 'draft-browser':draft('browse');input.value='Open '+id+' and go to ';adjust();break
+    case 'draft':draft(id);break
+    case 'preset':close();await ask(id);break
+    case 'run': case 'decline': case 'cancel': {
+      const status={run:'running',decline:'declined',cancel:'cancelled'}[action]
+      const {job}=await post('jobs/'+id+'/resolve',{status})
+      if(job.status==='done') celebrate()
+      break
+    }
+    case 'stop-timer':await post('edit',{kind:'timers',id});break
+    case 'copy-answer':await copy(current.items[+id]?.reply);break
+    case 'save-answer':
+      target='mac'
+      input.value='Note '+current.items[+id].reply.slice(0,1800)
+      input.focus();adjust()
+      if(current.items[+id].reply.length>1800) toast('Review the excerpt. Notes accept 1,800 characters.')
+      break
+    case 'delete-note':confirmModal('Delete this note?','The note will be removed from this Mac. Its action receipt or goal may still contain the original text.','erase-note','Delete',id);break
+    case 'erase-note':await post('edit',{kind:'notes',id});close();break
+    case 'copy-note':await copy(state.notes.find(n=>n.id===id)?.text);break
+    case 'clip-settings':clipSettings();break
+    case 'save-clips': {
+      const enabled=$('#enabled').checked, auto=$('#automatic')?.checked, autoMedia=$('#automatic-media')?.checked
+      await api('clipboard',{enabled})
+      if(enabled && auto!==undefined) await api('clipboard',{auto})
+      if(enabled && autoMedia!==undefined) await api('clipboard',{autoMedia})
+      close();await refresh(true);navigate('clipboard');break
+    }
+    case 'clear-clips':confirmModal('Remove all clips?','This clears shared clipboard history on every synced device.','erase-clips','Clear for everyone');break
+    case 'erase-clips':await post('clipboard',{clear:true});close();break
+    case 'copy-clip':await copy(state.clips.find(c=>c.id===id)?.text);break
+    case 'delete-clip':confirmModal('Delete this clip?','The clip will disappear from shared history on all devices.','erase-clip','Delete for everyone',id);break
+    case 'erase-clip':await post('clipboard',{delete:id});close();break
+    case 'share-clip':
+      modal('Share text','<p>Synced devices on your account can read this clip.</p><label for="clip">Text to share</label><textarea id="clip" rows="5" maxlength="1800" placeholder="Paste or type text…"></textarea><div class="row">'+button('share','Share clip','primary')+'</div>')
+      $('#clip').focus();break
+    case 'share':await post('clipboard',{text:$('#clip').value});close();break
+    case 'ai-clip':case 'ai-note':{
+      const value=(action==='ai-clip'?state.clips:state.notes).find(c=>c.id===id)?.text
+      if(!value) throw new Error('This text is no longer available.')
+      goalForm('Summarize the following text and list any next steps.\n\n'+value,'write')
+      if(value.length>1430) toast('Only the beginning fits in the brief. Review it before continuing.')
+      break
+    }
+    case 'retarget':{
+      const [gid,n]=id.split('/')
+      const step=state.goals.find(g=>g.id===gid)?.steps[+n]
+      if(!step) return
+      modal('Choose where to run this step','<p>'+esc(step.title)+'</p><div class="choices">'+state.devices.filter(d=>d.capabilities.includes(step.action)).map(d=>
+        `<button data-do="change-step" data-id="${id}/${d.id}">${deviceIcon(d)}${esc(d.name)}${presence(d)}</button>`).join('')+'</div>')
+      break
+    }
+    case 'change-step':{
+      const [goalId,index,dst]=id.split('/')
+      await post('goals',{op:'retarget',id:goalId,index:Number(index),target:dst})
+      close();break
+    }
+    case 'repeat':{
+      const g=state.goals.find(g=>g.id===id)
+      if(g) goalForm(g.brief,g.mode,g.target)
+      break
+    }
+    case 'revise':
+      modal('Request changes','<label for="feedback">What needs to improve?</label><textarea id="feedback" rows="4" maxlength="700"></textarea><p class="meta">Luma will review the latest draft again and update the goal’s note.</p><div class="row">'+button('revise-start','Review and revise','primary',id)+'</div>')
+      $('#feedback').focus();break
+    case 'revise-start':await post('goals',{op:'revise',id,brief:$('#feedback').value});close();break
+    case 'final-copy':await copy(state.goals.find(g=>g.id===id)?.steps[2]?.detail);break
+    case 'plan-time':{
+      const msg=current.items[+id]
+      schedules.form(msg.goalId,msg.timing)
+      break
+    }
+    case 'goal':goalForm();break
+    case 'create-goal':{
+      const forSchedule=$('#for-schedule').value==='yes'
+      if($('#mode').value==='suggest'){
+        const dst=$('#goal-device').value
+        const btn=$('#modal [data-do="create-goal"]')
+        btn.textContent='Planning…'
+        let suggestion
+        try {suggestion=await api('outline',{target:dst,brief:$('#brief').value})}
+        finally {if(btn.isConnected) btn.textContent='Suggest actions'}
+        if(!btn.isConnected || !dialog.open) break
+        goalForm(suggestion.commands.join('\n'),'routine',dst,forSchedule)
+        $('#brief-prompt').insertAdjacentHTML('beforeend','<p class="heading">Review the suggested commands. Edit anything missing or incorrect.</p>')
+        if(suggestion.skipped) toast('Some suggestions were unsupported and have been left out.')
+        break
+      }
+      const {goal}=await post('goals',{op:'create',mode:$('#mode').value,brief:$('#brief').value,target:$('#goal-device')?.value||'mac'})
+      if(forSchedule) return schedules.form(goal.id)
+      close();navigate('goals');break
+    }
+    case 'retry-confirm':case 'remove-confirm':
+      await post('goals',{op:action.split('-')[0],id});close();break
+  }
+}
+document.addEventListener('click',async event=>{
+  const button=event.target.closest('[data-do]')
+  if(button?.dataset.do!=='target'){
+    $('#target-menu').hidden=true
+    $('#target').setAttribute('aria-expanded','false')
+  }
+  if(!button || button.disabled) return
+  const action=button.dataset.do
+  if(!['target','sidebar'].includes(action)) button.disabled=true
+  try { await command(action,button.dataset.id) }
+  catch(e) {toast(e.message);await refresh()}
+  finally {button.disabled=false}
+})
+document.addEventListener('input',e=>{
+  if(e.target.id==='input') adjust()
+  if(e.target.id==='search') media.search()
+  if(e.target.id==='enabled') for(const field of $$('#automatic, #automatic-media')) field.disabled=!e.target.checked
+})
+dialog.addEventListener('cancel',event=>{event.preventDefault();close()})
+dialog.addEventListener('click',e=>{if(e.target===dialog) close()})
+$('#composer').onsubmit=e=>{e.preventDefault();ask(input.value)}
+document.addEventListener('keydown',e=>{
+  if(dialog.open || e.isComposing) return
+  if((e.metaKey||e.ctrlKey) && e.key==='/') {e.preventDefault();actionPalette();return}
+  if(e.key==='Escape') {
+    $('#target-menu').hidden=true
+    $('#target').setAttribute('aria-expanded','false')
+    $('#app').classList.remove('nav-open')
+  }
+  if((e.metaKey||e.ctrlKey) && ['k',','].includes(e.key.toLowerCase())){
+    e.preventDefault()
+    if(e.key===',') command('settings')
+    else navigate('new')
+  }
+  if(e.key==='Enter' && !e.shiftKey && e.target===input) {
+    e.preventDefault()
+    ask(input.value)
+  }
+})
+window.addEventListener('lumaFocus',()=>{if(!dialog.open && ['chat','home'].includes(view)) input.focus()})
+window.addEventListener('lumaReview',()=>{close();navigate('activity')})
+for(const [event,open] of [
+  ['lumaHistory',()=>{navigate('clipboard');$('#search')?.focus()}],
+  ['lumaSchedules',()=>navigate('schedules')],
+  ['lumaActions',()=>actionPalette()]
+]) window.addEventListener(event,async()=>{
+  if(dialog.open) return
+  if(!online) await refresh(true)
+  if(online) open()
+})
+window.addEventListener('lumaClipboard',event=>{
+  const text=event.detail?.text
+  if(typeof text==='string' && state.clipSync && state.profile.autoClip && !text.startsWith('luma://pair?'))
+    post('clipboard',{text}).catch(e=>toast(e.message))
+})
+const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+document.addEventListener('pointermove',e=>{
+  if(view!=='home' || reduced.matches) return
+  const r=$('.art').getBoundingClientRect()
+  const dx=e.clientX-r.x-r.width/2,dy=e.clientY-r.y-r.height/2
+  const weight=Math.max(175,Math.hypot(dx,dy))
+  $('.art .face').style.transform=`translate(${7*dx/weight}px,${6*dy/weight}px)`
+})
+const ui={state:()=>state,button,small,esc,icon,modal,confirmModal,close,post,toast,$,actions,listTitle,deviceIcon,pairForm,deviceName,navigate,when,goalForm,empty,withAI,handlers,token,refresh,dialog}
+const assist=assistancePanel({...ui,api,owner:true})
+const destinationCommand=destinations({...ui,api})
+const connections=connectionControls({...ui,api,copy,createInvite})
+const people=accountsPanel({...ui,connections}),schedules=schedulesPanel(ui),media=mediaPanel(ui)
+window.addEventListener('focus',()=>refresh())
+await refresh(true)
+setInterval(()=>refresh(),2000)
+setInterval(updateTimers,500)

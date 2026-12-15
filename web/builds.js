@@ -1,0 +1,47 @@
+export const platforms = {
+  macos: {
+    title: 'macOS', requirements: 'Apple silicon · macOS 14 or later', action: 'Download ZIP',
+    destination: 'the current user’s ~/Applications/Luma.app on an Apple silicon Mac running macOS 14 or later',
+    steps: [
+      'Unzip the download and move Luma.app to the Applications folder in your home folder.',
+      'Open Luma and check for the dashboard and menu bar icon. This build is ad hoc signed and has no Apple notarization. Stop if macOS blocks it.',
+      'Keep Luma running to host your devices. To join another Mac, ask its owner for a one-use native invite for your account.'
+    ],
+    verify: 'Verify the local app signature and confirm the dashboard and menu bar icon appear. Leave account setup and pairing to me.'
+  },
+  windows: {
+    title: 'Windows', requirements: 'Windows x64 · Unsigned development build', action: 'Download ZIP',
+    destination: String.raw`%LOCALAPPDATA%\Programs\Luma\Luma.exe on my Windows x64 PC`,
+    steps: [
+      'Extract the ZIP to a new Luma folder under your user profile. The .NET runtime is included.',
+      'Open Luma.exe and look for Connect to Mac. Stop if Windows blocks this development build.'
+    ],
+    verify: 'Check that Luma.exe opens to the Connect to Mac screen.'
+  },
+  android: {
+    title: 'Android', requirements: 'Android 8.0 or later · Development APK', action: 'Download APK',
+    destination: 'the Downloads folder on my Android 8.0 or newer device, then the Android system package installer',
+    steps: [
+      'Save the development APK in Downloads. Open the file and review the app details in the Android installer.',
+      'Confirm installation yourself, then open Luma. Stop if Android blocks the app.'
+    ],
+    verify: 'Guide me through the on-device installer. I will confirm installation myself. Verify that Luma opens to its phone pairing screen.'
+  },
+  ios: {
+    title: 'iOS', requirements: 'iOS 17+ · Source project for Xcode 26.1+ on Mac', action: 'Get source ZIP',
+    destination: 'a new ~/Developer/Luma folder on my Mac with Xcode 26.1 or later, for my iPhone running iOS 17 or later',
+    steps: [
+      'Unzip the source on a Mac. Open ios/Luma.xcodeproj in Xcode and choose your signing team for both the app and widget.',
+      'Select your iPhone as the destination and run the Luma scheme. Review signing and device prompts yourself.'
+    ],
+    verify: 'I will handle Apple sign-in, signing and device confirmations myself. Verify that the Luma scheme builds and opens on my iPhone at its pairing screen.'
+  }
+}
+
+export function valid(file) {
+  return file && Object.hasOwn(platforms, file.platform) &&
+    typeof file.name === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,100}$/.test(file.name) &&
+    file.name.endsWith(file.platform === 'android' ? '.apk' : '.zip') &&
+    file.url === '/releases/' + file.name && Number.isSafeInteger(file.size) && file.size > 0 &&
+    typeof file.sha256 === 'string' && /^[0-9a-f]{64}$/i.test(file.sha256)
+}

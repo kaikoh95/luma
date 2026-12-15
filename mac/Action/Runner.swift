@@ -1,0 +1,148 @@
+import AppKit
+import AudioToolbox
+import CoreAudio
+
+@MainActor
+extension Action {
+    func run() async throws -> String {
+        switch self {
+        case .launch(let name, let app):
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = true
+            _ = try await NSWorkspace.shared.openApplication(at: app, configuration: configuration)
+            return "Opened \(name)."
+        case .browse(let name, let app, let url):
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = true
+            _ = try await NSWorkspace.shared.open([url], withApplicationAt: app, configuration: configuration)
+            return "Sent the link to \(name)."
+        case .volume(let level):
+            try setVolume(level)
+            return "Set output volume to \(level)%."
+        case .window(let placement):
+            return try WindowControl.move(placement)
+        case .open(let url):
+            guard NSWorkspace.shared.open(url) else { throw Failure("No app could open this link.") }
+            return "Sent the link to macOS."
+        case .maps(let url):
+            guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Maps")
+                else { throw Failure("Couldn’t find Apple Maps on this Mac.") }
+            _ = try await NSWorkspace.shared.open([url], withApplicationAt: app,
+                                                  configuration: NSWorkspace.OpenConfiguration())
+            return "Sent the search to Maps."
+        case .clipboard(let text):
+            let board = NSPasteboard.general
+            board.clearContents()
+            guard board.setString(text, forType: .string) else {
+                throw Failure("Couldn’t write to the Mac clipboard.")
+            }
+            return "Copied to the Mac clipboard."
+        case .shortcut(let name):
+            try runShortcut(name)
+            return "Finished the “\(name)” Shortcut."
+        }
+    }
+
+    private func setVolume(_ level: Int) throws {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+                                                mScope: kAudioObjectPropertyScopeGlobal,
+                                                mElement: kAudioObjectPropertyElementMain)
+        var device = AudioDeviceID(kAudioObjectUnknown)
+        var length = UInt32(MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil,
+                                         &length, &device) == noErr, device != kAudioObjectUnknown else {
+            throw Failure("No audio output is available.")
+        }
+        address.mSelector = kAudioHardwareServiceDeviceProperty_VirtualMainVolume
+        address.mScope = kAudioDevicePropertyScopeOutput
+        var scalar = Float32(level) / 100
+        var writable = DarwinBoolean(false)
+        guard AudioObjectIsPropertySettable(device, &address, &writable) == noErr,
+              writable.boolValue,
+              AudioObjectSetPropertyData(device, &address, 0, nil,
+                                         UInt32(MemoryLayout<Float32>.size), &scalar) == noErr else {
+            throw Failure("This output does not support software volume control. Check the selected audio device.")
+        }
+    }
+
+    private func runShortcut(_ name: String) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/shortcuts")
+        process.arguments = ["run", name]
+        // Only pass this exact name as an argument. Never pipe through a shell or
+        // forward any private output, environment tokens or prompt text to the hub.
+        process.environment = ["PATH": "/usr/bin:/bin", "HOME": NSHomeDirectory()]
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        let finished = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in finished.signal() }
+        try process.run()
+        if finished.wait(timeout: .now() + 30) == .timedOut {
+            if process.isRunning { process.terminate() }
+            throw Failure("Shortcut timed out. Check Shortcuts before trying again, as it may still be running.")
+        }
+        guard process.terminationReason == .exit, process.terminationStatus == 0 else {
+            throw Failure("The Shortcut failed. Check the name and required permissions in Shortcuts.")
+        }
+    }
+}
+
+@main
+struct LumaAction {
+    struct Response: Encodable {
+        let ok: Bool
+        let result: String
+    }
+
+    private static func readRequest() throws -> Data {
+        var input = Data()
+        while let chunk = try FileHandle.standardInput.read(upToCount: 4096), !chunk.isEmpty {
+            input.append(chunk)
+            guard input.count <= 32768 else { throw Failure("Request exceeds 32 KiB.") }
+        }
+        return input
+    }
+
+    @MainActor static func main() async {
+        let response: Response
+        do {
+            let arguments = Array(CommandLine.arguments.dropFirst())
+            if arguments == ["--catalog"] {
+                let data = try JSONEncoder().encode(ApplicationCatalog.current.labels)
+                FileHandle.standardOutput.write(data + Data([10]))
+                return
+            }
+            if arguments == ["--assist"] || arguments == ["--assist", "--check"] {
+                let reply: AssistCommand.Reply
+                do {
+                    let request = try AssistCommand(readRequest())
+                    reply = arguments.last == "--check" ? .init(ok: true) : try await request.run()
+                } catch {
+                    reply = .init(ok: false, error: (error as? Failure)?.detail ?? "Could not read the assistance request.")
+                }
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = .withoutEscapingSlashes
+                FileHandle.standardOutput.write(try encoder.encode(reply) + Data([10]))
+                return
+            }
+            guard arguments.isEmpty || arguments == ["--check"] else {
+                throw Failure("Usage: luma-action [--check | --catalog | --assist [--check]]")
+            }
+            let input = try readRequest()
+            guard let request = try? JSONDecoder().decode(Request.self, from: input)
+                else { throw Failure("Expected a JSON action and string value.") }
+            let action = try Action(request)
+            if arguments == ["--check"] {
+                response = Response(ok: true, result: "Valid action. No changes made.")
+            } else {
+                response = Response(ok: true, result: try await action.run())
+            }
+        } catch {
+            response = Response(ok: false, result: error.localizedDescription)
+        }
+        if let data = try? JSONEncoder().encode(response) {
+            FileHandle.standardOutput.write(data + Data([10]))
+        }
+    }
+}

@@ -1,0 +1,853 @@
+package app.luma;
+
+import static app.luma.Design.*;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.appwidget.AppWidgetManager;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.graphics.Insets;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.Consumer;
+import javax.net.ssl.SSLException;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+public final class MainActivity extends Activity {
+    private static final ExecutorService IO = Executors.newSingleThreadExecutor();
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final Runnable tick = this::refresh;
+    private Design d;
+    private ScrollView scroll;
+    private LinearLayout page, suggestions, feed;
+    private TextView connection, reply;
+    private Button targetButton, submit;
+    private EditText invite, composer;
+    private Hub hub;
+    private ClipboardHistory clipboard;
+    private GoalsScreen goals;
+    private UsageScreen usage;
+    private String chatId;
+    private SharingScreen sharing;
+    private TextView targetContext;
+    private AlertDialog approval, settingsMenu;
+    private ScreenLink pendingScreen;
+    private LumaCharacter character;
+    private JSONArray devices = new JSONArray(), jobs = new JSONArray();
+    private String target = "", invitation = "", draft = "", shownJobs, shownSuggestions;
+    private String rememberedReply = "";
+    private boolean ready, active, working, polling, composeOnOpen;
+    private int historyLimit = 12;
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        d = new Design(this);
+        scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(false);
+        page = d.layout(false);
+        page.setFocusableInTouchMode(true);
+        scroll.addView(page, new ScrollView.LayoutParams(MATCH, WRAP));
+        setContentView(scroll);
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            scroll.setOnApplyWindowInsetsListener((v, w) -> {
+                Insets i = w.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                v.setPadding(i.left, i.top, i.right, i.bottom);
+                return w;
+            });
+        }
+        scroll.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+            int gap = Math.max(d.dp(21), (r - l - d.dp(560)) / 2);
+            page.setPadding(gap, d.dp(17), gap, d.dp(42));
+        });
+        if (state != null) {
+            draft = state.getString("draft", "");
+            target = state.getString("target", "");
+        }
+        readIntent(getIntent());
+        IO.execute(() -> {
+            ClipProvider.cleanUp(getApplicationContext());
+            try {
+                Hub saved = Hub.load(getApplicationContext());
+                ui.post(() -> loaded(saved));
+            } catch (Exception invalid) {
+                Hub.clear(getApplicationContext());
+                ClipProvider.clear(getApplicationContext());
+                ui.post(() -> {
+                    loaded(null);
+                    toast("The saved connection is unavailable. Pair with your Mac again.");
+                });
+            }
+        });
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putString("draft", composer == null ? draft : composer.getText().toString());
+        state.putString("target", target);
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (clipboard != null) clipboard.documentResult(requestCode, resultCode, data);
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        readIntent(intent);
+    }
+
+    private void readIntent(Intent intent) {
+        if (Intent.ACTION_VIEW.equals(intent.getAction())) {
+            String raw = intent.getDataString();
+            ScreenLink screen = ScreenLink.parse(raw);
+            if (screen != null) {
+                pendingScreen = screen;
+                composeOnOpen = false;
+                showPendingScreen();
+            } else if (raw != null && raw.startsWith("luma://pair?")) {
+                // An invitation fills a field only. Pairing still requires two explicit taps.
+                pendingScreen = null;
+                if (hub != null) toast("Already paired. Disconnect before switching accounts or Macs.");
+                else {
+                    try {
+                        Pairing.parse(raw);
+                        invitation = raw;
+                        if (invite != null) invite.setText(invitation);
+                    } catch (Exception badLink) { toast("Use a complete pairing invitation from your Mac."); }
+                }
+            }
+        }
+        if (LumaWidget.COMPOSE.equals(intent.getAction()) || Intent.ACTION_SEND.equals(intent.getAction())) {
+            // A widget opens a draft only. Leave any pending review for a later tap.
+            pendingScreen = null;
+            dismissPanels();
+        }
+        if (Intent.ACTION_SEND.equals(intent.getAction()) && "text/plain".equals(intent.getType())) {
+            CharSequence shared = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+            if (shared != null) receiveText(shared.toString().trim());
+        }
+        if (LumaWidget.COMPOSE.equals(intent.getAction())) {
+            composeOnOpen = true;
+            focusIfRequested();
+        }
+        setIntent(new Intent(this, MainActivity.class));
+    }
+
+    private void dismissPanels() {
+        if (settingsMenu != null) settingsMenu.dismiss();
+        if (usage != null) usage.close();
+        if (approval != null) approval.dismiss();
+        if (goals != null) goals.close();
+        if (clipboard != null) clipboard.dismiss();
+        if (sharing != null) sharing.close();
+    }
+
+    /** Wait for connection restoration and the first account snapshot on a cold launch. */
+    private void showPendingScreen() {
+        ScreenLink screen = pendingScreen;
+        if (screen == null || !ready || !active || working || isFinishing() || isDestroyed()) return;
+        if (screen.needsState && hub != null && !goals.entry.isEnabled()) return;
+        pendingScreen = null;
+        if (screen == ScreenLink.PAIR && hub != null) {
+            toast("Already paired. Disconnect before switching accounts or Macs.");
+            return;
+        }
+        dismissPanels();
+        getSystemService(InputMethodManager.class).hideSoftInputFromWindow(page.getWindowToken(), 0);
+        page.requestFocus();
+        scroll.scrollTo(0, 0);
+        if (screen.needsState && hub == null) {
+            toast("Connect to your Mac to open this screen.");
+            return;
+        }
+        switch (screen) {
+            case SETTINGS: settings(); break;
+            case USAGE: usage.open(); break;
+            case GOALS: goals.browse(false); break;
+            case SCHEDULES: goals.browse(true); break;
+            case CLIPBOARD: clipboard.open(); break;
+            case HOME:
+            case PAIR: break;
+        }
+    }
+
+    private void receiveText(String text) {
+        if (text.isEmpty()) return;
+        if (text.contains("luma://pair")) {
+            if (hub == null && text.startsWith("luma://pair?")) {
+                invitation = text;
+                if (invite != null) invite.setText(text);
+            } else toast("Pairing links are private. Use one in the connection screen.");
+            return;
+        }
+        if (text.length() > 1795) { toast("Share up to 1,795 characters at once."); return; }
+        String prefix;
+        try { Pairing.https(text); prefix = "Open "; }
+        catch (Exception notLink) { prefix = "Note "; }
+        String request = prefix + text;
+        if (composer != null && composer.length() > 0) {
+            new AlertDialog.Builder(this).setTitle("Replace the current draft?")
+                .setMessage(request).setPositiveButton("Replace", (dialog, which) -> fillDraft(request))
+                .setNegativeButton("Keep draft", null).show();
+        } else fillDraft(request);
+    }
+
+    private void fillDraft(String text) {
+        draft = text;
+        composeOnOpen = true;
+        if (composer != null) {
+            composer.setText(text);
+            composer.setSelection(composer.length());
+            focusIfRequested();
+        }
+    }
+
+    private void loaded(Hub saved) {
+        if (isDestroyed() || isFinishing()) return;
+        ready = true;
+        hub = saved;
+        if (hub == null) welcome();
+        else home();
+        showPendingScreen();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        active = true;
+        showPendingScreen();
+        if (ready && hub != null) {
+            refresh();
+            focusIfRequested();
+        }
+    }
+
+    @Override protected void onPause() {
+        active = false;
+        ui.removeCallbacks(tick);
+        super.onPause();
+    }
+
+    private void header() {
+        page.removeAllViews();
+        scroll.scrollTo(0, 0);
+        LinearLayout row = d.layout(true);
+        character = new LumaCharacter(this);
+        d.inline(row, d.label("Luma", 22, INK, true), 0, false);
+        connection = d.label("", 13, TEAL, true);
+        connection.setGravity(Gravity.END);
+        d.inline(row, connection, 6, true);
+        Button menu = d.button("•••", INK, SOFT, v -> settings());
+        menu.setContentDescription("Notes and settings");
+        d.inline(row, menu, 12, false);
+        d.add(page, row, 0);
+    }
+
+    private void welcome() {
+        composer = null;
+        header();
+        page.addView(character, new LinearLayout.LayoutParams(d.dp(108), d.dp(108)));
+        d.add(page, d.label("Meet your companion", 31, INK, true), 19);
+        d.add(page, d.label("Ask your Mac to open a window or send a timer to this phone. You review every action on the receiving device.", 16, MUTED, false), 9);
+        LinearLayout card = d.card();
+        d.add(card, d.label("Connect to your Mac", 19, INK, true), 0);
+        d.add(card, d.label("Use the same Wi-Fi or connect through Tailscale. Scan your account’s QR with your camera or paste the link.", 15, MUTED, false), 6);
+        invite = d.field("Paste pairing link", 2048);
+        invite.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        invite.setSingleLine();
+        invite.setText(invitation);
+        invite.setBackground(d.shape(PAPER, 13, true));
+        d.pad(invite, 13, 12);
+        d.add(card, invite, 20);
+        EditText phoneName = d.field("Name this phone", 40);
+        phoneName.setText(Build.MODEL);
+        phoneName.setSingleLine();
+        phoneName.setBackground(d.shape(PAPER, 13, true));
+        d.pad(phoneName, 13, 12);
+        phoneName.setContentDescription("Phone name");
+        d.add(card, phoneName, 10);
+        submit = d.button("Connect", WHITE, TEAL, v -> pair(phoneName.getText().toString().trim()));
+        d.add(card, submit, 15);
+        d.add(page, card, 25);
+        reply = d.label("Only use a private invitation for your account.", 14, MUTED, false);
+        reply.setGravity(Gravity.CENTER);
+        d.add(page, reply, 14);
+        page.requestFocus();
+    }
+
+    private void pair(String name) {
+        if (working || hub != null) return;
+        if (name.isEmpty()) { message("Give your phone a name first."); return; }
+        final Pairing link;
+        try { link = Pairing.parse(invite.getText().toString()); }
+        catch (Exception invalid) { message("Paste the complete luma://pair link from your Mac."); return; }
+        new AlertDialog.Builder(this).setTitle("Pair with this Mac?")
+            .setMessage(link.origin + "\n\nConfirm the address and account with the Mac owner. The Mac stores your requests. This phone asks before running actions.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Pair", (dialog, which) -> work(() ->
+                Hub.pair(getApplicationContext(), link, name, Actions.capabilities(this)), result -> {
+                    hub = result;
+                    home();
+                })).show();
+    }
+
+    private void home() {
+        invite = null;
+        invitation = "";
+        header();
+        connection.setText("Connecting");
+        if (target.isEmpty()) target = hub.id;
+        LinearLayout greeting = d.layout(true);
+        d.inline(greeting, d.label("What can I do?", 29, INK, true), 0, true);
+        greeting.addView(character, new LinearLayout.LayoutParams(d.dp(84), d.dp(84)));
+        d.add(page, greeting, 12);
+        LinearLayout card = d.card();
+        composer = d.field("Ask Luma anything…", 1800);
+        composer.setMinLines(2);
+        composer.setGravity(Gravity.TOP | Gravity.START);
+        composer.setText(draft);
+        composer.setSelection(composer.length());
+        d.add(card, composer, 0);
+        LinearLayout commands = d.layout(true);
+        targetButton = d.button("This phone  ▾", INK, SOFT, v -> chooseDevice());
+        targetButton.setContentDescription("Choose a device");
+        submit = d.button("Send  ↑", WHITE, TEAL, v -> ask());
+        d.inline(commands, targetButton, 0, true);
+        d.inline(commands, submit, 10, false);
+        d.add(card, commands, 13);
+        targetContext = d.label("", 13, TEAL, false);
+        targetContext.setVisibility(View.GONE);
+        d.add(card, targetContext, 11);
+        d.add(page, card, 8);
+        HorizontalScrollView scroller = new HorizontalScrollView(this);
+        scroller.setHorizontalScrollBarEnabled(false);
+        suggestions = d.layout(true);
+        scroller.addView(suggestions);
+        d.add(page, scroller, 12);
+        sharing = new SharingScreen(this, d, hub.origin, (accountId, caps, done) -> {
+            Hub current = hub;
+            if (current != null) work(() -> { current.share(accountId, caps); return true; }, ignored -> done.run());
+        });
+        connection.setMinHeight(d.dp(48));
+        connection.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        connection.setMaxLines(2);
+        connection.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        connection.setOnClickListener(v -> { if (sharing != null) sharing.open(); });
+        goals = new GoalsScreen(this, d, () -> target, this::name, this::review, (op, id, mode, brief, device, done) -> {
+            Hub current = hub;
+            if (current != null) work(() -> current.goal(op, id, mode, brief, device), done);
+        }, (command, done) -> {
+            Hub current = hub;
+            if (current != null) work(() -> { current.schedule(command); return true; }, ignored -> done.run());
+        });
+        clipboard = new ClipboardHistory(this, d, (key, value, done) -> {
+            Hub current = hub;
+            if (current != null) work(() -> current.clipboard(key, value), response -> done.run());
+        }, this::name, goals::fromClip, new ClipFiles.Worker() {
+            @Override public <T> void perform(ClipFiles.Task<T> task, Consumer<T> success) {
+                Hub current = hub;
+                if (current == null || working) { toast("Finish the current task first."); return; }
+                work(() -> task.run(current), success);
+            }
+        });
+        LinearLayout shortcuts = d.layout(true);
+        d.inline(shortcuts, goals.entry, 0, true);
+        d.inline(shortcuts, clipboard.entry, 9, true);
+        d.add(page, shortcuts, 12);
+        chatId = Hub.chatId(getApplicationContext(), false);
+        usage = new UsageScreen(this, d, chatId, this::newChat);
+        d.add(page, usage.entry, 1);
+        reply = d.label("", 15, TEAL, false);
+        reply.setBackground(d.shape(MINT, 17, false));
+        d.pad(reply, 15, 12);
+        reply.setVisibility(View.GONE);
+        d.add(page, reply, 12);
+        feed = d.layout(false);
+        d.add(page, feed, 23);
+        shownJobs = shownSuggestions = null;
+        historyLimit = 12;
+        page.requestFocus();
+        refresh();
+        focusIfRequested();
+    }
+
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) focusIfRequested();
+    }
+
+    @Override protected void onDestroy() {
+        ui.removeCallbacks(tick);
+        dismissPanels();
+        super.onDestroy();
+    }
+
+    private void focusIfRequested() {
+        if (!active || !composeOnOpen || composer == null || !hasWindowFocus()) return;
+        composeOnOpen = false;
+        focusComposer();
+    }
+
+    private void focusComposer() {
+        scroll.smoothScrollTo(0, 0);
+        composer.requestFocus();
+        composer.post(() -> { if (composer != null) getSystemService(InputMethodManager.class).showSoftInput(composer, 0); });
+    }
+
+    private void chooseDevice() {
+        if (devices.length() == 0) { toast("Waiting for your Mac."); return; }
+        String[] labels = new String[devices.length()];
+        int selected = -1;
+        for (int i = 0; i < labels.length; i++) {
+            JSONObject device = devices.optJSONObject(i);
+            String id = device.optString("id");
+            labels[i] = name(id) + (device.optBoolean("online") ? "" : "  ·  Offline");
+            if (target.equals(id)) selected = i;
+        }
+        JSONArray snapshot = devices;
+        new AlertDialog.Builder(this).setTitle("Send to")
+            .setSingleChoiceItems(labels, selected, (dialog, which) -> {
+                target = snapshot.optJSONObject(which).optString("id");
+                updateTarget();
+                dialog.dismiss();
+            }).setNegativeButton("Cancel", null).show();
+    }
+
+    private JSONObject device(String id) {
+        for (int i = 0; i < devices.length(); i++) {
+            JSONObject obj = devices.optJSONObject(i);
+            if (obj != null && id.equals(obj.optString("id"))) return obj;
+        }
+        return null;
+    }
+
+    private String name(String id) {
+        if (hub != null && hub.id.equals(id)) return "This phone";
+        JSONObject device = device(id);
+        if (device == null) return "Unavailable device";
+        String label = device.optString("name", "Device");
+        return device.optBoolean("shared") ? device.optString("accountName") + " · " + label : label;
+    }
+
+    private String sender(JSONObject job) {
+        if (hub != null && hub.id.equals(job.optString("from"))) return "This phone";
+        String person = job.optString("fromAccountName"), device = job.optString("fromDeviceName");
+        if (device.isEmpty()) return name(job.optString("from"));
+        if (person.isEmpty()) return device;
+        return person + " · " + ("This Mac".equals(device) ? "Mac" : device);
+    }
+
+    private void updateTarget() {
+        JSONObject selected = device(target);
+        if (selected == null && hub != null && device(hub.id) != null) {
+            target = hub.id;
+            selected = device(target);
+            toast("Previous device unavailable. This phone is now selected.");
+        }
+        if (selected == null) {
+            targetButton.setText("Choose device  ▾");
+            suggestions.removeAllViews();
+            shownSuggestions = null;
+            return;
+        }
+        targetContext.setVisibility(selected.optBoolean("shared") ? View.VISIBLE : View.GONE);
+        targetContext.setText("Shared by " + selected.optString("accountName") + "  ·  " + selected.optString("name")
+                + "\n" + Actions.capabilityList(selected.optJSONArray("capabilities")));
+        targetButton.setText(name(target) + (selected.optBoolean("online") ? "" : " · Offline") + "  ▾");
+        targetButton.setContentDescription("Send to " + name(target) + ". Choose device.");
+        JSONArray caps = selected.optJSONArray("capabilities");
+        String key = target + caps;
+        if (key.equals(shownSuggestions)) return;
+        shownSuggestions = key;
+        suggestions.removeAllViews();
+        if (caps != null) for (int i = 0; i < caps.length(); i++) {
+            switch (caps.optString(i)) {
+                case "note": chip("New note", "Note "); break;
+                case "timer": chip("5 min timer", "Set a 5 minute timer"); break;
+                case "launch":
+                    if ("windows".equals(selected.optString("platform"))) chip("Notepad", "Open Notepad");
+                    else chip("Safari", "Open Safari");
+                    break;
+                case "volume": chip("Volume", "Set volume to 30%"); break;
+                case "maps": chip("Maps", "Map "); break;
+                case "open_url": chip("Open link", "Open https://"); break;
+                case "browse": chip("Open in browser", "Open Safari and go to https://example.com"); break;
+                case "clipboard": chip("Copy", "Copy "); break;
+                case "reminder": chip("Reminder", "Remind me to "); break;
+                case "window": chip("Tile left", "Tile window left"); break;
+                case "shortcut": chip("Shortcut", "Run shortcut "); break;
+            }
+        }
+        chip("More ideas", "What can you do?");
+    }
+
+    private void chip(String label, String example) {
+        Button chip = d.button(label, TEAL, MINT, v -> {
+            composer.setText(example);
+            composer.setSelection(example.length());
+            focusComposer();
+        });
+        d.inline(suggestions, chip, suggestions.getChildCount() == 0 ? 0 : 7, false);
+    }
+
+    private void newChat() {
+        if (working) { toast("Wait for the current request to finish."); return; }
+        if (hub == null || usage == null) return;
+        chatId = Hub.chatId(getApplicationContext(), true);
+        usage.switchChat(chatId);
+        message("");
+        focusComposer();
+    }
+
+    private void ask() {
+        if (working || hub == null) return;
+        String text = composer.getText().toString().trim();
+        if (text.isEmpty()) { focusComposer(); return; }
+        if (text.contains("luma://pair")) { message("Keep your pairing invitation private."); return; }
+        if (device(target) == null) { chooseDevice(); return; }
+        Hub current = hub;
+        String chosen = target, session = chatId;
+        getSystemService(InputMethodManager.class).hideSoftInputFromWindow(composer.getWindowToken(), 0);
+        message("");
+        work(() -> current.ask(text, chosen, session), response -> {
+            if (text.equals(composer.getText().toString().trim())) { composer.setText(""); draft = ""; }
+            JSONObject created = response.optJSONObject("job");
+            message(created == null ? response.optString("reply") : "");
+            if (created != null && current.id.equals(created.optString("target")) && active) review(created);
+        });
+    }
+
+    private void renderFeed() {
+        String key = jobs.toString() + devices.toString() + historyLimit;
+        if (key.equals(shownJobs)) return;
+        boolean alreadyShowing = shownJobs != null;
+        shownJobs = key;
+        feed.removeAllViews();
+        ArrayList<JSONObject> pending = new ArrayList<>(), recent = new ArrayList<>();
+        for (int i = 0; i < jobs.length(); i++) {
+            JSONObject job = jobs.optJSONObject(i);
+            if (job == null) continue;
+            String status = job.optString("status");
+            if ("pending".equals(status) || "running".equals(status)) pending.add(job);
+            else recent.add(job);
+        }
+        if (!pending.isEmpty()) {
+            JSONObject latest = pending.get(0);
+            if (alreadyShowing && hub.id.equals(latest.optString("target")) &&
+                    !hub.id.equals(latest.optString("from")) && "pending".equals(latest.optString("status")))
+                character.greet();
+            d.add(feed, d.label("In progress", 20, INK, true), 0);
+            for (JSONObject job : pending) card(job);
+        }
+        d.add(feed, d.label("Recent activity", 20, INK, true), pending.isEmpty() ? 0 : 23);
+        if (recent.isEmpty()) {
+            d.add(feed, d.label("Completed requests will appear here.", 15, MUTED, false), 9);
+        } else {
+            for (int i = 0; i < Math.min(historyLimit, recent.size()); i++) card(recent.get(i));
+            if (recent.size() > historyLimit)
+                d.add(feed, d.button("Show more", TEAL, MINT, v -> { historyLimit += 12; renderFeed(); }), 10);
+        }
+    }
+
+    private String stamp(JSONObject job) {
+        try {
+            return Instant.parse(job.getString("createdAt")).atZone(ZoneId.systemDefault())
+                    .format(DateTimeFormatter.ofPattern("MMM d · HH:mm"));
+        } catch (Exception ignored) { return ""; }
+    }
+
+    private void card(JSONObject job) {
+        String status = job.optString("status");
+        boolean incoming = hub.id.equals(job.optString("target"));
+        String route = job.optString("from").equals(job.optString("target")) ? name(job.optString("target")) :
+                sender(job) + "  →  " + name(job.optString("target"));
+        LinearLayout card = d.card();
+        String state = "pending".equals(status) ? (incoming ? "For review" : "Awaiting approval")
+                : status.isEmpty() ? "Unknown" : Character.toUpperCase(status.charAt(0)) + status.substring(1);
+        LinearLayout line = d.layout(true);
+        d.inline(line, d.label(state, 13, "failed".equals(status) ? RUST : TEAL, true), 0, true);
+        d.inline(line, d.label(stamp(job), 12, MUTED, false), 9, false);
+        d.add(card, line, 0);
+        TextView text = d.label(job.optString("summary"), 17, INK, true);
+        text.setMaxLines(4);
+        text.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        d.add(card, text, 7);
+        d.add(card, d.label(route, 14, MUTED, false), 4);
+        if (!job.optString("result").isEmpty()) d.add(card, d.label(job.optString("result"), 14, INK, false), 9);
+        if ("pending".equals(status)) {
+            if (incoming) d.add(card, d.button("Review", WHITE, TEAL, v -> review(job)), 13);
+            else d.add(card, d.button("Cancel request", INK, SOFT, v -> resolve(job, "cancelled")), 13);
+        }
+        card.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle(route)
+                .setMessage(job.optString("text") + "\n\n" + job.optString("summary") + "\n\n" + state
+                        + "\n" + job.optString("result")).setPositiveButton("Close", null).show());
+        d.add(feed, card, 11);
+    }
+
+    private void review(JSONObject job) {
+        if (working || hub == null || !"pending".equals(job.optString("status")) ||
+                !hub.id.equals(job.optString("target"))) return;
+        String action = job.optString("action"), title = Actions.title(action);
+        String value = job.optString("value") + ("timer".equals(action) ? " seconds" : "");
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+            .setTitle(title == null ? "Unavailable action" : title)
+            .setMessage("From " + sender(job) + "\n\n" + value)
+            .setNegativeButton("Decline", (a, w) -> resolve(job, "declined"))
+            .setNeutralButton("Later", null);
+        if (title != null) dialog.setPositiveButton("Approve", (a, w) -> resolve(job, "running"));
+        if (approval != null && approval.isShowing()) return;
+        approval = dialog.show();
+        approval.setOnDismissListener(closed -> { if (approval == closed) approval = null; });
+    }
+
+    private void resolve(JSONObject original, String status) {
+        if (hub == null || working) return;
+        Hub current = hub;
+        work(() -> current.resolve(original.getString("id"), status, null), claimed -> {
+            if (!"running".equals(status)) { message(""); return; }
+            // A claim cannot authorize a different action from the one shown in the dialog.
+            for (String key : new String[] {"id", "target", "from", "fromAccountName", "fromDeviceName", "action", "value"}) {
+                if (!original.optString(key).equals(claimed.optString(key))) {
+                    message("The request changed. Nothing was run.");
+                    return;
+                }
+            }
+            if (!current.id.equals(claimed.optString("target")) || !"running".equals(claimed.optString("status"))) {
+                message("Couldn’t verify approval. Nothing was run.");
+                return;
+            }
+            if (!active) {
+                receipt(current, claimed, "failed", "Luma was in the background. Nothing was run.");
+                return;
+            }
+            try { receipt(current, claimed, "done", Actions.run(this, claimed)); }
+            catch (Exception failed) {
+                receipt(current, claimed, "failed", "This phone could not complete the action. Check available apps and permissions.");
+            }
+        });
+    }
+
+    private void receipt(Hub current, JSONObject job, String status, String result) {
+        message(result);
+        work(() -> current.resolve(job.getString("id"), status, result), updated -> message(result));
+    }
+
+    private void settings() {
+        String[] entries = hub == null ? new String[]{"Saved notes", "Add home widget"} :
+            new String[]{"Saved notes", "Add home widget", "Account & sharing", "Usage", "Disconnect phone"};
+        settingsMenu = new AlertDialog.Builder(this).setTitle("Luma")
+            .setItems(entries, (dialog, which) -> {
+                if (which == 0) notes();
+                if (which == 1) pinWidget();
+                if (which == 2 && sharing != null) sharing.open();
+                if (which == 3 && usage != null) usage.open();
+                if (which == 4) disconnect();
+            }).setNegativeButton("Close", null).show();
+        settingsMenu.setOnDismissListener(menu -> { if (settingsMenu == menu) settingsMenu = null; });
+    }
+
+    private void notes() {
+        JSONArray records = Actions.notes(this);
+        String[] items = new String[records.length()];
+        for (int i = 0; i < items.length; i++) items[i] = records.optString(items.length - 1 - i);
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle("Saved on this phone")
+                .setPositiveButton("Close", null);
+        if (items.length == 0) dialog.setMessage("Your Luma notes will appear here.");
+        else {
+            dialog.setItems(items, (a, i) -> new AlertDialog.Builder(this).setTitle("Note")
+                    .setMessage(items[i]).setPositiveButton("Copy", (b, w) -> Actions.copy(this, items[i]))
+                    .setNegativeButton("Close", null).show());
+            dialog.setNeutralButton("Clear notes", (a, w) ->
+                new AlertDialog.Builder(this).setTitle("Delete all local notes?")
+                    .setMessage("This keeps the Mac’s request history.")
+                    .setPositiveButton("Delete", (b, i) -> Actions.clearNotes(this))
+                    .setNegativeButton("Cancel", null).show());
+        }
+        dialog.show();
+    }
+
+    private void pinWidget() {
+        AppWidgetManager manager = AppWidgetManager.getInstance(this);
+        try {
+            if (manager.isRequestPinAppWidgetSupported() &&
+                    manager.requestPinAppWidget(new ComponentName(this, LumaWidget.class), null, null)) return;
+        } catch (RuntimeException unavailable) { /* Use the launcher's widget picker. */ }
+        toast("Press and hold your home screen, choose Widgets, then Ask Luma.");
+    }
+
+    private void disconnect() {
+        if (working || hub == null) return;
+        Hub current = hub;
+        new AlertDialog.Builder(this).setTitle("Disconnect this phone?")
+            .setMessage(current.origin + "\n\nCopy any goal drafts you need first. Unpairing removes this phone’s goals. Saved notes stay here. If offline, forget locally and remove the phone on the Mac later.")
+            .setNegativeButton("Cancel", null)
+            .setNeutralButton("Forget locally", (a, w) -> forget())
+            .setPositiveButton("Unpair", (a, w) -> work(() -> { current.unpair(); return true; }, ok -> forget()))
+            .show();
+    }
+
+    private void forget() {
+        Hub.clear(getApplicationContext());
+        ClipProvider.clear(getApplicationContext());
+        ui.removeCallbacks(tick);
+        hub = null;
+        pendingScreen = null;
+        if (settingsMenu != null) settingsMenu.dismiss();
+        if (usage != null) usage.close();
+        if (approval != null) approval.dismiss();
+        if (clipboard != null) clipboard.close();
+        if (sharing != null) sharing.close();
+        clipboard = null;
+        sharing = null;
+        usage = null;
+        chatId = null;
+        if (goals != null) goals.close();
+        goals = null;
+        devices = new JSONArray();
+        jobs = new JSONArray();
+        draft = target = rememberedReply = "";
+        setWorking(false);
+        welcome();
+    }
+
+    private void message(String text) {
+        if (reply == null) return;
+        reply.setText(text);
+        reply.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    private void toast(String text) { Toast.makeText(this, text, Toast.LENGTH_LONG).show(); }
+
+    private String error(Exception e) {
+        if (e instanceof Hub.Error) return e.getMessage();
+        if (e instanceof SSLException) return "The Mac’s identity could not be verified. Check the pairing link.";
+        return "Couldn’t reach your Mac. Check your Wi-Fi or Tailscale connection and open Luma on the Mac.";
+    }
+
+    private boolean unauthorized(Exception e) {
+        if (hub == null || !(e instanceof Hub.Error) || ((Hub.Error)e).status != 401) return false;
+        forget();
+        message("This phone was disconnected. Pair again with a new link.");
+        return true;
+    }
+
+    private void setWorking(boolean busy) {
+        working = busy;
+        if (goals != null) goals.setBusy(busy);
+        if (clipboard != null) clipboard.setBusy(busy);
+        if (character != null) character.setBusy(busy);
+        if (submit == null) return;
+        submit.setEnabled(!busy);
+        submit.setAlpha(busy ? 0.6f : 1);
+        submit.setText(busy ? "Working…" : hub == null ? "Connect" : "Send  ↑");
+    }
+
+    private interface Operation<T> { T run() throws Exception; }
+
+    private <T> void work(Operation<T> operation, Consumer<T> success) {
+        if (working) return;
+        Hub previous = hub;
+        setWorking(true);
+        ui.removeCallbacks(tick);
+        IO.execute(() -> {
+            try {
+                T result = operation.run();
+                ui.post(() -> {
+                    if (hub != previous || isDestroyed() || isFinishing()) return;
+                    setWorking(false);
+                    success.accept(result);
+                    showPendingScreen();
+                    refresh();
+                });
+            } catch (Exception e) {
+                ui.post(() -> {
+                    if (hub != previous || isDestroyed() || isFinishing()) return;
+                    setWorking(false);
+                    if (unauthorized(e)) return;
+                    message(error(e));
+                    toast(error(e));
+                    if (goals != null) goals.status(error(e));
+                    if (sharing != null) sharing.status(error(e));
+                    showPendingScreen();
+                    refresh();
+                });
+            }
+        });
+    }
+
+    private void refresh() {
+        ui.removeCallbacks(tick);
+        if (!active || hub == null || working || polling || isDestroyed() || isFinishing()) return;
+        Hub current = hub;
+        polling = true;
+        IO.execute(() -> {
+            try {
+                JSONObject state = current.state();
+                ui.post(() -> {
+                    polling = false;
+                    if (hub != current || isDestroyed() || isFinishing()) { refresh(); return; }
+                    devices = state.optJSONArray("devices");
+                    jobs = state.optJSONArray("jobs");
+                    sharing.update(state);
+                    clipboard.update(state);
+                    goals.update(state);
+                    usage.update(state);
+                    connection.setTextColor(TEAL);
+                    String account = sharing.accountName();
+                    connection.setText(account.isEmpty() ? "●  Connected" : "●  " + account);
+                    connection.setContentDescription("Connected as " + account + ". Account and sharing");
+                    if (!rememberedReply.isEmpty() && rememberedReply.contentEquals(reply.getText())) message("");
+                    rememberedReply = "";
+                    updateTarget();
+                    renderFeed();
+                    showPendingScreen();
+                    if (active) ui.postDelayed(tick, 3000);
+                });
+            } catch (Exception e) {
+                ui.post(() -> {
+                    polling = false;
+                    if (hub != current || isDestroyed() || isFinishing()) { refresh(); return; }
+                    if (unauthorized(e)) return;
+                    goals.offline();
+                    usage.offline();
+                    sharing.offline();
+                    if (pendingScreen != null && pendingScreen.needsState && !goals.entry.isEnabled()) {
+                        pendingScreen = null;
+                        toast("Reconnect to your Mac and open the link again.");
+                    }
+                    connection.setTextColor(RUST);
+                    connection.setText("●  Offline");
+                    connection.setContentDescription("Offline. Account and sharing");
+                    if (shownJobs == null && !working) {
+                        rememberedReply = error(e);
+                        message(rememberedReply);
+                    }
+                    if (active) ui.postDelayed(tick, 3000);
+                });
+            }
+        });
+    }
+}

@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <title>Install Luma</title>
+  <link rel="icon" href="/orb.png">
+  <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/appearance.css">
+  <link rel="stylesheet" href="/install.css">
+  <script src="/appearance.js"></script>
+  <script type="module" src="/install.js"></script>
+</head>
+<body>
+  <main>
+    <div class="art" aria-hidden="true">
+      <div class="aurora"></div>
+      <div class="orb"><img src="/orb.png" alt=""><div class="face"><span></span><em></em><span></span></div></div>
+      <b class="star s1"></b><b class="star s2"></b><b class="star s3"></b><b class="star s4"></b>
+    </div>
+    <h1>Install Luma</h1>
+    <p class="subtitle">Connect through Tailscale to download from your Mac.</p>
+    <noscript>Turn on JavaScript to see which builds are available.</noscript>
+    <div class="picker" role="group" aria-label="Choose a platform">
+      <button data-platform="macos"><i data-icon="Laptop"></i>macOS</button>
+      <button data-platform="windows"><i data-icon="Monitor"></i>Windows</button>
+      <button data-platform="android"><i data-icon="Smartphone"></i>Android</button>
+      <button data-platform="ios"><i data-icon="Tablet"></i>iOS</button>
+    </div>
+    <details id="tailscale-guide">
+      <summary><i data-icon="ShieldCheck"></i><span>Set up Tailscale</span><i data-icon="ChevronDown"></i></summary>
+      <ol id="connection-steps"></ol>
+      <p id="connection-help"></p>
+      <div class="guide-actions">
+        <a class="btn" href="https://tailscale.com/download" target="_blank" rel="noreferrer noopener">Get Tailscale<i data-icon="ArrowUpRight"></i></a>
+        <button class="btn" id="copy-steps"><i data-icon="Copy"></i>Copy steps</button>
+      </div>
+      <p id="setup-text" hidden></p>
+    </details>
+    <section aria-labelledby="build" class="package">
+      <div class="overview">
+        <div>
+          <div class="headline">
+            <h2 id="build">Finding builds…</h2>
+            <span id="recommended" hidden>For this device</span>
+          </div>
+          <p id="requirements"></p>
+        </div>
+        <a id="download" class="btn primary" hidden download><i data-icon="Download"></i><span></span></a>
+      </div>
+      <div id="availability" role="status">
+        <p id="message">Checking this Mac for downloads…</p>
+        <button class="btn" id="retry" hidden><i data-icon="RefreshCw"></i>Check again</button>
+      </div>
+      <details class="verify" id="verify" hidden>
+        <summary><i data-icon="ShieldCheck"></i><span id="file"></span><i data-icon="ChevronDown"></i></summary>
+        <div class="digest">
+          <span>Compare this SHA-256 checksum with your download before opening it.</span>
+          <code id="checksum"></code>
+          <button class="copy" id="copy-hash"><i data-icon="Copy"></i><span>Copy checksum</span></button>
+        </div>
+      </details>
+      <ol id="steps"></ol>
+      <div class="guide-actions" id="installed">
+        <a id="native-link" href="luma://open/pair"><i data-icon="ArrowUpRight"></i>Open installed app</a>
+        <button id="copy-link" hidden><i data-icon="Link2"></i>Copy platform link</button>
+      </div>
+      <details id="manual-link" hidden><summary>Download link</summary><p id="link-text"></p></details>
+      <div class="assistant" id="assistant" hidden>
+        <div class="prompt-row">
+          <div>
+            <h3><i data-icon="Sparkles"></i>Set up with an AI assistant</h3>
+            <p id="ai-info">Includes Tailscale, download verification and installation.</p>
+          </div>
+          <button class="btn copy" id="copy-prompt"><i data-icon="Copy"></i><span>Copy prompt</span></button>
+        </div>
+        <details id="preview">
+          <summary>View setup prompt<i data-icon="ChevronDown"></i></summary>
+          <p id="prompt"></p>
+        </details>
+      </div>
+    </section>
+    <p id="local" class="note" hidden><i data-icon="Link2"></i><span><strong>Public packages, private accounts.</strong> Compare the download with <a id="public-sums" rel="noreferrer noopener" target="_blank">SHA256SUMS</a> before opening. Pair the installed app on trusted Wi-Fi.</span></p>
+    <p id="private" class="note" hidden><i data-icon="LockKeyhole"></i><span><strong>Tailscale required.</strong> Downloads work before sign-in. Account access requires a separate invitation. Keep pairing links and codes out of AI chats.</span></p>
+    <a class="back" href="/" rel="noreferrer"><span>Open Luma</span><i data-icon="ArrowRight"></i></a>
+    <div id="feedback" role="status" aria-live="polite"></div>
+  </main>
+</body>
+</html>

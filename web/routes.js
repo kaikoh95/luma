@@ -1,0 +1,32 @@
+// Only page destinations belong here. Commands, invitations and account IDs
+// deliberately have no routable equivalent.
+export const sharedScreens = ['home','goals','activity','clipboard','schedules','usage']
+export const ownerScreens = [...sharedScreens,'notes','accounts','settings','install','tailscale','pair','join']
+export const overlays = ['settings','install','tailscale','pair','join']
+export const installerPlatforms = ['macos','windows','ios','android']
+
+export function screenPath(screen,linked=false){
+  const base=linked?'/linked':''
+  if(screen==='home') return base || '/'
+  if(!linked && screen==='install') return '/setup'
+  if(!linked && screen==='tailscale') return '/setup/tailscale'
+  return base+'/'+screen
+}
+export function installerPath(platform='',guide=false){
+  const suffix=installerPlatforms.includes(platform)?'/'+platform:''
+  return '/install'+suffix+(guide?'/tailscale':'')
+}
+export function parsePage(path,privateBrowser=false){
+  if(typeof path!=='string' || path.length>64) return null
+  const installer=/^\/install(?:\/(macos|windows|android|ios))?(\/tailscale)?$/.exec(path)
+  if(installer) return {page:'install',platform:installer[1]||'',guide:!!installer[2]}
+  const linked=!privateBrowser && (path==='/linked'||path.startsWith('/linked/'))
+  const peer=linked||privateBrowser
+  const screen=(peer?sharedScreens:ownerScreens).find(name=>screenPath(name,linked)===path)
+  if(screen) return {page:peer?'peer':'index',screen,linked}
+  return null
+}
+export function writeRoute(path,replace=false,state=null){
+  if(location.pathname!==path || location.search || location.hash || history.state?.chat!==state?.chat)
+    history[replace?'replaceState':'pushState'](state,'',path)
+}

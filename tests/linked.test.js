@@ -1,0 +1,172 @@
+// End-to-end local dashboards connected through a temporary loopback TLS hub.
+// All native commands are captured in memory. Neither Mac uses installed apps.
+import assert from 'node:assert/strict'
+import {test} from 'node:test'
+import {mkdtempSync, readFileSync, rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import tls from 'node:tls'
+import {start} from '../hub/server.js'
+
+async function computers(t) {
+  const root=mkdtempSync(join(tmpdir(),'luma-linked-'))
+  const calls=[],servers=[]
+  t.after(()=>{
+    for(const server of servers.reverse()) server.close()
+    rmSync(root,{recursive:true,force:true})
+  })
+  const startMac=async (name,options)=>{
+    const app=await start({dir:join(root,name),port:0,lanPort:0,think:null,execute:null,hosts:()=>[],...options})
+    servers.push(app)
+    const request=(path,options={})=>fetch('http://127.0.0.1:'+app.port+'/v1/'+path,{
+      ...options,headers:{Authorization:'Bearer '+app.token,...options.headers}
+    })
+    const api=async (path,data,status=200)=>{
+      const response=await request(path,data===undefined?{}:{
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)
+      })
+      const value=await response.json()
+      assert.equal(response.status,status,path+' returned '+response.status)
+      return value
+    }
+    return {api,request}
+  }
+  const primary=await startMac('primary',{hosts:()=>[{name:'Fixture',host:'127.0.0.1'}]})
+  const secondary=await startMac('secondary',{
+    catalog:{apps:['Safari','Calendar'],browsers:['Safari']},
+    execute:async command=>{
+      calls.push(command)
+      if(command.action==='launch') return {ok:false,result:'Synthetic launch unavailable.'}
+      return {ok:true,result:'Synthetic browser handoff.'}
+    }
+  })
+  const {link}=await primary.api('invite',{accountId:'owner'})
+  const invite=new URL(link)
+  const port=new URL(invite.searchParams.get('url')).port
+  const host='192.168.20.8'
+  invite.searchParams.set('url','https://'+host+':'+port)
+  // Keep the private-address parser and certificate pin active, with all sockets local.
+  const connect=tls.connect
+  t.mock.method(tls,'connect',opts=>{
+    assert.equal(opts.host,host)
+    assert.equal(String(opts.port),port)
+    return connect({...opts,host:'127.0.0.1'})
+  })
+  const linked=(path,...rest)=>secondary.api('linked/'+path,...rest)
+  const peer=await linked('pair',{name:'Studio Mac',link:invite.href})
+  assert.equal(peer.host,host)
+  assert.equal(peer.name,'Studio Mac')
+  assert.ok(!('token' in peer))
+  assert.equal((await linked('state')).self,peer.id)
+  const ask=async text=>{
+    const {job,reply}=await primary.api('ask',{text,target:peer.id})
+    assert.ok(job,reply)
+    assert.equal(job.target,peer.id)
+    assert.equal(job.status,'pending')
+    return job
+  }
+  const receipt=async job=>(await primary.api('state')).jobs.find(j=>j.id===job.id)
+  const run=(job,edits={},expected=200)=>linked('jobs/'+job.id+'/resolve',
+    {status:'running',action:job.action,value:job.value,...edits},expected)
+  return {primary,secondary,calls,peer,linked,ask,run,receipt}
+}
+
+test('linked Mac confirms an incoming note once, relays receipts and sends a request back',async t=>{
+  const {primary,secondary,calls,peer,linked,ask,run,receipt}=await computers(t)
+  const note=await ask('Note Collect studio keys')
+  const snapshot=await linked('state')
+  assert.equal(snapshot.jobs[0].id,note.id)
+  assert.equal((await secondary.api('state')).linkedMac.pending,1)
+  assert.deepEqual((await secondary.api('state')).notes,[])
+  await linked('jobs/'+note.id+'/resolve',{status:'done',result:'Skipped review'},400)
+  assert.equal((await receipt(note)).status,'pending')
+  const {job}=await run(note)
+  assert.equal(job.status,'done')
+  assert.equal(job.result,'Saved in Luma Notes.')
+  assert.deepEqual(await receipt(note),job)
+  await run(note,{},409)
+  assert.deepEqual((await secondary.api('state')).notes.map(n=>n.text),['Collect studio keys'])
+  assert.equal((await primary.api('state')).notes.length,0)
+  assert.deepEqual(calls,[])
+  const sent=await linked('ask',{text:'Note Reserve the gallery',target:'mac'})
+  assert.equal(sent.job.from,peer.id)
+  assert.equal(sent.job.status,'pending')
+  await primary.api('jobs/'+sent.job.id+'/resolve',{status:'running'})
+  assert.equal((await linked('state')).jobs.find(j=>j.id===sent.job.id).status,'done')
+  assert.deepEqual((await primary.api('state')).notes.map(n=>n.text),['Reserve the gallery'])
+  await linked('unpair',{})
+  assert.equal((await secondary.api('state')).linkedMac,null)
+  assert.ok(!(await primary.api('state')).devices.some(d=>d.id===peer.id))
+  await linked('state',undefined,409)
+})
+
+test('two simultaneous confirmations perform one simulated native handoff on the requested Mac',async t=>{
+  const {secondary,ask,run,calls,receipt,linked}=await computers(t)
+  const browser=await ask('Open Safari and go to https://example.com/gallery?view=art#top')
+  assert.equal(browser.action,'browse')
+  assert.deepEqual(JSON.parse(browser.value),{browser:'Safari',url:'https://example.com/gallery?view=art#top'})
+  assert.deepEqual(calls,[])
+  const route='linked/jobs/'+browser.id+'/resolve'
+  const approve=()=>secondary.request(route,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({status:'running',action:browser.action,value:browser.value})})
+  const responses=await Promise.all([approve(),approve()])
+  assert.deepEqual(responses.map(r=>r.status).sort(),[200,409])
+  await Promise.all(responses.map(r=>r.json()))
+  const complete=await receipt(browser)
+  assert.equal(complete.status,'done')
+  assert.equal(complete.result,'Synthetic browser handoff.')
+  await run(browser,{},409)
+  const declined=await ask('Open Calendar')
+  await linked('jobs/'+declined.id+'/resolve',{status:'declined'})
+  assert.equal((await receipt(declined)).status,'declined')
+  assert.deepEqual(calls,[{action:'browse',value:browser.value}])
+})
+
+test('mismatched review details never execute or leave a request running',async t=>{
+  const {secondary,ask,run,receipt,calls}=await computers(t)
+  for(const edit of [{action:'note'},{value:'Changed text'}]){
+    const job=await ask('Open Calendar')
+    await run(job,edit,409)
+    assert.deepEqual(calls,[])
+    assert.equal((await secondary.api('state')).notes.length,0)
+    assert.equal((await receipt(job)).status,'pending','A mismatch leaves the original request available for review')
+  }
+})
+
+test('a local helper failure reaches the sender and does not trigger an automatic retry',async t=>{
+  const {ask,run,receipt,calls,linked}=await computers(t)
+  const job=await ask('Open Calendar')
+  const result=await run(job)
+  assert.equal(result.job.status,'failed')
+  assert.equal((await receipt(job)).result,'Synthetic launch unavailable.')
+  await linked('state')
+  await run(job,{},409)
+  assert.deepEqual(calls,[{action:'launch',value:'Calendar'}])
+})
+
+test('linked clipboard transports raw PNG bytes and stays separate from the local Mac history',async t=>{
+  const {primary,secondary,peer,linked}=await computers(t)
+  await secondary.api('clipboard',{enabled:true})
+  await secondary.api('clipboard',{text:'Only in the local account'})
+  await primary.api('clipboard',{enabled:true})
+  await linked('clipboard',{enabled:true})
+  assert.deepEqual((await linked('state')).clips,[])
+  const png=readFileSync(new URL('../web/orb.png',import.meta.url))
+  const upload=await secondary.request('linked/clips',{method:'POST',body:png,
+    headers:{'Content-Type':'image/png','X-Luma-Filename':'Gallery%20orb.png'}})
+  assert.equal(upload.status,200)
+  const {clip}=await upload.json()
+  assert.equal(clip.from,peer.id)
+  assert.equal(clip.kind,'image')
+  assert.equal((await primary.api('state')).clips[0].id,clip.id)
+  const file=await secondary.request('linked/clips/'+clip.id)
+  assert.equal(file.status,200)
+  assert.equal(file.headers.get('content-type'),'image/png')
+  assert.ok(Buffer.from(await file.arrayBuffer()).equals(png))
+  assert.deepEqual((await secondary.api('state')).clips.map(c=>c.text),['Only in the local account'])
+  // Keep the test endpoint available for the 401. Idle hubs close their last listener.
+  await primary.api('invite',{accountId:'owner'})
+  await primary.api('unpair',{id:peer.id})
+  await linked('state',undefined,401)
+  assert.equal((await secondary.api('state')).linkedMac,null)
+})

@@ -1,0 +1,219 @@
+import AppKit
+import ApplicationServices
+import Carbon.HIToolbox
+import ScreenCaptureKit
+
+// The hub approves and expires sessions. This helper accepts one bounded request,
+// never starts a listener or permission prompt, and never stores frames or text.
+enum AssistCommand {
+    case frame
+    case click(CGPoint)
+    case scroll(CGPoint?, Int32)
+    case type(String)
+    case key(CGKeyCode)
+
+    private struct Input: Decodable {
+        let op: String
+        let x, y: Double?
+        let dy: Int?
+        let text, key: String?
+    }
+
+    init(_ data: Data) throws {
+        guard let raw = try? JSONDecoder().decode(Input.self, from: data) else {
+            throw Failure("Expected a single screen assistance request.")
+        }
+        func point() throws -> CGPoint {
+            guard let x = raw.x, let y = raw.y, (0...1).contains(x), (0...1).contains(y)
+            else { throw Failure("Choose a position on the main display.") }
+            return CGPoint(x: x, y: y)
+        }
+        switch raw.op {
+        case "frame": self = .frame
+        case "click": self = .click(try point())
+        case "scroll":
+            guard let dy = raw.dy, dy != 0, (-1200...1200).contains(dy) else {
+                throw Failure("Scroll up to 1,200 pixels at a time.")
+            }
+            self = .scroll(raw.x == nil && raw.y == nil ? nil : try point(), Int32(dy))
+        case "type":
+            guard let text = raw.text, (1...500).contains(text.utf16.count),
+                  !text.unicodeScalars.contains(where: {
+                      $0.properties.generalCategory == .control || CharacterSet.newlines.contains($0)
+                          || (0xF700...0xF8FF).contains($0.value)
+                  }) else { throw Failure("Enter one line of up to 500 characters. Use the Return key separately.") }
+            self = .type(text)
+        case "key":
+            let keys = ["return": kVK_Return, "escape": kVK_Escape, "tab": kVK_Tab, "backspace": kVK_Delete,
+                        "left": kVK_LeftArrow, "right": kVK_RightArrow, "up": kVK_UpArrow, "down": kVK_DownArrow]
+            guard let name = raw.key, let code = keys[name] else { throw Failure("Unsupported assistance key.") }
+            self = .key(CGKeyCode(code))
+        default: throw Failure("Unsupported screen assistance request.")
+        }
+    }
+
+    static func location(_ point: CGPoint, in bounds: CGRect) -> CGPoint {
+        // The right and bottom edges belong to the adjacent display.
+        CGPoint(x: bounds.minX + (point.x * (bounds.width - 1)).rounded(),
+                y: bounds.minY + (point.y * (bounds.height - 1)).rounded())
+    }
+
+    static func frameSize(_ size: CGSize) -> CGSize {
+        let factor = min(1, 1280 / max(size.width, size.height))
+        return CGSize(width: max(1, (size.width * factor).rounded()),
+                      height: max(1, (size.height * factor).rounded()))
+    }
+
+    struct Reply: Encodable {
+        let ok: Bool
+        var error: String?
+        var image: String?
+        var width, height: Int?
+    }
+
+    static func encodeFrame(_ image: CGImage) throws -> Reply {
+        guard max(image.width, image.height) <= 1280 else { throw Failure("Unexpected display image size.") }
+        let bitmap = NSBitmapImageRep(cgImage: image)
+        for quality in [0.76, 0.56, 0.38, 0.2] {
+            // Reserve space for base64 and JSON within the 650 KB transport limit.
+            if let jpeg = bitmap.representation(using: .jpeg, properties: [.compressionFactor: quality]),
+               jpeg.count <= 480_000 {
+                return Reply(ok: true, image: "data:image/jpeg;base64," + jpeg.base64EncodedString(),
+                             width: image.width, height: image.height)
+            }
+        }
+        throw Failure("This frame was too large. Try a simpler view on the Mac.")
+    }
+
+    @MainActor private static func capture(_ id: CGDirectDisplayID, bounds: CGRect) async throws -> Reply {
+        do {
+            let options = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            guard let display = options.displays.first(where: { $0.displayID == id }),
+                  CGMainDisplayID() == id else { throw Failure("The main display changed. Please try again.") }
+            let filter = SCContentFilter(display: display, excludingWindows: [])
+            let config = SCStreamConfiguration()
+            let size = frameSize(bounds.size)
+            config.width = Int(size.width)
+            config.height = Int(size.height)
+            config.showsCursor = true
+            config.colorSpaceName = CGColorSpace.sRGB
+            let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+            guard CGMainDisplayID() == id, CGDisplayBounds(id) == bounds, !IsSecureEventInputEnabled() else {
+                throw Failure("Screen sharing paused. Check the main display and close any secure input field.")
+            }
+            return try encodeFrame(image)
+        } catch let error as Failure {
+            throw error
+        } catch {
+            throw Failure("Cannot capture this display. Unlock the Mac and check Luma’s Screen Recording permission.")
+        }
+    }
+
+    // Use geometry and role only. Never read a field's contents. A keyboard event
+    // has no coordinates, so verify its focused destination before sending it.
+    private static func keyboardTarget(in bounds: CGRect) throws {
+        func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+            var result: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(element, name as CFString, &result) == .success else { return nil }
+            return result
+        }
+        let system = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(system, 0.5)
+        let unavailable = Failure("Focus a window on the Mac’s main display before typing.")
+        guard let focused = attribute(system, kAXFocusedUIElementAttribute),
+              CFGetTypeID(focused) == AXUIElementGetTypeID() else { throw unavailable }
+        let input = focused as! AXUIElement
+        if attribute(input, kAXSubroleAttribute) as? String == kAXSecureTextFieldSubrole {
+            throw Failure("Remote input is unavailable in secure fields.")
+        }
+        func visible(_ element: AXUIElement) -> Bool? {
+            var point = CGPoint.zero
+            var size = CGSize.zero
+            guard let position = attribute(element, kAXPositionAttribute), let dimensions = attribute(element, kAXSizeAttribute),
+                  CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(dimensions) == AXValueGetTypeID(),
+                  AXValueGetValue(position as! AXValue, .cgPoint, &point),
+                  AXValueGetValue(dimensions as! AXValue, .cgSize, &size), size.width > 0, size.height > 0 else { return nil }
+            return bounds.contains(CGPoint(x: point.x + size.width / 2, y: point.y + size.height / 2))
+        }
+        if let onMain = visible(input) {
+            if !onMain { throw unavailable }
+        } else {
+            guard let window = attribute(input, kAXWindowAttribute), CFGetTypeID(window) == AXUIElementGetTypeID(),
+                  visible(window as! AXUIElement) == true else { throw unavailable }
+        }
+    }
+
+    static func chunks(_ text: String) -> [[UInt16]] {
+        // A single Unicode keyboard event can carry at most 20 UTF-16 units.
+        // Keep a surrogate pair together at the boundary.
+        var result = [[UInt16]]()
+        var part = [UInt16]()
+        for scalar in text.unicodeScalars {
+            if part.count + scalar.utf16.count > 20 {
+                result.append(part)
+                part.removeAll(keepingCapacity: true)
+            }
+            part.append(contentsOf: scalar.utf16)
+        }
+        if !part.isEmpty { result.append(part) }
+        return result
+    }
+
+    @MainActor func run() async throws -> Reply {
+        guard CGPreflightScreenCaptureAccess() else {
+            throw Failure("On the Mac, allow Luma in System Settings → Privacy & Security → Screen & System Audio Recording, then reopen Luma.")
+        }
+        guard !IsSecureEventInputEnabled() else { throw Failure("Close the secure input field on the Mac to resume sharing.") }
+        let id = CGMainDisplayID()
+        let bounds = CGDisplayBounds(id)
+        guard CGDisplayIsActive(id) != 0, !bounds.isEmpty else { throw Failure("Wake the Mac’s main display first.") }
+        if case .frame = self { return try await Self.capture(id, bounds: bounds) }
+
+        guard AXIsProcessTrusted(), CGPreflightPostEventAccess() else {
+            throw Failure("On the Mac, allow Luma in System Settings → Privacy & Security → Accessibility, then reopen Luma.")
+        }
+        let unavailable = Failure("Couldn’t send input. Check Accessibility access and the main display.")
+        guard let source = CGEventSource(stateID: .privateState) else { throw unavailable }
+        func send(_ events: CGEvent?...) throws {
+            guard events.allSatisfy({ $0 != nil }), !IsSecureEventInputEnabled(),
+                  CGMainDisplayID() == id, CGDisplayBounds(id) == bounds else { throw unavailable }
+            for case let event? in events {
+                event.flags = []
+                event.post(tap: .cghidEventTap)
+            }
+        }
+        func key(_ code: CGKeyCode, _ text: [UInt16]? = nil) throws {
+            let down = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: true)
+            let up = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: false)
+            if let text {
+                down?.keyboardSetUnicodeString(stringLength: text.count, unicodeString: text)
+                up?.keyboardSetUnicodeString(stringLength: text.count, unicodeString: text)
+            }
+            try send(down, up)
+        }
+        switch self {
+        case .frame: throw unavailable
+        case .click(let point):
+            let location = Self.location(point, in: bounds)
+            func mouse(_ type: CGEventType) -> CGEvent? {
+                let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: location, mouseButton: .left)
+                event?.setIntegerValueField(.mouseEventClickState, value: 1)
+                return event
+            }
+            try send(mouse(.leftMouseDown), mouse(.leftMouseUp))
+        case .scroll(let point, let dy):
+            guard let location = point.map({ Self.location($0, in: bounds) }) ?? CGEvent(source: nil)?.location,
+                  bounds.contains(location) else { throw Failure("Move the pointer to the main display first.") }
+            let event = CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 1, wheel1: -dy, wheel2: 0, wheel3: 0)
+            event?.location = location
+            try send(event)
+        case .type(let text):
+            try Self.keyboardTarget(in: bounds)
+            for chunk in Self.chunks(text) { try key(0, chunk) }
+        case .key(let code):
+            try Self.keyboardTarget(in: bounds)
+            try key(code)
+        }
+        return Reply(ok: true)
+    }
+}

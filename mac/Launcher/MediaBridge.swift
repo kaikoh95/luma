@@ -1,0 +1,175 @@
+import AppKit
+import WebKit
+import UniformTypeIdentifiers
+import ImageIO
+
+/// Only accepts clipboard operations from the local dashboard. A web page can never
+/// supply a source or destination filesystem path.
+@MainActor final class MediaBridge: NSObject, WKScriptMessageHandlerWithReply {
+    weak var hub: Hub?
+    static let marker = NSPasteboard.PasteboardType("local.luma.restored")
+    static let limit = 32 * 1024 * 1024
+    private let client = URLSession(configuration: .ephemeral)
+    private var copying = false
+    private struct Issue: LocalizedError {
+        let errorDescription: String?
+        init(_ msg: String) { errorDescription = msg }
+    }
+    private struct Problem: Decodable { let error: String }
+    struct Payload: Sendable { let name: String; let mime: String; let data: Data }
+
+    func userContentController(_ userContentController: WKUserContentController,
+                               didReceive message: WKScriptMessage,
+                               replyHandler: @escaping (Any?, String?) -> Void) {
+        guard message.frameInfo.isMainFrame, LocalServer.owns(message.frameInfo.request.url),
+              LocalServer.owns(message.webView?.url),
+              let args = message.body as? [String:String], let op = args["op"] else {
+            replyHandler(nil,"Luma dashboard required."); return
+        }
+        let clips = LocalServer.linked(message.webView?.url) ? "linked/clips" : "clips"
+        Task { @MainActor in
+            do {
+                switch op {
+                case "paste":
+                    try await self.capture(automatic:false,from:.general){ item in
+                        _ = try await self.request(clips,payload:item)
+                    }
+                case "choose":
+                    let panel = NSOpenPanel()
+                    panel.canChooseDirectories = false
+                    panel.allowsMultipleSelection = true
+                    guard await panel.begin() == .OK else { replyHandler(false,nil); return }
+                    for file in panel.urls {
+                        let item = try await self.attachment(file)
+                        _ = try await self.request(clips,payload:item)
+                    }
+                case "copy", "save":
+                    guard let id = args["id"], UUID(uuidString:id) != nil,
+                          let name = args["name"], Self.validName(name) else {
+                        throw Issue("Invalid attachment.")
+                    }
+                    let (data,response) = try await self.request(clips+"/"+id)
+                    if op == "save" {
+                        let panel = NSSavePanel()
+                        panel.nameFieldStringValue = name
+                        guard await panel.begin() == .OK, let url=panel.url else {replyHandler(false,nil); return}
+                        try self.save(data,to:url)
+                    } else {
+                        let cache = FileManager.default.temporaryDirectory
+                            .appendingPathComponent("Luma-Clipboard",isDirectory:true)
+                        try self.restore(data,name:name,mime:response.mimeType,
+                                         asFile:args["asFile"] == "true",to:.general,cache:cache)
+                    }
+                default: throw Issue("Unknown clipboard operation.")
+                }
+                replyHandler(true,nil)
+            } catch { replyHandler(nil,error.localizedDescription) }
+        }
+    }
+
+    private func request(_ path:String, payload:Payload?=nil) async throws -> (Data, HTTPURLResponse) {
+        guard let hub, hub.ready else {throw Issue("The Mac hub is unavailable.")}
+        var request = hub.localRequest(path)
+        if let item=payload {
+            request.httpMethod = "POST"
+            request.setValue(item.name.addingPercentEncoding(withAllowedCharacters:.alphanumerics),forHTTPHeaderField:"X-Luma-Filename")
+            request.setValue(item.mime,forHTTPHeaderField:"Content-Type")
+            request.httpBody = item.data
+        }
+        let (data,raw)=try await client.data(for:request)
+        guard let http=raw as? HTTPURLResponse,LocalServer.owns(http.url),
+              http.statusCode==200, data.count<=Self.limit else {
+            throw Issue((try? JSONDecoder().decode(Problem.self,from:data))?.error ?? "Couldn’t transfer this attachment.")
+        }
+        return (data,http)
+    }
+    private func attachment(_ url:URL) async throws -> Payload {
+        let maxSize=Self.limit
+        return try await Task.detached(priority:.userInitiated) { () -> Payload in
+            let attrs=try url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey])
+            guard url.isFileURL, attrs.isRegularFile==true,attrs.isSymbolicLink != true,
+                  let count=attrs.fileSize,count>0,count<=maxSize else {throw Issue("Choose a regular file up to 32 MiB.")}
+            let data=try Data(contentsOf:url)
+            guard data.count<=maxSize else {throw Issue("Choose a file up to 32 MiB.")}
+            return Payload(name:url.lastPathComponent,mime:UTType(filenameExtension:url.pathExtension)?.preferredMIMEType ?? "application/octet-stream",data:data)
+        }.value
+    }
+    func capture(automatic:Bool) async throws {
+        try await capture(automatic:automatic,from:.general) { item in
+            _ = try await self.request("clips",payload:item)
+        }
+    }
+    func capture(automatic:Bool, from board:NSPasteboard,
+                 upload:(Payload) async throws -> Void) async throws {
+        guard !copying else {throw Issue("A clipboard upload is already in progress.")}
+        copying=true
+        defer {copying=false}
+        let types=board.types ?? []
+        guard !types.contains(Self.marker), ClipboardFilter.permits(types.filter{$0 != .fileURL}.map(\.rawValue)) else {
+            throw Issue("This clipboard item is private or already in Luma.")
+        }
+        if types.contains(.fileURL) {
+            let files=board.readObjects(forClasses:[NSURL.self],options:[.urlReadingFileURLsOnly:true]) as? [URL] ?? []
+            guard !files.isEmpty,files.count<=10 else {throw Issue("Copy up to ten files at a time.")}
+            for file in files {
+                if automatic {
+                    let sensitive=["pem","p12","pfx","kdbx","key","mobileprovision","env","keystore","jks","ovpn"]
+                    guard !file.pathComponents.contains(where:{$0.hasPrefix(".")}),
+                          !sensitive.contains(file.pathExtension.lowercased()),
+                          ClipboardFilter.permitsText(file.lastPathComponent) else {continue}
+                }
+                let item = try await attachment(file)
+                try await upload(item)
+            }
+            return
+        }
+        let png:Data
+        if let data=board.data(forType:.png) {png=data}
+        else if let tiff=board.data(forType:.tiff), tiff.count<=Self.limit*4,
+                let image=NSBitmapImageRep(data:tiff),let data=image.representation(using:.png,properties:[:]) {png=data}
+        else {throw Issue("Copy a picture or a file first.")}
+        guard !png.isEmpty,png.count<=Self.limit else {throw Issue("Choose an image up to 32 MiB.")}
+        try await upload(Payload(name:"Image \(Int(Date().timeIntervalSince1970)).png",mime:"image/png",data:png))
+    }
+    private func save(_ data:Data,to url:URL) throws {
+        try data.write(to:url,options:.atomic)
+        // Keep received files non-executable and subject to normal macOS download handling.
+        let value="0081;"+String(Int(Date().timeIntervalSince1970),radix:16)+";Luma;"
+        _ = value.withCString { setxattr(url.path,"com.apple.quarantine",$0,strlen($0),0,0) }
+        try FileManager.default.setAttributes([.posixPermissions:0o600],ofItemAtPath:url.path)
+    }
+    private static func validName(_ name:String) -> Bool {
+        !name.isEmpty && !name.hasPrefix(".") && !name.contains("/") &&
+            !name.contains(":") && !name.contains("\\")
+    }
+    func restore(_ data:Data,name:String,mime:String?,asFile:Bool,
+                 to board:NSPasteboard,cache base:URL) throws {
+        guard Self.validName(name) else { throw Issue("Invalid attachment.") }
+        let item=NSPasteboardItem()
+        if !asFile, let mime, mime.hasPrefix("image/"),
+           let type=UTType(mimeType:mime),let source=CGImageSourceCreateWithData(data as CFData,nil),
+           let props=CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
+           let w=props[kCGImagePropertyPixelWidth] as? Double,let h=props[kCGImagePropertyPixelHeight] as? Double,
+           w*h<=32_000_000 {
+            item.setData(data,forType:NSPasteboard.PasteboardType(type.identifier))
+            if let tiff=NSImage(data:data)?.tiffRepresentation {item.setData(tiff,forType:.tiff)}
+        } else {
+            let fm=FileManager.default
+            if let old=try? fm.contentsOfDirectory(at:base,includingPropertiesForKeys:[.creationDateKey]){
+                for candidate in old where UUID(uuidString:candidate.lastPathComponent) != nil {
+                    if let date=try? candidate.resourceValues(forKeys:[.creationDateKey]).creationDate, date.timeIntervalSinceNow < -86400 {
+                        try? fm.removeItem(at:candidate)
+                    }
+                }
+            }
+            let folder=base.appendingPathComponent(UUID().uuidString,isDirectory:true)
+            try fm.createDirectory(at:folder,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+            let url=folder.appendingPathComponent(name)
+            try save(data,to:url)
+            item.setString(url.absoluteString,forType:.fileURL)
+        }
+        item.setString("1",forType:Self.marker)
+        board.clearContents()
+        guard board.writeObjects([item]) else {throw Issue("Couldn’t update the clipboard.")}
+    }
+}

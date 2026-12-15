@@ -1,0 +1,37 @@
+#connect {height:100dvh;display:grid;place-items:center;overflow:auto;overflow-x:hidden;padding:26px 22px;isolation:isolate}
+#join-form {width:min(100%,368px);text-align:center;min-width:0}
+#join-form h1 {color:var(--ink);font-size:34px;line-height:1.2}
+#join-form p {margin:8px 0 25px}
+#join-form label {text-align:left}
+#join-form input {min-height:45px}
+#join-form .meta {margin:14px auto 0;max-width:310px}
+#pair {width:100%;margin-top:12px;min-height:44px;font-size:14px}
+#privacy {max-width:40%;min-width:0}
+#inbox {color:var(--teal);background:var(--mint);border-radius:100%;font-size:12px;font-weight:600}
+select#target {width:auto;max-width:72%;text-overflow:ellipsis;cursor:pointer;background:var(--paper)}
+#content {overflow-wrap:anywhere}
+#content .job .pre {max-height:180px;overflow:auto}
+#quick .teal,#quick .violet,#quick .amber,#quick .blue {background:none}
+#tip svg {width:14px}
+#dialog .plan-preview {max-height:30vh;overflow:auto;white-space:pre-wrap;color:var(--ink)}
+#dialog .choices button {width:100%;line-height:1.5}
+#toast {width:max-content}
+#devices button[aria-pressed=true] svg {color:var(--teal)}
+#devices button[aria-pressed=true] {font-weight:600}
+@media(max-width:760px) {
+  #join-form input,#dialog input,#dialog textarea,select#target,.search {font-size:16px}
+  #privacy {max-width:35%}
+  #quick button:last-child span {display:inline}
+  #quick button:last-child {padding:8px 10px}
+}
+@media(max-width:480px) {
+  #quick {display:flex}
+  #quick button {padding:8px 10px}
+  #quick button:nth-child(3) {display:none}
+  #welcome {padding-inline:16px}
+  #page {flex:1}
+  header .flex {display:none}
+}
+.install {margin:14px 12px 0;display:inline-flex;color:var(--teal);gap:10px;align-items:center;text-decoration:none;font-size:13px;font-weight:510}
+.install:hover {text-decoration:underline}
+.status {text-transform:capitalize}

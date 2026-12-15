@@ -1,0 +1,129 @@
+import AVFoundation
+import SwiftUI
+import VisionKit
+
+struct PairingView: View {
+    let workspace: Workspace
+    @State private var name = "My iPhone"
+    @State private var input = ""
+    @State private var scanning = false
+    private var invite: Invitation? { try? Invitation(input) }
+    private var deviceName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 28) {
+                Companion(size: 110, working: workspace.working, attentive: invite != nil).padding(.top, 26)
+                VStack(spacing: 10) {
+                    Text("Meet Luma").font(.largeTitle.bold())
+                    Text("Pair with a Mac hub to send requests between devices. You choose what runs here.")
+                        .foregroundStyle(Color.muted)
+                        .multilineTextAlignment(.center)
+                }
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Name this device").font(.subheadline.weight(.semibold))
+                    TextField("My iPhone", text: $name)
+                        .onChange(of: name) { _, value in name = String(value.prefix(32)) }
+                    Divider()
+                    Text("From the Mac hub").font(.subheadline.weight(.semibold))
+                    if let invite {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Label(invite.base.host ?? "Mac", systemImage: "lock.shield")
+                                    .font(.headline).foregroundStyle(Color.lagoon)
+                                Text("Certificate  " + invite.pin.prefix(12) + "…")
+                                    .font(.caption.monospaced()).foregroundStyle(Color.muted)
+                            }
+                            Spacer()
+                            Button("Clear") { input = "" }.font(.subheadline)
+                        }
+                        Text("Use an invitation for your own account from a hub owner you trust.")
+                            .font(.footnote).foregroundStyle(Color.muted)
+                    } else {
+                        Button {
+                            Task {
+                                guard DataScannerViewController.isSupported,
+                                      await AVCaptureDevice.requestAccess(for: .video),
+                                      DataScannerViewController.isAvailable else {
+                                    workspace.issue = "Camera scanning isn’t available. Paste your pairing link instead."
+                                    return
+                                }
+                                scanning = true
+                            }
+                        } label: {
+                            Label("Scan QR code", systemImage: "qrcode.viewfinder")
+                                .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 8)
+                        }.buttonStyle(.bordered).buttonBorderShape(.capsule)
+                        SecureField("Or paste a pairing link", text: $input)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        if !input.isEmpty {
+                            Button("Invalid pairing link · Clear") { input = "" }.font(.footnote)
+                        }
+                    }
+                }.card()
+                Button {
+                    if let invite { Task { await workspace.pair(invite, name: deviceName) } }
+                } label: {
+                    Group {
+                        if workspace.working { ProgressView().tint(.white) }
+                        else { Text("Pair iPhone").font(.headline) }
+                    }.frame(maxWidth: .infinity).frame(height: 40)
+                }
+                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                .disabled(invite == nil || workspace.working || deviceName.isEmpty)
+                Text("Use the same Wi-Fi or connect both devices through Tailscale. Allow Local Network access if asked.")
+                    .font(.footnote).multilineTextAlignment(.center).foregroundStyle(Color.muted)
+            }.padding(.horizontal, 22).padding(.bottom, 30)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .sheet(isPresented: $scanning) {
+            NavigationStack {
+                Scanner { result in
+                    scanning = false
+                    if let result { input = result }
+                    else { workspace.issue = "Couldn’t scan a code. Paste the full link from your Mac." }
+                }
+                .navigationTitle("Scan the hub’s code").navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button("Cancel") { scanning = false } }
+            }
+        }
+    }
+}
+
+private struct Scanner: UIViewControllerRepresentable {
+    let finish: (String?) -> Void
+    func makeCoordinator() -> Coordinator { Coordinator(finish: finish) }
+
+    func makeUIViewController(context: Context) -> DataScannerViewController {
+        let scanner = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.qr])],
+                                                recognizesMultipleItems: false, isHighlightingEnabled: true)
+        scanner.delegate = context.coordinator
+        Task { @MainActor in
+            do { try scanner.startScanning() }
+            catch { finish(nil) }
+        }
+        return scanner
+    }
+
+    func updateUIViewController(_ scanner: DataScannerViewController, context: Context) {}
+    static func dismantleUIViewController(_ scanner: DataScannerViewController, coordinator: Coordinator) {
+        scanner.stopScanning()
+    }
+
+    @MainActor final class Coordinator: DataScannerViewControllerDelegate {
+        var finish: ((String?) -> Void)?
+        init(finish: @escaping (String?) -> Void) { self.finish = finish }
+
+        func dataScanner(_ scanner: DataScannerViewController, didAdd items: [RecognizedItem],
+                         allItems: [RecognizedItem]) {
+            for case let .barcode(code) in items {
+                if let link = code.payloadStringValue {
+                    scanner.stopScanning()
+                    finish?(link)
+                    finish = nil
+                    return
+                }
+            }
+        }
+    }
+}

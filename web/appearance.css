@@ -1,0 +1,123 @@
+/* Native form controls, scrollbars and the page follow the same appearance. */
+:root {color-scheme:light}
+:root[data-theme=dark] {
+  color-scheme:dark;
+  --ink:#eff5f3;
+  --dim:#b1bfbd;
+  --light:#94a5a3;
+  --line:#2c383a;
+  --teal:#85e2c5;
+  --mint:#1f403a;
+  --paper:#161e20;
+  --canvas:#101618;
+  --surface:#1b2427;
+  --raised:#202b2e;
+  --edge:#39474a;
+  --hover:#293538;
+  --accent-ink:#0c3028;
+  --warning:#f7c575;
+  --error:#ffa9a1;
+  background:var(--canvas);
+}
+:root[data-theme=dark] body {background:var(--canvas)}
+:root[data-theme=dark] ::selection {color:var(--ink);background:#326a60}
+:root[data-theme=dark] :is(button,input,textarea,select,summary):focus-visible {outline-color:var(--teal)}
+:root[data-theme=dark] :is(input,textarea)::placeholder {color:var(--light);opacity:1}
+:root[data-theme=dark] :is(input,textarea) {caret-color:var(--teal)}
+:root[data-theme=dark] :is(kbd,.side-heading,#tip) {color:var(--light)}
+:root[data-theme=dark] #tip kbd {border-color:var(--edge)}
+
+/* Navigation and privacy */
+:root[data-theme=dark] :is(.icon,aside button svg) {color:var(--dim)}
+:root[data-theme=dark] .icon:hover {color:var(--ink);background:var(--hover)}
+:root[data-theme=dark] aside button:not(.icon) {color:#c7d3d1}
+:root[data-theme=dark] aside button.new {color:var(--ink);background:var(--raised);border-color:var(--edge);box-shadow:0 2px 5px #0002}
+:root[data-theme=dark] aside button.new svg {color:var(--ink)}
+:root[data-theme=dark] aside button:not(.icon):hover {color:var(--ink);background:var(--hover)}
+:root[data-theme=dark] aside button.selected {color:var(--teal);background:var(--mint)}
+:root[data-theme=dark] aside button.selected svg {color:currentColor}
+:root[data-theme=dark] aside .pair-link {color:var(--dim)!important}
+:root[data-theme=dark] aside button.settings {border-color:var(--line)}
+:root[data-theme=dark] .dot {background:#788887}
+:root[data-theme=dark] .dot.online {background:#56d6a3;box-shadow:0 0 0 3px #56d6a315}
+:root[data-theme=dark] #privacy {color:#bdd4cd;background:#172321;border-color:#2b3b39}
+:root[data-theme=dark] #privacy svg {color:var(--teal)}
+:root[data-theme=dark] #privacy:hover {background:var(--mint)}
+:root[data-theme=dark] #privacy.offline {color:var(--warning);background:#392e22;border-color:#51402b}
+:root[data-theme=dark] #privacy.offline svg {color:currentColor}
+
+/* Keep the light close to the glass, fading into the workspace behind it. */
+:root[data-theme=dark] .aurora {
+  background:
+    radial-gradient(ellipse 24% 36% at 50% 50%,#55ebc533,transparent),
+    radial-gradient(ellipse 44% 48% at 42% 46%,#22c49e21,transparent),
+    radial-gradient(ellipse 37% 45% at 63% 43%,#509cea1a,transparent);
+}
+:root[data-theme=dark] .art .orb img {filter:drop-shadow(0 0 14px #6affe633) drop-shadow(0 9px 25px #27dbb622)}
+:root[data-theme=dark] .art .orb::before {background:#5ff8cf59}
+:root[data-theme=dark] .star {background:#93eed6}
+:root[data-theme=dark] :is(.s3,.s4) {background:#ffda90}
+
+/* Composer and chat */
+:root[data-theme=dark] #composer {
+  background:var(--surface);
+  border-color:var(--edge);
+  box-shadow:0 14px 40px #0003,0 2px 6px #0002,inset 0 1px #ffffff05;
+}
+:root[data-theme=dark] #composer:focus-within {
+  border-color:#4c847b;
+  box-shadow:0 14px 40px #0003,0 0 0 3px #5bdcb810;
+}
+:root[data-theme=dark] #input::placeholder {color:var(--light)}
+:root[data-theme=dark] #target {border-color:var(--edge);color:#d5dfdc}
+:root[data-theme=dark] #target:is(:hover,[aria-expanded=true]) {background:var(--hover)}
+:root[data-theme=dark] #target svg:last-child {color:var(--dim)}
+:root[data-theme=dark] #send:disabled {background:var(--edge);color:#b3c3c0}
+:root[data-theme=dark] :is(#send:not(:disabled),.btn.primary) {background:var(--teal);color:var(--accent-ink)}
+:root[data-theme=dark] :is(#send,.btn.primary):not(:disabled):hover {background:#a2f1d9}
+:root[data-theme=dark] :is(#quick button,.chip) {color:#d1dcd9;background:var(--paper);border-color:#303d3e}
+:root[data-theme=dark] :is(#quick button,.chip):hover {background:var(--raised);border-color:#4b5e5c}
+:root[data-theme=dark] #quick svg {background:none}
+:root[data-theme=dark] .user {background:#233431}
+:root[data-theme=dark] :is(.job,.note,.goal,.stat) {background:var(--surface);box-shadow:0 2px 7px #0001}
+:root[data-theme=dark] .goal .job {background:var(--paper)}
+:root[data-theme=dark] .step svg {color:var(--light)}
+:root[data-theme=dark] .step:is(.running,.done) svg {color:var(--teal)}
+:root[data-theme=dark] :is(.step.blocked svg,.status.pending) {color:var(--warning)}
+:root[data-theme=dark] :is(.status.failed,.error) {color:var(--error)}
+
+/* Sheets, action picker and controls */
+:root[data-theme=dark] :is(dialog,#target-menu) {
+  background:var(--surface);
+  border-color:var(--edge);
+  box-shadow:0 18px 70px #0006,0 4px 14px #0002;
+}
+:root[data-theme=dark] dialog::backdrop,
+:root[data-theme=dark] .veil {background:#03080b99}
+:root[data-theme=dark] :is(.modal-body input:not([type=checkbox]),.modal-body textarea,select,.search) {
+  background:var(--canvas);
+  border-color:var(--edge);
+  outline-color:var(--teal);
+}
+:root[data-theme=dark] :is(.choices,#matches,#target-menu) button:hover {background:var(--hover)}
+:root[data-theme=dark] #matches button[aria-selected=true] {background:var(--mint)}
+:root[data-theme=dark] .btn {background:var(--hover)}
+:root[data-theme=dark] .btn:hover {background:var(--edge)}
+:root[data-theme=dark] .btn.danger {color:var(--error);background:#412929}
+:root[data-theme=dark] .btn.danger:hover {background:#533330}
+:root[data-theme=dark] .qr {background:white;border-radius:10px}
+:root[data-theme=dark] #toast {color:var(--canvas);background:var(--ink);box-shadow:0 5px 26px #0005}
+
+/* Accounts, schedules and clipboard */
+:root[data-theme=dark] .intro-panel {color:#c5e9df;background:linear-gradient(110deg,#183731,#1b2a30)}
+:root[data-theme=dark] :is(.teal,.monogram,.account-device.grant,.clip-thumb.image) {color:var(--teal);background:var(--mint)}
+:root[data-theme=dark] .account-device.grant:hover {background:#26534b}
+:root[data-theme=dark] .account-device.grant svg {color:inherit}
+:root[data-theme=dark] :is(.badge.muted,.clip-thumb.text) {color:var(--dim);background:var(--hover)}
+:root[data-theme=dark] :is(.violet,.clip-thumb.audio,.person:nth-child(even) .monogram) {color:#c3adff;background:#332d4c}
+:root[data-theme=dark] :is(.blue,.clip-thumb) {color:#9bc8ff;background:#21354a}
+:root[data-theme=dark] :is(.amber,.clip-thumb.video) {color:var(--warning);background:#403322}
+:root[data-theme=dark] .dropbox {background:#172623;border-color:#3e695f;color:#c5e9df}
+:root[data-theme=dark] .dropbox.dragging {background:var(--mint);border-color:var(--teal)}
+:root[data-theme=dark] .filter-bar button:hover {background:var(--hover)}
+:root[data-theme=dark] .filter-bar button[aria-pressed=true] {background:var(--mint)}

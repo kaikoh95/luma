@@ -1,0 +1,32 @@
+namespace Luma;
+
+enum ScreenPage { Home, Goals, Schedules, Clipboard, Notes, Accounts, Settings, Pair, Usage }
+
+static class ScreenLinks {
+    // Match the original argument exactly. URI normalization must not allow parameters or extra paths.
+    public static ScreenPage? Parse(string[] args) => args is ["--open", var link] ? link switch {
+        "luma://open/home" => ScreenPage.Home,
+        "luma://open/goals" => ScreenPage.Goals,
+        "luma://open/schedules" => ScreenPage.Schedules,
+        "luma://open/clipboard" => ScreenPage.Clipboard,
+        "luma://open/notes" => ScreenPage.Notes,
+        "luma://open/devices" or "luma://open/accounts" => ScreenPage.Accounts,
+        "luma://open/settings" => ScreenPage.Settings,
+        "luma://open/pair" => ScreenPage.Pair,
+        "luma://open/usage" => ScreenPage.Usage,
+        _ => null
+    } : null;
+
+    public static string Command(string executable) {
+        if (string.IsNullOrWhiteSpace(executable) || executable.IndexOfAny(['"','%','\n','\r','\0']) >= 0)
+            throw new ArgumentException("Choose a standard installation folder.");
+        return $"\"{executable}\" --open \"%1\"";
+    }
+
+    public const string Description = "URL:Luma screen links";
+    public const string Marker = "Luma.Windows.Navigation.v1";
+
+    public static bool Owns(string executable, object? description, object? protocol, object? marker, object? command) =>
+        description is Description && protocol is "" && marker is Marker && command is string value &&
+        value.Equals(Command(executable), StringComparison.OrdinalIgnoreCase);
+}

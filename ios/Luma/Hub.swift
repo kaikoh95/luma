@@ -1,0 +1,212 @@
+import CryptoKit
+import Foundation
+import Security
+
+private final class PinnedServer: NSObject, URLSessionTaskDelegate {
+    let host: String
+    let fingerprint: String
+
+    init(base: URL, pin: String) {
+        host = base.host ?? ""
+        fingerprint = pin
+    }
+
+    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        let space = challenge.protectionSpace
+        guard space.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+              space.host == host, let trust = space.serverTrust,
+              let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
+              let leaf = chain.first else {
+            completionHandler(.cancelAuthenticationChallenge, nil)
+            return
+        }
+        let digest = SHA256.hash(data: SecCertificateCopyData(leaf) as Data)
+        guard digest.map({ String(format: "%02x", $0) }).joined() == fingerprint else {
+            completionHandler(.cancelAuthenticationChallenge, nil)
+            return
+        }
+        completionHandler(.useCredential, URLCredential(trust: trust))
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+final class Hub: Sendable {
+    private let base: URL
+    private let token: String?
+    private let session: URLSession
+
+    private init(base: URL, pin: String, token: String?) {
+        self.base = base
+        self.token = token
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 10
+        config.timeoutIntervalForResource = 50
+        config.urlCredentialStorage = nil
+        config.httpCookieStorage = nil
+        config.urlCache = nil
+        session = URLSession(configuration: config, delegate: PinnedServer(base: base, pin: pin), delegateQueue: nil)
+    }
+
+    convenience init(_ connection: Connection) {
+        self.init(base: connection.base, pin: connection.pin, token: connection.token)
+    }
+
+    deinit { session.invalidateAndCancel() }
+
+    private struct Uploaded: Decodable { let ok: Bool; let clip: Clip }
+    private struct Problem: Decodable { let error: String }
+    private struct Paired: Decodable { let deviceId: String; let token: String }
+    private struct GoalResponse: Decodable { let goal: Goal }
+    private struct Resolved: Decodable { let job: Job }
+    private struct Acknowledgement: Decodable { let ok: Bool }
+    struct Unauthorized: Error {}
+
+    private func request<T: Decodable>(_ path: String, _ json: [String: Any]? = nil) async throws -> T {
+        var request = URLRequest(url: base.appendingPathComponent("v1/" + path))
+        if path == "ask" { request.timeoutInterval = 45 }
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+        if let json {
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: json)
+        }
+        let (data, raw) = try await session.data(for: request)
+        guard let response = raw as? HTTPURLResponse else { throw LumaError("The Mac returned an unexpected response.") }
+        if response.statusCode == 401 && token != nil { throw Unauthorized() }
+        guard (200...299).contains(response.statusCode) else {
+            let problem = try? JSONDecoder().decode(Problem.self, from: data)
+            throw LumaError(problem?.error ?? "The Mac returned an error (\(response.statusCode)).")
+        }
+        return try JSONDecoder().decode(T.self, from: data)
+    }
+
+    static func pair(_ invite: Invitation, name: String) async throws -> Connection {
+        let hub = Hub(base: invite.base, pin: invite.pin, token: nil)
+        let pair: Paired = try await hub.request("pair", [
+            "name": name, "platform": "ios", "code": invite.code, "capabilities": Command.capabilities
+        ])
+        guard !pair.token.isEmpty, !pair.deviceId.isEmpty else { throw LumaError("Incomplete pairing response.") }
+        return Connection(base: invite.base, pin: invite.pin, token: pair.token, id: pair.deviceId)
+    }
+
+    func state() async throws -> Snapshot { try await request("state") }
+
+    func ask(_ text: String, target: String, chatID: UUID) async throws -> Reply {
+        try await request("ask", ["text": text, "target": target, "chatId": chatID.uuidString.lowercased()])
+    }
+
+    func resolve(_ id: String, status: String, result: String? = nil) async throws -> Job {
+        guard id.wholeMatch(of: /[A-Za-z0-9_-]+/) != nil else { throw LumaError("Invalid request ID.") }
+        var json = ["status": status]
+        json["result"] = result
+        let response: Resolved = try await request("jobs/\(id)/resolve", json)
+        return response.job
+    }
+
+    func apply(_ change: GoalChange) async throws -> Goal {
+        let json: [String: String]
+        switch change {
+        case let .create(mode, brief, target):
+            json = ["op": "create", "mode": mode, "brief": brief, "target": target]
+        case let .update(operation, id):
+            json = ["op": operation.rawValue, "id": id]
+        }
+        let response: GoalResponse = try await request("goals", json)
+        return response.goal
+    }
+
+    func clipboard(_ change: ClipboardChange) async throws {
+        let json: [String: Any]
+        switch change {
+        case .enabled(let active): json = ["enabled": active]
+        case .share(let text): json = ["text": text]
+        case .delete(let id): json = ["delete": id]
+        }
+        let response: Acknowledgement = try await request("clipboard", json)
+        guard response.ok else { throw LumaError("The Mac couldn’t update clipboard history.") }
+    }
+
+    private func fileRequest(_ path: String) throws -> URLRequest {
+        guard let token else { throw Unauthorized() }
+        var request = URLRequest(url: base.appendingPathComponent("v1/clips" + path))
+        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = 45
+        return request
+    }
+
+    func upload(_ item: Attachment) async throws -> Clip {
+        var request = try fileRequest("")
+        request.httpMethod = "POST"
+        request.setValue(item.mime, forHTTPHeaderField: "Content-Type")
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+        request.setValue(item.name.addingPercentEncoding(withAllowedCharacters: allowed), forHTTPHeaderField: "X-Luma-Filename")
+        let (data, response) = try await session.upload(for: request, from: item.data)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 401 { throw Unauthorized() }
+        guard (200...299).contains(status) else {
+            let issue = try? JSONDecoder().decode(Problem.self, from: data)
+            throw LumaError(issue?.error ?? "The hub couldn’t save the attachment.")
+        }
+        let saved = try JSONDecoder().decode(Uploaded.self, from: data)
+        guard saved.ok, saved.clip.size == item.data.count else { throw LumaError("Incomplete upload.") }
+        return saved.clip
+    }
+
+    func download(_ clip: Clip) async throws -> Attachment {
+        guard !clip.isText, UUID(uuidString: clip.id) != nil, let name = clip.name,
+              let size = clip.size, (1...Attachment.limit).contains(size) else {
+            throw LumaError("This attachment is unavailable.")
+        }
+        let request = try fileRequest("/" + clip.id)
+        let (bytes, response) = try await session.bytes(for: request)
+        defer { bytes.task.cancel() }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 401 { throw Unauthorized() }
+        guard status == 200, response.expectedContentLength == Int64(size) else {
+            throw LumaError("This attachment is no longer available. Refresh history.")
+        }
+        var data = Data()
+        data.reserveCapacity(size)
+        for try await byte in bytes {
+            guard data.count < size else { throw LumaError("The attachment size changed.") }
+            data.append(byte)
+        }
+        guard data.count == size else { throw LumaError("The download was interrupted.") }
+        return try Attachment(name: name, data: data, mime: clip.mime)
+    }
+
+    func schedule(_ change: ScheduleChange) async throws {
+        let json: [String: Any]
+        switch change {
+        case .create(let draft):
+            json = [
+                "op": "create", "goalId": draft.goalID, "firstAt": draft.timestamp,
+                "name": draft.name, "cadence": draft.cadence.rawValue, "timeZone": draft.zone,
+                "minutes": draft.cadence == .interval ? draft.minutes : 0, "autoRun": false
+            ]
+        case let .update(operation, id):
+            json = ["op": operation.rawValue, "id": id]
+        }
+        let response: Acknowledgement = try await request("schedules", json)
+        guard response.ok else { throw LumaError("The hub couldn’t update this schedule.") }
+    }
+
+    func share(_ grant: DeviceShare) async throws {
+        let response: Acknowledgement = try await request("shares", [
+            "deviceId": grant.deviceId, "accountId": grant.accountId, "capabilities": grant.capabilities
+        ])
+        guard response.ok else { throw LumaError("Couldn’t change sharing for this iPhone.") }
+    }
+
+    func unpair() async throws {
+        let response: Acknowledgement = try await request("unpair", [:])
+        guard response.ok else { throw LumaError("The Mac couldn’t remove this device.") }
+    }
+}

@@ -1,0 +1,91 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+if [[ $# -gt 1 || ( $# -eq 1 && "$1" != --bundle ) ]]; then
+    echo "Usage: mac/build.sh [--bundle]" >&2
+    exit 2
+fi
+node_binary="$(node -p 'process.execPath')"
+mkdir -p bin
+stage="$(mktemp -d "$PWD/bin/build.XXXXXXXX")"
+trap 'rm -rf "$stage"' EXIT
+app="$stage/Luma.app"
+contents="$app/Contents"
+resources="$contents/Resources"
+mkdir -p "$contents/MacOS" "$resources"
+cp -X Launcher/Info.plist "$contents/Info.plist"
+if [[ -f ../web/luma.icns ]]; then
+    cp -X ../web/luma.icns "$resources/luma.icns"
+    plutil -insert CFBundleIconFile -string luma.icns "$contents/Info.plist"
+fi
+
+compiler=(xcrun swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5 -O -parse-as-library
+    -file-prefix-map "$(cd .. && pwd -P)=.")
+"${compiler[@]}" Action/*.swift -o "$stage/luma-action"
+"${compiler[@]}" Launcher/*.swift -o "$contents/MacOS/Luma"
+if [[ -f ../hub/Intelligence.swift && -d "$(xcrun --show-sdk-path)/System/Library/Frameworks/FoundationModels.framework" ]]; then
+    "${compiler[@]}" ../hub/Intelligence.swift -o "$stage/luma-intelligence"
+fi
+
+if [[ ${1:-} == --bundle ]]; then
+    test -r ../hub/server.js && test -r ../web/index.html || {
+        echo 'Build the hub and web assets before bundling.' >&2
+        exit 1
+    }
+    # A linked installation may need libraries that cannot move with the bundle.
+    runtime=""
+    while IFS= read -r candidate; do
+        [[ -x "$candidate" ]] || continue
+        deps="$(otool -L "$candidate" | tail -n +2)"
+        if grep -Eqv '^[[:space:]]+/(usr/lib/|System/)' <<< "$deps"; then continue; fi
+        if "$candidate" -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>22 || (a===22 && b>=18) ? 0:1)'; then
+            candidate="$("$candidate" -p 'process.execPath')"
+            node_license="$(dirname "$candidate")/../LICENSE"
+            if [[ -s "$node_license" ]] && grep -Fq 'Copyright Node.js contributors' "$node_license"; then
+                runtime="$candidate"
+                break
+            fi
+        fi
+    done < <(printf '%s\n' "${LUMA_NODE:-}"; type -ap node)
+    if [[ -z "$runtime" ]]; then
+        echo 'Set LUMA_NODE to bin/node in a standalone Node.js distribution with its LICENSE, version 22.18 or newer.' >&2
+        exit 1
+    fi
+    node_binary="$runtime"
+    cp -X "$node_binary" "$resources/node"
+    "$resources/node" --version
+    cp -X "$node_license" "$resources/Node-LICENSE.txt"
+
+    # Stage runtime files explicitly. Never copy directory metadata, dotfiles,
+    # certificates, persisted hub state, developer settings or local symlinks.
+    mkdir -p "$resources/hub" "$resources/web" "$resources/mac/bin"
+    for asset in ../hub/*.js ../web/*.js ../web/*.html ../web/*.css \
+        ../web/orb.png ../web/inter.woff2 ../web/inter-LICENSE.txt ../web/lucide-LICENSE.txt; do
+        if [[ ! -f "$asset" || ! -s "$asset" || -L "$asset" ]]; then
+            echo "Missing or invalid runtime asset: $asset" >&2
+            exit 1
+        fi
+        cp -X "$asset" "$resources/${asset#../}"
+    done
+    cp -X "$stage"/luma-* "$resources/mac/bin/"
+
+    # Install from the locked production graph outside the app. Retain each
+    # package's notices and omit build scripts, registry metadata and CLI links.
+    mkdir "$stage/dependencies"
+    cp -X ../package.json ../package-lock.json "$stage/dependencies/"
+    (cd "$stage/dependencies" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund --bin-links=false)
+    mv "$stage/dependencies/node_modules" "$resources/node_modules"
+    if [[ -f "$resources/node_modules/.package-lock.json" ]]; then
+        rm "$resources/node_modules/.package-lock.json"
+    fi
+    printf '%s\n' '{"private":true,"type":"module"}' > "$resources/package.json"
+else
+    printf '%s\n' "$node_binary" > "$resources/node-path"
+fi
+plutil -lint "$contents/Info.plist"
+codesign --force --sign - --timestamp=none "$app"
+codesign --verify --deep --strict "$app"
+for helper in "$stage"/luma-*; do mv -f "$helper" bin/; done
+if [[ -e bin/Luma.app ]]; then mv bin/Luma.app "$stage/previous.app"; fi
+mv "$app" bin/Luma.app
+echo "Built $PWD/bin/Luma.app"

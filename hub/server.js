@@ -1,0 +1,364 @@
+import http from 'node:http'
+import { Metrics } from './metrics.js'
+import { Assistance } from './assist.js'
+import {releasePage} from '../web/release.js'
+import { parsePage } from '../web/routes.js'
+import https from 'node:https'
+import { createHash, X509Certificate } from 'node:crypto'
+import { execFile, execFileSync } from 'node:child_process'
+import { readFileSync, existsSync, mkdirSync, chmodSync } from 'node:fs'
+import { homedir, networkInterfaces, userInfo } from 'node:os'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { join, extname } from 'node:path'
+import QRCode from 'qrcode'
+import { BrowserAccess } from './browsers.js'
+import { LinkedMac } from './linked.js'
+import { downloads } from './distribution.js'
+import { outline } from './outline.js'
+import { Schedules, unattended } from './schedules.js'
+import { Goals } from './goals.js'
+import { Hub, Problem, requireThat, secret } from './core.js'
+
+const root = fileURLToPath(new URL('../',import.meta.url))
+const nativePath = kind => join(root,'mac/bin/luma-'+kind)
+function helper(kind) {
+  const bin=nativePath(kind)
+  if (!existsSync(bin)) return null
+  return (payload,args=[]) => new Promise((resolve,reject)=>{
+    const child=execFile(bin,args,{timeout:40000,maxBuffer:args[0]==='--assist'?700000:64000,env:{HOME:homedir(),PATH:'/usr/bin:/bin',LANG:'en_US.UTF-8'}},(err,out)=>{
+      try { resolve(JSON.parse(out)) }
+      catch { reject(new Error(err?.killed?'Timed out. Check the device before retrying.':'Native helper unavailable.')) }
+    })
+    child.stdin.on('error',()=>{})
+    child.stdin.end(JSON.stringify(payload))
+  })
+}
+export function isTailscaleIPv4(ip) {
+  const parts=ip.split('.')
+  return parts.length===4 && parts.every(p=>/^(0|[1-9][0-9]{0,2})$/.test(p) && +p<=255) &&
+    parts[0]==='100' && +parts[1]>=64 && +parts[1]<=127
+}
+let knownTailscale='',lastCheck=0
+function isVerifiedTailscale(host) {
+  if(Date.now()-lastCheck>30000) {
+    lastCheck=Date.now()
+    knownTailscale=''
+    const cli=['/Applications/Tailscale.app/Contents/MacOS/Tailscale','/opt/homebrew/bin/tailscale','/usr/local/bin/tailscale'].find(existsSync)
+    if(cli) try {
+      knownTailscale=execFileSync(cli,['ip','-4'],{env:{...process.env,TAILSCALE_BE_CLI:'1'},timeout:1200,encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim()
+    } catch { /* A VPN address may belong to a different provider. */ }
+  }
+  return host===knownTailscale
+}
+export function interfaces() {
+  const result=[]
+  for (const [name,entries] of Object.entries(networkInterfaces())) for (const addr of entries) {
+    if (addr.family==='IPv4' && !addr.internal && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(addr.address))
+      result.push({name,host:addr.address,kind:'lan'})
+    else if(addr.family==='IPv4' && !addr.internal && isTailscaleIPv4(addr.address)) {
+      if(isVerifiedTailscale(addr.address)) result.push({name:'Tailscale',host:addr.address,kind:'tailscale'})
+      else if(/^(utun|tun|tailscale)/.test(name)) result.push({name:'VPN ('+name+')',host:addr.address,kind:'vpn'})
+    }
+  }
+  return result.sort((a,b)=>Number(b.name==='en0')-Number(a.name==='en0'))
+}
+function certificate(dir) {
+  const key=join(dir,'hub.key'), cert=join(dir,'hub.pem')
+  if (!existsSync(cert) || !existsSync(key)) {
+    execFileSync('/usr/bin/openssl',['req','-x509','-newkey','rsa:2048','-sha256','-nodes',
+      '-days','825','-subj','/CN=Luma Local Hub','-keyout',key,'-out',cert],{stdio:'ignore'})
+    chmodSync(key,0o600)
+  }
+  const pem=readFileSync(cert)
+  const pin=createHash('sha256').update(new X509Certificate(pem).raw).digest('hex')
+  return {options:{key:readFileSync(key),cert:pem,minVersion:'TLSv1.2'},pin}
+}
+function listen(server,port,host) {
+  return new Promise((resolve,reject)=>{
+    const fail=err=>reject(err)
+    server.once('error',fail)
+    server.listen(port,host,()=>{server.off('error',fail);resolve(server.address().port)})
+  })
+}
+async function body(req) {
+  requireThat(/^application\/json\b/i.test(req.headers['content-type']||''),415,'Please send JSON.')
+  let raw='',size=0
+  req.setEncoding('utf8')
+  for await (const part of req) {
+    size+=Buffer.byteLength(part)
+    requireThat(size<=16384,413,'Message too long.')
+    raw+=part
+  }
+  let value
+  try { value=JSON.parse(raw||'{}') } catch { throw new Problem(400,'Invalid JSON.') }
+  requireThat(value && typeof value==='object' && !Array.isArray(value),400,'Expected an object.')
+  return value
+}
+const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css',
+  '.woff2':'font/woff2','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp'}
+const security={
+  'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff',
+  'Content-Security-Policy':"default-src 'self'; connect-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  'Cross-Origin-Resource-Policy':'same-origin'
+}
+
+export async function start({dir=process.env.LUMA_HOME||join(homedir(),'Library/Application Support/Luma'),
+  port=9043,lanPort=9044,browserOrigin,releaseDir,token=process.env.LUMA_MAC_TOKEN||secret(),instance=process.env.LUMA_MAC_INSTANCE,
+  hosts=interfaces,execute=helper('action'),assistAdapter=execute,think=helper('intelligence'),catalog}={}) {
+  mkdirSync(dir,{recursive:true,mode:0o700})
+  if (think) {
+    try { if (!(await think({},['--check'])).available) think=null } catch { think=null }
+  }
+  const name=userInfo().username
+  async function installed() {
+    if(!execute || catalog) return catalog
+    try {
+      const result=await helper('action')({},['--catalog'])
+      if(Array.isArray(result.apps) && Array.isArray(result.browsers)) return result
+    } catch { /* unavailable without a native helper */ }
+  }
+  const hub=new Hub(dir,{execute,think,catalog:await installed(),name:/^[a-z]{1,20}$/i.test(name)?name[0].toUpperCase()+name.slice(1):''})
+  const metrics=new Metrics(hub)
+  const assistance=new Assistance(hub,assistAdapter)
+  const packages=downloads(releaseDir|| (existsSync(join(root,'releases'))?join(root,'releases'):join(dir,'Installers')))
+  const linked=new LinkedMac(dir,hub)
+  const goals=new Goals(hub)
+  hub.goalRunner=goals
+  const schedules=new Schedules(hub)
+  let scanned=Date.now()
+  const networks=new Map()
+  const opening=new Map()
+  const limits=new Map()
+  let lastHost=hub.data.network,closed=false
+  const selectedHosts=()=>new Set(hub.data.devices.filter(d=>d.platform!=='web').map(d=>d.host).filter(Boolean))
+  function closeLan(host) {
+    const server=networks.get(host)?.server
+    networks.delete(host)
+    if(server) { server.close();server.closeIdleConnections() }
+  }
+  async function openLan(host) {
+    requireThat(host && hosts().some(item=>item.host===host),409,'Choose a connected Wi-Fi or Tailscale address.')
+    if(networks.has(host)) return networks.get(host)
+    if(opening.has(host)) return opening.get(host)
+    const task=(async()=>{
+      const tls=certificate(dir)
+      const server=https.createServer(tls.options,listener(false,host))
+      const number=await listen(server,lanPort,host)
+      if(closed) {server.close();throw new Error('Closed')}
+      const info={host,server,url:'https://'+host+':'+number,pin:tls.pin}
+      networks.set(host,info)
+      return info
+    })()
+    opening.set(host,task)
+    try {return await task}
+    catch {throw new Problem(503,'Couldn’t start the selected listener. Check connectivity or port 9044.')}
+    finally {opening.delete(host)}
+  }
+  function idle() {
+    if(hub.invite?.expires<=Date.now()) hub.invite=null
+    const keep=selectedHosts()
+    if(hub.invite?.host) keep.add(hub.invite.host)
+    for(const host of networks.keys()) if(!keep.has(host)) closeLan(host)
+  }
+  async function reconcile() {
+    if(closed) return
+    if(!browsers.loopback && browsers.origin && new URL(browsers.origin).hostname!==browsers.address()) browsers.close()
+    if(hub.data.webOrigin && !browsers.loopback && !browsers.origin && !browsers.starting && browsers.address()){
+      try {await browsers.open(hub.data.webOrigin)} catch{browsers.reason='Restart private access to use this Tailscale address.'}
+    }
+    idle()
+    const required=selectedHosts()
+    if(!required.size) return
+    const connected=new Set(hosts().map(i=>i.host))
+    for(const host of required) {
+      if(!connected.has(host)) closeLan(host)
+      else if(!networks.has(host)) {
+        try {await openLan(host)} catch { /* Retry when the address returns. */ }
+      }
+    }
+  }
+  async function route(req,res,local,hostAddress) {
+    const path=req.url
+    const get=req.method==='GET'
+    const browser=hostAddress==='browser'
+    if (local) {
+      const host='127.0.0.1:'+port
+      requireThat(req.headers.host===host && (!req.headers.origin || req.headers.origin==='http://'+host),403,'Use the local dashboard address.')
+      if (get && path==='/health') {
+        if (instance) res.setHeader('X-Luma-Instance',instance)
+        return {ok:true}
+      }
+    } else if(browser) {
+      browsers.guard(req)
+    }
+    if(local || browser) {
+      if(get && path.startsWith('/releases/')) return packages(path,res)
+      const page=get && parsePage(path,browser)
+      const filePath=page?'/'+page.page+'.html':path
+      const assets=['routes.js','release.js','destinations.js','assist.js','metrics.js','tailscale-setup.js','builds.js','peer.html','peer.js','peer.css','install.html','install.css','install.js','app.css','panels.css','appearance.js','appearance.css','icons.js','orb.png','inter.woff2','media.js']
+      if (get && (path==='/' || /^\/[\w.-]+\.(?:html|css|js|svg|woff2|png|webp)$/.test(filePath))) {
+        const name=filePath==='/'?'index.html':filePath.slice(1)
+        requireThat(!browser || assets.includes(name),404,'File not found.')
+        const file=join(root,'web',name)
+        requireThat(existsSync(file),404,'File not found.')
+        res.writeHead(200,{'Content-Type':types[extname(file)]})
+        res.end(readFileSync(file))
+        return
+      }
+    }
+    if(!local){
+      if(!browser) requireThat(req.socket.server===networks.get(hostAddress)?.server && !req.headers.origin,403,'Only paired apps can use this endpoint.')
+      const key=browser?'web-'+(req.socket.remoteAddress):req.socket.remoteAddress
+      if (limits.size>1000) limits.clear()
+      const last=limits.get(key)
+      const counter=last && Date.now()<last.end ? last : {n:0,end:Date.now()+60000}
+      limits.set(key,counter)
+      requireThat(++counter.n<=180,429,'Please wait a minute.')
+    }
+    requireThat(get || req.method==='POST',405,'Unknown method.')
+    const pair=!get && !local && path==='/v1/pair'
+    const auth=req.headers.authorization
+    if (local) requireThat(auth==='Bearer '+token,401,'Reopen Luma from the Mac menu bar or terminal link.')
+    const self=local?'mac':pair?null:browser?browsers.authenticate(req):hub.authenticate(/^Bearer (.+)$/.exec(auth)?.[1]||'')
+    if(local && path.startsWith('/v1/linked/')){
+      const op=path.slice('/v1/linked/'.length)
+      if(!get && op==='clips') return linked.link.upload(req)
+      if(get && /^clips\/[a-f0-9-]{36}$/.test(op)) return linked.link.download(op.split('/')[1],res)
+      return linked.handle(op,get?undefined:await body(req))
+    }
+    if(!get && path==='/v1/clips') return hub.files.upload(hub,self,req)
+    if(get && /^\/v1\/clips\/[a-f0-9-]{36}$/.test(path)) return hub.files.download(hub,self,path.split('/')[3],res)
+    const data=get?{}:await body(req)
+    if (pair) {
+      if(browser) return browsers.pair(data,req,res)
+      requireThat(hub.invite?.host===hostAddress,403,'Open a new invite for this address.')
+      return hub.pair(data)
+    }
+    if (!local) {
+      hub.identity(self)
+      if(!browser && get && path==='/v1/state' && hub.clipOwner(self).host!==hostAddress) {
+        hub.clipOwner(self).host=hostAddress
+        hub.save()
+      }
+    }
+    if(local && get && path==='/v1/state' && Date.now()-scanned>120000) {
+      scanned=Date.now()
+      installed().then(items=>{if(items) hub.catalog=items})
+    }
+    if(local && path==='/v1/browser/status' && get) return browsers.status()
+    if(local && get && path==='/v1/browser/release-qr') return {qr:await QRCode.toDataURL(releasePage,{margin:2,width:500,errorCorrectionLevel:'M'})}
+    if(local && get && path==='/v1/browser/qr'){
+      requireThat(browsers.origin,409,'Enable Tailscale access first.')
+      return {qr:await QRCode.toDataURL(browsers.origin+'/install',{margin:2,width:500,errorCorrectionLevel:'M'})}
+    }
+    if(local && !get && path==='/v1/browser/invite') return browsers.invite(data.accountId)
+    if(local && !get && path==='/v1/browser/access'){
+      if(data.enabled===true) {
+        const result=await browsers.open(data.origin)
+        hub.data.webOrigin=browsers.origin
+        hub.save()
+        return result
+      }
+      requireThat(data.enabled===false,400,'Choose a valid option.')
+      browsers.close()
+      delete hub.data.webOrigin
+      hub.save()
+      return {enabled:false}
+    }
+    if (!get && local && path==='/v1/accounts') {
+      const result=hub.manage(data)
+      if(data.op==='remove'){
+        delete hub.data.usage[data.accountId]
+        hub.data.assistAccounts=hub.data.assistAccounts.filter(id=>id!==data.accountId)
+        hub.save()
+      }
+      idle()
+      return result
+    }
+    if (!get && path==='/v1/assist'){
+      if(data.op==='plan' && assistance.status(self).session?.agent)
+        return metrics.track(self,data.chatId,'Chat',()=>assistance.handle(self,data))
+      return assistance.handle(self,data)
+    }
+    if (!get && path==='/v1/destinations') return hub.destination(self,data)
+    if (!get && path==='/v1/shares') return hub.share(self,data)
+    if (get && path==='/v1/state') return {...hub.state(self),metrics:metrics.view(self),assistance:assistance.status(self),...(local?{linkedMac:linked.info,webOrigin:browsers.origin,unattended:[...unattended],addresses:hosts(),network:networks.has(lastHost)?lastHost:null,activeNetworks:[...networks.keys()],
+      lanProblem:[...selectedHosts()].some(h=>!networks.has(h))?'A paired address is offline. Reconnect to Wi-Fi or Tailscale, or pair again.':''}:{})}
+    if (!get && path==='/v1/clipboard') return hub.clipboard(self,data)
+    if (!get && local && path==='/v1/outline') return metrics.track(self,data.chatId,'Plan',()=>outline(hub,data))
+    if (!get && path==='/v1/schedules') return schedules.handle(data,self)
+    if (!get && path==='/v1/goals') return goals.handle(data,self)
+    if (!get && path==='/v1/ask') return metrics.track(self,data.chatId,'Chat',()=>hub.ask(self,data))
+    if (!get && /^\/v1\/jobs\/[\w-]+\/resolve$/.test(path)) return hub.resolve(self,path.split('/')[3],data)
+    if (!get && path==='/v1/unpair') {
+      const result=hub.unpair(local?data.id:self)
+      if(browser) browsers.setCookie(res)
+      setImmediate(idle)
+      return result
+    }
+    if (!get && local && path==='/v1/edit') return hub.edit(data)
+    if (!get && local && path==='/v1/invite') {
+      const accountId=data.accountId??'owner'
+      hub.account(accountId)
+      const network=await openLan(data.host || hosts()[0]?.host)
+      const {code,expires}=hub.createInvite(accountId,network.host)
+      lastHost=network.host
+      idle()
+      const link='luma://pair?'+new URLSearchParams({url:network.url,pin:network.pin,code})
+      const qr=await QRCode.toDataURL(link,{margin:2,width:500,errorCorrectionLevel:'M'})
+      return {link,qr,expires}
+    }
+    if (!get && local && path==='/v1/invite/cancel') { hub.invite=null;idle();return {ok:true} }
+    throw new Problem(404,'Unknown endpoint.')
+  }
+  function listener(local,hostAddress) {
+    return async (req,res)=>{
+      for (const [key,value] of Object.entries(security)) res.setHeader(key,value)
+      res.setHeader('Content-Type','application/json')
+      try {
+        const response=await route(req,res,local,hostAddress)
+        if (!res.headersSent && !res.writableEnded) res.end(JSON.stringify(response))
+      } catch(e) {
+        if (!res.headersSent) {
+          res.statusCode=e instanceof Problem?e.status:500
+          res.end(JSON.stringify({error:e instanceof Problem?e.message:'The hub couldn’t complete that request.'}))
+        } else res.end()
+      }
+    }
+  }
+  const browsers=new BrowserAccess({hub,listener,listen,loopback:browserOrigin==='loopback',hosts,isTailscaleIPv4})
+  const local=http.createServer(listener(true))
+  port=await listen(local,port,'127.0.0.1')
+  await reconcile()
+  if(browserOrigin==='loopback') await browsers.open()
+
+  linked.poll()
+  const watchPeer=setInterval(()=>linked.poll(),4500)
+  watchPeer.unref()
+  const worker=setInterval(()=>{
+    assistance.expire()
+    try { schedules.tick() } catch { console.error('Unable to update scheduled runs.') }
+    goals.tick().catch(()=>console.error('Unable to persist goal progress.'))
+  },1000)
+  worker.unref()
+  const cleanup=setInterval(reconcile,10000)
+  cleanup.unref()
+  return {hub,port,token,get browserURL(){return browsers.origin},close(){browsers.close();clearInterval(watchPeer);clearInterval(worker);clearInterval(cleanup);closed=true;for(const host of networks.keys())closeLan(host);local.close();local.closeIdleConnections()}}
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
+  process.umask(0o077)
+  try {
+    const app=await start()
+    if (!process.env.LUMA_MAC_INSTANCE)
+      console.log('Open your private Luma link on this Mac only.\nhttp://127.0.0.1:'+app.port+'/#token='+app.token)
+    else {
+      process.stdin.resume()
+      process.stdin.on('end',()=>{app.close();process.exit(0)})
+    }
+    for (const event of ['SIGTERM','SIGINT']) process.once(event,()=>{app.close();process.exit(0)})
+  } catch(e) {
+    console.error(e.code==='EADDRINUSE'?'Luma is already using port 9043. Quit the other instance and retry.':e.message)
+    process.exitCode=1
+  }
+}
