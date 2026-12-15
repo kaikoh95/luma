@@ -13,7 +13,7 @@
 .auto-chip[aria-pressed=true]{color:#135e52;background:var(--mint);border-color:#c6e8dc}
 .auto-list{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;padding-bottom:10px}
 .auto-list .auto-card{margin:0;scroll-margin-top:20px;padding:22px}
-.auto-card:focus{outline:2px solid #469d8a;outline-offset:2px}
+.auto-card:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 .auto-card h2{font-size:18px;line-height:1.42;font-weight:575;letter-spacing:-.033em;white-space:pre-line;margin:13px 0 8px}
 .auto-card .auto-copy{font-size:13px}
 .auto-card .auto-actions{margin-top:16px}

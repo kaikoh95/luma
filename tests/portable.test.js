@@ -213,6 +213,23 @@ test('desktop relaunch wakes the original owner without sending credentials to d
   assert.ok(!readdirSync(ipc).includes('status'))
 })
 
+test('simultaneous desktop activations wait for one in-flight browser opening',async t=>{
+  const {promise,resolve}=Promise.withResolvers()
+  let count=0
+  const fixture=await launchFixture(t,{open:()=>++count===1 || promise})
+  const first=fixture.reopen()
+  const second=fixture.reopen()
+  try{
+    // The marker stays present beyond the fallback tick. Neither watcher
+    // activity nor another relaunch should dispatch a second browser.
+    await new Promise(done=>setTimeout(done,650))
+    assert.equal(fixture.calls.length,2)
+  }finally{resolve(true)}
+  assert.deepEqual(await Promise.all([first,second]),[{status:'reopened'},{status:'reopened'}])
+  assert.equal(fixture.calls.length,2)
+  assert.equal(fixture.connections,0)
+})
+
 test('stale launch records and unrelated listeners fail closed without probing the service',async t=>{
   const server=http.createServer()
   let connections=0

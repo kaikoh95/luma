@@ -34,13 +34,16 @@ const fine=matchMedia('(hover:hover) and (pointer:fine)')
 // A draft addressed to an approved screen must stay out of synced chats,
 // even if the screen session ends while its author is still typing.
 let screenDraft=false
+const namedClick=text=>/^\s*(?:please\s+)?(?:click|tap)\s/i.test(text)
 function typedMode(){
+  if((screenDraft || assistance?.session) && namedClick(editor.value)) return 'screen'
+  if(/^\s*agent\s*:\s*(?:please\s+)?(?:click|tap)\s/i.test(editor.value)) return 'screen'
   if(!/^\s*(?:agent|control mac)\s*:/i.test(editor.value)) return ''
   if(/^\s*agent:/i.test(editor.value) && latest?.agent?.enabled && !assistance?.session && !screenDraft) return 'agent'
   return 'screen'
 }
 function refreshMode(){
-  if(!/^\s*agent:/i.test(editor.value)) screenDraft=false
+  if(!/^\s*agent\s*:/i.test(editor.value) && !namedClick(editor.value)) screenDraft=false
   else if(assistance?.session) screenDraft=true
   agent.controls()
 }
@@ -443,6 +446,18 @@ function button(parent,label,action,minor=true){
   el.onclick=()=>run(action)
   parent.append(el)
 }
+const screenName=()=>latest?.devices.find(d=>d.id==='mac')?.name||'Coordinator Mac'
+const screenSelected=()=>$('target').value==='mac' || (!$('target').length && !selectedMachine)
+function screenChoice(){
+  const chosen=screenSelected()
+  $('request-screen').disabled=!assistance?.canRequest || !chosen
+  $('screen-access').querySelector('h2').textContent=screenName()+' · Screen'
+  $('screen-help').textContent=!chosen
+    ? 'Choose '+screenName()+' in the machine picker to request its screen. The current selection cannot share a screen.'
+    : assistance?.canRequest
+      ? 'The Mac owner approves each session for up to five minutes. You can stop at any time.'
+      : 'Off. Ask the Mac owner to allow screen control requests for your account in Accounts.'
+}
 function renderScreen(next){
   if(!screen || !available || !next?.available || document.hidden) return clearScreen()
   const live=next.session
@@ -460,18 +475,15 @@ function renderScreen(next){
     expiry=setTimeout(()=>{clearScreen();void refreshState()},Math.max(0,live.until-Date.now()))
   }
   $('screen-access').hidden=!!live
-  $('request-screen').disabled=!next.canRequest
-  $('screen-help').textContent=next.canRequest
-    ? 'The Mac owner approves each session for up to five minutes. You can stop at any time.'
-    : 'Off. Ask the Mac owner to allow screen control requests for your account in Accounts.'
+  screenChoice()
   if(live){
-    const placeholder=live.active && live.agent?'Try “Agent: scroll down then press tab” to preview steps':previewText
+    const placeholder=live.active && live.agent?'Try Agent: click “Compose” or Agent: scroll down':previewText
     if(editor.placeholder!==placeholder) editor.placeholder=placeholder
   }
   screen.status()
 }
 
-const operations=new Set(['request','frame','input','plan','run','stop'])
+const operations=new Set(['request','frame','input','plan','run','discard','stop'])
 async function screenAPI(path,data){
   const current=peer, identity=binding, email=account?.email, live=assistance?.session
   const id=live?.id, op=data.op
@@ -479,7 +491,8 @@ async function screenAPI(path,data){
   function valid(){
     if(document.hidden || !available || !assistance?.canRequest || current!==peer ||
         identity!==binding || email!==account?.email) return false
-    if(op==='request') return !assistance.session && data.target==='mac'
+    if(op!=='stop' && (!screenSelected() || data.target!=='mac')) return false
+    if(op==='request') return !assistance.session
     const s=assistance.session
     return s && s.id===id && id===data.id && s.sender===current.id && s.until>Date.now() &&
       (op==='stop' || (s.active && (!['run','plan'].includes(op) || s.agent)))
@@ -492,7 +505,7 @@ async function screenAPI(path,data){
     }
     // Frame polling, direct input and agent steps each require a current website session.
     await session()
-    if(!valid()) throw new Error(screenError)
+    if(!valid() || ((op==='plan'||op==='run') && data.chatId!==chatId)) throw new Error(screenError)
     if(op==='stop'){
       dismissed=id
       clearScreen()
@@ -548,7 +561,7 @@ $('desk').addEventListener('click',async event=>{
   el.disabled=true
   try{await screen.command(action,id)}
   catch(error){if(peer) notice(error.message)}
-  finally{if(el.isConnected) el.disabled=action==='assist-request' && !assistance?.canRequest}
+  finally{if(el.isConnected) el.disabled=action==='assist-request' && (!assistance?.canRequest || !screenSelected())}
 })
 dialog.addEventListener('close',()=>{if(!dialog.open) $('screen-dialog-content').replaceChildren()})
 document.addEventListener('keydown',event=>{
@@ -559,7 +572,7 @@ document.addEventListener('keydown',event=>{
 let latestAccess
 import('/assist.js').then(({assistancePanel})=>{
   screen=assistancePanel({
-    state:()=>({assistance}),api:screenAPI,refresh:refreshState,button:screenButton,esc,modal,
+    state:()=>({assistance}),selected:screenSelected,machineName:screenName,api:screenAPI,refresh:refreshState,button:screenButton,esc,modal,
     $:selector=>document.querySelector(selector),toast:notice,close:closeDialog,chatId:()=>chatId,
     icon:()=>'<svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="3"/><path d="M8 21h8m-4-4v4"/></svg>'
   })
@@ -567,7 +580,17 @@ import('/assist.js').then(({assistancePanel})=>{
   latestAccess=null
 }).catch(()=>{clearScreen()})
 
-$('target').addEventListener('change',()=>{selectedMachine=$('target').value;destinations.set(chatId,selectedMachine);paintTurn()})
+$('target').addEventListener('change',()=>{
+  if(assistance?.session && !screenSelected()){
+    $('target').value=selectedMachine
+    notice('Stop screen control before switching machines.')
+    return
+  }
+  selectedMachine=$('target').value
+  destinations.set(chatId,selectedMachine)
+  if(assistance) screenChoice()
+  paintTurn()
+})
 $('agent-mode').addEventListener('click',()=>{if(continuation) paintTurn()})
 function providerInfo(state,useAgent){
   if(useAgent){
@@ -731,6 +754,8 @@ function render(state){
     machineNodes.push(card)
     if(d.online && d.capabilities.length) options.push(new Option(name(d.id),d.id))
   }
+  if(state.assistance?.canRequest && options.length && !devices.some(d=>d.id==='mac'))
+    options.push(new Option('Coordinator Mac · Screen only','mac'))
   const grants=[node('p','Linked as '+state.account.name+' · '+(state.account.id==='owner'?'Pool owner':'Pool member'))]
   const own=(state.shares||[]).filter(s=>devices.some(d=>d.id===s.deviceId && !d.shared))
   for(const s of own){
@@ -815,7 +840,10 @@ function render(state){
   view.render(state,{chatId,name:account.name||state.account.name})
   if(firstSnapshot){
     sizeEditor()
-    if(fine.matches && document.activeElement===document.body) focusEditor()
+    if(fine.matches && document.activeElement===document.body){
+      focusEditor()
+      if(document.activeElement===editor) editor.toggleAttribute('data-quiet-focus',true)
+    }
   }
   if(section && focusLabel && !focused.isConnected){
     const same=[...section.querySelectorAll('button,summary,article[tabindex]')].find(el=>
@@ -1065,6 +1093,14 @@ function showChat(id,page='chat'){
   if(working || !chats) return
   keepDraft()
   id??=blankChat()
+  if(assistance?.session && id!==chatId){
+    const destination=destinations.get(id)||turns.get(id)?.requestedTarget||turns.get(id)?.target
+    if(destination && destination!=='mac'){
+      notice('Stop screen control before opening a chat on another machine.')
+      return
+    }
+    screen?.changeChat()
+  }
   follow=true
   if(selectedMachine && chatId) destinations.set(chatId,selectedMachine)
   chatId=id
@@ -1078,6 +1114,7 @@ function showChat(id,page='chat'){
       select.value=''
     }else select.value=selectedMachine
   }
+  if(assistance) screenChoice()
   $('reply').textContent=''
   drawChats()
   if(latest) view.render(latest,{chatId,name:account.name||latest.account.name})
@@ -1452,7 +1489,8 @@ $('ask').onsubmit=e=>{
     }
     if(typed==='agent' && /^agent:\s*$/i.test(message)) throw new Error('Describe your task after “Agent:”.')
     if(typed==='screen' && !screen) throw new Error('Screen assistance is unavailable.')
-    const screenReply=typed==='agent' || resume?undefined:await screen?.chat(message)
+    const screenText=typed==='screen' && namedClick(message)?'Agent: '+message:message
+    const screenReply=typed==='agent' || resume?undefined:await screen?.chat(screenText)
     if(typed==='screen' && screenReply===undefined) throw new Error('Screen assistance is unavailable.')
     if(screenReply!==undefined){
       // Do not include screen input or live images in synced history.
@@ -1463,6 +1501,8 @@ $('ask').onsubmit=e=>{
       return
     }
     if(!target || target!==$('target').value) throw new Error('Select an available machine.')
+    if(target==='mac' && !latest.devices.some(d=>d.id===target))
+      throw new Error('This selection allows screen requests only. Choose Request control to connect.')
     const prior=turns.get(chatId),previousTurnId=steering
     if(inFlight(prior) && !previousTurnId) throw new Error('Choose Steer to change this task or start a new chat.')
     const turnId=Array.isArray(latest?.chatSessions)?crypto.randomUUID():undefined

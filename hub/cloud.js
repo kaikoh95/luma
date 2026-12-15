@@ -309,7 +309,7 @@ export class CloudTasks {
         return workspaceSnapshot({...state,intelligence:hub.ai?.info(self),clipSync:false,clips:[],jobs,metrics:metrics.view(self),pool:hub.pool.state(self),assistance:assistance.status(self)},data)
       }
       case 'assist': {
-        requireThat(assistance.status(self).available && ['request','frame','input','plan','run','stop'].includes(data.op),403,'Screen assistance is unavailable.')
+        requireThat(assistance.status(self).available && ['request','frame','input','plan','run','discard','stop'].includes(data.op),403,'Screen assistance is unavailable.')
         if(data.op==='plan' && assistance.status(self).session?.agent)
           return metrics.track(self,data.chatId,'Chat',()=>assistance.handle(self,data))
         return assistance.handle(self,data)

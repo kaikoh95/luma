@@ -4,6 +4,31 @@ import {sessionSearch} from '/usage-search.js'
 const $=id=>document.getElementById(id)
 const root=document.querySelector('.workspace')
 const compact=matchMedia('(max-width: 800px)')
+// Text editors match :focus-visible even on touch. Quiet only a directly
+// chosen field until blur or keyboard navigation. Other focus stays native.
+function quietField(field){
+  if(field?.matches('textarea,select,input:not([type]),input:is([type=text],[type=email],[type=password],[type=url],[type=search],[type=tel],[type=number])'))
+    field.toggleAttribute('data-quiet-focus',true)
+}
+document.addEventListener('pointerdown',({target})=>{
+  const field=target.closest('label')?.control||target
+  quietField(field)
+  // Scrolling or a cancelled press may never give this field focus.
+  if(field.hasAttribute('data-quiet-focus')) requestAnimationFrame(()=>{
+    if(document.activeElement!==field) field.removeAttribute('data-quiet-focus')
+  })
+},true)
+window.addEventListener('click',({detail,target})=>{
+  // A control can move focus to a composer. Keep dialog prompts prominent.
+  const field=document.activeElement
+  if(detail && (target===field || !field?.closest('dialog'))) quietField(field)
+})
+const clearQuietFocus=()=>document.activeElement?.removeAttribute('data-quiet-focus')
+document.addEventListener('focusout',({target})=>target.removeAttribute('data-quiet-focus'),true)
+document.addEventListener('keydown',e=>{
+  if(e.metaKey || e.ctrlKey || e.altKey || /^(Tab|Enter|Escape|Arrow|Home|End|Page)/.test(e.key)) clearQuietFocus()
+},true)
+
 const icons={
   goals:'M22 12A10 10 0 1 1 12 2M17 12a5 5 0 1 1-5-5M12 12l9-9m-1 1v4m0-4h-4',
   calendar:'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M8 3v4m8-4v4M3 10h18m-13 5h2m4 0h2',

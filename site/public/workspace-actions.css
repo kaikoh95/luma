@@ -28,7 +28,7 @@
   border-radius:inherit;min-width:0;font-size:inherit
 }
 .qa-search{margin:0 20px 12px;border-radius:14px;padding:0 14px;border:1px solid #d7dfda;background:white}
-.qa-search:focus-within{border-color:#198574;box-shadow:0 0 0 3px #0c8b7116}
+.qa-search:focus-within{border-color:#198574}
 .qa-search svg{color:#487369}
 .qa-search #action-search{
   background:none;outline:none;border:0;box-shadow:none;font-size:16px;

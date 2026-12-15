@@ -1,6 +1,6 @@
 // This module is loaded only by the local coordinator dashboard. Discovery,
 // connector registration and every file read require a separate user action.
-import {fileList,verifyFile,validFile,prepareImport,importRequest,verifyImport} from './agent-files.js'
+import {fileList,previewTable,verifyFile,validFile,prepareImport,importRequest,verifyImport} from './agent-files.js'
 const groups={Workspace:'File',Analysis:'LineChart',Machines:'Laptop',Connectors:'Link2'}
 const welcomeKey='luma.agent.intro.v1'
 const count=(n,label)=>n+' '+label+(n===1?'':'s')
@@ -191,6 +191,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       return row.turnId
   }
   function releaseFiles(){
+    viewer?.releaseTable?.()
     viewer?.root?.remove()
     viewer=null
   }
@@ -229,10 +230,15 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       </div></section>`
     const version=view.version,valid=()=>view.live(version) && !host.hidden
     const body=host.querySelector('pre,.file-empty')
-    if(text) body.textContent=text
+    if(text){
+      body.textContent=text
+      view.releaseTable=previewTable(body,file.name)
+    }
     if(back) host.querySelector('.file-back').onclick=()=>{
       if(!valid()) return
       view.version++
+      view.releaseTable?.()
+      view.releaseTable=null
       host.hidden=true
       host.replaceChildren()
       $('#modal-error').textContent=''

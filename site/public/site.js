@@ -25,6 +25,25 @@ let workspaceLogin = !location.search && (location.hash === signInHash || !!requ
 let workspacePanel = requestedPanel || ''
 let challengeTime = 0
 
+// Keep the caret and active border on direct entry. A keyboard or assistive
+// focus gets the usual ring, including when returning from the welcome title.
+dialog.addEventListener('pointerdown', ({target}) => {
+  const field = target.closest('label')?.control || target
+  if (!field.matches('#auth-form input')) return
+  field.toggleAttribute('data-quiet-focus', true)
+  requestAnimationFrame(() => {
+    if (document.activeElement !== field) field.removeAttribute('data-quiet-focus')
+  })
+}, true)
+dialog.addEventListener('click', ({detail, target}) => {
+  if (detail && target === document.activeElement && target.matches('#auth-form input')) target.toggleAttribute('data-quiet-focus', true)
+})
+document.addEventListener('focusout', ({target}) => target.removeAttribute('data-quiet-focus'), true)
+document.addEventListener('keydown', event => {
+  if (event.metaKey || event.ctrlKey || event.altKey || /^(Tab|Enter|Escape|Arrow|Home|End|Page)/.test(event.key))
+    document.activeElement?.removeAttribute('data-quiet-focus')
+}, true)
+
 // All packages remain available without JavaScript, an account or a working API.
 function recommend() {
   const ua = navigator.userAgent
@@ -279,6 +298,7 @@ async function finishLogin(accessToken) {
   showMember(result.user, result.provider)
   byId('member-title').tabIndex = -1
   byId('member-title').focus({preventScroll:true})
+  if (document.activeElement === byId('member-title')) byId('member-title').toggleAttribute('data-quiet-focus', true)
 }
 
 signin.addEventListener('click', () => {

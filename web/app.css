@@ -6,7 +6,16 @@ body{background:#fff;overflow:hidden}
 button,input,textarea,select{font:inherit;color:inherit;letter-spacing:inherit}
 button{border:none;background:transparent;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:10px;padding:0;transition:background .16s,color .16s,transform .16s}
 button:disabled{cursor:default}
-button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #37ae9b;outline-offset:2px}
+:is(button,input,textarea,select,a,summary):focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+/* The text area shares the composer's frame. Its tools keep their own focus. */
+#composer:has(#input:focus-visible),.usage-find:has(input:focus-visible){outline:2px solid var(--teal);outline-offset:2px}
+@media(forced-colors:none){
+  :is(input,textarea,select)[data-quiet-focus]:focus{outline:none!important}
+  #composer:has(#input[data-quiet-focus]:focus),.usage-find:has(input[data-quiet-focus]:focus){outline:none}
+}
+@media(forced-colors:active){
+  #composer:has(#input:focus),.usage-find:has(input:focus){outline:2px solid Highlight;outline-offset:2px}
+}
 button:not(:disabled):active{transform:scale(.975)}
 [hidden]{display:none!important}
 svg{width:18px;height:18px;flex-shrink:0;stroke-width:1.8;vertical-align:middle}
@@ -68,7 +77,7 @@ h1{font-size:clamp(31px,3.6vw,42px);font-weight:530;line-height:1.18;letter-spac
 #controls{position:relative;width:min(var(--col),calc(100% - 76px));flex:none;margin:0 auto 26px;z-index:2}
 main[data-view=home] #controls{margin-bottom:0}
 #composer{position:relative;background:#fff;border:1px solid #dbe1dd;border-radius:24px;padding:20px 15px 14px 19px;box-shadow:0 10px 35px #243b3010,0 2px 6px #233e3008,0 1px 2px #2d51390b;transition:border-color .2s,box-shadow .2s}
-#composer:focus-within{border-color:#a6c9bf;box-shadow:0 12px 40px #39756012,0 2px 6px #23433708,0 0 0 3px #50b69d0a}
+#composer:focus-within{border-color:#a6c9bf;box-shadow:0 12px 40px #39756012,0 2px 6px #23433708}
 #input{width:100%;border:none;outline:none;background:transparent;resize:none;padding:0 5px;display:block;font-size:16px;line-height:24px;min-height:24px;max-height:112px;field-sizing:content;letter-spacing:-.022em}
 #input::placeholder{color:#929a95}
 .tools{margin-top:25px;display:flex;align-items:center;gap:10px}

@@ -20,6 +20,15 @@ struct StartupError: Error, LocalizedError {
 
 @MainActor
 final class Hub {
+    /// Only the aggregate setup hints from the existing approval poll reach
+    /// the permission guide. It has no account identifiers or control API.
+    struct SetupStatus: Equatable {
+        enum Agent { case off, ready, local, external }
+        let screenAccounts: Int?
+        let agent: Agent?
+        let linked: Bool
+    }
+    typealias Status = (pending: Int, sharing: Bool, setup: SetupStatus)
     private let process = Process()
     private let parentPipe = Pipe()
     private let instance = UUID().uuidString
@@ -107,18 +116,7 @@ final class Hub {
     // using an independent read that decodes only the fields needed for the count.
     func pendingCount() async throws -> Int { try await status().pending }
 
-    func status() async throws -> (pending: Int, sharing: Bool) {
-        struct Snapshot: Decodable {
-            struct Assistance: Decodable {
-                struct Session: Decodable { let active: Bool }
-                let session: Session?
-            }
-            let assistance: Assistance?
-            struct Job: Decodable { let target: String; let status: String }
-            struct Peer: Decodable { let pending:Int }
-            let linkedMac: Peer?
-            let jobs: [Job]
-        }
+    func status() async throws -> Status {
         guard ready, process.isRunning else { throw StartupError("Hub unavailable.") }
         let url = LocalServer.origin.appendingPathComponent("v1/state")
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 3)
@@ -126,10 +124,36 @@ final class Hub {
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let reply = response as? HTTPURLResponse, reply.statusCode == 200,
               LocalServer.owns(reply.url) else { throw StartupError("Hub unavailable.") }
+        return try Self.decodeStatus(data)
+    }
+
+    static func decodeStatus(_ data: Data) throws -> Status {
+        struct Snapshot: Decodable {
+            struct Assistance: Decodable {
+                struct Session: Decodable { let active: Bool }
+                let available: Bool?
+                let accounts: [String]?
+                let session: Session?
+            }
+            let assistance: Assistance?
+            struct Agent: Decodable { let enabled: Bool; let external: Bool? }
+            let agent: Agent?
+            struct Job: Decodable { let target: String; let status: String }
+            struct Peer: Decodable { let pending:Int }
+            let linkedMac: Peer?
+            let jobs: [Job]
+        }
         let state = try JSONDecoder().decode(Snapshot.self, from: data)
         let requests = state.jobs.filter { $0.target == "mac" && $0.status == "pending" }.count
         let approval = state.assistance?.session?.active == false ? 1 : 0
-        return (requests + (state.linkedMac?.pending ?? 0) + approval, state.assistance?.session?.active == true)
+        let agent = state.agent.map { value -> SetupStatus.Agent in
+            if !value.enabled { return .off }
+            guard let external = value.external else { return .ready }
+            return external ? .external : .local
+        }
+        let setup = SetupStatus(screenAccounts: state.assistance?.available == true ? state.assistance?.accounts?.count : nil,
+                                agent: agent, linked: state.linkedMac != nil)
+        return (requests + (state.linkedMac?.pending ?? 0) + approval, state.assistance?.session?.active == true, setup)
     }
 
     func stop() {

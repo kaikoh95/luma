@@ -9,7 +9,8 @@ import {chromium} from 'playwright'
 import {start} from '../hub/server.js'
 
 const dir=mkdtempSync(join(tmpdir(),'luma-assist-ui-'))
-const controls=[],errors=[]
+const controls=[],errors=[],lookups=[]
+const match={ok:true,x:.25,y:.6,application:'Fixture Mail',signature:randomBytes(32).toString('hex')}
 let app,browser,image,frames=0,holdFrame
 try {
   app=await start({dir,port:0,lanPort:0,browserOrigin:'loopback',hosts:()=>[],
@@ -20,6 +21,10 @@ try {
         frames++
         if(holdFrame) await holdFrame
         return {ok:true,image,width:640,height:360}
+      }
+      if(command.op==='locate'){
+        lookups.push(command)
+        return match
       }
       controls.push(command)
       return {ok:true}
@@ -56,7 +61,11 @@ try {
     ctx.fillStyle='#124c47'
     ctx.fillRect(0,0,640,360)
     ctx.fillStyle='#fff'
-    ctx.fillRect(300,160,40,40)
+    ctx.fillRect(100,196,120,40)
+    ctx.fillStyle='#124c47'
+    ctx.textAlign='center'
+    ctx.font='16px system-ui'
+    ctx.fillText('Compose',160,221)
     return canvas.toDataURL('image/jpeg')
   })
   const button=(page,key)=>page.locator('[data-do="'+key+'"]:visible').first()
@@ -72,6 +81,7 @@ try {
       r.request().postDataJSON()?.op===op),perform()])
     assert.equal(response.status(),200,'Assist operation '+op)
     await response.finished()
+    return response
   }
   async function approve(agent){
     await button(owner,'assist-review').click()
@@ -157,6 +167,33 @@ try {
   await operation(peer,'run',()=>button(peer,'assist-run').click())
   assert.deepEqual(controls[3],{op:'scroll',x:.5,y:.5,dy:400})
   await peer.locator('#live-plan li').waitFor({state:'detached'})
+
+  // Locate a named control in the synthetic frame. Only a marker and review
+  // reach the client. The native signature stays at the receiving Mac.
+  const marker=peer.locator('#live-marker')
+  const planResponse=await operation(peer,'plan',()=>chat('Agent: click "Compose"'))
+  const proposal=await planResponse.json()
+  assert.deepEqual(lookups,[{op:'locate',label:'Compose'}])
+  assert.deepEqual(proposal.marker,{x:match.x,y:match.y})
+  assert(!JSON.stringify(proposal).includes(match.signature))
+  await peer.locator('#live-plan').filter({hasText:'Click “Compose” in Fixture Mail'}).waitFor()
+  await marker.waitFor()
+  // The marker must follow the displayed image, even in a letterboxed stage.
+  await peer.waitForFunction(({x,y})=>{
+    const target=document.querySelector('#live-marker')?.getBoundingClientRect()
+    const image=document.querySelector('#live-frame')?.getBoundingClientRect()
+    return target?.width && image?.width &&
+      Math.abs(target.left+target.width/2-(image.left+image.width*x))<3 &&
+      Math.abs(target.top+target.height/2-(image.top+image.height*y))<3
+  },proposal.marker)
+  assert.equal(controls.length,4)
+  const runResponse=await operation(peer,'run',()=>button(peer,'assist-run').click())
+  const request=runResponse.request().postDataJSON()
+  assert.ok(request.chatId)
+  assert.equal(request.chatId,planResponse.request().postDataJSON().chatId)
+  assert.equal(request.plan,proposal.plan)
+  assert.deepEqual(controls.slice(4),[{op:'pressLabel',label:'Compose',signature:match.signature}])
+  await marker.waitFor({state:'hidden'})
   await operation(owner,'stop',()=>owner.evaluate(()=>window.dispatchEvent(new Event('lumaStopAssist'))))
   await frame.waitFor({state:'detached'})
   assert.deepEqual(await owner.evaluate(()=>window.indicator),[true,false])
@@ -175,11 +212,12 @@ try {
   await button(peer,'assist-request').click()
   await peer.getByText('Screen control is off',{exact:true}).waitFor()
   assert.deepEqual(await owner.evaluate(()=>window.indicator),[true,false,true,false])
-  assert.equal(controls.length,4)
+  assert.equal(controls.length,5)
+  assert.equal(lookups.length,1)
   assert.ok(frames>=2)
   assert.equal(app.hub.data.jobs.length,0)
   assert.deepEqual(errors,[])
-  console.log('PASS Assistance UI · member invite, default off, per-session approval, synthetic frames, manual and reviewed input, native stop and revocation')
+  console.log('PASS Assistance UI · invitation, consent, synthetic frames, manual input, reviewed steps, named control marker, native stop and revocation')
 } finally {
   await browser?.close()
   app?.close()

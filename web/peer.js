@@ -168,7 +168,7 @@ async function refresh(force=false) {
         timers.delete(id)
       }
     }
-    if(!device(target)){
+    if(!device(target) && !(!initial && screenOnly() && target==='mac')){
       if(!activeTurn() && (initial || !input.value.trim())) target=machines(data).find(d=>!d.shared)?.id||machines(data)[0]?.id||''
       else target=''
     }
@@ -216,7 +216,9 @@ const actions={
   window:['PanelsTopLeft','Tile window','Tile window left'],browse:['Globe','Open in browser','Open Safari and go to https://'],
   shortcut:['Layers3','Run Shortcut','Run shortcut ']
 }
-const options=()=>!machines(data).length?'<option value="">No machines</option>':(target?'':'<option value="">Choose a machine</option>')+machines(data).map(d=>`<option value="${esc(d.id)}" ${d.id===target?'selected':''}>${deviceName(d.id)}${d.id===data.self?' · Here':d.online?'':' · Offline'}</option>`).join('')
+const screenOnly=()=>data.assistance?.canRequest && !device('mac') && machines(data).length>0
+const options=()=>!machines(data).length?'<option value="">No machines</option>':(target?'':'<option value="">Choose a machine</option>')+machines(data).map(d=>`<option value="${esc(d.id)}" ${d.id===target?'selected':''}>${deviceName(d.id)}${d.id===data.self?' · Here':d.online?'':' · Offline'}</option>`).join('')+
+  (screenOnly()?'<option value="mac" '+(target==='mac'?'selected':'')+'>Coordinator Mac · Screen only</option>':'')
 const permissions=()=>Object.keys(actions).filter(k=>device(target)?.capabilities.includes(k))
 function render() {
   assist.status()
@@ -227,12 +229,12 @@ function render() {
   $('#privacy').innerHTML=icon('ShieldCheck')+'<span class="cut">'+esc(data.account.name)+'</span>'
   const pending=data.jobs.filter(j=>j.target===data.self && j.status==='pending').length
   $('#inbox').hidden=!pending
-  $('[data-do="assist-request"]').hidden=linked || !data.assistance?.available
+  $('[data-do="assist-request"]').hidden=!data.assistance?.available || !!data.assistance.session
   $('#count').textContent=$('#inbox').textContent=pending||''
   for(const el of document.querySelectorAll('nav button,aside button[data-do=usage]')) el.classList.toggle('selected',el.dataset.do===view)
   $('#devices').innerHTML=machines(data).map(d=>`<button data-do="device" data-id="${esc(d.id)}" aria-pressed="${d.id===target}">${icon(d.platform==='web'?'Globe':['macos','windows','linux'].includes(d.platform)?'Laptop':'Smartphone')}<span class="cut">${deviceName(d.id)}</span><i class="dot ${d.online?'online':''}"></i></button>`).join('')
   $('#target').innerHTML=options()
-  $('#target').disabled=!machines(data).length
+  $('#target').disabled=!machines(data).length || !!data.assistance?.session
   $('#input').placeholder=target?'Ask Luma anything…':'Ask the owner for device access'
   $('#quick').innerHTML=permissions().slice(0,2).map((k,i)=>button('draft',icon(actions[k][0],i?'amber':'violet')+actions[k][1],'',k)).join('')+button('new-goal',icon('Sparkles','teal')+'Start a goal')
   $('#send').disabled=busy||!input.value.trim()
@@ -249,7 +251,7 @@ function render() {
 function navigate(next) {
   $('#app').classList.remove('nav-open')
   if(next==='new' && (busy || activeTurn())) return toast('Finish or stop this task before starting a new chat here.')
-  if(next==='new') {chatId=conversationID();messages=[];input.value='';next='home'}
+  if(next==='new') {assist.changeChat();chatId=conversationID();messages=[];input.value='';next='home'}
   view=next
   writeRoute(screenPath(next==='chat'?'home':next,linked),false,next==='chat'?{chat:true}:null)
   render()
@@ -275,7 +277,7 @@ function message(m) {
 }
 input.oninput=()=>$('#send').disabled=busy||!input.value.trim()
 input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('#composer').requestSubmit()}}
-$('#target').onchange=e=>{target=e.target.value;render()}
+$('#target').onchange=e=>{if(!data.assistance?.session) target=e.target.value;render()}
 $('#composer').onsubmit=async e=>{
   e.preventDefault()
   const text=input.value.trim()
@@ -290,7 +292,10 @@ $('#composer').onsubmit=async e=>{
   try {
     const reply=await assist.chat(text)
     if(reply) msg.reply=reply
-    else if(!target && machines(data).length){
+    else if(target==='mac' && screenOnly()){
+      msg.reply='This selection allows screen requests only. Use the monitor button to connect.'
+      input.value=text
+    } else if(!target && machines(data).length){
       msg.reply='The previous machine is unavailable. Choose a destination to resend.'
       input.value=text
     } else {
@@ -339,7 +344,9 @@ async function copyText(text) {
   }
 }
 const resolve=(id,status,result)=>api('jobs/'+encodeURIComponent(id)+'/resolve',{status,result})
-const assist=assistancePanel({state:()=>data,api,refresh,button,esc,icon,modal,$,toast,close:()=>dialog.close(),chatId:()=>chatId})
+const assist=assistancePanel({state:()=>data,api,refresh,button,esc,icon,modal,$,toast,close:()=>dialog.close(),chatId:()=>chatId,
+  selected:()=>target==='mac'||(!target && !machines(data).length),
+  machineName:()=>device('mac')?.name||'Coordinator Mac'})
 const destinationCommand=destinations({state:()=>data,api,refresh,button,esc,icon,modal,$,toast,close:()=>dialog.close()})
 async function command(action,id) {
   if(action==='close') return dialog.close()
@@ -366,7 +373,11 @@ async function command(action,id) {
   if(action.startsWith('dest-')) return destinationCommand(action,id)
   if(action==='sidebar') return $('#app').classList.toggle(matchMedia('(max-width:760px)').matches?'nav-open':'folded')
   if(['new','pool','activity','clipboard','goals','schedules','usage'].includes(action)){dialog.close();return navigate(action)}
-  if(action==='device') {target=id;return navigate(messages.length?'chat':'home')}
+  if(action==='device') {
+    if(data.assistance?.session && id!==target) return toast('Stop screen control before switching machines.')
+    target=id
+    return navigate(messages.length?'chat':'home')
+  }
   if(action==='actions') return modal('Device actions',button('dest-edit','Saved destinations')+`<div class="choices">${permissions().map(k=>button('draft',icon(actions[k][0])+actions[k][1],'',k)).join('')}</div>`)
   if(action==='draft'){dialog.close();input.value=actions[id][2];input.oninput();return input.focus()}
   if(action==='approve') {

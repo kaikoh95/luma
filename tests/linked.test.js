@@ -8,7 +8,7 @@ import {join} from 'node:path'
 import tls from 'node:tls'
 import {start} from '../hub/server.js'
 
-async function computers(t) {
+async function computers(t,assistAdapter=null) {
   const root=mkdtempSync(join(tmpdir(),'luma-linked-'))
   const calls=[],servers=[]
   t.after(()=>{
@@ -31,7 +31,7 @@ async function computers(t) {
     }
     return {api,request}
   }
-  const primary=await startMac('primary',{hosts:()=>[{name:'Fixture',host:'127.0.0.1'}]})
+  const primary=await startMac('primary',{assistAdapter,hosts:()=>[{name:'Fixture',host:'127.0.0.1'}]})
   const secondary=await startMac('secondary',{
     catalog:{apps:['Safari','Calendar'],browsers:['Safari']},
     execute:async command=>{
@@ -70,6 +70,45 @@ async function computers(t) {
     {status:'running',action:job.action,value:job.value,...edits},expected)
   return {primary,secondary,calls,peer,linked,ask,run,receipt}
 }
+
+test('a paired Mac requests and reviews one named button on its coordinator through the pinned link',async t=>{
+  const screen=[]
+  const signature='f'.repeat(64)
+  const image='data:image/jpeg;base64,'+'a'.repeat(180000)
+  const {primary,secondary,calls,peer,linked}=await computers(t,async command=>{
+    screen.push(command)
+    if(command.op==='frame') return {ok:true,image}
+    if(command.op==='locate') return {ok:true,x:.2,y:.3,signature,application:'Fixture'}
+    return {ok:true}
+  })
+  const request={op:'request',target:'mac'}
+  assert.equal((await linked('state')).assistance.canRequest,false)
+  await linked('assist',request,403)
+  await primary.api('assist',{op:'access',accountId:'owner',allow:true})
+  assert.equal((await linked('state')).assistance.namedButtons,true)
+  const {session}=await linked('assist',request)
+  assert.equal(session.sender,peer.id)
+  const id=session.id
+  await linked('assist',{op:'approve',id,agent:true},403)
+  assert.deepEqual(screen,[])
+  await primary.api('assist',{op:'approve',id,agent:true})
+  assert.equal((await linked('assist',{op:'frame',id})).image,image)
+  const chatId='private-screen'
+  const {plan}=await linked('assist',{op:'plan',id,text:'Click “Compose”',target:'mac',chatId})
+  assert.deepEqual(screen.map(c=>c.op),['frame','locate'])
+  await linked('assist',{op:'run',id,plan,target:peer.id,chatId},403)
+  await linked('assist',{op:'run',id,plan,target:'mac',chatId})
+  assert.deepEqual(screen.slice(2),[{op:'pressLabel',label:'Compose',signature}])
+  await primary.api('assist',{op:'access',accountId:'owner',allow:false})
+  await linked('assist',{op:'frame',id},403)
+  assert.equal((await linked('state')).assistance.session,null)
+  assert.deepEqual(calls,[])
+  for(const {api} of [primary,secondary]){
+    const state=await api('state')
+    assert.deepEqual(state.jobs,[])
+    assert.doesNotMatch(JSON.stringify(state),/Compose|data:image\/jpeg/)
+  }
+})
 
 test('linked Mac confirms an incoming note once, relays receipts and sends a request back',async t=>{
   const {primary,secondary,calls,peer,linked,ask,run,receipt}=await computers(t)

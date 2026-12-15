@@ -249,7 +249,10 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         badgeTask = Task { @MainActor in
             while !Task.isCancelled, hub.ready {
                 let revision = sharing.revision
-                if let status = try? await hub.status(), !Task.isCancelled {
+                let latest = try? await hub.status()
+                guard !Task.isCancelled else { return }
+                permissions.updateSetup(latest?.setup)
+                if let status = latest {
                     if status.pending != pending { updateBadge(status.pending) }
                     // Never overwrite a newer, immediate update from the dashboard.
                     if sharing.revision == revision { sharing.update(status.sharing) }
@@ -309,6 +312,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             routes.detach()
             sharing.clear()
             badgeTask?.cancel()
+            permissions.updateSetup(nil)
             updateBadge(0)
         }
         spinner.stopAnimation(nil)

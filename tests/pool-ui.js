@@ -137,6 +137,8 @@ try{
       if(signOutOnFrame) signedIn=false
       return {ok:true,image}
     }
+    if(command.op==='locate' && command.label==='Compose')
+      return {ok:true,x:0.625,y:0.25,signature:'c'.repeat(64),application:'Studio Mail'}
     controls.push(command)
     return {ok:true}
   }
@@ -156,7 +158,7 @@ try{
       return r.fulfill({json:signedIn?{user:{name:'Alex',email},sync:true,binding,
         ...(pools?{poolKey:account().key}:{})}:{user:null}})
     }
-    if(['/assist.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/agent-files.js','/schedule-time.js','/usage-report.js'].includes(url.pathname)) return r.fulfill({path:'web'+url.pathname})
+    if(['/assist.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/agent-files.js','/schedule-time.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css'].includes(url.pathname)) return r.fulfill({path:'web'+url.pathname})
     if(url.pathname==='/api/tasks'){
       return tasks(r).catch(e=>{errors.push(e.message);return r.fulfill({status:500,json:{error:'Fixture failed'}})})
     }
@@ -241,6 +243,12 @@ try{
   assert(await screen.isDisabled())
   await access(true)
   await guest.click('#refresh')
+  await guest.locator('#request-screen:enabled').waitFor()
+  await guest.selectOption('#target',pc.id)
+  assert(await screen.isDisabled())
+  assert.match(await guest.innerText('#screen-help'),/Choose Studio/)
+  assert.equal(assistance.status('mac').session,null)
+  await guest.selectOption('#target','mac')
   await screen.click()
   await guest.locator('#live-time').waitFor()
   await cmd('stop')
@@ -288,6 +296,17 @@ try{
   await cmd('run')
   await guest.locator('#live-feedback').filter({hasText:'Steps sent'}).waitFor()
   assert.deepEqual(controls[2],{op:'key',key:'tab'})
+  await guest.fill('#text','click “Compose”')
+  await guest.click('#send')
+  await guest.locator('#live-plan').filter({hasText:'Click “Compose” in Studio Mail'}).waitFor()
+  await guest.locator('#live-marker').waitFor()
+  await guest.selectOption('#target',pc.id)
+  assert.equal(await guest.inputValue('#target'),'mac')
+  assert.equal(controls.length,3)
+  await guest.locator('[data-do="assist-run"][aria-disabled=false]').click()
+  await guest.locator('#live-marker').waitFor({state:'hidden'})
+  await guest.locator('#live-feedback').filter({hasText:'Steps sent'}).waitFor()
+  assert.deepEqual(controls[3],{op:'pressLabel',label:'Compose',signature:'c'.repeat(64)})
   await access(false)
   await frame.waitFor({state:'detached'})
   assert.equal(await guest.locator('#live-plan').count(),0)
@@ -300,7 +319,7 @@ try{
   await guest.reload()
   await guest.locator('#jobs article').first().waitFor({state:'attached'})
   await guest.locator('#transcript .user').filter({hasText:'What can you do?'}).waitFor()
-  assert(!/Agent:|Fixture/.test(await guest.locator('#transcript').innerText()))
+  assert(!/Agent:|Fixture|Compose/.test(await guest.locator('#transcript').innerText()))
   await nav('settings')
   guest.once('dialog',d=>d.accept())
   await guest.click('#disconnect')
@@ -320,7 +339,7 @@ try{
   assert.equal(await frame.count(),0)
   assert.equal(await guest.locator('#live-text').count(),0)
   assert.equal(await guest.evaluate(()=>sessionStorage.getItem('luma.workspace.v1')),null)
-  assert.equal(controls.length,3)
+  assert.equal(controls.length,4)
   await assistance.handle('mac',{op:'stop'})
   const reconnect=async()=>{
     await guest.reload()
@@ -351,7 +370,7 @@ try{
   await guest.locator('#signin').waitFor()
   assert.equal(await frame.count(),0)
   assert.equal(await guest.locator('#desk').isVisible(),false)
-  assert.equal(controls.length,3)
+  assert.equal(controls.length,4)
   assert.deepEqual(errors,[])
   console.log('PASS Pool settings, responsive meters, account-linked pools, encrypted chat restore, execution handoff, Mac consent, manual controls, reviewed steps, revocation, sign-out and subject isolation')
 }finally{clearInterval(heartbeat);await browser.close();f.close()}

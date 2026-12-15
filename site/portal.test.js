@@ -37,11 +37,50 @@ test('portal versions the shared usage chart together with its importer and styl
   assert.match(await get('/usage-search.js'+version),/sessionSearch/)
   assert.ok((await get('/workspace-agent.js'+version)).includes('/agent-files.js'+version))
   assert.match(await get('/agent-files.js'+version),/verifyFile/)
+  assert.ok((await get('/agent-files.js'+version)).includes('/table-preview.js'+version))
+  assert.ok((await get('/table-preview.js'+version)).includes('/table-data.js'+version))
+  assert.match(await get('/table-data.js'+version),/parseTable/)
+  assert.ok(page.includes('/table-preview.css'+version))
+  assert.match(await get('/table-preview.css'+version),/table-preview/)
   assert.ok((await get('/workspace-automations.js'+version)).includes('/schedule-time.js'+version))
   assert.match(await get('/schedule-time.js'+version),/schedulePreview/)
   assert.ok((await get('/usage-chart.js'+version)).includes('/usage-report.js'+version))
   assert.match(await get('/usage-report.js'+version),/usageReport/)
   assert.ok((await get('/usage-chart.css'+version)).length>50)
+})
+
+test('only exact static revisions persist in the browser, and optional previews stay lazy',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'luma-static-'))
+  const app=portal({clientId:'123456-offline.apps.googleusercontent.com',secret:randomBytes(32).toString('base64url'),dir})
+  t.after(()=>{app.close();app.closeAllConnections();rmSync(dir,{recursive:true,force:true})})
+  await new Promise(r=>app.listen(0,'127.0.0.1',r))
+  const fetchPage=(path,method='GET')=>new Promise((resolve,reject)=>{
+    const req=request({host:'127.0.0.1',port:app.address().port,path,method,headers:{Host:new URL(site).host}},res=>{
+      let body=''
+      res.setEncoding('utf8')
+      res.on('data',data=>body+=data)
+      res.on('end',()=>resolve({code:res.statusCode,cache:res.headers['cache-control'],body}))
+    })
+    req.on('error',reject)
+    req.end()
+  })
+  const home=await fetchPage('/workspace')
+  const version=home.body.match(/src="\/workspace\.js(\?v=[a-f0-9]+)"/)[1]
+  const hints=Array.from(home.body.matchAll(/rel="modulepreload" href="([^"]+)"/g),m=>m[1])
+  assert.equal(hints.length,5)
+  assert(!hints.some(path=>path.startsWith('/table-')))
+  for(const path of [...hints,'/workspace.js'+version,'/table-preview.css'+version,'/table-data.js'+version]){
+    assert.ok(path.endsWith(version))
+    const {code,cache,body}=await fetchPage(path,'HEAD')
+    assert.equal(code,200)
+    assert.equal(body,'')
+    assert.equal(cache,'private,max-age=31536000,immutable')
+  }
+  for(const path of ['/workspace.js','/workspace.js?v=old','/workspace.js'+version+'&extra=1','/workspace.css?x=y']){
+    assert.match((await fetchPage(path)).cache,/must-revalidate/)
+  }
+  for(const path of ['/','/workspace','/privacy','/workspace'+version,'/api/session'+version,'/api/tasks'+version,'/missing.js'+version])
+    assert.match((await fetchPage(path)).cache,/no-store/)
 })
 
 test('signed-in profiles have no machine authority until an explicit invitation and action grant',async t=>{

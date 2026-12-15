@@ -1,7 +1,7 @@
 // Cross-platform Host startup. No external certificate tools or OS trust-store changes.
 import {spawn} from 'node:child_process'
 import {createHash,createPrivateKey,generateKeyPairSync,randomBytes,X509Certificate} from 'node:crypto'
-import {lstatSync,mkdirSync,readFileSync,renameSync,rmSync,unwatchFile,watchFile,writeFileSync} from 'node:fs'
+import {lstatSync,mkdirSync,readFileSync,renameSync,rmSync,watch,writeFileSync} from 'node:fs'
 import {createServer} from 'node:http'
 import {createServer as createProbe} from 'node:net'
 import {setTimeout as delay} from 'node:timers/promises'
@@ -194,33 +194,45 @@ function publish(path,current,previous,result){
 function listenForOpen(dir,open){
   const path=launchDirectory(dir,true)
   if(!path) return
-  let current,marker,closed=false
+  let current,marker,watcher,poll,opening=false,closed=false
   function arm(previous='0'.repeat(48),result='!'){
     current=randomBytes(24).toString('hex')
     marker=join(path,current+'.open')
-    watchFile(marker,{persistent:false,interval:180},requested)
     publish(path,current,previous,result)
   }
   function close(){
     closed=true
-    unwatchFile(marker,requested)
+    watcher?.close()
+    clearInterval(poll)
     try {
       if(readStatus(path)?.current===current) rmSync(join(path,'status'),{force:true})
       rmSync(marker,{force:true})
     }catch{}
   }
   async function requested(){
+    if(closed || opening) return
     try {
-      if(closed || !privateEntry(marker) || lstatSync(marker).size!==0 ||
+      if(!privateEntry(marker) || lstatSync(marker).size!==0 ||
          launchDirectory(dir)!==path || readStatus(path)?.current!==current) return
-      unwatchFile(marker,requested)
+      opening=true
       publish(path,current,current,'?')
       const ok=await open()
       if(closed) return
       rmSync(marker,{force:true})
       arm(current,ok?'+':'!')
     }catch{close()}
+    finally{opening=false}
   }
+  // A relaunch can create the empty marker before watchFile takes its
+  // first sample. Watch the existing directory and also check for a marker
+  // after coalesced or missed notifications. Keep exactly one watcher.
+  try {
+    watcher=watch(path,{persistent:false},(_,name)=>{
+      if(!name || name===current+'.open') void requested()
+    })
+    watcher.on('error',()=>watcher.close())
+  }catch{} // Filesystems without notifications still support polling.
+  poll=setInterval(requested,500).unref()
   try {arm()}catch{close();return}
   return close
 }

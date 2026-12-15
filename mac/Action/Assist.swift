@@ -11,12 +11,14 @@ enum AssistCommand {
     case scroll(CGPoint?, Int32)
     case type(String)
     case key(CGKeyCode)
+    case button(label: String, signature: String?)
 
     private struct Input: Decodable {
         let op: String
         let x, y: Double?
         let dy: Int?
         let text, key: String?
+        let label, signature: String?
     }
 
     init(_ data: Data) throws {
@@ -30,6 +32,15 @@ enum AssistCommand {
         }
         switch raw.op {
         case "frame": self = .frame
+        case "locate", "pressLabel":
+            let pressing = raw.op == "pressLabel"
+            let keys: Set<String> = pressing ? ["op", "label", "signature"] : ["op", "label"]
+            guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  Set(object.keys) == keys, let label = raw.label, AssistButton.validLabel(label),
+                  !pressing || AssistButton.validSignature(raw.signature) else {
+                throw Failure("Choose one exact button label and review the step again.")
+            }
+            self = .button(label: label, signature: raw.signature)
         case "click": self = .click(try point())
         case "scroll":
             guard let dy = raw.dy, dy != 0, (-1200...1200).contains(dy) else {
@@ -69,6 +80,8 @@ enum AssistCommand {
         var error: String?
         var image: String?
         var width, height: Int?
+        var x, y: Double?
+        var signature, application: String?
     }
 
     static func encodeFrame(_ image: CGImage) throws -> Reply {
@@ -172,6 +185,9 @@ enum AssistCommand {
         guard AXIsProcessTrusted(), CGPreflightPostEventAccess() else {
             throw Failure("On the Mac, allow Luma in System Settings → Privacy & Security → Accessibility, then reopen Luma.")
         }
+        if case .button(let label, let signature) = self {
+            return try AssistButton.run(label: label, expected: signature, display: id, bounds: bounds)
+        }
         let unavailable = Failure("Couldn’t send input. Check Accessibility access and the main display.")
         guard let source = CGEventSource(stateID: .privateState) else { throw unavailable }
         func send(_ events: CGEvent?...) throws {
@@ -192,7 +208,7 @@ enum AssistCommand {
             try send(down, up)
         }
         switch self {
-        case .frame: throw unavailable
+        case .frame, .button: throw unavailable
         case .click(let point):
             let location = Self.location(point, in: bounds)
             func mouse(_ type: CGEventType) -> CGEvent? {

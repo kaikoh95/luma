@@ -16,7 +16,7 @@ const markup=readFileSync(new URL('../site/public/workspace.html',import.meta.ur
 const footer=markup.match(/<div class="chat-foot">[\s\S]*?<\/div>/)[0]
 const dialogs=markup.match(/<dialog id="(?:chat-file-dialog|agent-preview)"[\s\S]*?<\/dialog>/g).join('')
 const html=`<!doctype html><html lang="en"><meta charset="utf-8"><title>Agent test</title>
-  <link rel="stylesheet" href="/workspace.css">
+  <link rel="stylesheet" href="/workspace.css"><link rel="stylesheet" href="/table-preview.css">
   <main id="chat"><div id="chat-feed">
   <section id="agent-log" aria-label="Agent activity" hidden></section></div>
   <div hidden><button id="agent-mode"></button><p id="agent-description"></p></div>
@@ -27,8 +27,8 @@ await page.route('**/*',route=>{
   if(url.origin===origin){
     if(url.pathname==='/') return route.fulfill({contentType:'text/html',body:html})
     if(url.pathname==='/inter.woff2') return route.fulfill({path:'site/public/inter.woff2'})
-    if(url.pathname==='/agent-files.js')
-      return route.fulfill({path:fileURLToPath(new URL('../web/agent-files.js',import.meta.url))})
+    if(['/agent-files.js','/table-preview.js','/table-preview.css','/table-data.js'].includes(url.pathname))
+      return route.fulfill({path:fileURLToPath(new URL('../web'+url.pathname,import.meta.url))})
     if(['/workspace.css','/workspace-agent.js'].includes(url.pathname)){
       return route.fulfill({path:fileURLToPath(new URL('../site/public'+url.pathname,import.meta.url))})
     }

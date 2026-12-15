@@ -1,0 +1,130 @@
+import ApplicationServices
+import Foundation
+
+// Synthetic records only. Never call AssistCommand.run or query a real display.
+@main
+struct AssistButtonTests {
+    typealias Node = AssistButton.Node<Int>
+    typealias Window = AssistButton.Window
+
+    static func denied<T>(_ work: () throws -> T) {
+        do {
+            _ = try work()
+            fatalError("Expected a refusal")
+        } catch let error as Failure {
+            precondition(!error.detail.contains("SAMPLE_PRIVATE"))
+        } catch {
+            fatalError("Expected a user-facing failure")
+        }
+    }
+
+    static func parse(_ payload: [String: String]) throws -> AssistCommand {
+        try AssistCommand(JSONSerialization.data(withJSONObject: payload))
+    }
+
+    static func requests() throws {
+        let signature = String(repeating: "ab01", count: 16)
+        guard case .button("Café", nil) = try parse(["op": "locate", "label": "Café"]),
+              case .button("OK", signature) = try parse(["op": "pressLabel", "label": "OK", "signature": signature])
+        else { fatalError("Wrong operation") }
+        _ = try parse(["op": "locate", "label": String(repeating: "🍎", count: 48)])
+        for label in ["", " Save", "Save ", "S\nave", "\t", "a\u{202E}", "\u{f702}", "Cafe\u{301}",
+                      "SAMPLE_PRIVATE\u{00}", String(repeating: "🍎", count: 49)] {
+            denied { try parse(["op": "locate", "label": label]) }
+        }
+        denied { try AssistCommand(Data(#"{"op":"locate","label":"\uD800"}"#.utf8)) }
+        denied { try parse(["op": "locate", "label": "Save", "signature": signature]) }
+        denied { try parse(["op": "pressLabel", "label": "Save"]) }
+        denied { try parse(["op": "pressLabel", "label": "Save", "signature": signature, "action": "AXConfirm"]) }
+        for bad in [String(signature.dropLast()), signature + "a", signature.uppercased(), String(repeating: "g", count: 64)] {
+            denied { try parse(["op": "pressLabel", "label": "Save", "signature": bad]) }
+        }
+    }
+
+    static func traversal() throws {
+        let root = Node(role: kAXWindowRole, children: [1, 2])
+        let group = Node(role: kAXGroupRole, children: [3])
+        let target = Node(role: kAXButtonRole, title: "Café")
+        let field = Node(role: kAXTextFieldRole, title: "Café", focused: true)
+        let tree = [root, group, field, target]
+        let found = try AssistButton.find("CAFÉ", in: 0) { i, _ in tree[i] }
+        precondition(found.element == 3 && found.path == [0, 0] && found.focus == [1])
+        for wrong in ["Cafe", "Caf", "Café aux", "SAMPLE_PRIVATE"] {
+            denied { try AssistButton.find(wrong, in: 0) { i, _ in tree[i] } }
+        }
+        for other in [Node(role: kAXButtonRole, title: "CAFÉ", focused: true),
+                      Node(role: kAXTextFieldRole, subrole: kAXSecureTextFieldSubrole, focused: true),
+                      Node(role: kAXSheetRole, focused: true),
+                      Node(role: kAXWindowRole, subrole: kAXDialogSubrole, focused: true),
+                      Node(role: "AXWebArea", focused: true), Node(role: kAXTextFieldRole)] {
+            denied { try AssistButton.find("Café", in: 0) { i, _ in i == 2 ? other : tree[i] } }
+        }
+        denied { try AssistButton.find("Café", in: 0) { i, _ in
+            if i == 2 { throw AssistButton.changed }
+            return tree[i]
+        }}
+        denied { try AssistButton.find("Go", in: 0) { i, _ in Node(role: kAXGroupRole, children: [i]) } }
+        denied { try AssistButton.find("Go", in: 0) { _, _ in Node(role: kAXGroupRole, children: Array(1...400)) } }
+        denied { try AssistButton.checkAction(enabled: false, actions: [kAXPressAction]) }
+        denied { try AssistButton.checkAction(enabled: nil, actions: [kAXPressAction]) }
+        denied { try AssistButton.checkAction(enabled: true, actions: ["AXShowMenu"]) }
+        try AssistButton.checkAction(enabled: true, actions: [kAXPressAction])
+    }
+
+    static func verification() throws {
+        let screen = CGRect(x: 0, y: 0, width: 900, height: 600)
+        let frame = CGRect(x: 25, y: 40, width: 700, height: 510)
+        let box = CGRect(x: 180, y: 135, width: 90, height: 30)
+        let front = Window(id: 40, pid: 7, layer: 0, frame: frame)
+        let indicator = Window(id: 7, pid: 10, layer: 12, frame: CGRect(x: 650, y: 0, width: 110, height: 26))
+        let covered = Window(id: 8, pid: 10, layer: 20, frame: box.insetBy(dx: 30, dy: 10))
+        let selected = try AssistButton.windowID([indicator, front], pid: 7, frame: frame, button: box)
+        precondition(selected == 40)
+        for windows in [[front, front], [covered, front], [indicator], []] {
+            denied { try AssistButton.windowID(windows, pid: 7, frame: frame, button: box) }
+        }
+        let control = AssistButton.Control(path: [2, 1], role: kAXButtonRole, subrole: "", identifier: "button", bounds: box)
+        let match = AssistButton.Match(display: 6, screen: screen, pid: 7, launched: 3001,
+                                       bundle: "test.synthetic", application: "Fixture", windowID: 40, window: frame,
+                                       windowTitle: "SAMPLE_PRIVATE", title: "Save", button: control, focus: control)
+        var attempts = 0
+        let located = try match.reply(expected: nil) { attempts += 1 }
+        precondition(attempts == 0 && located.ok && located.x == 0.25 && located.y == 0.25)
+        guard let digest = located.signature, AssistButton.validSignature(digest) else { fatalError("Missing signature") }
+        let payload = try JSONSerialization.jsonObject(with: JSONEncoder().encode(located)) as! [String: Any]
+        precondition(Set(payload.keys) == ["ok", "x", "y", "signature", "application"] && located.application == "Fixture")
+        for change: (inout AssistButton.Match) -> Void in [
+            { $0.pid += 1 }, { $0.launched += 1 }, { $0.display += 1 }, { $0.screen.size.width += 1 },
+            { $0.windowID += 1 }, { $0.windowTitle += " changed" }, { $0.window.origin.x += 1 },
+            { $0.title = "save" }, { $0.button.path = [2, 0] }, { $0.button.identifier = "replacement" },
+            { $0.button.bounds.origin.x += 0.5 }, { $0.focus.path = [1] }, { $0.focus.bounds.origin.y += 1 }
+        ] {
+            var moved = match
+            change(&moved)
+            denied { try moved.reply(expected: digest) { attempts += 1 } }
+        }
+        for change: (inout AssistButton.Match) -> Void in [
+            { $0.bundle = "local.luma.mac" }, { $0.bundle = "com.apple.systempreferences" },
+            { $0.bundle = "com.apple.SecurityAgent" }, { $0.windowTitle = "Sign in" },
+            { $0.title = "Unlock" }, { $0.title = "Allow" }, { $0.button.role = kAXTextFieldRole },
+            { $0.button.bounds.origin.x = 920 }, { $0.focus.bounds.origin.y = -200 }
+        ] {
+            var deniedMatch = match
+            change(&deniedMatch)
+            denied { try deniedMatch.reply(expected: nil) { attempts += 1 } }
+        }
+        precondition(attempts == 0)
+        let reply = try match.reply(expected: digest) { attempts += 1 }
+        let receipt = try JSONSerialization.jsonObject(with: JSONEncoder().encode(reply)) as! [String: Bool]
+        precondition(attempts == 1 && receipt == ["ok": true])
+        denied { try match.reply(expected: digest) { attempts += 1; throw AssistButton.changed } }
+        precondition(attempts == 2, "Never retry a failed press")
+    }
+
+    static func main() throws {
+        try requests()
+        try traversal()
+        try verification()
+        print("PASS synthetic labeled buttons, scope, visibility, digest binding and one-shot AX dispatch")
+    }
+}

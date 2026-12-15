@@ -6,7 +6,9 @@ import {join} from 'node:path'
 import {Hub} from '../hub/core.js'
 import {Assistance} from '../hub/assist.js'
 
-function testSession(t){
+const match={ok:true,x:.25,y:.6,application:'Fixture Mail',signature:'1a'.repeat(32)}
+const named={target:'mac',chatId:'screen-chat',text:'click "Compose"'}
+function testSession(t,locate=()=>match){
   const dir=mkdtempSync(join(tmpdir(),'luma-assist-'))
   t.after(()=>rmSync(dir,{recursive:true,force:true}))
   const hub=new Hub(dir)
@@ -14,8 +16,9 @@ function testSession(t){
   const add=()=>hub.pair({name:'Example phone',platform:'ios',code:hub.createInvite(account).code,capabilities:['note']}).deviceId
   const a=add(),b=add(),calls=[]
   let now=Date.now()
-  const adapter=async cmd=>{
+  const adapter=async (cmd,args,signal)=>{
     calls.push(cmd)
+    if(cmd.op==='locate') return locate(signal)
     return {ok:true,image:'data:image/jpeg;base64,TEST'}
   }
   const service=new Assistance(hub,adapter,()=>now)
@@ -87,4 +90,133 @@ test('a revoked screen never returns an in-flight frame',async t=>{
   await req('mac','access',{accountId:account,allow:false})
   finish({ok:true,image:'data:image/jpeg;base64,TEST'})
   await assert.rejects(result,{status:403})
+})
+
+test('a named button review binds the exact native match, chat, requester and Mac without exposing the signature',async t=>{
+  const {start,req,a,b,calls,hub,service,advance}=testSession(t)
+  await start()
+  await assert.rejects(req(a,'plan',{...named,target:b}),{status:403})
+  await assert.rejects(req(b,'plan',named),{status:403})
+  advance(6000)
+  await assert.rejects(req(a,'plan',named),{status:409})
+  assert.deepEqual(calls,[{op:'frame'}])
+  await req(a,'frame')
+  const review=await req(a,'plan',named)
+  assert.deepEqual(calls.at(-1),{op:'locate',label:'Compose'})
+  assert.deepEqual(review,{plan:review.plan,expires:advance(0)+30000,
+    steps:['Click “Compose” in Fixture Mail'],marker:{x:match.x,y:match.y}})
+  assert.ok(review.plan)
+  const run={target:'mac',chatId:named.chatId,plan:review.plan}
+  await assert.rejects(req(a,'run',{...run,target:b}),{status:403})
+  await assert.rejects(req(b,'run',run),{status:403})
+  await assert.rejects(req(a,'run',{...run,chatId:'another-chat'}),{status:409})
+  await assert.rejects(req(a,'run',{plan:review.plan}),{status:409})
+  assert.deepEqual(calls.map(c=>c.op),['frame','frame','locate'])
+  assert(!JSON.stringify(service.status(a)).includes(match.signature))
+  await req(a,'run',run)
+  await assert.rejects(req(a,'run',run),{status:403})
+  assert.deepEqual(calls.slice(3),[{op:'pressLabel',label:'Compose',signature:match.signature}])
+  const saved=readFileSync(hub.file,'utf8')
+  for(const privateValue of ['Compose',match.signature,match.application,review.plan]) assert(!saved.includes(privateValue))
+})
+
+test('the named review expires at 30 seconds even with fresh frames and host heartbeats',async t=>{
+  const {start,req,a,calls,advance,service}=testSession(t)
+  await start()
+  const {plan}=await req(a,'plan',named)
+  for(let i=0;i<6;i++){
+    advance(5000)
+    await req('mac','heartbeat')
+    await req(a,'frame')
+  }
+  assert.equal(service.status(a).session.active,true)
+  await assert.rejects(req(a,'run',{plan,chatId:named.chatId}),{status:409})
+  assert(!calls.some(c=>c.op==='pressLabel'))
+})
+
+test('no permission, invalid or ambiguous matches and mixed named steps never produce input',async t=>{
+  let response=match
+  const {start,req,a,calls}=testSession(t,()=>response)
+  await start(false)
+  await assert.rejects(req(a,'plan',named),{status:403})
+  await req('mac','stop')
+  await start()
+  for(const text of ['click "Compose" then type hello','press tab then click Compose','click "Compose','click "'+'a'.repeat(97)+'"'])
+    await assert.rejects(req(a,'plan',{...named,text}),{status:400})
+  assert.deepEqual(calls.map(c=>c.op),['frame','frame'])
+  const {plan}=await req(a,'plan',named)
+  for(const invalid of [{ok:false},{signature:'short'},{x:-.1},{y:NaN},{application:'  '},{application:'App\nName'}]){
+    response={...match,...invalid}
+    await assert.rejects(req(a,'plan',named),{status:409})
+  }
+  await assert.rejects(req(a,'run',{plan,chatId:named.chatId}),{status:403})
+  assert(calls.every(c=>c.op==='frame'||c.op==='locate'))
+})
+
+test('revoking access aborts an outstanding lookup and drops even a late valid match',async t=>{
+  const pending=Promise.withResolvers()
+  let signal
+  const {start,req,a,calls,account,service}=testSession(t,current=>{signal=current;return pending.promise})
+  await start()
+  const lookup=req(a,'plan',named)
+  assert.equal(signal.aborted,false)
+  await req('mac','access',{accountId:account,allow:false})
+  assert.equal(signal.aborted,true)
+  pending.resolve(match)
+  await assert.rejects(lookup,{status:403})
+  assert.equal(service.status(a).session,null)
+  assert.deepEqual(calls.map(c=>c.op),['frame','locate'])
+})
+
+test('manual input supersedes a completed review and an in-flight lookup',async t=>{
+  const pending=Promise.withResolvers()
+  let defer=false
+  const {start,req,a,calls}=testSession(t,()=>defer?pending.promise:match)
+  await start()
+  const manual=()=>req(a,'input',{input:{op:'key',key:'tab'}})
+  const {plan}=await req(a,'plan',named)
+  await manual()
+  await assert.rejects(req(a,'run',{plan,chatId:named.chatId}),{status:403})
+  defer=true
+  const lookup=req(a,'plan',named)
+  await manual()
+  pending.resolve(match)
+  await assert.rejects(lookup,{status:409})
+  assert.deepEqual(calls.map(c=>c.op),['frame','locate','key','locate','key'])
+})
+
+test('discard invalidates only the selected review and cannot remove a newer one',async t=>{
+  const {start,req,a,calls}=testSession(t)
+  await start()
+  const review=async()=>({chatId:named.chatId,plan:(await req(a,'plan',named)).plan})
+  const first=await review()
+  await req(a,'discard',first)
+  await assert.rejects(req(a,'run',first),{status:403})
+  const second=await review()
+  await req(a,'discard',first)
+  await req(a,'discard',{...second,chatId:'other'})
+  await req(a,'run',second)
+  assert.deepEqual(calls.map(c=>c.op),['frame','locate','locate','pressLabel'])
+})
+
+test('a button that moved since review stops sharing without a fallback click',async t=>{
+  const {start,req,a,service}=testSession(t)
+  await start()
+  const {plan}=await req(a,'plan',named)
+  const attempted=[]
+  service.adapter=async command=>{
+    attempted.push(command)
+    return {ok:false,error:'The button changed.'}
+  }
+  await assert.rejects(req(a,'run',{plan,chatId:named.chatId}),{status:409})
+  assert.equal(service.status(a).session,null)
+  assert.deepEqual(attempted,[{op:'pressLabel',label:'Compose',signature:match.signature}])
+})
+
+test('ordinary key sequences and polite key requests stay on the original review path',async t=>{
+  const {start,req,a,calls}=testSession(t)
+  await start()
+  assert.deepEqual((await req(a,'plan',{text:'Press tab then type Hello'})).steps,['Press tab','Type “Hello”'])
+  assert.deepEqual((await req(a,'plan',{text:'Please press tab'})).steps,['Press tab'])
+  assert.deepEqual(calls,[{op:'frame'}])
 })

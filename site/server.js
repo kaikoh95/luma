@@ -14,7 +14,7 @@ const origin='https://luma.kaikoh.io'
 const mime={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8',txt:'text/plain; charset=utf-8',xml:'application/xml',png:'image/png',ico:'image/x-icon',woff2:'font/woff2',webmanifest:'application/manifest+json'}
 function assets(supabase){
   const pages=new Map(),source=new Map(),revision=createHash('sha256')
-  const shared=['assist.js','usage-chart.js','usage-chart.css','usage-search.js','agent-files.js','schedule-time.js','usage-report.js']
+  const shared=['assist.js','usage-chart.js','usage-chart.css','usage-search.js','agent-files.js','schedule-time.js','usage-report.js','table-data.js','table-preview.js','table-preview.css']
   for(const file of ['index.html','site.js','site.css','auth.css',...(supabase?['auth-client.js']:[]),'privacy.html','privacy.css','workspace.html','workspace.js','workspace-view.js','workspace-agent.js','workspace-progress.js','workspace-chat.js','workspace-pools.js','workspace.css',
     ...['automations','clips','organizer','actions','agent-settings'].flatMap(part=>['workspace-'+part+'.js','workspace-'+part+'.css']),'orb.png','social.png','favicon.ico',
     'icon-96.png','icon-192.png','icon-512.png','apple-touch-icon.png','inter.woff2','manifest.webmanifest','robots.txt','sitemap.xml',...shared]){
@@ -31,7 +31,7 @@ function assets(supabase){
   for(const [path,entry] of source) {
     const {type}=entry
     let bytes=entry.bytes
-    if(type==='html'||path==='/site.js'||path==='/workspace.js'||path==='/workspace-view.js'||path==='/workspace-agent.js'||path==='/workspace-automations.js'||path==='/usage-chart.js'){
+    if(type==='html'||path==='/site.js'||path==='/workspace.js'||path==='/workspace-view.js'||path==='/workspace-agent.js'||path==='/workspace-automations.js'||path==='/usage-chart.js'||path==='/agent-files.js'||path==='/table-preview.js'){
       const text=bytes.toString('utf8').replace(/(["'])(\/[a-z-]+\.(?:js|css))\1/g,
         (original,quote,url)=>source.has(url)?quote+url+'?v='+version+quote:original)
       bytes=Buffer.from(text)
@@ -41,7 +41,10 @@ function assets(supabase){
       files.br=brotliCompressSync(bytes)
       files.gzip=gzipSync(bytes)
     }
-    pages.set(path,{type,files})
+    // Only a request for the exact current public code revision can be
+    // reused without contacting the server. Never cache HTML or API traffic.
+    const versioned=type==='js'||type==='css'?path+'?v='+version:null
+    pages.set(path,{type,files,versioned})
   }
   return pages
 }
@@ -110,13 +113,14 @@ export function portal({clientId,secret,dir,keys,trustTunnel=false,supabase:opti
         return await (path==='/api/session'?auth:inbox)(req,res)
       }
       if(!['GET','HEAD'].includes(req.method)||!pages.has(path)) return fail(404)
-      const {type,files}=pages.get(path)
+      const {type,files,versioned}=pages.get(path)
       const accept=String(req.headers['accept-encoding']||'').split(',').map(s=>s.trim())
       const coding=files.br && accept.includes('br')?'br':files.gzip && accept.includes('gzip')?'gzip':'identity'
       const bytes=files[coding]
       if(coding!=='identity') res.setHeader('Content-Encoding',coding)
       res.setHeader('Vary','Accept-Encoding')
-      res.setHeader('Cache-Control',type==='html'?'no-store, no-transform':type==='woff2'||type==='png'?'public,max-age=86400':'public,max-age=0,must-revalidate')
+      res.setHeader('Cache-Control',req.url===versioned?'private,max-age=31536000,immutable':
+        type==='html'?'no-store, no-transform':type==='woff2'||type==='png'?'public,max-age=86400':'public,max-age=0,must-revalidate')
       res.setHeader('Content-Type',mime[type])
       res.setHeader('Content-Length',bytes.length)
       res.end(req.method==='HEAD'?undefined:bytes)

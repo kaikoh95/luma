@@ -8,7 +8,7 @@ struct PermissionTests {
     static func main() async {
         var seen = false
         var checks: [MacPermission] = []
-        var prompts: [MacPermission] = []
+        var prompts: [MacPermission.Prompt] = []
         var panes: [MacPermission] = []
         var grants = [MacPermission: MacPermission.Grant]()
         var alertChanges = 0
@@ -17,7 +17,7 @@ struct PermissionTests {
             check: { value in checks.append(value); return grants[value] ?? .available },
             request: { value in
                 prompts.append(value)
-                if value == .notifications { grants[value] = .allowed }
+                if value == .notifications { grants[.notifications] = .allowed }
             },
             settings: { value in panes.append(value); return value == .accessibility }
         )
@@ -29,42 +29,88 @@ struct PermissionTests {
         let restart = PermissionGuideState(access: effects)
         restart.notificationAccessChanged = { alertChanges += 1 }
         precondition(!restart.shouldOffer(visible: true, active: true))
+        precondition(restart.screenGrantCount == nil && restart.nextPrompt(.accessibility) == nil)
+        await restart.request(.accessibility, prompt: .accessibility)
         precondition(checks.isEmpty && prompts.isEmpty && panes.isEmpty)
 
         await restart.refresh()
         precondition(checks == [.notifications, .accessibility, .screenRecording])
         precondition(prompts.isEmpty && panes.isEmpty && restart.grants.values.allSatisfy { $0 == .available })
         precondition(MacPermission.allCases.allSatisfy { $0.settingsURL.scheme == "x-apple.systempreferences" })
+        precondition(restart.screenGrantCount == 0)
 
-        await restart.request(.accessibility)
-        await restart.request(.accessibility)
-        precondition(prompts == [.accessibility] && restart.grants[.accessibility] == .available)
-        precondition(restart.requested == [.accessibility])
+        // Do not silently change the requested prompt if Settings changed
+        // between reading the explanation and clicking the native button.
+        grants[.accessibility] = .windowsOnly
+        await restart.request(.accessibility, prompt: .accessibility)
+        precondition(prompts.isEmpty && restart.nextPrompt(.accessibility) == .input)
+        precondition(restart.screenGrantCount == 0)
+        await restart.request(.accessibility, prompt: .input)
+        await restart.request(.accessibility, prompt: .input)
+        precondition(prompts == [.input] && restart.nextPrompt(.accessibility) == nil)
+        grants[.accessibility] = .available
+        await restart.refresh()
+        await restart.request(.accessibility, prompt: .accessibility)
+        await restart.request(.accessibility, prompt: .accessibility)
+        precondition(prompts == [.input, .accessibility] && restart.grants[.accessibility] == .available)
+        precondition(restart.nextPrompt(.accessibility) == nil)
         grants[.accessibility] = .allowed
         await restart.refresh()
-        precondition(restart.grants[.accessibility] == .allowed && restart.requested.isEmpty)
-        await restart.request(.accessibility)
-        precondition(prompts == [.accessibility])
+        precondition(restart.grants[.accessibility] == .allowed && restart.screenGrantCount == 1)
+        await restart.request(.accessibility, prompt: .accessibility)
+        precondition(prompts == [.input, .accessibility])
         restart.settings(.screenRecording)
         precondition(panes == [.screenRecording] && restart.settingsHint != nil)
-        precondition(prompts == [.accessibility])
+        precondition(prompts == [.input, .accessibility])
         restart.settings(.accessibility)
         precondition(panes == [.screenRecording, .accessibility] && restart.settingsHint == nil)
-        await restart.request(.screenRecording)
-        precondition(prompts == [.accessibility, .screenRecording])
+        await restart.request(.screenRecording, prompt: .screenRecording)
+        precondition(prompts == [.input, .accessibility, .screenRecording])
+        grants[.screenRecording] = .allowed
+        await restart.refresh()
+        precondition(restart.screenGrantCount == 2)
         grants = [.screenRecording: .allowed, .notifications: .denied]
         await restart.refresh()
-        precondition(restart.grants[.screenRecording] == .allowed && restart.requested.isEmpty)
-        precondition(restart.grants[.accessibility] == .available)
-        await restart.request(.notifications)
-        precondition(prompts == [.accessibility, .screenRecording] && alertChanges == 0)
+        precondition(restart.grants[.screenRecording] == .allowed && restart.screenGrantCount == 1)
+        precondition(restart.grants[.accessibility] == .available && restart.nextPrompt(.accessibility) == nil)
+        await restart.request(.notifications, prompt: .notifications)
+        precondition(prompts == [.input, .accessibility, .screenRecording] && alertChanges == 0)
         grants.removeValue(forKey: .notifications)
-        await restart.request(.notifications)
-        await restart.request(.notifications)
         await restart.refresh()
-        precondition(prompts == [.accessibility, .screenRecording, .notifications] && alertChanges == 1)
+        await restart.request(.notifications, prompt: .notifications)
+        await restart.request(.notifications, prompt: .notifications)
+        await restart.refresh()
+        precondition(prompts == [.input, .accessibility, .screenRecording, .notifications] && alertChanges == 1)
+        setupStatus(restart)
         await timers()
-        print("Passed simulated Mac permissions, onboarding, explicit requests, revocation and timer delivery.")
+        print("Passed simulated Mac permissions, setup status, explicit requests, revocation and timer delivery.")
+    }
+
+    static func setupStatus(_ state: PermissionGuideState) {
+        func status(_ json: String) -> Hub.Status { try! Hub.decodeStatus(Data(json.utf8)) }
+        let pending = status("""
+            {"jobs":[{"target":"mac","status":"pending"},{"target":"peer","status":"pending"}],
+             "assistance":{"available":true,"accounts":["a","b"],"session":{"active":false}},
+             "agent":{"enabled":true,"external":true},"linkedMac":{"pending":3}}
+            """)
+        precondition(pending.pending == 5 && !pending.sharing)
+        state.updateSetup(pending.setup)
+        precondition(state.setup == Hub.SetupStatus(screenAccounts: 2, agent: .external, linked: true))
+        let sharing = status("""
+            {"jobs":[],"assistance":{"available":true,"accounts":["a"],"session":{"active":true}},
+             "agent":{"enabled":true,"external":false}}
+            """)
+        precondition(sharing.pending == 0 && sharing.sharing)
+        state.updateSetup(sharing.setup)
+        precondition(state.setup == Hub.SetupStatus(screenAccounts: 1, agent: .local, linked: false))
+        let idle = status("""
+            {"jobs":[],"assistance":{"available":true,"accounts":[]},"agent":{"enabled":false}}
+            """)
+        precondition(idle.setup == Hub.SetupStatus(screenAccounts: 0, agent: .off, linked: false))
+        precondition(status(#"{"jobs":[],"agent":{"enabled":true}}"#).setup.agent == .ready)
+        precondition(status(#"{"jobs":[]}"#).setup == Hub.SetupStatus(screenAccounts: nil, agent: nil, linked: false))
+        state.updateSetup(nil)
+        precondition(state.setup == nil)
     }
 
     static func timers() async {

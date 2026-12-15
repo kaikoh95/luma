@@ -19,9 +19,8 @@ a{text-decoration:none}
 button,.primary{border:0;border-radius:12px;padding:11px 16px;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-weight:550;font-size:13px;color:white;background:var(--teal)}
 button:hover,.primary:hover{background:#066257}
 button:disabled,select:disabled{opacity:.58;cursor:default}
-:focus-visible{outline:3px solid #11968473;outline-offset:3px}
 input,textarea{background:white;border:1px solid #d5ded8;border-radius:11px;font-size:16px;width:100%;padding:10px 12px;min-width:0}
-input:focus,textarea:focus{outline:none;border-color:#80b9aa;box-shadow:0 0 0 3px #89d6bc25}
+input:focus,textarea:focus{border-color:#80b9aa}
 svg{display:block;width:18px;height:18px;flex:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;fill:none}
 small{display:block;font-size:12.5px;color:var(--dim);line-height:1.5}
 p{line-height:1.6;color:var(--copy)}
@@ -51,7 +50,6 @@ label{font-size:13px;font-weight:540}
 #page{font-weight:540}
 .picker{position:relative;display:inline-flex;align-items:center;border-radius:22px;border:1px solid var(--line);max-width:100%;color:#404d46;background:white}
 .picker:hover{background:var(--paper)}
-.picker:focus-within{outline:3px solid #11968473;outline-offset:2px}
 .picker select{appearance:none;background:none;border:0;outline:none;max-width:100%;border-radius:inherit;padding:8px 33px 8px 35px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 .picker svg{width:16px;height:16px;position:absolute;pointer-events:none;left:12px}
 .picker svg:last-child{width:14px;left:auto;right:11px;color:var(--dim)}
@@ -153,7 +151,7 @@ label{font-size:13px;font-weight:540}
 #controls{padding:12px 0 max(14px,env(safe-area-inset-bottom))}
 #chat:has(#transcript:not(:empty)) #controls{margin-top:auto;position:sticky;bottom:0;background:#fff;box-shadow:0 -8px 14px #ffffffea;z-index:2}
 #ask{position:relative;background:white;border:1px solid #dbe1dd;border-radius:24px;padding:20px 15px 14px 19px;box-shadow:0 10px 35px #243b3010,0 2px 6px #233e3008,0 1px 2px #2d51390b;transition:border-color .2s,box-shadow .2s}
-#ask:focus-within{border-color:#a6c9bf;box-shadow:0 12px 40px #39756012,0 2px 6px #23433708,0 0 0 3px #50b69d0a}
+#ask:focus-within{border-color:#a6c9bf;box-shadow:0 12px 40px #39756012,0 2px 6px #23433708}
 #text{width:100%;border:none;outline:none;background:transparent;resize:none;padding:0 5px;display:block;font-size:16px;line-height:24px;min-height:24px;height:24px;max-height:120px;overflow-y:hidden;box-shadow:none;letter-spacing:normal;caret-color:#086c60;appearance:none;word-break:normal;overflow-wrap:anywhere}
 #text::placeholder{color:#88928c;line-height:inherit;letter-spacing:inherit}#ask{cursor:text}
 .tools{margin-top:25px;display:flex;align-items:center;gap:10px}
@@ -256,7 +254,7 @@ progress.high{--fill:#d99c42}
 .usage-sessions .row{justify-content:space-between}
 .usage-sessions .row small{font-variant-numeric:tabular-nums;color:var(--copy)}
 .usage-search{display:flex;align-items:center;gap:8px;padding:3px 6px 3px 13px;margin-top:13px;border:1px solid #d6e1da;border-radius:14px;background:#fff}
-.usage-search:focus-within{border-color:var(--teal);box-shadow:0 0 0 3px #087e7117}
+.usage-search:focus-within{border-color:var(--teal)}
 .usage-search svg{color:#526a60}
 .usage-search input,.usage-search input:focus-visible{appearance:none;border:0;box-shadow:none;outline:none;padding:9px 0;flex:1;min-width:0;font-size:15px}
 .usage-search input::-webkit-search-cancel-button{display:none}
@@ -312,6 +310,8 @@ progress.high{--fill:#d99c42}
 .live-bar {background:#dff5ec;color:#114e46;padding:8px 16px;font-size:14px;font-weight:600;gap:9px}
 .live-bar time {margin-left:auto;font-variant-numeric:tabular-nums}
 .live-bar .danger {background:#8e382d;padding:9px 18px;margin:0}
+.live-picture{position:relative;overflow:hidden}
+#live-marker{position:absolute;pointer-events:none;transform:translate(-50%,-50%);height:26px;width:26px;border:3px solid #0d705c;box-shadow:0 0 0 2px white,inset 0 0 0 2px white,0 2px 7px #0006;border-radius:50%}
 .live-stage {padding:12px;background:#fff}
 #live-frame {display:block;max-width:100%;max-height:44dvh;width:auto;margin:auto;border-radius:10px;cursor:crosshair}
 #live-frame:not([src]) {visibility:hidden}
@@ -371,7 +371,17 @@ progress.high{--fill:#d99c42}
 #text::placeholder,input::placeholder{color:#6f7772}
 :focus-visible{outline:3px solid #04796c;outline-offset:2px}
 #rail button:focus-visible,#recent-chats button:focus-visible{outline-offset:-3px}
-#ask:has(#text:focus-visible),.picker:focus-within,input:focus-visible,#screen-dialog textarea:focus-visible{outline:2px solid #087e71;outline-offset:2px}
+/* Highlight a composite field once, leaving its other controls independent. */
+#ask:has(#text:focus-visible),.picker:has(select:focus-visible),.usage-search:has(input:focus-visible),
+.qa-search:has(input:focus-visible),input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+@media(forced-colors:none){
+  :is(input,textarea,select)[data-quiet-focus]:focus{outline:none!important}
+  #ask:has(#text[data-quiet-focus]:focus),
+  :is(.picker,.usage-search,.qa-search):has([data-quiet-focus]:focus){outline:none}
+}
+@media(forced-colors:active){
+  #ask:has(#text:focus),:is(.picker,.usage-search,.qa-search):has(:is(input,select):focus){outline:2px solid Highlight;outline-offset:2px}
+}
 #chat:not(:has(#transcript:empty)) #ask:focus-within{box-shadow:0 0 0 5px #fff}
 #connect-title:focus{outline:none}
 @media(max-height:785px){
@@ -670,4 +680,5 @@ progress.high{--fill:#d99c42}
   #agent-mode{font-size:12px;padding:7px 9px}
 }
 
-#jobs article:focus{outline:2px solid #168673;outline-offset:3px;scroll-margin-block:18px}
+#jobs article{scroll-margin-block:18px}
+#jobs article:focus-visible{outline:2px solid #168673;outline-offset:3px}

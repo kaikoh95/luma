@@ -62,7 +62,7 @@ try{
     const url=new URL(route.request().url())
     if(url.origin!=='https://fixture.test')return route.abort()
     if(url.pathname==='/workspace.js')return route.fulfill({contentType:'text/javascript',body:controller})
-    if(['/usage-chart.js','/usage-chart.css','/usage-search.js','/agent-files.js','/schedule-time.js','/usage-report.js'].includes(url.pathname))return route.fulfill({path:'web'+url.pathname})
+    if(['/usage-chart.js','/usage-chart.css','/usage-search.js','/agent-files.js','/schedule-time.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css'].includes(url.pathname))return route.fulfill({path:'web'+url.pathname})
     const asset=url.pathname==='/'?'workspace.html':url.pathname.slice(1)
     if(!/^(workspace(-[a-z]+)?\.(css|html|js)|inter\.woff2|orb\.png|icon-96\.png)$/.test(asset))return route.abort()
     return route.fulfill({path:fileURLToPath(new URL('../site/public/'+asset,import.meta.url))})

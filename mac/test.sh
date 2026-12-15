@@ -46,6 +46,8 @@ if ! test_app_is_current; then ./build.sh; fi
 tmp="$(mktemp -d "$PWD/bin/LumaTests.XXXXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 compiler=(xcrun swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5 -parse-as-library)
+"${compiler[@]}" Action/Catalog.swift Action/Request.swift Action/Assist.swift Action/AssistButton.swift Tests/AssistButtonTests.swift -o "$tmp/assist-button-tests"
+"$tmp/assist-button-tests"
 if [[ ${1:-} != --desktop ]]; then
 "${compiler[@]}" Action/Catalog.swift Action/Request.swift Action/Window.swift Launcher/Hub.swift Launcher/ClipboardBridge.swift Launcher/MediaBridge.swift Tests/AdapterTests.swift -o "$tmp/adapter-tests"
 "$tmp/adapter-tests"

@@ -81,3 +81,22 @@ export function verifyImport(prepared,result){
     throw Error('Could not confirm this copy. Refresh Chat files before trying again.')
   return {name:file.name,size:file.size,sha256:file.sha256}
 }
+
+// Only request the table modules for a verified CSV or JSON preview. A
+// slow load must never replace a different file or move focus back to a
+// dialog the viewer already closed. The raw text works offline on its own.
+export function previewTable(pre,name){
+  if(!/\.(?:csv|json)$/i.test(name)) return
+  let remove
+  import('/table-preview.js').then(({mountTable})=>{
+    if(!pre?.isConnected || !pre.closest('dialog[open]')) return
+    const focused=document.activeElement===pre
+    remove=mountTable(pre,name,pre.textContent)
+    if(focused && pre.hidden) pre.previousElementSibling.focus({preventScroll:true})
+  }).catch(()=>{if(pre) pre.hidden=false})
+  return ()=>{
+    pre=null
+    remove?.()
+    remove=null
+  }
+}

@@ -10,7 +10,7 @@ Agent lets the coordinator work through a task in chat. A model picks a tool, Lu
 
 In the linked web workspace, choose **Agent** in a chat. On a paired app you can start a message with `Agent: `, as in `Agent: Use the calculator to find 18% of 120`. Check the selected mode for follow-up messages. In a client that uses the prefix, include it again to steer with another Agent task.
 
-New chats start in regular mode by default. Turn on **Start new chats in Agent mode** in Agent settings to use the selected agent in new conversations. This option does not change existing drafts, grant tools or approve new actions. During a [supervised screen session](control.md), the web workspace handles screen instructions separately. End screen sharing before trying the example above. Agent tools do not grant screen access.
+New chats start in regular mode by default. Turn on **Start new chats in Agent mode** in Agent settings to use the selected agent in new conversations. This option does not change existing drafts, grant tools or approve new actions. During a [supervised screen session](control.md), the web workspace handles screen instructions separately. End screen sharing before trying the example above. Agent tools do not grant screen access. For a [reviewed button press](control.md#click-a-named-button), select the Mac coordinator and request control. Ask the person at the Mac to allow reviewed steps. Type `Agent: click "Compose"` using the exact title in the foreground app. Review the proposed press before confirming. Background agents and schedules cannot click buttons.
 
 For an exact transfer of a calculator result, try `Calculate (45 + 22) × 8 and save the result to total.txt`. When the request contains just a literal arithmetic expression and an optional new text, Markdown or JSON filename, Luma can use **Calculate** and **Save text** directly with no model call. It checks the saved bytes against the calculator output. Choose a new filename to keep an existing file intact. Arithmetic uses floating-point numbers. Rounding instructions, formatted reports and multi-part tasks still use the model.
 
@@ -127,6 +127,17 @@ In a completed conversation that has used Agent, open **Chat files → Add file*
 3. Check the steps and compare the answer with your CSV. You can also analyze a small flat JSON array or ask about notes with **Read text** enabled.
 
 The owner must have Agent enabled. To start from an empty chat, send a first Agent request such as `List the files in this chat.` and wait for it to finish. File selection is unavailable while the conversation is running, waiting for a decision or paused. Luma checks the current turn, permissions and settings before saving. Existing names cannot be replaced by an import. If you lose the connection, refresh **Chat files** before trying again. To keep a version unchanged, retain the original on your own device. A later task with editing permission can change the copy.
+
+### Check a table without a model call
+
+Open a verified CSV or flat JSON file in **Chat files** or in an Agent reply. Supported files open in **Table**. Choose **Text** for the original, including spacing and quotation marks. The preview runs on your device. Searching, sorting and changing pages make no Agent requests.
+
+- **Search rows** looks across every column. It ignores letter case and accents. Choose **Match whole cells** to separate a value such as `tracked` from `untracked`. Press Escape in a nonempty search to clear it.
+- Select a heading to sort ascending, select again for descending, and once more for file order. Blank cells stay last when sorting. Scroll sideways for more columns.
+- Select a numeric column to see its count, sum, minimum and maximum across all matching rows. A page holds up to 20 rows. The summary skips blank values and shows how many were skipped. A mixed text column may have no summary.
+- **Copy** and **Download** use the entire original file. Searching and sorting leave the contents intact.
+
+Use a comma-separated file with a header row or a JSON array of objects with the same keys. The table can show up to 1,000 rows and 64 columns. Unsupported shapes and ambiguous headers open as text. In a usage report, check **coverage**, **token_status** and **cost_status** before interpreting a sum. Missing prices and partial days mean a displayed total can be incomplete.
 
 ### Export a daily usage report
 

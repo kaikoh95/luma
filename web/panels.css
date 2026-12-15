@@ -160,6 +160,8 @@ select#target{min-width:0;flex-shrink:1}
 .live-bar .btn,.live-tools .btn,#live-key{padding:7px 10px;font-size:12px}
 .live-tools{justify-content:center;flex-wrap:wrap;gap:5px}
 .live-tools #live-key{width:auto}
+.live-picture{position:relative;overflow:hidden}
+#live-marker{position:absolute;pointer-events:none;transform:translate(-50%,-50%);height:26px;width:26px;border:3px solid #0d705c;box-shadow:0 0 0 2px white,inset 0 0 0 2px white,0 2px 7px #0006;border-radius:50%}
 #live-frame{max-height:27dvh;max-width:100%;width:auto;display:block;margin:auto;cursor:crosshair;border-radius:6px}
 .expanded #live-frame{max-height:calc(100dvh - 168px)}
 #live-feedback{text-align:center;color:var(--dim);font-size:12px;margin:0 8px 9px}
@@ -252,7 +254,7 @@ dialog:has(.model-settings){width:min(510px,calc(100vw - 24px));scroll-padding-b
 .usage-heading h3{font:inherit;margin:0}
 .usage-heading [role=status]{font-size:12px;font-weight:470;font-variant-numeric:tabular-nums;color:var(--dim)}
 .usage-find{display:flex;align-items:center;gap:9px;border:1px solid var(--line);background:var(--paper);border-radius:13px;padding:3px 5px 3px 13px;margin-bottom:13px;color:var(--dim)}
-.usage-find:focus-within{border-color:var(--teal);box-shadow:0 0 0 3px var(--mint)}
+.usage-find:focus-within{border-color:var(--teal)}
 .usage-find input{min-width:0;flex:1;outline:0;border:0;background:none;padding:9px 0;color:var(--ink);font-size:14px}
 .usage-find input::-webkit-search-cancel-button{display:none}
 .usage-find button,.usage-open{font-size:13px;font-weight:540;min-height:36px;gap:6px;padding:0 11px;border-radius:9px;color:var(--teal)}

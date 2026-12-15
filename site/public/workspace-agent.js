@@ -1,6 +1,6 @@
 // Chat activity uses only owner-authorized tools. Permission changes live
 // in the separate owner settings dialog.
-import {fileList,verifyFile,prepareImport,importRequest,verifyImport} from '/agent-files.js'
+import {fileList,previewTable,verifyFile,prepareImport,importRequest,verifyImport} from '/agent-files.js'
 const exact=new Intl.NumberFormat()
 const compact=new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:1})
 const dollars=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:6})
@@ -68,7 +68,10 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     note.textContent=value
     note.classList.toggle('warn',warn)
   }
+  let releaseTable
   function clearPreview(){
+    releaseTable?.()
+    releaseTable=null
     latestFile=null
     $('agent-text').textContent=$('agent-filename').textContent=$('agent-copied').textContent=''
   }
@@ -172,6 +175,7 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
       }
       const text=await verifyFile(file,result)
       if(!live()) return
+      clearPreview()
       latestFile={name:file.name,text,valid}
       $('agent-filename').textContent=file.name
       $('agent-text').textContent=text
@@ -179,6 +183,7 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
       $('agent-copied').textContent=''
       if(fromList) message(prior)
       preview.showModal()
+      releaseTable=previewTable($('agent-text'),file.name)
     }catch(error){
       if(!live()) return
       if(error.status===403){

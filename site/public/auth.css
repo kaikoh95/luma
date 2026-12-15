@@ -64,7 +64,11 @@ html:has(#auth-dialog[open]) {overflow:hidden}
   padding:11px 14px; border:1px solid #c9d8d2; border-radius:13px; font:inherit;
   font-size:16px; line-height:1.35; letter-spacing:-.012em; margin-top:6px;
 }
-#auth-form input:focus {outline:0; border-color:var(--teal); box-shadow:0 0 0 3px #087a681c; background:#fff}
+#auth-form input:focus {border-color:var(--teal); background:#fff}
+#auth-form input:focus-visible {outline:2px solid var(--teal); outline-offset:2px}
+@media (forced-colors:none) {
+  #auth-form input[data-quiet-focus]:focus, #member-title[data-quiet-focus]:focus {outline:none}
+}
 .secret-entry {position:relative}
 #auth-form #auth-password {padding-right:48px}
 #show-password {

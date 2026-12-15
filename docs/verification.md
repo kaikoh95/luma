@@ -1,5 +1,13 @@
 # Build verification · 15 December 2026
 
+## Version 0.6.11
+
+Node 24 passed 422 coordinator and shared tests and 67 portal tests. Release checks passed 14 packaging cases and 10 build and portal retention cases. A simultaneous desktop relaunch test held one browser opening across two requests and a fallback poll.
+
+Two disposable coordinators used their paired, certificate-pinned Mac transport on loopback. A synthetic screen adapter returned a 180 KB preview and one proposed button. The receiving coordinator rejected remote consent, a different target and further requests after revocation. The direct browser test checked marker placement on a scaled image, review and one press. The portal test also checked machine switching and encrypted chat restore. Synthetic Mac tests covered setup, window identity, visibility, ambiguous titles and focus changes. No live Mac screen was captured or controlled.
+
+Browser checks covered initial focus, typing, pointer and simulated touch, Tab and Shift+Tab, shortcuts, forced colors and the no-script fallback. Table previews ran in Chromium and offscreen Mac WebKit. The 320-pixel layout, paging, filtering, numeric summaries, stable sorting and literal handling of cell text were tested with fixtures. A repeat visit to the temporary portal needed no new script or stylesheet requests after the first 25. Both visits checked the browser session.
+
 ## Version 0.6.10
 
 Node 24 passed 403 coordinator and shared module tests and 66 portal service tests. A browser using a temporary account downloaded the daily report, opened the file picker, confirmed an import and sent a follow-up request. A simulated model chose **Query a table** on the real coordinator. The returned sum matched an independent count of the original CSV. Preparing, exporting and importing the file created no chat turn.
