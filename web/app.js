@@ -1,7 +1,7 @@
 import {modelPicker,providerBadge} from './model-settings.js'
 import {agentPanel} from './agent.js'
 import {liveSessions,resumableSession,ownerRow as belongsToOwner,waitingChats,requestAttributes,manualDevice} from './live-sessions.js'
-import {renderRich} from './chat-rich.js'
+import {renderRich,renderOutputs} from './chat-rich.js'
 import {readChats,mergeChats} from './chat-history.js'
 import {localReader} from './local-snapshot.js'
 import {poolPanel} from './pool.js'
@@ -258,6 +258,7 @@ async function readState() {
       handlers?.lumaTimer?.postMessage({id,cancel:true})
       nativeTimers.delete(id)
     }
+    updateSyncPanel()
     if(invite && state.managedDevices.some(d=>d.accountId===invite.accountId && !invite.ids.includes(d.id))){
       const paired=state.managedDevices.find(d=>d.accountId===invite.accountId && !invite.ids.includes(d.id))
       invite=null
@@ -286,8 +287,8 @@ async function readState() {
     sections.delete('privacy')
     $('#privacy').innerHTML=icon('WifiOff')+'Disconnected'
     $('#privacy').classList.add('offline')
-    if(outboundReview || $('#agent-decision') || view==='pool' || view==='schedules' || view==='notes' || $('#content [data-do=review-outbound], [data-handoff], .chat-state.input') ||
-      (view==='chat' && $('#content .agent-continue, #session-bar [data-do=pause-turn], #content [data-do=review-schedule], #schedule-agent[data-chat]')) ||
+    if(outboundReview || $('#agent-decision') || view==='pool' || view==='advanced' || view==='schedules' || view==='notes' || $('#content [data-do=review-outbound], [data-handoff], .chat-state.input') ||
+      (view==='chat' && $('#content .agent-continue, #content .chat-outputs, #session-bar [data-do=pause-turn], #content [data-do=review-schedule], #schedule-agent[data-chat]')) ||
       (view==='activity' && $('#ready-heading'))) render()
     else validateResume?.()
     if(!routed){
@@ -304,7 +305,7 @@ async function post(path,data) {
 let countdownTimer
 function updateTimers(){
   clearTimeout(countdownTimer)
-  if(!invite && !state.timers.length && view!=='goals') return
+  if(!invite && !workspacePanel?.deadline && !state.timers.length && view!=='goals') return
   let ticking=false
   const now=Date.now()
   for(const el of $$('[data-deadline]')) {
@@ -315,9 +316,11 @@ function updateTimers(){
     const label=seconds?time.map(n=>String(n).padStart(2,'0')).join(':'):'Time’s up'
     if(el.textContent!==label) el.textContent=label
   }
+  if(workspacePanel?.deadline<=now) signInFailure('This code expired. Sign in again for a new code.')
   if(invite && invite.expires<=now && $('#invitation')) {
+    const {workspace,accountId}=invite
     invite=null
-    $('#invitation').innerHTML='<p>This code expired.</p>'+button('pair','Create a new code','primary')
+    $('#invitation').innerHTML='<p>This code expired.</p>'+(workspace?button('cloud-info','Back to Luma sync','primary'):button('people-pair','Create a new code','primary',accountId))
   }
   if(ticking || invite) countdownTimer=setTimeout(updateTimers,500)
 }
@@ -331,6 +334,14 @@ function changed(key,fields){
   return true
 }
 function renderRail(waiting,attention){
+  if(changed('workspace-link',[!!state.cloud,state.cloud?.signedIn,state.cloud?.paired])){
+    const entry=$('#workspace-link')
+    const signedIn=state.cloud?.signedIn===true
+    entry.hidden=!state.cloud
+    entry.textContent=signedIn?(state.cloud.paired?'Linked':'Signed in'):'Sign in'
+    entry.title=signedIn?'Manage Luma sync':'Sign in to link this machine'
+    entry.dataset.do=signedIn?'cloud-info':'cloud-sign-in'
+  }
   const rows=historyList.map(c=>{
     const item=activeTurn(c)||c.items.at(-1)
     const phase=attention.some(h=>h.chatId===c.id)?'input':
@@ -691,11 +702,11 @@ function checkpoint(){
   const scope=JSON.stringify([scopeOf(state),state.agent,session.updatedAt,device.name,device.accountId,device.accountName])
   return {turnId:session.turnId,target:destination,scope,revision:state.agent.revision}
 }
-function chatTurn(msg,i,job,activeGoal,files,canContinue,canSchedule){
+function chatTurn(msg,i,job,activeGoal,files,canContinue,canSchedule,outputs){
   const progress=msg.detail || ({sending:'Sending…',checking:'Checking with the coordinator…',running:'Working in the background…',queued:'Queued on the coordinator.',waiting:'Waiting for a result.',stopped:'Stopped.',failed:'This request could not finish.',complete:'Complete.',review:'Ready for your review.'})[msg.phase]
   return `${msg.text?`<div class="user bubble">${esc(msg.text)}</div>`:''}
     <div class="answer ${job?.status==='pending'?'waiting':''}">${avatar}<div>
-    ${agent.trace(msg,i,files)}
+    ${agent.trace(msg,i,files,outputs)}
     ${msg.jobId || (msg.agent?.pending && job)?jobCard(job,msg):`<div class="bubble">${msg.reply?'':esc(progress || 'Request interrupted. Check the dashboard.')}</div>
     ${pool.choice(msg.offerId)}
     ${canContinue?`<div class="agent-continue">${button('continue-agent','Continue','',msg.turnId)}<span>Pick up from verified work</span></div>`:''}
@@ -708,6 +719,72 @@ function chatTurn(msg,i,job,activeGoal,files,canContinue,canSchedule){
 // the meter, keeping earlier file buttons, selections and disclosures intact.
 let mountedChat,rows=new WeakMap()
 let tmuxReceipts=new WeakMap()
+const resultScopes=new WeakMap()
+function resultScope(){
+  if(!online || view!=='chat' || !current || !ownerRow(current) || !historyList.includes(current) ||
+     state.agent?.canConfigure===false || agent.fileChat()!==current) return
+  const session=state.chatSessions?.find(s=>s.chatId===current.id)
+  if(ownerRow(session)) return scopeOf(state)
+}
+// Link to the existing, live approval surface. A past browser receipt never
+// performs a takeover, opens a URL or replays an action.
+function resultLink(msg,valid){
+  const link=document.createElement('button')
+  link.type='button'
+  link.className='output-toggle output-jump'
+  link.hidden=true
+  link.onclick=()=>{
+    if(!valid() || !link.isConnected || link.hidden || dialog.open || visibleTurn()!==msg) return
+    const dest=handoff && handoffRequest()?.key===handoff.key?handoff.node:
+      takeoverKey && tabOffer()?.key===takeoverKey?$('#session-takeover'):null
+    if(!dest || dest.hidden) return
+    if(dest===handoff?.node) dest.tabIndex=-1
+    dest.focus({preventScroll:true})
+    dest.scrollIntoView({block:'nearest'})
+  }
+  return link
+}
+let activeLink
+function syncResultLink(){
+  const msg=visibleTurn()
+  const link=msg && rows.get(msg)?.outputs?.node?.querySelector('.output-jump')
+  if(activeLink && link!==activeLink) activeLink.hidden=true
+  activeLink=link
+  if(!link) return
+  const label=online && handoff?'Review request':online && takeoverKey?'View tab controls':''
+  if(link.textContent!==label) link.textContent=label
+  if(link.hidden===!!label) link.hidden=!label
+}
+function turnOutputs(msg,index,latest,scope,previous){
+  const a=msg.agent
+  if(!scope || !ownerRow(msg)) return false
+  if(!msg.turnId || !Array.isArray(a?.steps)) return
+  const steps=a.steps.slice(-32).filter(s=>s?.state==='done' && ['file','action','browser'].includes(s.kind))
+  if(!steps.length) return
+  if(!resultScopes.has(msg)) resultScopes.set(msg,scope)
+  if(resultScopes.get(msg)!==scope) return false
+  const files=Array.isArray(a.files)?a.files.slice(0,16).filter(f=>agent.validFile(f) && latest.get(f.name)===index):[]
+  const machine=id=>{
+    const d=targetDevice(id)
+    return d?.shared?d.accountName+' · '+d.name:d?.name
+  }
+  const thread=current,turnId=msg.turnId
+  const key=JSON.stringify([scope,turnId,index,steps,files.map(f=>[f,a.files.indexOf(f)]),steps.map(s=>machine(s.target))])
+  if(previous?.key===key) return previous
+  const node=document.createElement('div'),shown=new Set()
+  const valid=()=>thread===current && thread.items[index]===msg && msg.turnId===turnId && scope===resultScope()
+  const rendered=renderOutputs(node,{agent:{steps,files},machine,valid,
+    fileActions:file=>{
+      shown.add(file.name)
+      return agent.fileActions(file,index,a.files.indexOf(file))
+    },
+    read:(file,signal)=>agent.verifiedText(thread,file,signal),
+    actions:step=>step.kind==='browser'?resultLink(msg,valid):null})
+  if(rendered) return {node,key,shown}
+}
+function clearResults(){
+  for(const host of $$('#content .chat-outputs')) renderOutputs(host)
+}
 function chatPatch(names){
   const fresh=current!==mountedChat
   const devicesChanged=changed('chatDevices',names)
@@ -719,33 +796,44 @@ function chatPatch(names){
   current.items.forEach((m,i)=>files(m).forEach(f=>latestFiles.set(f?.name,i)))
   const updates=[]
   const resumable=checkpoint(),draft=scheduleDraft()
-  const canInspect=pool.canInspect()
+  const canInspect=pool.canInspect(),scope=resultScope()
   current.items.forEach((msg,i)=>{
     const job=jobs.get(msg.jobId||msg.agent?.pending)
     const goal=goals.get(msg.goalId)
     const canContinue=!!resumable && resumable.turnId===msg.turnId && i===current.items.length-1
     const decision=msg.agent?.pending && job?.status==='pending'?decisionFor(msg,job):null
     const key=JSON.stringify([versions.get(msg),job,canReview(job),approving.has(job?.id),decision?.key,goal?.state,offers.get(msg.offerId),canContinue,msg===draft,
-      tmuxReceipts.has(msg) && canInspect,files(msg).map(f=>latestFiles.get(f?.name))])
+      tmuxReceipts.has(msg) && canInspect,files(msg).map(f=>latestFiles.get(f?.name)),msg.agent && scope])
     const row=rows.get(msg)
     if(!fresh && !devicesChanged && row?.key===key) return
-    updates.push({msg,key,decision,markup:chatTurn(msg,i,job,goal,latestFiles,canContinue,msg===draft)})
+    const outputs=turnOutputs(msg,i,latestFiles,scope,fresh?null:row?.outputs)
+    updates.push({msg,key,decision,outputs,markup:chatTurn(msg,i,job,goal,latestFiles,canContinue,msg===draft,outputs)})
   })
   const meterChanged=changed('meter',state.metrics?.sessions?.find(m=>m.id===current.id && m.here)||null)
   if(!fresh && !updates.length && !meterChanged) return
   return ()=>{
     if(fresh){
+      clearResults()
       content.innerHTML='<div class="chat"></div>'
       media.prune()
       mountedChat=current
       rows=new WeakMap()
     }
     const list=content.firstElementChild
-    for(const {msg,key,decision,markup} of updates){
+    for(const {msg,key,decision,outputs,markup} of updates){
       const row=rows.get(msg)
       const node=row?.node||document.createElement('div')
       if(!row) node.className='chat-turn'
-      node.innerHTML=markup
+      if(outputs && outputs===row?.outputs){
+        // Keep the disclosure connected during progress and usage updates.
+        // Its selection, keyboard focus, scroll position and verified bytes survive.
+        while(node.firstChild && node.firstChild!==outputs.node) node.firstChild.remove()
+        node.insertAdjacentHTML('afterbegin',markup)
+      }else{
+        if(row?.outputs) renderOutputs(row.outputs.node)
+        node.innerHTML=markup
+        if(outputs) node.append(outputs.node)
+      }
       if(decision) decisionCard(node.querySelector('.job'),decision)
       const bubble=node.querySelector('.answer .bubble')
       if(bubble && msg.reply){
@@ -757,7 +845,7 @@ function chatPatch(names){
       if(check && check.chatId===current.id && check.turnId===msg.turnId)
         tmuxCard(bubble,check,pool.inspect)
       if(!row) list.append(node)
-      rows.set(msg,{node,key})
+      rows.set(msg,{node,key,outputs})
     }
     if(fresh || meterChanged){
       const meter=chatMeter(state.metrics,current.id,icon)
@@ -768,6 +856,63 @@ function chatPatch(names){
 }
 function listTitle(title,action=''){
   return `<div class="list-title"><h2>${title}</h2>${action}</div>`
+}
+// The machine picker is local to this view. Changing it must never send a
+// command, request a screen or change a conversation's destination.
+let advancedMachine='mac'
+const desktopMachines=()=>state.devices.filter(d=>['macos','linux','windows'].includes(d.platform))
+function advancedAccess(){
+  const device=desktopMachines().find(d=>d.id===advancedMachine)
+  const own=ownerRow({}) && state.account.role==='owner' && device && !device.shared && device.accountId===state.account.id
+  const reachable=online && device?.online && state.pool?.machines?.some(m=>m.id===advancedMachine && m.status!=='offline')
+  const local=advancedMachine==='mac'
+  const inspect=own && reachable && pool.canInspect()
+  const screen=own && reachable && !local && screenFor(state.assistance,advancedMachine)?.canRequest===true &&
+    !state.assistance?.session
+  return {device,own,reachable,local,inspect,screen}
+}
+function advanced(){
+  const {device,own,reachable,local,inspect,screen}=advancedAccess()
+  const status=!online?'Reconnect to the coordinator to check sessions.':
+    !device?'The previous machine is unavailable. Choose another machine.':
+    !own?'Only the owner can check sessions on their own machines.':
+    !reachable?'This machine is offline. Reconnect it and try again.':
+    inspect && !local?'Screen sharing approved. Check session counts, then choose whether to show names before sharing ends.':
+    !local && screenFor(state.assistance,advancedMachine)?.inventoryV1===true?'Start an approved screen session with this paired computer to check tmux.':
+    !local?'This paired computer cannot report tmux sessions. Use its terminal instead.':
+    !inspect?'Session inventory requires a Mac or Linux coordinator.':
+    'Check attached and detached session counts first. You can reveal names in the next view.'
+  const guide=local?'Attach or detach in this computer’s terminal. Checking sessions leaves them running.':
+    inspect?'Attach or detach manually in the shared computer’s terminal. Stop sharing when you finish.':
+    screen?'Open screen controls, then request access. After someone approves, return here or use the terminal yourself.':
+    state.assistance?.session?'Finish the current screen session before choosing another computer.':
+    'Use the terminal on this computer in person. Remote control requires an online paired computer with screen requests enabled.'
+  return listTitle('Advanced')+`<section class="advanced-tools">
+    <label for="advanced-machine">Machine</label>
+    <select id="advanced-machine" aria-describedby="advanced-status">${device?'':'<option value="" selected disabled>Choose a machine</option>'}
+      ${desktopMachines().map(d=>`<option value="${esc(d.id)}" ${d===device?'selected':''}>${deviceName(d.id)} · ${d.id==='mac'?'Coordinator':d.platform==='macos'?'Mac':d.platform==='linux'?'Linux':'Windows'}${d.online?'':' · Offline'}</option>`).join('')}
+    </select>
+    <article><div class="row"><span class="tile teal">${icon('Layers3')}</span><h3>tmux sessions</h3><span class="badge">Read only</span></div>
+      <p id="advanced-status" role="status">${status}</p>
+      <button type="button" class="btn ${inspect?'primary':''}" aria-haspopup="dialog" aria-describedby="advanced-status" data-do="pool-inventory" ${inspect?'':'disabled'}>${icon(inspect?'Monitor':'LockKeyhole')}Check sessions</button>
+    </article>
+    <article><div class="row"><span class="tile blue">${icon('MousePointer2')}</span><h3>Supervised terminal</h3></div>
+      <p>${guide}</p>
+      ${screen?button('advanced-screen',icon('ArrowUpRight')+'Open screen controls','',device.id):''}
+    </article></section>`
+}
+function openScreenControls(id){
+  if(view!=='advanced' || id!==advancedMachine || !advancedAccess().screen) return toast('Review the selected machine and screen access first.')
+  navigate('home')
+  if(view!=='home') return
+  if(input.value && (target!==id || input.dataset.reviewTarget)){
+    $('#target').focus()
+    return toast('Your draft still has its original destination. Review the machine before requesting a screen.')
+  }
+  target=id
+  delete input.dataset.reviewTarget
+  renderControls()
+  $('#request-peer-screen').focus()
 }
 function dashboard(){
   const waiting=[],finished=[]
@@ -1125,6 +1270,7 @@ function syncTakeover(){
   }
   takeoverKey=offer?.key
   take.hidden=!offer
+  syncResultLink()
   take.onclick=offer?async()=>{
     if(document.hidden || dialog.open || !take.isConnected || take.hidden || tabOffer()?.key!==offer.key) return
     const {chatId,turnId,handoffId}=offer
@@ -1154,6 +1300,7 @@ function syncHandoff(pulse){
   if(!request){
     handoff?.dispose()
     handoff=null
+    syncResultLink()
     if(!visibleTurn()) handoffPulse=null
     return
   }
@@ -1162,6 +1309,7 @@ function syncHandoff(pulse){
     handoff=online?handoffCard(request):null
   }
   handoff?.sync()
+  syncResultLink()
 }
 function handoffCard({chatId,turnId,handoffId,kind,key,device}){
   const card=$('#handoff-card').content.firstElementChild.cloneNode(true)
@@ -1498,15 +1646,16 @@ function pagePatch(){
     sections.delete('upcoming')
     return chatPatch(names)
   }
-  if(mountedChat){mountedChat=null;rows=new WeakMap()}
+  if(mountedChat){clearResults();mountedChat=null;rows=new WeakMap()}
   let data
   switch(view){
-    case 'clipboard': data=[state.clipSync,state.account?.name,state.clips,names,withAI()];break
+    case 'clipboard': data=[scopeOf(state),state.clipSync,state.account?.name,state.clipRetentionDays,state.clipRevision,state.clipCursor,state.clips,names,withAI()];break
     case 'activity': data=[state.jobs,state.devices,online,scopeOf(state),[...approving],state.goals.filter(g=>!g.scheduleId),
       state.goals.filter(g=>!['complete','cancelled'].includes(g.state)).length,state.notes.length,state.lanProblem];break
     case 'goals': data=[state.goals,state.jobs,names,state.unattended,state.jobs.map(canReview),[...approving]];break
     case 'notes': data=scopeOf(state);break
     case 'pool': data=[state.pool,state.devices,state.cloud?.enabled,!!state.linkedMac,online,scopeOf(state),state.account?.role];break
+    case 'advanced': data=advanced();break
     case 'usage': data=scopeOf(state);break
     case 'schedules': data=[state.schedules,names,state.devices.map(d=>d.online),state.canSkipNext,
       state.agent,scopeOf(state),online,state.account?.role,state.chatSessions?.map(s=>[s.chatId,s.turnId,s.scheduleId,s.state,ownerRow(s),s.agent?.pending,s.agent?.paused,s.agent?.resume]),
@@ -1572,7 +1721,7 @@ function pagePatch(){
   }
   return ()=>{
     if(view==='clipboard' && state.clipSync && $('#clip-results')) return media.sync()
-    content.innerHTML=({pool:pool.render,notes,goals,clipboard:media.render,accounts:people.render})[view]?.()||''
+    content.innerHTML=view==='advanced'?data:({pool:pool.render,notes,goals,clipboard:media.render,accounts:people.render})[view]?.()||''
     media.prune()
     if(view==='clipboard') media.search()
     if(view==='notes') void mountLibrary($('#note-library'))
@@ -1629,7 +1778,7 @@ function render(scroll=false) {
     main.dataset.view=['home','chat'].includes(view)?view:'list'
   }
   if(changed('title',[view,current?.title])){
-    $('#page').textContent=({home:'Companion',pool:'Machine pool',chat:current?.title,goals:'Goals',activity:'Dashboard',notes:'Notes',clipboard:'Clipboard',accounts:'Accounts',schedules:'Schedules',usage:'Usage'})[view]
+    $('#page').textContent=({home:'Companion',pool:'Machine pool',advanced:'Advanced',chat:current?.title,goals:'Goals',activity:'Dashboard',notes:'Notes',clipboard:'Clipboard',accounts:'Accounts',schedules:'Schedules',usage:'Usage'})[view]
     $('#page').className='cut'
   }
   if(online && changed('privacy',[withAI(),state.intelligence])){
@@ -1798,6 +1947,10 @@ function navigate(next,id,push=true) {
     }
   }
   if(next==='chat' && !current) next='home'
+  if(next==='advanced' && view!=='advanced'){
+    const session=state.assistance?.session
+    advancedMachine=session?.active && session.hosting===false && session.target===target?target:'mac'
+  }
   view=next
   if(push) writeRoute(screenPath(next==='chat'?'home':next),false,next==='chat'?{chat:current.id}:null)
   document.title='Luma'+(next==='chat'||next==='home'?'':' · '+next[0].toUpperCase()+next.slice(1))
@@ -2120,9 +2273,10 @@ function clearPicker(){
 window.addEventListener('pagehide',()=>{
   openingSchedule++
   clearHandoff()
-  if(picker || validateResume || outboundReview || agent.hasFilesOpen() || $('#schedule-agent[data-chat]')) close(false)
+  if(workspacePanel || invite?.workspace || picker || validateResume || outboundReview || agent.hasFilesOpen() || $('#schedule-agent[data-chat]')) close(false)
 })
 function modal(title,html){
+  workspacePanel=null
   noteRemoval=notePlan=undefined
   pool.dismissInventory()
   agent.releaseFiles()
@@ -2135,6 +2289,9 @@ function modal(title,html){
   if(!dialog.open) dialog.showModal()
 }
 function close(sync=true){
+  if($('#sync-ticket')) $('#sync-ticket').value=''
+  workspacePanel=null
+  if($('#workspace-signin') || $('#sync-panel')) $('#modal').replaceChildren()
   noteRemoval=undefined
   const review=outboundReview,fromSchedule=dialog.open && !!$('#schedule-agent[data-chat]')
   outboundReview=null
@@ -2296,8 +2453,9 @@ async function saveSettings(){
 }
 function clipSettings(){
   modal('Clipboard sync',`<p>Share text, images and files with devices on ${esc(state.account.name)}. Native apps need a direct connection and sync enabled.</p>
-    <p class="meta">While sync is on, authorized web workspace browsers on this account can also view, copy and download your shared clips over Luma sync, including automatic captures. The coordinator keeps up to 50 clips for up to 24 hours.</p>
+    <p class="meta">Authorized web workspaces on this account can also view, copy and download your shared clips over Luma sync, including automatic captures.</p>
     <label class="toggle"><input type="checkbox" id="enabled" ${state.clipSync?'checked':''}>Enable shared clipboard</label>
+    <div id="clip-policy"></div>
     ${handlers?.lumaClipboard?`<label class="toggle"><input type="checkbox" id="automatic" ${state.profile.autoClip?'checked':''} ${state.clipSync?'':'disabled'}>Automatically share new text copies</label>
     <p class="meta">New plain text copies are shared while Luma is open. Sensitive text filters can miss secrets.</p>
     <label class="toggle"><input type="checkbox" id="automatic-media" ${state.profile.autoMedia?'checked':''} ${state.clipSync?'':'disabled'}>Automatically share copied images and files</label>
@@ -2305,6 +2463,7 @@ function clipSettings(){
     '<p class="meta">Paste to share manually here. Luma.app on Mac also supports optional automatic capture.</p>'}
     <p class="meta">Turning off sync hides this device’s clips from the web workspace. Existing clips stay on the coordinator until deleted or expired.</p>
     <div class="row">${button('save-clips','Save','primary')}${state.clipSync?button('clear-clips','Clear shared clips','danger'):''}</div>`)
+  media.settings($('#enabled'),true)
 }
 function goalForm(brief='',mode='',destination=target,forSchedule=false){
   const ai=state.canThink && (state.intelligence?.enabled ?? state.profile.intelligence)
@@ -2329,30 +2488,185 @@ function goalForm(brief='',mode='',destination=target,forSchedule=false){
   update()
   $('#brief').focus()
 }
+const workspaceURL='https://luma.kaikoh.io/workspace'
+const workspaceLink=(label,fragment='')=>`<a id="workspace-signin" href="${esc(workspaceURL+fragment)}" target="_blank" rel="noopener noreferrer" class="btn">${label}${icon('ArrowUpRight')}</a>`
+const accountChoice=id=>`<label for="pair-account">Who is this for?</label>
+  <select id="pair-account" aria-describedby="pair-access">${state.accounts.map(a=>`<option value="${esc(a.id)}" ${a.id===id?'selected':''}>${esc(a.name)} · ${a.role==='owner'?'Owner':'Member'}</option>`).join('')}</select>
+  <p id="pair-access" role="status"></p>`
+const pairAccount=id=>state.accounts.find(a=>a.id===id)
+const pairScope=a=>a && JSON.stringify([scopeOf(state),a.id,a.role,a.name])
+let workspacePanel
+const workspaceIdentity=()=>JSON.stringify([scopeOf(state),state.cloud?.machineId,state.cloud?.email])
+const canPairWorkspace=()=>online && ownerRow({}) && state.cloud?.signedIn===true && state.cloud.enabled && !state.cloud.paired
+function signInFailure(message){
+  const root=$('#sync-signin')
+  if(!root || !workspacePanel) return
+  delete workspacePanel.deadline
+  root.innerHTML='<p role="status"></p>'+button('cloud-sign-in','Sign in again','primary')
+  root.firstElementChild.textContent=message
+}
+// The existing authenticated state poll drives this sheet. Only explicit
+// button presses issue challenges or invitations. Neither enters storage.
+function updateSyncPanel(){
+  const live=state.cloud,panel=workspacePanel
+  if(invite && invite.scope!==pairScope(pairAccount(invite.accountId))){
+    close()
+    return toast('Pool membership changed. Choose who to pair again.')
+  }
+  if(invite?.workspace && (!canPairWorkspace() || workspaceIdentity()!==invite.workspace)){
+    if(live?.paired===true && invite.workspace===workspaceIdentity()){
+      invite=null
+      syncPanel()
+      toast('Workspace paired')
+      celebrate()
+    }else close(false)
+    return
+  }
+  if(!panel || !dialog.open) return
+  if(!live || panel.scope!==scopeOf(state) || !ownerRow({})) return close(false)
+  if(live.signedIn!==panel.signedIn || live.paired!==panel.paired || live.machineId!==panel.machineId ||
+     live.enabled!==panel.enabled || live.email!==panel.email){
+    syncPanel()
+    $('#sync-panel :is([data-do=cloud-pair-workspace],#workspace-signin,[data-do=cloud-sign-in])')?.focus()
+  }else if(panel.deadline && live.signInError && !live.signInPending)
+    signInFailure(String(live.signInError).slice(0,240))
+}
+function syncPanel(start=false){
+  const live=state.cloud
+  if(!live || !ownerRow({})) return toast('Open Luma sync on the coordinator.')
+  const signedIn=live.signedIn===true
+  const connected=!!live.expires
+  const duration=live.expires===253402214400000?'Linked until you disconnect':'Connected until '+new Date(live.expires).toLocaleDateString()
+  const machine=/^[a-f0-9]{32}$/.test(live.machineId||'')?'Machine '+live.machineId.slice(0,6).toUpperCase():''
+  const account=signedIn && live.email?esc(live.email):signedIn?'Signed in':connected?'Sync registered':''
+  const identity=account?`<div class="sync-linked">${icon('CircleCheck')}<div><b>${account}</b><p>${[machine,connected && live.enabled && duration].filter(Boolean).join(' · ')}</p></div></div>`:''
+  const join=`<div class="sync-join"><div><b>Joining another pool?</b>
+    <p>Use an invitation from the computer that manages it.</p></div>
+    ${button('link-mac',state.linkedMac?'Linked coordinator':'Join another pool')}</div>`
+  const fallback=connected?'':`<details id="sync-fallback"><summary>Use a one-time coordinator code</summary>
+    <p>Choose <b>Connect coordinator</b> in your signed-in web workspace, then <b>Copy private code</b>.</p>
+    <label for="sync-ticket">One-time coordinator code</label>
+    <input type="password" id="sync-ticket" placeholder="luma://sync?…" maxlength="90" autocomplete="off" spellcheck="false" aria-describedby="sync-hint">
+    <p id="sync-hint">Paste the code here within five minutes. Pairing is a separate step.</p>
+    <div class="row">${button('cloud-enable','Connect','primary')}${button('cloud-copy','Copy website link')}</div></details>`
+  const signIn=`<p>${live.paired?'Sign in with your linked account to manage this computer.':'Use Google, email or a passkey in your browser. You choose when to pair this workspace.'}</p>
+    <div id="sync-signin">${start?'<p role="status">Getting a matching code…</p>':
+      button('cloud-sign-in','Sign in','primary')}</div>${fallback}`
+  const pairedView=`<p>Your web workspace is paired. Keep Luma running on this computer to use it from your browser.</p>
+    <div class="row">${workspaceLink('Open workspace')}${button('pair','Pair a device or member')}</div>`
+  const pair=`<h3>Connect your chats</h3>
+    <p>Pairing gives your signed-in workspace owner access to this pool, including shared clipboard history. Confirm in your browser.</p>
+    <div class="row">${button('cloud-pair-workspace','Pair this workspace','primary')}${button('pair','Pair a device or member')}</div>`
+  const unavailable='<p>This registration expired or belongs to another portal. Disconnect it to set up Luma sync again.</p>'
+  modal(signedIn?'Luma sync':'Sign in to Luma',`<div id="sync-panel" class="sync-setup">
+    ${identity}${!signedIn?signIn:!live.enabled?unavailable:live.paired?pairedView:pair}
+    ${!signedIn && live.enabled?`<div class="row">${button('pair','Pair a device or member')}</div>`:''}
+    <details><summary>How Luma sync works</summary>
+      <p>Keep codes and links private. The portal relays encrypted tasks and sees connection times, IP addresses and message sizes. Keep this computer online. Your coordinator stays linked until you disconnect.</p>
+      <p>On a new Mac, shared clipboard history can start with future text, image and file copies. Review Clipboard settings first if needed.</p></details>
+    ${join}
+    ${connected || signedIn?'<div class="row">'+button('cloud-off','Disconnect sync','danger')+'</div>':''}</div>`)
+  const {paired,enabled,machineId,email}=live
+  workspacePanel={scope:scopeOf(state),signedIn:live.signedIn,paired,enabled,machineId,email}
+  const field=$('#sync-ticket')
+  if(field) field.onkeydown=event=>{
+    if(event.key==='Enter' && !event.isComposing) $('#modal [data-do=cloud-enable]').click()
+  }
+}
+async function signIn(){
+  if(!online || !ownerRow({}) || !state.cloud) return toast('Reconnect to your coordinator and try again.')
+  if(state.cloud.signedIn===true) return syncPanel()
+  syncPanel(true)
+  const panel=workspacePanel,root=$('#sync-signin')
+  const valid=()=>panel===workspacePanel && dialog.open && root.isConnected && panel.scope===scopeOf(state) && ownerRow({})
+  try{
+    const {challenge,expires}=await api('cloud',{op:'signIn'},AbortSignal.timeout(18000))
+    if(!valid()) return
+    if(typeof challenge!=='string' || !/^[a-f0-9]{64}$/.test(challenge) || !Number.isSafeInteger(expires) || expires<=Date.now())
+      return signInFailure('Couldn’t verify this code. Start a new sign-in.')
+    panel.deadline=expires
+    root.innerHTML=`<div class="sync-match"><span>Matching code</span><strong>${challenge.slice(0,8).toUpperCase()}</strong>
+      <span>Expires in <time data-deadline="${expires}"></time></span></div>
+      <p role="status">Match this code in your browser before choosing <b>Sign in on computer</b>.</p>
+      <div class="row">${workspaceLink('Open sign-in','#device='+challenge)}</div>`
+    updateTimers()
+    if(document.activeElement===document.body || document.activeElement===$('#modal [data-do=close]'))
+      $('#workspace-signin').focus({preventScroll:true})
+  }catch{
+    if(valid()) signInFailure('Couldn’t start sign-in. Check your connection and try again.')
+  }
+}
 function pairForm(accountId=state.account.id){
+  if(!pairAccount(accountId)) return toast('This membership is no longer available. Check Accounts.')
   const hosts=state.addresses
   const selected=hosts.find(h=>h.kind==='lan')?.host || state.network || hosts.find(h=>h.kind==='tailscale')?.host
-  modal('Pair a device',`<p>Use direct pairing on the same private network. For different networks, use Luma sync. Neither requires Tailscale.</p>
-    <label for="pair-account">Link to account</label>
-    <select id="pair-account">${state.accounts.map(a=>`<option value="${a.id}" ${a.id===accountId?'selected':''}>${esc(a.name)} · ${a.role==='owner'?'Owner':'Member'}</option>`).join('')}</select>
-    ${hosts.length?`<label for="address">Direct connection</label>
+  modal('Pair a device',`<div class="sync-setup">
+    ${accountChoice(accountId)}
+    <div class="row">${button('people-add',icon('Plus')+'Add pool member')}</div>
+    <hr><h3>Luma sync</h3>
+    <p>Connect across networks. Web workspaces can read clips and files shared with the selected account. Screen access needs separate approval.</p>
+    <div class="row">${state.cloud?.enabled?button('cloud-browser','Pair web workspace','primary')+button('cloud-app','Pair app'):''}${button('cloud-info',state.cloud?.enabled?'Manage sync':'Set up Luma sync')}</div>
+    <hr>${hosts.length?`<label for="address">Direct connection · Same private network</label>
     <select id="address">${hosts.map(h=>`<option value="${esc(h.host)}" ${h.host===selected?'selected':''}>${esc(h.name)} · ${esc(h.host)}</option>`).join('')}</select>
-    <p class="meta schedule-note">The link works once for five minutes. A linked device joins this account and can opt into its clipboard. For another person, add an account first.</p>
-    <div class="row">${button('invite','Create pairing code','primary')}${button('people-add','Add account')}</div>`:'<p>No direct network available.</p>'}
-    <hr><b>Across networks</b><p class="meta">Encrypted tasks and machine capacity use the same account permissions. Linked web workspaces can read shared clips and files from devices with sync on. Native clipboard sharing needs a direct connection. Mac screen sessions require separate consent each time.</p>
-    <div class="row">${state.cloud?.enabled?button('cloud-app','Pair app')+button('cloud-browser','Pair web workspace'):''}${button('cloud-info',state.cloud?.enabled?'Manage sync':'Set up Luma sync')}</div>
-    <hr><div class="row">${button('link-access',icon('Download')+'Get the apps')}${state.webOrigin?button('link-browser','Link browser','',accountId):''}${button('link-mac',state.linkedMac?'Linked coordinator':'Join another coordinator')}</div>`)
+    <p>New desktop pairs start with shared clipboard history on. Supported Mac and Windows apps can share future copies, including images and files. Protected copies are skipped. Sensitive information can still be shared. Existing opt-outs stay off. Manage in Clipboard.</p>
+    <div class="row">${button('invite','Create pairing code',state.cloud?.enabled?'':'primary')}</div>`:'<p>No direct network available.</p>'}
+    ${state.webOrigin?'<div class="row">'+button('link-browser','Link browser')+'</div>':''}
+    <hr><div class="row">${button('link-access',icon('Download')+'Get the apps')}${button('link-mac',state.linkedMac?'Linked coordinator':'Join another coordinator')}</div></div>`)
+  const choice=$('#pair-account')
+  const describe=()=>{
+    const account=pairAccount(choice.value)
+    $('#pair-access').textContent=!account?'Membership changed. Reopen Accounts.':account.role==='owner'?
+      'Owner access is for your own devices and sign-in. For someone else, choose or add a pool member.':
+      account.name+' joins as a member with their own sign-in and clipboard. They can use only their machines and the access you share in Accounts.'
+  }
+  choice.onchange=describe
+  describe()
 }
-async function createInvite(browser=false,cloud=false){
-  const accountId=$('#pair-account').value
+async function createInvite(browser=false,cloud=false,owner=false){
+  const choice=owner?$('#sync-panel'):$('#pair-account')
+  if(!choice || owner && !canPairWorkspace()) return toast('Reopen Luma sync to review this workspace.')
+  const accountId=owner?'owner':choice.value
+  const account=pairAccount(accountId),scope=pairScope(account)
+  if(!scope || !online || !ownerRow({})) throw Error('Check the connection and choose a current pool member.')
+  const workspace=owner && workspaceIdentity()
   const ids=state.managedDevices.map(d=>d.id)
   const info=cloud?await api('invite',{accountId,cloud,browser}):browser?await api('browser/invite',{accountId}):await api('invite',{host:$('#address').value,accountId})
-  if(!dialog.open) {await api('invite/cancel',{});return}
-  invite={...info,ids,accountId}
-  modal(cloud&&browser?'Link web workspace':browser?'Sign in to this browser':'Scan with your device',`<div class="center" id="invitation"><p>${cloud&&browser?'Paste the link into your signed-in web workspace. All browsers signed in to that profile will have access to ':'This device will join '}${esc(state.accounts.find(a=>a.id===accountId)?.name)}. Keep this invitation private.</p>
+  if(!dialog.open || !choice.isConnected || scope!==pairScope(pairAccount(accountId)) ||
+     (owner?(!canPairWorkspace() || workspaceIdentity()!==workspace):choice.value!==accountId)){
+    if(!invite) await api('invite/cancel',{})
+    return
+  }
+  invite={...info,ids,accountId,workspace,scope}
+  if(owner){
+    const prefix='luma://pair?url='+encodeURIComponent(new URL(workspaceURL).origin)+'&pin='
+    if(typeof info.link!=='string' || !info.link.startsWith(prefix) || !/^[a-f0-9]{64}&code=[A-Za-z0-9_-]{43}$/.test(info.link.slice(prefix.length)) ||
+       !Number.isSafeInteger(info.expires) || info.expires<=Date.now()){
+      invite=null
+      await api('invite/cancel',{})
+      throw Error('Couldn’t verify this invitation. Check your workspace and try again.')
+    }
+    modal('Pair this workspace',`<div class="sync-setup" id="invitation">
+      <h3>Finish in your browser</h3><p>Check the signed-in account and confirm <b>Pair this workspace</b>. Your workspace will have owner access to this pool.</p>
+      <p>Private link · Expires in <time data-deadline="${info.expires}"></time></p>
+      <div class="row">${workspaceLink('Open workspace','#pair='+encodeURIComponent(info.link))}</div>
+      <details><summary>Pair manually</summary>
+        <p>Paste this private link under <b>Link a machine pool</b> in your signed-in workspace.</p>
+        <div class="row">${button('copy-invite',icon('Copy')+'Copy pairing link')}</div></details></div>`)
+    updateTimers()
+    $('#workspace-signin').focus()
+    return
+  }
+  const member=account.role==='member',name=esc(account.name)
+  const access=member?`Share this one-use invitation privately with <b>${name}</b>. They join as a member without owner rights.`:
+    `This invitation grants <b>owner access</b> as ${name}. Use it only for your own devices. Keep it private.`
+  const instructions=member?
+    `${name} signs in with their own web account, pastes the link under <b>Link a machine pool</b> and chooses <b>Link pool</b>.`:
+    'In your browser, paste the link under <b>Link a machine pool</b>, then choose <b>Link pool</b>.'
+  modal(cloud&&browser?'Link web workspace':browser?'Sign in to this browser':'Scan with your device',`<div class="center" id="invitation"><p>${access}</p>
     <img class="qr" alt="One-time pairing QR code" src="${info.qr}">
     <p>Expires in <time data-deadline="${info.expires}"></time></p><br>
-    ${button('copy-invite',icon('Copy')+'Copy pairing link','primary')}</div>`)
+    ${button('copy-invite',icon('Copy')+'Copy pairing link','primary')}
+    ${cloud&&browser?`<div class="sync-setup"><p>${instructions} All browsers signed in to that profile can use this membership.</p>${workspaceLink(member?'Workspace website':'Open workspace')}</div>`:''}</div>`)
   updateTimers()
 }
 async function copy(value,valid=()=>true){
@@ -2410,32 +2724,29 @@ async function command(action,id='',checkpointId,pointer=false){
   if(action==='assist-request' && handoffRequest()?.device) return toast('Review this step in chat to request a screen.')
   if(action.startsWith('assist-')) return assist.command(action,id)
   if(action.startsWith('dest-')) return destinationCommand(action,id)
+  if(action==='link-browser'){
+    const selected=$('#dialog[open] #pair-account')?.value || id
+    if(selected && !pairAccount(selected)) throw Error('This membership is no longer available. Check Accounts.')
+    return connections.command(action,selected)
+  }
   if(action.startsWith('link-')) return connections.command(action,id)
   if(action==='cloud-app'||action==='cloud-browser') return createInvite(action==='cloud-browser',true)
-  if(action==='cloud-info'){
-    const live=state.cloud
-    const site='https://luma.kaikoh.io/workspace'
-    return modal('Luma sync',live?.expires?
-      `<p>${live.enabled?'Connected until '+esc(new Date(live.expires).toLocaleDateString()):'Your sync registration expired.'} · ${live.available} paired</p>
-       <p>Pair app or web workspace under Pair machine. Keep the coordinator running. A cloud invite lasts five minutes.</p>
-       <p class="meta">When registration expires, disconnect and register again. Direct pairings stay connected.</p>
-       <div class="row">${button('pair','Pair machine','primary')}${button('cloud-off','Disconnect sync','danger')}</div>`:
-      `<p>Use Luma across networks without opening ports. Your own computer stays in charge. The hosted inbox processes encrypted task data and can see connection timing, IPs and sizes.</p>
-       <p>Sign in to the Luma website and choose <b>Connect coordinator</b>. Paste the short-lived code here. Create an invitation for each app and link your web workspace once for all browsers signed in to that profile.</p>
-       <p class="meta">Web workspaces can read shared clips from devices on the same account with clipboard sync on. Native apps need a direct connection for clipboard sharing.</p>
-       <div class="private-url">${site}</div><div class="row">${button('cloud-copy','Copy website link')}</div>
-       <label for="sync-ticket">One-time coordinator code</label>
-       <input type="password" id="sync-ticket" placeholder="luma://sync?…" maxlength="90" autocomplete="off">
-       <p class="meta">Access lasts up to 30 days. Signing in alone grants no control of any machine.</p>
-       <div class="row">${button('cloud-enable','Connect','primary')}${button('close','Cancel')}</div>`)
-  }
-  if(action==='cloud-copy') return copy('https://luma.kaikoh.io/workspace')
+  if(action==='cloud-sign-in') return signIn()
+  if(action==='cloud-pair-workspace') return createInvite(true,true,true)
+  if(action==='cloud-info') return syncPanel()
+  if(action==='cloud-copy') return copy(workspaceURL)
   if(action==='cloud-enable'){
-    await post('cloud',{ticket:$('#sync-ticket').value})
-    toast('Luma sync connected')
-    return pairForm()
+    const field=$('#sync-ticket')
+    if(!field.value.trim()){field.focus();throw Error('Paste your one-time coordinator code.')}
+    await post('cloud',{ticket:field.value})
+    field.value=''
+    if(!dialog.open || !field.isConnected) return
+    if(!online || !state.cloud?.enabled) throw Error('Check Luma sync for your connection status.')
+    syncPanel()
+    $('#sync-panel [data-do=cloud-sign-in], #sync-panel [data-do=cloud-pair-workspace]')?.focus()
+    return
   }
-  if(action==='cloud-off') return confirmModal('Disconnect sync?','All cloud-linked apps and browsers will be unpaired. Their pending requests, goals and schedules will be removed. Local pairings stay connected.','cloud-confirm','Disconnect')
+  if(action==='cloud-off') return confirmModal('Disconnect sync?','This signs this computer out of Luma sync. All cloud-linked apps and browsers will be unpaired. Their pending requests, goals and schedules will be removed. Local pairings stay connected.','cloud-confirm','Disconnect')
   if(action==='cloud-confirm'){await post('cloud',{disable:true});return close()}
   if(action.startsWith('pool-')) return pool.command(action,id)
   if(action.startsWith('people-')) return people.command(action,id)
@@ -2454,7 +2765,8 @@ async function command(action,id='',checkpointId,pointer=false){
   switch(action){
     case 'pause-turn':await interruptTurn(id,'pause');break
     case 'stop-turn':await interruptTurn(id,'stop');break
-    case 'pool': case 'usage': case 'accounts': case 'schedules': case 'new': case 'activity': case 'goals': case 'notes': case 'clipboard': case 'chat':
+    case 'advanced-screen':return openScreenControls(id)
+    case 'advanced': case 'pool': case 'usage': case 'accounts': case 'schedules': case 'new': case 'activity': case 'goals': case 'notes': case 'clipboard': case 'chat':
       if(action==='chat' && view==='activity' && !historyList.some(c=>c.id===id)){
         const row=state.chatSessions?.find(s=>s.chatId===id)
         if(scheduledRow(row)) return openScheduled(row.chatId,row.turnId,row.scheduleId)
@@ -2546,15 +2858,20 @@ async function command(action,id='',checkpointId,pointer=false){
     case 'erase-note':await removeNote(id);break
     case 'clip-settings':clipSettings();break
     case 'save-clips': {
-      const enabled=$('#enabled').checked, auto=$('#automatic')?.checked, autoMedia=$('#automatic-media')?.checked
-      await api('clipboard',{enabled})
-      if(enabled && auto!==undefined) await api('clipboard',{auto})
-      if(enabled && autoMedia!==undefined) await api('clipboard',{autoMedia})
+      const body=media.changes(),auto=$('#automatic')?.checked,autoMedia=$('#automatic-media')?.checked
+      if(body.retentionDays!==undefined){
+        if(auto!==undefined) Object.assign(body,{auto:body.enabled && auto,autoMedia:body.enabled && autoMedia})
+        await api('clipboard',body)
+      }else{
+        await api('clipboard',body)
+        if(body.enabled && auto!==undefined) await api('clipboard',{auto})
+        if(body.enabled && autoMedia!==undefined) await api('clipboard',{autoMedia})
+      }
       close();await refresh(true);navigate('clipboard');break
     }
     case 'clear-clips':confirmModal('Remove all clips?','This clears shared clipboard history on every synced device.','erase-clips','Clear for everyone');break
     case 'erase-clips':await post('clipboard',{clear:true});close();break
-    case 'copy-clip':await copy(state.clips.find(c=>c.id===id)?.text);break
+    case 'copy-clip':await copy(media.find(id)?.text);break
     case 'delete-clip':confirmModal('Delete this clip?','The clip will disappear from shared history on all devices.','erase-clip','Delete for everyone',id);break
     case 'erase-clip':await post('clipboard',{delete:id});close();break
     case 'share-clip':
@@ -2562,7 +2879,7 @@ async function command(action,id='',checkpointId,pointer=false){
       $('#clip').focus();break
     case 'share':await post('clipboard',{text:$('#clip').value});close();break
     case 'ai-clip':{
-      const value=state.clips.find(c=>c.id===id)?.text
+      const value=media.find(id)?.text
       if(!value) throw new Error('This text is no longer available.')
       goalForm('Summarize the following text and list any next steps.\n\n'+value,'write')
       if(value.length>1430) toast('Only the beginning fits in the brief. Review it before continuing.')
@@ -2643,6 +2960,13 @@ document.addEventListener('input',e=>{
   if(e.target.id==='search') media.search()
   if(e.target.id==='enabled') for(const field of $$('#automatic, #automatic-media')) field.disabled=!e.target.checked
 })
+document.addEventListener('change',e=>{
+  if(view==='advanced' && e.target.id==='advanced-machine'){
+    advancedMachine=e.target.value
+    render()
+    $('#advanced-machine')?.focus({preventScroll:true})
+  }
+})
 dialog.addEventListener('cancel',event=>{event.preventDefault();close()})
 dialog.addEventListener('click',e=>{if(e.target===dialog) close()})
 $('#composer').onsubmit=e=>{e.preventDefault();ask(input.value,true)}
@@ -2692,8 +3016,10 @@ document.addEventListener('pointermove',e=>{
 })
 const ui={state:()=>state,button,small,esc,icon,modal,confirmModal,close,post,toast,$,actions,listTitle,deviceIcon,pairForm,deviceName,navigate,when,goalForm,empty,withAI,handlers,token,refresh,dialog}
 const pool=poolPanel({...ui,owner:true,api,
+  inventoryTarget:()=>view==='advanced'?advancedMachine:'mac',
   inventoryScope:()=>online && (view==='chat' && current?scopeOf(state)+':'+current.id:
-    view==='pool' && location.pathname===screenPath('pool') && scopeOf(state)),
+    view==='advanced' && location.pathname===screenPath('advanced') && (advancedMachine==='mac' ||
+      (advancedMachine===target && !input.dataset.reviewTarget && (!manualShare || state.assistance?.session?.id!==manualShare.id))) && scopeOf(state)),
   resolved(id,result){
   const chat=historyList.find(c=>c.items.some(m=>m.offerId===id))
   const msg=chat?.items.find(m=>m.offerId===id)
@@ -2740,7 +3066,7 @@ const agent=agentPanel({...ui,api,copy,fileDraft,chat:()=>view==='chat'?current:
 const destinationCommand=destinations({...ui,api})
 const connections=connectionControls({...ui,api,copy,createInvite})
 const people=accountsPanel({...ui,connections}),schedules=schedulesPanel({...ui,openScheduled,ownerRow,
-  scope:()=>scopeOf(state),online:()=>online}),media=mediaPanel(ui)
+  scope:()=>scopeOf(state),online:()=>online}),media=mediaPanel({...ui,api})
 window.addEventListener('focus',()=>refresh())
 document.addEventListener('visibilitychange',()=>document.hidden?schedulePoll():refresh())
 await refresh(true)

@@ -20,9 +20,12 @@ export class LinkedMac {
     return this.link.connected?{...this.link.info,pending:this.pending,online:this.online}:null
   }
   async snapshot(){
-    const state=await this.link.call('state')
-    const peer=this.link.info
-    requireThat(peer && state.self===peer.id && Array.isArray(state.jobs),502,'The linked hub sent an unexpected response.')
+    let state
+    try{
+      state=await this.link.call('state')
+      const peer=this.link.info
+      requireThat(peer && state?.self===peer.id && Array.isArray(state.jobs),502,'The linked hub sent an unexpected response.')
+    }catch(error){this.link.stopCapture?.();throw error}
     const mac=this.hub.device(baseId)
     for(const job of state.jobs) if(job.target===state.self && job.status==='pending'){
       const checked=validate(job.action,job.value,mac)
@@ -30,7 +33,8 @@ export class LinkedMac {
     }
     this.pending=state.jobs.filter(j=>j.target===state.self && j.status==='pending').length
     this.online=true
-    return {...state,localTimers:this.hub.data.timers}
+    // Capture must come from a capable local adapter, never the upstream state.
+    return {...state,localTimers:this.hub.data.timers,linkedCapture:this.link.captureState?.(state)}
   }
   authorized(state,job){
     const account=state.account?.id
@@ -70,7 +74,7 @@ export class LinkedMac {
   async handle(path,data){
     if(path==='pair' && data){
       const mac=this.hub.device(baseId)
-      const info=await this.link.pair(data.link,data.name,this.hub.catalog,mac.capabilities,mac.platform)
+      const info=await this.link.pair(data.link,data.name,this.hub.catalog,mac.capabilities,mac.platform,this.hub.data.profile)
       // A fresh upstream pairing never inherits automatic execution consent.
       if(this.hub.data.pool?.autoRun){
         delete this.hub.data.pool.autoRun
@@ -80,6 +84,10 @@ export class LinkedMac {
       return info
     }
     if(path==='state' && !data) return this.snapshot()
+    if(path==='clipboard' && data){
+      if(this.link.clipboard) return this.link.clipboard(data)
+      requireThat(!Object.hasOwn(data,'automatic') && !Object.hasOwn(data,'localCapture'),409,'Automatic clipboard sharing is unavailable on this link.')
+    }
     if((path==='unpair'||path==='forget') && data) this.hub.assistance?.link?.disconnect()
     if(path==='assist') requireThat(data?.op!=='host',403,'Screen offers must come from this desktop.')
     if(path==='unpair' && data) return this.link.unlink()

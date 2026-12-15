@@ -1,4 +1,6 @@
 using System.Buffers.Binary;
+using System.Buffers.Text;
+using System.Security.Cryptography;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -10,6 +12,24 @@ namespace Luma;
 
 record UploadResult(bool Ok, Clip Clip);
 record Attachment(string Name, byte[] Bytes);
+record ClipCapture(string AccountId, bool Text, bool Media);
+record ClipPage(Clip[] Clips, string? ClipCursor = null);
+record ClipChunk(string Id,int? Offset,string Bytes);
+record ClipAck(bool Ok);
+
+static class ClipHistory {
+    public static readonly int[] Choices = [7,30,90,0];
+    public static string Duration(int days) => days == 0 ? "Unlimited" : $"{days} days";
+    public static bool Shorter(int from,int to) => to != 0 && (from == 0 || to < from);
+    public static bool Cursor(string? value) => value is { Length: > 0 and <= 512 } && !value.Any(char.IsControl);
+    // A zero Windows sequence means the change number was unavailable.
+    // Baseline again rather than reading whatever was there on startup.
+    public static bool Changed(ref uint previous,uint current) {
+        bool changed = previous != 0 && current != 0 && current != previous;
+        previous = current;
+        return changed;
+    }
+}
 
 static class Media {
     public const int MaxBytes = 32 * 1024 * 1024;
@@ -63,8 +83,99 @@ static class Media {
 }
 
 sealed partial class Hub {
+    string? cloudClipAccount;
+    bool cloudSync;
+
+    string? LocalAccount(Snapshot state) =>
+        state.Self == Session.DeviceId && state.Account is { Id.Length: > 0 } account &&
+        state.Devices.Any(d=>d.Id == state.Self && !d.Shared && d.AccountId == account.Id && d.Platform == "windows")
+        ? account.Id : null;
+
+    // Never trust a legacy state packet to turn on cloud sharing. Clip
+    // contents are requested separately while the Clipboard page is open.
+    Snapshot CloudClipState(Snapshot state) {
+        cloudClipAccount = state.ClipSyncV1 ? LocalAccount(state) : null;
+        cloudSync = cloudClipAccount!=null && state.ClipSync;
+        return state with { ClipSyncV1=cloudClipAccount!=null, ClipSync=cloudSync, Clips=[], ClipCursor=null,
+            ClipRetentionDays=cloudClipAccount!=null ? state.ClipRetentionDays : null,
+            ClipRevision=cloudSync ? state.ClipRevision : null };
+    }
+
+    Task<T> CloudClips<T>(object request,bool setting=false,CancellationToken cancel=default) {
+        if (!Cloud || cloudClipAccount==null) throw new UserError(TaskRelay.NoClips);
+        if (!setting && !cloudSync) throw new UserError("Enable clipboard sync on this PC first.");
+        return Call<T>("/v1/clips",request,cancel);
+    }
+
+    async Task<Ok> UpdateCloudClips(object request,bool setting=false) {
+        var result=await CloudClips<ClipAck>(request,setting);
+        if (!result.Ok) throw new UserError("Clipboard update unconfirmed. Refresh before trying again.");
+        return new Ok();
+    }
+
+    string? ClipAccount(Snapshot state) =>
+        state.ClipSync && (!Cloud || cloudSync && state.ClipSyncV1 && cloudClipAccount==state.Account?.Id)
+        ? LocalAccount(state) : null;
+
+    public ClipCapture? CaptureFor(Snapshot state) =>
+        Session.Capture is { } capture && ClipAccount(state) is string id && capture.AccountId == id
+            ? (Cloud ? capture with { Media=false } : capture) : null;
+
+    public void SetCapture(Snapshot state,bool text,bool media,Action<Session> save) {
+        if (Cloud && media) throw new UserError(TaskRelay.DirectUpload);
+        if (ClipAccount(state) is not string id)
+            throw new UserError("Check this PC’s account and clipboard sync.");
+        var updated = Session with { Capture = new ClipCapture(id,text,media) };
+        // On a failed save never begin monitoring a new kind of data. Stop in
+        // memory immediately if the user was trying to switch something off.
+        try { save(updated); }
+        catch {
+            Session = Session with { Capture=null };
+            throw new UserError("Automatic sharing paused. Windows couldn’t save your choice. Try again before restarting.");
+        }
+        Session = updated;
+    }
+
+    public async Task Retention(Snapshot state,int days) {
+        if (ClipAccount(state) is not string account || state.ClipRetentionDays is not int current ||
+            !ClipHistory.Choices.Contains(current) || !ClipHistory.Choices.Contains(days))
+            throw new UserError("Check your account’s clipboard settings.");
+        if (days == current) return;
+        var fresh = await State();
+        if (ClipAccount(fresh) != account || fresh.ClipRetentionDays != current)
+            throw new UserError("Clipboard settings changed. Review the current time and try again.");
+        if (Cloud) await UpdateCloudClips(new { op="set",retentionDays=days });
+        else await Call<Ok>("/v1/clipboard",new { retentionDays = days });
+    }
+
+    static ClipPage ValidatePage(ClipPage page,string? before) {
+        if (page.Clips is not { Length: <= 50 } || page.Clips.Any(c=>c == null || string.IsNullOrWhiteSpace(c.Id)) ||
+            page.ClipCursor != null && (!ClipHistory.Cursor(page.ClipCursor) || page.ClipCursor == before))
+            throw new UserError("Could not read older clipboard entries.");
+        return page;
+    }
+
+    public async Task<Snapshot> LoadCloudClips(Snapshot state,Snapshot? previous) {
+        if (!Cloud || ClipAccount(state) is not string account) return state;
+        if (previous?.ClipsLoaded==true && ClipAccount(previous)==account &&
+            state.ClipRevision.HasValue && state.ClipRevision==previous.ClipRevision &&
+            state.ClipRetentionDays==previous.ClipRetentionDays) {
+            return state with { Clips=previous.Clips,ClipCursor=previous.ClipCursor,ClipsLoaded=true };
+        }
+        var page=ValidatePage(await CloudClips<ClipPage>(new { op="list" }),null);
+        return state with { Clips=page.Clips,ClipCursor=page.ClipCursor,ClipsLoaded=true };
+    }
+
+    public async Task<ClipPage> OlderClips(Snapshot state,string before) {
+        if (ClipAccount(state) == null || !ClipHistory.Cursor(before))
+            throw new UserError("Open recent clipboard history first.");
+        var page = Cloud ? await CloudClips<ClipPage>(new { op="list",before })
+            : await Call<ClipPage>("/v1/clipboard", new { before });
+        return ValidatePage(page,before);
+    }
+
     async Task<HttpResponseMessage> SendMedia(HttpRequestMessage request, CancellationToken token) {
-        if (Cloud) throw new UserError(TaskRelay.NoClips);
+        if (Cloud) throw new UserError(TaskRelay.DirectUpload);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Session.Token);
         var response = await http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,token);
         if (response.IsSuccessStatusCode) return response;
@@ -100,8 +211,9 @@ sealed partial class Hub {
     public async Task<byte[]> Download(Clip clip) {
         if (!clip.Attachment || !Guid.TryParseExact(clip.Id,"D",out _)) throw new UserError("Invalid file reference.");
         var size = Media.Size(clip.Size);
-        using var req = new HttpRequestMessage(HttpMethod.Get,"/v1/clips/"+clip.Id);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(110));
+        if (Cloud) return await CloudDownload(clip,size,timeout.Token);
+        using var req = new HttpRequestMessage(HttpMethod.Get,"/v1/clips/"+clip.Id);
         using var response = await SendMedia(req,timeout.Token);
         if (response.Content.Headers.ContentLength is long length && length != size)
             throw new UserError("The attachment size changed. Refresh and try again.");
@@ -110,6 +222,25 @@ sealed partial class Hub {
         await body.ReadExactlyAsync(result,timeout.Token);
         if (await body.ReadAsync(new byte[1],timeout.Token) != 0)
             throw new UserError("The file exceeded its advertised size.");
+        return result;
+    }
+
+    async Task<byte[]> CloudDownload(Clip clip,int size,CancellationToken cancel) {
+        static UserError Invalid() => new("Couldn’t verify this file. Refresh the clipboard and try again.");
+        if (clip.Fingerprint is not { Length:64 } hash || !hash.All(char.IsAsciiHexDigit)) throw Invalid();
+        var account=cloudClipAccount;
+        var result=new byte[size];
+        for (int offset=0;offset<size;) {
+            var chunk=await CloudClips<ClipChunk>(new { op="read",id=clip.Id,offset },cancel:cancel);
+            int expected=Math.Min(384*1024,size-offset);
+            if (account!=cloudClipAccount || !cloudSync || chunk.Id!=clip.Id || chunk.Offset!=offset ||
+                chunk.Bytes==null || chunk.Bytes.Length!=(expected*4+2)/3 ||
+                chunk.Bytes.Any(c=>!(char.IsAsciiLetterOrDigit(c) || c is '-' or '_')) ||
+                !Base64Url.TryDecodeFromChars(chunk.Bytes,result.AsSpan(offset,expected),out int received) ||
+                received!=expected) throw Invalid();
+            offset+=received;
+        }
+        if (!CryptographicOperations.FixedTimeEquals(SHA256.HashData(result),Convert.FromHexString(hash))) throw Invalid();
         return result;
     }
 }

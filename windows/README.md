@@ -11,7 +11,7 @@ Manage accounts, pair devices and review connections from that dashboard. Closin
 
 ## What pairing allows
 
-Choose **Review PC access** before pairing or **Settings → PC access** later. Use a regular Windows account. If Windows blocks an action, skip it or try another app window. Clipboard monitoring and opening Luma links from other apps are optional and start off. To share manually, open **Clipboard → Enable sync** on a direct connection and leave **Auto-text** and **Auto-media** off.
+Choose **Review PC access** before pairing or **Settings → PC access** later. Use a regular Windows account. If Windows blocks an action, skip it or try another app window. To keep your clipboard private, uncheck **Sync clipboard with my account** before connecting. To share manually later, choose **Clipboard → Enable sync** and leave automatic sharing off. Opening Luma links from other apps is optional and starts off.
 
 The coordinator owner can discover optional AI tools from the dashboard under **Settings → Agent settings → Scan this computer**.
 
@@ -41,7 +41,7 @@ Reviewed Agent steps are optional. **Allow app tasks** separately permits the Ag
 
 For a cloud pairing, paste the coordinator’s cloud task invitation into the same connection screen. Confirm **Use encrypted cloud tasks?** only for a coordinator you trust. Luma sends tasks, results and resource readings through the self-hosted [Luma portal](https://luma.kaikoh.io). The relay can see your routing ID, network address, timing and message sizes. Signing in to the portal alone grants no device access. Keep the entire invitation private.
 
-Luma uses normal HTTPS validation plus AES-256-GCM to encrypt requests and replies between this PC and its coordinator. Keep both connected. This PC checks for work about every eight seconds while you’re using Luma or waiting for a request. The check slows to about every 25 seconds in the background or after a minute without input. Cloud checks include an available resource reading in the same encrypted request. Disconnecting stops those checks. If a request times out, check activity before sending again. Shared clipboard history and file sync require a direct connection. The client-only connection does not start screen sharing. Use the full coordinator dashboard for supervised sessions. An explicit **Copy** request can still ask this PC to write text.
+Luma uses normal HTTPS validation plus AES-256-GCM to encrypt requests and replies between this PC and its coordinator. Keep both connected. This PC checks for work about every eight seconds while you’re using Luma or waiting for a request. The check slows to about every 25 seconds in the background or after a minute without input. Cloud checks include an available resource reading in the same encrypted request. Disconnecting stops those checks. If a request times out, check activity before sending again. The client-only connection does not start screen sharing. Use the full coordinator dashboard for supervised sessions. An explicit **Copy** request can still ask this PC to write text.
 
 ## Optional screen links
 
@@ -53,7 +53,7 @@ Put `Luma.exe` in its permanent folder. From the connection screen or sidebar, o
 | `luma://open/goals` | Goals |
 | `luma://open/usage` | Usage |
 | `luma://open/schedules` | Schedules |
-| `luma://open/clipboard` | Clipboard with the current sync preferences on direct connections |
+| `luma://open/clipboard` | Clipboard with the current sync preferences |
 | `luma://open/notes` | Notes |
 | `luma://open/accounts` or `luma://open/devices` | Account & sharing |
 | `luma://open/pool` | This PC’s resources in Account & sharing |
@@ -144,15 +144,19 @@ Keep the coordinator running. Writing starts automatically. Keep Luma open on re
 
 ## Clipboard and storage
 
-Clipboard sync starts off. Enable it to share text, images, audio, video or files and review your history. Only opted-in devices in your account can read up to 50 items kept on the coordinator for 24 hours. Deleting an entry removes it throughout your account. Disabling sync stops new sharing on this PC and hides existing history.
+New pairings start with **Sync clipboard with my account** checked. While Luma runs, new text goes to your account on the coordinator. Direct connections also share new images and eligible files. Uncheck this option before connecting to keep sharing off. Existing pairings keep their sync setting and start with automatic sharing off if they have no saved preferences.
 
-Choose **From clipboard…** to confirm a copied image, one file from Explorer or a text selection. **Choose file…** lets you pick a single local file directly. The coordinator keeps up to 256 MiB per account, with a maximum of 32 MiB per attachment.
+On an encrypted cloud connection, open **Clipboard** to fetch history. Text sharing, history settings and deleting items use the same encrypted connection. Downloads start only when you ask. Luma checks the file ID, order and length of each encrypted chunk and verifies the full SHA-256 digest before preview, copy or save. To upload media or other files from this PC, use a direct connection. Older coordinators without encrypted clipboard support leave clipboard sync unavailable until updated.
+
+**Clipboard** shows the latest 50 items. Choose **Older** for the next page and **Latest** to return. On current coordinators, **Keep history for** applies to every device in the account. Choose 7, 30 or 90 days (the default), or **Unlimited** for no time limit. Shortening the period can delete older entries immediately, so Luma asks first. Deleting an entry removes it throughout your account. **Disable sync** stops automatic sharing on this PC and hides its history without deleting the coordinator’s copies. Re-enabling sync starts in manual mode.
+
+On direct connections, choose **From clipboard…** to confirm a copied image, one file from Explorer or a text selection. **Choose file…** lets you pick a single local file directly. The coordinator keeps up to 256 MiB per account, with a maximum of 32 MiB per attachment.
 
 - **Preview image** downloads a PNG or JPEG on demand. Use **Copy image** to paste the bitmap into another app. Images are limited to 16 megapixels and 8,192 pixels per side for native decoding.
 - **Copy file** puts the file itself on your clipboard. Paste into Explorer to keep it. This also preserves animated images, audio and video in their original formats. The local cache under %LOCALAPPDATA%\Luma\ClipCache is checked on startup and old copies are eligible for cleanup after one day.
 - **Save…** writes a new file without opening it or replacing an existing file. Use a local folder. Luma excludes offline files, linked paths and network shares. Deleting an item from shared history leaves previous downloads intact.
 
-**Auto-text** and **Auto-media** each need separate approval for every app session. Auto-media watches for new copied bitmaps and single local photos, audio, video or PDFs copied in File Explorer from common personal folders. Pause it before copying sensitive screenshots or documents. Auto-text watches for newly copied plain text of up to 1,800 UTF-16 units while Luma runs, including while minimized. It skips Windows exclusion markers, selected password manager sources and common private patterns. Filters can miss sensitive data. Turn it off before copying anything private. Received text is written to the PC clipboard only after a local copy action or approval.
+**Auto-text** and **Auto-media** can be stopped separately. Luma remembers these choices with the protected pairing on this PC. It skips the current clipboard on startup, reconnect and when monitoring options change. Auto-media watches for new copied bitmaps and single local photos, audio, video or PDFs copied in File Explorer from common personal folders. Auto-text watches for newly copied plain text of up to 1,800 UTF-16 units, including while minimized. Luma skips Windows exclusion markers, selected password manager sources and common private patterns. Filters can miss sensitive data. Stop automatic sharing before copying anything private. Entries received in history stay there until you choose to copy them.
 
 Session and note files live under `%LOCALAPPDATA%\Luma`. Disconnecting clears the saved session. Notes remain on the PC. Removing a pairing on the coordinator invalidates its session and removes its goals. If you forget the connection while offline, remove the old device on the coordinator too.
 

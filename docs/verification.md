@@ -1,5 +1,11 @@
 # Build verification · 15 December 2026
 
+## Version 0.6.31
+
+- Synthetic coordinator and portal tests exercised both orders of sign-in and pairing. Separate accounts with the same email kept distinct grants. A member could request only the shared action. Revoking a share and removing a member left the owner linked after restart.
+- Desktop and portal fixtures covered showing results in chat, clipboard paging and retention, keyboard navigation and switching accounts. Screen and input tests used synthetic receivers. No private screens or clipboard contents were used.
+- Mac checks verify the launcher and installed helper separately. macOS grants remain a local user decision. Windows and Linux checks do not replace physical-device testing.
+
 ## Version 0.6.30
 
 - Two temporary coordinators exchanged a full synthetic frame and a single click through a pinned connection. The next identical frame returned an acknowledgement. Encrypted test routes covered account separation, oversized frame limits, approval, stop, loss of a receiver and a stale command.

@@ -61,6 +61,53 @@ export class Assistance {
       this.hub.data.assistAccounts.includes(d.accountId) &&
       (d.platform!=='web'||Date.parse(d.expiresAt)>this.now())
   }
+  // Trust belongs to one current pairing. A new machine never inherits it.
+  candidates(){
+    return this.hub.data.devices.filter(d=>d.accountId==='owner' && this.trustEligible?.(d))
+  }
+  trusted(id){
+    return this.allowed(id) && this.candidates().some(d=>d.id===id && d.screenTrusted===true)
+  }
+  trustList(){
+    return {devices:this.candidates().map(d=>({id:d.id,name:d.name,platform:d.platform,
+      trusted:this.trusted(d.id),agent:this.trusted(d.id) && !!d.trustAgent})),
+      requests:this.hub.data.assistAccounts.includes('owner')}
+  }
+  setTrust({deviceId,enabled,agent}){
+    const d=this.candidates().find(d=>d.id===deviceId)
+    requireThat(d && typeof enabled==='boolean' && typeof agent==='boolean',400,'Check the selected pairing.')
+    requireThat(!enabled || !this.session,409,'End sharing before trusting another device.')
+    if(enabled){
+      if(!this.hub.data.assistAccounts.includes('owner')) this.hub.data.assistAccounts.push('owner')
+      d.screenTrusted=true
+      d.trustAgent=agent
+    }else{
+      delete d.screenTrusted
+      delete d.trustAgent
+      if(this.session?.sender===deviceId) this.stop()
+    }
+    try{this.hub.save()}catch(error){
+      delete d.screenTrusted
+      delete d.trustAgent
+      throw error
+    }
+    return this.trustList()
+  }
+  // Show Stop Sharing in the native host before activating input.
+  async confirmIndicator(id){
+    this.expire()
+    const s=this.session
+    requireThat(s && s.id===id && s.trusted && !s.remote && !s.upstream && this.trusted(s.sender),
+      403,'Trusted sharing is no longer available.')
+    if(!s.active){
+      const agent=!s.manual && !!this.hub.clipOwner(s.sender).trustAgent
+      await this.handle(baseId,{op:'approve',id,agent,automation:agent},s)
+    }
+    requireThat(this.session===s && s.active,409,'Sharing stopped.')
+    s.host=this.now()
+    s.until=this.now()+300000
+    return {ok:true}
+  }
   stop(){
     const s=this.session
     if(!s) return
@@ -81,7 +128,7 @@ export class Assistance {
     if(mode==='manual'){s.manual=true;s.canAutomate=false}
     const authorized=s.upstream?this.link.current===s:s.remote?
       this.relay.eligible(s.sender,s.target)===s.remote:this.allowed(s.sender)
-    if(s.until<=now || !authorized || (s.active && (now-s.host>9000 || now-s.viewer>15000))) this.stop()
+    if(s.until<=now || !authorized || (s.trusted && !this.trusted(s.sender)) || (s.active && (now-s.host>9000 || now-s.viewer>15000))) this.stop()
   }
   incoming(offer){
     this.session={...offer,target:baseId,used:new Set(),cancel:new AbortController(),active:false,agent:false,automation:false}
@@ -103,7 +150,8 @@ export class Assistance {
     for(const [id,host] of this.relay.hosts){
       if(!this.relay.eligible(self,id)) continue
       const {name,platform}=host.device
-      targets.push({id,name,platform,canRequest:true,namedButtons:host.namedButtons,automation:host.automation})
+      targets.push({id,name,platform,canRequest:true,namedButtons:host.namedButtons,automation:host.automation,
+        ...(host.inventoryV1?{inventoryV1:true}:{})})
     }
     const work=visible && s.task?.status()
     return {
@@ -111,9 +159,11 @@ export class Assistance {
       namedButtons:visible && s.remote?s.remote.namedButtons:namedButtons,targets,
       automation:!!(hostAvailable && this.adapter.automation && (!s || hosting && s.canAutomate)),
       ...(owner && this.link?.link.info && hostAvailable?{upstream:{enabled:this.link.enabled}}:{}),
+      ...(owner && this.trustEligible?{trustedCount:this.candidates().filter(d=>d.screenTrusted).length}:{}),
       ...(owner?{accounts:this.hub.data.assistAccounts}:{canRequest:this.allowed(self)}),
       session:visible?{id:s.id,sender:s.sender,name:s.name,account:s.account,until:s.until,active:s.active,agent:s.agent,
-        automation:!!s.automation,hosting,target:s.target,...(s.manual?{manual:true}:{}),...(work?{work}:{})}:null
+        automation:!!s.automation,hosting,target:s.target,...(s.manual?{manual:true}:{}),
+        ...(s.inventoryV1 && !s.manual && (s.upstream || s.active && s.remote?.inventoryV1)?{inventoryV1:true}:{}),...(work?{work}:{})}:null
     }
   }
   dispatch(s,command,signal=s.cancel.signal){
@@ -179,7 +229,7 @@ export class Assistance {
     }
     return {ok:true}
   }
-  async handle(self,data){
+  async handle(self,data,nativeApproval){
     const {op,id}=data
     this.expire()
     const owner=self===baseId
@@ -196,7 +246,13 @@ export class Assistance {
       const account=hub.account(data.accountId)
       const grants=new Set(hub.data.assistAccounts)
       if(data.allow) grants.add(account.id)
-      else grants.delete(account.id)
+      else {
+        grants.delete(account.id)
+        for(const d of hub.data.devices) if(d.accountId===account.id){
+          delete d.screenTrusted
+          delete d.trustAgent
+        }
+      }
       hub.data.assistAccounts=[...grants]
       hub.save()
       return this.status(self)
@@ -214,7 +270,7 @@ export class Assistance {
       const revision=hub.agent?.state(self)?.runRevision
       const canAutomate=!!(!manual && d.accountId==='owner' && revision && (remote||this.adapter).automation===true)
       this.session={id:randomUUID(),cancel:new AbortController(),target,remote,sender:self,name:d.name,
-        account:d.accountName,active:false,agent:false,automation:false,manual,canAutomate,providerRevision:revision,until:this.now()+60000}
+        account:d.accountName,trusted:!remote && this.trusted(self),active:false,agent:false,automation:false,manual,canAutomate,providerRevision:revision,until:this.now()+60000}
       return this.status(self)
     }
     const hosting=owner && s && !s.remote
@@ -222,7 +278,7 @@ export class Assistance {
     if(op==='stop'){this.stop();return {ok:true}}
     requireThat(data.target===undefined || data.target===s.target,403,'The selected screen changed.')
     if(op==='approve'){
-      requireThat(hosting && !s.active && !s.opening,403,'Approve only at the receiving desktop.')
+      requireThat(hosting && !s.active && !s.opening && (!s.trusted || nativeApproval===s),403,'Approve only at the receiving desktop.')
       s.agent=!s.manual && data.agent===true
       s.automation=!!(s.agent && data.automation===true && s.canAutomate && this.adapter.automation)
       const until=this.now()+300000
@@ -244,8 +300,11 @@ export class Assistance {
       return this.status(self)
     }
     requireThat(s.active,403,'Wait for approval on the receiving desktop.')
-    if(hosting && op==='heartbeat'){s.host=this.now();return {ok:true}}
+    if(hosting && op==='heartbeat'){if(!s.trusted) s.host=this.now();return {ok:true}}
     requireThat(!hosting && !s.upstream,403,'Only the approved requester can control this session.')
+    // Do not queue input against an old picture while the peer reads a list.
+    if(s.inventory?.delivered && ['input','run','plan','goal','resumeGoal'].includes(op))
+      throw new Problem(409,'Wait for the session check and a fresh screen.')
     if(['goal','stopGoal','takeover','resumeGoal'].includes(op)){
       requireThat(s.automation,403,'App tasks were not approved on the sharing computer.')
       s.task??=new DesktopTask(this,s)

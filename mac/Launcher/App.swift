@@ -3,7 +3,7 @@ import WebKit
 import UserNotifications
 import UniformTypeIdentifiers
 
-// Only the two fixed Help destinations and reviewed browser handoffs may
+// Only sign-in, the two fixed Help destinations and reviewed browser handoffs may
 // open in the default browser. Never navigate the dashboard web view there.
 private enum DashboardLink {
     static let guide = URL(string: "https://github.com/kaikoh95/luma/blob/main/docs/self-hosting.md")!
@@ -11,6 +11,19 @@ private enum DashboardLink {
 
     static func accepts(_ url: URL) -> Bool {
         let raw = url.absoluteString
+        if let part = url.fragment, raw.hasPrefix("https://luma.kaikoh.io/workspace#") {
+            if part.hasPrefix("device=") {
+                return part.range(of: #"^device=[a-f0-9]{64}$"#, options: .regularExpression) != nil
+            }
+            guard part.hasPrefix("pair="), raw.utf8.count <= 768,
+                  let invitation = String(part.dropFirst(5)).removingPercentEncoding,
+                  let info = URLComponents(string: invitation), info.scheme == "luma", info.host == "pair",
+                  info.user == nil, info.password == nil, info.port == nil, info.path.isEmpty, info.fragment == nil,
+                  let items = info.queryItems, items.count == 3 else { return false }
+            return items.contains { $0.name == "url" && $0.value == "https://luma.kaikoh.io" } &&
+                items.contains { $0.name == "pin" && $0.value?.range(of: #"^[a-f0-9]{64}$"#, options: .regularExpression) != nil } &&
+                items.contains { $0.name == "code" && $0.value?.range(of: #"^[A-Za-z0-9_-]{43}$"#, options: .regularExpression) != nil }
+        }
         guard raw.utf8.count <= 495, url.scheme == "https", url.port == nil, url.user == nil, url.password == nil,
               url.query == nil, url.fragment == nil, let host = url.host, host.utf8.count <= 253,
               raw.hasPrefix("https://\(host)/"),
@@ -33,6 +46,8 @@ private enum DashboardLink {
                 if (!link?.isConnected || document.hidden || !document.hasFocus() || !link.getClientRects().length ||
                     link.target !== '_blank' || link.rel !== 'noopener noreferrer') return false
                 if (link.matches('main[data-page="chat"] #agent-handoff #handoff-site > a#handoff-open-site[href]')) return true
+                if (link.matches('dialog#dialog[open] #modal .modal-body a#workspace-signin[href]'))
+                    return link.href.split('#')[0] === 'https://luma.kaikoh.io/workspace' && (!link.hash || /^#(device=|pair=)/.test(link.hash))
                 if (!link.matches('dialog#dialog[open] #modal .modal-body > footer.settings-help > a[href]')) return false
                 return (link.id === 'self-hosting-guide' && link.href === '\(guide.absoluteString)') ||
                     (link.id === 'support-luma' && link.href === '\(support.absoluteString)')
@@ -431,12 +446,11 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
                 guard !Task.isCancelled, self.hub === hub, hub.ready else { return }
                 activity.observe(latest, requestedAt: requestedAt)
                 permissions.updateSetup(latest?.setup)
-                if let status = latest {
-                    if status.pending != pending { updateBadge(status.pending) }
-                    // Never overwrite a newer, immediate update from the dashboard.
-                    if sharing.revision == revision { sharing.update(status.sharing) }
-                }
-                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                if let status = latest, status.pending != pending { updateBadge(status.pending) }
+                // A newer stop, console change or dashboard update takes
+                // precedence over a possibly stale status response.
+                if sharing.revision == revision { await sharing.observe(latest) }
+                try? await Task.sleep(nanoseconds: sharing.active ? 2_000_000_000 : 5_000_000_000)
             }
         }
     }
@@ -459,6 +473,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         hub = next
         clipboard.media.hub = next
         sharing.hub = next
+        permissions.hub = next
         audio.hub = next
         next.stopped = { [weak self] in self?.problem("The local hub stopped unexpectedly.") }
         Task { @MainActor in
@@ -467,6 +482,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
                 retrying = false
                 watchApprovals(next)
                 reload()
+                if CommandLine.arguments.contains("--review-access") { permissions.open() }
             } catch {
                 retrying = false
                 next.stop()

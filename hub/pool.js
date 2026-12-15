@@ -7,6 +7,9 @@ import {checkTarget} from './destinations.js'
 
 export const defaults={cpu:15,memory:15,disk:10}
 const dimensions=Object.keys(defaults)
+// Storage is a separate warning. A low disk reading says nothing about
+// available CPU or memory for a timer, app action or another request.
+const compute=['cpu','memory']
 const staleMs=35000
 export function normalize(sample){
   requireThat(sample && typeof sample==='object' && !Array.isArray(sample),400,'Send one machine reading.')
@@ -87,7 +90,8 @@ export class MachinePool {
     const fresh=online && row && this.now()-row.at<=staleMs
     const usage=fresh?loadOf(row.metrics):{}
     const pressure=dimensions.filter(k=>Number.isFinite(usage[k]) && usage[k]+this.reserve[k]>=100-1e-6)
-    const status=!online?'offline':!fresh?(row?'stale':'unknown'):pressure.length?'limited':Object.keys(usage).length?'ready':'unknown'
+    const status=!online?'offline':!fresh?(row?'stale':'unknown'):
+      compute.some(k=>pressure.includes(k))?'limited':compute.some(k=>Number.isFinite(usage[k]))?'ready':'unknown'
     const result={id,status,coordinator:id===baseId}
     if(!shared){
       result.pressure=pressure
@@ -118,11 +122,11 @@ export class MachinePool {
     for(const d of this.hub.devices(self)){
       if(!d.online || d.id===from.id || d.platform==='web' || !d.capabilities.includes(proposal.action)) continue
       const report=this.describe({...d,shared:false})
-      if(report.status!=='ready' || source.pressure.some(key=>report.usage[key]===undefined)) continue
+      if(report.status!=='ready' || compute.some(key=>source.pressure.includes(key) && report.usage[key]===undefined)) continue
       const target=this.hub.device(d.id,self)
       const checked=validate(proposal.action,proposal.value,target)
       if(checked.action!==proposal.action || checked.value!==proposal.value) continue
-      const remaining=dimensions.map(k=>report.usage[k]===undefined?null:100-report.usage[k]-this.reserve[k])
+      const remaining=compute.map(k=>report.usage[k]===undefined?null:100-report.usage[k]-this.reserve[k])
       const margin=Math.min(...remaining.filter(x=>x!==null))
       // Require headroom even after reserving the configured buffers.
       if(margin<5) continue
@@ -138,7 +142,7 @@ export class MachinePool {
     requireThat([...this.offers.values()].filter(v=>v.sender===self && v.expires>this.now()).length<10,429,'Review your waiting machine choices first.')
     const id=randomUUID(),expires=this.now()+120000
     this.offers.set(id,{sender:self,original:device.id,message,proposal,expires})
-    return {job:null,offerId:id,reply:'The selected machine is near its limit. Choose where to send this request.'}
+    return {job:null,offerId:id,reply:'The selected machine is busy. Keep it or choose another machine for this request.'}
   }
   canRun(self,target,{action}){
     const d=this.hub.device(target,self)

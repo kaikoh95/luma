@@ -1,8 +1,46 @@
 import AppKit
+import Carbon.HIToolbox
 import WebKit
 
-/// Mirrors a locally approved session. Only a human pressing Stop Sharing can
-/// send a request from this bridge. It has no start or approval API.
+// A wake or unlock is not permission to resume. Require a clean native poll
+// after all interruptions end, and never acknowledge the interrupted ID again.
+struct AssistPresence {
+    enum Reason { case protection, console, sleep, display }
+    enum Decision { case idle, show, stop }
+    private var away = Set<Reason>()
+    private(set) var needsIdle = false
+    private(set) var trusted: String?
+    private var retired: String?
+
+    mutating func interrupt(_ reason: Reason? = nil) {
+        if let reason { away.insert(reason) }
+        if let trusted { retired = trusted }
+        trusted = nil
+        needsIdle = true
+    }
+    mutating func returned(_ reason: Reason) {
+        away.remove(reason)
+        interrupt()
+    }
+    mutating func observe(sharing: Bool, session: String?, available: Bool) -> Decision {
+        if !available || !away.isEmpty { interrupt() }
+        if session == nil && !sharing {
+            needsIdle = !available || !away.isEmpty
+            trusted = nil
+            return .idle
+        }
+        if needsIdle || (session != nil && session == retired) {
+            if let session { retired = session }
+            needsIdle = true
+            return .stop
+        }
+        trusted = session
+        return .show
+    }
+}
+
+/// The dashboard can mirror an approved session, never approve a trusted
+/// pairing. Only the native host can attest to an exposed Stop Sharing button.
 @MainActor
 final class AssistIndicator: NSObject, WKScriptMessageHandler {
     weak var hub: Hub?
@@ -10,8 +48,22 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
     private weak var dashboard: WKWebView?
     private var stopTask: Task<Void, Never>?
     private var panel: NSPanel?
+    private var presence = AssistPresence()
     private let menuItem = NSMenuItem(title: "Stop Sharing", action: nil, keyEquivalent: "")
     var active: Bool { !menuItem.isHidden }
+    private var available: Bool {
+        guard NSApp.isProtectedDataAvailable, !IsSecureEventInputEnabled(),
+              CGDisplayIsActive(CGMainDisplayID()) != 0,
+              let session = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
+        return session[kCGSessionOnConsoleKey] as? Bool == true &&
+            session[kCGSessionLoginDoneKey] as? Bool == true &&
+            (session[kCGSessionUserIDKey] as? NSNumber)?.uint32Value == getuid()
+    }
+    private var visibleStop: Bool {
+        guard let panel, active, stopTask == nil, panel.isVisible,
+              panel.occlusionState.contains(.visible), let screen = NSScreen.screens.first else { return false }
+        return screen.frame.contains(panel.frame)
+    }
     var onStart: (() -> Void)?
 
     func install(in web: WKWebView, menu: NSMenu) {
@@ -24,6 +76,38 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
             .withSymbolConfiguration(.init(paletteColors: [.systemRed]))
         menuItem.attributedTitle = NSAttributedString(string: "Stop Sharing", attributes: [.foregroundColor: NSColor.systemRed])
         menu.insertItem(menuItem, at: 0)
+        // Protected-data availability is one signal, not a lock-state API.
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification,
+                     NSWorkspace.screensDidSleepNotification, NSWorkspace.screensDidWakeNotification,
+                     NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+            workspace.addObserver(self, selector: #selector(presenceChanged(_:)), name: name, object: nil)
+        }
+        for name in [Notification.Name.NSApplicationProtectedDataWillBecomeUnavailable,
+                     Notification.Name.NSApplicationProtectedDataDidBecomeAvailable] {
+            NotificationCenter.default.addObserver(self, selector: #selector(presenceChanged(_:)), name: name, object: nil)
+        }
+    }
+
+    @objc private func presenceChanged(_ notification: Notification) {
+        switch notification.name {
+        case NSWorkspace.willSleepNotification: presence.interrupt(.sleep)
+        case NSWorkspace.didWakeNotification: presence.returned(.sleep)
+        case NSWorkspace.screensDidSleepNotification: presence.interrupt(.display)
+        case NSWorkspace.screensDidWakeNotification: presence.returned(.display)
+        case NSWorkspace.sessionDidResignActiveNotification: presence.interrupt(.console)
+        case NSWorkspace.sessionDidBecomeActiveNotification: presence.returned(.console)
+        case .NSApplicationProtectedDataWillBecomeUnavailable: presence.interrupt(.protection)
+        case .NSApplicationProtectedDataDidBecomeAvailable: presence.returned(.protection)
+        default: return
+        }
+        revision += 1
+        if active { endSharing() }
+    }
+
+    @objc private func visibilityChanged(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, window === panel else { return }
+        if !visibleStop || !available { endSharing() }
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -32,13 +116,41 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
               DashboardNavigation.isDashboard(view.url), !LocalServer.linked(view.url),
               LocalServer.owns(message.frameInfo.request.url), !LocalServer.linked(message.frameInfo.request.url),
               let body = message.body as? [String: Bool], let active = body["active"] else { return }
+        guard stopTask == nil, presence.trusted == nil else { return }
         revision += 1
-        update(active)
+        if active {
+            guard !presence.needsIdle, available else { endSharing(); return }
+            show()
+        } else if self.active { clear() }
     }
 
-    func update(_ active: Bool) {
-        if active { show() }
-        else if !menuItem.isHidden { clear() }
+    func observe(_ status: Hub.Status?) async {
+        guard stopTask == nil, let hub, hub.ready else { return }
+        guard let status else {
+            if active { endSharing() }
+            return
+        }
+        let session = status.setup.trustedSession
+        let usable = available
+        switch presence.observe(sharing: status.sharing, session: session, available: usable) {
+        case .idle:
+            if active { clear() }
+        case .stop:
+            endSharing()
+        case .show:
+            show()
+            // AppKit can publish the initial occlusion state on the next run
+            // loop. Never acknowledge a panel until it is actually visible.
+            let before = revision
+            if !visibleStop { try? await Task.sleep(nanoseconds: 180_000_000) }
+            guard !Task.isCancelled, self.hub === hub, revision == before, stopTask == nil else { return }
+            guard available, visibleStop else { endSharing(); return }
+            guard let session else { return }
+            do { try await hub.acknowledgeIndicator(session) }
+            catch {
+                if self.hub === hub, revision == before { endSharing() }
+            }
+        }
     }
 
     private func show() {
@@ -75,6 +187,8 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
         panel.contentView = button
         panel.orderFrontRegardless()
         self.panel = panel
+        NotificationCenter.default.addObserver(self, selector: #selector(visibilityChanged(_:)),
+                                               name: NSWindow.didChangeOcclusionStateNotification, object: panel)
     }
 
     func clear() {
@@ -82,20 +196,29 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
         stopTask?.cancel()
         stopTask = nil
         menuItem.isHidden = true
+        if let panel {
+            NotificationCenter.default.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: panel)
+        }
         panel?.orderOut(nil)
         panel = nil
     }
 
     @objc private func stop() {
-        guard !menuItem.isHidden, stopTask == nil, let hub, hub.ready else { return }
-        if let dashboard, DashboardNavigation.isDashboard(dashboard.url), !LocalServer.linked(dashboard.url) {
+        if active { endSharing(interactive: true) }
+    }
+
+    private func endSharing(interactive: Bool = false) {
+        guard stopTask == nil else { return }
+        revision += 1
+        presence.interrupt()
+        guard let hub, hub.ready else { clear(); return }
+        if interactive, let dashboard, DashboardNavigation.isDashboard(dashboard.url), !LocalServer.linked(dashboard.url) {
             dashboard.evaluateJavaScript("window.dispatchEvent(new Event('lumaStopAssist'))")
         }
-        // Keep the native control available during navigation and while WebKit
-        // is suspended. The UI's active:false acknowledgement cancels this task.
+        // Stop immediately, even when WebKit is asleep. A web status change
+        // cannot cancel this request. No alert may block a locked screen.
         stopTask = Task { @MainActor [weak self] in
             do {
-                try await Task.sleep(nanoseconds: 350_000_000)
                 guard hub.ready else { self?.clear(); return }
                 var request = hub.localRequest("assist")
                 request.httpMethod = "POST"
@@ -108,12 +231,13 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
                 defer { client.invalidateAndCancel() }
                 let (_, response) = try await client.data(for: request)
                 guard !Task.isCancelled else { return }
-                guard let http = response as? HTTPURLResponse, LocalServer.owns(http.url),
+                guard let http = response as? HTTPURLResponse, http.url == request.url,
                       (200...299).contains(http.statusCode) else { throw URLError(.badServerResponse) }
                 self?.clear()
             } catch {
                 guard !Task.isCancelled, let self else { return }
                 self.stopTask = nil
+                guard interactive, self.available else { return }
                 let alert = NSAlert()
                 alert.messageText = "Luma couldn’t confirm that sharing stopped"
                 alert.informativeText = "Quit Luma to close all connections, or try stopping again."

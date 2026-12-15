@@ -119,6 +119,7 @@ var origin = invite.Endpoint.Replace("192.168.9.5", "127.0.0.1");
 using var hub = new Hub(new Session(origin, invite.Pin, "", ""));
 await hub.Pair(invite.Code, "Test PC");
 var initial = await hub.State();
+await ClipboardChecks.Run();
 await ProgressChecks.Run();
 await RecoveryChecks.Run();
 await CloudChecks.Run();
@@ -130,8 +131,7 @@ Check(initial.Target(null)==initial.ThisPC && initial.Target("")==null &&
 await hub.ReportResources(sample);
 Check((await hub.State()).Resources == sample, "Synthetic PC counters did not round-trip through /v1/resources.");
 Console.WriteLine("Authenticated Windows resource reporting passed.");
-Check(!initial.ClipSync, "Clipboard sharing must start off.");
-await hub.Sync(true);
+Check(initial.ClipSync && hub.CaptureFor(initial) is { Text:true, Media:true }, "Missing direct clipboard defaults.");
 await hub.Share("Lunch at the café");
 var clips = (await hub.State()).Clips;
 Check(clips.Single().Text == "Lunch at the café", "Unicode shared text mismatch.");
@@ -142,9 +142,10 @@ Console.WriteLine("issue-member-invite");
 string secondLink = Console.ReadLine()!;
 var memberInvite = Invite.Parse(secondLink.Replace("127.0.0.1","100.64.1.2"));
 using var member = new Hub(new Session(memberInvite.Endpoint.Replace("100.64.1.2","127.0.0.1"),memberInvite.Pin,"",""));
-await member.Pair(memberInvite.Code,"Travel laptop");
+await member.Pair(memberInvite.Code,"Travel laptop",clipSync:false);
 var own = await hub.State();
 var other = await member.State();
+Check(!other.ClipSync && member.CaptureFor(other)==null, "Direct clipboard opt-out ignored.");
 Check(own.Account?.Role == "owner" && other.Account?.Name == "Robin" && other.Account.Role == "member", "Wrong account identity.");
 Check(other.Devices.Length == 1 && other.Target("mac")==null && other.Target(null)==other.ThisPC,
     "The member should see only their own PC and never silently replace another choice.");
@@ -153,8 +154,22 @@ await hub.Sync(true);
 await member.Sync(true);
 await hub.Share("A note for the owner");
 await member.Share("A note for Robin");
-Check((await member.State()).Clips.Single().Text == "A note for Robin", "Unexpected member clipboard history.");
-Check((await hub.State()).Clips.Single().Text == "A note for the owner", "Unexpected owner clipboard history.");
+var robinHistory=await member.State();
+var ownerHistory=await hub.State();
+Check(robinHistory.Clips.Single().Text == "A note for Robin", "Unexpected member clipboard history.");
+Check(ownerHistory.Clips.Single().Text == "A note for the owner", "Unexpected owner clipboard history.");
+Check(initial.ClipRetentionDays==90 && initial.ClipRevision!=null,"Missing clipboard history default.");
+await hub.Retention(ownerHistory,30);
+Console.WriteLine("seed-older-page");
+Check(Console.ReadLine()=="ready","Failed to seed clipboard page.");
+var recent=await hub.State();
+Check(recent.Clips.Length==50 && recent.ClipCursor!=null && recent.ClipRetentionDays==30 &&
+    recent.ClipRevision>initial.ClipRevision, "Expected an updated recent page on a direct connection.");
+var earlier=await hub.OlderClips(recent,recent.ClipCursor!);
+Check(earlier.Clips.Single().Text=="A note for the owner" && earlier.ClipCursor==null, "Older page mismatch.");
+try { await member.OlderClips(robinHistory,recent.ClipCursor!); throw new Exception("Cross-account cursor accepted."); }
+catch (UserError e) { Check(e.Status==409,"Expected stale cursor error."); }
+Console.WriteLine("Direct clipboard paging, account-scoped retention and cursor isolation passed.");
 foreach (var unsafeName in new[] {"../file", "C:/notes", @"..\app", "CON", "NUL.txt", "item.js:extra", "   ", "x."}) {
     try { Media.SafeName(unsafeName); throw new Exception("Unsafe basename accepted."); }
     catch (UserError) { }
@@ -173,7 +188,9 @@ Check(image is { Kind:"image", Mime:"image/png", Name:"Luma café + orb.png" }, 
 var currentImage = (await hub.State()).Clips.First();
 Check(currentImage.Id==image.Id && currentImage.Size==png.Length && currentImage.BaseName==image.Name,"Wrong attachment metadata.");
 Check((await hub.Download(currentImage)).SequenceEqual(png),"Binary image did not round-trip.");
-Check((await member.State()).Clips.All(c => c.Id != image.Id), "Cross-account clip visible.");
+var separate=await member.State();
+Check(separate.ClipRetentionDays==90 && separate.ClipCursor==null,"Retention crossed account boundaries.");
+Check(separate.Clips.All(c => c.Id != image.Id), "Cross-account clip visible.");
 try { await member.Download(image); throw new Exception("Cross-account attachment access."); } catch (UserError) { }
 var otherBytes=System.Text.Encoding.UTF8.GetBytes("Luma attachment fixture");
 var document = await hub.Upload(new Attachment("Résumé.bin",otherBytes));
@@ -538,4 +555,4 @@ Check(withdrawn.Session.State == "stopped" && withdrawn.Result?.Job?.Status == "
     "Stopping a pending turn did not withdraw its action.");
 Console.WriteLine("Background chat, exact-turn steering, Stop, pending cancellation and restart recovery passed.");
 await hub.Unpair();
-Console.WriteLine("Windows protocol passed. TLS pairing, state, opt-in clipboard, local claim, receipt, decline, cancel and unpair.");
+Console.WriteLine("Windows protocol passed. TLS pairing, state, clipboard preferences, local claim, receipt, decline, cancel and unpair.");

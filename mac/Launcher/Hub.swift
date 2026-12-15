@@ -27,12 +27,20 @@ final class Hub {
         let screenAccounts: Int?
         let agent: Agent?
         let linked: Bool
+        var trustedSession: String? = nil
+    }
+    struct ScreenPermissions: Decodable, Equatable {
+        let screenRecording: Bool
+        let accessibility: Bool
+        let postEvent: Bool
     }
     typealias Status = (pending: Int, sharing: Bool, setup: SetupStatus, working: Int, waiting: Int)
     private let process = Process()
     private let parentPipe = Pipe()
     private let instance = UUID().uuidString
     private let token = UUID().uuidString
+    // The dashboard knows the local bearer, but never this native-only proof.
+    private let permissionsProof = UUID().uuidString
     private(set) var ready = false
     var stopped: (() -> Void)?
 
@@ -76,7 +84,8 @@ final class Hub {
         process.environment = [
             "HOME": NSHomeDirectory(), "TMPDIR": NSTemporaryDirectory(),
             "PATH": "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin",
-            "LUMA_MAC_TOKEN": token, "LUMA_MAC_INSTANCE": instance
+            "LUMA_MAC_TOKEN": token, "LUMA_MAC_INSTANCE": instance,
+            "LUMA_MAC_PERMISSIONS_PROOF": permissionsProof
         ]
         if let home = ProcessInfo.processInfo.environment["LUMA_HOME"], home.hasPrefix("/") {
             process.environment?["LUMA_HOME"] = home
@@ -117,13 +126,51 @@ final class Hub {
     func pendingCount() async throws -> Int { try await status().pending }
 
     func status() async throws -> Status {
+        try Self.decodeStatus(await hostData("status"))
+    }
+
+    func screenPermissions() async throws -> ScreenPermissions {
+        try JSONDecoder().decode(ScreenPermissions.self, from: await hostData("permissions"))
+    }
+
+    struct ScreenPairings: Decodable, Equatable {
+        struct Device: Decodable, Equatable, Identifiable {
+            let id, name, platform: String
+            let trusted, agent: Bool
+        }
+        let devices: [Device]
+        let requests: Bool
+    }
+
+    func screenPairings() async throws -> ScreenPairings {
+        try JSONDecoder().decode(ScreenPairings.self, from: await hostData("trust"))
+    }
+    func trust(_ device: ScreenPairings.Device, enabled: Bool, agent: Bool) async throws {
+        let body = try JSONSerialization.data(withJSONObject: ["deviceId": device.id, "enabled": enabled, "agent": agent])
+        _ = try await hostData("trust", body: body)
+    }
+    func acknowledgeIndicator(_ id: String) async throws {
+        _ = try await hostData("indicator", body: JSONEncoder().encode(["id": id]))
+    }
+
+    private func hostData(_ name: String, body: Data? = nil) async throws -> Data {
         guard ready, process.isRunning else { throw StartupError("Hub unavailable.") }
-        var request = localRequest("host/status")
+        var request = localRequest("host/" + name)
+        if let body {
+            request.httpMethod = "POST"
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        if name == "status" {
+            request.setValue(permissionsProof, forHTTPHeaderField: "X-Luma-Host")
+        } else {
+            request.setValue("Bearer \(token).\(permissionsProof)", forHTTPHeaderField: "Authorization")
+        }
         request.timeoutInterval = 3
         let (data, response) = try await URLSession.shared.data(for: request)
         guard ready, process.isRunning, let reply = response as? HTTPURLResponse,
               reply.statusCode == 200, reply.url == request.url else { throw StartupError("Hub unavailable.") }
-        return try Self.decodeStatus(data)
+        return data
     }
 
     static func decodeStatus(_ data: Data) throws -> Status {
@@ -135,11 +182,12 @@ final class Hub {
             let linked: Bool
             let working: Int
             let waiting: Int
+            let trustedSession: String?
         }
         if let status = try? JSONDecoder().decode(Summary.self, from: data) {
             guard status.pending >= 0, status.working >= 0, status.waiting >= 0,
                   (status.screenAccounts ?? 0) >= 0 else { throw StartupError("Invalid coordinator counts.") }
-            let setup = SetupStatus(screenAccounts: status.screenAccounts, agent: status.agent, linked: status.linked)
+            let setup = SetupStatus(screenAccounts: status.screenAccounts, agent: status.agent, linked: status.linked, trustedSession: status.trustedSession)
             return (status.pending, status.sharing, setup, status.working, status.waiting)
         }
         // An old snapshot can still describe setup and pending requests, but

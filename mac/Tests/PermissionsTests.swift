@@ -69,6 +69,16 @@ struct PermissionTests {
         grants[.screenRecording] = .allowed
         await restart.refresh()
         precondition(restart.screenGrantCount == 2)
+        precondition(!restart.screenReady && restart.helperMessage.contains("unavailable"))
+        restart.probe = { Hub.ScreenPermissions(screenRecording: false, accessibility: true, postEvent: true) }
+        await restart.refresh()
+        precondition(!restart.screenReady && restart.helperMessage.contains("helper still needs"))
+        restart.probe = { Hub.ScreenPermissions(screenRecording: true, accessibility: true, postEvent: true) }
+        await restart.refresh()
+        precondition(restart.screenReady && restart.helperMessage.contains("have screen"))
+        restart.probe = { throw StartupError("unavailable") }
+        await restart.refresh()
+        precondition(!restart.screenReady && restart.helper == nil)
         grants = [.screenRecording: .allowed, .notifications: .denied]
         await restart.refresh()
         precondition(restart.grants[.screenRecording] == .allowed && restart.screenGrantCount == 1)

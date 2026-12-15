@@ -5,7 +5,9 @@ import {signedInSubject, workspaceSession} from './auth.js'
 import {transcripts} from './history.js'
 import {supabaseAcl} from './acl.js'
 
-const keyLifetime = 30 * 86400000
+// Durable device enrollment, separate from session and one-use ticket lifetimes.
+// Finite for older clients that pass the value to Date and JSON.
+const untilRemoved = Date.UTC(9999,11,31)
 const shortLifetime = 5 * 60000
 const maxResult = 768 * 1024
 const maxPools = 16
@@ -21,7 +23,9 @@ function requireThat(ok, status = 403) {
 }
 
 const fields = {
-  issue: [], register: ['ticket'], create: ['key', 'pin'], activate: ['key', 'pin'],
+  startDevice:['challenge','label'], verifyDevice:['challenge','label','key','id'], finishDevice:['verifier'],
+  claimDevice:['challenge'], myComputers:[], createWorkspace:['key','pin'],
+  issue: [], register: ['ticket'], persist: ['key'], create: ['key', 'pin'], activate: ['key', 'pin'],
   remove: ['key', 'pin'], disable: ['key'], peek: ['key'], receive: ['key'],
   legacy: ['key','pin'], migrated: ['key','pin','id','baseHash'], stored: ['key','id','result'],
   result: ['key', 'id', 'box'], send: ['pin', 'box'], screen: ['pin','box'],
@@ -57,6 +61,8 @@ function valid(body) {
     if (name === 'result') return stored(value)
     if (name === 'revision') return Number.isSafeInteger(value) && value >= 0
     if (typeof value !== 'string') return false
+    if (name === 'label') return ['macos','windows','linux'].includes(value)
+    if (name === 'challenge') return hash(value)
     if (name === 'id') return identifier(value)
     if (name === 'pin' || name === 'baseHash') return hash(value)
     if (name !== 'box') return /^[A-Za-z0-9_-]{43}$/.test(value)
@@ -74,7 +80,7 @@ function registry(dir, changed, removedKey) {
   for(const name of readdirSync(dir)){
     if(/^tasks\.json\.[0-9a-f]{24}$/.test(name)) rmSync(join(dir,name),{force:true})
   }
-  let keys = new Map(), pins = new Map(), nextExpiry = Infinity, timer
+  let machines=new Map(), keys = new Map(), pins = new Map(), nextExpiry = Infinity, timer
   try {
     const saved = JSON.parse(readFileSync(file, 'utf8'))
     if (![1,2,3].includes(saved.version) || !Array.isArray(saved.keys) || !Array.isArray(saved.pins) ||
@@ -85,9 +91,16 @@ function registry(dir, changed, removedKey) {
       if (!hash(key) || keys.has(key) || !Number.isSafeInteger(expires)) throw Error('Invalid coordinator')
       keys.set(key, expires)
     }
+    if(saved.machines!==undefined){
+      if(!Array.isArray(saved.machines) || saved.machines.length>128) throw Error()
+      for(const [key,owner,label] of saved.machines){
+        if(!keys.has(key) || machines.has(key) || !hash(owner) || !['macos','linux','windows'].includes(label)) throw Error()
+        machines.set(key,{owner,label})
+      }
+    }
     const ids = new Set(), counts = new Map()
     for (const row of saved.pins) {
-      if (!Array.isArray(row) || row.length !== (saved.version === 1 ? 3 : 5)) throw Error('Invalid route')
+      if (!Array.isArray(row) || (saved.version === 1 ? row.length!==3 : row.length!==5 && !(saved.version===3 && row.length===6 && row[5]===true))) throw Error('Invalid route')
       const [pin, key, expires, activation, link = null] = row
       // V1 extended a paired route to the coordinator expiry. In its last
       // five minutes, v1 invitations are ambiguous and cannot be linked.
@@ -104,7 +117,8 @@ function registry(dir, changed, removedKey) {
         if (count > maxPools) throw Error('Invalid pool count')
         counts.set(link.account, count)
       }
-      pins.set(pin, {key, expires, active, link})
+      if(row[5] && !machines.has(key)) throw Error()
+      pins.set(pin, {key, expires, active, link,...(row[5]?{personal:true}:{})})
     }
   } catch (error) {
     if (error.code !== 'ENOENT') throw Error('Cannot read inbox configuration')
@@ -133,9 +147,12 @@ function registry(dir, changed, removedKey) {
     const now = Date.now(), previous = pins
     const nextKeys = new Map([...keys].filter(([, expires]) => expires > now))
     const nextPins = new Map([...pins].filter(([, g]) => g.expires > now))
-    edit(nextKeys, nextPins)
+    const nextMachines=new Map([...machines].filter(([k])=>nextKeys.has(k)))
+    edit(nextKeys, nextPins, nextMachines)
+    for(const key of nextMachines.keys()) if(!nextKeys.has(key)) nextMachines.delete(key)
     const data = {version:3, keys:[...nextKeys], pins:[...nextPins].map(([pin, g]) =>
-      [pin, g.key, g.expires, g.active, g.link ?? null])}
+      [pin, g.key, g.expires, g.active, g.link ?? null,...(g.personal?[true]:[])])}
+    if(nextMachines.size) data.machines=[...nextMachines].map(([key,m])=>[key,m.owner,m.label])
     const temp = file + '.' + randomBytes(12).toString('hex')
     try {
       // Node's permission model disables fsync, including writeFileSync's
@@ -147,6 +164,7 @@ function registry(dir, changed, removedKey) {
       rmSync(temp, {force:true})
     }
     const lost = [...keys.keys()].filter(key => !nextKeys.has(key))
+    machines=nextMachines
     keys = nextKeys
     pins = nextPins
     schedule()
@@ -165,6 +183,8 @@ function registry(dir, changed, removedKey) {
   sweep()
   return {
     commit, sweep,
+    computer:key=>machines.get(key),
+    devices:owner=>[...machines].filter(([,m])=>m.owner===owner),
     linked: () => [...pins].filter(([,g]) => g.link && g.expires > Date.now()),
     key: key => keys.get(key) > Date.now() ? keys.get(key) : undefined,
     pin: pin => pins.get(pin)?.expires > Date.now() ? pins.get(pin) : undefined
@@ -179,6 +199,7 @@ export function tasks({clientId, secret, supabase, origin, dir, receiveMs = 3900
   const root = Buffer.from(secret || '', 'base64url')
   const proof = (name, value) => createHmac('sha256', root).update('tasks:v1:'+name+':'+value).digest('hex')
   const tickets = new Map(), rates = new Map(), pending = new Map(), receivers = new Map()
+  const deviceCodes=new Map()
   const receipts = new WeakMap(), migrationUntil=new Map()
   const history = dir && root.length === 32 ? transcripts(dir) : null
   const routes = history ? registry(dir,changed,key=>{migrationUntil.delete(key); receivers.get(key)?.finish(null,403)}) : null
@@ -198,7 +219,7 @@ export function tasks({clientId, secret, supabase, origin, dir, receiveMs = 3900
     requireThat(s && s.expires > Date.now() && (!acl || s.jwt),401)
     requireThat(req.headers['x-luma-binding'] === s.binding)
     const user = {account:proof('account',s.sub), session:proof('session',s.binding), expires:s.expires}
-    return {user,jwt:s.jwt}
+    return {user,jwt:s.jwt,email:s.email}
   }
   async function remote(action) {
     try { return await action() }
@@ -273,7 +294,7 @@ export function tasks({clientId, secret, supabase, origin, dir, receiveMs = 3900
     if (op === 'link') {
       limit('link:'+user.account,30)
       const pin = proof('pin',b.pin), grant = routes.pin(pin)
-      requireThat(grant?.active)
+      requireThat(grant?.active && (!grant.personal || routes.computer(grant.key)?.owner===user.account))
       if (grant.link) throw new Failure(grant.link.account === user.account ? 409 : 403)
       function check() {
         fresh(user)
@@ -396,6 +417,73 @@ export function tasks({clientId, secret, supabase, origin, dir, receiveMs = 3900
     return peek ? false : batch
   }
 
+  // A machine holds the random verifier. The browser only sees its digest.
+  // Signing in registers a computer for discovery, never a device token.
+  const machineId=key=>proof('machine',key).slice(0,32)
+  function pairingFor(key,owner){
+    return routes.linked().some(([,g])=>g.key===key && g.link.account===owner)
+  }
+  function checkOwner(entry,owner){
+    if(!entry.key) return
+    requireThat(routes.key(entry.key))
+    const computer=routes.computer(entry.key)
+    requireThat(!computer || computer.owner===owner,409)
+    if(entry.pool) requireThat(routes.linked().some(([,g])=>
+      g.key===entry.key && g.link.id===entry.pool && g.link.account===owner),409)
+  }
+  async function signInDevice(req,b){
+    const {op}=b
+    routes.sweep()
+    for(const [code,entry] of deviceCodes) if(entry.until<=Date.now()) deviceCodes.delete(code)
+    if(op==='myComputers'||op==='claimDevice'){
+      const auth=await account(req),{user}=auth
+      const ids=acl?await membership(auth):null
+      fresh(user)
+      if(op==='myComputers'){
+        limit('computers:'+user.account,60)
+        const links=routes.linked().filter(([,g])=>g.link.account===user.account && (!ids||ids.has(g.link.id)))
+        return {computers:routes.devices(user.account).map(([key,{label}])=>({
+          id:machineId(key),label,paired:links.some(([,g])=>g.key===key)
+        }))}
+      }
+      limit('claim:'+user.account,12)
+      const entry=deviceCodes.get(b.challenge)
+      requireThat(entry && !entry.owner && entry.until>Date.now(),409)
+      checkOwner(entry,user.account)
+      requireThat(!entry.pool || !ids || ids.has(entry.pool),403)
+      entry.owner=user.account
+      entry.email=typeof auth.email==='string'?auth.email.slice(0,320):undefined
+      entry.until=Math.min(entry.until,user.expires,Date.now()+60000)
+      return {ok:true,linked:!!entry.key && pairingFor(entry.key,user.account)}
+    }
+    requireThat(!req.headers.origin)
+    if(op==='startDevice'||op==='verifyDevice'){
+      const key=b.key && proof('key',b.key)
+      if(key) requireThat(routes.key(key))
+      limit('device:'+proof('source',req.clientAddress||req.socket?.remoteAddress||'local'),30)
+      requireThat(deviceCodes.size<256,429)
+      requireThat(!deviceCodes.has(b.challenge),409)
+      deviceCodes.set(b.challenge,{key,label:b.label,pool:b.id && !/^0+$/.test(b.id)?b.id:null,until:Date.now()+shortLifetime})
+      return {ok:true}
+    }
+    const code=digest(b.verifier),entry=deviceCodes.get(code)
+    requireThat(entry && entry.until>Date.now(),403)
+    if(!entry.owner) return {pending:true}
+    checkOwner(entry,entry.owner)
+    const registration=entry.key?null:token()
+    const key=entry.key||proof('key',registration)
+    routes.commit((keys,pins,machines)=>{
+      if(!entry.key){
+        requireThat(keys.size<128,429)
+        keys.set(key,untilRemoved)
+      }
+      requireThat(keys.has(key))
+      machines.set(key,{owner:entry.owner,label:entry.label})
+    })
+    deviceCodes.delete(code)
+    return {id:machineId(key),email:entry.email,...(registration?{key:registration,expires:untilRemoved}:{})}
+  }
+
   async function run(req, res) {
     const b = req.body, {op} = b
     if (op === 'issue') {
@@ -417,6 +505,9 @@ export function tasks({clientId, secret, supabase, origin, dir, receiveMs = 3900
       return {ticket}
     }
     requireThat(routes, 503)
+    if(['startDevice','verifyDevice','finishDevice','claimDevice','myComputers'].includes(op)){
+      return signInDevice(req,b)
+    }
     if (accountOps.has(op)) {
       return poolRequest(b,await account(req),res)
     }
@@ -424,12 +515,13 @@ export function tasks({clientId, secret, supabase, origin, dir, receiveMs = 3900
       const pin = proof('pin', b.pin)
       // Legacy native clients send no cookie or binding. They retain access
       // only on unlinked routes. Always re-read the route after verifying a cookie.
-      const bound = routes.pin(pin)?.link || req.headers['x-luma-binding'] !== undefined
+      const bound = routes.pin(pin)?.personal || routes.pin(pin)?.link || req.headers['x-luma-binding'] !== undefined
       const auth = bound ? await account(req) : null
       const user = auth?.user
       routes.sweep()
       const grant = routes.pin(pin), key = grant?.key
-      requireThat(key && routes.key(key) && (!grant.link || grant.link.account === user?.account))
+      requireThat(key && routes.key(key) && (!grant.link || grant.link.account === user?.account) &&
+        (!grant.personal || routes.computer(key)?.owner===user?.account))
       // Only established native pairings may return an encrypted frame.
       // Keep at most one large upload per pairing in volatile memory.
       if(op==='screen'){
@@ -450,7 +542,7 @@ export function tasks({clientId, secret, supabase, origin, dir, receiveMs = 3900
     if (op === 'register') {
       const id = proof('ticket', b.ticket)
       requireThat(tickets.get(id) > Date.now())
-      const key = token(), expires = Date.now() + keyLifetime
+      const key = token(), expires = untilRemoved
       routes.commit(keys => {
         requireThat(keys.size < 128, 429)
         keys.set(proof('key', key), expires)
@@ -462,6 +554,18 @@ export function tasks({clientId, secret, supabase, origin, dir, receiveMs = 3900
     const pin = b.pin && proof('pin', b.pin)
     const key = proof('key', b.key)
     requireThat(key && routes.key(key))
+    if (op === 'persist') {
+      // Only a current coordinator can migrate its own still-live pairings.
+      // Leave invitations untouched. Revoked pins are never reconstructed.
+      limit('persist:'+key, 6)
+      if(routes.key(key)!==untilRemoved) routes.commit((keys,pins)=>{
+        requireThat(keys.has(key))
+        keys.set(key,untilRemoved)
+        for(const [id,g] of pins) if(g.key===key && g.active)
+          pins.set(id,{...g,expires:untilRemoved})
+      })
+      return {expires:untilRemoved}
+    }
     if (op === 'peek' || op === 'receive') {
       limit('poll:'+key, 300)
       if (op === 'peek') return {pending:read(key, true)}
@@ -515,16 +619,18 @@ export function tasks({clientId, secret, supabase, origin, dir, receiveMs = 3900
       if (op === 'disable') {
         keys.delete(key)
         for (const [id, route] of pins) if (route.key === key) pins.delete(id)
-      } else if (op === 'create') {
+      } else if (op === 'create' || op === 'createWorkspace') {
         requireThat(!pins.has(pin))
         let count = 0
         for (const route of pins.values()) if (route.key === key) count++
         requireThat(pins.size < 2048 && count < 64, 429)
-        pins.set(pin, {key, expires:Math.min(keys.get(key), Date.now()+shortLifetime), active:false})
+        if(op==='createWorkspace') requireThat(routes.computer(key))
+        pins.set(pin, {key, expires:Math.min(keys.get(key), Date.now()+shortLifetime), active:false,
+          ...(op==='createWorkspace'?{personal:true}:{})})
       } else {
         requireThat(pins.get(pin)?.key === key)
         if (op === 'activate') {
-          if (!pins.get(pin).active) pins.set(pin, {key, expires:keys.get(key), active:true})
+          if (!pins.get(pin).active) pins.set(pin, {...pins.get(pin),key, expires:keys.get(key), active:true})
         }
         else if (op === 'remove') pins.delete(pin)
         else throw new Failure(400)

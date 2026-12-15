@@ -682,14 +682,19 @@ try{
   await page.route('**/*',route=>intercept(route).catch(e=>{errors.push(e.message);return route.abort().catch(()=>{})}))
   const original=[a.metadata,b.metadata]
   for(const row of [a,b]) row.metadata={id:row.id,expires:row.metadata.expires,offline:true}
+  a.metadata.expires=Date.UTC(9999,11,31)
   await page.goto(site+'/workspace')
   await page.locator('#offline-pools').waitFor()
+  const access=await page.locator('#offline-pools details').textContent()
+  assert.match(access,/Linked until you disconnect/)
+  assert.doesNotMatch(access,/9999/)
   assert.equal(sends,0)
   assert(!await page.locator('#desk').isVisible())
   assert(!/Studio|Travel/.test(await page.locator('#offline-pools').innerText()))
   a.metadata=original[0]
   await page.getByRole('button',{name:'Try again',exact:true}).click()
   await fresh()
+  assert.match(await page.locator('#pool-duration').textContent(),/^Expires /)
   assert.match(await page.locator('#pool-picker').textContent(),/Offline/)
   b.metadata=original[1]
   console.log('PASS Offline cold start shows no machine names, sends nothing and reconnects without a new invitation.')

@@ -1,5 +1,5 @@
 // Files travel as bytes. Authenticated object URLs stay local to this view.
-export function mediaPanel({state,button,small,esc,icon,modal,toast,$,listTitle,empty,deviceName,when,withAI,handlers,token,refresh,dialog,base='/v1/'}) {
+export function mediaPanel({state,api,button,small,esc,icon,modal,toast,$,listTitle,empty,deviceName,when,withAI,handlers,token,refresh,dialog,base='/v1/'}) {
   const native=handlers?.lumaMedia
   const auth=token?{Authorization:'Bearer '+token}:{}
   const icons={image:'Image',video:'Film',audio:'AudioLines',file:'File',text:'AlignLeft'}
@@ -7,6 +7,98 @@ export function mediaPanel({state,button,small,esc,icon,modal,toast,$,listTitle,
   const MiB=1024*1024
   const size=n=>n<1024?n+' B':n<MiB?Math.ceil(n/1024)+' KiB':(n/MiB).toFixed(1)+' MiB'
   const active=()=>state().clipSync && $('#clip-results')
+  const durations=new Map([[7,'1 week'],[30,'1 month'],[90,'3 months'],[0,'Unlimited']])
+  const retention=s=>durations.has(s.clipRetentionDays)?s.clipRetentionDays:undefined
+  const identity=s=>[s.self,s.account?.id,s.pool?.coordinatorId,s.pool?.id,s.clipSync,retention(s)]
+  const preferenceKey=s=>JSON.stringify([...identity(s),s.profile?.autoClip,s.profile?.autoMedia])
+  let preferences,history
+  function settings(enabled,allowEdit){
+    const policy=$('#clip-policy'),save=$('[data-do=save-clips]'),s=state()
+    const days=retention(s)
+    preferences={enabled,key:preferenceKey(s)}
+    if(days===undefined) return
+    if(!allowEdit){
+      policy.textContent='Shared history · '+durations.get(days)+'. Manage retention in a desktop app.'
+      return
+    }
+    policy.innerHTML=`<label for="clip-retention">Keep shared history</label>
+      <select id="clip-retention" aria-describedby="clip-limits">${[...durations].map(([n,name])=>
+        '<option value="'+n+'" '+(n===days?'selected':'')+'>'+name+'</option>').join('')}</select>
+      <p class="meta" id="clip-limits">For every device on this account. Unlimited keeps clips until deleted. Files still share a 256 MiB allowance.</p>
+      <label class="toggle" hidden><input type="checkbox" id="clip-confirm"><span></span></label>`
+    const select=$('#clip-retention'),confirm=$('#clip-confirm')
+    const update=()=>{
+      select.disabled=!enabled.checked
+      const shorter=enabled.checked && Number(select.value)>0 && (!days || Number(select.value)<days)
+      confirm.checked=false
+      confirm.parentElement.hidden=!shorter
+      save.disabled=shorter
+      if(shorter) confirm.nextElementSibling.textContent='Delete clips older than '+select.value+' days on this account, including files. This cannot be undone.'
+    }
+    select.onchange=enabled.onchange=update
+    confirm.onchange=()=>{save.disabled=!confirm.checked}
+    update()
+    Object.assign(preferences,{select,confirm})
+  }
+  function changes(){
+    const {enabled,select,confirm,key}=preferences||{}
+    if(!enabled?.isConnected || !dialog.open || key!==preferenceKey(state()))
+      throw Error('Clipboard settings changed. Reopen Manage to review them.')
+    const body={enabled:enabled.checked}
+    if(select){
+      const before=retention(state()),days=body.enabled?Number(select.value):before
+      if(!durations.has(days) || (days && (!before || days<before) && !confirm.checked))
+        throw Error('Confirm removal of older clips before saving.')
+      body.retentionDays=days
+    }
+    return body
+  }
+  // Older pages belong to just this list and revision. The state response
+  // remains the authoritative first page, including while a read is pending.
+  function resetHistory(){
+    history?.request?.abort()
+    history=null
+  }
+  function page(){
+    const s=state()
+    const key=JSON.stringify([...identity(s),s.clipRevision,s.clipCursor])
+    if(history?.key!==key){
+      resetHistory()
+      history={key,older:[],cursor:s.clipCursor}
+    }
+    return history
+  }
+  const clips=()=>[...state().clips,...page().older]
+  const find=id=>active() && clips().find(c=>c.id===id)
+  async function older(){
+    const list=active(),p=page(),before=p.cursor
+    if(!list || !before || p.request) return
+    const controller=p.request=new AbortController()
+    const valid=()=>list===active() && p===page() && !controller.signal.aborted
+    const feedback=$('#clip-progress')
+    feedback.textContent='Loading older clips…'
+    try{
+      const result=await api('clipboard',{before},AbortSignal.any([controller.signal,AbortSignal.timeout(15000)]))
+      if(!valid()) return
+      const {clips:items,clipCursor}=result
+      if(!Array.isArray(items) || items.length>50 || (clipCursor!=null && (typeof clipCursor!=='string' || clipCursor===before)) ||
+        items.some(c=>typeof c?.id!=='string' || !/^[a-zA-Z0-9_-]+$/.test(c.id) || (c.accountId && c.accountId!==state().account.id)))
+        throw Error('History changed. Refresh Clipboard and try again.')
+      const seen=new Set(clips().map(c=>c.id))
+      const added=items.filter(c=>!seen.has(c.id) && seen.add(c.id))
+      p.older.push(...added)
+      p.cursor=clipCursor
+      sync()
+      feedback.textContent=added.length+' older '+(added.length===1?'clip':'clips')+' loaded.'+(clipCursor?'':' End of history.')
+      if(document.activeElement===document.body && !dialog.open){
+        const first=added.map(c=>document.getElementById('clip-'+c.id)).find(Boolean)
+        if(first) first.tabIndex=-1
+        ;(first||feedback).focus({preventScroll:true})
+      }
+    }catch(error){
+      if(valid()) feedback.textContent=error.name==='TimeoutError'?'Timed out. Try again.':error.message
+    }finally{p.request=null}
+  }
   const urls=new Map()
   let filter='all',progress='',transferring=false
   async function response(res){
@@ -26,7 +118,8 @@ export function mediaPanel({state,button,small,esc,icon,modal,toast,$,listTitle,
     return urls.get(clip.id).promise
   }
   function prune(){
-    const ids=new Set(active()?state().clips.map(c=>c.id):[])
+    if(!active()) resetHistory()
+    const ids=new Set(active()?clips().map(c=>c.id):[])
     for(const [id,item] of urls) if(!ids.has(id)){
       item.controller.abort()
       if(item.url) URL.revokeObjectURL(item.url)
@@ -39,15 +132,16 @@ export function mediaPanel({state,button,small,esc,icon,modal,toast,$,listTitle,
       observer.unobserve(entry.target)
       const node=entry.target.querySelector('[data-preview]')
       if(!node) continue
-      const clip=state().clips.find(c=>c.id===node.dataset.preview)
+      const clip=find(node.dataset.preview)
       if(clip) resource(clip).then(({url})=>{
         if(node.isConnected){node.onload=()=>{node.hidden=false};node.src=url}
       }).catch(()=>{})
     }
   },{root:$('#content'),rootMargin:'100px'})
   function summary(data){
-    const total=data.clips.reduce((n,c)=>n+(c.size||0),0)
-    return esc(data.account.name)+' · '+data.clips.length+' / 50 clips · '+size(total)+' of 256 MiB<br>Synced with this account for 24 hours.'
+    const all=clips(),days=retention(data)
+    const policy=days===undefined?'':days===0?' · Unlimited history':' · Kept for '+durations.get(days)
+    return esc(data.account.name)+' · '+all.length+' '+(all.length===1?'clip':'clips')+(page().cursor?' loaded':'')+policy
   }
   function sync(){
     const label=$('#clip-summary'),text=summary(state())
@@ -67,7 +161,9 @@ export function mediaPanel({state,button,small,esc,icon,modal,toast,$,listTitle,
       <input class="search" type="search" aria-label="Search clipboard" id="search" placeholder="Search text, filenames or formats…" aria-describedby="clip-keys">
       <div class="filter-bar">${Object.entries(tags).map(([k,t])=>`<button data-do="files-filter" data-id="${k}" aria-pressed="${filter===k}">${t}</button>`).join('')}</div>
       <div class="meta" id="clip-keys">↑ ↓ Select · Return to copy or preview · Shift Return to preview</div>
-      <div id="clip-results"></div>`
+      <div id="clip-results"></div>
+      <div class="clip-pages"><button type="button" class="btn" data-do="files-more" id="clip-more" aria-controls="clip-results" hidden>Load older clips</button>
+        <span class="meta" id="clip-progress" role="status" tabindex="-1"></span></div>`
   }
   function card(c){
     const meta=deviceName(c.from)+' · '+when(c.createdAt)
@@ -118,7 +214,10 @@ export function mediaPanel({state,button,small,esc,icon,modal,toast,$,listTitle,
     const query=$('#search').value.trim().toLocaleLowerCase()
     const existing=new Map(Array.from(results.children,node=>[node.id,node]))
     const next=[]
-    for(const c of state().clips){
+    const p=page()
+    $('#clip-more').hidden=!p.cursor
+    if(!p.older.length && !p.request) $('#clip-progress').textContent=''
+    for(const c of clips()){
       const kind=c.kind||'text'
       const shown=filter==='all'||filter===kind||filter==='media' && ['video','audio'].includes(kind)
       if(!shown || query && ![c.text,c.name,c.mime,kind].join(' ').toLocaleLowerCase().includes(query)) continue
@@ -138,7 +237,7 @@ export function mediaPanel({state,button,small,esc,icon,modal,toast,$,listTitle,
       const before=results.children[i]||null
       if(node!==before) results.insertBefore(node,before)
     })
-    if(!next.length) results.innerHTML=empty('Clipboard',query || filter!=='all'?'No matching clips':'No shared clips yet','Add a file or share text to see it here.')
+    if(!next.length) results.innerHTML=empty('Clipboard',query || filter!=='all'?'No matching clips':'No shared clips yet',p.cursor?'Load older clips to search more of your history.':'Add a file or share text to see it here.')
     highlight(selected && document.getElementById(selected)|| (query?next[0]:null),false)
     for(const node of results.querySelectorAll('[data-preview]:not([src])')) observer.observe(node.parentElement)
   }
@@ -178,6 +277,7 @@ export function mediaPanel({state,button,small,esc,icon,modal,toast,$,listTitle,
     return new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('Could not convert image.')),'image/png'))
   }
   async function command(action,id){
+    if(action==='files-more') return older()
     if(action==='files-filter'){
       filter=id
       for(const el of document.querySelectorAll('.filter-bar button')) el.setAttribute('aria-pressed',String(el.dataset.id===id))
@@ -190,8 +290,8 @@ export function mediaPanel({state,button,small,esc,icon,modal,toast,$,listTitle,
       finally {await refresh(true)}
       return
     }
-    const clip=state().clips.find(c=>c.id===id && c.size)
-    if(!clip) throw new Error('That attachment is no longer available.')
+    const clip=find(id)
+    if(!clip?.size) throw new Error('That attachment is no longer available.')
     if(action==='files-preview'){
       const playable=['audio','video','image'].includes(clip.kind)
       const pic=clip.kind==='image'
@@ -248,5 +348,5 @@ export function mediaPanel({state,button,small,esc,icon,modal,toast,$,listTitle,
     if(e.dataTransfer.files.length) upload(Array.from(e.dataTransfer.files))
   })
   window.addEventListener('lumaMediaSkipped',()=>toast('Skipped an automatic file transfer. Use Add files to try again.'))
-  return {render,sync,search,prune,command}
+  return {render,sync,search,prune,command,settings,changes,find}
 }

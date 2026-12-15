@@ -39,13 +39,26 @@ function helper(kind) {
   const bin=nativePath(kind)
   if (process.platform!=='darwin' || !existsSync(bin)) return null
   return (payload,args=[],signal) => new Promise((resolve,reject)=>{
-    const child=execFile(bin,args,{signal,timeout:40000,maxBuffer:args[0]==='--assist'?700000:64000,env:{HOME:homedir(),PATH:'/usr/bin:/bin',LANG:'en_US.UTF-8'}},(err,out)=>{
+    const probe=args[0]==='--permissions'
+    const child=execFile(bin,args,{signal,timeout:probe?2200:40000,maxBuffer:probe?1024:args[0]==='--assist'?700000:64000,env:{HOME:homedir(),PATH:'/usr/bin:/bin',LANG:'en_US.UTF-8'}},(err,out)=>{
+      if(probe && err) return reject(new Error('Permission check failed.'))
       try { resolve(JSON.parse(out)) }
       catch { reject(new Error(err?.killed?'Timed out. Check the device before retrying.':'Native helper unavailable.')) }
     })
     child.stdin.on('error',()=>{})
-    child.stdin.end(JSON.stringify(payload))
+    child.stdin.end(probe?undefined:JSON.stringify(payload))
   })
+}
+async function screenPermissions(execute,signal) {
+  try {
+    const values=await execute({},['--permissions'],signal)
+    if(values && Object.keys(values).length===3 &&
+        ['screenRecording','accessibility','postEvent'].every(key=>Object.hasOwn(values,key) && typeof values[key]==='boolean')){
+      const {screenRecording,accessibility,postEvent}=values
+      return {screenRecording,accessibility,postEvent}
+    }
+  } catch { /* Don't surface helper or process diagnostics. */ }
+  throw new Problem(503,'Could not verify Mac permissions.')
 }
 export function isTailscaleIPv4(ip) {
   const parts=ip.split('.')
@@ -111,7 +124,7 @@ const security={
 
 export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatform=platformFor(),sample=systemSampler(dir),cloudSend,discoverOnLaunch=false,
   providerKey=helper('credentials'),providerFetch=fetch,agentOptions,
-  port=9043,lanPort=9044,browserOrigin,releaseDir,token=process.env.LUMA_MAC_TOKEN||secret(),instance=process.env.LUMA_MAC_INSTANCE,
+  port=9043,lanPort=9044,browserOrigin,releaseDir,token=process.env.LUMA_MAC_TOKEN||secret(),instance=process.env.LUMA_MAC_INSTANCE,permissionsProof,
   hosts=interfaces,execute=helper('action'),assistAdapter,think=helper('intelligence'),catalog}={}) {
   mkdirSync(dir,{recursive:true,mode:0o700})
   if (think) {
@@ -130,8 +143,15 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   const ai=hub.ai=localModels(hub,think,{keychain:providerKey,fetcher:providerFetch})
   hub.think=ai.engine()
   const metrics=new Metrics(hub)
+  const nativeMac=hostPlatform==='macos' && !!instance && typeof permissionsProof==='string' && permissionsProof.length>=32
   if(assistAdapter===undefined){
-    if(execute) assistAdapter=Object.assign((...args)=>execute(...args),{automation:hostPlatform==='macos'})
+    if(execute){
+      assistAdapter=Object.assign((...args)=>execute(...args),{automation:hostPlatform==='macos'})
+      if(nativeMac) assistAdapter.begin=async(_,signal)=>{
+        const {screenRecording,accessibility,postEvent}=await screenPermissions(execute,signal)
+        return {ok:!signal.aborted && screenRecording && accessibility && postEvent}
+      }
+    }
     else if(process.platform==='win32' && hostPlatform==='windows') assistAdapter=windowsScreen()
     else if(process.platform==='linux' && hostPlatform==='linux' && discoverOnLaunch){
       const {linuxScreen}=await import('./linux-screen.js')
@@ -148,6 +168,9 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   const sessions=hub.sessions=new ChatSessions(hub,metrics)
   const schedules=new Schedules(hub)
   const cloud=new CloudTasks(hub,{metrics,goals,schedules,assistance},cloudSend)
+  if(nativeMac && assistAdapter?.begin) assistance.trustEligible=d=>
+    d.platform==='web'?cloud.active && cloud.workspace.bound(d):['macos','linux','windows'].includes(d.platform) &&
+      (!d.cloudPin || cloud.active)
   let scanned=Date.now()
   const networks=new Map()
   const opening=new Map()
@@ -248,9 +271,33 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     requireThat(get || req.method==='POST',405,'Unknown method.')
     const pair=!get && !local && path==='/v1/pair'
     const auth=req.headers.authorization
+    // The local dashboard bearer and the public health instance alone are
+    // insufficient. Never put native permission results in shared state.
+    if(local && ['/v1/host/permissions','/v1/host/trust','/v1/host/indicator'].includes(path)){
+      requireThat(nativeMac && !req.headers.origin && auth==='Bearer '+token+'.'+permissionsProof,
+        403,'Check permissions from the Mac app.')
+      if(path==='/v1/host/permissions' && get) return screenPermissions(execute)
+      if(path==='/v1/host/trust'){
+        if(get) return assistance.trustList()
+        const change=await body(req,{})
+        if(change.enabled){
+          const grants=await screenPermissions(execute)
+          requireThat(grants.screenRecording && grants.accessibility && grants.postEvent,409,'Check Mac permissions first.')
+        }
+        return assistance.setTrust(change)
+      }
+      if(path==='/v1/host/indicator' && !get) return assistance.confirmIndicator((await body(req,{})).id)
+      throw new Problem(405,'Unknown method.')
+    }
     if (local) requireThat(auth==='Bearer '+token,401,'Reopen the dashboard from Luma on this computer.')
     const self=local?baseId:pair?null:browser?browsers.authenticate(req):hub.authenticate(/^Bearer (.+)$/.exec(auth)?.[1]||'')
-    if(local && get && path==='/v1/host/status') return hostStatus(hub,assistance,linked)
+    if(local && get && path==='/v1/host/status'){
+      const status=hostStatus(hub,assistance,linked)
+      const current=assistance.session
+      if(nativeMac && current?.trusted && req.headers['x-luma-host']===permissionsProof && !req.headers.origin)
+        status.trustedSession=current.id
+      return status
+    }
     if(local && path.startsWith('/v1/linked/')){
       const op=path.slice('/v1/linked/'.length)
       if(!get && op==='clips') return linked.link.upload(req)
@@ -419,6 +466,8 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
 if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
   process.umask(0o077)
   const mac=Boolean(process.env.LUMA_MAC_INSTANCE)
+  const permissionsProof=mac ? process.env.LUMA_MAC_PERMISSIONS_PROOF : undefined
+  delete process.env.LUMA_MAC_PERMISSIONS_PROOF
   const desktop=!mac && process.argv.includes('--open')
   const busy='Local port 9043 is busy. Return to your existing Luma window or close the app using this port before retrying.'
   const failed='Luma could not open the dashboard. Check the default browser and try again.'
@@ -438,7 +487,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
         process.exitCode=1
       }
     }else{
-      const app=await start({discoverOnLaunch:true})
+      const app=await start({discoverOnLaunch:true,permissionsProof})
       stop=()=>app.close()
       if(mac){
         process.stdin.resume()

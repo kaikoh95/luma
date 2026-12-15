@@ -20,6 +20,8 @@ export const secret = () => randomBytes(32).toString('base64url')
 const digest = s => createHash('sha256').update(s).digest('hex')
 const active = job => ['pending','running'].includes(job.status)
 const involved = (job,id) => job.target===id || job.from===id
+const retention=[7,30,90,0]
+const clipDays=days=>retention.includes(days)?days:90
 const timestamp = () => new Date().toISOString()
 const text = (v,max=2000) => {
   requireThat(typeof v==='string' && v.trim() && v.length<=max,400,'Check the message length and try again.')
@@ -111,9 +113,12 @@ export class Hub {
       this.unpair(d.id,false)
       dirty=true
     }
-    const current = this.data.clips.filter(c=>Date.now()-Date.parse(c.createdAt)<86400000)
+    const now=Date.now(),cutoffs=new Map(this.data.accounts.map(a=>[a.id,clipDays(this.data.clipRetention?.[a.id])?now-clipDays(this.data.clipRetention?.[a.id])*86400000:-Infinity]))
+    const current = this.data.clips.filter(c=>Date.parse(c.createdAt)>cutoffs.get(c.accountId))
     if (current.length!==this.data.clips.length) {
+      const expired=new Set(this.data.clips.filter(c=>!(Date.parse(c.createdAt)>cutoffs.get(c.accountId))).map(c=>c.accountId))
       this.data.clips=current
+      for(const id of expired) if(cutoffs.has(id)) this.clipsChanged(id)
       dirty=true
     }
     for (const job of this.data.jobs) {
@@ -150,6 +155,8 @@ export class Hub {
       this.data.accounts=accounts.filter(a=>a.id!==accountId)
       this.data.shares=this.data.shares.filter(s=>s.accountId!==accountId)
       this.data.clips=this.data.clips.filter(c=>c.accountId!==accountId)
+      delete this.data.clipRevisions?.[accountId]
+      delete this.data.clipRetention?.[accountId]
       this.save()
       return {ok:true}
     }
@@ -219,13 +226,27 @@ export class Hub {
     this.invite = {code:secret(),expires:Date.now()+300000,accountId,host}
     return this.invite
   }
-  pair({name,platform,capabilities,code,catalog},browser=false) {
+  startClipboard(){
+    // A new machine starts with future copies. Upgrades and reconnects
+    // never undo a manual opt-out or collect the existing pasteboard.
+    const profile=this.data.profile
+    if(profile.clipSync!==undefined) return
+    profile.clipSync=true
+    if(this.hostPlatform==='macos'){
+      profile.autoClip??=true
+      profile.autoMedia??=true
+    }
+  }
+  pair({name,platform,capabilities,code,catalog,clipSync},browser=false) {
     const i=this.invite
     requireThat(i && i.expires>Date.now() && i.code===code,403,'This invite is invalid or has expired. Create a fresh code on the coordinator.')
     requireThat((browser?platform==='web' && i.browser===true:!i.browser && ['ios','android','windows','macos','linux'].includes(platform)) && Array.isArray(capabilities),400,'Unsupported device.')
     const supported=browser?[]:platform==='linux'?['timer','note']:platform==='macos'?desktop:platform==='windows'?[...mobile.filter(c=>c!=='reminder'),'launch','window']:mobile
     const allowed=supported.filter(c=>capabilities.includes(c))
-    const extra=browser?{expiresAt:new Date(Date.now()+30*86400000).toISOString()}:{}
+    // Direct browser profiles are still temporary. The account portal has
+    // independent sign-in sessions and an explicit, revocable pairing.
+    const expiry=i.cloudPin && this.data.cloud?.expires===Date.UTC(9999,11,31)?this.data.cloud.expires:Date.now()+30*86400000
+    const extra=browser?{expiresAt:new Date(expiry).toISOString()}:{}
     if(platform==='macos'){
       const names=list=>Array.isArray(list)?[...new Set(list.filter(n=>typeof n==='string' && n.trim() && n.length<=180 && !/[\p{C}\/\\]/u.test(n)))].slice(0,300):[]
       extra.catalog={apps:names(catalog?.apps),browsers:names(catalog?.browsers)}
@@ -234,11 +255,16 @@ export class Hub {
     requireThat(this.data.devices.length<20,409,'Remove a device before adding another.')
     const token=secret(), id=randomUUID()
     this.account(i.accountId)
+    if(!browser && (!i.cloudPin || clipSync!==undefined) && ['macos','linux','windows'].includes(platform)){
+      requireThat(clipSync===undefined || typeof clipSync==='boolean',400,'Choose whether to sync the clipboard.')
+      extra.clipSync=clipSync!==false
+      if(i.accountId==='owner' && extra.clipSync) this.startClipboard()
+    }
     this.data.devices.push({id, accountId:i.accountId, host:i.host,...(i.cloudPin?{cloudPin:i.cloudPin}:{}), name:plainName(name), platform, capabilities:allowed, hash:digest(token),...extra})
     this.invite=null
     this.seen.set(id,Date.now())
     this.save()
-    return {token,deviceId:id,account:this.account(i.accountId)}
+    return {token,deviceId:id,account:this.account(i.accountId),...(extra.clipSync!==undefined?{clipSync:extra.clipSync}:{})}
   }
   authenticate(token,browser=false,pin=undefined) {
     const d=this.data.devices.find(d=>d.hash===digest(token))
@@ -288,7 +314,8 @@ export class Hub {
       ...(this.agent?{agent:this.agent.state(self)}:{}),
       unattended:[...unattended],canAutoRun:true,canSkipNext:true,
       shares:this.data.shares.filter(s=>devices.some(d=>d.id===s.deviceId && !d.shared)),
-      clipSync,clips:clipSync?this.data.clips.filter(c=>c.accountId===account.id):[],
+      clipSync,clipRetentionDays:clipDays(this.data.clipRetention?.[account.id]),clipRevision:this.data.clipRevisions?.[account.id]||0,
+      ...(clipSync?this.clipPage(account.id):{clips:[]}),
       schedules:this.data.schedules.filter(s=>s.owner===self),
       goals:this.data.goals.filter(goal=>(goal.owner||baseId)===self),
       canThink:this.ai?(self===baseId?this.ai.ready(self):this.ai.enabled(self)):!!this.think && (self===baseId || profile.intelligence),
@@ -300,13 +327,51 @@ export class Hub {
   clipOwner(self) {
     return self===baseId?this.data.profile:this.data.devices.find(d=>d.id===self)
   }
+  clipsChanged(id){
+    const revisions=this.data.clipRevisions??={}
+    revisions[id]=(revisions[id]||0)+1
+  }
+  clipPage(accountId,before){
+    const clips=[]
+    let found=before===undefined
+    for(const clip of this.data.clips){
+      if(clip.accountId!==accountId) continue
+      if(!found){found=clip.id===before;continue}
+      if(clips.length===50) return {clips,clipCursor:clips.at(-1).id}
+      clips.push(clip)
+    }
+    requireThat(found,409,'Clipboard history changed. Return to the latest clips.')
+    return {clips}
+  }
   clipboard(self,data) {
     this.maintain()
     const accountId=this.identity(self).id
     const owner=this.clipOwner(self)
-    if (typeof data.enabled==='boolean') {
-      owner.clipSync=data.enabled
-      if (!data.enabled && self===baseId) {owner.autoClip=false;owner.autoMedia=false}
+    if(Object.hasOwn(data,'before')){
+      requireThat(owner.clipSync && !owner.cloudPin,403,'Enable clipboard sync on this device first.')
+      requireThat(Object.keys(data).length===1 && typeof data.before==='string',400,'Invalid clipboard page.')
+      return this.clipPage(accountId,data.before)
+    }
+    if (Object.hasOwn(data,'enabled') || Object.hasOwn(data,'retentionDays')) {
+      const account=this.account(accountId)
+      requireThat(Object.keys(data).every(k=>['enabled','retentionDays','auto','autoMedia'].includes(k)) &&
+        ['enabled','auto','autoMedia'].every(k=>!Object.hasOwn(data,k)||typeof data[k]==='boolean'),400,'Invalid clipboard settings.')
+      requireThat(self===baseId || (data.auto===undefined && data.autoMedia===undefined),403,'Choose automatic capture on this machine.')
+      if(data.retentionDays!==undefined){
+        requireThat(self===baseId || ['macos','linux','windows'].includes(owner.platform),403,'Choose retention on an installed desktop.')
+        requireThat(retention.includes(data.retentionDays),400,'Choose a clipboard retention period.')
+        this.data.clipRetention??={}
+        this.data.clipRetention[account.id]=data.retentionDays
+      }
+      if(typeof data.enabled==='boolean') owner.clipSync=data.enabled
+      if(self===baseId){
+        if(!owner.clipSync) owner.autoClip=owner.autoMedia=false
+        else{
+          if(data.auto!==undefined) owner.autoClip=data.auto
+          if(data.autoMedia!==undefined) owner.autoMedia=data.autoMedia
+        }
+      }
+      if(data.retentionDays!==undefined) this.maintain()
     } else {
       requireThat(owner.clipSync,403,'Enable clipboard sync on this device first.')
       if (data.delete) this.data.clips=this.data.clips.filter(c=>c.id!==data.delete || c.accountId!==accountId)
@@ -316,11 +381,11 @@ export class Hub {
       else {
         text(data.text,1800)
         if (this.data.clips.find(c=>c.accountId===accountId && !c.size)?.text===data.text) return {ok:true}
-        let kept=0
-        this.data.clips=this.data.clips.filter(c=>c.accountId!==accountId || ((c.size || c.text!==data.text) && ++kept<50))
+        this.data.clips=this.data.clips.filter(c=>c.accountId!==accountId || c.size || c.text!==data.text)
         this.data.clips.unshift({id:randomUUID(),from:self,accountId,kind:'text',text:data.text,createdAt:timestamp()})
       }
     }
+    this.clipsChanged(accountId)
     this.save()
     return {ok:true}
   }

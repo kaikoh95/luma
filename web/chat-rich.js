@@ -243,3 +243,126 @@ export function renderRich(host,text){
   else host.textContent=text??''
   return !!formatted
 }
+
+// Only typed receipts from the active conversation are eligible. This never
+// parses the answer for URLs, tool calls, paths or executable UI elements.
+const controllers=new WeakMap()
+function part(tag,cls,text){
+  const node=document.createElement(tag)
+  node.className=cls
+  if(text!=null) node.textContent=text
+  return node
+}
+
+function fileDisclosure(card,file,read,valid,owner){
+  const toggle=part('button','output-toggle','Show contents')
+  toggle.type='button'
+  toggle.setAttribute('aria-expanded','false')
+  const region=part('div','output-contents')
+  region.hidden=true
+  const status=part('span','output-status')
+  status.setAttribute('role','status')
+  let request
+  function clear(){
+    request?.abort()
+    request=null
+    region.replaceChildren()
+    region.hidden=true
+    status.textContent=''
+    toggle.textContent='Show contents'
+    toggle.setAttribute('aria-expanded','false')
+  }
+  owner.signal.addEventListener('abort',clear,{once:true})
+  toggle.onclick=async event=>{
+    if(!event.isTrusted || !card.isConnected || owner.signal.aborted) return
+    if(request || !region.hidden) return clear()
+    if(!valid() || document.hidden) return
+    const ctrl=request=new AbortController()
+    const current=()=>request===ctrl && card.isConnected && !owner.signal.aborted && valid()
+    status.textContent='Verifying file…'
+    toggle.textContent='Cancel'
+    try{
+      // The caller verifies size and digest against the current chat manifest.
+      const text=await read(file,ctrl.signal)
+      if(!current() || document.hidden) return
+      if(typeof text!=='string' || text.length>65536) throw Error()
+      const body=part('div','output-text')
+      if(/\.md$/i.test(file.name)) renderRich(body,text)
+      else if(/\.json$/i.test(file.name)){
+        try{body.textContent=JSON.stringify(JSON.parse(text),null,2)}
+        catch{body.textContent=text}
+      }else body.textContent=text
+      if(!text) body.textContent='Empty file'
+      region.replaceChildren(body)
+      region.tabIndex=0
+      region.setAttribute('role','region')
+      region.setAttribute('aria-label',file.name)
+      region.hidden=false
+      status.textContent=''
+      toggle.textContent='Hide contents'
+      toggle.setAttribute('aria-expanded','true')
+      request=null
+    }catch{
+      if(!current()) return
+      request=null
+      status.textContent='Couldn’t verify this file. Check Chat files for the latest version.'
+      toggle.textContent='Retry'
+    }finally{if(request===ctrl) clear()}
+  }
+  card.append(toggle,status,region)
+}
+
+export function renderOutputs(host,{agent,fileActions,read,valid=()=>true,machine,actions}={}){
+  controllers.get(host)?.abort()
+  host.replaceChildren()
+  host.classList.add('chat-outputs')
+  host.hidden=true
+  if(!Array.isArray(agent?.steps) || !valid()) return false
+  const owner=new AbortController()
+  controllers.set(host,owner)
+  const seen=new Set(),results=[]
+  for(const step of agent.steps.slice(-32).reverse()){
+    if(step?.state!=='done') continue
+    if(step.kind==='file'){
+      if(!Array.isArray(agent.files) || seen.has(step.saved)) continue
+      const file=agent.files.find(f=>f?.name===step.saved && f?.sha256===step.sha256)
+      if(!file || typeof file.name!=='string' || !/^[^/\\\p{C}]{1,96}\.(txt|md|csv|json)$/iu.test(file.name) ||
+        !Number.isInteger(file.size) || file.size<0 || file.size>65536 || !/^[a-f0-9]{64}$/i.test(file.sha256)) continue
+      seen.add(file.name)
+      results.push({step,file})
+    }else if(step.kind==='action' && step.jobId && step.target && !seen.has('job:'+step.jobId)){
+      seen.add('job:'+step.jobId)
+      results.push({step})
+    }else if(step.kind==='browser' && !seen.has('browser')){
+      seen.add('browser')
+      results.push({step})
+    }
+  }
+  if(!results.length) return false
+  const nodes=document.createDocumentFragment()
+  for(const {step,file} of results.reverse()){
+    const card=part('section','chat-output')
+    card.dataset.kind=step.kind
+    const heading=file?'File saved':step.kind==='browser'?'Browser activity':'Action completed'
+    const tag=part('div','output-tag',heading)
+    const dest=step.target && machine?.(step.target)
+    const meta=file?(file.size<1024?file.size+' B':(file.size/1024).toFixed(1)+' KB'):dest
+    if(meta) tag.append(part('bdi','output-meta',meta))
+    card.append(tag)
+    const title=part('strong','output-title',file?.name||step.title||heading)
+    title.dir='auto'
+    card.append(title)
+    if(!file && step.detail && step.detail!==step.title){
+      const detail=part('p','output-detail',step.detail)
+      detail.dir='auto'
+      card.append(detail)
+    }
+    const buttons=file?fileActions?.(file):actions?.(step)
+    if(buttons) card.append(buttons)
+    if(file && read) fileDisclosure(card,file,read,valid,owner)
+    nodes.append(card)
+  }
+  host.append(nodes)
+  host.hidden=false
+  return true
+}

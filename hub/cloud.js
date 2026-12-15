@@ -78,9 +78,11 @@ export async function cloudExchange(peer,path,body,send=service){
   }
 }
 
+const untilRemoved=Date.UTC(9999,11,31)
 const batchSize=8,capacity=24
 const retryDelay=attempt=>Math.min(15000,300*2**Math.min(attempt,6))
-const shortRead=({op,data})=>['resources','state','clips','catalog','inventory'].includes(op) ||
+const shortRead=({op,data})=>['resources','state','catalog','inventory'].includes(op) ||
+  (op==='clips' && (data.op==='list'||data.op==='read')) ||
   (op==='organizer' && (data.op==='list'||data.op==='draft')) ||
   (op==='sessions' && (data.op==='status'||data.op==='watch')) || (op==='assist' && (data.op==='frame'||data.op==='host'))
 // Serialize changes from a pairing. Independent chats have their own worker
@@ -124,6 +126,8 @@ export class CloudTasks {
     return this.routes.get(pin)
   }
   cancel(){
+    this.signIn=null
+    this.signInError=null
     clearTimeout(this.timer)
     this.timer=null
     this.controller.abort()
@@ -133,6 +137,7 @@ export class CloudTasks {
     this.readIds.clear()
     this.leaving.clear()
     this.last=this.delay=this.failures=this.empty=0
+    this.keepAfter=0
   }
   close(){
     this.stopped=true
@@ -145,9 +150,68 @@ export class CloudTasks {
   get active(){return this.samePortal && this.hub.data.cloud?.expires>Date.now()}
   get status(){
     return {enabled:this.active,connected:this.active && this.last>Date.now()-65000,
+      signedIn:this.active && !!this.hub.data.cloud?.machineId,signInPending:!!this.signIn,
+      ...(this.signInError?{signInError:this.signInError}:{}),
+      paired:this.active && !!this.ownerPool(),
+      ...(this.active && this.hub.data.cloud?.machineId?{machineId:this.hub.data.cloud.machineId,email:this.hub.data.cloud.email}:{}),
       expires:this.hub.data.cloud?.expires,available:this.hub.data.devices.filter(d=>d.cloudPin).length}
   }
-  async setup({ticket,disable}){
+  ownerPool(){
+    for(const d of this.hub.data.devices) if(d.accountId==='owner' && this.workspace.bound(d)) return this.workspace.pool(d)
+  }
+  async startSignIn(){
+    requireThat(!this.enabling && !this.stopped && (!this.hub.data.cloud || this.active),409,'Check the current sync registration first.')
+    const old=this.hub.data.cloud,signIn={old,pool:this.ownerPool(),verifier:randomBytes(32).toString('base64url'),expires:Date.now()+300000}
+    const challenge=hash(signIn.verifier),label=this.hub.hostPlatform
+    requireThat(['macos','windows','linux'].includes(label),400,'Use the desktop app.')
+    this.signIn=signIn
+    this.signInError=null
+    try{
+      const result=await this.send(old?{op:'verifyDevice',key:old.key,id:signIn.pool||'0'.repeat(32),challenge,label}:
+        {op:'startDevice',challenge,label},{signal:this.controller.signal,timeout:10000})
+      requireThat(this.signIn===signIn && result?.ok===true,409,'Sign-in has changed.')
+      void this.finishSignIn(signIn)
+      return {challenge,expires:signIn.expires}
+    }catch(err){if(this.signIn===signIn) this.signIn=null;throw err}
+  }
+  async finishSignIn(entry){
+    if(entry!==this.signIn) return
+    if(entry.expires<=Date.now()){
+      this.signIn=null
+      this.signInError='Sign-in expired. Start again on this computer.'
+      return
+    }
+    const hub=this.hub,old=entry.old
+    const retry=()=>setTimeout(()=>this.finishSignIn(entry),2200).unref()
+    try{
+      const update=await this.send({op:'finishDevice',verifier:entry.verifier},{signal:this.controller.signal,timeout:8000})
+      if(entry!==this.signIn) return
+      if(update?.pending===true) return retry()
+      requireThat(hub.data.cloud===old && this.ownerPool()===entry.pool && /^[0-9a-f]{32}$/.test(update?.id) &&
+        (old?this.active && !update.key:credential.test(update.key) && update.expires===untilRemoved),409,'Sign-in changed.')
+      const email=typeof update.email==='string' && update.email.length<=320 && !/[\p{C}]/u.test(update.email)?update.email:undefined
+      hub.data.cloud={...(old||{key:update.key,origin:site,expires:untilRemoved}),machineId:update.id,email}
+      try{hub.save()}catch(error){hub.data.cloud=old;throw error}
+      // An unsigned owner's pending web invitation did not require
+      // this identity. Retire it on enrollment, leaving guest invites alone.
+      const pending=hub.invite
+      if(!old?.machineId && pending?.accountId==='owner' && pending.browser && pending.cloudPin) {
+        this.route(pending.cloudPin).controller.abort()
+        hub.invite=null
+      }
+      this.signIn=null
+      this.last=Date.now()
+    }catch(error){
+      if(entry!==this.signIn) return
+      if(error.relayStatus>=500 || error.status===503 && !error.relayStatus) return retry()
+      this.signIn=null
+      this.signInError='Sign-in was not completed. Check the account and try again.'
+    }
+  }
+  async setup({ticket,disable,op}){
+    if(op==='signIn') return this.startSignIn()
+    this.signIn=null
+    this.signInError=null
     const hub=this.hub
     if(disable===true){
       const key=this.samePortal && hub.data.cloud?.key
@@ -169,6 +233,7 @@ export class CloudTasks {
       requireThat(!signal.aborted && !this.stopped,409,'Sync settings changed.')
       requireThat(credential.test(key) && Number.isSafeInteger(expires) && expires>Date.now(),502,'Invalid registration.')
       hub.data.cloud={key,expires,origin:site}
+      hub.startClipboard()
       hub.save()
       this.delay=0
       this.last=Date.now()
@@ -179,8 +244,11 @@ export class CloudTasks {
     this.hub.account(accountId)
     requireThat(this.active,403,'Connect Luma sync first.')
     const pin=randomBytes(32).toString('hex'),key=this.hub.data.cloud.key
-    await this.send({op:'create',key,pin},{signal:this.controller.signal,timeout:12000})
-    requireThat(this.current(key),409,'Sync settings changed.')
+    const ownerWeb=browser && accountId==='owner'
+    requireThat(!ownerWeb || !this.signIn,409,'Finish signing in before pairing your workspace.')
+    const personal=ownerWeb && this.hub.data.cloud.machineId
+    await this.send({op:personal?'createWorkspace':'create',key,pin},{signal:this.controller.signal,timeout:12000})
+    requireThat(this.current(key) && (!ownerWeb || !this.signIn && personal===this.hub.data.cloud.machineId),409,'Sync settings changed.')
     this.route(pin)
     const ticket=this.hub.createInvite(accountId)
     ticket.cloudPin=pin
@@ -227,6 +295,30 @@ export class CloudTasks {
     }
     await this.send({op:'stored',key,id:task.id,result},{signal:this.controller.signal,timeout:10000})
   }
+  async keepPairings(key){
+    const {hub}=this,cloud=hub.data.cloud,{signal}=this.controller
+    if(!this.watching || this.keeping || cloud?.expires===untilRemoved || this.keepAfter>Date.now()) return
+    this.keeping=true
+    try{
+      const result=await this.send({op:'persist',key},{signal,timeout:10000})
+      if(result?.expires!==untilRemoved) throw Error()
+      if(signal.aborted || !this.current(key) || hub.data.cloud!==cloud) return
+      const old=cloud.expires,changed=[]
+      for(const d of hub.data.devices){
+        if(d.platform!=='web'||!d.cloudPin||!(Date.parse(d.expiresAt)>Date.now())) continue
+        changed.push([d,d.expiresAt])
+        d.expiresAt=new Date(untilRemoved).toISOString()
+      }
+      cloud.expires=untilRemoved
+      try{hub.save()}catch(error){
+        cloud.expires=old
+        for(const [d,date] of changed) d.expiresAt=date
+        throw error
+      }
+    }catch{
+      if(!signal.aborted) this.keepAfter=Date.now()+60000
+    }finally{this.keeping=false}
+  }
   async migrate(key){
     const {signal}=this.controller
     for(const d of this.hub.data.devices.slice()){
@@ -267,12 +359,17 @@ export class CloudTasks {
       const limit=screen?550000:msg.op==='agent' && msg.data?.op==='import'?importBodyLimit:msg.op==='organizer' && msg.data?.op==='insights'?20480:16384
       requireThat(msg.data && typeof msg.data==='object' && !Array.isArray(msg.data) && JSON.stringify(msg.data).length<=limit,400,'Invalid task data.')
       if(pending){
+        requireThat(!i.browser || i.accountId!=='owner' || !this.signIn,409,'Finish signing in before pairing your workspace.')
         requireThat(msg.op==='pair' && msg.data.code===i.code && (msg.data.platform==='web')===i.browser,403,'Wrong invitation type.')
         data=await this.ordered(pin,msg,async()=>{
           requireThat(live() && i===hub.invite && i.expires>Date.now(),409,'Pairing changed.')
           await this.send({op:'activate',key,pin},{signal,timeout:12000})
-          requireThat(live() && i===hub.invite,409,'Pairing changed.')
+          requireThat(live() && i===hub.invite && (!i.browser || i.accountId!=='owner' || !this.signIn),409,'Pairing changed.')
           const result=hub.pair(msg.data,i.browser)
+          if(i.browser && i.accountId==='owner' && hub.data.cloud.machineId && hub.data.profile.clipSync===undefined){
+            hub.startClipboard()
+            hub.save()
+          }
           recipient=hub.data.devices.find(device=>device.id===result.deviceId)
           return result
         })
@@ -340,7 +437,9 @@ export class CloudTasks {
           state.browserSession={...state.browserSession,inventoryV1:true}
         const visible=state.jobs.filter((j,n)=>n<18 || ['pending','running'].includes(j.status))
         const jobs=state.browserSession?hub.reviewJobs(self,visible):visible
-        return workspaceSnapshot({...state,intelligence:hub.ai?.info(self),clipSync:false,clips:[],jobs,metrics:metrics.view(self),pool:hub.pool.state(self),assistance:assistance.status(self)},data)
+        const native=['windows','macos','linux'].includes(hub.clipOwner(self)?.platform)
+        const clips=native?{clipSyncV1:true}:{clipSync:false,clipRevision:undefined,clipRetentionDays:undefined}
+        return workspaceSnapshot({...state,intelligence:hub.ai?.info(self),...clips,clips:[],clipCursor:undefined,jobs,metrics:metrics.view(self),pool:hub.pool.state(self),assistance:assistance.status(self)},data)
       }
       case 'assist': {
         requireThat((data.op==='host' && hub.clipOwner(self)?.platform!=='web') ||
@@ -396,6 +495,7 @@ export class CloudTasks {
       return
     }
     const {hub}=this,key=hub.data.cloud.key
+    if(hub.data.cloud.expires!==untilRemoved) void this.keepPairings(key)
     const pins=new Set(hub.data.devices.map(d=>d.cloudPin).filter(Boolean))
     if(hub.invite?.cloudPin && hub.invite.expires>Date.now()) pins.add(hub.invite.cloudPin)
     for(const pin of pins) this.route(pin)

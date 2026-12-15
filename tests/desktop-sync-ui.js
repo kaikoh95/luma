@@ -1,0 +1,252 @@
+// Offline by design. Do not navigate to the public portal or use the OS clipboard.
+import assert from 'node:assert/strict'
+import {existsSync} from 'node:fs'
+import {fileURLToPath} from 'node:url'
+import {chromium} from 'playwright'
+import {site} from '../hub/cloud.js'
+
+const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
+const page=await browser.newPage({offline:true,serviceWorkers:'block',reducedMotion:'reduce'})
+const origin='http://127.0.0.1:19384',errors=[]
+page.setDefaultTimeout(5000)
+page.on('pageerror',error=>errors.push(error.message))
+await page.route('**/*',route=>{
+  const url=new URL(route.request().url()),name=url.pathname==='/'?'index.html':url.pathname.slice(1)
+  if(url.origin!==origin || route.request().method()!=='GET' || !/^[a-z.-]+\.(html|css|js|woff2|png)$/.test(name)){
+    errors.push('Unexpected request')
+    return route.abort()
+  }
+  return route.fulfill({path:fileURLToPath(new URL('../web/'+name,import.meta.url))})
+})
+await page.addInitScript({path:fileURLToPath(new URL('../node_modules/axe-core/axe.min.js',import.meta.url))})
+const challenge='a1b2c3d4'+'e'.repeat(56)
+const pairURL='luma://pair?'+new URLSearchParams({url:site,pin:'1'.repeat(64),code:'A'.repeat(43)})
+await page.addInitScript(({challenge,pairURL})=>{
+  sessionStorage.setItem('luma','fixture')
+  const account={id:'owner',name:'Ada',role:'owner'}
+  const state={self:'mac',profile:{},account,accounts:[account,{id:'guest',name:'Eli',role:'member'}],
+    devices:[{id:'mac',platform:'macos',accountId:'owner',capabilities:['note'],name:'Desk',online:true}],
+    jobs:[],timers:[],goals:[],schedules:[],notes:[],managedDevices:[],addresses:[],clips:[],chatSessions:[],
+    pool:{id:'studio',coordinatorId:'mac',offers:[],reserve:{},machines:[{id:'mac',coordinator:true,status:'ready'}]},
+    cloud:{enabled:false,available:0,signedIn:false,paired:false,signInPending:false}}
+  const f=window.fixture={state,posts:[],copies:[]}
+  Object.defineProperty(navigator,'clipboard',{value:{writeText:async value=>f.copies.push(value)}})
+  window.fetch=async(path,{method,body})=>{
+    if(path==='/v1/state' && method==='GET') return Response.json(state)
+    const data=JSON.parse(body)
+    f.posts.push({path,data})
+    if(path==='/v1/cloud'){
+      if(data.op==='signIn'){
+        state.cloud.signInPending=true
+        delete state.cloud.signInError
+        if(f.hold) await new Promise(resolve=>{f.release=resolve})
+        return Response.json({challenge:f.code||challenge,expires:Date.now()+(f.lifetime||300000)})
+      }
+      if(data.ticket==='invalid') return Response.json({error:'Use a new setup code.'},{status:400})
+      state.cloud=data.disable?{enabled:false,signedIn:false}:{enabled:true,available:0,expires:Date.UTC(9999,11,31)}
+      return Response.json({ok:true})
+    }
+    if(path==='/v1/accounts' && data.op==='create'){
+      const member={id:'new-member',role:'member',name:data.name}
+      state.accounts.push(member)
+      return Response.json({ok:true,account:member})
+    }
+    if(path==='/v1/invite' || path==='/v1/browser/invite')
+      return Response.json({link:f.pair||pairURL,expires:Date.now()+(f.expireInvite||300000),qr:'/orb.png'})
+    if(path==='/v1/invite/cancel') return Response.json({ok:true})
+    throw Error('Unexpected call')
+  }
+},{challenge,pairURL})
+const entry=page.locator('#workspace-link'),dialog=page.locator('#dialog[open]')
+const click=action=>dialog.locator('[data-do="'+action+'"]').click()
+const link=dialog.locator('#workspace-signin')
+const ticket='luma://sync?'+'A'.repeat(43)
+const posts=()=>page.evaluate(()=>fixture.posts)
+async function checkModal(){
+  assert(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1 && d.getBoundingClientRect().right<=innerWidth))
+  const problems=await page.evaluate(async()=>{
+    const {violations}=await axe.run('#dialog',{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa']}})
+    return violations.map(v=>[v.id,v.nodes.map(n=>n.target)])
+  })
+  assert.deepEqual(problems,[])
+}
+const workspace=site+'/workspace'
+const update=changes=>page.evaluate(next=>{
+  Object.assign(fixture.state.cloud,next)
+  dispatchEvent(new Event('focus'))
+},changes)
+const showEntry=async()=>{
+  if(!await entry.isVisible()) await page.click('main [data-do=sidebar]')
+  await entry.click()
+}
+async function checkLink(target){
+  await link.waitFor()
+  assert.equal(await link.getAttribute('href'),target)
+  assert.equal(await link.getAttribute('target'),'_blank')
+  assert.equal(await link.getAttribute('rel'),'noopener noreferrer')
+}
+try{
+  await page.goto(origin)
+  await entry.waitFor()
+  assert.equal(await entry.textContent(),'Sign in')
+  await page.fill('#input','Preserve this draft')
+  assert.deepEqual(await posts(),[])
+  await entry.press('Enter')
+  await checkLink(workspace+'#device='+challenge)
+  assert.deepEqual(await posts(),[{path:'/v1/cloud',data:{op:'signIn'}}])
+  assert.equal(await dialog.locator('.sync-match strong').innerText(),'A1B2C3D4')
+  assert.match(await dialog.innerText(),/Google, email or a passkey/)
+  assert.equal(await dialog.locator('#sync-ticket').isVisible(),false)
+  await checkModal()
+  await dialog.locator('#sync-fallback summary').press('Space')
+  assert.match(await dialog.innerText(),/Connect coordinator/)
+  await click('cloud-copy')
+  assert.deepEqual(await page.evaluate(()=>fixture.copies),[workspace])
+  await click('link-mac')
+  assert(await dialog.locator('#link-code').isVisible())
+  assert.match(await dialog.innerText(),/shared clipboard/)
+  await page.keyboard.press('Escape')
+  await showEntry()
+  await dialog.locator('#sync-fallback summary').click()
+  const field=dialog.locator('#sync-ticket')
+  await field.fill(ticket)
+  await page.keyboard.press('Escape')
+  assert.equal(await page.locator('#workspace-signin,#sync-ticket').count(),0)
+  assert.equal(await page.inputValue('#input'),'Preserve this draft')
+  await page.setViewportSize({width:320,height:630})
+  await page.emulateMedia({colorScheme:'dark'})
+  await showEntry()
+  await checkLink(workspace+'#device='+challenge)
+  await checkModal()
+  await dialog.locator('#sync-fallback summary').click()
+  await field.fill('invalid')
+  await click('cloud-enable')
+  await dialog.getByText('Use a new setup code.').waitFor()
+  await field.fill(ticket)
+  await field.press('Enter')
+  await dialog.getByText('Linked until you disconnect',{exact:true}).waitFor()
+  assert.doesNotMatch(await dialog.innerText(),/9999/)
+  assert.equal(await entry.textContent(),'Sign in')
+  assert.deepEqual((await posts()).at(-1),{path:'/v1/cloud',data:{ticket}})
+  assert.equal((await posts()).filter(r=>r.path==='/v1/invite').length,0)
+  await page.keyboard.press('Escape')
+  // A machine that already has a workspace still needs an explicit
+  // account sign-in. No replacement invitation is issued on confirmation.
+  await update({enabled:true,signedIn:false,paired:true,expires:Date.now()+86400000})
+  await showEntry()
+  await checkLink(workspace+'#device='+challenge)
+  assert.match(await dialog.innerText(),/Sign in with your linked account/)
+  await update({signedIn:true,signInPending:false,email:'synthetic@example.invalid',machineId:'e1eeef'+'2'.repeat(26)})
+  await dialog.getByText('synthetic@example.invalid').waitFor()
+  await checkLink(workspace)
+  assert.match(await dialog.innerText(),/Machine E1EEEF/)
+  assert.doesNotMatch(await dialog.innerText(),/22222222/)
+  assert.match(await dialog.innerText(),/Connected until/)
+  assert.equal(await dialog.locator('[data-do=cloud-pair-workspace]').count(),0)
+  assert.equal(await entry.textContent(),'Linked')
+  await click('cloud-off')
+  assert.match(await dialog.innerText(),/will be unpaired/)
+  await page.keyboard.press('Escape')
+  assert.ok(!(await posts()).some(p=>p.data.disable))
+  await update({paired:false})
+  await page.waitForFunction(()=>document.getElementById('workspace-link').textContent==='Signed in')
+  await showEntry()
+  await checkModal()
+  assert.equal(await dialog.locator('#pair-account').count(),0)
+  await click('cloud-pair-workspace')
+  await checkLink(workspace+'#pair='+encodeURIComponent(pairURL))
+  assert.deepEqual((await posts()).at(-1),{path:'/v1/invite',data:{accountId:'owner',cloud:true,browser:true}})
+  assert.match(await dialog.innerText(),/Expires in/)
+  assert.deepEqual(await page.evaluate(()=>fixture.copies),[workspace])
+  await checkModal()
+  await dialog.locator('details summary').press('Enter')
+  await click('copy-invite')
+  assert.deepEqual(await page.evaluate(()=>fixture.copies),[workspace,pairURL])
+  await update({paired:true})
+  await dialog.locator('#sync-panel #workspace-signin').waitFor()
+  await checkLink(workspace)
+  assert.ok(!await page.evaluate(values=>values.some(v=>JSON.stringify([sessionStorage,localStorage]).includes(v)),[ticket,pairURL,challenge]))
+  await click('pair')
+  const recipient=dialog.locator('#pair-account')
+  assert.equal(await recipient.inputValue(),'owner')
+  assert.match(await dialog.innerText(),/Owner access is for your own devices/)
+  await recipient.selectOption('guest')
+  assert.match(await dialog.innerText(),/Eli joins as a member/)
+  await checkModal()
+  await click('cloud-browser')
+  await dialog.locator('#invitation').waitFor()
+  assert.deepEqual((await posts()).at(-1),{path:'/v1/invite',data:{accountId:'guest',cloud:true,browser:true}})
+  assert.match(await dialog.innerText(),/Eli signs in with their own web account/)
+  assert.match(await dialog.innerText(),/member without owner rights/)
+  await checkLink(workspace)
+  await checkModal()
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(()=>fixture.posts.at(-1)?.path==='/v1/invite/cancel')
+  // A coordinator without a LAN address can still invite a new web member.
+  await showEntry()
+  await click('pair')
+  await click('people-add')
+  assert.match(await dialog.innerText(),/their own web sign-in/)
+  await dialog.locator('#account-name').fill('Mira')
+  await click('people-commit')
+  await recipient.waitFor()
+  assert.equal(await recipient.inputValue(),'new-member')
+  await page.evaluate(()=>{fixture.expireInvite=320})
+  await click('cloud-app')
+  assert.deepEqual((await posts()).at(-1),{path:'/v1/invite',data:{accountId:'new-member',cloud:true,browser:false}})
+  await dialog.getByText('This code expired.').waitFor()
+  await click('people-pair')
+  assert.equal(await recipient.inputValue(),'new-member','renewal must keep the member selection')
+  await page.keyboard.press('Escape')
+  await page.evaluate(()=>{
+    delete fixture.expireInvite
+    fixture.state.webOrigin='http://100.65.0.12:9443'
+    fixture.state.addresses=[{kind:'lan',host:'192.168.8.2',name:'Private'}]
+  })
+  await update({paired:true})
+  await showEntry()
+  await click('pair')
+  await recipient.selectOption('guest')
+  await click('link-browser')
+  assert.equal(await recipient.inputValue(),'guest','private browser pairing must use the selected member')
+  await click('link-invite')
+  await dialog.locator('#invitation').waitFor()
+  assert.deepEqual((await posts()).at(-1),{path:'/v1/browser/invite',data:{accountId:'guest'}})
+  await page.keyboard.press('Escape')
+  await showEntry()
+  await click('pair')
+  await recipient.selectOption('guest')
+  await click('invite')
+  await dialog.locator('#invitation').waitFor()
+  assert.deepEqual((await posts()).at(-1),{path:'/v1/invite',data:{accountId:'guest',host:'192.168.8.2'}})
+  await page.evaluate(()=>{fixture.state.accounts=fixture.state.accounts.filter(a=>a.id!=='guest')})
+  await update({paired:true})
+  await dialog.waitFor({state:'hidden'})
+  assert.equal((await posts()).filter(p=>p.path==='/v1/invite' && p.data.accountId==='owner').length,1)
+  assert.equal(await page.inputValue('#input'),'Preserve this draft')
+  await showEntry()
+  await click('cloud-off')
+  await click('cloud-confirm')
+  await dialog.waitFor({state:'hidden'})
+  assert.deepEqual((await posts()).at(-1),{path:'/v1/cloud',data:{disable:true}})
+  await page.evaluate(()=>fixture.code='incomplete')
+  await showEntry()
+  await dialog.getByText(/Couldn’t verify this code/).waitFor()
+  assert.equal(await link.count(),0)
+  await page.evaluate(()=>{fixture.code=null;fixture.lifetime=350})
+  await click('cloud-sign-in')
+  await dialog.getByText(/This code expired/).waitFor()
+  assert.equal(await link.count(),0)
+  await page.evaluate(()=>{fixture.lifetime=null;fixture.hold=true})
+  await click('cloud-sign-in')
+  await page.waitForFunction(()=>fixture.release)
+  await page.keyboard.press('Escape')
+  await page.evaluate(()=>{fixture.hold=false;fixture.release()})
+  await showEntry()
+  await checkLink(workspace+'#device='+challenge)
+  await update({signInPending:false,signInError:'Check this account and try again.'})
+  await dialog.getByText('Check this account and try again.').waitFor()
+  assert.equal(await link.count(),0)
+  assert.deepEqual(errors,[])
+  console.log('PASS Desktop sign-in, separate owner and member links, renewal and revocation, private browser, fallback, disconnect, stale requests, 320px and accessibility.')
+}finally{await browser.close()}

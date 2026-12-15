@@ -7,9 +7,17 @@ import ImageIO
 /// supply a source or destination filesystem path.
 @MainActor final class MediaBridge: NSObject, WKScriptMessageHandlerWithReply {
     weak var hub: Hub?
+    var linkedPair: ClipboardCapture.Pair?
     static let marker = NSPasteboard.PasteboardType("local.luma.restored")
     static let limit = 32 * 1024 * 1024
-    private let client = URLSession(configuration: .ephemeral)
+    private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask,
+                        willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                        completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
+    }
+    private let client = URLSession(configuration:.ephemeral,delegate:NoRedirect(),delegateQueue:nil)
     private var copying = false
     private struct Issue: LocalizedError {
         let errorDescription: String?
@@ -23,16 +31,25 @@ import ImageIO
                                replyHandler: @escaping (Any?, String?) -> Void) {
         guard message.frameInfo.isMainFrame, LocalServer.owns(message.frameInfo.request.url),
               LocalServer.owns(message.webView?.url),
+              LocalServer.linked(message.frameInfo.request.url) == LocalServer.linked(message.webView?.url),
               let args = message.body as? [String:String], let op = args["op"] else {
             replyHandler(nil,"Luma dashboard required."); return
         }
-        let clips = LocalServer.linked(message.webView?.url) ? "linked/clips" : "clips"
+        let linked = LocalServer.linked(message.webView?.url)
+        let clips = linked ? "linked/clips" : "clips"
+        let pair = linked ? linkedPair : nil
+        let samePage = { [weak self, weak view=message.webView] in
+            LocalServer.owns(view?.url) && linked == LocalServer.linked(view?.url) &&
+                (!linked || pair == self?.linkedPair)
+        }
         Task { @MainActor in
             do {
+                guard samePage() else { throw Issue("The clipboard destination changed.") }
                 switch op {
                 case "paste":
                     try await self.capture(automatic:false,from:.general){ item in
-                        _ = try await self.request(clips,payload:item)
+                        guard samePage() else { throw Issue("The clipboard destination changed.") }
+                        _ = try await self.request(clips,payload:item,pair:pair)
                     }
                 case "choose":
                     let panel = NSOpenPanel()
@@ -41,7 +58,8 @@ import ImageIO
                     guard await panel.begin() == .OK else { replyHandler(false,nil); return }
                     for file in panel.urls {
                         let item = try await self.attachment(file)
-                        _ = try await self.request(clips,payload:item)
+                        guard samePage() else { throw Issue("The clipboard destination changed.") }
+                        _ = try await self.request(clips,payload:item,pair:pair)
                     }
                 case "saveArtifact":
                     guard let name=args["name"], let text=args["text"], Self.validArtifact(name,text) else {
@@ -76,17 +94,28 @@ import ImageIO
         }
     }
 
-    private func request(_ path:String, payload:Payload?=nil) async throws -> (Data, HTTPURLResponse) {
+    private func request(_ path:String, payload:Payload?=nil, pair:ClipboardCapture.Pair?=nil,
+                         automatic:Bool=false) async throws -> (Data, HTTPURLResponse) {
         guard let hub, hub.ready else {throw Issue("The Mac hub is unavailable.")}
         var request = hub.localRequest(path)
+        if let pair {
+            guard path == "linked/clips", pair == linkedPair else { throw Issue("The clipboard destination changed.") }
+            request.setValue(pair.id,forHTTPHeaderField:"X-Luma-Linked-Device")
+            if automatic { request.setValue(pair.key,forHTTPHeaderField:"X-Luma-Capture") }
+        }
         if let item=payload {
             request.httpMethod = "POST"
             request.setValue(item.name.addingPercentEncoding(withAllowedCharacters:.alphanumerics),forHTTPHeaderField:"X-Luma-Filename")
             request.setValue(item.mime,forHTTPHeaderField:"Content-Type")
             request.httpBody = item.data
         }
+        return try await transfer(request)
+    }
+    private func transfer(_ request:URLRequest) async throws -> (Data, HTTPURLResponse) {
+        try Task.checkCancellation()
+        guard LocalServer.owns(request.url) else { throw Issue("The Mac hub is unavailable.") }
         let (data,raw)=try await client.data(for:request)
-        guard let http=raw as? HTTPURLResponse,LocalServer.owns(http.url),
+        guard let http=raw as? HTTPURLResponse,http.url == request.url,
               http.statusCode==200, data.count<=Self.limit else {
             throw Issue((try? JSONDecoder().decode(Problem.self,from:data))?.error ?? "Couldn’t transfer this attachment.")
         }
@@ -103,9 +132,19 @@ import ImageIO
             return Payload(name:url.lastPathComponent,mime:UTType(filenameExtension:url.pathExtension)?.preferredMIMEType ?? "application/octet-stream",data:data)
         }.value
     }
-    func capture(automatic:Bool) async throws {
-        try await capture(automatic:automatic,from:.general) { item in
-            _ = try await self.request("clips",payload:item)
+    func sendText(_ text:String,to pair:ClipboardCapture.Pair,valid:()->Bool) async throws {
+        guard let hub, hub.ready, valid(), pair == linkedPair, ClipboardFilter.permitsText(text) else { return }
+        var request = hub.localRequest("linked/clipboard")
+        request.httpMethod = "POST"
+        request.setValue("application/json",forHTTPHeaderField:"Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject:["automatic":["id":pair.id,"key":pair.key],"text":text])
+        _ = try await transfer(request)
+    }
+    func captureAutomatic(_ policy:ClipboardCapture, valid:()->Bool) async throws {
+        guard policy.media, valid(), policy.pair == linkedPair else { return }
+        try await capture(automatic:true,from:.general) { item in
+            guard valid(), policy.pair == self.linkedPair else { throw CancellationError() }
+            _ = try await self.request(policy.pair == nil ? "clips" : "linked/clips",payload:item,pair:policy.pair,automatic:true)
         }
     }
     func capture(automatic:Bool, from board:NSPasteboard,

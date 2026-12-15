@@ -15,6 +15,26 @@ if(linked) window.lumaNavigate=screen=>{
 const token=linked?sessionStorage.getItem('luma'):null
 const handlers=linked?window.webkit?.messageHandlers:undefined
 const base=linked?'/v1/linked/':'/v1/'
+const captureBridge=linked && token && handlers?.lumaClipboard
+let captureStamp,preferencesKey,changingCapture=false
+function capturePolicy(s){
+  const c=s?.linkedCapture,d=s?.devices?.find(v=>v.id===s.self)
+  if(!captureBridge || s?.account?.id!=='owner' || s.account.role!=='owner' || d?.platform!=='macos' ||
+     d.shared || d.accountId!=='owner' || !c || c.id!==s.self || typeof c.auto!=='boolean' || typeof c.autoMedia!=='boolean' ||
+     ![c.id,c.key].every(id=>typeof id==='string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id))) return
+  return {id:c.id,key:c.key,auto:s.clipSync===true && c.auto,autoMedia:s.clipSync===true && c.autoMedia}
+}
+function capture(s){
+  if(!captureBridge) return
+  const policy=!changingCapture && capturePolicy(s)
+  // Older native bridges only understand these top-level flags. Always
+  // leave their local watcher off while viewing the linked account.
+  const packet={enabled:false,media:false,...(policy?{linked:policy}:{})}
+  const stamp=JSON.stringify(packet)
+  if(stamp===captureStamp) return
+  captureBridge.postMessage(packet)
+  captureStamp=stamp
+}
 const timers=new Set()
 const join=!linked&&new URLSearchParams(location.hash.slice(1)).get('join')
 if(location.hash) history.replaceState(null,'',location.pathname)
@@ -30,6 +50,11 @@ const dialog=$('#dialog'), input=$('#input'), content=$('#content'), main=$('mai
 for(const el of document.querySelectorAll('[data-icon]')) el.innerHTML=icon(el.dataset.icon)
 for(const el of document.querySelectorAll('.mascot')) el.append($('#character').content.cloneNode(true))
 if(linked) {
+  // The local watcher can outlive a navigation in the native window.
+  // Never reuse its coordinator-specific consent in the linked pool.
+  capture()
+  window.addEventListener('pagehide',()=>{generation++;capture()})
+  window.addEventListener('pageshow',event=>{if(event.persisted) void refresh(true)})
   $('#linked-status').hidden=false
   document.title='Luma · Linked coordinator'
   const back=$('aside .install')
@@ -185,7 +210,7 @@ const pool=poolPanel({state:()=>data,linked,button,icon,esc,modal,api,refresh,to
     msg.reply=result.reply||'Request discarded.'
   }
 }})
-const media=mediaPanel({state:()=>data||{clipSync:false,clips:[]},button,small,esc,icon,modal,toast,$,listTitle,empty,deviceName,when,withAI:()=>false,token,base,handlers,refresh,dialog})
+const media=mediaPanel({state:()=>data||{clipSync:false,clips:[]},api,button,small,esc,icon,modal,toast,$,listTitle,empty,deviceName,when,withAI:()=>false,token,base,handlers,refresh,dialog})
 function modal(title,body) {
   $('#modal').innerHTML=`<div class="modal-head"><h2 id="modal-title">${title}</h2>${small('close','X','Close')}</div>
     <div class="modal-body">${body}<div class="error" role="alert" id="modal-error"></div></div>`
@@ -199,6 +224,7 @@ function toast(message) {
   timer=setTimeout(()=>$('#toast').hidden=true,3500)
 }
 function reset() {
+  capture()
   progress?.stop()
   receipts.clear()
   chatMarkup=null
@@ -238,7 +264,13 @@ async function refresh(force=false) {
   try {
     const next=await api('state')
     if(request!==generation) return
-    if(data && JSON.stringify(scope(data))!==JSON.stringify(scope(next))) reset()
+    if(data && JSON.stringify(scope(data))!==JSON.stringify(scope(next))) {
+      reset()
+      // The native linked view navigates away. A direct browser can
+      // display its new authenticated state once old work has been cleared.
+      if(linked) return
+    }
+    capture(next)
     const stamp=JSON.stringify(next)
     if(!force && fingerprint===stamp) return
     fingerprint=stamp
@@ -280,6 +312,8 @@ async function refresh(force=false) {
     $('#code').value=''
     render()
   } catch(e) {
+    if(request!==generation) return
+    capture()
     if(!data) {
       if(linked) {$('#linked-status p').textContent=e.message;return}
       $('#pair').disabled=false
@@ -349,9 +383,9 @@ function render() {
   $('#target').disabled=(!machines(data).length && !screenChoices().some(t=>t.canRequest)) || !!data.assistance?.session
   $('#quick').innerHTML=permissions().slice(0,2).map((k,i)=>button('draft',icon(actions[k][0],i?'amber':'violet')+actions[k][1],'',k)).join('')+button('new-goal',icon('Sparkles','teal')+'Start a goal')
   $('#send').disabled=busy||!input.value.trim()
-  const search=$('#search')?.value||'', focused=$('#search')===document.activeElement
   const opened=Array.from(content.querySelectorAll('.usage-row[open]'),item=>item.dataset.key)
   $('#alerts').innerHTML=['chat','home'].includes(view)?pool.warning(target):''
+  if(view==='clipboard' && data.clipSync && $('#clip-results')) return media.sync()
   const keep=view==='chat' && !!chatMarkup
   const top=content.scrollTop,pinned=content.scrollHeight-content.clientHeight-top<64
   const focus=keep && content.contains(document.activeElement)?document.activeElement:null
@@ -369,7 +403,7 @@ function render() {
   }
   for(const item of content.querySelectorAll('.usage-row')) item.open=opened.includes(item.dataset.key)
   media.prune()
-  if($('#search')) {$('#search').value=search;media.search();if(focused) $('#search').focus()}
+  if($('#search')) media.search()
 }
 function navigate(next) {
   $('#app').classList.remove('nav-open')
@@ -554,17 +588,47 @@ async function command(action,id) {
     <label for="appearance">Appearance</label><select id="appearance">${['system','light','dark'].map(k=>`<option ${localStorage.getItem('appearance')===k?'selected':''} value="${k}">${k==='system'?'Use system setting':k==='dark'?'Dark':'Light'}</option>`).join('')}</select>
     <div class="row">${button('dest-edit','Saved destinations')}${button('unpair','Disconnect','danger')}${button('close','Done')}</div>`)
   if(action==='unpair') return modal('Disconnect this browser?','Your browser’s goals and schedules will be removed. You’ll need another invite to reconnect.<div class="row">'+button('confirm-unpair','Disconnect','danger')+button('close','Cancel')+'</div>')
-  if(action==='confirm-unpair') {await api('unpair',{});writeRoute('/',true);reset();return}
+  if(action==='confirm-unpair') {capture();await api('unpair',{});writeRoute('/',true);reset();return}
   if(action.startsWith('files-')) return media.command(action,id)
-  if(action==='clip-settings') return modal('Clipboard sync',`Share clips with other devices on ${esc(data.account.name)} for 24 hours. Turning sync off hides existing clips here.${clipboardHint}
-    <label class="toggle"><input type="checkbox" id="clip-sync" ${data.clipSync?'checked':''}>Enable on this browser</label>
-    <div class="row">${button('save-clips','Save','primary')}</div>`)
+  if(action==='clip-settings'){
+    const policy=capturePolicy(data)
+    preferencesKey=policy?.key
+    modal('Clipboard sync',`Share clips with authorized devices and web workspaces on ${esc(data.account.name)}. Turning sync off hides shared clips here. Existing clips stay on the coordinator until deleted or expired.${clipboardHint}
+      <label class="toggle"><input type="checkbox" id="clip-sync" ${data.clipSync?'checked':''}>Enable on this ${linked?'machine':'browser'}</label>
+      <div id="clip-policy"></div>
+      ${policy?`<label class="toggle"><input type="checkbox" id="linked-text" ${policy.auto?'checked':''}>Automatically share new text copies</label>
+        <label class="toggle"><input type="checkbox" id="linked-media" ${policy.autoMedia?'checked':''}>Automatically share copied images and files</label>
+        <p class="meta">While this linked workspace is open, new copies go to ${esc(data.account.name)}. Files are shared in full, up to 32 MiB each. Protected copies are skipped. Filters can miss sensitive data.</p>`:
+        '<p class="meta">Share manually with Paste, Add files or Share text. This view does not monitor your clipboard.</p>'}
+      <div class="row">${button('save-clips','Save','primary')}</div>`)
+    media.settings($('#clip-sync'),linked)
+    if(policy){
+      const toggle=()=>{$('#linked-text').disabled=$('#linked-media').disabled=!$('#clip-sync').checked}
+      $('#clip-sync').addEventListener('change',toggle)
+      toggle()
+    }
+    return
+  }
   if(action==='share-clip') return modal('Share text',`<label for="clip-text">Share with ${esc(data.account.name)}</label>
     <textarea id="clip-text" maxlength="1800" rows="5" autofocus></textarea><div class="row">${button('send-clip','Share','primary')}</div>`)
-  if(action==='copy-clip') {await copyText(data.clips.find(c=>c.id===id).text);return toast('Copied')}
+  if(action==='copy-clip') {
+    const clip=media.find(id)
+    if(!clip?.text) throw Error('This clip is no longer available.')
+    await copyText(clip.text)
+    return toast('Copied')
+  }
   if(action==='delete-clip') return modal('Delete this clip?','This removes it from all devices in your account.<div class="row">'+button('confirm-delete','Delete','danger',id)+button('close','Cancel')+'</div>')
   if(['confirm-delete','send-clip','save-clips'].includes(action)) {
-    await api('clipboard',action==='confirm-delete'?{delete:id}:action==='save-clips'?{enabled:$('#clip-sync').checked}:{text:$('#clip-text').value})
+    const body=action==='confirm-delete'?{delete:id}:action==='save-clips'?media.changes():{text:$('#clip-text').value}
+    if(action==='save-clips' && preferencesKey){
+      const current=capturePolicy(data)
+      if(!current || current.key!==preferencesKey) throw Error('Linked account changed. Reopen Manage to review sharing.')
+      body.localCapture={...current,auto:body.enabled && $('#linked-text').checked,autoMedia:body.enabled && $('#linked-media').checked}
+      changingCapture=true
+      capture()
+    }
+    try{await api('clipboard',body)}
+    finally{if(body.localCapture) changingCapture=false}
     dialog.close()
     return refresh(true)
   }

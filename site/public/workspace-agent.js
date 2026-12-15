@@ -46,7 +46,7 @@ export function actionDetails(job,device){
   return facts
 }
 
-export function workspaceAgent({task,run,session,current,connected,focus,status,typedMode,showProvider,reviewAction,fileQuestion,modes=new Map()}){
+export function workspaceAgent({task,run,session,current,connected,focus,status,typedMode,showProvider,reviewAction,outputs,fileQuestion,modes=new Map()}){
   const $=id=>document.getElementById(id)
   const make=(tag,text)=>{
     const element=document.createElement(tag)
@@ -60,6 +60,7 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     return !!(state?.agent?.enabled && (typed?typed==='agent':(modes.get(chat)??!!active?.agent)))
   }
   function reset(){
+    clearOutputs()
     modes.clear()
     chat=state=active=latestFile=null
     rendered=usageKey=''
@@ -157,6 +158,82 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
       void load(file)
     }
     return b
+  }
+  // Receipts belong to this live chat view only. Reuse the controls while
+  // unrelated readings change, and abort any pending read on a scope change.
+  let result
+  function clearOutputs(){
+    if(!result) return
+    const {host}=result
+    result=null
+    outputs.render(host,{})
+    host.remove()
+  }
+  function outputAllowed(){
+    return outputs && !opener.hidden && active?.agent && !panel.hidden &&
+      (!active.accountId || active.accountId===state.account.id) && outputs.visible(active)
+  }
+  function syncOutputs(){
+    if(!outputAllowed()) return clearOutputs()
+    const {turnId,agent}=active,id=chat
+    let manifest=[]
+    try{manifest=fileList(agent.files||[])}catch{ /* Withhold an invalid manifest. */ }
+    const machine=target=>state.devices.find(d=>d.id===target)?.name
+    const receipt=step=>step.kind==='action' && state.jobs.find(j=>j.id===step.jobId &&
+      j.from===state.self && j.target===step.target && j.status==='done' &&
+      (!j.fromAccountId || j.fromAccountId===state.account.id))
+    const steps=agent.steps.slice(-32).filter(s=>s.state==='done' && s.kind &&
+      (s.kind!=='action' || !state.jobs.some(j=>j.id===s.jobId) || receipt(s)))
+    const key=JSON.stringify([id,turnId,manifest,steps.map(s=>[s,machine(s.target),!!receipt(s)])])
+    if(result?.key!==key){
+      clearOutputs()
+      if(steps.length){
+        const host=make('div'),shown=new Set()
+        panel.querySelector('details').before(host)
+        result={key,host,shown}
+        const valid=()=>result?.host===host && host.isConnected && chat===id && active?.turnId===turnId && outputAllowed()
+        const read=async(file,signal)=>{
+          const check=()=>{if(signal.aborted || !valid()) throw Error()}
+          check()
+          await session(false,signal)
+          check()
+          const response=await task('agent',{op:'read',chatId:id,name:file.name},undefined,signal)
+          check()
+          await session(false,signal)
+          check()
+          return verifyFile(file,response)
+        }
+        const fileActions=file=>{
+          shown.add(file.name)
+          const open=make('button','Open file')
+          open.type='button'
+          open.className='agent-file'
+          open.setAttribute('aria-haspopup','dialog')
+          open.setAttribute('aria-label','Open file '+file.name)
+          open.onclick=()=>{if(valid() && !browser.open) void load(file)}
+          return open
+        }
+        const actions=step=>{
+          if(!receipt(step) || ![...$('jobs').children].some(el=>el.dataset.job===step.jobId)) return
+          const show=make('button','View in Activity')
+          show.type='button'
+          show.className='minor'
+          show.onclick=()=>{
+            const job=valid() && receipt(step)
+            if(job) outputs.activity(job)
+          }
+          return show
+        }
+        outputs.render(host,{agent:{steps,files:manifest},valid,machine,read,fileActions,actions})
+      }
+    }
+    // Files from earlier turns remain available, without relabelling them
+    // as newly created or duplicating this turn's full preview controls.
+    const rest=panel.querySelector('.agent-files')
+    if(rest){
+      for(const button of rest.children) button.hidden=!!result?.shown.has(button.querySelector('strong').textContent)
+      rest.hidden=![...rest.children].some(el=>!el.hidden)
+    }
   }
   function displayFiles(){
     if(!files) return
@@ -602,7 +679,7 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
       // Keep the native disclosure, its open state and keyboard focus as
       // steps arrive. Metric-only updates also leave review buttons intact.
       detail.querySelectorAll(':scope > :not(summary)').forEach(el=>el.remove())
-      panel.querySelectorAll(':scope > :not(details,.agent-checks)').forEach(el=>el.remove())
+      panel.querySelectorAll(':scope > :not(details,.agent-checks,.chat-outputs)').forEach(el=>el.remove())
     }else{
       detail.append(title)
       detail.open=working && !agent.live
@@ -664,7 +741,7 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
         add('Decline','decline','quiet')
         card.append(buttons)
       }
-      panel.append(card)
+      panel.prepend(card)
     }
     if(!opener.hidden && agent.files?.length){
       const buttons=make('div')
@@ -677,5 +754,5 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     if(reviewing) (panel.querySelector('.agent-request')||title).focus({preventScroll:true})
     else if(focused) [...panel.querySelectorAll('summary,button')].find(el=>el.textContent===focused)?.focus({preventScroll:true})
   }
-  return {selected,controls,reset,render,checks,closeFiles,holdPicker,activate:()=>modes.set(chat,true),forget:id=>{modes.delete(id);known.delete(id)}}
+  return {selected,controls,reset,render,checks,syncOutputs,clearOutputs,closeFiles,holdPicker,activate:()=>modes.set(chat,true),forget:id=>{modes.delete(id);known.delete(id)}}
 }

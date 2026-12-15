@@ -88,7 +88,7 @@ export async function signedInSubject(req,options){
 export async function workspaceSession(req,options){
   const s=await activeSession(req,settings(options),options.origin)
   if(typeof s?.binding==='string' && /^[\w-]{43}$/.test(s.binding))
-    return {sub:s.sub,binding:s.binding,expires:s.exp*1000,...(options.supabase?.acl===true?{jwt:s.jwt}:{})}
+    return {sub:s.sub,binding:s.binding,email:s.email,expires:s.exp*1000,...(options.supabase?.acl===true?{jwt:s.jwt}:{})}
 }
 
 async function supabaseLogin(body,nonce,project){

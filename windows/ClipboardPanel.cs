@@ -2,43 +2,67 @@ namespace Luma;
 
 sealed partial class MainWindow {
     bool autoMedia;
+    (string Account,int? Days,string? Head,long? Revision,ClipPage Page)? older;
 
     void StopMonitor() {
         monitor.Stop();
         auto=false;
         autoMedia=false;
+        older=null;
+        change=0;
+    }
+
+    void SyncMonitor() {
+        if (hub == null || state?.ClipSync != true) {
+            StopMonitor();
+            clipDraft="";
+            return;
+        }
+        if (older is {} history && (history.Account != state.Account?.Id || history.Head != state.ClipCursor ||
+            history.Days != state.ClipRetentionDays || history.Revision != state.ClipRevision)) older=null;
+        var capture=hub.CaptureFor(state);
+        bool text=capture?.Text==true, media=capture?.Media==true;
+        bool reset=!monitor.Enabled || auto!=text || autoMedia!=media;
+        auto=text;
+        autoMedia=media;
+        if ((!text && !media) || !connected) { monitor.Stop(); return; }
+        if (!reset) return;
+        // Ignore anything copied before pairing, opening Luma, changing the
+        // filters, or coming back online. This reads the counter only.
+        change=Desktop.GetClipboardSequenceNumber();
+        monitor.Start();
     }
 
     void ToggleAuto(bool media) {
-        if (busy) return;
+        if (busy || hub==null || state==null) return;
         bool enabled = media ? autoMedia : auto;
         string warning = media ?
-            "Share newly copied images and eligible local files with your account until Luma closes?\n\nThis includes screenshots and single media files or PDFs copied in File Explorer from common personal folders. Images and documents can contain private information. Stop sharing before copying private material." :
-            "Share new text with opted-in devices in your account until Luma closes? Filters may miss private data. Pause sharing before copying sensitive information.";
+            "Share new images and eligible files with your account whenever Luma runs?\n\nThis includes screenshots and single media files or PDFs copied in File Explorer from common personal folders. Stop sharing before copying private material." :
+            "Share new text with your account whenever Luma runs? Filters may miss private data. Pause sharing before copying sensitive information.";
         busy=true;
-        try { if (!enabled && !Confirm(warning)) return; }
+        try {
+            if (!enabled && !Confirm(warning)) return;
+            hub.SetCapture(state,media ? auto : !auto,media ? !autoMedia : autoMedia,SaveSession);
+            status.Text = enabled ? "Automatic sharing stopped for this type." : "New copies of this type will be shared.";
+        } catch (Exception error) { status.Text=Summary(error); }
         finally { busy=false; }
-        if (media) autoMedia=!enabled; else auto=!enabled;
-        if (auto || autoMedia) {
-            change = Desktop.GetClipboardSequenceNumber();
-            monitor.Start();
-        } else monitor.Stop();
+        SyncMonitor();
         Draw(true);
     }
 
     async Task ObserveCopy() {
-        if (busy || hub == null || state?.ClipSync != true || (!auto && !autoMedia)) return;
+        if (busy || !connected || !monitor.Enabled || hub == null || state==null ||
+            hub.CaptureFor(state)==null || (!auto && !autoMedia)) return;
         uint current=Desktop.GetClipboardSequenceNumber();
-        if (current == change) return;
-        change=current;
+        if (!ClipHistory.Changed(ref change,current)) return;
         try {
             if (Clipboard.ContainsFileDropList() || Clipboard.ContainsImage()) {
-                if (!autoMedia || !Desktop.CaptureAllowed()) return;
+                if (!autoMedia || !Desktop.CaptureAllowed(requireOwner:true)) return;
                 await ShareCopy(true,current);
                 return;
             }
             if (!auto) return;
-            var text=Desktop.CopyCandidate();
+            var text=Desktop.CopyCandidate(automatic:true);
             if (text!=null && Desktop.GetClipboardSequenceNumber()==change)
                 await Run(async () => { await hub.Share(text); });
         } catch (Exception error) when (error is not OutOfMemoryException) {
@@ -48,6 +72,10 @@ sealed partial class MainWindow {
 
     async Task ShareCopy(bool automatic,uint sequence) {
         await Run(async () => {
+            if (hub!.Cloud && (Clipboard.ContainsFileDropList() || Clipboard.ContainsImage())) {
+                if (!automatic) throw new UserError(TaskRelay.DirectUpload);
+                return;
+            }
             Attachment file;
             if (Clipboard.ContainsFileDropList()) {
                 var paths=Clipboard.GetFileDropList();
@@ -151,22 +179,81 @@ sealed partial class MainWindow {
         } catch { status.Text = "Clipboard unavailable. Please try again."; }
     }
 
+    void HistoryOptions(Control panel,int width,Snapshot snapshot) {
+        LabelFor(panel,"Keep history for",18,261,132,38,10,true);
+        if (snapshot.ClipRetentionDays is int days && ClipHistory.Choices.Contains(days)) {
+            var choices=Put(panel,new ComboBox { DropDownStyle=ComboBoxStyle.DropDownList,
+                AccessibleName="Keep clipboard history for all devices in this account" },150,269,130,32);
+            choices.Items.AddRange(ClipHistory.Choices.Select(ClipHistory.Duration).ToArray());
+            int selected=Array.IndexOf(ClipHistory.Choices,days);
+            choices.SelectedIndex=selected;
+            choices.SelectionChangeCommitted+=async (_,_)=>{
+                var index=choices.SelectedIndex;
+                choices.SelectedIndex=selected;
+                if (index<0 || selected==index || busy || hub==null) return;
+                int next=ClipHistory.Choices[index];
+                await Run(async ()=>{
+                    if (ClipHistory.Shorter(days,next) &&
+                        !Confirm($"Keep history for only {next} days?\n\nOlder entries may be deleted now for everyone in this account. This cannot be undone.")) return;
+                    await hub.Retention(snapshot,next);
+                    older=null;
+                    status.Text="Updated clipboard history for this account.";
+                });
+            };
+            LabelFor(panel,"Applies to your whole account",293,261,width-310,38,9,false,Muted);
+        } else {
+            LabelFor(panel,"Set by this coordinator",150,261,width-170,38,10,false,Muted);
+        }
+        var cursor=older?.Page.ClipCursor ?? (older==null ? snapshot.ClipCursor : null);
+        var clips=older?.Page.Clips ?? snapshot.Clips;
+        var heading=hub!.Cloud && !snapshot.ClipsLoaded ? "Checking history…" :
+            (older==null ? "Most recent" : "Earlier copies")+$"   ·   {clips.Length}";
+        LabelFor(panel,heading,18,311,width-254,38,10,true);
+        if (older!=null)
+            Btn(panel,"Latest",width-222,311,94,36,()=>{ older=null; Draw(true); });
+        if (ClipHistory.Cursor(cursor))
+            Btn(panel,"Older →",width-119,311,100,36,async ()=>{
+                if (hub==null || snapshot.Account==null || busy) return;
+                await Run(async ()=>{
+                    var history=await hub.OlderClips(snapshot,cursor!);
+                    if (page!="Clipboard") return;
+                    older=(snapshot.Account.Id,snapshot.ClipRetentionDays,snapshot.ClipCursor,snapshot.ClipRevision,history);
+                    status.Text=history.Clips.Length==0 ? "No older copies remain." : "Showing earlier clipboard history.";
+                });
+                if (page=="Clipboard" && hub!=null) Draw(true);
+            });
+    }
+
     void RenderClipboard(int width) {
+        bool cloud=hub!.Cloud;
+        if (cloud && state?.ClipSyncV1!=true) {
+            LabelFor(Card(width,104),TaskRelay.NoClips,20,18,width-40,68,11,true);
+            return;
+        }
         bool enabled = state!.ClipSync;
-        var prefs = Card(width,enabled ? 280 : 152);
+        var prefs = Card(width,enabled ? 365 : 152);
         LabelFor(prefs,"Clipboard  ·  " + (state.Account?.Name ?? "My account"),20,14,width-40,30,13,true);
-        LabelFor(prefs,"Up to 50 items for 24 hours. Only opted-in devices in your account see this history.",
+        var sharing=auto && autoMedia ? "New text and media" : auto ? "New text" : "New media";
+        LabelFor(prefs,!enabled ? "Sync is off on this PC. Enable it to see your account’s history and share items manually." :
+            auto || autoMedia ? $"{sharing} shared with your account while Luma runs. Stop automatic sharing before copying sensitive items." :
+            "Automatic sharing is off. Use the buttons below to share an item or turn on automatic sharing.",
             20,46,width-40,43,10,false,Muted);
         Btn(prefs,enabled ? "Disable sync" : "Enable sync",18,99,144,38,async () => {
-            if (enabled) { StopMonitor(); Draw(true); }
+            if (busy) return;
             await Run(async () => {
+                if (enabled) {
+                    StopMonitor();
+                    try { hub!.SetCapture(state,false,false,SaveSession); }
+                    finally { Draw(true); }
+                }
                 await hub!.Sync(!enabled);
-                status.Text = enabled ? "Sharing off. Existing items remain on the coordinator." : "Sharing enabled. Choose text, images or files.";
+                status.Text = enabled ? "Sharing off. Existing items remain on the coordinator." : "Sync enabled. Choose what to share.";
             });
         },!enabled);
         if (!enabled) return;
         Btn(prefs,auto ? "Stop auto-text" : "Auto-text…",174,99,150,38,()=>ToggleAuto(false));
-        Btn(prefs,autoMedia ? "Stop auto-media" : "Auto-media…",336,99,161,38,()=>ToggleAuto(true));
+        if (cloud) LabelFor(prefs,"Encrypted tasks",336,99,width-355,38,10,true,Teal);
+        else Btn(prefs,autoMedia ? "Stop auto-media" : "Auto-media…",336,99,161,38,()=>ToggleAuto(true));
         var field = Put(prefs,new TextBox { Text=clipDraft, MaxLength=1800, PlaceholderText="Paste or type text to share", AccessibleName="Shared text" },
             18,164,width-168,32);
         field.TextChanged += (_,_) => clipDraft=field.Text;
@@ -179,16 +266,22 @@ sealed partial class MainWindow {
                 field.Clear();
             });
         },true);
-        Btn(prefs,"From clipboard…",18,216,162,40,async ()=>await ShareCopy(false,Desktop.GetClipboardSequenceNumber()));
-        Btn(prefs,"Choose file…",190,216,138,40,async ()=>await ChooseFile());
-        long used=state.Clips.Sum(c=>c.Size);
-        LabelFor(prefs,$"32 MiB per file\n{used/1048576.0:0.#} / 256 MiB",342,211,width-358,52,9,false,Muted);
-        foreach (var clip in state.Clips) {
+        Btn(prefs,cloud?"Share copied text…":"From clipboard…",18,216,162,40,async ()=>await ShareCopy(false,Desktop.GetClipboardSequenceNumber()));
+        if (cloud) LabelFor(prefs,"Download shared files here. Upload images and files over direct Wi-Fi or Tailscale.",195,209,width-212,53,9,false,Muted);
+        else {
+            Btn(prefs,"Choose file…",190,216,138,40,async ()=>await ChooseFile());
+            LabelFor(prefs,"32 MiB per file\n256 MiB per account",342,211,width-358,52,9,false,Muted);
+        }
+        HistoryOptions(prefs,width,state);
+        foreach (var clip in older?.Page.Clips ?? state.Clips) {
             var card = Card(width,clip.Attachment ? 148 : 122);
             LabelFor(card,$"{DeviceName(clip.From)}  ·  {clip.CreatedAt.LocalDateTime:g}",18,9,width-218,28,9,false,Muted);
             Btn(card,"Delete",width-104,11,86,32,async () => {
                 if (Confirm("Remove this entry from your account’s clipboard history?"))
-                    await Run(async () => { await hub!.Remove(clip.Id); });
+                    await Run(async () => {
+                        await hub!.Remove(clip.Id);
+                        if (older!=null) { older=null; Draw(true); }
+                    });
             });
             if (!clip.Attachment) {
                 Btn(card,"Copy",width-192,11,76,32,() => CopyText(clip.Text));

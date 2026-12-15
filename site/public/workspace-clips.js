@@ -2,6 +2,8 @@
 // text on open. Media bytes require a preview, download or copy gesture.
 const MiB=1024*1024
 const labels={all:'All',text:'Text',image:'Images',audio:'Audio',video:'Video',file:'Files'}
+const retentionLabels=new Map([[7,'1 week (7 days)'],[30,'1 month (30 days)'],[90,'3 months (90 days)'],[0,'No time limit']])
+const listRequest=before=>before?{op:'list',before}:{op:'list'}
 const media={
   image:/^image\/(png|jpeg|gif|webp)$/,
   audio:/^audio\/(mpeg|mp4|x-m4a|ogg|wav|x-wav|flac|webm)$/,
@@ -83,9 +85,11 @@ async function asPNG(blob){
 
 export function clipboardPanel({task,run,status}){
   const root=document.getElementById('clips')
-  const header=node('div','page-title'),refresh=button('Refresh',()=>run(load,false),'minor','refresh')
+  const header=node('div','page-title'),refresh=button('Refresh',()=>navigate(expired?[]:pages),'minor','refresh')
   header.append(node('h1',null,'Clipboard'),refresh)
-  const intro=node('p',null,'Shared by your devices in the last 24 hours. This browser never reads your clipboard.')
+  const intro=node('p',null,'Shared by your devices. This browser never reads your clipboard.')
+  const retention=node('small','clip-retention')
+  retention.hidden=true
   const form=node('div','clip-search'),search=node('input')
   search.type='search'
   search.placeholder='Search text, filenames or devices'
@@ -102,13 +106,49 @@ export function clipboardPanel({task,run,status}){
   const cancel=button('Cancel',()=>{finish();report('Transfer cancelled.')},'quiet')
   progress.hidden=cancel.hidden=true
   info.append(feedback,progress,cancel)
-  root.replaceChildren(header,intro,form,filters,info,results)
+  const pager=node('nav','clip-pages'),number=node('span')
+  pager.setAttribute('aria-label','Clipboard pages')
+  const newer=button('Newer',()=>{if(pages.length) navigate(pages.slice(0,-1))})
+  const older=button('Older',()=>navigate([...pages,cursor]))
+  const latest=button('Back to latest',()=>navigate([]),'quiet')
+  pager.hidden=true
+  pager.append(newer,number,older,latest)
+  root.replaceChildren(header,intro,retention,form,filters,info,pager,results)
   let generation=0,account,devices=new Map(),items=[],filter='all',enabled,loading,busy,preview
+  let self,pages=[],cursor,expired=false
   const visible=()=>!root.hidden && !document.hidden && root.getClientRects().length>0
   const source=clip=>devices.get(clip.from)||'Your device'
   function report(text,warn=false){
     feedback.textContent=text
     info.classList.toggle('problem',warn)
+  }
+  function navigation(){
+    pager.hidden=!expired && !pages.length && !cursor
+    newer.hidden=older.hidden=number.hidden=expired
+    latest.hidden=!expired && pages.length<2
+    const label='Page '+(pages.length+1)
+    if(number.textContent!==label) number.textContent=label
+    const locked=!!(busy || loading)
+    newer.setAttribute('aria-disabled',String(locked || !pages.length))
+    older.setAttribute('aria-disabled',String(locked || !cursor))
+    latest.setAttribute('aria-disabled',String(locked))
+    search.placeholder=pager.hidden?'Search text, filenames or devices':'Search this page'
+  }
+  function navigate(path){
+    if(loading || busy || !visible() || (expired && path.length) || (path.length>pages.length && !cursor)) return
+    const version=generation,source=pages,boundary=cursor
+    return run(()=>{if(version===generation && source===pages && boundary===cursor) return load(path)},false)
+  }
+  function unavailable(gone){
+    close()
+    items=[]
+    cursor=null
+    expired=gone
+    if(expired) pages=[]
+    enabled=null
+    retention.hidden=true
+    results.replaceChildren()
+    report(expired?'This page expired or changed. Go back to the latest clips.':'Shared clips are unavailable. Check the coordinator and refresh.',true)
   }
   function close(){
     if(!preview) return
@@ -125,11 +165,16 @@ export function clipboardPanel({task,run,status}){
     progress.hidden=cancel.hidden=true
     refresh.disabled=!!loading
     results.removeAttribute('aria-busy')
+    navigation()
   }
   function reset(){
     generation++
     close()
-    account=enabled=loading=null
+    account=self=enabled=loading=cursor=null
+    pages=[]
+    expired=false
+    retention.hidden=true
+    retention.textContent=''
     items=[]
     devices.clear()
     finish()
@@ -155,6 +200,7 @@ export function clipboardPanel({task,run,status}){
     stage.scrollIntoView({block:'nearest',behavior:'instant'})
   }
   function action(clip,mode,button,entry){
+    if(!visible() || !items.includes(clip) || !entry.isConnected) return
     if(busy || loading) return report('Wait for the current transfer to finish.')
     if(mode==='preview' && preview?.button===button) return close()
     const token=busy={}
@@ -164,6 +210,7 @@ export function clipboardPanel({task,run,status}){
     const copy=mode==='copy', plain=clip.kind==='text'
     report(copy?'Copying…':'Preparing '+clip.name+'…')
     refresh.disabled=true
+    navigation()
     results.setAttribute('aria-busy','true')
     if(!plain){
       progress.value=0
@@ -177,9 +224,22 @@ export function clipboardPanel({task,run,status}){
       await run(async()=>{
         active()
         if(plain){
-          const snapshot=await task('clips',{op:'list'})
+          const before=pages.at(-1)
+          let snapshot
+          try{snapshot=await task('clips',listRequest(before))}
+          catch(error){
+            active()
+            if(!before || error?.status!==409) throw error
+            unavailable(true)
+            return finish()
+          }
           active()
-          if(!snapshot.enabled || !snapshot.clips.some(c=>c.id===clip.id && c.text===clip.text)) return
+          if(snapshot.enabled!==true || !snapshot.clips.some(c=>c.id===clip.id && c.kind==='text' &&
+              c.from===clip.from && c.createdAt===clip.createdAt && c.text===clip.text)){
+            unavailable(false)
+            report('This clip is no longer available. Refresh to see current clips.',true)
+            return finish()
+          }
           blob=new Blob([clip.text],{type:'text/plain'})
         }else{
           blob=await attachment(task,clip,active,n=>{
@@ -237,7 +297,9 @@ export function clipboardPanel({task,run,status}){
     const plain=clip.kind==='text'
     const title=node('div','clip-title',plain?clip.text:clip.name)
     title.dir='auto'
-    const meta=[plain?'Text':size(clip.size),source(clip),new Date(clip.createdAt).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})]
+    const stamp=new Date(clip.createdAt)
+    const meta=[plain?'Text':size(clip.size),source(clip),stamp.toLocaleString([],{month:'short',day:'numeric',
+      year:stamp.getFullYear()!==new Date().getFullYear()?'numeric':undefined,hour:'numeric',minute:'2-digit'})]
     const content=node('div','clip-body')
     content.append(title,node('small',null,meta.join(' · ')))
     const controls=node('div','clip-tools')
@@ -256,14 +318,16 @@ export function clipboardPanel({task,run,status}){
   function draw(){
     close()
     for(const button of filters.children) button.setAttribute('aria-pressed',String(button.dataset.kind===filter))
+    if(enabled==null) return
     const q=search.value.toLocaleLowerCase().trim()
     const matches=items.filter(c=>(filter==='all' || filter===c.kind) &&
       [c.text,c.name,c.mime,c.kind,source(c)].join(' ').toLocaleLowerCase().includes(q))
-    if(!busy) report(items.length?matches.length+' of '+items.length+' clips':'')
+    if(!busy) report(items.length?matches.length+' of '+items.length+' clips'+(pager.hidden?'':' on this page'):'')
     if(matches.length) return results.replaceChildren(...matches.map(row))
     const empty=node('div','clip-empty')
-    const [name,detail]=items.length?['No matches','Try a different word or file type.']:
-      enabled?['No shared clips yet','Use Share text or Add files on an opted-in device. Clips expire after 24 hours.']:
+    const [name,detail]=items.length?['No matches',pager.hidden?'Try a different word or file type.':'Search another page or change the filter.']:
+      pages.length?['No older clips','Choose Newer to see more recent items.']:
+      enabled?['No shared clips yet','Use Share text or Add files on an opted-in device.']:
       ['Shared clipboard is off','On your computer, open Clipboard → Set up clipboard sync. Choose Enable shared clipboard and save, then refresh here.']
     empty.append(icon('copy'),node('h2',null,name),node('p',null,detail))
     results.replaceChildren(empty)
@@ -274,39 +338,55 @@ export function clipboardPanel({task,run,status}){
     filters.append(option)
   }
   search.oninput=draw
-  async function load(){
+  async function load(path=pages){
     if(loading || busy || !visible()) return
-    const version=generation
+    const version=generation,before=path.at(-1)
+    const paging=path!==pages
     loading=refresh.disabled=true
-    if(enabled==null) report('Checking shared clips…')
+    navigation()
+    if(enabled==null || paging) report('Checking shared clips…')
     try{
-      const snapshot=await task('clips',{op:'list'})
+      const snapshot=await task('clips',listRequest(before))
       if(version!==generation || !visible()) return
       if(typeof snapshot.enabled!=='boolean' || !Array.isArray(snapshot.clips) || snapshot.clips.length>50) throw invalid()
+      const nextCursor=snapshot.clipCursor
+      if(nextCursor!=null && (typeof nextCursor!=='string' || !nextCursor || nextCursor.length>256 || path.includes(nextCursor))) throw invalid()
       const next=snapshot.enabled?snapshot.clips.filter(c=>c && typeof c.id==='string' && typeof c.from==='string' &&
         c.kind!=='all' && Object.hasOwn(labels,c.kind) && Number.isFinite(Date.parse(c.createdAt)) &&
         (c.kind==='text'?typeof c.text==='string' && c.text.length<=1800:safeFile(c))):[]
-      if(enabled!==snapshot.enabled || JSON.stringify(items)!==JSON.stringify(next)){
+      const duration=retentionLabels.get(snapshot.clipRetentionDays)
+      retention.hidden=!duration
+      retention.textContent=duration?'Retention · '+duration+' · Change on a directly connected device.':''
+      const changed=paging || enabled!==snapshot.enabled || cursor!==nextCursor || JSON.stringify(items)!==JSON.stringify(next)
+      expired=false
+      pages=snapshot.enabled?path:[]
+      cursor=snapshot.enabled?nextCursor:null
+      navigation()
+      if(changed){
         items=next
         enabled=snapshot.enabled
         draw()
-      }else if(!preview) report('Up to date.')
-    }catch{
+      }else if(!preview && !search.value && filter==='all') report('Up to date.')
+    }catch(error){
       if(version!==generation) return
-      close()
-      items=[]
-      enabled=null
-      results.replaceChildren()
-      report('Shared clips are unavailable. Check the coordinator and refresh.',true)
-    }finally{if(version===generation) loading=refresh.disabled=false}
+      unavailable(!!before && error?.status===409)
+    }finally{
+      if(version===generation){
+        const focused=pager.contains(document.activeElement)
+        loading=refresh.disabled=false
+        navigation()
+        if(focused && (pager.hidden || document.activeElement.hidden)) (pager.hidden?search:expired?latest:older).focus()
+      }
+    }
   }
   function render(state){
-    if(account && account!==state.account?.id) reset()
+    if(account && (account!==state.account?.id || self!==state.self)) reset()
     account=state.account?.id
+    self=state.self
     devices=new Map((state.devices||[]).filter(d=>!d.shared && d.accountId===account).map(d=>[d.id,d.name]))
-    if(visible()) void load()
+    if(visible() && !expired) void load()
   }
   new MutationObserver(()=>{if(root.hidden) reset()}).observe(root,{attributes:true,attributeFilter:['hidden']})
   document.addEventListener('visibilitychange',()=>{if(document.hidden) reset()})
-  return {render,reset,open:load}
+  return {render,reset,open:()=>load()}
 }

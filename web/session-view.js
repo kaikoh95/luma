@@ -151,7 +151,7 @@ export function sessionView({host=document.body,load,active,machine,close}){
       toggle(false)
       for(const value of values) value.textContent='—'
       time.hidden=true
-      status.textContent='Couldn’t verify sessions. Check that tmux is available on this coordinator, then refresh.'
+      status.textContent='Couldn’t verify sessions. Check access and whether tmux is available on this computer, then refresh.'
     }
   }
   function visibility(){if(document.hidden) finish()}

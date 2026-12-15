@@ -118,11 +118,12 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
     }
     if(action==='link-invite') return createInvite(true)
     if(action==='link-mac'){
-      if(mac) return modal('Linked coordinator',`<p>This machine is linked to ${esc(mac.accountName)} as ${esc(mac.name)}. Open the linked workspace to send and approve actions, run goals and enable that account’s clipboard.</p>
+      if(mac) return modal('Linked coordinator',`<p>This machine is linked to ${esc(mac.accountName)} as ${esc(mac.name)}. Open the linked workspace to send and approve actions, run goals and manage that account’s clipboard.</p>
         <div class="private-url">${esc(mac.host)} · ${mac.online?'Online':'Offline'}</div>
         <div class="row">${button('link-open','Open linked workspace','primary')}${button('link-unpair','Disconnect','danger')}</div>
         ${mac.online?'':`<div class="row">${button('link-forget','Forget offline link')}</div>`}`)
       return modal('Join another coordinator',`<p>Use <b>Pair device</b> on the coordinator hosting your account. Paste its one-use app invitation here. Only join a coordinator whose owner you trust.</p>
+        <p class="meta">Direct desktop pairing starts shared clipboard history. Supported Mac and Windows apps automatically share future copies, including files, with this account. Earlier and protected copies are skipped. Sensitive information can still be shared. Manage sync in Clipboard.</p>
         <label for="link-name">Name for this machine</label>
         <input id="link-name" maxlength="60" placeholder="Studio computer" autocomplete="off">
         <label for="link-code">Private app invitation</label>

@@ -145,7 +145,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       ${n('external') && priced?'<p>External costs are estimates. Your provider’s bill may differ.</p>':''}
     </details>`
   }
-  function trace(msg,index,latestFiles){
+  function trace(msg,index,latestFiles,outputs){
     const a=msg.agent
     if(!a) return ''
     // The receipt keeps recent activity, including any pending approval.
@@ -166,18 +166,19 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     }
     const file=(f,n)=>{
       if(!validFile(f)) return ''
-      if(latestFiles.get(f.name)>index) return ''
+      if(outputs===false || latestFiles.get(f.name)>index || outputs?.shown.has(f.name)) return ''
       const id=index+'/'+n
       return `<div class="agent-file">
         <button data-do="agent-open" data-id="${id}" title="Open file">${icon('File')}<span class="cut">${esc(f.name)}</span><small>${f.size<1024?f.size+' B':(f.size/1024).toFixed(1)+' KB'}</small></button>
         ${f.size?small('agent-copy','Copy','Copy file text',id):''}${small('agent-download','Download','Download file',id)}</div>`
     }
-    const earlier=steps.length>5?steps.length-3:0
+    const compact=outputs && msg.phase==='complete' && steps.every(s=>s?.state==='done')
+    const earlier=compact?steps.length:steps.length>5?steps.length-3:0
     return `<section class="agent-trace" aria-label="Agent progress">
       <div class="agent-line">${icon('Layers3')}<strong>Agent</strong><span class="cut">${esc(a.provider)}</span><span class="flex"></span>${progress}</div>
       ${total>steps.length?`<p class="meta">Showing the latest ${count(steps.length,'step')} of ${total}.</p>`:''}
-      ${earlier?`<details data-key="agent-${esc(msg.turnId)}"><summary>Show ${earlier} earlier steps</summary><ol>${steps.slice(0,earlier).map(step).join('')}</ol></details>`:''}
-      <ol>${steps.slice(earlier).map(step).join('')}</ol>
+      ${earlier?`<details data-key="agent-${esc(msg.turnId)}"><summary>${compact?'Review steps':'Show '+earlier+' earlier steps'}</summary><ol>${steps.slice(0,earlier).map(step).join('')}</ol></details>`:''}
+      ${earlier<steps.length?'<ol>'+steps.slice(earlier).map(step).join('')+'</ol>':''}
       ${files.map(file).join('')}${usage}</section>${checks}`
   }
   // Only an explicit click starts a list or read. A retained Agent turn keeps
@@ -185,12 +186,12 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
   let viewer
   function fileChat(){
     const thread=chat(),s=state()
-    if(!thread?.items?.length || !s.self || !s.account?.id || !s.agent ||
+    if(!thread?.items?.length || !s.self || !s.account?.id || !s.agent || s.agent.canConfigure===false ||
       (s.account.role && s.account.role!=='owner') || (thread.self && thread.self!==s.self)) return
     const self=s.devices?.find(d=>d.id===s.self)
     const row=s.chatSessions?.find(r=>r.chatId===thread.id)
     if(!self || self.shared || (self.accountId && self.accountId!==s.account.id) ||
-      !row || (row.self && row.self!==s.self)) return
+      !row || (row.self && row.self!==s.self) || (row.accountId && row.accountId!==s.account.id)) return
     if(row.hadAgent || row.agent || thread.items.some(m=>m.agent)) return thread
   }
   function importTurn(thread){
@@ -225,12 +226,12 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       viewer?.syncQuestion?.()
     }
   }
-  function startView(root){
+  function startView(root,guard){
     const thread=fileChat(),binding=scope()
     if(!thread || !online()) throw Error('Reconnect and open this chat again.')
     const chatId=thread.id
     const view={thread,root,version:0,live:(version=view.version)=>viewer===view && version===view.version &&
-      online() && binding===scope() && thread.id===chatId && fileChat()===thread &&
+      online() && binding===scope() && thread.id===chatId && fileChat()===thread && (!guard || guard()) &&
       (!view.importing || (view.importing===importTurn(thread) && view.revision===state().agent.revision)) &&
       (root?root.isConnected && dialog.open:!dialog.open)}
     viewer=view
@@ -316,13 +317,25 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     dialog.scrollTop=0
     body.focus({preventScroll:true})
   }
+  // Inline previews, the file viewer and exports use the same receipt check.
+  // A new version with the same name never substitutes for these bytes.
+  async function verifiedText(thread,file,signal){
+    const deadline=AbortSignal.timeout(15000)
+    const result=await api('agent',{op:'read',chatId:thread.id,name:file.name},signal?AbortSignal.any([deadline,signal]):deadline)
+    return verifyFile(file,result)
+  }
+  function fileActions(file,index,n){
+    const id=index+'/'+n,buttons=document.createElement('div')
+    buttons.className='agent-file'
+    buttons.innerHTML=`<button type="button" data-do="agent-open" data-id="${id}" aria-haspopup="dialog">${icon('File')}Open file</button>
+      ${file.size?small('agent-copy','Copy','Copy file text',id):''}${small('agent-download','Download','Download file',id)}`
+    return buttons
+  }
   async function readFile(view,file,action,show){
     const version=++view.version,valid=()=>view.live(version)
     if(!valid() || !validFile(file)) return
     try{
-      const result=await api('agent',{op:'read',chatId:view.thread.id,name:file.name},AbortSignal.timeout(15000))
-      if(!valid()) return
-      const text=await verifyFile(file,result)
+      const text=await verifiedText(view.thread,file)
       if(!valid()) return
       if(action==='copy') await copy(text,valid)
       else if(action==='download') await download(file.name,text,valid)
@@ -333,14 +346,20 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
   }
   async function artifact(action,id){
     if(dialog.open) return
-    const [i,n]=id.split('/').map(Number),view=startView()
-    const file=view.thread.items[i]?.agent?.files?.[n]
+    const [i,n]=id.split('/').map(Number),thread=fileChat()
+    const item=thread?.items[i],file=item?.agent?.files?.[n]
+    if(!validFile(file)) throw Error('This file is no longer available.')
+    const exact=()=>{
+      const entry=item?.agent?.files?.[n]
+      return item===thread.items[i] && entry?.name===file.name && entry.sha256===file.sha256 && entry.size===file.size &&
+        !thread.items.slice(i+1).some(m=>Array.isArray(m.agent?.files) && m.agent.files.some(f=>f?.name===file.name))
+    }
+    const view=startView(null,exact)
     try{
-      if(!validFile(file)) throw Error('This file is no longer available.')
       await readFile(view,file,action.slice(6),text=>{
         modal('File preview','<div id="inline-preview"></div>')
         const root=$('#inline-preview')
-        preview(startView(root),root,file,text)
+        preview(startView(root,exact),root,file,text)
       })
     }finally{if(viewer===view) releaseFiles()}
   }
@@ -915,5 +934,6 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     if(action==='agent-files') return chatFiles()
     return artifact(action,id)
   }
-  return {controls,settingsEntry,trace,command,syncFiles,releaseFiles,hasFilesOpen:()=>!!viewer}
+  return {controls,settingsEntry,trace,command,syncFiles,releaseFiles,hasFilesOpen:()=>!!viewer,
+    fileChat,validFile,verifiedText,fileActions}
 }

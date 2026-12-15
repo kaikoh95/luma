@@ -78,12 +78,13 @@ export class ClipStorage {
           (latest.name===name || (kind==='image' && /^Image \d+\.png$/.test(latest.name))))
         return {ok:true,clip:latest}
       const clip={id,name,text:name,from:self,accountId,kind,mime,size,fingerprint,createdAt:new Date().toISOString()}
-      const others=hub.data.clips.filter(c=>c.accountId===accountId).slice(0,49)
+      const others=hub.data.clips.filter(c=>c.accountId===accountId)
       requireThat(others.reduce((n,c)=>n+(c.size||0),size)<=maxAccount,413,'Your account has 256 MiB of file space. Delete a clip first.')
       renameSync(path+'.part',path)
       this.saved.add(id)
       const previous=hub.data.clips
-      hub.data.clips=[clip,...previous.filter(c=>c.accountId!==accountId || others.includes(c))]
+      hub.data.clips=[clip,...previous]
+      hub.clipsChanged(accountId)
       try {hub.save()} catch(e) {hub.data.clips=previous;this.prune(previous);throw e}
       return {ok:true,clip}
     } finally {

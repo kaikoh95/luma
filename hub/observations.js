@@ -181,8 +181,13 @@ export function observe(hub,self,device,message,{timing,readTmux=tmuxSnapshot}={
   if(kind==='resources'){
     const row=hub.pool?.state(self).machines.find(m=>m.id===device.id)
     if(!row?.usage || !Object.keys(row.usage).length) return reply('Live resource measurements aren’t available for this machine.',true)
-    return reply([device.name+' · '+(row.status==='limited'?'Near capacity':'Online'),
-      ...Object.entries(row.usage).map(([key,v])=>({cpu:'CPU',memory:'Memory',disk:'Storage'})[key]+' · '+Math.round(v)+'% in use')].join('\n'))
+    const labels={cpu:'CPU',memory:'Memory',disk:'Storage'}
+    const detail=Object.entries(labels).map(([key,label])=>{
+      const value=row.usage[key]
+      if(!Number.isFinite(value)) return label+' · No reading'
+      return label+' · '+Math.round(value)+'% in use'+(row.pressure?.includes(key)?key==='disk'?' · Low space':' · High use':'')
+    })
+    return reply([device.name+' · Online',...detail].join('\n'))
   }
   const sender=hub.clipOwner(self)
   const authorized=()=>sender && sender===hub.clipOwner(self) && hub.identity(self).id==='owner' &&

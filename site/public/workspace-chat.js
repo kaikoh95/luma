@@ -178,6 +178,15 @@ export function createChats({pool,key,load,save,conditional=false}){
       return view.some(r=>r.chat===chat && r.role==='user' && r.id===id) &&
         !view.some(r=>r.chat===chat && r.id===answerId(id))
     },
+    // Inline receipts belong to the visible end of this exact conversation.
+    // An uncommitted edit or a newer message must detach the old results.
+    atTurn(chat,id,answered){
+      if(typeof id!=='string' || !uuid.test(id) || id[14]==='8' || pending.some(r=>r.chat===chat)) return false
+      const last=view.findLast(r=>r.chat===chat)
+      return answered ? last?.role==='assistant' && last.id===answerId(id) &&
+        view.findLast(r=>r.chat===chat && r.role==='user')?.id===id :
+        last?.role==='user' && last.id===id
+    },
     // needsReply() is also false when the prompt was deleted or pruned.
     // Continue needs both sides of the exact turn, visible and committed.
     hasReceipt(chat,id){

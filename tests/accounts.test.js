@@ -127,7 +127,7 @@ test('a full clipboard and expired entries do not evict another account’s hist
   for (let i=0; i<51; i++) hub.clipboard(a,{text:'Clip ' + i})
   assert.equal(hub.state(a).clips.length,50)
   assert.equal(hub.state(a).clips.at(-1).text,'Clip 1')
-  hub.state(a).clips[0].createdAt = new Date(Date.now() - 25*3600_000).toISOString()
+  hub.state(a).clips[0].createdAt = new Date(Date.now() - 91*86400000).toISOString()
   assert.equal(hub.state(a).clips[0].text,'Clip 49')
   assert.deepEqual(hub.state(b).clips.map(c => c.text),['Keep me'])
 })

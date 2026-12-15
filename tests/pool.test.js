@@ -230,13 +230,39 @@ test('a recommendation needs supported actions, matching app catalogs and enough
   assert.equal((await ask(editor,'Open Canvas')).job.target,editor)
   const pc=add('Receiver')
   pool.record(baseId,{...active,memoryAvailableBytes:10})
-  for(const sample of [{cores:12},{cpuPercent:12},{...idle,cpuPercent:81},{...idle,diskAvailableBytes:20}]){
+  for(const sample of [{cores:12},{cpuPercent:12},{...idle,cpuPercent:81},{...idle,memoryAvailableBytes:190}]){
     pool.record(pc,sample)
     assert.equal((await ask()).job.target,baseId)
   }
   pool.record(pc,{...idle,cpuPercent:80})
   assert.ok((await ask()).offerId)
   assert.equal(pool.state(baseId).offers[0].alternative,pc)
+})
+
+test('low storage warns without diverting tasks or disqualifying a capable compute target',async t=>{
+  const {pool,add,ask,row,choose}=fixture(t)
+  const pc=add('Receiver')
+  const low={...idle,diskAvailableBytes:20}
+  pool.record(baseId,low)
+  pool.record(pc,idle)
+  assert.equal(row(baseId).status,'ready')
+  assert.deepEqual(row(baseId).pressure,['disk'])
+  assert.deepEqual(row(baseId).usage,{cpu:9.3,memory:50,disk:99})
+  assert.equal((await ask()).job.target,baseId)
+  assert.match((await ask(baseId,'Show machine resources')).reply,/CPU · 9%.*Memory · 50%.*Storage · 99% in use · Low space/s)
+  pool.record(baseId,{...low,cpuPercent:92})
+  pool.record(pc,{diskTotalBytes:1000,diskAvailableBytes:10})
+  assert.equal(row(pc).status,'unknown')
+  assert.deepEqual(row(pc).pressure,['disk'])
+  assert.equal((await ask()).job.target,baseId)
+  pool.record(pc,low)
+  const {offerId}=await ask()
+  assert.equal(pool.state(baseId).offers[0].alternative,pc)
+  assert.equal((await choose(offerId,pc)).job.target,pc)
+  pool.record(baseId,{...low,memoryAvailableBytes:20})
+  assert.deepEqual(row(baseId).pressure,['memory','disk'])
+  pool.record(pc,{memoryTotalBytes:1000,memoryAvailableBytes:550})
+  assert.ok((await ask()).offerId)
 })
 
 test('only machines with grants for the requested action can be suggested, and private readings never cross accounts',async t=>{

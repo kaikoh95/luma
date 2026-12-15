@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import AudioToolbox
 import CoreAudio
 
@@ -108,6 +109,17 @@ struct LumaAction {
         let response: Response
         do {
             let arguments = Array(CommandLine.arguments.dropFirst())
+            if arguments == ["--permissions"] {
+                // Probe in the actual action process. Never request access,
+                // enumerate windows, capture a frame or send a test event.
+                let permissions = [
+                    "screenRecording": CGPreflightScreenCaptureAccess(),
+                    "accessibility": AXIsProcessTrusted(),
+                    "postEvent": CGPreflightPostEventAccess()
+                ]
+                FileHandle.standardOutput.write(try JSONEncoder().encode(permissions) + Data([10]))
+                return
+            }
             if arguments == ["--catalog"] {
                 let data = try JSONEncoder().encode(ApplicationCatalog.current.labels)
                 FileHandle.standardOutput.write(data + Data([10]))
@@ -127,7 +139,7 @@ struct LumaAction {
                 return
             }
             guard arguments.isEmpty || arguments == ["--check"] else {
-                throw Failure("Usage: luma-action [--check | --catalog | --assist [--check]]")
+                throw Failure("Usage: luma-action [--check | --catalog | --permissions | --assist [--check]]")
             }
             let input = try readRequest()
             guard let request = try? JSONDecoder().decode(Request.self, from: input)

@@ -10,10 +10,6 @@ sealed partial class MainWindow {
         Activate();
         if (destination == ScreenPage.Settings) { LinkSettings(); return; }
         if (hub == null) return;
-        if (destination == ScreenPage.Clipboard && hub.Cloud) {
-            status.Text = TaskRelay.NoClips;
-            return;
-        }
         page = destination switch {
             ScreenPage.Home => "Companion",
             ScreenPage.Goals => "Goals",
@@ -24,8 +20,13 @@ sealed partial class MainWindow {
             ScreenPage.Accounts or ScreenPage.Pair => AccountPage,
             _ => page
         };
+        ShowPage();
+    }
+
+    void ShowPage() {
         selectedGoal = null;
         Draw(true);
+        if (page=="Clipboard" && hub?.Cloud==true && state?.ClipSync==true && !busy) _=Run();
     }
 
     bool openingCoordinator, coordinatorOpened;
@@ -53,8 +54,8 @@ sealed partial class MainWindow {
 
     void AccessGuide(IWin32Window owner) {
         var sharing = hub?.Cloud == true
-            ? "Luma sync excludes shared history and file transfers."
-            : "On a direct connection, open Clipboard → Enable sync for shared history. Keep Auto-text and Auto-media off to skip clipboard monitoring.";
+            ? "Clipboard sync can share new text and download files through encrypted tasks. This PC won’t upload files or images. Stop Auto-text in Clipboard before copying private items."
+            : "New pairings share new text by default, plus images and eligible files on direct connections. Uncheck Sync clipboard before connecting, or stop Auto-text and Auto-media in Clipboard. Filters can miss sensitive content.";
         MessageBox.Show(owner,
             "Pair only with a trusted account. While Luma is open, your account can save notes, start timers, replace clipboard text, open links and supported apps, and arrange windows. Other accounts need your review.\n\n" +
             "Your coordinator receives requests and CPU, memory and disk readings. " + sharing + "\n\n" +

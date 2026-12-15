@@ -12,14 +12,14 @@ namespace Luma;
 static class TaskRelay {
     public const string Origin = "https://luma.kaikoh.io";
     public const int MaxResponse = 1 << 20;
-    public const string NoClips = "Shared clipboard and file transfers require a direct Wi-Fi or Tailscale connection.";
+    public const string NoClips = "Update the coordinator to sync your clipboard over encrypted tasks.";
+    public const string DirectUpload = "Sharing new files and images requires direct Wi-Fi or Tailscale.";
     const string Invalid = "Unable to verify the encrypted reply. Check activity before submitting again.";
     static readonly JsonSerializerOptions Web = JsonSerializerOptions.Web;
     static readonly string[] Operations = ["pair","state","resources","ask","sessions","placement","shares","unpair","destinations","goals","schedules"];
 
     static (string Op,string? Id) Operation(string route) {
-        if (route == "/v1/clipboard" || route.StartsWith("/v1/clips",StringComparison.Ordinal))
-            throw new UserError(NoClips);
+        if (route == "/v1/clips") return ("clips",null);
         if (route.StartsWith("/v1/",StringComparison.Ordinal) && Operations.Contains(route[4..]))
             return (route[4..],null);
         if (route.Split('/') is ["","v1","jobs",var id,"resolve"] && Guid.TryParseExact(id,"D",out _))

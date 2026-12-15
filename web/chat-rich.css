@@ -81,3 +81,35 @@
   .chat-rich .chat-table :is(th,td){padding:8px 10px;min-width:5.5em}
   .chat-rich .chat-code pre{padding:11px 12px}
 }
+
+.chat-outputs:not([hidden]){display:grid;gap:10px;min-width:0;max-width:100%;margin-block:10px;white-space:normal}
+.chat-output{
+  --output-accent:#156556;box-sizing:border-box;min-width:0;max-width:100%;text-align:start;
+  background:linear-gradient(135deg,#54d4b318,transparent 68%),var(--surface,#fff);
+  border:1px solid var(--line,#d6e3df);color:var(--ink,#202c2b);
+  border-radius:16px;padding:14px 16px;overflow-wrap:anywhere;line-height:1.45
+}
+.chat-output[data-kind=browser]{--output-accent:#245da0;background-image:linear-gradient(135deg,#75b6ff20,transparent 68%)}
+:root[data-theme=dark] .chat-output{--output-accent:#90e9cd}
+:root[data-theme=dark] .chat-output[data-kind=browser]{--output-accent:#abceff}
+.chat-output .output-tag{
+  display:flex;gap:7px;align-items:center;flex-wrap:wrap;
+  color:var(--output-accent);font-size:12.5px;font-weight:600
+}
+.output-tag::before{
+  content:'';width:11px;height:6px;border-bottom:2px solid;border-left:2px solid;
+  transform:translateY(-2px) rotate(-45deg);margin-inline:2px
+}
+.output-meta{margin-inline-start:auto;max-width:100%;font-size:12px;font-weight:500}
+.chat-output .output-title{display:block;margin:6px 0 2px;font-size:15px;line-height:1.45;font-weight:620}
+.chat-output .output-detail{font-size:14px;white-space:pre-wrap;margin:3px 0 0}
+.chat-output .output-toggle{
+  display:inline-flex;align-items:center;justify-content:center;min-height:36px;
+  font:inherit;font-size:13px;font-weight:580;color:var(--output-accent);padding:5px 11px;
+  margin-top:8px;border-radius:9px;border:1px solid var(--line,#d6e3df);background:transparent;cursor:pointer
+}
+.chat-output .output-toggle:hover{background:#54d4b318}
+.chat-output :is(.output-contents,.output-toggle):focus-visible{outline:2px solid var(--output-accent);outline-offset:2px}
+.output-status:not(:empty){display:block;font-size:13px;margin-top:6px}
+.output-contents{margin-top:12px;padding-top:10px;border-top:1px solid var(--line,#d6e3df);max-height:min(52dvh,26rem);overflow:auto;overscroll-behavior:contain}
+.output-text:not(.chat-rich){white-space:pre-wrap;tab-size:4;font:13px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace}

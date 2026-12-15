@@ -44,6 +44,9 @@ try {
       const {account} = await call('accounts',{op:'create',name:'Robin'})
       const member = await call('invite',{host,accountId:account.id})
       test.stdin.write(member.link+'\n')
+    } else if(line==='seed-older-page'){
+      for(let n=1;n<=50;n++) app.hub.clipboard('mac',{text:'Synthetic entry '+n})
+      test.stdin.write('ready\n')
     } else if(line==='issue-auto-invite'){
       const sibling=await call('invite',{host,accountId:'owner'})
       test.stdin.end(sibling.link+'\n')

@@ -324,9 +324,12 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
       const account=state().accounts.find(p=>p.id===id)
       if(!account) return
       const allowed=a?.accounts?.includes(id)
-      return modal('Screen control · This '+(mac?'Mac':'computer'),`<p>${esc(account.name)} · ${allowed?'Can ask to connect':'Off'}</p>
+      const trust=mac && id==='owner' && Number.isInteger(a.trustedCount)
+      return modal('Screen control · This '+(mac?'Mac':'computer'),`<p>${esc(account.name)} · ${!allowed?'Off':trust && a.trustedCount?'Full control for '+a.trustedCount+' trusted pairing'+(a.trustedCount===1?'':'s'):'Ask each time'}</p>
         <p class="setup-notice">${allowed?'Turning this off also ends an active session.':'Allow paired devices and signed-in browsers on this account to request screen control. This permission is separate from shared actions.'}</p>
-        <p>You approve each session here. The requester can see the main display, click, scroll and type for up to five minutes. You decide whether Agent steps are allowed each time.</p>
+        <p>Ask each time lets you approve five minutes of screen control here. The viewer can see the main display, click, scroll and type.</p>
+        ${trust?'<p>Full control lets a specific pairing on your account connect without asking each time. Confirm on this Mac. Other devices still need approval.</p>'+
+          (window.webkit?.messageHandlers?.lumaPermissions?button('mac-permissions','Manage full control…','primary'):'<p class="meta">In the Mac app, open Luma → Mac permissions.</p>'):''}
         <div class="row">${button(allowed?'assist-revoke':'assist-allow',allowed?'Turn off':'Allow requests',allowed?'danger':'primary',id)}${button('close','Cancel')}</div>`)
     }
     if(owner && (action==='assist-revoke'||action==='assist-allow')) return notify('access',{accountId:id,allow:action==='assist-allow'})
@@ -341,6 +344,7 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
     }
     if(action==='assist-review' && local && id===s.id && !s.active && s.until>Date.now()){
       return modal(mac?'Share the main display?':'Share a window or screen?',`<p id="assist-consent">${esc(s.name)} on ${esc(s.account)} wants to see and control this ${mac?'Mac':'computer'} for five minutes.</p>
+        ${s.inventoryV1===true?'<p>The pool owner can check tmux counts and session names during this session.</p>':''}
         <p class="setup-notice">Close private windows first. This person can click, type and scroll. Stay nearby and use Stop${mac?' Sharing in the menu bar':''} at any time.</p>
         ${canReview()?`${s.manual?'<p>Manual control only. Agent stays paused during this handoff.</p>':`<label class="toggle"><input type="checkbox" id="allow-agent">Also allow reviewed agent steps</label>
           <p class="meta">The viewer must confirm each plan before Luma sends input.</p>`}

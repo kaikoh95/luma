@@ -48,62 +48,123 @@ enum ClipboardFilter {
     }
 }
 
+// The local and linked workspaces share one native window and origin. Bind a
+// watcher to its original route and, for a linked Mac, one exact pairing.
+struct ClipboardCapture: Equatable, Sendable {
+    struct Pair: Equatable, Sendable { let id, key: String }
+    let text, media: Bool
+    let pair: Pair?
+
+    init?(frame: URL?, page: URL?, body: [String: Any]) {
+        guard LocalServer.owns(frame), LocalServer.owns(page),
+              LocalServer.linked(frame) == LocalServer.linked(page),
+              let enabled = body["enabled"] as? Bool else { return nil }
+        if LocalServer.linked(page) {
+            guard !enabled, (body["media"] as? Bool) == false,
+                  let linked = body["linked"] as? [String:Any],
+                  let id = linked["id"] as? String, UUID(uuidString:id)?.uuidString.lowercased() == id,
+                  let key = linked["key"] as? String, UUID(uuidString:key)?.uuidString.lowercased() == key,
+                  let auto = linked["auto"] as? Bool, let autoMedia = linked["autoMedia"] as? Bool else { return nil }
+            pair = Pair(id:id,key:key)
+            text = auto
+            media = autoMedia
+        } else {
+            guard body["linked"] == nil else { return nil }
+            pair = nil
+            text = enabled
+            media = (body["media"] as? Bool) == true
+        }
+    }
+
+    func matches(_ page: URL?) -> Bool {
+        LocalServer.owns(page) && LocalServer.linked(page) == (pair != nil)
+    }
+}
+
 @MainActor
 final class ClipboardBridge: NSObject, WKScriptMessageHandler {
     let media=MediaBridge()
-    private var captureText=false
-    private var captureMedia=false
     private weak var webView: WKWebView?
     private var watcher: Task<Void, Never>?
+    private var transfers: [UUID:Task<Void, Never>] = [:]
+    private var policy: ClipboardCapture?
+    private var generation = UUID()
     private var lastChange = 0
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, LocalServer.owns(message.frameInfo.request.url),
               let view = message.webView, LocalServer.owns(view.url),
-              let body = message.body as? [String: Any], let enabled = body["enabled"] as? Bool else { return }
-        captureText=enabled
-        captureMedia=(body["media"] as? Bool)==true
-        if !captureText && !captureMedia {
+              let body = message.body as? [String: Any] else { return }
+        guard let next = ClipboardCapture(frame:message.frameInfo.request.url, page:view.url, body:body) else {
             stop()
             return
         }
-        guard watcher == nil else { return }
+        if webView === view && policy == next { return }
+        stop()
         webView = view
-        // An opt-in starts at the next copy. Never inspect the existing clipboard.
+        policy = next
+        media.linkedPair = next.pair
+        guard next.text || next.media else { return }
+        // A new permission starts at the next copy. Never read the contents
+        // that were on the pasteboard before this workspace connected.
         lastChange = NSPasteboard.general.changeCount
+        let stamp = generation
         watcher = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 do { try await Task.sleep(nanoseconds: 800_000_000) } catch { return }
-                guard let self, let view = self.webView, LocalServer.owns(view.url) else { return }
-                self.check(view)
+                guard let self, self.generation == stamp else { return }
+                guard let view = self.webView, next.matches(view.url), !view.isLoading else {
+                    self.stop()
+                    return
+                }
+                self.check(view, next, stamp)
             }
         }
     }
 
     func stop() {
+        generation = UUID()
         watcher?.cancel()
+        for transfer in transfers.values { transfer.cancel() }
         watcher = nil
+        transfers.removeAll()
+        policy = nil
+        media.linkedPair = nil
         webView = nil
     }
 
-    private func check(_ view: WKWebView) {
+    private func check(_ view: WKWebView, _ capture: ClipboardCapture, _ stamp: UUID) {
         let board = NSPasteboard.general
         let change = board.changeCount
         guard change != lastChange else { return }
         lastChange = change
         if #available(macOS 15.4, *), board.accessBehavior == .alwaysDeny { return }
+        let valid = { [weak self, weak view] in
+            !Task.isCancelled && self?.generation == stamp && capture.matches(view?.url) && view?.isLoading == false
+        }
+        func send(_ work: @escaping @MainActor () async throws -> Void) {
+            guard transfers.count < 5 else { return }
+            let id = UUID()
+            transfers[id] = Task { @MainActor in
+                defer { self.transfers[id] = nil }
+                guard valid() else { return }
+                do { try await work() }
+                catch {
+                    if valid() { _ = try? await view.evaluateJavaScript("window.dispatchEvent(new Event('lumaMediaSkipped'))") }
+                }
+            }
+        }
         let owner = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
         if let types=board.types,types.contains(.png) || types.contains(.tiff) || types.contains(.fileURL) {
-            guard captureMedia, !types.contains(MediaBridge.marker),
+            guard capture.media, !types.contains(MediaBridge.marker),
                   ClipboardFilter.permits([owner]), ClipboardFilter.permits(types.filter{$0 != .fileURL}.map(\.rawValue)) else {return}
-            Task { @MainActor in
-                guard self.captureMedia, board.changeCount==change else {return}
-                do {try await self.media.capture(automatic:true)}
-                catch { _ = try? await view.evaluateJavaScript("window.dispatchEvent(new Event('lumaMediaSkipped'))")}
+            send {
+                guard board.changeCount==change else {return}
+                try await self.media.captureAutomatic(capture,valid:valid)
             }
             return
         }
-        guard captureText, let types = board.types, types.contains(.string),
+        guard capture.text, let types = board.types, types.contains(.string), !types.contains(MediaBridge.marker),
               ClipboardFilter.permits(types.map(\.rawValue) + [owner]),
               let items = board.pasteboardItems, items.count == 1, let item = items.first,
               ClipboardFilter.permits(item.types.map(\.rawValue)) else { return }
@@ -113,9 +174,15 @@ final class ClipboardBridge: NSObject, WKScriptMessageHandler {
         }
         guard let text = item.string(forType: .string), board.changeCount == change,
               ClipboardFilter.permitsText(text) else { return }
+        if let pair = capture.pair {
+            // Linked text never enters the page or the local watcher event.
+            send { try await self.media.sendText(text,to:pair,valid:valid) }
+            return
+        }
         // Pass the value as structured data, including quotes and newlines.
         view.callAsyncJavaScript("""
-            window.dispatchEvent(new CustomEvent('lumaClipboard', {detail: {text}}))
+            if (location.pathname !== '/linked' && !location.pathname.startsWith('/linked/'))
+                window.dispatchEvent(new CustomEvent('lumaClipboard', {detail: {text}}))
             """, arguments: ["text": text], in: nil, in: .page, completionHandler: nil)
     }
 }

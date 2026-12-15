@@ -66,7 +66,7 @@ printf '%s\n' "${GOOGLE_CLIENT_ID:?Set the web client ID}" > "$base/google-clien
 chmod 600 "$base/google-client-id"
 ```
 
-**Supabase Auth** takes precedence when `$base/supabase.json` exists. Follow [Portal accounts](portal-accounts.md#configure-a-project) for the file template, email confirmation, recovery, Google, experimental passkeys and optional database access checks. Auth users and policies apply to the entire project. Use its canonical project URL and public `sb_publishable_` key only. If enabling `acl`, first apply the documented [database migration and permissions](portal-accounts.md#database-access-checks).
+**Supabase Auth** takes precedence when `$base/supabase.json` exists. Follow [Portal accounts](portal-accounts.md#configure-a-project) for the file template, email confirmation, recovery, Google, experimental passkeys and optional database access checks. Auth users and policies apply to the entire project. Use its canonical project URL and public `sb_publishable_` key only. If enabling `acl`, apply both Luma migrations in order, including [durable pairing](../supabase/migrations/202612150002_luma_durable_pairing.sql). Check [database permissions](portal-accounts.md#database-access-checks).
 
 - Set the [Site URL and allowed redirects](https://supabase.com/docs/guides/auth/redirect-urls) to your exact root `https://portal.example.org/`. Also allow `https://portal.example.org/?auth=recovery` for password resets. Disable signup and recovery in the configuration until registration, delivery and confirmation work.
 - For [Google through Supabase](https://supabase.com/docs/guides/auth/social-sign-in/auth-google), register the same JavaScript origin with Google and use the project's exact `https://<project-ref>.supabase.co/auth/v1/callback` redirect URI. Enter the OAuth secret in Supabase only.
@@ -131,8 +131,8 @@ In the same Cloudflare account, add a [proxied CNAME](https://developers.cloudfl
 
 ### Verify a fresh installation
 
-1. Sign in at your origin and open `/workspace`. Choose **Connect coordinator**. Enter the one-use code under **Luma sync** on your rebuilt coordinator. Registration alone grants no machine access.
-2. Create a **Pair web workspace** invitation on the coordinator. Use **Link pool** on the website. Check that only authorized machines appear. Never paste an invitation into a chat or public log.
+1. Choose **Sign in** on the rebuilt coordinator. Confirm the matching code at your own HTTPS origin. Verify the computer appears in **Signed-in computers** without granting control.
+2. Use **Pair this workspace** on that computer and confirm in your browser. Check that only authorized machines appear. Never paste an invitation into a chat or public log.
 3. Send a harmless message. Check it in a second browser signed into the same verified account, then verify an unrelated test account cannot see that pool. If the coordinator is offline, reconnect it before checking history.
 4. Choose **Settings → Remove pool access for this account** on the test pool. Verify both browsers lose the link. Signing out alone ends only the current login.
 
@@ -148,7 +148,7 @@ The portal requires an awake, signed-in Mac. The optional [portal monitor](porta
 | --- | --- |
 | Website session | Up to 8 hours, shorter if the database access token expires |
 | Setup code and pending route | 5 minutes each, one-use code |
-| Coordinator registration and linked web access | Up to 30 days, up to 16 pool links per portal identity |
+| Coordinator registration and linked web access | Until disconnected or revoked, up to 16 pool links per portal identity |
 | In-flight requests | 24 per coordinator, 256 total |
 | Request and reply | 32 KiB and 768 KiB after base64url encoding |
 | Waits | Up to 38 seconds to send, up to 39 seconds to receive |

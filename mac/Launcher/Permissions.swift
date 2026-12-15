@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import SwiftUI
 import UserNotifications
+import LocalAuthentication
 
 enum MacPermission: CaseIterable, Hashable {
     case notifications, accessibility, screenRecording
@@ -83,7 +84,7 @@ final class PermissionGuideState: ObservableObject {
         let settings: (MacPermission) -> Bool
 
         @MainActor static var system: Access {
-            let key = "LumaDidOfferMacPermissions"
+            let key = "LumaSetupReviewed." + (Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "dev")
             return Access(
                 seen: { UserDefaults.standard.bool(forKey: key) },
                 markSeen: { UserDefaults.standard.set(true, forKey: key) },
@@ -121,6 +122,51 @@ final class PermissionGuideState: ObservableObject {
         }
     }
 
+    weak var hub: Hub?
+    var probe: (() async throws -> Hub.ScreenPermissions)?
+    @Published private(set) var helper: Hub.ScreenPermissions?
+    @Published private(set) var checkedHelper = false
+    @Published private(set) var pairings: Hub.ScreenPairings?
+    @Published private(set) var trustBusy = false
+    @Published private(set) var trustHint: String?
+
+    func changeTrust(_ device: Hub.ScreenPairings.Device, agent: Bool) async {
+        guard !trustBusy, let hub, pairings?.devices.contains(device) == true else { return }
+        trustBusy = true
+        trustHint = nil
+        defer { trustBusy = false }
+        do {
+            if !device.trusted {
+                guard screenReady else { return }
+                let auth = LAContext()
+                let ok = try await auth.evaluatePolicy(.deviceOwnerAuthentication, localizedReason:
+                    "Allow full control from this Luma pairing without asking on this Mac each time.")
+                guard ok, self.hub === hub, pairings?.devices.contains(device) == true else { return }
+            }
+            try await hub.trust(device, enabled: !device.trusted, agent: !device.trusted && agent)
+        } catch {
+            trustHint = "Access change not confirmed. Check permissions and the pairing, then try again."
+        }
+        await refresh()
+    }
+
+    var screenReady: Bool {
+        screenGrantCount == 2 && helper?.screenRecording == true && helper?.accessibility == true && helper?.postEvent == true
+    }
+
+    var helperMessage: String {
+        guard checkedHelper else { return "Checking the installed helper…" }
+        guard let helper else { return "Helper unavailable. Reopen the installed Luma app and check again." }
+        if screenReady { return "Luma and the helper have screen and input access." }
+        if screenGrantCount == 2 {
+            return "Settings allow Luma, but the helper still needs access. Quit and reopen Luma, then check again."
+        }
+        if helper.screenRecording && helper.accessibility && helper.postEvent {
+            return "The helper is ready. Reopen Luma to refresh its permission status."
+        }
+        return "Enable both permissions on this Mac. The web portal cannot grant them for you."
+    }
+
     private let access: Access
     private var revision = 0
     @Published private(set) var grants = [MacPermission: MacPermission.Grant]()
@@ -155,7 +201,12 @@ final class PermissionGuideState: ObservableObject {
         let current = revision
         var next = [MacPermission: MacPermission.Grant]()
         for p in MacPermission.allCases { next[p] = await access.check(p) }
+        let flags = try? await probe?()
+        let devices = try? await hub?.screenPairings()
         guard current == revision else { return }
+        helper = flags
+        checkedHelper = true
+        pairings = devices
         let newAlerts = next[.notifications] == .allowed && grants[.notifications] != .allowed
         grants = next
         if newAlerts { notificationAccessChanged?() }
@@ -184,22 +235,47 @@ final class PermissionGuideState: ObservableObject {
 @MainActor
 final class PermissionGuide {
     private let state = PermissionGuideState(access: .system)
+    weak var hub: Hub? {
+        didSet {
+            state.hub = hub
+            state.probe = { [weak hub] in
+                guard let hub else { throw StartupError("Coordinator unavailable.") }
+                return try await hub.screenPermissions()
+            }
+        }
+    }
     private weak var dashboard: NSWindow?
     private var banner: NSTitlebarAccessoryViewController?
     private var window: NSWindow?
     private var offeredAlerts = false
+    private var checkedAtLaunch = false
+
     var navigate: ((DashboardNavigation.Destination) -> Void)?
     var notificationAccessChanged: (() -> Void)? {
         didSet { state.notificationAccessChanged = notificationAccessChanged }
     }
     var isVisible: Bool { window?.isVisible == true }
-    func updateSetup(_ status: Hub.SetupStatus?) { state.updateSetup(status) }
+    func updateSetup(_ status: Hub.SetupStatus?) {
+        state.updateSetup(status)
+        if isVisible && state.pairings == nil && status != nil { refreshIfVisible() }
+    }
 
     func offerIfNeeded(on dashboard: NSWindow) {
-        guard banner == nil, state.shouldOffer(visible: dashboard.isVisible && !dashboard.isMiniaturized,
-                                              active: NSApp.isActive) else { return }
-        showBanner(on: dashboard, alerts: false)
-        state.markSeen()
+        guard !checkedAtLaunch, banner == nil, !isVisible, dashboard.isVisible,
+              !dashboard.isMiniaturized, NSApp.isActive else { return }
+        checkedAtLaunch = true
+        let first = state.shouldOffer(visible: true, active: true)
+        Task { @MainActor [weak self, weak dashboard] in
+            guard let self, let dashboard else { return }
+            await state.refresh()
+            guard !isVisible, banner == nil, dashboard.isVisible, NSApp.isActive else {
+                checkedAtLaunch = false
+                return
+            }
+            guard first || (!state.screenReady && state.pairings?.requests == true) else { return }
+            showBanner(on: dashboard, alerts: false)
+            state.markSeen()
+        }
     }
 
     func offerAlerts(on dashboard: NSWindow) {
@@ -237,6 +313,7 @@ final class PermissionGuide {
     }
 
     func open(alertsFirst: Bool = false) {
+        checkedAtLaunch = true
         state.markSeen()
         state.alertsFirst = alertsFirst
         state.showTools = false
@@ -277,13 +354,13 @@ private struct PermissionBanner: View {
             Image(systemName: alerts ? "bell" : "sparkles")
                 .font(.title2).foregroundStyle(.teal).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(alerts ? "Want a timer alert?" : "Set up Luma on this Mac").font(.headline)
+                Text(alerts ? "Want a timer alert?" : "Before you leave this Mac").font(.headline)
                 Text(alerts ? "You can turn on notifications for active timers." :
-                     "Review screen control, Agent tools and timer alerts. All are optional.").foregroundStyle(.secondary)
+                     "Check screen permissions and choose who can connect.").foregroundStyle(.secondary)
             }
             Spacer()
             Button("Not now", action: skip)
-            Button(alerts ? "Review alerts…" : "Review setup…", action: review)
+            Button(alerts ? "Review alerts…" : "Review access…", action: review)
                 .buttonStyle(.borderedProminent).tint(.teal)
         }
         .padding(.horizontal, 22)
@@ -294,6 +371,8 @@ private struct PermissionBanner: View {
 
 private struct PermissionPanel: View {
     @ObservedObject var state: PermissionGuideState
+    @State private var selected: Hub.ScreenPairings.Device?
+    @State private var agentAccess = false
     var navigate: (DashboardNavigation.Destination) -> Void
     var close: () -> Void
 
@@ -304,9 +383,9 @@ private struct PermissionPanel: View {
                     Image(nsImage: NSApp.applicationIconImage)
                         .resizable().frame(width: 50, height: 50).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("Choose what Luma can do").font(.title2.weight(.semibold))
+                        Text("Before you leave this Mac").font(.title2.weight(.semibold))
                             .accessibilityAddTraits(.isHeader)
-                        Text("All access is optional. Reopen this guide from Luma → Mac permissions.")
+                        Text("Keep Luma running and the Mac awake. Review access here after each update.")
                             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer()
@@ -324,6 +403,7 @@ private struct PermissionPanel: View {
                     } else {
                         if state.alertsFirst { alerts }
                         supervised
+                        trustedControls
                         if !state.alertsFirst { alerts }
                         Text(state.settingsHint ?? "If macOS asks you to restart Luma, quit and reopen the app.")
                             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -347,7 +427,7 @@ private struct PermissionPanel: View {
     private var supervised: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Supervised screen control").font(.headline).accessibilityAddTraits(.isHeader)
+                Text("Screen control").font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
                 let count = state.screenGrantCount
                 Label(count.map { "\($0) of 2 permissions" } ?? "Checking…",
@@ -355,7 +435,19 @@ private struct PermissionPanel: View {
                     .foregroundStyle(count == 2 ? Color.teal : Color.secondary)
                     .font(.callout.weight(.medium))
             }
-            Text("You approve each session on this Mac for up to five minutes. You decide separately whether to allow reviewed Agent steps. Use Stop Sharing to end a session early.")
+            Label(state.helperMessage, systemImage: state.screenReady ? "checkmark.shield" : "info.circle")
+                .font(.callout).fixedSize(horizontal: false, vertical: true)
+            if let flags = state.helper {
+                Text("Installed helper  ·  Screen \(flags.screenRecording ? "✓" : "off")  ·  Accessibility \(flags.accessibility ? "✓" : "off")  ·  Input \(flags.postEvent ? "✓" : "off")")
+                    .foregroundStyle(.secondary).font(.callout)
+            }
+            if !state.screenReady {
+                Text("Already enabled in Settings? Remove the old Luma entry and add this installed copy again. Reopen Luma if prompted.")
+                    .font(.callout).foregroundStyle(.secondary)
+                Button("Show this copy in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+                }
+            }
             Divider()
             permission(.accessibility)
             Divider()
@@ -373,6 +465,60 @@ private struct PermissionPanel: View {
                 Button("Review access in Accounts…") { navigate(.screen(.accounts)) }
             }
         }.fixedSize(horizontal: false, vertical: true).cardStyle()
+    }
+
+    @ViewBuilder private var trustedControls: some View {
+        if let list = state.pairings {
+            VStack(alignment: .leading, spacing: 10) {
+                Label("Full control", systemImage: "person.badge.key.fill").font(.headline)
+                Text("Trust a pairing to connect without approval each time. Everyone else needs a separate grant. Stop Sharing ends the current connection.")
+                    .fixedSize(horizontal: false, vertical: true)
+                if list.devices.isEmpty {
+                    Text("Link your web workspace or a desktop on your own account first.")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(list.devices) { device in
+                    Divider()
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(device.name).fontWeight(.medium)
+                            Text((device.platform == "web" ? "Signed-in workspace" : device.platform) + " · " +
+                                 (device.trusted ? (device.agent ? "Full control + Agent" : "Full control") :
+                                 list.requests ? "Ask each time" : "Off"))
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button(device.trusted ? "Require approval" : "Allow full control…") {
+                            if device.trusted { Task { await state.changeTrust(device, agent: false) } }
+                            else { agentAccess = false; selected = device }
+                        }.disabled(state.trustBusy || (!device.trusted && !state.screenReady))
+                    }
+                }
+                if let hint = state.trustHint { Text(hint).font(.callout) }
+            }.cardStyle()
+            .sheet(item: $selected) { device in
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Allow full control from \(device.name)?").font(.title2.weight(.semibold))
+                    Text(device.platform == "web" ?
+                         "Any browser signed in to this linked portal account can see and control your unlocked Mac." :
+                         "This paired computer can see and control your unlocked Mac.")
+                    Text("This includes private documents and notifications. Future sessions start without a prompt here. New pairings do not inherit access.")
+                    Toggle("Also allow reviewed Agent steps and app tasks", isOn: $agentAccess)
+                    if agentAccess {
+                        Text("App tasks can send app and control names to the selected AI provider and activate controls.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                    HStack {
+                        Spacer()
+                        Button("Cancel") { selected = nil }.keyboardShortcut(.cancelAction)
+                        Button("Confirm with macOS…") {
+                            selected = nil
+                            Task { await state.changeTrust(device, agent: agentAccess) }
+                        }.buttonStyle(.borderedProminent)
+                    }
+                }.padding(24).frame(width: 436).fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     private var agentStatus: String {

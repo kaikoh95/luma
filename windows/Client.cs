@@ -21,7 +21,7 @@ record Job(string Id, string From, string Target, string Text, string Action, st
     string Summary, string Status, string Result, DateTimeOffset CreatedAt,
     string? FromAccountName, string? FromDeviceName, long? ApprovedUntil = null, string? FromAccountId = null, bool AccountRun = false);
 record Clip(string Id, string From, string Text, DateTimeOffset CreatedAt,
-    string? Kind = null, string? Name = null, string? Mime = null, long Size = 0) {
+    string? Kind = null, string? Name = null, string? Mime = null, long Size = 0, string? Fingerprint = null) {
     public bool Attachment => Kind is "image" or "video" or "audio" or "file";
     public string BaseName => Media.SafeName(Name ?? Text);
 }
@@ -231,7 +231,9 @@ record PlacementOffer(string Id,string Original,string? Alternative,string Summa
 record PoolSummary(PoolMachine[] Machines,PlacementOffer[]? Offers = null);
 record Snapshot(string Self, Device[] Devices, Job[] Jobs, bool ClipSync, Clip[] Clips, bool CanThink,
     Goal[]? Goals, Account? Account, Account[]? Accounts, Grant[]? Shares, Schedule[]? Schedules, UsageReport? Metrics = null, PoolSummary? Pool = null, AIService? Intelligence = null,
-    ChatTurn[]? ChatSessions = null, AgentService? Agent = null) {
+    ChatTurn[]? ChatSessions = null, AgentService? Agent = null, int? ClipRetentionDays = null, string? ClipCursor = null,
+    long? ClipRevision = null, bool ClipSyncV1 = false) {
+    [JsonIgnore] public bool ClipsLoaded { get; init; }
     public ChatTurn? Latest(Guid chatId) => ChatSessions?.FirstOrDefault(t => t.ChatId == chatId && t.TurnId != Guid.Empty);
     public bool CanUseAgent => Account is { Id:"owner",Role:"owner" } && Agent?.Enabled == true && ChatSessions != null;
     public ResourceSample? Resources => Pool?.Machines?.FirstOrDefault(m => m.Id == Self)?.Metrics;
@@ -269,7 +271,8 @@ record Snapshot(string Self, Device[] Devices, Job[] Jobs, bool ClipSync, Clip[]
     }
 }
 record Session(string Endpoint, string Pin, string Token, string DeviceId,
-    string? AutoRunAccount = null, Dictionary<string,long>? AutoAttempts = null, Guid? ChatId = null) {
+    string? AutoRunAccount = null, Dictionary<string,long>? AutoAttempts = null, Guid? ChatId = null,
+    ClipCapture? Capture = null) {
     public override string ToString() => "Luma pairing";
 }
 record Proposal(string Reply, Job? Job, string? OfferId = null, ChatTurn? Session = null, bool Background = false);
@@ -293,7 +296,7 @@ record ChatTurn(Guid ChatId, Guid TurnId, string State, string Target, string De
 }
 record TurnStatus(ChatTurn Session, Proposal? Result);
 record Receipt(Job Job);
-record Ticket(string Token, string DeviceId);
+record Ticket(string Token, string DeviceId, Account? Account = null, bool? ClipSync = null);
 record Ok(bool Success = true);
 class Revoked : Exception;
 class UserError(string message,int? status = null) : Exception(message) {
@@ -377,11 +380,20 @@ sealed partial class Hub : IDisposable {
             MaxResponseContentBufferSize = Cloud ? TaskRelay.MaxResponse : 8 * 1024 * 1024 };
     }
 
-    public async Task Pair(string code, string name) {
-        var ticket = await Call<Ticket>("/v1/pair", new { code, name, platform = "windows", capabilities = Capabilities });
+    public async Task Pair(string code, string name, bool clipSync = true) {
+        var request = new { code, name, platform = "windows", capabilities = Capabilities, clipSync };
+        var ticket = await Call<Ticket>("/v1/pair",request);
         if (string.IsNullOrWhiteSpace(ticket.Token) || string.IsNullOrWhiteSpace(ticket.DeviceId))
             throw new UserError("Invalid pairing response.");
-        Session = new Session(Session.Endpoint,Session.Pin,ticket.Token,ticket.DeviceId,ChatId:Guid.NewGuid());
+        var capture = (!Cloud || ticket.ClipSync==true) && clipSync && ticket.Account is { Id.Length: > 0 } account
+            ? new ClipCapture(account.Id,true,!Cloud) : null;
+        Session = new Session(Session.Endpoint,Session.Pin,ticket.Token,ticket.DeviceId,ChatId:Guid.NewGuid(),Capture:capture);
+        // Older coordinators didn't accept a clipboard preference at pairing.
+        // Only reconcile on a fresh invitation, never when a user reconnects.
+        if (!Cloud && ticket.ClipSync != clipSync) {
+            try { await Sync(clipSync); }
+            catch { try { await Unpair(); } catch { } throw; }
+        }
     }
 
     async Task<T> Call<T>(string route, object? body = null,CancellationToken cancel = default,int seconds = 8) {
@@ -416,7 +428,7 @@ sealed partial class Hub : IDisposable {
             data = new { report=WithConsent(sample) };
         var state = await Call<Snapshot>("/v1/state",data);
         if (state.Self != Session.DeviceId) throw new Revoked();
-        return Cloud ? state with { ClipSync=false, Clips=[] } : state;
+        return Cloud ? CloudClipState(state) : state;
     }
     public Task<Proposal> Ask(string text, string target) => Call<Proposal>("/v1/ask", new { text, target, chatId = ChatId, advise = true });
     // Never send an implicit steering request. The reviewed turn is the only one
@@ -488,9 +500,12 @@ sealed partial class Hub : IDisposable {
     public Task<Ok> SetGrant(string accountId, string[] capabilities) =>
         Call<Ok>("/v1/shares", new { deviceId = Session.DeviceId, accountId, capabilities });
     public Task<Ok> Unpair() => Call<Ok>("/v1/unpair", new {});
-    public Task<Ok> Sync(bool enabled) => Call<Ok>("/v1/clipboard", new { enabled });
-    public Task<Ok> Share(string text) => Call<Ok>("/v1/clipboard", new { text });
-    public Task<Ok> Remove(string id) => Call<Ok>("/v1/clipboard", new { delete = id });
+    public Task<Ok> Sync(bool enabled) => Cloud ? UpdateCloudClips(new { op="set",enabled },setting:true) :
+        Call<Ok>("/v1/clipboard", new { enabled });
+    public Task<Ok> Share(string text) => Cloud ? UpdateCloudClips(new { op="share",text }) :
+        Call<Ok>("/v1/clipboard", new { text });
+    public Task<Ok> Remove(string id) => Cloud ? UpdateCloudClips(new { op="delete",id }) :
+        Call<Ok>("/v1/clipboard", new { delete = id });
     public async Task<Job> Resolve(Job job, string status, string result = "") {
         if (!Guid.TryParseExact(job.Id, "D", out _)) throw new UserError("Invalid request identifier.");
         return (await Call<Receipt>($"/v1/jobs/{job.Id}/resolve", new { status, result })).Job;

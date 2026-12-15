@@ -1,6 +1,12 @@
 #clips{min-width:0}
 #clips .page-title button{border-radius:20px;min-height:39px}
 #clips .page-title svg,#clips .clip-tools svg{width:16px;height:16px}
+#clips .clip-retention{margin-top:-12px;margin-bottom:16px;color:#51645d}
+#clips .clip-pages{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:0 0 12px;font-size:13px}
+#clips .clip-pages span{padding-inline:8px;color:var(--copy);font-variant-numeric:tabular-nums}
+#clips .clip-pages button{min-height:40px;border-radius:12px}
+#clips .clip-pages .quiet{margin-inline-start:auto;color:#186057}
+#clips .clip-pages [aria-disabled=true]{color:var(--copy);background:var(--paper);cursor:default}
 #clips .clip-search{position:relative}
 #clips .clip-search svg{position:absolute;color:var(--dim);left:16px;top:50%;transform:translateY(-50%);pointer-events:none}
 #clips input{padding:14px 12px 14px 43px;border-radius:16px;background:#fafbfa;border:1px solid #dde4de}
@@ -43,6 +49,8 @@
   #clips .clip-tools button{min-height:42px}
 }
 @media(max-width:400px){
+  #clips .clip-pages button{flex:1;min-height:44px;padding:9px}
+  #clips .clip-pages .quiet{flex-basis:100%}
   #clips .clip-filters button{flex:1 0 26%}
   #clips .clip-tools button{font-size:12.5px;padding:8px}
   #clips .clip-tools svg{display:none}

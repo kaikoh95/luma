@@ -89,7 +89,7 @@ test('a ticket registers once, pending pins pair, replies match and are consumed
   const {request,issue,key,expires,ticket,route,send,receive,peek,signed} = await isolated(t)
   assert.match(ticket,/^[A-Za-z0-9_-]{43}$/)
   assert.match(key,/^[A-Za-z0-9_-]{43}$/)
-  assert.ok(Math.abs(expires-Date.now()-30*86400*1000)<5000)
+  assert.equal(expires,Date.UTC(9999,11,31))
   await request({op:'register',ticket},{},403)
   const other = (await request({op:'register',...await issue()})).key
   for (const op of ['create','activate','remove']) await request({op,...route,key:other},{},403)

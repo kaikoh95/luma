@@ -2,13 +2,13 @@
 
 Luma uses the apps, AI assistants, models and tools already available on your computers. Ask it to open a site, turn meeting notes into a checklist or run a routine across your machines. Choose a **Mac, Windows PC or Linux computer** as your coordinator.
 
-[Download v0.6.30](https://github.com/kaikoh95/luma/releases/tag/v0.6.30) · [Installation guide and AI prompt](docs/install.md) · [Luma portal](https://luma.kaikoh.io) · [Self-host the portal](docs/self-hosting.md) · [Watch the walkthrough](docs/Luma-preview.mp4) · [Build checks and known gaps](docs/verification.md)
+[Download v0.6.31](https://github.com/kaikoh95/luma/releases/tag/v0.6.31) · [Installation guide and AI prompt](docs/install.md) · [Luma portal](https://luma.kaikoh.io) · [Self-host the portal](docs/self-hosting.md) · [Watch the walkthrough](docs/Luma-preview.mp4) · [Build checks and known gaps](docs/verification.md)
 
 ## Your machines and your data
 
 **Your computers do the work.** The [web workspace](https://luma.kaikoh.io/workspace) lets you choose a machine in your account or shared group, send requests and follow progress. Your coordinator checks permissions and sends each action to the selected computer. You can close the tab while work continues.
 
-**You choose who can use each machine.** New accounts start with no device access. Group members and Luma staff have no default control permissions. To share a machine with another account, its owner must grant specific actions under **Accounts** and can revoke them there. Live screen control also requires approval at the sharing desktop for each session.
+**You choose who can use each machine.** New accounts start with no device access. Group members and Luma staff have no default control permissions. To share a machine with another account, its owner must grant specific actions under **Accounts** and can revoke them there. A separate screen permission lets the host approve each session. A Mac owner can grant ongoing access to a specific owner pairing.
 
 **Choose how to connect.**
 
@@ -44,7 +44,7 @@ In either chat mode the owner can type `/tools` to check the coordinator version
 
 [Write notes and record meetings](docs/notes.md) in the local dashboard and your owner workspace. Edit formatted text on a dedicated page, review a speaker-labelled transcript and ask a model about a selection. With permission, save microphone audio, shared sound or screen video locally. Turn a reviewed checklist item into a goal or scheduled Agent task.
 
-See the Mac or Linux coordinator’s current tmux counts in **Machine pool**. Choose **Show names** when you need the live list. [Check a machine](docs/agent.md#check-a-machine-directly).
+In **Advanced**, choose a Mac or Linux machine to check tmux counts. Choose **Show names** for a fresh list. A paired computer needs an active approved screen session on the same account. Checks are read-only. [Check a machine](docs/agent.md#check-a-machine-directly).
 
 [Review verified results](docs/agent.md#check-what-was-delivered) as Agent saves named files, runs calculations or receives machine receipts. Open the file to check the work.
 
@@ -64,15 +64,15 @@ Open **Agent settings → Models by feature** to see what this coordinator can u
 4. Install Luma on another device. On trusted Wi-Fi, open **Accounts → Pair device** on the coordinator, select your account and the reachable address, then choose **Create pairing code**. Scan or paste the one-use invitation in the receiving app within five minutes.
 5. Select your new device under the message box. Send `Note bring the tickets`. With both devices on your account, Luma can save the note immediately. Check the receipt on the sender. On a phone, open the [web workspace](https://luma.kaikoh.io/workspace). The iOS and Android apps are coming soon.
 
-| Platform | v0.6.30 package | First launch |
+| Platform | v0.6.31 package | First launch |
 | --- | --- | --- |
-| Apple silicon Mac | [Mac installer](https://github.com/kaikoh95/luma/releases/download/v0.6.30/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.30/Luma-macOS-arm64.zip) | Open the DMG, drag Luma to Applications, eject the disk and open Luma. The [menu bar](mac/README.md) keeps the coordinator running when you close its window. |
-| Windows x64 | [Windows ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.30/Luma-Windows-x64.zip) | Extract the entire ZIP. Open `Luma.exe` and choose **Start coordinator**. To receive [native Windows actions](windows/README.md), pair the app with the chosen coordinator. |
-| Linux desktop | [x64 archive](https://github.com/kaikoh95/luma/releases/download/v0.6.30/Luma-Linux-x64.tar.gz) · [arm64 archive](https://github.com/kaikoh95/luma/releases/download/v0.6.30/Luma-Linux-arm64.tar.gz) | Extract the archive. In its folder run `./Luma.sh` as your regular user. Keep the terminal open. |
+| Apple silicon Mac | [Mac installer](https://github.com/kaikoh95/luma/releases/download/v0.6.31/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.31/Luma-macOS-arm64.zip) | Open the DMG, drag Luma to Applications, eject the disk and open Luma. The [menu bar](mac/README.md) keeps the coordinator running when you close its window. |
+| Windows x64 | [Windows ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.31/Luma-Windows-x64.zip) | Extract the entire ZIP. Open `Luma.exe` and choose **Start coordinator**. To receive [native Windows actions](windows/README.md), pair the app with the chosen coordinator. |
+| Linux desktop | [x64 archive](https://github.com/kaikoh95/luma/releases/download/v0.6.31/Luma-Linux-x64.tar.gz) · [arm64 archive](https://github.com/kaikoh95/luma/releases/download/v0.6.31/Luma-Linux-arm64.tar.gz) | Extract the archive. In its folder run `./Luma.sh` as your regular user. Keep the terminal open. |
 | iOS and Android | Coming soon | Use the [web workspace](https://luma.kaikoh.io/workspace) in a mobile browser. |
 | Browser | [Encrypted web workspace](https://luma.kaikoh.io/workspace) | Link a pool once. Sign in to the same account in any browser to use your authorized machines and continue recent web chats. |
 
-These are development packages. The Mac app has an ad hoc signature without Apple notarization, and Windows is unsigned. Use [additional checksums](https://github.com/kaikoh95/luma/releases/download/v0.6.30/Luma-Extras-SHA256SUMS) for the Mac disk image and the [icon pack](https://github.com/kaikoh95/luma/releases/download/v0.6.30/Luma-App-Icons.zip). Check the other packages in [SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.30/SHA256SUMS). If the operating system blocks a build, stop and verify it with the publisher.
+These are development packages. The Mac app has an ad hoc signature without Apple notarization, and Windows is unsigned. Use [additional checksums](https://github.com/kaikoh95/luma/releases/download/v0.6.31/Luma-Extras-SHA256SUMS) for the Mac disk image and the [icon pack](https://github.com/kaikoh95/luma/releases/download/v0.6.31/Luma-App-Icons.zip). Check the other packages in [SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.31/SHA256SUMS). If the operating system blocks a build, stop and verify it with the publisher.
 
 On a Mac, enable [launch at login and automatic recovery](docs/mac-login.md) to keep a coordinator available after you log back in. The [portal monitor](docs/portal-monitor.md) runs separately on the portal host.
 
@@ -83,12 +83,16 @@ On a Mac, enable [launch at login and automatic recovery](docs/mac-login.md) to 
 | Connection | When to use it | How to connect |
 | --- | --- | --- |
 | Direct private Wi-Fi | Installed apps on a trusted network, including full clipboard history and file transfer | Choose the coordinator’s reachable Wi-Fi address under **Accounts → Pair device**. |
-| Luma sync | Encrypted tasks and a web workspace with chats, schedules and read-only access to synced clips | On the [portal](https://luma.kaikoh.io/workspace), choose **Connect coordinator**. Enter the setup code under **Accounts → Set up Luma sync** on the coordinator. Use **Pair app** for each installation or **Pair web workspace** once per pool link. |
+| Luma sync | Encrypted tasks, web chats, schedules and synced clips | Choose **Sign in** in the desktop dashboard, then **Pair this workspace**. Keep the coordinator online. |
 | Optional Tailscale | Direct connections across networks, including shared clips, files and private browser profiles | Use the coordinator’s Tailscale address for an installed app. For a private browser, enable private web access and use **Link browser**. Follow the [Tailscale guide](docs/tailscale.md). |
 
 Luma sync and direct Wi-Fi work without Tailscale. Both web workspaces can request a supervised session on an eligible Mac coordinator. Use a direct connection to [share new clipboard items](#clipboard-history). A typed `Copy hello` command writes text on the selected machine independently of clipboard history.
 
-**Use your pools in another browser.** Paste the web invitation in the workspace and choose **Link pool**. For a previously saved pairing, choose **Link existing pool to my account** in the original browser. To connect more pools, choose **Settings → Link another pool**. Whenever you sign in with the same verified identity, select a pool and an authorized machine. Links expire with the coordinator’s registration, within 30 days. [Setup and access controls](docs/install.md#return-to-your-web-workspace)
+**Your computer.** In the desktop dashboard choose **Sign in**. Check the account and compare the code in your browser. The computer appears under **Signed-in computers**. Choose **Pair this workspace** on the computer and confirm in the browser to use its machines. Already paired through a setup code? Sign in on the computer with the same verified account to keep the existing link.
+
+**Another person.** On the coordinator open **Accounts → Add pool member**. Use **Pair device** on that member’s row. Choose **Pair web workspace** and send them the one-use link privately. The first verified account to redeem it claims the link. They sign in to their own workspace and choose **Link pool**. Use **Share device** to grant only the machines and actions you intend. A member can also pair an installed app with a separate **Pair app** invitation. Keep owner invitations for yourself.
+
+**Returning in another browser.** Sign in with the same verified identity. Your links stay paired until removed or disconnected. One-time invitations expire after five minutes. Signing out ends only the current browser session. [Setup and access controls](docs/install.md#return-to-your-web-workspace)
 
 To connect another desktop dashboard, use **Accounts → Join another coordinator** and paste an app invitation. **Open linked workspace** shows that account’s requests separately. A linked computer reports its supported actions and may supply app and browser names for routing. A linked browser can send requests and review results. Only installed machines receive device actions.
 
@@ -148,14 +152,14 @@ On the desktop dashboard or [signed-in portal](https://luma.kaikoh.io/workspace)
 
 ## Clipboard history
 
-**Direct connections** let you add and manage clips. **Clipboard** in the signed-in portal is read-only. It shows items from your own account’s installed devices while those senders have sync enabled. The browser fetches media on demand and never monitors your local clipboard. Native apps paired through Luma sync support tasks only. Use Wi-Fi or Tailscale for their clipboard features.
+**Clipboard** in the portal is read-only. It shows clips from enabled devices in your account. Your browser fetches attachments on demand and never monitors your clipboard. Use a direct connection for full uploads. The Windows app can also send text and retrieve shared items through Luma sync.
 
 ![Clipboard with an image, a shared text clip, an audio recording and a document](docs/screens/clipboard.png)
 
-1. On each directly connected device in your account, open **Clipboard** and turn on sync. On the Mac press **⌥ ⇧ V** when available or choose **Clipboard History** in the menu bar.
+1. Check **Clipboard → Manage** on each desktop. New supported desktop pairings enable sync automatically. Check capture settings before copying sensitive material. Mac users can open Clipboard History in the menu bar or press **⌥ ⇧ V** when available.
 2. Use **Add files**, drop files into Clipboard, or paste an image. Choose **Share text** for text. Mac **Paste file** imports the current picture or files from Finder. Under **Manage**, new text capture and automatic image and file capture have separate switches. Both are optional.
 3. Search by contents of text clips, filename or format. With the search field focused, use the arrow keys to select, Return to copy or preview, and Shift Return to preview a file. Copy images as pixels, choose **Copy as file** on Mac to paste a file into Finder, or save with the download button. Browser support varies. Use **Save** for files a browser cannot put on the clipboard.
-4. Clips expire after 24 hours. An account can keep 50 clips and 256 MiB of attachments, up to 32 MiB per file. The coordinator stores the original bytes. Supported images have thumbnails. Audio and video playback depends on device codecs. Deleting a clip removes it from synced history. Any copies saved or pasted elsewhere remain.
+4. **Clipboard → Manage → Keep shared history** sets retention for the account. Choose **1 week**, **1 month**, **3 months** (90 days, the default) or **Unlimited**. A shorter period deletes older items. Unlimited removes the time limit. The coordinator stores up to 32 MiB per file and 256 MiB of attachments per account. Deleting a clip leaves copies already saved elsewhere intact.
 
 ## What to try
 
@@ -170,7 +174,7 @@ On the desktop dashboard or [signed-in portal](https://luma.kaikoh.io/workspace)
 ## Control, routing and usage
 
 - Use **Saved destinations** in Accounts or browser Settings to route one action type from this client to a named machine. Try “On Studio Mac, open Safari” for a one-off request. Only an account’s own devices and specifically granted actions are eligible.
-- **Screen control** starts off. On the receiving desktop use **Accounts → This machine · Screen control** or **Linked pool · Screen control**. Mac shares its main display, Windows shares a supported foreground window and compatible [Wayland Linux desktops](docs/linux-screen.md) use the system picker. The host approves each session for up to five minutes. **Allow app tasks** on Mac or Windows lets the owner’s selected Agent use ordinary controls in one foreground window. See the [control guide](docs/control.md) for supported actions and limits.
+- **Screen control** starts off. On the receiving desktop use **Accounts → This machine · Screen control** or **Linked pool · Screen control**. Mac shares its main display, Windows shares a supported foreground window and compatible [Wayland Linux desktops](docs/linux-screen.md) use the system picker. With **Ask each time**, the host approves up to five minutes. The Mac owner can grant **Full control** locally for one existing owner pairing. Trusting a web workspace includes every browser signed in to its account. **Allow app tasks** on Mac or Windows lets the owner’s selected Agent use ordinary controls in one foreground window. See the [control guide](docs/control.md) for supported actions and limits.
 - **Usage** shows model tokens, API cost, account totals and up to 250 recent sessions. Luma uses reported counts when available and labels estimates. Supply model rates to estimate external fees. Unknown costs are shown separately. A built-in command can use zero model calls. To save daily totals, choose a 7-day or 30-day range under **Daily activity** and [export a CSV](docs/agent.md#export-a-daily-usage-report). These figures track Luma conversations. They exclude hosting costs and the separate development log.
 - [Control guide](docs/control.md) covers permissions, session expiry, chat-driven agent steps, direct links and limits.
 

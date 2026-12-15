@@ -90,7 +90,7 @@ struct NavigationTests {
     }
 
     static func run() async throws {
-        let names = ["home", "pool", "goals", "clipboard", "schedules", "activity", "notes", "accounts",
+        let names = ["home", "pool", "goals", "clipboard", "schedules", "activity", "notes", "accounts", "advanced",
                      "usage", "settings", "install", "tailscale", "pair", "join"]
         precondition(Set(Screen.allCases.map(\.rawValue)) == Set(names))
         for name in names {

@@ -7,7 +7,8 @@ import test from 'node:test'
 import {EncryptJWT,SignJWT} from 'jose'
 import {identity} from './lib/auth.js'
 import {tasks} from './lib/tasks.js'
-import {CloudTasks} from '../hub/cloud.js'
+import {CloudTasks,cloudExchange} from '../hub/cloud.js'
+import {Hub} from '../hub/core.js'
 import {setImmediate as tick,setTimeout as delay} from 'node:timers/promises'
 
 const token = (bytes=32) => randomBytes(bytes).toString('base64url')
@@ -542,4 +543,167 @@ test('a storage receipt cannot stand in for a command result and late reads lose
   await post({op:'remove',pin,key})
   await reading
   await post({op:'stored',key,id:read.id,result:{status:200,box:null,revision:0}},{},403)
+})
+
+test('desktop sign-in discovers one computer without granting access, and reserves owner invitations for that account',async t=>{
+  const {alice,bob,post,restart,file}=await setup(t,provider)
+  const verifier=token(),challenge=createHash('sha256').update(verifier).digest('hex')
+  await post({op:'startDevice',label:'macos',challenge})
+  assert.deepEqual(await post({op:'finishDevice',verifier}),{pending:true})
+  await post({op:'claimDevice',challenge},{},403)
+  await post({op:'finishDevice',verifier:token()},{},403)
+  assert.deepEqual(await post({op:'claimDevice',challenge},alice),{ok:true,linked:false})
+  await post({op:'claimDevice',challenge},bob,409)
+  const {key,id,email}=await post({op:'finishDevice',verifier})
+  assert.equal(email,'same@example.test')
+  await post({op:'finishDevice',verifier},{},403)
+  const load={op:'myComputers'}
+  assert.deepEqual(await restart()(load,alice),{computers:[{label:'macos',paired:false,id}]})
+  assert.deepEqual(await post(load,bob),{computers:[]})
+  assert.deepEqual(await post(list,alice),empty)
+  const pin=route()
+  await post({op:'createWorkspace',key,pin})
+  const packed={op:'send',pin,box:token(80)}
+  await post(packed,bob,403)
+  await post(packed,{},403)
+  for(const value of [email,verifier,challenge,key,pin]) assert(!readFileSync(file,'utf8').includes(value))
+  await post({op:'disable',key})
+  assert.deepEqual(await post(load,alice),{computers:[]})
+  await post({op:'persist',key},{},403)
+})
+test('pair first then sign in as the same account keeps the same pool, and no other login can claim it',async t=>{
+  const {key,alice,bob,create,post,link,restart}=await setup(t)
+  const {id}=await link(await create())
+  const verifier=token(),challenge=createHash('sha256').update(verifier).digest('hex')
+  await post({op:'verifyDevice',key,id,label:'linux',challenge})
+  await post({op:'claimDevice',challenge},bob,409)
+  assert.deepEqual(await post({op:'claimDevice',challenge},alice),{ok:true,linked:true})
+  const finished=await post({op:'finishDevice',verifier})
+  assert.equal(finished.key,undefined)
+  assert.deepEqual(await restart()({op:'myComputers'},alice),{computers:[{id:finished.id,label:'linux',paired:true}]})
+  assert.equal((await post(list,alice)).pools.length,1)
+  await post({op:'leave',id},alice)
+  assert.deepEqual(await post(list,alice),empty)
+})
+
+for(const first of ['sign in','pair']){
+  test(first+' first: an invited member gets a separate workspace and revocation leaves the owner intact',async t=>{
+    const {machine,storage,config,id,alice,bob,post,restart}=await setup(t,provider)
+    // Two different subjects use the same email. A second owner login has a
+    // new binding. Only the temporary coordinator knows its local member IDs.
+    const otherOwner=await signin(config,id,{email:'changed@example.test'})
+    const hub=new Hub(storage,{hostPlatform:'linux'})
+    hub.data.cloud=machine.data.cloud
+    machine.data=hub.data
+    hub.pool={state:()=>({coordinatorId:'mac'})}
+    const member=hub.manage({op:'create',name:'Guest'}).account
+    let removal
+    const cloud=new CloudTasks(hub,{assistance:{status:()=>({})},metrics:{view:()=>({})}},data=>{
+      const response=post(data)
+      if(data.op==='remove') removal=response
+      return response
+    })
+    t.after(()=>cloud.close())
+    async function signInComputer(user,fresh=false){
+      const verifier=token(),challenge=createHash('sha256').update(verifier).digest('hex')
+      const request=fresh?{op:'startDevice'}:{op:'verifyDevice',key:hub.data.cloud.key,id:cloud.ownerPool()}
+      await post({...request,label:'linux',challenge})
+      if(!fresh) await post({op:'claimDevice',challenge},bob,409)
+      assert.deepEqual(await post({op:'claimDevice',challenge},user),{ok:true,linked:!fresh})
+      const result=await post({op:'finishDevice',verifier})
+      if(fresh) hub.data.cloud={key:result.key,expires:result.expires}
+      else assert.equal(result.key,undefined)
+      hub.data.cloud.machineId=result.id
+      return result.id
+    }
+    async function pair(accountId,user){
+      const {link}=await cloud.invite(accountId,true)
+      const params=new URL(link).searchParams,pin=params.get('pin'),peer={pin}
+      let receipt
+      const relay=async payload=>{
+        const key=hub.data.cloud.key,receiving=post({op:'receive',key})
+        const delivery=post(payload,user)
+        const {tasks:[task]}=await receiving
+        await cloud.process(task,key)
+        const reply=await delivery
+        receipt=reply.receipt
+        return reply
+      }
+      const body=Buffer.from(JSON.stringify({code:params.get('code'),name:'Browser',platform:'web',capabilities:[]}))
+      peer.token=(await cloudExchange(peer,'pair',body,relay)).token
+      const read=()=>cloudExchange(peer,'state',undefined,relay)
+      assert.equal((await read()).account.id,accountId)
+      const grant=await post({op:'link',pin,receipt,box:token(120)},user)
+      return {read,pin,id:grant.id}
+    }
+    if(first==='sign in') await signInComputer(alice,true)
+    const owner=await pair('owner',alice)
+    const guest=await pair(member.id,bob)
+    assert.equal(cloud.ownerPool(),owner.id)
+    const computer=await signInComputer(otherOwner)
+    const computers={op:'myComputers'}
+    assert.deepEqual(await post(computers,alice),{computers:[{id:computer,label:'linux',paired:true}]})
+    assert.deepEqual(await post(computers,bob),{computers:[]})
+    assert.deepEqual((await post(list,bob)).pools.map(p=>p.id),[guest.id])
+    assert.deepEqual((await post(list,otherOwner)).pools.map(p=>p.id),[owner.id])
+    await post({op:'send',pin:owner.pin,box:token(70)},bob,403)
+    await post({op:'leave',id:owner.id},bob,403)
+    await post({op:'transcript',id:guest.id},alice,403)
+    const host=async()=> (await guest.read()).devices.find(d=>d.id==='mac')
+    assert.equal(await host(),undefined)
+    hub.share('mac',{deviceId:'mac',accountId:member.id,capabilities:['note']})
+    assert.deepEqual((await host()).capabilities,['note'])
+    hub.share('mac',{deviceId:'mac',accountId:member.id,capabilities:[]})
+    assert.equal(await host(),undefined)
+    hub.manage({op:'remove',accountId:member.id})
+    cloud.maintain()
+    assert(removal)
+    await removal
+    await post({op:'send',pin:guest.pin,box:token(70)},bob,403)
+    const reopened=restart()
+    assert.deepEqual(await reopened(list,bob),empty)
+    assert.deepEqual((await reopened(list,otherOwner)).pools.map(p=>p.id),[owner.id])
+    assert.equal((await owner.read()).account.role,'owner')
+  })
+}
+
+test('desktop CloudTasks sign-in and repeat sign-in finish through the portal without granting a workspace',async t=>{
+  const {post,alice,bob,config,id,storage,restart}=await setup(t,provider)
+  const host={hostPlatform:'macos',file:join(storage,'fixture.json'),data:{devices:[]},saves:0,save(){this.saves++}}
+  const messages=[]
+  const cloud=new CloudTasks(host,{},async request=>{
+    const result=await post(request)
+    messages.push([request.op,result.pending===true])
+    return result
+  })
+  t.after(()=>cloud.close())
+  const signed=await signin(config,id,{email:'fresh@example.test'})
+  for(const user of [alice,signed]){
+    const before=host.data.cloud,request=await cloud.setup({op:'signIn'})
+    assert.deepEqual(Object.keys(request).sort(),['challenge','expires'])
+    await tick() // Let the coordinator's first poll return pending.
+    assert.deepEqual(messages.splice(0),[[before?'verifyDevice':'startDevice',false],['finishDevice',true]])
+    assert.equal(cloud.status.signInPending,true)
+    assert.equal(host.data.cloud,before)
+    const claim={op:'claimDevice',challenge:request.challenge}
+    if(before) await post(claim,bob,409)
+    assert.deepEqual(await post(claim,user),{ok:true,linked:false})
+    // Run the next poll directly instead of waiting for its retry timer.
+    await cloud.finishSignIn(cloud.signIn)
+    assert.deepEqual(messages.splice(0),[['finishDevice',false]])
+    assert.equal(cloud.status.signInPending,false)
+    assert.equal(cloud.status.signedIn,true)
+    assert.equal(cloud.status.paired,false)
+    assert.equal(cloud.status.expires,Date.UTC(9999,11,31))
+    assert.equal(cloud.status.email,before?'fresh@example.test':'same@example.test')
+    if(before){
+      assert.equal(host.data.cloud.key,before.key)
+      assert.equal(cloud.status.machineId,before.machineId)
+    }
+    assert.deepEqual(await post(list,user),empty)
+  }
+  assert.equal(host.saves,2)
+  const read=restart()
+  assert.deepEqual(await read({op:'myComputers'},signed),{computers:[{id:cloud.status.machineId,label:'macos',paired:false}]})
+  assert.deepEqual(await read({op:'myComputers'},bob),{computers:[]})
 })

@@ -157,43 +157,50 @@ sealed partial class MainWindow : Form {
         state = null; turn = null; turnJob = null; restoredTarget = null; stamp = answer = clipDraft = writingDraft = routineDraft = "";
         Empty(this);
         var panel = Put(this, new Panel { Dock = DockStyle.Fill }, 0,0,Dip(ClientSize.Width),Dip(ClientSize.Height));
-        var card = Put(panel, new Surface(), 0,0,536,554);
+        var card = Put(panel, new Surface(), 0,0,536,566);
         void CenterCard() => card.Location = new((panel.Width-card.Width)/2,(panel.Height-card.Height)/2);
         CenterCard();
         panel.Resize += (_,_) => CenterCard();
-        Orb(card,214,28,108);
-        LabelFor(card,"Meet Luma",44,142,448,48,24,true).TextAlign = ContentAlignment.MiddleCenter;
-        LabelFor(card,"Join a coordinator or start one on this PC.",44,195,448,30,11,false,Muted).TextAlign = ContentAlignment.MiddleCenter;
-        LabelFor(card,"Name this PC",44,248,280,22,10,true);
-        Btn(card,"Review PC access",307,232,185,36,() => AccessGuide(this));
-        var name = Put(card,new TextBox { Text=Environment.MachineName, MaxLength=60, AccessibleName="Device name" },44,275,448,30);
-        LabelFor(card,"Paste your invitation from the coordinator.",44,320,448,26,10,true);
+        Orb(card,230,15,76);
+        LabelFor(card,"Meet Luma",44,92,448,44,22,true).TextAlign = ContentAlignment.MiddleCenter;
+        LabelFor(card,"Join a coordinator or start one on this PC.",44,135,448,30,11,false,Muted).TextAlign = ContentAlignment.MiddleCenter;
+        LabelFor(card,"Name this PC",44,184,258,22,10,true);
+        Btn(card,"Review PC access",307,169,185,36,() => AccessGuide(this));
+        var name = Put(card,new TextBox { Text=Environment.MachineName, MaxLength=60, AccessibleName="Device name" },44,211,448,30);
+        LabelFor(card,"Paste your invitation from the coordinator.",44,249,448,26,10,true);
         var link = Put(card,new TextBox { UseSystemPasswordChar=true, MaxLength=2048,
-            AccessibleName="Pairing link", PlaceholderText="Paste the luma://pair link" },44,351,448,28);
+            AccessibleName="Pairing link", PlaceholderText="Paste the luma://pair link" },44,278,448,28);
+        const string notice = "Shares new text while Luma runs, plus images and eligible files on direct connections. Filters can miss private items.";
+        var sync = Put(card,new CheckBox { Text="Sync clipboard with my account",Font=Face(10,true),
+            Checked=true,AccessibleDescription=notice },44,313,448,28);
+        LabelFor(card,notice,44,342,448,48,10,false,Muted);
         var info = LabelFor(card,message.Length > 0 ? message :
-            "Your account can run actions here. Luma shares CPU, memory and disk usage. Clipboard monitoring starts off.",44,386,448,46,10,false,Muted);
-        AcceptButton = Btn(card,"Connect to coordinator",44,440,448,46,async () => {
+            "Your account can run actions here. Luma shares CPU, memory and disk usage.",44,391,448,48,10,false,Muted);
+        AcceptButton = Btn(card,"Connect to coordinator",44,448,448,46,async () => {
             if (busy) return;
             Hub? candidate = null;
             busy = true;
             try {
                 var invite = Invite.Parse(link.Text);
                 if (string.IsNullOrWhiteSpace(name.Text)) throw new UserError("Choose a name for this PC.");
-                if (invite.Endpoint == TaskRelay.Origin && !Confirm("Use encrypted cloud tasks?\n\nTasks and resource reports travel through Luma’s relay. It can see your routing ID and connection times. Your coordinator can read your requests. Shared clipboard, file sync and screen control are unavailable.")) return;
+                if (invite.Endpoint == TaskRelay.Origin && !Confirm("Use encrypted cloud tasks?\n\nTasks and resource reports travel through Luma’s relay. It can see routing IDs, timing and message sizes. Your coordinator can read requests.\n\n" +
+                    (sync.Checked ? "New clipboard text will sync with your account on supported coordinators. You can download shared files. This PC won’t upload files or images." :
+                    "Clipboard sync will be off on this PC."))) return;
                 info.Text = "Connecting…";
+                sync.Enabled = false;
                 candidate = new Hub(new Session(invite.Endpoint,invite.Pin,"",""));
-                await candidate.Pair(invite.Code,name.Text.Trim());
+                await candidate.Pair(invite.Code,name.Text.Trim(),sync.Checked);
                 try { SaveSession(candidate.Session); }
                 catch { try { await candidate.Unpair(); } catch { } throw; }
                 hub = candidate;
                 candidate = null;
                 Dashboard();
             } catch (Exception error) { info.Text = Summary(error); }
-            finally { candidate?.Dispose(); busy=false; }
+            finally { candidate?.Dispose(); busy=false; if (!sync.IsDisposed) sync.Enabled=true; }
             if (hub != null) await Run();
         },true);
-        CoordinatorButton(card,44,498,282,info);
-        Btn(card,"Settings",338,498,154,40,LinkSettings);
+        CoordinatorButton(card,44,508,282,info);
+        Btn(card,"Settings",338,508,154,40,LinkSettings);
         link.Focus();
     }
 
@@ -209,8 +216,7 @@ sealed partial class MainWindow : Form {
         LabelFor(side,"Luma",72,18,118,50,19,true);
         int top = 86;
         foreach (string label in new[] { "Companion","Goals","Schedules","Clipboard","Notes","Usage",AccountPage }) {
-            if (label=="Clipboard" && hub!.Cloud) continue;
-            var button = Btn(side,"    "+label,12,top,176,43,() => { page=label; selectedGoal=null; Draw(true); });
+            var button = Btn(side,"    "+label,12,top,176,43,() => { page=label; ShowPage(); });
             button.TextAlign = ContentAlignment.MiddleLeft;
             nav[label] = button;
             top += 45;
@@ -300,6 +306,7 @@ sealed partial class MainWindow : Form {
         try {
             if (action != null) await action();
             refreshing = true;
+            var previous=state;
             state = await hub.State();
             connected = true;
             FollowProgress();
@@ -316,13 +323,18 @@ sealed partial class MainWindow : Form {
             online.ForeColor = Teal;
             if (status.Text.StartsWith("Connecting") || status.Text.StartsWith("Cannot reach"))
                 status.Text = "Send a request to one of your devices. Shared devices require review.";
-            if (!state.ClipSync) { StopMonitor(); clipDraft=""; }
+            SyncMonitor();
+            if (page=="Clipboard" && hub.Cloud && state.ClipSync) {
+                try { state=await hub.LoadCloudClips(state,previous); }
+                catch { older=null; Draw(); throw; }
+            }
             try { await RefreshChat(); }
             finally { Draw(); }
         } catch (Revoked) { Reset("The coordinator removed this pairing. Create a new link to reconnect."); }
         catch (Exception error) {
             if (refreshing) {
                 connected = false;
+                monitor.Stop();
                 progress.Stop();
                 UpdateLiveLabels();
                 // A stale receipt remains readable while offline.
@@ -332,6 +344,8 @@ sealed partial class MainWindow : Form {
                 }
             }
             if (error is HttpRequestException or TaskCanceledException) {
+                connected=false;
+                monitor.Stop();
                 online.Text = "●  Reconnecting";
                 online.ForeColor = Muted;
             }
@@ -351,10 +365,14 @@ sealed partial class MainWindow : Form {
 
     void Draw(bool reset = false) {
         if (state == null) return;
+        if (page != "Clipboard") {
+            older = null;
+            if (state.ClipsLoaded) state=state with { Clips=[], ClipCursor=null, ClipsLoaded=false };
+        }
         FollowProgress();
         ShowAgent();
         send.Text = turn?.Active == true ? "Steer…" : "Send  →";
-        string version = $"{page}|{turn}|{auto}|{autoMedia}|{state.ClipSync}|{answer}|" +
+        string version = $"{page}|{turn}|{auto}|{autoMedia}|{state.ClipSync}|{state.ClipSyncV1}|{state.ClipsLoaded}|{state.ClipRetentionDays}|{state.ClipCursor}|{state.ClipRevision}|{answer}|" +
             $"{connected}|{turn!=null && hub?.CanContinue(state,turn)==true}|" +
             string.Join('|',state.Offers.Select(o => o.ToString())) + "|" +
             DirectoryStamp() + "|" + (page == "Usage" ? UsageStamp() : "") +

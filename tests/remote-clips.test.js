@@ -112,9 +112,9 @@ test('reject non-web callers, direct web profiles, expired grants, stale senders
   for(const offset of [-1,144,9999]) assert.throws(()=>read(id,offset),{status:400})
   assert.throws(()=>read(randomUUID()),{status:404})
   assert.equal(list().clips.length,1)
-  hub.data.clips[0].createdAt=new Date(Date.now()-86400001).toISOString()
+  hub.data.clips[0].createdAt=new Date(Date.now()-91*86400000).toISOString()
   assert.throws(()=>read(id),{status:404})
-  assert.deepEqual(list(),{enabled:true,clips:[]})
+  assert.deepEqual(list(),{enabled:true,clips:[],clipRetentionDays:90})
   hub.data.cloud.expires=1
   assert.throws(()=>list(),{status:403})
   hub.data.cloud.expires=Date.now()+10000

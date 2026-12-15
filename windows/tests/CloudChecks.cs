@@ -17,7 +17,8 @@ static class CloudChecks {
             Verify(request.Headers.Authorization == null && !request.Headers.Contains("Cookie")
                 && request.Content?.Headers.ContentType?.MediaType=="application/json");
             var encrypted=await request.Content!.ReadAsStringAsync(token);
-            Verify(!encrypted.Contains("Synthetic PC") && !encrypted.Contains("Note cr") && !encrypted.Contains(new string('T',43))
+            Verify(!encrypted.Contains("Synthetic PC") && !encrypted.Contains("Note cr") && !encrypted.Contains("Private clipboard") &&
+                !encrypted.Contains("Fixture.bin") && !encrypted.Contains(new string('T',43))
                 && !encrypted.Contains(new string('C',43)));
             if (Mode=="hold") {
                 Held.SetResult();
@@ -54,7 +55,8 @@ static class CloudChecks {
         await hub.Pair(invite.Code,"Synthetic PC");
         Verify(hub.Session.AutoRunAccount==null);
         var state=await hub.State();
-        Verify(!state.ClipSync && state.Clips.Length==0 && mock.Requests==2);
+        Verify(!state.ClipSync && state.Clips.Length==0 && state.ClipCursor==null &&
+            state.ClipRetentionDays==null && hub.CaptureFor(state)==null && mock.Requests==2);
         Verify(CloudPolling.Delay(state,true,0,0)==8000);
         Verify(CloudPolling.Delay(state,false,500,0)==25000);
         Verify(CloudPolling.Delay(state,true,60000,0)==25000);
@@ -120,12 +122,47 @@ static class CloudChecks {
         int before=mock.Requests;
         foreach(var attempt in new Func<Task>[] {
             ()=>hub.Share("Private clipboard"), ()=>hub.Sync(true), ()=>hub.Remove("test"),
+            ()=>hub.OlderClips(state with { ClipSync=true },"older"),
+            ()=>hub.Retention(state with { ClipSync=true,ClipRetentionDays=90 },7),
             ()=>hub.Upload(new Attachment("test.bin",[1])),
             ()=>hub.Download(new Clip(job.Id,"mac","test",DateTimeOffset.UtcNow,"file","test.bin",null,1))
         }) {
             try { await attempt(); throw new Exception("Cloud clipboard route accepted."); } catch (UserError) { }
         }
         Verify(mock.Requests==before);
+        mock.Mode="clips";
+        var available=await hub.State();
+        Verify(available.ClipSyncV1 && available.ClipSync && available.Clips.Length==0 && available.ClipCursor==null &&
+            hub.CaptureFor(available) is { Text:true,Media:false });
+        var history=await hub.LoadCloudClips(available,null);
+        var item=history.Clips.Single();
+        before=mock.Requests;
+        Verify((await hub.LoadCloudClips(available,history)).Clips.Single()==item && before==mock.Requests);
+        Verify((await hub.OlderClips(history,history.ClipCursor!)).Clips.Length==0);
+        var file=await hub.Download(item);
+        Verify(file.Length==384*1024+5 && file.All(b=>b==0x38));
+        foreach (var failure in new[] { "wrong-clip","wrong-offset","short-clip","bad-digest" }) {
+            mock.Mode=failure;
+            try {
+                await hub.Download(failure=="bad-digest" ? item with { Fingerprint=new string('0',64) } : item);
+                throw new Exception("Unverified attachment accepted.");
+            } catch (UserError) { }
+        }
+        mock.Mode="clips";
+        await hub.Sync(true);
+        await hub.Share("Private clipboard");
+        await hub.Remove(item.Id);
+        await hub.Retention(history,90);
+        before=mock.Requests;
+        try { await hub.Upload(new("Fixture.bin",[1])); throw new Exception("Cloud upload accepted."); }
+        catch (UserError) { }
+        try { hub.SetCapture(history,true,true,_=>{}); throw new Exception("Cloud auto-media enabled."); }
+        catch (UserError) { }
+        Verify(mock.Requests==before);
+        mock.Mode="normal";
+        Verify(!(await hub.State()).ClipSync);
+        try { await hub.Share("Private clipboard"); throw new Exception("Attempted clipboard write after downgrade."); }
+        catch (UserError) { }
         foreach(string mode in new[] {"wrong-id","tampered","reflected","malformed","conflict","redirect","oversize","down","revoked"}) {
             mock.Mode=mode;
             before=mock.Requests;

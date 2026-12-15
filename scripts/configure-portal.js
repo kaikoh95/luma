@@ -7,7 +7,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url'
 const root=fileURLToPath(new URL('../',import.meta.url))
 const upstream='luma.kaikoh.io',repository='https://github.com/kaikoh95/luma'
 const hosts=[
-  'hub/cloud.js','web/app.js','web/release.js','windows/TaskRelay.cs',
+  'hub/cloud.js','web/app.js','web/release.js','mac/Launcher/App.swift','windows/TaskRelay.cs',
   'ios/Luma/Protocol.swift','android/src/app/luma/Pairing.java',
   'site/server.js','site/lib/auth.js','site/client/auth-client.js',
   'site/public/index.html','site/public/privacy.html','site/public/robots.txt','site/public/sitemap.xml',

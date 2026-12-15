@@ -8,7 +8,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 import {start} from './apple-fixture.js'
-import {seal,unseal,service} from '../hub/cloud.js'
+import {CloudTasks,seal,unseal,service} from '../hub/cloud.js'
 
 const hash=s=>createHash('sha256').update(s).digest('hex')
 const credential=()=>randomBytes(32).toString('base64url')
@@ -26,7 +26,7 @@ async function fixture(t,{think,deliver,receive,remove}={}){
   let receiver,aborts=0,closed=false
   const flush=()=>{if(inbox.length && receiver) receiver({tasks:inbox.splice(0,8)})}
   const relay=async(payload,{signal}={})=>{
-    if(payload.op==='register') return {key:credential(),expires:Date.now()+3600_000}
+    if(payload.op==='register') return {key:credential(),expires:Date.UTC(9999,11,31)}
     if(payload.op==='disable') return {ok:true}
     if(payload.op==='remove'){
       removed.push(payload.pin)
@@ -347,4 +347,31 @@ test('transport passes cancellation through fetch and preserves status for retry
   controller.abort()
   await assert.rejects(request,{status:503})
   assert.equal(calls,2)
+})
+
+test('owner enrollment retires only outstanding anonymous owner workspace invitations',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'luma-sign-in-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  for(const accountId of ['owner','member']){
+    const key=credential(), machineId=randomBytes(16).toString('hex')
+    const pending={accountId,browser:true,cloudPin:hash(credential())}
+    const hub={file:join(dir,'luma.json'),data:{cloud:{key,expires:Date.UTC(9999,11,31)},devices:[]},
+      account(){},invite:pending,hostPlatform:'macos',save(){}}
+    const complete=Promise.withResolvers()
+    const cloud=new CloudTasks(hub,{},async payload=>{
+      if(payload.op==='verifyDevice') return {ok:true}
+      assert.equal(payload.op,'finishDevice')
+      return complete.promise
+    })
+    t.after(()=>cloud.close())
+    const route=cloud.route(pending.cloudPin)
+    await cloud.setup({op:'signIn'})
+    await assert.rejects(cloud.invite('owner',true),/Finish signing in/)
+    complete.resolve({id:machineId,email:'owner@example.test'})
+    await eventually(()=>cloud.status.signedIn)
+    assert.equal(hub.data.cloud.key,key)
+    assert.equal(hub.invite,accountId==='owner'?null:pending)
+    assert.equal(route.controller.signal.aborted,accountId==='owner')
+    assert.equal(cloud.status.paired,false)
+  }
 })

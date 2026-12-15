@@ -65,6 +65,7 @@ const pages=[
   ['clips','Clipboard history','Shared files, images and text'],
   ['organizer','Notes & timers','Saved on the coordinator'],
   ['usage','Usage','Model calls, tokens and costs'],
+  ['advanced','Advanced','Session checks and supervised terminal access'],
   ['settings','Settings','Account, permissions and saved destinations']
 ]
 const normalize=value=>value.toLocaleLowerCase().normalize('NFKD').replace(/\p{M}/gu,'').trim()

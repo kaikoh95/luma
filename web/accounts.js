@@ -6,10 +6,10 @@ export function accountsPanel({state,button,small,esc,icon,modal,confirmModal,cl
   function render(){
     const data=state(),host=data.assistance?.hostAvailable??data.assistance?.available,upstream=data.assistance?.upstream
     const tail=data.addresses.find(a=>a.kind==='tailscale')
-    return listTitle('Accounts',button('people-add',icon('Plus')+'Add account','primary'))+
+    return listTitle('Accounts',button('people-add',icon('Plus')+'Add pool member','primary'))+
       `<section class="intro-panel"><div class="row">${icon('ShieldCheck')}<strong>${tail?'Tailscale available':'Local pairing'}</strong></div>
-      <p>Link your own devices to one account. Other accounts have no control by default. Use Share device to allow specific actions. ${host?'Screen control has its own permission. ':''} Each receiving device approves its own actions.</p>
-      <span class="meta">This machine stores your account data. Pair only with a coordinator you trust.</span></section>`+
+      <p>Pair your devices as Owner. For someone else, add a pool member and send them a private invitation.</p>
+      <span class="meta">Each member has separate clips and chats. Use Share device to allow specific requests. The receiving machine reviews them. ${host?'Screen access needs separate approval.':''}</span></section>`+
       connections.render()+(host && upstream?`<section class="intro-panel">
         <strong>Linked pool · Screen control</strong>
         <p>Allow my account in the linked pool to request this screen. Each session needs approval on this computer.</p>
@@ -24,11 +24,11 @@ export function accountsPanel({state,button,small,esc,icon,modal,confirmModal,cl
         return `<article class="goal person">
           <div class="row"><span class="monogram">${esc(Array.from(a.name)[0].toUpperCase())}</span>
           <div class="flex cut"><strong>${esc(a.name)}</strong><div class="meta">${me?'Owner · You':'Member'} · ${devices.length+Number(me)} linked</div></div>
-          ${small('people-edit','Pencil','Rename account',a.id)}${me?'':small('people-remove','Trash2','Remove account',a.id)}</div>
+          ${small('people-edit','Pencil',me?'Rename owner':'Rename pool member',a.id)}${me?'':small('people-remove','Trash2','Remove pool member',a.id)}</div>
           ${me?'<div class="account-device">'+icon('Laptop')+'<span class="cut">'+esc(data.devices.find(d=>d.id===data.self)?.name||'This machine')+'</span><span class="flex"></span><span class="meta">Coordinator</span></div>':''}
           ${devices.map(d=>`<div class="account-device">${deviceIcon(d)}<span class="cut">${esc(d.name)}</span><span class="flex"></span><span class="meta">${d.cloud?'Luma sync':d.platform==='web'?'Browser · until '+esc(new Date(d.expiresAt).toLocaleDateString()):esc(data.addresses.find(h=>h.host===d.host)?.name||'Offline')}</span>${small('disconnect','X','Unpair device',d.id)}</div>`).join('')}
           ${grants.map(s=>`<button class="account-device grant" data-do="people-grant" data-id="${a.id}/${s.deviceId}">${icon('Link2')}<span class="cut">${esc(own().find(d=>d.id===s.deviceId)?.name)} · ${s.capabilities.length} allowed</span>${icon('ChevronRight')}</button>`).join('')}
-          ${host?`<button class="account-device screen-access" data-do="assist-access" data-id="${a.id}">${icon('Monitor')}<span>This machine · Screen control</span><span class="flex"></span><b>${screen?'Ask each time':'Off'}</b>${icon('ChevronRight')}</button>`:''}
+          ${host?`<button class="account-device screen-access" data-do="assist-access" data-id="${a.id}">${icon('Monitor')}<span>This machine · Screen control</span><span class="flex"></span><b>${me && data.assistance?.trustedCount?'Full control · '+data.assistance.trustedCount:screen?'Ask each time':'Off'}</b>${icon('ChevronRight')}</button>`:''}
           <div class="row">${button('people-pair','Pair device','',a.id)}${data.webOrigin?button('link-browser','Link browser','',a.id):''}${!me?button('people-grant','Share device','',a.id):''}</div>
         </article>`
       }).join('')
@@ -50,9 +50,10 @@ export function accountsPanel({state,button,small,esc,icon,modal,confirmModal,cl
     const [person,device]=id.split('/')
     const account=byId(person)
     if(action==='people-add' || action==='people-edit') {
-      modal(account?'Rename account':'Add account',`<p>Accounts live on this coordinator. A one-time invitation signs each device in. Only give someone a code made for their own account.</p>
+      modal(account?'Edit display name':'Add pool member',`<p>${account?'This changes the name shown in this pool.':'Create a local membership on this coordinator. Members start without access to your machines.'}</p>
+        ${account?'':'<p class="meta">Next, send them a private link for their app or web workspace. They use their own web sign-in. You can share a device later in Accounts.</p>'}
         <label for="account-name">Name</label><input id="account-name" maxlength="40" placeholder="Person’s name" value="${esc(account?.name)}">
-        <div class="row">${button('people-commit',account?'Save name':'Create account','primary',person)}</div>`)
+        <div class="row">${button('people-commit',account?'Save name':'Add member','primary',person)}</div>`)
       $('#account-name').focus()
       return
     }

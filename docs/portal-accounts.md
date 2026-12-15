@@ -4,7 +4,11 @@ Supabase Auth is optional. Without `supabase.json`, the [Mac portal installer](s
 
 ## What follows the account
 
-The owner uses **Connect coordinator** to register each coordinator. A separate **Pair web workspace** invitation links a machine pool to a verified portal identity. Use **Settings → Link another pool** to add more. To migrate a saved browser pairing, choose **Link existing pool to my account** in the original browser. An expired grant requires a fresh invitation.
+**Your computer.** In the desktop dashboard choose **Sign in**. Check the account and compare the code in your browser. The computer appears under **Signed-in computers**. Choose **Pair this workspace** on the computer and confirm in the browser to use its machines. Already paired through a setup code? Sign in on the computer with the same verified account to keep the existing link.
+
+**Another person.** On the coordinator open **Accounts → Add pool member**. Use **Pair device** on that member’s row. Choose **Pair web workspace** and send them the one-use link privately. The first verified account to redeem it claims the link. They sign in to their own workspace and choose **Link pool**. Use **Share device** to grant only the machines and actions you intend. A member can also pair an installed app with a separate **Pair app** invitation. Keep owner invitations for yourself.
+
+Setup codes and invitations last five minutes. Owners can still choose **Connect coordinator** for manual setup. Use **Settings → Link another pool** to add more. To migrate a saved browser pairing, choose **Link existing pool to my account** in the original browser.
 
 Any browser signed in to the same identity can open those pools, use authorized machines and continue recent web chats. The identity includes the provider, project where applicable and user ID. Matching email addresses cannot transfer a grant. Keep this distinction in mind when switching between direct Google and Google through Supabase.
 
@@ -22,7 +26,7 @@ Use the **Chats**, **Goals** and **Schedules** filters in Quick actions to find 
 
 **Clipboard** retrieves that Luma account’s shared clips directly from the coordinator through encrypted tasks. Senders must be installed devices with clipboard sync enabled. The browser can copy text and download attachments. Adding and deleting clips requires a direct client. See the [workspace guide](install.md#use-clipboard-across-devices).
 
-Sign-out ends the current login. **Remove pool access for this account** revokes the selected link across browsers and removes older copies on the portal. If the coordinator is offline, ask its owner to remove the web pairing under **Accounts** and check active work. The link expires with coordinator registration after at most 30 days. The coordinator owner can revoke it sooner.
+Sign-out ends the current login. **Remove pool access for this account** revokes the selected link across browsers and removes older copies on the portal. If the coordinator is offline, ask its owner to remove the web pairing under **Accounts** and check active work. Web pairings remain until revoked or disconnected. Update the coordinator and portal together to renew active links from older versions. Expired links require a new invitation.
 
 ## Upgrade from an earlier portal
 
@@ -32,7 +36,7 @@ Update both the portal and coordinator to 0.6.29 or later. Old encrypted access 
 
 The hosted configuration uses a second access check in Supabase. This requires a live session and its own unexpired, unrevoked row in `luma.pool_access`. The portal also checks its local coordinator-approved grant on every linked request. Adding a database row alone grants no access. Only the coordinator decides whether to allow the requested operation.
 
-1. Apply the [schema migration](../supabase/migrations/202612150001_luma_pool_access.sql) once. It creates the schema and will stop if that name is already taken. The only external references are Supabase Auth identities and sessions.
+1. Apply the [base schema](../supabase/migrations/202612150001_luma_pool_access.sql) once, then the [durable pairing migration](../supabase/migrations/202612150002_luma_durable_pairing.sql) before linking a pool on 0.6.31. For an existing Luma schema, apply only the second migration. It preserves active grants and leaves revoked and expired grants inactive.
 2. In **Data API → Settings**, add `luma` to the [exposed schemas](https://supabase.com/docs/guides/api/using-custom-schemas), preserving existing selections. Leave the extra search path unchanged. Check that anonymous users cannot read the table and that [row-level security](https://supabase.com/docs/guides/database/postgres/row-level-security) is enabled.
 3. Set `"acl": true` in the server configuration before linking pools. With this setting, missing authentication, database errors and mismatched identities all deny access. Existing sessions need a fresh sign-in. A non-ACL registry entry alone will be invisible until relinked. Do not disable this setting on a live ACL deployment, because Supabase revocations would cease to apply.
 4. The portal uses the signed-in person's short-lived access token, protected by encrypted HttpOnly cookies bound to the same login. The session lasts until that token expires or eight hours, whichever comes first. Luma never receives a refresh token on the server.

@@ -14,6 +14,17 @@
 .grant-grid label.toggle{margin:0;padding:10px;background:var(--paper);border-radius:9px;cursor:pointer}
 .grant-grid label:has(:checked){background:var(--mint)}
 .toggle input{flex:none}
+.advanced-tools{display:grid;gap:14px;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+.advanced-tools label{font-size:13px;font-weight:560;margin-bottom:-8px}
+.advanced-tools select{width:100%;max-width:100%;min-width:0;text-overflow:ellipsis}
+.advanced-tools article{border:1px solid var(--line);border-radius:18px;padding:clamp(14px,3vw,20px);background:var(--surface,#fff)}
+.advanced-tools article:first-of-type{background:linear-gradient(120deg,#47c69a12,transparent 65%),var(--surface,#fff)}
+.advanced-tools h3{font-size:16px;margin:0;letter-spacing:-.25px;font-weight:590}
+.advanced-tools .badge{margin-left:auto;color:var(--teal);background:var(--mint)}
+.advanced-tools p{font-size:14px;color:color-mix(in srgb,var(--ink) 40%,var(--dim));line-height:1.55;margin:12px 0 16px}
+.advanced-tools p:last-child{margin-bottom:0}
+.advanced-tools button:disabled{cursor:default;background:var(--paper);color:var(--dim);opacity:1}
+@media(max-width:480px){.advanced-tools .btn{width:100%}.advanced-tools .badge{margin-left:0}}
 .plan-preview{border-radius:14px;background:var(--paper);padding:10px}
 .plan-line{padding:3px;color:var(--ink);overflow-wrap:anywhere;line-height:1.5}
 .plan-line .meta{flex:none;margin-left:auto;max-width:30%}
@@ -135,8 +146,15 @@ dialog:has(.schedule-fields){width:min(548px,calc(100vw - 24px));scroll-padding-
 .agenda button svg{color:var(--teal)}
 .agenda button svg:last-child{width:14px;color:var(--dim)}
 .clip-entry.highlight{border-radius:10px;box-shadow:0 0 0 4px var(--mint)}
-#clip-keys{font-size:11px;margin:6px 0 5px 8px;display:none}
-#search:focus~#clip-keys{display:block}
+#clip-keys{font-size:11px;margin:6px 0 5px 8px}
+.clip-pages{display:grid;justify-items:center;gap:8px;margin:16px 0;text-align:center}
+.clip-pages .meta:empty{display:none}
+#clip-summary{min-width:0;overflow-wrap:anywhere;flex:1 1 150px}
+#clip-policy:not(:empty){margin:14px 0 10px;background:var(--paper);border-radius:14px;padding:13px 15px;font-size:13px;line-height:1.5}
+#clip-policy>label:first-child{margin-top:0}
+#clip-policy #clip-limits{margin:7px 0 0}
+#clip-policy label.toggle{border-top:1px solid var(--line);padding-top:12px;align-items:flex-start}
+#clip-confirm{margin-top:3px}
 #toast{overflow-wrap:anywhere}
 @media(prefers-reduced-motion:no-preference){
   dialog[open]{animation:enter-dialog .2s ease-out}
@@ -478,6 +496,18 @@ dialog:has(#agent-config,.agent-preview,#chat-library){width:min(600px,calc(100v
 .agent-file button:first-child{min-width:0;flex:1;justify-content:flex-start;text-align:left;font-size:13px;font-weight:520;gap:7px;min-height:38px}
 .agent-file button:first-child svg{color:var(--teal)}
 .agent-file small{color:var(--dim);white-space:nowrap}
+.chat-turn>.chat-outputs:not([hidden]){margin:-20px 0 0 50px}
+.chat-output .agent-file{border:0;margin:8px 0 0;padding:0;gap:3px;background:none}
+.chat-output .agent-file button:first-child{border-radius:9px;padding:4px 6px;flex:0 1 auto}
+.chat-output .agent-file button:first-child:hover{background:var(--paper)}
+.chat-output[data-kind=file]{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;column-gap:8px}
+.chat-output[data-kind=file]>:not(.agent-file,.output-toggle){width:100%;min-width:0}
+@media(max-width:670px){
+  .chat-turn>.chat-outputs:not([hidden]){margin-inline-start:0}
+  .chat-output[data-kind=file]{display:block}
+  .chat-output .agent-file button:first-child{flex:1}
+  .chat-output .output-toggle{width:100%;min-height:40px}
+}
 .agent-preview .agent-line{color:var(--ink);font-size:14px;overflow-wrap:anywhere}
 .agent-preview pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:52dvh;background:var(--paper);color:var(--ink);border-radius:14px;padding:15px;overflow:auto;font-size:13px;line-height:1.6}
 #chat-files{min-height:34px;flex:none;border-radius:20px;padding:6px 11px;gap:6px;background:var(--mint);color:var(--ink);font-size:13px}

@@ -6,7 +6,7 @@ Closing the window keeps your Mac available to paired devices. **Luma → Quit L
 
 ## First launch
 
-Choose **Review setup…** in the first-launch banner or **Not now** to start chatting immediately. Reopen the guide from **Luma → Mac permissions…**, the dashboard’s Settings, or the menu bar icon. The guide only asks macOS for permission when you choose the corresponding request button.
+Use the **Before you leave this Mac** reminder or **Luma → Mac permissions…** to check the app and installed helper. Use the request buttons for the permissions you want. After approving them in System Settings, return to Luma and choose **Check again**. An updated ad-hoc signed build may require fresh approval.
 
 | Permission | When to allow it |
 |---|---|
@@ -84,7 +84,9 @@ Window controls require permission in **System Settings → Privacy & Security �
 
 Apple Shortcuts may request additional permissions. A Shortcut still waiting after 30 seconds is reported as timed out. Check its state before retrying. Luma discards Shortcut output. See Apple’s [Shortcuts command-line guide](https://support.apple.com/guide/shortcuts-mac/run-shortcuts-from-the-command-line-apd455c82f02/mac). Timers use [local notifications](https://developer.apple.com/documentation/usernotifications/scheduling-a-notification-locally-from-your-app). Delivery depends on system notification preferences and Focus settings.
 
-## Supervised screen sharing
+## Screen sharing
+
+On a Mac coordinator, open **Luma → Mac permissions…** and check the installed helper as well as the app. **Allow full control…** requires local macOS confirmation for an existing owner pairing. This lets that computer or every signed-in browser on that linked workspace start future sessions without another prompt on the Mac. Agent access is a separate choice. The Mac displays **Stop Sharing** while connected. Choose **Require approval** to restore individual prompts, or **Turn off** to disable requests. Members and new pairings cannot inherit this setting.
 
 Allow the account to request screen access, then review each request on the Mac being shared. Check the person and device before approving. Close private windows and notifications first. The viewer sees the whole main display and can click, scroll or type. Stay nearby and use **Stop Sharing** in the menu bar to end the session. Each approval lasts up to five minutes. Stop before entering sensitive information.
 

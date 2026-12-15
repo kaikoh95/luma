@@ -27,7 +27,10 @@
   <div id="app">
     <button class="veil" data-do="sidebar" aria-label="Close navigation"></button>
     <aside>
-      <div class="brand"><img src="/orb.png" width="34" height="34" alt="">Luma<button class="icon close-nav" data-do="sidebar" aria-label="Close navigation" data-icon="X"></button></div>
+      <div class="brand"><img src="/orb.png" width="34" height="34" alt="">Luma
+        <button id="workspace-link" data-do="cloud-info" aria-haspopup="dialog" hidden>Sign in</button>
+        <button class="icon close-nav" data-do="sidebar" aria-label="Close navigation" data-icon="X"></button>
+      </div>
       <nav aria-label="Main">
         <button class="new" data-do="new"><i data-icon="SquarePen"></i>New chat<kbd>⌘ K</kbd></button>
         <button data-do="goals"><i data-icon="ListChecks"></i>Goals</button>
@@ -37,6 +40,7 @@
         <button data-do="notes"><i data-icon="StickyNote"></i>Notes</button>
         <button data-do="clipboard"><i data-icon="Clipboard"></i>Clipboard</button>
         <button data-do="accounts"><i data-icon="UsersRound"></i>Accounts</button>
+        <button data-do="advanced"><i data-icon="SlidersHorizontal"></i>Advanced</button>
         <button data-do="actions"><i data-icon="Grid2x2"></i>Actions<kbd>⌘ /</kbd></button>
       </nav>
       <div class="recents" id="recents"></div>

@@ -9,8 +9,8 @@ The coordinator keeps Luma accounts, pairing records and permissions. Joining a 
 | Request an action on a machine you own | Supported actions available to your account | Pair only trusted senders. Supported requests can run immediately. Unpair to withdraw this access. |
 | Request an action on someone else’s machine | Off | The owner chooses which actions the recipient account may request. The receiver reviews each request. Revoke the grant to withdraw permission. |
 | Request a screen | Off for every account, including the owner | Under **Accounts** on the host choose **This machine · Screen control** for a local account or **Linked pool · Screen control** for your own linked account. Choose **Allow requests**. |
-| Agent input on a shared screen | Off for every session | Choose **Also allow reviewed agent steps** for one plan at a time. **Allow app tasks** also allows the selected model to activate ordinary controls in a single supported window. |
-| Share clipboard history | Off on each installation | Enable sync on each direct device. Your linked portal can read clips from your own installed devices while those senders have sync enabled. |
+| Agent input on a shared screen | Off unless explicitly granted | Choose **Also allow reviewed agent steps** for one plan at a time. **Allow app tasks** also allows the selected model to activate ordinary controls in a single supported window. |
+| Share clipboard history | On for new supported desktop pairings | Check capture switches on each device. The portal reads clips from enabled devices on the same account. The default retention is 90 days. |
 
 Granting screen control gives someone much broader access than allowing a specific app action. Close private windows before sharing. Do not enter passwords or codes during a session. Turning off screen control prevents future requests from that account and ends its active session. Revoke regular action permissions separately.
 
@@ -40,6 +40,8 @@ If a pinned machine is offline, unpaired or no longer allowed, the request stops
 4. Click, scroll, send a named key or type a short line. **Expand** keeps the same session. The view updates roughly once a second depending on latency. An unchanged frame can use a short acknowledgement. A stale frame blocks input.
 5. With reviewed steps enabled, try `Agent: scroll down then press tab` in this chat. Check the plan before sending input. Each plan lasts up to 30 seconds and can include up to six scroll, key or text steps. The selected model may receive the instruction to interpret. Screenshots stay out of its prompt.
 6. Choose **Stop** at either end or **Stop Sharing** on Mac. Revocation, expiry, loss of contact or an uncertain input delivery ends the session. Check the result before retrying. To stop receiving requests use **Turn off** on the host, even when offline.
+
+On a Mac coordinator, open **Luma → Mac permissions…** and check the installed helper as well as the app. **Allow full control…** requires local macOS confirmation for an existing owner pairing. This lets that computer or every signed-in browser on that linked workspace start future sessions without another prompt on the Mac. Agent access is a separate choice. The Mac displays **Stop Sharing** while connected. Choose **Require approval** to restore individual prompts, or **Turn off** to disable requests. Members and new pairings cannot inherit this setting.
 
 ### Run an app task
 

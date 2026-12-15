@@ -147,12 +147,12 @@ sealed class Desktop(Form form) {
         throw new UserError("Open a regular app window behind Luma first.");
     }
 
-    public static bool CaptureAllowed(bool explorerOnly=false) {
+    public static bool CaptureAllowed(bool explorerOnly=false,bool requireOwner=false) {
         var data = Clipboard.GetDataObject();
         if (data==null || data.GetFormats(false).Any(format => Regex.IsMatch(format,
             @"(?i)ExcludeClipboardContentFromMonitorProcessing|CanIncludeInClipboardHistory|CanUploadToCloudClipboard|password|keepass|bitwarden|private|confidential|transient|concealed"))) return false;
         var source = GetClipboardOwner();
-        if (source == 0) return !explorerOnly;
+        if (source == 0) return !explorerOnly && !requireOwner;
         GetWindowThreadProcessId(source, out var owner);
         if (owner == Environment.ProcessId) return false;
         using var process = Process.GetProcessById((int)owner);
@@ -161,10 +161,10 @@ sealed class Desktop(Form form) {
         return !Regex.IsMatch(process.ProcessName, "(?i)password|bitwarden|keepass|dashlane|lastpass|keeper|protonpass");
     }
 
-    public static string? CopyCandidate() {
+    public static string? CopyCandidate(bool automatic=false) {
         var data=Clipboard.GetDataObject();
         if (data==null || !data.GetDataPresent(DataFormats.UnicodeText,false) ||
-            Clipboard.ContainsFileDropList() || !CaptureAllowed()) return null;
+            Clipboard.ContainsFileDropList() || !CaptureAllowed(requireOwner:automatic)) return null;
         var text = Clipboard.GetText(TextDataFormat.UnicodeText);
         return Privacy.Eligible(text) ? text : null;
     }

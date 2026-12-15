@@ -62,6 +62,7 @@
           <p id="update-hint">Opens in a new tab. Unsent drafts stay here.</p>
           <a href="/workspace" target="_blank" rel="noopener noreferrer" aria-describedby="update-hint">Open latest workspace <i data-icon="arrow"></i></a>
         </div>
+        <button id="account-computers" aria-haspopup="dialog"><i data-icon="monitor"></i>Signed-in computers</button>
         <a href="/"><i data-icon="home"></i>Luma home</a>
         <button id="signout"><i data-icon="logout"></i>Sign out</button>
       </div>
@@ -76,7 +77,8 @@
   <div id="signin" hidden>
     <img src="/orb.png" alt="" width="84" height="84">
     <h1>Your Luma workspace</h1>
-    <p>Sign in to open your machine pools and conversations.</p>
+    <p>Sign in to open your machine pools and conversations. On your first visit, link a pool with a private invitation from its coordinator.</p>
+    <p id="signin-next" hidden></p>
     <a class="primary" id="workspace-login" href="/#signin-workspace">Sign in to your workspace <i data-icon="arrow"></i></a>
   </div>
 
@@ -86,14 +88,16 @@
       <div class="intro">
         <div class="connect-mark"><img src="/orb.png" alt="" width="64" height="64"><i data-icon="layers"></i></div>
         <h1 id="connect-title" tabindex="-1">Connect your machines</h1>
-        <p>Link a pool once to use it across your signed-in browsers. Keep the coordinator online to open the pool.</p>
+        <p>Sign in and pair in either order. Signing in identifies a computer. A separate pairing link grants access to a pool.</p>
+        <button id="show-computers" class="minor" type="button" aria-haspopup="dialog"><i data-icon="monitor"></i>Signed-in computers</button>
       </div>
       <article class="setup-step">
         <span class="step">1</span>
         <div>
-          <h2>Register a new coordinator <span class="tag">Owners only</span></h2>
-          <p>Already connected or joining someone else’s pool? Skip to step 2.</p>
-          <p>On the computer that manages your pool, open <b>Machine pool → Luma sync</b> and paste the one-time code.</p>
+          <h2>Sign in on your computer <span class="tag">Owners only</span></h2>
+          <p>Open the Luma desktop app, choose <b>Sign in</b> and compare the code with the one in your browser. Signing in lists this computer here. Choose Pair this workspace in the app to grant access.</p>
+          <p>Already connected or joining someone else’s pool? Go straight to pairing.</p>
+          <p><b>Manual setup</b> · Choose Connect coordinator below. In the desktop app, select <b>Use a one-time coordinator code</b> and paste the private code.</p>
           <div class="row">
             <button id="issue" class="minor"><i data-icon="monitor"></i>Connect coordinator</button>
             <button id="copy" hidden><i data-icon="copy"></i>Copy private code</button>
@@ -106,7 +110,7 @@
         <span class="step">2</span>
         <div>
           <h2>Link a machine pool to your account</h2>
-          <p>On the coordinator, choose <b>Pair machine → Pair web workspace</b> for your account. If you’re invited, ask the owner for your own one-time link.</p>
+          <p>On the coordinator, choose <b>Pair this workspace</b> and confirm in your browser. You can also paste a private web pairing link from the pool owner below. Keep the coordinator online.</p>
           <form id="join">
             <label for="link">One-time link</label>
             <div class="row"><input id="link" type="password" placeholder="luma://pair?…" required autocomplete="off" maxlength="1024"><button>Link pool <i data-icon="arrow"></i></button></div>
@@ -117,6 +121,23 @@
     </div>
   </section>
 
+  <dialog id="computer-review" aria-labelledby="computer-title">
+    <div class="row">
+      <span class="step"><i data-icon="monitor"></i></span>
+      <h2 id="computer-title" tabindex="-1"></h2>
+    </div>
+    <p>Signed in as <strong id="computer-email" dir="auto"></strong></p>
+    <p id="computer-description"></p>
+    <strong id="device-code" hidden></strong>
+    <p id="computer-help"></p>
+    <ul id="computer-list" aria-label="Signed-in computers" hidden></ul>
+    <p id="computer-reply" role="status" aria-atomic="true"></p>
+    <div class="row">
+      <button id="computer-confirm" aria-describedby="computer-description computer-help" hidden></button>
+      <button id="computer-refresh" class="minor" hidden><i data-icon="refresh"></i>Refresh computers</button>
+      <button id="computer-close" class="minor">Cancel</button>
+    </div>
+  </dialog>
   <main id="desk" hidden>
     <button class="veil" aria-label="Close sidebar" tabindex="-1"></button>
     <aside id="rail" aria-label="Workspace sidebar">
@@ -146,6 +167,7 @@
       </div>
       <div class="rail-bottom">
         <button data-nav="usage"><i data-icon="chart"></i>Usage</button>
+        <button data-nav="advanced"><i data-icon="terminal"></i>Advanced</button>
         <button data-nav="settings"><i data-icon="settings"></i>Settings</button>
       </div>
     </aside>
@@ -262,9 +284,37 @@
         <details class="pool-access">
           <summary>Account access &amp; pairing</summary>
           <div id="grants"></div>
+          <p>On the coordinator, <b>Accounts → Add account</b> creates a local member of this pool. They use their own sign-in and a one-time invitation to link the pool online.</p>
           <p>To change access, open Accounts on the machine that owns the grant. Other accounts have no access by default. A machine grant never includes your shared clips.</p>
           <p><a href="/#downloads" target="_blank" rel="noopener">Download Luma for a new machine ↗</a>. On your coordinator, open Accounts and choose Pair device. Select the right account, then use its one-time invitation in the new app.</p>
         </details>
+      </section>
+      <section class="page" data-page="advanced" id="advanced" aria-labelledby="advanced-title" hidden>
+        <div class="page-title"><h1 id="advanced-title" tabindex="-1">Advanced</h1></div>
+        <p>Check terminal sessions or find supervised controls for a computer in this pool.</p>
+        <div class="advanced-picker">
+          <label for="advanced-machine">Machine</label>
+          <select id="advanced-machine" aria-describedby="advanced-status" disabled></select>
+          <span id="advanced-status" role="status">Checking your machines…</span>
+        </div>
+        <article class="setting">
+          <i data-icon="terminal"></i>
+          <div>
+            <h2>tmux sessions</h2>
+            <p>See counts first. Choose whether to show session names. This read-only check uses the default tmux server and keeps names out of chat.</p>
+            <small id="advanced-inventory"></small>
+            <button id="advanced-check" type="button" aria-haspopup="dialog" aria-describedby="advanced-inventory" disabled>Check sessions</button>
+          </div>
+        </article>
+        <article class="setting">
+          <i data-icon="monitor"></i>
+          <div>
+            <h2>Supervised terminal</h2>
+            <p>In chat, choose the machine and select <b>Request control</b>. Someone there must approve and can stop sharing at any time. Attach or detach manually in the computer’s terminal. Stop sharing when done.</p>
+            <small id="advanced-guide">Keep private steps off screen. Checking sessions never starts screen control.</small>
+            <button id="advanced-screen" type="button" class="minor" hidden>Show screen controls</button>
+          </div>
+        </article>
       </section>
       <section class="page" data-page="goals" id="goals" hidden></section>
       <section class="page" data-page="schedules" id="schedules" hidden></section>
@@ -302,6 +352,7 @@
           <i data-icon="layers"></i>
           <div>
             <h2 id="headline">Your machine pool</h2>
+            <p id="pool-duration" hidden></p>
             <p>Keep your coordinator online to open this pool and its chats. Use the pool menu at the top of your workspace to switch between linked pools.</p>
             <button class="minor" id="link-pool"><i data-icon="plus"></i>Link another pool</button>
           </div>
@@ -349,7 +400,7 @@
             <h2>Access &amp; privacy</h2>
             <p>The coordinator reads requests and checks your permissions. The portal keeps account and routing records, delivers encrypted tasks and sees timing, transfer sizes and network addresses.</p>
             <p>Only use a portal and coordinator you trust. The portal serves the workspace and can derive your key at sign-in. <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></p>
-            <p>Clipboard only shows items shared with sync by your own devices. The portal never watches your browser clipboard. Screen control is off by default. The Mac owner must allow requests and approve each session. Close private windows first and keep passwords and codes off the shared screen.</p>
+            <p>Clipboard shows synced items from your own devices. The portal never watches your browser clipboard. Screen control starts off. The owner can approve individual sessions or trust a paired workspace on the Mac. That permission applies to every browser signed in to the linked account.</p>
           </div>
         </article>
         <article class="setting">

@@ -8,7 +8,7 @@ import {join} from 'node:path'
 import tls from 'node:tls'
 import {start} from '../hub/server.js'
 
-async function computers(t,assistAdapter=null,secondaryAdapter) {
+async function computers(t,assistAdapter=null,secondaryAdapter,preferences={}) {
   const root=mkdtempSync(join(tmpdir(),'luma-linked-'))
   const calls=[],servers=[]
   t.after(()=>{
@@ -33,6 +33,7 @@ async function computers(t,assistAdapter=null,secondaryAdapter) {
   }
   const primary=await startMac('primary',{assistAdapter,hosts:()=>[{name:'Fixture',host:'127.0.0.1'}]})
   const secondary=await startMac('secondary',{
+    hostPlatform:'macos',
     assistAdapter:secondaryAdapter,
     catalog:{apps:['Safari','Calendar'],browsers:['Safari']},
     execute:async command=>{
@@ -43,7 +44,7 @@ async function computers(t,assistAdapter=null,secondaryAdapter) {
   })
   const {link}=await primary.api('invite',{accountId:'owner'})
   const invite=new URL(link)
-  const port=new URL(invite.searchParams.get('url')).port
+  let port=new URL(invite.searchParams.get('url')).port
   const host='192.168.20.8'
   invite.searchParams.set('url','https://'+host+':'+port)
   // Keep the private-address parser and certificate pin active, with all sockets local.
@@ -54,6 +55,7 @@ async function computers(t,assistAdapter=null,secondaryAdapter) {
     return connect({...opts,host:'127.0.0.1'})
   })
   const linked=(path,...rest)=>secondary.api('linked/'+path,...rest)
+  Object.assign(secondary.hub.data.profile,preferences)
   const peer=await linked('pair',{name:'Studio Mac',link:invite.href})
   assert.equal(peer.host,host)
   assert.equal(peer.name,'Studio Mac')
@@ -69,8 +71,78 @@ async function computers(t,assistAdapter=null,secondaryAdapter) {
   const receipt=async job=>(await primary.api('state')).jobs.find(j=>j.id===job.id)
   const run=(job,edits={},expected=200)=>linked('jobs/'+job.id+'/resolve',
     {status:'running',action:job.action,value:job.value,...edits},expected)
-  return {primary,secondary,calls,peer,linked,ask,run,receipt}
+  const pair=async accountId=>{
+    const invite=new URL((await primary.api('invite',{accountId})).link)
+    port=new URL(invite.searchParams.get('url')).port
+    invite.searchParams.set('url','https://'+host+':'+port)
+    return linked('pair',{name:'Replacement',link:invite.href})
+  }
+  return {primary,secondary,calls,peer,linked,ask,run,receipt,pair}
 }
+
+test('direct Mac capture binds future text and files to the current owner link and respects opt-outs',async t=>{
+  const {primary,secondary,peer,linked,pair}=await computers(t)
+  const capture=async()=>(await linked('state')).linkedCapture
+  const initial=await capture()
+  assert.equal(initial.id,peer.id)
+  assert.equal(initial.auto,true)
+  assert.equal(initial.autoMedia,true)
+  assert.deepEqual(await capture(),initial)
+  assert.ok(!(await secondary.api('state')).linkedMac.capture)
+  const write=(automatic,status=200)=>linked('clipboard',{text:'Synthetic future copy',automatic},status)
+  const upload=async({id,key})=>(await secondary.request('linked/clips',{method:'POST',body:'Synthetic text',
+    headers:{'X-Luma-Linked-Device':id,'X-Luma-Capture':key,'X-Luma-Filename':'sample.txt','Content-Type':'text/plain'}})).status
+  await write({...initial,id:'wrong'},409)
+  await write({...initial,key:'wrong'},409)
+  assert.equal(await upload({...initial,key:'wrong'}),409)
+  assert.equal((await primary.api('state')).clips.length,0)
+  await write(initial)
+  assert.equal(await upload(initial),200)
+  assert.deepEqual((await primary.api('state')).clips.map(c=>c.name||c.text),['sample.txt','Synthetic future copy'])
+  assert.deepEqual((await secondary.api('state')).clips,[])
+  const localCapture={...initial,auto:false}
+  await linked('clipboard',{enabled:true,localCapture,retentionDays:30})
+  const mediaOnly=await capture()
+  assert.notEqual(mediaOnly.key,initial.key)
+  assert.equal(mediaOnly.auto,false)
+  assert.equal(mediaOnly.autoMedia,true)
+  await write(mediaOnly,409)
+  assert.equal(await upload(initial),409)
+  await linked('clipboard',{enabled:true,localCapture},409)
+  await linked('clipboard',{enabled:false})
+  const off=await capture()
+  assert.equal(off.autoMedia,false)
+  assert.equal(await upload(mediaOnly),409)
+  await linked('clipboard',{enabled:true})
+  assert.equal((await capture()).autoMedia,false)
+  await linked('unpair',{})
+  const replacement=await pair('owner')
+  const after=await capture()
+  assert.notEqual(replacement.id,initial.id)
+  await write(initial,409)
+  await write({...initial,id:replacement.id},409)
+  assert.equal(await upload(initial),409)
+  assert.equal(await upload({...initial,id:replacement.id}),409)
+  await linked('unpair',{})
+  const {account}=await primary.api('accounts',{op:'create',name:'Guest'})
+  await pair(account.id)
+  assert.equal(await capture(),undefined)
+  await write(after,409)
+  assert.equal(await upload(after),409)
+  assert.deepEqual((await linked('state')).clips,[])
+})
+
+test('a fresh Mac owner link preserves explicit local clipboard opt-outs',async t=>{
+  const {linked}=await computers(t,null,undefined,{clipSync:false})
+  const {clipSync,linkedCapture}=await linked('state')
+  assert.equal(clipSync,false)
+  assert.equal(linkedCapture.auto,false)
+  assert.equal(linkedCapture.autoMedia,false)
+  await linked('clipboard',{enabled:true,localCapture:{...linkedCapture,auto:true}})
+  const next=(await linked('state')).linkedCapture
+  assert.equal(next.auto,true)
+  assert.equal(next.autoMedia,false)
+})
 
 test('a paired Mac requests and reviews one named button on its coordinator through the pinned link',async t=>{
   const screen=[]

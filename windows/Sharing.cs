@@ -67,7 +67,7 @@ sealed partial class MainWindow {
             && endpoint.Host.StartsWith("100.",StringComparison.Ordinal);
         LabelFor(profile,$"{role}  ·  {snapshot.ThisPC.Name}  ·  {(hub!.Cloud ? "Encrypted cloud tasks" : tail ? "Tailscale" : "Local network")}",
             98,55,width-120,28,10,false,Teal);
-        LabelFor(profile,hub.Cloud ? "Shared clipboard, file sync and screen control are unavailable over cloud tasks." :
+        LabelFor(profile,hub.Cloud ? "Encrypted clipboard supports text and downloads. Upload files on a direct connection." :
             "Manage accounts and issue invitations on the coordinator.",20,90,width-40,36,10,false,Muted);
 
         var resources = Card(width,120);

@@ -7,9 +7,12 @@ import {organizer} from '/workspace-organizer.js'
 import {workPanel,pausedByUser,resumable,readyRows} from '/workspace-progress.js'
 import {view} from '/workspace-view.js'
 import {tmuxReceipt,tmuxCard,chatReply} from '/tmux-card.js'
+import {renderOutputs} from '/chat-rich.js'
 import {createChats} from '/workspace-chat.js'
-import {accountKey,openPools,exchange,linkPool,invitation,legacyAccess,removeLegacy} from '/workspace-pools.js'
+import * as poolAPI from '/workspace-pools.js'
 
+const {accountKey,openPools,exchange,linkPool,invitation,legacyAccess,removeLegacy}=poolAPI
+let startupRequest=poolAPI.takeComputerRequest?.(true)
 const $=id=>document.getElementById(id)
 const dialog=$('screen-dialog')
 const previewText='Ask Luma anything…'
@@ -155,11 +158,13 @@ feed.addEventListener('scroll',()=>{
   follow=feed.scrollHeight-feed.clientHeight-feed.scrollTop<80
 },{passive:true})
 const followTail=()=>{
-  if(!follow || feed.hidden || document.querySelector('dialog[open]') || !$('transcript').childElementCount) return
+  if(!follow || feed.hidden || document.querySelector('dialog[open]') || !$('transcript').childElementCount ||
+     document.activeElement?.closest('.chat-outputs')) return
   // A phone may fit the request or the composer but not both. Keep the
   // question visible without moving focus or interrupting a steering draft.
-  const card=$('agent-handoff')
-  if(!card.hidden && !$('handoff-body').hidden && !(document.activeElement===editor && (editor.value || steering))){
+  const card=$('agent-handoff').hidden ? $('agent-log').querySelector('.agent-request:not(.awaiting)') :
+    !$('handoff-body').hidden && $('agent-handoff')
+  if(card && !(document.activeElement===editor && (editor.value || steering))){
     if(!card.contains(document.activeElement))
       feed.scrollTop+=card.getBoundingClientRect().top-feed.getBoundingClientRect().top-10
   }else feed.scrollTop=feed.scrollHeight
@@ -174,11 +179,23 @@ $('ask').addEventListener('click',e=>{
 })
 $('send').addEventListener('mousedown',e=>{if(e.button===0 && document.activeElement===editor) e.preventDefault()})
 const agent=workspaceAgent({task,run,session,status,typedMode,showProvider,reviewAction,
+  outputs:{render:renderOutputs,visible:turn=>!feed.hidden && !document.hidden && currentHistory() && turn===turns.get(chatId) &&
+    turn.chatId===chatId && chats.atTurn(chatId,turn.turnId,!inFlight(turn)),
+    activity:job=>{
+      const card=[...$('jobs').children].find(el=>el.dataset.job===job.id)
+      if(!card || working) return
+      view.go('activity')
+      card.focus({preventScroll:true})
+      card.scrollIntoView({block:'center'})
+    }},
   fileQuestion:{problem:fileQuestionProblem,prepare:prepareFileQuestion},modes:chatModes,focus:focusEditor,connected:currentHistory,current:()=>{
   const version=generation
   return ()=>current(version)
 }})
 const handoff=agentHandoff()
+// Keep the real, exact-status controls directly under the live chat turn.
+// Reuse this single form, including any unsent answer and its current focus.
+$('agent-log').before($('agent-handoff'))
 const options={task,run,go:view.go,status,chatId:()=>chatId}
 const agentPreferences=agentSettings({task,session,run,status,
   // New Chat is available immediately after Save, even if the following
@@ -275,10 +292,11 @@ $('preview-open').onclick=async()=>{
 }
 document.querySelector('.workspace').addEventListener('workspacepage',({detail})=>{
   if(detail!=='chat') previews?.close()
+  agent.syncOutputs()
   followRun()
   handoff.sync()
   if(outbound && outbound.page!==detail) outbound.close()
-  if(detail!=='machines') clearInventory()
+  if(inventory && !inventory.active()) clearInventory()
   if(detail!=='chat') agent.closeFiles()
   // One set of review controls, reachable from chat and the Machine pool.
   if(detail==='machines') $('machines').before($('offers'))
@@ -288,7 +306,11 @@ document.querySelector('.workspace').addEventListener('workspacepage',({detail})
     sizeEditor()
     if(fine.matches && !document.querySelector('dialog[open]')) focusEditor()
   }
-  if(detail==='clips') clipboard.render(latest)
+  if(detail==='clips' && online && !recheck && !paused) clipboard.render(latest)
+  if(detail==='advanced'){
+    renderAdvanced()
+    $('advanced-title').focus({preventScroll:true})
+  }
   if(detail==='organizer') void organize.open()
 })
 let changes
@@ -337,6 +359,7 @@ function health(){
   const state=!online?'offline':failures?'retry':!lastSync || recheck?'connecting':elapsed>=20?'stale':'fresh'
   if(bar.dataset.state!==state){
     bar.dataset.state=state
+    renderAdvanced()
     label.textContent=({offline:'Offline',retry:'Reconnecting',connecting:lastSync?'Checking access':'Connecting',
       stale:'Waiting for coordinator',fresh:'Synced'})[state]
     if(continuation || resumable(turns.get(chatId)) || turns.get(chatId)?.scheduleDraft) paintTurn()
@@ -360,8 +383,13 @@ function cancelRead(){
   clearTimeout(timer)
 }
 function reset(keepDrafts=false){
+  closeComputer()
   handoff.reset()
   clearInventory()
+  advancedTarget=''
+  $('advanced-machine').replaceChildren()
+  $('advanced-machine').disabled=$('advanced-check').disabled=$('advanced-screen').hidden=true
+  for(const id of ['advanced-status','advanced-inventory','advanced-guide']) $(id).textContent=''
   live?.stop()
   if(progress) showProgress()
   outbound?.close()
@@ -427,6 +455,8 @@ function reset(keepDrafts=false){
     signInLink()
   }
   $('headline').textContent='Your machine pool'
+  $('pool-duration').hidden=true
+  $('pool-duration').textContent=''
   $('ticket').value=$('text').value=$('link').value=$('reply').textContent=''
   $('ticket').hidden=$('copy').hidden=true
   $('expires').textContent=''
@@ -555,7 +585,7 @@ async function task(op,data={},id,stop){
 }
 // A one-off owner view. Keep names out of chat, machine cards and their
 // background refresh cycle. Dropping the view also cancels the relay request.
-let inventory
+let inventory,advancedTarget=''
 const tmuxChecks=new Map()
 function rememberCheck(t,result){
   const receipt=tmuxReceipt(t,result)
@@ -563,11 +593,83 @@ function rememberCheck(t,result){
   tmuxChecks.set(t.chatId,receipt)
   if(tmuxChecks.size>64) tmuxChecks.delete(tmuxChecks.keys().next().value)
 }
-function inventoryDevice(){
-  if(!latest?.browserSession?.inventoryV1 || latest.account?.id!=='owner' || latest.account.role!=='owner' ||
+function attendedInventory(id){
+  const live=assistance?.session
+  // This tab must have requested the exact, still approved screen. An
+  // account-wide snapshot alone cannot confer access on a second browser.
+  return live?.id && live.id===initiatedScreen && live.id===latest?.assistance?.session?.id &&
+    live.target===id && id===initiatedTarget && screenDestination()===id && live.sender===peer?.id &&
+    live.hosting===false && live.active===true && live.until>Date.now() && live.inventoryV1===true &&
+    !live.manual && live.id!==manualScreen?.id && !handoff.manual() &&
+    screenTarget(assistance,id)?.canRequest===true && screenTarget(assistance,id)?.inventoryV1===true ? live.id : undefined
+}
+function inventoryDevice(id='mac'){
+  if(latest?.account?.id!=='owner' || latest.account.role!=='owner' ||
      !peer || latest.self!==peer.id || !(peer.expires>Date.now()) ||
-     !(Date.parse(latest.browserSession.expiresAt)>Date.now())) return
-  return latest.devices.find(d=>d.id==='mac' && !d.shared && d.online && ['macos','linux'].includes(d.platform))
+     !(Date.parse(latest.browserSession?.expiresAt)>Date.now()) ||
+     (id==='mac'?latest.browserSession.inventoryV1!==true:!attendedInventory(id))) return
+  return latest.devices.find(d=>d.id===id && d.accountId===latest.account.id && d.shared===false &&
+    d.online && ['macos','linux'].includes(d.platform))
+}
+// The picker is independent from the chat destination and screen grants.
+// Selecting a computer never requests a screen or reads a terminal.
+function renderAdvanced(){
+  if(!latest || !peer || $('advanced').hidden) return
+  const picker=$('advanced-machine'),check=$('advanced-check'),control=$('advanced-screen')
+  const ready=online && !recheck && !paused && !failures && available && peer.expires>Date.now() &&
+    latest.self===peer.id && Date.now()-lastSync<20000
+  const platforms={macos:'macOS',windows:'Windows',linux:'Linux'}
+  const devices=latest.devices.filter(d=>d.shared===false && d.accountId===latest.account.id && Object.hasOwn(platforms,d.platform))
+  if(!advancedTarget) advancedTarget=inventoryDevice()?.id || devices.find(d=>d.online)?.id || ''
+  const device=devices.find(d=>d.id===advancedTarget)
+  const options=devices.map(d=>[d.id,d.name+(d.online?'':' · Offline'),!d.online])
+  if(!device) options.unshift(['',devices.length?'Choose a machine':'No connected computers',true])
+  if(options.length!==picker.length || options.some(([id,name,disabled],i)=>picker[i].value!==id ||
+    picker[i].text!==name || picker[i].disabled!==disabled)){
+    picker.replaceChildren(...options.map(([id,name,disabled])=>Object.assign(new Option(name,id),{disabled})))
+  }
+  picker.value=device?.id||''
+  picker.disabled=!ready || !devices.some(d=>d.online)
+  const set=(id,text)=>{if($(id).textContent!==text) $(id).textContent=text}
+  const onlineHere=ready && device?.online
+  const attended=onlineHere && device.id!=='mac' && screenTarget(latest.assistance,device.id)?.inventoryV1===true
+  const authorized=onlineHere && screen && screenTarget(latest.assistance,device.id)?.canRequest===true &&
+    screenTarget(assistance,device.id)?.canRequest===true
+  const occupied=assistance?.session || latest.assistance?.session || handoff.manual()
+  const current=authorized && assistance?.session?.target===device.id
+  set('advanced-status',!ready?'Waiting for a connection':!device?'Choose an online computer':
+    [platforms[device.platform],device.id==='mac'?'Coordinator':'',device.online?'Online':'Offline'].filter(Boolean).join(' · '))
+  check.disabled=!onlineHere || !inventoryDevice(advancedTarget)
+  set('advanced-inventory',latest.account.role!=='owner'?'Only the pool owner can check tmux sessions.':
+    !onlineHere?'Choose an online computer to check sessions.':
+    device.platform==='windows'?'Choose a supported Mac or Linux computer to check sessions.':
+    device.id!=='mac'?(!attended?'This computer doesn’t support paired session checks.':
+      !check.disabled?'Available during this approved screen session. Stop sharing to end access.':
+      current && assistance.session.active?'Session checks are unavailable during this screen session.':
+      'Request screen control in chat. Return to Advanced after someone at that computer approves this screen session.'):
+    check.disabled?'Update Luma on the coordinator to enable session checks.':'Only sessions owned by the user running Luma are visible.')
+  control.hidden=!authorized || (!!occupied && !current)
+  control.textContent=current?'Return to screen':advancedTarget===screenDestination()?'Show screen controls':'Choose in chat'
+  set('advanced-guide',!authorized?'Screen control is unavailable for this selection or the owner has not allowed requests.':
+    current?'Return to chat to view or stop this screen session.':
+    occupied?'Finish your current screen session or handoff in chat first.':'Keep private steps off screen. Checking sessions never starts screen control.')
+}
+$('advanced-machine').onchange=()=>{
+  clearInventory()
+  advancedTarget=$('advanced-machine').value
+  renderAdvanced()
+}
+$('advanced-check').onclick=()=>openInventory()
+$('advanced-screen').onclick=()=>{
+  if(working || $('advanced').hidden) return
+  renderAdvanced()
+  if($('advanced-screen').hidden) return
+  const target=assistance?.session?.target===advancedTarget?
+    $('live-assist')?.querySelector('[data-do=assist-stop]')||$('target'):
+    advancedTarget===screenDestination() && !$('screen-access').hidden?$('request-screen'):$('target')
+  view.go('chat')
+  target.focus({preventScroll:true})
+  target.scrollIntoView({block:'center'})
 }
 function clearInventory(){
   const previous=inventory
@@ -576,21 +678,29 @@ function clearInventory(){
   previous?.dialog?.dispose()
 }
 async function openInventory(trigger){
-  const device=inventoryDevice()
-  if(!device || !online || !peer || inventory || document.querySelector('dialog[open]')) return
+  const device=inventoryDevice(trigger?'mac':advancedTarget)
+  if(!device || working || !online || !peer || inventory || document.querySelector('dialog[open]')) return
+  const sessionId=device.id==='mac'?undefined:attendedInventory(device.id)
   const scope=generation,controller=new AbortController(),chat=chatId
   const active=()=>inventory?.controller===controller && generation===scope && !!peer && online &&
-    !document.hidden && inventoryDevice()?.name===device.name && (trigger?
-      trigger.isConnected && chat===chatId && !feed.hidden && currentHistory():!$('machines').closest('[hidden]'))
+    (!sessionId || attendedInventory(device.id)===sessionId) &&
+    !document.hidden && !paused && !recheck && !failures && inventoryDevice(device.id)?.name===device.name && (trigger?
+      trigger.isConnected && chat===chatId && !feed.hidden && currentHistory():
+      !$('advanced').closest('[hidden]') && device.id===advancedTarget && $('advanced-machine').value===device.id)
   const close=()=>{
     if(inventory?.controller!==controller) return
     clearInventory()
-    const restore=trigger || $('machines').querySelector('[data-inventory]')
+    const restore=trigger || $('advanced-check')
     restore?.focus({preventScroll:true})
   }
   const load=async({countOnly})=>{
-    if(!active()) throw Error('Reopen the machine pool.')
-    return task('inventory',{target:device.id,countOnly},undefined,controller.signal)
+    if(!active()) throw Error('Reopen Advanced.')
+    await session(false,controller.signal)
+    if(!active()) throw Error('Reopen Advanced.')
+    const result=await task('inventory',{target:device.id,countOnly,...(sessionId?{sessionId}:{})},undefined,controller.signal)
+    if(sessionId) await session(false,controller.signal)
+    if(!active()) throw Error('Reopen Advanced.')
+    return result
   }
   inventory={controller,active}
   try{
@@ -618,6 +728,10 @@ function clearScreen(){
   nextFrameAt=0
   const wasLive=!!assistance?.session
   assistance=null
+  if(wasLive){
+    if(inventory && !inventory.active()) clearInventory()
+    renderAdvanced()
+  }
   if(wasLive) refreshMode()
   $('live-frame')?.removeAttribute('src')
   closeDialog()
@@ -901,10 +1015,14 @@ let latestAccess
 import('/assist.js').then(({assistancePanel})=>{
   screen=assistancePanel({
     state:()=>({assistance,self:peer?.id}),destination:screenDestination,selected:screenSelected,machineName:screenName,api:screenAPI,refresh:refreshState,button:screenButton,esc,modal,
-    $:selector=>document.querySelector(selector),toast:notice,close:closeDialog,chatId:()=>chatId,
+    // The shared panel mounts after its host's first header. Keep that header
+    // inside Screen access even when Agent handoffs appear earlier in the feed.
+    $:selector=>selector==='main'?$('screen-access').parentElement:document.querySelector(selector),
+    toast:notice,close:closeDialog,chatId:()=>chatId,
     icon:()=>'<svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="3"/><path d="M8 21h8m-4-4v4"/></svg>'
   })
   if(peer && latestAccess) renderScreen(latestAccess)
+  renderAdvanced()
   latestAccess=null
 }).catch(()=>{clearScreen()})
 
@@ -1250,6 +1368,9 @@ function render(state){
   }
   const row=focusKey(focused)
   $('headline').textContent=state.account.name+'’s pool'
+  const duration=$('pool-duration'),linkLabel=poolDuration(peer)
+  if(duration.textContent!==linkLabel) duration.textContent=linkLabel
+  duration.hidden=!linkLabel
   $('desk').hidden=false
   const firstSnapshot=!latest
   latest=state
@@ -1278,7 +1399,12 @@ function render(state){
     card.dataset.state=row?.status
     card.dataset.machine=d.id
     const platform=({windows:'Windows',macos:'macOS',ios:'iPhone',android:'Android',linux:'Linux'})[d.platform]||d.platform
-    card.append(node('strong',name(d.id)),node('small',[row?.coordinator?'Coordinator':platform,d.online?'Online':'Offline',row?.status==='limited'?'Near capacity':''].filter(Boolean).join(' · ')))
+    const high=row?.pressure||[]
+    const busy=high.includes('cpu') && high.includes('memory')?'High CPU and memory use':
+      high.includes('cpu')?'High CPU':high.includes('memory')?'High memory use':
+      row?.status==='limited' && !high.includes('disk')?'Busy':''
+    card.append(node('strong',name(d.id)),node('small',[row?.coordinator?'Coordinator':platform,d.online?'Online':'Offline',
+      busy,high.includes('disk')?'Low storage':''].filter(Boolean).join(' · ')))
     if(row?.usage) card.append(node('p',Object.entries(row.usage).map(([k,n])=>({cpu:'CPU',memory:'Memory',disk:'Storage'})[k]+' '+Math.round(n)+'%').join(' · ')))
     card.append(node('small',d.capabilities.map(c=>c[0]?.toUpperCase()+c.slice(1).replaceAll('_',' ')).join(' · ')))
     card.append(node('small',d.shared?'Shared machine · Requests need owner review':
@@ -1293,13 +1419,6 @@ function render(state){
         $('text').focus()
       }
       card.append(select)
-    }
-    if(d===inventoryDevice()){
-      const check=node('button','tmux sessions')
-      check.className='minor'
-      check.dataset.inventory=''
-      check.onclick=()=>openInventory()
-      card.append(check)
     }
     machineNodes.push(card)
     if(d.online && d.capabilities.length) options.push(new Option(name(d.id),d.id))
@@ -1316,9 +1435,7 @@ function render(state){
   }
   if(!own.length) grants.push(node('p','Your machines are private to your account.'))
   $('grants').replaceChildren(...grants)
-  const refocusInventory=document.activeElement?.hasAttribute('data-inventory')
   $('machines').replaceChildren(...(machineNodes.length?machineNodes:[node('p','Ask your pool owner to share a machine with this account.')]))
-  if(refocusInventory) $('machines').querySelector('[data-inventory]')?.focus({preventScroll:true})
   if(previous && !options.some(option=>option.value===previous)){
     const missing=new Option('Choose a machine','')
     missing.disabled=true
@@ -1335,7 +1452,7 @@ function render(state){
     const article=node('article')
     article.dataset.offer=o.id
     const source=state.chatSessions?.find(t=>t.offerId===o.id)?.chatId
-    article.append(node('strong',name(o.original)+' is near capacity'),node('p',o.summary))
+    article.append(node('strong','Choose a machine for this request'),node('p',o.summary))
     const choose=(target,approve=false)=>async()=>{
       const r=await task('placement',{id:o.id,target,approve})
       const text=r.reply||'Request discarded.',label=name(target||o.original)
@@ -1382,6 +1499,7 @@ function render(state){
   }
   if(screen) renderScreen(state.assistance)
   else latestAccess=state.assistance
+  renderAdvanced()
   // An empty account can load before its coordinator. Never change modes
   // under a draft written while that first state request was in flight.
   if(firstSnapshot && initialBlank){
@@ -2139,6 +2257,7 @@ function drawChats(){
     const text=job.result || (job.status==='pending' && job.approvedUntil?row.text:job.summary||note)
     return {...row,target:[row.target,note].filter(Boolean).join(' · '),text}
   }))
+  agent.syncOutputs()
   // A synced transcript is not evidence of a live read. Match this tab's
   // receipt to the confirmed latest prompt and answer before mounting.
   const check=tmuxChecks.get(chatId)
@@ -2149,10 +2268,7 @@ function drawChats(){
     tmuxCard(body.querySelector('.body'),show?check:null,openInventory)
   }
   followRun()
-  if(pinned && $('transcript').childElementCount){
-    if($('agent-handoff').hidden) feed.scrollTop=feed.scrollHeight
-    else followTail()
-  }
+  if(pinned && $('transcript').childElementCount) followTail()
   if($('clear-chat')) $('clear-chat').disabled=!threads.some(t=>t.id===chatId)
 }
 function currentHistory(){
@@ -2203,6 +2319,7 @@ function checkpoints(threads){
 }
 function hideStaleCheckpoints(){
   if(!chats || currentHistory()) return
+  agent.clearOutputs()
   if(!online || failures || staleHistory || !agent.holdPicker()) agent.closeFiles()
   if(!$('ready-progress').hidden || !$('waiting-input').hidden || $('recent-chats').querySelector('[data-input]')) drawProgress(chats.list())
 }
@@ -2372,6 +2489,10 @@ function expireGrant(){
 function firstPool(){
   return pools.find(p=>!p.offline)||pools[0]
 }
+function poolDuration(link){
+  if(!Number.isSafeInteger(link?.expires)) return ''
+  return link.expires===253402214400000?'Linked until you disconnect':'Expires '+new Date(link.expires).toLocaleString()
+}
 // Without the coordinator, the portal can verify a grant but cannot retrieve
 // its encrypted name or device access. Never send a task to a placeholder.
 function waitForPool(selected){
@@ -2395,7 +2516,7 @@ function waitForPool(selected){
     })
   }
   const detail=node('details'),label='Link ending in '+selected.pool.slice(-6)
-  detail.append(node('summary',label+' · Manage access'),node('p','Expires '+new Date(selected.expires).toLocaleString()+'. Removing this link signs all your browsers out of this pool. Check pending work on the coordinator.'))
+  detail.append(node('summary',label+' · Manage access'),node('p',poolDuration(selected)+'. Removing this link signs all your browsers out of this pool. Check pending work on the coordinator.'))
   button(detail,'Remove this pool link',async()=>{
     if(!confirm(label+'. Remove this link for all your browsers? Work on the offline computer may continue.')) return
     await sender()({op:'leave',id:selected.pool})
@@ -2471,7 +2592,7 @@ async function connect(target,old){
   current(version)
   if(old) removeLegacy(old)
   pools=[...pools,pool]
-  await selectPool(pool,state)
+  await selectPool(pool,state,!!peer)
   changes?.postMessage({linked:pool.pool})
 }
 async function restore(){
@@ -2611,17 +2732,169 @@ async function run(fn,refresh=true){
     else schedule()
   }
 }
+// Registration and account access are separate, single-use decisions. Bind
+// each confirmation to the displayed account. Never replay either on wake.
+const computerReview=$('computer-review'),confirmComputer=$('computer-confirm'),computerReply=$('computer-reply')
+let computerRequest,computerTimer,computerRead
+function closeComputer(){
+  computerRequest=undefined
+  clearTimeout(computerTimer)
+  computerRead?.abort()
+  computerRead=undefined
+  if(computerReview.open) computerReview.close()
+  $('computer-list').replaceChildren()
+  $('computer-list').hidden=$('device-code').hidden=$('computer-refresh').hidden=confirmComputer.hidden=true
+  for(const id of ['computer-title','computer-description','computer-email','computer-help','device-code','computer-reply','signin-next']) $(id).textContent=''
+  $('signin-next').hidden=true
+  $('workspace-login').onclick=null
+}
+function computerMessage(text,warn=false){
+  computerReply.classList.toggle('warn',warn)
+  if(computerReply.textContent!==text) computerReply.textContent=text
+}
+function showComputer(request){
+  closeComputer()
+  if(!account || !binding){
+    const hint=$('signin-next')
+    hint.hidden=false
+    hint.textContent=request?.challenge?'Sign in first, then compare the code on the computer with the one shown here.':
+      'Sign in, then return to the Luma app and open a fresh pairing link. This browser does not keep private invitations.'
+    if(request?.challenge) $('workspace-login').onclick=()=>poolAPI.rememberComputer?.(request)
+    return
+  }
+  if(!available || working || assistance?.session || document.querySelector('dialog[open]'))
+    return status('Finish the current task and reopen the link from Luma.',true)
+  $('computer-email').textContent=account.email
+  const title=$('computer-title'),description=$('computer-description'),help=$('computer-help')
+  const code=$('device-code'),cancel=$('computer-close')
+  cancel.textContent='Close'
+  if(!request){
+    title.textContent='Signed-in computers'
+    description.textContent='Sign-in alone grants no machine control. To access a pool, choose Pair this workspace in the Luma app on its coordinator.'
+    $('computer-refresh').hidden=false
+  }else if(request.invalid || request.expires<=Date.now()){
+    title.textContent='Open a fresh link'
+    description.textContent='This request is invalid or expired. Start again from Luma on your computer.'
+  }else{
+    const pairing=!!request.pair
+    title.textContent=pairing?'Pair this workspace?':'Check the code'
+    description.textContent=pairing?'This links the pool to your account across all signed-in browsers. Only accept an invitation from a coordinator you trust.':
+      'Compare this code with Luma on the computer you’re signing in to. Continue only if they match and you started this request.'
+    if(!pairing){
+      code.textContent=request.challenge.slice(0,8).toUpperCase()
+      code.hidden=false
+    }
+    help.textContent=pairing?'Pairing can grant owner access, including shared clipboard history. The invitation determines which machines and actions you can use.':
+      'The computer will show your email. Signing in does not grant control. Pairing your workspace is a separate step.'
+    computerRequest={...request,scope:generation}
+    computerTimer=setTimeout(()=>showComputer({invalid:true}),request.expires-Date.now())
+    confirmComputer.textContent=pairing?'Pair this workspace':'Sign in on computer'
+    confirmComputer.disabled=confirmComputer.hidden=false
+    cancel.textContent='Cancel'
+  }
+  computerMessage('')
+  computerReview.showModal()
+  title.focus()
+  if(!request) void listComputers()
+}
+async function listComputers(wait=false){
+  if(!computerReview.open || $('computer-refresh').hidden || computerRead) return
+  const controller=computerRead=new AbortController(),scope=generation
+  const valid=()=>controller===computerRead && scope===generation && computerReview.open
+  const labels={macos:'Mac',windows:'Windows',linux:'Linux'}
+  const list=$('computer-list'),refresh=$('computer-refresh')
+  const end=Date.now()+(wait?10000:0)
+  async function read(){
+    if(!valid()) return
+    refresh.disabled=true
+    try{
+      await session(false,controller.signal)
+      const {computers}=await sender(controller.signal)({op:'myComputers'})
+      if(!valid()) return
+      if(!Array.isArray(computers)) throw Error()
+      const rows=computers.filter(c=>typeof c?.id==='string' && /^[a-f0-9]{32}$/.test(c.id) &&
+        typeof c.paired==='boolean' && typeof c.label==='string' && Object.hasOwn(labels,c.label))
+      list.replaceChildren(...rows.map(c=>{
+        const li=node('li')
+        li.append(node('strong',labels[c.label]+' · '+c.id.slice(0,6).toUpperCase()),node('small',c.paired?'Paired':'Ready to pair'))
+        return li
+      }))
+      list.hidden=!rows.length
+      computerMessage(rows.length?'':Date.now()<end?'Waiting for Luma on your computer…':'No computers are signed in yet. Open Luma on your computer to sign in.')
+      if(Date.now()<end && !document.hidden){
+        computerTimer=setTimeout(read,Math.min(2500,end-Date.now()))
+        return
+      }
+    }catch{
+      if(valid()) computerMessage('Could not refresh computers. Check your connection, then try again.',true)
+    }
+    if(valid()){refresh.disabled=false;computerRead=undefined}
+  }
+  computerMessage('Checking signed-in computers…')
+  await read()
+}
+confirmComputer.onclick=async()=>{
+  const request=computerRequest
+  if(!request || working || !computerReview.open || document.hidden || request.scope!==generation) return
+  if(request.expires<=Date.now()) return showComputer({invalid:true})
+  clearTimeout(computerTimer)
+  confirmComputer.disabled=true
+  computerMessage('Verifying your account…')
+  await run(async()=>{
+    if(request!==computerRequest || document.hidden || request.expires<=Date.now()) return
+    try{
+      if(request.pair) return await connect(request.pair)
+      const result=await sender()({op:'claimDevice',challenge:request.challenge})
+      if(request!==computerRequest) return
+      if(result.ok!==true || typeof result.linked!=='boolean') throw Error()
+      $('device-code').hidden=confirmComputer.hidden=true
+      $('device-code').textContent=''
+      $('computer-title').textContent='Sign-in approved'
+      $('computer-description').textContent=result.linked?'This computer is already paired with your account.':
+        'Return to Luma on your computer and choose Pair this workspace to connect your pool.'
+      $('computer-help').textContent='Signing in does not grant machine control.'
+      $('computer-close').textContent='Done'
+      $('computer-refresh').hidden=false
+      $('computer-title').focus()
+      computerRequest=undefined
+      void listComputers(true)
+    }catch(error){
+      if(request!==computerRequest) return
+      computerMessage(!request.pair && error.status===409?'This code expired, was already used or belongs to another account. Start again from your computer.':
+        'Could not confirm this request. Check the computer before opening a new link.',true)
+    }
+  },false)
+  if(request===computerRequest){
+    if(!computerReply.classList.contains('warn')) computerMessage('Check your connection and open a fresh link from Luma.',true)
+    computerRequest=undefined
+    $('device-code').hidden=confirmComputer.hidden=true
+    $('device-code').textContent=''
+    $('computer-close').textContent='Close'
+    $('computer-close').focus()
+  }
+}
+$('computer-refresh').onclick=()=>{
+  if(computerRead) return
+  void listComputers()
+}
+$('computer-close').onclick=closeComputer
+computerReview.oncancel=event=>{event.preventDefault();closeComputer()}
+$('show-computers').onclick=$('account-computers').onclick=()=>showComputer()
+window.addEventListener('hashchange',()=>{
+  const request=poolAPI.takeComputerRequest?.()
+  if(request) showComputer(request)
+})
 $('issue').onclick=()=>run(async()=>{
   const {ticket}=await sender()({op:'issue'})
   if(!/^[a-zA-Z0-9_-]{43}$/.test(ticket)) throw new Error('Try signing in again.')
   $('ticket').value='luma://sync?'+ticket
   $('ticket').hidden=$('copy').hidden=false
   $('expires').textContent='Valid once for five minutes. Paste only on your coordinator.'
-  status('Copy the code and paste it into Luma sync.')
+  status('Paste this code in the desktop app under Use a one-time coordinator code.')
   setTimeout(()=>{if($('ticket').value.endsWith(ticket)){$('ticket').value='';$('ticket').hidden=$('copy').hidden=true;$('expires').textContent='Code expired.'}},300000)
 })
 $('copy').onclick=async()=>{
-  try{await navigator.clipboard.writeText($('ticket').value);status('Private setup code copied.')}
+  try{await navigator.clipboard.writeText($('ticket').value);status('Code copied. Return to Luma on your computer and choose Connect.')}
   catch{$('ticket').select();status('Use your keyboard to copy the selected code.')}
 }
 $('join').onsubmit=e=>{
@@ -2810,7 +3083,11 @@ changes?.addEventListener('message',event=>{
 })
 function pause(event){
   paused=true
-  if(event?.type==='pagehide') handoff.reset()
+  if(event?.type==='pagehide'){
+    closeComputer()
+    handoff.reset()
+    clipboard.reset()
+  }
   else handoff.sync()
   followRun()
   if(event?.type==='pagehide') agent.closeFiles()
@@ -2842,6 +3119,7 @@ function wake(){
 document.addEventListener('visibilitychange',()=>document.hidden?pause():wake())
 window.addEventListener('offline',()=>{
   online=false
+  clipboard.reset()
   runAlerts.stopReading()
   cancelRead()
   clearScreen()
@@ -2858,3 +3136,7 @@ window.addEventListener('focus',()=>{
   if(peer && !working && !document.hidden && (paused || failures || Date.now()-lastSync>=15000)) wake()
 })
 await run(restore,false)
+if(startupRequest){
+  showComputer(startupRequest)
+  startupRequest=undefined
+}

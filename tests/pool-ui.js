@@ -18,7 +18,7 @@ const shot=async(page,name)=>{
 }
 try{
   const pc=await f.pair()
-  const report={...reading,cpuPercent:24,autoRun:true}
+  const report={...reading,cpuPercent:24,diskAvailableBytes:Math.floor(reading.diskTotalBytes/100),autoRun:true}
   const pulse=()=>f.hub.pool.record(pc.id,report)
   for(const n of [22,33,38,21,55,35,23,32,25]){
     f.hub.pool.record(pc.id,{...report,cpuPercent:n})
@@ -33,6 +33,11 @@ try{
   const click=op=>page.locator('[data-do="'+op+'"]:visible').first().click()
   await page.locator('.machine-card.limited').waitFor()
   assert.equal(await page.locator('.machine-card.ready').count(),1)
+  const capable=page.locator('.machine-card.ready')
+  assert.equal(await capable.locator('.pool-status').textContent(),'Available')
+  assert.deepEqual(await capable.locator('.resource b').allTextContents(),['24%','63%','99%'])
+  assert.match(await capable.locator('.resource.stressed').textContent(),/Low storage/)
+  assert.match(await page.locator('.pool-overview').textContent(),/Low storage alone/)
   await click('pool-config')
   await page.fill('#pool-name','Studio')
   await page.fill('#pool-cpu','25')
@@ -180,6 +185,10 @@ try{
   assert.equal(account().pools.size,1)
   assert.deepEqual(await guest.locator('#machines article > strong').allTextContents(),['Studio','Desk PC'])
   assert(await guest.locator('#machines progress').count()>=3)
+  const desk=guest.locator('#machines article').filter({hasText:'Desk PC'})
+  assert.match(await desk.textContent(),/Online · Low storage/)
+  assert.deepEqual(await desk.locator('.capacity strong').allTextContents(),['24%','63%','99%'])
+  assert.equal(await desk.locator('progress.high').getAttribute('aria-label'),'Storage used')
   await guest.getByRole('button',{name:'Chat on Studio'}).click()
   assert.deepEqual(await guest.locator('#target option').allTextContents(),['Studio','Desk PC'])
   await guest.fill('#text','Note follow-up for Wednesday')

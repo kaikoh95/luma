@@ -69,7 +69,7 @@ Use [Notes](notes.md) to record a conversation with permission, collect timestam
 
 ## Check a machine directly
 
-On a Mac or Linux coordinator, open **Machine pool** and select **tmux sessions** on the coordinator card. This also works in its linked owner web workspace. The first check reads totals only. **Show names** requests a fresh list. Search within the displayed names and filter by attachment status. **Refresh** repeats the check with your current disclosure choice. A session with several clients counts once.
+In **Advanced**, choose a Mac or Linux machine to check tmux counts. Choose **Show names** for a fresh list. A paired computer needs an active approved screen session on the same account. Checks are read-only. Open **Advanced** from the desktop or the linked owner portal. Search within the displayed names and filter by attachment status. A session with several clients counts once.
 
 In Chat or Agent, try **Is tmux running?** for counts. Then ask **Which ones are detached?**, **How many?** or **What are their names?** The follow-up uses the last verified check in this chat and requests a new result. A different machine, account or intervening topic breaks that link.
 

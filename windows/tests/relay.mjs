@@ -7,6 +7,7 @@ const pin='a'.repeat(64),code='C'.repeat(43),token='T'.repeat(43)
 const ids=new Set(),ivs=new Set()
 let paired=false,turn
 const deviceId=randomUUID()
+const attachment=randomUUID(),cursor=randomUUID(),media=Buffer.alloc(384*1024+5,0x38)
 export function syntheticRelay({mode,body}){
   assert.deepEqual(Object.keys(body).sort(),['box','op','pin'])
   assert.ok(body.op==='send' && body.pin===pin && /^[A-Za-z0-9_-]+$/.test(body.box))
@@ -30,19 +31,43 @@ export function syntheticRelay({mode,body}){
   switch(op){
     case 'pair':
       assert.ok(!paired && data.code===code && data.platform==='windows' && data.name==='Synthetic PC')
+      assert.equal(data.clipSync,true)
       paired=true
-      result={token,deviceId}
+      result={token,deviceId,clipSync:true,account:{id:'owner',role:'owner',name:'Fixture'}}
       break
     case 'state':
       assert.deepEqual(data,mode==='missing'?{}:{report:{cores:6,cpuPercent:22,...(mode==='report-on'?{autoRun:true}:{})}})
       result={self:deviceId,account:{id:'owner',role:'owner',name:'Fixture'},
         devices:[{id:deviceId,platform:'windows',accountId:'owner',capabilities:['note','timer']},
           {id:'mac',name:'Fixture Mac',online:true,accountId:'owner',platform:'macos',capabilities:['note']}],
-        jobs:[],clipSync:true,clips:[{id:'discarded'}]}
+        jobs:[],clipSync:true,clips:[{id:'discarded'}],clipRetentionDays:30,clipCursor:'discarded'}
       if(mode==='resume'){
         result.agent={enabled:true,name:'Fixture',external:true,runRevision:'fixture-revision'}
         result.chatSessions=[turn]
       }
+      if(mode==='clips') Object.assign(result,{clipSyncV1:true,clipRevision:42})
+      break
+    case 'clips':
+      if(data.op==='list'){
+        if(data.before){
+          assert.deepEqual(data,{op:'list',before:cursor})
+          result={clips:[]}
+        }else{
+          assert.deepEqual(data,{op:'list'})
+          result={enabled:true,clipCursor:cursor,clips:[{id:attachment,from:'mac',kind:'file',name:'Fixture.bin',
+            mime:'application/octet-stream',createdAt:new Date().toISOString(),size:media.length,
+            fingerprint:createHash('sha256').update(media).digest('hex')}]}
+        }
+      }else if(data.op==='read'){
+        assert.ok([0,384*1024].includes(data.offset))
+        assert.deepEqual(data,{op:'read',offset:data.offset,id:attachment})
+        const part=media.subarray(data.offset,data.offset+384*1024)
+        result={id:mode==='wrong-clip'?cursor:attachment,offset:mode==='wrong-offset'?1:data.offset,
+          bytes:(mode==='short-clip'?part.subarray(1):part).toString('base64url')}
+      }else if(data.op==='set'){
+        assert.deepEqual(data,'enabled' in data?{op:'set',enabled:true}:{op:'set',retentionDays:90})
+      }else if(data.op==='share') assert.deepEqual(data,{op:'share',text:'Private clipboard'})
+      else assert.deepEqual(data,{op:'delete',id:attachment})
       break
     case 'ask':
       if(mode==='resume'){

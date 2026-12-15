@@ -37,11 +37,24 @@ export function handleClips(hub,self,data){
   hub.maintain()
   const account=hub.identity(self)
   const viewer=hub.clipOwner(self)
-  requireThat(viewer?.platform==='web' && viewer.cloudPin && Date.parse(viewer.expiresAt)>Date.now() &&
-    hub.data.cloud?.expires>Date.now(),403,'Open a linked web workspace to view shared clips.')
+  const desktop=['macos','windows','linux'].includes(viewer?.platform)
+  requireThat((desktop || (viewer?.platform==='web' && Date.parse(viewer.expiresAt)>Date.now())) &&
+    viewer.cloudPin && hub.data.cloud?.expires>Date.now(),403,'Use a linked workspace or desktop to view shared clips.')
+  if(desktop){
+    const {op,...fields}=data||{}
+    if(op==='set'){
+      requireThat(Object.keys(fields).length>0 && Object.keys(fields).every(k=>['enabled','retentionDays'].includes(k)),400,'Invalid sync settings.')
+      return hub.clipboard(self,fields)
+    }
+    requireThat(viewer.clipSync===true,403,'Enable sync on this computer first.')
+    if(op==='share' || op==='delete'){
+      requireThat(Object.keys(fields).length===1 && (op==='share'?typeof fields.text==='string':uuid.test(fields.id)),400,'Invalid clip.')
+      return hub.clipboard(self,op==='share'?{text:fields.text}:{delete:fields.id})
+    }
+  }
   const list=data?.op==='list'
   requireThat(list || data?.op==='read',403,'Shared clipboard history is read-only.')
-  requireThat(Object.keys(data).length===(list?1:3) && (list ||
+  requireThat(Object.keys(data).length===(list?(data.before===undefined?1:2):3) && (!list || data.before===undefined || typeof data.before==='string' && uuid.test(data.before)) && (list ||
     (typeof data.id==='string' && uuid.test(data.id) && Number.isSafeInteger(data.offset))),400,'Invalid clip request.')
 
   // Check both the account stamped on the item and the current opt-in of the
@@ -49,8 +62,10 @@ export function handleClips(hub,self,data){
   const senders=new Set(hub.allDevices().filter(d=>d.accountId===account.id && d.platform!=='web' &&
     hub.clipOwner(d.id)?.clipSync===true).map(d=>d.id))
   const clips=[]
+  let found=data.before===undefined
   for(const clip of hub.data.clips){
     if(clip.accountId!==account.id || !senders.has(clip.from) || !uuid.test(clip.id)) continue
+    if(!found){found=clip.id===data.before;continue}
     const {id,from,kind='text',text,createdAt,name,mime,size,fingerprint}=clip
     if(kind==='text'){
       if(list && typeof text==='string' && text.length<=1800) clips.push({id,from,kind,text,createdAt})
@@ -60,8 +75,12 @@ export function handleClips(hub,self,data){
       if(!list && id===data.id) return readChunk(hub.files,clip,data.offset)
       if(list && hub.files.saved.has(id)) clips.push({id,from,kind,name,mime,size,fingerprint,createdAt})
     }
-    if(clips.length===50) break
+    if(clips.length>50) break
   }
   requireThat(list,404,unavailable)
-  return {enabled:senders.size>0,clips}
+  requireThat(found,409,'Clipboard history changed. Return to the latest clips.')
+  const more=clips.length>50
+  if(more) clips.pop()
+  return {enabled:senders.size>0,clips,...(senders.size?{clipRetentionDays:hub.data.clipRetention?.[account.id]??90}:{}),
+    ...(more?{clipCursor:clips.at(-1).id}:{})}
 }

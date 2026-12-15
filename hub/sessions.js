@@ -42,6 +42,19 @@ const retiredId=(self,turn)=>createHash('sha256').update('luma.turn.v1:'+self+':
 const retryWindow=24*3600000,retiredLimit=1024
 const maxConcurrent=6
 
+// Only coordinator-confirmed work can create a result card. Never expose
+// model arguments, arbitrary tool payloads or a different file revision.
+function publishedStep(step,files){
+  const {title,detail,state,target,jobId,tool,saved,sha256}=step
+  const out={title,detail,state,target,jobId}
+  if(state!=='done') return out
+  if(tool==='machines.act' && jobId && target) out.kind='action'
+  if(tool==='browser' || tool==='liveBrowser') out.kind='browser'
+  if(['files.write','files.edit','data.query'].includes(tool) && saved && sha256 &&
+    files?.some(f=>f.name===saved && f.sha256===sha256)) Object.assign(out,{kind:'file',saved,sha256})
+  return out
+}
+
 export class ChatSessions {
   // Only an exact reply can carry an inspector receipt. Never add it to
   // summaries, persisted chat runs, watch events or a model's context.
@@ -223,7 +236,7 @@ export class ChatSessions {
         ...(typeof row.agent.startedAt==='string'?{startedAt:row.agent.startedAt}:{}),
         ...(wasPaused?{paused:true}:{}),...(this.canPause(row)?{canPause:true}:{}),
         resume:canResume,files:compact?[]:files,
-        steps:(compact?steps.slice(-1):steps).map(({title,detail,state,target,jobId})=>({title,detail,state,target,jobId}))}
+        steps:(compact?steps.slice(-1):steps).map(s=>publishedStep(s,compact?null:files))}
     }
     return {chatId,turnId,state,target,...(currentDraft(this.hub,row)?{scheduleDraft:true}:{}),...(state==='review' && row.offerId?{offerId:row.offerId}:{}),
       ...(row.scheduleId?{scheduleId:row.scheduleId,scheduleName:row.scheduleName}:{}),

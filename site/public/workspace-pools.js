@@ -51,6 +51,45 @@ export function invitation(raw){
     throw new Error('Use a fresh Pair web workspace invitation from your coordinator.')
   return {pin,code}
 }
+// A desktop sign-in challenge is a public digest. A pairing link, by contrast,
+// grants access. Decode that link once in memory and never take it through SSO.
+const deviceReturn='luma.workspace.device.v1'
+const challengePattern=/^[a-f0-9]{64}$/
+const fiveMinutes=300000
+export function takeComputerRequest(initial=false){
+  const hash=location.hash
+  const incoming=/^#(?:device|pair)(?:=|$)/i.test(hash)
+  if(!incoming && !initial) return
+  if(incoming) history.replaceState(null,'',location.pathname)
+  const now=Date.now(),expires=now+fiveMinutes
+  let previous
+  try{
+    const raw=sessionStorage.getItem(deviceReturn)
+    sessionStorage.removeItem(deviceReturn)
+    if(raw && raw.length<200) previous=JSON.parse(raw)
+  }catch{ /* A fresh link still works with storage disabled. */ }
+  if(incoming){
+    const challenge=hash.slice(8)
+    if(hash.startsWith('#device=') && challengePattern.test(challenge)) return {challenge,expires}
+    if(hash.startsWith('#pair=') && hash.length<=3080){
+      try{
+        const link=decodeURIComponent(hash.slice(6))
+        if(link.length<=1024 && encodeURIComponent(link)===hash.slice(6))
+          return {pair:invitation(link),expires}
+      }catch{ /* Show one generic error, never the URL. */ }
+    }
+    return {invalid:true}
+  }
+  if(hash || !previous || typeof previous.challenge!=='string' || !challengePattern.test(previous.challenge) ||
+     !Number.isSafeInteger(previous.expires) || previous.expires>expires) return
+  if(previous.expires<=now) return {invalid:true}
+  return {challenge:previous.challenge,expires:previous.expires}
+}
+export function rememberComputer({challenge,expires}){
+  if(challengePattern.test(challenge) && expires>Date.now()){
+    try{sessionStorage.setItem(deviceReturn,JSON.stringify({challenge,expires}))}catch{}
+  }
+}
 // A cache belongs to one in-memory peer object. Each request captures its
 // own immutable base so overlapping refreshes cannot combine two versions.
 const snapshots=new WeakMap()

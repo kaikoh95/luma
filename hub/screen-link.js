@@ -4,6 +4,7 @@
 import {randomUUID} from 'node:crypto'
 import {baseId} from './coordinator.js'
 import {Problem,requireThat} from './core.js'
+import {inventoryOwner,localInventory} from './session-inventory.js'
 
 const uuid=value=>typeof value==='string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value)
 const label=value=>typeof value==='string' && value.trim() && value.length<=100 && !/[\p{C}\p{Zl}\p{Zp}]/u.test(value)
@@ -30,26 +31,32 @@ export class ScreenRelay {
     for(const [key,host] of this.hosts) if(host.device!==hub.clipOwner(key) || now()-host.at>=recent) this.hosts.delete(key)
   }
   // A command has exactly one delivery. A new poll never replays a click.
-  forward(s,command,signal){
+  forward(s,command,signal,valid){
     const {service}=this
-    requireThat(!s.command && !s.cancel.signal.aborted && s.active,409,'Wait for the screen to respond.')
+    // A read can wait behind the current frame. Keep input on its original
+    // single-delivery path and never let an inventory replace a screen command.
+    const read=command.op==='inventory'
+    const slot=read?'inventory':'command'
+    requireThat(!read || typeof valid==='function' && valid(),403,'This session check is unavailable.')
+    requireThat(!s[slot] && !s.cancel.signal.aborted && s.active,409,'Wait for the screen to respond.')
     return new Promise((resolve,reject)=>{
       const abort=()=>finish()
       const cancel=()=>{
-        if(command.op==='activate' && s.command?.delivered) return abort()
-        if(s.command?.delivered) return
+        if(command.op==='activate' && s[slot]?.delivered) return abort()
+        if(s[slot]?.delivered) return
         finish({ok:false})
       }
-      const timer=setTimeout(abort,5000)
+      const timer=setTimeout(()=>read && !s[slot]?.delivered?finish({ok:false}):abort(),5000)
       function finish(value){
+        if(s[slot]?.finish!==finish) return
         clearTimeout(timer)
         s.cancel.signal.removeEventListener('abort',abort)
         signal.removeEventListener('abort',cancel)
-        s.command=null
+        s[slot]=null
         if(value) resolve(value)
         else {reject(new Problem(409,gone));if(service.session===s) service.stop()}
       }
-      s.command={key:randomUUID(),command,finish,at:service.now(),delivered:false}
+      s[slot]={key:randomUUID(),command,finish,at:service.now(),delivered:false,valid}
       s.cancel.signal.addEventListener('abort',abort,{once:true})
       if(signal!==s.cancel.signal) signal.addEventListener('abort',cancel,{once:true})
       s.wake?.()
@@ -62,6 +69,16 @@ export class ScreenRelay {
     let host=this.hosts.get(self)
     const current=service.session
     const s=current?.remote && current.target===self?current:null
+    if(Object.hasOwn(data,'inventoryCheck')){
+      // Confirm only the live request, without fetching a whole device
+      // snapshot, changing any grants or renewing the viewer heartbeat.
+      const read=s?.inventory
+      const ok=!!(read?.delivered && uuid(data.inventoryCheck) && read.key===data.inventoryCheck &&
+        s.id===data.id && s.remote===host && host.instance===data.instance && host.device===device &&
+        device.accountId==='owner' && data.enabled===true && data.inventoryV1===true &&
+        read.command.countOnly===data.countOnly && now()-read.at<4600 && !s.task?.running && read.valid())
+      return {ok}
+    }
     if(data.enabled===false){
       if(host?.instance===data.instance){
         this.hosts.delete(self)
@@ -76,7 +93,12 @@ export class ScreenRelay {
       this.hosts.set(self,host)
     }
     host.at=now()
+    host.inventoryV1=data.inventoryV1===true && device.accountId==='owner' && ['macos','linux'].includes(device.platform)
     if(!s || service.session!==s || s.remote!==host) return {session:null}
+    // Offer the scope before local approval. A client upgrade or re-enable
+    // during an existing screen session cannot add permission retrospectively.
+    if(!host.inventoryV1 || s.manual || !inventoryOwner(hub,s.sender)) s.inventoryV1=false
+    else if(!s.active && data.id!==s.id) s.inventoryV1??=true
     if(data.id===s.id && data.stop===true){service.stop();return {session:null}}
     if(data.id===s.id && data.active===true){
       if(!s.active){
@@ -89,8 +111,8 @@ export class ScreenRelay {
       }
       s.host=now()
       if(data.reply){
-        const cmd=s.command
-        const softFailure=['inspect','activate'].includes(cmd?.command?.op) && data.reply.result?.ok===false
+        const cmd=s.inventory?.key===data.reply.key?s.inventory:s.command
+        const softFailure=['inspect','activate','inventory'].includes(cmd?.command?.op) && data.reply.result?.ok===false
         if(!cmd?.delivered || cmd.key!==data.reply.key || !(data.reply.result?.ok===true || softFailure)){
           service.stop()
           return {session:null}
@@ -98,7 +120,7 @@ export class ScreenRelay {
         cmd.finish(data.reply.result)
       }
       // Return the next command on the same exchange when possible.
-      if(!s.command && !s.wake) await new Promise(resolve=>{
+      if(!s.command && !s.inventory && !s.wake) await new Promise(resolve=>{
         const finish=()=>{clearTimeout(timer);s.cancel.signal.removeEventListener('abort',finish);s.wake=null;resolve()}
         const timer=setTimeout(finish,1750)
         s.cancel.signal.addEventListener('abort',finish,{once:true})
@@ -110,9 +132,14 @@ export class ScreenRelay {
     }
     service.expire()
     if(service.session!==s) return {session:null}
-    const session={id:s.id,name:s.name,account:s.account,until:s.until,active:s.active,manual:!!s.manual,canAutomate:s.canAutomate}
-    if(data.id===s.id && s.active && s.command && !s.command.delivered){
-      const cmd=s.command
+    const session={id:s.id,name:s.name,account:s.account,until:s.until,active:s.active,manual:!!s.manual,canAutomate:s.canAutomate,
+      ...(s.inventoryV1 && !s.manual?{inventoryV1:true}:{})}
+    const cmd=s.command||s.inventory
+    if(data.id===s.id && s.active && cmd && !cmd.delivered && !s.inventory?.delivered){
+      if(cmd===s.inventory && (!cmd.valid() || s.task?.running || now()-cmd.at>=4600)){
+        cmd.finish({ok:false})
+        return {session}
+      }
       cmd.delivered=true
       return {session,task:{key:cmd.key,command:cmd.command,expires:cmd.at+4600}}
     }
@@ -129,6 +156,7 @@ export class LinkedScreen {
     Object.assign(this,{service,link})
   }
   get enabled(){return !!this.link.info && this.service.hub.data.screenLink===this.link.info.id}
+  get inventoryV1(){return this.enabled && ['macos','linux'].includes(this.service.hub.hostPlatform)}
   get current(){
     const s=this.service.session
     return s?.upstream && this.enabled && s.upstream===this.link.info.id?s:undefined
@@ -169,7 +197,39 @@ export class LinkedScreen {
   send(data){
     const {adapter}=this.service
     return this.link.call('assist',{op:'host',instance:this.instance,enabled:true,
-      automation:adapter?.automation===true,namedButtons:adapter?.namedButtons!==false,...data})
+      automation:adapter?.automation===true,namedButtons:adapter?.namedButtons!==false,
+      ...(this.inventoryV1?{inventoryV1:true}:{}),...data})
+  }
+  async inventory(s,task,offer){
+    const {service}=this,{hub}=service
+    const valid=()=>{
+      service.expire()
+      return !this.closed && this.current===s && this.inventoryV1 && s.inventoryV1 && offer.inventoryV1===true &&
+        s.active && !s.manual && !offer.manual && !s.trusted && service.now()<task.expires
+    }
+    let timer
+    try{
+      const {countOnly}=task.command
+      if(typeof countOnly!=='boolean' || Object.keys(task.command).length!==2 || !valid()) return {ok:false}
+      const budget=Math.min(3500,task.expires-service.now()-450)
+      if(budget<=0) return {ok:false}
+      const signal=AbortSignal.any([s.cancel.signal,AbortSignal.timeout(budget)])
+      const check=await Promise.race([
+        this.send({id:s.id,inventoryCheck:task.key,countOnly}),
+        new Promise(resolve=>{timer=setTimeout(resolve,Math.min(1700,budget))})
+      ])
+      if(check?.ok!==true || !valid()) return {ok:false}
+      const inventory=await localInventory(hub,countOnly,valid,signal)
+      // Non-frame host replies share the normal 16 KiB envelope. Keep whole
+      // labels, accounting for UTF-8 and JSON escaping on the actual wire.
+      if(inventory.sessions){
+        let remaining=14500
+        const n=inventory.sessions.findIndex(row=>(remaining-=Buffer.byteLength(JSON.stringify(row))+1)<0)
+        if(n>=0){inventory.sessions.length=n;inventory.partial=true}
+      }
+      return valid()?{ok:true,inventory}:{ok:false}
+    }catch{return {ok:false}}
+    finally{clearTimeout(timer)}
   }
   async poll(){
     if(this.closed || !this.enabled || !this.service.adapter || this.busy) return
@@ -178,6 +238,9 @@ export class LinkedScreen {
     const {service,instance}=this,device=this.link.info.id
     let next=3400
     try{
+      // A delayed poll must never release a completed read after local
+      // consent has expired or the sharing computer has gone to sleep.
+      if(this.current?.reply?.result?.inventory) service.expire()
       const s=this.current
       if(s?.opening){next=500;return}
       if(s?.active) next=0
@@ -199,6 +262,7 @@ export class LinkedScreen {
           return
         }
         service.incoming({id:offer.id,upstream:device,name:offer.name,account:offer.account,
+          inventoryV1:this.inventoryV1 && offer.inventoryV1===true && offer.manual!==true,
           until:Math.min(offer.until,service.now()+60000),manual:offer.manual===true,canAutomate:offer.canAutomate===true && offer.manual!==true})
         next=900
         return
@@ -215,7 +279,7 @@ export class LinkedScreen {
         task.expires<=service.now()+6000,409,gone)
       s.used.add(task.key)
       requireThat(s.used.size<=1800,409,gone)
-      const result=await service.receive(s,task.command)
+      const result=task.command?.op==='inventory'?await this.inventory(s,task,offer):await service.receive(s,task.command)
       if(s!==this.current) return
       s.reply={key:task.key,result}
     }catch{

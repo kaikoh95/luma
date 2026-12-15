@@ -36,6 +36,14 @@ test('host status is a local authenticated GET, unavailable to an authenticated 
     assert.equal(res.status,expected)
     assert.deepEqual(Object.keys(await res.json()),['error'])
   }
+  const headers=await pairBrowser(app,call)
+  const denied=await fetch(app.browserURL+path,{headers})
+  assert.equal(denied.status,404)
+  assert.deepEqual(Object.keys(await denied.json()),['error'])
+  assert.equal((await fetch(origin+'/v1/host/permissions',{headers:auth})).status,403)
+})
+
+async function pairBrowser(app,call) {
   const {link}=await call('browser/invite',{accountId:'owner'})
   const code=new URLSearchParams(new URL(link).hash.slice(1)).get('join')
   const pair=await fetch(app.browserURL+'/v1/pair',{method:'POST',headers:{origin:app.browserURL,'content-type':'application/json'},
@@ -44,9 +52,72 @@ test('host status is a local authenticated GET, unavailable to an authenticated 
   const headers={cookie:pair.headers.get('set-cookie').split(';')[0]}
   const peer=await fetch(app.browserURL+'/v1/state',{headers})
   assert.equal((await peer.json()).self,(await pair.json()).deviceId)
-  const denied=await fetch(app.browserURL+path,{headers})
-  assert.equal(denied.status,404)
-  assert.deepEqual(Object.keys(await denied.json()),['error'])
+  return headers
+}
+
+test('Mac permission probes require the native launch proof, validate all flags, and preflight each approval',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'luma-mac-flags-'))
+  const permissionsProof=randomUUID(),token=randomUUID(),instance=randomUUID(),calls=[]
+  const ready={screenRecording:true,accessibility:true,postEvent:true}
+  let result=ready
+  const execute=async(payload,args,signal)=>{
+    calls.push({payload,args})
+    if(result instanceof Error) throw result
+    return typeof result==='function'?result(signal):result
+  }
+  const app=await start({dir,port:0,lanPort:0,browserOrigin:'loopback',hosts:()=>[],sample:()=>reading,
+    hostPlatform:'macos',token,instance,permissionsProof,execute,think:null,providerKey:null,catalog:{apps:[],browsers:[]}})
+  t.after(()=>{app.close();rmSync(dir,{force:true,recursive:true})})
+  const origin='http://127.0.0.1:'+app.port,call=local({origin,token}),endpoint='/v1/host/permissions'
+  const headers={authorization:'Bearer '+token+'.'+permissionsProof}
+  const read=()=>fetch(origin+endpoint,{headers})
+  const peer=await pairBrowser(app,call)
+  for(const authorization of [undefined,'Bearer '+token,'Bearer '+token+'.'+instance,'Bearer '+permissionsProof]){
+    const res=await fetch(origin+endpoint,{headers:authorization?{authorization}:{}})
+    assert.equal(res.status,403)
+  }
+  assert.equal((await fetch(origin+endpoint,{headers:{...headers,origin}})).status,403)
+  assert.equal((await fetch(origin+endpoint,{method:'POST',headers})).status,405)
+  assert.equal((await fetch(app.browserURL+endpoint,{headers:peer})).status,404)
+  assert.equal((await fetch(app.browserURL+endpoint,{headers:{...peer,...headers}})).status,404)
+  assert.equal('screenRecording' in await call(),false)
+  assert.deepEqual(calls,[])
+  result={...ready,postEvent:false}
+  const res=await read()
+  assert.equal(res.headers.get('cache-control'),'no-store')
+  assert.deepEqual(await res.json(),result)
+  for(result of [null,{},[true,true,true],{...ready,screenRecording:1},{...ready,postEvent:'true'},
+    {screenRecording:true,postEvent:true},{...ready,diagnostic:'private'},new Error('private')]){
+    const bad=await read()
+    assert.equal(bad.status,503)
+    assert.deepEqual(await bad.json(),{error:'Could not verify Mac permissions.'})
+  }
+  const screen=app.hub.assistance
+  const id=app.hub.pair({name:'Test device',platform:'ios',code:app.hub.createInvite('owner').code,capabilities:['note']}).deviceId
+  await screen.handle('mac',{op:'access',accountId:'owner',allow:true})
+  async function approve(){
+    const {session}=await screen.handle(id,{op:'request',target:'mac'})
+    return screen.handle('mac',{op:'approve',id:session.id})
+  }
+  for(const key of Object.keys(ready)){
+    result={...ready,[key]:false}
+    await assert.rejects(approve(),{status:409})
+    assert.equal(screen.status(id).session,null)
+  }
+  result=ready
+  assert.equal((await approve()).session.active,true)
+  await screen.handle('mac',{op:'stop'})
+  const pending=Promise.withResolvers()
+  result=signal=>new Promise(resolve=>{
+    signal.addEventListener('abort',()=>resolve(ready),{once:true})
+    pending.resolve()
+  })
+  const opening=approve()
+  await pending.promise
+  await screen.handle('mac',{op:'stop'})
+  await assert.rejects(opening,{status:409})
+  assert.equal(screen.status(id).session,null)
+  for(const probe of calls) assert.deepEqual(probe,{args:['--permissions'],payload:{}})
 })
 
 // Same aggregate calculation as the original native status poll.
@@ -183,4 +254,44 @@ test('large private histories do not affect the size or contents of a host poll'
   assert(full>400000 && small<180)
   t.diagnostic('Synthetic dashboard '+full.toLocaleString('en-US')+' bytes, host status '+small+' bytes ('+
     (100*(1-small/full)).toFixed(2)+'% smaller)')
+})
+
+test('full control needs local native confirmation for an exact existing pairing and an active stop indicator',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'luma-trust-'))
+  const permissionsProof=randomUUID(),token=randomUUID(),instance=randomUUID()
+  const app=await start({dir,port:0,hostPlatform:'macos',hosts:()=>[],token,instance,permissionsProof,
+    execute:async(_,args)=>{
+      assert.deepEqual(args,['--permissions'])
+      return {screenRecording:true,accessibility:true,postEvent:true}
+    },think:null,providerKey:null,catalog:{apps:[],browsers:[]}})
+  t.after(()=>{app.close();rmSync(dir,{recursive:true,force:true})})
+  const host='http://127.0.0.1:'+app.port+'/v1/host/'
+  const {hub}=app,screen=hub.assistance
+  const pair=()=>hub.pair({name:'Desktop',platform:'windows',code:hub.createInvite().code,capabilities:['note']}).deviceId
+  const deviceId=pair(),other=pair()
+  const native=async(name,payload,proof=permissionsProof)=>fetch(host+name,{
+    method:payload?'POST':'GET',headers:{'content-type':'application/json',authorization:'Bearer '+token+(proof?'.'+proof:'')},
+    body:payload && JSON.stringify(payload)})
+  const change={deviceId,enabled:true,agent:false}
+  assert.equal((await native('trust',change,'')).status,403)
+  assert.equal((await native('trust',change)).status,200)
+  const request=async from=>(await screen.handle(from,{op:'request',target:'mac'})).session
+  const first=await request(other)
+  assert.equal(first.active,false)
+  assert.equal((await native('indicator',{id:first.id})).status,403)
+  screen.stop()
+  const {id}=await request(deviceId)
+  await assert.rejects(screen.handle('mac',{op:'approve',id}),{status:403})
+  assert.equal((await native('indicator',{id},'')).status,403)
+  assert.equal((await native('indicator',{id})).status,200)
+  assert.equal(screen.session.active,true)
+  assert.equal(screen.session.agent,false)
+  screen.session.host-=10000
+  assert.equal(screen.status(deviceId).session,null)
+  const again=await request(deviceId)
+  assert.equal((await native('indicator',{id:again.id})).status,200)
+  await screen.handle('mac',{op:'access',accountId:'owner',allow:false})
+  assert.equal(screen.session,null)
+  await screen.handle('mac',{op:'access',accountId:'owner',allow:true})
+  assert.equal(screen.trusted(deviceId),false)
 })

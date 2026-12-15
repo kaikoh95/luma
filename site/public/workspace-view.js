@@ -49,6 +49,7 @@ const icons={
   shield:'M12 2l9 4v5q0 7-9 11-9-4-9-11V6zM8 12l3 3 5-6',close:'M6 6l12 12M6 18 18 6',
   chat:'M21 11.5A9 9 0 0 1 8 20l-5 1 1-5a9 9 0 1 1 17-4.5M8 10h8M8 14h5',
   history:'M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v5l3 2',
+  terminal:'M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm2 5 3 3-3 3m6 0h5',
   chart:'M4 20V10m5 10V4m6 16v-7m5 7V7',
   search:'M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0',
   sparkles:'M10 3Q10 12 2 12q8 0 8 9 0-9 8-9-8 0-8-9M19 2v6m-3-3h6M19 16v5m-2.5-2.5h5',
@@ -75,7 +76,7 @@ function el(tag,content,cls){
   return element
 }
 
-const pages={chat:'Companion',goals:'Goals',schedules:'Schedules',clips:'Clipboard',organizer:'Notes & timers',machines:'Machine pool',activity:'Activity',usage:'Usage',settings:'Settings'}
+const pages={chat:'Companion',goals:'Goals',schedules:'Schedules',clips:'Clipboard',organizer:'Notes & timers',machines:'Machine pool',activity:'Activity',usage:'Usage',advanced:'Advanced',settings:'Settings'}
 const panels=[...root.querySelectorAll('[data-page]')]
 let active='chat',devices=[],selectedChat,usageKey='',deviceKey='',chatKey='',recentKey=''
 function recent(threads,turns,chatId,showChat,paused,waiting=new Map(),review){
@@ -267,11 +268,17 @@ function resources(state){
       const meters=el('div',null,'capacity')
       for(const [key,title] of Object.entries({cpu:'CPU',memory:'Memory',disk:'Storage'})){
         const value=row.usage[key]
-        if(!Number.isFinite(value)) continue
         const label=el('label',title)
+        if(!Number.isFinite(value)){
+          label.append(el('strong','—'))
+          label.setAttribute('aria-label',title+' unavailable')
+          meters.append(label)
+          continue
+        }
         const bar=el('progress')
         bar.max=100
         bar.value=value
+        bar.setAttribute('aria-label',title+' used')
         if(row.pressure?.includes(key)) bar.className='high'
         label.append(el('strong',Math.round(value)+'%'),bar)
         meters.append(label)

@@ -5,6 +5,8 @@ import {privateInstaller,onboardingPrompt,setupText,setupSteps,networkPrompt,ins
 import {packages,releasePrompt} from '../web/release.js'
 
 test('each dashboard destination has one page and no route can run actions',()=>{
+  assert.equal(parsePage('/advanced')?.screen,'advanced')
+  for(const path of ['/linked/advanced','/advanced/tmux','/advanced?machine=mac']) assert.equal(parsePage(path),null)
   for(const s of ownerScreens){
     const path=screenPath(s)
     assert.deepEqual(parsePage(path),{page:'index',screen:s,linked:false})

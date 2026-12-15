@@ -97,5 +97,8 @@ export function workspaceStore(hub){
     cache.delete(d)
     return same(read(d),r)
   }
-  return {run,prune,restore}
+  function bound(device){
+    try{return allowed(device) && !!read(device)}catch{return false}
+  }
+  return {run,prune,restore,bound,pool:d=>bound(d)?read(d).pool:undefined}
 }

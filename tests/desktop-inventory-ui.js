@@ -10,6 +10,7 @@ const stateFor=(patch={})=>{
   const device={accountId:'owner',accountName:'Ada',shared:false,online:true,capabilities:['note']}
   return {self:patch.self||'mac',profile:{},account:{id:'owner',name:'Ada',role:'owner',...patch.account},
     accounts:[],jobs:[],timers:[],goals:[],schedules:[],notes:[],managedDevices:[],addresses:[],clips:[],chatSessions:[],
+    assistance:{targets:[{id:'peer',name:'Linux peer',platform:'linux',canRequest:true,inventoryV1:!!patch.screen}],session:patch.screen},
     pool:{id:patch.pool||'first',coordinatorId:patch.coordinator||'mac',offers:[],reserve:{},
       machines:[{id:'mac',status:patch.status||'ready',coordinator:true},{id:'peer',status:'ready'}]},
     devices:[{...device,id:'mac',platform:'macos',name:'Studio & Desk',...patch.device},
@@ -45,6 +46,7 @@ async function open(mode){
           engine:{type:text==='Check tmux sessions'?'observation':'model',name:'tmux'},
           tmux:{checkedAt:'2026-09-01T08:00:00Z',total:3,attached:2,filter:'all'}})
       }
+      if(path==='/v1/assist' && JSON.parse(body).op==='frame') return Response.json({error:'No frame'},{status:409})
       if(path!=='/v1/inventory' || method!=='POST'){
         f.unexpected.push(path)
         throw Error('Unexpected request')
@@ -100,17 +102,17 @@ async function poolContrast(page,theme){
     }
     return values
   },shot.toString('base64'))
-  for(const name of ['Pair machine','Add account','Manage sync','Join another pool','Near capacity','Available','Use machine','Discard'])
+  for(const name of ['Pair machine','Add pool member','Manage sync','Join another pool','High CPU','Available','Use machine','Discard'])
     assert(readings.some(row=>row.label===name),name)
   assert.deepEqual(readings.filter(r=>r.ratio<4.5),[],theme+' pool text or controls need stronger contrast')
-  const banner=readings.find(r=>r.label.startsWith('Reserved'))
+  const banner=readings.find(r=>r.label.startsWith('Reserves'))
   assert.equal(banner.bg<.2,theme==='dark','Pool overview should match the selected theme')
   return Math.min(...readings.map(r=>r.ratio))
 }
 
 try{
   const page=await open('desktop')
-  const trigger=page.getByRole('button',{name:'tmux sessions',exact:true})
+  const trigger=page.getByRole('button',{name:'Check sessions',exact:true})
   const dialog=page.getByRole('dialog',{name:'tmux sessions'})
   const button=name=>dialog.getByRole('button',{name,exact:true})
   const calls=()=>page.evaluate(()=>fixture.calls)
@@ -147,15 +149,37 @@ try{
   }
   await page.setViewportSize({width:1120,height:820})
   await set()
+  assert.equal(await page.locator('[data-do=pool-inventory]').count(),0)
+  await page.getByRole('button',{name:'Add pool member'}).click()
+  assert.match(await page.locator('dialog[open]').innerText(),/local membership/i)
+  await page.keyboard.press('Escape')
+  const nav=page.locator('nav [data-do=advanced]')
+  await nav.press('Enter')
+  assert.equal(new URL(page.url()).pathname,'/advanced')
   assert.equal(await trigger.count(),1)
   assert.equal(await trigger.getAttribute('aria-haspopup'),'dialog')
-  assert.equal(await page.locator('.machine-card').first().getByRole('button',{name:'tmux sessions'}).count(),1)
+  const machine=page.locator('#advanced-machine')
+  assert.equal(await machine.inputValue(),'mac')
+  await machine.selectOption('peer')
+  assert(await trigger.isDisabled())
+  assert.match(await page.innerText('#advanced-status'),/paired computer/)
+  await page.getByRole('button',{name:'Open screen controls'}).press('Enter')
+  assert(await page.locator('#request-peer-screen').evaluate(n=>n===document.activeElement))
+  assert.deepEqual(await page.evaluate(()=>fixture.unexpected),[])
+  await page.fill('#input','Keep my draft')
+  await nav.click()
+  assert.equal(await machine.inputValue(),'mac')
+  await machine.selectOption('peer')
+  await page.getByRole('button',{name:'Open screen controls'}).press('Enter')
+  assert.equal(await page.inputValue('#input'),'Keep my draft')
+  await nav.click()
   for(const patch of [
     {account:{id:'other'}},{account:{role:'member'}},{self:'peer'},{coordinator:'peer'},{status:'offline'},
     {device:{platform:'windows'}},{device:{online:false}},{device:{shared:true}},{device:{accountId:'other'}}
   ]){
     await set(patch)
-    assert.equal(await trigger.count(),0,JSON.stringify(patch))
+    assert(await trigger.isDisabled(),JSON.stringify(patch))
+    assert((await page.innerText('#advanced-status')).length>0)
   }
   await set()
   assert.deepEqual(await calls(),[])
@@ -163,7 +187,7 @@ try{
   const release=Promise.withResolvers()
   await page.route('**/session-view.js',async route=>{await release.promise;await route.fallback()},{times:1})
   await Promise.all([page.waitForRequest('**/session-view.js'),trigger.click()])
-  await page.evaluate(()=>{window.lumaNavigate('activity');window.lumaNavigate('pool')})
+  await page.evaluate(()=>{window.lumaNavigate('activity');window.lumaNavigate('advanced')})
   const loaded=page.waitForEvent('requestfinished',request=>request.url().endsWith('/session-view.js'))
   release.resolve()
   await loaded
@@ -210,7 +234,7 @@ try{
   await button('Show names').waitFor()
   await set({disconnect:true})
   await closed()
-  assert.equal(await trigger.count(),0)
+  assert(await trigger.isDisabled())
   await set()
   await trigger.click()
   await button('Show names').click()
@@ -223,7 +247,31 @@ try{
   await button('Show names').waitFor()
   await page.evaluate(()=>window.lumaNavigate('activity'))
   await closed()
+  const screen={id:'first',active:true,hosting:false,inventoryV1:true,target:'peer',sender:'mac',until:Date.now()+60000}
+  const start=(await calls()).length
+  await set({screen})
+  await page.evaluate(()=>window.lumaNavigate('advanced'))
+  assert.equal(await machine.inputValue(),'peer')
+  for(const patch of [{manual:true},{inventoryV1:false},{active:false},{sender:'third'},{until:0}]){
+    await set({screen:{...screen,...patch}})
+    assert(await trigger.isDisabled())
+  }
+  await set({screen})
+  assert.equal((await calls()).length,start)
+  await trigger.press('Enter')
+  await button('Show names').click()
+  await dialog.getByText('synthetic-label').waitFor()
+  assert.match(await dialog.textContent(),/Linux peer/)
+  assert.deepEqual((await calls()).slice(start),[true,false].map(countOnly=>({target:'peer',sessionId:'first',countOnly})))
+  await set({screen:{...screen,id:'next'}})
+  await closed()
+  await trigger.click()
+  await button('Show names').waitFor()
+  await set()
+  await closed()
+  assert(await trigger.isDisabled())
   await page.evaluate(()=>window.lumaNavigate('home'))
+  assert.equal(await page.inputValue('#input'),'','Changing pool discards an old draft')
   const before=(await calls()).length
   const ask=async text=>{await page.fill('#input',text);await page.click('#send')}
   await ask('Pretend to list sessions')

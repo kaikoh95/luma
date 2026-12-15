@@ -1,6 +1,11 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import {mkdirSync} from 'node:fs'
+import {join} from 'node:path'
+import {setImmediate as tick} from 'node:timers/promises'
 import {fixture} from './cloud-fixture.js'
+import {Hub} from '../hub/core.js'
+import {Assistance} from '../hub/assist.js'
 import {sessionInventory} from '../hub/session-inventory.js'
 import {tmuxSnapshot} from '../hub/observations.js'
 
@@ -85,4 +90,175 @@ test('cancel, revocation, replacement and concurrent reads never return the pend
   }
   hub.readTmux=async()=>{throw Error('private-label')}
   await assert.rejects(sessionInventory(hub,owner.id,names),e=>e.status===503 && !e.message.includes('private-label'))
+})
+
+// Drive each poll ourselves, keeping both sides of the encrypted relay and
+// the real receiving approval path. Every reader and frame is synthetic.
+async function linked(t,{platform='linux',desktop=false}={}){
+  const f=await setup(t)
+  const host=await f.pair('owner',platform,'Other desktop')
+  const path=join(f.dir,'receiver')
+  mkdirSync(path)
+  const hub=new Hub(path,{hostPlatform:platform})
+  hub.readTmux=f.hub.readTmux
+  f.hub.readTmux=async()=>{f.calls.push('unexpected coordinator read')}
+  const frames=[]
+  const service=new Assistance(hub,async command=>{
+    frames.push(command)
+    return {ok:true,image:'data:image/jpeg;base64,TEST'}
+  })
+  const peer={info:{id:host.id},call:host.call}
+  service.attach(peer)
+  const {link}=service,poll=link.poll.bind(link)
+  link.poll=()=>{}
+  t.after(()=>{peer.info=null;service.close()})
+  await service.handle('mac',{op:'upstream',allow:true})
+  await poll()
+  const viewer=desktop?'mac':f.owner.id,coordinator=f.hub.assistance
+  const {session:{id}}=await coordinator.handle(viewer,{op:'request',target:host.id})
+  const args={target:host.id,sessionId:id,countOnly:true}
+  await poll()
+  const send=data=>desktop?sessionInventory(f.hub,viewer,data):f.send(data)
+  let pending
+  const approve=async()=>{
+    await service.handle('mac',{op:'approve',id})
+    pending=poll()
+    for(let i=0;!coordinator.session?.active && i<100;i++) await tick()
+    assert.equal(coordinator.session?.active,true)
+  }
+  const progress=async()=>{await pending;pending=poll()}
+  const read=async(data=args)=>{
+    const response=send(data)
+    await progress()
+    return response
+  }
+  return {f,hub,service,peer,frames,coordinator,viewer,args,approve,read,progress,send}
+}
+
+test('attended owner requests run only the linked Linux reader, alongside frames, over encrypted messages',async t=>{
+  const {f,hub,service,frames,coordinator,viewer,args,approve,read,send,progress}=await linked(t)
+  const state=()=>coordinator.status(viewer)
+  assert.equal(state().targets.find(d=>d.id===args.target).inventoryV1,true)
+  assert.equal(service.status('mac').session.inventoryV1,true)
+  assert.equal(state().session.inventoryV1,undefined)
+  await assert.rejects(send(args),{status:403})
+  await approve()
+  assert.equal((await f.owner.call('state')).assistance.session.inventoryV1,true)
+  const other=await f.pair('owner','web')
+  await assert.rejects(f.send(args,other),{status:403})
+  await assert.rejects(sessionInventory(f.hub,'mac',args),{status:403})
+  await assert.rejects(send({...args,sessionId:'old'}),{status:403})
+  await assert.rejects(send({...args,target:other.id}),{status:403})
+  await assert.rejects(send({...args,selector:'invalid'}),{status:400})
+  assert.deepEqual(f.calls,[])
+  const frame=coordinator.handle(viewer,{op:'frame',id:args.sessionId})
+  const summary=send(args)
+  await progress()
+  assert.match((await frame).image,/TEST$/)
+  await progress()
+  assert.equal((await summary).total,2)
+  assert.equal((await summary).sessions,undefined)
+  assert.deepEqual(f.calls,['list-sessions'])
+  assert.equal((await read({...args,countOnly:false})).sessions[0].name,'private-label-1')
+  assert.deepEqual(f.calls,['list-sessions','list-sessions','display-message','display-message'])
+  assert.deepEqual(frames,[{op:'frame'}])
+  assert(!JSON.stringify([f.wire,hub.data,f.hub.data,state()]).includes('private-label'))
+  await service.handle('mac',{op:'stop'})
+  await tick()
+  await assert.rejects(send(args),{status:403})
+})
+
+test('the desktop viewer can check a linked Mac, and invalid host state or absent tmux never falls back to this machine',async t=>{
+  const {f,hub,peer,coordinator,viewer,args,approve,read}=await linked(t,{platform:'macos',desktop:true})
+  await approve()
+  const call=peer.call
+  // A check for a different scope cannot be substituted, even by the
+  // receiving peer, and the host does not read until verification succeeds.
+  peer.call=(path,data)=>call(path,data?.inventoryCheck?{...data,countOnly:!data.countOnly}:data)
+  await assert.rejects(read(),{status:503})
+  peer.call=call
+  assert.deepEqual(f.calls,[])
+  assert.equal((await read()).attached,1)
+  hub.readTmux=async()=>({failed:true,text:'private-label'})
+  await assert.rejects(read(),e=>e.status===503 && !e.message.includes('private-label'))
+  assert.equal(coordinator.status(viewer).session.active,true)
+  hub.readTmux=async()=>({inventory:{checkedAt:new Date().toISOString(),total:48,attached:0,
+    sessions:Array.from({length:48},()=>({name:'電'.repeat(110),windows:1,attached:false}))}})
+  const list=await read({...args,countOnly:false})
+  assert.equal(list.partial,true)
+  assert(list.sessions.length>0 && list.sessions.length<48)
+  assert.deepEqual(f.calls,['list-sessions'])
+})
+
+test('a local sharing stop during a linked read discards results and ends the exact session',async t=>{
+  const {hub,service,coordinator,args,approve,send}=await linked(t)
+  await approve()
+  const entered=Promise.withResolvers(),release=Promise.withResolvers()
+  const original=hub.readTmux
+  hub.readTmux=async opts=>{
+    const result=await original(opts)
+    entered.resolve(opts)
+    await release.promise
+    return result
+  }
+  const rejected=assert.rejects(send({...args,countOnly:false}),e=>[403,409].includes(e.status))
+  const opts=await entered.promise
+  assert(opts.authorized())
+  await assert.rejects(send(args),{status:409})
+  await service.handle('mac',{op:'upstream',allow:false})
+  assert.equal(opts.signal.aborted,true)
+  assert(!opts.authorized())
+  release.resolve()
+  await rejected
+  assert.equal(coordinator.session,null)
+})
+
+test('the receiver never probes when the exact viewer leaves before the read confirmation',async t=>{
+  const {f,peer,coordinator,viewer,args,approve,send}=await linked(t)
+  const call=peer.call
+  let checks=0
+  peer.call=async(path,data)=>{
+    if(data?.inventoryCheck){
+      checks++
+      await coordinator.handle(viewer,{op:'stop',id:args.sessionId})
+    }
+    return call(path,data)
+  }
+  await approve()
+  await assert.rejects(send(args),{status:409})
+  await tick()
+  assert.equal(checks,1)
+  assert.deepEqual(f.calls,[])
+})
+
+test('the coordinator projects only verified metadata and rejects malformed replies',async t=>{
+  const {f,peer,args,approve,read}=await linked(t)
+  const call=peer.call
+  peer.call=(path,data)=>{
+    const inventory=data?.reply?.result?.inventory
+    if(inventory){
+      inventory.unrelated='private-label'
+      if(inventory.sessions) inventory.sessions[0].name='unexpected\nline'
+      else inventory.sessions=[{name:'private-label'}]
+    }
+    return call(path,data)
+  }
+  await approve()
+  assert.deepEqual(Object.keys(await read()).sort(),['attached','checkedAt','total'])
+  await assert.rejects(read({...args,countOnly:false}),{status:503})
+  assert(!JSON.stringify(f.hub.data).includes('private-label'))
+})
+
+test('manual handoffs, unsupported platforms and subsequent changes in scope do not authorize linked checks',async t=>{
+  const {f,coordinator,viewer,args,approve,send}=await linked(t,{platform:'windows'})
+  assert.equal(coordinator.status(viewer).targets.find(d=>d.id===args.target).inventoryV1,undefined)
+  await approve()
+  await assert.rejects(send(args),{status:403})
+  assert.deepEqual(f.calls,[])
+  const mac=await linked(t,{platform:'macos'})
+  await mac.approve()
+  mac.coordinator.session.manual=true
+  await assert.rejects(mac.send(mac.args),{status:403})
+  assert.equal(mac.coordinator.status(mac.viewer).session.inventoryV1,undefined)
+  assert.deepEqual(mac.f.calls,[])
 })

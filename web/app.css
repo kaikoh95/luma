@@ -29,6 +29,10 @@ aside{display:flex;flex-direction:column;flex-shrink:0;background:var(--paper);w
 .folded aside,.veil,.close-nav,.mobile-new{display:none}
 .brand{height:82px;flex:none;display:flex;align-items:center;gap:9px;padding-left:8px;font-size:23px;font-weight:620;letter-spacing:-1.15px}
 .brand img{filter:drop-shadow(0 2px 4px #1ca99825)}
+#workspace-link{margin-left:auto;min-height:33px;padding:5px 11px;font-size:12px;font-weight:580;letter-spacing:0;border-radius:18px;border:1px solid color-mix(in srgb,var(--teal) 20%,var(--mint));background:var(--mint);color:var(--sync-accent,#0d6758)}
+#workspace-link:hover{border-color:currentColor}
+:root[data-theme=dark]{--sync-accent:var(--teal)}
+@media(max-width:990px){.brand:has(#workspace-link){gap:6px;padding-left:2px}}
 nav,.connected,.recents{display:flex;flex-direction:column;gap:3px}
 aside button:not(.icon){min-height:39px;justify-content:flex-start;padding:0 12px;gap:12px;border-radius:10px;font-size:13.5px;font-weight:490;color:#525954;flex-shrink:0;text-align:left}
 aside button svg{color:#666f6a}
@@ -225,6 +229,38 @@ dialog::backdrop{background:#16261e35;backdrop-filter:blur(5px)}
 .modal-body label,.modal-body strong{font-size:13px;font-weight:530;display:block;margin:18px 0 5px;color:var(--ink)}
 .modal-body input:not([type=checkbox]),select{background:white;border:1px solid #dfe6e0;border-radius:10px;padding:10px 12px;color:var(--ink);width:100%;outline-color:var(--teal);font-size:15px}
 .modal-body label.toggle{display:flex;align-items:center;gap:8px;margin-top:15px}
+dialog:has(.sync-setup){width:min(494px,calc(100vw - 28px))}
+.sync-setup{color:var(--ink);font-size:13px;line-height:1.55}
+.sync-setup p{color:color-mix(in srgb,var(--ink) 35%,var(--dim))}
+.sync-setup :is(h3,label){margin:0 0 4px;font:600 14px/1.5 Inter,sans-serif}
+.sync-setup :is(.row,.sync-hint,#sync-hint),.sync-setup>details,.sync-setup>p:not(:first-child){margin-top:9px}
+.sync-setup>details{font-size:12px}.sync-setup summary{cursor:pointer;color:var(--sync-accent,#0d6758);font-weight:550}
+.sync-setup .btn{min-height:40px;max-width:100%;white-space:normal;padding:9px 13px}
+.sync-setup a{display:inline-flex;gap:6px;align-items:center;text-decoration:none;color:var(--sync-accent,#0d6758)}
+.sync-setup a svg{height:16px;width:16px}
+.sync-step{display:grid;grid-template-columns:24px minmax(0,1fr);gap:10px;margin:18px 0}
+.sync-step>span{height:24px;display:grid;place-items:center;border-radius:50%;font-weight:600}
+.sync-step>span,.sync-linked,#workspace-signin{background:var(--mint);color:var(--sync-accent,#0d6758)}
+#workspace-signin:hover{text-decoration:underline;text-underline-offset:3px}
+.sync-setup .sync-hint,.sync-setup #sync-hint{font-size:12px}
+.sync-setup .sync-linked{display:flex;gap:10px;align-items:center;padding:14px;border-radius:15px;margin-bottom:18px}
+.sync-linked svg{width:22px;height:22px}.sync-linked p{font-size:12px}
+.sync-setup label[for=pair-account]{margin-top:13px}
+#sync-panel,.sync-setup .sync-linked{overflow-wrap:anywhere}
+#sync-signin{margin:14px 0}
+.sync-match{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:3px 10px;padding:14px 16px;background:var(--paper);border:1px solid var(--line);border-radius:15px;font-size:12px;margin-bottom:14px}
+.sync-match strong{font:600 23px/1.3 ui-monospace,SFMono-Regular,monospace;letter-spacing:.08em;color:var(--sync-accent,#0d6758)}
+.sync-match time{font-variant-numeric:tabular-nums}
+.sync-setup details[open]>p,.sync-setup #sync-fallback label{margin-top:10px}
+@media(max-width:480px){.sync-match strong{order:1;width:100%}}
+.sync-join{display:flex;align-items:center;gap:12px;margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
+.sync-join p{font-size:12px}.sync-join .btn{flex-shrink:0}
+#invitation .sync-setup p{margin:12px 0}
+@media(max-width:460px){
+  #modal:has(.sync-setup){padding:18px}
+  .sync-join{display:grid;gap:9px}
+  .sync-setup .btn{min-height:44px;flex:1 1 100%;justify-content:center}
+}
 input[type=checkbox]{accent-color:var(--teal);width:16px;height:16px}
 .qr{display:block;margin:10px auto;width:min(238px,100%)}
 .center{text-align:center}

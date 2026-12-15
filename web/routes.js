@@ -1,7 +1,7 @@
 // Only page destinations belong here. Commands, invitations and account IDs
 // deliberately have no routable equivalent.
 export const sharedScreens = ['home','pool','goals','activity','clipboard','schedules','usage']
-export const ownerScreens = [...sharedScreens,'notes','accounts','settings','install','tailscale','pair','join']
+export const ownerScreens = [...sharedScreens,'notes','accounts','advanced','settings','install','tailscale','pair','join']
 export const overlays = ['settings','install','tailscale','pair','join']
 export const installerPlatforms = ['macos','windows','linux-x64','linux-arm64']
 const mobile=platform=>platform==='android'||platform==='ios'

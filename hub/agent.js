@@ -1099,7 +1099,10 @@ export class AgentRuntime{
           if(result.manual && step.target===machine) manualMachine=true
           if(inspection && result.summary) measured=result.summary
           if(result.artifact){
-            if(['files.write','files.edit','data.query'].includes(tool)) step.saved=result.artifact.name
+            if(['files.write','files.edit','data.query'].includes(tool)) {
+              step.saved=result.artifact.name
+              step.sha256=result.artifact.sha256
+            }
             session.files=await this.tools.files(workspace)
           }
           const page=tool==='files.read'?result.page:undefined

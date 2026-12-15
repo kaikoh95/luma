@@ -48,7 +48,7 @@ async function collect(stream,max){
 
 // The invitation authenticates a self-signed leaf. Do not even construct the HTTP
 // request until this exact TLS connection has passed the DER fingerprint check.
-async function exchange(peer,path,body,headers={},binary=false){
+async function exchange(peer,path,body,headers={},binary=false,current){
   if(peer.host===site) return cloudExchange(peer,path,body)
   let socket,deadline
   try {
@@ -60,6 +60,7 @@ async function exchange(peer,path,body,headers={},binary=false){
         const cert=socket.getPeerCertificate()?.raw
         if(!cert || createHash('sha256').update(cert).digest('hex')!==peer.pin)
           return reject(new Problem(502,'The coordinator’s certificate does not match. Check its identity and pair again.'))
+        if(current && !current()) return reject(new Problem(409,'The pool link changed.'))
         const request=https.request({host:peer.host,port:peer.port,createConnection:()=>socket,
           path:'/v1/'+path,method:body?'POST':'GET',headers:{
             ...(peer.token?{Authorization:'Bearer '+peer.token}:{}),
@@ -102,6 +103,8 @@ export class MacLink {
   #file
   #peer=null
   #pairing=false
+  #capture
+  #changing=false
   constructor(dir){
     mkdirSync(dir,{recursive:true,mode:0o700})
     this.#file=join(dir,'mac-link.json')
@@ -129,7 +132,7 @@ export class MacLink {
       this.#peer=peer
     } finally {rmSync(temp,{force:true})}
   }
-  async pair(link,name,catalog,capabilities,platform='macos'){
+  async pair(link,name,catalog,capabilities,platform='macos',profile={}){
     const {peer,code}=invitation(link)
     requireThat(!this.connected && !this.#pairing,409,'Disconnect the coordinator before pairing again.')
     requireThat(typeof name==='string' && name.trim() && name.length<=60 && !/\p{C}/u.test(name),400,'Choose a device name of up to 60 characters.')
@@ -137,21 +140,84 @@ export class MacLink {
     const list=items=>Array.isArray(items)?items.filter(item=>typeof item==='string' && item.length<=100):[]
     const apps=list(catalog?.apps).slice(0,180)
     const data={code,name:name.trim(),platform,capabilities,catalog:{apps,browsers:list(catalog?.browsers).slice(0,30)}}
+    if(platform==='macos' && peer.host!==site && profile.clipSync===false) data.clipSync=false
     while(apps.length && Buffer.byteLength(JSON.stringify(data))>16384) apps.pop()
     this.#pairing=true
     try {
       const response=await exchange(peer,'pair',json(data))
       requireThat(uuid.test(response.deviceId) && credential.test(response.token),502,'Invalid response from the coordinator.')
       const accountName=typeof response.account?.name==='string'?response.account.name:''
+      // Only a new, direct owner pairing can acquire automatic capture.
+      // Legacy links and other accounts retain their manual sharing flow.
+      if(peer.host!==site && platform==='macos' && response.account?.id==='owner' &&
+         response.account.role==='owner' && typeof response.clipSync==='boolean'){
+        const start=response.clipSync && profile.clipSync!==false
+        peer.capture={auto:start && profile.autoClip!==false,autoMedia:start && profile.autoMedia!==false}
+      }
       this.#save({...peer,id:response.deviceId,name:data.name,accountName,token:response.token})
       return this.info
     } finally {this.#pairing=false}
   }
-  async #send(path,body,headers,binary){
+  // The device id alone is insufficient. A new pairing, restart, permission
+  // change or lost connection also invalidates any pending capture.
+  stopCapture(){this.#capture=null}
+  captureState(state){
+    const peer=this.#peer
+    const me=state.devices?.find(d=>d.id===peer?.id)
+    if(!peer?.capture || peer.host===site || this.#changing || state.self!==peer.id ||
+       state.account?.id!=='owner' || state.account.role!=='owner' || me?.platform!=='macos' ||
+       me.shared || me.accountId!=='owner' || typeof state.clipSync!=='boolean'){
+      this.stopCapture()
+      return
+    }
+    const enabled=state.clipSync,auto=enabled && peer.capture.auto===true,autoMedia=enabled && peer.capture.autoMedia===true
+    const prev=this.#capture
+    if(prev?.peer!==peer || prev.until<=Date.now() || prev.enabled!==enabled || prev.auto!==auto || prev.autoMedia!==auto)
+      this.#capture={peer,key:randomUUID(),enabled,auto,autoMedia}
+    this.#capture.until=Date.now()+15000
+    return {id:peer.id,key:this.#capture.key,auto,autoMedia}
+  }
+  #captureMatches(binding,mode){
+    const active=this.#capture
+    return !!active && active.peer===this.#peer && active.until>Date.now() && !this.#changing &&
+      binding?.id===active.peer.id && binding.key===active.key && (!mode || active[mode]===true)
+  }
+  async clipboard(data){
+    if(Object.hasOwn(data,'automatic')){
+      const valid=()=>this.#captureMatches(data.automatic,'auto')
+      requireThat(valid() && typeof data.text==='string' && data.text.length<=1800 && data.text.trim() &&
+        Object.keys(data).length===2,409,'Clipboard capture changed. Review the linked account.')
+      return this.#send('clipboard',json({text:data.text}),undefined,false,valid)
+    }
+    const {localCapture,...body}=data
+    const peer=this.#peer
+    const disabling=data.enabled===false && peer?.capture && peer.host!==site
+    if(!disabling && !Object.hasOwn(data,'localCapture')) return this.call('clipboard',data)
+    if(Object.hasOwn(data,'localCapture')) requireThat(this.#captureMatches(localCapture) &&
+      typeof localCapture.auto==='boolean' && typeof localCapture.autoMedia==='boolean' && typeof data.enabled==='boolean',
+      409,'Clipboard settings changed. Reopen the linked account.')
+    requireThat(!this.#changing,409,'A clipboard change is already pending.')
+    this.#changing=true
+    this.stopCapture()
+    try{
+      // Opt-outs take effect locally even if the remote save fails.
+      const next={auto:!!(data.enabled && localCapture.auto),autoMedia:!!(data.enabled && localCapture.autoMedia)}
+      peer.capture={auto:next.auto && peer.capture.auto,autoMedia:next.autoMedia && peer.capture.autoMedia}
+      this.#save(peer)
+      const result=await this.call('clipboard',body)
+      requireThat(peer===this.#peer && result?.ok===true,409,'The pool link changed.')
+      peer.capture=next
+      this.#save(peer)
+      return result
+    }finally{this.#changing=false}
+  }
+  async #send(path,body,headers,binary,allowed){
     const peer=this.#peer
     requireThat(peer,409,'Pair with a coordinator first.')
+    const current=()=>peer===this.#peer && (!allowed || allowed())
+    requireThat(current(),409,'Clipboard capture changed.')
     try {
-      const value=await exchange(peer,path,body,headers,binary)
+      const value=await exchange(peer,path,body,headers,binary,current)
       requireThat(peer===this.#peer,409,'The pool link changed.')
       if(path==='state' && typeof value.account?.name==='string' && value.account.name!==peer.accountName){
         peer.accountName=value.account.name
@@ -174,12 +240,15 @@ export class MacLink {
   async upload(req){
     const peer=this.#peer
     requireThat(peer,409,'Pair with a coordinator first.')
+    const key=req.headers['x-luma-capture'],id=req.headers['x-luma-linked-device']
+    const allowed=key===undefined?undefined:()=>this.#captureMatches({id,key},'autoMedia')
+    requireThat((id===undefined || id===peer.id) && (!allowed || allowed()),409,'Clipboard capture changed.')
     const name=safeName(req.headers['x-luma-filename'])
     const type=(req.headers['content-type']||'').split(';')[0]
     const bytes=await collect(req,maxFile)
     requireThat(bytes.length,400,'Choose a nonempty file.')
     requireThat(peer===this.#peer,409,'The pool link changed.')
-    return this.#send('clips',bytes,{'X-Luma-Filename':encodeURIComponent(name),'Content-Type':mime.test(type)?type:'application/octet-stream'})
+    return this.#send('clips',bytes,{'X-Luma-Filename':encodeURIComponent(name),'Content-Type':mime.test(type)?type:'application/octet-stream'},false,allowed)
   }
   async download(id,res){
     requireThat(typeof id==='string' && uuid.test(id),400,'Choose an attachment.')
@@ -192,12 +261,14 @@ export class MacLink {
     res.end(bytes)
   }
   async unlink(){
+    this.stopCapture()
     if(this.connected) {
       try {await this.call('unpair',{})} catch(e){if(e.status!==401) throw e}
     }
     return {ok:true}
   }
   forget(){
+    this.stopCapture()
     this.#peer=null
     rmSync(this.#file,{force:true})
     return {ok:true}

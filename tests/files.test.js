@@ -166,10 +166,11 @@ test('file retention combines text and attachments, with physical cleanup on exp
   assert.deepEqual((await mac.download(clip.id)).data,png)
   for(let i=0;i<49;i++) hub.clipboard('mac',{text:'clip ' + i})
   assert.equal((await mac.json('state')).clips.length,50)
-  assert.equal(existsSync(file(clip.id)),false)
-  await mac.download(clip.id,404)
+  const older=await mac.json('clipboard',{before:(await mac.json('state')).clipCursor})
+  assert.equal(older.clips[0].id,clip.id)
+  assert.deepEqual((await mac.download(clip.id)).data,png)
   const expired=(await mac.upload('old.png',png)).clip
-  hub.data.clips.find(c=>c.id===expired.id).createdAt=new Date(Date.now()-25*3600_000).toISOString()
+  hub.data.clips.find(c=>c.id===expired.id).createdAt=new Date(Date.now()-91*86400000).toISOString()
   await mac.download(expired.id,404)
   assert.equal(existsSync(file(expired.id)),false)
   const removed=(await mac.upload('delete.png',png)).clip
