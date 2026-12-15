@@ -15,7 +15,7 @@ const mime={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',
 function assets(supabase){
   const pages=new Map(),source=new Map(),revision=createHash('sha256')
   for(const file of ['index.html','site.js','site.css','auth.css',...(supabase?['auth-client.js']:[]),'privacy.html','privacy.css','workspace.html','workspace.js','workspace-view.js','workspace-agent.js','workspace-progress.js','workspace-chat.js','workspace-pools.js','workspace.css',
-    ...['automations','clips','organizer','actions'].flatMap(part=>['workspace-'+part+'.js','workspace-'+part+'.css']),'orb.png','social.png','favicon.ico',
+    ...['automations','clips','organizer','actions','agent-settings'].flatMap(part=>['workspace-'+part+'.js','workspace-'+part+'.css']),'orb.png','social.png','favicon.ico',
     'icon-96.png','icon-192.png','icon-512.png','apple-touch-icon.png','inter.woff2','manifest.webmanifest','robots.txt','sitemap.xml','assist.js']){
     const path=file==='index.html'?'/':file==='privacy.html'?'/privacy':file==='workspace.html'?'/workspace':'/'+file
     const type=file.split('.').at(-1)

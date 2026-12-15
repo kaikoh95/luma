@@ -1,0 +1,262 @@
+// Native planners have their own explicit grant. A planner can maintain a
+// plan or todo list. Only the coordinator can execute a Luma tool decision.
+import {spawn} from 'node:child_process'
+import {access,constants,realpath,stat,writeFile} from 'node:fs/promises'
+import {dirname,join} from 'node:path'
+import {userInfo} from 'node:os'
+import {rootCertificates} from 'node:tls'
+import {locate,run,trustedFile} from './agent-cli.js'
+import {ProviderError} from './providers.js'
+
+export const workerNames=Object.freeze({'worker:codex':'Codex agent','worker:claude':'Claude Code agent','worker:gemini':'Gemini agent'})
+const names=Object.keys(workerNames)
+const runner='/usr/bin/sandbox-exec'
+const off='Native agent unavailable. Check its installation and sign-in on the Mac, then scan again.'
+const invalid='The native agent could not return a verified decision. No new Luma action was dispatched.'
+const setup='Uses the CLI’s own sign-in and native planning tools in a temporary workspace. Device and file actions use the Luma tools you select. Provider charges may apply.'
+const geminiSetup='Sign in to a separate Gemini profile on the Mac. In Terminal, run mkdir -p -m 700 "$HOME/.luma-gemini" && cd "$HOME/.luma-gemini" && HOME="$PWD" gemini then sign in with Google, exit and scan again.'
+const claudeSignature='=anchor apple generic and identifier "com.anthropic.claude-code" and certificate leaf[subject.OU] = "Q6L2SF6YDW"'
+const codexSignature='=anchor apple generic and identifier "codex" and certificate leaf[subject.OU] = "2DC432GLL2"'
+const instruction='Act as the planner for Luma. Use your private plan or task list if useful. All actions must be proposed through the single JSON tool decision described in instructions. Use no other tools. Never output local paths or credentials. Return JSON only, matching schema exactly.'
+
+// Use the same profile for command probes and requests. Child processes,
+// Apple events and ordinary user files are outside the native planner grant.
+// Each vendor receives only its own narrow exceptions for signing in.
+const profile=`(version 1)
+(allow default)
+(deny process-fork appleevent-send)
+(deny file-read-data file-write*)
+(allow file-read-data
+  (literal "/") (subpath "/System/Library") (subpath "/usr/lib") (subpath "/usr/share")
+  (subpath "/private/etc") (subpath "/Library/Preferences")
+  (subpath "/Library/Apple") (subpath "/System/Cryptexes")
+  (subpath "/private/var/db/timezone") (subpath "/private/var/db/mds")
+  (literal "/dev/urandom") (literal "/dev/random") (literal "/dev/zero")
+  (literal (param "RUNNER")) (literal (param "BINARY")))
+(allow file-read-data file-write* (subpath (param "WORK")) (literal "/dev/null"))
+(deny file-write* (literal (param "POLICY")) (literal (param "SCHEMA")) (literal (param "ROOTS")))
+
+`
+const vendor={
+  codex:`(deny file-read-data file-read-metadata file-test-existence (with errno ENOENT)
+        (subpath (string-append (param "HOME") "/.codex")))
+    (allow file-read-data file-read-metadata file-test-existence
+        (subpath (param "PACKAGE"))
+        (literal (string-append (param "HOME") "/.codex/auth.json")))
+    (allow file-read-data file-read-metadata file-test-existence
+        (literal (string-append (param "HOME") "/.codex"))
+        (literal (string-append (param "HOME") "/.codex/installation_id")))
+    (allow file-write-data file-write-create (literal (string-append (param "HOME") "/.codex/installation_id")))`,
+  claude:`(allow file-read-data (literal (string-append (param "HOME") "/.claude.json"))
+    (literal (string-append (param "HOME") "/.claude/.credentials.json")))`,
+  gemini:`(deny file-read-data file-read-metadata file-test-existence (with errno ENOENT)
+      (literal (string-append (param "HOME") "/.gemini/settings.json")))
+    (allow file-read-data file-write* (subpath (string-append (param "HOME") "/.gemini/tmp"))
+      (subpath (string-append (param "HOME") "/.gemini/history"))
+      (literal (string-append (param "HOME") "/.gemini/projects.json"))
+      (literal (string-append (param "HOME") "/.gemini/projects.json.tmp"))
+      (literal (string-append (param "HOME") "/.gemini/installation_id")))
+    (allow file-read-data (subpath (param "PACKAGE"))
+    (literal (string-append (param "HOME") "/.gemini/oauth_creds.json"))
+    (literal (string-append (param "HOME") "/.gemini/google_accounts.json")))`
+}
+const codexOptions=['exec','--json','--ephemeral','--ignore-user-config','--skip-git-repo-check','--sandbox','read-only',
+  ...['shell_tool','unified_exec','view_image','apps','hooks','plugins','computer_use','memories','multi_agent',
+    'image_generation','browser_use_external'].flatMap(f=>['--disable',f]),'-c','web_search="disabled"']
+const claudeOptions=['--print','--input-format','text','--output-format','json','--safe-mode','--restricted',
+  '--disable-slash-commands','--no-chrome','--tools','TodoWrite','--strict-mcp-config','--mcp-config','{"mcpServers":{}}',
+  '--permission-prompts','none','--settings','{"disableAllHooks":true,"autoMemoryEnabled":false}',
+  '--no-session-persistence','--system-prompt',instruction]
+const geminiPolicy={tools:{core:['write_todos']},hooksConfig:{enabled:false},telemetry:{enabled:false},
+  admin:{extensions:{enabled:false},mcp:{enabled:false}},skills:{enabled:false},
+  security:{auth:{selectedType:'oauth-personal'},disableYoloMode:true},general:{enableAutoUpdate:false}}
+const geminiOptions=['--output-format','json','--approval-mode','default','--extensions','none',
+  '--allowed-mcp-server-names','luma_no_external_servers','--prompt',instruction]
+
+async function installation(id){
+  const {homedir:home,uid}=userInfo()
+  if(process.platform!=='darwin') return
+  await access(runner,constants.X_OK)
+  if(id==='claude'){
+    const entry=await locate(id)
+    if(entry?.file) return {...entry,signature:claudeSignature}
+    return
+  }
+  if(id==='codex'){
+    const file=await realpath(join(home,'.local/bin/codex'))
+    const root=join(home,'.codex/packages/standalone/releases/')
+    if(!file.startsWith(root) || !/^[0-9]+\.[0-9]+\.[0-9]+-(?:aarch64|x86_64)-apple-darwin\/bin\/codex$/.test(file.slice(root.length))) return
+    const stamp=await trustedFile(file,uid)
+    if(stamp) return {file,home,stamp,root:dirname(dirname(file)),signature:codexSignature}
+    return
+  }
+  if(id==='gemini'){
+    const file=await realpath(process.execPath)
+    const runtime=await trustedFile(file,uid,{bundledRuntime:true})
+    if(!runtime) return
+    for(const root of ['/opt/homebrew','/usr/local']){
+      try{
+        const script=await realpath(root+'/bin/gemini')
+        const base=root+'/Cellar/gemini-cli/'
+        const parts=script.slice(base.length).split('/')
+        if(!script.startsWith(base) || !/^\d+\.\d+\.\d+(?:_\d+)?$/.test(parts[0]) ||
+           parts.slice(1).join('/')!=='libexec/lib/node_modules/@google/gemini-cli/dist/index.js') continue
+        const stamp=await trustedFile(script,uid)
+        if(stamp){
+          // Gemini maintains a registry of workspace paths. Give it a
+          // separate CLI profile so no other project's registry is touched.
+          const profile=join(home,'.luma-gemini')
+          const login=join(profile,'.gemini')
+          let ready=false
+          try{
+            const meta=await stat(profile)
+            ready=meta.isDirectory() && meta.uid===uid && !(meta.mode&0o077) &&
+              await realpath(login)===login && (await stat(join(login,'settings.json'))).isFile()
+          }catch{}
+          return {file,home:profile,script,root:base+parts[0],stamp:runtime+':'+stamp,ready}
+        }
+      }catch{}
+    }
+  }
+}
+
+export async function nativeCommand(id,entry,work,format){
+  const {file,home,script,root}=entry
+  const policy=join(work,'policy.json'),schema=join(work,'schema.json')
+  const probe=!format
+  const env={HOME:probe?work:home,TMPDIR:work,PATH:'/usr/bin:/bin',NO_COLOR:'1',CI:'1',DISABLE_AUTOUPDATER:'1'}
+  const params={HOME:env.HOME,WORK:work,RUNNER:runner,BINARY:file,PACKAGE:root||work,POLICY:policy,SCHEMA:schema,ROOTS:join(work,'roots.pem')}
+  let flags
+  if(id==='codex'){
+    if(format){
+      await writeFile(schema,JSON.stringify(format),{flag:'wx',mode:0o400})
+      // The worker has no access to personal keychain files. Keep HTTPS
+      // verification on, using the same public root certificates as Node.
+      await writeFile(params.ROOTS,rootCertificates.join('\n')+'\n',{flag:'wx',mode:0o400})
+      env.CODEX_CA_CERTIFICATE=params.ROOTS
+      env.SSL_CERT_FILE=params.ROOTS
+    }
+    env.CODEX_HOME=join(env.HOME,'.codex')
+    flags=probe?['exec','--help']:[...codexOptions,'-c','sqlite_home='+JSON.stringify(work),'-c','log_dir='+JSON.stringify(work),'--output-schema',schema,'-']
+  }else if(id==='claude'){
+    Object.assign(env,{CLAUDE_CODE_TMPDIR:work,CLAUDE_CODE_SAFE_MODE:'1',CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC:'1',
+      CLAUDE_CODE_SKIP_PROMPT_HISTORY:'1',CLAUDE_CODE_DISABLE_AUTO_MEMORY:'1'})
+    flags=probe?['--help']:claudeOptions
+  }else if(id==='gemini'){
+    await writeFile(policy,JSON.stringify(geminiPolicy),{flag:'wx',mode:0o400})
+    Object.assign(env,{GEMINI_CLI_NO_RELAUNCH:'true',GEMINI_CLI_SYSTEM_SETTINGS_PATH:policy,
+      GEMINI_CLI_SYSTEM_DEFAULTS_PATH:policy})
+    flags=[script,...(probe?['--help']:geminiOptions)]
+  }else throw new ProviderError(off,503)
+  // getcwd on Darwin traverses the parents of the launch directory.
+  let parents=''
+  for(let path=dirname(work),i=0;path!=='/';path=dirname(path),i++){
+    params['P'+i]=path
+    parents+='(literal (param "P'+i+'"))'
+  }
+  return {file:runner,args:[...Object.entries(params).flatMap(([key,value])=>['-D',key+'='+value]),
+    '-p',profile+(probe?'(allow file-read-data (subpath (param "PACKAGE")))':vendor[id])+'(allow file-read-data '+parents+')',file,...flags],env}
+}
+
+const count=x=>Number.isSafeInteger(x) && x>=0 && x<1e9
+function usage(input,output,cached=0,cacheWrite=0){
+  if([input,output,cached,cacheWrite].every(count) && cached+cacheWrite<=input)
+    return {input,output,...(cached?{cached}:{}),...(cacheWrite?{cacheWrite}:{})}
+}
+export function workerResult(id,{code,output}){
+  let text,tokens,reportedCost,success=false
+  try{
+    if(id==='codex'){
+      let unexpected=false
+      for(const line of output.split('\n').filter(l=>l.trim())){
+        const event=JSON.parse(line)
+        if(event.type==='turn.completed'){
+          const u=event.usage
+          tokens=usage(u?.input_tokens,u?.output_tokens,u?.cached_input_tokens)
+          success=true
+        }else if(event.type==='item.completed' && event.item?.type==='agent_message'){
+          text=event.item.text
+        }else if(event.type==='turn.failed' || event.type==='error' || (event.item &&
+          !['agent_message','reasoning','todo_list','plan'].includes(event.item.type))) unexpected=true
+      }
+      success=success && !unexpected
+    }else if(id==='claude'){
+      const result=JSON.parse(output),u=result.usage
+      const cached=u?.cache_read_input_tokens??0,write=u?.cache_creation_input_tokens??0
+      if(count(u?.input_tokens)) tokens=usage(u.input_tokens+cached+write,u.output_tokens,cached,write)
+      if(typeof result.total_cost_usd==='number' && Number.isFinite(result.total_cost_usd) && result.total_cost_usd>=0 &&
+        result.total_cost_usd<=1e6) reportedCost=result.total_cost_usd
+      success=result.type==='result' && result.subtype==='success' && result.is_error===false &&
+        !result.permission_denials?.length && !Object.values(u?.server_tool_use||{}).some(Boolean)
+      text=result.result
+    }else if(id==='gemini'){
+      const result=JSON.parse(output),stats=result.stats
+      const models=Object.values(stats?.models||{}).map(m=>m.tokens)
+      const sum=key=>models.reduce((total,t)=>total+(t?.[key]??0),0)
+      if(models.length && models.every(t=>count(t?.prompt) && count(t?.candidates) &&
+         count(t.thoughts??0) && count(t.cached??0) && (t.cached??0)<=t.prompt))
+        tokens=usage(sum('prompt'),sum('candidates')+sum('thoughts'),sum('cached'))
+      success=!result.error && Object.keys(stats?.tools?.byName||{}).every(name=>name==='write_todos')
+      text=result.response
+    }
+  }catch{success=false}
+  if(code!==0) throw new ProviderError(off,502,tokens)
+  if(!success || typeof text!=='string' || !text.trim() || text.length>64000) throw new ProviderError(invalid,502,tokens)
+  return {text,...(tokens?{usage:tokens}:{}),...(reportedCost!==undefined?{reportedCost}:{})}
+}
+
+const checks={codex:['--json','--output-schema','--ignore-user-config','--sandbox','--ephemeral'],
+  claude:['--safe-mode','--restricted','--strict-mcp-config','--tools','--output-format','--permission-prompts'],
+  gemini:['--approval-mode','--allowed-mcp-server-names','--extensions','--output-format']}
+export function nativeWorkers({find=installation,start=spawn}={}){
+  const verified=new Map()
+  async function check(id,signal){
+    const entry=await find(id)
+    if(!entry?.stamp) throw new ProviderError(off,503)
+    const matches=prior=>prior?.file===entry.file && prior.stamp===entry.stamp && prior.script===entry.script
+    if(!matches(verified.get(id))){
+      if(entry.signature){
+        const signed=await run(start,'/usr/bin/codesign',['--verify','--strict','-R',entry.signature,entry.file],{timeout:6000,signal})
+        if(signed.code!==0) throw new ProviderError(off,503)
+      }
+      const probe=await run(start,runner,[],{signal,timeout:11000,prepare:work=>nativeCommand(id,entry,work)})
+      if(probe.code!==0 || !checks[id].every(key=>probe.output.includes(key))) throw new ProviderError(off,503)
+      verified.set(id,entry)
+    }
+    if(!matches(await find(id))) throw new ProviderError(off,503)
+    return entry
+  }
+  async function discoverWorkers(){
+    return (await Promise.all(names.map(async key=>{
+      try{
+        const {ready}=await check(key.slice(7))
+        return {id:key,name:workerNames[key],kind:'worker',detected:true,available:ready!==false,external:true,
+          detail:ready===false?geminiSetup:setup}
+      }catch{return null}
+    }))).filter(Boolean)
+  }
+  async function workerComplete(key,request,signal){
+    if(!names.includes(key)) throw new ProviderError(off,503)
+    const id=key.slice(7)
+    if(!request?.format || typeof request.format!=='object' || Array.isArray(request.format) ||
+       typeof request.system!=='string' || typeof request.user!=='string' || !request.user.trim()) throw new ProviderError(invalid,400)
+    let input
+    try{input=JSON.stringify({instructions:instruction+' '+request.system,user:request.user,schema:request.format}).replaceAll('@','\\u0040')}
+    catch{throw new ProviderError(invalid,400)}
+    if(Buffer.byteLength(input)>128*1024) throw new ProviderError('Choose a shorter request.',400)
+    try{
+      signal?.throwIfAborted()
+      const entry=await check(id,signal)
+      if(entry.ready===false) throw new ProviderError(off,503)
+      const result=await run(start,runner,[],{input,signal,timeout:120000,prepare:work=>nativeCommand(id,entry,work,request.format)})
+      return workerResult(id,result)
+    }catch(error){
+      if(signal?.aborted || error.status===408) throw new ProviderError('The native agent stopped or timed out.',408,error.usage)
+      if(error.message===invalid) throw error
+      throw new ProviderError(off,error.status===503?503:502,error.usage)
+    }
+  }
+  return {discoverWorkers,workerComplete}
+}
+
+export const {discoverWorkers,workerComplete}=nativeWorkers()

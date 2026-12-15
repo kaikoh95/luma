@@ -144,7 +144,7 @@ test('Stop and timeout close the whole process group and remove temporary worksp
   for(const stop of [true,false]){
     const controller=new AbortController()
     let childPID,helperPID
-    const f=fixture({timeout:stop?4000:300,program:`
+    const f=fixture({timeout:stop?5000:1500,program:`
       const child=require('node:child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'inherit'})
       process.stdout.write(String(child.pid))
       setInterval(()=>{},1000)`,

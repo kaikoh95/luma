@@ -1,4 +1,5 @@
 import {workspaceAgent} from '/workspace-agent.js'
+import {agentSettings,stepLabel} from '/workspace-agent-settings.js'
 import {quickActions} from '/workspace-actions.js'
 import {automations} from '/workspace-automations.js'
 import {clipboardPanel} from '/workspace-clips.js'
@@ -23,7 +24,8 @@ const revoked='This pool has expired or its owner removed access.'
 const poolDrafts=new Map()
 let initiatedScreen,loadingChats=false,staleHistory=false,selectedMachine=''
 const turns=new Map(),destinations=new Map(),recovering=new Set()
-let steering
+let steering,continuation
+const followUp='Continue from the last verified step and finish the remaining work.'
 const inFlight=t=>['queued','running','waiting'].includes(t?.state)
 const drafts=new Map()
 const editor=$('text')
@@ -57,13 +59,15 @@ function focusEditor(){
 function keepDraft(){
   if(!chatId) return
   if(!editor.value){drafts.delete(chatId);return}
-  drafts.set(chatId,{value:editor.value,screenDraft,start:editor.selectionStart,end:editor.selectionEnd,
+  drafts.set(chatId,{value:editor.value,screenDraft,continuation,start:editor.selectionStart,end:editor.selectionEnd,
     direction:editor.selectionDirection,top:editor.scrollTop})
 }
 function loadDraft(){
   const item=drafts.get(chatId)
   editor.value=item?.value||''
   screenDraft=!!item?.screenDraft
+  continuation=item?.continuation
+  paintTurn()
   refreshMode()
   sizeEditor()
   if(item){
@@ -71,7 +75,11 @@ function loadDraft(){
     editor.scrollTop=item.top
   }
 }
-editor.addEventListener('input',()=>{sizeEditor();refreshMode()})
+editor.addEventListener('input',()=>{
+  if(continuation && !editor.value){continuation=null;paintTurn()}
+  sizeEditor()
+  refreshMode()
+})
 const feed=$('chat')
 let follow=true
 feed.addEventListener('scroll',()=>{
@@ -95,6 +103,7 @@ const agent=workspaceAgent({task,run,session,status,typedMode,showProvider,focus
   return ()=>current(version)
 }})
 const options={task,run,go:view.go,status,chatId:()=>chatId}
+const agentPreferences=agentSettings({task,session,run,status})
 const palette=quickActions({...options,history:()=>chats,
   async catalogRead(read){
     const version=generation
@@ -232,9 +241,10 @@ function reset(keepDrafts=false){
   drafts.clear()
   screenDraft=false
   agent.reset()
+  agentPreferences.reset()
   destinations.clear()
   recovering.clear()
-  steering=null
+  steering=continuation=null
   paintTurn()
   clearScreen()
   notice()
@@ -549,7 +559,7 @@ function showProvider(state,useAgent,typed){
     button.setAttribute('aria-label',title)
   }
   button.classList.toggle('external',!!external)
-  const agentText=useAgent?(external?'Agent':engine)+' · Up to '+state.agent.maxSteps+' steps':
+  const agentText=useAgent?(external?'Agent':engine)+' · '+stepLabel(state.agent):
     typed==='screen'?'Mac screen command · Kept out of chat history':''
   hint.hidden=!agentText
   if(hint.textContent!==agentText) hint.textContent=agentText
@@ -568,6 +578,7 @@ function showProvider(state,useAgent,typed){
   }
 }
 function renderSettings(state,devices,name){
+  agentPreferences.render(state)
   const {enabled,engine,external,disclosure}=providerInfo(state,false)
   $('ai-description').textContent=enabled
     ?(external?disclosure+' Writing goals and AI plans also use this provider.':engine+' runs on the coordinator for questions, writing and plans.')+
@@ -578,7 +589,7 @@ function renderSettings(state,devices,name){
   if(state.agent?.enabled){
     const ai=providerInfo(state,true)
     agentSettings.textContent='In Agent mode, '+(ai.external?ai.disclosure:ai.engine+' runs on the coordinator.')+
-      ' Agent uses only tools the owner allows. Change the provider and permissions in Agent settings on the coordinator.'
+      ' Agent uses only tools the owner allows.'+(state.agent.canConfigure?'':' Change its permissions in Agent settings on the coordinator.')
   }else agentSettings.textContent=''
   const parent=$('destinations')
   const pins=new Map((state.destinations||[]).map(p=>[p.action,p.target]))
@@ -772,14 +783,22 @@ function render(state){
   health()
 }
 
+function resumable(t){
+  return latest?.agent?.enabled && t?.agent?.resume===true && !t.agent.pending && ['failed','complete'].includes(t.state)
+}
 function paintTurn(){
   const t=turns.get(chatId),active=inFlight(t)
   if(!active || t.turnId!==steering) steering=null
   const bar=$('chat-session')
-  bar.hidden=!active && t?.state!=='review' && t?.state!=='stopped' && !(t?.state==='failed' && t.goalId)
+  const next=$('agent-continue')
+  next.hidden=!continuation && !resumable(t)
+  next.textContent=continuation?'Cancel continuation':'Continue'
+  bar.hidden=next.hidden && !active && t?.state!=='review' && t?.state!=='stopped' && !(t?.state==='failed' && t.goalId)
   bar.toggleAttribute('data-working',active)
   const name=latest?.devices.find(d=>d.id===t?.target)?.name
-  const detail=bar.hidden?'':steering?'Your next message replaces unfinished work. Started actions may still finish.':
+  const detail=bar.hidden?'':continuation?'Edit the follow-up and send it to continue this task.':
+    steering?'Your next message replaces unfinished work. Started actions may still finish.':
+    resumable(t)?'Agent saved a checkpoint. Continue when you’re ready.':
     [t.detail,name].filter(Boolean).join(' · ')
   if($('session-detail').textContent!==detail) $('session-detail').textContent=detail
   $('session-steer').hidden=$('session-stop').hidden=!active
@@ -834,6 +853,31 @@ $('session-goal').onclick=()=>{
   const goal=latest?.goals.find(g=>g.id===turns.get(chatId)?.goalId)
   if(goal) automation.review(goal)
   else view.go('goals')
+}
+$('agent-continue').onclick=()=>{
+  if(working) return
+  if(continuation){
+    continuation=null
+    if(editor.value===followUp) editor.value=''
+  }else{
+    const t=turns.get(chatId)
+    if(!resumable(t)) return
+    if(assistance?.session || screenDraft) return status('Finish the screen session before continuing.',true)
+    if(editor.value){
+      status('Your draft is still here. Clear it before preparing a follow-up.',true)
+      focusEditor()
+      return
+    }
+    const target=t.requestedTarget||t.target
+    if(!target || $('target').value!==target) return status('Select the original machine to continue this task.',true)
+    continuation={chatId,turnId:t.turnId,target}
+    agent.activate()
+    editor.value=followUp
+  }
+  status('')
+  paintTurn()
+  editor.dispatchEvent(new Event('input'))
+  focusEditor()
 }
 $('session-steer').onclick=()=>{
   const t=turns.get(chatId)
@@ -1229,6 +1273,7 @@ $('ask').onsubmit=e=>{
   if(!latest || recheck || !online || failures) return status('Wait for the coordinator to finish connecting.',true)
   const raw=editor.value,useAgent=agent.selected(),typed=typedMode()
   const version=generation, message=raw.trim(), target=$('target').value
+  const resume=continuation
   if(fine.matches || document.activeElement===editor) focusEditor()
   const clearSent=()=>{
     if(raw!==editor.value) return
@@ -1240,9 +1285,16 @@ $('ask').onsubmit=e=>{
   run(async()=>{
     current(version)
     if(!message) throw new Error('Enter a message.')
+    if(resume){
+      const turn=turns.get(chatId)
+      if(!resumable(turn) || resume.turnId!==turn.turnId || chatId!==resume.chatId)
+        throw new Error('The checkpoint changed. Cancel the continuation and review this chat.')
+      if(!useAgent || assistance?.session || screenDraft || steering || target!==resume.target)
+        throw new Error('Continue in Agent mode on the original machine, or cancel the continuation.')
+    }
     if(typed==='agent' && /^agent:\s*$/i.test(message)) throw new Error('Describe your task after “Agent:”.')
     if(typed==='screen' && !screen) throw new Error('Screen assistance is unavailable.')
-    const screenReply=typed==='agent'?undefined:await screen?.chat(message)
+    const screenReply=typed==='agent' || resume?undefined:await screen?.chat(message)
     if(typed==='screen' && screenReply===undefined) throw new Error('Screen assistance is unavailable.')
     if(screenReply!==undefined){
       // Do not include screen input or live images in synced history.
@@ -1265,6 +1317,7 @@ $('ask').onsubmit=e=>{
     let answer,result
     try{
       result=await task('ask',{text:message,target,context,advise:true,chatId,...(useAgent?{agent:true}:{}),
+        ...(resume?{resumeTurnId:resume.turnId}:{}),
         ...(turnId?{turnId,background:true}:{}),...(previousTurnId?{previousTurnId,steer:true}:{})})
       answer=result.job?.result||result.reply||'Sent. Review the request in Activity.'
     }catch(error){

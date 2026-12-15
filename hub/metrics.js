@@ -52,7 +52,7 @@ function byModel(total,model,counts,limit){
 const estimate=value=>value?Math.ceil(Buffer.byteLength(JSON.stringify(value))/4):0
 const measured=n=>Number.isSafeInteger(n) && n>=0 && n<1_000_000_000
 const price=n=>Number.isFinite(n) && n>=0
-function usage(query,output,local,rates,ms){
+function usage(query,output,local,rates,ms,reportedCost){
   const actual=output?.usage
   const inputKnown=measured(actual?.input),outputKnown=measured(actual?.output)
   const exact=inputKnown && outputKnown
@@ -67,7 +67,8 @@ function usage(query,output,local,rates,ms){
   let cost=0,unpriced=0
   if(!local){
     const readPrice=rates?.cached??rates?.input,writePrice=rates?.cacheWrite??rates?.input
-    if(missing || !breakdown || !price(rates?.input) || !price(rates?.output) ||
+    if(price(reportedCost) && reportedCost<=1e6) cost=reportedCost
+    else if(missing || !breakdown || !price(rates?.input) || !price(rates?.output) ||
       (cached && !price(readPrice)) || (cacheWrite && !price(writePrice))) unpriced=1
     else {
       // Cached reads and writes are subsets of input, not additional tokens.
@@ -122,7 +123,8 @@ export class Metrics {
       output={error:true,usage:error?.usage}
       throw error
     }finally{
-      this.record(entry,usage(prompt,output,info.local,selected.rates,Math.round(performance.now()-start)),info)
+      const reported=selected.provider==='claude'?output?.reportedCost:undefined
+      this.record(entry,usage(prompt,output,info.local,selected.rates,Math.round(performance.now()-start),reported),info)
     }
   }
   entry(self,id,category){

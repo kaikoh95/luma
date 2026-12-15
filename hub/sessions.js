@@ -13,7 +13,8 @@ const current=state=>busy(state)||state==='waiting'
 const stamp=()=>new Date().toISOString()
 const stopped='Stopped. Actions already running on a machine may still finish.'
 const safeError=e=>e instanceof Problem?e.message:'This turn couldn’t finish. Check Activity before retrying.'
-const signature=({text,target,agent})=>createHash('sha256').update(JSON.stringify(agent?[text,target,'agent']:[text,target])).digest('hex')
+const signature=({text,target,agent,resumeTurnId})=>createHash('sha256').update(JSON.stringify(
+  resumeTurnId?[text,target,'agent',resumeTurnId]:agent?[text,target,'agent']:[text,target])).digest('hex')
 const retiredId=(self,turn)=>createHash('sha256').update('luma.turn.v1:'+self+':'+turn.toLowerCase()).digest('base64url')
 const retryWindow=24*3600000,retiredLimit=1024
 
@@ -131,8 +132,9 @@ export class ChatSessions {
     }
     let agent
     if(row.agent){
-      const {provider,maxSteps,pending,files,steps}=row.agent
-      agent={provider,maxSteps,pending,files:compact?[]:files,
+      const {provider,maxSteps,pending,files,steps,autoSteps,rounds,resume}=row.agent
+      agent={provider,maxSteps,pending,autoSteps:!!autoSteps,rounds,
+        resume:!!(resume && !pending && ['failed','complete'].includes(state)),files:compact?[]:files,
         steps:(compact?steps.slice(-1):steps).map(({title,detail,state,target,jobId})=>({title,detail,state,target,jobId}))}
     }
     return {chatId,turnId,state,target,...(state==='review' && row.offerId?{offerId:row.offerId}:{}),...(agent?{agent}:{}),...(row.requestedTarget && row.requestedTarget!==target?{requestedTarget:row.requestedTarget}:{}),updatedAt,jobId,goalId,detail:String(detail||'').slice(0,140)}
@@ -237,11 +239,12 @@ export class ChatSessions {
     return this.status(row)
   }
   async ask(self,input){
-    const {chatId,background,turnId=randomUUID(),steer,previousTurnId,text,target=self}=input
+    const {chatId,background,turnId=randomUUID(),steer,previousTurnId,resumeTurnId,text,target=self}=input
     requireThat((background===undefined || typeof background==='boolean') &&
       (steer===undefined || typeof steer==='boolean'),400,'Choose a valid turn mode.')
     const prefix=typeof text==='string' && /^agent:\s*/i.exec(text.trim())
     const agent=!!prefix || input.agent===true
+    requireThat(resumeTurnId===undefined || (valid(resumeTurnId) && agent && !steer),400,'Continue an Agent task in the original chat.')
     requireThat(input.agent===undefined || typeof input.agent==='boolean',400,'Choose a valid agent mode.')
     if(!valid(chatId) && !background && !steer && !agent)
       return this.metrics.track(self,chatId,'Chat',()=>this.hub.ask(self,input))
@@ -251,7 +254,7 @@ export class ChatSessions {
     const prev=this.rows.filter(r=>r.self===self && r.account===account)
     const repeat=prev.find(r=>r.turnId===turnId)
     if(repeat){
-      requireThat(repeat.chatId===chatId && repeat.signature===signature({text,target,agent}),409,'This turn was already sent.')
+      requireThat(repeat.chatId===chatId && repeat.signature===signature({text,target,agent,resumeTurnId}),409,'This turn was already sent.')
       const {session,result}=this.status(repeat)
       return result?{...result,session}:{session,background:true}
     }
@@ -265,12 +268,17 @@ export class ChatSessions {
     const thread=prev.filter(r=>r.chatId===chatId)
     const prior=thread[0]
     this.hub.device(target,self)
+    // Never take receipts or a previous prompt from the browser. Only the
+    // latest stopped-at-a-checkpoint turn in this sender's chat can resume.
+    if(resumeTurnId) requireThat(prior && prior.turnId===resumeTurnId &&
+      (prior.requestedTarget||prior.target)===target && this.summary(prior).agent?.resume,
+      409,'This checkpoint changed. Reopen the original chat and check its machine.')
     if(steer===true){
       requireThat(prior && previousTurnId===prior.turnId && current(this.summary(prior).state),409,'The task changed. Check its result before steering.')
       this.stop(prior)
     }else requireThat(!prior || !(background?current(this.summary(prior).state):busy(prior.state)),409,'This chat is working. Steer it or stop the current turn.')
     requireThat(prev.filter(r=>busy(r.state)).length<6,429,'Finish one of your active turns first.')
-    const row={chatId,turnId,self,account,target,requestedTarget:target,signature:signature({text,target,agent}),text,updatedAt:stamp(),state:'running',detail:'Working on your request'}
+    const row={chatId,turnId,self,account,target,requestedTarget:target,signature:signature({text,target,agent,resumeTurnId}),text,updatedAt:stamp(),state:'running',detail:'Working on your request'}
     if(agent || thread.some(r=>r.agent || r.hadAgent)) row.hadAgent=true
     // Keep only bounded conversation memory. Long-lived goals and receipts
     // have their own storage and are referenced rather than duplicated.
@@ -288,7 +296,7 @@ export class ChatSessions {
     const worker=this.scope.run({row,controller},async()=>{
       try{
         const result=await this.metrics.track(self,chatId,'Chat',()=>agent?
-          this.hub.agent.run(self,{text:prefix?text.trim().slice(prefix[0].length):text,context,advise:input.advise},row):
+          this.hub.agent.run(self,{text:prefix?text.trim().slice(prefix[0].length):text,context,advise:input.advise},row,resumeTurnId?prior.agent:undefined):
           this.hub.ask(self,{...input,context}))
         this.check()
         if(result.failed) this.withdraw(row)

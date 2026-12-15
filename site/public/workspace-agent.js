@@ -1,5 +1,5 @@
-// The workspace can use the owner-authorized tools, never change grants
-// or discover the host's configuration.
+// Chat activity uses only owner-authorized tools. Permission changes live
+// in the separate owner settings dialog.
 export function workspaceAgent({task,run,session,current,focus,status,typedMode,showProvider}){
   const $=id=>document.getElementById(id)
   const make=(tag,text)=>{

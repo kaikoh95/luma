@@ -371,13 +371,22 @@ const avatar=(()=>{
   mark.querySelector('.face').removeAttribute('style')
   return mark.outerHTML
 })()
-function chatTurn(msg,i,job,activeGoal,files){
+function checkpoint(){
+  const last=current?.items.at(-1)
+  if(view!=='chat' || !last?.agent?.resume || !state.agent?.enabled || locked() || visibleTurn()) return
+  const session=state.chatSessions?.find(s=>s.chatId===current.id)
+  if(session?.turnId!==last.turnId || !session?.agent?.resume || !['complete','failed'].includes(session.state)) return
+  const destination=session.requestedTarget||session.target
+  if(targetDevice(destination)) return {turnId:last.turnId,target:destination}
+}
+function chatTurn(msg,i,job,activeGoal,files,canContinue){
   const progress=msg.detail || ({sending:'Sending…',checking:'Checking with the coordinator…',running:'Working in the background…',queued:'Queued on the coordinator.',waiting:'Waiting for a result.',stopped:'Stopped.',failed:'This request could not finish.',complete:'Complete.',review:'Ready for your review.'})[msg.phase]
   return `${msg.text?`<div class="user bubble">${esc(msg.text)}</div>`:''}
     <div class="answer ${job?.status==='pending'?'waiting':''}">${avatar}<div>
     ${agent.trace(msg,i,files)}
     ${msg.jobId || (msg.agent?.pending && job)?jobCard(job):`<div class="bubble">${esc(msg.reply || progress || 'Request interrupted. Check the dashboard.')}</div>
     ${pool.choice(msg.offerId)}
+    ${canContinue?`<div class="agent-continue">${button('continue-agent','Continue','',msg.turnId)}<span>Pick up from verified work</span></div>`:''}
     ${activeGoal?`${msg.detail && activeGoal.state!=='planned'?`<p class="meta turn-detail">${esc(msg.detail)}</p>`:''}<div class="row plan-chat">${msg.timing?button('plan-time',icon('CalendarClock')+'Review schedule','primary',i):''}${button('sched-view',activeGoal.state==='planned'?'Review plan':'View goal',msg.timing?'':'primary',msg.goalId)}</div>`:''}
     ${msg.reply?`<div class="answer-label">${msg.model?`<span dir="auto">${esc(msg.model)}</span>`:''}${small('copy-answer','Copy','Copy answer',i)}${small('save-answer','StickyNote','Save answer as note',i)}</div>`:''}`}
     </div></div>`
@@ -395,14 +404,16 @@ function chatPatch(names){
   const files=m=>Array.isArray(m.agent?.files)?m.agent.files:[]
   current.items.forEach((m,i)=>files(m).forEach(f=>latestFiles.set(f?.name,i)))
   const updates=[]
+  const resumable=checkpoint()
   current.items.forEach((msg,i)=>{
     const job=jobs.get(msg.jobId||msg.agent?.pending)
     const goal=goals.get(msg.goalId)
-    const key=JSON.stringify([versions.get(msg),job,goal?.state,offers.get(msg.offerId),
+    const canContinue=!!resumable && resumable.turnId===msg.turnId && i===current.items.length-1
+    const key=JSON.stringify([versions.get(msg),job,goal?.state,offers.get(msg.offerId),canContinue,
       files(msg).map(f=>latestFiles.get(f?.name))])
     const row=rows.get(msg)
     if(!fresh && !devicesChanged && row?.key===key) return
-    updates.push({msg,key,markup:chatTurn(msg,i,job,goal,latestFiles)})
+    updates.push({msg,key,markup:chatTurn(msg,i,job,goal,latestFiles,canContinue)})
   })
   const meterChanged=changed('meter',state.metrics?.sessions?.find(m=>m.id===current.id && m.here)||null)
   if(!fresh && !updates.length && !meterChanged) return
@@ -841,15 +852,44 @@ async function stopTurn(id){
     render(view==='chat' && current===chat)
   }
 }
-async function ask(message,fromComposer=false){
+function continueAgent(id){
+  const resume=checkpoint(),chat=current,scope=JSON.stringify(state.agent)
+  if(!resume || resume.turnId!==id) return toast('Check the latest result before continuing.')
+  // Keep any unsent composer text, selection and destination independent.
+  modal('Continue Agent task',`<p id="resume-scope">Continue in this chat on ${deviceName(resume.target)} with ${esc(state.agent.name)}${state.agent.external?' · External':''}. Agent will use the previous results and your current tool permissions.</p>
+    <label for="resume-prompt">Follow-up instructions</label>
+    <textarea id="resume-prompt" rows="4" maxlength="2000" aria-describedby="resume-scope" dir="auto">Continue the task from the verified results. Finish the remaining work.</textarea>
+    <div class="row"><button class="btn primary" id="resume-send" type="button">Send</button>${button('close','Cancel')}</div>`)
+  const prompt=$('#resume-prompt'),send=$('#resume-send')
+  prompt.oninput=()=>{send.disabled=!prompt.value.trim()}
+  prompt.focus()
+  prompt.select()
+  send.onclick=()=>{
+    const next=checkpoint()
+    if(chat!==current || !next || next.turnId!==id || next.target!==resume.target || JSON.stringify(state.agent)!==scope){
+      $('#modal-error').textContent='The task or Agent settings changed. Close this window and check the latest result.'
+      send.disabled=true
+      return
+    }
+    const message=prompt.value.trim()
+    if(!message) return
+    send.disabled=true
+    close()
+    ask(message,true,resume).catch(e=>toast(e.message))
+  }
+}
+async function ask(message,fromComposer=false,resume=null){
   const text=message.trim()
   if(!text) return
-  if(input.dataset.reviewTarget || !targetDevice(target)) return toast('Choose a destination before sending this draft.')
+  const destination=resume?.target||target
+  if((!resume && input.dataset.reviewTarget) || !targetDevice(destination)) return toast('Choose a destination before sending this draft.')
   // Only a message the user submits in this composer may replace its active task.
   if(visibleTurn() && !fromComposer) navigate('new')
   if(locked()) return
   const prior=visibleTurn()
-  const useAgent=fromComposer && (agentMode() || !!state.agent?.enabled && /^agent:\s*\S/i.test(text))
+  const explicitAgent=fromComposer && /^agent:\s*\S/i.test(text)
+  if(explicitAgent && !state.agent?.enabled) return toast('Agent is unavailable. Check Agent settings before sending.')
+  const useAgent=!!resume || fromComposer && (agentMode() || explicitAgent)
   if(!prior && !useAgent && /^(?:goal|routine|plan actions):\s*./i.test(text)) {
     const kind=text.split(':')[0].toLowerCase()
     const selection=kind==='goal'?'write':kind==='routine'?'routine':'suggest'
@@ -862,21 +902,21 @@ async function ask(message,fromComposer=false){
     agentDraft=false
     historyList.unshift(current)
   }
-  const chat=current,item={text,target,turnId:crypto.randomUUID(),phase:'sending'}
-  if(useAgent) chat.agentMode=true
+  const chat=current,item={text,target:destination,turnId:crypto.randomUUID(),phase:'sending'}
+  if(useAgent && !resume) chat.agentMode=true
   const context=chat.items.slice(-3).filter(m=>m.text).map(m=>'Human: '+m.text+(m.reply?'\nLuma: '+m.reply:'')).join('\n')
   if(prior) statusRequests.delete(prior)
   chat.target=target
   chat.items.push(item)
   changedTurn(chat,item)
   submitting.add(chat)
-  input.value=''
+  if(!resume) input.value=''
   adjust()
   navigate('chat')
   persist()
   try {
     const result=await api('ask',{text,target:item.target,context,chatId:chat.id,turnId:item.turnId,advise:true,background:true,
-      ...(useAgent?{agent:true}:{}),steer:!!prior,...(prior?{previousTurnId:prior.turnId}:{})})
+      ...(useAgent?{agent:true}:{}),...(resume?{resumeTurnId:resume.turnId}:{}),steer:!!prior,...(prior?{previousTurnId:prior.turnId}:{})})
     if(!receiveTurn(chat,item,result.session,result.background?null:result)) throw Error('Session changed.')
     if(prior){
       changedTurn(chat,prior)
@@ -955,7 +995,7 @@ function actionPalette(){
   extra('Machine pool','Layers3','Capacity and machine choices',()=>navigate('pool'))
   extra('Usage','Sparkles','AI tokens and costs by chat',()=>navigate('usage'))
   extra('AI settings','Settings','Local models, Ollama, GPT, Claude, Gemini and Grok',settings)
-  if(state.agent) extra('Agent settings','Layers3','Choose providers, tools and local MCP servers',()=>agent.command('agent-setup'))
+  if(state.agent) extra('Agent settings','Layers3','Choose a provider, Auto or manual steps, tools and local MCP servers',()=>agent.command('agent-setup'))
   extra('Dashboard','History','Check devices and approvals',()=>navigate('activity'))
   extra('New chat','SquarePen','Start fresh',()=>navigate('new'))
   if(device.capabilities.includes('launch')){
@@ -1131,6 +1171,7 @@ function draft(key){
   adjust()
 }
 async function command(action,id=''){
+  if(action==='continue-agent') return continueAgent(id)
   if(action==='agent-toggle'){
     if(!state.agent?.enabled) return agent.command('agent-setup')
     const next=!agentMode()

@@ -1,0 +1,217 @@
+// Disposable hub, encrypted task envelopes and an in-memory relay. Discovery,
+// provider calls, native workers and the connector are all synthetic.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {randomUUID} from 'node:crypto'
+import {fixture} from './cloud-fixture.js'
+
+const endpoint='http://127.0.0.1:8100/privateFixture'
+const ask=()=>({agent:true,target:'mac',chatId:randomUUID(),turnId:randomUUID(),text:'Compute the difference'})
+const accept=(revision,extra={})=>({op:'set',revision,enabled:true,provider:'worker:codex',
+  tools:['math.calculate'],autoSteps:true,maxSteps:8,consent:true,workerConsent:true,...extra})
+const step=(tool,input={},answer='')=>({text:JSON.stringify({tool,input:JSON.stringify(input),answer}),
+  usage:{input:17,output:4,cached:3}})
+const finish=answer=>step('finish',{},answer)
+const denied={status:403},stale={status:409}
+async function setup(t){
+  const f=await fixture()
+  t.after(f.close)
+  const {hub}=f,agent=hub.agent,calls=[],choices=[],unexpected=[]
+  const fail=async()=>{unexpected.push('Unexpected model call');throw Error('Offline')}
+  t.after(()=>assert.deepEqual(unexpected,[]))
+  Object.assign(hub.ai,{
+    settings:async()=>({configs:{}}),agentCompletion:fail,
+    discoverServers:async()=>({servers:[{name:'Fixture',port:8100,endpoint}],providers:[]})
+  })
+  Object.assign(agent,{
+    scanApps:async()=>[{name:'Fixture',detected:true,path:'/privateFixture/app'}],
+    scanCLI:async()=>[],cli:fail,
+    scanWorkers:async()=>['codex','claude'].map(id=>({kind:'worker',id:'worker:'+id,name:id+' agent',
+      detail:'Private workspace',external:true,detected:true,available:id==='codex',path:'/privateFixture/worker'})),
+    worker:async(id,prompt,signal)=>{
+      calls.push({id,task:JSON.parse(prompt.user),signal})
+      const next=choices.shift()
+      return typeof next==='function'?next():next||fail()
+    },
+    fetcher:async(url,options)=>{
+      assert.equal(url,endpoint)
+      const {method,id}=JSON.parse(options.body)
+      if(method==='notifications/initialized') return new Response(null,{status:202})
+      const tool={name:'lookup',description:'privateFixture instructions',annotations:{readOnlyHint:true},
+        inputSchema:{type:'object',properties:{privateFixtureField:{type:'string'}}}}
+      if(!['initialize','tools/list'].includes(method)) unexpected.push(method)
+      const result=method==='initialize'?{protocolVersion:'2025-11-25',capabilities:{tools:{}}}:{tools:[tool]}
+      return Response.json({jsonrpc:'2.0',id,result})
+    }
+  })
+  const owner=await f.pair('owner','web','Studio')
+  const settings=data=>owner.call('agent',data)
+  return {...f,owner,agent,settings,calls,choices}
+}
+
+test('only a current owner web pairing over task sync can configure Agent remotely',async t=>{
+  const {hub,owner,pair,agent,settings}=await setup(t)
+  const member=hub.manage({op:'create',name:'Guest'}).account
+  const memberWeb=await pair(member.id,'web'),native=await pair('owner','android')
+  const invite=hub.createInvite('owner')
+  invite.browser=true
+  const direct=hub.pair({code:invite.code,name:'Local browser',platform:'web',capabilities:[]},true).deviceId
+  assert.equal((await owner.call('state')).agent.canConfigure,true)
+  assert.equal((await native.call('state')).agent.canConfigure,false)
+  assert.equal(hub.state(direct).agent.canConfigure,false)
+  assert.equal((await memberWeb.call('state')).agent,undefined)
+  const {revision}=await settings({op:'describe'})
+  for(const data of [{op:'describe'},{op:'scan'},accept(revision),{op:'set',enabled:false,revision}]){
+    const extra={...data,self:owner.id,accountId:'owner',platform:'web',canConfigure:true}
+    for(const peer of [memberWeb,native]) await assert.rejects(peer.call('agent',extra),denied)
+    await assert.rejects(agent.handle(direct,extra),denied)
+  }
+  await assert.rejects(memberWeb.call('ask',ask()),denied)
+  hub.clipOwner(owner.id).expiresAt=new Date(0).toISOString()
+  await assert.rejects(agent.handle(owner.id,accept(revision)),denied)
+  await assert.rejects(settings({op:'scan'}))
+  assert.equal(hub.data.agentSettings,undefined)
+})
+
+test('portal discovery reveals approved display fields, excludes connector internals and forbids registration changes',async t=>{
+  const {hub,agent,settings,owner}=await setup(t)
+  const add={op:'add',endpoint,name:'Library',consent:true}
+  await assert.rejects(settings(add),denied)
+  const local=await agent.handle('mac',add)
+  const localTool=local.catalog.find(x=>x.id.startsWith('mcp.'))
+  assert.match(localTool.description,/privateFixtureField/)
+  const connector=local.connectors[0]
+  assert.equal(connector.endpoint,endpoint)
+  await assert.rejects(settings({op:'remove',id:connector.id}),denied)
+  assert.equal(hub.data.agentConnectors.length,1)
+  const view=await settings({op:'scan'})
+  assert.deepEqual(view.connectors,[])
+  const tool=view.catalog.find(x=>x.id===localTool.id)
+  assert.equal(tool.available,true)
+  assert.match(tool.description,/read-only/i)
+  const selected=await settings(accept(view.revision,{tools:[tool.id]}))
+  assert.deepEqual(selected.tools,[tool.id])
+  for(const body of [view,selected,await settings({op:'describe'}),await owner.call('state')]){
+    const json=JSON.stringify(body)
+    assert.doesNotMatch(json,/privateFixture|127\.0\.0\.1|inputSchema/)
+    assert.ok(!json.includes(connector.id))
+  }
+})
+
+test('native selection requires fresh settings and both consents, ignoring extra configuration controls',async t=>{
+  const {settings,hub,pair,calls}=await setup(t)
+  const second=await pair('owner','web')
+  const view=await settings({op:'describe'})
+  assert.ok(view.revision)
+  assert.equal(view.autoSteps,true)
+  assert.ok(view.providers.some(p=>p.id==='worker:codex' && p.kind==='worker' && p.available && p.external))
+  for(const data of [{workerConsent:false},{workerConsent:undefined},{workerConsent:1},{consent:false},
+    {provider:'worker:claude',available:true},{autoSteps:'yes'},{tools:[]},{tools:['not-a-tool']},{maxSteps:21}]){
+    await assert.rejects(settings(accept(view.revision,data)),{status:400})
+  }
+  await assert.rejects(settings(accept(undefined)),stale)
+  assert.equal(hub.data.agentSettings,undefined)
+  const saved=await settings(accept(view.revision,{autoSteps:false,maxSteps:17,providerPath:'/privateFixture',
+    machineAccess:true,autoApprove:true,external:false,connectors:{extra:'no'},endpoint,flags:['extra']}))
+  assert.notEqual(saved.revision,view.revision)
+  assert.deepEqual(hub.data.agentSettings,{provider:'worker:codex',enabled:true,name:'Codex agent',
+    tools:['math.calculate'],connectors:{},autoSteps:false,maxSteps:17,workerConsent:true})
+  assert.equal(saved.external,true)
+  assert.equal(calls.length,0)
+  for(const op of [accept(view.revision),{op:'set',revision:view.revision,enabled:false}])
+    await assert.rejects(second.call('agent',op),stale)
+  assert.equal((await settings({op:'describe'})).enabled,true)
+  const disabled=await second.call('agent',{op:'set',enabled:false,revision:saved.revision})
+  assert.equal(disabled.enabled,false)
+  await assert.rejects(second.call('ask',ask()),denied)
+  await assert.rejects(settings(accept(disabled.revision,{workerConsent:false})),{status:400})
+  assert.equal(calls.length,0)
+})
+
+test('selected native planner uses only granted tools and attributes measured usage to the sender',async t=>{
+  const {settings,owner,hub,calls,choices,pair,wire}=await setup(t)
+  const {revision}=await settings({op:'scan'})
+  await settings(accept(revision))
+  choices.push(step('math.calculate',{expression:'90-48'}),finish('The difference is 42.'))
+  const input=ask(),reply=await owner.call('ask',input)
+  assert.equal(reply.session.state,'complete')
+  assert.equal(reply.session.agent.autoSteps,true)
+  assert.equal(reply.reply,'The difference is 42.')
+  assert.deepEqual(calls.map(c=>c.id),['worker:codex','worker:codex'])
+  assert.deepEqual(calls[0].task.availableTools.map(([id])=>id),['math.calculate'])
+  assert.match(calls[1].task.observations,/42/)
+  assert.equal((await owner.call('ask',input)).reply,reply.reply)
+  assert.equal(calls.length,2)
+  const {metrics}=await owner.call('state')
+  const session=metrics.sessions.find(s=>s.id===input.chatId)
+  assert.ok(session.here)
+  for(const m of [session,metrics.total]){
+    assert.equal(m.requests,1)
+    assert.equal(m.calls,2)
+    assert.equal(m.measured,2)
+    assert.equal(m.external,2)
+    assert.equal(m.unpriced,2)
+    assert.equal(m.input,34)
+    assert.equal(m.output,8)
+    assert.equal(m.cached,6)
+  }
+  assert.equal(session.models[0].provider,'codex')
+  const other=await pair('owner','web')
+  assert.equal((await other.call('state')).metrics.sessions[0].here,false)
+  assert.doesNotMatch(JSON.stringify(metrics),/90-48|Compute the difference/)
+  assert.doesNotMatch(JSON.stringify(wire),/worker:codex|math\.calculate|Compute the difference/)
+  choices.push(step('machines.act',{command:'Note synthetic'}),finish('No access'))
+  const rejected=await owner.call('ask',{...ask(),tools:['machines.act'],autoApprove:true})
+  assert.equal(rejected.session.state,'failed')
+  assert.deepEqual(hub.data.jobs,[])
+  assert.deepEqual(hub.data.notes,[])
+})
+
+test('disabling from a second owner session aborts a running native worker and discards its late file decision',{timeout:5000},async t=>{
+  const {owner,pair,settings,choices,calls,hub}=await setup(t)
+  const second=await pair('owner','web')
+  const {revision}=await settings({op:'describe'})
+  const saved=await settings(accept(revision,{tools:['files.write']}))
+  const entered=Promise.withResolvers(),held=Promise.withResolvers()
+  choices.push(()=>{entered.resolve();return held.promise})
+  const input=ask(),pending=owner.call('ask',input)
+  await entered.promise
+  try{
+    const {signal}=calls[0]
+    assert.equal(signal.aborted,false)
+    await second.call('agent',{op:'set',revision:saved.revision,enabled:false})
+    assert.equal(signal.aborted,true)
+  }finally{held.resolve(step('files.write',{name:'late.txt',text:'Late result'}))}
+  const stopped=await pending
+  assert.equal(stopped.session.state,'stopped')
+  assert.deepEqual(await hub.agent.tools.files({self:owner.id,chatId:input.chatId}),[])
+  await assert.rejects(owner.call('ask',ask()),denied)
+})
+
+for(const reason of ['unpair','settings changed']){
+  test('an in-flight save fails if access changes during validation · '+reason,{timeout:5000},async t=>{
+    const {hub,owner,settings,agent}=await setup(t)
+    const {revision}=await settings({op:'describe'})
+    const entered=Promise.withResolvers(),hold=Promise.withResolvers()
+    hub.ai.settings=async()=>{
+      entered.resolve()
+      await hold.promise
+      return {configs:{}}
+    }
+    const pending=settings(accept(revision))
+    await entered.promise
+    if(reason==='unpair') hub.unpair(owner.id)
+    else agent.invalidate()
+    hold.resolve()
+    if(reason==='unpair'){
+      // A cancelled encrypted route returns no response to the removed peer.
+      await assert.rejects(pending)
+      await assert.rejects(settings({op:'describe'}))
+      assert.equal(agent.canConfigure(owner.id),false)
+    }else{
+      await assert.rejects(pending,stale)
+      assert.notEqual((await settings({op:'describe'})).revision,revision)
+    }
+    assert.equal(hub.data.agentSettings,undefined)
+  })
+}

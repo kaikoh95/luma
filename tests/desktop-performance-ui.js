@@ -34,7 +34,7 @@ async function open(native){
         msg.phase='running'
         delete msg.received
         delete msg.reply
-        if(!i) msg.agent={provider:'Fixture',steps:items(7,j=>({state:'done',title:'Step '+j})),files:[]}
+        if(!i) msg.agent={provider:'Fixture',autoSteps:true,steps:items(31,j=>({state:'done',title:'Step '+j})),files:[]}
       }
       return {chatId:chat.id,turnId:msg.turnId,state:msg.phase,target:'mac',agent:msg.agent}
     })
@@ -250,6 +250,7 @@ try{
     document.activeElement.selectionDirection
   ]),[true,false,true,80,'input',2,6,'backward'])
   assert.match(await page.locator('.agent-trace').innerText(),/Checking the latest change/)
+  assert.match(await page.locator('.agent-trace').innerText(),/Auto · 32 steps/)
   assert.match(await page.locator('.meter').innerText(),/99 tokens/)
   assert.match(await page.locator('#live-assist').innerText(),/Test device/)
   assert.equal(await page.locator('#count').innerText(),'1')

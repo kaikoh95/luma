@@ -7,6 +7,7 @@ import {existsSync,mkdtempSync,rmSync} from 'node:fs'
 import {request} from 'node:http'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
+import {setTimeout as delay} from 'node:timers/promises'
 import {chromium} from 'playwright'
 import {portal} from '../site/server.js'
 import {start} from '../hub/server.js'
@@ -21,6 +22,22 @@ await new Promise(resolve=>app.listen(0,'127.0.0.1',resolve))
 const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
 const ctx=await browser.newContext({viewport:{width:392,height:830},reducedMotion:'reduce'})
 const errors=[]
+const conflicts=[]
+let holdSave
+function monitor(tab){
+  tab.on('pageerror',e=>errors.push(e.message))
+  tab.on('console',m=>{
+    if(m.type()!=='error') return
+    // Chromium reports a resource error even for a handled write conflict.
+    // Match it once, on the tab that received that exact API response.
+    if(m.location().url===host+'/api/tasks' &&
+       m.text()==='Failed to load resource: the server responded with a status of 409 (Conflict)'){
+      const hit=conflicts.find(c=>c.tab===tab && !c.reported)
+      if(hit){hit.reported=true;return}
+    }
+    errors.push(m.text().slice(0,150))
+  })
+}
 const axeFindings=[]
 async function accessibility(page,screen){
   await page.waitForTimeout(100)
@@ -48,16 +65,24 @@ const cloudSend=payload=>new Promise((resolve,reject)=>{
   req.end(JSON.stringify(payload))
 })
 const slowAsk='Which mountains would be fun to paint?',cancelAsk='Why does the sky look blue?'
+const pairedTurns=new Map([
+  ['What would be fun to sketch?','Try a lighthouse by the sea.'],
+  ['Which colors would work well?','Try teal and soft amber.']
+])
 const resumeAsk='How does rain fall?',delayed=new Map(),cancelled=[]
 const think=async({text},args,signal)=>{
   if(args[0]==='--check') return {available:true}
   if(args[0]==='--agent'){
     const plan=JSON.parse(text)
+    if(plan.goal==='Review the saved files'){
+      if(plan.continued) return {tool:'finish',input:'{}',answer:'Follow-up confirmed.'}
+      return {tool:'files.list',input:'{}',answer:''}
+    }
     assert.equal(plan.goal,'Make result.md')
     if(plan.files.includes('result.md')) return {tool:'finish',input:'{}',answer:'The report is ready.'}
     return {tool:'files.write',input:JSON.stringify({name:'result.md',text:'My report'}),answer:''}
   }
-  if(![slowAsk,cancelAsk,resumeAsk].includes(text)) return {action:'chat',reply:'A synthetic answer.'}
+  if(![slowAsk,cancelAsk,resumeAsk].includes(text)) return {action:'chat',reply:pairedTurns.get(text)||'A synthetic answer.'}
   return new Promise(resolve=>{
     delayed.set(text,reply=>{delayed.delete(text);resolve({action:'chat',reply})})
     signal.addEventListener('abort',()=>{cancelled.push(text);delayed.get(text)?.('Obsolete response.')},{once:true})
@@ -67,6 +92,8 @@ const cliTurns=[]
 const hub=await start({dir:mkdtempSync(join(path,'hub-')),port:0,lanPort:0,hosts:()=>[],execute:null,think,
   agentOptions:{
     scanCLI:async()=>[{id:'claude',name:'Claude Code',available:true,detail:'Simulated assistant'}],
+    scanWorkers:async()=>[{id:'worker:codex',kind:'worker',external:true,name:'Codex agent',detected:true,available:true,detail:'Synthetic native provider'}],
+    worker:async()=>{throw new Error('No worker should run while configuring the workspace.')},
     cli:async(id,prompt)=>{
       assert.equal(id,'claude')
       cliTurns.push(JSON.parse(prompt.user).goal)
@@ -109,6 +136,9 @@ globalThis.fetch=async(url,init)=>{
   return Response.json(user)
 }
 async function proxy(route,r,url){
+  const tab=r.frame().page()
+  const op=url.pathname==='/api/tasks'?r.postDataJSON():null
+  if(op?.op==='saveTranscript' && tab===probe) await holdSave?.()
   const headers=await r.allHeaders()
   // Chromium adds Fetch Metadata after Playwright's interception point.
   // Reconstruct the missing header only for a verified same-origin page fetch.
@@ -132,11 +162,183 @@ async function proxy(route,r,url){
     req.on('error',reject)
     req.end(r.postDataBuffer())
   })
+  if(process.env.LUMA_TEST_TRACE && (answer.status>=400 || op?.op==='saveTranscript' || op?.op==='transcript'))
+    console.log('Fixture HTTP',tab===probe?'first':'second',op?.op||url.pathname,op?.revision,'→',answer.status)
+  if(answer.status===409 && op?.op==='saveTranscript' && Number.isSafeInteger(op.revision)){
+    conflicts.push({tab,id:op.id,revision:op.revision,recovered:false,reported:false})
+  }else if(answer.status>=400){
+    errors.push('Unexpected fixture HTTP '+answer.status+' on '+(op?.op||url.pathname))
+  }else if(op?.op==='transcript' && answer.status===200){
+    const snapshot=JSON.parse(answer.body)
+    for(const c of conflicts){
+      if(c.tab===tab && c.id===op.id && snapshot.revision>c.revision && snapshot.box) c.recovered=true
+    }
+  }
   return route.fulfill(answer)
+}
+async function concurrentHistory(page,fresh){
+  // Hold the first tab's assistant write until a second tab saves a new
+  // turn. This reliably exercises a stale revision even on a quiet machine.
+  const held=Promise.withResolvers(),release=Promise.withResolvers()
+  const prompts=[...pairedTurns.keys()]
+  const turns=hub.hub.data.chatRuns.length
+  let writes=0
+  holdSave=()=>{
+    if(++writes===2){held.resolve(true);return release.promise}
+  }
+  try{
+    await page.fill('#text',prompts[0])
+    await page.click('#send')
+    assert(await Promise.race([held.promise,delay(8500,false,{ref:false})]),'Expected a pending assistant write')
+    await fresh.fill('#text',prompts[1])
+    await fresh.click('#send')
+    await fresh.waitForSelector('#ask:not([aria-busy])')
+  }finally{
+    holdSave=null
+    release.resolve()
+  }
+  await page.waitForSelector('#ask:not([aria-busy])')
+  assert(conflicts.some(c=>c.tab===page && c.recovered),'The stale writer must fetch the newer encrypted transcript')
+  for(const tab of [page,fresh]){
+    await tab.click('#refresh[aria-busy=false]:enabled')
+    const log=tab.locator('#transcript')
+    await log.locator('.message.assistant').nth(2).waitFor()
+    assert.equal(await log.locator('.message.assistant').count(),3)
+    for(const [prompt,reply] of pairedTurns){
+      assert.equal(await log.getByText(prompt,{exact:true}).count(),1)
+      assert.equal(await log.getByText(reply,{exact:true}).count(),1)
+    }
+  }
+  assert.equal(hub.hub.data.chatRuns.length,turns+2)
+  assert.equal(hub.hub.data.jobs.length,0)
+  console.log('Two profiles merged concurrent transcript writes without repeating either turn.')
 }
 const respond=(route,json,status=200)=>route.fulfill({status,json,headers:{
   'access-control-allow-origin':host,'access-control-allow-headers':'*','access-control-allow-methods':'POST, OPTIONS, GET, PUT'
 }})
+async function agentPreferences(page){
+  const runtime=hub.hub.agent,settings=()=>hub.hub.data.agentSettings
+  const setup=async()=>{
+    await page.click('#agent-setup')
+    await page.waitForSelector('#agent-options:enabled:visible')
+  }
+  const save=async()=>{
+    await page.click('#agent-save')
+    await page.waitForSelector('#agent-config[open]',{state:'detached'})
+    await page.waitForSelector('#agent-setup:focus')
+  }
+  await page.click('#rail [data-nav=settings]')
+  await setup()
+  assert(await page.isChecked('#agent-auto'))
+  assert(await page.isHidden('#agent-limit'))
+  assert.match(await page.textContent('#agent-scanned'),/Last checked/)
+  assert.equal(await page.locator('#agent-config input:is([type=text],[type=url],[type=password])').count(),0)
+  await accessibility(page,'agent-settings')
+  await page.uncheck('#agent-auto')
+  await page.fill('#agent-limit','21')
+  await page.click('#agent-save')
+  assert(await page.isVisible('#agent-limit:focus'))
+  await page.fill('#agent-limit','6')
+  await page.check('#agent-consent')
+  await page.click('#agent-scan')
+  await page.locator('#agent-feedback').filter({hasText:'Scan complete'}).waitFor()
+  assert(!await page.isChecked('#agent-consent'))
+  assert.equal(await page.inputValue('#agent-limit'),'6')
+  assert(await page.isVisible('#agent-scan:focus'))
+  assert.equal(await page.inputValue('#agent-provider'),'current')
+  await page.getByRole('button',{name:'Choose Codex agent'}).click()
+  assert.match(await page.textContent('#agent-worker'),/dedicated workspace/)
+  await page.setViewportSize({width:320,height:670})
+  assert(await page.locator('.agent-scroll').evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+  await accessibility(page,'agent-worker-phone')
+  await page.check('#agent-consent')
+  await page.click('#agent-save')
+  assert(await page.isVisible('#agent-worker-consent:focus'))
+  await page.check('#agent-worker-consent')
+  await save()
+  assert.equal(settings().provider,'worker:codex')
+  assert.equal(settings().workerConsent,true)
+  assert.equal(settings().maxSteps,6)
+  assert.equal(settings().autoSteps,false)
+  await setup()
+  await page.uncheck('#agent-enabled')
+  await save()
+  assert.equal(settings().enabled,false)
+  await setup()
+  assert.equal(await page.inputValue('#agent-provider'),'')
+  await page.check('#agent-enabled')
+  await page.selectOption('#agent-provider','current')
+  await page.check('#agent-auto')
+  await page.check('#agent-consent')
+  // An independent owner changes settings while this draft is open.
+  await runtime.handle('mac',{op:'set',provider:'current',enabled:true,tools:['files.list'],maxSteps:4,consent:true})
+  await page.click('#agent-save')
+  await page.waitForSelector('#agent-reload:enabled:visible')
+  assert(await page.isDisabled('#agent-save'))
+  assert.equal(settings().maxSteps,4)
+  await page.click('#agent-reload')
+  await page.waitForSelector('#agent-options:enabled:visible')
+  assert.equal(await page.inputValue('#agent-limit'),'4')
+  const files=page.locator('#agent-catalog input[value="files.list"]')
+  await files.uncheck()
+  await page.click('#agent-save')
+  assert.match(await page.textContent('#agent-feedback'),/1 to 32/)
+  await files.check()
+  await page.fill('#agent-limit','2')
+  await page.check('#agent-consent')
+  await page.check('#agent-auto')
+  assert(!await page.isChecked('#agent-consent'))
+  await page.check('#agent-consent')
+  await save()
+  assert.equal(settings().autoSteps,true)
+  assert(!settings().workerConsent)
+  await setup()
+  await page.uncheck('#agent-auto')
+  await page.fill('#agent-limit','2')
+  await page.check('#agent-consent')
+  await save()
+  await page.setViewportSize({width:1340,height:850})
+  await setup()
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('#agent-setup:focus')
+  await setup()
+  const permission=runtime.canConfigure
+  runtime.canConfigure=()=>false
+  await page.locator('#refresh').evaluate(button=>button.click())
+  await page.waitForSelector('#agent-management',{state:'hidden'})
+  assert.equal(await page.locator('#agent-config[open],#agent-provider option,#agent-catalog input').count(),0)
+  runtime.canConfigure=permission
+  await page.click('#refresh')
+  await page.waitForSelector('#agent-setup:visible')
+  await page.click('#rail [data-nav=chat]')
+  await page.click('#agent-mode')
+  await page.locator('#agent-description').filter({hasText:'Up to 2 steps'}).waitFor()
+  await page.fill('#text','Review the saved files')
+  await page.click('#send')
+  await page.waitForSelector('#agent-continue:visible')
+  await page.waitForSelector('#ask:not([aria-busy])')
+  const turns=hub.hub.data.chatRuns.length
+  const first=hub.hub.data.chatRuns[0]
+  assert(first.agent.resume)
+  await page.fill('#text','Keep this draft')
+  await page.click('#agent-continue')
+  assert.equal(await page.inputValue('#text'),'Keep this draft')
+  await page.fill('#text','')
+  await page.click('#agent-continue')
+  assert(await page.isVisible('#text:focus'))
+  assert.match(await page.inputValue('#text'),/Continue/)
+  assert.equal(hub.hub.data.chatRuns.length,turns)
+  await page.fill('#text','Continue with a short summary')
+  await page.click('#send')
+  await page.locator('#transcript').getByText('Follow-up confirmed.').waitFor()
+  await page.waitForSelector('#ask:not([aria-busy])')
+  assert.equal(hub.hub.data.chatRuns.length,turns+1)
+  assert.equal(hub.hub.data.chatRuns[0].chatId,first.chatId)
+  assert.equal(hub.hub.data.chatRuns[0].text,'Continue with a short summary')
+  assert(await page.isHidden('#agent-continue'))
+  await page.click('#agent-mode')
+  console.log('Verified owner Agent settings, worker consent, Auto, stale saves, disable, focus and explicit Continue.')
+}
 try {
   const intercept=async route=>{
     const r=route.request(), url=new URL(r.url())
@@ -174,8 +376,7 @@ try {
   await ctx.route('**/*',intercept)
   const page=probe=await ctx.newPage()
   page.setDefaultTimeout(5500)
-  page.on('pageerror',e=>errors.push(e.message))
-  page.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(0,150))})
+  monitor(page)
   await page.goto(host+'/#signin')
   await page.waitForSelector('#auth-dialog[open]')
   assert(await page.isVisible('#auth-google'))
@@ -231,7 +432,7 @@ try {
   await other.route('**/*',intercept)
   const fresh=await other.newPage()
   fresh.setDefaultTimeout(8500)
-  fresh.on('pageerror',e=>errors.push(e.message))
+  monitor(fresh)
   async function google(){
     await fresh.goto(host+'/workspace')
     await fresh.click('#signin a')
@@ -246,6 +447,7 @@ try {
   assert.equal(await fresh.inputValue('#target'),'mac')
   assert.equal(await fresh.locator('#recent-chats button').count(),1)
   assert.deepEqual(await fresh.evaluate(()=>[localStorage.length,sessionStorage.length,document.cookie]),[0,0,''])
+  await concurrentHistory(page,fresh)
   await accessibility(fresh,'desktop')
   const draft='Line one\nLine two\nLine three'
   await fresh.fill('#text',draft)
@@ -357,6 +559,7 @@ try {
   await fresh.click('#agent-mode')
   assert((await selection())[0])
   console.log('Verified agent file creation, signed-in recovery and multiline caret on the web.')
+  await agentPreferences(fresh)
   // Change only the displayed regular chat model. The Agent still runs on the
   // local fixture and must never inherit an unrelated provider warning.
   const normal=hub.hub.ai.info
@@ -507,8 +710,11 @@ try {
   assert.equal(hub.hub.data.devices.length,2)
   assert.equal(await page.evaluate(()=>localStorage.length),0)
   console.log('The prior saved browser grant migrated without creating another device.')
+  // Stop background polling before dismantling the relay it is using.
+  await page.close()
   await hub.cloud.setup({disable:true})
   console.log('Same-email different user denied, and ACL removal blocks the original user.')
+  assert.deepEqual(conflicts.filter(c=>!c.recovered).map(c=>c.revision),[],'Every stale write must reload a newer transcript')
   assert.deepEqual(errors,[])
   assert.deepEqual(axeFindings,[])
   console.log('Accessibility checks passed for setup, mobile chat and desktop workspace pages.')

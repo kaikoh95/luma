@@ -15,6 +15,14 @@ Open **Settings → AI provider** on the computer hosting the pool. Only the loc
 
 **Save settings** applies the selection. Test a conversational prompt like `Give me three names for a hiking group`. Discovery only checks the model list. A server can list a model that cannot run chat, accept a structured response or serve your account. A failed request does not automatically switch to another paid service.
 
+### Choose a separate provider for Agent
+
+The pool owner can open **Settings → Agent settings** on the coordinator or **Workspace settings → Configure Agent** in a linked owner browser. **Current model** follows the regular AI choice. Selecting another assistant affects Agent tasks across the owner’s linked clients. The portal can select a saved connection or an available model and grant individual tools. Credentials, endpoint changes and local server registration stay on the coordinator.
+
+**Scan coordinator** checks software on the computer hosting Luma. On supported Macs, a [native agent](agent-cli.md#native-agents-on-mac) can plan with Codex, Claude Code or Gemini using its own sign-in. It requires separate consent for native planning tools in a temporary workspace. Luma validates file and device actions against your grants. Discovery cannot verify provider account access.
+
+**Auto** allows progress beyond 20 steps and stops when the task finishes, progress stalls or the 30-minute limit is reached. Clear **Auto** to choose 2–20 steps per turn. Steps and billable model requests can differ. See [Agent setup](agent.md#choose-a-step-limit) and [usage limits](agent-cli.md#usage-and-limits).
+
 ### Connect an Ollama endpoint
 
 - `http://127.0.0.1:11434` connects to the computer hosting the coordinator. Use **On this computer** for a local-only catalog and zero external API fees.
@@ -39,6 +47,8 @@ Luma encrypts saved API keys on the coordinator. The Mac package keeps the wrapp
 
 The coordinator keeps the conversation alive when a tab closes. Keep it awake with Luma running. The receiving device must be reachable and able to run the action. Phones may require Luma in the foreground. Reopen the same chat to retrieve a result. The coordinator never automatically retries an uncertain action after a restart.
 
-A chat session has access to supported Luma actions within its pairing. It does not create a shell, grant file access, override saved destinations or bypass screen consent. Other accounts need explicit grants on the receiving machine. The owner can withdraw access at any time. See the [control guide](control.md) for supervised screen sessions.
+For an incomplete Agent task with a saved checkpoint, choose [**Continue**](agent.md#continue-an-incomplete-task) on the latest result. Review the follow-up and send it in the same chat on the original machine. Luma checks prior evidence and current permissions before doing further work. Check **Activity** first if a machine’s result is uncertain.
+
+A chat session has access to supported Luma actions within its pairing. Agent’s file tools operate inside that chat’s private workspace. Chat does not grant general filesystem or shell access, override saved destinations or bypass screen consent. Other accounts need explicit grants on the receiving machine. The owner can withdraw access at any time. See the [control guide](control.md) for supervised screen sessions.
 
 The coordinator keeps up to 80 recent turns per sender, plus active work, in its local profile. It stores requests, replies and references to the associated receipts and goals. The web workspace also has its own encrypted conversation history. Deleting a web chat requires stopping active work and reaching the coordinator. Action receipts, goals, schedules and usage have separate lifetimes.

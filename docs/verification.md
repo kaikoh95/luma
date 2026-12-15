@@ -1,5 +1,13 @@
 # Build verification · 15 December 2026
 
+## Version 0.6.0
+
+Node 24 passed 316 coordinator tests and 65 portal service tests. A synthetic task completed 49 planning rounds and kept the latest 32 activity entries. Resuming work checks the latest checkpoint, sender, chat and machine. The linked owner can change settings. Tests covered stale settings, withdrawal of permission during a model call, tool consent and account isolation.
+
+A live Codex check on Apple silicon used a disposable coordinator with only the calculator and text writer enabled. It multiplied 45 by 83, saved the result and finished in three planning calls. Luma read back `3735` in the same workspace. The CLI reported 27,158 tokens across the three calls. Timing and token use vary by model. Claude and Gemini response handling was tested with fixtures. A live account is required to check their responses on each installation.
+
+The [release builder](../scripts/build-release.md) verifies a clean main checkout and replaces the local download set with an atomic directory exchange. The iPhone source and unsigned IPA remain the previously verified mobile artifacts.
+
 ## Web workspace update after 0.5.2
 
 Node 24 passed 286 root tests and 65 portal service tests. Browser checks verified that searching the current pool opens the intended conversation, that a draft retains its selection and that unsent text in a new conversation stays in that tab. Activity checks covered a device approval behind 12 newer receipts and a reopened scheduled draft. No new desktop or mobile package is needed for this update.

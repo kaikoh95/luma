@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="/workspace-automations.css">
 <link rel="stylesheet" href="/workspace-clips.css">
 <link rel="stylesheet" href="/workspace-organizer.css">
+<link rel="stylesheet" href="/workspace-agent-settings.css">
 <script type="module" src="/workspace.js"></script>
 </head>
 <body>
@@ -161,6 +162,7 @@
           <div id="chat-session" hidden>
             <span id="session-detail" role="status"></span>
             <button id="session-goal" class="minor" type="button" hidden>View goal</button>
+            <button id="agent-continue" class="minor" type="button" hidden>Continue</button>
             <button id="session-steer" class="minor" type="button" aria-pressed="false">Steer</button>
             <button id="session-stop" class="minor" type="button">Stop</button>
           </div>
@@ -237,6 +239,14 @@
             <p>Try “Check my tmux sessions” on a Mac or Linux coordinator, “Show CPU usage” on a paired machine, or “Every day at 9 am, set a 10 minute timer” to draft a schedule.</p>
           </div>
         </article>
+        <article class="setting" id="agent-management" hidden>
+          <i data-icon="settings"></i>
+          <div>
+            <h2>Agent settings</h2>
+            <p id="agent-summary"></p>
+            <button id="agent-setup" class="minor" type="button" aria-haspopup="dialog" aria-controls="agent-config">Configure Agent</button>
+          </div>
+        </article>
         <article class="setting">
           <i data-icon="layers"></i>
           <div>
@@ -271,6 +281,57 @@
         </article>
       </section>
     </div>
+    <dialog id="agent-config" aria-labelledby="agent-config-title">
+      <form id="agent-form" novalidate>
+        <header>
+          <i data-icon="sparkles"></i>
+          <div><h2 id="agent-config-title" tabindex="-1">Agent settings</h2><small id="agent-coordinator"></small></div>
+          <button class="icon" type="button" id="agent-dismiss" aria-label="Close Agent settings"><i data-icon="close"></i></button>
+        </header>
+        <div class="agent-scroll">
+          <fieldset id="agent-options" hidden>
+            <legend class="sr-only">Owner permissions</legend>
+            <label class="agent-enable">
+              <span>Allow Agent for the owner account<small>Applies on the coordinator and the owner’s linked clients. New chats start in regular mode.</small></span>
+              <input id="agent-enabled" type="checkbox" role="switch">
+            </label>
+            <div class="agent-heading">
+              <label for="agent-provider">Model or assistant</label>
+              <button type="button" class="quiet" id="agent-scan"><i data-icon="refresh"></i>Scan coordinator</button>
+            </div>
+            <select id="agent-provider" aria-describedby="agent-provider-info"></select>
+            <p id="agent-provider-info"></p>
+            <details id="agent-discovery">
+              <summary><span>On the coordinator<small id="agent-scanned"></small></span></summary>
+              <div id="agent-found"></div>
+              <p>Scan checks supported apps, local models, command-line tools and registered connectors. Set up connections and credentials on the coordinator.</p>
+            </details>
+            <div class="agent-heading">
+              <span id="agent-limit-label">Step limit</span>
+              <label class="agent-check"><input type="checkbox" id="agent-auto" aria-label="Auto steps" aria-describedby="agent-step-info">Auto</label>
+              <input type="number" id="agent-limit" min="2" max="20" step="1" inputmode="numeric" aria-labelledby="agent-limit-label" aria-describedby="agent-step-info">
+            </div>
+            <p id="agent-step-info"></p>
+            <div class="agent-heading"><h3>Allowed tools</h3><span id="agent-count" role="status"></span></div>
+            <div id="agent-catalog"></div>
+            <p>Each chat can hold 16 files totaling 256 KiB. Explicit commands on your own machines can run automatically. Review new proposals in chat or Activity.</p>
+            <div id="agent-permissions">
+              <div id="agent-worker" hidden>
+                <p>This agent can use its native tools in a dedicated workspace under the coordinator’s policy. It gains no extra machine access. If it’s unavailable, the task stops.</p>
+                <label class="agent-check"><input type="checkbox" id="agent-worker-consent"><span id="agent-worker-label"></span></label>
+              </div>
+              <label class="agent-check"><input type="checkbox" id="agent-consent"><span id="agent-consent-label"></span></label>
+            </div>
+            <p>Saving changes stops running Agent tasks. Actions already sent to a machine can still finish.</p>
+          </fieldset>
+        </div>
+        <footer>
+          <p id="agent-feedback" role="status"></p>
+          <button class="minor" id="agent-reload" type="button" hidden>Reload settings</button>
+          <button id="agent-save" type="submit" hidden>Save Agent settings</button>
+        </footer>
+      </form>
+    </dialog>
     <dialog id="agent-preview" aria-labelledby="agent-filename">
       <header><h2 id="agent-filename"></h2><button class="minor" type="button" id="agent-close">Close</button></header>
       <pre id="agent-text" tabindex="0"></pre>

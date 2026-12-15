@@ -8,7 +8,7 @@ import {ProviderError} from './providers.js'
 import {installations} from './agent-installations.js'
 
 const names={codex:'Codex CLI',claude:'Claude Code',gemini:'Gemini CLI'}
-const disabled='Detected only. This CLI cannot reliably disable every built-in tool and extension.'
+const disabled='Detected only for text generation. Choose the native agent if it is available on this coordinator.'
 const unavailable='Claude Code is unavailable. Check the native installation and sign in separately.'
 const invalid='Claude Code returned an unusable text response.'
 const interrupted='The CLI request stopped or timed out.'
@@ -43,12 +43,17 @@ function promptFor(request){
   throw new ProviderError('Choose a shorter, valid text request.',400)
 }
 
-async function trustedFile(file,uid){
+export async function trustedFile(file,uid,{bundledRuntime=false}={}){
   const metadata=await stat(file,{bigint:true})
   if(!metadata.isFile() || metadata.mode & 0o6022n || ![0n,BigInt(uid)].includes(metadata.uid)) return
   // Reject writable installation directories, including those above symlinks.
   for(let path=dirname(file);;path=dirname(path)){
     const entry=await stat(path)
+    // /Applications itself is commonly admin-group writable. Trust this
+    // exception only for the runtime already executing the installed app.
+    if(bundledRuntime && path==='/Applications' && entry.isDirectory() && entry.uid===0 &&
+      entry.gid===80 && !(entry.mode&0o002) && file==='/Applications/Luma.app/Contents/Resources/node' &&
+      file===process.execPath) continue
     if(!entry.isDirectory() || (entry.mode & 0o022) || ![0,uid].includes(entry.uid)) return
     if(path===dirname(path)) break
   }
@@ -63,7 +68,7 @@ async function trustedFile(file,uid){
   return [metadata.dev,metadata.ino,metadata.size,metadata.ctimeNs,metadata.mtimeNs].join(':')
 }
 
-async function locate(id){
+export async function locate(id){
   const {homedir:home,uid}=userInfo()
   const windows=process.platform==='win32'
   if(windows && !/^[a-z]:[\\/]/i.test(home)) return
@@ -96,7 +101,7 @@ async function locate(id){
   return detected
 }
 
-async function run(start,file,args,{input,home,timeout,signal}){
+export async function run(start,file,args,{input,home,timeout,signal,prepare}){
   let cwd
   try{
     signal?.throwIfAborted()
@@ -104,10 +109,17 @@ async function run(start,file,args,{input,home,timeout,signal}){
     signal?.throwIfAborted()
     // The vendor's own login is available only to the chosen inference CLI.
     // Probes receive a disposable HOME. Never copy the coordinator environment.
-    const env={PATH:'/usr/bin:/bin',HOME:home||cwd,TMPDIR:cwd,NO_COLOR:'1',DISABLE_AUTOUPDATER:'1',
+    let env={PATH:'/usr/bin:/bin',HOME:home||cwd,TMPDIR:cwd,NO_COLOR:'1',DISABLE_AUTOUPDATER:'1',
       CLAUDE_CODE_SAFE_MODE:'1',CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC:'1',
       CLAUDE_CODE_SKIP_PROMPT_HISTORY:'1',CLAUDE_CODE_DISABLE_AUTO_MEMORY:'1'}
     if(!home) env.CLAUDE_CONFIG_DIR=cwd
+    if(prepare){
+      const command=await prepare(await realpath(cwd))
+      file=command.file
+      args=command.args
+      env=command.env
+      signal?.throwIfAborted()
+    }
     return await new Promise((resolve,reject)=>{
       const child=start(file,args,{shell:false,detached:true,windowsHide:true,cwd,env,stdio:['pipe','pipe','ignore']})
       let failure,size=0

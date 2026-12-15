@@ -14,15 +14,22 @@ New chats start in regular mode. During a [supervised screen session](control.md
 
 ## Choose the model and tools
 
-Only the local coordinator dashboard can change Agent settings. The choice applies to **all clients paired to the owner account**, including linked browsers. A member account cannot use Agent even if the owner shares a device.
+The pool owner can configure Agent on the coordinator or in an owner-linked web workspace. Check the pool and coordinator name before saving. The choice applies to **all clients linked to this pool’s owner account**. A member account cannot use or configure Agent even if the owner shares a machine.
 
-With no saved Agent settings, an enabled local model makes Agent available with eight model decisions, the workspace and analysis tools, machine inspection and device actions. An external model requires a separate Agent selection and confirmation.
+With no saved Agent settings, an enabled local model makes Agent available with **Auto steps**, workspace and analysis tools, machine inspection and device actions. Existing manual limits remain in place. An external model requires a separate Agent selection and confirmation.
 
-1. Open **Settings → Agent settings** or **Explore Agent tools**. Opening this panel runs discovery. Expand **On this computer** to see desktop apps, command-line tools and available models. Choose **Scan this computer** after changing an installation or starting a server. Luma checks standard installation folders, three local model services and previously registered MCP servers. A scan does not submit a chat prompt or verify a provider subscription.
-2. Select **Allow Agent for the owner account**. Choose a model or assistant and set a limit of 2–20 model decisions. The last decision is reserved for the answer. A limit of four allows up to three tool calls. A model can also finish sooner or spend a decision correcting a request.
-3. Select 1–32 tools. Start with just the tools the task needs. Review the data the model can receive, confirm permission and choose **Save Agent settings**.
+1. On the coordinator, open **Settings → Agent settings** and expand **On this computer**. In the portal, open **Workspace settings → Configure Agent** and expand **On the coordinator**. Check the last scan time. After installing a client or starting a model server, choose **Scan this computer** or **Scan coordinator**. Both check the computer hosting Luma. Discovery does not send a chat prompt or verify a provider account.
+2. Turn on **Allow Agent for the owner account**. Choose a model or assistant. A **Native agent · External** choice requires separate consent for its planning tools. Add credentials, model endpoints and trusted servers on the coordinator.
+3. Set the [step limit](#choose-a-step-limit) and select 1–32 available Luma tools. Start with the permissions needed for the task. Review what the provider can receive, confirm access and choose **Save Agent settings**.
 
-To turn it off, clear the owner-account switch and choose **Disable Agent**. Saving settings or registering or removing a server stops running Agent tasks. If a selected model changes or becomes unavailable, review the selection again.
+To turn it off, clear the owner-account switch and choose **Disable Agent**. Saving settings or registering or removing a server stops running Agent tasks. Actions already sent to a device can still finish. If another owner client saved changes while the portal was open, choose **Reload settings** and review the latest permissions before saving.
+
+### Choose a step limit
+
+- **Auto** can go beyond 20 steps. Luma checks for progress, repeated actions and missing deliverables. It can pause when a step keeps failing, the work stops progressing or the turn reaches 30 minutes. You can stop sooner. A device or provider can have a shorter timeout.
+- For a predictable maximum, clear **Auto** and choose **2–20** steps. A step is one planning decision. Luma reserves the last one for the answer, so a limit of four permits up to three Luma tool calls. A correction can use a step. The limit applies to one turn and does not cap tokens, provider charges or internal planning by a native client.
+
+### Available providers
 
 | Model choice | What to expect |
 | --- | --- |
@@ -31,8 +38,8 @@ To turn it off, clear the owner-account switch and choose **Disable Agent**. Sav
 | LM Studio and llama.cpp | Start a compatible server on this computer. Luma checks the model lists on ports 1234 and 8080. Choose an available text model. Check the service settings first. Luma treats these providers as external because a local endpoint can forward data. Costs may be unknown. |
 | Desktop apps | Discovery can find standard installations of Claude, Codex, Gemini, ChatGPT, Ollama and LM Studio. A desktop app alone cannot grant access to its chat account. |
 | Saved external connection | Choose a connection configured in **Settings → AI provider**, including a custom Ollama endpoint. Agent can use a different model from regular chat. |
-| Claude Code | Supported native installations on macOS and Linux use the CLI’s own sign-in for text generation. Luma disables model tools and user customizations. Administrator-managed hooks can still run. |
-| Codex CLI and Gemini CLI | Discovery only. Luma cannot reliably disable all tools and extensions for these clients. Windows detects installed CLIs but does not run them. See [installed AI clients](agent-cli.md). |
+| Claude Code | The text-only option uses a compatible native installation on macOS or Linux. Luma disables model tools and user customizations. Administrator-managed hooks can still run. |
+| Native agents | On supported Macs, **Codex agent**, **Claude Code agent** and **Gemini agent** can use their own planning or to-do tools in a temporary workspace. Luma validates and performs the file and machine actions you permit. These options use the installed client’s provider account. See [installation requirements](agent-cli.md#native-agents-on-mac). |
 
 ## What the tools can do
 
@@ -45,7 +52,7 @@ To turn it off, clear the owner-account switch and choose **Disable Agent**. Sav
 
 ### Add a local connector
 
-Use **Local MCP servers** in Agent settings to register a Model Context Protocol server you already run and trust. Enter a name and a Streamable HTTP address such as `http://127.0.0.1:8200/mcp`. Luma accepts only loopback hosts with explicit ports from 1024 to 65535. It does not start the server, import another app’s credentials or follow redirects.
+On the coordinator, use **Local MCP servers** in Agent settings to register a Model Context Protocol server you already run and trust. Enter a name and a Streamable HTTP address such as `http://127.0.0.1:8200/mcp`. Luma accepts only loopback hosts with explicit ports from 1024 to 65535. It does not start the server, import another app’s credentials or follow redirects. The owner portal can select already registered tools. Server addresses and registration controls remain on the coordinator.
 
 Confirm trust and choose **Register server**. Review the discovered tools under **Connectors**, select the ones you want and save Agent settings. Registration alone grants no tool permission. Luma accepts only tools marked read-only with supported flat input fields. **The server itself must honor that declaration.** It receives the arguments sent to it and can use its own connections and access rights.
 
@@ -63,12 +70,24 @@ Watch the step list and check **Activity** for the destination and receipt. Andr
 
 **Stop** withdraws pending work. **Steer** replaces the unfinished task with new instructions. Neither undoes completed changes. An action already running can still finish. After an interruption or coordinator restart, check Activity and the workspace before repeating a request.
 
+### Continue an incomplete task
+
+When Luma can safely reuse verified work, **Continue** appears on the latest incomplete Agent turn. For example, a task might save a table and reach its step limit before writing the summary. Check the saved file and receipts first.
+
+1. Reopen the same conversation on the coordinator or in the linked web workspace that started it. Keep the original machine selected.
+2. Choose **Continue**. The coordinator opens a separate follow-up dialog. The portal prepares an editable message in an empty composer and preserves any existing draft. Edit the message, for example `Use the saved table and write just the missing summary.`
+3. Check the current Agent provider, tool permissions and machine. Choose **Send** to start a new turn. Opening Continue alone runs no tools.
+
+The coordinator brings forward the original goal and retained evidence, checks saved files again and guards against repeating verified actions. Your follow-up can refine what remains. If an action is unresolved, the checkpoint is stale or **Continue** is absent, check **Activity** and the receiving machine before requesting more work. A stopped turn or restart does not guarantee a checkpoint.
+
 ## Files, privacy and usage
 
 Agent saves UTF-8 text in the coordinator’s private profile under `agent-workspaces`. Each chat can hold 16 flat `.txt`, `.md`, `.csv` or `.json` files, up to 64 KiB each and 256 KiB total. The coordinator reads each saved file back and checks its SHA-256 digest. This verifies storage integrity. Review the content for accuracy before using it.
 
 On the coordinator dashboard or in the linked web workspace, select a file to preview, copy or download it. Return through the same pairing and chat. Another installation on the owner account has its own workspace. Browsers using the same linked pool share that web pairing.
 
-The model can receive recent conversation context, machine identifiers, file names, tool descriptions and excerpts of tool results. These can include note text, file content and device receipts. Keep secrets out of prompts and connected sources. Best-effort redaction when saving files cannot prevent earlier processing by a model. Each model call counts toward chat and account **Usage**. External fees and retention depend on the provider. Missing prices appear as unknown.
+The model can receive recent conversation context, machine identifiers, file names, tool descriptions and excerpts of tool results. These can include note text, file content and device receipts. Keep secrets out of prompts and connected sources. Best-effort redaction when saving files cannot prevent earlier processing by a model.
+
+**Usage** tracks Luma’s model calls for the chat and account. One Agent turn can make several calls. Some explicit commands use none. A native client may do additional work internally. Luma can only count what the client reports or estimate from the visible exchange. Review [usage limits](agent-cli.md#usage-and-limits) before relying on these totals.
 
 Download important files before deleting a chat. In the portal, stop active work and use **Settings → Delete current chat** while the coordinator is reachable. The coordinator dashboard’s **Clear history** removes its inactive chats and finished receipts. Saved workspaces can also be removed as older chats drop out of coordinator history or a sender is unpaired. Downloads, changes on devices, provider records and usage totals have separate lifetimes.

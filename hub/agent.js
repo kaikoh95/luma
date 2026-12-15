@@ -11,6 +11,7 @@ import {plan,routeCommand,windowsApps} from './planner.js'
 import {checkTarget} from './destinations.js'
 import {ProviderError} from './providers.js'
 import {discoverCLI,cliComplete} from './agent-cli.js'
+import {workerNames,discoverWorkers,workerComplete} from './agent-workers.js'
 import {discoverApps} from './agent-installations.js'
 import {agentTools} from './agent-tools.js'
 import {localConnector,listConnector,callConnector} from './agent-connectors.js'
@@ -89,10 +90,12 @@ function requirements(text,initial,machine,inspection){
 
 export class AgentRuntime{
   constructor(hub,metrics,{scanCLI=discoverCLI,scanApps=scanCLI===discoverCLI?discoverApps:async()=>[],
+    scanWorkers=scanCLI===discoverCLI?discoverWorkers:async()=>[],worker=workerComplete,
     cli=cliComplete,fetcher=fetch,tools=agentTools(dirname(hub.file)),receiptTimeout=240000}={}){
-    Object.assign(this,{hub,metrics,scanCLI,scanApps,cli,fetcher,tools,receiptTimeout})
+    Object.assign(this,{hub,metrics,scanCLI,scanApps,scanWorkers,worker,cli,fetcher,tools,receiptTimeout})
     this.entries=hub.data.agentConnectors??=[]
     this.epoch=0
+    this.revision=randomUUID()
     this.running=new Set()
     this.cache=null
   }
@@ -101,22 +104,34 @@ export class AgentRuntime{
       (d.platform!=='web'||Date.parse(d.expiresAt)>Date.now())))
   }
   model(provider){
+    if(Object.hasOwn(workerNames,provider)){
+      const id=provider.slice('worker:'.length)
+      return {name:workerNames[provider],provider:id==='gemini'?'geminiCLI':id,enabled:true,local:false}
+    }
     if(Object.hasOwn(cliNames,provider)) return {name:cliNames[provider],provider:provider==='gemini'?'geminiCLI':provider,enabled:true,local:false}
     return this.hub.ai.agentModel(provider)
   }
   settings(){
     if(this.hub.data.agentSettings) return this.hub.data.agentSettings
     const model=this.model('current')
-    return {enabled:!!(model?.local && model.enabled),provider:'current',name:model?.name,maxSteps:8,
+    return {enabled:!!(model?.local && model.enabled),provider:'current',name:model?.name,maxSteps:8,autoSteps:true,
       tools:[...this.tools.catalog.map(t=>t.id),'machines.inspect','machines.act']}
+  }
+  canConfigure(self){
+    if(self===baseId) return true
+    const peer=this.hub.clipOwner(self)
+    return !!(peer?.platform==='web' && peer.cloudPin && peer.accountId==='owner' &&
+      Date.parse(peer.expiresAt)>Date.now() && this.owner(self))
   }
   state(self){
     if(!this.owner(self)) return
-    const {enabled,provider,tools,maxSteps,name}=this.settings()
+    const {enabled,provider,tools,maxSteps,name,autoSteps,workerConsent}=this.settings()
     let model
     try{model=this.model(provider)}catch{}
-    return {enabled:!!(enabled && model?.enabled && model.name===name),provider,name:model?.name||name||'Unavailable',
-      external:model?.local===false,tools,maxSteps}
+    const allowed=!Object.hasOwn(workerNames,provider) || (workerConsent===true &&
+      (!this.cache || this.cache.workers.some(item=>item.id===provider && item.available)))
+    return {enabled:!!(enabled && allowed && model?.enabled && model.name===name),provider,name:model?.name||name||'Unavailable',
+      external:model?.local===false,tools,maxSteps,autoSteps:autoSteps===true,canConfigure:this.canConfigure(self)}
   }
   async scan(){
     if(this.scanning) return this.scanning
@@ -124,7 +139,7 @@ export class AgentRuntime{
     return this.scanning
   }
   async find(){
-    const [clients,apps,models,services]=await Promise.all([
+    const [clients,apps,models,services,workers]=await Promise.all([
       this.scanCLI().catch(()=>[]),
       this.scanApps().catch(()=>[]),
       this.hub.ai.discoverServers?.().catch(()=>null),
@@ -133,9 +148,9 @@ export class AgentRuntime{
           const catalog=await listConnector(entry,{fetcher:this.fetcher})
           return {...entry,catalog,detail:catalog.length+' eligible read-only tools'}
         }catch{return {...entry,catalog:[],detail:'Unavailable. Check the local server and scan again.'}}
-      }))
+      })),this.scanWorkers().catch(()=>[])
     ])
-    this.cache={clients,models:models?.providers||[],services,
+    this.cache={clients,workers,models:models?.providers||[],services,
       discovery:{apps,servers:models?.servers||[],scannedAt:new Date().toISOString()}}
   }
   async servicesFor(settings){
@@ -159,11 +174,13 @@ export class AgentRuntime{
   }
   invalidate(){
     this.epoch++
+    this.revision=randomUUID()
     for(const row of this.running) this.hub.sessions.stop(row)
     // Never carry a pending handoff past a change to Agent permissions.
     for(const [id,offer] of this.hub.pool?.offers||[]) if(offer.agent) this.hub.pool.offers.delete(id)
   }
   providerChanged(provider,current){
+    this.revision=randomUUID()
     const selection=this.settings().provider
     if(!(current && selection==='current') && selection!=='saved:'+provider) return
     this.invalidate()
@@ -173,9 +190,10 @@ export class AgentRuntime{
     if(configured && (selection!=='current'|| !this.model(selection)?.local || configured.name!==this.model(selection)?.name))
       configured.enabled=false
   }
-  async describe(){
+  async describe(self=baseId){
     if(!this.cache) await this.scan()
-    const {clients,models,services,discovery}=this.cache
+    const {clients,workers,models,services,discovery}=this.cache
+    const revision=this.revision
     const current=this.model('current')
     const providers=[{id:'current',kind:'current',detected:!!current.enabled,external:current.local===false,
       name:'Current model · '+current.name,available:current.enabled,
@@ -186,14 +204,29 @@ export class AgentRuntime{
       if(selection) providers.push({id:'saved:'+id,kind:'saved',detected:true,external:true,name:selection.name,
         available:true,detail:'Saved external connection. Provider charges may apply.'})
     }
-    providers.push(...models,...clients.map(c=>({kind:'cli',external:true,detected:c.available,...c})))
-    const selected=this.state(baseId)
+    // Avoid two conflicting choices for the same installed program. Claude
+    // can offer both text-only and native planning, distinctly labelled.
+    const textClients=clients.filter(c=>c.available || !workers.some(w=>w.id==='worker:'+c.id))
+    providers.push(...models,...workers,...textClients.map(c=>({kind:'cli',external:true,detected:c.available,...c})))
+    requireThat(this.canConfigure(self),403,'Agent settings require the owner’s linked workspace.')
+    const selected=this.state(self)
     if(/^(local|lmstudio|llamacpp):/.test(selected.provider) && !models.some(m=>m.id===selected.provider))
       providers.push({id:selected.provider,name:selected.name,detected:false,available:false,external:selected.external,kind:'model',
         service:selected.provider.startsWith('local:')?'ollama':selected.provider.split(':')[0],
         detail:'Selected model unavailable. Start its server, then scan again.'})
     const catalog=this.catalog(services)
-    return {...selected,providers,discovery,catalog,connectors:services.map(({catalog,...entry})=>entry)}
+    requireThat(revision===this.revision,409,'Settings changed. Reopen Agent settings to review them.')
+    const view={...selected,revision,providers,discovery,catalog}
+    if(self===baseId) return {...view,connectors:services.map(({catalog,...entry})=>entry)}
+    // Send only display values. Connector addresses, schemas, executable
+    // paths and provider configuration always stay on the coordinator.
+    return {...selected,revision,connectors:[],
+      providers:providers.map(({id,name,kind,service,detected,available,external,detail})=>
+        ({id,name,kind,service,detected,available,external,detail})),
+      catalog:catalog.map(({id,name,description,group,available,detail})=>({id,name,group,available,detail,
+        description:id.startsWith('mcp.')?'Registered read-only connector tool.':description})),
+      discovery:{scannedAt:discovery.scannedAt,apps:discovery.apps.map(({id,name,detected})=>({id,name,detected})),
+        servers:discovery.servers.map(({id,name,detected,count,detail})=>({id,name,detected,count,detail}))}}
   }
   async handle(self,data){
     requireThat(this.owner(self),403,'Agent access is limited to the owner account.')
@@ -205,26 +238,35 @@ export class AgentRuntime{
       requireThat(this.owner(self),403,'Agent access changed.')
       return {name:data.name,text,sha256:digest(text)}
     }
-    requireThat(self===baseId,403,'Open Agent settings on the coordinator.')
-    if(op==='describe') return this.describe()
+    requireThat(this.canConfigure(self) && (self===baseId || ['describe','scan','set'].includes(op)),403,'Open Agent settings on the coordinator or in the owner’s linked workspace.')
+    if(op==='describe') return this.describe(self)
     requireThat(!this.changing,409,'Agent settings are being updated.')
     this.changing=true
     try{
-      if(op==='scan'){await this.scan();return await this.describe()}
+      if(op==='scan'){await this.scan();return await this.describe(self)}
       requireThat(['add','remove','set'].includes(op),400,'Choose a valid operation.')
       if(op==='set'){
-        const {enabled,provider,tools,maxSteps,consent}=data
+        const {enabled,provider,tools,maxSteps,consent,autoSteps=false,revision}=data
+        const validate=()=>{
+          requireThat(this.canConfigure(self),403,'Your access to Agent settings changed.')
+          requireThat((self===baseId && revision===undefined) || revision===this.revision,409,'Settings changed. Reopen Agent settings to review them.')
+        }
+        validate()
         requireThat(typeof enabled==='boolean',400,'Select whether to enable Agent.')
         if(enabled){
-          const available=await this.describe()
+          const available=await this.describe(self)
+          validate()
           const selected=available.providers.find(p=>p.id===provider && p.available)
           requireThat(selected && consent===true,400,'Choose an available provider and confirm access.')
-          requireThat(Number.isSafeInteger(maxSteps) && maxSteps>=2 && maxSteps<=20 && Array.isArray(tools) &&
+          const native=Object.hasOwn(workerNames,provider)
+          requireThat(!native || data.workerConsent===true,400,'Review and confirm native agent access.')
+          requireThat(typeof autoSteps==='boolean' && Number.isSafeInteger(maxSteps) && maxSteps>=2 && maxSteps<=20 && Array.isArray(tools) &&
             tools.length>0 && tools.length<=32 && new Set(tools).size===tools.length &&
             tools.every(id=>available.catalog.some(t=>t.available && t.id===id)),400,'Choose 1–32 available tools and 2–20 steps.')
           const connectors={}
           for(const entry of this.cache.services) for(const tool of entry.catalog) if(tools.includes(tool.id)) connectors[tool.id]=entry.id
-          this.hub.data.agentSettings={enabled,provider,name:this.model(provider).name,tools:[...tools],maxSteps,connectors}
+          this.hub.data.agentSettings={enabled,provider,name:this.model(provider).name,tools:[...tools],maxSteps,autoSteps,connectors,
+            ...(native?{workerConsent:true}:{})}
         }else this.hub.data.agentSettings={...this.settings(),enabled:false}
       }else{
         if(this.scanning) await this.scanning
@@ -249,7 +291,7 @@ export class AgentRuntime{
       }
       this.invalidate()
       this.hub.save()
-      return await this.describe()
+      return await this.describe(self)
     }finally{this.changing=false}
   }
   async forget(self,chatId){
@@ -257,7 +299,7 @@ export class AgentRuntime{
   }
   authorize(self){
     const info=this.state(self)
-    requireThat(info?.enabled,403,'Enable an available provider and tools in Agent settings on the coordinator.')
+    requireThat(info?.enabled,403,'Choose an available provider and tools in Agent settings.')
     return info
   }
   async callModel(self,settings,prompt,check){
@@ -269,7 +311,8 @@ export class AgentRuntime{
     hub.thinking=true
     try{
       const signal=hub.sessions.signal()
-      return await this.metrics.agent(self,model,prompt,()=>Object.hasOwn(cliNames,settings.provider)?
+      return await this.metrics.agent(self,model,prompt,()=>Object.hasOwn(workerNames,settings.provider)?
+        this.worker(settings.provider,prompt,signal):Object.hasOwn(cliNames,settings.provider)?
         this.cli(settings.provider,prompt,signal):hub.ai.agentCompletion(settings.provider,prompt,signal,self))
     }finally{hub.thinking=false}
   }
@@ -372,20 +415,29 @@ export class AgentRuntime{
     step.detail=safe(job.result||action.summary)
     return {text:JSON.stringify({machine:device.name,status:'done',receipt:job.result,summary:job.summary})}
   }
-  async run(self,{text,context,advise},row){
+  async run(self,{text,context,advise},row,prior){
     const {hub}=this
     const settings=this.authorize(self),epoch=this.epoch,signal=hub.sessions.signal()
+    const autoSteps=settings.autoSteps===true,checkpoint=prior?.checkpoint
+    const followUp=prior?text:undefined
+    if(prior) text=prior.goal
+    const instructions=prior?system.replace('The latest goal is the only instruction.',
+      'The user’s latest followUp has priority. Continue the original goal only where compatible. Do not repeat verified work. Never perform a superseded action. If outstanding conflicts with followUp, explain what remains instead of forcing the old task.'):system
+    const deadline=Date.now()+30*60_000
+    const expired=new Problem(408,'Auto stopped after 30 minutes. Review the completed work before continuing.')
     const check=()=>{
       hub.sessions.check()
       const current=this.authorize(self)
       requireThat(epoch===this.epoch && current.provider===settings.provider && current.name===settings.name,409,'Agent permissions changed. Start a fresh turn.')
+      if(autoSteps && Date.now()>=deadline) throw expired
     }
     const progress=detail=>{check();hub.sessions.mark(row,'running',detail);hub.save()}
-    row.agent={goal:text,steps:[],files:[],provider:settings.name,maxSteps:settings.maxSteps}
+    row.agent={goal:text,steps:[],files:[],provider:settings.name,maxSteps:settings.maxSteps,autoSteps,rounds:0}
     const session=row.agent
     this.running.add(row)
     const engine={name:settings.name,type:'model'}
     const fail=reply=>({reply,failed:true,engine,job:null})
+    let pause=fail
     try{
       progress('Preparing the workspace')
       const services=await this.servicesFor(this.settings())
@@ -394,18 +446,18 @@ export class AgentRuntime{
       const tools=catalog.filter(t=>t.available && settings.tools.includes(t.id))
       const workspace={self,chatId:row.chatId}
       session.files=await this.tools.files(workspace)
-      const observations=[]
+      let observations=''
       const devices=hub.devices(self)
-      const intent=routeCommand(text,devices,row.requestedTarget)
+      const intent=prior?{selected:row.requestedTarget,message:text}:routeCommand(text,devices,row.requestedTarget)
       if(intent.error) return fail(intent.error)
       const destination=hub.device(intent.selected,self)
-      const single=separateSteps(intent.message).length===1 && !/[\r\n]/.test(intent.message)
+      const single=!prior && separateSteps(intent.message).length===1 && !/[\r\n]/.test(intent.message)
       const command=single && plan(intent.message,destination,devices)
       const typed=command?.action
       const navigate=single && !typed && /^(?:(?:can|could|would) you )?(?:please )?(?:open|visit|launch|browse|take me to|go to|navigate to|load)\s/i.test(intent.message) &&
         wantsNavigation(intent.message,destination)
       const action=!!(typed || navigate)
-      const inspection=!action && /^(?:(?:can|could|would) you )?(?:please )?(?:list|show|check|which|how|what)\b/i.test(text) &&
+      const inspection=!prior && !action && /^(?:(?:can|could|would) you )?(?:please )?(?:list|show|check|which|how|what)\b/i.test(text) &&
         /\b(?:connected|paired|my)\s+(?:devices|machines|computers)\b/i.test(text)
       if(action && !tools.some(t=>t.id==='machines.act')) return fail('Enable machine actions in Agent settings before running this command.')
       if(inspection && !tools.some(t=>t.id==='machines.inspect')) return fail('Enable machine inspection in Agent settings to see current device information.')
@@ -422,35 +474,87 @@ export class AgentRuntime{
           return {...choice,engine:{type:'command',name:'Machine pool'}}
         }
       }
-      const missing=requirements(text,session.files,action && destination.id,inspection)
+      // Keep proof independent of the rolling activity list. A continuation
+      // rechecks actual files and current grants, never a model's claims.
+      const initial=checkpoint?.initial??session.files.map(({name})=>({name}))
+      const machine=checkpoint?.machine??(action && destination.id)
+      const inspect=checkpoint?.inspect??inspection
+      const missing=requirements(text,initial,machine,inspect)
+      const requested=prior && requirements(followUp,session.files)
+      const proofs=new Map(),effects=new Set(checkpoint?.effects)
+      const version=file=>digest(JSON.stringify([file.name,file.sha256]))
+      for(const file of session.files) effects.add(version(file))
+      function remember(step){
+        const {tool,title,detail,saved,target,state}=step
+        if(step.actionKey) effects.add(step.actionKey)
+        if(saved){
+          const file=session.files.find(f=>f.name===saved)
+          if(!file || (step.sha256 && file.sha256!==step.sha256)) return
+          proofs.set('file:'+saved,{tool,title,detail,saved,state,sha256:file.sha256})
+        }else if(tool==='math.calculate'||tool==='machines.inspect'||(tool==='machines.act' && target===machine))
+          proofs.set(tool,{tool,title,detail,target,state})
+      }
+      for(const step of checkpoint?.proofs||[]) remember(step)
+      const evidence=()=>[...proofs.values()]
       let measured=''
-      const incomplete=()=>missing(session.steps)
-      const blocked=()=>fail('I could not verify all requested work. '+incomplete().join(' '))
-      let errors=0
+      // An edit requested on Continue needs fresh verification, even when
+      // the prior turn already saved a file with the same name.
+      const carried=new Set(proofs.values())
+      const incomplete=()=>[...new Set([...(requested?requested(evidence().filter(s=>!carried.has(s))):[]),...missing(evidence())])]
+      const completed=()=>session.steps.filter(s=>s.state==='done').map(s=>s.title+' · '+s.detail)
+      const resumable=()=>{
+        if(session.pending || session.steps.some(s=>s.state==='running'||(s.jobId && s.state!=='done'))) return
+        session.resume=true
+        session.checkpoint={initial,machine,inspect,proofs:evidence(),effects:[...effects],
+          recent:[...(checkpoint?.recent||[]),...completed()].slice(-4)}
+      }
+      pause=reason=>{
+        resumable()
+        const recent=completed().slice(-4)
+        return fail([reason,...(recent.length?['Recent verified work',...recent]:[])].join('\n'))
+      }
+      const blocked=()=>pause('I could not verify all requested work. '+incomplete().join(' '))
+      let errors=0,stalled=0
       const apple=this.model(settings.provider).provider==='apple'
       const maxObservation=apple?1250:5200
       const maxHistory=apple?3000:16000
-      const seen=new Set()
+      // Bound prompts and recent read fingerprints separately from side
+      // effects. Never forget an action just to make space for another one.
+      const seen=new Set(),results=new Set()
+      const recent=(set,key)=>{
+        if(set.size>=256) set.delete(set.values().next().value)
+        set.add(key)
+      }
+      const observe=entry=>{
+        observations=((observations?observations+'\n':'')+JSON.stringify(entry)).slice(-maxHistory)
+      }
       const verified=()=>{
         if(incomplete().length) return blocked()
-        const done=session.steps.filter(s=>s.state==='done')
-        const lines=done.map(s=>s.title+' · '+s.detail)
+        const lines=completed()
+        resumable()
         return {engine,reply:'Verified work\n'+lines.join('\n')+'\n\nI stopped before repeating a step. You can continue from these results.',job:null}
       }
-      for(let index=0;index<settings.maxSteps;index++){
+      for(let index=0;autoSteps || index<settings.maxSteps;index++){
+        // Even a fast in-process provider must yield to Stop and revocation.
+        if(autoSteps && index) await delay(0,undefined,{signal})
         check()
-        const last=index===settings.maxSteps-1
-        const goal=JSON.stringify({goal:text,selectedMachine:destination.id,
+        const last=!autoSteps && index===settings.maxSteps-1
+        session.rounds=index+1
+        const goal=JSON.stringify({goal:text,followUp,selectedMachine:destination.id,
           previousMessages:context.slice(apple?-580:-1300),
           availableTools:last?[]:tools.map(t=>[t.id,t.description]),
-          outstanding:incomplete(),files:session.files.map(f=>f.name),observations:observations.join('\n').slice(-maxHistory),
+          outstanding:incomplete(),files:session.files.map(f=>f.name),observations,
           completed:session.steps.filter(s=>s.state==='done').map(s=>s.title+' '+s.detail).slice(-6),
-          remaining:settings.maxSteps-index,action:last?'Finish now with verified results and any incomplete parts.':index>0?'If completed, choose tool finish. Do not repeat a step. Otherwise choose the next tool.':'Choose a tool or finish.'})
-        progress('Planning step '+(index+1)+' of '+settings.maxSteps)
+          ...(prior || session.rounds>6?{verified:evidence().map(s=>s.saved||s.title+' '+s.detail),
+            continued:!!prior,previousWork:checkpoint?.recent}:{}),
+          ...(autoSteps?{mode:'auto',round:session.rounds}:{remaining:settings.maxSteps-index}),
+          action:last?'Finish now with verified results and any incomplete parts.':stalled?'No new evidence. Finish or choose a different approach.':
+            index>0 || prior?'If completed, choose tool finish. Do not repeat a step. Otherwise choose the next tool.':'Choose a tool or finish.'})
+        progress('Planning step '+session.rounds+(autoSteps?' · Auto':' of '+settings.maxSteps))
         let step,tool
         try{
-          const requiredMath=apple && !last && incomplete()[0]?.startsWith('Use math.calculate') && tools.some(t=>t.id==='math.calculate')
-          const repair=apple && !last && (errors || session.steps.some(s=>s.tool==='math.calculate' && s.state==='done')) && incomplete()[0]?.match(/^Create or update (.+) in the workspace\.$/)
+          const requiredMath=apple && !last && !prior && incomplete()[0]?.startsWith('Use math.calculate') && tools.some(t=>t.id==='math.calculate')
+          const repair=apple && !last && !prior && (errors || proofs.has('math.calculate')) && incomplete()[0]?.match(/^Create or update (.+) in the workspace\.$/)
           const requiredFile=repair && !session.files.some(f=>f.name===repair[1]) && tools.some(t=>t.id==='files.write')?repair[1]:undefined
           // Unambiguous commands use the same planner, ACL and receipt path as
           // manual requests. A model's answer cannot stand in for execution.
@@ -458,7 +562,7 @@ export class AgentRuntime{
           if(index===0 && typed) decision={tool:'machines.act',input:{machine:destination.id,command:intent.message}}
           else if(index===0 && inspection) decision={tool:'machines.inspect',input:{}}
           else{
-            const prompt={system,user:goal,format:agentSchema,...(requiredFile?{requiredFile}:{}),...(requiredMath?{requiredMath:true}:{})}
+            const prompt={system:instructions,user:goal,format:agentSchema,...(requiredFile?{requiredFile}:{}),...(requiredMath?{requiredMath:true}:{})}
             if(apple && navigate && index===0) Object.assign(prompt,{navigate:true,user:intent.message,browser:browserMention(intent.message,destination.browsers),machine:destination.id})
             const output=await this.callModel(self,settings,prompt,check)
             check()
@@ -468,27 +572,63 @@ export class AgentRuntime{
           if(tool==='finish'){
             if(incomplete().length){
               if(last || ++errors>2) return blocked()
-              observations.push(JSON.stringify({incomplete:incomplete(),instruction:'Use the required tool before finishing. Do not claim success yet.'}))
+              observe({incomplete:incomplete(),instruction:'Use the required tool before finishing. Do not claim success yet.'})
               progress('Checking missing deliverables')
               continue
             }
-            if(errors) return fail('The last step could not be verified. '+decision.answer)
+            if(errors) return pause('The last step could not be verified. Review the completed work before continuing.')
             progress('Checking the result')
-            const saved=session.steps.filter(s=>s.saved && s.state==='done').map(s=>s.saved)
+            const saved=evidence().map(s=>s.saved).filter(Boolean)
             const details=[...new Set(saved)].filter(name=>!decision.answer.includes(name))
             const reply=(measured?measured+'\n\n':'')+decision.answer+(details.length?'\n\nSaved and verified · '+details.join(', '):'')
             return {reply,engine,job:null}
           }
-          requireThat(!last,422,'The step limit was reached. Review completed work before continuing.')
+          if(last) return pause('The step limit was reached. Review completed work before continuing.')
           const spec=tools.find(t=>t.id===tool)
           requireThat(spec,400,'Choose a tool from availableTools.')
-          const fingerprint=digest(JSON.stringify([tool,Object.keys(decision.input).sort()
-            .filter(k=>tool!=='files.write'||k!=='sha256').map(k=>[k,decision.input[k]])]))
-          if(tool==='files.write' && !decision.input.sha256 && session.steps.some(s=>s.saved===decision.input.name && s.state==='done')) return verified()
-          if(seen.has(fingerprint) && !errors && session.steps.some(s=>s.state==='done')) return verified()
-          requireThat(!seen.has(fingerprint),422,'This identical step already ran. Use the observation or finish.')
-          seen.add(fingerprint)
+          const {input}=decision
+          const write=tool==='files.write'||tool==='files.edit'||(tool==='data.query' && input.saveAs!==undefined)
+          const effect=write || tool==='machines.act'
+          // Reading again after a write is useful. Replaying a write with
+          // a fresh digest or a paraphrased device command is not.
+          const revision=autoSteps && !write && (tool.startsWith('files.') || tool==='data.query')?
+            session.files.filter(f=>!input.name||input.name===f.name).map(version):undefined
+          let fingerprint=digest(JSON.stringify([tool,Object.keys(input).sort()
+            .filter(k=>!write || k!=='sha256').map(k=>[k,input[k]]),revision]))
+          if(tool==='machines.act' && typeof input.command==='string' && input.command.length<=1300){
+            const device=hub.device(input.machine||row.requestedTarget,self)
+            const proposed=plan(input.command,device,hub.devices(self))
+            if(proposed?.action) fingerprint=digest(JSON.stringify([device.id,proposed.action,proposed.value]))
+          }
+          const repeated=effects.has(fingerprint)||seen.has(fingerprint)||
+            (tool==='files.write' && !input.sha256 && proofs.has('file:'+input.name))
+          if(repeated){
+            if(!autoSteps && !prior && !errors && completed().length) return verified()
+            if(effect || ++stalled>=2) return pause('I stopped before repeating a step. Review the results and choose how to continue.')
+            observe({tool,error:'This step already ran. Use the result or choose a different approach.'})
+            continue
+          }
+          if(effect && effects.size>=1024)
+            return fail('This task has too many changes to safely track. Review Activity and saved files before starting a new task.')
+          if((autoSteps || prior) && write){
+            const file=session.files.find(f=>f.name===input.name)
+            let next
+            if(tool==='files.write' && typeof input.text==='string') next=input.text
+            if(tool==='files.edit' && file && typeof input.find==='string' && input.find && typeof input.replace==='string'){
+              // Preview only in memory. Never send file contents back to the
+              // model here or bypass the tool's own version/permission checks.
+              const before=await this.tools.read(workspace,file.name)
+              check()
+              const offset=before.indexOf(input.find)
+              if(offset!==-1 && before.lastIndexOf(input.find)===offset)
+                next=before.slice(0,offset)+input.replace+before.slice(offset+input.find.length)
+            }
+            if(file && next!==undefined && effects.has(version({name:file.name,sha256:digest(next)})))
+              return pause('I stopped before restoring a previous file version. Review the latest saved file before continuing.')
+          }
+          recent(seen,fingerprint)
           step={tool,title:spec.name,detail:'',state:'running'}
+          if(session.steps.length>=32) session.steps.shift()
           session.steps.push(step)
           progress(spec.name+' · Step '+(index+1))
           const result=await this.perform(row,step,tool,decision.input,check,signal,services)
@@ -498,9 +638,23 @@ export class AgentRuntime{
             if(['files.write','files.edit','data.query'].includes(tool)) step.saved=result.artifact.name
             session.files=await this.tools.files(workspace)
           }
-          observations.push(JSON.stringify({tool,result:result.text.slice(0,maxObservation),truncated:result.text.length>maxObservation}))
+          observe({tool,result:result.text.slice(0,maxObservation),truncated:result.text.length>maxObservation})
           step.state='done'
           step.detail||=tool==='math.calculate'?safe(result.text,90):'Completed'
+          if(write && result.artifact){
+            effects.add(fingerprint)
+            effects.add(version(result.artifact))
+          }
+          remember(step)
+          if(autoSteps){
+            // A parade of differently worded searches with identical
+            // evidence must not keep an unattended task alive.
+            const key=digest(JSON.stringify([tool,result.text]))
+            if(effect || !results.has(key)) stalled=0
+            else stalled++
+            recent(results,key)
+            if(stalled>=3) return pause('I stopped because the last steps added no new information. Review the results before continuing.')
+          }
           errors=0
           if(action && tool==='machines.act' && !incomplete().length && (typed || (apple && navigate)))
             return {reply:step.detail,engine:typed?{type:'command',name:'Device action'}:engine,job:null}
@@ -509,12 +663,16 @@ export class AgentRuntime{
           check()
           const message=e instanceof Problem || e instanceof ProviderError?e.message:'The step could not be verified.'
           if(step){step.state='failed';step.detail=safe(message)}
-          if(e instanceof ProviderError || ![400,422].includes(e.status) || step?.jobId || ++errors>2 || last) return fail(message)
-          observations.push(JSON.stringify({tool:safe(tool,60),error:message}))
+          if(e instanceof ProviderError || ![400,422].includes(e.status) || step?.jobId) return fail(message)
+          if(++errors>2 || last) return pause(message)
+          observe({tool:safe(tool,60),error:message})
           progress('Reviewing a failed step')
         }
       }
-      return fail('Step limit reached. Review the completed steps and continue in this chat.')
+      return pause('Step limit reached. Review the completed steps and continue in this chat.')
+    }catch(error){
+      if(error!==expired) throw error
+      return pause(expired.message)
     }finally{this.running.delete(row)}
   }
 }

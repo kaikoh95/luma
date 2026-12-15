@@ -260,6 +260,7 @@ aside button.settings.selected{background:var(--mint);border-radius:12px;color:v
 @media(max-height:595px){#agent-intro:not([hidden]){display:none}}
 .agent-settings{display:flex;align-items:center;justify-content:flex-start;text-align:left;padding:11px 14px;border:1px solid var(--line);border-radius:15px;color:var(--ink);width:100%;margin-top:12px;font-weight:540}
 .agent-settings>svg{color:var(--teal)}
+.agent-settings>span{min-width:0;overflow-wrap:anywhere}
 .agent-settings>svg:last-child{margin-left:auto}
 .agent-settings small,.agent-tool small,.agent-server small{display:block;font-size:12.5px;font-weight:430;color:var(--dim);line-height:1.5}
 .agent-settings:hover,.agent-group summary:hover,#agent-servers summary:hover,.agent-file:hover{background:var(--paper)}
@@ -274,8 +275,16 @@ dialog:has(#agent-config,.agent-preview){width:min(600px,calc(100vw - 28px));scr
 .agent-switch p{margin-left:24px}
 .agent-heading{margin:14px 0 6px;flex-wrap:wrap}
 #agent-config .agent-heading label,.agent-heading b{font-size:14px;font-weight:580}
-.agent-grid{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px}
-#agent-config label.agent-limit{display:flex;align-items:center;gap:7px}
+#agent-worker-info,.agent-steps{background:var(--paper);border:1px solid var(--line);border-radius:15px;padding:12px 14px;margin-top:12px;font-size:14px}
+#agent-worker-info b,.agent-steps b{font-weight:580}
+#agent-config :is(#agent-worker-info,.agent-steps) p{color:var(--dim);margin-top:4px}
+#agent-worker-info{border-inline-start:3px solid var(--teal)}
+#agent-config #agent-worker-permission{border-top:1px solid var(--line);margin-top:11px;padding-top:11px}
+#agent-config .agent-steps .agent-line{flex-wrap:wrap;gap:6px 16px;min-height:36px}
+#agent-step-title{margin-inline-end:auto}
+#agent-config .agent-steps label{cursor:pointer;align-items:center;min-height:36px}
+#agent-config #agent-auto-steps{margin:0}
+#agent-config #agent-manual{display:flex;gap:8px}
 #agent-config #agent-limit{width:70px;padding-inline:8px}
 #agent-provider{min-width:0;text-overflow:ellipsis}
 #agent-config :is(#agent-count,#agent-provider-info){font-size:12.5px;color:var(--teal)}
@@ -315,6 +324,10 @@ dialog:has(#agent-config,.agent-preview){width:min(600px,calc(100vw - 28px));scr
 .agent-trace summary{font-size:12px;margin-top:10px;cursor:pointer;color:var(--dim)}
 .agent-machine{display:inline-flex;align-items:center;gap:5px;border-radius:9px;background:var(--paper);padding:2px 7px;font-size:11.5px;font-weight:460}
 .agent-machine svg{width:13px;height:13px}
+.agent-continue{display:flex;align-items:center;flex-wrap:wrap;gap:6px 11px;margin-top:12px;font-size:12.5px;color:var(--dim)}
+.agent-continue .btn{background:var(--mint);color:var(--teal);border:1px solid var(--line)}
+.agent-continue .btn:hover{border-color:var(--teal)}
+#resume-prompt{display:block;min-height:90px;max-height:45dvh;font-size:15px}
 .agent-file{border-top:1px solid var(--line);display:flex;align-items:center;margin-top:10px;padding-top:8px}
 .agent-file button:first-child{min-width:0;flex:1;justify-content:flex-start;text-align:left;font-size:13px;font-weight:520;gap:7px;min-height:38px}
 .agent-file button:first-child svg{color:var(--teal)}
@@ -323,7 +336,8 @@ dialog:has(#agent-config,.agent-preview){width:min(600px,calc(100vw - 28px));scr
 .agent-preview pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:52dvh;background:var(--paper);color:var(--ink);border-radius:14px;padding:15px;overflow:auto;font-size:13px;line-height:1.6}
 @media(max-width:460px){
   dialog:has(#agent-config,.agent-preview) #modal{padding:16px}
-  .agent-grid{grid-template-columns:minmax(0,1fr);gap:7px}
+  #agent-config #agent-manual{width:100%;justify-content:space-between}
+  #agent-config :is(#agent-limit,#agent-provider){font-size:16px}
   #agent-config #agent-limit{padding-block:7px}
   #agent-config .agent-heading{gap:5px}
   #agent-config .agent-heading .model-link{font-size:12px}
