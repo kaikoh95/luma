@@ -10,7 +10,8 @@ const stateFor=(patch={})=>{
   const device={accountId:'owner',accountName:'Ada',shared:false,online:true,capabilities:['note']}
   return {self:patch.self||'mac',profile:{},account:{id:'owner',name:'Ada',role:'owner',...patch.account},
     accounts:[],jobs:[],timers:[],goals:[],schedules:[],notes:[],managedDevices:[],addresses:[],clips:[],chatSessions:[],
-    assistance:{targets:[{id:'peer',name:'Linux peer',platform:'linux',canRequest:true,inventoryV1:!!patch.screen}],session:patch.screen},
+    assistance:{terminalV1:patch.terminal,targets:[{id:'peer',name:'Linux peer',platform:'linux',
+      canRequest:true,inventoryV1:!!patch.screen}],session:patch.screen},
     pool:{id:patch.pool||'first',coordinatorId:patch.coordinator||'mac',offers:[],reserve:{},
       machines:[{id:'mac',status:patch.status||'ready',coordinator:true},{id:'peer',status:'ready'}]},
     devices:[{...device,id:'mac',platform:'macos',name:'Studio & Desk',...patch.device},
@@ -32,7 +33,7 @@ async function open(mode){
   })
   await page.addInitScript(({state,linked})=>{
     sessionStorage.setItem('luma','synthetic')
-    const f=window.fixture={state,calls:[],unexpected:[],hidden:false}
+    const f=window.fixture={state,calls:[],terminals:[],unexpected:[],hidden:false}
     Object.defineProperty(document,'hidden',{get:()=>f.hidden})
     f.visibility=hidden=>{f.hidden=hidden;document.dispatchEvent(new Event('visibilitychange'))}
     window.fetch=async(path,{method,body,signal})=>{
@@ -46,7 +47,19 @@ async function open(mode){
           engine:{type:text==='Check tmux sessions'?'observation':'model',name:'tmux'},
           tmux:{checkedAt:'2026-09-01T08:00:00Z',total:3,attached:2,filter:'all'}})
       }
-      if(path==='/v1/assist' && JSON.parse(body).op==='frame') return Response.json({error:'No frame'},{status:409})
+      if(method==='POST' && (path==='/v1/assist' || path==='/v1/terminal')){
+        const data=JSON.parse(body)
+        if(path==='/v1/assist' && data.op==='frame') return Response.json({image:document.createElement('canvas').toDataURL('image/jpeg')})
+        if(['terminalAttach','terminalDetach'].includes(data.op)){
+          f.terminals.push({path,data})
+          const a=f.state.assistance,recipient=path==='/v1/assist'?a.session:a
+          if(f.holdTerminal) await new Promise(resolve=>{f.finishTerminal=resolve})
+          if(f.rejectTerminal) return Response.json({error:'Session changed.'},{status:409})
+          if(data.op==='terminalAttach') recipient.terminalRef=data.ref
+          else delete recipient.terminalRef
+          return Response.json({ok:true})
+        }
+      }
       if(path!=='/v1/inventory' || method!=='POST'){
         f.unexpected.push(path)
         throw Error('Unexpected request')
@@ -55,7 +68,7 @@ async function open(mode){
       f.calls.push(data)
       if(f.denied) return Response.json({error:'Access changed'},{status:403})
       const summary={total:1,attached:1,checkedAt:'2026-09-01T08:00:00Z'}
-      if(!data.countOnly) summary.sessions=[{name:'synthetic-label',windows:2,attached:true}]
+      if(!data.countOnly) summary.sessions=[{name:'synthetic-label',windows:2,attached:true,ref:f.ref}]
       if(f.hold && !data.countOnly) return new Promise(resolve=>{
         f.pending={signal,release:()=>resolve(Response.json(summary))}
       })
@@ -270,6 +283,75 @@ try{
   await set()
   await closed()
   assert(await trigger.isDisabled())
+  // Local access and an attended screen each get their own opaque reference.
+  // An already attached session is not evidence that Luma owns its client.
+  const terminalCalls=()=>page.evaluate(()=>fixture.terminals)
+  const expected=[]
+  const reveal=async()=>{
+    await trigger.press('Enter')
+    await button('Show names').waitFor()
+    assert.equal(await button('Attach').count(),0)
+    await button('Show names').press('Enter')
+    await dialog.getByText('synthetic-label').waitFor()
+  }
+  for(const remote of [false,true]){
+    const target=remote?'peer':'mac',ref=(remote?'b':'a').repeat(32)
+    const shared={...screen,terminalV1:true,until:Date.now()+60000}
+    const patch=remote?{screen:shared}:{terminal:true}
+    const call=op=>({path:remote?'/v1/assist':'/v1/terminal',data:{op,target,ref,...(remote?{id:shared.id}:{})}})
+    await page.evaluate(value=>{fixture.ref=value},ref)
+    await set(remote?{screen}:{})
+    await machine.selectOption(target)
+    await reveal()
+    assert.equal(await button('Attach').count(),0,'A row reference alone must not unlock Attach')
+    await button('Close').click()
+    await set(patch)
+    await reveal()
+    await button('Attach').press('Enter')
+    assert.match(await dialog.innerText(),/visible terminal/)
+    assert(await button('Cancel').evaluate(node=>document.activeElement===node))
+    await button('Cancel').press('Enter')
+    assert(await button('Attach').evaluate(node=>document.activeElement===node))
+    await button('Attach').press('Enter')
+    const stale=await button('Confirm attach').elementHandle()
+    await set(remote?{screen:{...shared,id:'new-grant'}}:{account:{role:'member'}})
+    await closed()
+    await stale.evaluate(node=>node.click())
+    assert.deepEqual(await terminalCalls(),expected,'A stale review must never attach')
+    await set(patch)
+    await reveal()
+    await button('Attach').press('Enter')
+    assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+    await page.evaluate(()=>{fixture.holdTerminal=true})
+    await button('Confirm attach').press('Enter')
+    await page.waitForFunction(()=>fixture.finishTerminal)
+    await page.keyboard.press('Enter')
+    expected.push(call('terminalAttach'))
+    assert.deepEqual(await terminalCalls(),expected)
+    await page.evaluate(()=>{fixture.holdTerminal=false;fixture.finishTerminal();delete fixture.finishTerminal})
+    await closed()
+    await trigger.press('Enter')
+    await button('Detach').waitFor()
+    assert.match(await dialog.innerText(),/other clients/)
+    await button('Detach').press('Enter')
+    await closed()
+    expected.push(call('terminalDetach'))
+    assert.deepEqual(await terminalCalls(),expected)
+    assert(!await page.evaluate(value=>JSON.stringify([sessionStorage,localStorage]).includes(value),ref))
+  }
+  // A rejected reference must not replay on state updates or use the local endpoint.
+  await page.evaluate(()=>{fixture.rejectTerminal=true})
+  await reveal()
+  await button('Attach').press('Enter')
+  await button('Confirm attach').press('Enter')
+  await page.waitForFunction(()=>!document.querySelector('.session-view') ||
+    document.querySelector('.session-view [role=status]').textContent.includes('not confirmed'))
+  assert.equal(await button('Confirm attach').count(),0)
+  expected.push({...expected.at(-1),data:{...expected.at(-1).data,op:'terminalAttach'}})
+  assert.deepEqual(await terminalCalls(),expected)
+  if(await dialog.count()) await button('Close').click()
+  await page.evaluate(()=>{delete fixture.ref})
+  await set()
   await page.evaluate(()=>window.lumaNavigate('home'))
   assert.equal(await page.inputValue('#input'),'','Changing pool discards an old draft')
   const before=(await calls()).length
@@ -300,5 +382,5 @@ try{
     await peer.close()
   }
   assert.deepEqual(errors,[])
-  console.log('Desktop inventory passed owner-only access, explicit counts and names, focus, stale reads, visibility, disconnection and navigation.')
+  console.log('Desktop inventory passed owner-only access, explicit counts and names, scoped local and remote terminal review, focus, stale reads, visibility, disconnection and navigation.')
 }finally{await browser.close()}

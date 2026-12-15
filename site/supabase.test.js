@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {beforeEach, test} from 'node:test'
 import {EncryptJWT, SignJWT, jwtDecrypt} from 'jose'
-import {identity, publicSupabase, signedInSubject} from './lib/auth.js'
+import {identity, publicSupabase, signedInSubject, workspaceSession} from './lib/auth.js'
 import {tasks} from './lib/tasks.js'
 
 const session='__Host-luma', challenge='__Host-luma-challenge'
@@ -207,6 +207,67 @@ test('reusing an email on a new account never reuses the original subject or wor
   assert.notEqual(before.binding,after.binding)
   assert.equal(await first.subject(),'supabase:exampleproject:'+id)
   assert.equal(await second.subject(),'supabase:exampleproject:'+replacement)
+})
+
+test('preserved identities require a private one-to-one mapping bound to the destination project',async()=>{
+  const previous='supabase:previous:'+randomUUID()
+  const migration={...supabase,preservedFor:supabase.url,preservedSubjects:{[id]:previous}}
+  assert.deepEqual(publicSupabase(migration),supabase)
+  for(const invalid of [
+    {...migration,preservedFor:undefined},{...migration,preservedFor:'https://other.supabase.co'},
+    {...migration,preservedFor:supabase.url+'/'},{...supabase,preservedFor:supabase.url},
+    {...supabase,preservedSubjects:migration.preservedSubjects},
+    ...[null,[],{},new Map(),previous,{not_a_uuid:previous},{[id]:false},
+      {[id]:'supabase:exampleproject:'+randomUUID()},{[id]:'supabase:bad.name:'+randomUUID()},
+      {[id]:'supabase:previous:'+profile.email},{[id]:previous+' '},{[id]:'google:'+randomUUID()},
+      {[id]:previous,[randomUUID()]:previous}].map(preservedSubjects=>({...migration,preservedSubjects}))
+  ]){
+    const config={...options,supabase:invalid}
+    assert.throws(()=>identity(config),/Invalid preserved/)
+    await assert.rejects(workspaceSession({headers:{}},config),/Invalid preserved/)
+  }
+  assert.equal(remote.mock.callCount(),0)
+})
+
+test('only a newly verified destination login may use an alias, never a same-email account or old cookie',async()=>{
+  const previous='supabase:previous:'+randomUUID(),subject='supabase:exampleproject:'+id
+  const migrated={...supabase,preservedFor:supabase.url,preservedSubjects:{[id]:previous}}
+  const config={...options,supabase:migrated}
+  const read=async(client,settings=config)=>workspaceSession({headers:{cookie:[...client.jar].map(p=>p.join('=')).join('; ')}},settings)
+  const client=browser(config),prior=browser()
+  const initial=await client.request()
+  assert.deepEqual(initial.json.supabase,supabase)
+  assert.equal((await prior.login()).status,200)
+  assert.equal(await read(prior),undefined)
+  for(const old of [{provider:'supabase',sub:previous},{sub:'old-google'}]){
+    const cookie=await new EncryptJWT({...profile,...old,binding:randomBytes(32).toString('base64url')})
+      .setProtectedHeader({alg:'dir',enc:'A256GCM'}).setIssuer(origin).setAudience(session)
+      .setIssuedAt().setExpirationTime('1h').encrypt(Buffer.from(secret,'base64url'))
+    client.jar.set(session,cookie)
+    assert.equal(await read(client),undefined)
+    assert.equal((await client.request()).json.user,null)
+  }
+  assert.equal((await client.login({iss:'https://previous.supabase.co/auth/v1'})).status,401)
+  const login=await client.login()
+  assert.equal(login.status,200)
+  assert.deepEqual(login.json,{user:profile,provider:'supabase',supabase})
+  assert.equal(await client.subject(),subject)
+  assert.equal((await read(client)).sub,previous)
+  const payload=(await jwtDecrypt(client.jar.get(session),Buffer.from(secret,'base64url'))).payload
+  assert.equal(payload.sub,subject)
+  assert(!JSON.stringify(payload).includes(previous))
+  const keys=async c=>(await c.request('GET',undefined,{'x-luma-workspace':'1','x-luma-pools':'1','x-luma-remember':'1'})).json
+  const active=await keys(client),withoutAlias=await keys(prior)
+  assert.deepEqual(active.supabase,supabase)
+  assert.notEqual(active.poolKey,withoutAlias.poolKey)
+  assert.equal(active.rememberKey,withoutAlias.rememberKey)
+  assert.equal(await read(client,options),undefined)
+  assert.equal(await read(client,{...options,supabase:{...migrated,preservedSubjects:{[id]:'supabase:earlier:'+id}}}),undefined)
+  const other=browser(config),otherId=randomUUID()
+  remote.mock.mockImplementationOnce(async()=>Response.json({...user,id:otherId}))
+  assert.equal((await other.login({sub:otherId})).status,200)
+  assert.equal((await read(other)).sub,'supabase:exampleproject:'+otherId)
+  assert.notEqual((await keys(other)).poolKey,active.poolKey)
 })
 
 test('a portal profile can issue a setup ticket but does not act as a machine grant',async t=>{

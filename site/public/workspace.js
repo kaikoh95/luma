@@ -386,6 +386,7 @@ function reset(keepDrafts=false){
   closeComputer()
   handoff.reset()
   clearInventory()
+  terminalWrite=undefined
   advancedTarget=''
   $('advanced-machine').replaceChildren()
   $('advanced-machine').disabled=$('advanced-check').disabled=$('advanced-screen').hidden=true
@@ -593,15 +594,19 @@ function rememberCheck(t,result){
   tmuxChecks.set(t.chatId,receipt)
   if(tmuxChecks.size>64) tmuxChecks.delete(tmuxChecks.keys().next().value)
 }
-function attendedInventory(id){
+function attendedScreen(id){
   const live=assistance?.session
   // This tab must have requested the exact, still approved screen. An
   // account-wide snapshot alone cannot confer access on a second browser.
   return live?.id && live.id===initiatedScreen && live.id===latest?.assistance?.session?.id &&
     live.target===id && id===initiatedTarget && screenDestination()===id && live.sender===peer?.id &&
-    live.hosting===false && live.active===true && live.until>Date.now() && live.inventoryV1===true &&
+    live.hosting===false && live.active===true && live.until>Date.now() &&
     !live.manual && live.id!==manualScreen?.id && !handoff.manual() &&
-    screenTarget(assistance,id)?.canRequest===true && screenTarget(assistance,id)?.inventoryV1===true ? live.id : undefined
+    screenTarget(assistance,id)?.canRequest===true ? live : undefined
+}
+function attendedInventory(id){
+  const live=attendedScreen(id)
+  if(live?.inventoryV1===true && screenTarget(assistance,id)?.inventoryV1===true) return live.id
 }
 function inventoryDevice(id='mac'){
   if(latest?.account?.id!=='owner' || latest.account.role!=='owner' ||
@@ -610,6 +615,50 @@ function inventoryDevice(id='mac'){
      (id==='mac'?latest.browserSession.inventoryV1!==true:!attendedInventory(id))) return
   return latest.devices.find(d=>d.id===id && d.accountId===latest.account.id && d.shared===false &&
     d.online && ['macos','linux'].includes(d.platform))
+}
+// Inventory access alone never authorizes a terminal, even on the coordinator.
+// An active screen must belong to this tab, with a separate human-only grant.
+function terminalScreen(target){
+  const live=attendedScreen(target)
+  if(live?.terminalV1!==true || !inventoryDevice(target) || document.hidden || !available ||
+    !online || paused || recheck || failures || Date.now()-lastSync>=20000 || screen?.reviewing || screen?.taskActive ||
+    ['running','waiting'].includes(live.work?.stage) || [...turns.values()].some(t=>t.agent && (inFlight(t) || t.agent.handoff))) return
+  return live
+}
+const validRef=ref=>typeof ref==='string' && /^[a-f0-9]{32}$/.test(ref)
+let terminalWrite
+async function changeTerminal(op,live,ref,active){
+  const {id,target}=live
+  const eligible=()=>{
+    const current=terminalScreen(target)
+    return current?.id===id && active() && !working &&
+      (op==='terminalAttach'?!current.terminalRef:current.terminalRef===ref)
+  }
+  if(terminalWrite || !validRef(ref) || !eligible()) throw Error('Check the current screen and reopen tmux sessions.')
+  const scope=generation
+  terminalWrite=live
+  try{
+    const result=await screenAPI('assist',{op,id,target,ref},eligible)
+    if(result?.ok!==true || generation!==scope || terminalScreen(target)?.id!==id || !active()) throw Error()
+  }catch{
+    throw Error('Change not confirmed. Check the shared screen before trying again.')
+  }finally{
+    if(terminalWrite===live) terminalWrite=undefined
+    if(scope===generation && assistance?.session?.id===id){
+      cancelRead()
+      void refreshState()
+    }
+  }
+}
+function showTerminal(detached=false){
+  if(feed.hidden) view.go('chat')
+  const toolbar=$('live-assist')?.querySelector('.live-bar')
+  if(toolbar){
+    toolbar.tabIndex=-1
+    toolbar.focus({preventScroll:true})
+    toolbar.scrollIntoView({block:'nearest'})
+  }
+  notice(detached?'Detached the Luma client. Screen sharing is still on.':'Attached on the shared screen. Detach when you’re done.',true)
 }
 // The picker is independent from the chat destination and screen grants.
 // Selecting a computer never requests a screen or reads a terminal.
@@ -650,9 +699,15 @@ function renderAdvanced(){
     check.disabled?'Update Luma on the coordinator to enable session checks.':'Only sessions owned by the user running Luma are visible.')
   control.hidden=!authorized || (!!occupied && !current)
   control.textContent=current?'Return to screen':advancedTarget===screenDestination()?'Show screen controls':'Choose in chat'
+  const live=current && terminalScreen(device.id)
   set('advanced-guide',!authorized?'Screen control is unavailable for this selection or the owner has not allowed requests.':
-    current?'Return to chat to view or stop this screen session.':
+    current && !assistance.session.active?'Waiting for screen approval on the selected computer.':
+    live?.terminalRef?'A Luma client is attached. Return to the shared screen to use it or detach.':
+    live?'Choose Check sessions, then Show names to attach on the shared screen.':
+    current && latest.assistance?.session?.terminalV1?'Finish Agent work and any handoff before attaching.':
+    current?'Browsing only. For supported computers, ask the person approving your next screen request to allow tmux attachment.':
     occupied?'Finish your current screen session or handoff in chat first.':'Keep private steps off screen. Checking sessions never starts screen control.')
+  $('advanced-guide').classList.toggle('terminal-ready',!!live)
 }
 $('advanced-machine').onchange=()=>{
   clearInventory()
@@ -665,7 +720,7 @@ $('advanced-screen').onclick=()=>{
   renderAdvanced()
   if($('advanced-screen').hidden) return
   const target=assistance?.session?.target===advancedTarget?
-    $('live-assist')?.querySelector('[data-do=assist-stop]')||$('target'):
+    $('live-assist')?.querySelector('[data-do=assist-terminal]') || $('live-assist')?.querySelector('[data-do=assist-stop]')||$('target'):
     advancedTarget===screenDestination() && !$('screen-access').hidden?$('request-screen'):$('target')
   view.go('chat')
   target.focus({preventScroll:true})
@@ -677,20 +732,26 @@ function clearInventory(){
   previous?.controller.abort()
   previous?.dialog?.dispose()
 }
-async function openInventory(trigger){
-  const device=inventoryDevice(trigger?'mac':advancedTarget)
+async function openInventory(trigger,viewer){
+  const device=inventoryDevice(viewer?viewer.target:trigger?'mac':advancedTarget)
   if(!device || working || !online || !peer || inventory || document.querySelector('dialog[open]')) return
   const sessionId=device.id==='mac'?undefined:attendedInventory(device.id)
+  const live=terminalScreen(device.id)
+  if(viewer && (!live || live.id!==viewer.id)) throw Error('Check the shared screen and finish any Agent work first.')
+  let completed
   const scope=generation,controller=new AbortController(),chat=chatId
   const active=()=>inventory?.controller===controller && generation===scope && !!peer && online &&
     (!sessionId || attendedInventory(device.id)===sessionId) &&
-    !document.hidden && !paused && !recheck && !failures && inventoryDevice(device.id)?.name===device.name && (trigger?
+    (!live || terminalScreen(device.id)?.id===live.id) &&
+    !document.hidden && !paused && !recheck && !failures && inventoryDevice(device.id)?.name===device.name && (viewer?
+      chat===chatId && !feed.hidden:trigger?
       trigger.isConnected && chat===chatId && !feed.hidden && currentHistory():
       !$('advanced').closest('[hidden]') && device.id===advancedTarget && $('advanced-machine').value===device.id)
   const close=()=>{
     if(inventory?.controller!==controller) return
     clearInventory()
-    const restore=trigger || $('advanced-check')
+    if(completed && terminalScreen(device.id)?.id===live.id) return showTerminal(completed==='terminalDetach')
+    const restore=viewer?$('live-assist')?.querySelector('[data-do=assist-terminal]'):trigger || $('advanced-check')
     restore?.focus({preventScroll:true})
   }
   const load=async({countOnly})=>{
@@ -698,7 +759,7 @@ async function openInventory(trigger){
     await session(false,controller.signal)
     if(!active()) throw Error('Reopen Advanced.')
     const result=await task('inventory',{target:device.id,countOnly,...(sessionId?{sessionId}:{})},undefined,controller.signal)
-    if(sessionId) await session(false,controller.signal)
+    if(sessionId || live) await session(false,controller.signal)
     if(!active()) throw Error('Reopen Advanced.')
     return result
   }
@@ -706,7 +767,13 @@ async function openInventory(trigger){
   try{
     const {sessionView}=await import('/session-view.js')
     if(!active()) return close()
-    const dialog=sessionView({host:document.body,active,load,close,machine:device.name})
+    const change=async(op,ref)=>{
+      await changeTerminal(op,live,ref,active)
+      completed=op
+    }
+    const terminal=live?{attach:ref=>change('terminalAttach',ref),detach:ref=>change('terminalDetach',ref),
+      attached:()=>active()?assistance.session.terminalRef:undefined}:undefined
+    const dialog=sessionView({host:document.body,active,load,close,machine:device.name,terminal})
     if(active()) inventory.dialog=dialog
     else dialog.dispose()
   }catch{
@@ -714,7 +781,8 @@ async function openInventory(trigger){
     close()
   }
 }
-function notice(message=''){
+function notice(message='',confirmed=false){
+  $('screen-notice').classList.toggle('confirmed',confirmed)
   $('screen-notice').textContent=message
   $('screen-notice').hidden=!message
 }
@@ -729,6 +797,7 @@ function clearScreen(){
   const wasLive=!!assistance?.session
   assistance=null
   if(wasLive){
+    if($('screen-notice').classList.contains('confirmed')) notice()
     if(inventory && !inventory.active()) clearInventory()
     renderAdvanced()
   }
@@ -898,6 +967,10 @@ function renderScreen(next){
   if(live && !handoff.sameScreen(live.id)) return clearScreen()
   if(live && handoff.manual() && live.id!==manualScreen?.id) manualScreen={id:live.id}
   assistance=live && live.id===manualScreen?.id?{...next,session:{...live,agent:false,automation:false,work:undefined}}:next
+  // The shared toolbar also serves native viewers. Only advertise its
+  // controls here once this tab has independently verified the grant.
+  if(live?.terminalV1 && !terminalScreen(live.target))
+    assistance={...assistance,session:{...assistance.session,terminalV1:false,terminalRef:undefined}}
   if(live) refreshMode()
   clearTimeout(expiry)
   if(live){
@@ -913,8 +986,8 @@ function renderScreen(next){
 }
 
 const taskControls=['goal','takeover','resumeGoal','stopGoal']
-const operations=new Set(['request','frame','input','plan','run','discard','stop',...taskControls])
-async function screenAPI(path,data){
+const operations=new Set(['request','frame','input','plan','run','discard','stop','terminalAttach','terminalDetach',...taskControls])
+async function screenAPI(path,data,terminalGuard){
   const current=peer, identity=binding, email=account?.email, live=assistance?.session
   const id=live?.id, op=data.op
   const guided=op==='request' && handoff.screenGate()
@@ -940,6 +1013,9 @@ async function screenAPI(path,data){
     }
     // Frame polling, direct input and agent steps each require a current website session.
     await session()
+    if(op==='terminalAttach' || op==='terminalDetach'){
+      if(!terminalGuard?.()) throw Object.assign(new Error(screenError),{status:409})
+    }
     if(!valid() || ((op==='plan'||op==='run') && data.chatId!==chatId)) throw new Error(screenError)
     if(op==='stop'){
       dismissed=id
@@ -947,7 +1023,7 @@ async function screenAPI(path,data){
     }
     const result=await task('assist',data)
     // A relay round trip can outlast the website session. Recheck before showing sensitive content.
-    if(op==='frame' || op==='plan' || taskControls.includes(op)) await session()
+    if(op==='frame' || op==='plan' || taskControls.includes(op) || terminalGuard) await session()
     if(op!=='stop' && !valid()) throw new Error(screenError)
     if(op==='frame'){
       nextFrameAt=performance.now()+425
@@ -992,6 +1068,7 @@ function modal(title,content){
   ;($('live-text')||$('live-goal'))?.focus()
 }
 const actions=new Set(['assist-request','assist-stop','assist-type','assist-send','assist-up','assist-down',
+  'assist-terminal','assist-detach',
   'assist-zoom','assist-run','assist-discard','assist-task','assist-goal','assist-takeover','assist-resumeGoal','assist-stopGoal'])
 $('desk').addEventListener('click',async event=>{
   const el=event.target.closest('button[data-do]')
@@ -1007,7 +1084,7 @@ $('desk').addEventListener('click',async event=>{
 })
 dialog.addEventListener('close',()=>{if(!dialog.open) $('screen-dialog-content').replaceChildren()})
 document.addEventListener('keydown',event=>{
-  if(event.key==='Escape' && !dialog.open && $('live-assist')?.classList.contains('expanded'))
+  if(event.key==='Escape' && !document.querySelector('dialog[open]') && $('live-assist')?.classList.contains('expanded'))
     void screen.command('assist-zoom')
 })
 // Screen assistance is optional. A missing panel must not disable ordinary messages.
@@ -1019,6 +1096,14 @@ import('/assist.js').then(({assistancePanel})=>{
     // inside Screen access even when Agent handoffs appear earlier in the feed.
     $:selector=>selector==='main'?$('screen-access').parentElement:document.querySelector(selector),
     toast:notice,close:closeDialog,chatId:()=>chatId,
+    terminal:{
+      open:live=>openInventory(null,live),
+      async detach(live){
+        const chat=chatId,active=()=>!feed.hidden && chat===chatId && !document.querySelector('dialog[open]')
+        await changeTerminal('terminalDetach',live,live.terminalRef,active)
+        showTerminal(true)
+      }
+    },
     icon:()=>'<svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="3"/><path d="M8 21h8m-4-4v4"/></svg>'
   })
   if(peer && latestAccess) renderScreen(latestAccess)

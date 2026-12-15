@@ -1,3 +1,4 @@
+import {terminalRef} from './terminal.js'
 import {requireThat} from './core.js'
 import {baseId} from './coordinator.js'
 import {tmuxSnapshot} from './observations.js'
@@ -14,7 +15,7 @@ export function inventoryOwner(hub,self){
 
 // Project even authenticated replies. In particular, a counts request must
 // never return supplied labels, other strings or unverified metadata.
-function project(inventory,countOnly){
+function project(inventory,countOnly,refs=false){
   const {checkedAt,total,attached,sessions,partial}=inventory||{}
   const valid=value=>requireThat(value,503,'Unable to verify this tmux list. Refresh to try again.')
   valid(typeof checkedAt==='string' && checkedAt.length===24 && Number.isFinite(Date.parse(checkedAt)) &&
@@ -29,13 +30,13 @@ function project(inventory,countOnly){
     valid(typeof row?.name==='string' && row.name.trim() && row.name.length<=110 && !/[\p{C}\p{Zl}\p{Zp}]/u.test(row.name) &&
       Number.isSafeInteger(row.windows) && row.windows>0 && row.windows<=999999999 && typeof row.attached==='boolean')
     if(row.attached) connected++
-    return {name:row.name,windows:row.windows,attached:row.attached}
+    return {name:row.name,windows:row.windows,attached:row.attached,...(refs && terminalRef(row.ref)?{ref:row.ref}:{})}
   })
   valid(connected<=attached && rows.length-connected<=total-attached)
   return {...summary,sessions:rows,...(partial===true?{partial:true}:{})}
 }
 
-export async function localInventory(hub,countOnly,authorized,signal){
+export async function localInventory(hub,countOnly,authorized,signal,scope){
   const access=()=>requireThat(!signal?.aborted && authorized(),403,'Session access changed. Reopen the selected machine.')
   access()
   const device=hub.device(baseId,baseId)
@@ -43,14 +44,15 @@ export async function localInventory(hub,countOnly,authorized,signal){
   requireThat(!reading.has(hub),429,'Another session check is running. Refresh in a moment.')
   reading.add(hub)
   try{
+    const issue=!countOnly && scope?hub.terminal?.references(scope):undefined
     const read=hub.readTmux||tmuxSnapshot
     const result=await Promise.resolve().then(()=>{
       access()
-      return read({filter:'all',countOnly,authorized,deviceName:device.name,signal})
+      return read({filter:'all',countOnly,authorized,deviceName:device.name,signal,...(issue?{issue}:{})})
     }).catch(()=>null)
     access()
     requireThat(result?.inventory,503,'Unable to check tmux. Verify that it is installed for the desktop user, then refresh.')
-    return project(result.inventory,countOnly)
+    return project(result.inventory,countOnly,!!issue)
   }finally{reading.delete(hub)}
 }
 
@@ -62,7 +64,15 @@ export async function sessionInventory(hub,self,data,signal){
   requireThat(typeof countOnly==='boolean' && (target===baseId?Object.keys(data).length===2:
     typeof target==='string' && typeof sessionId==='string' && Object.keys(data).length===3),
     400,'Select a desktop and choose whether to show names.')
-  if(target===baseId) return localInventory(hub,countOnly,authorized,signal)
+  if(target===baseId){
+    const service=hub.assistance
+    service?.expire()
+    const s=service?.session
+    const scope=self===baseId && !s?hub:
+      s?.active && s.terminalV1 && !s.manual && s.sender===self && s.target===baseId?s:undefined
+    const access=()=>authorized() && (!scope || service?.session===s && !s?.cancel.signal.aborted)
+    return localInventory(hub,countOnly,access,signal,scope)
+  }
 
   // Bind to a single attended session. Never fall back to a local inventory.
   const service=hub.assistance,s=service?.session
@@ -78,5 +88,5 @@ export async function sessionInventory(hub,self,data,signal){
   const result=await service.relay.forward(s,{op:'inventory',countOnly},signal||s.cancel.signal,valid)
   access()
   requireThat(result?.ok,503,'Unable to check tmux on that desktop. Verify it is installed, then refresh.')
-  return project(result.inventory,countOnly)
+  return project(result.inventory,countOnly,s.terminalV1===true)
 }

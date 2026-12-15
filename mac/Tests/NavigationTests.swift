@@ -116,6 +116,9 @@ struct NavigationTests {
         let local = LocalServer.origin, linked = local.appendingPathComponent("linked")
         let other = URL(string: "https://example.invalid/settings")
         precondition(PermissionEntry.accepts("open", frame: local, page: local.appendingPathComponent("settings"), main: true))
+        precondition(PermissionEntry.accepts("fullControl", frame: local, page: local, main: true))
+        precondition(!PermissionEntry.accepts("fullControl", frame: linked, page: local, main: true))
+        precondition(!PermissionEntry.accepts("fullControl", frame: local, page: local, main: false))
         for invalid: Any in ["grant", "open ", ["op": "open"], ["request": "accessibility"], true] {
             precondition(!PermissionEntry.accepts(invalid, frame: local, page: local, main: true))
         }

@@ -1,11 +1,13 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import {randomUUID} from 'node:crypto'
 import {mkdirSync} from 'node:fs'
 import {join} from 'node:path'
 import {setImmediate as tick} from 'node:timers/promises'
 import {fixture} from './cloud-fixture.js'
 import {Hub} from '../hub/core.js'
 import {Assistance} from '../hub/assist.js'
+import {TerminalSessions} from '../hub/terminal.js'
 import {sessionInventory} from '../hub/session-inventory.js'
 import {tmuxSnapshot} from '../hub/observations.js'
 
@@ -30,7 +32,7 @@ async function setup(t){
   hub.readTmux=opts=>tmuxSnapshot({...opts,run,installed:()=>true})
   const owner=await f.pair('owner','web','Owner')
   const send=async(data,target=owner)=>(await exchange(target.peer,'inventory',data,undefined,f.send)).data
-  return {...f,owner,send,calls}
+  return {...f,owner,send,calls,relay:f.send}
 }
 
 test('on-demand session counts and names use distinct fresh reads without touching chat',async t=>{
@@ -94,12 +96,13 @@ test('cancel, revocation, replacement and concurrent reads never return the pend
 
 // Drive each poll ourselves, keeping both sides of the encrypted relay and
 // the real receiving approval path. Every reader and frame is synthetic.
-async function linked(t,{platform='linux',desktop=false}={}){
+async function linked(t,{platform='linux',desktop=false,terminal=false}={}){
   const f=await setup(t)
   const host=await f.pair('owner',platform,'Other desktop')
   const path=join(f.dir,'receiver')
   mkdirSync(path)
   const hub=new Hub(path,{hostPlatform:platform})
+  const clients=terminal?syntheticTerminal(hub):undefined
   hub.readTmux=f.hub.readTmux
   f.hub.readTmux=async()=>{f.calls.push('unexpected coordinator read')}
   const frames=[]
@@ -120,8 +123,8 @@ async function linked(t,{platform='linux',desktop=false}={}){
   await poll()
   const send=data=>desktop?sessionInventory(f.hub,viewer,data):f.send(data)
   let pending
-  const approve=async()=>{
-    await service.handle('mac',{op:'approve',id})
+  const approve=async(options={})=>{
+    await service.handle('mac',{op:'approve',id,...options})
     pending=poll()
     for(let i=0;!coordinator.session?.active && i<100;i++) await tick()
     assert.equal(coordinator.session?.active,true)
@@ -132,7 +135,7 @@ async function linked(t,{platform='linux',desktop=false}={}){
     await progress()
     return response
   }
-  return {f,hub,service,peer,frames,coordinator,viewer,args,approve,read,progress,send}
+  return {f,hub,service,peer,frames,coordinator,viewer,args,approve,read,progress,send,clients}
 }
 
 test('attended owner requests run only the linked Linux reader, alongside frames, over encrypted messages',async t=>{
@@ -261,4 +264,238 @@ test('manual handoffs, unsupported platforms and subsequent changes in scope do 
   await assert.rejects(mac.send(mac.args),{status:403})
   assert.equal(mac.coordinator.status(mac.viewer).session.inventoryV1,undefined)
   assert.deepEqual(mac.f.calls,[])
+})
+
+// Only the final native operation is replaced. No PTY, window, desktop input
+// or real tmux server is used, including on a developer Mac with tmux installed.
+function syntheticTerminal(hub){
+  const clients={opened:[],detached:[],aborted:[],clock:1000}
+  hub.terminal=new TerminalSessions(hub.hostPlatform,async options=>{
+    const {promise:closed,resolve}=Promise.withResolvers()
+    clients.opened.push(options)
+    options.signal.addEventListener('abort',()=>{clients.aborted.push(options.id);resolve()},{once:true})
+    if(clients.opening){
+      clients.entered.resolve(options)
+      await clients.opening.promise
+    }
+    return {closed,async detach(){clients.detached.push(options.id);resolve()}}
+  },()=>clients.clock)
+  return clients
+}
+const attach=(ref,target='mac')=>({op:'terminalAttach',target,ref})
+const detach=(ref,target='mac')=>({op:'terminalDetach',target,ref})
+async function local(f,path,body,status=200){
+  const response=await fetch(f.origin+'/v1/'+path,{method:'POST',headers:{
+    'Content-Type':'application/json',Authorization:'Bearer '+f.token},body:JSON.stringify(body)})
+  assert.equal(response.status,status,path)
+  return response.json()
+}
+function privateResult(f,refs,other=[]){
+  const saved=JSON.stringify([f.wire,f.hub.data,...other])
+  assert(!saved.includes('private-label'))
+  for(const ref of refs) assert(!saved.includes(ref))
+  assert.equal(f.hub.data.jobs.length,0)
+}
+
+test('local owner terminal references expire, are single-use and never authorize another client',async t=>{
+  const f=await setup(t),clients=syntheticTerminal(f.hub)
+  const read=async()=>(await local(f,'inventory',names)).sessions
+  const change=(data,status)=>local(f,'terminal',data,status)
+  assert.equal((await f.send(names)).sessions[0].ref,undefined)
+  assert.equal((await local(f,'inventory',counts)).sessions,undefined)
+  const expired=(await read())[0].ref
+  assert.match(expired,/^[a-f0-9]{32}$/)
+  clients.clock+=120001
+  await change(attach(expired),409)
+  const [{ref},{ref:other}]=await read()
+  assert.notEqual(ref,other)
+  for(const invalid of [attach('$1'),attach('private-label-1'),attach(ref,'peer'),{...attach(ref),name:'untrusted'},detach(null)])
+    await change(invalid,403)
+  await assert.rejects(exchange(f.owner.peer,'terminal',attach(ref),undefined,f.relay),{status:403})
+  assert.equal(clients.opened.length,0)
+  assert.deepEqual(await change(attach(ref)),{ok:true})
+  assert.equal(f.hub.assistance.status('mac').terminalRef,ref)
+  assert.equal((await f.owner.call('state')).assistance.terminalRef,undefined)
+  assert.equal((await read())[0].ref,ref)
+  await change(attach(other),409)
+  await change(detach(other),409)
+  assert.deepEqual(clients.detached,[])
+  assert.deepEqual(await change(detach(ref)),{ok:true})
+  await change(detach(ref),409)
+  await change(attach(ref),409)
+  assert.deepEqual(clients.opened.map(({platform,id,created})=>[platform,id,created]),[['linux','$1','1700100100']])
+  assert.deepEqual(clients.detached,['$1'])
+  assert.equal(f.hub.assistance.status('mac').terminalRef,undefined)
+  privateResult(f,[expired,ref,other])
+})
+
+async function portalHost(t){
+  const f=await setup(t),service=f.hub.assistance,clients=syntheticTerminal(f.hub)
+  const events=[]
+  service.adapter=async cmd=>{events.push(cmd);return {ok:true,image:'data:image/jpeg;base64,TEST'}}
+  const host=data=>local(f,'assist',data)
+  const act=(data,sender=f.owner)=>sender.call('assist',data)
+  const access=(allow,accountId='owner')=>host({op:'access',accountId,allow})
+  const request=async sender=>(await act({op:'request',target:'mac'},sender)).session.id
+  await access(true)
+  return {f,service,clients,events,host,act,access,request}
+}
+
+test('neither a request to see this screen nor opening a different screen interrupts the local client',async t=>{
+  const {f,clients,service,host,request}=await portalHost(t)
+  const peer=await f.pair('owner','linux','Synthetic receiver')
+  await peer.call('assist',{op:'host',instance:randomUUID(),enabled:true,inventoryV1:true})
+  const [{ref},{ref:next}]=(await local(f,'inventory',names)).sessions
+  await local(f,'terminal',attach(ref))
+  const current=clients.opened[0]
+  await assert.rejects(request(),{status:409})
+  assert.equal(service.session,null)
+  assert.equal(current.authorized(),true)
+  const {session}=await host({op:'request',target:peer.id})
+  assert.equal(session.target,peer.id)
+  assert.equal(current.authorized(),true)
+  assert.equal(current.signal.aborted,false)
+  assert.equal(service.status('mac').terminalRef,ref)
+  assert.deepEqual(clients.aborted,[])
+  assert.deepEqual(clients.detached,[])
+  await local(f,'terminal',detach(ref))
+  assert.deepEqual(clients.detached,['$1'])
+  await local(f,'terminal',attach(next),409)
+  await host({op:'stop',id:session.id})
+})
+
+test('coordinator screen approval alone, member access and manual handoffs confer no terminal grant',async t=>{
+  const {f,service,clients,host,act,request,access}=await portalHost(t)
+  const member=f.hub.manage({op:'create',name:'Sam'}).account
+  const guest=await f.pair(member.id,'web','Guest')
+  await access(true,member.id)
+  for(const mode of ['default','member','manual']){
+    const sender=mode==='member'?guest:f.owner
+    if(mode==='manual') service.hub.sessions.handoffs.screenMode=()=> 'manual'
+    const id=await request(sender)
+    assert.equal(service.status('mac').session.terminalOffer,mode==='default'?true:undefined)
+    assert.equal(service.status(sender.id).session.terminalV1,undefined)
+    await host({op:'approve',id,...(mode==='default'?{}:{terminal:true})})
+    assert.equal(service.status(sender.id).session.terminalV1,undefined)
+    if(mode==='member') await assert.rejects(f.send(names,guest),{status:403})
+    else assert((await f.send(names)).sessions.every(row=>!row.ref))
+    await assert.rejects(act({...attach('a'.repeat(32)),id},sender),{status:403})
+    await host({op:'stop',id})
+  }
+  assert.deepEqual(clients.opened,[])
+})
+
+test('a portal owner attaches only within the approved screen and revocation closes the exact client',async t=>{
+  const {f,service,clients,events,host,act,request,access}=await portalHost(t)
+  const other=await f.pair('owner','web','Other browser')
+  const localRef=(await local(f,'inventory',names)).sessions[0].ref
+  const id=await request()
+  await host({op:'approve',id,terminal:true,agent:true})
+  assert.equal((await f.owner.call('state')).assistance.session.terminalV1,true)
+  assert.equal((await f.send(names,other)).sessions[0].ref,undefined)
+  assert.equal((await local(f,'inventory',names)).sessions[0].ref,undefined)
+  const [{ref},{ref:otherRef}]=(await f.send(names)).sessions
+  const command={...attach(ref),id}
+  await assert.rejects(act({...attach(localRef),id}),{status:409})
+  await assert.rejects(act(command,other),{status:403})
+  for(const bad of [{...command,id:'previous'},{...command,target:other.id},{...command,ref:'$1'},{...command,extra:true}])
+    await assert.rejects(act(bad),{status:403})
+  assert.deepEqual(clients.opened,[])
+  assert.deepEqual(await act(command),{ok:true})
+  assert.equal(service.status(f.owner.id).session.terminalRef,ref)
+  assert.equal(service.status(other.id).session,null)
+  for(const op of ['plan','run','goal','resumeGoal']) await assert.rejects(act({op,id,target:'mac'}),{status:409})
+  await assert.rejects(act({...detach(otherRef),id}),{status:409})
+  assert.deepEqual(await act({...detach(ref),id}),{ok:true})
+  await assert.rejects(act(command),{status:409})
+  await act({...attach(otherRef),id})
+  await access(false)
+  await tick()
+  assert.equal(service.session,null)
+  assert.deepEqual(clients.detached,['$1'])
+  assert.deepEqual(clients.aborted,['$2'])
+  assert.equal(clients.opened.at(-1).authorized(),false)
+  assert.equal(f.hub.terminal.current,null)
+  assert.deepEqual(events,[])
+  privateResult(f,[ref,otherRef,localRef])
+})
+
+test('linked Linux screen approval defaults to inventory alone',async t=>{
+  const {f,service,args,approve,read,clients}=await linked(t,{terminal:true})
+  assert.equal(service.status('mac').session.terminalOffer,true)
+  await approve()
+  assert.equal((await f.owner.call('state')).assistance.session.terminalV1,undefined)
+  assert((await read({...args,countOnly:false})).sessions.every(s=>!s.ref))
+  await assert.rejects(f.owner.call('assist',{...attach('a'.repeat(32),args.target),id:args.sessionId}),{status:403})
+  assert.deepEqual(clients.opened,[])
+})
+
+test('an encrypted screen link attaches on the exact Linux receiver, verifies each command and stops on local withdrawal',async t=>{
+  const {f,hub,peer,frames,service,args,coordinator,viewer,clients,approve,read,progress}=await linked(t,{terminal:true})
+  const {target,sessionId:id}=args
+  const act=data=>f.owner.call('assist',{...data,id})
+  const deliver=async data=>{
+    const result=act(data)
+    await progress()
+    return result
+  }
+  await approve({terminal:true,agent:true})
+  assert.equal(coordinator.status(viewer).session.terminalV1,true)
+  const [{ref},{ref:other}]=(await read({...args,countOnly:false})).sessions
+  assert.match(ref,/^[a-f0-9]{32}$/)
+  await assert.rejects(act(attach(ref)),{status:403})
+  const call=peer.call
+  peer.call=(path,data)=>call(path,data?.terminalOp?{...data,ref:other}:data)
+  await assert.rejects(deliver(attach(ref,target)),{status:409})
+  assert.deepEqual(clients.opened,[])
+  peer.call=call
+  assert.deepEqual(await deliver(attach(ref,target)),{ok:true})
+  assert.equal(service.status('mac').session.terminalRef,ref)
+  assert.equal((await f.owner.call('state')).assistance.session.terminalRef,ref)
+  const current=clients.opened[0]
+  assert.deepEqual([current.platform,current.id,current.created],['linux','$1','1700100100'])
+  assert.equal(current.authorized(),true)
+  await assert.rejects(act(detach(other,target)),{status:409})
+  await assert.rejects(act({op:'plan',target}),{status:409})
+  await assert.rejects(service.receive(service.session,{op:'locate',label:'Example'}),{status:403})
+  assert.deepEqual(frames,[])
+  assert.deepEqual(await deliver(detach(ref,target)),{ok:true})
+  assert.deepEqual(clients.detached,['$1'])
+  await assert.rejects(deliver(attach(ref,target)),{status:409})
+  await deliver(attach(other,target))
+  await service.handle('mac',{op:'upstream',allow:false})
+  await tick()
+  assert.deepEqual(clients.aborted,['$2'])
+  assert.equal(clients.opened.at(-1).authorized(),false)
+  assert.equal(hub.terminal.current,null)
+  assert.equal(coordinator.session,null)
+  privateResult(f,[ref,other],[hub.data])
+})
+
+test('stopping the linked screen while the terminal is opening rejects a late result and releases the client',async t=>{
+  const {f,service,hub,args,approve,read,clients,frames,coordinator}=await linked(t,{terminal:true})
+  await approve({terminal:true,agent:true})
+  const [{ref}]=(await read({...args,countOnly:false})).sessions
+  const command={...attach(ref,args.target),id:args.sessionId}
+  clients.entered=Promise.withResolvers()
+  clients.opening=Promise.withResolvers()
+  const rejected=assert.rejects(f.owner.call('assist',command),e=>[403,409].includes(e.status))
+  const current=await clients.entered.promise
+  try{
+    assert.equal(current.authorized(),true)
+    // Exercise simultaneous dispatch below the normal per-sender cloud queue.
+    await assert.rejects(coordinator.handle(f.owner.id,command),{status:409})
+    await assert.rejects(coordinator.handle(f.owner.id,{op:'plan',id:command.id,target:command.target}),{status:409})
+    await service.handle('mac',{op:'stop'})
+    assert.equal(current.signal.aborted,true)
+    assert.equal(current.authorized(),false)
+  }finally{clients.opening.resolve()}
+  await rejected
+  await tick()
+  assert.equal(hub.terminal.current,null)
+  assert.equal(coordinator.session,null)
+  assert.equal(clients.opened.length,1)
+  assert.deepEqual(clients.detached,['$1'])
+  assert.deepEqual(frames,[])
+  privateResult(f,[ref],[hub.data])
 })

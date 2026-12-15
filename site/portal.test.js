@@ -189,3 +189,29 @@ test('signed-in profiles have no machine authority until an explicit invitation 
   assert.equal(app.hub.data.devices.length,0)
   assert.equal(app.hub.data.notes.length,0)
 })
+
+test('portal keeps migrated IDs private and refuses to preserve ownership without an ACL',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'luma-portal-account-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const opts={dir,secret:randomBytes(32).toString('base64url')}
+  const url='https://new.supabase.co'
+  const supabase={url,publishableKey:'sb_publishable_'+'a'.repeat(20),google:true,preservedFor:url,
+    preservedSubjects:{'00000000-0000-4000-8000-000000000001':'supabase:previous:00000000-0000-4000-8000-000000000002'}}
+  assert.throws(()=>portal({...opts,supabase}),/ACL/)
+  supabase.acl=true
+  assert.throws(()=>portal({...opts,supabase:{...supabase,preservedFor:'https://other.supabase.co'}}),/preserved/)
+  const server=portal({...opts,supabase})
+  t.after(()=>{server.close();server.closeAllConnections()})
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+  const body=await new Promise((resolve,reject)=>{
+    const req=request({host:'127.0.0.1',port:server.address().port,path:'/api/session',headers:{Host:new URL(site).host}},res=>{
+      let data=''
+      res.on('data',chunk=>data+=chunk)
+      res.on('end',()=>resolve(data))
+    })
+    req.on('error',reject)
+    req.end()
+  })
+  assert.equal(JSON.parse(body).supabase.url,url)
+  assert.doesNotMatch(body,/preserved|previous|00000000-/)
+})

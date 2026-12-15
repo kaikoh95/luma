@@ -1,3 +1,5 @@
+import {TerminalSessions} from './terminal.js'
+import {availableTerminal} from './tmux-client.js'
 import {certificate,defaultHome,openDashboard} from './portable.js'
 import {CloudTasks} from './cloud.js'
 import {MachinePool} from './pool.js'
@@ -158,6 +160,8 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       assistAdapter=await linuxScreen()
     }
   }
+  if((nativeMac || hostPlatform==='linux' && discoverOnLaunch) && availableTerminal(hostPlatform))
+    hub.terminal=new TerminalSessions(hostPlatform)
   const assistance=hub.assistance=new Assistance(hub,assistAdapter)
   const packages=downloads(releaseDir|| (existsSync(join(root,'releases'))?join(root,'releases'):join(dir,'Installers')))
   const linked=new LinkedMac(dir,hub)
@@ -364,6 +368,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     }
     if (!get && path==='/v1/destinations') return hub.destination(self,data)
     if(!get && local && path==='/v1/cloud') return cloud.setup(data)
+    if(!get && local && path==='/v1/terminal' && hub.terminal) return hub.terminal.local(hub,self,data)
     if(!get && local && path==='/v1/inventory') return sessionInventory(hub,self,data)
     if (!get && path==='/v1/resources') {
       requireThat(!browser && !local,403,'Only paired machines can report capacity.')
@@ -460,7 +465,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   if(discoverOnLaunch) void hub.agent.scan().catch(()=>{})
   const cleanup=setInterval(reconcile,10000)
   cleanup.unref()
-  return {hub,port,token,cloud,get browserURL(){return browsers.origin},close(){assistance.close();sessions.close();cloud.close();browsers.close();clearInterval(sampling);clearInterval(watchPeer);clearInterval(worker);clearInterval(cleanup);closed=true;for(const host of networks.keys())closeLan(host);local.close();local.closeIdleConnections()}}
+  return {hub,port,token,cloud,get browserURL(){return browsers.origin},close(){hub.terminal?.close();assistance.close();sessions.close();cloud.close();browsers.close();clearInterval(sampling);clearInterval(watchPeer);clearInterval(worker);clearInterval(cleanup);closed=true;for(const host of networks.keys())closeLan(host);local.close();local.closeIdleConnections()}}
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {

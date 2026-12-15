@@ -13,7 +13,7 @@ const controls=[],errors=[],lookups=[]
 const match={ok:true,x:.25,y:.6,application:'Fixture Mail',signature:randomBytes(32).toString('hex')}
 let app,browser,image,frames=0,holdFrame
 try {
-  app=await start({dir,port:0,lanPort:0,browserOrigin:'loopback',hosts:()=>[],
+  app=await start({hostPlatform:'macos',dir,port:0,lanPort:0,browserOrigin:'loopback',hosts:()=>[],
     execute:null,think:null,instance:null,token:randomBytes(32).toString('base64url'),
     assistAdapter:async(command,args)=>{
       assert.deepEqual(args,['--assist'])
@@ -29,6 +29,7 @@ try {
       controls.push(command)
       return {ok:true}
     }})
+  app.hub.assistance.trustEligible=()=>false
   const mac='http://127.0.0.1:'+app.port, client=app.browserURL
   assert.notEqual(client,mac)
   assert.equal(new URL(client).hostname,'127.0.0.1')
@@ -46,7 +47,8 @@ try {
     if(token) await page.addInitScript(value=>{
       sessionStorage.setItem('luma',value)
       window.indicator=[]
-      window.webkit={messageHandlers:{lumaAssist:{postMessage:({active})=>window.indicator.push(active)}}}
+      window.permissionRequests=[]
+      window.webkit={messageHandlers:{lumaPermissions:{postMessage:msg=>window.permissionRequests.push(msg)},lumaAssist:{postMessage:({active})=>window.indicator.push(active)}}}
     },token)
     await page.goto(origin)
     return page
@@ -98,6 +100,11 @@ try {
 
   // Create a member, invite their browser through the owner UI, and pair it.
   await button(owner,'accounts').click()
+  await owner.locator('[data-do="assist-access"][data-id="owner"]').click()
+  assert.deepEqual(await owner.evaluate(()=>window.permissionRequests),[])
+  await button(owner,'mac-full-control').click()
+  assert.deepEqual(await owner.evaluate(()=>window.permissionRequests),['fullControl'])
+  assert.deepEqual(app.hub.data.assistAccounts,[])
   await button(owner,'people-add').click()
   await owner.fill('#account-name','Remy')
   await button(owner,'people-commit').click()

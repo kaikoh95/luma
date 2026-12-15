@@ -310,9 +310,9 @@
           <i data-icon="monitor"></i>
           <div>
             <h2>Supervised terminal</h2>
-            <p>In chat, choose the machine and select <b>Request control</b>. Someone there must approve and can stop sharing at any time. Attach or detach manually in the computer’s terminal. Stop sharing when done.</p>
-            <small id="advanced-guide">Keep private steps off screen. Checking sessions never starts screen control.</small>
-            <button id="advanced-screen" type="button" class="minor" hidden>Show screen controls</button>
+            <p>In chat, select this machine and <b>Request control</b>. With screen and tmux approval, you can attach in a new visible terminal. Detach closes only Luma’s client. Either person can stop sharing.</p>
+            <small id="advanced-guide" role="status">Keep private steps off screen. Checking sessions never starts screen control.</small>
+            <button id="advanced-screen" type="button" class="minor" aria-describedby="advanced-guide" hidden>Show screen controls</button>
           </div>
         </article>
       </section>

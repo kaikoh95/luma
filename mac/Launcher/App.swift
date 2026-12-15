@@ -335,9 +335,9 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         audio.install(in: web, window: window)
         NotificationCenter.default.addObserver(self, selector: #selector(cancelTranscription(_:)),
             name: NSWindow.willCloseNotification, object: window)
-        let entry = PermissionEntry { [weak self] in
+        let entry = PermissionEntry { [weak self] fullControl in
             guard let self, self.hub?.ready == true else { return }
-            self.openPermissions()
+            self.permissions.open(fullControl: fullControl)
         }
         web.configuration.userContentController.add(entry, name: "lumaPermissions")
         window.contentView = web

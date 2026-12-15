@@ -84,7 +84,14 @@ export function portal({clientId,secret,dir,keys,trustTunnel=false,supabase:opti
   if(options!=null&&(!supabase||!(supabase.google||supabase.email||supabase.passkeys)))
     throw new Error('Check the Supabase URL, publishable key and enabled sign-in methods.')
   if(options?.acl!==undefined && typeof options.acl!=='boolean') throw Error('Invalid access configuration')
-  const settings={clientId,secret,dir,origin,keys,sync:true,supabase:options?.acl?{...supabase,acl:true}:supabase}
+  // Private identity continuity belongs to the server alone. Never pass it
+  // to assets, login metadata or CSP. A live destination ACL is mandatory.
+  const preserved=options && (Object.hasOwn(options,'preservedSubjects') || Object.hasOwn(options,'preservedFor'))
+  if(preserved && options.acl!==true) throw Error('Preserving accounts requires a live Supabase ACL.')
+  const project=options?.acl?{...supabase,acl:true,...(preserved?{
+    preservedFor:options.preservedFor,preservedSubjects:options.preservedSubjects
+  }:{})}:supabase
+  const settings={clientId,secret,dir,origin,keys,sync:true,supabase:project}
   const auth=identity(settings),inbox=tasks(settings)
   const {pages,version}=assets(supabase)
   const byIP=new Map()

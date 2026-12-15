@@ -74,6 +74,16 @@ This example allows existing confirmed users to sign in with a password. Enable 
 - Set `google: true` after configuring the provider. Supabase handles this Google flow.
 - [Passkeys are experimental](https://supabase.com/docs/guides/auth/passkeys). Enable them in Supabase with display name **Luma**, relying party ID `luma.kaikoh.io` and origin `https://luma.kaikoh.io`. Only set `passkeys: true` with this exact configuration. Keep a second sign-in method available. Changing the relying party ID invalidates enrolled passkeys.
 
+## Move a portal to a different Supabase project
+
+An existing portal uses the verified project and user ID to identify its coordinator and derive account keys. A project URL change alone breaks that continuity. Back up the private portal configuration, key, state and coordinator data together before changing projects. Keep the same portal origin. Preserve the destination’s Site URL and existing providers, then add your portal’s exact callback URL to the [redirect allowlist](https://supabase.com/docs/guides/auth/redirect-urls).
+
+Verify control of both accounts with the identity provider. An email match alone is insufficient. Install the Luma migrations in the destination and enable the [custom schema](https://supabase.com/docs/guides/api/using-custom-schemas). Transfer only the owner’s current unrevoked grants under the verified destination UUID. Keep the same opaque grant IDs. Do not transfer passwords, sessions, disabled grants or unrelated application data.
+
+In the private server configuration with `acl` enabled, set `preservedFor` to the exact destination Supabase origin and `preservedSubjects` to a one-to-one object mapping each verified destination UUID to `supabase:<prior-project-ref>:<prior-user-uuid>`. Keep the mapping private and backed up. Luma checks the new login and new database policies for every linked pool. The old subject is used for workspace ownership and its encryption key. Changing the mapping requires a fresh login.
+
+Verify a fresh login, existing machine, access revocation and history before retiring the previous configuration. If the transition fails, restore the previous configuration and matching state. Reconcile any subsequent revocations before restoring access.
+
 ## Verify and roll back
 
 1. Save the previous provider settings privately. Run the [installation checks](self-hosting.md#test-and-deploy), including `./scripts/check-portal-macos.sh` and `node tests/portal-account-ui.js`, then `./scripts/portal-macos.sh`. Repeat installation after configuration changes.

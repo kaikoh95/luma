@@ -4,7 +4,7 @@ export function screenFor(a,id){
   if(Array.isArray(a?.targets)) return a.targets.find(d=>d.id===id)
   if(id==='mac' && a?.available) return {id,platform:'macos',canRequest:a.canRequest,namedButtons:a.namedButtons}
 }
-export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,modal,$,toast,close,handlers,chatId,
+export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,modal,$,toast,close,handlers,chatId,terminal,
   destination=()=>'mac',selected=()=>true,machineName=()=>'Coordinator Mac'}){
   const main=$('main'), host=document.createElement('section')
   host.id='live-assist'
@@ -113,7 +113,7 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
         <button class="btn" data-do="assist-type">Type</button>
         <select id="live-key" aria-label="Send a key"><option value="">Key…</option>${['return','escape','tab','backspace','left','right','up','down'].map(k=>`<option>${k}</option>`).join('')}</select>
         <button class="btn" data-do="assist-up" aria-label="Scroll up">↑</button><button class="btn" data-do="assist-down" aria-label="Scroll down">↓</button>
-      </div><div id="live-feedback" role="status">Connecting…</div>
+      </div><div id="live-terminal" class="row" hidden></div><div id="live-feedback" role="status">Connecting…</div>
       <div id="live-plan"></div>
     </div>`)
     const image=$('#live-frame')
@@ -139,7 +139,25 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
     if(liveWork()) clearPlan()
     renderWork()
   }
+  function renderTerminal(s){
+    const row=$('#live-terminal')
+    if(!row) return
+    const enabled=!!terminal && s?.terminalV1===true && s.id===active && viewer(s) && !s.manual
+    const key=enabled?s.id+':'+(s.terminalRef||''):''
+    if(row.dataset.key!==key){
+      row.dataset.key=key
+      row.hidden=!enabled
+      row.innerHTML=enabled?button('assist-terminal','tmux sessions','',s.id)+
+        (s.terminalRef?button('assist-detach','Detach','',s.id):''):''
+    }
+    for(const b of row.children) b.disabled=workBusy || liveWork()
+    if(enabled && s.terminalRef){
+      if(plan) clearPlan()
+      $('#live-work').hidden=true
+    }
+  }
   function syncWork(s){
+    renderTerminal(s)
     if(!active || !s?.automation || hosting(s)) return
     const stamp=JSON.stringify(s.work||null)
     if(stamp!==workStamp && !workBusy){
@@ -150,7 +168,8 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
   }
   function renderWork(){
     const area=$('#live-work')
-    if(!area || !session()?.automation) return
+    renderTerminal(session())
+    if(!area || !session()?.automation || session()?.terminalRef) return
     const same=work?.chatId===chatId(),stage=same?work.stage:''
     const controls=liveWork()?same?
       (stage==='running'?button('assist-takeover','Take over','primary',active):button('assist-resumeGoal','Hand back','primary',active))+
@@ -328,8 +347,8 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
       return modal('Screen control · This '+(mac?'Mac':'computer'),`<p>${esc(account.name)} · ${!allowed?'Off':trust && a.trustedCount?'Full control for '+a.trustedCount+' trusted pairing'+(a.trustedCount===1?'':'s'):'Ask each time'}</p>
         <p class="setup-notice">${allowed?'Turning this off also ends an active session.':'Allow paired devices and signed-in browsers on this account to request screen control. This permission is separate from shared actions.'}</p>
         <p>Ask each time lets you approve five minutes of screen control here. The viewer can see the main display, click, scroll and type.</p>
-        ${trust?'<p>Full control lets a specific pairing on your account connect without asking each time. Confirm on this Mac. Other devices still need approval.</p>'+
-          (window.webkit?.messageHandlers?.lumaPermissions?button('mac-permissions','Manage full control…','primary'):'<p class="meta">In the Mac app, open Luma → Mac permissions.</p>'):''}
+        ${trust?'<p>Full control skips future prompts for one pairing. For a web workspace, that includes every browser signed into the linked account. Finish setup on this Mac.</p>'+
+          (window.webkit?.messageHandlers?.lumaPermissions?button('mac-full-control',a.trustedCount?'Manage full control…':'Set up full control…','primary'):'<p class="meta">In the Mac app, open Luma → Mac permissions.</p>'):''}
         <div class="row">${button(allowed?'assist-revoke':'assist-allow',allowed?'Turn off':'Allow requests',allowed?'danger':'primary',id)}${button('close','Cancel')}</div>`)
     }
     if(owner && (action==='assist-revoke'||action==='assist-allow')) return notify('access',{accountId:id,allow:action==='assist-allow'})
@@ -350,15 +369,24 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
           <p class="meta">The viewer must confirm each plan before Luma sends input.</p>`}
           ${a.automation===true?`<label class="toggle"><input type="checkbox" id="allow-automation">Allow app tasks</label>
             <p class="meta">Includes reviewed steps. The coordinator’s AI provider can receive app and control names. Luma may activate ordinary buttons in one foreground window without approval at each step. It skips text fields.</p>`:''}
+          ${s.terminalOffer && !s.manual?`<label class="toggle"><input type="checkbox" id="allow-terminal">Allow tmux attachment</label>
+            <p class="meta">The owner can open an existing session in a visible terminal and type into it. Agent screen actions pause while attached. Stopping sharing disconnects this client.</p>`:''}
           ${mac?'':'<p class="meta">Choose what to share in the system picker after approval. The session starts only when you confirm there.</p>'}
           <div class="row">${button('assist-approve','Share for 5 minutes','primary',s.id)}${button('assist-stop','Decline','danger',s.id)}</div>`:
           '<p>Review this request in the Luma Mac app. macOS Screen Recording and Accessibility permission are required.</p>'}`)
     }
     if(action==='assist-approve' && local && canReview() && !s.active && s.id===id && s.until>Date.now() && $('dialog[open] #assist-consent')){
       const automation=a.automation===true && !!$('#allow-automation')?.checked
-      return notify('approve',{agent:automation || !!$('#allow-agent')?.checked,...(a.automation===true?{automation}:{})})
+      return notify('approve',{agent:automation || !!$('#allow-agent')?.checked,...(a.automation===true?{automation}:{}),...(s.terminalOffer && $('#allow-terminal')?.checked?{terminal:true}:{})})
     }
     if(!s?.active || !viewer(s)) return
+    if(action==='assist-terminal'||action==='assist-detach'){
+      if(!terminal || !s.terminalV1 || s.manual || s.id!==active || id!==active || workBusy || liveWork() || document.hidden) return
+      if(action==='assist-terminal') return terminal.open(s)
+      if(s.terminalRef) return terminal.detach(s)
+      return
+    }
+    if(s.terminalRef && ['assist-task','assist-goal','assist-resumeGoal','assist-run'].includes(action)) return feedback('Detach tmux first.')
     if(['assist-task','assist-goal','assist-takeover','assist-resumeGoal','assist-stopGoal'].includes(action)) return taskControl(action.slice(7),id)
     if(locked() && action!=='assist-zoom') return feedback('Take over the app task before sending input.')
     if(action==='assist-zoom'){
@@ -385,6 +413,7 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
     if(!/^(?:agent|control mac)\s*:/i.test(text)) return
     if(!selected() || (/^control mac/i.test(text) && destination()!=='mac')) return wrongMachine
     if(!session()?.active || !viewer(session()) || !session()?.agent) return 'Start a screen session with agent steps enabled on the selected computer first.'
+    if(session()?.terminalRef) return 'Detach tmux before starting Agent screen actions.'
     if(locked()) return 'Take over the app task before sending other input.'
     if(sending) return 'Wait for the current input to finish.'
     clearPlan()

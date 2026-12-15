@@ -8,8 +8,8 @@
     <key>CFBundleExecutable</key><string>Luma</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-    <key>CFBundleVersion</key><string>44</string>
-    <key>CFBundleShortVersionString</key><string>0.6.32</string>
+    <key>CFBundleVersion</key><string>45</string>
+    <key>CFBundleShortVersionString</key><string>0.6.33</string>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>
@@ -21,6 +21,8 @@
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSMultipleInstancesProhibited</key><true/>
     <key>NSHighResolutionCapable</key><true/>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Open a visible Terminal window when you choose Attach in Advanced.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Record your voice for a note or include your microphone in a recording you start. Recording can continue while you use another app.</string>
     <key>NSAudioCaptureUsageDescription</key>

@@ -19,13 +19,39 @@ export function publicSupabase(value){
     google:value.google===true,email:value.email===true,
     ...(value.signup===false?{signup:false}:{}),...(value.recovery===false?{recovery:false}:{})}
 }
+// Only an operator-verified one-to-one move between projects can preserve
+// the original Luma identity. Keep this mapping out of the public settings.
+function preservedSubjects(supabase,project){
+  if(!supabase || (!Object.hasOwn(supabase,'preservedSubjects') && !Object.hasOwn(supabase,'preservedFor'))) return
+  const input=supabase.preservedSubjects
+  const invalid=()=>{throw Error('Invalid preserved Supabase identities. Check the destination and one-to-one account mapping.')}
+  if(!project || supabase.preservedFor!==project.url || !input || typeof input!=='object' ||
+     ![Object.prototype,null].includes(Object.getPrototypeOf(input))) invalid()
+  const subjects=new Map(),prior=new Set(),prefix=namespace(project)
+  for(const [id,sub] of Object.entries(input)){
+    const old=typeof sub==='string' && /^supabase:([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?):(.+)$/.exec(sub)
+    if(!uuid.test(id) || !old || !uuid.test(old[2]) || sub.startsWith(prefix) || prior.has(sub)) invalid()
+    prior.add(sub)
+    subjects.set(prefix+id,sub)
+  }
+  if(!subjects.size) invalid()
+  return subjects
+}
 function settings({clientId,secret,supabase}){
   const key=Buffer.from(secret||'','base64url'), project=publicSupabase(supabase)
   const enabled=key.length===32 && (supabase==null ?
     /^\d+-[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/.test(clientId) : !!project)
-  return {key,project,enabled,acl:supabase?.acl===true}
+  return {key,project,enabled,acl:supabase?.acl===true,subjects:preservedSubjects(supabase,project)}
 }
 function namespace(project){return 'supabase:'+new URL(project.url).hostname.split('.')[0]+':'}
+const workspaceSubject=(config,sub)=>config.subjects?.get(sub) ?? sub
+// Require a new login when a mapping is added, replaced or removed. The
+// identity cookie and ACL proof always name the actual verified login.
+function migrationBinding({key,subjects},sub){
+  const old=subjects?.get(sub)
+  if(old) return createHmac('sha256',key).update('luma.workspace.migration.v1')
+    .update(JSON.stringify([sub,old])).digest('base64url')
+}
 // Domain separation keeps the browser wrapping key independent of session
 // encryption and inbox proofs. The pinned issuer and verified subject survive
 // a fresh login. An email address is never sufficient to recover a pairing.
@@ -60,14 +86,16 @@ async function decryptCookie(req,name,key,origin,parts=1){
   }catch{return}
 }
 
-async function activeSession(req,{key,project,enabled,acl},origin){
+async function activeSession(req,config,origin){
+  const {key,project,enabled,acl,subjects}=config
   if(!enabled) return
   const active=await decryptCookie(req,session,key,origin)
   if(typeof active?.sub!=='string' || !active.sub || active.sub.length>255) return
   if(active.provider==='supabase'){
     if(!project || !active.sub.startsWith(namespace(project)) ||
        !uuid.test(active.sub.slice(namespace(project).length))) return
-  }else if((active.provider && active.provider!=='google') || active.sub.startsWith('supabase:')) return
+  }else if(subjects || (active.provider && active.provider!=='google') || active.sub.startsWith('supabase:')) return
+  if(active.migration!==migrationBinding(config,active.sub)) return
   if(acl){
     if(active.provider!=='supabase' || !Number.isInteger(active.parts) ||
        typeof active.binding!=='string' || !/^[\w-]{43}$/.test(active.binding)) return
@@ -86,9 +114,10 @@ export async function signedInSubject(req,options){
 }
 
 export async function workspaceSession(req,options){
-  const s=await activeSession(req,settings(options),options.origin)
+  const config=settings(options)
+  const s=await activeSession(req,config,options.origin)
   if(typeof s?.binding==='string' && /^[\w-]{43}$/.test(s.binding))
-    return {sub:s.sub,binding:s.binding,email:s.email,expires:s.exp*1000,...(options.supabase?.acl===true?{jwt:s.jwt}:{})}
+    return {sub:workspaceSubject(config,s.sub),binding:s.binding,email:s.email,expires:s.exp*1000,...(config.acl?{jwt:s.jwt}:{})}
 }
 
 async function supabaseLogin(body,nonce,project){
@@ -157,7 +186,7 @@ export function identity({clientId,secret,supabase,sync=false,keys=google,origin
         return reply(res,200,{user:profile(active),
           ...(project?{provider:active.provider||'google',supabase:project}:{}),
           ...(workspace?{binding:active.binding,sync}:{}),
-          ...(pools?{poolKey:poolKey(key,origin,active.sub)}:{}),
+          ...(pools?{poolKey:poolKey(key,origin,workspaceSubject(config,active.sub))}:{}),
           ...(remember?{rememberKey:rememberKey(key,origin,project,active)}:{})})
       }
       let {nonce}=await read(req,challenge)||{}
@@ -176,6 +205,7 @@ export function identity({clientId,secret,supabase,sync=false,keys=google,origin
       if(!nonce) return error(401,'Refresh the page and try again.')
       const complete=async account=>{
         const binding=randomBytes(32).toString('base64url')
+        const migration=migrationBinding(config,account.sub)
         if(config.acl){
           // The access token was verified by the pinned project above. Only
           // its encrypted envelope is split, with the count sealed in the
@@ -188,12 +218,12 @@ export function identity({clientId,secret,supabase,sync=false,keys=google,origin
           const pieces=Array.from({length:Math.ceil(encrypted.length/partSize)},
             (_,i)=>encrypted.slice(i*partSize,(i+1)*partSize))
           if(pieces.length>aclCookies.length) throw new Error()
-          const token=await seal({...account,binding,parts:pieces.length},session,age,until)
+          const token=await seal({...account,binding,migration,parts:pieces.length},session,age,until)
           if(token.length>3800 || token.length+encrypted.length>13000) throw new Error()
           const proof=aclCookies.map((name,i)=>cookie(name,pieces[i],pieces[i]?age:0))
           res.setHeader('Set-Cookie',[cookie(session,token,age),...proof,cookie(challenge)])
         }else{
-          const token=await seal({...account,binding},session,lifetime)
+          const token=await seal({...account,binding,migration},session,lifetime)
           res.setHeader('Set-Cookie',[cookie(challenge),cookie(session,token,lifetime)])
         }
         return reply(res,200,{user:profile(account),...(project?{provider:account.provider,supabase:project}:{})})

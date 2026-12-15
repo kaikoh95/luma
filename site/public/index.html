@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Luma Companion | One AI agent across your devices</title>
-  <meta name="description" content="Give Luma a multi-step task in chat. It can work across devices you authorize, from opening apps on your laptop to saving a report. Follow each step as it happens.">
+  <meta name="description" content="Give Luma a multi-step task in chat. Run tasks across paired machines you authorize, schedule recurring work and follow each step as it happens.">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fbfcfa">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#111c1a">
   <meta http-equiv="x-dns-prefetch-control" content="off">
@@ -18,7 +18,7 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Luma Companion">
   <meta property="og:title" content="Luma Companion | One AI agent across your devices">
-  <meta property="og:description" content="Give Luma a multi-step task in chat. It can work across devices you authorize, from opening apps on your laptop to saving a report. Follow each step as it happens.">
+  <meta property="og:description" content="Give Luma a multi-step task in chat. Run tasks across paired machines you authorize, schedule recurring work and follow each step as it happens.">
   <meta property="og:url" content="https://luma.kaikoh.io/">
   <meta property="og:image" content="https://luma.kaikoh.io/social.png">
   <meta property="og:image:alt" content="Luma Companion, the smiling glass orb that connects your devices">
@@ -26,7 +26,7 @@
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Luma Companion | One AI agent across your devices">
-  <meta name="twitter:description" content="Give Luma a multi-step task in chat. It can work across devices you authorize, from opening apps on your laptop to saving a report. Follow each step as it happens.">
+  <meta name="twitter:description" content="Give Luma a multi-step task in chat. Run tasks across paired machines you authorize, schedule recurring work and follow each step as it happens.">
   <meta name="twitter:image" content="https://luma.kaikoh.io/social.png">
   <script type="application/ld+json">
   {
@@ -51,7 +51,7 @@
         "Windows",
         "Linux"
       ],
-      "description": "Give Luma a multi-step task in chat. It can work across devices you authorize, from opening apps on your laptop to saving a report. Follow each step as it happens.",
+      "description": "Give Luma a multi-step task in chat. Run tasks across paired machines you authorize, schedule recurring work and follow each step as it happens.",
       "downloadUrl": "https://luma.kaikoh.io/#downloads",
       "installUrl": "https://luma.kaikoh.io/#setup",
       "sameAs": "https://github.com/kaikoh95/luma",
@@ -62,9 +62,10 @@
       },
       "featureList": [
         "Multi-step AI tasks from chat",
+        "Tasks across authorized paired machines",
         "Live progress and review",
         "Cross-device clipboard",
-        "Task scheduling",
+        "One-time and recurring task schedules",
         "Account and device permissions"
       ]
     }
@@ -87,6 +88,7 @@
     <symbol id="phone" viewBox="0 0 24 24"><rect x="5.5" y="2" width="13" height="20" rx="3"/><path d="M10 5h4m-3 14h2"/></symbol>
     <symbol id="mobile" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2.5"/><path d="M12 5h.01M10 19h4"/></symbol>
     <symbol id="terminal" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m6 9 3 3-3 3m6 0h5"/></symbol>
+    <symbol id="cloud" viewBox="0 0 24 24"><path d="M6.5 19a5 5 0 0 1-.9-9.9A6.5 6.5 0 0 1 18.4 10a4.5 4.5 0 0 1-.9 9Z"/></symbol>
     <symbol id="timer" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="8.25"/><path d="M10 2h4m-2 3V2m6 5 1.5-1.5M12 13.5l2.5-3.5"/></symbol>
     <symbol id="paper" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6Zm0 0v6h6M8 13h8m-8 4h5"/></symbol>
     <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.2"/></symbol>
@@ -158,7 +160,7 @@
       <div class="intro" id="public-home">
         <div class="eyebrow"><span class="signal"></span>Luma Companion</div>
         <h1>One AI agent <br><em>across your devices.</em></h1>
-        <p>Give Luma a multi-step task in chat. From your phone’s browser, ask it to open Notes on your Mac and start a 25-minute timer. You choose which devices it can use.</p>
+        <p>Give Luma a multi-step task in chat. <strong>Run it across paired machines</strong> or <strong>schedule recurring work</strong>, like opening Notes on your Mac and starting a 25-minute timer every weekday.</p>
         <div class="actions">
           <a class="primary" id="recommended" href="#downloads"><svg aria-hidden="true"><use href="#download"/></svg><span>Choose a download</span></a>
           <a class="text-link" id="all-platforms" href="#downloads">All platforms <svg aria-hidden="true"><use href="#arrow"/></svg></a>
@@ -176,7 +178,7 @@
           <button id="register-passkey" type="button"><svg aria-hidden="true"><use href="#key"/></svg>Add a passkey</button>
           <span id="passkey-status" role="status"></span>
         </div>
-        <p>Choose an authorized device in chat. Ask Luma’s AI agent to total the expenses in a CSV and save a report. Follow each step, answer questions or change the plan as it works.</p>
+        <p><strong>Run tasks across paired machines</strong> or <strong>schedule recurring work.</strong> Choose an authorized device in chat and ask your AI agent to turn a CSV of expenses into a report.</p>
         <div class="actions">
           <a class="primary" href="/workspace">Open workspace</a>
           <a id="open-app" class="text-link" href="luma://open/pool"><span>Open the app</span><svg aria-hidden="true"><use href="#external"/></svg></a>
@@ -241,10 +243,30 @@
       <h2 id="setup-title">Set up Luma</h2>
       <p>You can start with one computer. See <a href="#installation">installation help</a> or <a href="#setup-assistant">get a setup prompt</a> for your AI assistant.</p>
       <ol>
-        <li><h3>Pick a computer</h3><p>Install Luma on a Mac, Windows PC or Linux computer. This is your coordinator. Keep it awake with Luma running so it can carry out tasks.</p></li>
+        <li><h3>Pick a computer</h3><p>Install Luma on a Mac, Windows PC or Linux computer. This is your coordinator. Keep it awake with Luma running so scheduled tasks can start on time.</p></li>
         <li><h3>Choose your AI</h3><p>On the coordinator, open <strong>Settings → Agent settings</strong>. Choose a model, review what it can access and save. Start a chat in Agent mode.</p></li>
-        <li><h3>Open your workspace</h3><p>Sign in to the <a href="/workspace">web workspace</a> on your phone or computer and connect your coordinator.</p></li>
+        <li><h3>Connect your devices</h3><p>Use Luma locally or pair computers on trusted Wi-Fi without an account. To work from a phone or another browser, <a href="#hosting">choose a web portal</a>.</p></li>
       </ol>
+    </section>
+
+    <section class="wrap hosting" id="hosting" aria-labelledby="hosting-title">
+      <h2 id="hosting-title">Who runs your web portal?</h2>
+      <p>The portal handles sign-in and relays encrypted requests. Your computer runs the tasks.</p>
+      <div class="portal-options">
+        <article aria-labelledby="hosted-title">
+          <h3 id="hosted-title"><span class="platform teal"><svg aria-hidden="true"><use href="#cloud"/></svg></span>Hosted portal</h3>
+          <p>The downloads above use <strong>luma.kaikoh.io</strong>. On your coordinator, choose <strong>Sign in</strong>, then <strong>Pair this workspace</strong>. Confirm in your browser.</p>
+          <p>The operator keeps account, routing and permission records and can derive your workspace key. <a href="/privacy#history">See what that means for your chats</a>.</p>
+          <a class="text-link" href="/workspace">Open web workspace <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+        </article>
+        <article aria-labelledby="managed-title">
+          <h3 id="managed-title"><span class="platform blue"><svg aria-hidden="true"><use href="#terminal"/></svg></span>Self-managed portal</h3>
+          <p>Run the portal on your own domain. Set up your own sign-in service, access records and relay. Rebuild Luma for your address and pair your devices there.</p>
+          <p>When configured this way, your portal sends no pairing data, work content or usage tracking to KaiKoh’s hosted Luma service. <a href="#self-hosting">Check the requirements</a>.</p>
+          <a class="text-link" href="https://github.com/kaikoh95/luma/blob/main/docs/self-hosting.md" target="_blank" rel="noopener noreferrer">Self-hosting guide <svg aria-hidden="true"><use href="#external"/></svg></a>
+        </article>
+      </div>
+      <p class="portal-access"><svg aria-hidden="true"><use href="#key"/></svg><span><strong>Pair only with an account you trust.</strong> Every browser signed in to that account can see its synced chats and use the machines you authorize. Screen access requires separate permission.</span></p>
     </section>
 
     <section class="wrap faq" id="faq" aria-labelledby="faq-title">
@@ -252,8 +274,13 @@
       <div>
         <details>
           <summary>What can I ask Luma to do?</summary>
-          <p>Luma is an AI agent that works through multi-step requests in chat. Try “Add up the expenses in this file, group them by category and save a report.” You can also ask it to open an app on a paired computer or schedule a recurring task.</p>
+          <p>Luma is an AI agent that works through multi-step requests in chat. Try “Add up the expenses in this file, group them by category and save a report.”</p>
           <p>The owner chooses the model and authorizes devices. Available actions depend on the device and its permissions. You can follow progress, answer questions and stop a task from chat.</p>
+        </details>
+        <details id="recurring-work">
+          <summary>Can I schedule recurring work?</summary>
+          <p>Yes. Open <strong>Schedules</strong> on the coordinator to review the task, target machine, time zone and repeat frequency. Choose daily, weekdays, weekly or a custom interval. You can pause a schedule or skip its next run.</p>
+          <p>Keep the coordinator awake with Luma running and the selected machines online. If the coordinator was asleep, a missed task may run once when it wakes. Each scheduled AI run can incur provider charges.</p>
         </details>
         <details id="installation">
           <summary>How do I install Luma?</summary>
@@ -273,8 +300,8 @@
             <span id="setup-copy-status" role="status"></span>
             <details id="setup-guide">
               <summary>Read setup prompt</summary>
-              <pre id="setup-prompt" tabindex="0" aria-label="Installation prompt">Help me install Luma v0.6.32 from the public GitHub release at
-https://github.com/kaikoh95/luma/releases/tag/v0.6.32
+              <pre id="setup-prompt" tabindex="0" aria-label="Installation prompt">Help me install Luma v0.6.33 from the public GitHub release at
+https://github.com/kaikoh95/luma/releases/tag/v0.6.33
 
 Choose the installer for my operating system and processor. Use the Apple
 silicon DMG, Windows x64 ZIP, or Linux x64 or Arm64 archive.
@@ -324,7 +351,7 @@ automatic approvals and screen sharing unchanged.</pre>
         </details>
         <details>
           <summary>Can I use Luma away from home?</summary>
-          <p>Yes. Sign in to the <a href="/workspace">web workspace</a> from any browser to use your paired machines. Keep the coordinator awake and online. A new browser needs only your login.</p>
+          <p>Yes. After pairing, sign in to the <a href="/workspace">web workspace</a> with the same account from another browser. Keep the coordinator awake and online. Signing in alone gives you no control over an unpaired computer.</p>
         </details>
         <details>
           <summary>Who can control my devices?</summary>
@@ -333,12 +360,14 @@ automatic approvals and screen sharing unchanged.</pre>
         <details id="privacy">
           <summary>Where does my chat history live?</summary>
           <p>Your coordinator stores new web chats and pool access details in encrypted form. Keep it online to open your pool and chats. Older encrypted copies stay on the portal until the coordinator confirms the transfer or the link expires or is removed.</p>
-          <p>The portal keeps account, routing and permission records. It serves the workspace and can derive your key at sign-in. Only use a portal and coordinator you trust. Read the <a href="/privacy">privacy policy</a>.</p>
+          <p>The portal serves the workspace code and can derive your key at sign-in. Its operator could read the encrypted records. The coordinator also keeps local task records, which may include your instructions and results. Read the <a href="/privacy">privacy policy</a>.</p>
         </details>
         <details id="self-hosting">
           <summary>Can I use Luma without the hosted portal?</summary>
-          <p>Yes. Leave Luma sync off and pair your devices directly on a trusted private network. Your choice of AI provider still determines where model requests go.</p>
-          <p>For a web workspace on your own domain, clone the <a href="https://github.com/kaikoh95/luma" target="_blank" rel="noopener noreferrer">Luma repository</a> and follow the <a href="https://github.com/kaikoh95/luma/blob/main/docs/self-hosting.md" target="_blank" rel="noopener noreferrer">self-hosting guide</a>.</p>
+          <p>Yes. For direct pairing, leave Luma sync off and use a trusted private network. No portal or website account is required.</p>
+          <p>For your own web workspace, fork and clone the <a href="https://github.com/kaikoh95/luma" target="_blank" rel="noopener noreferrer">Luma repository</a>. Run <code>scripts/configure-portal.js</code> with your HTTPS address and release repository. Each build trusts one portal address. Rebuild the coordinator and clients before pairing.</p>
+          <p>The <a href="https://github.com/kaikoh95/luma/blob/main/docs/self-hosting.md" target="_blank" rel="noopener noreferrer">self-hosting guide</a> uses a Mac that stays awake and signed in. Point Cloudflare Tunnel only at the portal’s local Unix socket. <strong>Never expose the coordinator dashboard on port 9043.</strong></p>
+          <p>Your sign-in, hosting, DNS and AI providers may still process data. Downloads and links can contact other services. <a href="/privacy#hosting">Read about self-managed data flows</a>.</p>
         </details>
       </div>
     </section>

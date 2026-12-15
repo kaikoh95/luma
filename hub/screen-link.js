@@ -1,3 +1,4 @@
+import {terminalOp,terminalRef} from './terminal.js'
 // Screen links are outbound from the paired desktop over its existing
 // authenticated route. One request at a time. Neither a picture nor input is
 // ever a durable job. An ambiguous delivery ends the session.
@@ -35,7 +36,7 @@ export class ScreenRelay {
     const {service}=this
     // A read can wait behind the current frame. Keep input on its original
     // single-delivery path and never let an inventory replace a screen command.
-    const read=command.op==='inventory'
+    const read=command.op==='inventory' || terminalOp(command.op)
     const slot=read?'inventory':'command'
     requireThat(!read || typeof valid==='function' && valid(),403,'This session check is unavailable.')
     requireThat(!s[slot] && !s.cancel.signal.aborted && s.active,409,'Wait for the screen to respond.')
@@ -76,7 +77,9 @@ export class ScreenRelay {
       const ok=!!(read?.delivered && uuid(data.inventoryCheck) && read.key===data.inventoryCheck &&
         s.id===data.id && s.remote===host && host.instance===data.instance && host.device===device &&
         device.accountId==='owner' && data.enabled===true && data.inventoryV1===true &&
-        read.command.countOnly===data.countOnly && now()-read.at<4600 && !s.task?.running && read.valid())
+        (read.command.op==='inventory'?read.command.countOnly===data.countOnly && data.terminalOp===undefined:
+          terminalOp(read.command.op) && s.terminalV1 && data.terminalV1===true &&
+          data.terminalOp===read.command.op && data.ref===read.command.ref && data.countOnly===undefined) && now()-read.at<4600 && !s.task?.running && read.valid())
       return {ok}
     }
     if(data.enabled===false){
@@ -94,15 +97,19 @@ export class ScreenRelay {
     }
     host.at=now()
     host.inventoryV1=data.inventoryV1===true && device.accountId==='owner' && ['macos','linux'].includes(device.platform)
+    host.terminalV1=host.inventoryV1 && data.terminalV1===true
     if(!s || service.session!==s || s.remote!==host) return {session:null}
     // Offer the scope before local approval. A client upgrade or re-enable
     // during an existing screen session cannot add permission retrospectively.
     if(!host.inventoryV1 || s.manual || !inventoryOwner(hub,s.sender)) s.inventoryV1=false
     else if(!s.active && data.id!==s.id) s.inventoryV1??=true
+    if(!host.terminalV1 || !s.inventoryV1) s.terminalOffer=false
+    if(s.terminalV1 && (!s.terminalOffer || data.terminalApproved!==true)){service.stop();return {session:null}}
     if(data.id===s.id && data.stop===true){service.stop();return {session:null}}
     if(data.id===s.id && data.active===true){
       if(!s.active){
         requireThat(Number.isSafeInteger(data.until) && data.until>now(),409,gone)
+        s.terminalV1=s.terminalOffer===true && data.terminalApproved===true
         s.active=true
         s.viewer=now()
         s.until=Math.min(data.until,now()+300000)
@@ -110,9 +117,10 @@ export class ScreenRelay {
         s.automation=s.agent && s.canAutomate && host.automation && data.automation===true
       }
       s.host=now()
+      if(s.terminalV1) s.terminalRef=terminalRef(data.terminalRef)?data.terminalRef:undefined
       if(data.reply){
         const cmd=s.inventory?.key===data.reply.key?s.inventory:s.command
-        const softFailure=['inspect','activate','inventory'].includes(cmd?.command?.op) && data.reply.result?.ok===false
+        const softFailure=['inspect','activate','inventory','terminalAttach','terminalDetach'].includes(cmd?.command?.op) && data.reply.result?.ok===false
         if(!cmd?.delivered || cmd.key!==data.reply.key || !(data.reply.result?.ok===true || softFailure)){
           service.stop()
           return {session:null}
@@ -133,6 +141,7 @@ export class ScreenRelay {
     service.expire()
     if(service.session!==s) return {session:null}
     const session={id:s.id,name:s.name,account:s.account,until:s.until,active:s.active,manual:!!s.manual,canAutomate:s.canAutomate,
+      ...(s.terminalOffer && !s.manual?{terminalOffer:true}:{}),
       ...(s.inventoryV1 && !s.manual?{inventoryV1:true}:{})}
     const cmd=s.command||s.inventory
     if(data.id===s.id && s.active && cmd && !cmd.delivered && !s.inventory?.delivered){
@@ -198,28 +207,43 @@ export class LinkedScreen {
     const {adapter}=this.service
     return this.link.call('assist',{op:'host',instance:this.instance,enabled:true,
       automation:adapter?.automation===true,namedButtons:adapter?.namedButtons!==false,
-      ...(this.inventoryV1?{inventoryV1:true}:{}),...data})
+      ...(this.inventoryV1?{inventoryV1:true}:{}),
+      ...(this.inventoryV1 && this.service.hub.terminal?{terminalV1:true}:{}),...data})
   }
   async inventory(s,task,offer){
     const {service}=this,{hub}=service
-    const valid=()=>{
+    const current=()=>{
       service.expire()
       return !this.closed && this.current===s && this.inventoryV1 && s.inventoryV1 && offer.inventoryV1===true &&
-        s.active && !s.manual && !offer.manual && !s.trusted && service.now()<task.expires
+        s.active && !s.manual && !offer.manual && !s.trusted
     }
+    const valid=()=>current() && service.now()<task.expires
     let timer
     try{
-      const {countOnly}=task.command
-      if(typeof countOnly!=='boolean' || Object.keys(task.command).length!==2 || !valid()) return {ok:false}
+      const {op,countOnly,ref}=task.command
+      const writing=terminalOp(op)
+      if(Object.keys(task.command).length!==2 || !valid()) return {ok:false}
+      if(writing?(!s.terminalV1 || !hub.terminal || !terminalRef(ref) || offer.terminalOffer!==true):
+        op!=='inventory' || typeof countOnly!=='boolean') return {ok:false}
       const budget=Math.min(3500,task.expires-service.now()-450)
       if(budget<=0) return {ok:false}
       const signal=AbortSignal.any([s.cancel.signal,AbortSignal.timeout(budget)])
       const check=await Promise.race([
-        this.send({id:s.id,inventoryCheck:task.key,countOnly}),
+        this.send({id:s.id,inventoryCheck:task.key,...(writing?{terminalOp:op,ref}:{countOnly})}),
         new Promise(resolve=>{timer=setTimeout(resolve,Math.min(1700,budget))})
       ])
       if(check?.ok!==true || !valid()) return {ok:false}
-      const inventory=await localInventory(hub,countOnly,valid,signal)
+      if(writing){
+        let opened=false
+        const allowed=()=>current() && s.terminalV1 && (opened || service.now()<task.expires)
+        s.frameAt=0
+        s.match=s.offered=null
+        const result=await hub.terminal.handle(s,{op,ref},allowed)
+        if(!valid()){service.stop();return {ok:false}}
+        opened=true
+        return result
+      }
+      const inventory=await localInventory(hub,countOnly,valid,signal,s.terminalV1?s:null)
       // Non-frame host replies share the normal 16 KiB envelope. Keep whole
       // labels, accounting for UTF-8 and JSON escaping on the actual wire.
       if(inventory.sessions){
@@ -246,6 +270,7 @@ export class LinkedScreen {
       if(s?.active) next=0
       const at=service.now()
       const r=await this.send(s?{id:s.id,active:s.active,agent:s.agent,automation:s.automation,until:s.until,
+        ...(s.terminalV1?{terminalApproved:true,terminalRef:service.hub.terminal?.currentRef(s)}:{}),
         ...(s.reply?{reply:s.reply}:{})}:{})
       if(this.closed || instance!==this.instance || !this.enabled || device!==this.link.info.id) return
       service.expire()
@@ -257,11 +282,12 @@ export class LinkedScreen {
       requireThat(uuid(offer.id) && label(offer.name) && label(offer.account) &&
         Number.isSafeInteger(offer.until) && offer.until>service.now(),409,gone)
       if(!s){
-        if(this.retired.has(offer.id) || service.session || offer.active){
+        if(this.retired.has(offer.id) || service.session || service.hub.terminal?.currentRef(service.hub) || offer.active){
           await this.send({id:offer.id,stop:true})
           return
         }
         service.incoming({id:offer.id,upstream:device,name:offer.name,account:offer.account,
+          terminalOffer:!!(service.hub.terminal && offer.terminalOffer===true && this.inventoryV1 && offer.inventoryV1===true && offer.manual!==true),
           inventoryV1:this.inventoryV1 && offer.inventoryV1===true && offer.manual!==true,
           until:Math.min(offer.until,service.now()+60000),manual:offer.manual===true,canAutomate:offer.canAutomate===true && offer.manual!==true})
         next=900
@@ -279,7 +305,7 @@ export class LinkedScreen {
         task.expires<=service.now()+6000,409,gone)
       s.used.add(task.key)
       requireThat(s.used.size<=1800,409,gone)
-      const result=task.command?.op==='inventory'?await this.inventory(s,task,offer):await service.receive(s,task.command)
+      const result=task.command?.op==='inventory' || terminalOp(task.command?.op)?await this.inventory(s,task,offer):await service.receive(s,task.command)
       if(s!==this.current) return
       s.reply={key:task.key,result}
     }catch{

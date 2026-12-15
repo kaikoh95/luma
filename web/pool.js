@@ -39,9 +39,29 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
          session.manual || typeof session.id!=='string' || !session.id || !(session.until>Date.now())) return
     }
     const sessionId=session?.id
-    return {target,sessionId,until:session?.until,key:JSON.stringify([scope,target,sessionId,d.platform,d.name])}
+    const interactive=(local?((!assistance?.session || !!assistance?.terminalRef) && assistance?.terminalV1):session.terminalV1 && !['running','waiting'].includes(session.work?.stage))===true
+    const ref=interactive?(local?assistance.terminalRef:session.terminalRef):undefined
+    return {target,sessionId,interactive,ref,until:session?.until,key:JSON.stringify([scope,target,sessionId,d.platform,d.name,interactive])}
   }
-  let inventory
+  let inventory,changingTerminal=false
+  async function changeTerminal(op,ref,access){
+    const now=inventoryAccess()
+    if(changingTerminal || document.hidden || !now?.interactive || now.key!==access?.key ||
+       typeof ref!=='string' || !/^[a-f0-9]{32}$/.test(ref) ||
+       (op==='terminalAttach'?!!now.ref:op!=='terminalDetach' || ref!==now.ref))
+      throw Error('Session changed. Refresh and select the machine again.')
+    changingTerminal=true
+    try{
+      const {target,sessionId}=now
+      const result=await api(sessionId?'assist':'terminal',{op,target,ref,...(sessionId?{id:sessionId}:{})})
+      if(!result?.ok) throw Error('Terminal change not confirmed.')
+    }finally{
+      await refresh(true).finally(()=>{changingTerminal=false})
+    }
+  }
+  function detach(ref){
+    return changeTerminal('terminalDetach',ref,inventoryAccess())
+  }
   function dismissInventory(){
     const current=inventory
     if(!current) return
@@ -92,7 +112,14 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
     }
     try{
       const {sessionView}=await import('./session-view.js')
-      if(active()) entry.view=sessionView({host:document.body,load,active,machine:device(target).name,close})
+      const terminal=access.interactive?{
+        attached:()=>active()?inventoryAccess()?.ref:undefined,
+        attach:ref=>changeTerminal('terminalAttach',ref,access),
+        detach:ref=>changeTerminal('terminalDetach',ref,access),
+        hint:sessionId?'Use the live screen to control the visible terminal. Stop sharing to disconnect this client.':
+          'Attach opens a visible terminal on this computer. macOS may ask you to allow Terminal access.'
+      }:undefined
+      if(active()) entry.view=sessionView({host:document.body,load,active,machine:device(target).name,close,terminal})
       else close()
     }catch{
       if(active()) toast('Unable to open tmux sessions. Refresh the dashboard and try again.')
@@ -192,6 +219,7 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
   }
   const sending=new Set()
   async function command(action,id){
+    if(action==='pool-detach') return detach(id)
     if(action==='pool-inventory') return inspect()
     if(action==='pool-config' && owner) return settings()
     if(action==='pool-save' && owner){
@@ -212,5 +240,5 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
       }finally{sending.delete(offerId);await refresh(true)}
     }
   }
-  return {render,command,choice,warning,syncInventory,dismissInventory,inspect,canInspect:()=>!!inventoryAccess()}
+  return {render,command,choice,warning,syncInventory,dismissInventory,inspect,detach,inventoryAccess,canInspect:()=>!!inventoryAccess()}
 }

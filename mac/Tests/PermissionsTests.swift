@@ -40,6 +40,22 @@ struct PermissionTests {
         precondition(MacPermission.allCases.allSatisfy { $0.settingsURL.scheme == "x-apple.systempreferences" })
         precondition(restart.screenGrantCount == 0)
 
+        // Opening setup works before any permission is granted. Never
+        // select a replacement pairing or implicitly trust a group.
+        let web = Hub.ScreenPairings.Device(id: "web", name: "Workspace", platform: "web", trusted: false, agent: false)
+        let mac = Hub.ScreenPairings.Device(id: "mac", name: "Laptop", platform: "macos", trusted: false, agent: false)
+        restart.prepareControl(true)
+        restart.updatePairings(.init(devices: [web], requests: true))
+        precondition(restart.configuring == web && !restart.screenReady && prompts.isEmpty)
+        restart.updatePairings(.init(devices: [mac], requests: true))
+        precondition(restart.configuring == nil && restart.trustHint != nil)
+        restart.prepareControl(true)
+        restart.updatePairings(.init(devices: [web, mac], requests: false))
+        precondition(restart.configuring == nil)
+        restart.choose(web)
+        precondition(restart.configuring == web)
+        restart.prepareControl(false)
+        precondition(restart.configuring == nil && !restart.fullControlFirst)
         // Do not silently change the requested prompt if Settings changed
         // between reading the explanation and clicking the native button.
         grants[.accessibility] = .windowsOnly

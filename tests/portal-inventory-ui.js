@@ -206,4 +206,139 @@ await portalFixture(async({page,hub,cloud,desk,web,settled,refresh})=>{
   assert.deepEqual(actions,['request'])
   assert(!await page.evaluate(()=>document.body.textContent.includes('attended-row')))
 })
-console.log('Passed Advanced selection, owner inventory, scope changes and exact attended checks with stale-session rejection.')
+// An owner link can browse the coordinator before it has any screen rights.
+// Only a separately approved, tab-bound screen can receive a terminal action.
+for(const coordinator of [true,false]) await portalFixture(async({page,hub,cloud,desk,web,settled,refresh,history})=>{
+  const target=coordinator?'mac':desk.id,ref='a'.repeat(32),id='fixture-screen',requests=[],reads=[]
+  const state=hub.state.bind(hub),handle=cloud.handle.bind(cloud),revision=history().revision
+  const image=await page.evaluate(()=>document.createElement('canvas').toDataURL('image/jpeg'))
+  let session,owner=true,held,stale=false
+  const grant={id,target,sender:web.id,hosting:false,active:true,inventoryV1:true,terminalV1:true,until:Date.now()+90000}
+  hub.state=self=>{
+    const snapshot=state(self)
+    if(!owner) snapshot.account={...snapshot.account,role:'member'}
+    if(!coordinator) Object.assign(snapshot.devices.find(d=>d.id===target),{platform:'linux',online:true})
+    return snapshot
+  }
+  const status=()=>({available:true,targets:[{id:target,canRequest:true,...(!coordinator?{inventoryV1:true}:{})}],session})
+  cloud.services.assistance.status=status
+  cloud.handle=async(self,request,signal)=>{
+    const {op,data}=request
+    if(op==='inventory'){
+      reads.push(data)
+      if(session?.terminalRef) return {checkedAt:new Date().toISOString(),total:0,attached:0}
+      return {checkedAt:new Date().toISOString(),total:1,attached:0,
+        ...(!data.countOnly?{sessions:[{name:'private-only',windows:1,attached:false,ref}]}:{})}
+    }
+    if(op!=='assist') return handle(self,request,signal)
+    if(data.op==='frame') return {image}
+    if(data.op==='request'){
+      assert.equal(data.target,target)
+      session={...grant,terminalV1:false}
+      return status()
+    }
+    requests.push(data)
+    if(stale) return {ok:false}
+    if(held){held.started.resolve();await held.release.promise}
+    session={...grant,...(data.op==='terminalAttach'?{terminalRef:ref}:{})}
+    return {ok:true}
+  }
+  await page.goto(site+'/workspace')
+  await settled()
+  await page.selectOption('#target',target)
+  await page.fill('#text','Keep this draft')
+  const advanced=page.locator('#rail [data-nav=advanced]'),check=page.locator('#advanced-check')
+  const modal=page.locator('.session-view'),button=name=>modal.getByRole('button',{name,exact:true})
+  const reveal=async()=>{
+    await button('Show names').click()
+    await modal.getByText('private-only').waitFor()
+  }
+  const sessions=page.locator('#live-assist [data-do=assist-terminal]'),detach=page.locator('#live-assist [data-do=assist-detach]')
+  await page.click('#request-screen')
+  await page.waitForSelector('#live-time')
+  await settled()
+  await advanced.click()
+  await page.selectOption('#advanced-machine',target)
+  await check.click()
+  await reveal()
+  assert.equal(await button('Attach').count(),0)
+  await button('Close').click()
+  assert.match(await page.innerText('#advanced-guide'),/next screen request/)
+  for(const work of [{stage:'running'},{stage:'waiting'}]){
+    session={...grant,work}
+    await refresh()
+    await check.click()
+    await reveal()
+    assert.equal(await button('Attach').count(),0)
+    await button('Close').click()
+  }
+  session={...grant}
+  await refresh()
+  await check.press('Enter')
+  await reveal()
+  await button('Attach').press('Enter')
+  assert(await button('Cancel').evaluate(el=>el===document.activeElement))
+  await page.keyboard.press('Escape')
+  assert(await button('Attach').evaluate(el=>el===document.activeElement))
+  await button('Attach').click()
+  assert.deepEqual(requests,[])
+  owner=false
+  await page.evaluate(()=>document.querySelector('#refresh').click())
+  await modal.waitFor({state:'detached'})
+  assert(await check.isDisabled())
+  assert(!await page.evaluate(()=>document.body.textContent.includes('private-only')))
+  owner=true
+  await refresh()
+  if(!coordinator) await page.setViewportSize({width:320,height:740})
+  await check.click()
+  await reveal()
+  const checkLayout=async()=>{
+    assert(await modal.evaluate(el=>[el,...el.querySelectorAll('*')].every(node=>node.scrollWidth<=node.clientWidth+1)))
+    assert.deepEqual(await modal.evaluate(async el=>(await axe.run(el,
+      {runOnly:['wcag2a','wcag2aa','wcag21a','wcag21aa']})).violations.map(v=>v.id)),[])
+  }
+  await checkLayout()
+  if(coordinator){
+    stale=true
+    await button('Attach').click()
+    await button('Confirm attach').click()
+    await modal.getByText(/list may have expired/).waitFor()
+    assert.equal(await button('Attach').count(),0)
+    assert.deepEqual(requests.splice(0),[{op:'terminalAttach',target,id,ref}])
+    stale=false
+    await button('Refresh').click()
+    await reveal()
+  }
+  await button('Attach').press('Enter')
+  await checkLayout()
+  held={started:Promise.withResolvers(),release:Promise.withResolvers()}
+  await button('Confirm attach').press('Enter')
+  await held.started.promise
+  await page.keyboard.press('Enter')
+  held.release.resolve()
+  await modal.waitFor({state:'detached'})
+  await detach.waitFor()
+  assert.deepEqual(requests,[{op:'terminalAttach',id,target,ref}])
+  assert.equal(await page.inputValue('#text'),'Keep this draft')
+  assert.equal(history().revision,revision)
+  assert(!await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]).includes('private-only')))
+  assert(await page.locator('#live-terminal').evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+  await sessions.press('Enter')
+  await button('Detach').waitFor()
+  await modal.getByText('No sessions on this server.').waitFor()
+  await checkLayout()
+  await page.keyboard.press('Escape')
+  await modal.waitFor({state:'detached'})
+  assert(await sessions.evaluate(el=>el===document.activeElement))
+  if(coordinator) await detach.press('Enter')
+  else{
+    await sessions.click()
+    await button('Detach').press('Enter')
+    await modal.waitFor({state:'detached'})
+  }
+  await detach.waitFor({state:'hidden'})
+  assert.deepEqual(requests,[{op:'terminalAttach',id,target,ref},{op:'terminalDetach',id,target,ref}])
+  assert(await page.locator('#live-time').isVisible())
+  assert(reads.every(request=>request.target===target && request.sessionId===(coordinator?undefined:id)))
+})
+console.log('Passed Advanced selection, owner inventory, scoped terminal actions and stale-session rejection.')

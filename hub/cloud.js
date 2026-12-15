@@ -443,7 +443,7 @@ export class CloudTasks {
       }
       case 'assist': {
         requireThat((data.op==='host' && hub.clipOwner(self)?.platform!=='web') ||
-          (assistance.status(self).available && ['request','frame','input','plan','run','discard','stop','goal','takeover','stopGoal','resumeGoal'].includes(data.op)),403,'Screen assistance is unavailable.')
+          (assistance.status(self).available && ['request','frame','input','plan','run','discard','stop','goal','takeover','stopGoal','resumeGoal','terminalAttach','terminalDetach'].includes(data.op)),403,'Screen assistance is unavailable.')
         if(data.op==='plan' && assistance.status(self).session?.agent)
           return metrics.track(self,data.chatId,'Chat',()=>assistance.handle(self,data))
         return assistance.handle(self,data)

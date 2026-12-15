@@ -7,6 +7,7 @@ import test from 'node:test'
 import {EncryptJWT,SignJWT} from 'jose'
 import {identity} from './lib/auth.js'
 import {tasks} from './lib/tasks.js'
+import {createChats} from './public/workspace-chat.js'
 import {CloudTasks,cloudExchange} from '../hub/cloud.js'
 import {Hub} from '../hub/core.js'
 import {setImmediate as tick,setTimeout as delay} from 'node:timers/promises'
@@ -464,6 +465,77 @@ test('no hosted copy of new access details or chats, even after restarting both 
   c.workspace.prune()
   assert(!existsSync(path))
   c.close()
+})
+
+test('a verified project move preserves machine ownership, encrypted access and history under the new ACL',async t=>{
+  const {config,id:oldId,alice,key,create,link,post,machine,file}=await setup(t,provider)
+  const aes=value=>crypto.subtle.importKey('raw',Buffer.from(value,'base64url'),'AES-GCM',false,['encrypt','decrypt'])
+  const oldProfile=await caller(identity(config))(null,{...alice,...workspace})
+  const original=await aes(oldProfile.poolKey),iv=randomBytes(12),pin=await create()
+  const wrapping={name:'AES-GCM',iv,additionalData:Buffer.from('luma.workspace.pool.v1|'+origin)}
+  const access=Buffer.from(JSON.stringify({id:machine.data.devices[0].id,pin,token:token()}))
+  const sealed=await crypto.subtle.encrypt(wrapping,original,access)
+  const {id,expires}=await link(pin,alice,Buffer.concat([iv,Buffer.from(sealed)]).toString('base64url'))
+  const verifier=token(),challenge=createHash('sha256').update(verifier).digest('hex')
+  await post({op:'verifyDevice',key,id,label:'macos',challenge})
+  await post({op:'claimDevice',challenge},alice)
+  const computer=await post({op:'finishDevice',verifier})
+  const chat=randomUUID(),chats=(call,session,key)=>createChats({pool:id,key,
+    load:()=>call({op:'transcript',id},session),save:data=>call({op:'saveTranscript',id,...data},session)})
+  await chats(post,alice,original).append(chat,{role:'user',text:'Before moving'})
+  const registry=readFileSync(file)
+
+  const url='https://destination.supabase.co',user={id:randomUUID(),email:'changed@example.test',aud:'authenticated',
+    role:'authenticated',is_anonymous:false,email_confirmed_at:new Date(Date.now()-10000).toISOString()}
+  const options={...config,supabase:{...provider.supabase,url,acl:true,preservedFor:url,
+    preservedSubjects:{[user.id]:'supabase:fixture:'+oldId}}}
+  const migrated=caller(tasks(options),machine),auth=identity(options)
+  let allowed=false
+  const jwt=await new SignJWT({sub:user.id,email:user.email,role:user.role,session_id:randomUUID(),is_anonymous:false})
+    .setProtectedHeader({alg:'HS256'}).setIssuer(url+'/auth/v1').setAudience('authenticated')
+    .setIssuedAt().setExpirationTime('10m').sign(randomBytes(32))
+  t.mock.method(globalThis,'fetch',async(address,options)=>{
+    const endpoint=new URL(address)
+    assert.equal(endpoint.origin,url)
+    assert.equal(options.method,'GET')
+    assert.ok(options.headers.Authorization==='Bearer '+jwt)
+    if(endpoint.pathname==='/auth/v1/user') return Response.json(user)
+    assert.equal(endpoint.pathname,'/rest/v1/pool_access')
+    return Response.json(allowed?[{grant_id:id,expires_at:new Date(expires).toISOString()}]:[])
+  })
+  const login=async()=>{
+    const res={setHeader(k,v){this[k]=v},end(data){this.data=JSON.parse(data)}}
+    await auth({method:'GET',headers},res)
+    const cookie=res['Set-Cookie'].split(';')[0]
+    await auth({method:'POST',headers:{...headers,cookie,origin},body:{nonce:res.data.nonce,accessToken:jwt}},res)
+    assert.equal(res.statusCode,200)
+    const current={origin,cookie:res['Set-Cookie'].filter(c=>!c.includes('Max-Age=0;')).map(c=>c.split(';')[0]).join('; ')}
+    const profile=await caller(auth)(null,{...current,...workspace})
+    assert.equal(profile.user.email,user.email)
+    assert.ok(profile.poolKey===oldProfile.poolKey)
+    return {session:{...current,'x-luma-binding':profile.binding},key:await aes(profile.poolKey)}
+  }
+  await migrated(list,alice,401)
+  const first=await login()
+  assert.deepEqual(await migrated(list,first.session),empty)
+  await migrated({op:'transcript',id},first.session,403)
+  allowed=true
+  assert.deepEqual(await migrated({op:'myComputers'},first.session),{computers:[{id:computer.id,label:'macos',paired:true}]})
+  const {pools:[pool]}=await migrated(list,first.session)
+  assert.equal(pool.id,id)
+  const wrapped=Buffer.from(pool.box,'base64url')
+  assert(Buffer.from(await crypto.subtle.decrypt({...wrapping,iv:wrapped.subarray(0,12)},first.key,wrapped.subarray(12))).equals(access))
+  const restored=chats(migrated,first.session,first.key)
+  await restored.refresh()
+  assert.equal(restored.messages(chat)[0].text,'Before moving')
+  await restored.append(chat,{role:'user',text:'After moving'})
+  const next=await login(),reopened=chats(caller(tasks(options),machine),next.session,next.key)
+  await reopened.refresh()
+  assert.deepEqual(reopened.messages(chat).map(row=>row.text),['Before moving','After moving'])
+  assert(readFileSync(file).equals(registry),'No route or ownership record was rewritten')
+  allowed=false
+  await migrated({op:'send',pin,box:token(80)},next.session,403)
+  await migrated({op:'transcript',id},next.session,403)
 })
 
 test('legacy migration keeps an intact copy until durable receipt, then erases both portal ciphertexts',async t=>{

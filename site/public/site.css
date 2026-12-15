@@ -142,6 +142,16 @@ li {counter-increment:setup}
 li::before {content:counter(setup,decimal-leading-zero);display:block;font-size:14px;font-weight:620;color:var(--teal);border-bottom:1px solid #c7dcd1;padding-bottom:12px;margin-bottom:20px;font-variant-numeric:tabular-nums}
 h3 {font-size:21px;font-weight:595;letter-spacing:-.04em;margin-bottom:12px}
 li p {font-size:15px;line-height:1.65}
+.hosting {padding-top:clamp(48px,6vw,78px);overflow-wrap:anywhere}
+.portal-options {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:26px}
+.portal-options article {display:flex;flex-direction:column;align-items:flex-start;gap:14px;border:1px solid var(--line);background:#fff;border-radius:24px;padding:clamp(22px,3vw,35px) clamp(22px,3vw,35px) 19px}
+.portal-options h3 {display:flex;align-items:center;gap:13px;line-height:1.24;margin-bottom:5px}
+.portal-options p,.portal-access {font-size:15px;line-height:1.65}
+.portal-options .text-link {min-height:44px;margin-top:auto;color:var(--teal)}
+.portal-options .text-link:hover {text-decoration:underline;text-underline-offset:4px}
+.portal-access {display:flex;align-items:flex-start;gap:13px;margin:21px 4px 0}
+.portal-access svg {color:var(--teal);margin-top:3px}
+.faq code {overflow-wrap:anywhere}
 .faq {padding:88px 0 85px;display:grid;grid-template-columns:1fr minmax(0,1.65fr);gap:30px}
 .faq h2 {padding-top:16px}
 details {border-top:1px solid var(--line)}
@@ -212,6 +222,11 @@ footer svg {width:14px;height:14px}
   .builds {grid-template-columns:1fr;gap:10px}
   .build {padding:18px;gap:16px;border-radius:18px}
   .setup {border-radius:22px;padding:28px 24px}
+  .portal-options {grid-template-columns:minmax(0,1fr);gap:14px;margin-top:20px}
+  .portal-options article {border-radius:20px;gap:12px;padding-bottom:13px}
+  .portal-options .platform {width:40px;height:40px;border-radius:13px}
+  .portal-options .platform svg {width:22px;height:22px}
+  .portal-access {gap:10px;margin-inline:0}
   ol {display:block;margin-top:32px}
   li+li {margin-top:27px}
   li::before {margin-bottom:14px;padding-bottom:9px}
@@ -264,7 +279,7 @@ footer svg {width:14px;height:14px}
 }
 @media (prefers-color-scheme:dark) {
   :root {color-scheme:dark;--ink:#eff9f4;--copy:#c4d5cf;--soft:#acc3bb;--teal:#84e4cc;--line:#344c45;--paper:#111c1a}
-  .skip,#unavailable,#signout,.build:not(.soon) {background:#192926}
+  .skip,#unavailable,#signout,.build:not(.soon),.portal-options article {background:#192926}
   .setup,.setup-helper {background:#1a302a}
   li::before {border-color:var(--line)}
   .setup-helper summary {color:var(--teal)}

@@ -29,7 +29,7 @@ function inventory(raw){
 }
 
 export async function tmuxSnapshot({run=execute,installed=existsSync,filter='all',countOnly=false,allowNames=true,
-                                   deviceName='Coordinator',authorized=()=>true,signal}={}){
+                                   deviceName='Coordinator',authorized=()=>true,signal,issue}={}){
   const binary=binaries.find(installed)
   if(!binary) return failure('I couldn’t find tmux on this coordinator.')
   const deadline=performance.now()+3000
@@ -84,7 +84,9 @@ export async function tmuxSnapshot({run=execute,installed=existsSync,filter='all
   const sessions=[]
   selected.forEach(({windows,attached},index)=>{
     if(!names[index]) return
-    sessions.push({name:names[index],windows,attached})
+    const row=selected[index]
+    const ref=issue?.(row.id,row.line.split('\t')[3])
+    sessions.push({name:names[index],windows,attached,...(ref?{ref}:{})})
     lines.push('• '+names[index]+' · '+windows+' window'+(windows===1?'':'s')+' · '+(attached?'attached':'detached'))
   })
   if(rows.length>limit) lines.push((partial?'Limited to':'Showing')+' the first '+limit+' sessions.')

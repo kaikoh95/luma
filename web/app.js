@@ -873,16 +873,21 @@ function advancedAccess(){
 }
 function advanced(){
   const {device,own,reachable,local,inspect,screen}=advancedAccess()
+  const control=inspect && pool.inventoryAccess()
   const status=!online?'Reconnect to the coordinator to check sessions.':
     !device?'The previous machine is unavailable. Choose another machine.':
     !own?'Only the owner can check sessions on their own machines.':
     !reachable?'This machine is offline. Reconnect it and try again.':
+    control?.interactive?'Check sessions, show names and choose Attach. Only the client opened by Luma can be detached here.':
     inspect && !local?'Screen sharing approved. Check session counts, then choose whether to show names before sharing ends.':
     !local && screenFor(state.assistance,advancedMachine)?.inventoryV1===true?'Start an approved screen session with this paired computer to check tmux.':
     !local?'This paired computer cannot report tmux sessions. Use its terminal instead.':
     !inspect?'Session inventory requires a Mac or Linux coordinator.':
     'Check attached and detached session counts first. You can reveal names in the next view.'
-  const guide=local?'Attach or detach in this computer’s terminal. Checking sessions leaves them running.':
+  const guide=control?.interactive?
+      (local?'Work in the visible terminal on this computer.':'Control the visible terminal in the live screen above.')+
+      ' Detach leaves your session and other clients running.':
+    local?'Attach or detach in this computer’s terminal. Checking sessions leaves them running.':
     inspect?'Attach or detach manually in the shared computer’s terminal. Stop sharing when you finish.':
     screen?'Open screen controls, then request access. After someone approves, return here or use the terminal yourself.':
     state.assistance?.session?'Finish the current screen session before choosing another computer.':
@@ -892,12 +897,13 @@ function advanced(){
     <select id="advanced-machine" aria-describedby="advanced-status">${device?'':'<option value="" selected disabled>Choose a machine</option>'}
       ${desktopMachines().map(d=>`<option value="${esc(d.id)}" ${d===device?'selected':''}>${deviceName(d.id)} · ${d.id==='mac'?'Coordinator':d.platform==='macos'?'Mac':d.platform==='linux'?'Linux':'Windows'}${d.online?'':' · Offline'}</option>`).join('')}
     </select>
-    <article><div class="row"><span class="tile teal">${icon('Layers3')}</span><h3>tmux sessions</h3><span class="badge">Read only</span></div>
+    <article><div class="row"><span class="tile teal">${icon('Layers3')}</span><h3>tmux sessions</h3><span class="badge">${control?.ref?'Attached':control?.interactive?'Interactive':'Read only'}</span></div>
       <p id="advanced-status" role="status">${status}</p>
       <button type="button" class="btn ${inspect?'primary':''}" aria-haspopup="dialog" aria-describedby="advanced-status" data-do="pool-inventory" ${inspect?'':'disabled'}>${icon(inspect?'Monitor':'LockKeyhole')}Check sessions</button>
     </article>
-    <article><div class="row"><span class="tile blue">${icon('MousePointer2')}</span><h3>Supervised terminal</h3></div>
+    <article><div class="row"><span class="tile blue">${icon('MousePointer2')}</span><h3>Terminal control</h3></div>
       <p>${guide}</p>
+      ${control?.ref && local?button('pool-detach','Detach','',control.ref):''}
       ${screen?button('advanced-screen',icon('ArrowUpRight')+'Open screen controls','',device.id):''}
     </article></section>`
 }
@@ -2819,8 +2825,9 @@ async function command(action,id='',checkpointId,pointer=false){
     case 'pair':pairForm();break
     case 'invite':await createInvite();break
     case 'copy-invite':await copy(invite?.link);break
+    case 'mac-full-control':
     case 'mac-permissions':
-      if(handlers?.lumaPermissions){close();handlers.lumaPermissions.postMessage('open')}
+      if(handlers?.lumaPermissions){close();handlers.lumaPermissions.postMessage(action==='mac-full-control'?'fullControl':'open')}
       break
     case 'settings':settings();break
     case 'save-settings':await saveSettings();break
@@ -3033,12 +3040,24 @@ const pool=poolPanel({...ui,owner:true,api,
 }})
 let screenChatID=crypto.randomUUID()
 const assist=assistancePanel({...ui,api,owner:true,destination:()=>target,
+  terminal:{
+    open(s){
+      if(s.id!==state.assistance?.session?.id || s.target!==target || s.id===manualShare?.id) return
+      if(view!=='advanced' || advancedMachine!==s.target) navigate('advanced')
+      if(view==='advanced' && advancedMachine===s.target) return pool.inspect($('[data-do="assist-terminal"]'))
+    },
+    async detach(s){
+      if(s.id!==state.assistance?.session?.id || s.target!==target || s.id===manualShare?.id) return
+      if(view!=='advanced' || advancedMachine!==s.target) navigate('advanced')
+      if(view==='advanced' && advancedMachine===s.target) await pool.detach(s.terminalRef)
+    }
+  },
   state:()=>{
     const s=state.assistance?.session
     // A request opened from a manual handoff always stays manual, even
     // if the host also permitted app tasks. Never feed inputs into Agent.
     if(s && !s.hosting && s.id===manualShare?.id) return {...state,assistance:{...state.assistance,
-      session:{...s,agent:false,automation:false,work:undefined}}}
+      session:{...s,agent:false,automation:false,work:undefined,terminalV1:false,terminalRef:undefined}}}
     return state
   },
   selected:()=>online && !input.dataset.reviewTarget && target!=='mac' && target!==state.self && !!targetDevice(target)?.online &&

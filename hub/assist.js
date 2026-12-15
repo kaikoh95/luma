@@ -1,3 +1,5 @@
+import {inventoryOwner} from './session-inventory.js'
+import {terminalOp,terminalRef} from './terminal.js'
 import {baseId} from './coordinator.js'
 import {randomUUID,createHash} from 'node:crypto'
 import {LinkedScreen,ScreenRelay} from './screen-link.js'
@@ -124,7 +126,7 @@ export class Assistance {
     if(!s) return
     const now=this.now()
     const mode=!s.upstream && this.hub.sessions?.handoffs?.screenMode?.(s.sender,s.target)
-    if(mode==='private' || (mode==='manual' && !s.manual && (s.agent || s.opening))) return this.stop()
+    if(mode==='private' || (mode==='manual' && !s.manual && (s.agent || s.opening || s.terminalV1))) return this.stop()
     if(mode==='manual'){s.manual=true;s.canAutomate=false}
     const authorized=s.upstream?this.link.current===s:s.remote?
       this.relay.eligible(s.sender,s.target)===s.remote:this.allowed(s.sender)
@@ -159,10 +161,13 @@ export class Assistance {
       namedButtons:visible && s.remote?s.remote.namedButtons:namedButtons,targets,
       automation:!!(hostAvailable && this.adapter.automation && (!s || hosting && s.canAutomate)),
       ...(owner && this.link?.link.info && hostAvailable?{upstream:{enabled:this.link.enabled}}:{}),
+      ...(owner && this.hub.terminal?{terminalV1:true,terminalRef:this.hub.terminal.currentRef(this.hub)}:{}),
       ...(owner && this.trustEligible?{trustedCount:this.candidates().filter(d=>d.screenTrusted).length}:{}),
       ...(owner?{accounts:this.hub.data.assistAccounts}:{canRequest:this.allowed(self)}),
       session:visible?{id:s.id,sender:s.sender,name:s.name,account:s.account,until:s.until,active:s.active,agent:s.agent,
         automation:!!s.automation,hosting,target:s.target,...(s.manual?{manual:true}:{}),
+        ...(s.terminalOffer && !s.manual && hosting && !s.active?{terminalOffer:true}:{}),
+        ...(s.terminalV1 && !s.manual && s.active?{terminalV1:true,terminalRef:this.attached(s)}:{}),
         ...(s.inventoryV1 && !s.manual && (s.upstream || s.active && s.remote?.inventoryV1)?{inventoryV1:true}:{}),...(work?{work}:{})}:null
     }
   }
@@ -177,6 +182,8 @@ export class Assistance {
     this.expire()
     requireThat(this.link.current===s && s.active && raw && typeof raw.op==='string',403,'No active local approval.')
     const {op}=raw
+    if(this.attached(s) && ['locate','pressLabel','inspect','activate'].includes(op))
+      throw new Problem(403,'Detach tmux first.')
     let command
     const hash=v=>typeof v==='string' && /^[0-9a-f]{64}$/.test(v)
     if(op==='frame') command={op}
@@ -229,6 +236,34 @@ export class Assistance {
     }
     return {ok:true}
   }
+  attached(s){
+    return s.remote?s.terminalRef:this.hub.terminal?.currentRef(s)
+  }
+  async terminal(s,self,data){
+    const {op,ref,target}=data,{hub}=this
+    const valid=()=>{
+      this.expire()
+      return this.session===s && s.active && s.terminalV1===true && !s.manual && !s.upstream &&
+        s.sender===self && s.target===target && inventoryOwner(hub,self) &&
+        (!s.remote || s.inventoryV1 && s.remote.terminalV1 && hub.device(target,self).online)
+    }
+    requireThat(terminalRef(ref) && Object.keys(data).length===4 && valid(),403,'No approved terminal on this screen.')
+    requireThat(!s.terminalBusy && !s.task?.running && s.task?.status()?.stage!=='waiting' &&
+      !s.plan && !s.review && !s.controlling,409,'Finish current input or Agent work before using tmux.')
+    requireThat(op==='terminalAttach'?!this.attached(s):this.attached(s)===ref,409,'Update the current session list first.')
+    s.viewer=this.now()
+    s.terminalBusy=true
+    s.frameAt=0
+    try{
+      const result=s.remote?await this.relay.forward(s,{op,ref},s.cancel.signal,valid):
+        await hub.terminal.handle(s,{op,ref},valid)
+      requireThat(valid() && result?.ok,409,'Check the terminal on the selected computer and refresh the session list.')
+      return {ok:true}
+    }finally{
+      s.terminalBusy=false
+      s.frameAt=0
+    }
+  }
   async handle(self,data,nativeApproval){
     const {op,id}=data
     this.expire()
@@ -262,6 +297,7 @@ export class Assistance {
       const target=data.target
       const remote=target!==baseId && this.relay.eligible(self,target)
       requireThat(target===baseId?this.allowed(self):!!remote,403,'The receiving desktop must allow screen requests for your account.')
+      requireThat(target!==baseId || !hub.terminal?.currentRef(hub),409,'Detach the local tmux client before sharing this screen.')
       requireThat(!s,409,'Another screen request or session is already active.')
       const d=hub.device(self,self)
       const mode=hub.sessions?.handoffs?.screenMode?.(self,target)
@@ -269,7 +305,8 @@ export class Assistance {
       const manual=mode==='manual'
       const revision=hub.agent?.state(self)?.runRevision
       const canAutomate=!!(!manual && d.accountId==='owner' && revision && (remote||this.adapter).automation===true)
-      this.session={id:randomUUID(),cancel:new AbortController(),target,remote,sender:self,name:d.name,
+      const terminalOffer=!manual && !!(remote?remote.terminalV1:hub.terminal) && inventoryOwner(hub,self)
+      this.session={terminalOffer,id:randomUUID(),cancel:new AbortController(),target,remote,sender:self,name:d.name,
         account:d.accountName,trusted:!remote && this.trusted(self),active:false,agent:false,automation:false,manual,canAutomate,providerRevision:revision,until:this.now()+60000}
       return this.status(self)
     }
@@ -279,6 +316,8 @@ export class Assistance {
     requireThat(data.target===undefined || data.target===s.target,403,'The selected screen changed.')
     if(op==='approve'){
       requireThat(hosting && !s.active && !s.opening && (!s.trusted || nativeApproval===s),403,'Approve only at the receiving desktop.')
+      requireThat(!hub.terminal?.currentRef(hub),409,'Detach the local tmux client before sharing this screen.')
+      s.terminalV1=!!(s.terminalOffer && !s.manual && hub.terminal && (data.terminal===true || s.trusted && nativeApproval===s))
       s.agent=!s.manual && data.agent===true
       s.automation=!!(s.agent && data.automation===true && s.canAutomate && this.adapter.automation)
       const until=this.now()+300000
@@ -302,6 +341,10 @@ export class Assistance {
     requireThat(s.active,403,'Wait for approval on the receiving desktop.')
     if(hosting && op==='heartbeat'){if(!s.trusted) s.host=this.now();return {ok:true}}
     requireThat(!hosting && !s.upstream,403,'Only the approved requester can control this session.')
+    if(terminalOp(op)) return this.terminal(s,self,data)
+    if(s.terminalBusy && op==='input') throw new Problem(409,'Wait for the terminal to update.')
+    if((s.terminalBusy || this.attached(s)) && ['plan','run','goal','resumeGoal'].includes(op))
+      throw new Problem(409,'Detach tmux before using Agent on this screen.')
     // Do not queue input against an old picture while the peer reads a list.
     if(s.inventory?.delivered && ['input','run','plan','goal','resumeGoal'].includes(op))
       throw new Problem(409,'Wait for the session check and a fresh screen.')
@@ -394,6 +437,7 @@ export class Assistance {
       s.plan=null
     }
     this.busy=true
+    s.controlling=op!=='frame'
     try{
       for(const command of controls){
         recheck()
@@ -429,6 +473,6 @@ export class Assistance {
     } catch(error){
       if(this.session===s) this.stop()
       throw error
-    } finally{this.busy=false}
+    } finally{this.busy=false;s.controlling=false}
   }
 }
