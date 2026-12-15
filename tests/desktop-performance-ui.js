@@ -546,7 +546,8 @@ async function pauseAgent(){
   assert.match(await stop.getAttribute('title'),/without a Continue/)
   assert.ok(await page.evaluate(()=>{
     const bar=document.querySelector('#session-bar')
-    const [pause,stop]=[...bar.querySelectorAll('button')].map(el=>el.getBoundingClientRect())
+    const pause=bar.querySelector('[data-do="pause-turn"]').getBoundingClientRect()
+    const stop=bar.querySelector('[data-do="stop-turn"]').getBoundingClientRect()
     return bar.scrollWidth<=bar.clientWidth+1 && pause.right<=stop.left && pause.top===stop.top && stop.right<=innerWidth
   }))
   await draft.fill('Keep this paused draft')
