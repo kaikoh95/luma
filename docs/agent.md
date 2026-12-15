@@ -18,6 +18,8 @@ For an exact transfer of a calculator result, try `Calculate (45 + 22) × 8 and 
 
 Select your Mac or Linux coordinator and ask **What tmux sessions are running right now?** A new message makes one live check of the default server. A network retry of the same turn replays its result. The reply includes up to 48 session names with window counts and attachment status. These checks require the coordinator owner’s account. They work from the linked web workspace and paired apps in either chat mode. The name list stays out of progress events and Luma omits the result from subsequent model context in that conversation. Luma does not read panes, send keystrokes, accept shell commands or list sessions for a schedule.
 
+For fewer details, ask **How many tmux sessions are there?** to skip the name lookup or **Show only attached terminal sessions** to filter the list. A follow-up **Check again** in the same chat on the same coordinator refreshes the previous successful check. A different device or conversation cannot inherit it. On desktop, **Quick actions → List tmux sessions** prepares the request for review.
+
 Ask **Show CPU usage** for a live resource reading on your selected machine or **What model are you using?** to see the provider for the current mode. These direct checks use no model tokens. AI-generated actions still follow the configured tools and the destination’s grants.
 
 ## Choose the model and tools
@@ -44,6 +46,14 @@ Keep the coordinator awake and online. You can close the browser without cancell
 On mobile and Windows, the visible conversation follows live updates in the foreground. Switching away disconnects the progress reader. The coordinator keeps working. On return, the session can catch up and retrieve the result for that exact turn. Older coordinators can still provide regular status updates.
 
 **Total run time** includes model calls, time in the queue, tools, machine receipts and time waiting for a person. **Model time** adds up only the model attempts. Each turn counts attempted tool steps separately from planning rounds. For a long run, the counter continues past 32 while Luma retains details for the most recent 32. Smaller screens can show fewer details.
+
+### Check what was delivered
+
+For requests such as `Use the calculator and save results.json and summary.md`, chat shows how many of the explicit checks have been verified. The coordinator updates these counts as tools return. Desktop and web show up to eight checks in detail. Receipts for calculations, device actions, machine inspection and named saves count even if the original step has left the recent activity list. A requested follow-up edit needs a fresh save.
+
+Quote a filename that includes spaces, for example `"Project notes.md"`. Luma verifies the digest of a saved file. For a requested JSON output it checks that the saved text is one complete JSON value. For a requested CSV it checks quoting and consistent row widths. An invalid write leaves the previous version in place so Agent can repair the output. You can still import incomplete text for editing.
+
+These checks cover recognized instructions. A receipt can confirm that a device opened an app, for example. It cannot tell you whether a report is accurate or the work meets your goals. Inspect the result and use **Continue** when offered to address remaining issues.
 
 ### Follow work while away
 

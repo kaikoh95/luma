@@ -19,6 +19,15 @@ struct ProtocolSmoke {
         }
         let initial = try read(#"{"usage":{"calls":0,"cost":0}}"#)
         precondition(initial.agent?.workLabel(active: true) == nil)
+        let partialChecks = try read(#"{"checks":{"total":3,"verified":1,"items":[{"detail":"private"}]}}"#)
+        precondition(partialChecks.agent?.workLabel(active: true) == "1 of 3 checks verified")
+        let single = try read(#"{"checks":{"total":1,"verified":0},"elapsedMs":20}"#, phase: "complete")
+        precondition(single.agent?.workLabel(active: false) == "0 of 1 check verified · 20 ms elapsed")
+        for bad in ["null", "[]", "true", "{}", #"{"verified":0,"total":0}"#, #"{"verified":-1,"total":1}"#,
+                    #"{"total":2,"verified":3}"#, #"{"total":3,"verified":1.5}"#, #"{"total":"3","verified":1}"#] {
+            let session = try read("{\"stepCount\":1,\"checks\":\(bad)}")
+            precondition(session.agent?.workLabel(active: true) == "1 tool step attempted")
+        }
         let long = try read(#"{"stepCount":83,"elapsedMs":3723000,"steps":[{}],"usage":{"calls":2,"ms":308}}"#, phase: "complete")
         precondition(long.agent?.workLabel(active: false) == "83 tool steps attempted · 1 h 2 min elapsed")
         precondition(long.agent?.usage?.modelTime == "308 ms")

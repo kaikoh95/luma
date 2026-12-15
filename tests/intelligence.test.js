@@ -35,7 +35,13 @@ test('machine checks use live data, with no action or model call, and respect th
   assert.equal(report.job,null)
   assert.equal(report.reply,'1 live sessions')
   assert.equal((await ask('Can you list my tmux sessions?')).reply,'2 live sessions')
-  assert.match((await ask('Show tmux sessions and run another command')).reply,/don’t run terminal/)
+  for(const message of ['Show tmux sessions and run another command','tmux attach','open tmux','tmux ls | sort',
+    'Send text to a terminal session','Run a command in Terminal','List terminal sessions and open one']){
+    const result=await ask(message)
+    assert.equal(result.failed,true,message)
+    assert.equal(result.job,null)
+    assert.match(result.reply,/don’t run terminal/)
+  }
   const other=pair(guest)
   await assert.rejects(ask('tmux ls',other),{status:404})
   hub.share('mac',{deviceId:'mac',accountId:guest,capabilities:['note']})
@@ -48,13 +54,23 @@ test('machine checks use live data, with no action or model call, and respect th
 })
 test('tmux adapter only lists sessions and reports an absent server clearly',async()=>{
   const installed=path=>path==='/usr/bin/tmux'
+  const format='#{session_id}\t#{session_windows}\t#{session_attached}\t#{session_created}'
+  const first='$1\t1\t0\t1712345600',second='$2\t2\t3\t1712345601'
   const run=async(bin,args,options)=>{
     assert.equal(bin,'/usr/bin/tmux')
-    assert.deepEqual(args,['list-sessions','-F','#{session_windows}\t#{session_attached}\t#{session_name}'])
     assert.equal(options.shell,false)
-    return {stdout:'1\t0\tOne\n2\t3\tTwo\n'}
+    if(args[0]==='list-sessions'){
+      assert.deepEqual(args,['list-sessions','-F',format])
+      return {stdout:first+'\n'+second+'\n'}
+    }
+    const one=args[3]==='$1:'
+    assert.deepEqual(args,['display-message','-p','-t',one?'$1:':'$2:',format+'\t#{session_name}'])
+    return {stdout:(one?first+'\tOne':second+'\tTwo')+'\n'}
   }
-  assert.equal(await tmuxSessions({installed,run}),'2 tmux sessions · 1 attached\n• One · 1 window · detached\n• Two · 2 windows · attached')
+  const [title,source,...list]=(await tmuxSessions({installed,run})).split('\n')
+  assert.equal(title,'2 tmux sessions · 1 attached')
+  assert.match(source,/1 detached · Coordinator · Default server · .* UTC$/)
+  assert.deepEqual(list,['• One · 1 window · detached','• Two · 2 windows · attached'])
   assert.match(await tmuxSessions({installed:()=>false}),/couldn’t find/i)
   assert.match(await tmuxSessions({installed,run:async()=>{throw {stderr:'no server running'}}}),/No active/i)
 })

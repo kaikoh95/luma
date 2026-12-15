@@ -5,6 +5,7 @@ import {assistancePanel} from './assist.js'
 import {chatMeter,usagePage} from './metrics.js'
 import icons from './icons.js'
 import {mediaPanel} from './media.js'
+import {agentChecks} from './agent-files.js'
 
 const linked=!!parsePage(location.pathname)?.linked
 const readView=()=>parsePage(location.pathname,!linked)?.screen||'home'
@@ -48,7 +49,20 @@ function conversationID(){
 }
 let chatId=conversationID(),steering=null
 const running=turn=>['running','queued','waiting'].includes(turn?.state)
-const activeTurn=()=>data?.chatSessions?.find(t=>t.chatId===chatId && running(t))
+const scope=s=>[s.self,s.account.id,s.pool?.coordinatorId,s.pool?.id,s.account.role]
+const own=t=>data && t && (t.self===undefined || t.self===data.self) &&
+  (t.accountId===undefined || t.accountId===data.account.id)
+const matches=(msg,t)=>own(t) && t.chatId===chatId && t.turnId===msg.turnId
+// Retain only validated checklist markup for this open conversation. A watch
+// packet never becomes a receipt. The final ask, status or stop response does.
+const receipts=new Map()
+function receipt(msg,session){
+  if(!matches(msg,session) || !['complete','failed','stopped'].includes(session.state) ||
+    (data.account.role && data.account.role!=='owner')) return
+  const checks=agentChecks(session.agent?.checks)
+  if(checks) receipts.set(msg.turnId,checks.outerHTML)
+}
+const activeTurn=()=>data?.chatSessions?.find(t=>own(t) && t.chatId===chatId && running(t) && !receipts.has(t.turnId))
 let progress,loadingProgress,chatMarkup
 function followRun(){
   const session=view==='chat' && activeTurn()
@@ -63,23 +77,25 @@ function followRun(){
     return
   }
   const reply=Array.from(content.querySelectorAll('[data-reply]')).find(n=>n.dataset.reply===session.turnId)
-  progress.follow(session,[data.self,data.account.id,data.pool?.coordinatorId],reply,data.devices)
+  progress.follow(session,scope(data),reply,data.devices)
 }
-const pending=new Set()
+const pending=new WeakSet()
 async function checkTurns(){
   if(!data?.chatSessions) return
-  for(const msg of messages){
-    if(!msg.background || pending.has(msg.turnId)) continue
-    const state=data.chatSessions.find(t=>t.turnId===msg.turnId)
+  const thread=messages
+  for(const msg of thread){
+    if(thread!==messages) return
+    if(!msg.background || pending.has(msg)) continue
+    const state=data.chatSessions.find(t=>matches(msg,t))
     if(!state || ['running','queued'].includes(state.state)) continue
-    pending.add(msg.turnId)
-    const self=data.self
+    pending.add(msg)
     try{
-      const {result}=await api('sessions',{op:'status',chatId,turnId:msg.turnId})
-      if(!result || !messages.includes(msg) || self!==data?.self) continue
+      const {session,result}=await api('sessions',{op:'status',chatId,turnId:msg.turnId})
+      if(!result || !msg.background || thread!==messages || (session && !matches(msg,session))) continue
+      receipt(msg,session)
       Object.assign(msg,result,{background:false})
       render()
-    }catch{fingerprint=''}finally{pending.delete(msg.turnId)}
+    }catch{if(thread===messages) fingerprint=''}finally{pending.delete(msg)}
   }
 }
 function turnBar(){
@@ -130,6 +146,7 @@ function toast(message) {
 }
 function reset() {
   progress?.stop()
+  receipts.clear()
   chatMarkup=null
   generation++
   chatId=conversationID()
@@ -164,7 +181,7 @@ async function refresh(force=false) {
   try {
     const next=await api('state')
     if(request!==generation) return
-    if(data && (data.self!==next.self || data.account.id!==next.account.id)) reset()
+    if(data && JSON.stringify(scope(data))!==JSON.stringify(scope(next))) reset()
     const stamp=JSON.stringify(next)
     if(!force && fingerprint===stamp) return
     fingerprint=stamp
@@ -172,7 +189,7 @@ async function refresh(force=false) {
     data=next
     if(initial){
       view=readView()
-      const live=data.chatSessions?.find(running)
+      const live=data.chatSessions?.find(t=>own(t) && running(t))
       if(live){
         chatId=live.chatId
         target=live.requestedTarget||live.target
@@ -288,7 +305,7 @@ function render() {
 function navigate(next) {
   $('#app').classList.remove('nav-open')
   if(next==='new' && (busy || activeTurn())) return toast('Finish or stop this task before starting a new chat here.')
-  if(next==='new') {assist.changeChat();chatId=conversationID();messages=[];input.value='';next='home'}
+  if(next==='new') {assist.changeChat();receipts.clear();chatId=conversationID();messages=[];input.value='';next='home'}
   view=next
   writeRoute(screenPath(next==='chat'?'home':next,linked),false,next==='chat'?{chat:true}:null)
   render()
@@ -310,7 +327,7 @@ function jobCard(j) {
 }
 function message(m) {
   const job=data.jobs.find(j=>j.id===m.job?.id)
-  return `<div class="user bubble">${esc(m.text)}</div><div class="answer"><img class="avatar" src="/orb.png" alt="Luma"><div><div class="bubble" data-reply="${esc(m.turnId)}">${esc(m.reply)}</div>${pool.choice(m.offerId)}${job?jobCard(job):''}${m.goal?button('goals','Review plan','primary'):''}</div></div>`
+  return `<div class="user bubble">${esc(m.text)}</div><div class="answer"><img class="avatar" src="/orb.png" alt="Luma"><div>${receipts.get(m.turnId)||''}<div class="bubble" data-reply="${esc(m.turnId)}">${esc(m.reply)}</div>${pool.choice(m.offerId)}${job?jobCard(job):''}${m.goal?button('goals','Review plan','primary'):''}</div></div>`
 }
 input.oninput=()=>$('#send').disabled=busy||!input.value.trim()
 input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('#composer').requestSubmit()}}
@@ -328,6 +345,7 @@ $('#composer').onsubmit=async e=>{
   content.scrollTop=content.scrollHeight
   try {
     const reply=await assist.chat(text)
+    if(!messages.includes(msg)) return
     if(reply) msg.reply=reply
     else if(target==='mac' && screenOnly()){
       msg.reply='This selection allows screen requests only. Use the monitor button to connect.'
@@ -336,13 +354,16 @@ $('#composer').onsubmit=async e=>{
       msg.reply='The previous machine is unavailable. Choose a destination to resend.'
       input.value=text
     } else {
-      const answer=await api('ask',{text,target:target||data.self,chatId,advise:true,
+      const {session,...answer}=await api('ask',{text,target:target||data.self,chatId,advise:true,
         ...(Array.isArray(data.chatSessions)?{turnId,background:true}:{}),
         ...(previousTurnId?{steer:true,previousTurnId}:{})})
+      if(!messages.includes(msg)) return
+      if(session && !matches(msg,session)) throw Error('The chat changed. Check the latest result.')
+      if(!answer.background) receipt(msg,session)
       Object.assign(msg,answer)
-      if(answer.session && data){
-        data.chatSessions=[answer.session,...data.chatSessions.filter(t=>t.chatId!==chatId)]
-        if(answer.background) msg.reply=answer.session.detail
+      if(session && data){
+        data.chatSessions=[session,...(data.chatSessions||[]).filter(t=>t.chatId!==chatId)]
+        if(answer.background) msg.reply=session.detail
         if(previousTurnId){
           const previous=messages.find(m=>m.turnId===previousTurnId)
           if(previous) Object.assign(previous,{background:false,reply:'Stopped to follow your updated instructions.'})
@@ -398,9 +419,12 @@ async function command(action,id) {
     }
     busy=true
     try{
-      const {session,result}=await api('sessions',{op:'stop',chatId,turnId:turn.turnId})
       const msg=messages.find(m=>m.turnId===turn.turnId)
-      if(msg) Object.assign(msg,result,{reply:session.detail,background:false})
+      const {session,result}=await api('sessions',{op:'stop',chatId,turnId:turn.turnId})
+      if(msg && messages.includes(msg) && matches(msg,session)){
+        receipt(msg,session)
+        Object.assign(msg,result,{reply:result?.reply||session.detail,background:false})
+      }
       await refresh(true)
     }finally{busy=false;if(data) render()}
     return

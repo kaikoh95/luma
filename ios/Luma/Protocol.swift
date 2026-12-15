@@ -366,8 +366,10 @@ struct AgentRun: Decodable, Equatable {
     let autoSteps: Bool
     let liveCursor, stepCount, elapsedMs: Int?
     let startedAt: Date?
+    let checkLabel: String?
 
-    private enum CodingKeys: CodingKey { case usage, rounds, maxSteps, autoSteps, live, serial, startedAt, stepCount, elapsedMs }
+    private enum CodingKeys: CodingKey { case usage, rounds, maxSteps, autoSteps, live, serial, startedAt, stepCount, elapsedMs, checks }
+    private enum CheckKey: CodingKey { case total, verified }
 
     init(from decoder: Decoder) throws {
         let box = try? decoder.container(keyedBy: CodingKeys.self)
@@ -383,6 +385,11 @@ struct AgentRun: Decodable, Equatable {
         liveCursor = (try? box?.decode(Bool.self, forKey: .live)) == true ? count(.serial) : nil
         stepCount = count(.stepCount)
         elapsedMs = count(.elapsedMs)
+        if let checks = try? box?.nestedContainer(keyedBy: CheckKey.self, forKey: .checks),
+           let total = try? checks.decode(Int.self, forKey: .total), (1...9_007_199_254_740_991).contains(total),
+           let verified = try? checks.decode(Int.self, forKey: .verified), (0...total).contains(verified) {
+            checkLabel = "\(verified.formatted()) of \(total.formatted()) " + (total == 1 ? "check verified" : "checks verified")
+        } else { checkLabel = nil }
         if let iso = try? box?.decode(String.self, forKey: .startedAt) {
             startedAt = (try? Date(iso, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))) ??
                 (try? Date(iso, strategy: Date.ISO8601FormatStyle()))
@@ -399,6 +406,7 @@ struct AgentRun: Decodable, Equatable {
     func workLabel(active: Bool) -> String? {
         var parts: [String] = []
         if let n = stepCount { parts.append(n.formatted() + (n == 1 ? " tool step attempted" : " tool steps attempted")) }
+        if let checkLabel { parts.append(checkLabel) }
         if !active, let ms = elapsedMs { parts.append(RunUsage.duration(ms) + " elapsed") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }

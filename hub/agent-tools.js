@@ -54,6 +54,12 @@ function filename(name){
     'Use a short, flat .txt, .md, .csv or .json name without a path.')
   return name
 }
+export function safeArtifactName(name){
+  try{return filename(name)}catch(error){
+    if(error instanceof Problem) return undefined
+    throw error
+  }
+}
 function bounded(text){
   check(typeof text==='string',cleanText)
   requireThat(Buffer.byteLength(text)<=maxBytes,413,'A file can contain up to 64 KiB of UTF-8 text.')
@@ -243,10 +249,11 @@ function calculate(expression){
 const malformed='Use a CSV header and equal-width rows, or a JSON array of flat records.'
 const scalar=v=>v===null || typeof v==='boolean' || Number.isFinite(v) || printable(v)
 const column=v=>printable(v) && v.trim() && v.length<=96 && !['__proto__','constructor','prototype'].includes(v)
-function csv(text){
+// Scan a record at a time. Only data.query and column filtering need a
+// named header and the smaller table limits.
+function* csvRows(text,message,maxFields=maxBytes+1){
   const source=text.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n')
   let row=[],field='',quoted=false,closed=false
-  const rows=[]
   for(let i=0;i<=source.length;i++){
     const c=source[i]
     if(quoted){
@@ -254,31 +261,58 @@ function csv(text){
         if(source[i+1]==='"'){field+='"';i++}
         else{quoted=false;closed=true}
       }else{
-        check(c!==undefined,malformed)
+        check(c!==undefined,message)
         field+=c
       }
     }else if(c===',' || c==='\n' || c===undefined){
       if(c===undefined && !row.length && !field && !closed) break
-      check(row.length<64,malformed)
+      check(row.length<maxFields,message)
       row.push(field)
       field=''
       closed=false
       if(c!==','){
-        rows.push(row)
-        check(rows.length<=1001,malformed)
+        yield row
         row=[]
       }
     }else if(c==='"'){
-      check(!closed && !field,malformed)
+      check(!closed && !field,message)
       quoted=true
     }else{
-      check(!closed,malformed)
+      check(!closed,message)
       field+=c
     }
+  }
+}
+function csv(text){
+  const rows=[]
+  for(const row of csvRows(text,malformed,64)){
+    check(rows.length<1001,malformed)
+    rows.push(row)
   }
   const [cols,...items]=rows
   check(cols?.every(column) && new Set(cols).size===cols.length && items.every(r=>r.length===cols.length),malformed)
   return {cols,items}
+}
+
+// Check the saved bytes, including any redactions. Never pass a parser's
+// error to the caller because it can contain excerpts of the file.
+export function validateSavedFormat(name,text){
+  const format=typeof name==='string' && /\.(json|csv)$/i.exec(name.slice(-5))?.[1].toLowerCase()
+  if(!format) return null
+  bounded(text)
+  if(format==='json'){
+    try{JSON.parse(text.replace(/^\uFEFF/,''))}
+    catch{throw new Problem(400,'Save one complete JSON value. Check quotes, brackets and trailing commas.')}
+  }else{
+    const message='Save at least one CSV row with equal field counts. Quote fields containing commas or line breaks and double any embedded quotes.'
+    check(text.trim().length>0,message)
+    let width
+    for(const row of csvRows(text,message)){
+      width??=row.length
+      check(row.length===width,message)
+    }
+  }
+  return format
 }
 const numeric=v=>Number.isFinite(v) || (typeof v==='string' && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(v) && Number.isFinite(Number(v)))
 function encodeCsv(cols,items){
@@ -466,10 +500,15 @@ export function agentTools(dir){
   }
   return {
     catalog,
-    async run(context,id,input,{signal}={}){
+    async run(context,id,input,{signal,verifyFormat=false}={}){
       return access(context,signal,({files})=>{
         const value=execute(files,id,input)
-        return {value,changed:id==='files.write' || id==='files.edit' || (id==='data.query' && !!value.artifact)}
+        const changed=id==='files.write' || id==='files.edit' || (id==='data.query' && !!value.artifact)
+        if(changed && verifyFormat===true){
+          const {name}=value.artifact
+          validateSavedFormat(name,files.get(name).text)
+        }
+        return {value,changed}
       })
     },
     // An explicit owner upload is create-only and is never a model tool.

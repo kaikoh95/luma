@@ -59,6 +59,7 @@ test('Auto passes 20 rounds, verifies an early deliverable after log compaction 
   assert.equal(agent.autoSteps,true)
   assert.equal(agent.rounds,49)
   assert.equal(agent.stepCount,48)
+  assert.deepEqual(agent.checks,{total:2,verified:2,items:[{kind:'calculation',verified:true},{kind:'save',name:'total.md',verified:true}]})
   assert.equal(agent.steps.length,32)
   assert.equal(agent.resume,false)
   assert.ok(!agent.steps.some(step=>step.title==='Save text'))
@@ -232,3 +233,83 @@ for(const stop of ['Stop','Revocation'])
     assert.equal(status(input).session.agent.resume,false)
     assert.deepEqual(await agent.tools.files({self:'mac',chatId:input.chatId}),[])
   })
+
+test('checklist follows live receipts, conceals filenames in events and avoids redundant checks',async t=>{
+  const name='First quarter.csv',next='result.json'
+  const release=Promise.withResolvers()
+  t.after(()=>release.resolve(done()))
+  const {run,sessions,hub,pair,prompts}=await fixture(t,n=>n===1?call('files.write',{name,text:'Month,Total\nJan,42'}):
+    n===2?release.promise:n===3?call('files.write',{name:next,text:'{"jan":42}'}):done())
+  const task=ask('Create "First quarter.csv",result.json and save result.json as requested.')
+  const waiting=run(task)
+  await until(()=>prompts.length===2)
+  const read={op:'watch',chatId:task.chatId,turnId:task.turnId,after:0}
+  const packet=await sessions.handle('mac',read)
+  assert.deepEqual(packet.session.agent.checks,{total:2,verified:1,items:[
+    {kind:'save',name,verified:true},{kind:'save',name:next,verified:false}]})
+  assert.doesNotMatch(JSON.stringify(packet.events),/quarter|result\.json|Jan/i)
+  assert.deepEqual(sessions.summary(hub.data.chatRuns[0],true).agent.checks,{total:2,verified:1})
+  await assert.rejects(sessions.handle(pair(),read),{status:404})
+  release.resolve(done('Everything is ready'))
+  const final=await waiting
+  assert.equal(final.session.state,'complete')
+  assert.equal(final.session.agent.checks.verified,2)
+  assert.deepEqual(prompts[2].outstanding,['Create or update result.json in the workspace.'])
+  assert.deepEqual((await sessions.handle('mac',read)).session.agent.checks,final.session.agent.checks)
+  assert.deepEqual((await run(task)).session.agent.checks,final.session.agent.checks)
+  assert.equal(prompts.length,4)
+})
+
+test('malformed requested outputs remain unverified, can be repaired, and never replace previous content',async t=>{
+  const name='chart.json'
+  const plan=[call('files.write',{name,text:'{"x":broken}'}),call('files.write',{name,text:'{"x":2}'}),done(),
+    call('files.edit',{name,find:'2',replace:'broken'}),done(),done()]
+  const {run,prompts,agent}=await fixture(t,n=>plan[n-1])
+  const first=ask('Save chart.json')
+  const fixed=await run(first)
+  assert.equal(fixed.session.state,'complete')
+  assert.equal(fixed.session.agent.checks.verified,1)
+  assert.match(prompts[1].observations,/complete JSON/)
+  assert.doesNotMatch(prompts[1].observations,/broken/)
+  assert.equal(prompts[1].outstanding.length,1)
+  assert.match(fixed.session.agent.steps[1].detail,/Valid JSON/)
+  const failed=await run(ask('Update chart.json',{chatId:first.chatId}))
+  assert.equal(failed.session.state,'failed')
+  assert.deepEqual(failed.session.agent.checks,{total:1,verified:0,items:[{kind:'save',name,verified:false}]})
+  assert.equal(failed.session.agent.resume,true)
+  assert.equal((await agent.handle('mac',{op:'read',chatId:first.chatId,name})).text,'{"x":2}')
+  assert.equal(failed.session.agent.files[0].sha256,fixed.session.agent.files[0].sha256)
+})
+
+test('a pending follow-up edit survives another pause and Continue without credit from a stale save',async t=>{
+  const name='budget.csv'
+  const write=call('files.write',{name,text:'a,b\n1,2'})
+  const plan=[write,write,done(),done(),done(),done(),call('files.edit',{name,find:'1,2',replace:'1,3'}),done()]
+  const {run,prompts,agent}=await fixture(t,n=>plan[n-1])
+  const first=ask('Make budget.csv')
+  const a=await run(first)
+  assert.equal(a.session.agent.checks.verified,1)
+  assert.equal(a.session.agent.resume,true)
+  const edit={...resume(first),text:'Please update budget.csv.'}
+  const b=await run(edit)
+  assert.equal(b.session.agent.resume,true)
+  assert.equal(b.session.agent.checks.verified,0)
+  const result=await run(resume(edit))
+  assert.equal(result.session.state,'complete')
+  assert.equal(result.session.agent.checks.verified,1)
+  assert.deepEqual(prompts[5].outstanding,['Create or update budget.csv in the workspace.'])
+  assert.equal((await agent.handle('mac',{op:'read',chatId:first.chatId,name})).text,'a,b\n1,3')
+})
+
+test('preview is bounded, never repeats unsafe names, and ignores model or client assertions',async t=>{
+  const {run}=await fixture(t,()=>done())
+  const names=Array.from({length:11},(_,i)=>'task'+i+'.txt')
+  const request=ask('Create aux.txt, '+names.join(', '),{checks:{total:1,verified:1}})
+  const {session}=await run(request)
+  assert.equal(session.state,'failed')
+  assert.equal(session.agent.checks.total,12)
+  assert.equal(session.agent.checks.verified,0)
+  assert.equal(session.agent.checks.items.length,8)
+  assert.deepEqual(session.agent.checks.items[0],{kind:'save',verified:false})
+  assert.equal((await run(ask('Review these ideas'))).session.agent.checks,undefined)
+})

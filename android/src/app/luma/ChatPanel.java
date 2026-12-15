@@ -223,6 +223,11 @@ final class ChatPanel {
         int size = history == null ? 0 : history.length();
         String count = AgentProgress.steps(agent.opt("stepCount"), watching, size);
         if (!count.isEmpty()) summary.append("\n").append(count);
+        JSONObject checks = agent.optJSONObject("checks");
+        if (checks != null) {
+            String proof = AgentProgress.checks(checks.opt("total"), checks.opt("verified"));
+            if (!proof.isEmpty()) summary.append("\n").append(proof);
+        }
         for (int i = Math.max(0, size - 3); i < size; i++) {
             JSONObject step = history.optJSONObject(i);
             if (step == null) continue;

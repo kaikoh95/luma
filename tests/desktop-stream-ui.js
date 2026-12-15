@@ -14,6 +14,7 @@ async function open(mode,live=true){
     viewport:desktop?{width:1110,height:800}:{width:320,height:720}})
   page.setDefaultTimeout(5000)
   page.on('pageerror',e=>errors.push(e.message))
+  await page.addInitScript({path:fileURLToPath(import.meta.resolve('axe-core/axe.min.js'))})
   const assets=[]
   await page.route('**/*',route=>{
     const url=new URL(route.request().url())
@@ -49,10 +50,10 @@ async function open(mode,live=true){
     const f=window.fixture={data,turn,watch:[],operations:[],hidden:false}
     Object.defineProperty(document,'hidden',{get:()=>f.hidden})
     f.hide=hidden=>{f.hidden=hidden;document.dispatchEvent(new Event('visibilitychange'))}
-    f.push=(cursor,text,ended=false,index=f.watch.length-1)=>{
+    f.push=(cursor,text,ended=false,index=f.watch.length-1,accountId='owner')=>{
       const state=ended?'complete':'running'
-      const session={...turn,state,detail:'Public status',agent:{...agent,serial:cursor,
-        usage:{calls:cursor,output:12},steps:[{title:'Fixture',detail:'Internal step detail'}]}}
+      const session={...turn,self,accountId,state,detail:'Public status',agent:{...agent,serial:cursor,
+        checks:f.checks,usage:{calls:cursor,output:12},steps:[{title:'Fixture',detail:'Internal step detail'}]}}
       if(ended) data.chatSessions=[session]
       const events=[{seq:cursor,kind:'tool',state,text,target:'tablet'}]
       f.watch[index].reply({ok:true,json:async()=>({session,events,cursor,ended})})
@@ -60,6 +61,13 @@ async function open(mode,live=true){
     window.fetch=async(path,init)=>{
       if(path===base+'state' && init.method==='GET') return f.signedOut?Response.json({},{status:401}):Response.json(data)
       const body=JSON.parse(init.body||'{}')
+      if(!desktop && path===base+'ask' && f.answer){
+        f.operations.push('ask')
+        const session={self,accountId:data.account.id,state:'complete',chatId:body.chatId,turnId:body.turnId,
+          ...f.answer.session}
+        if(!f.mismatch) data.chatSessions=[session]
+        return Response.json({session,reply:f.answer.reply})
+      }
       if(path!==base+'sessions' || init.method!=='POST'){
         f.operations.push('unexpected')
         throw Error('Unexpected operation')
@@ -69,7 +77,17 @@ async function open(mode,live=true){
         // Resolve even cancelled reads on demand, to simulate a late packet.
         return new Promise(reply=>f.watch.push({body,reply,signal:init.signal}))
       }
-      if(body.op==='status') return Response.json({session:data.chatSessions[0],result:{reply:'Verified final receipt'}})
+      if(body.op==='status'){
+        const response=Response.json({session:data.chatSessions[0],result:{reply:'Verified final receipt'}})
+        if(f.holdStatus) return new Promise(resolve=>{f.releaseStatus=()=>resolve(response)})
+        return response
+      }
+      if(!desktop && body.op==='stop'){
+        const session={...turn,self,accountId:data.account.id,state:'stopped',detail:'Stopped after one save',
+          agent:{...agent,checks:f.checks}}
+        data.chatSessions=[session]
+        return Response.json({session,result:{reply:session.detail}})
+      }
       throw Error('Unexpected session operation')
     }
   },{desktop,linked,live})
@@ -85,6 +103,8 @@ async function exercise(mode){
   const desktop=mode==='desktop'
   assert(assets.includes('chat-progress.js') && assets.includes('run-stream.js'))
   const card=page.locator('.run-progress')
+  const checks=page.getByRole('group',{name:'Execution checks'})
+  assert.equal(await checks.count(),0)
   const stage=card.locator('p')
   const count=()=>page.evaluate(()=>fixture.watch.length)
   const tick=(ms=300)=>page.clock.runFor(ms)
@@ -100,6 +120,11 @@ async function exercise(mode){
     f.node=document.querySelector('.run-progress')
     f.focus=document.activeElement
     f.top=document.querySelector('#content').scrollTop=70
+    f.checks={total:4,verified:1,items:[
+      {kind:'inspection',name:'private query',verified:true},
+      {kind:'save',name:'Q'.repeat(84)+'.csv',verified:false},
+      {kind:'calculation',verified:false},{kind:'action',verified:false}
+    ]}
     f.push(2,'Reading <b>data</b>')
   })
   await tick()
@@ -107,19 +132,30 @@ async function exercise(mode){
   assert.equal(await stage.locator('b').count(),0)
   assert.equal(await card.locator('bdi').innerText(),'Tablet & Desk')
   assert.equal(await card.locator('small span').innerText(),'2 model calls')
+  assert.equal(await checks.getAttribute('aria-live'),'off')
+  assert.equal(await checks.locator('li').count(),4)
+  assert.equal(await checks.locator('li[data-verified=true]').count(),1)
+  assert.match(await checks.textContent(),/1 of 4 checks verified.*Inspection.*Save Q+\.csv.*Calculation.*Device action/s)
+  assert.doesNotMatch(await checks.textContent(),/private query|%/)
+  assert(await checks.evaluate(el=>el.previousElementSibling.matches('.run-progress')))
   assert.equal(await page.locator('.answer:has(.run-progress) .bubble:visible').count(),0)
   assert.equal(await page.locator('.answer:has(.run-progress)').count(),1)
   assert(await page.evaluate(()=>fixture.focus===document.activeElement && fixture.node.isConnected &&
     !localStorage.getItem('chats')?.includes('Reading <b>') && !document.body.innerText.includes('Internal step detail')))
   if(desktop) assert.equal(await page.locator('#content').evaluate(el=>el.scrollTop),70)
   assert.equal(await page.evaluate(()=>fixture.watch.at(-1).body.after),2)
-  await page.evaluate(()=>fixture.push(3,'Comparing totals'))
+  await page.evaluate(()=>{
+    fixture.checks.items[2].verified=true
+    fixture.checks.verified++
+    fixture.push(3,'Comparing totals')
+  })
   await tick(800)
   assert.equal(await stage.innerText(),'Comparing totals')
   assert.equal(await card.locator('[role=status]').textContent(),'Comparing totals · Tablet & Desk')
   assert.equal(await card.locator('time').textContent(),desktop?'1 hr':'')
   assert.equal(await card.locator('ol li').count(),1)
-  assert(await page.evaluate(()=>['#content','.run-progress'].every(s=>{
+  assert.match(await checks.textContent(),/2 of 4 checks verified/)
+  assert(await page.evaluate(()=>['#content','.run-progress','.agent-checks','.agent-checks li:nth-child(2)'].every(s=>{
     const el=document.querySelector(s)
     return el.scrollWidth<=el.clientWidth+1
   })))
@@ -132,6 +168,7 @@ async function exercise(mode){
   await tick()
   assert.equal(await count(),hidden+1)
   assert.equal(await stage.innerText(),'Comparing totals','A slower state refresh cannot roll the live label back')
+  assert.match(await checks.textContent(),/2 of 4 checks verified/,'The same applies to checks')
   if(desktop){
     // The same Agent turn can now require a decision. Its job card takes
     // the place of the reply bubble, and must coexist with live progress.
@@ -157,9 +194,14 @@ async function exercise(mode){
     await page.evaluate(()=>fixture.push(5,'Late update from old chat'))
     await tick()
     assert.equal(await card.count(),0)
+    assert.equal(await checks.count(),0)
     assert.doesNotMatch(await page.locator('#content').innerText(),/Late update|Comparing totals/)
     await page.locator('#recents [data-id=conversation]').click()
     await tick()
+    await page.evaluate(()=>fixture.push(5,'Other account',false,undefined,'guest'))
+    await tick()
+    assert.equal(await checks.count(),0)
+    assert.doesNotMatch(await stage.innerText(),/Other account/)
     await page.evaluate(()=>fixture.push(6,'Resumed'))
     await tick()
     assert.equal(await stage.innerText(),'Resumed')
@@ -168,26 +210,120 @@ async function exercise(mode){
     await page.evaluate(()=>{fixture.signedOut=true;fixture.hide(true);fixture.hide(false)})
     await tick()
     assert.equal(await card.count(),0)
+    assert.equal(await checks.count(),0)
     assert(await page.locator('#connect').isVisible())
   }else{
-    await page.evaluate(()=>fixture.push(7,'Complete',true))
+    await page.evaluate(()=>{
+      fixture.checks={total:4,verified:3}
+      fixture.push(7,'Complete',true)
+    })
     await tick()
     await page.getByText('Verified final receipt',{exact:true}).waitFor()
     assert.equal(await card.count(),0)
+    assert.match(await checks.innerText(),/3 of 4 checks verified.*Summary only/s)
+    assert.equal(await checks.locator('li').count(),0)
+    assert.match(await checks.textContent(),/Review the result for quality/)
     const operations=await page.evaluate(()=>fixture.operations)
     assert.deepEqual(operations.filter(op=>op!=='watch'),['status'])
     const total=await count()
     await tick(4000)
     assert.equal(await count(),total)
+    if(desktop){
+      await page.clock.resume()
+      assert.deepEqual(await page.evaluate(async()=>(await axe.run('.agent-checks')).violations.map(v=>v.id)),[])
+    }
   }
+  await page.close()
+}
+
+async function peerReceipts(mode){
+  const {page}=await open(mode)
+  const checks=page.getByRole('group',{name:'Execution checks'})
+  const summary={total:2,verified:1,items:[{kind:'save',name:'Totals.csv',verified:true},{kind:'action',verified:false}]}
+  await page.evaluate(checks=>{fixture.checks=checks},summary)
+  if(mode==='direct') await page.evaluate(()=>fixture.push(2,'Finished',true))
+  else await page.locator('[data-do=stop-turn]').click()
+  await page.clock.runFor(350)
+  await page.locator('.bubble').filter({hasText:mode==='direct'?'Verified final receipt':'Stopped after one save'}).waitFor()
+  assert.equal(await checks.count(),1)
+  assert.match(await checks.textContent(),/1 of 2 checks verified.*Save Totals.csv.*No receipt/s)
+  assert.equal(await page.locator('.run-progress').count(),0)
+  const first=await checks.elementHandle()
+  await page.clock.runFor(4000)
+  assert(await first.evaluate(el=>el.isConnected))
+  const send=async(reply,session,mismatch=false)=>{
+    await page.evaluate(options=>{fixture.answer=options;fixture.mismatch=options.mismatch},{reply,session,mismatch})
+    await page.locator('#input').fill('Fixture')
+    await page.locator('#input').press('Enter')
+    await page.clock.runFor(100)
+    await page.getByText(mismatch?'The chat changed. Check the latest result.':reply,{exact:true}).waitFor()
+  }
+  // A foreground result is authoritative immediately. A subsequent ordinary
+  // chat turn must leave its two predecessors' distinct receipts unchanged.
+  await send('Immediate',{agent:{checks:{total:1,verified:1,items:[{kind:'calculation',verified:true}]}}})
+  await send('Regular answer',{})
+  assert.equal(await checks.count(),2)
+  assert.equal(await page.locator('.answer:has(.agent-checks) .bubble').last().textContent(),'Immediate')
+  assert.match(await checks.last().textContent(),/Calculation/)
+  await send('Mismatched receipt',{[mode==='direct'?'accountId':'turnId']:'unrelated',agent:{checks:summary}},true)
+  assert.doesNotMatch(await page.locator('#content').innerText(),/Mismatched receipt/)
+  assert.equal(await checks.count(),2)
+  assert.deepEqual(await page.evaluate(()=>fixture.operations.filter(op=>op!=='watch')),
+    [mode==='direct'?'status':'stop','ask','ask','ask'])
+  assert.deepEqual(await page.evaluate(()=>[localStorage.length,Object.keys(sessionStorage)]),[0,mode==='linked'?['luma']:[]])
+  if(mode==='linked') await page.locator('.mobile-new').click()
+  else await page.evaluate(()=>{
+    fixture.data.pool.id='replacement'
+    fixture.data.chatSessions=[]
+    fixture.hide(true)
+    fixture.hide(false)
+  })
+  await page.clock.runFor(100)
+  await checks.first().waitFor({state:'detached'})
+  assert.equal(await page.locator('.agent-checks').count(),0)
+  assert.doesNotMatch(await page.locator('#content').textContent(),/Totals.csv|Immediate/)
+  await page.close()
+}
+
+async function lateReceipt(){
+  const {page}=await open('direct')
+  await page.evaluate(()=>{
+    fixture.holdStatus=true
+    fixture.checks={total:1,verified:1,items:[{kind:'save',name:'Other-account.md',verified:true}]}
+    fixture.push(2,'Done',true)
+  })
+  await page.clock.runFor(350)
+  await page.locator('#session-bar').waitFor({state:'hidden'})
+  await page.evaluate(()=>{
+    fixture.data.account.id='new-account'
+    fixture.data.account.name='Replacement'
+    fixture.data.chatSessions=[]
+    fixture.hide(true)
+    fixture.hide(false)
+  })
+  await page.clock.runFor(100)
+  await page.locator('#greeting').filter({hasText:'Replacement'}).waitFor({state:'attached'})
+  await page.evaluate(()=>fixture.releaseStatus())
+  await page.clock.runFor(100)
+  assert.equal(await page.locator('.agent-checks').count(),0)
+  assert.doesNotMatch(await page.locator('#content').textContent(),/Other-account|Verified final receipt/)
   await page.close()
 }
 try{
   const legacy=await open('desktop',false)
   assert(!legacy.assets.includes('chat-progress.js') && !legacy.assets.includes('run-stream.js'))
   assert.equal(await legacy.page.evaluate(()=>fixture.watch.length),0)
+  assert.equal(await legacy.page.locator('.agent-checks').count(),0)
   await legacy.page.close()
+  const {page}=await open('direct',false)
+  await page.evaluate(()=>{fixture.turn.state='complete';fixture.hide(false)})
+  await page.getByText('Verified final receipt',{exact:true}).waitFor()
+  assert.equal(await page.locator('.agent-checks').count(),0)
+  assert.deepEqual(await page.evaluate(()=>fixture.operations),['status'])
+  await page.close()
   for(const mode of ['desktop','direct','linked']) await exercise(mode)
+  for(const mode of ['direct','linked']) await peerReceipts(mode)
+  await lateReceipt()
   assert.deepEqual(errors,[])
-  console.log('PASS Agent stream · desktop, direct browser, linked Mac, focus, scroll, elapsed time, revocation and final receipts')
+  console.log('PASS Agent stream · desktop, direct browser, linked Mac, focus, scroll, elapsed time, verification checks, revocation and scoped final receipts')
 }finally{await browser.close()}

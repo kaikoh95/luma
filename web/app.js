@@ -1324,6 +1324,28 @@ function actionPalette(){
     title:actions[key][2],detail:actions[key][4],symbol:tile(key),
     run:()=>quick(key)
   }))
+  const canListSessions=()=>{
+    const d=targetDevice(target)
+    return online && !input.dataset.reviewTarget && state.self==='mac' && target===state.self &&
+      state.account?.id==='owner' && state.account.role==='owner' && d?.online && !d.shared && d.accountId==='owner' &&
+      state.pool?.coordinatorId===target && ['macos','linux'].includes(d.platform)
+  }
+  if(canListSessions()){
+    const scope=scopeOf(state),title='List tmux sessions'
+    entries.splice(2,0,{title,detail:'Session names and attachment status · Review in chat',
+      symbol:`<span class="tile blue">${icon('Monitor')}</span>`,run:()=>{
+        if(!canListSessions() || scope!==scopeOf(state)) return toast('Check the selected coordinator and try again.')
+        const away=!['home','chat'].includes(view)
+        const saved=away && drafts.get(homeDraft)
+        if(input.value || saved?.value) return toast('Finish your draft before adding this check.')
+        if(visibleTurn() || locked()) return toast('Finish this task or open a new chat first.')
+        if(saved && (saved.review || saved.target!==target)) return toast('Select the coordinator in chat first.')
+        if(away) navigate('home')
+        input.value=title
+        adjust()
+        focusComposer()
+      }})
+  }
   const extra=(title,key,detail,run)=>entries.push({title,detail,symbol:`<span class="tile teal">${icon(key)}</span>`,run})
   extra('New goal','ListChecks','Preview a plan',()=>goalForm())
   if(withAI()) extra('Plan actions with AI','Sparkles','Turn a request into editable steps',()=>goalForm('','suggest'))

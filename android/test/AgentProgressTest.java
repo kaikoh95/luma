@@ -29,6 +29,12 @@ public final class AgentProgressTest {
         check(AgentProgress.steps(1, null, 1).equals("1 tool step"));
         check(AgentProgress.steps(9, null, 1).equals("Showing 1 of 9 tool steps"));
         check(AgentProgress.steps(9, null, 0).endsWith("Details unavailable"));
+        check(AgentProgress.checks(1, 0).equals("0 of 1 check verified"));
+        check(AgentProgress.checks(3L, 1).equals("1 of 3 checks verified"));
+        check(AgentProgress.checks(2, 2).equals("2 of 2 checks verified"));
+        check(AgentProgress.checks(0, 0).isEmpty() && AgentProgress.checks(2, 3).isEmpty());
+        for (Object bad : new Object[]{null, -1, "1", true, 1.25, Long.MAX_VALUE})
+            check(AgentProgress.checks(bad, 0).isEmpty() && AgentProgress.checks(3, bad).isEmpty());
         run.observeCount(27);
         run.observeCount(15);
         check(AgentProgress.steps(15, run, 5).equals("Showing 3 of 27 tool steps"));

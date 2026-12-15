@@ -1,6 +1,6 @@
 // This module is loaded only by the local coordinator dashboard. Discovery,
 // connector registration and every file read require a separate user action.
-import {fileList,previewTable,verifyFile,validFile,prepareImport,importRequest,verifyImport} from './agent-files.js'
+import {fileList,previewTable,verifyFile,validFile,prepareImport,importRequest,verifyImport,agentChecks} from './agent-files.js'
 const groups={Workspace:'File',Analysis:'LineChart',Machines:'Laptop',Connectors:'Link2'}
 const welcomeKey='luma.agent.intro.v1'
 const count=(n,label)=>n+' '+label+(n===1?'':'s')
@@ -147,7 +147,8 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     const steps=(Array.isArray(a.steps)?a.steps:[]).slice(-32)
     const files=(Array.isArray(a.files)?a.files:[]).slice(0,16)
     const usage=runUsage(msg,index)
-    if(!steps.length && !files.length && !usage) return ''
+    const checks=agentChecks(a.checks)?.outerHTML||''
+    if(!steps.length && !files.length && !usage) return checks
     const total=Math.max(numeric(a.stepCount),steps.length)
     const progress=total?count(total,'step'):count(numeric(a.rounds),'round')
     const badges={done:['CircleCheck','Done'],failed:['CircleAlert','Failed'],running:['RefreshCw','Running']}
@@ -172,7 +173,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       ${total>steps.length?`<p class="meta">Showing the latest ${count(steps.length,'step')} of ${total}.</p>`:''}
       ${earlier?`<details data-key="agent-${esc(msg.turnId)}"><summary>Show ${earlier} earlier steps</summary><ol>${steps.slice(0,earlier).map(step).join('')}</ol></details>`:''}
       <ol>${steps.slice(earlier).map(step).join('')}</ol>
-      ${files.map(file).join('')}${usage}</section>`
+      ${files.map(file).join('')}${usage}</section>${checks}`
   }
   // Only an explicit click starts a list or read. A retained Agent turn keeps
   // the chat's files reachable after a normal reply or disabling Agent mode.

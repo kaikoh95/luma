@@ -18,7 +18,8 @@ import {runUsage} from './metrics.js'
 import {discoverCLI,cliComplete} from './agent-cli.js'
 import {workerNames,discoverWorkers,workerComplete} from './agent-workers.js'
 import {discoverApps} from './agent-installations.js'
-import {agentTools} from './agent-tools.js'
+import {agentTools,validateSavedFormat} from './agent-tools.js'
+import {actionChecks,checkSummary,missingChecks,requiredChecks} from './agent-checks.js'
 import {localConnector,listConnector,callConnector} from './agent-connectors.js'
 
 const digest=value=>createHash('sha256').update(value).digest('hex')
@@ -98,28 +99,6 @@ const decode=value=>{
   }
   requireThat(object(input) && JSON.stringify(input).length<=68000,422,'Provide a valid JSON input object.')
   return {tool,input}
-}
-
-// Derive a few mechanically verifiable obligations from explicit instructions.
-// A model cannot grant itself a tool or turn an unverified claim into a receipt.
-function requirements(text,initial,machine,inspection){
-  const requested=new Set()
-  const creates=/\b(save|create|write|export|generate|make|produce|update|edit|store|put|rename|append|record)\b/i.test(text)
-  if(creates){
-    for(const match of text.matchAll(/(?:^|[\s"'\x60(])([\p{L}\p{N}][\p{L}\p{M}\p{N}_.-]*\.(?:txt|md|csv|json))(?=$|[\s,;!?"'\x60)]|\.$)/giu)){
-      if(!initial.some(f=>f.name===match[1]) || /\b(?:edit|update|overwrite|append)\b/i.test(text)) requested.add(match[1])
-    }
-  }
-  const math=/\b(?:use|using|with) (?:the |a )?(?:calculator|math\.calculate)\b/i.test(text)
-  return steps=>{
-    const done=steps.filter(s=>s.state==='done')
-    const missing=[]
-    if(machine && !done.some(s=>s.tool==='machines.act' && s.target===machine)) missing.push('Run the requested machine action with machines.act and wait for a receipt.')
-    if(inspection && !done.some(s=>s.tool==='machines.inspect')) missing.push('Use machines.inspect for current device information.')
-    if(math && !done.some(s=>s.tool==='math.calculate')) missing.push('Use math.calculate for the arithmetic.')
-    for(const name of requested) if(!done.some(s=>s.saved===name)) missing.push('Create or update '+name+' in the workspace.')
-    return missing
-  }
 }
 
 // Count every attempted tool, including an unsuccessful step. Keep only
@@ -464,18 +443,23 @@ export class AgentRuntime{
       }
     }
   }
-  async perform(row,step,tool,input,check,signal,services){
+  async perform(row,step,tool,input,check,signal,services,required){
     const {hub}=this
     const {self,chatId}=row
     const machine=()=>hub.device(input.machine||row.requestedTarget,self)
     if(this.tools.catalog.some(t=>t.id===tool)){
-      const result=await this.tools.run({self,chatId},tool,input,{signal})
+      // Only named deliverables require a complete structure. Drafts,
+      // imports and read-only tools can still work on incomplete text.
+      const output=tool==='data.query'?input.saveAs:tool==='files.write'||tool==='files.edit'?input.name:undefined
+      const verifyFormat=typeof output==='string' && required.has('file:'+output)
+      const result=await this.tools.run({self,chatId},tool,input,{signal,verifyFormat})
       if(result.artifact){
         check()
         const {name,sha256}=result.artifact
         const text=await this.tools.read({self,chatId},name)
         requireThat(digest(text)===sha256,409,'The saved version could not be verified.')
-        step.detail=name+' · Verified '+result.artifact.size+' bytes'
+        const format=verifyFormat && validateSavedFormat(name,text)
+        step.detail=name+' · Verified '+result.artifact.size+' bytes'+(format?' · Valid '+format.toUpperCase():'')
       }
       return result
     }
@@ -554,6 +538,7 @@ export class AgentRuntime{
     const {hub}=this,session=row.agent
     const engine={type:'command',name:'Device actions'}
     const receipts=[]
+    session.checks=actionChecks(items.length,0)
     let step
     try{
       for(const item of items) verifyDeviceStep(hub,row.self,item)
@@ -568,6 +553,7 @@ export class AgentRuntime{
         check()
         step.state='done'
         receipts.push(item.name+' · '+step.detail)
+        session.checks=actionChecks(items.length,receipts.length)
         step=null
       }
       return {reply:receipts.join('\n'),engine,job:null}
@@ -721,13 +707,17 @@ export class AgentRuntime{
       const initial=checkpoint?.initial??session.files.map(({name})=>({name}))
       const machine=checkpoint?.machine??(action && destination.id)
       const inspect=checkpoint?.inspect??inspection
-      const missing=requirements(text,initial,machine,inspect)
-      const requested=prior && requirements(followUp,session.files)
+      // Follow-up edits require fresh proof. Carry their requirements
+      // through further pauses so a later Continue can't forget an edit.
+      const fresh=prior?requiredChecks(followUp,session.files):new Set()
+      const required=new Set([...fresh,...(checkpoint?.required||[]),
+        ...requiredChecks(text,initial,{machine,inspection:inspect,calculation})])
       const proofs=new Map(),effects=new Set(checkpoint?.effects)
       const version=file=>digest(JSON.stringify([file.name,file.sha256]))
       for(const file of session.files) effects.add(version(file))
       function remember(step){
         const {tool,title,detail,saved,target,state}=step
+        if(state!=='done') return
         if(step.actionKey) effects.add(step.actionKey)
         if(saved){
           const file=session.files.find(f=>f.name===saved)
@@ -736,13 +726,25 @@ export class AgentRuntime{
         }else if(tool==='math.calculate'||tool==='machines.inspect'||(tool==='machines.act' && target===machine))
           proofs.set(tool,{tool,title,detail,target,state})
       }
-      for(const step of checkpoint?.proofs||[]) remember(step)
+      for(const step of checkpoint?.proofs||[]){
+        const key=step.saved?'file:'+step.saved:step.tool
+        if(fresh.has(key)) continue
+        // An older coordinator could save an incomplete JSON or CSV draft.
+        // Verify its current bytes before crediting that receipt on resume.
+        if(required.has(key) && step.saved && /\.(?:json|csv)$/i.test(step.saved)){
+          if(!session.files.some(f=>f.name===step.saved && f.sha256===step.sha256)) continue
+          const content=await this.tools.read(workspace,step.saved)
+          check()
+          if(digest(content)!==step.sha256) continue
+          try{validateSavedFormat(step.saved,content)}
+          catch(error){if(error instanceof Problem && error.status===400) continue;throw error}
+        }
+        remember(step)
+      }
       const evidence=()=>[...proofs.values()]
       let measured=''
-      // An edit requested on Continue needs fresh verification, even when
-      // the prior turn already saved a file with the same name.
-      const carried=new Set(proofs.values())
-      const incomplete=()=>[...new Set([...(requested?requested(evidence().filter(s=>!carried.has(s))):[]),...missing(evidence())])]
+      const incomplete=()=>missingChecks(required,proofs)
+      if(required.size) session.checks=checkSummary(required,proofs)
       const completed=()=>session.steps.filter(s=>s.state==='done').map(s=>s.title+' · '+s.detail)
       const snapshot=()=>{
         if(session.pending || session.steps.some(s=>s.state==='running'||(s.jobId && s.state!=='done'))) return
@@ -750,6 +752,7 @@ export class AgentRuntime{
         // resurrect an old instruction by dropping a later restriction.
         if(JSON.stringify(followUps).length>4000) return
         return {initial,machine,inspect,destination:destination.id,bound,proofs:evidence(),effects:[...effects],followUps,
+          required:[...required],
           recent:[...(checkpoint?.recent||[]),...completed()].slice(-4)}
       }
       const resumable=()=>{
@@ -901,7 +904,7 @@ export class AgentRuntime{
           step={tool,title:spec.name,detail:'',state:'running'}
           addStep(session,step)
           progress(spec.name+' · Step '+(index+1))
-          const result=await this.perform(row,step,tool,decision.input,check,signal,services)
+          const result=await this.perform(row,step,tool,decision.input,check,signal,services,required)
           check()
           if(inspection && result.summary) measured=result.summary
           if(result.artifact){
@@ -916,6 +919,7 @@ export class AgentRuntime{
             effects.add(version(result.artifact))
           }
           remember(step)
+          if(required.size) session.checks=checkSummary(required,proofs)
           if(calculation){
             if(tool==='math.calculate') measured=result.text
             if(tool==='files.write') requireThat(result.artifact?.name===calculation.name && result.artifact.sha256===digest(measured),

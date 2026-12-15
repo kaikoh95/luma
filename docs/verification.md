@@ -1,5 +1,13 @@
 # Build verification · 15 December 2026
 
+## Version 0.6.16
+
+Node 24 passed 506 coordinator and shared tests plus 67 portal service tests. Packaging passed 14 cases and the wrapper and retention checks passed 10. The iPhone protocol smoke test ran on the host. Android used synthetic JVM and transport tests. The Windows checks ran from a cross-build.
+
+Live checks covered explicit tool receipts, 48 steps with only the latest 32 retained, a follow-up edit interrupted by another pause, two destinations, conflicting receipts, and JSON and CSV validation before commit. A bad edit kept the previous bytes. Compact session summaries omitted individual filenames.
+
+A live local tmux read returned six labels matching the inventory in 16 ms on one sample. No labels were logged. Synthetic tests covered sessions disappearing or changing during lookup, unusual names, unsupported commands, revoked access and count-only reads with no name lookup. The encrypted workspace allowed a short refresh only after a real same-chat result.
+
 ## Version 0.6.15
 
 Node 24 passed 488 coordinator and shared tests and 67 portal service tests. Fourteen packaging tests and ten retention and wrapper tests passed. Mac, Windows, iPhone and Android protocol and build checks used fixtures without a simulator.

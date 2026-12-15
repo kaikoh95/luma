@@ -1,6 +1,6 @@
 // Chat activity uses only owner-authorized tools. Permission changes live
 // in the separate owner settings dialog.
-import {fileList,previewTable,verifyFile,prepareImport,importRequest,verifyImport} from '/agent-files.js'
+import {fileList,previewTable,verifyFile,prepareImport,importRequest,verifyImport,syncChecks} from '/agent-files.js'
 const exact=new Intl.NumberFormat()
 const compact=new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:1})
 const dollars=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:6})
@@ -481,7 +481,19 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     if(estimated || (u.external && u.unpriced<u.external)) box.append(make('p','~ marks estimates.'+(u.external?' Provider bills may differ.':'')))
     title.after(box)
   }
-  function render(snapshot,id,turn,retained=false){
+  // Watch updates can only change the checklist on this retained turn.
+  // Never rewrite the disclosure, its controls, or the encrypted transcript.
+  function checks(stream){
+    const detail=panel.querySelector('details')
+    if(!detail || !active?.agent) return
+    const allowed=t=>t?.chatId===chat && t.turnId===active.turnId &&
+      (!t.self || t.self===state.self) && (!t.accountId || t.accountId===state.account.id)
+    const newer=allowed(stream) && ['running','queued'].includes(active.state) &&
+      stream.agent?.serial>=active.agent.serial
+    const source=newer?stream:active
+    syncChecks(detail,!opener.hidden && allowed(active) && source.agent.checks)
+  }
+  function render(snapshot,id,turn,retained=false,stream){
     const sameOwner=state?.self===snapshot?.self && state?.account?.id===snapshot?.account?.id
     const sameTurn=sameOwner && chat===id && active?.turnId===turn?.turnId
     if(!sameOwner) known.clear()
@@ -510,8 +522,11 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     const device=job && state.devices.find(d=>d.id===job.target)
     const key=JSON.stringify([id,turn?.turnId,turn?.state,opener.hidden,agent?.provider,agent?.steps,agent?.files,agent?.stepCount,agent?.elapsedMs,
       job && [job.id,job.target,job.status,job.action,job.summary,job.value,job.canReview,job.approvedUntil,device?.name,device?.online]])
-    if(rendered===key){
-      if(agent) usage(panel.querySelector('details'),agent,live)
+    if(sameTurn && rendered===key){
+      if(agent){
+        usage(panel.querySelector('details'),agent,live)
+        checks(stream)
+      }
       return
     }
     rendered=key
@@ -530,13 +545,14 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
       // Keep the native disclosure, its open state and keyboard focus as
       // steps arrive. Metric-only updates also leave review buttons intact.
       detail.querySelectorAll(':scope > :not(summary)').forEach(el=>el.remove())
-      panel.querySelectorAll(':scope > :not(details)').forEach(el=>el.remove())
+      panel.querySelectorAll(':scope > :not(details,.agent-checks)').forEach(el=>el.remove())
     }else{
       detail.append(title)
       detail.open=working && !agent.live
       panel.append(detail)
     }
     usage(detail,agent,live)
+    checks(stream)
     if(total>steps.length) detail.append(make('p','Showing the latest '+count(steps.length,'step')+' of '+exact.format(total)+'.'))
     const list=make('ol')
     for(const step of steps){
@@ -589,5 +605,5 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     }
     if(focused) [...panel.querySelectorAll('summary,button')].find(el=>el.textContent===focused)?.focus({preventScroll:true})
   }
-  return {selected,controls,reset,render,closeFiles,holdPicker,activate:()=>modes.set(chat,true),forget:id=>{modes.delete(id);known.delete(id)}}
+  return {selected,controls,reset,render,checks,closeFiles,holdPicker,activate:()=>modes.set(chat,true),forget:id=>{modes.delete(id);known.delete(id)}}
 }

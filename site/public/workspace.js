@@ -88,7 +88,7 @@ editor.addEventListener('input',()=>{
 })
 const feed=$('chat')
 let live,liveLoading,progress
-// A watch can paint coordinator-authored stage labels only. It cannot
+// A watch can paint coordinator-authored stage labels and checks. It cannot
 // replace a receipt, publish model output, or change any approval controls.
 function watchedTurn(){
   const t=turns.get(chatId)
@@ -110,8 +110,11 @@ function elapsedRun(){
 function showProgress(update){
   const t=watchedTurn()
   if(update && (t?.turnId!==update.session.turnId || t.chatId!==update.session.chatId ||
+     (update.session.self && update.session.self!==peer.id) ||
+     (update.session.accountId && update.session.accountId!==latest.account.id) ||
      update.cursor<t.agent.serial || (progress?.session.turnId===t.turnId && update.cursor<progress.cursor))) return
   progress=update
+  agent.checks(update?.session)
   elapsedRun()
   const panel=$('chat-live'),last=update?.events.at(-1)
   panel.hidden=!last
@@ -1420,7 +1423,7 @@ function drawChats(){
   if(!chats) return
   const pinned=feed.scrollHeight-feed.clientHeight-feed.scrollTop<80
   const source=chats,threads=source.list()
-  agent.render(latest,chatId,turns.get(chatId),threads.some(t=>t.id===chatId))
+  agent.render(latest,chatId,turns.get(chatId),threads.some(t=>t.id===chatId),progress?.session)
   paintTurn()
   for(const t of turns.values()) void recoverTurn(t)
   drawProgress(threads)

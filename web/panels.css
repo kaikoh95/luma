@@ -415,6 +415,16 @@ dialog:has(#agent-config,.agent-preview,#chat-library){width:min(600px,calc(100v
 #agent-feedback:not(:empty){color:var(--teal);margin-bottom:9px}
 #agent-feedback:empty{display:none}
 .sr-agent{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+.agent-checks{font-size:12px;line-height:1.5;margin:9px 0 12px;padding:10px 12px;border-radius:13px;
+  color:color-mix(in srgb,var(--ink) 35%,var(--dim));background:var(--paper);overflow-wrap:anywhere}
+.agent-checks>div{display:flex;justify-content:space-between;flex-wrap:wrap;gap:1px 10px;font-variant-numeric:tabular-nums}
+.agent-checks strong{color:var(--ink);font-weight:590}
+.agent-checks ul{display:flex;gap:5px;flex-wrap:wrap;list-style:none;padding:0;margin:6px 0}
+.agent-checks li{display:flex;gap:5px;background:var(--surface,#fff);padding:3px 8px;border-radius:10px;max-width:100%;min-width:0;font-weight:540}
+.agent-checks li[data-verified=true]{background:var(--mint);color:color-mix(in srgb,var(--teal) 65%,var(--ink))}
+.agent-checks li span:first-child{flex:none;width:1em;text-align:center;font-weight:650}
+.agent-checks li span:last-child{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.agent-checks p{margin:3px 0 0;color:inherit;line-height:inherit}
 .agent-trace{margin:3px 0 14px;border:1px solid var(--line);border-radius:17px;padding:14px 16px;font-size:13px;line-height:1.45;overflow-wrap:anywhere}
 .agent-trace>.agent-line{color:var(--teal);font-size:12px;white-space:nowrap}
 .agent-trace>.agent-line strong{font-size:14px;font-weight:590}

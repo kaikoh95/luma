@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace Luma;
@@ -131,10 +132,35 @@ sealed record RunUsage(long Calls = -1, decimal? Cost = null, long Input = 0, lo
     }
 }
 
+// Optional proof metadata must never prevent a turn or snapshot from loading.
+// Retain just the counters, even when the coordinator supplies individual items.
+[JsonConverter(typeof(AgentChecks.Converter))]
+sealed record AgentChecks(long Total,long Verified) {
+    public string Label => $"{Verified:N0} of {Total:N0} "+(Total==1 ? "check verified" : "checks verified");
+    public sealed class Converter : JsonConverter<AgentChecks> {
+        public override AgentChecks? Read(ref Utf8JsonReader reader,Type type,JsonSerializerOptions options) {
+            using var data = JsonDocument.ParseValue(ref reader);
+            var value = data.RootElement;
+            if (value.ValueKind!=JsonValueKind.Object ||
+                !value.TryGetProperty("total",out var n) || n.ValueKind!=JsonValueKind.Number ||
+                !n.TryGetInt64(out long total) || total is <1 or >9_007_199_254_740_991 ||
+                !value.TryGetProperty("verified",out var done) || done.ValueKind!=JsonValueKind.Number ||
+                !done.TryGetInt64(out long verified) || verified<0 || verified>total) return null;
+            return new(total,verified);
+        }
+        public override void Write(Utf8JsonWriter writer,AgentChecks value,JsonSerializerOptions options) {
+            writer.WriteStartObject();
+            writer.WriteNumber("total",value.Total);
+            writer.WriteNumber("verified",value.Verified);
+            writer.WriteEndObject();
+        }
+    }
+}
+
 sealed record AgentProgress(string? Provider,int MaxSteps,AgentStep[]? Steps,
     RunUsage? Usage = null,int Rounds = 0,bool AutoSteps = false,
     bool Live = false,long? Serial = null,DateTimeOffset? StartedAt = null,
-    long? StepCount = null,long? ElapsedMs = null) {
+    long? StepCount = null,long? ElapsedMs = null,AgentChecks? Checks = null) {
     public IEnumerable<AgentStep> Recent => (Steps ?? []).TakeLast(3);
     // A watch can advance before the next state snapshot replaces the trace.
     // Count only the rows on screen, never infer the total from a compact list.
@@ -158,10 +184,10 @@ sealed record AgentProgress(string? Provider,int MaxSteps,AgentStep[]? Steps,
     public bool Equals(AgentProgress? other) => other != null && Provider==other.Provider &&
         MaxSteps==other.MaxSteps && Rounds==other.Rounds && AutoSteps==other.AutoSteps && Usage==other.Usage &&
         Live==other.Live && Serial==other.Serial && StartedAt==other.StartedAt &&
-        StepCount==other.StepCount && ElapsedMs==other.ElapsedMs &&
+        StepCount==other.StepCount && ElapsedMs==other.ElapsedMs && Checks==other.Checks &&
         (Steps ?? []).SequenceEqual(other.Steps ?? []);
-    public override int GetHashCode() => HashCode.Combine(Provider,MaxSteps,Steps?.Length ?? 0,Usage,Rounds,Serial,StepCount,ElapsedMs);
-    public override string ToString() => AgentService.DisplayName(Provider)+$"|{MaxSteps}|{Rounds}|{AutoSteps}|{Usage}|{Live}|{Serial}|{StartedAt:O}|{StepCount}|{ElapsedMs}|"+
+    public override int GetHashCode() => HashCode.Combine(Provider,MaxSteps,Steps?.Length ?? 0,Usage,Rounds,Serial,StepCount,(ElapsedMs,Checks));
+    public override string ToString() => AgentService.DisplayName(Provider)+$"|{MaxSteps}|{Rounds}|{AutoSteps}|{Usage}|{Live}|{Serial}|{StartedAt:O}|{StepCount}|{ElapsedMs}|{Checks}|"+
         string.Join("|",Recent.Select(s=>s.Line));
 }
 

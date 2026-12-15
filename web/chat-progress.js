@@ -1,10 +1,12 @@
 // Loaded on demand only for coordinators that advertise live Agent turns.
 // A watch response can update this view, never the transcript or an action.
 import {runStream} from './run-stream.js'
+import {syncChecks} from './agent-files.js'
 
 const digits=new Intl.NumberFormat()
 export function chatProgress({content,read,finish}){
-  let key,slot,devices,latest,panel,ended=false,announcement,started,clock
+  let key,audience,slot,devices,latest,panel,ended=false,announcement,started,clock
+  const allowed=s=>(!s.self || s.self===audience[0]) && (!s.accountId || s.accountId===audience[1])
   // Refresh only the time label on a minute boundary, outside the live region.
   function elapsed(){
     clearTimeout(clock)
@@ -24,6 +26,7 @@ export function chatProgress({content,read,finish}){
   const stream=runStream({
     read,finish,
     update(payload){
+      if(!allowed(payload.session)) return
       if(payload.ended){
         ended=true
         clear()
@@ -39,6 +42,7 @@ export function chatProgress({content,read,finish}){
     started=undefined
     clearTimeout(announcement)
     announcement=null
+    if(panel) syncChecks(panel)
     panel?.remove()
     if(slot?.classList.contains('bubble')) slot.hidden=false
     panel=slot=devices=latest=null
@@ -46,13 +50,19 @@ export function chatProgress({content,read,finish}){
   function stop(){
     stream.stop()
     clear()
-    key=null
+    key=audience=null
     ended=false
   }
   function follow(session,scope,placeholder,targets){
     if(!session || !placeholder?.isConnected) return stop()
     const identity=JSON.stringify([scope,session.chatId,session.turnId])
-    if(key!==identity){stop();key=identity}
+    if(key!==identity){
+      stop()
+      key=identity
+      // The desktop passes its serialized scope and the peer passes the array.
+      audience=Array.isArray(scope)?scope:JSON.parse(scope)
+    }
+    if(!allowed(session)) return stop()
     stream.follow(session)
     if(ended) return
     slot=placeholder
@@ -101,10 +111,14 @@ export function chatProgress({content,read,finish}){
     }
     const calls=session.agent.usage?.calls
     show('small span',Number.isSafeInteger(calls) && calls>0?digits.format(calls)+' model call'+(calls===1?'':'s'):'')
-    if(slot.previousElementSibling!==panel){
+    // A full state refresh may recreate this answer with an older receipt.
+    // Reuse the same checklist slot, always from the newest accepted serial.
+    const anchor=slot.previousElementSibling?.matches('.agent-checks')?slot.previousElementSibling:slot
+    if(anchor.previousElementSibling!==panel){
       if(slot.classList.contains('bubble')) slot.hidden=true
-      slot.before(panel)
+      anchor.before(panel)
     }
+    syncChecks(panel,session.agent.checks)
     const start=Date.parse(session.agent.startedAt)
     if(Number.isFinite(start) && started!==start){
       started=start

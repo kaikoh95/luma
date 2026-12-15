@@ -41,6 +41,12 @@ final class AgentProgress {
         return "Showing " + shown + " of " + label;
     }
 
+    static String checks(Object total, Object verified) {
+        long n = sequence(total), done = sequence(verified);
+        if (n < 1 || done < 0 || done > n) return "";
+        return ChatSession.count(done) + " of " + ChatSession.count(n) + (n == 1 ? " check verified" : " checks verified");
+    }
+
     static String totalTime(Object elapsedMs) {
         long ms = sequence(elapsedMs);
         return ms < 0 ? "" : AgentUsage.duration(ms) + " total";

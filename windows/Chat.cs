@@ -301,6 +301,11 @@ sealed partial class MainWindow {
             LabelFor(card,current.Detail,18,71,width-36,49,10,false,Muted);
         }
         int top = summary!=null ? 146 : 120;
+        if (current.Agent?.Checks is {} checks) {
+            LabelFor(card,checks.Label,18,top,width-36,26,10,true,ReceiptInk);
+            card.Height += Px(26);
+            top += 26;
+        }
         for(int i=0;i<steps.Length;i++) {
             var step = steps[i];
             var line = LabelFor(card,step.Line,18,top+34*i,width-36,32,10,false,

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { readTiming, separateSteps, replayCommand, unattended, eligible, matchesIntent } from './requests.js'
 import {ClipStorage} from './files.js'
 import {destinations,setDestination,checkTarget,routing} from './destinations.js'
-import {observe} from './observations.js'
+import {observe,readIntent} from './observations.js'
 import {inferenceMode} from './intelligence.js'
 import {modelNavigation,wantsNavigation} from './navigation.js'
 import { desktop, mobile, plan, validate, routeCommand, windowsApps, delayStep } from './planner.js'
@@ -342,6 +342,10 @@ export class Hub {
     if(error) return {reply:error,job:null}
     target=selected
     const selectedDevice=this.device(target,self)
+    if(lines.length>1 && lines.some(line=>{
+      const step=routeCommand(line,this.devices(self),target)
+      return !step.error && ['tmux','unsupported'].includes(readIntent(step.message))
+    })) return {failed:true,reply:'Check terminal sessions separately from other actions.',job:null}
     const observation=lines.length===1 && observe(this,self,selectedDevice,message,{timing,readTmux:this.readTmux})
     if(observation) return observation
     const route=routing(this,self,this.device(target,self),lines[0]!==message)

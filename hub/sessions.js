@@ -187,7 +187,9 @@ export class ChatSessions {
         // only for presentation. ask() verifies the current grant again.
         try{canResume=this.hub.agent?.state(row.self)?.enabled===true}catch{}
       }
+      const {checks}=row.agent
       agent={provider,maxSteps,pending,autoSteps:!!autoSteps,rounds,usage:runUsage(row.agent.usage),
+        ...(checks?{checks:compact?{total:checks.total,verified:checks.verified}:checks}:{}),
         live:true,serial:this.events.serial(row),
         ...(Number.isSafeInteger(row.agent.stepCount)?{stepCount:row.agent.stepCount}:{}),
         ...(Number.isSafeInteger(row.agent.elapsedMs)?{elapsedMs:row.agent.elapsedMs}:{}),
@@ -401,6 +403,14 @@ export class ChatSessions {
     // A client's history can include local tmux session names. Rebuild
     // context from this sender's verified rows when that tool was used.
     const privateRead=r=>r.engine?.type==='observation' && r.engine.name==='tmux'
+    // Refresh only a read the same sender actually completed in the
+    // immediately preceding turn. No client-provided history or command
+    // is replayed, and a change of target breaks the chain.
+    const typed=prefix?text.trim().slice(prefix[0].length):text
+    const refresh=!resumeTurnId && !scheduled && !steer && target===baseId && prior?.target===target &&
+      prior.state==='complete' && privateRead(prior) && prior.liveQuery &&
+      /^(?:(?:can|could|would) you )?(?:please )?(?:refresh|recheck|check again|refresh the list|check once more|show me again)[?!.]*$/i.test(typed.trim())
+    const query=refresh?prior.liveQuery:typed
     const recent=thread.slice(0,4).reverse().map(r=>'User: '+r.text+'\nLuma: '+
       (privateRead(r)?'Live session details omitted.':r.reply||r.detail)).join('\n')
     const history=!thread.some(privateRead) && typeof input.context==='string' && input.context.trim()?input.context:recent
@@ -408,9 +418,10 @@ export class ChatSessions {
     const worker=this.scope.run({row,controller},async()=>{
       try{
         const result=await this.metrics.track(self,chatId,'Chat',()=>agent?
-          this.hub.agent.run(self,{text:prefix?text.trim().slice(prefix[0].length):text,context,advise:input.advise},row,resumeTurnId?prior.agent:undefined):
-          this.hub.ask(self,{...input,context}))
+          this.hub.agent.run(self,{text:query,context,advise:input.advise},row,resumeTurnId?prior.agent:undefined):
+          this.hub.ask(self,{...input,text:query,context}))
         this.check()
+        if(!result.failed && privateRead(result)) row.liveQuery=query
         if(result.failed) this.withdraw(row)
         this.finish(row,result)
         this.hub.save()

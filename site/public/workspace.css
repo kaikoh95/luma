@@ -609,6 +609,16 @@ progress.high{--fill:#d99c42}
 #agent-mode:disabled{opacity:.82}
 #agent-description{margin:0 8px 9px;color:#355d53;font-size:12px;text-align:center;line-height:1.5;overflow-wrap:anywhere}
 #agent-log{margin:6px 0 12px 41px;max-width:610px;overflow-wrap:anywhere}
+.agent-checks{font-size:12px;line-height:1.5;margin:9px 0 12px;padding:10px 12px;border-radius:13px;
+  color:color-mix(in srgb,var(--ink) 35%,var(--dim));background:var(--paper);overflow-wrap:anywhere}
+.agent-checks>div{display:flex;justify-content:space-between;flex-wrap:wrap;gap:1px 10px;font-variant-numeric:tabular-nums}
+.agent-checks strong{color:var(--ink);font-weight:590}
+.agent-checks ul{display:flex;gap:5px;flex-wrap:wrap;list-style:none;padding:0;margin:6px 0}
+.agent-checks li{display:flex;gap:5px;background:var(--surface,#fff);padding:3px 8px;border-radius:10px;max-width:100%;min-width:0;font-weight:540}
+.agent-checks li[data-verified=true]{background:var(--mint);color:color-mix(in srgb,var(--teal) 65%,var(--ink))}
+.agent-checks li span:first-child{flex:none;width:1em;text-align:center;font-weight:650}
+.agent-checks li span:last-child{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.agent-checks p{margin:3px 0 0;color:inherit;line-height:inherit}
 #agent-log details{border:1px solid #dfe9e4;border-radius:16px;background:#fbfdfc;color:#364e47;padding:3px 14px;font-size:13px}
 #agent-log summary{padding:10px 0;line-height:1.6;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:4px 10px;list-style:none}
 #agent-log summary::-webkit-details-marker{display:none}
@@ -625,11 +635,11 @@ progress.high{--fill:#d99c42}
 #agent-log .agent-usage p{color:#415e54;line-height:1.5}
 #agent-log .agent-usage p+p{margin-top:3px}
 #agent-log ol{list-style:none;margin:0 0 0 6px;padding:4px 0 0;border-left:1px solid #d0e5db}
-#agent-log li{position:relative;padding:0 0 15px 17px;line-height:1.5}
-#agent-log li:before{content:"";width:8px;height:8px;position:absolute;left:-5px;top:5px;border-radius:50%;background:#18826c;box-shadow:0 0 0 4px #ebf6ef}
+#agent-log ol li{position:relative;padding:0 0 15px 17px;line-height:1.5}
+#agent-log ol li:before{content:"";width:8px;height:8px;position:absolute;left:-5px;top:5px;border-radius:50%;background:#18826c;box-shadow:0 0 0 4px #ebf6ef}
 #agent-log [data-state=failed]:before{background:#a34436}
 #agent-log [data-state=running]:before{background:#956417}
-#agent-log li span{display:block;color:#516c65;font-size:12px}
+#agent-log ol li span{display:block;color:#516c65;font-size:12px}
 .agent-files{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}
 .agent-files .agent-file{flex:1 1 172px;background:#eff7f3;color:#154f42;border:1px solid #d8ede4;text-align:left;display:grid;gap:4px;justify-content:start;min-width:0;padding:12px 14px}
 .agent-files button:hover{background:#dceee6}

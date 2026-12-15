@@ -570,3 +570,36 @@ test('Agent session check drops a pending result on revocation and never runs fo
   assert.equal(reads,1)
   assert.equal(calls.length,0)
 })
+
+test('a short Refresh follows only the most recent actual read on the same sender, target and chat',async t=>{
+  const {hub,settings,owner,pair,calls,choices}=await setup(t)
+  await settings(accept((await settings({op:'describe'})).revision))
+  let reads=0
+  hub.readTmux=async()=>'live result '+(++reads)
+  const first=ask()
+  first.text='List tmux sessions'
+  assert.equal((await owner.call('ask',first)).reply,'live result 1')
+  const again=extra=>({...ask(),chatId:first.chatId,text:'Refresh',...extra})
+  assert.equal((await owner.call('ask',again({agent:false}))).reply,'live result 2')
+  const third=again({text:'Could you check again?'})
+  assert.equal((await owner.call('ask',third)).reply,'live result 3')
+  assert.equal((await owner.call('ask',third)).reply,'live result 3')
+  const second=await pair('owner','web')
+  choices.push(finish('No previous check'),finish('Other topic'),finish('No check'))
+  await second.call('ask',again({context:'List tmux sessions'}))
+  await owner.call('ask',again({text:'Help with headlines'}))
+  await owner.call('ask',again({context:'List tmux sessions'}))
+  assert.equal(reads,3)
+  assert.equal(calls.length,3)
+  assert.doesNotMatch(JSON.stringify(calls),/live result/)
+})
+
+test('regular Chat rejects a live terminal check paired with an unrelated machine action',async t=>{
+  const {hub,owner,settings,calls}=await setup(t)
+  await settings(accept((await settings({op:'describe'})).revision))
+  hub.readTmux=async()=>assert.fail('Unexpected listing')
+  const result=await owner.call('ask',{...ask(),agent:false,text:'Check tmux sessions then set a timer for 5 minutes'})
+  assert.match(result.reply,/separately/)
+  assert.equal(hub.data.jobs.length,0)
+  assert.equal(calls.length,0)
+})

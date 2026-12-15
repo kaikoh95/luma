@@ -88,6 +88,8 @@ test('literal formulas bind the exact calculator receipt to the saved bytes with
     const input=ask(question),result=await sessions.ask(self,input)
     assert.equal(result.session.state,'complete')
     assert.equal(result.engine.name,'Calculator')
+    assert.deepEqual(result.session.agent.checks,{total:2,verified:2,items:[
+      {kind:'calculation',verified:true},{kind:'save',name,verified:true}]})
     assert.equal(result.session.agent.usage.calls,0)
     assert.equal(result.session.agent.steps[0].detail,expected)
     assert.equal(result.reply,expected+'\n\nSaved and verified · '+name)
@@ -384,6 +386,8 @@ test('ordered Agent actions run once on two selected devices, keeping stage two 
   assert.equal(hub.data.jobs.length,1)
   assert.equal(first.target,desk)
   assert.equal(first.value,'Canvas')
+  assert.deepEqual(activity(sender,input).session.agent.checks,{total:2,verified:0,
+    items:[{kind:'action',verified:false},{kind:'action',verified:false}]})
   assert.equal(first.approvedUntil,undefined)
   assert.equal(agent.waitingReceipts.size,1)
   await hub.approveOwn(sender,first.id)
@@ -398,6 +402,8 @@ test('ordered Agent actions run once on two selected devices, keeping stage two 
   assert.equal(second.value,'180')
   assert.equal(second.approvedUntil,undefined)
   assert.equal(activity(sender,input).session.agent.pending,second.id)
+  assert.deepEqual(activity(sender,input).session.agent.checks,{total:2,verified:1,
+    items:[{kind:'action',verified:true},{kind:'action',verified:false}]})
   assert.equal(activity(sender,input).session.agent.steps[0].state,'done')
   await hub.approveOwn(sender,second.id)
   await incoming(hub,second,'Timer started')
@@ -405,6 +411,8 @@ test('ordered Agent actions run once on two selected devices, keeping stage two 
   const completed=await sessions.ask(sender,input)
   assert.equal(completed.session.state,'complete')
   assert.deepEqual(completed.session.agent.steps.map(s=>s.target),[desk,atelier])
+  assert.deepEqual(completed.session.agent.checks,{total:2,verified:2,
+    items:[{kind:'action',verified:true},{kind:'action',verified:true}]})
   assert.equal(completed.reply,'Studio · Canvas launched\nAtelier · Timer started')
   assert.equal(hub.data.jobs.length,2)
   assert.equal(agent.waitingReceipts.size,0)

@@ -55,6 +55,16 @@ static class ProgressChecks {
             {"stepCount":145,"elapsedMs":3720540,"steps":[{"title":"Checked","state":"done"}]}
             """,JsonSerializerOptions.Web)!;
         Check(receipt.StepLabel()=="145 steps  ·  1 shown" && receipt.RunTime()=="1 hr 2 min");
+        static AgentProgress Proof(string json) => JsonSerializer.Deserialize<AgentProgress>(
+            "{\"stepCount\":1,\"checks\":"+json+"}",JsonSerializerOptions.Web)!;
+        var proof = Proof("""{"verified":1,"total":3,"items":[{"title":"private"}]}""");
+        Check(proof.Checks?.Label=="1 of 3 checks verified" && !proof.ToString().Contains("private"));
+        Check(proof==Proof("""{"verified":1,"total":3}""") && proof!=Proof("""{"verified":2,"total":3}"""));
+        Check(Proof("""{"verified":0,"total":1}""").Checks?.Label=="0 of 1 check verified");
+        foreach (var bad in new[] { "null","[]","true","{}", """{"total":0,"verified":0}""",
+            """{"total":2,"verified":3}""","""{"total":-1,"verified":0}""","""{"total":1,"verified":"1"}""",
+            """{"total":2,"verified":0.3}""","""{"total":9007199254740992,"verified":0}""" })
+            Check(Proof(bad) is { Checks:null,StepCount:1 });
         var compact = receipt with { Steps=Enumerable.Repeat(receipt.Steps!.Single(),32).ToArray() };
         Check(compact.StepLabel()=="145 steps  ·  3 shown" && compact.Recent.Count()==3);
         Check((compact with { StepCount=null }).StepLabel()=="3 recent steps");

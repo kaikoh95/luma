@@ -8,60 +8,137 @@ import {baseId} from './coordinator.js'
 // executable path, argument, environment variable, shell or tmux command.
 const execute=promisify(execFile)
 const binaries=['/opt/homebrew/bin/tmux','/usr/local/bin/tmux','/usr/bin/tmux']
-const format='#{session_windows}\t#{session_attached}\t#{session_name}'
-export async function tmuxSessions({run=execute,installed=existsSync}={}){
-  const binary=binaries.find(installed)
-  if(!binary) return 'I couldn’t find tmux on this coordinator.'
-  let raw
-  try{
-    const response=await run(binary,['list-sessions','-F',format],{shell:false,encoding:'utf8',timeout:3000,maxBuffer:65536,
-      env:{HOME:homedir(),PATH:'/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin',LANG:'en_US.UTF-8'}})
-    raw=response.stdout
-  }catch(e){
-    if(/no server running|no sessions|no such file or directory/i.test(e.stderr||'')) return 'No active tmux sessions on the default server.'
-    return 'I couldn’t read the default tmux server. Check that it’s running under the same user as Luma.'
+const format='#{session_id}\t#{session_windows}\t#{session_attached}\t#{session_created}'
+const limit=48
+const unavailable='I couldn’t read the default tmux server. Check that it’s running under the same user as Luma.'
+const accessChanged='Account access changed.'
+const failure=text=>({text,failed:true})
+const label=value=>value.replace(/[\p{C}\p{Z}]+/gu,' ').trim().replace(/[A-Za-z0-9_-]{36,}/g,'…').slice(0,110).toWellFormed()
+
+// Keep the inventory entirely numeric. Labels can contain newlines, tabs and
+// even text that looks like another row. Never parse them as records.
+function inventory(raw){
+  const ids=new Set(),rows=[]
+  for(const line of raw.replace(/\n$/,'').split('\n')){
+    const m=/^(\$(?:0|[1-9]\d{0,9}))\t([1-9]\d{0,8})\t(0|[1-9]\d{0,8})\t([1-9]\d{0,11})$/.exec(line)
+    if(!m || ids.has(m[1])) return
+    ids.add(m[1])
+    rows.push({line,id:m[1],windows:Number(m[2]),attached:m[3]!=='0'})
   }
-  const rows=raw.trimEnd().split('\n').map(line=>/^(\d+)\t(\d+)\t(.+)$/.exec(line)).filter(Boolean)
-  if(!rows.length) return 'No active tmux sessions on the default server.'
-  const attached=rows.filter(([,w,n])=>Number(n)>0).length
+  return rows
+}
+
+export async function tmuxSnapshot({run=execute,installed=existsSync,filter='all',countOnly=false,
+                                   deviceName='Coordinator',authorized=()=>true,signal}={}){
+  const binary=binaries.find(installed)
+  if(!binary) return failure('I couldn’t find tmux on this coordinator.')
+  const deadline=performance.now()+3000
+  const valid=()=>!signal?.aborted && authorized()
+  async function read(args,maxBuffer){
+    const timeout=Math.ceil(deadline-performance.now())
+    if(timeout<=0 || !valid()) throw Error()
+    const {stdout,truncated,code}=await run(binary,args,{shell:false,encoding:'utf8',timeout,maxBuffer,signal,
+      env:{HOME:homedir(),PATH:'/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin',LANG:'en_US.UTF-8'}})
+    if(truncated || code || typeof stdout!=='string' || Buffer.byteLength(stdout)>maxBuffer) throw Error()
+    return stdout
+  }
+  let raw
+  try{raw=await read(['list-sessions','-F',format],65536)}
+  catch(error){
+    if(!valid()) return failure(accessChanged)
+    if(error?.killed || !/no server running|no sessions|error connecting to .+ \((?:no such file or directory|connection refused)\)/i.test(error?.stderr||''))
+      return failure(unavailable)
+    raw=''
+  }
+  if(!valid()) return failure(accessChanged)
+  const all=raw===''?[]:inventory(raw)
+  if(!all) return failure('I couldn’t verify the tmux session list. Ask for a fresh check.')
+  const checked=new Date().toISOString().slice(0,19).replace('T',' ')+' UTC'
+  const source=(label(deviceName)||'Coordinator')+' · Default server · '+checked
+  if(!all.length) return {text:'No active tmux sessions on the default server.\n'+source}
+  const rows=filter==='all'?all:all.filter(row=>row.attached===(filter==='attached'))
+  const attached=rows.filter(row=>row.attached).length
   const title=rows.length+' tmux session'+(rows.length===1?'':'s')+' · '+attached+' attached'
-  const lines=rows.slice(0,48).map(([,w,n,name])=>{
-    const safe=name.replace(/[\p{C}]/gu,'').replace(/[A-Za-z0-9_-]{36,}/g,'…').slice(0,110)
-    return '• '+safe+' · '+w+' window'+(w==='1'?'':'s')+' · '+(Number(n)>0?'attached':'detached')
+  const lines=[title,(rows.length-attached)+' detached'+(filter==='all'?'':' · '+filter+' only')+' · '+source]
+  if(countOnly || !rows.length) return {text:lines.join('\n')}
+
+  // Fixed, print-only lookup by validated numeric ID. Verify the same ID,
+  // creation time and counters again before associating a name with a row.
+  const selected=rows.slice(0,limit),names=new Array(selected.length)
+  let next=0
+  async function worker(){
+    while(next<selected.length && valid() && performance.now()<deadline){
+      const index=next++,row=selected[index]
+      try{
+        const answer=await read(['display-message','-p','-t',row.id+':',format+'\t#{session_name}'],4096)
+        if(answer.startsWith(row.line+'\t')) names[index]=label(answer.slice(row.line.length+1))
+      }catch{ /* A session may have closed between the two reads. */ }
+    }
+  }
+  await Promise.all(Array.from({length:Math.min(4,selected.length)},worker))
+  if(!valid()) return failure(accessChanged)
+  const partial=names.filter(Boolean).length!==selected.length
+  selected.forEach(({windows,attached},index)=>{
+    if(names[index]) lines.push('• '+names[index]+' · '+windows+' window'+(windows===1?'':'s')+' · '+(attached?'attached':'detached'))
   })
-  if(rows.length>lines.length) lines.push('Showing the first '+lines.length+' sessions.')
-  return [title,...lines].join('\n')
+  if(rows.length>limit) lines.push((partial?'Limited to':'Showing')+' the first '+limit+' sessions.')
+  if(partial) lines.push('Some sessions changed or could not be read. Ask for a fresh list.')
+  return {text:lines.join('\n'),failed:partial}
 }
-// Parse an explicit read only. No output from providers or earlier chats
-// can authorize a read. The adapter receives no part of the request.
-function sessionQuery(text){
-  const words=text
-    .replace(/^(?:(?:please|kindly|hey|just|now|again|luma|can|could|would|will|you|u|me|help|to)\s+)+/,'')
-    .replace(/\btmux (?:ls|list-sessions)\b/,'tmux sessions')
-    .replace(/\b(?:what's|whats)\b/,'what is')
-    .replace(/\s+/g,' ').split(' ')
-  if(!words.includes('tmux') || words.length>30) return false
-  // Handles flexible word order without accepting trailing shell syntax
-  // or combining "list" with another action.
-  return words.every(word=>/^(?:tmux|sessions?|status|ls|check|recheck|refresh|show|list|listing|inspect|get|give|see|display|tell|find|retrieve|fetch|names?|which|how|many|what|are|is|there|do|i|have|can|you|me|all|my|the|current|currently|active|running|open|attached|detached|available|existing|any|of|live|again|on|in|this|our|machine|mac|macbook|computer|coordinator|linux|host|base|please|right|now|and|their|window|windows|counts?|for|us|today|at|moment|here|still|up|out|from|that|we|got|has|as|with)$/.test(word))
+
+// Keep the text interface used by the standalone package check.
+export async function tmuxSessions(options){return (await tmuxSnapshot(options)).text}
+
+// Accept a complete read phrase, never a bag of words or command arguments.
+function sessionQuery(request){
+  if(request.length>240) return
+  const when=/(?:,? (?:please|again|right now|now|at the moment))+$/
+  let text=request.replace(/^(?:(?:kindly|please|just|again|can you|could you|would you|will you) )+/,'')
+    .replace(/^(?:what's|what’s|whats) /,'what is ')
+    .replace(when,'')
+    .replace(/ (?:on|from|in) (?:(?:my|the|this|our) )?(?:(?:mac|linux) coordinator|mac|macbook|linux|computer|machine|coordinator|base|host)$/,'')
+    .replace(when,'')
+    .replace(/ (?:with|and) (?:their )?(?:window counts?(?: and (?:attachment|attached) status)?|(?:attachment|attached) status)$/,'')
+    .replace(/^only (show|list) /,'$1 only ')
+  const countOnly=/\b(?:counts?|how many|number of|vs)\b|^(?:are there|do i have any)\b/.test(text)
+  const lead=/^(?:check|recheck|refresh|show|list|inspect|get|give|tell|display|find|retrieve|fetch|count)(?: me| us)? /.exec(text)
+  if(lead) text=text.slice(lead[0].length)
+  if(/^tmux (?:ls|list-sessions|list sessions)$/.test(text) || text==='tmux' && lead && /^(?:check|recheck|refresh|list|count) /.test(lead[0]))
+    return {filter:'all',countOnly}
+  text=text.replace(/^(?:how many|what(?: are| is)?|which|are there|do i have|can i see) /,'')
+    .replace(/^(?:the |a )?(?:number|count|list|names?|status) of /,'')
+    .replace(/^all of /,'all ')
+    .replace(/ (?:do i have|i have|are there|(?:which |that )?are|is)(?= |$)/,'')
+    .replace(/\bsessions? (?:in|on) tmux\b/,'tmux sessions')
+    .replace(/\b(?:attached (?:and|vs) detached|detached (?:and|vs) attached)\b/,'').replace(/ +/g,' ').trim()
+  // "open tmux" is a command. "Which tmux sessions are open?" is a read.
+  if(!/^(?:(?:just|only|my|our|the|all|any|current|currently|active|running|available|live|existing|attached|detached) )*(?:(?:tmux(?: terminal)?|terminal) sessions?|tmux (?:list|status|counts?))(?: (?:list|status|names?|counts?|currently|still|active|running|open|attached|detached|only|available))*$/.test(text)) return
+  const attached=/\battached\b/.test(text),detached=/\bdetached\b/.test(text)
+  if(attached && detached) return
+  return {filter:attached?'attached':detached?'detached':'all',countOnly}
 }
-export function readIntent(message){
+
+function selection(message){
   const request=message.trim().toLowerCase().replace(/^(?:(?:hey |hi )?luma[,!]?\s+)?(?:(?:can|could|would|will) you\s+)?(?:please\s+)?/i,'')
     .replace(/[?!.]+$/,'').trim().replace(/\s+/g,' ')
   if(/^(?:note|copy|remind|save|write|explain|draft)\b/.test(request)) return
-  if(/\btmux\b/.test(request)){
-    if(sessionQuery(request)) return 'tmux'
-    if(/^(?:check|show|list|run|send|kill|stop|open|attach|write|start|inspect)\b/.test(request)) return 'unsupported'
+  if(/\b(?:tmux|terminals?)\b/.test(request)){
+    if(/^(?:what(?:'s|’s| is| are) (?:a |an |the )?(?:(?:attached|detached) )?(?:tmux|terminal)(?: sessions?)?$|what does |how (?:do|can|does|to) |why )/.test(request)) return
+    const query=sessionQuery(request)
+    if(query) return {kind:'tmux',...query}
+    if(/\btmux\b/.test(request) || /\bterminal (?:sessions?|commands?|output|contents?|panes?|history)\b/.test(request) ||
+       /^(?:terminals? |(?:run|execute|type|send|paste|read|list|check|show|inspect|what(?:'s|’s| is) in)\b.*\bterminals?\b)/.test(request)) return {kind:'unsupported'}
   }
-  if(/^(?:(?:check|show|list|get|what(?:'s| is| are)?|how(?:'s| is)) (?:me )?)?(?:(?:my|the|this|current|machine|mac|system|computer|device) )*(?:resources|cpu|memory|ram|disk|storage|machine status|system load|capacity)(?: (?:usage|space|status|load|available|left|right now))?$/.test(request)) return 'resources'
-  if(/^(?:what (?:ai|model)(?: is (?:running|this|powering (?:you|chat))| are you using)?|which model|who powers (?:you|chat)|ai status|model status)$/.test(request)) return 'model'
+  if(/^(?:(?:check|show|list|get|what(?:'s| is| are)?|how(?:'s| is)) (?:me )?)?(?:(?:my|the|this|current|machine|mac|system|computer|device) )*(?:resources|cpu|memory|ram|disk|storage|machine status|system load|capacity)(?: (?:usage|space|status|load|available|left|right now))?$/.test(request)) return {kind:'resources'}
+  if(/^(?:what (?:ai|model)(?: is (?:running|this|powering (?:you|chat))| are you using)?|which model|who powers (?:you|chat)|ai status|model status)$/.test(request)) return {kind:'model'}
 }
-export function observe(hub,self,device,message,{timing,readTmux=tmuxSessions}={}){
-  const kind=readIntent(message)
+export function readIntent(message){return selection(message)?.kind}
+export function observe(hub,self,device,message,{timing,readTmux=tmuxSnapshot}={}){
+  const {kind,filter,countOnly}=selection(message)||{}
   if(!kind) return
   const reply=(text,failed=false)=>({reply:text,job:null,...(failed?{failed:true}:{}),engine:{type:'observation',name:kind==='tmux'?'tmux':kind==='resources'?'Machine resources':'Luma'}})
-  if(kind==='unsupported') return reply('I can list tmux sessions and their attached status. I don’t run terminal commands or read pane contents.',true)
-  if(timing) return reply('Live checks are available in chat. Scheduled runs currently support actions and writing goals.')
+  if(kind==='unsupported') return reply('Try “List tmux sessions” or “Count detached tmux sessions” on the coordinator. I don’t run terminal commands or read pane contents.',true)
+  if(timing) return reply('Ask for a live check in chat without a scheduled time.',true)
   if(kind==='model'){
     const model=hub.ai?.info(self) ?? {name:hub.think?'On-device AI':'Built-in commands'}
     return reply(hub.hasAI(self)?
@@ -84,8 +161,23 @@ export function observe(hub,self,device,message,{timing,readTmux=tmuxSessions}={
   if((/\bmac(?:book)?\b/.test(message.toLowerCase()) && device.platform!=='macos') ||
       (/\blinux\b/i.test(message) && device.platform!=='linux'))
     return reply('The named machine differs from the coordinator. Check the selected destination.',true)
-  return Promise.resolve(readTmux()).then(result=>{
-    if(!authorized()) return reply('Account access changed.',true)
-    return reply(result,result.startsWith('I couldn’t'))
+  const options={filter,countOnly,authorized,deviceName:device.name,signal:hub.sessions?.signal?.()}
+  return Promise.resolve().then(()=>authorized()?readTmux(options):failure(accessChanged)).catch(()=>failure(unavailable)).then(result=>{
+    if(!authorized()) return reply(accessChanged,true)
+    if(options.signal?.aborted) return reply('Session check stopped.',true)
+    if(typeof result==='string'){
+      // Legacy injected readers return a formatted list. Never surface their
+      // unfiltered labels in a count or a filtered answer.
+      if(countOnly || filter!=='all'){
+        const match=/^(\d+) tmux sessions? · (\d+) attached(?:\n|$)/.exec(result)
+        if(!countOnly || !match) return reply(unavailable,true)
+        const total=Number(match[1]),attached=Number(match[2])
+        const count=filter==='all'?total:filter==='attached'?attached:total-attached
+        return reply(count+' tmux session'+(count===1?'':'s')+(filter==='all'?'':' · '+filter+' only'))
+      }
+      return reply(result,result.startsWith('I couldn’t'))
+    }
+    if(!result?.text) return reply(unavailable,true)
+    return reply(result.text,result.failed)
   })
 }
