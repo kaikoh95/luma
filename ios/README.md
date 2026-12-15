@@ -13,6 +13,8 @@ Luma is a SwiftUI client for the [Luma coordinator](../README.md). It requires i
 
 ## What pairing allows
 
+The camera is optional. Paste the link to skip scanning. Allow Local Network if iOS asks while making a direct connection. Timers request notifications and adding a reminder requires full Reminders access. Declining either leaves the other features available. Clipboard history starts off.
+
 Pair only with a trusted coordinator and account. While Luma is open, devices and signed-in browsers paired to **your account** can send supported commands that run without another prompt. This includes opening HTTPS links and writing text to the clipboard. The operating system may ask for permission. Requests from a different account always require your review.
 
 Luma checks the destination and action when claiming a request. Automatic authorization lasts one minute. Expired requests need manual review. Eligible routines can run unattended after you start or schedule them. Clipboard writes, reminders and Apple Shortcuts are excluded from unattended routines. Screen sessions have a separate consent process on supported Macs.
@@ -57,17 +59,27 @@ Luma sync excludes shared clipboard history, attachments and screen control. An 
 
 When the phone and coordinator are on different networks, [install and connect Tailscale on iOS](https://tailscale.com/docs/install/ios) and connect the coordinator to a network where the phone can reach it. On the coordinator choose the [Tailscale IPv4 address](https://tailscale.com/docs/concepts/tailscale-ip-addresses) for your Luma invitation. Luma accepts the `100.64.0.0/10` range and verifies the same TLS certificate fingerprint used on Wi-Fi. Luma accounts and device approvals apply on either connection.
 
+## Chats, Stop and Steer
+
+On a coordinator that supports background chats, Home shows **Chats** and **New chat**. Start a new conversation while another request is running. Select a chat to see its current step, target device or most recent reply. The coordinator keeps working if you leave the app. Return to Luma to sync progress, review a plan or receive a request on this iPhone. Earlier coordinators keep the original send-and-wait behavior.
+
+**Stop** withdraws work that is still pending. **Steer** opens a separate editor. Check the destination and use **Replace task** to interrupt the current turn and send new instructions. A replacement applies only to the turn you selected. Actions already running on a machine may still finish. Check Activity before repeating them.
+
+The iPhone saves the selected chat ID alongside its pairing ID in protected local storage. It fetches the chat result when you reopen Luma without sending your request again. The coordinator retains recent chat messages for context.
+
 ## Usage
 
-Open **Usage** below the Home composer to see this chat, account totals and up to 250 recent sessions. Requests count even when a command needs no AI. Model input and output token counts are estimates. Supported Macs can run Apple Intelligence without API fees. Costs appear in USD.
+Open **Usage** below the Home composer to see this chat, account totals and up to 250 recent sessions. Requests count even when a command needs no AI. Usage shows measured counts when the provider reports them. The ≈ symbol marks estimates. Missing reports leave the token total partial or unavailable. External charges use the coordinator’s configured rates in USD. Unknown pricing appears as **Unknown**, or **+ unknown** beside a known subtotal. Check the provider’s bill for actual charges.
 
-Switching targets keeps the same chat. Choose **New chat** in Usage to start a fresh count while keeping your draft and activity. Restarting Luma or pairing again also starts a new count. Account totals stay on the coordinator.
+Check the provider shown in the composer before sending. When **External AI** appears, the coordinator may send prompts, writing briefs and related context to the selected service. This can incur charges. The coordinator owner chooses the service. Local models run on the coordinator without per-token API fees.
+
+Switching targets keeps the same chat. Choose **New chat** on Home or in Usage to start a fresh count while keeping your draft and activity. Pairing again also starts a new count. Account totals stay on the coordinator.
 
 ## Goals
 
 Open **Goals → New goal** on the Home screen. For a routine, choose a device and enter up to eight commands on separate lines. For example, try `Note start focus session` and `Set a 25 minute timer`. **Preview steps** saves the plan on the coordinator. Review every step before choosing **Approve plan**. Eligible steps run on your devices in sequence. For requests to this iPhone the same approval card is available in the goal and on Home.
 
-When a local writing model is available, choose **AI writing** to draft, check and revise text. A shared clipboard entry has a **Use in a writing brief** action. You can edit it before previewing. The coordinator keeps the draft in the goal. Tap **Copy** for a local copy on your iPhone, check the result and choose **Mark complete**.
+When AI is enabled, choose **AI writing** to draft, check and revise text. A shared clipboard entry has a **Use in a writing brief** action. You can edit it before previewing. The coordinator keeps the draft in the goal. Tap **Copy** for a local copy on your iPhone, check the result and choose **Mark complete**.
 
 A blocked goal explains the issue and offers **Retry this step**. Check for any effects on the destination first. **Stop goal** cancels pending work, while actions already running can finish. Removing a finished goal deletes its plan and drafts. Unpairing this iPhone also removes its goals from the coordinator.
 
@@ -121,6 +133,6 @@ The checked-in light and dark icons are ready to build. To regenerate them, run 
 
 ## Verify from macOS
 
-Install the root Node dependencies first. Run `./ios/check.sh` from the project root for an unsigned arm64 simulator build or `./ios/check.sh iphoneos` for the device SDK. Both verify the registered URL schemes, navigation destinations, malformed links and widget routes. Both also run an isolated test against a temporary loopback coordinator with the real Swift client, including offline Luma sync packet validation against the coordinator’s encryption code, resource reports, device choices, remote approval with two test phones, a mismatched certificate check, two-account pairing, per-action sharing, sender identity, revocation, Tailscale address parsing, approval, results, clipboard isolation, byte-for-byte PNG and binary file transfers, routine retries, a writing workflow with a mock writer, weekly schedule creation and controls, cancellation and unpair. The script skips icon catalog compilation when Xcode has no simulator runtime. A regular Xcode build with a runtime includes the catalog.
+Install the root Node dependencies first. Run `./ios/check.sh` from the project root for an unsigned arm64 simulator build or `./ios/check.sh iphoneos` for the device SDK. Both verify the registered URL schemes, navigation destinations, malformed links and widget routes. Both also run an isolated test against a temporary loopback coordinator with the real Swift client, including chat recovery, duplicate turn detection, Stop, Steer, offline Luma sync packet validation against the coordinator’s encryption code, resource reports, device choices, remote approval with two test phones, a mismatched certificate check, two-account pairing, per-action sharing, sender identity, revocation, Tailscale address parsing, approval, results, clipboard isolation, byte-for-byte PNG and binary file transfers, routine retries, a writing workflow with a mock writer, weekly schedule creation and controls, cancellation and unpair. The script skips icon catalog compilation when Xcode has no simulator runtime. A regular Xcode build with a runtime includes the catalog.
 
 Verify real Wi-Fi and Tailscale connectivity, camera scanning, Local Network prompts, Photos and Files picking, pasting media, export sheets, signing, [widget links](https://developer.apple.com/documentation/widgetkit/linking-to-specific-app-scenes-from-your-widget-or-live-activity), Shortcuts, native actions and permissions on a real iPhone. The SDK checks run without touching a handset.

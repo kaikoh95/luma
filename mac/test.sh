@@ -11,6 +11,8 @@ compiler=(xcrun swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5 -p
 "$tmp/media-tests"
 "${compiler[@]}" Launcher/Hub.swift Launcher/Navigation.swift Tests/NavigationTests.swift -o "$tmp/navigation-tests"
 "$tmp/navigation-tests"
+"${compiler[@]}" Launcher/Permissions.swift Tests/PermissionsTests.swift -o "$tmp/permission-tests"
+"$tmp/permission-tests"
 node Tests/check.mjs
 codesign --verify --deep --strict bin/Luma.app
 if [[ ${1:-} == --hub || ${1:-} == --web ]]; then

@@ -3,6 +3,12 @@ import SwiftUI
 struct Home: View {
     @Bindable var workspace: Workspace
     @FocusState private var focused: Bool
+    @State private var steering: ChatSession?
+    @Environment(\.dynamicTypeSize) private var textSize
+    private var controls: AnyLayout {
+        textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) :
+            AnyLayout(HStackLayout(spacing: 10))
+    }
 
     var body: some View {
         ScrollView {
@@ -24,14 +30,21 @@ struct Home: View {
                         }
                     }
                     Spacer()
-                    Companion(size: 74, working: workspace.working, attentive: !workspace.requests.isEmpty)
+                    Companion(size: 74, working: workspace.working || workspace.chat?.planning == true, attentive: !workspace.requests.isEmpty)
                 }.padding(.top, 10)
                 composer
+                if let goalID = workspace.chat?.goalId, workspace.goals.contains(where: { $0.id == goalID }) {
+                    NavigationLink(value: GoalPage.detail(goalID)) {
+                        Label(workspace.chat?.state == "review" ? "Review plan" : "View goal", systemImage: "list.bullet.clipboard")
+                            .frame(minHeight: 44)
+                    }
+                }
                 ForEach(workspace.offers.reversed()) { offer in
                     PlacementCard(workspace: workspace, offer: offer)
                 }
                 if !workspace.reply.isEmpty {
-                    Text(workspace.reply).font(.subheadline).foregroundStyle(Color.muted)
+                    Text(verbatim: workspace.reply).font(.subheadline).foregroundStyle(Color.ink)
+                        .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 }
                 NavigationLink(value: "usage") {
                     HStack(spacing: 8) {
@@ -39,7 +52,7 @@ struct Home: View {
                         Spacer()
                         if let metrics = workspace.snapshot?.metrics {
                             let current = metrics.current(workspace.chatID) ?? .zero
-                            Text("≈ \(current.tokenCount.formatted()) tokens · \(current.costLabel)")
+                            Text("\(current.tokenLabel) · \(current.costLabel)")
                                 .monospacedDigit().multilineTextAlignment(.trailing)
                         }
                         Image(systemName: "chevron.right").font(.caption.bold())
@@ -95,6 +108,9 @@ struct Home: View {
             }.padding(20)
         }
         .scrollDismissesKeyboard(.interactively)
+        .sheet(item: $steering) { turn in
+            SteerTurn(workspace: workspace, turn: turn)
+        }
         .refreshable { await workspace.refresh() }
         .onChange(of: workspace.focusTrigger, initial: true) { _, value in
             if value > 0 { focused = true }
@@ -103,75 +119,155 @@ struct Home: View {
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 16) {
-            TextField("Ask Luma to do something…", text: $workspace.draft, axis: .vertical)
-                .font(.title3).lineLimit(2...6).focused($focused)
-                .accessibilityLabel("Request")
-            HStack {
-                Menu {
-                    ForEach(workspace.snapshot?.devices ?? []) { device in
-                        Button {
-                            workspace.target = device.id
-                        } label: {
-                            Label(workspace.label(device.id) + (device.online ? "" : " · Offline"),
-                                  systemImage: workspace.target == device.id ? "checkmark" : device.symbol)
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 7) {
-                        Image(systemName: workspace.selected?.symbol ?? "laptopcomputer")
-                        Text(workspace.label(workspace.target)).lineLimit(1)
-                        Image(systemName: "chevron.down").font(.caption2.bold())
-                    }.font(.subheadline.weight(.medium)).foregroundStyle(Color.lagoon)
-                        .padding(.horizontal, 14).frame(height: 44).background(Color.foam, in: Capsule())
-                }.accessibilityLabel("Target device, \(workspace.label(workspace.target))")
-                Spacer()
-                Button {
-                    focused = false
-                    Task { await workspace.send() }
-                } label: {
-                    if workspace.working {
-                        ProgressView().tint(.white).frame(width: 46, height: 46)
-                    } else {
-                        Image(systemName: "arrow.up").font(.title3.bold()).frame(width: 46, height: 46)
-                            .foregroundStyle(.white)
-                    }
-                }
-                .background(Color.ink, in: Circle())
-                .accessibilityLabel("Send request")
-                .disabled(!workspace.online || workspace.working || workspace.selected == nil ||
-                            workspace.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-            if let device = workspace.selected, device.shared == true {
-                Label("Shared by " + (device.accountName ?? "another account") + " · " +
-                      device.capabilities.map(Capability.title).joined(separator: " · "), systemImage: "person.2")
-                    .font(.caption).foregroundStyle(Color.muted)
-            }
-            if workspace.selected?.online == false {
-                Text("This device is offline. Open Luma there to receive requests.")
-                    .font(.caption).foregroundStyle(Color.muted)
-            }
-            if workspace.draft.isEmpty, let selected = workspace.selected {
-                Divider()
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 16) {
-                        if selected.capabilities.contains("launch") {
-                            if selected.platform == "windows" { suggestion("Notepad", "note.text", "Open Notepad") }
-                            else { suggestion("Safari", "safari", "Open Safari") }
-                        }
-                        if selected.capabilities.contains("timer") { suggestion("5 min", "timer", "Set a 5 minute timer") }
-                        if selected.capabilities.contains("note") { suggestion("Note", "square.and.pencil", "Note ") }
-                        if selected.capabilities.contains("maps") { suggestion("Maps", "map", "Map ") }
-                        if selected.capabilities.contains("reminder") { suggestion("Remind", "list.bullet", "Remind me to ") }
-                        if selected.capabilities.contains("clipboard") { suggestion("Copy", "clipboard", "Copy ") }
-                        if selected.capabilities.contains("open_url") { suggestion("Link", "link", "Open https://") }
-                        if selected.capabilities.contains("browse") { suggestion("Browser", "safari", "Open Safari and go to https://example.com") }
-                        if selected.capabilities.contains("volume") { suggestion("Volume", "speaker.wave.2", "Set volume to 30%") }
-                        if selected.capabilities.contains("window") { suggestion("Window", "macwindow", "Tile window left") }
-                        if selected.capabilities.contains("shortcut") { suggestion("Shortcut", "bolt", "Run shortcut ") }
-                    }
-                }
+            if workspace.snapshot?.chatSessions != nil { chatPicker }
+            ProviderNotice(service: workspace.snapshot?.intelligence)
+            if let turn = workspace.chat, turn.active {
+                progress(turn)
+            } else {
+                request
             }
         }.card()
+    }
+
+    private var chatPicker: some View {
+        controls {
+            Menu {
+                ForEach(workspace.chats) { turn in
+                    Button {
+                        focused = false
+                        Task { await workspace.openChat(turn.chatId) }
+                    } label: {
+                        let stamp = (try? Date(turn.updatedAt, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))?
+                            .formatted(date: .abbreviated, time: .shortened) ?? String(turn.chatId.uuidString.prefix(6))
+                        Label(turn.title + " · " + workspace.label(turn.target) + " · " + stamp,
+                              systemImage: turn.chatId == workspace.chatID ? "checkmark" : turn.active ? "clock" : "bubble.left")
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "bubble.left.and.bubble.right")
+                    let count = workspace.chats.filter(\.active).count
+                    Text(count == 0 ? "Chats" : "Chats · \(count) active")
+                    Image(systemName: "chevron.down").font(.caption2.bold())
+                }.frame(minHeight: 44)
+            }
+            .disabled(workspace.chats.isEmpty)
+            .accessibilityHint("Return to a recent conversation or check work in progress.")
+            if !textSize.isAccessibilitySize { Spacer() }
+            Button { workspace.newChat() } label: {
+                Label("New chat", systemImage: "square.and.pencil").frame(minHeight: 44)
+            }
+            .accessibilityHint("Keeps other conversations running.")
+        }.font(.subheadline.weight(.semibold)).disabled(workspace.working)
+    }
+
+    private func progress(_ turn: ChatSession) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                if workspace.online {
+                    ProgressView().accessibilityHidden(true)
+                } else {
+                    Image(systemName: "wifi.exclamationmark")
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(workspace.online ? turn.title : "Reconnecting…").font(.headline)
+                    Text(turn.detail + " · " + workspace.label(turn.target))
+                        .font(.subheadline).foregroundStyle(Color.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }.accessibilityElement(children: .combine)
+            controls {
+                Button {
+                    focused = false
+                    steering = turn
+                } label: {
+                    Label("Steer", systemImage: "arrow.triangle.branch")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                    .disabled(workspace.snapshot?.devices.contains(where: { $0.id == turn.target }) != true)
+                    .accessibilityHint("Replace the current task with new instructions.")
+                Button(role: .destructive) {
+                    Task { await workspace.stop(turn) }
+                } label: {
+                    Label("Stop", systemImage: "stop.fill")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }.buttonStyle(.bordered).buttonBorderShape(.capsule)
+                    .accessibilityHint("Stops pending work. Actions already running may still finish.")
+            }.disabled(workspace.working || !workspace.online)
+            Text("Actions already running may still finish.")
+                .font(.footnote).foregroundStyle(Color.muted)
+        }
+    }
+
+    @ViewBuilder private var request: some View {
+        TextField("Ask Luma to do something…", text: $workspace.draft, axis: .vertical)
+            .font(.title3).lineLimit(2...6).focused($focused)
+            .accessibilityLabel("Request")
+        HStack {
+            Menu {
+                ForEach(workspace.snapshot?.devices ?? []) { device in
+                    Button {
+                        workspace.target = device.id
+                    } label: {
+                        Label(workspace.label(device.id) + (device.online ? "" : " · Offline"),
+                              systemImage: workspace.target == device.id ? "checkmark" : device.symbol)
+                    }
+                }
+            } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: workspace.selected?.symbol ?? "laptopcomputer")
+                    Text(workspace.label(workspace.target)).lineLimit(1)
+                    Image(systemName: "chevron.down").font(.caption2.bold())
+                }.font(.subheadline.weight(.medium)).foregroundStyle(Color.lagoon)
+                    .padding(.horizontal, 14).frame(height: 44).background(Color.foam, in: Capsule())
+            }.accessibilityLabel("Target device, \(workspace.label(workspace.target))")
+            Spacer()
+            Button {
+                focused = false
+                Task { await workspace.send() }
+            } label: {
+                if workspace.working {
+                    ProgressView().tint(.white).frame(width: 46, height: 46)
+                } else {
+                    Image(systemName: "arrow.up").font(.title3.bold()).frame(width: 46, height: 46)
+                        .foregroundStyle(.white)
+                }
+            }
+            .background(Color.ink, in: Circle())
+            .accessibilityLabel("Send request")
+            .disabled(!workspace.online || workspace.working || workspace.selected == nil ||
+                        workspace.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        if let device = workspace.selected, device.shared == true {
+            Label("Shared by " + (device.accountName ?? "another account") + " · " +
+                  device.capabilities.map(Capability.title).joined(separator: " · "), systemImage: "person.2")
+                .font(.caption).foregroundStyle(Color.muted)
+        }
+        if workspace.selected?.online == false {
+            Text("This device is offline. Open Luma there to receive requests.")
+                .font(.caption).foregroundStyle(Color.muted)
+        }
+        if workspace.draft.isEmpty, let selected = workspace.selected {
+            Divider()
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 16) {
+                    if selected.capabilities.contains("launch") {
+                        if selected.platform == "windows" { suggestion("Notepad", "note.text", "Open Notepad") }
+                        else { suggestion("Safari", "safari", "Open Safari") }
+                    }
+                    if selected.capabilities.contains("timer") { suggestion("5 min", "timer", "Set a 5 minute timer") }
+                    if selected.capabilities.contains("note") { suggestion("Note", "square.and.pencil", "Note ") }
+                    if selected.capabilities.contains("maps") { suggestion("Maps", "map", "Map ") }
+                    if selected.capabilities.contains("reminder") { suggestion("Remind", "list.bullet", "Remind me to ") }
+                    if selected.capabilities.contains("clipboard") { suggestion("Copy", "clipboard", "Copy ") }
+                    if selected.capabilities.contains("open_url") { suggestion("Link", "link", "Open https://") }
+                    if selected.capabilities.contains("browse") { suggestion("Browser", "safari", "Open Safari and go to https://example.com") }
+                    if selected.capabilities.contains("volume") { suggestion("Volume", "speaker.wave.2", "Set volume to 30%") }
+                    if selected.capabilities.contains("window") { suggestion("Window", "macwindow", "Tile window left") }
+                    if selected.capabilities.contains("shortcut") { suggestion("Shortcut", "bolt", "Run shortcut ") }
+                }
+            }
+        }
     }
 
     private func suggestion(_ title: String, _ icon: String, _ value: String) -> some View {
@@ -181,6 +277,63 @@ struct Home: View {
         } label: {
             Label(title, systemImage: icon).font(.subheadline).frame(minHeight: 32)
         }
+    }
+}
+
+private struct SteerTurn: View {
+    let workspace: Workspace
+    let turn: ChatSession
+    @State private var text = ""
+    @FocusState private var focused: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    private var canReplace: Bool {
+        workspace.chat?.turnId == turn.turnId && workspace.chat?.target == turn.target && workspace.chat?.active == true &&
+        workspace.snapshot?.devices.contains(where: { $0.id == turn.target }) == true
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Label(workspace.label(turn.target), systemImage: "arrow.triangle.branch")
+                        .font(.headline).foregroundStyle(Color.lagoon)
+                    Text(canReplace
+                         ? "New instructions replace the rest of this task. Actions already running may still finish."
+                         : "This turn has changed. Check the latest result before sending another request.")
+                        .font(.subheadline).foregroundStyle(Color.muted)
+                    ProviderNotice(service: workspace.snapshot?.intelligence)
+                    TextField("What should Luma do instead?", text: $text, axis: .vertical)
+                        .lineLimit(4...10).focused($focused)
+                        .accessibilityLabel("Replacement instructions").card()
+                    if text.utf16.count > 2000 {
+                        Text("Shorten your instructions to 2,000 characters.").font(.footnote).foregroundStyle(.red)
+                    }
+                    Button {
+                        Task {
+                            if await workspace.steer(turn, text: text) { dismiss() }
+                        }
+                    } label: {
+                        Label("Replace task", systemImage: "arrow.up")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                        .disabled(workspace.working || !workspace.online || !canReplace || text.utf16.count > 2000 ||
+                                  text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }.padding(20)
+            }
+            .navigationTitle("Steer this chat").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.disabled(workspace.working)
+                }
+            }.background(Color.canvas)
+        }
+        .interactiveDismissDisabled(workspace.working)
+        .onAppear { focused = true }
+        .alert("Luma", isPresented: Binding(get: { workspace.issue != nil },
+                                            set: { if !$0 { workspace.issue = nil } })) {
+            Button("OK") { workspace.issue = nil }
+        } message: { Text(workspace.issue ?? "") }
     }
 }
 

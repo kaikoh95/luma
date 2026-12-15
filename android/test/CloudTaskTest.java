@@ -53,6 +53,9 @@ public final class CloudTaskTest {
             try { new TaskBox("/v1/" + path, pin, token, null, "{}"); throw new AssertionError(); }
             catch (IOException expected) { }
         }
+        Map<String,Object> taskData = ChatSession.task(ChatSession.restore(null), ChatSession.restore(null), false);
+        TaskBox session = new TaskBox("/v1/sessions", pin, token, null, taskData);
+        check("sessions".equals(session.fields().get("op")) && taskData.equals(session.fields().get("data")));
         String[][] samples = {
             {"pair", "{\"name\":\"Fixture\",\"platform\":\"android\",\"capabilities\":[\"note\"],\"code\":\"" + code + "\"}"},
             {"state", "{}"}, {"state", "{\"report\":{\"cores\":4,\"autoRun\":true}}"}, {"ask", "{\"text\":\"Note Café\"}"},

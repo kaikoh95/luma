@@ -145,7 +145,60 @@ public final class TransportTest {
         System.out.println("PASS  Pinned raw PNG round trip, UTF-8 filenames, size/path validation, disabled sync, deletion.");
     }
 
+    // Fixture commands contain only fixed ASCII strings and booleans.
+    private static String packet(java.util.Map<String,Object> values) {
+        java.util.StringJoiner out = new java.util.StringJoiner(",", "{", "}");
+        values.forEach((k,v) -> out.add("\"" + k + "\":" + (v instanceof Boolean ? v : "\"" + v + "\"")));
+        return out.toString();
+    }
+
+    private static void sessions(PinnedHttps client, String token, String target) throws Exception {
+        String chat = ChatSession.restore(null), first = ChatSession.restore(null), next = ChatSession.restore(null);
+        check(ChatSession.active("waiting") && ChatSession.active("queued") && ChatSession.active("running"));
+        check(!ChatSession.active("stopped") && !ChatSession.active("review") && !ChatSession.active("complete"));
+        check(!ChatSession.ask("Note old", target, chat, null, null).containsKey("turnId"));
+        check(!ChatSession.ask("Note old", target, chat, null, null).containsKey("steer"));
+        try { ChatSession.task(chat, "", true); throw new AssertionError(); }
+        catch (IllegalArgumentException expected) { }
+        String ask = "/v1/ask", query = "/v1/sessions";
+        String prompt = packet(ChatSession.ask("Hold this thought", target, chat, first, null));
+        String ack = ok(client.request(ask, prompt, token));
+        check(ack.contains("\"background\":true") && first.equals(field(ack,"turnId")));
+        String state = ok(client.request("/v1/state", null, token));
+        check(state.contains("\"chatSessions\":[") && state.contains(first));
+        String firstStatus = packet(ChatSession.task(chat, first, false));
+        check(ok(client.request(query, firstStatus, token)).contains("\"state\":\"running\""));
+        String wrong = packet(ChatSession.task(ChatSession.restore(null), first, true));
+        check(client.request(query, wrong, token).status == 404);
+        String stale = packet(ChatSession.ask("Note stale", target, chat, next, ChatSession.restore(null)));
+        check(client.request(ask, stale, token).status == 409);
+        String edit = packet(ChatSession.ask("Note updated instructions", target, chat, next, first));
+        String sent = ok(client.request(ask, edit, token));
+        check(sent.contains("\"state\":\"waiting\"") && sent.contains(next));
+        check(ok(client.request(query, firstStatus, token)).contains("\"state\":\"stopped\""));
+        check(first.equals(field(ok(client.request(query, packet(ChatSession.task(chat, first, true)), token)), "turnId")));
+        String later = packet(ChatSession.task(chat, next, false));
+        check(ok(client.request(query, later, token)).contains("\"state\":\"waiting\""));
+        String stopped = ok(client.request(query, packet(ChatSession.task(chat, next, true)), token));
+        check(stopped.contains("\"state\":\"stopped\"") && stopped.contains("\"status\":\"cancelled\""));
+        String recover = ChatSession.restore(null);
+        String slow = packet(ChatSession.ask("Recover my greeting", target, chat, recover, null));
+        check(ok(client.request(ask, slow, token)).contains("\"background\":true"));
+        String status = packet(ChatSession.task(chat, recover, false));
+        String result = "";
+        for (int i = 0; i < 40 && !result.contains("Here is your reply"); i++) {
+            Thread.sleep(60);
+            result = ok(client.request(query, status, token));
+        }
+        check(result.contains("Here is your reply") && result.contains("\"state\":\"complete\""));
+        check(client.request(ask, packet(ChatSession.ask("Note late", target, chat, ChatSession.restore(null), recover)), token).status == 409);
+        System.out.println("PASS  Legacy request, task summaries, exact-turn status, steering, stale rejection, stop and reply recovery.");
+    }
+
     private static String usageRow(String usage, String id) {
+        // JVM smoke runs without Android's org.json. Omit the nested per-model breakdown
+        // so assertions below inspect only the session's aggregate counters.
+        usage = usage.replaceAll("\"models\":\\[[^\\]]*\\]", "\"models\":[]");
         Matcher row = Pattern.compile("\\{[^{}]*\"id\":\"" + id + "\"[^{}]*\\}").matcher(usage);
         check(row.find());
         return row.group();
@@ -156,6 +209,14 @@ public final class TransportTest {
         String next = ChatSession.restore(null);
         check(!next.equals(chat) && !ChatSession.restore("invalid").equals("invalid"));
         check(java.util.UUID.fromString(next).version() == 4);
+        check("Unknown".equals(ChatSession.cost(0, 1, 1)));
+        check("Est. $0.02 + unknown".equals(ChatSession.cost(0.02, 1, 2)));
+        check("$0.00".equals(ChatSession.cost(0, 0, 0)));
+        check(ChatSession.tokenLabel(15, 2, 1, 1, 0).equals("15 tokens · partial"));
+        check(ChatSession.tokenLabel(0, 1, 0, 1, 0).equals("Tokens unavailable"));
+        check(ChatSession.tokenLabel(15, 1, 0, 0, 0).startsWith("≈ "));
+        check(ChatSession.providerLabel("openai", "gpt-5.2", true, false).contains("External AI · OpenAI · gpt-5.2"));
+        check(!ChatSession.providerLabel("ollama-custom", "https://private.invalid", true, false).contains("private"));
         check("$0.00".equals(ChatSession.dollars(0)) && "< $0.01".equals(ChatSession.dollars(0.004)));
         check(!ChatSession.stamp("2026-12-01T12:01:55Z").isEmpty() && ChatSession.stamp("invalid").isEmpty());
         String prefix = "{\"target\":\"" + id + "\",\"chatId\":\"";
@@ -363,6 +424,7 @@ public final class TransportTest {
         check(client.request(path, claim, token).status == 409);
         check(field(ok(client.request(path, "{\"status\":\"done\",\"result\":\"tested\"}", token)), "status").equals("done"));
         metrics(client, token, id, chat);
+        sessions(client, token, id);
         goals(client, token, id);
         placements(client, token, id);
         remoteApproval(invites, client, token, id);

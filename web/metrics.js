@@ -1,34 +1,68 @@
 const number=n=>(Number(n)||0).toLocaleString()
-const money=n=>'$'+(Number(n)||0).toFixed(2)
+const usd=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:6})
+function money(m){
+  if(m?.unpriced && !m.cost) return 'Unknown'
+  const value=m?.cost||0
+  const amount=value>0 && value<0.000001?'Under $0.000001':(m?.external?'~':'')+usd.format(value)
+  return amount+(m?.unpriced?' + unknown':'')
+}
 const countLabel=(n,noun)=>number(n)+' '+noun+(n===1?'':'s')
-const estimated=m=>(m?.measured||0)<(m?.calls||0)
-const tokens=m=>(estimated(m)?'~':'')+number((m?.input||0)+(m?.output||0))
-const counts=m=>!m?.calls?'No model calls':!m.measured?'Estimated token counts':
-  !estimated(m)?'Model-reported token counts':number(m.measured)+' of '+number(m.calls)+' calls reported counts. The rest are estimated.'
+const estimated=m=>Math.max(0,(m?.calls||0)+(m?.unavailable||0)-(m?.missingUsage||0)-(m?.measured||0))
+function tokens(m){
+  const n=(m?.input||0)+(m?.output||0)
+  if(m?.missingUsage && !n) return 'Unknown'
+  return (estimated(m)?'~':'')+number(n)+(m?.missingUsage?' + unknown':'')
+}
+function counts(m){
+  if(m?.missingUsage) return [
+    m.measured && number(m.measured)+' model-reported',
+    estimated(m) && number(estimated(m))+' estimated',
+    number(m.missingUsage)+' without token counts'
+  ].filter(Boolean).join(' · ')
+  if(!m?.calls) return 'No model calls'
+  if(!m.measured) return 'Estimated token counts'
+  if(!estimated(m)) return 'Model-reported token counts'
+  return number(m.measured)+' of '+number(m.calls)+' calls reported counts. The rest are estimated.'
+}
+const split=m=>[
+  number(m.input)+' input',number(m.output)+' output',
+  m.cached && number(m.cached)+' cached input',m.cacheWrite && number(m.cacheWrite)+' cache writes'
+].filter(Boolean).join(' · ')
+const detail=m=>split(m)+' · '+countLabel(m.calls,'AI call')+' · '+number(m.failed)+' failed · '+((m.ms||0)/1000).toFixed(1)+'s in model calls'
+const missing=m=>m.unpriced?'Cost unknown for '+countLabel(m.unpriced,'external call')+' without pricing or complete usage.':''
 export function chatMeter(metrics,id,icon){
   const m=metrics?.sessions?.find(row=>row.id===id && row.here)
-  return `<button class="meter" data-do="usage" title="See account usage · ${counts(m)}">${icon('Sparkles')}${countLabel(m?.calls,'AI call')} · ${tokens(m)} tokens · ${money(m?.cost)}</button>`
+  return `<button class="meter" data-do="usage" title="See account usage · ${counts(m)}">${icon('Sparkles')}${countLabel(m?.calls,'AI call')} · ${tokens(m)} tokens · ${money(m)}</button>`
 }
 export function usagePage({metrics,id,esc,icon,history=[]}){
   const {total={},sessions=[]}=metrics||{}
   const stat=(value,label)=>`<div class="stat"><strong>${value}</strong>${label}</div>`
+  const rowHTML=(row,key,label,subline,breakdown='')=>`<details class="usage-row" data-key="${esc(key)}">
+    <summary><span class="cut">${esc(label)}<small>${esc(subline)}</small></span>
+    <span>${tokens(row)}<small>tokens · ${money(row)}</small></span>${icon('ChevronDown')}</summary>
+    <div class="usage-detail">${detail(row)}<br>${counts(row)}${row.unpriced?'<br>'+missing(row):''}
+      ${row.model?'<br>Last model · '+esc(row.model):''}${breakdown}</div>
+  </details>`
+  const models=(total.models||[]).map(m=>
+    `<p><strong>${esc(m.model)}</strong> · ${tokens(m)} tokens · ${money(m)}<br>${split(m)} · ${countLabel(m.calls,'AI call')}</p>`)
   const rows=sessions.map(row=>{
     const active=row.here && row.id===id
     const title=row.here && history.find(chat=>chat.id===row.id)?.title
     const label=title||((row.category==='Chat'?'Chat':row.category)+' · '+row.id.slice(0,6))
     const date=new Date(row.updatedAt).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
-    return `<details class="usage-row" data-key="usage-${esc(row.id)}">
-      <summary><span class="cut">${esc(label)}<small>${esc(date)} · ${active?'Current chat':row.here?'Here':'Another device'} · ${countLabel(row.requests,'request')}</small></span>
-      <span>${tokens(row)}<small>tokens · ${money(row.cost)}</small></span>${icon('ChevronDown')}</summary>
-      <div class="usage-detail">${number(row.input)} input · ${number(row.output)} output · ${countLabel(row.calls,'AI call')} · ${number(row.failed)} failed · ${((row.ms||0)/1000).toFixed(1)}s in model calls<br>
-        ${row.model?'Last model · '+esc(row.model)+'<br>':''}${counts(row)}</div>
-    </details>`
+    const parts=row.models?.length>1?row.models.map(m=>
+      `<br>${esc(m.model)} · ${tokens(m)} tokens · ${money(m)} · ${split(m)}`).join(''):''
+    return rowHTML(row,'usage-'+row.id,label,date+' · '+(active?'Current chat':row.here?'Here':'Another device')+' · '+countLabel(row.requests,'request'),
+      parts)
   })
   return `<div class="list-title"><h2>Usage</h2><span class="meta">This account · All time</span></div>
-    <div class="stats usage-summary">${stat(tokens(total),'AI tokens')+stat(number(total.calls),'Model calls')+stat(money(total.cost),'API cost · USD')}</div>
-    <section class="usage-info"><strong>${countLabel(total.requests,'request')} · ${number(total.input)} input · ${number(total.output)} output</strong>
+    <div class="stats usage-summary">${stat(tokens(total),'AI tokens')+stat(number(total.calls),'Model calls')+stat(money(total),'Est. API cost · USD')}</div>
+    <section class="usage-info"><strong>${countLabel(total.requests,'request')} · ${split(total)}</strong>
     <p>${counts(total)}</p>
-    <p>Ollama reports token counts when available. A ~ marks totals that include estimates based on input and output size, including Apple Intelligence. Local commands use no model tokens. Local AI has no API charge.</p></section>
+    ${total.unpriced?'<p>'+missing(total)+'</p>':''}
+    <p>~ marks estimates. Missing token counts are estimated from message size when a reply is available. Local commands and on-device models have no API charge.</p>
+    ${total.external?'<p>External costs use your prices at the time of each call. Cache rates default to the input price. Provider bills may differ.</p>':''}
+    ${models.length?`<details data-key="usage-models" class="meta" ${models.length<=3?'open':''}><summary class="heading">By model · All time</summary>${models.join('')}</details>`:''}</section>
     <div class="heading">Recent sessions · ${sessions.length}</div>
     ${rows.length?'<section class="usage-log">'+rows.join('')+'</section>':'<p class="meta">Send a message to see your first session here.</p>'}`
 }

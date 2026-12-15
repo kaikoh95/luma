@@ -77,6 +77,12 @@
         <section id="content" aria-label="Workspace"></section>
         <div id="alerts"></div>
         <div id="controls">
+          <div id="provider-notice" class="meta" hidden></div>
+          <div id="session-bar" hidden>
+            <div role="status"><span id="session-state"></span><p id="session-hint"></p></div>
+            <button type="button" class="btn" data-do="steer-turn" aria-pressed="false">Steer</button>
+            <button type="button" class="btn" data-do="stop-turn">Stop</button>
+          </div>
           <form id="composer">
             <textarea id="input" aria-label="Message Luma" maxlength="2000" rows="1" placeholder="Ask Luma anything…"></textarea>
             <div class="tools">

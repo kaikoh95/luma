@@ -35,3 +35,7 @@ select#target {width:auto;max-width:72%;text-overflow:ellipsis;cursor:pointer;ba
 .install {margin:14px 12px 0;display:inline-flex;color:var(--teal);gap:10px;align-items:center;text-decoration:none;font-size:13px;font-weight:510}
 .install:hover {text-decoration:underline}
 .status {text-transform:capitalize}
+
+#provider-notice{margin:0 0 10px;overflow-wrap:anywhere}
+#session-bar [aria-pressed=true]{outline:2px solid var(--teal)}
+@media(max-width:470px){#session-bar:not([hidden]){flex-wrap:wrap}#session-bar>div{flex-basis:100%}#session-bar button{flex:1}}

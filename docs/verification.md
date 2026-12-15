@@ -1,5 +1,13 @@
 # Build verification · 15 December 2026
 
+## Version 0.4.2
+
+Node 24 passed 202 coordinator tests and 52 portal service tests. Session cases cover the same turn arriving twice, a browser leaving and returning, two browsers recovering the same reply, interruption during a model response, restart during a pending receipt, changed account permissions and one reviewed plan spanning a Mac and a phone. A private HTTP fixture verified that stopping a custom Ollama request closes its connection and frees the coordinator for a new turn.
+
+The desktop and portal browser tests exercised provider setup, consent, cost estimates, screen-reader labels, narrow layouts, steering, stopped turns and encrypted chat recovery. Live Apple Intelligence completed a writing goal, resolved a Safari destination without opening it and proposed a routine. External provider responses, credentials and key storage used test fixtures. No paid inference was requested.
+
+The Mac app compiled for Apple silicon. The permission guide used simulated grants. Android's development APK passed signature and alignment checks. The unsigned iPhone app and widget compiled against the device SDK with asset compilation excluded. The icon sources were checked separately. The Windows client cross-compiled for x64. Mobile and Windows protocol suites used disposable coordinators. No simulator, physical phone, Windows desktop or live external provider was involved.
+
 ## Version 0.4.1
 
 Checks used disposable coordinators, synthetic accounts and simulated device actions. Node 24 passed 160 coordinator tests and 51 portal service tests. Coverage includes automatic execution on the same account, separate approval for shared machines, owner-scoped scheduling, stale authorizations, dropped receipts, local model selection and read-only tmux observations. The browser test checked a same-account note and cancellation of a shared request. Model routing and tmux permissions used fixtures. Additional live Apple Intelligence checks resolved a browser destination, planned a weekday sequence and completed a writing goal within its word limit. The navigation check declined the proposed launch.

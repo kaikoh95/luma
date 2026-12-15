@@ -48,6 +48,8 @@ struct PairingView: View {
                         Text("Only pair with a coordinator you trust. While Luma is open, this iPhone shares CPU and memory readings with it.")
                             .font(.footnote).foregroundStyle(Color.muted)
                     } else {
+                        Text("Camera access is optional. Paste a link to skip scanning.")
+                            .font(.footnote).foregroundStyle(Color.muted)
                         Button {
                             Task {
                                 guard DataScannerViewController.isSupported,
@@ -69,6 +71,16 @@ struct PairingView: View {
                         }
                     }
                 }.card()
+                if let invite {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label("Access on this iPhone", systemImage: "hand.raised")
+                            .font(.subheadline.weight(.semibold))
+                        if !invite.cloud {
+                            Text("Allow Local Network if asked to reach your coordinator. Clipboard history starts off. You choose any files or photos to share.")
+                        }
+                        Text("Timers use notifications. Adding a reminder needs full Reminders access. You can decline either prompt and keep using other features.")
+                    }.font(.footnote).foregroundStyle(Color.muted).frame(maxWidth: .infinity, alignment: .leading)
+                }
                 Button {
                     if let invite { Task { await workspace.pair(invite, name: deviceName) } }
                 } label: {

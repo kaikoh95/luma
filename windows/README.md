@@ -11,6 +11,8 @@ Manage accounts, pair devices and review connections from that dashboard. Closin
 
 ## What pairing allows
 
+Choose **What can Luma do?** on the pairing screen for a summary of access. Pairing works without administrator privileges. Clipboard monitoring and opening Luma links from other apps are optional and start off.
+
 Pair only with a trusted coordinator and account. While Luma is open, devices and signed-in browsers paired to **your account** can send supported commands that run without another prompt. This includes opening HTTPS links and writing text to the clipboard. The operating system may ask for permission. Requests from a different account always require your review.
 
 Luma checks the destination and action when claiming a request. Automatic authorization lasts one minute. Expired requests need manual review. Eligible routines can run unattended after you start or schedule them. Clipboard writes, reminders and Apple Shortcuts are excluded from unattended routines. Screen sessions have a separate consent process on supported Macs.
@@ -83,17 +85,27 @@ The PC’s local notes are visible to anyone using Luma in that Windows profile.
 | Open https://example.org | Hands an HTTPS link to the default browser. |
 | Map Raffles Place | Sends the place name to Bing Maps in the browser. |
 
+## Stop, steer and resume
+
+When a compatible coordinator is still working, **Companion** shows the current device and progress. Choose **Stop** to interrupt this request and cancel pending work. Actions already running on a machine may still finish. Review their receipts before sending another request.
+
+For a correction, select the destination and choose **Steer…**. Edit the instructions, check the device and AI provider, then choose **Steer and send**. The coordinator stops the earlier turn if it is still active and uses the recent conversation as context. **Back** keeps the earlier request running.
+
+You can navigate away or reopen Luma. The coordinator keeps working and the client checks for the latest result without repeating your request. Keep Luma open to receive actions on this PC. Under **Usage**, choose **Resume** or **Open chat** to return to a conversation still available for this pairing. Older coordinators support ordinary requests.
+
 ## Usage
 
-Open **Usage** in the sidebar to see this chat, account totals and up to 250 recent sessions. Requests count even when a command needs no AI. Model input and output token counts are estimates. Costs appear in USD and depend on the model available to the coordinator.
+Open **Usage** in the sidebar to see this chat, account totals and up to 250 recent sessions. Requests count even when a command needs no AI. Usage shows measured counts when the provider reports them. The ≈ symbol marks estimates. Missing reports leave the token total partial or unavailable. External charges use the coordinator’s configured rates in USD. Unknown pricing appears as **Unknown**, or **+ unknown** beside a known subtotal. Check the provider’s bill for actual charges.
 
-Switching targets keeps the same chat. Choose **New chat** in Usage to start a fresh count while keeping your draft and activity. Restarting Luma or pairing again also starts a new count. Account totals stay on the coordinator.
+Check the provider shown in the composer before sending. When **External AI** appears, the coordinator may send prompts, writing briefs and related context to the selected service. This can incur charges. The coordinator owner chooses the service. Local models run on the coordinator without per-token API fees.
+
+Switching targets keeps the same chat. Choose **New chat** in Usage to start a fresh count while keeping your draft and activity. The current chat ID stays with the Windows-protected pairing across app restarts. Pairing again starts a new chat. Account totals stay on the coordinator.
 
 ## Goals
 
 Select a device, open **Goals**, then choose **New routine**. Enter up to eight commands, one per line. **Preview plan** saves the proposed steps for inspection. Choose **Start** to request the first action. Each step waits for a receipt before advancing. When this PC is the target, **Requests** opens the pending action in Companion. If a step is blocked, check what happened before retrying. A lost receipt can mean that an action already happened.
 
-**Writing goal** is available when the coordinator has a model enabled. The coordinator drafts, checks and revises the piece. Read the stages, copy the final text with **Copy draft** and choose **Accept** when satisfied. The draft stays with this goal on the coordinator. Stopping a goal leaves completed actions intact. Removing a goal deletes its saved draft.
+**Writing goal** is available when the coordinator has a model enabled. The selected model drafts, checks and revises the piece. Read the stages, copy the final text with **Copy draft** and choose **Accept** when satisfied. The draft stays with this goal on the coordinator. Stopping a goal leaves completed actions intact. Removing a goal deletes its saved draft.
 
 ## Schedules
 
@@ -121,4 +133,4 @@ Session and note files live under `%LOCALAPPDATA%\Luma`. Disconnecting clears th
 
 Use the .NET 10 SDK and run `dotnet publish Luma.Windows.csproj -c Release -o build/release` in the Windows source folder. The project targets [self-contained single-file deployment](https://learn.microsoft.com/en-us/dotnet/core/deploying/single-file/overview) for Windows x64. On an Apple Silicon Mac, `./build-mac.sh` can fetch and verify a local SDK, then publish the client executable and client-only ZIP under `build/`.
 
-With the repository’s Node dependencies installed, `./build-mac.sh --test` builds and runs the protocol test on an Apple Silicon Mac. With an existing SDK, run `node tests/smoke.mjs` from the Windows source folder on the Mac. The test connects the actual C# network client to an isolated local coordinator, uses a deterministic writing stub, and supplies a dry-run action callback. It exercises the bundled launcher arguments, synthetic resource reporting, machine choices under changing load, opt-in execution and replay protection, screen link routing, malformed inputs, registration ownership and command quoting, Tailscale invitation boundaries, two accounts, permission changes, account-isolated clipboard history, Unicode attachment names, binary transfer, image size validation, deletion, shared approvals, goals, daylight saving validation, schedule controls and unpairing. It uses loopback for direct transport. An in-memory HTTP fixture checks encrypted requests against Node, including tamper detection, request binding and response limits. No live cloud relay or Tailscale connection is required. The Windows UI and operating-system integrations require a Windows machine for live verification.
+With the repository’s Node dependencies installed, `./build-mac.sh --test` builds and runs the protocol test on an Apple Silicon Mac. With an existing SDK, run `node tests/smoke.mjs` from the Windows source folder on the Mac. The test connects the actual C# network client to an isolated local coordinator, uses a deterministic writing stub, and supplies a dry-run action callback. It exercises the bundled launcher arguments, synthetic resource reporting, machine choices under changing load, opt-in execution and replay protection, screen link routing, malformed inputs, registration ownership and command quoting, Tailscale invitation boundaries, two accounts, permission changes, account-isolated clipboard history, Unicode attachment names, binary transfer, image size validation, deletion, shared approvals, goals, daylight saving validation, schedule controls, background chat, stopping and steering, restart recovery and unpairing. It uses loopback for direct transport. An in-memory HTTP fixture checks encrypted requests against Node, including tamper detection, request binding and response limits. No live cloud relay or Tailscale connection is required. The Windows UI and operating-system integrations require a Windows machine for live verification.

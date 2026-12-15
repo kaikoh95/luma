@@ -58,6 +58,11 @@
         </div>
         <section id="content" aria-label="Workspace"></section>
         <div id="controls">
+          <section id="session-bar" aria-label="Background task" hidden>
+            <div><span id="session-state" role="status"></span>
+              <p id="session-hint">Send a change to replace this task. Actions already running can still finish.</p></div>
+            <button type="button" class="btn" data-do="stop-turn" aria-describedby="session-hint">Stop</button>
+          </section>
           <form id="composer">
             <textarea id="input" aria-label="Message Luma" maxlength="2000" rows="1" placeholder="Ask Luma anything…" autofocus></textarea>
             <div class="tools">

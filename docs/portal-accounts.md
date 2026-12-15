@@ -10,6 +10,8 @@ Any browser signed in to the same identity can open those pools, use authorized 
 
 The portal derives the account key at login and can decrypt the stored access details and recent chat history. Each pool link holds up to 128 KiB of encoded encrypted messages across all threads. Installed app chats stay separate.
 
+A signed-in browser can resume a web chat, steer ongoing work and stop an exact turn. The coordinator retains up to 80 recent turns per sender plus active work. Closing a tab or signing out leaves that work running. The coordinator must be online to delete its copy. Usage, receipts and separate goals remain. See [AI and background chats](ai.md) for model access and external processing.
+
 **A linked workspace can authorize work.** A signed-in browser can send supported direct commands to the linked Luma account’s own machines. Other accounts’ devices require an explicit grant and review. The workspace can start eligible routines, manage its schedules and request supervised Mac screen access with separate consent. Only a link to the coordinator owner’s Luma account can manage coordinator notes and timers or list tmux sessions on a Mac or Linux coordinator.
 
 **Quick actions** opens with Command+/ or Ctrl+/. Choose a machine and search the actions it allows. For an online machine on your own account, Luma can also fetch installed application names for the picker. Picking an action fills the composer. Check the target before sending. In **Activity**, you can review an eligible proposal you sent to one of your own machines and confirm its exact action from the portal. Completed requests can become schedules.

@@ -104,7 +104,8 @@ static class CloudPolling {
     public const int Active = 8000, Idle = 25000, IdleAfter = 60000;
     public static int Delay(Snapshot? state,bool foreground,long sinceActivity,long sinceCheck) {
         bool waiting = state?.Jobs.Any(j => j.Status is "pending" or "running") == true
-            || state?.Goals?.Any(g => g.State == "running") == true || state?.Offers.Length > 0;
+            || state?.Goals?.Any(g => g.State is "active" or "running") == true || state?.Offers.Length > 0
+            || state?.ChatSessions?.Any(t => t.Active) == true;
         int cadence = waiting || (foreground && sinceActivity < IdleAfter) ? Active : Idle;
         return (int)Math.Max(250,cadence - Math.Max(0,sinceCheck));
     }

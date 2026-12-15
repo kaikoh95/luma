@@ -151,6 +151,13 @@
           </div>
         </div>
         <div id="controls">
+          <p id="external-model" role="status" hidden></p>
+          <div id="chat-session" hidden>
+            <span id="session-detail" role="status"></span>
+            <button id="session-goal" class="minor" type="button" hidden>View goal</button>
+            <button id="session-steer" class="minor" type="button" aria-pressed="false">Steer</button>
+            <button id="session-stop" class="minor" type="button">Stop</button>
+          </div>
           <form id="ask">
             <label for="text" class="sr-only">Message Luma</label>
             <textarea id="text" maxlength="2000" placeholder="Ask Luma anything…" required rows="1"></textarea>

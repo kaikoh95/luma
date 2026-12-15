@@ -134,8 +134,38 @@ final class Hub: Sendable {
         let _: Acknowledgement = try await request("resources", body)
     }
 
-    func ask(_ text: String, target: String, chatID: UUID) async throws -> Reply {
-        try await request("ask", ["text": text, "target": target, "chatId": chatID.uuidString.lowercased(), "advise": true])
+    func ask(_ text: String, target: String, chatID: UUID, turnID: UUID? = nil,
+             previousTurnID: UUID? = nil) async throws -> Reply {
+        var body: [String: Any] = ["text": text, "target": target, "chatId": chatID.uuidString.lowercased(), "advise": true]
+        if let turnID {
+            body["background"] = true
+            body["turnId"] = turnID.uuidString.lowercased()
+        }
+        if let previousTurnID {
+            guard let turnID, turnID != previousTurnID else { throw LumaError("Choose the current turn to steer.") }
+            body["steer"] = true
+            body["previousTurnId"] = previousTurnID.uuidString.lowercased()
+        }
+        let response: Reply = try await request("ask", body)
+        if let turnID {
+            guard response.session?.chatId == chatID, response.session?.turnId == turnID else {
+                throw LumaError("Couldn’t verify this turn. Check Activity before sending again.")
+            }
+        } else if response.reply == nil {
+            throw LumaError("The coordinator returned an incomplete reply.")
+        }
+        return response
+    }
+
+    func session(_ turn: ChatSession, stop: Bool = false) async throws -> ChatStatus {
+        let response: ChatStatus = try await request("sessions", [
+            "op": stop ? "stop" : "status", "chatId": turn.chatId.uuidString.lowercased(),
+            "turnId": turn.turnId.uuidString.lowercased()
+        ])
+        guard response.session.chatId == turn.chatId, response.session.turnId == turn.turnId else {
+            throw LumaError("This chat has changed. Refresh and check its latest status.")
+        }
+        return response
     }
 
     func choose(_ id: String, target: String?, approve: Bool = false) async throws -> Reply? {

@@ -4,6 +4,7 @@ import {MachinePool} from './pool.js'
 import {systemSampler} from './resources.js'
 import {baseId,platformFor} from './coordinator.js'
 import http from 'node:http'
+import {ChatSessions} from './sessions.js'
 import { Metrics } from './metrics.js'
 import { Assistance } from './assist.js'
 import {releasePage} from '../web/release.js'
@@ -29,8 +30,8 @@ const nativePath = kind => join(root,'mac/bin/luma-'+kind)
 function helper(kind) {
   const bin=nativePath(kind)
   if (process.platform!=='darwin' || !existsSync(bin)) return null
-  return (payload,args=[]) => new Promise((resolve,reject)=>{
-    const child=execFile(bin,args,{timeout:40000,maxBuffer:args[0]==='--assist'?700000:64000,env:{HOME:homedir(),PATH:'/usr/bin:/bin',LANG:'en_US.UTF-8'}},(err,out)=>{
+  return (payload,args=[],signal) => new Promise((resolve,reject)=>{
+    const child=execFile(bin,args,{signal,timeout:40000,maxBuffer:args[0]==='--assist'?700000:64000,env:{HOME:homedir(),PATH:'/usr/bin:/bin',LANG:'en_US.UTF-8'}},(err,out)=>{
       try { resolve(JSON.parse(out)) }
       catch { reject(new Error(err?.killed?'Timed out. Check the device before retrying.':'Native helper unavailable.')) }
     })
@@ -97,6 +98,7 @@ const security={
 }
 
 export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatform=platformFor(),sample=systemSampler(dir),cloudSend,
+  providerKey=helper('credentials'),providerFetch=fetch,
   port=9043,lanPort=9044,browserOrigin,releaseDir,token=process.env.LUMA_MAC_TOKEN||secret(),instance=process.env.LUMA_MAC_INSTANCE,
   hosts=interfaces,execute=helper('action'),assistAdapter=execute,think=helper('intelligence'),catalog}={}) {
   mkdirSync(dir,{recursive:true,mode:0o700})
@@ -113,7 +115,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   }
   const hub=new Hub(dir,{hostPlatform,execute,think,catalog:await installed(),name:/^[a-z]{1,20}$/i.test(name)?name[0].toUpperCase()+name.slice(1):''})
   const pool=hub.pool=new MachinePool(hub,{sample})
-  const ai=hub.ai=localModels(hub,think)
+  const ai=hub.ai=localModels(hub,think,{keychain:providerKey,fetcher:providerFetch})
   hub.think=ai.engine()
   const metrics=new Metrics(hub)
   const assistance=new Assistance(hub,assistAdapter)
@@ -121,6 +123,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   const linked=new LinkedMac(dir,hub)
   const goals=new Goals(hub)
   hub.goalRunner=goals
+  const sessions=hub.sessions=new ChatSessions(hub,metrics)
   const schedules=new Schedules(hub)
   const cloud=new CloudTasks(hub,{metrics,goals,schedules,assistance},cloudSend)
   let scanned=Date.now()
@@ -289,13 +292,14 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if(!get && local && path==='/v1/pool') return pool.configure(self,data)
     if (!get && path==='/v1/shares') return hub.share(self,data)
     if(local && !get && path==='/v1/intelligence') return ai.settings(data,metrics)
-    if (get && path==='/v1/state') return {...hub.state(self),intelligence:ai.info(),pool:pool.state(self),metrics:metrics.view(self),assistance:assistance.status(self),...(local?{cloud:cloud.status,linkedMac:linked.info,webOrigin:browsers.origin,unattended:[...unattended],addresses:hosts(),network:networks.has(lastHost)?lastHost:null,activeNetworks:[...networks.keys()],
+    if (get && path==='/v1/state') return {...hub.state(self),intelligence:ai.info(self),pool:pool.state(self),metrics:metrics.view(self),assistance:assistance.status(self),...(local?{cloud:cloud.status,linkedMac:linked.info,webOrigin:browsers.origin,unattended:[...unattended],addresses:hosts(),network:networks.has(lastHost)?lastHost:null,activeNetworks:[...networks.keys()],
       lanProblem:[...selectedHosts()].some(h=>!networks.has(h))?'A paired address is offline. Reconnect to Wi-Fi or Tailscale, or pair again.':''}:{})}
     if (!get && path==='/v1/clipboard') return hub.clipboard(self,data)
     if (!get && local && path==='/v1/outline') return metrics.track(self,data.chatId,'Plan',()=>outline(hub,data))
     if (!get && path==='/v1/schedules') return schedules.handle(data,self)
     if (!get && path==='/v1/goals') return goals.handle(data,self)
-    if (!get && path==='/v1/ask') return metrics.track(self,data.chatId,'Chat',()=>hub.ask(self,data))
+    if (!get && path==='/v1/ask') return sessions.ask(self,data)
+    if (!get && path==='/v1/sessions') return sessions.handle(self,data)
     if (!get && /^\/v1\/jobs\/[\w-]+\/resolve$/.test(path)) return hub.resolve(self,path.split('/')[3],data)
     if (!get && path==='/v1/unpair') {
       const result=hub.unpair(local?data.id:self)
@@ -358,7 +362,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   sync.unref()
   const cleanup=setInterval(reconcile,10000)
   cleanup.unref()
-  return {hub,port,token,cloud,get browserURL(){return browsers.origin},close(){cloud.stopped=true;clearInterval(sync);browsers.close();clearInterval(sampling);clearInterval(watchPeer);clearInterval(worker);clearInterval(cleanup);closed=true;for(const host of networks.keys())closeLan(host);local.close();local.closeIdleConnections()}}
+  return {hub,port,token,cloud,get browserURL(){return browsers.origin},close(){sessions.close();cloud.stopped=true;clearInterval(sync);browsers.close();clearInterval(sampling);clearInterval(watchPeer);clearInterval(worker);clearInterval(cleanup);closed=true;for(const host of networks.keys())closeLan(host);local.close();local.closeIdleConnections()}}
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {

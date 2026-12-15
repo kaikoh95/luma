@@ -35,7 +35,7 @@ final class TaskBox {
             if (token == null || token.isEmpty()) throw new IOException();
             secret = token;
             fields.put("token", token);
-            if (path.matches("/v1/(state|resources|ask|placement|shares|unpair|destinations|goals|schedules)")) {
+            if (path.matches("/v1/(state|resources|ask|sessions|placement|shares|unpair|destinations|goals|schedules)")) {
                 fields.put("op", path.substring(4));
             } else if (path.matches("/v1/jobs/[A-Za-z0-9_-]+/resolve")) {
                 fields.put("op", "resolve");

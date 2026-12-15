@@ -12,6 +12,45 @@ struct ProtocolSmoke {
         throw LumaError("Goal did not reach " + expected)
     }
 
+    static func checkSessions(hub: Hub, saved: Connection) async throws {
+        let chat = UUID(), original = UUID()
+        let started = try await hub.ask("Describe a covered bridge", target: saved.id, chatID: chat, turnID: original)
+        guard let planning = started.session, planning.planning, planning.active, started.reply == nil else {
+            throw LumaError("Expected a background turn.")
+        }
+        let again = try await hub.ask("Describe a covered bridge", target: saved.id, chatID: chat, turnID: original)
+        precondition(again.session == planning)
+        // A fresh client can recover this turn without resending the prompt.
+        let reopened = Hub(saved)
+        guard let restored = try await reopened.state().chatSessions?.first(where: { $0.chatId == chat }) else {
+            throw LumaError("Missing background chat.")
+        }
+        let status = try await reopened.session(restored)
+        precondition(status.session == planning && status.result == nil)
+        let replacement = UUID()
+        let result = try await reopened.ask("Note replacement only", target: saved.id, chatID: chat,
+                                            turnID: replacement, previousTurnID: original)
+        guard let waiting = result.session, waiting.state == "waiting", waiting.active,
+              let job = result.job, waiting.jobId == job.id, job.status == "pending" else {
+            throw LumaError("Expected a single pending replacement.")
+        }
+        let stale = try await reopened.session(planning)
+        precondition(stale.session.state == "stopped" && stale.result?.reply != "A stale answer")
+        do {
+            _ = try await reopened.ask("Note stale correction", target: saved.id, chatID: chat,
+                                       turnID: UUID(), previousTurnID: original)
+            preconditionFailure("Replaced the wrong turn.")
+        } catch is LumaError {}
+        let stopped = try await reopened.session(waiting, stop: true)
+        precondition(stopped.session.state == "stopped" && !stopped.session.active)
+        precondition(stopped.result?.job?.status == "cancelled")
+        let latest = try await hub.state()
+        precondition(latest.chatSessions?.first(where: { $0.chatId == chat }) == stopped.session)
+        precondition(latest.metrics?.current(chat)?.requests == 2)
+        precondition(latest.jobs.filter { $0.id == job.id }.count == 1)
+        precondition(!latest.jobs.contains { $0.value == "stale correction" })
+    }
+
     static func checkSchedule(hub: Hub, me: String) async throws {
         let goal = try await hub.apply(.create(mode: "routine", brief: "Note schedule test", target: me))
         let draft = ScheduleDraft(name: "Weekly note", goalID: goal.id, firstAt: .now.addingTimeInterval(3600),
@@ -293,7 +332,9 @@ struct ProtocolSmoke {
         let jobs = "jobs/a45d09d2-a6fc-42ca-b95e-0a27c4c6ef29/resolve"
         let samples: [(String, [String:Any]?)] = [
             ("pair", ["name":"Fixture", "code":code, "platform":"ios", "capabilities":["note"]]),
-            ("state", nil), ("state", ["report":["cores":4, "autoRun":true]]), ("ask", ["text":"Note Café"]), (jobs, ["status":"running"])
+            ("state", nil), ("state", ["report":["cores":4, "autoRun":true]]), ("ask", ["text":"Note Café"]), (jobs, ["status":"running"]),
+            ("sessions", ["op":"stop", "chatId":"8f4e0d98-2b9e-4b83-9eb7-b9e1d9c33ab7",
+                          "turnId":"a45d09d2-a6fc-42ca-b95e-0a27c4c6ef29"])
         ]
         for (path, data) in samples {
             let task = try CloudTask(path: path, json: data, token: path == "pair" ? nil : token, pin: pin)
@@ -399,12 +440,21 @@ struct ProtocolSmoke {
         precondition(metrics.current(nextChat)?.requests == 1)
         precondition(metrics.total.requests == 3 && metrics.total.cost == 0)
         let legacy = try JSONDecoder().decode(Snapshot.self, from: Data(#"{"self":"pc","devices":[],"jobs":[]}"#.utf8))
-        precondition(legacy.metrics == nil)
+        precondition(legacy.metrics == nil && legacy.intelligence == nil && legacy.chatSessions == nil)
+        let priced = try JSONDecoder().decode(Snapshot.self, from: Data(#"{"self":"pc","devices":[],"jobs":[],"intelligence":{"provider":"openai","name":"private","enabled":true,"local":false,"model":"gpt-5.2"},"metrics":{"total":{"requests":2,"calls":2,"input":5,"output":10,"measured":1,"missingUsage":1,"external":2,"cost":0.01,"unpriced":1},"sessions":[{"id":"a","category":"Chat","updatedAt":"","requests":1,"calls":1,"input":0,"output":0,"missingUsage":1,"cost":0,"external":1,"unpriced":1}]}}"#.utf8))
+        precondition(priced.intelligence?.label == "External AI · OpenAI · gpt-5.2")
+        let custom = AIService(provider: "ollama-custom", model: "https://private.invalid", enabled: true, local: false)
+        precondition(custom.external && !custom.label.contains("private"))
+        precondition(priced.metrics?.total.costLabel.hasPrefix("Est. ") == true && priced.metrics?.total.costLabel.hasSuffix(" + unknown") == true)
+        precondition(priced.metrics?.total.tokenLabel == "15 tokens · partial")
+        precondition(priced.metrics?.sessions.first?.totals.costLabel == "Unknown")
+        precondition(priced.metrics?.sessions.first?.totals.tokenLabel == "Tokens unavailable")
+        try await checkSessions(hub: hub, saved: saved)
         try await checkGoals(hub: hub, me: saved.id)
         try await checkSchedule(hub: hub, me: saved.id)
         try await checkPlacement(hub, me: saved.id)
         try await checkRemoteApproval(hub, me: saved.id)
         try await hub.unpair()
-        print("PASS · Luma sync encryption and correlation, opt-in remote approval, placement choices, CPU delta, resource cadence and pinned upload, chat usage, account totals, navigation, widget links, Tailscale address parsing, TLS pinning, account-scoped sharing and revocation, text, PNG and binary attachment transport, goals, recurring schedules, approvals, receipts, cancellation and unpair")
+        print("PASS · Background turn recovery, deduplication, Stop and Steer, Luma sync encryption and correlation, opt-in remote approval, placement choices, CPU delta, resource cadence and pinned upload, chat usage, account totals, navigation, widget links, Tailscale address parsing, TLS pinning, account-scoped sharing and revocation, text, PNG and binary attachment transport, goals, recurring schedules, approvals, receipts, cancellation and unpair")
     }
 }

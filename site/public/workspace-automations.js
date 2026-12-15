@@ -291,7 +291,7 @@ export function automations({task,run,go,status,chatId}){
     modal(title,description,(body,footer)=>{
       const targets=machines()
       const modes=[['routine','One action or a routine']]
-      if(state.canThink) modes.push(['suggest','Plan actions with on-device AI'],['write','Write and revise with on-device AI'])
+      if(state.canThink) modes.push(['suggest','Plan actions with AI'],['write','Write and revise with AI'])
       const mode=select(modes,copy?.mode||(!targets.length && state.canThink?'write':'routine'))
       const current=document.getElementById('target')?.value
       const device=select(targets.map(d=>[d.id,machineName(d)]),copy?.target||current)
@@ -345,7 +345,7 @@ export function automations({task,run,go,status,chatId}){
       mode.onchange=device.onchange=update
       update()
       body.append(field('Type of goal',mode,'goal-mode'),deviceRow,hints,briefRow)
-      if(!state.canThink) body.append(detail('Writing goals require on-device intelligence on the coordinator.'))
+      if(!state.canThink) body.append(detail('Writing goals require AI to be enabled on the coordinator.'))
       footer.append(submitPlan)
       return ()=>{
         if(!brief.value.trim()) throw new Error('Enter a brief or an action.')

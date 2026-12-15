@@ -143,14 +143,15 @@ struct GoalEditor: View {
                         Text("Routine").tag(false)
                     }.pickerStyle(.segmented)
                 } else {
-                    Text("AI writing needs on-device intelligence enabled on the coordinator.")
+                    Text("AI writing needs a coordinator with AI enabled.")
                         .font(.footnote).foregroundStyle(Color.muted)
                 }
                 VStack(alignment: .leading, spacing: 14) {
+                    if writing { ProviderNotice(service: workspace.snapshot?.intelligence) }
                     Text(writing ? "What should Luma write?" : "What should happen?")
                         .font(.title3.bold())
                     Text(writing
-                         ? "The coordinator drafts, checks and revises the text. The final draft stays in this goal."
+                         ? "The selected AI drafts, checks and revises the text. The final draft stays in this goal."
                          : "Enter up to eight commands, one per line. After you start, eligible actions run automatically on your devices.")
                         .font(.subheadline).foregroundStyle(Color.muted)
                     if !writing {

@@ -47,11 +47,11 @@
 		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>Scan the pairing code displayed on your coordinator.</string>
+	<string>Scan the pairing code from your coordinator. You can also paste the link.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Connect to your paired coordinator to send requests and receive results.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
-	<string>Add a reminder to your default list when you approve it.</string>
+	<string>iOS requires full Reminders access to save requested reminders in your default list.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

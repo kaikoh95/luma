@@ -17,6 +17,10 @@ final class Workspace {
     private(set) var online = false
     private(set) var reply = ""
     private(set) var chatID = UUID()
+    private var displayed: ChatSession?
+    private var unconfirmedDraft: (turn: UUID, text: String)?
+    var chats: [ChatSession] { snapshot?.chatSessions ?? [] }
+    var chat: ChatSession? { chats.first { $0.chatId == chatID } }
     private(set) var timers: [Countdown] = []
     var issue: String?
     var target = "mac"
@@ -73,7 +77,10 @@ final class Workspace {
 
     private func connect(_ saved: Connection) {
         pauseReporting()
-        if saved.id != connection?.id { resources = ResourceSampler() }
+        if saved.id != connection?.id {
+            resources = ResourceSampler()
+            if let choice = local.chat, choice.sender == saved.id { chatID = choice.id }
+        }
         revision += 1
         snapshot = nil
         online = false
@@ -130,12 +137,15 @@ final class Workspace {
         online = false
         draft = ""
         reply = ""
+        displayed = nil
         chatID = UUID()
+        unconfirmedDraft = nil
         target = "mac"
         do {
             try Vault.clear()
             if storageAvailable {
                 try local.commit {
+                    $0.chat = nil
                     $0.receipts.removeAll()
                     $0.attempted = nil
                 }
@@ -147,8 +157,26 @@ final class Workspace {
         if snapshot == nil, target == "mac", state.devices.first(where: { $0.id == target })?.shared == true {
             target = state.me
         }
+        if snapshot == nil, let rows = state.chatSessions, draft.isEmpty {
+            if local.chat?.sender != state.me, let active = rows.first(where: { $0.active }) {
+                chatID = active.chatId
+            }
+            if let restored = rows.first(where: { $0.chatId == chatID }) {
+                target = state.target(orSelf: restored.target)
+            }
+        }
         online = true
         snapshot = state
+        // A backgrounded request can reach the coordinator even when the
+        // initial acknowledgment never reaches this phone.
+        if let pending = unconfirmedDraft, chat?.turnId == pending.turn {
+            if pending.text == draft { draft = "" }
+            unconfirmedDraft = nil
+        }
+        if state.chatSessions != nil, chat != displayed {
+            displayed = nil
+            reply = ""
+        }
         target = state.target(orSelf: target)
     }
 
@@ -215,6 +243,7 @@ final class Workspace {
                let job = state.jobs.last(where: { local.attempted?[$0.id] == nil && state.permitsAutoRun($0, enabled: autoRun) }) {
                 await approve(job, automatic: true)
             }
+            if revision == start, !Task.isCancelled { await recoverChat(on: hub) }
         } catch {
             guard revision == start, !Task.isCancelled else { return }
             if error is Hub.Unauthorized { handle(error) }
@@ -348,30 +377,136 @@ final class Workspace {
         }
     }
 
+    private func rememberChat() {
+        guard storageAvailable, snapshot?.chatSessions != nil, let connection else { return }
+        let choice = ChatSelection(sender: connection.id, id: chatID)
+        guard local.chat != choice else { return }
+        do { try local.commit { $0.chat = choice } }
+        catch { issue = "Couldn’t save the selected chat. You can still return to it from Chats." }
+    }
+
+    private func selectChat(_ id: UUID) {
+        revision += 1
+        chatID = id
+        unconfirmedDraft = nil
+        displayed = nil
+        reply = ""
+        rememberChat()
+    }
+
     func newChat() {
         guard !working else { return }
-        chatID = UUID()
-        reply = ""
+        selectChat(UUID())
         focusTrigger += 1
     }
 
-    func send() async {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !working, !text.isEmpty, let hub, selected != nil else { return }
+    func openChat(_ id: UUID) async {
+        guard !working, id != chatID, let turn = chats.first(where: { $0.chatId == id }), let hub else { return }
+        selectChat(id)
+        if let state = snapshot, draft.isEmpty { target = state.target(orSelf: turn.target) }
+        await recoverChat(on: hub)
+    }
+
+    private func display(_ turn: ChatSession?, result: Reply?) {
+        if let turn {
+            guard turn.chatId == chatID else { return }
+            var rows = chats
+            rows.removeAll { $0.chatId == turn.chatId }
+            rows.insert(turn, at: 0)
+            snapshot?.chatSessions = rows
+        }
+        displayed = turn
+        if turn?.active == true || (turn?.state == "review" && result?.offerId != nil) {
+            reply = ""
+        } else if let turn, turn.goalId != nil && result?.goal?.state != "planned" {
+            reply = turn.detail
+        } else if let turn, turn.state == "stopped", result?.offerId != nil {
+            reply = turn.detail
+        } else {
+            reply = result?.offerId == nil ? (result?.reply ?? turn?.detail ?? "") : ""
+        }
+        if let job = result?.job { replace(job) }
+        if let goal = result?.goal {
+            var plans = goals
+            plans.removeAll { $0.id == goal.id }
+            plans.insert(goal, at: 0)
+            snapshot?.goals = plans
+        }
+    }
+
+    // The state feed already includes progress. Read a completed result only once
+    // per transition. An interrupted request is never re-sent on resume.
+    private func recoverChat(on hub: Hub) async {
+        guard !working, let turn = chat, turn != displayed, !turn.active else { return }
+        let start = revision
+        do {
+            let update = try await hub.session(turn)
+            guard revision == start, !working, !Task.isCancelled, chat == turn else { return }
+            display(update.session, result: update.result)
+        } catch {
+            guard revision == start, !Task.isCancelled else { return }
+            if error is Hub.Unauthorized { handle(error) }
+            // Leave the result unread so a later foreground refresh can retry.
+        }
+    }
+
+    func stop(_ turn: ChatSession) async {
+        guard !working, online, let hub, turn.active, chat?.turnId == turn.turnId, chatID == turn.chatId else { return }
         revision += 1
+        let start = revision
         working = true
         defer { working = false }
         do {
-            let response = try await hub.ask(text, target: target, chatID: chatID)
-            reply = response.offerId == nil ? response.reply : ""
-            if let job = response.job { replace(job) }
-            if draft.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft = "" }
+            let update = try await hub.session(turn, stop: true)
+            guard revision == start else { return }
+            display(update.session, result: update.result)
+        } catch { if revision == start { handle(error) } }
+    }
+
+    func send() async {
+        guard chat?.active != true else { return }
+        _ = await submit(draft, to: target)
+    }
+
+    func steer(_ turn: ChatSession, text: String) async -> Bool {
+        guard turn.chatId == chatID, turn.turnId == chat?.turnId, chat?.active == true else { return false }
+        return await submit(text, to: turn.target, replacing: turn)
+    }
+
+    private func submit(_ input: String, to destination: String, replacing prior: ChatSession? = nil) async -> Bool {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard online, !working, !text.isEmpty, let hub,
+              snapshot?.devices.contains(where: { $0.id == destination }) == true else { return false }
+        let turnID = snapshot?.chatSessions == nil ? nil : UUID()
+        guard prior == nil || turnID != nil else { return false }
+        revision += 1
+        let start = revision
+        working = true
+        defer { working = false }
+        if let turnID {
+            rememberChat()
+            if prior == nil { unconfirmedDraft = (turnID, input) }
+        }
+        do {
+            let response = try await hub.ask(text, target: destination, chatID: chatID,
+                                             turnID: turnID, previousTurnID: prior?.turnId)
+            guard revision == start else { return false }
+            display(response.session, result: response)
+            if prior == nil {
+                unconfirmedDraft = nil
+                if draft == input { draft = "" }
+            }
             if response.offerId != nil {
                 let state = try await hub.state()
+                guard revision == start else { return false }
                 guard state.me == connection?.id else { throw LumaError("Couldn’t verify this device.") }
                 accept(state)
             }
-        } catch { handle(error) }
+            return true
+        } catch {
+            if revision == start { handle(error) }
+            return false
+        }
     }
 
     func choose(_ offer: PlacementOffer, target: String?, approve: Bool = false) async {

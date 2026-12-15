@@ -154,7 +154,7 @@ export class MachinePool {
   decide(self,{id,target,approve}){
     const offer=this.offers.get(id)
     requireThat(offer && offer.sender===self && offer.expires>this.now(),409,'This choice expired. Send a new request.')
-    if(target===null){this.offers.delete(id);return {ok:true}}
+    if(target===null){this.offers.delete(id);this.hub.sessions?.placement(self,id);return {ok:true}}
     const {proposal,message,original}=offer
     const current=checkTarget(this.hub,self,original,proposal.action)
     if(target!==original){
@@ -168,6 +168,7 @@ export class MachinePool {
     if(approved) requireThat(target!==original && this.canRun(self,target,verified),403,'Automatic approval is unavailable. Review the destination again.')
     const result=this.hub.enqueue(self,d,message,verified)
     this.offers.delete(id)
+    this.hub.sessions?.placement(self,id,result)
     if(!approved) return result
     if(target===baseId){
       return this.hub.resolve(target,result.job.id,{status:'running'}).then(({job})=>({job,reply:job.result}))

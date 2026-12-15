@@ -1,8 +1,19 @@
 import SwiftUI
 
-extension UsageTotals {
-    var costLabel: String {
-        cost.formatted(.currency(code: "USD").precision(.fractionLength(2...6)))
+struct ProviderNotice: View {
+    let service: AIService?
+
+    var body: some View {
+        if let service {
+            VStack(alignment: .leading, spacing: 4) {
+                Label(service.label, systemImage: service.external ? "arrow.up.right.circle" : "desktopcomputer")
+                    .font(.footnote.weight(.semibold)).foregroundStyle(service.external ? Color.ink : Color.lagoon)
+                if service.external {
+                    Text("Prompts may go to this provider and incur charges.")
+                        .font(.footnote).foregroundStyle(Color.muted)
+                }
+            }.accessibilityElement(children: .combine)
+        }
     }
 }
 
@@ -13,13 +24,19 @@ struct UsageView: View {
     private func summary(_ title: String, totals: UsageTotals, highlighted: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title).font(.headline).accessibilityAddTraits(.isHeader)
-            Text("≈ \(totals.tokenCount.formatted()) tokens")
+            Text(totals.tokenLabel)
                 .font(.title2.bold()).foregroundStyle(Color.lagoon)
             LabeledContent("Input", value: totals.input.formatted())
             LabeledContent("Output", value: totals.output.formatted())
             Divider()
             LabeledContent("Requests", value: totals.requests.formatted())
             LabeledContent("Model calls", value: totals.calls.formatted())
+            if let measured = totals.measured, totals.calls > 0 {
+                LabeledContent("Calls with measured tokens", value: measured.formatted())
+            }
+            if let missing = totals.missingUsage, missing > 0 {
+                LabeledContent("Missing token reports", value: missing.formatted())
+            }
             if let failed = totals.failed, failed > 0 { LabeledContent("Failed calls", value: failed.formatted()) }
             if let ms = totals.ms, ms > 0 { LabeledContent("Time in model calls", value: ms.formatted() + " ms") }
             LabeledContent("Cost in USD", value: totals.costLabel)
@@ -42,7 +59,7 @@ struct UsageView: View {
                     .font(.headline)
                 if let date { Text(date.formatted(date: .abbreviated, time: .shortened)) }
                 if let here = item.here { Text(here ? "This iPhone" : "Another device").font(.caption) }
-                Text("≈ \(item.totals.tokenCount.formatted()) tokens · \(item.totals.costLabel)")
+                Text("\(item.totals.tokenLabel) · \(item.totals.costLabel)")
                     .monospacedDigit().foregroundStyle(Color.lagoon)
             }.font(.subheadline).foregroundStyle(Color.ink)
         }.card()
@@ -51,9 +68,10 @@ struct UsageView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
+                ProviderNotice(service: workspace.snapshot?.intelligence)
                 if let report = workspace.snapshot?.metrics {
                     summary("This chat", totals: report.current(workspace.chatID) ?? .zero, highlighted: true)
-                    Text("Token counts are estimates. Local Apple Intelligence has no API fees. Simple commands can use zero model calls.")
+                    Text("≈ marks estimated token counts. Partial totals have missing reports. External costs use configured rates and may differ from the provider’s bill.")
                         .font(.footnote).foregroundStyle(Color.muted)
                     summary("Account total", totals: report.total)
                     if !report.sessions.isEmpty {

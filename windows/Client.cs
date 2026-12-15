@@ -48,23 +48,52 @@ record ScheduleZone(TimeZoneInfo Clock, string Id) {
         return utc.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'",System.Globalization.CultureInfo.InvariantCulture);
     }
 }
-record UsageTotals(long Requests, long Calls, long Input, long Output, decimal Cost, long Failed = 0, long Ms = 0) {
+record UsageTotals(long Requests, long Calls, long Input, long Output, decimal Cost, long Failed = 0, long Ms = 0,
+    long Measured = 0, long MissingUsage = 0, long Unavailable = 0, long External = 0, long Unpriced = 0) {
     public static readonly UsageTotals Empty = new(0,0,0,0,0);
     public string TokenCount => $"{Input + Output:N0}";
-    public string Amount => $"{Cost:0.00####} USD";
+    public string TokenLabel => MissingUsage > 0 && Input + Output == 0 ? "Tokens unavailable" :
+        (Measured + MissingUsage < Calls + Unavailable ? "≈ " : "") + TokenCount + " tokens" +
+        (MissingUsage > 0 ? " · partial" : "");
+    public string Amount => Unpriced > 0 && Cost == 0 ? "Unknown" :
+        (External > 0 ? "Est. " : "") + (Cost is > 0 and < 0.000001m ? "< 0.000001 USD" : $"{Cost:0.00####} USD") +
+        (Unpriced > 0 ? " + unknown" : "");
 }
 record UsageEntry(string Id, string Category, DateTimeOffset UpdatedAt, long Requests, long Calls,
-    long Input, long Output, decimal Cost, bool? Here = null, long Failed = 0, long Ms = 0) : UsageTotals(Requests, Calls, Input, Output, Cost, Failed, Ms) {
+    long Input, long Output, decimal Cost, bool? Here = null, long Failed = 0, long Ms = 0,
+    long Measured = 0, long MissingUsage = 0, long Unavailable = 0, long External = 0, long Unpriced = 0)
+    : UsageTotals(Requests, Calls, Input, Output, Cost, Failed, Ms, Measured, MissingUsage, Unavailable, External, Unpriced) {
     public bool IsCurrent(Guid chatId) => Here != false && Guid.TryParse(Id, out var id) && id == chatId;
 }
 record UsageReport(UsageTotals Total, UsageEntry[] Sessions) {
     public UsageEntry? Current(Guid chatId) => Sessions.FirstOrDefault(row => row.IsCurrent(chatId));
 }
+// Only known service labels and model families belong in notifications. Never echo custom URLs.
+record AIService(string? Provider, string? Model, bool Enabled, bool Local) {
+    public bool External => Enabled && !Local && Provider != "commands";
+    public string Label {
+        get {
+            if (!Enabled || Provider == "commands") return "Built-in commands · AI off";
+            var title = Provider switch {
+                "apple" => "Apple Intelligence", "ollama" => "Ollama", "ollama-custom" => "Custom Ollama",
+                "openai" => "OpenAI", "anthropic" => "Claude", "gemini" => "Gemini", "xai" => "Grok",
+                _ => "AI provider"
+            };
+            if (Provider is "openai" or "anthropic" or "gemini" or "xai" &&
+                Regex.IsMatch(Model ?? "",@"\A(?:gpt|o1|o3|o4|gemini|claude|grok)-[0-9a-z-]{1,28}(?:\.[0-9a-z-]{1,10})?\z"))
+                title += " · " + Model;
+            return External ? "External AI · " + title + "\nPrompts may go to this provider and incur charges." :
+                "On coordinator · " + title;
+        }
+    }
+}
 record PoolMachine(string Id,ResourceSample? Metrics);
 record PlacementOffer(string Id,string Original,string? Alternative,string Summary,long Expires,bool AutoRun = false);
 record PoolSummary(PoolMachine[] Machines,PlacementOffer[]? Offers = null);
 record Snapshot(string Self, Device[] Devices, Job[] Jobs, bool ClipSync, Clip[] Clips, bool CanThink,
-    Goal[]? Goals, Account? Account, Account[]? Accounts, Grant[]? Shares, Schedule[]? Schedules, UsageReport? Metrics = null, PoolSummary? Pool = null) {
+    Goal[]? Goals, Account? Account, Account[]? Accounts, Grant[]? Shares, Schedule[]? Schedules, UsageReport? Metrics = null, PoolSummary? Pool = null, AIService? Intelligence = null,
+    ChatTurn[]? ChatSessions = null) {
+    public ChatTurn? Latest(Guid chatId) => ChatSessions?.FirstOrDefault(t => t.ChatId == chatId && t.TurnId != Guid.Empty);
     public ResourceSample? Resources => Pool?.Machines?.FirstOrDefault(m => m.Id == Self)?.Metrics;
     public PlacementOffer[] Offers => Pool?.Offers ?? [];
     // Placement never falls back to this PC when the chosen machine goes away.
@@ -86,10 +115,16 @@ record Snapshot(string Self, Device[] Devices, Job[] Jobs, bool ClipSync, Clip[]
     }
 }
 record Session(string Endpoint, string Pin, string Token, string DeviceId,
-    string? AutoRunAccount = null, Dictionary<string,long>? AutoAttempts = null) {
+    string? AutoRunAccount = null, Dictionary<string,long>? AutoAttempts = null, Guid? ChatId = null) {
     public override string ToString() => "Luma pairing";
 }
-record Proposal(string Reply, Job? Job, string? OfferId = null);
+record Proposal(string Reply, Job? Job, string? OfferId = null, ChatTurn? Session = null, bool Background = false);
+record ChatTurn(Guid ChatId, Guid TurnId, string State, string Target, string Detail,
+    DateTimeOffset UpdatedAt, string? JobId = null, string? GoalId = null) {
+    public bool Working => State is "running" or "queued";
+    public bool Active => Working || State == "waiting";
+}
+record TurnStatus(ChatTurn Session, Proposal? Result);
 record Receipt(Job Job);
 record Ticket(string Token, string DeviceId);
 record Ok(bool Success = true);
@@ -137,11 +172,23 @@ sealed partial class Hub : IDisposable {
     public ResourceReporter Resources { get; }
     public Session Session { get; private set; }
     public bool Cloud => Session.Endpoint == TaskRelay.Origin;
-    public Guid ChatId { get; private set; } = Guid.NewGuid();
-    public void NewChat() => ChatId = Guid.NewGuid();
+    public Guid ChatId => Session.ChatId!.Value;
+    public void NewChat(Action<Session>? save = null) => SelectChat(Guid.NewGuid(),save);
+
+    void SelectChat(Guid chatId,Action<Session>? save) {
+        var selected = Session with { ChatId = chatId };
+        save?.Invoke(selected);
+        Session = selected;
+    }
+
+    public void ReopenChat(Snapshot state,Guid chatId,Action<Session> save) {
+        if (state.Self != Session.DeviceId || chatId == Guid.Empty || state.Latest(chatId) == null)
+            throw new UserError("This chat is unavailable on this PC.");
+        SelectChat(chatId,save);
+    }
 
     public Hub(Session session,HttpMessageHandler? fixture = null,Func<ResourceSample>? readResources = null) {
-        Session = session;
+        Session = session.ChatId.GetValueOrDefault() == Guid.Empty ? session with { ChatId = Guid.NewGuid() } : session;
         Resources = new(readResources ?? new WindowsResources().Read,ReportResources);
         var origin = new Uri(session.Endpoint);
         if (origin.Scheme != "https" || (!Cloud && origin.HostNameType != UriHostNameType.IPv4))
@@ -165,7 +212,7 @@ sealed partial class Hub : IDisposable {
         var ticket = await Call<Ticket>("/v1/pair", new { code, name, platform = "windows", capabilities = Capabilities });
         if (string.IsNullOrWhiteSpace(ticket.Token) || string.IsNullOrWhiteSpace(ticket.DeviceId))
             throw new UserError("Invalid pairing response.");
-        Session = new Session(Session.Endpoint,Session.Pin,ticket.Token,ticket.DeviceId);
+        Session = new Session(Session.Endpoint,Session.Pin,ticket.Token,ticket.DeviceId,ChatId:Guid.NewGuid());
     }
 
     async Task<T> Call<T>(string route, object? body = null) {
@@ -201,6 +248,37 @@ sealed partial class Hub : IDisposable {
         return Cloud ? state with { ClipSync=false, Clips=[] } : state;
     }
     public Task<Proposal> Ask(string text, string target) => Call<Proposal>("/v1/ask", new { text, target, chatId = ChatId, advise = true });
+    // Never send an implicit steering request. The reviewed turn is the only one
+    // the server may interrupt, even if a new result arrived while editing.
+    public async Task<Proposal> SendTurn(Snapshot snapshot,string text,string target,ChatTurn? replace = null) {
+        if (snapshot.Self != Session.DeviceId) throw new Revoked();
+        if (replace != null && (!replace.Active || replace.ChatId != ChatId || snapshot.Latest(ChatId)?.TurnId != replace.TurnId))
+            throw new UserError("This turn changed. Check its result before steering.");
+        if (snapshot.ChatSessions == null) return await Ask(text,target);
+        var chatId = ChatId;
+        var turnId = Guid.NewGuid();
+        object data = replace == null
+            ? new { text,target,chatId,turnId,background=true,advise=true }
+            : new { text,target,chatId,turnId,background=true,advise=true,steer=true,previousTurnId=replace.TurnId };
+        var proposal = await Call<Proposal>("/v1/ask",data);
+        VerifyTurn(proposal.Session,chatId,turnId);
+        return proposal;
+    }
+
+    void VerifyTurn(ChatTurn? turn,Guid chatId,Guid turnId) {
+        if (ChatId != chatId || turn == null || turn.ChatId != chatId || turn.TurnId != turnId ||
+            turn.State is not ("running" or "queued" or "waiting" or "review" or "failed" or "complete" or "stopped"))
+            throw new UserError("The chat changed. Check its status before sending again.");
+    }
+
+    public async Task<TurnStatus> CheckTurn(ChatTurn turn,bool stop = false) {
+        if (turn.ChatId != ChatId || turn.TurnId == Guid.Empty || (stop && !turn.Active))
+            throw new UserError("This request is no longer active in this chat.");
+        var result = await Call<TurnStatus>("/v1/sessions",new { op=stop ? "stop" : "status",turn.ChatId,turn.TurnId });
+        VerifyTurn(result.Session,turn.ChatId,turn.TurnId);
+        return result;
+    }
+
     public async Task<Proposal> Place(PlacementOffer offer,Device choice,bool approve = false) {
         var fresh = await State();
         var target = fresh.Candidate(offer,choice.Id);

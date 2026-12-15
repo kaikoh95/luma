@@ -22,7 +22,7 @@ export class Goals {
         this.block(goal, step, 'Interrupted. Check the output before retrying.')
     }
   }
-  handle({op,id,brief,target=baseId,mode,index,autoRun},owner=baseId,requestRoute) {
+  handle({op,id,brief,target=baseId,mode,index,autoRun},owner=baseId,requestRoute,targets=[]) {
     const hub=this.hub
     const goals=hub.data.goals
     hub.identity(owner)
@@ -40,7 +40,7 @@ export class Goals {
       const device=hub.device(mode==='write'?owner:target,owner)
       const steps=[]
       if(mode==='write') {
-        requireThat(hub.think && hub.data.profile.intelligence,400,'Enable available on-device intelligence first.')
+        requireThat(hub.hasAI(owner),400,'Enable AI on the coordinator first.')
         for(const [kind,title] of Object.entries(stageNames)) steps.push({kind,title:kind==='save' && owner!==baseId?'Save the final draft in this goal':title,state:'queued',detail:''})
       } else {
         const route=requestRoute || routing(hub,owner,device)
@@ -53,9 +53,11 @@ export class Goals {
             steps.push(pause)
             continue
           }
-          const found=route.parse(line)
+          const explicit=targets[steps.length]
+          const planner=explicit?routing(hub,owner,hub.device(explicit,owner),true):route
+          const found=planner.parse(line)
           requireThat(found?.action,400,found?.reply || 'Unrecognized step “'+line+'”. Use a command from Actions, one per line.')
-          const destination=route.choose(found.action)
+          const destination=planner.choose(found.action)
           const receiver=checkTarget(hub,owner,destination.id,found.action)
           const checked=plan(line,receiver,hub.devices(owner))
           requireThat(checked?.action===found.action && checked.value===found.value,409,'The destination changed. Review the plan and try again.')
@@ -109,6 +111,7 @@ export class Goals {
       mark(step,'queued')
     } else if(op==='accept' && goal.state==='review') goal.state='complete'
     else if(op==='cancel' && !terminal(goal)) {
+      hub.sessions?.stopWriting(goal.id)
       const job=hub.data.jobs.find(j=>j.id===step?.jobId)
       if(job?.status==='pending') Object.assign(job,{status:'cancelled',result:'Goal stopped.'})
       goal.state='cancelled'
@@ -178,7 +181,7 @@ export class Goals {
           step.detail='Saved in Luma Notes.'
         } else step.detail='Final draft saved in this goal.'
       } else {
-        requireThat(hub.think && hub.data.profile.intelligence,400,'On-device intelligence is unavailable.')
+        requireThat(hub.hasAI(goal.owner||baseId),400,'AI is unavailable for this account.')
         const [draft,check]=goal.steps
         const context='Brief:\n'+goal.brief+'\n'
         const request=goal.feedback?'Requested changes: '+goal.feedback+'\n':''
@@ -190,10 +193,12 @@ export class Goals {
         hub.thinking=true
         let result
         const correction=step.correction?'\nRequired correction: '+step.correction:''
-        try { result=await hub.think({text:prompts[step.kind]+correction,context:'',capabilities:[]},['--write'],goal) }
+        const write=()=>hub.think({text:prompts[step.kind]+correction,context:'',capabilities:[]},['--write'],goal,goal.owner||baseId)
+        try { result=await (hub.sessions?hub.sessions.write(goal,write):write()) }
         finally { hub.thinking=false }
         if(goal.state!=='active') return
-        if(typeof result.reply!=='string' || !result.reply.trim()) throw new Error('No usable output. Check Apple Intelligence availability and retry.')
+        if(result?.error) throw new Error(result.error)
+        if(typeof result.reply!=='string' || !result.reply.trim()) throw new Error('No usable output. Check the configured model and retry.')
         step.detail=result.reply.trim().slice(0,5000)
         if(step.kind==='revise') {
           const issue=checkLength(goal.brief,step.detail)

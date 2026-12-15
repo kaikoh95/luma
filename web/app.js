@@ -1,3 +1,4 @@
+import {modelPicker,providerBadge} from './model-settings.js'
 import {poolPanel} from './pool.js'
 import {ownerScreens,overlays,screenPath,parsePage,writeRoute} from './routes.js'
 import {destinations,machines} from './destinations.js'
@@ -20,12 +21,17 @@ const token = new URLSearchParams(location.hash.slice(1)).get('token') || sessio
 if(token) sessionStorage.setItem('luma',token)
 if(location.hash) history.replaceState(null,'',location.pathname)
 let state={profile:{},devices:[],jobs:[],timers:[],notes:[],goals:[],clips:[],addresses:[]}
-let view='home',target='mac',current=null,working=false,toastTimer,online=false,invite=null
+let view='home',target='mac',current=null,toastTimer,online=false,invite=null
+const submitting=new Set(),statusRequests=new WeakMap(),drafts=new Map()
+const turnStates={sending:'Sending',checking:'Checking status',running:'Running',queued:'Queued',waiting:'Waiting',review:'Review',complete:'Complete',stopped:'Stopped',failed:'Failed'}
+const activeTurn=chat=>chat?.items.findLast(item=>['sending','checking','queued','running','waiting'].includes(item.phase))
+const visibleTurn=()=>view==='chat'?activeTurn(current):null
+const locked=()=>view==='chat' && (submitting.has(current) || ['sending','checking'].includes(visibleTurn()?.phase))
 let routed=false
 let historyList=[]
 try { historyList=JSON.parse(localStorage.getItem('chats')||'[]') } catch {}
 const persist=()=>{
-  historyList=historyList.slice(0,35)
+  historyList=historyList.filter((c,i)=>i<35 || activeTurn(c))
   try { localStorage.setItem('chats',JSON.stringify(historyList)) }
   catch { toast('Chat storage is full. Clear old history in Settings.') }
 }
@@ -77,7 +83,7 @@ async function api(path,data) {
     body:data?JSON.stringify(data):undefined
   })
   const result=await res.json()
-  if(!res.ok) throw new Error(result.error||'Unable to reach Luma.')
+  if(!res.ok) throw Object.assign(new Error(result.error||'Unable to reach Luma.'),{status:res.status})
   return result
 }
 let nextPoll=0, previous='', lastAuto
@@ -87,7 +93,8 @@ async function refresh(force=false) {
     const updated=await api('state')
     if(request!==nextPoll) return
     const fingerprint=JSON.stringify(updated)
-    if(!force && online && fingerprint===previous) return
+    const changed=syncTurns(updated.chatSessions||[])
+    if(!changed && !force && online && fingerprint===previous) return
     previous=fingerprint
     online=true
     const finished=updated.goals.some(g=>g.state==='review' && state.goals.some(old=>g.id===old.id && old.state==='active'))
@@ -95,7 +102,7 @@ async function refresh(force=false) {
     if(finished) celebrate()
     if(!targetDevice(target)){
       target='mac'
-      if(input.value.trim()) {
+      if(input.value.trim() || view==='chat') {
         input.dataset.reviewTarget='required'
         toast('Your previous machine is unavailable. Choose a destination before sending.')
       }
@@ -156,8 +163,11 @@ function updateTimers(){
   }
 }
 function renderRail(){
-  $('#recents').innerHTML=historyList.length?'<div class="side-heading">Recent</div>'+historyList.map(c=>
-    `<button class="${current?.id===c.id && view==='chat'?'selected':''}" data-do="chat" data-id="${esc(c.id)}"><span class="cut">${esc(c.title)}</span></button>`).join(''):''
+  $('#recents').innerHTML=historyList.length?'<div class="side-heading">Recent</div>'+historyList.map(c=>{
+    const item=activeTurn(c)||c.items.at(-1)
+    const phase=item && ['sending','checking','queued','running','waiting','review','failed'].includes(item.phase)?item.phase:''
+    return `<button class="${current?.id===c.id && view==='chat'?'selected':''}" data-do="chat" data-id="${esc(c.id)}"><span class="cut">${esc(c.title)}</span>${phase?`<span class="chat-state ${phase}">${turnStates[phase]}</span>`:''}</button>`
+  }).join(''):''
   $('#devices').innerHTML=machines(state).map(d=>`<button data-do="device" data-id="${esc(d.id)}">${deviceIcon(d)}<span class="cut">${deviceName(d.id)}</span>${presence(d)}</button>`).join('')
   $('#count').textContent=(pending().length+(state.linkedMac?.pending||0))||''
   if(state.linkedMac) $('#devices').insertAdjacentHTML('beforeend',`<button data-do="link-open">${icon('Link2')}<span class="cut">${esc(state.linkedMac.accountName)} · Linked</span>${presence(state.linkedMac)}</button>`)
@@ -166,8 +176,24 @@ function renderRail(){
 function renderControls(){
   const d=targetDevice(target)
   if(!d) return
-  input.placeholder=withAI()?'Ask Luma anything…':'What should I do on this device?'
-  $('#target').innerHTML=deviceIcon(d)+`<span class="cut">${deviceName(d.id)}</span>`+(!d.online?presence(d):'')+icon('ChevronDown')
+  const task=visibleTurn(),steer=task && !locked()
+  const bar=$('#session-bar')
+  bar.hidden=!task || ['sending','checking'].includes(task.phase)
+  if(!bar.hidden){
+    const name=targetDevice(task.assigned||task.target)?.name||'Unavailable machine'
+    const title=turnStates[task.phase]+' · '+name
+    if($('#session-state').textContent!==title) $('#session-state').textContent=title
+    const stop=bar.querySelector('button')
+    stop.dataset.id=task.turnId
+    stop.disabled=locked()
+  }
+  input.placeholder=steer?'What should I change?':withAI()?'Ask Luma anything…':'What should I do on this device?'
+  $('#send').title=steer?'Steer this chat':'Send message'
+  $('#send').setAttribute('aria-label',$('#send').title)
+  if(steer) input.setAttribute('aria-describedby','session-hint')
+  else input.removeAttribute('aria-describedby')
+  $('#target').innerHTML=input.dataset.reviewTarget?icon('CircleAlert')+'<span class="cut">Choose device</span>'+icon('ChevronDown'):
+    deviceIcon(d)+`<span class="cut">${deviceName(d.id)}</span>`+(!d.online?presence(d):'')+icon('ChevronDown')
   $('#target-menu').innerHTML='<div class="side-heading">Send to</div>'+machines(state).map(dst=>
     `<button role="menuitem" data-do="select" data-id="${esc(dst.id)}">${deviceIcon(dst)}<span class="cut">${deviceName(dst.id)}</span>${presence(dst)}${dst.id===target?icon('Check','icon-check'):''}</button>`).join('')+
     '<button data-do="dest-edit">'+icon('Settings')+'Saved destinations</button><button data-do="pair">'+icon('Plus')+'Pair device</button>'
@@ -180,8 +206,8 @@ function renderControls(){
   const hour=new Date().getHours()
   const first=state.profile.name?.split(' ')[0]?.slice(0,25)
   $('#greeting').textContent='Good '+(hour<12?'morning':hour<18?'afternoon':'evening')+(first?', '+first:'')
-  $('#send').disabled=working || !input.value.trim()
-  $('#send').innerHTML=working?icon('RefreshCw','spin'):icon('ArrowUp')
+  $('#send').disabled=locked() || !input.value.trim()
+  $('#send').innerHTML=locked()?icon('RefreshCw','spin'):icon('ArrowUp')
 }
 function jobCard(job){
   if(!job) return '<p class="meta">Receipt no longer available.</p>'
@@ -208,11 +234,13 @@ function renderChat(){
   const items=current?.items||[]
   return `<div class="chat">${items.map((msg,i)=>{
     const job=msg.jobId && state.jobs.find(j=>j.id===msg.jobId)
-    return `<div class="user bubble">${esc(msg.text)}</div>
+    const progress=msg.detail || ({sending:'Sending…',checking:'Checking with the coordinator…',running:'Working in the background…',queued:'Queued on the coordinator.',waiting:'Waiting for a result.',stopped:'Stopped.',failed:'This request could not finish.',complete:'Complete.',review:'Ready for your review.'})[msg.phase]
+    const activeGoal=msg.goalId && state.goals.find(g=>g.id===msg.goalId)
+    return `${msg.text?`<div class="user bubble">${esc(msg.text)}</div>`:''}
       <div class="answer ${job?.status==='pending'?'waiting':''}">${avatar()}<div>
-      ${msg.jobId?jobCard(job):`<div class="bubble">${esc(msg.reply || (working?'Thinking…':'Request interrupted. Check the dashboard.'))}</div>
+      ${msg.jobId?jobCard(job):`<div class="bubble">${esc(msg.reply || progress || 'Request interrupted. Check the dashboard.')}</div>
       ${pool.choice(msg.offerId)}
-      ${msg.goalId && state.goals.some(g=>g.id===msg.goalId)?`<div class="row plan-chat">${msg.timing?button('plan-time',icon('CalendarClock')+'Review schedule','primary',i):''}${button('sched-view','Review plan',msg.timing?'':'primary',msg.goalId)}</div>`:''}
+      ${activeGoal?`${msg.detail && activeGoal.state!=='planned'?`<p class="meta turn-detail">${esc(msg.detail)}</p>`:''}<div class="row plan-chat">${msg.timing?button('plan-time',icon('CalendarClock')+'Review schedule','primary',i):''}${button('sched-view',activeGoal.state==='planned'?'Review plan':'View goal',msg.timing?'':'primary',msg.goalId)}</div>`:''}
       ${msg.reply?`<div class="answer-label">${msg.model?`<span dir="auto">${esc(msg.model)}</span>`:''}${small('copy-answer','Copy','Copy answer',i)}${small('save-answer','StickyNote','Save answer as note',i)}</div>`:''}`}
       </div></div>`
   }).join('')}</div>${chatMeter(state.metrics,current?.id,icon)}`
@@ -296,11 +324,12 @@ function render(scroll=false) {
   $('#page').textContent=({home:'Companion',pool:'Machine pool',chat:current?.title,goals:'Goals',activity:'Dashboard',notes:'Notes',clipboard:'Clipboard',accounts:'Accounts',schedules:'Schedules',usage:'Usage'})[view]
   $('#page').className='cut'
   $('#privacy').classList.remove('offline')
-  const model=withAI()?state.intelligence?.name||'On-device AI':'Built-in commands'
-  $('#privacy').innerHTML=icon('ShieldCheck')+(withAI()?(state.intelligence?.provider==='ollama'?'Ollama':'On-device AI'):'Local mode')
+  const model=withAI()?state.intelligence?.name||'AI':'Built-in commands'
+  const external=withAI() && state.intelligence?.local===false
+  $('#privacy').innerHTML=icon(external?'Globe':'ShieldCheck')+(withAI()?providerBadge(state.intelligence):'Local mode')
   $('#privacy').title='Settings · '+model
   $('#app').classList.toggle('plain',localStorage.getItem('plain')==='true')
-  $('#app').classList.toggle('thinking',working)
+  $('#app').classList.toggle('thinking',['sending','checking','queued','running'].includes(visibleTurn()?.phase))
   renderRail()
   renderControls()
   $('#alerts').innerHTML=(['chat','home'].includes(view)?pool.warning(target):'')+(state.linkedMac?.pending?`<div class="alert">${icon('Inbox')}${state.linkedMac.pending} on linked coordinator<span class="flex"></span><button data-do="link-open">Review ${icon('ChevronRight')}</button></div>`:'')+(pending().length && !['activity','goals','chat'].includes(view)?
@@ -345,6 +374,10 @@ window.lumaNavigate=screen=>{
 function navigate(next,id,push=true) {
   $('#app').classList.remove('nav-open')
   $('#target-menu').hidden=true
+  if(view==='chat' && current && (next!=='chat' || id && current.id!==id)){
+    if(input.value) drafts.set(current.id,input.value)
+    else drafts.delete(current.id)
+  }
   if(next==='new') {
     delete input.dataset.reviewTarget
     current=null
@@ -352,7 +385,20 @@ function navigate(next,id,push=true) {
     adjust()
     next='home'
   }
-  if(next==='chat' && id) current=historyList.find(c=>c.id===id)
+  if(next==='chat' && id && (view!=='chat' || current?.id!==id)){
+    current=historyList.find(c=>c.id===id)
+    const dst=current?.target||current?.items.at(-1)?.target||'mac'
+    input.value=drafts.get(id)||''
+    if(targetDevice(dst)){
+      target=dst
+      delete input.dataset.reviewTarget
+    }else{
+      target='mac'
+      input.dataset.reviewTarget='required'
+      toast('The previous machine is unavailable. Choose a destination before sending.')
+    }
+    adjust()
+  }
   if(next==='chat' && !current) next='home'
   view=next
   if(push) writeRoute(screenPath(next==='chat'?'home':next),false,next==='chat'?{chat:current.id}:null)
@@ -363,20 +409,107 @@ function navigate(next,id,push=true) {
 function adjust(){
   input.style.height='auto'
   input.style.height=Math.min(112,input.scrollHeight)+'px'
-  $('#send').disabled=working || !input.value.trim()
+  $('#send').disabled=locked() || !input.value.trim()
 }
 function celebrate(){
   $('#app').classList.add('celebrate')
   setTimeout(()=>$('#app').classList.remove('celebrate'),1200)
 }
-async function ask(message){
+// Keep the selected destination separate from the actual receipt destination.
+// A saved routing rule can send one action elsewhere without moving the chat.
+function receiveTurn(chat,item,session,result){
+  if(session && (session.chatId!==chat.id || session.turnId!==item.turnId || !Object.hasOwn(turnStates,session.state))) return false
+  item.phase=result?.failed?'failed':session?.state||'complete'
+  item.detail=session?.detail||''
+  item.assigned=session?.target
+  item.jobId=session?.jobId||result?.job?.id
+  item.goalId=session?.goalId||result?.goal?.id
+  if(result){
+    item.received=true
+    if(!item.jobId) item.reply=result.reply
+    item.offerId=result.offerId
+    item.timing=result.timing
+    if(result.engine?.type==='model') item.model=result.engine.name
+  }
+  return true
+}
+async function checkTurn(chat,item){
+  if(statusRequests.has(item) || submitting.has(chat)) return
+  const token={}
+  statusRequests.set(item,token)
+  const valid=()=>statusRequests.get(item)===token && historyList.includes(chat) && !submitting.has(chat)
+  try{
+    const {session,result}=await api('sessions',{op:'status',chatId:chat.id,turnId:item.turnId})
+    if(!valid() || !session || !receiveTurn(chat,item,session,result)) return
+  }catch(error){
+    if(!valid() || ![400,403,404,410].includes(error.status)) return
+    item.phase='failed'
+    item.received=true
+    item.detail='This turn is unavailable. Check the dashboard before trying again.'
+  }finally{if(statusRequests.get(item)===token) statusRequests.delete(item)}
+  persist()
+  const nearEnd=content.scrollHeight-content.clientHeight-content.scrollTop<100
+  render(nearEnd && view==='chat' && chat===current)
+}
+function syncTurns(sessions){
+  let changed=false
+  const summaries=new Map(sessions.map(s=>[s.chatId,s]))
+  for(const s of sessions){
+    if(!['running','queued','waiting'].includes(s.state) || historyList.some(c=>c.id===s.chatId)) continue
+    // The local transcript may have been erased while the coordinator was busy.
+    historyList.push({id:s.chatId,title:'Background task',target:s.target,items:[]})
+    changed=true
+  }
+  for(const chat of historyList){
+    if(submitting.has(chat)) continue
+    const session=summaries.get(chat.id)
+    let item=session && chat.items.find(msg=>msg.turnId===session.turnId)
+    if(session && !item && ['running','queued','waiting'].includes(session.state)){
+      item={text:'',turnId:session.turnId,target:session.target}
+      chat.items.push(item)
+      changed=true
+    }
+    if(item && (item.phase!==session.state || item.detail!==session.detail || item.assigned!==session.target)){
+      statusRequests.delete(item)
+      if(receiveTurn(chat,item,session)) changed=true
+    }
+    for(const msg of chat.items){
+      if(!msg.turnId) continue
+      const unfinished=['sending','checking','queued','running','waiting'].includes(msg.phase)
+      if((msg!==item && unfinished) || (!msg.received && !['queued','running'].includes(msg.phase)))
+        checkTurn(chat,msg)
+    }
+  }
+  if(changed) persist()
+  return changed
+}
+async function stopTurn(id){
+  const chat=current,item=visibleTurn()
+  if(!item || item.turnId!==id || locked()) return
+  statusRequests.delete(item)
+  submitting.add(chat)
+  renderControls()
+  try{
+    const {session,result}=await api('sessions',{op:'stop',chatId:chat.id,turnId:id})
+    if(session && receiveTurn(chat,item,session,result)) persist()
+  }finally{
+    submitting.delete(chat)
+    await refresh(true)
+    render(view==='chat' && current===chat)
+  }
+}
+async function ask(message,fromComposer=false){
   const text=message.trim()
-  if(!text || working) return
-  if(input.dataset.reviewTarget) return toast('Choose a destination before sending this draft.')
-  if(/^(?:goal|routine|plan actions):\s*./i.test(text)) {
+  if(!text) return
+  if(input.dataset.reviewTarget || !targetDevice(target)) return toast('Choose a destination before sending this draft.')
+  // Only a message the user submits in this composer may replace its active task.
+  if(visibleTurn() && !fromComposer) navigate('new')
+  if(locked()) return
+  const prior=visibleTurn()
+  if(!prior && /^(?:goal|routine|plan actions):\s*./i.test(text)) {
     const kind=text.split(':')[0].toLowerCase()
     const selection=kind==='goal'?'write':kind==='routine'?'routine':'suggest'
-    if(selection!=='routine' && !withAI()) return toast('Choose a local model in Settings or try a routine.')
+    if(selection!=='routine' && !withAI()) return toast('Choose an AI model in Settings or try a routine.')
     goalForm(text.slice(text.indexOf(':')+1).trim(),selection)
     return
   }
@@ -384,36 +517,57 @@ async function ask(message){
     current={id:crypto.randomUUID(),title:text.split('\n')[0].slice(0,72),items:[]}
     historyList.unshift(current)
   }
-  const context=current.items.slice(-3).map(m=>'Human: '+m.text+'\nLuma: '+(m.reply||'Action proposed.')).join('\n')
-  const item={text}
-  current.items.push(item)
-  working=true
+  const chat=current,item={text,target,turnId:crypto.randomUUID(),phase:'sending'}
+  const context=chat.items.slice(-3).filter(m=>m.text).map(m=>'Human: '+m.text+(m.reply?'\nLuma: '+m.reply:'')).join('\n')
+  if(prior) statusRequests.delete(prior)
+  chat.target=target
+  chat.items.push(item)
+  submitting.add(chat)
   input.value=''
   adjust()
   navigate('chat')
   persist()
   try {
-    const result=await api('ask',{text,target,context,chatId:current.id,advise:true})
-    if(result.job) item.jobId=result.job.id
-    else {
-      item.reply=result.reply;item.offerId=result.offerId;item.goalId=result.goal?.id;item.timing=result.timing
-      if(result.engine?.type==='model') item.model=result.engine.name
+    const result=await api('ask',{text,target:item.target,context,chatId:chat.id,turnId:item.turnId,advise:true,background:true,
+      steer:!!prior,...(prior?{previousTurnId:prior.turnId}:{})})
+    if(!receiveTurn(chat,item,result.session,result.background?null:result)) throw Error('Session changed.')
+    if(prior){
+      prior.phase='stopped'
+      prior.detail='Stopped for your new instructions. Actions already running can still finish.'
+      prior.received=true
     }
-  } catch(e) {item.reply=e.message}
-  finally {
-    working=false
+  }catch(error){
+    if(error.status && error.status<500){
+      item.phase='failed'
+      item.received=true
+      item.reply=error.message
+    }else{
+      // The server may have accepted a turn despite a lost response. Never resend it.
+      item.phase='checking'
+      item.detail='Checking whether the coordinator received this request…'
+    }
+  }finally{
+    submitting.delete(chat)
     persist()
     await refresh(true)
-    render(view==='chat')
+    render(view==='chat' && current===chat)
   }
 }
 
+let picker
+function clearPicker(){
+  picker?.destroy()
+  picker=null
+}
+window.addEventListener('pagehide',()=>{if(picker) close(false)})
 function modal(title,html){
+  clearPicker()
   dialog.scrollTop=0
   $('#modal').innerHTML=`<div class="modal-head"><h2 id="modal-title">${title}</h2>${small('close','X','Close')}</div><div class="modal-body">${html}<div role="status" class="error" id="modal-error"></div></div>`
   if(!dialog.open) dialog.showModal()
 }
 function close(sync=true){
+  clearPicker()
   if(sync && overlays.includes(parsePage(location.pathname)?.screen))
     writeRoute(screenPath(view==='chat'?'home':view),true,view==='chat'?{chat:current?.id}:null)
   if(invite){
@@ -444,7 +598,7 @@ function actionPalette(){
   extra('Accounts','UsersRound','Link or share a device',()=>navigate('accounts'))
   extra('Machine pool','Layers3','Capacity and machine choices',()=>navigate('pool'))
   extra('Usage','Sparkles','AI tokens and costs by chat',()=>navigate('usage'))
-  extra('Local AI settings','Settings','Choose the default or an installed Ollama model',settings)
+  extra('AI settings','Settings','Local models, Ollama, GPT, Claude, Gemini and Grok',settings)
   extra('Dashboard','History','Check devices and approvals',()=>navigate('activity'))
   extra('New chat','SquarePen','Start fresh',()=>navigate('new'))
   if(device.capabilities.includes('launch')){
@@ -496,80 +650,30 @@ function actionPalette(){
   box.focus()
 }
 function settings(){
-  const saved=state.profile.ollama||''
-  const apple=state.intelligence?.defaultProvider==='apple'
-  const fallback=apple?'Apple Intelligence':'Built-in commands'
-  modal('Settings',`<section class="model-settings" aria-labelledby="model-label">
-      <div class="row"><label for="local-model" id="model-label">Local model</label>
-      <button type="button" id="find-models" aria-controls="local-model model-status">${icon('RefreshCw')}Check Ollama</button></div>
-      <select id="local-model" data-saved="${esc(saved)}" aria-describedby="model-status"></select>
-      <p id="model-status" role="status">Check for models installed on this coordinator. Luma never downloads models.</p>
-      <label class="toggle"><input type="checkbox" id="ai" ${state.canThink?'':'disabled'} ${withAI()?'checked':''}>Use local AI for chat, writing and requests</label>
-      <p>These settings apply to all connected devices. Turn off AI to use built-in commands only.</p>
-    </section>
-    <label for="name">Your first name</label><input id="name" maxlength="40" value="${esc(state.profile.name)}">
-    <label for="appearance">Appearance</label>
-    <select id="appearance">${[['system','Use system setting'],['light','Light'],['dark','Dark']].map(([id,title])=>`<option value="${id}" ${localStorage.getItem('appearance')===id?'selected':''}>${title}</option>`).join('')}</select>
+  modal('Settings',`<section class="model-settings" aria-label="AI settings"></section>
+    <div class="profile-fields"><div>
+    <label for="name">Your first name</label><input id="name" maxlength="40" value="${esc(state.profile.name)}"></div>
+    <div><label for="appearance">Appearance</label>
+    <select id="appearance">${[['system','Use system setting'],['light','Light'],['dark','Dark']].map(([id,title])=>`<option value="${id}" ${localStorage.getItem('appearance')===id?'selected':''}>${title}</option>`).join('')}</select></div></div>
     <label class="toggle"><input type="checkbox" id="character" ${localStorage.getItem('plain')==='true'?'':'checked'}>Animated character</label>
-    <div class="row">${button('save-settings','Save settings','primary')}${button('clip-settings','Clipboard sync')}</div>
+    <div class="row save-preferences">${button('save-settings','Save settings','primary')}${button('clip-settings','Clipboard sync')}</div>
     <details class="local-history"><summary>Local history</summary>
       <p class="meta">Clearing history removes this browser’s chats and the coordinator’s finished requests. Goals, notes, timers, shared clips and separate web workspace chats stay.</p>
       ${button('clear-history','Clear history','danger')}</details>`)
-  const model=$('#local-model'),ai=$('#ai'),find=$('#find-models'),status=$('#model-status')
-  function options(models,selected){
-    model.replaceChildren(new Option(fallback+' · Default',''))
-    for(const name of new Set([saved,...models,selected])) if(name) model.add(new Option('Ollama · '+name,name))
-    model.value=selected
-    model.title=model.selectedOptions[0].text
-  }
-  options([],saved)
-  model.onchange=()=>{
-    model.title=model.selectedOptions[0].text
-    ai.disabled=!apple && !model.value
-    ai.checked=model.value===saved?ai.defaultChecked:!ai.disabled
-  }
-  find.onclick=async()=>{
-    find.disabled=true
-    status.textContent='Checking Ollama on this computer…'
-    try{
-      const {models}=await api('intelligence',{op:'list'})
-      if(!model.isConnected || !dialog.open) return
-      options(models,model.value)
-      status.textContent=model.value && !models.includes(model.value)?
-        'The selected model is missing. Choose another model or the default.':
-        models.length?`Found ${models.length} local model${models.length===1?'':'s'}. Choose a model above and save your settings.`:
-        'No installed local models found. You can still use '+fallback+'.'
-    }catch{
-      status.textContent='Couldn’t reach Ollama. Start it on this computer and check again, or choose '+fallback+'.'
-    }finally{find.disabled=false}
-  }
+  picker=modelPicker({root:$('.model-settings'),api,dialog,icon,state:()=>state,refresh})
 }
 async function saveSettings(){
-  const model=$('#local-model'),ai=$('#ai'),name=$('#name').value.trim()
+  const active=picker,name=$('#name').value.trim()
   const plain=String(!$('#character').checked),appearance=$('#appearance').value
-  const selected=model.value,enabled=ai.checked
   if(/[\p{C}]/u.test(name)) throw new Error('Please use a name without control characters.')
-  if((state.profile.ollama||'')!==model.dataset.saved) throw new Error('The local model changed. Reopen Settings to review it.')
-  const changed=selected!==model.dataset.saved
-  try{
-    if(changed){
-      await api('intelligence',{op:'set',model:selected,enabled})
-      model.dataset.saved=selected
-    }
-    await api('edit',{kind:'profile',name,intelligence:changed || ai.disabled || enabled===ai.defaultChecked?undefined:enabled})
-  }catch(error){
-    if(model.isConnected && dialog.open){
-      $('#model-status').textContent=error.message
-      model.focus()
-    }
-    await refresh()
-    return
-  }
+  const changes=await active?.save()
+  if(!changes) return
+  await api('edit',{kind:'profile',name,...changes})
   localStorage.setItem('plain',plain)
   localStorage.setItem('appearance',appearance)
   window.dispatchEvent(new Event('lumaTheme'))
   await refresh(true)
-  if(model.isConnected && dialog.open) close()
+  if(active===picker && dialog.open) close()
 }
 function clipSettings(){
   modal('Clipboard sync',`<p>Share text, images and files with devices on ${esc(state.account.name)}. Native apps need a direct connection and sync enabled.</p>
@@ -713,6 +817,7 @@ async function command(action,id=''){
     return
   }
   switch(action){
+    case 'stop-turn':await stopTurn(id);break
     case 'pool': case 'usage': case 'accounts': case 'schedules': case 'new': case 'activity': case 'goals': case 'notes': case 'clipboard': case 'chat':
       navigate(action,id)
       if(action==='clipboard' && handlers?.lumaMedia) $('#search')?.focus()
@@ -741,6 +846,7 @@ async function command(action,id=''){
       if(!targetDevice(id)) throw new Error('Device no longer available.')
       delete input.dataset.reviewTarget
       target=id
+      if(view==='chat' && current){current.target=id;persist()}
       close()
       $('#app').classList.remove('nav-open')
       if(!['chat','home'].includes(view)) navigate('new')
@@ -754,10 +860,10 @@ async function command(action,id=''){
     case 'copy-invite':await copy(invite?.link);break
     case 'settings':settings();break
     case 'save-settings':await saveSettings();break
-    case 'clear-history':confirmModal('Clear local history?','This will remove this chat list and finished action receipts on this machine.','erase','Clear history');break
+    case 'clear-history':confirmModal('Clear local history?','This removes local chats and finished receipts. Active tasks keep running and remain available to stop.','erase','Clear history');break
     case 'erase':
       await post('edit',{kind:'history'})
-      historyList=[];persist();close();navigate('new');break
+      historyList=[];current=null;drafts.clear();syncTurns(state.chatSessions||[]);persist();close();navigate('new');break
     case 'actions':actionPalette();break
     case 'quick':
       if(view==='notes') target='mac'
@@ -773,12 +879,17 @@ async function command(action,id=''){
     }
     case 'stop-timer':await post('edit',{kind:'timers',id});break
     case 'copy-answer':await copy(current.items[+id]?.reply);break
-    case 'save-answer':
+    case 'save-answer': {
+      const answer=current.items[+id].reply
+      if(visibleTurn()) navigate('new')
       target='mac'
-      input.value='Note '+current.items[+id].reply.slice(0,1800)
-      input.focus();adjust()
-      if(current.items[+id].reply.length>1800) toast('Review the excerpt. Notes accept 1,800 characters.')
+      delete input.dataset.reviewTarget
+      if(current){current.target=target;persist()}
+      input.value='Note '+answer.slice(0,1800)
+      renderControls();input.focus();adjust()
+      if(answer.length>1800) toast('Review the excerpt. Notes accept 1,800 characters.')
       break
+    }
     case 'delete-note':confirmModal('Delete this note?','The note will be removed from this machine. Its action receipt or goal may still contain the original text.','erase-note','Delete',id);break
     case 'erase-note':await post('edit',{kind:'notes',id});close();break
     case 'copy-note':await copy(state.notes.find(n=>n.id===id)?.text);break
@@ -878,7 +989,7 @@ document.addEventListener('input',e=>{
 })
 dialog.addEventListener('cancel',event=>{event.preventDefault();close()})
 dialog.addEventListener('click',e=>{if(e.target===dialog) close()})
-$('#composer').onsubmit=e=>{e.preventDefault();ask(input.value)}
+$('#composer').onsubmit=e=>{e.preventDefault();ask(input.value,true)}
 document.addEventListener('keydown',e=>{
   if(dialog.open || e.isComposing) return
   if((e.metaKey||e.ctrlKey) && e.key==='/') {e.preventDefault();actionPalette();return}
@@ -894,7 +1005,7 @@ document.addEventListener('keydown',e=>{
   }
   if(e.key==='Enter' && !e.shiftKey && e.target===input) {
     e.preventDefault()
-    ask(input.value)
+    ask(input.value,true)
   }
 })
 window.addEventListener('lumaFocus',()=>{if(!dialog.open && ['chat','home'].includes(view)) input.focus()})

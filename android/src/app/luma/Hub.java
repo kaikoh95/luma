@@ -52,7 +52,7 @@ final class Hub {
         byte[] encrypted = cipher.doFinal(session.toString().getBytes(StandardCharsets.UTF_8));
         byte[] record = Arrays.copyOf(cipher.getIV(), 12 + encrypted.length);
         System.arraycopy(encrypted, 0, record, 12, encrypted.length);
-        if (!storage(context).edit().remove("chatId").remove("autoRunId").remove("attempts")
+        if (!storage(context).edit().remove("chatId").remove("chatTarget").remove("autoRunId").remove("attempts")
                 .putString("session", Base64.encodeToString(record, Base64.NO_WRAP)).commit())
             throw new Error(0, "Could not store this connection. Unpair the phone on your coordinator and retry.");
         return hub;
@@ -111,8 +111,16 @@ final class Hub {
         SharedPreferences prefs = storage(context);
         String previous = prefs.getString("chatId", null);
         String id = ChatSession.restore(newChat ? null : previous);
-        if (!id.equals(previous)) prefs.edit().putString("chatId", id).apply();
+        if (!id.equals(previous)) prefs.edit().putString("chatId", id).remove("chatTarget").apply();
         return id;
+    }
+
+    static void selectChat(Context context, String chat, String target) {
+        if (ChatSession.valid(chat)) storage(context).edit().putString("chatId", chat).putString("chatTarget", target).apply();
+    }
+
+    static String chatTarget(Context context) {
+        return storage(context).getString("chatTarget", "");
     }
 
     private static SharedPreferences storage(Context context) {
@@ -142,8 +150,12 @@ final class Hub {
         return state;
     }
 
-    JSONObject ask(String text, String target, String chatId) throws Exception {
-        return post("/v1/ask", new JSONObject().put("text", text).put("target", target).put("chatId", chatId).put("advise", true));
+    JSONObject ask(String text, String target, String chatId, String turn, String previous) throws Exception {
+        return post("/v1/ask", new JSONObject(ChatSession.ask(text, target, chatId, turn, previous)));
+    }
+
+    JSONObject task(String chat, String turn, boolean stop) throws Exception {
+        return post("/v1/sessions", new JSONObject(ChatSession.task(chat, turn, stop)));
     }
 
     JSONObject choose(String id, String target, boolean approve) throws Exception {

@@ -55,7 +55,13 @@ struct Receipt: Identifiable, Codable {
     let result: String
 }
 
+struct ChatSelection: Codable, Equatable {
+    let sender: String
+    let id: UUID
+}
+
 struct LocalStore: Codable {
+    var chat: ChatSelection?
     var notes: [Note] = []
     var receipts: [Receipt] = []
     var attempted: [String: Int64]?

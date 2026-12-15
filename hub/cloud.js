@@ -44,7 +44,7 @@ export async function service(payload){
     throw new Problem(503,'Luma sync is unavailable. Check connectivity and the coordinator before retrying.')
   }
 }
-const typed=['state','pair','ask','resources','shares','placement','unpair','destinations','goals','schedules','resolve','assist']
+const typed=['state','pair','ask','sessions','resources','shares','placement','unpair','destinations','goals','schedules','resolve','assist']
 export async function cloudExchange(peer,path,body,send=service){
   const job=/^jobs\/([0-9a-f-]{36})\/resolve$/.exec(path)
   const op=job?'resolve':path
@@ -147,7 +147,7 @@ export class CloudTasks {
         requireThat(self===peer.id,403,'Device mismatch.')
         // Persist mutation IDs before execution. A delayed duplicate across a
         // process restart can only retrieve a conflict, never repeat an action.
-        if(!['resources','state','clips','catalog'].includes(msg.op) && !(msg.op==='assist' && msg.data.op==='frame')){
+        if(!['resources','state','clips','catalog'].includes(msg.op) && !(msg.op==='sessions' && msg.data.op==='status') && !(msg.op==='assist' && msg.data.op==='frame')){
           peer.history=(peer.history||[]).filter(r=>r.until>Date.now())
           requireThat(peer.history.length<120 && !peer.history.some(r=>r.id===request),409,'Duplicate or too many requests. Check activity.')
           peer.history.push({id:request,until:msg.at+61000})
@@ -181,7 +181,7 @@ export class CloudTasks {
             const own=state.devices.find(d=>d.id===job.target && !d.shared && d.online)
             return own && eligible(hub.device(own.id,self),job,true)?{...job,canReview:true}:job
           })
-        return {...state,intelligence:hub.ai?.info(),clipSync:false,clips:[],jobs,metrics:metrics.view(self),pool:hub.pool.state(self),assistance:assistance.status(self)}
+        return {...state,intelligence:hub.ai?.info(self),clipSync:false,clips:[],jobs,metrics:metrics.view(self),pool:hub.pool.state(self),assistance:assistance.status(self)}
       }
       case 'assist': {
         requireThat(assistance.status(self).available && ['request','frame','input','plan','run','stop'].includes(data.op),403,'Screen assistance is unavailable.')
@@ -189,7 +189,8 @@ export class CloudTasks {
           return metrics.track(self,data.chatId,'Chat',()=>assistance.handle(self,data))
         return assistance.handle(self,data)
       }
-      case 'ask': return metrics.track(self,data.chatId,'Chat',()=>hub.ask(self,data))
+      case 'ask': return hub.sessions.ask(self,data)
+      case 'sessions': return hub.sessions.handle(self,data)
       case 'catalog': {
         requireThat(hub.clipOwner(self)?.platform==='web',403,'Open your web workspace to search installed apps.')
         const d=hub.device(data.target,self)

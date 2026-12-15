@@ -24,7 +24,7 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
         const status=finished?'Finished':active?'Active':'Paused'
         return `<article class="goal scheduled"><div class="row"><span class="badge ${active?'':'muted'}">${status}</span><span class="meta">${desc(s)} · ${esc(s.timeZone)}</span><div class="flex"></div>${small('sched-remove','Trash2','Remove schedule',s.id)}</div>
           <h3>${esc(s.name)}</h3>${active?`<div class="next-run">${icon('Clock3')}Next run · ${when(s.nextAt)}</div>`:''}
-          <p class="meta">${s.autoRun?'Approved steps run automatically on eligible devices.':s.template.mode==='write'?'Draft, review and revise with local AI.':'Each action waits for approval on the receiving device.'}</p>
+          <p class="meta">${s.autoRun?'Approved steps run automatically on eligible devices.':s.template.mode==='write'?'Draft, review and revise with the selected AI model.':'Each action waits for approval on the receiving device.'}</p>
           <details class="schedule-details" data-key="schedule-${s.id}"><summary>${s.template.steps.length} step${s.template.steps.length===1?'':'s'} · ${s.history.length} recent run${s.history.length===1?'':'s'}</summary>
             ${steps(s.template)}
             ${s.history.map(h=>`<div class="run-entry"><span class="meta">${when(h.at)}</span>${esc(h.result)}${data.goals.some(g=>g.id===h.id)?small('sched-view','ArrowUpRight','View run',h.id):''}</div>`).join('')}

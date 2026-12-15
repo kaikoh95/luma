@@ -2,7 +2,7 @@
 
 Luma is an animated companion for computers, phones and browsers. Ask it to open a site, save a note or run a routine across your devices. Choose a **Mac, Windows PC or Linux computer** to coordinate your machines. That computer manages your accounts, permissions, requests and results.
 
-[Download v0.4.1](https://github.com/kaikoh95/companion-assistant/releases/tag/v0.4.1) · [Installation guide and AI prompt](docs/install.md) · [Luma portal](https://luma.kaikoh.io) · [Watch the walkthrough](docs/Luma-preview.mp4) · [Build checks and known gaps](docs/verification.md)
+[Download v0.4.2](https://github.com/kaikoh95/companion-assistant/releases/tag/v0.4.2) · [Installation guide and AI prompt](docs/install.md) · [Luma portal](https://luma.kaikoh.io) · [Watch the walkthrough](docs/Luma-preview.mp4) · [Build checks and known gaps](docs/verification.md)
 
 ![Luma running on a Mac](docs/screens/welcome.png)
 
@@ -14,16 +14,16 @@ Luma is an animated companion for computers, phones and browsers. Ask it to open
 4. Install Luma on another device. On trusted Wi-Fi, open **Accounts → Pair device** on the coordinator, select your account and the reachable address, then choose **Create pairing code**. Scan or paste the one-use invitation in the receiving app within five minutes.
 5. Select your new device under the message box. Send `Note bring the tickets`. With both devices on your account, Luma can save the note immediately. Check the receipt on the sender. Keep mobile clients open while they receive work.
 
-| Platform | v0.4.1 package | First launch |
+| Platform | v0.4.2 package | First launch |
 | --- | --- | --- |
-| Apple silicon Mac | [Mac installer](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.1/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.1/Luma-macOS-arm64.zip) | Open the DMG, drag Luma to Applications, eject the disk and open Luma. The [menu bar](mac/README.md) keeps the coordinator running when you close its window. |
-| Windows x64 | [Windows ZIP](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.1/Luma-Windows-x64.zip) | Extract the entire ZIP. Open `Luma.exe` and choose **Start coordinator**. To receive [native Windows actions](windows/README.md), pair the app with the chosen coordinator. |
-| Linux desktop | [x64 archive](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.1/Luma-Linux-x64.tar.gz) · [arm64 archive](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.1/Luma-Linux-arm64.tar.gz) | Extract the archive. In its folder run `./Luma.sh` as your regular user. Keep the terminal open. |
-| Android 8+ | [Development APK](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.1/Luma-Android-debug.apk) | Review the installer, open Luma and pair your phone. See [widgets and sharing](android/README.md). |
-| iOS 17+ | [Xcode project](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.1/Luma-iOS-source.zip) | On a Mac with Xcode 26.1+, sign the app and widget and run the Luma scheme on your iPhone. See [iPhone setup](ios/README.md). |
+| Apple silicon Mac | [Mac installer](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.2/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.2/Luma-macOS-arm64.zip) | Open the DMG, drag Luma to Applications, eject the disk and open Luma. The [menu bar](mac/README.md) keeps the coordinator running when you close its window. |
+| Windows x64 | [Windows ZIP](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.2/Luma-Windows-x64.zip) | Extract the entire ZIP. Open `Luma.exe` and choose **Start coordinator**. To receive [native Windows actions](windows/README.md), pair the app with the chosen coordinator. |
+| Linux desktop | [x64 archive](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.2/Luma-Linux-x64.tar.gz) · [arm64 archive](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.2/Luma-Linux-arm64.tar.gz) | Extract the archive. In its folder run `./Luma.sh` as your regular user. Keep the terminal open. |
+| Android 8+ | [Development APK](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.2/Luma-Android-debug.apk) | Review the installer, open Luma and pair your phone. See [widgets and sharing](android/README.md). |
+| iOS 17+ | [Xcode project](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.2/Luma-iOS-source.zip) | On a Mac with Xcode 26.1+, sign the app and widget and run the Luma scheme on your iPhone. See [iPhone setup](ios/README.md). |
 | Browser | [Encrypted web workspace](https://luma.kaikoh.io/workspace) | Link a pool once. Sign in to the same account in any browser to use your authorized machines and continue recent web chats. |
 
-These are development packages. The Mac app has an ad hoc signature without Apple notarization, Windows is unsigned, and Android uses a development key. Use [additional checksums](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.1/Luma-Extras-SHA256SUMS) for the Mac disk image and the [icon pack](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.1/Luma-App-Icons.zip). Check the other packages in [SHA256SUMS](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.1/SHA256SUMS). If the operating system blocks a build, stop and verify it with the publisher.
+These are development packages. The Mac app has an ad hoc signature without Apple notarization, Windows is unsigned, and Android uses a development key. Use [additional checksums](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.2/Luma-Extras-SHA256SUMS) for the Mac disk image and the [icon pack](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.2/Luma-App-Icons.zip). Check the other packages in [SHA256SUMS](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.2/SHA256SUMS). If the operating system blocks a build, stop and verify it with the publisher.
 
 On a Mac, enable [launch at login and automatic recovery](docs/mac-login.md) to keep a coordinator available after you log back in. The [portal monitor](docs/portal-monitor.md) runs separately on the portal host.
 
@@ -51,7 +51,7 @@ Select your pool at the top. In **Companion**, pick a machine under **Run on** a
 
 | Tab | What you can do |
 | --- | --- |
-| Goals | Preview a routine, choose compatible machines for individual steps and start it. When local AI is available, draft and revise writing or ask for an editable plan. |
+| Goals | Preview a routine, choose compatible machines for individual steps and start it. When AI is enabled, draft and revise writing or ask for an editable plan. |
 | Schedules | Create a run from a new plan, a saved goal or a repeatable completed request. Edit timing, pause, resume or run now and check previous runs. |
 | Clipboard | Find text and files shared by your account’s devices. Copy text, preview supported media or download a file. |
 | Notes & timers | The pool owner can edit coordinator notes and start, restart or stop coordinator timers. Notes and timers saved on other machines stay there. |
@@ -72,13 +72,15 @@ See the [workspace guide](docs/install.md#return-to-your-web-workspace) for sign
 
 ## Chat and live checks
 
-Ask `What model are you using?` to check the coordinator. Supported Macs default to [Apple Intelligence](https://developer.apple.com/documentation/foundationmodels/generating-content-and-performing-tasks-with-foundation-models) when available. Any coordinator can use an [already installed local Ollama model](docs/install.md#choose-a-local-model). Without a model, built-in commands and live checks still work.
+Ask `What model are you using?` to check the coordinator. Supported Macs default to [Apple Intelligence](https://developer.apple.com/documentation/foundationmodels/generating-content-and-performing-tasks-with-foundation-models) when available. Any coordinator can use an [already installed local Ollama model](docs/install.md#choose-a-local-model). In **Settings → AI provider**, you can also connect GPT, Claude, Gemini, Grok or a custom Ollama endpoint. Without a model, built-in commands and live checks still work.
+
+Each chat runs on the coordinator, even after you close a web tab. Steer a running chat or stop unfinished work. Try `On my Mac, open Calendar then on my Android, set a 5 minute timer`. Check each destination and start the plan. See [AI and background chats](docs/ai.md) for provider setup, pricing, retention and cancellation limits.
 
 On a Mac or Linux coordinator running tmux, the owner can select the coordinator and ask `Check my tmux sessions`. Luma lists session names, window counts and attachment status on the default tmux server under the same OS user. This read-only check runs directly. Luma cannot inspect panes or send shell commands.
 
 ## Workflows
 
-- For **web navigation** on a Mac, try **Open Safari and go to Reddit**. Luma discovers installed Mac applications and HTTPS handlers. A local model can resolve a named site. Check the destination whenever Luma asks for review. For a precise URL or when AI is off, try **Open Safari and go to https://www.reddit.com/**. A receipt confirms the browser accepted the link. It cannot prove the page finished loading.
+- For **web navigation** on a Mac, try **Open Safari and go to Reddit**. Luma discovers installed Mac applications and HTTPS handlers. The selected model can resolve a named site. Check the destination whenever Luma asks for review. For a precise URL or when AI is off, try **Open Safari and go to https://www.reddit.com/**. A receipt confirms the browser accepted the link. It cannot prove the page finished loading.
 - For **routines and schedules** on a Mac coordinator, try **Every weekday at 9 am, open Safari and go to Reddit then wait 10 minutes then open Calendar**. Choose **Review schedule**, inspect all steps and time, choose whether eligible actions on your devices should run automatically and choose **Create schedule**. A preview never starts a schedule. A plan is also saved in Goals. Use **Schedules** to edit, pause, resume, run immediately or remove a schedule. A completed action in chat can be scheduled again.
 - Under **Appearance**, choose light, dark or system in Settings. Toggle the animated character independently.
 
@@ -101,15 +103,15 @@ On a Mac or Linux coordinator running tmux, the owner can select the coordinator
 - **Open Safari on my Mac**, **Set volume to 30%**, **Tile window left**, **On my iPhone, remind me to call Lee**, **Send https://example.org to my phone**. If several devices match, use the destination picker. Window positioning requires Accessibility permission. A named Apple Shortcut can run multiple actions, so inspect it before approving.
 - **Dashboard** shows paired devices, active requests, recent receipts and open goals for this machine. The menu bar badge counts pending Mac requests. Phone clients check for work in the foreground. Reopen the client after returning from another app.
 - Under **Goals → New goal → Run actions in sequence**, enter one action per line. Try `Note Start focus block` followed by `Set a 25 minute timer`. Check the plan and press **Approve plan**. In the dashboard or portal, choose a compatible destination for each step before starting. The app waits for each receipt before advancing. Starting a timer completes its action immediately.
-- **Plan actions with AI** on coordinators with a local model proposes editable commands. Try *Prepare for 20 minutes of focus. Open Notes, turn the volume down to 20% and start a timer.* Review the list for missing or incorrect actions before starting. Built-in commands work even when the model is off.
+- **Plan actions with AI** on coordinators with AI enabled proposes editable commands. Try *Prepare for 20 minutes of focus. Open Notes, turn the volume down to 20% and start a timer.* Review the list for missing or incorrect actions before starting. Built-in commands work even when the model is off.
 - **Write, review and revise with AI** turns a brief into a draft, critique and revision. Try *Write a warm invitation under 45 words for a Saturday picnic at 11. Ask everyone to bring water.* Use **Request changes** to revise a draft. Writing started from a paired app or portal stays in that goal on the coordinator. Check facts and quality before accepting.
-- To **turn a clip into a brief**, select the sparkle icon on a text clip or note and edit the brief before sending it to the coordinator’s local model.
+- To **turn a clip into a brief**, select the sparkle icon on a text clip or note and edit the brief before sending it to the coordinator’s selected model.
 
 ## Control, routing and usage
 
 - Use **Saved destinations** in Accounts or browser Settings to route one action type from this client to a named machine. Try “On Studio Mac, open Safari” for a one-off request. Only an account’s own devices and specifically granted actions are eligible.
 - **Screen control** starts off for every account. On a supported Mac coordinator, open **Accounts**, select the requesting account and allow screen control requests. Request a session from a paired workspace. Someone at the Mac approves each session for up to five minutes. Either side can stop sharing. Agent steps require separate approval.
-- **Usage** shows model tokens, API cost, account totals and up to 250 recent sessions. Luma uses Ollama’s reported counts when available and estimates other calls, including Apple Intelligence. A built-in command can use zero model calls. These figures track Luma conversations. They exclude hosting costs and the separate development log.
+- **Usage** shows model tokens, API cost, account totals and up to 250 recent sessions. Luma uses reported counts when available and labels estimates. Supply model rates to estimate external fees. Unknown costs are shown separately. A built-in command can use zero model calls. These figures track Luma conversations. They exclude hosting costs and the separate development log.
 - [Control guide](docs/control.md) covers permissions, session expiry, chat-driven agent steps, direct links and limits.
 
 ## How Luma works
@@ -120,7 +122,7 @@ Unanswered requests expire after 24 hours. If an action starts and no receipt ar
 
 **Wait** pauses a routine for up to 24 hours, including across restarts. Set a timer to get a notification and continue immediately. A repeating schedule can run every 5 to 10,080 minutes, daily, on weekdays or weekly. Local times use the saved time zone. Missed runs after sleep coalesce into one catch-up. Active or blocked work prevents overlap. Pausing or removing a schedule stops future launches. To stop an active run, use Goals. Each schedule keeps the last 12 runs.
 
-The built-in parser handles common commands first. The coordinator’s local model can answer questions, draft text and propose supported actions. Luma validates proposed actions against the latest request and destination capabilities. Explicit English word limits such as “under 50 words” trigger up to three revision attempts. If a step cannot finish, Luma pauses for review. It cannot independently browse arbitrary websites, operate every interface, or verify every claim.
+The built-in parser handles common commands first. The coordinator’s selected model can answer questions, draft text and propose supported actions. Luma validates proposed actions against the latest request and destination capabilities. Explicit English word limits such as “under 50 words” trigger up to three revision attempts. If a step cannot finish, Luma pauses for review. It cannot independently browse arbitrary websites, operate every interface, or verify every claim.
 
 ## Privacy and limits
 

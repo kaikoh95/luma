@@ -88,7 +88,7 @@ export function separateSteps(message) {
   // Preserve free-form note and clipboard payloads. A browser and its
   // destination are also a single operation, even with a connecting "and".
   if(/^(?:note|copy|clipboard|remind me to|save a note|write a note)\b/i.test(message)) return [message]
-  return message.split(/(?:,\s*|\s+)(?:(?:and\s+)?then\s+|and\s+)(?=(?:open|launch|set|start|note|save|tile|move|mute|copy|map|wait|pause|run shortcut|remind)\b)/i)
+  return message.split(/(?:,\s*|\s+)(?:(?:and\s+)?then\s+|and\s+)(?=(?:on (?:my |the )?[^,\n]{1,60},\s*|(?:open|launch|set|start|note|save|tile|move|mute|copy|map|wait|pause|run shortcut|remind)\b))/i)
 }
 
 export function replayCommand({action,value}) {

@@ -225,6 +225,7 @@ export class Hub {
     this.data.shares=this.data.shares.filter(s=>s.deviceId!==id)
     this.data.devices=this.data.devices.filter(d=>d.id!==id)
     this.data.destinations=this.data.destinations.filter(d=>d.sender!==id)
+    this.sessions?.remove(id)
     this.seen.delete(id)
     for (const goal of this.data.goals) if(goal.owner===id) goal.state='cancelled'
     this.data.goals=this.data.goals.filter(goal=>goal.owner!==id)
@@ -249,12 +250,13 @@ export class Hub {
     const devices=this.devices(self).filter(d=>d.id===self || d.platform!=='web')
     const clipSync=!!this.clipOwner(self).clipSync
     return {self,account,accounts:this.data.accounts,devices,destinations:destinations(this,self),
+      ...(this.sessions?{chatSessions:this.sessions.list(self)}:{}),
       unattended:[...unattended],canAutoRun:true,
       shares:this.data.shares.filter(s=>devices.some(d=>d.id===s.deviceId && !d.shared)),
       clipSync,clips:clipSync?this.data.clips.filter(c=>c.accountId===account.id):[],
       schedules:this.data.schedules.filter(s=>s.owner===self),
       goals:this.data.goals.filter(goal=>(goal.owner||baseId)===self),
-      canThink:!!this.think && (self===baseId || profile.intelligence),jobs:visible.filter((j,i)=>i<100 || active(j)),
+      canThink:this.ai?(self===baseId?this.ai.ready(self):this.ai.enabled(self)):!!this.think && (self===baseId || profile.intelligence),jobs:visible.filter((j,i)=>i<100 || active(j)),
       ...(self!==baseId && this.clipOwner(self).platform==='web'?{browserSession:{expiresAt:this.clipOwner(self).expiresAt}}:{}),
       ...(self===baseId?{notes,timers,profile,appCatalog:this.catalog,windowsApps,macCatalogs:Object.fromEntries(this.data.devices.filter(d=>d.catalog && d.accountId===account.id).map(d=>[d.id,d.catalog])),
         managedDevices:this.data.devices.map(({id,accountId,name,platform,host,expiresAt,cloudPin})=>({id,accountId,name,platform,host,expiresAt,...(cloudPin?{cloud:true}:{})}))}: {})}
@@ -298,32 +300,42 @@ export class Hub {
     const timing=this.goalRunner && !/^(?:note|copy|clipboard)\b/i.test(original)?readTiming(original):undefined
     if(timing?.error) return {reply:timing.error,job:null}
     const request=timing?.message||original
-    const {message,selected,error}=routeCommand(request,this.devices(self),target)
+    // A suffix on the final step must never redirect the whole workflow.
+    const lines=this.goalRunner?separateSteps(request):[request]
+    const {message,selected,error}=routeCommand(lines[0],this.devices(self),target)
     if(error) return {reply:error,job:null}
     target=selected
     const selectedDevice=this.device(target,self)
-    const observation=observe(this,self,selectedDevice,message,{timing,readTmux:this.readTmux})
+    const observation=lines.length===1 && observe(this,self,selectedDevice,message,{timing,readTmux:this.readTmux})
     if(observation) return observation
-    const route=routing(this,self,this.device(target,self),request!==message)
-    const parts=this.goalRunner?separateSteps(message):[message]
+    const route=routing(this,self,this.device(target,self),lines[0]!==message)
+    const parts=lines.length===1?(this.goalRunner?separateSteps(message):[message]):[message,...lines.slice(1)]
     if(parts.length>8) return {reply:'Choose up to eight actions for each plan.',job:null}
     const writing=timing && /^(?:draft|write|summari[sz]e|compose)\b/i.test(message) && !/^write (?:a )?note\b/i.test(message)
-    const commands=[]
-    for(const line of writing?[]:parts) {
+    const writingBrief=writing?[message,...lines.slice(1)].join(' then '):''
+    const commands=[],targets=[]
+    for(const part of writing?[]:parts) {
+      const stepRoute=parts.length>1?routeCommand(part,this.devices(self),target):{message:part,selected:target}
+      if(stepRoute.error) return {reply:stepRoute.error,job:null}
+      const line=stepRoute.message
+      const stepPlanner=part!==line?routing(this,self,this.device(stepRoute.selected,self),true):route
       const pause=delayStep(line)
       if(pause && (timing || parts.length>1)){
         if(pause.error) return {reply:pause.error,job:null}
         commands.push(line)
+        targets.push(null)
         continue
       }
-      const proposal=await this.suggest(self,route.planner,line,context,route.parse(line))
+      const proposal=await this.suggest(self,stepPlanner.planner,line,context,stepPlanner.parse(line))
+      this.sessions?.check()
       route.unchanged()
       if(proposal.reply) return proposal
       if(proposal.routine) {
+        if(parts.length>1) return {reply:'Please list one action per step for a multi-machine plan.',job:null}
         commands.push(proposal.routine)
         continue
       }
-      const device=route.choose(proposal.action)
+      const device=stepPlanner.choose(proposal.action)
       if(!timing && parts.length===1) {
         if(advise===true && message===request){
           const choice=this.pool?.offer(self,device,original,proposal)
@@ -336,26 +348,32 @@ export class Hub {
       if(!normalized || /[\r\n]|\s+then\s+/i.test(normalized) || check?.action!==proposal.action || check?.value!==proposal.value)
         return {reply:'I can’t safely repeat that step. Try a shorter, single-line command.',job:null}
       commands.push(normalized)
+      targets.push(device.id)
     }
-    const {goal}=this.goalRunner.handle({op:'create',mode:writing?'write':'routine',target,brief:writing?message:commands.join('\n')},self,route)
+    const {goal}=this.goalRunner.handle({op:'create',mode:writing?'write':'routine',target,brief:writing?writingBrief:commands.join('\n')},self,route,targets)
     return {reply:timing?'I prepared a plan. Review the steps and timing before scheduling it.':'I prepared a step-by-step plan. Review it before starting.',job:null,goal,timing}
+  }
+  hasAI(self){
+    return this.ai?this.ai.enabled(self):!!this.think && !!this.data.profile.intelligence
   }
   async suggest(self,device,message,context,proposal) {
     const target=device.id
     const intent=inferenceMode(message,device)
     const navigation=(!proposal || proposal.unmatched) && intent.allowNavigation && wantsNavigation(message,device)
     const conversational=!navigation && !intent.actions.length
-    if ((!proposal || proposal.unmatched) && this.think && this.data.profile.intelligence) {
+    if ((!proposal || proposal.unmatched) && this.hasAI(self)) {
+      if(this.thinking && this.sessions?.signal()) await this.sessions.waitForModel()
+      this.sessions?.check()
       requireThat(!this.thinking,429,'I’m finishing another request. Try again in a moment.')
       this.thinking=true
       try {
         const query={text:message,context:typeof context==='string'?context.slice(-1300):'',
           apps:intent.actions.includes('launch')?device.apps?.slice(0,140):undefined,
           browsers:navigation?device.browsers:undefined,capabilities:intent.actions}
-        const result=await this.think(query,navigation?['--navigate']:conversational?['--chat']:[])
-        const engine={type:'model',name:this.ai?.info().name||'On-device AI'}
+        const result=await this.think(query,navigation?['--navigate']:conversational?['--chat']:[],undefined,self)
+        const engine={type:'model',name:this.ai?.info(self).name||'On-device AI'}
         if(!result || result.error || result.available===false)
-          proposal={reply:'The local model is unavailable. Check AI settings on the coordinator or use an explicit command.',job:null}
+          proposal={reply:result?.error || 'The model is unavailable. Check AI settings on the coordinator or use an explicit command.',job:null,engine,failed:true}
         else if(navigation) proposal=modelNavigation(result,message,device,validate)
         else if(result.action==='chat' && typeof result.reply==='string' && result.reply.trim())
           proposal={reply:result.reply.trim().slice(0,4000),job:null,engine}
@@ -366,13 +384,13 @@ export class Hub {
         else if(result.action!=='routine') proposal=validate(result.action,result.value,device)
       } catch (e) {
         if(e instanceof Problem) throw e
-        proposal={reply:'The local model couldn’t finish this request. Try a shorter message or an explicit command.',job:null}
+        proposal={reply:'The selected model couldn’t finish this request. Try a shorter message or an explicit command.',job:null,failed:true}
       }
       finally { this.thinking=false }
     }
     this.identity(self)
     this.device(target,self)
-    if (navigation && (!this.think || !this.data.profile.intelligence)) return {reply:'The local model is unavailable. Include a full HTTPS address and the browser name.',job:null}
+    if (navigation && !this.hasAI(self)) return {reply:'The model is unavailable. Include a full HTTPS address and the browser name.',job:null}
     if (!proposal) return {reply:'I couldn’t turn that into an action. Try “Set a 10 minute timer” or ask “What can you do?”',job:null}
     return proposal
   }
@@ -418,6 +436,7 @@ export class Hub {
     requireThat(jobs.filter(j=>j.from===self && active(j)).length<30,429,'Finish a pending request first.')
     const job={id:randomUUID(),from:self,fromAccountName:from.accountName,fromDeviceName:from.name,target,text:message,...proposal,status:'pending',result:'',createdAt:timestamp()}
     if (step) step.jobId=job.id
+    else this.sessions?.trackJob(job)
     jobs.unshift(job)
     this.data.jobs=jobs.filter((j,i)=>i<500 || active(j))
     this.save()
@@ -482,6 +501,7 @@ export class Hub {
     } else if (kind==='notes' || kind==='timers') {
       this.data[kind]=this.data[kind].filter(item=>item.id!==id)
     } else if (kind==='history') {
+      this.sessions?.clearHistory(baseId)
       this.data.jobs=this.data.jobs.filter(j=>!involved(j,baseId) || active(j))
     } else throw new Problem(400,'Unknown change.')
     this.save()

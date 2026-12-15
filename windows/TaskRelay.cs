@@ -15,7 +15,7 @@ static class TaskRelay {
     public const string NoClips = "Shared clipboard and file transfers require a direct Wi-Fi or Tailscale connection.";
     const string Invalid = "Unable to verify the encrypted reply. Check activity before submitting again.";
     static readonly JsonSerializerOptions Web = JsonSerializerOptions.Web;
-    static readonly string[] Operations = ["pair","state","resources","ask","placement","shares","unpair","destinations","goals","schedules"];
+    static readonly string[] Operations = ["pair","state","resources","ask","sessions","placement","shares","unpair","destinations","goals","schedules"];
 
     static (string Op,string? Id) Operation(string route) {
         if (route == "/v1/clipboard" || route.StartsWith("/v1/clips",StringComparison.Ordinal))

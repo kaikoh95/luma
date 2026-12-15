@@ -107,11 +107,11 @@ export class Assistance {
       const lines=text.split(/\n|,?\s+then\s+/i).map(t=>t.trim()).filter(Boolean)
       let commands=lines.map(interpret)
       if(commands.some(c=>!c)){
-        requireThat(hub.think && hub.data.profile.intelligence,400,'Use one step per line, for example “Scroll down” or “Press tab”.')
-        requireThat(!hub.thinking,429,'The Mac model is already working.')
+        requireThat(hub.hasAI(self),400,'Use one step per line, for example “Scroll down” or “Press tab”.')
+        requireThat(!hub.thinking,429,'The selected model is already working.')
         hub.thinking=true
         try{
-          const result=await hub.think({text,capabilities:[],context:'Only propose explicit instructions. Formats are Scroll up, Scroll down, Type [exact requested text], Press [tab, escape, return, left, right, up, down or backspace]. Never infer coordinates or invent content. Return an empty array if unsure.'},['--outline'])
+          const result=await hub.think({text,capabilities:[],context:'Only propose explicit instructions. Formats are Scroll up, Scroll down, Type [exact requested text], Press [tab, escape, return, left, right, up, down or backspace]. Never infer coordinates or invent content. Return an empty array if unsure.'},['--outline'],undefined,self)
           recheck()
           commands=Array.isArray(result?.commands)?result.commands.map(x=>typeof x==='string'&&interpret(x)):[]
         }finally{hub.thinking=false}

@@ -1,8 +1,8 @@
-# Install Luma v0.4.1
+# Install Luma v0.4.2
 
 Choose a Mac, Windows PC or Linux computer as your **coordinator**. It keeps account permissions, routes requests and stores results. Keep it awake with Luma running while you use the other devices. You can start with just that computer.
 
-[Public release](https://github.com/kaikoh95/companion-assistant/releases/tag/v0.4.1) · [Checksum list](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.1/SHA256SUMS) · [Web workspace](https://luma.kaikoh.io/workspace) · [AI installation prompt](#ask-an-ai-assistant-for-help)
+[Public release](https://github.com/kaikoh95/companion-assistant/releases/tag/v0.4.2) · [Checksum list](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.2/SHA256SUMS) · [Web workspace](https://luma.kaikoh.io/workspace) · [AI installation prompt](#ask-an-ai-assistant-for-help)
 
 ## Choose your package
 
@@ -10,12 +10,12 @@ Download the matching named asset from the release. **Verify it before extractin
 
 | Computer or phone | Download | Requirements |
 | --- | --- | --- |
-| [Mac](../mac/README.md) | [Luma-macOS-arm64.dmg](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.1/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.1/Luma-macOS-arm64.zip) | Apple silicon, macOS 14 or later |
-| [Windows](../windows/README.md) | [Luma-Windows-x64.zip](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.1/Luma-Windows-x64.zip) | Windows x64 |
-| Linux x64 | [Luma-Linux-x64.tar.gz](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.1/Luma-Linux-x64.tar.gz) | Desktop Linux, `uname -m` returns `x86_64` |
-| Linux arm64 | [Luma-Linux-arm64.tar.gz](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.1/Luma-Linux-arm64.tar.gz) | Desktop Linux, `uname -m` returns `aarch64` |
-| [Android](../android/README.md) | [Luma-Android-debug.apk](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.1/Luma-Android-debug.apk) | Android 8 or later |
-| [iPhone](../ios/README.md) | [Luma-iOS-source.zip](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.1/Luma-iOS-source.zip) | iOS 17 or later, Mac with Xcode 26.1 or later for signing |
+| [Mac](../mac/README.md) | [Luma-macOS-arm64.dmg](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.2/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.2/Luma-macOS-arm64.zip) | Apple silicon, macOS 14 or later |
+| [Windows](../windows/README.md) | [Luma-Windows-x64.zip](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.2/Luma-Windows-x64.zip) | Windows x64 |
+| Linux x64 | [Luma-Linux-x64.tar.gz](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.2/Luma-Linux-x64.tar.gz) | Desktop Linux, `uname -m` returns `x86_64` |
+| Linux arm64 | [Luma-Linux-arm64.tar.gz](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.2/Luma-Linux-arm64.tar.gz) | Desktop Linux, `uname -m` returns `aarch64` |
+| [Android](../android/README.md) | [Luma-Android-debug.apk](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.2/Luma-Android-debug.apk) | Android 8 or later |
+| [iPhone](../ios/README.md) | [Luma-iOS-source.zip](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.2/Luma-iOS-source.zip) | iOS 17 or later, Mac with Xcode 26.1 or later for signing |
 
 Linux packages need kernel 4.18+, glibc 2.28+ and `xdg-open` for automatic browser launch. Desktop packages include their runtimes. The [local build guide](../README.md#build-and-test) covers building from source.
 
@@ -26,10 +26,10 @@ After you [link a pool once](#encrypted-luma-sync-across-networks), open the [wo
 Try these steps in the sidebar. On a narrow screen, open the sidebar with the button in the top bar.
 
 1. Check **Machine pool** for online devices and the actions they accept. Pick your own machine in **Companion**. Ask `What model are you using?` or `Show CPU usage`. Use **New chat** to start another conversation. A supported request such as `Note buy tea` can run immediately on your machine. Look for its result in **Activity**.
-2. In **Goals → New goal**, choose **One action or a routine**. Enter `Note Start focus block` and `Set a 25 minute timer` on separate lines. Choose **Preview steps**, check each destination and select **Start goal**. Clear **Run these steps without asking again** if you want to approve each action separately. A local AI model also enables suggested actions and writing drafts.
+2. In **Goals → New goal**, choose **One action or a routine**. Enter `Note Start focus block` and `Set a 25 minute timer` on separate lines. Choose **Preview steps**, check each destination and select **Start goal**. Clear **Run these steps without asking again** if you want to approve each action separately. An AI model also enables suggested actions and writing drafts.
 3. Open **Schedules → New schedule**. Pick an existing goal, a completed request or **Plan a new task**. Check the steps, time zone, first run and repeat frequency, then choose **Create schedule**. Use **Edit** to change timing or **Pause** to suspend future runs. **Run now** consumes a one-time run. Check an active or blocked goal before starting another.
 4. Open **Clipboard** to [read synced items](#use-clipboard-across-devices). **Notes & timers** lets the owner manage notes and timers stored on the coordinator. It leaves local phone and PC notes alone.
-5. **Usage** shows model calls, estimated or reported tokens and local API cost. Use **Settings → Action destinations** to pin an action to a machine. If that machine becomes unavailable, Luma pauses the request until you fix the connection or change the pin.
+5. **Usage** shows model calls, estimated or reported tokens and estimated API costs. Use **Settings → Action destinations** to pin an action to a machine. If that machine becomes unavailable, Luma pauses the request until you fix the connection or change the pin.
 
 If an older browser has a saved pairing, open the workspace there and choose **Link existing pool to my account**. This makes the pool available everywhere you sign in with that account. If the old pairing expired, request a new web invitation.
 
@@ -43,7 +43,7 @@ The owner can also revoke the workspace under **Accounts** on the coordinator. R
 
 ## Verify the download
 
-For the Mac DMG and [app icons](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.1/Luma-App-Icons.zip), save [Luma-Extras-SHA256SUMS](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.1/Luma-Extras-SHA256SUMS). For all other packages, save [SHA256SUMS](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.1/SHA256SUMS) from the same release. In the folder containing the package, run the command for your system. Substitute the exact downloaded filename where needed.
+For the Mac DMG and [app icons](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.2/Luma-App-Icons.zip), save [Luma-Extras-SHA256SUMS](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.2/Luma-Extras-SHA256SUMS). For all other packages, save [SHA256SUMS](https://github.com/kaikoh95/companion-assistant/releases/download/v0.4.2/SHA256SUMS) from the same release. In the folder containing the package, run the command for your system. Substitute the exact downloaded filename where needed.
 
 **macOS**
 
@@ -77,9 +77,11 @@ Keep the private owner dashboard URL on this computer. It can authorize local ac
 
 Luma checks for Apple Intelligence when a supported Mac coordinator starts. If it is available, it is the default for AI chat, writing and plan suggestions. Other coordinators start with **Built-in commands**. You can pair devices, run supported commands and check live readings without a model.
 
-To use an existing local Ollama installation on a Mac, Windows or Linux coordinator, start Ollama there with a model already installed. Open the coordinator’s **Settings → Local model**, choose **Check Ollama**, select a model, enable **Use local AI for chat, writing and requests** and choose **Save settings**. The choice applies to every client using that coordinator. Luma checks the local service at `127.0.0.1` on port `11434`. It does not download models. If the service or selected model is unavailable, choose the default in Settings.
+To use an existing local Ollama installation on a Mac, Windows or Linux coordinator, start Ollama there with a model already installed. Open the coordinator’s **Settings → AI provider → On this computer**, choose **Check Ollama**, select a model, enable AI and choose **Save settings**. The choice applies to every client using that coordinator. Luma checks the local service at `127.0.0.1` on port `11434`. It does not download models. If the service or selected model is unavailable, choose the default in Settings.
 
-Ask `What model are you using?` in **Companion** to verify the selection. Try `Give me three ideas for a picnic lunch` to test conversational replies. Verify generated facts and read each proposed action before starting an AI plan. Local models have no per-call API charge. **Usage** uses Ollama’s reported token counts when available and estimates other calls.
+Ask `What model are you using?` in **Companion** to verify the selection. Try `Give me three ideas for a picnic lunch` to test conversational replies. Verify generated facts and read each proposed action before starting an AI plan. Local models have no per-call API charge. **Usage** uses reported token counts when available and marks estimates.
+
+To connect **GPT, Claude, Gemini, Grok or another Ollama endpoint**, open **Settings → AI provider** on the coordinator. Read [AI and background chats](ai.md) for exact setup, costs, privacy and examples. The web workspace follows that selection. It never needs an API key in chat.
 
 For a read-only check, the coordinator owner can select the Mac or Linux coordinator and ask `Check my tmux sessions`. The answer lists up to 48 names with window counts and attached status. Luma reads the default server for the user running Luma. It looks for tmux in `/opt/homebrew/bin`, `/usr/local/bin` and `/usr/bin`. Pane contents, terminal input and scheduled session checks are unavailable.
 
@@ -98,7 +100,7 @@ Direct pairing supports shared clipboard history and files. Turn on **Clipboard*
 
 ### Encrypted Luma sync across networks
 
-Luma sync works without Tailscale. The coordinator and participating clients need internet access. The coordinator reads tasks and controls access. Use v0.4.1 on the coordinator and receiving devices for the current workspace and automatic execution features.
+Luma sync works without Tailscale. The coordinator and participating clients need internet access. The coordinator reads tasks and controls access. Use v0.4.2 on the coordinator and receiving devices for the current workspace and automatic execution features.
 
 1. **Register the coordinator.** If the owner has already connected it, skip this step. The owner signs in at [luma.kaikoh.io](https://luma.kaikoh.io), opens the [web workspace](https://luma.kaikoh.io/workspace) and chooses **Connect coordinator**. In the local dashboard, open **Machine pool → Luma sync** or **Accounts → Set up Luma sync**, paste the setup code within five minutes and choose **Connect**. Registration alone leaves the workspace unlinked.
 2. **Invite the intended account.** On the coordinator, open **Machine pool → Pair machine** and select the person’s local account. Choose **Pair app** for an installed client or **Pair web workspace** to link their portal account. Keep the one-time link private and use it within five minutes.
@@ -147,6 +149,8 @@ Keep phone apps in the foreground for new requests. If an action times out, chec
 
 ## Permissions and approvals
 
+On first launch, review the optional permissions for your platform. On Mac, reopen **Mac permissions…** from Luma’s menu bar icon. Choose Accessibility for window arrangement and approved input, or Screen Recording for supervised screen sharing. You can skip both and still use chat. Only allow capabilities you intend to use. Pairing does not grant operating system permissions.
+
 Pair only machines and browsers you trust. A supported, explicit command from a paired sender on **your own Luma account** can run immediately. Examples include opening an app, copying text to a clipboard or creating an iPhone reminder. Local coordinator dashboard commands on that computer still show an approval step. Other accounts always require permission and review. If automatic authorization expires after one minute, check the request on the receiving device.
 
 Eligible routines run after you start or schedule them. Notes, timers, installed app launches, volume, window positioning, maps and HTTPS navigation can qualify. Every target must be your own and support its assigned action. Routines with clipboard writes, reminders, Apple Shortcuts or shared targets require review. Selecting manual review in the portal keeps that choice for future scheduled runs.
@@ -175,8 +179,8 @@ Screen control has a separate permission, off by default even for the owner. Clo
 Copy this prompt or use **Accounts → Install on another device → Copy AI prompt**. Keep credentials, invitation links, dashboard URLs and setup codes private.
 
 ```text
-Help me install Luma v0.4.1 from the public GitHub release at
-https://github.com/kaikoh95/companion-assistant/releases/tag/v0.4.1
+Help me install Luma v0.4.2 from the public GitHub release at
+https://github.com/kaikoh95/companion-assistant/releases/tag/v0.4.2
 
 Identify my operating system and CPU architecture. Confirm the matching
 macOS arm64 ZIP, Windows x64 ZIP, Linux x64 or arm64 tar.gz, Android APK

@@ -50,9 +50,11 @@ export function observe(hub,self,device,message,{timing,readTmux=tmuxSessions}={
   if(kind==='unsupported') return reply('I can list tmux sessions and their attached status. I don’t run terminal commands or read pane contents.')
   if(timing) return reply('Live checks are available in chat. Scheduled runs currently support actions and writing goals.')
   if(kind==='model'){
-    const model=hub.ai?.info() ?? {name:hub.think?'On-device AI':'Built-in commands'}
-    return reply(hub.think && hub.data.profile.intelligence?
-      'Chat and writing use '+model.name+' on the coordinator. Luma handles exact commands and live machine checks directly.':
+    const model=hub.ai?.info(self) ?? {name:hub.think?'On-device AI':'Built-in commands'}
+    return reply(hub.hasAI(self)?
+      'Chat and writing use '+model.name+(model.local===false
+        ?' through a provider configured by the coordinator owner. Prompts and recent context may leave the machine. API charges may apply.'
+        :' on the coordinator.')+' Luma handles exact commands and live machine checks directly.':
       'AI is off or unavailable. Luma can still handle built-in commands and live checks.')
   }
   if(kind==='resources'){

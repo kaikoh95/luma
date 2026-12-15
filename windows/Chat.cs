@@ -1,0 +1,141 @@
+namespace Luma;
+
+sealed partial class MainWindow {
+    ChatTurn? turn;
+    string? restoredTarget;
+    Button send = null!;
+
+    // A state summary is sufficient while the coordinator works. Read a final
+    // result once per transition, including after app restart or reopening a chat.
+    async Task RefreshChat() {
+        if (hub == null || state?.ChatSessions == null) return;
+        var latest = state.Latest(hub.ChatId);
+        if (latest == turn) {
+            if (latest == null && status.Text == "Checking for the latest result…")
+                status.Text = "This chat is no longer available.";
+            return;
+        }
+        if (turn == null && latest != null) restoredTarget = latest.Target;
+        if (latest == null || latest.Active) {
+            turn = latest;
+            answer = "";
+            if (page == "Companion") status.Text = latest?.Detail ?? "This chat is no longer available.";
+            return;
+        }
+        var restored = await hub.CheckTurn(latest);
+        ShowTurn(restored.Session,restored.Result);
+    }
+
+    void ShowTurn(ChatTurn? next,Proposal? result) {
+        turn = next;
+        answer = result is { Job:null, OfferId:null } ? result.Reply ?? "" : "";
+        if (next?.Active == true) answer = "";
+        if (next?.State == "stopped") answer = next.Detail;
+        if (page == "Companion")
+            status.Text = next?.Active == true ? next.Detail :
+                result?.OfferId != null || result?.Job != null ? result.Reply :
+                next?.State is "failed" or "stopped" ? "Check the latest result." : "Luma replied.";
+    }
+
+    async Task ChooseChat(Guid? id = null) {
+        if (busy || hub == null || state == null) return;
+        await Run(() => {
+            if (id.HasValue) hub.ReopenChat(state,id.Value,SaveSession);
+            else hub.NewChat(SaveSession);
+            turn = null;
+            restoredTarget = null;
+            answer = "";
+            selectedGoal = null;
+            page = "Companion";
+            status.Text = id.HasValue ? "Checking for the latest result…" : "Started a new chat. Previous usage stays in your account total.";
+            Draw(true);
+            input.Focus();
+            return Task.CompletedTask;
+        });
+    }
+
+    async Task StopTurn(ChatTurn selected) {
+        if (turn != selected || !selected.Active || busy) return;
+        await Run(async () => {
+            status.Text = "Stopping this request…";
+            var stopped = await hub!.CheckTurn(selected,true);
+            ShowTurn(stopped.Session,stopped.Result);
+        });
+    }
+
+    async Task Ask() {
+        if (busy || hub == null || state == null || devices.SelectedItem is not Device target) return;
+        if (turn is { Active:true } active) {
+            await Steer(active);
+            return;
+        }
+        if (!string.IsNullOrWhiteSpace(input.Text)) await Submit(input.Text,target.Id);
+    }
+
+    async Task Steer(ChatTurn selected) {
+        if (busy || hub == null || state == null || turn != selected || !selected.Active ||
+            devices.SelectedItem is not Device destination) return;
+        string draft = input.Text;
+        using var dialog = new Form { Text="Steer this request", ClientSize=new Size(Px(554),Px(440)),
+            FormBorderStyle=FormBorderStyle.FixedDialog, MinimizeBox=false, MaximizeBox=false,
+            StartPosition=FormStartPosition.CenterParent, Font=Font, Icon=Icon, BackColor=Cloud };
+        LabelFor(dialog,"Revise the instructions",22,13,510,41,17,true);
+        LabelFor(dialog,"This stops the current turn and sends your revision. Actions already running on a device may still finish.",
+            24,57,506,47,10,false,Muted);
+        LabelFor(dialog,"Send to  ·  "+DeviceName(destination.Id),24,107,506,29,11,true,Teal);
+        var field = Put(dialog,new TextBox { Text=draft, Multiline=true, AcceptsReturn=true,
+            MaxLength=2000, ScrollBars=ScrollBars.Vertical, AccessibleName="Revised instructions",
+            PlaceholderText="What should Luma do instead?" },24,144,506,154);
+        LabelFor(dialog,provider.Text,24,305,506,50,10,false,provider.ForeColor);
+        dialog.CancelButton = Btn(dialog,"Back",257,372,108,42,() => dialog.DialogResult=DialogResult.Cancel);
+        var submit = Btn(dialog,"Steer and send",377,372,153,42,() => {
+            if (!string.IsNullOrWhiteSpace(field.Text)) dialog.DialogResult=DialogResult.OK;
+        },true);
+        submit.Enabled = !string.IsNullOrWhiteSpace(field.Text);
+        field.TextChanged += (_,_) => submit.Enabled = !string.IsNullOrWhiteSpace(field.Text);
+        busy = true;
+        DialogResult decision;
+        try { decision=dialog.ShowDialog(this); } finally { busy=false; }
+        if (decision != DialogResult.OK) return;
+        input.Text = field.Text.ReplaceLineEndings(" ");
+        await Submit(field.Text,destination.Id,selected);
+    }
+
+    async Task Submit(string request,string destination,ChatTurn? replace = null) {
+        if (state == null || hub == null || busy) return;
+        var snapshot = state;
+        string sentDraft = input.Text;
+        page = "Companion";
+        Draw(true);
+        await Run(async () => {
+            status.Text = replace == null ? "Asking Luma…" : "Sending revised instructions…";
+            var proposal = await hub.SendTurn(snapshot,request,destination,replace);
+            if (input.Text == sentDraft) input.Clear();
+            ShowTurn(proposal.Session,proposal);
+            Draw(true);
+        });
+    }
+
+    void RenderTurn(int width,ChatTurn current) {
+        var card = Card(width,134);
+        card.BackColor = Mist;
+        string title = current.State switch {
+            "running" => "Working", "queued" => "Queued",
+            "waiting" => current.GoalId != null ? "Goal in progress" : "Waiting for a device",
+            "review" => "Ready for review", "failed" => "Needs attention", _ => "Latest turn"
+        };
+        LabelFor(card,title,18,10,width-242,32,13,true,Teal);
+        LabelFor(card,DeviceName(current.Target),18,45,width-36,26,10,true);
+        LabelFor(card,current.Detail,18,71,width-36,49,10,false,Muted);
+        if (current.Active) {
+            Btn(card,"Stop",width-222,12,90,38,async () => await StopTurn(current));
+            Btn(card,"Steer…",width-122,12,104,38,async () => await Steer(current),true);
+        } else if (current.GoalId != null && state?.Goals?.Any(g => g.Id == current.GoalId) == true) {
+            Btn(card,"View goal",width-148,15,130,38,() => {
+                selectedGoal=current.GoalId;
+                page="Goals";
+                Draw(true);
+            },true);
+        }
+    }
+}

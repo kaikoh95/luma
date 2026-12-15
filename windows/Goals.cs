@@ -56,7 +56,7 @@ sealed partial class MainWindow {
             StartPosition=FormStartPosition.CenterParent, Font=Font, Icon=Icon, BackColor=Cloud };
         LabelFor(dialog,writing ? "A writing goal" : $"Routine on {DeviceName(target)}",22,18,496,43,17,true);
         LabelFor(dialog,writing ?
-            "Describe the audience, tone and result. The coordinator drafts and reviews the text. The final version stays in this goal." :
+            state.Intelligence?.Label ?? "Describe your audience, tone and result. The final version stays in this goal." :
             "Enter up to eight commands, one per line. Eligible routines run automatically on your devices.",
             24,67,486,54,10,false,Muted);
         var field = Put(dialog,new TextBox { Text=writing ? writingDraft : routineDraft,

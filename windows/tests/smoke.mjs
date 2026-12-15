@@ -20,7 +20,18 @@ async function call(path, data) {
 try {
   app = await start({dir, port:0, lanPort:0, hosts:()=>[{name:'loopback',host}], execute:null,
     hostPlatform:'windows', sample:()=>({cores:8,cpuPercent:30}),
-    think:async (_,flags)=> flags?.includes('--check') ? {available:true} : {reply:'Deterministic draft.'}})
+    providerKey:null,providerFetch:async()=>{throw Error('Unexpected provider call')},
+    think:async (input,flags,signal)=>{
+      if(flags?.includes('--check')) return {available:true}
+      if(input?.text==='Begin a fixture story'){
+        await new Promise(resolve=>{
+          const timer=setTimeout(resolve,8000)
+          signal?.addEventListener('abort',()=>{clearTimeout(timer);resolve()},{once:true})
+        })
+        return {action:'chat',reply:'Late response'}
+      }
+      return {action:'chat',reply:'Deterministic draft.'}
+    }})
   const {link} = await call('invite',{host,accountId:'owner'})
   test = spawn('dotnet',['run','--project','tests/ProtocolTests.csproj','-c','Release'],{stdio:['pipe','pipe','inherit']})
   const done = once(test,'close')

@@ -258,7 +258,18 @@ var usage = (await hub.State()).Metrics!;
 Check(usage.Total.Requests == 4 && usage.Total.Cost == 0 && usage.Current(hub.ChatId)?.Requests == 1 &&
     usage.Current(chat)?.Requests == 3, "New chat did not preserve account totals.");
 var legacy = System.Text.Json.JsonSerializer.Deserialize<Snapshot>("""{"Self":"pc","Devices":[],"Jobs":[],"Clips":[]}""");
-Check(legacy != null && legacy.Metrics == null, "Legacy hub metrics should remain optional.");
+Check(legacy != null && legacy.Metrics == null && legacy.Intelligence == null && legacy.ChatSessions == null, "Legacy hub metrics should remain optional.");
+var priced = System.Text.Json.JsonSerializer.Deserialize<Snapshot>("""
+    {"Self":"pc","Devices":[],"Jobs":[],"Clips":[],"Intelligence":{"Provider":"openai","Model":"gpt-5.2","Enabled":true,"Local":false,"Name":"private"},
+    "Metrics":{"Total":{"Calls":2,"External":2,"Unpriced":1,"Cost":0.002,"Input":9,"Output":6,"MissingUsage":1,"Measured":1},
+    "Sessions":[{"Id":"a","Calls":1,"Input":0,"Output":0,"External":1,"Cost":0,"Unpriced":1,"MissingUsage":1}]}}
+    """)!;
+Check(priced.Intelligence!.Label.Contains("External AI · OpenAI · gpt-5.2") &&
+    !new AIService("ollama-custom","https://private.invalid",true,false).Label.Contains("private"),"Provider display must omit custom addresses.");
+Check(priced.Metrics!.Total.Amount.StartsWith("Est. ") && priced.Metrics.Total.Amount.EndsWith(" + unknown") &&
+    priced.Metrics.Total.TokenLabel == "15 tokens · partial","Partial counts or estimated cost did not display correctly.");
+Check(priced.Metrics.Sessions[0] is { Amount:"Unknown", TokenLabel:"Tokens unavailable" },
+    "Session with unreported usage should carry an explicit warning.");
 Console.WriteLine("Chat IDs, switching targets, account totals, session isolation and legacy decoding passed.");
 Console.WriteLine("issue-auto-invite");
 var siblingInvite = Invite.Parse(Console.ReadLine()!.Replace("127.0.0.1","192.168.9.5"));
@@ -320,8 +331,10 @@ await receiver.Unpair();
 await hub.ReportResources(sample);
 Console.WriteLine("Approved alternatives, per-pair consent, same-account validation, duplicate suppression, failed receipts and revoke passed.");
 async Task<Goal> Until(string id, Func<Goal,bool> ready) {
-    for (int i = 0; i < 25; i++) {
-        await Task.Delay(350);
+    // The goal worker advances once a second. Keep this multi-device fixture
+    // comfortably within the normal per-minute request budget.
+    for (int i = 0; i < 12; i++) {
+        await Task.Delay(1000);
         var g = (await hub.State()).Goals!.Single(candidate => candidate.Id == id);
         if (ready(g)) return g;
     }
@@ -375,5 +388,53 @@ Check((await hub.Change("accept",writing.Id)).State == "complete", "Expected an 
 await hub.Change("remove",writing.Id);
 Check((await hub.State()).Goals!.Length == 0, "Expected goal removal.");
 Console.WriteLine("Goals passed. Preview, start, approval, ordered progression, stop, retry, review, accept and remove.");
+// Navigation and app restart must recover a status, never replay the request.
+string savedChat = "";
+hub.NewChat(value => savedChat=JsonSerializer.Serialize(value));
+var firstSession = await hub.State();
+Check(firstSession.ChatSessions != null && firstSession.Latest(hub.ChatId) == null,"Session capability missing.");
+var started = await hub.SendTurn(firstSession,"Begin a fixture story","mac");
+Check(started.Background && started.Session is { Working:true } && started.Session.ChatId == hub.ChatId,
+    "Long model call did not yield a running turn.");
+var active = started.Session!;
+var running = await hub.State();
+Check(running.Latest(hub.ChatId)?.TurnId == active.TurnId,"Active chat disappeared on refresh.");
+Check(CloudPolling.Delay(running with { Jobs=[],Goals=[],Pool=null },false,200000,0)==8000,
+    "Idle poll cadence while waiting on a running turn.");
+var ticket = JsonSerializer.Deserialize<Session>(savedChat)!;
+using (var recovered = new Hub(ticket)) {
+    var latest = (await recovered.State()).Latest(recovered.ChatId)!;
+    Check(latest.TurnId == active.TurnId && (await recovered.CheckTurn(latest)).Result == null,
+        "Reopened chat must observe the same in-flight turn.");
+    var redirect = await recovered.SendTurn(running,"What can you do?","mac",latest);
+    Check(redirect.Session is { Active:false } && redirect.Session.TurnId != latest.TurnId &&
+        !string.IsNullOrWhiteSpace(redirect.Reply),"Steering did not return an independent replacement.");
+    Check((await recovered.CheckTurn(latest)).Session.State == "stopped","Old turn remained active after steering.");
+    try {
+        await recovered.SendTurn(running,"Stale revision","mac",latest);
+        throw new Exception("Stale revision was sent.");
+    } catch(UserError) { }
+    var done = (await recovered.State()).Latest(recovered.ChatId)!;
+    Check(done == redirect.Session && (await recovered.CheckTurn(done)).Result?.Reply == redirect.Reply,
+        "Unable to restore the final answer.");
+}
+var afterSteer = await hub.State();
+var previousId = hub.ChatId;
+hub.NewChat();
+try { await hub.CheckTurn(active,true); throw new Exception("Cross-chat stop accepted."); } catch(UserError) { }
+try { hub.ReopenChat(afterSteer,Guid.NewGuid(),_=>{}); throw new Exception("Unknown chat accepted."); } catch(UserError) { }
+hub.ReopenChat(afterSteer,previousId,value => savedChat=JsonSerializer.Serialize(value));
+var stopMe = await hub.SendTurn(afterSteer,"Begin a fixture story","mac");
+var stopped = await hub.CheckTurn(stopMe.Session!,true);
+Check(stopped.Session.State == "stopped" && stopped.Result?.Reply.Contains("Stopped") == true,"Missing stop result.");
+var finalState = await hub.State();
+Check(finalState.Latest(hub.ChatId)?.State == "stopped" && finalState.Metrics!.Current(hub.ChatId)?.Requests == 3,
+    "Reopening, stopping, or a late model reply replayed a turn.");
+var queuedTurn = await hub.SendTurn(finalState,"Note a pending request",initial.Self);
+Check(queuedTurn.Session?.State == "waiting" && queuedTurn.Job?.Status == "pending","Expected a device-bound turn.");
+var withdrawn = await hub.CheckTurn(queuedTurn.Session!,true);
+Check(withdrawn.Session.State == "stopped" && withdrawn.Result?.Job?.Status == "cancelled",
+    "Stopping a pending turn did not withdraw its action.");
+Console.WriteLine("Background chat, exact-turn steering, Stop, pending cancellation and restart recovery passed.");
 await hub.Unpair();
 Console.WriteLine("Windows protocol passed. TLS pairing, state, opt-in clipboard, local claim, receipt, decline, cancel and unpair.");

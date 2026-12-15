@@ -67,9 +67,17 @@ try {
   await run('java', ['-cp',dir,'app.luma.ScreenLinkTest'])
   await run('java', ['-cp',dir,'app.luma.CloudTaskTest'])
   // Keep the production runner and TLS route. Only the on-device language model is a fixture.
-  const think = async ({ text }, args) => {
+  const think = async ({ text }, args, signal) => {
     if (args?.includes('--check')) return { available: true }
     if (text === 'A gentle greeting') return { action: 'chat', reply: 'Good morning' }
+    if (text === 'Hold this thought') {
+      await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}))
+      return {action:'chat',reply:'This response should be discarded'}
+    }
+    if (text === 'Recover my greeting') {
+      await new Promise(resolve=>setTimeout(resolve,750))
+      return {action:'chat',reply:'Here is your reply'}
+    }
     if (!args?.includes('--write')) throw new Error('Unexpected model request')
     return { reply: text.startsWith('Produce') ? 'Final fixture draft' : 'A test draft or review' }
   }

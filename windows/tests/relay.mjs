@@ -5,7 +5,7 @@ import {createCipheriv,createDecipheriv,createHash,randomBytes,randomUUID} from 
 
 const pin='a'.repeat(64),code='C'.repeat(43),token='T'.repeat(43)
 const ids=new Set(),ivs=new Set()
-let paired=false
+let paired=false,turn
 const deviceId=randomUUID()
 export function syntheticRelay({mode,body}){
   assert.deepEqual(Object.keys(body).sort(),['box','op','pin'])
@@ -40,8 +40,27 @@ export function syntheticRelay({mode,body}){
         jobs:[],clipSync:true,clips:[{id:'discarded'}]}
       break
     case 'ask':
+      if(mode==='turn'){
+        assert.ok(data.advise && data.background && data.target==='mac')
+        assert.match(data.chatId,/^[a-f0-9-]{36}$/)
+        assert.match(data.turnId,/^[a-f0-9-]{36}$/)
+        if(turn){
+          assert.ok(data.steer && data.previousTurnId===turn.turnId && data.chatId===turn.chatId)
+          assert.notEqual(data.turnId,turn.turnId)
+        }else assert.ok(!data.steer && !data.previousTurnId)
+        turn={chatId:data.chatId,turnId:data.turnId,state:'running',detail:'Busy',target:data.target,updatedAt:new Date().toISOString()}
+        result={background:true,session:turn}
+        break
+      }
+      assert.ok(!data.background && !data.turnId)
       assert.ok(data.advise && data.target==='mac' && data.text==='Note crème brûlée')
       result={reply:'Fixture response',job:null}
+      break
+    case 'sessions':
+      assert.deepEqual(data,{op:data.op,chatId:turn.chatId,turnId:turn.turnId})
+      assert.ok(data.op==='stop' || data.op==='status')
+      if(data.op==='stop') turn={...turn,state:'stopped',detail:'Stopped'}
+      result={session:mode==='mismatched'?{...turn,turnId:randomUUID()}:turn}
       break
     case 'resolve':
       assert.ok(task.id==='6bcefe95-a1dc-4177-a7e8-89144f698314' && data.status==='declined')

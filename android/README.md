@@ -17,6 +17,8 @@ Tap the glass character for a greeting. Its blinking, floating and glances use A
 
 ## What pairing allows
 
+Use your camera app to scan the invitation or paste it into Luma. Clock handles timer requests. Widgets and direct clipboard history are optional. You choose which files and photos to share.
+
 Pair only with a trusted coordinator and account. While Luma is open, devices and signed-in browsers paired to **your account** can send supported commands that run without another prompt. This includes opening HTTPS links and writing text to the clipboard. The operating system may ask for permission. Requests from a different account always require your review.
 
 Luma checks the destination and action when claiming a request. Automatic authorization lasts one minute. Expired requests need manual review. Eligible routines can run unattended after you start or schedule them. Clipboard writes, reminders and Apple Shortcuts are excluded from unattended routines. Screen sessions have a separate consent process on supported Macs.
@@ -37,11 +39,21 @@ Use these exact links in a shortcut or a message to open Luma. Each opens a scre
 
 An unpaired phone shows the connection screen for Goals, Schedules, Clipboard and Usage. Opening a screen never sends a command, approves a request, reads the phone clipboard, enables sharing or changes accounts. A private `luma://pair?…` invitation still requires explicit confirmation.
 
+## Chat tasks
+
+On a coordinator with chat sessions, a request can keep running when you leave the app. Keep the coordinator awake. Android checks for updates while open and retrieves the latest reply for the selected chat when you return. It never resends a request to recover the response. Actions that need this phone still need the app open.
+
+Use **Chats** beside the usage count to switch to another conversation or start a new one. The list shows the task state, destination, date and a short identifier. The phone remembers the selected chat and destination, and reads task summaries and the latest reply from the coordinator. It keeps no extra transcript on the phone.
+
+While a task is queued, working or waiting, enter new instructions and tap **Steer**. Check the destination and confirm to replace the current task. **Stop** asks the coordinator to end that task. An action already running on a device may still finish. Check its receipt before sending it again. Plans and completed drafts remain available in **Goals** for review. Older coordinators keep the original Send button and usage tracking.
+
 ## Chat usage
 
-Tap the token count below **Goals** and **Clipboard**, or open **••• → Usage**. See requests, AI calls, estimated input and output tokens and USD cost for the current chat and your account. The recent sessions list shows when each session last changed and whether it came from this phone. The hub keeps up to 250 recent sessions. Account totals include older usage.
+Tap the token count below **Goals** and **Clipboard**, or open **••• → Usage**. See requests, AI calls, input and output tokens and USD cost for the current chat and your account. The recent sessions list shows when each session last changed and whether it came from this phone. The hub keeps up to 250 recent sessions. Account totals include older usage.
 
-**New chat** gives future requests a fresh identifier while keeping the draft and activity list. The current chat identifier stays on this installation across app restarts until you start another chat or unpair. A direct command can count as a request with zero AI calls. Estimates come from the coordinator. Local Apple AI has no per-token charge.
+**New chat** gives future requests a fresh identifier while keeping the draft and activity list. The current chat identifier stays on this installation across app restarts until you start another chat or unpair. A direct command can count as a request with zero AI calls. Usage shows measured counts when the provider reports them. The ≈ symbol marks estimates. Missing reports leave the token total partial or unavailable. External charges use the coordinator’s configured rates in USD. Unknown pricing appears as **Unknown**, or **+ unknown** beside a known subtotal. Check the provider’s bill for actual charges.
+
+Check the provider shown in the composer before sending. When **External AI** appears, the coordinator may send prompts, writing briefs and related context to the selected service. This can incur charges. The coordinator owner chooses the service. Local models run on the coordinator without per-token API fees.
 
 ## Accounts and device sharing
 
@@ -63,7 +75,7 @@ Connect the coordinator and Android phone through [Tailscale](https://tailscale.
 
 ## Goals
 
-Tap **Goals** and **New goal**. Choose **AI writing** for drafting, checking and revising on the coordinator, or **Routine** for up to eight actions in order on one target device. A routine works even when on-device intelligence is unavailable. Try “Note afternoon planning” and “Set a 5 minute timer” on separate lines.
+Tap **Goals** and **New goal**. Choose **AI writing** for drafting, checking and revising with the selected model, or **Routine** for up to eight actions in order on one target device. A routine works even when AI is unavailable. Try “Note afternoon planning” and “Set a 5 minute timer” on separate lines.
 
 **Save preview** stores the plan on the coordinator. Read the steps, then tap **Start goal**. Leave the coordinator awake with Luma running. Open the goal to see progress. Eligible steps run on your devices in sequence. For this phone, **Review action** opens the same confirmation as the home screen.
 
@@ -105,7 +117,7 @@ Run `./build.sh` from this folder with JDK 17 or newer, Android SDK Platform 35 
 
 For an offline SDK lint pass with the Android command-line tools installed, use `LUMA_LINT=1 ./build.sh`. The custom trust-manager warning concerns the exact self-signed certificate pin used by this local protocol. The integration test deliberately verifies that a different pin cannot consume the invite.
 
-With the parent project’s npm dependencies installed, run `node test/transport.mjs` for a host-JVM integration check against a temporary loopback coordinator. This checks the Android manifest and all seven navigation links, including rejection of arguments and unknown screens. It also covers offline Luma sync packet validation against the coordinator’s encryption code, resource reports, device choices, remote approval with two test phones, chat identity and estimated usage across two conversations, Tailscale address boundaries, HTTPS and certificate pinning, invitation reuse, two accounts, limited sharing, sender details and revocation, clipboard opt-in, text posting, byte-for-byte PNG transfer, Unicode filenames, size checks, removal, polling, sending, claiming once, completion and unpairing. It also exercises the goal runner, ordered approvals, retry, stopping and removal, and all five schedule frequencies. The writing test substitutes fixed responses for the coordinator language model.
+With the parent project’s npm dependencies installed, run `node test/transport.mjs` for a host-JVM integration check against a temporary loopback coordinator. The test exercises delayed replies, recovery by chat and turn ID, steering, stopping and rejection of stale instructions. It checks the Android manifest and all seven navigation links, including rejection of arguments and unknown screens. It also covers offline Luma sync packet validation against the coordinator’s encryption code, resource reports, device choices, remote approval with two test phones, chat identity and estimated usage across two conversations, Tailscale address boundaries, HTTPS and certificate pinning, invitation reuse, two accounts, limited sharing, sender details and revocation, clipboard opt-in, text posting, byte-for-byte PNG transfer, Unicode filenames, size checks, removal, polling, sending, claiming once, completion and unpairing. It also exercises the goal runner, ordered approvals, retry, stopping and removal, and all five schedule frequencies. The writing test substitutes fixed responses for the coordinator language model.
 
 ## Behavior and limits
 

@@ -50,6 +50,9 @@ public final class MainActivity extends Activity {
     private ClipboardHistory clipboard;
     private GoalsScreen goals;
     private UsageScreen usage;
+    private ChatPanel chats;
+    private String displayedTurn = "", readingTurn = "";
+    private int turnRevision;
     private String chatId;
     private String accountId = "";
     private SharingScreen sharing;
@@ -163,6 +166,7 @@ public final class MainActivity extends Activity {
     private void dismissPanels() {
         if (settingsMenu != null) settingsMenu.dismiss();
         if (usage != null) usage.close();
+        if (chats != null) chats.close();
         if (approval != null) approval.dismiss();
         if (goals != null) goals.close();
         if (clipboard != null) clipboard.dismiss();
@@ -253,6 +257,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onPause() {
         active = false;
+        invalidateTurnRead();
         resources.pause();
         ui.removeCallbacks(tick);
         super.onPause();
@@ -314,8 +319,10 @@ public final class MainActivity extends Activity {
         catch (Exception invalid) { message("Paste the complete luma://pair link from your coordinator."); return; }
         String details = link.cloud()
                 ? "The Luma sync relay can see routing and connection details. Task content is encrypted between this phone and your coordinator. Shared clipboard, files and screen control are unavailable.\n\n" : "";
+        String access = "\n\nAccess on this phone\nLuma connects over the internet or your private network. Clock handles timers. You can skip widgets and decline requests from other accounts."
+                + (link.cloud() ? "" : " Clipboard history starts off. You choose the files and photos to share.");
         new AlertDialog.Builder(this).setTitle(link.cloud() ? "Pair with Luma sync?" : "Pair with this coordinator?")
-            .setMessage(link.origin + "\n\n" + details + "Confirm the address and account with the coordinator owner. The coordinator stores requests. While Luma is open, this phone shares core count, memory and storage readings. Pairing allows supported requests from your account to run automatically while Luma is open.")
+            .setMessage(link.origin + "\n\n" + details + "Confirm the address and account with the coordinator owner. The coordinator stores requests. While Luma is open, this phone shares core count, memory and storage readings. Supported requests from your account can run automatically, including clipboard writes." + access)
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Pair", (dialog, which) -> work(() ->
                 Hub.pair(getApplicationContext(), link, name, Actions.capabilities(this)), result -> {
@@ -329,18 +336,25 @@ public final class MainActivity extends Activity {
         invitation = "";
         header();
         connection.setText("Connecting");
-        if (target.isEmpty()) target = hub.id;
         LinearLayout greeting = d.layout(true);
         d.inline(greeting, d.label("What can I do?", 29, INK, true), 0, true);
         greeting.addView(character, new LinearLayout.LayoutParams(d.dp(84), d.dp(84)));
         d.add(page, greeting, 12);
         LinearLayout card = d.card();
+        chatId = Hub.chatId(getApplicationContext(), false);
+        if (target.isEmpty()) target = Hub.chatTarget(getApplicationContext());
+        if (target.isEmpty()) target = hub.id;
+        usage = new UsageScreen(this, d, chatId, this::newChat);
+        d.add(card, usage.provider, 0);
+        chats = new ChatPanel(this, d, chatId, this::name, this::openChat, this::newChat,
+                this::stopTurn, () -> { if (goals != null) goals.browse(false); });
+        d.add(card, chats.card, 8);
         composer = d.field("Ask Luma anything…", 1800);
         composer.setMinLines(2);
         composer.setGravity(Gravity.TOP | Gravity.START);
         composer.setText(draft);
         composer.setSelection(composer.length());
-        d.add(card, composer, 0);
+        d.add(card, composer, 8);
         LinearLayout commands = d.layout(true);
         targetButton = d.button("This phone  ▾", INK, SOFT, v -> chooseDevice());
         targetButton.setContentDescription("Choose a device");
@@ -390,9 +404,10 @@ public final class MainActivity extends Activity {
         if (!hub.cloud()) d.inline(shortcuts, clipboard.entry, 9, true);
         else d.inline(shortcuts, d.button("Luma sync", TEAL, MINT, v -> sharing.open()), 9, true);
         d.add(page, shortcuts, 12);
-        chatId = Hub.chatId(getApplicationContext(), false);
-        usage = new UsageScreen(this, d, chatId, this::newChat);
-        d.add(page, usage.entry, 1);
+        LinearLayout chatLinks = d.layout(true);
+        d.inline(chatLinks, usage.entry, 0, true);
+        d.inline(chatLinks, chats.entry, 7, false);
+        d.add(page, chatLinks, 8);
         reply = d.label("", 15, TEAL, false);
         reply.setBackground(d.shape(MINT, 17, false));
         d.pad(reply, 15, 12);
@@ -444,6 +459,7 @@ public final class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Send to")
             .setSingleChoiceItems(labels, selected, (dialog, which) -> {
                 target = snapshot.optJSONObject(which).optString("id");
+                Hub.selectChat(getApplicationContext(), chatId, target);
                 updateTarget();
                 dialog.dismiss();
             }).setNegativeButton("Cancel", null).show();
@@ -475,13 +491,10 @@ public final class MainActivity extends Activity {
 
     private void updateTarget() {
         JSONObject selected = device(target);
-        if (selected == null && hub != null && device(hub.id) != null) {
-            target = hub.id;
-            selected = device(target);
-            toast("Previous device unavailable. This phone is now selected.");
-        }
         if (selected == null) {
             targetButton.setText("Choose device  ▾");
+            targetButton.setContentDescription("Previous device unavailable. Choose device.");
+            targetContext.setVisibility(View.GONE);
             suggestions.removeAllViews();
             shownSuggestions = null;
             return;
@@ -529,10 +542,40 @@ public final class MainActivity extends Activity {
     private void newChat() {
         if (working) { toast("Wait for the current request to finish."); return; }
         if (hub == null || usage == null) return;
-        chatId = Hub.chatId(getApplicationContext(), true);
-        usage.switchChat(chatId);
-        message("");
+        switchChat(Hub.chatId(getApplicationContext(), true), target);
         focusComposer();
+    }
+
+    private void openChat(JSONObject summary) {
+        if (hub == null || chats == null || working || !active) return;
+        String id = summary.optString("chatId");
+        if (chatId.equals(id)) { focusComposer(); return; }
+        Runnable open = () -> {
+            if (chats == null || working || !active) return;
+            JSONObject latest = chats.find(id);
+            if (latest == null) { toast("That chat is unavailable."); return; }
+            switchChat(id, latest.optString("target"));
+            scroll.smoothScrollTo(0, 0);
+        };
+        if (composer.length() == 0) open.run();
+        else new AlertDialog.Builder(this).setTitle("Move your draft to this chat?")
+                .setMessage("Review the destination and any active task before sending.")
+                .setPositiveButton("Move draft", (dialog, which) -> open.run())
+                .setNegativeButton("Stay here", null).show();
+    }
+
+    private void switchChat(String id, String destination) {
+        invalidateTurnRead();
+        chatId = id;
+        target = destination;
+        Hub.selectChat(getApplicationContext(), id, target);
+        displayedTurn = "";
+        usage.switchChat(id);
+        chats.select(id);
+        message("");
+        updateTarget();
+        updateComposer();
+        recoverTurn();
     }
 
     private void ask() {
@@ -541,14 +584,96 @@ public final class MainActivity extends Activity {
         if (text.isEmpty()) { focusComposer(); return; }
         if (text.contains("luma://pair")) { message("Keep your pairing invitation private."); return; }
         if (device(target) == null) { chooseDevice(); return; }
-        Hub current = hub;
         String chosen = target, session = chatId;
+        String previous = chats.active() ? chats.id() : null;
+        if (previous != null) {
+            new AlertDialog.Builder(this).setTitle("Steer this task?")
+                    .setMessage("Replace the current instructions with your message to " + name(chosen)
+                            + "? Actions already running can still finish.")
+                    .setPositiveButton("Steer", (dialog, which) -> send(text, chosen, session, previous))
+                    .setNegativeButton("Keep working", null).show();
+        } else send(text, chosen, session, null);
+    }
+
+    private void send(String text, String chosen, String session, String previous) {
+        if (!active || hub == null || working || !session.equals(chatId) || !chosen.equals(target) || device(chosen) == null ||
+                (previous == null ? chats.active() : !chats.active() || !previous.equals(chats.id()))) {
+            toast("The task changed. Review it before sending.");
+            return;
+        }
+        Hub current = hub;
+        String turn = chats.supported() ? ChatSession.restore(null) : null;
+        Hub.selectChat(getApplicationContext(), session, chosen);
+        invalidateTurnRead();
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(composer.getWindowToken(), 0);
         message("");
-        work(() -> current.ask(text, chosen, session), response -> {
+        work(() -> current.ask(text, chosen, session, turn, previous), response -> {
             if (text.equals(composer.getText().toString().trim())) { composer.setText(""); draft = ""; }
-            handleRequest(response);
+            if (turn == null) handleRequest(response);
+            else if (chats.accept(response.optJSONObject("session"), turn)) {
+                displayedTurn = chats.signature();
+                if (!response.optBoolean("background")) handleRequest(response);
+                updateComposer();
+            } else message("Check this chat before sending again.");
         });
+    }
+
+    private void stopTurn(String turn) {
+        if (hub == null || working || !active || !chats.active() || !turn.equals(chats.id())) return;
+        Hub current = hub;
+        String session = chatId;
+        invalidateTurnRead();
+        work(() -> current.task(session, turn, true), response -> showTurn(response, turn));
+    }
+
+    private void invalidateTurnRead() {
+        turnRevision++;
+        readingTurn = "";
+    }
+
+    // State carries summaries only. Fetch the exact reply once per transition,
+    // including after process death. A failed read never re-submits a request.
+    private void recoverTurn() {
+        if (!active || hub == null || working || chats == null) return;
+        String key = chats.signature();
+        if (key.isEmpty() || key.equals(displayedTurn) || key.equals(readingTurn)) return;
+        Hub current = hub;
+        String session = chatId, turn = chats.id();
+        int revision = ++turnRevision;
+        readingTurn = key;
+        IO.execute(() -> {
+            try {
+                JSONObject response = current.task(session, turn, false);
+                ui.post(() -> {
+                    if (revision != turnRevision || hub != current || isDestroyed() || isFinishing()) return;
+                    readingTurn = "";
+                    if (active && !working && key.equals(chats.signature())) showTurn(response, turn);
+                });
+            } catch (Exception e) {
+                ui.post(() -> {
+                    if (revision != turnRevision || hub != current || isDestroyed() || isFinishing()) return;
+                    readingTurn = "";
+                    if (unauthorized(e) || working || !active || !key.equals(chats.signature())) return;
+                    if (e instanceof Hub.Error && ((Hub.Error)e).status == 404) {
+                        displayedTurn = key;
+                        message("This result is no longer available.");
+                    }
+                });
+            }
+        });
+    }
+
+    private void showTurn(JSONObject response, String turn) {
+        if (!chats.accept(response.optJSONObject("session"), turn)) return;
+        displayedTurn = chats.signature();
+        JSONObject result = response.optJSONObject("result");
+        // A recovered receipt is informational. Never open or execute an action from it.
+        if (result != null && !result.has("offerId")) {
+            JSONObject job = result.optJSONObject("job");
+            if (job == null && !"stopped".equals(chats.phase())) message(result.optString("reply"));
+            else message("");
+        }
+        updateComposer();
     }
 
     private void handleRequest(JSONObject response) {
@@ -808,6 +933,10 @@ public final class MainActivity extends Activity {
         pendingScreen = null;
         if (settingsMenu != null) settingsMenu.dismiss();
         if (usage != null) usage.close();
+        if (chats != null) chats.close();
+        invalidateTurnRead();
+        chats = null;
+        displayedTurn = "";
         if (approval != null) approval.dismiss();
         if (clipboard != null) clipboard.close();
         if (sharing != null) sharing.close();
@@ -852,11 +981,18 @@ public final class MainActivity extends Activity {
         working = busy;
         if (goals != null) goals.setBusy(busy);
         if (clipboard != null) clipboard.setBusy(busy);
-        if (character != null) character.setBusy(busy);
+        updateComposer();
+    }
+
+    private void updateComposer() {
+        boolean steer = chats != null && chats.active();
+        if (chats != null) chats.busy(working);
+        if (composer != null) composer.setHint(steer ? "What should I change?" : "Ask Luma anything…");
+        if (character != null) character.setBusy(working || steer);
         if (submit == null) return;
-        submit.setEnabled(!busy);
-        submit.setAlpha(busy ? 0.6f : 1);
-        submit.setText(busy ? "Working…" : hub == null ? "Connect" : "Send  ↑");
+        submit.setEnabled(!working);
+        submit.setAlpha(working ? 0.6f : 1);
+        submit.setText(working ? "Working…" : hub == null ? "Connect" : steer ? "Steer  ↑" : "Send  ↑");
     }
 
     private interface Operation<T> { T run() throws Exception; }
@@ -920,9 +1056,14 @@ public final class MainActivity extends Activity {
                     if (!rememberedReply.isEmpty() && rememberedReply.contentEquals(reply.getText())) message("");
                     rememberedReply = "";
                     updateTarget();
+                    if (!working) {
+                        chats.update(chatId, state.optJSONArray("chatSessions"));
+                        updateComposer();
+                    }
                     renderFeed();
                     showPendingScreen();
                     runApproved();
+                    recoverTurn();
                     if (active) ui.postDelayed(tick, current.cloud() ? 8000 : 3000);
                 });
             } catch (Exception e) {

@@ -47,7 +47,17 @@ const cloudSend=payload=>new Promise((resolve,reject)=>{
   req.on('error',reject)
   req.end(JSON.stringify(payload))
 })
-const hub=await start({dir:mkdtempSync(join(path,'hub-')),port:0,lanPort:0,hosts:()=>[],execute:null,think:null,
+const slowAsk='Which mountains would be fun to paint?',cancelAsk='Why does the sky look blue?'
+const resumeAsk='How does rain fall?',delayed=new Map(),cancelled=[]
+const think=async({text},args,signal)=>{
+  if(args[0]==='--check') return {available:true}
+  if(![slowAsk,cancelAsk,resumeAsk].includes(text)) return {action:'chat',reply:'A synthetic answer.'}
+  return new Promise(resolve=>{
+    delayed.set(text,reply=>{delayed.delete(text);resolve({action:'chat',reply})})
+    signal.addEventListener('abort',()=>{cancelled.push(text);delayed.get(text)?.('Obsolete response.')},{once:true})
+  })
+}
+const hub=await start({dir:mkdtempSync(join(path,'hub-')),port:0,lanPort:0,hosts:()=>[],execute:null,think,
   hostPlatform:'macos',cloudSend,sample:()=>({cpuPercent:7})})
 hub.hub.readTmux=async()=> '3 tmux sessions · 2 attached'
 let user={id:randomUUID(),aud:'authenticated',role:'authenticated',is_anonymous:false,
@@ -257,6 +267,35 @@ try {
   await fresh.waitForSelector('#new-goal')
   await accessibility(fresh,'goals')
   await fresh.click('#rail [data-nav=chat]')
+  async function askLong(text){
+    await fresh.fill('#text',text)
+    await fresh.press('#text','Enter')
+    await fresh.waitForSelector('#session-stop:visible:enabled')
+    assert(delayed.has(text))
+  }
+  await askLong(slowAsk)
+  await fresh.reload()
+  await fresh.waitForSelector('#session-steer:visible')
+  await accessibility(fresh,'background-task')
+  await fresh.click('#session-steer')
+  await fresh.fill('#text','What is a complementary color?')
+  await fresh.press('#text','Enter')
+  await fresh.locator('#transcript').getByText('A synthetic answer.').last().waitFor()
+  await fresh.waitForSelector('#session-stop',{state:'hidden'})
+  assert.deepEqual(cancelled,[slowAsk])
+  await askLong(cancelAsk)
+  await fresh.click('#session-stop')
+  await fresh.locator('#session-detail').filter({hasText:'Stopped.'}).waitFor()
+  await fresh.waitForSelector('#ask:not([aria-busy])')
+  assert.deepEqual(cancelled,[slowAsk,cancelAsk])
+  assert(!await fresh.locator('#transcript').getByText('Obsolete response.').count())
+  await askLong(resumeAsk)
+  await fresh.goto('about:blank')
+  delayed.get(resumeAsk)('A recovered reply after leaving.')
+  await fresh.goto(host+'/workspace')
+  await fresh.locator('#transcript').getByText('A recovered reply after leaving.').waitFor()
+  assert.equal(hub.hub.data.chatRuns.filter(t=>t.text===resumeAsk).length,1)
+  console.log('Headless turn recovered, steered and interrupted on reload.')
   await fresh.fill('#text','Every day at 9 am, set a 10 minute timer')
   await fresh.press('#text','Enter')
   await fresh.waitForSelector('#schedule-time')

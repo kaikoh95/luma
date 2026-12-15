@@ -46,7 +46,40 @@ function conversationID(){
   bytes[8]=(bytes[8]&63)|128
   return Array.from(bytes,n=>n.toString(16).padStart(2,'0')).join('').replace(/^(.{8})(.{4})(.{4})(.{4})/,'$1-$2-$3-$4-')
 }
-let chatId=conversationID()
+let chatId=conversationID(),steering=null
+const running=turn=>['running','queued','waiting'].includes(turn?.state)
+const activeTurn=()=>data?.chatSessions?.find(t=>t.chatId===chatId && running(t))
+const pending=new Set()
+async function checkTurns(){
+  if(!data?.chatSessions) return
+  for(const msg of messages){
+    if(!msg.background || pending.has(msg.turnId)) continue
+    const state=data.chatSessions.find(t=>t.turnId===msg.turnId)
+    if(!state || ['running','queued'].includes(state.state)) continue
+    pending.add(msg.turnId)
+    const self=data.self
+    try{
+      const {result}=await api('sessions',{op:'status',chatId,turnId:msg.turnId})
+      if(!result || !messages.includes(msg) || self!==data?.self) continue
+      Object.assign(msg,result,{background:false})
+      render()
+    }catch{fingerprint=''}finally{pending.delete(msg.turnId)}
+  }
+}
+function turnBar(){
+  const turn=activeTurn()
+  if(!turn || steering!==turn.turnId) steering=null
+  $('#session-bar').hidden=!turn
+  $('#session-state').textContent=turn?[turn.detail,device(turn.target)?.name].filter(Boolean).join(' · '):''
+  $('#session-hint').textContent=!turn?'':steering?'Sending will replace unfinished steps. Started actions may still finish.':'This task continues on the coordinator.'
+  const steer=$('[data-do="steer-turn"]')
+  steer.setAttribute('aria-pressed',String(!!steering))
+  steer.textContent=steering?'Keep working':'Steer'
+  const notice=$('#provider-notice')
+  const ai=data.intelligence
+  notice.hidden=!(ai?.enabled && ai.local===false)
+  notice.textContent=notice.hidden?'':ai.name+' receives prompts and recent context. Provider charges may apply.'
+}
 let data, target='mac', view='home', messages=[], busy=false, timer, generation=0, fingerprint=''
 const device=id=>data.devices.find(d=>d.id===id)
 const deviceName=id=>{
@@ -77,6 +110,7 @@ function toast(message) {
 function reset() {
   generation++
   chatId=conversationID()
+  steering=null
   data=null;assist.status();messages=[];target='mac';view='home';fingerprint=''
   dialog.close()
   input.value=''
@@ -112,7 +146,17 @@ async function refresh(force=false) {
     fingerprint=stamp
     const initial=!data
     data=next
-    if(initial) view=readView()
+    if(initial){
+      view=readView()
+      const live=data.chatSessions?.find(running)
+      if(live){
+        chatId=live.chatId
+        target=live.requestedTarget||live.target
+        messages=[{turnId:live.turnId,background:true,text:'Background task',reply:live.detail}]
+        if(view==='home') view='chat'
+      }
+    }
+    void checkTurns()
     $('#linked-status').hidden=true
     if(handlers?.lumaTimer) {
       for(const t of data.localTimers||[]) if(!timers.has(t.id) && t.endsAt>Date.now()) {
@@ -125,7 +169,7 @@ async function refresh(force=false) {
       }
     }
     if(!device(target)){
-      if(initial || !input.value.trim()) target=machines(data).find(d=>!d.shared)?.id||machines(data)[0]?.id||''
+      if(!activeTurn() && (initial || !input.value.trim())) target=machines(data).find(d=>!d.shared)?.id||machines(data)[0]?.id||''
       else target=''
     }
     $('#app').hidden=false
@@ -178,6 +222,7 @@ function render() {
   assist.status()
   main.dataset.view=['home','chat'].includes(view)?view:'list'
   $('#page').textContent=({pool:'Machine pool',activity:'Requests',goals:'Goals',schedules:'Schedules',usage:'Usage',clipboard:'Clipboard'})[view]||(linked?'Linked coordinator':'Companion')
+  turnBar()
   $('#greeting').textContent='Hello, '+data.account.name
   $('#privacy').innerHTML=icon('ShieldCheck')+'<span class="cut">'+esc(data.account.name)+'</span>'
   const pending=data.jobs.filter(j=>j.target===data.self && j.status==='pending').length
@@ -203,6 +248,7 @@ function render() {
 }
 function navigate(next) {
   $('#app').classList.remove('nav-open')
+  if(next==='new' && (busy || activeTurn())) return toast('Finish or stop this task before starting a new chat here.')
   if(next==='new') {chatId=conversationID();messages=[];input.value='';next='home'}
   view=next
   writeRoute(screenPath(next==='chat'?'home':next,linked),false,next==='chat'?{chat:true}:null)
@@ -234,7 +280,9 @@ $('#composer').onsubmit=async e=>{
   e.preventDefault()
   const text=input.value.trim()
   if(!text||busy) return
-  const msg={text,reply:'Thinking…'}
+  const prior=activeTurn(),turnId=conversationID(),previousTurnId=steering
+  if(prior && !steering) return toast('Choose Steer to change this task, or stop it first.')
+  const msg={text,turnId,reply:'Thinking…'}
   messages.push(msg)
   busy=true;input.value=''
   navigate('chat')
@@ -245,7 +293,20 @@ $('#composer').onsubmit=async e=>{
     else if(!target && machines(data).length){
       msg.reply='The previous machine is unavailable. Choose a destination to resend.'
       input.value=text
-    } else Object.assign(msg,await api('ask',{text,target:target||data.self,chatId,advise:true}))
+    } else {
+      const answer=await api('ask',{text,target:target||data.self,chatId,advise:true,
+        ...(Array.isArray(data.chatSessions)?{turnId,background:true}:{}),
+        ...(previousTurnId?{steer:true,previousTurnId}:{})})
+      Object.assign(msg,answer)
+      if(answer.session && data){
+        data.chatSessions=[answer.session,...data.chatSessions.filter(t=>t.chatId!==chatId)]
+        if(answer.background) msg.reply=answer.session.detail
+        if(previousTurnId){
+          const previous=messages.find(m=>m.turnId===previousTurnId)
+          if(previous) Object.assign(previous,{background:false,reply:'Stopped to follow your updated instructions.'})
+        }
+      }
+    }
     await refresh(true)
   } catch(e){msg.reply=e.message}
   finally {busy=false;if(data){render();if(view==='chat') content.scrollTop=content.scrollHeight}}
@@ -283,6 +344,23 @@ const destinationCommand=destinations({state:()=>data,api,refresh,button,esc,ico
 async function command(action,id) {
   if(action==='close') return dialog.close()
   if(!data) return
+  if(action==='steer-turn' || action==='stop-turn'){
+    const turn=activeTurn()
+    if(!turn || busy) return
+    if(action==='steer-turn'){
+      steering=steering?null:turn.turnId
+      render()
+      return input.focus()
+    }
+    busy=true
+    try{
+      const {session,result}=await api('sessions',{op:'stop',chatId,turnId:turn.turnId})
+      const msg=messages.find(m=>m.turnId===turn.turnId)
+      if(msg) Object.assign(msg,result,{reply:session.detail,background:false})
+      await refresh(true)
+    }finally{busy=false;if(data) render()}
+    return
+  }
   if(action.startsWith('pool-')) return pool.command(action,id)
   if(action.startsWith('assist-')) return assist.command(action,id)
   if(action.startsWith('dest-')) return destinationCommand(action,id)

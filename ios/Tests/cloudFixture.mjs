@@ -26,7 +26,8 @@ export function cloudFixture(packet) {
   seen.add(message.request)
   const data = {
     pair:{code,name:'Fixture',platform:'ios',capabilities:['note']},
-    ask:{text:'Note Café'}, state:{}, resolve:{status:'running'}
+    ask:{text:'Note Café'}, state:{}, resolve:{status:'running'},
+    sessions:{op:'stop',chatId:'8f4e0d98-2b9e-4b83-9eb7-b9e1d9c33ab7',turnId:job}
   }
   if (message.op === 'state' && message.data.report) data.state = {report:{cores:4,autoRun:true}}
   if (message.op === 'pair' && message.data.platform === 'android') data.pair.platform = 'android'

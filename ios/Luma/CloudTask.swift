@@ -27,7 +27,7 @@ struct CloudTask {
             secret = token
             packet["token"] = token
             switch path {
-            case "state", "resources", "ask", "placement", "shares", "unpair", "destinations", "goals", "schedules":
+            case "state", "resources", "ask", "sessions", "placement", "shares", "unpair", "destinations", "goals", "schedules":
                 packet["op"] = path
             default:
                 guard let match = path.wholeMatch(of: /jobs\/([A-Za-z0-9_-]+)\/resolve/) else {

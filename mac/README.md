@@ -2,6 +2,12 @@
 
 The menu bar app starts the local hub and displays your dashboard in an app-specific WebKit session. The circular menu bar icon shows the number of requests awaiting approval. Closing the window keeps your Mac available for paired devices. Quitting Luma shuts down the hub.
 
+## First launch
+
+Luma offers a skippable permission guide. **Mac permissions…** in the menu bar reopens it. Request Accessibility for window positioning and approved remote input. Request Screen Recording for supervised display sharing. Both grants are optional. Pairing and permission to start an individual session are separate decisions.
+
+Choose **Settings → AI provider** on the coordinator to use a local model, connect a provider or set an Ollama address. Luma stores the wrapping key for saved provider credentials in Keychain. See [AI and background chats](../docs/ai.md).
+
 ## Menu bar shortcuts
 
 | Menu item | Shortcut | What opens |

@@ -47,6 +47,7 @@ final class GoalsScreen {
     private JSONArray goals = new JSONArray(), jobs = new JSONArray(), devices = new JSONArray();
     private String self = "", target = "", detailId = "", rendering = "", writeDraft = "", routineDraft = "";
     private boolean canThink, writing, busy, offline;
+    private String provider = "";
     private int limit = 10;
     private Dialog dialog;
     private ScrollView scroll;
@@ -86,6 +87,7 @@ final class GoalsScreen {
         goals = state.optJSONArray("goals");
         if (goals == null) goals = new JSONArray();
         canThink = state.optBoolean("canThink", false);
+        provider = UsageScreen.service(state.optJSONObject("intelligence"));
         entry.setEnabled(true);
         if (offline) { offline = false; status(""); }
         count();
@@ -393,8 +395,9 @@ final class GoalsScreen {
     private void editAvailability() {
         if (editor == null) return;
         if (writing) {
-            hint.setText(canThink ? "Luma drafts, checks and revises on your coordinator. The result stays with this goal." :
-                "AI writing needs on-device intelligence enabled on the coordinator. You can still edit your brief or choose Routine.");
+            hint.setText(canThink ? (provider.isEmpty() ? "" : provider + "\n\n") +
+                    "The selected AI drafts, checks and revises the text. The result stays with this goal." :
+                "AI writing needs a coordinator with AI enabled. You can still edit your brief or choose Routine.");
         } else {
             JSONObject device = find(devices, target);
             String guidance = "Add up to eight actions, one per line. After you start, eligible routines run automatically on your devices.";

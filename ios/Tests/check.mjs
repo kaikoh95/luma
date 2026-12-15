@@ -22,7 +22,14 @@ try {
   server = await start({
     dir, port: 0, lanPort: 0, hosts: () => [{name: 'Test', host: '127.0.0.1'}],
     execute: null, sample: () => ({cores:4, cpuPercent:20, memoryTotalBytes:8000000000, memoryAvailableBytes:5000000000}),
-    think: async (_request, args) => args?.[0] === '--check' ? { available: true } : { reply: responses.shift() }
+    think: async (request, args, signal) => {
+      if (args?.[0] === '--check') return { available: true }
+      if (request.text === 'Describe a covered bridge') {
+        await new Promise(resolve => signal.addEventListener('abort', resolve, {once:true}))
+        return {action:'chat',reply:'A stale answer'}
+      }
+      return { reply: responses.shift() }
+    }
   })
   const dashboard = async (route, data) => {
     const res = await fetch('http://127.0.0.1:' + server.port + '/v1/' + route, {

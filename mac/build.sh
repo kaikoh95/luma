@@ -21,6 +21,7 @@ fi
 
 compiler=(xcrun swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5 -O -parse-as-library
     -file-prefix-map "$(cd .. && pwd -P)=.")
+"${compiler[@]}" ProviderKey.swift -o "$stage/luma-credentials"
 "${compiler[@]}" Action/*.swift -o "$stage/luma-action"
 "${compiler[@]}" Launcher/*.swift -o "$contents/MacOS/Luma"
 if [[ -f ../hub/Intelligence.swift && -d "$(xcrun --show-sdk-path)/System/Library/Frameworks/FoundationModels.framework" ]]; then

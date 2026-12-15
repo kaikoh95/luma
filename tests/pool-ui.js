@@ -195,6 +195,16 @@ try{
   await guest.locator('#jobs article').first().waitFor()
   assert.equal(f.hub.data.jobs[0].target,pc.id)
   assert(f.hub.data.jobs[0].approvedUntil>Date.now())
+  const handoff=f.hub.data.jobs[0]
+  const [turn]=f.hub.sessions.list(handoff.from)
+  assert.equal(turn.state,'waiting')
+  assert.equal(turn.target,pc.id)
+  assert.equal(turn.requestedTarget,'mac')
+  // Complete the handoff from the synthetic receiving PC. The conversation
+  // remains busy until the receipt arrives, even across a page navigation.
+  await f.hub.resolve(pc.id,handoff.id,{status:'running'})
+  await f.hub.resolve(pc.id,handoff.id,{status:'done',result:'Saved on the other machine.'})
+  assert.equal(f.hub.sessions.list(handoff.from)[0].state,'complete')
   const linked=[...account().pools.values()][0]
   assert(linked.history.revision>=3)
   const initialKey=account().key
@@ -207,6 +217,7 @@ try{
   binding=token()
   await guest.reload()
   await guest.locator('#jobs article').first().waitFor({state:'attached'})
+  assert.equal(await guest.inputValue('#target'),'mac')
   assert.equal(initialKey,account().key)
   assert(poolKeyChecks>=2)
   await guest.locator('#transcript .user').filter({hasText:'Note follow-up for Wednesday'}).waitFor()

@@ -12,6 +12,9 @@ const valid=row=>row && chatId(row.chat) && typeof row.id==='string' && uuid.tes
   (row.target===undefined || string(row.target,160)) &&
   (row.jobId===undefined || (row.role==='assistant' && typeof row.jobId==='string' && uuid.test(row.jobId))) &&
   Object.keys(row).every(k=>['chat','id','role','text','time','target','jobId'].includes(k))
+// Reuse the user message UUID as a turn ID. The corresponding reply uses
+// UUID version 8, so concurrent browsers can agree without a schema change.
+const answerId=id=>id.slice(0,14)+'8'+id.slice(15)
 const invalid=()=>new Error('The saved conversation history could not be verified.')
 const conflict=()=>Object.assign(new Error('Conversation changed. Review it and try again.'),{status:409})
 function encode(bytes){
@@ -89,7 +92,9 @@ export function createChats({pool,key,load,save}){
     // A successful write may have lost its acknowledgement during a disconnect.
     pending=pending.filter(row=>{
       const saved=stored.get(row.id)
-      if(saved && JSON.stringify(saved)!==JSON.stringify(row)) throw invalid()
+      if(saved && JSON.stringify(saved)!==JSON.stringify(row) &&
+         !(row.id[14]==='8' && saved.chat===row.chat && saved.role==='assistant' && row.role==='assistant')) throw invalid()
+      if(row.id[14]==='8' && ![...rows,...pending].some(r=>r.chat===row.chat && r.role==='user' && answerId(r.id)===row.id)) return false
       return !saved
     })
     current={revision,box,rows}
@@ -130,10 +135,17 @@ export function createChats({pool,key,load,save}){
   }
   return {
     refresh:()=>queue(()=>sync()),
-    async append(chat,{role,text,target,jobId,time=Date.now()}){
-      const row={chat,id:crypto.randomUUID(),role,text,time,...(jobId===undefined?{}:{jobId}),...(target===undefined?{}:{target})}
+    needsReply(chat,id){
+      return view.some(r=>r.chat===chat && r.role==='user' && r.id===id) &&
+        !view.some(r=>r.chat===chat && r.id===answerId(id))
+    },
+    async append(chat,{role,text,target,jobId,turnId,time=Date.now()}){
+      const id=turnId?(role==='user'?turnId:answerId(turnId)):crypto.randomUUID()
+      const row={chat,id,role,text,time,...(jobId===undefined?{}:{jobId}),...(target===undefined?{}:{target})}
       if(!valid(row)) throw new TypeError('Invalid conversation message.')
       return queue(()=>{
+        if(turnId && view.some(r=>r.id===id)) return
+        if(turnId && role==='assistant' && !view.some(r=>r.chat===chat && r.id===turnId && r.role==='user')) return
         pending=newest([...pending,row])
         update()
         return sync()

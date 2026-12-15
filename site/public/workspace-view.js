@@ -225,43 +225,86 @@ function resources(state){
 }
 
 const number=value=>(Number(value)||0).toLocaleString()
-const money=value=>'$'+(Number(value)||0).toFixed(2)
-const tokens=row=>(row?.calls && row?.measured!==row?.calls?'~':'')+number((row?.input||0)+(row?.output||0))
+const usd=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:6})
+function money(row){
+  if(row?.unpriced && !row.cost) return 'Unknown'
+  const value=row?.cost||0
+  const amount=value>0 && value<0.000001?'Under $0.000001':(row?.external?'~':'')+usd.format(value)
+  return amount+(row?.unpriced?' + unknown':'')
+}
+const estimated=row=>Math.max(0,(row?.calls||0)+(row?.unavailable||0)-(row?.missingUsage||0)-(row?.measured||0))
+function tokens(row){
+  const n=(row?.input||0)+(row?.output||0)
+  if(row?.missingUsage && !n) return 'Unknown'
+  return (estimated(row)?'~':'')+number(n)+(row?.missingUsage?' + unknown':'')
+}
 const count=(value,name)=>number(value)+' '+name+(value===1?'':'s')
 const date=(value,full=false)=>{
   const d=new Date(value)
   return Number.isFinite(d.getTime())?d.toLocaleString([],{...(full?{month:'short',day:'numeric'}:{}),hour:'numeric',minute:'2-digit'}):''
 }
+const split=row=>[
+  number(row.input)+' input',number(row.output)+' output',
+  row.cached && number(row.cached)+' cached input',row.cacheWrite && number(row.cacheWrite)+' cache writes'
+].filter(Boolean).join(' · ')
+const counts=row=>[
+  row.measured && number(row.measured)+' model-reported',
+  estimated(row) && number(estimated(row))+' estimated',
+  row.missingUsage && number(row.missingUsage)+' without token counts'
+].filter(Boolean).join(' · ')||'No model calls'
+const missing=row=>row.unpriced?'Cost unknown for '+count(row.unpriced,'external call')+' without pricing or complete usage.':''
 function usage(metrics={},chatId){
   const {total={},sessions=[]}=metrics||{}
   const current=sessions.find(row=>row.id===chatId && row.here)
-  $('chat-meter').textContent=count(current?.calls,'AI call')+' · '+tokens(current)+' tokens · '+money(current?.cost)
+  $('chat-meter').textContent=count(current?.calls,'AI call')+' · '+tokens(current)+' tokens · '+money(current)
   const stats=el('div',null,'stats')
-  for(const [value,label] of [[tokens(total),'AI tokens'],[number(total.calls),'Model calls'],[money(total.cost),'API cost · USD']]){
+  for(const [value,label] of [[tokens(total),'AI tokens'],[number(total.calls),'Model calls'],[money(total),'Est. API cost · USD']]){
     const stat=el('div',null,'stat')
     stat.append(el('strong',value),label)
     stats.append(stat)
   }
   const info=el('div',null,'usage-info')
-  info.append(el('strong',count(total.requests,'request')+' · '+number(total.input)+' input · '+number(total.output)+' output'),
-    el('p','Local commands use no model tokens. On-device AI has no API charge. Ollama reports token counts when available. A ~ marks estimates based on message size, including Apple Intelligence calls.'))
-  const log=el('div',null,'usage-log')
+  info.append(el('strong',count(total.requests,'request')+' · '+split(total)),el('p',counts(total)))
+  if(total.unpriced) info.append(el('p',missing(total)))
+  info.append(el('p','~ marks estimates. Missing token counts are estimated from message size when a reply is available. Local commands and on-device models have no API charge.'))
+  if(total.external) info.append(el('p','External costs use your prices at the time of each call. Cache rates default to the input price. Provider bills may differ.'))
   const previous=$('usage').querySelectorAll('details')
   const expanded=new Set([...previous].filter(row=>row.open).map(row=>row.dataset.key))
-  for(const row of sessions){
+  const usageRow=(row,key,title,meta)=>{
     const item=el('details'),summary=el('summary')
-    const active=row.here && row.id===chatId
-    item.dataset.key=row.id
-    item.open=expanded.has(row.id)
-    const name=el('span',active?'Current chat':(row.category||'Chat')+' · '+String(row.id).slice(0,6))
-    name.append(el('small',[date(row.updatedAt,true),row.here?'Here':'Another device',count(row.requests,'request')].filter(Boolean).join(' · ')))
+    item.dataset.key=key
+    item.open=expanded.has(key)
+    const name=el('span',title)
+    name.append(el('small',meta))
     const cost=el('span',tokens(row)+' tokens')
-    cost.append(el('small',money(row.cost)))
+    cost.append(el('small',money(row)))
     summary.append(name,cost,icon('down'))
-    item.append(summary,el('p',(row.model?row.model+' · ':'')+number(row.input)+' input · '+number(row.output)+' output · '+count(row.calls,'AI call')+' · '+number(row.failed)+' failed · '+((row.ms||0)/1000).toFixed(1)+'s in model calls'))
-    log.append(item)
+    const detail=[row.models?.length>1?'':row.model,split(row),count(row.calls,'AI call'),number(row.failed)+' failed',
+      ((row.ms||0)/1000).toFixed(1)+'s in model calls',counts(row),missing(row)].filter(Boolean)
+    item.append(summary,el('p',detail.join(' · ')))
+    if(row.models?.length>1) for(const model of row.models){
+      const breakdown=el('p')
+      breakdown.append(el('strong',model.model),' · '+tokens(model)+' tokens · '+money(model),el('small',split(model)))
+      item.append(breakdown)
+    }
+    return item
   }
-  $('usage').replaceChildren(stats,info,el('h2','Recent sessions'),sessions.length?log:el('p','Send a message to see your first session here.'))
+  $('usage').replaceChildren(stats,info)
+  if(total.models?.length){
+    const models=el('div',null,'usage-log')
+    for(const model of total.models){
+      models.append(usageRow(model,'model-'+model.provider+'-'+model.model,model.model,count(model.calls,'AI call')+' · '+split(model)))
+    }
+    $('usage').append(el('h2','By model · All time'),models)
+  }
+  const log=el('div',null,'usage-log')
+  for(const row of sessions){
+    const active=row.here && row.id===chatId
+    const label=active?'Current chat':(row.category||'Chat')+' · '+String(row.id).slice(0,6)
+    const meta=[date(row.updatedAt,true),row.here?'Here':'Another device',count(row.requests,'request')].filter(Boolean).join(' · ')
+    log.append(usageRow(row,row.id,label,meta))
+  }
+  $('usage').append(el('h2','Recent sessions'),sessions.length?log:el('p','Send a message to see your first session here.'))
 }
 
 function caption({target,time}){

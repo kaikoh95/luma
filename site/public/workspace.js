@@ -14,6 +14,9 @@ const screenError='Screen session ended. Check access on the Mac before reconnec
 let peer,account,binding,key,pools=[],chats,chatId,latest,working=false,timer,available=false
 let generation=0, refreshID=0, screen, assistance, dismissed='', expiry, freshness, nextFrameAt=0
 let initiatedScreen,loadingChats=false,staleHistory=false,selectedMachine=''
+const turns=new Map(),destinations=new Map(),recovering=new Set()
+let steering
+const inFlight=t=>['queued','running','waiting'].includes(t?.state)
 const options={task,run,go:view.go,status,chatId:()=>chatId}
 const palette=quickActions(options)
 $('command-palette').onclick=()=>palette.open()
@@ -49,6 +52,11 @@ function reset(){
   latestAccess=initiatedScreen=latest=chats=peer=null
   staleHistory=loadingChats=false
   selectedMachine=''
+  turns.clear()
+  destinations.clear()
+  recovering.clear()
+  steering=null
+  paintTurn()
   clearScreen()
   notice()
   clearTimeout(timer)
@@ -57,7 +65,10 @@ function reset(){
   clipboard.reset()
   organize.reset()
   view.reset()
-  $('model').textContent=$('ai-description').textContent=''
+  $('external-model').hidden=true
+  $('model').removeAttribute('aria-label')
+  $('model').title='How chat works'
+  $('external-model').textContent=$('model').textContent=$('ai-description').textContent=''
   $('destinations').replaceChildren()
   delete $('destinations').dataset.key
   $('load-failed').hidden=true
@@ -293,16 +304,25 @@ import('/assist.js').then(({assistancePanel})=>{
   latestAccess=null
 }).catch(()=>{clearScreen()})
 
-$('target').addEventListener('change',()=>{selectedMachine=$('target').value})
+$('target').addEventListener('change',()=>{selectedMachine=$('target').value;destinations.set(chatId,selectedMachine)})
 function renderSettings(state,devices,name){
   const model=state.intelligence
   const enabled=state.canThink && model?.enabled!==false
   const engine=enabled?(model?.name||'On-device AI'):'Built-in commands'
-  $('model').textContent=engine
-  $('model').setAttribute('aria-label',engine+' · How chat works')
+  const external=enabled && model?.local===false
+  const label=(external?'External · ':'')+engine
+  $('model').textContent=label
+  $('model').title=label+' · How chat works'
+  $('model').setAttribute('aria-label',$('model').title)
+  $('model').classList.toggle('external',external)
+  const alert=$('external-model')
+  alert.hidden=!external
+  const disclosure=external?engine+' can receive prompts, recent messages and app names for matching. API charges may apply.':''
+  if(alert.textContent!==disclosure) alert.textContent=disclosure
   $('ai-description').textContent=enabled
-    ?engine+' runs on the coordinator for questions, writing and plans. Exact commands and live checks run directly. Change the model on the coordinator in Settings.'
-    :'Built-in commands and live checks are available. To chat with AI, enable a local model in Settings on your coordinator.'
+    ?(external?disclosure+' Writing goals and AI plans also use this provider.':engine+' runs on the coordinator for questions, writing and plans.')+
+      ' Exact commands and live checks run directly. Change the model in Settings on the coordinator.'
+    :'Built-in commands and live checks are available. To chat with AI, enable a model in Settings on your coordinator.'
   const parent=$('destinations')
   const pins=new Map((state.destinations||[]).map(p=>[p.action,p.target]))
   const key=JSON.stringify([state.destinations,devices.map(d=>[d.id,name(d.id),d.capabilities])])
@@ -357,6 +377,8 @@ function render(state){
   $('headline').textContent=state.account.name+'’s pool'
   $('desk').hidden=false
   latest=state
+  turns.clear()
+  for(const t of state.chatSessions||[]) turns.set(t.chatId,t)
   const devices=state.devices.filter(d=>d.platform!=='web')
   const name=id=>{
     const d=devices.find(d=>d.id===id)
@@ -369,7 +391,7 @@ function render(state){
   organize.render(state)
   // A disappearing or offline destination must not silently select a
   // different machine for a draft the user has already started writing.
-  const previous=selectedMachine || $('target').value
+  const previous=selectedMachine || turns.get(chatId)?.requestedTarget || turns.get(chatId)?.target || $('target').value
   const machineNodes=[],options=[]
   for(const d of devices){
     const card=node('article')
@@ -464,12 +486,95 @@ function render(state){
   status(staleHistory?'Chat history is waiting to sync.':'Synced at '+new Date().toLocaleTimeString(),staleHistory)
 }
 
+function paintTurn(){
+  const t=turns.get(chatId),active=inFlight(t)
+  if(!active || t.turnId!==steering) steering=null
+  const bar=$('chat-session')
+  bar.hidden=!active && t?.state!=='review' && t?.state!=='stopped' && !(t?.state==='failed' && t.goalId)
+  bar.toggleAttribute('data-working',active)
+  const name=latest?.devices.find(d=>d.id===t?.target)?.name
+  const detail=bar.hidden?'':steering?'Your next message replaces unfinished work. Started actions may still finish.':
+    [t.detail,name].filter(Boolean).join(' · ')
+  if($('session-detail').textContent!==detail) $('session-detail').textContent=detail
+  $('session-steer').hidden=$('session-stop').hidden=!active
+  $('session-goal').hidden=!t?.goalId
+  $('session-steer').setAttribute('aria-pressed',String(!!steering))
+  $('session-steer').textContent=steering?'Cancel steering':'Steer'
+  const title=steering?'Send updated instructions':'Send message'
+  $('send').title=title
+  $('send').setAttribute('aria-label',title)
+  if(!assistance?.session) $('text').placeholder=steering?'Change the plan…':previewText
+}
+function rememberTurn(t){
+  if(!t) return
+  turns.set(t.chatId,t)
+  drawChats()
+}
+function machineLabel(result,fallback){
+  const actual=result?.job?.target
+  const machine=latest?.devices.find(d=>d.id===actual)?.name || fallback
+  return [machine,result?.engine?.name].filter(Boolean).join(' · ').slice(0,160)
+}
+async function recordResult(t,result){
+  if(!result || !chats?.needsReply(t.chatId,t.turnId)) return
+  const text=result.job?.result || result.reply || t.detail
+  const label=latest?.devices.find(d=>d.id===t.target)?.name
+  if(t.chatId===chatId) $('reply').textContent=text
+  await append('assistant',text,machineLabel(result,label),result.job?.id,t.turnId,t.chatId)
+}
+// After a reload (or another signed-in browser finishes a turn), reconcile
+// the exact reply against the encrypted transcript. Never repeat an action.
+async function recoverTurn(t){
+  if(working || !chats || ['queued','running'].includes(t.state) ||
+    !chats.needsReply(t.chatId,t.turnId) || recovering.has(t.turnId)) return
+  recovering.add(t.turnId)
+  const version=generation
+  try{
+    const {session:state,result}=await task('sessions',{op:'status',chatId:t.chatId,turnId:t.turnId})
+    await session()
+    current(version)
+    if(state?.turnId===t.turnId && turns.get(t.chatId)?.turnId===t.turnId) await recordResult(state,result)
+  }catch{
+    if(version===generation) status('A reply is waiting to sync. Luma will check again.',true)
+  }finally{recovering.delete(t.turnId)}
+}
+$('session-goal').onclick=()=>{
+  const goal=latest?.goals.find(g=>g.id===turns.get(chatId)?.goalId)
+  if(goal) automation.review(goal)
+  else view.go('goals')
+}
+$('session-steer').onclick=()=>{
+  const t=turns.get(chatId)
+  if(working || !inFlight(t)) return
+  steering=steering?null:t.turnId
+  paintTurn()
+  $('text').focus()
+}
+$('session-stop').onclick=()=>{
+  const t=turns.get(chatId)
+  if(!inFlight(t)) return
+  run(async()=>{
+    const version=generation
+    const {session:state,result}=await task('sessions',{op:'stop',chatId,turnId:t.turnId})
+    await session()
+    current(version)
+    rememberTurn(state)
+    await recordResult(state,result)
+    status(state.detail)
+  })
+}
 function drawChats(){
   if(!chats) return
+  paintTurn()
+  for(const t of turns.values()) void recoverTurn(t)
   const threads=chats.list()
   const list=threads.map(({id,title})=>{
     const item=node('button',title||'Untitled chat')
     item.title=title
+    if(inFlight(turns.get(id))){
+      item.setAttribute('data-running','')
+      item.setAttribute('aria-label',title+' · Working')
+    }
     item.dir='auto'
     if(chatId===id) item.setAttribute('aria-current','page')
     item.onclick=()=>showChat(id)
@@ -489,7 +594,18 @@ function drawChats(){
 }
 function showChat(id=crypto.randomUUID()){
   if(working || !chats) return
+  if(selectedMachine && chatId) destinations.set(chatId,selectedMachine)
   chatId=id
+  if(latest){
+    selectedMachine=destinations.get(id)||turns.get(id)?.requestedTarget||turns.get(id)?.target||selectedMachine
+    const select=$('target')
+    if(selectedMachine && ![...select.options].some(o=>o.value===selectedMachine)){
+      const option=new Option('Choose a machine','')
+      option.disabled=true
+      select.prepend(option)
+      select.value=''
+    }else select.value=selectedMachine
+  }
   $('text').value=''
   $('reply').textContent=''
   $('text').focus()
@@ -504,6 +620,12 @@ if($('clear-chat')) $('clear-chat').onclick=()=>{
   run(async()=>{
     const active=chats
     try{
+      if(Array.isArray(latest?.chatSessions)){
+        if(inFlight(turns.get(chatId))) throw new Error('Stop this task before deleting the chat.')
+        await task('sessions',{op:'forget',chatId})
+        turns.delete(chatId)
+        destinations.delete(chatId)
+      }
       await active.clear(chatId)
       if(chats!==active) return
       chatId=crypto.randomUUID()
@@ -515,10 +637,10 @@ if($('clear-chat')) $('clear-chat').onclick=()=>{
     }finally{drawChats()}
   },false)
 }
-async function append(role,text,target,jobId){
+async function append(role,text,target,jobId,turnId,id=chatId){
   const active=chats
   if(!active) return
-  const saving=active.append(chatId,{role,text,target,jobId})
+  const saving=active.append(id,{role,text,target,jobId,turnId})
   // Paint the message immediately, including on a slow connection.
   await Promise.resolve()
   if(active===chats) drawChats()
@@ -533,9 +655,9 @@ async function append(role,text,target,jobId){
   }
   if(chats===active) drawChats()
 }
-function reply(message,target,jobId){
+function reply(message,target,jobId,turnId){
   $('reply').textContent=message
-  return append('assistant',message,target,jobId)
+  return append('assistant',message,target,jobId,turnId)
 }
 async function syncChats(first=false){
   const active=chats
@@ -629,7 +751,9 @@ $('pool-picker').onchange=e=>{
 }
 function schedule(){
   clearTimeout(timer)
-  if(peer && !document.hidden) timer=setTimeout(refreshState,assistance?.session && !assistance.session.active ? 2000 : 8500)
+  const active=[...turns.values()].filter(inFlight)
+  const delay=active.some(t=>t.state!=='waiting')?1100:active.length?2600:8500
+  if(peer && !document.hidden) timer=setTimeout(refreshState,assistance?.session && !assistance.session.active ? 2000 : delay)
 }
 // A long reply and a state refresh may overlap. A stale refresh must never
 // render data from an earlier account or a different pool.
@@ -657,7 +781,7 @@ async function run(fn,refresh=true){
   clearTimeout(timer)
   refreshID++
   if(assistance?.session && !assistance.session.active) schedule()
-  const controls=[...document.querySelectorAll('#issue,#join button,#send,#disconnect,#pool-picker,#new-chat,#legacy-link button,#refresh')]
+  const controls=[...document.querySelectorAll('#issue,#join button,#send,#disconnect,#pool-picker,#new-chat,#session-stop,#session-steer,#legacy-link button,#refresh')]
     .filter(el=>!el.disabled)
   controls.forEach(el=>el.disabled=true)
   $('ask').setAttribute('aria-busy','true')
@@ -717,15 +841,19 @@ $('ask').onsubmit=e=>{
       return
     }
     if(!target || target!==$('target').value) throw new Error('Select an available machine.')
+    const prior=turns.get(chatId),previousTurnId=steering
+    if(inFlight(prior) && !previousTurnId) throw new Error('Choose Steer to change this task or start a new chat.')
+    const turnId=Array.isArray(latest?.chatSessions)?crypto.randomUUID():undefined
     const context=chats.messages(chatId).slice(-8).map(m=>m.role+': '+m.text).join('\n').slice(-1300)
     $('text').value=''
     $('text').dispatchEvent(new Event('input'))
     $('reply').textContent=''
     status('Sending to '+label+'…')
-    const writing=append('user',message,label)
+    const writing=append('user',message,label.slice(0,160),undefined,turnId)
     let answer,result
     try{
-      result=await task('ask',{text:message,target,context,advise:true,chatId})
+      result=await task('ask',{text:message,target,context,advise:true,chatId,
+        ...(turnId?{turnId,background:true}:{}),...(previousTurnId?{previousTurnId,steer:true}:{})})
       answer=result.job?.result||result.reply||'Sent. Review the request in Activity.'
     }catch(error){
       answer=error.name==='Error'?error.message:'Delivery wasn’t confirmed. Check Activity before resending.'
@@ -734,9 +862,20 @@ $('ask').onsubmit=e=>{
     current(version)
     await session()
     current(version)
-    const actual=result?.job?.target
-    const machine=actual && actual!==target?latest.devices.find(d=>d.id===actual)?.name:label
-    await reply(answer,[machine,result?.engine?.name].filter(Boolean).join(' · ').slice(0,160),result?.job?.id)
+    if(result?.session){
+      rememberTurn(result.session)
+      if(previousTurnId && chats.needsReply(chatId,previousTurnId)){
+        await append('assistant','Stopped to follow your updated instructions.',undefined,undefined,previousTurnId)
+        current(version)
+      }
+      if(result.background){status('Working on the coordinator. You can close this tab.');return}
+    }
+    if(!result && turnId){
+      // Delivery might have succeeded. Leave this turn available for recovery.
+      status(answer,true)
+      return
+    }
+    await reply(answer,machineLabel(result,label),result?.job?.id,turnId)
     current(version)
     if(result?.goal) automation.review(result.goal,result.timing)
     status(staleHistory?'Chat history is waiting to sync.':'Up to date',staleHistory)

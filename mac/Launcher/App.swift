@@ -7,6 +7,7 @@ import UserNotifications
 final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate {
     private let bridge = TimerBridge()
     private let sharing = AssistIndicator()
+    private let permissions = PermissionGuide()
     private let clipboard = ClipboardBridge()
     private let hotKey = HotKey()
     private var item: NSStatusItem!
@@ -42,6 +43,13 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             guard let screen = DashboardNavigation.Screen(url: url) else { continue }
             show(.screen(screen))
             return
+        }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        permissions.refreshIfVisible()
+        if let window, hub?.ready == true, DashboardNavigation.isDashboard(web?.url) {
+            permissions.offerIfNeeded(on: window)
         }
     }
 
@@ -91,6 +99,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         }
         shortcut("Quick actions", symbol: "bolt", action: #selector(openActions))
         shortcut("Schedules", symbol: "calendar.badge.clock", action: #selector(openSchedules))
+        shortcut("Mac permissions…", symbol: "hand.raised", action: #selector(openPermissions))
         statusMenu.addItem(.separator())
         statusMenu.addItem(withTitle: "Open web dashboard", action: #selector(openBrowser), keyEquivalent: "").target = self
         statusMenu.addItem(withTitle: "Reload dashboard", action: #selector(reload), keyEquivalent: "").target = self
@@ -141,6 +150,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     @objc private func openHistory(_ sender: Any?) { show(.history) }
     @objc private func openActions() { show(.actions) }
     @objc private func openSchedules() { show(.schedules) }
+    @objc private func openPermissions() { permissions.open() }
 
     private func show(_ destination: DashboardNavigation.Destination? = nil) {
         if let destination { routes.request(destination) }
@@ -266,7 +276,10 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         spinner.stopAnimation(nil)
-        if hub?.ready == true { routes.attach(webView) }
+        if hub?.ready == true {
+            routes.attach(webView)
+            if DashboardNavigation.isDashboard(webView.url) { permissions.offerIfNeeded(on: window) }
+        }
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,

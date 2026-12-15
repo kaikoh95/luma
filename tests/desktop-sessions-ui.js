@@ -1,0 +1,206 @@
+// Exercise durable turns on a disposable loopback coordinator. Model replies
+// are held by the fixture until the test releases or cancels them.
+import assert from 'node:assert/strict'
+import {existsSync,mkdtempSync,rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {chromium} from 'playwright'
+import {start} from '../hub/server.js'
+
+const dir=mkdtempSync(join(tmpdir(),'luma-desktop-sessions-'))
+const slow='What should I plan for a free day?',resume='Which colors go well with blue?',orphan='How do clouds form?'
+const waits=new Map(),aborted=[],calls=[],errors=[],asks=[],sessions=[],extra=[]
+const think=async({text},args,signal)=>{
+  if(args[0]==='--check') return {available:true}
+  calls.push(text)
+  if(text==='Could this fail?') return {error:'Synthetic model failure.'}
+  if(![slow,resume,orphan].includes(text)) return {action:'chat',reply:'A fast reply.'}
+  return new Promise(resolve=>{
+    waits.set(text,reply=>{waits.delete(text);resolve({action:'chat',reply})})
+    signal.addEventListener('abort',()=>{
+      aborted.push(text)
+      waits.get(text)?.('Discard this interrupted answer.')
+    },{once:true})
+  })
+}
+let app,browser,drop=false
+try{
+  app=await start({dir,releaseDir:dir,port:0,lanPort:0,hosts:()=>[],execute:null,sample:()=>({cores:4}),
+    think,providerKey:null,providerFetch:async()=>{throw Error('No remote AI')}})
+  const phone=app.hub.pair({code:app.hub.createInvite().code,name:'Test phone',platform:'ios',capabilities:['note','timer']})
+  const origin='http://127.0.0.1:'+app.port
+  browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
+  const page=await browser.newPage({viewport:{width:1160,height:800},reducedMotion:'reduce'})
+  page.setDefaultTimeout(7000)
+  page.on('pageerror',error=>errors.push(error.message))
+  await page.route('**/*',async route=>{
+    const req=route.request(),url=new URL(req.url())
+    if(url.origin!==origin){extra.push('Unexpected external browser request');return route.abort()}
+    if(url.pathname==='/v1/sessions') sessions.push(req.postDataJSON())
+    if(url.pathname==='/v1/ask'){
+      asks.push(req.postDataJSON())
+      if(drop){
+        drop=false
+        await route.fetch()
+        return route.abort()
+      }
+    }
+    return route.continue()
+  })
+  const click=action=>page.locator('[data-do="'+action+'"]:visible').first().click()
+  const choose=async id=>{
+    await page.click('#target')
+    await page.click('#target-menu [data-id="'+id+'"]')
+  }
+  const message=async text=>{
+    await page.fill('#input',text)
+    await page.press('#input','Enter')
+  }
+  const task=label=>page.locator('#session-state').filter({hasText:label}).waitFor()
+  const idle=()=>page.locator('#session-bar').waitFor({state:'hidden'})
+  const reply=value=>page.locator('.answer').filter({hasText:value}).last().waitFor()
+  const openChat=id=>page.click('#recents button[data-id="'+id+'"]')
+  const history=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('chats')))
+  const refresh=async()=>{
+    await page.reload()
+    await page.waitForSelector('#target svg',{state:'attached'})
+  }
+  await page.goto(origin+'/#token='+app.token)
+  await page.waitForSelector('#target svg')
+  await choose(phone.deviceId)
+  await message(slow)
+  await task('Running')
+  assert.match(await page.innerText('#session-hint'),/already running can still finish/)
+  const first=asks[0]
+  assert.equal(first.background,true)
+  assert.equal(first.steer,false)
+  assert.equal(first.target,phone.deviceId)
+  assert.ok(!('previousTurnId' in first))
+  assert.equal((await history())[0].items[0].turnId,first.turnId)
+  await refresh()
+  await task('Running')
+  assert.match(await page.innerText('#target'),/Test phone/)
+  assert.equal(asks.length,1)
+
+  // A second chat queues independently. Stop only that turn.
+  const revision='Note Plans changed'
+  await page.fill('#input',revision)
+  await click('new')
+  await choose('mac')
+  const queued='What is another idea?'
+  await message(queued)
+  await task('Queued')
+  assert.notEqual(asks[1].chatId,first.chatId)
+  assert.equal(asks[1].context,'')
+  await click('stop-turn')
+  await idle()
+  assert.deepEqual(sessions.find(s=>s.op==='stop'),{op:'stop',chatId:asks[1].chatId,turnId:asks[1].turnId})
+  assert.ok(!calls.includes(queued))
+  assert.ok(waits.has(slow))
+
+  // Direct actions still have their usual review and receipt while another thread works.
+  await click('new')
+  await message('Note A local fixture')
+  await task('Waiting')
+  await click('run')
+  await reply('Saved in Luma Notes.')
+  await idle()
+  const receipt=asks[2]
+  assert.equal(receipt.target,'mac')
+  await openChat(first.chatId)
+  assert.equal(await page.inputValue('#input'),revision)
+  assert.match(await page.innerText('#target'),/Test phone/)
+  assert.equal(await page.getAttribute('#send','aria-label'),'Steer this chat')
+  await page.click('#send')
+  await task('Waiting')
+  const steered=asks.at(-1)
+  assert.equal(steered.chatId,first.chatId)
+  assert.notEqual(steered.turnId,first.turnId)
+  assert.equal(steered.previousTurnId,first.turnId)
+  assert.equal(steered.steer,true)
+  assert.equal(steered.target,phone.deviceId)
+  assert.ok(steered.context.includes(slow))
+  assert.ok(!steered.context.includes(queued))
+  assert.deepEqual(aborted,[slow])
+  const pending=app.hub.data.jobs.find(j=>j.target===phone.deviceId)
+  assert.equal(pending.status,'pending')
+  await page.setViewportSize({width:355,height:720})
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  assert.ok((await page.locator('#session-bar button').boundingBox()).x>=0)
+  await click('stop-turn')
+  await idle()
+  assert.equal(pending.status,'cancelled')
+  assert.ok(!await page.getByText('Discard this interrupted answer.').count())
+  await page.setViewportSize({width:1160,height:800})
+
+  // A turn can complete while the browser is elsewhere, even after a reload.
+  await openChat(receipt.chatId)
+  await message(resume)
+  await task('Running')
+  const long=asks.at(-1)
+  await openChat(first.chatId)
+  await refresh()
+  assert.ok(waits.has(resume))
+  waits.get(resume)('Amber works well.')
+  await page.waitForFunction(id=>JSON.parse(localStorage.getItem('chats')).find(c=>c.id===id)?.items.at(-1)?.reply==='Amber works well.',long.chatId)
+  await openChat(receipt.chatId)
+  await reply('Amber works well.')
+  await idle()
+  assert.ok(sessions.some(s=>s.op==='status' && s.turnId===long.turnId && s.chatId===long.chatId))
+  assert.equal(calls.filter(t=>t===resume).length,1)
+  await message('Could this fail?')
+  await reply('Synthetic model failure.')
+  await page.locator('#recents .chat-state.failed').first().waitFor()
+
+  // Lose the response after the server accepted a request. Look it up, never replay.
+  await click('new')
+  drop=true
+  await message('Note Lost response')
+  await reply('Save note · Lost response')
+  await page.waitForSelector('.job [data-do=run]')
+  assert.equal(asks.filter(a=>a.text==='Note Lost response').length,1)
+  assert.equal(app.hub.data.jobs.filter(j=>j.value==='Lost response').length,1)
+  await click('decline')
+  await idle()
+  await click('new')
+  await message('Set a 5 minute timer then note Make a list')
+  await page.waitForSelector('[data-do=sched-view]')
+  assert.ok(await page.isHidden('#session-bar'))
+  await click('sched-view')
+  await page.waitForSelector('.goal [data-do=g-start]')
+  assert.equal(app.hub.data.goals[0].state,'planned')
+
+  // A missing device requires an explicit selection. Clearing local chats
+  // still leaves a running coordinator task reachable without its transcript.
+  app.hub.unpair(phone.deviceId)
+  await refresh()
+  await openChat(first.chatId)
+  const count=asks.length
+  await message('Note check destination')
+  await page.locator('#toast').filter({hasText:'Choose a destination'}).waitFor()
+  assert.equal(asks.length,count)
+  await click('new')
+  await choose('mac')
+  await message(orphan)
+  await task('Running')
+  await page.click('#privacy')
+  await page.click('.local-history summary')
+  await click('clear-history')
+  await click('erase')
+  await page.locator('#recents button').filter({hasText:'Background task'}).waitFor()
+  assert.ok(!JSON.stringify(await history()).includes(orphan))
+  await openChat(asks.at(-1).chatId)
+  await click('stop-turn')
+  await idle()
+  assert.ok(aborted.includes(orphan))
+  assert.equal(new Set(asks.map(a=>a.turnId)).size,asks.length)
+  assert.deepEqual(errors,[])
+  assert.deepEqual(extra,[])
+  await page.close()
+  console.log('PASS Desktop sessions · independent queue, steering, stop, reload, receipt recovery, review, routing and local history')
+}finally{
+  for(const finish of waits.values()) finish('End fixture.')
+  await browser?.close()
+  app?.close()
+  rmSync(dir,{recursive:true,force:true})
+}

@@ -273,8 +273,50 @@ struct UsageTotals: Decodable {
     let failed: Int?
     let ms: Int?
 
+    var measured, missingUsage, unavailable, external, unpriced: Int?
+
     static let zero = UsageTotals(requests: 0, calls: 0, input: 0, output: 0, cost: 0, failed: 0, ms: 0)
     var tokenCount: Int { input + output }
+    var tokenLabel: String {
+        let missing = missingUsage ?? 0
+        if missing > 0 && tokenCount == 0 { return "Tokens unavailable" }
+        let estimated = (measured ?? 0) + missing < calls + (unavailable ?? 0)
+        return (estimated ? "≈ " : "") + tokenCount.formatted() + " tokens" + (missing > 0 ? " · partial" : "")
+    }
+    var costLabel: String {
+        let partial = (unpriced ?? 0) > 0
+        if partial && cost == 0 { return "Unknown" }
+        let amount = cost > 0 && cost < 0.000001 ? "< $0.000001" :
+            cost.formatted(.currency(code: "USD").precision(.fractionLength(2...6)))
+        return ((external ?? 0) > 0 ? "Est. " : "") + amount + (partial ? " + unknown" : "")
+    }
+}
+
+// Never display free-form service names, endpoint URLs or custom model paths.
+struct AIService: Decodable {
+    let provider, model: String?
+    let enabled, local: Bool?
+    var external: Bool { enabled == true && local != true && provider != "commands" }
+    var label: String {
+        guard enabled == true, provider != "commands" else { return "Built-in commands · AI off" }
+        let title: String
+        switch provider {
+        case "apple": title = "Apple Intelligence"
+        case "ollama": title = "Ollama"
+        case "ollama-custom": title = "Custom Ollama"
+        case "openai": title = "OpenAI"
+        case "anthropic": title = "Claude"
+        case "gemini": title = "Gemini"
+        case "xai": title = "Grok"
+        default: title = "AI provider"
+        }
+        var detail = title
+        if let model, ["openai", "anthropic", "gemini", "xai"].contains(provider ?? ""),
+           model.wholeMatch(of: /(?:gpt|o1|o3|o4|gemini|claude|grok)-[0-9a-z-]{1,28}(?:\.[0-9a-z-]{1,10})?/) != nil {
+            detail += " · " + model
+        }
+        return (external ? "External AI · " : "On coordinator · ") + detail
+    }
 }
 
 struct UsageEntry: Decodable, Identifiable {
@@ -317,7 +359,35 @@ struct MachinePool: Decodable {
     var offers: [PlacementOffer]
 }
 
+struct ChatSession: Decodable, Identifiable, Equatable {
+    let chatId, turnId: UUID
+    let state, target, detail, updatedAt: String
+    let jobId, goalId: String?
+    var id: UUID { chatId }
+    var planning: Bool { state == "running" || state == "queued" }
+    var active: Bool { planning || state == "waiting" }
+    var title: String {
+        switch state {
+        case "running": "Working"
+        case "queued": "Queued"
+        case "waiting": "In progress"
+        case "review": "Ready to review"
+        case "failed": "Needs attention"
+        case "stopped": "Stopped"
+        default: "Finished"
+        }
+    }
+}
+
+struct ChatStatus: Decodable {
+    let session: ChatSession
+    let result: Reply?
+}
+
 struct Snapshot: Decodable {
+    // An absent list means the coordinator only supports synchronous requests.
+    var chatSessions: [ChatSession]?
+    var intelligence: AIService?
     var pool: MachinePool?
     let me: String
     let devices: [Device]
@@ -371,14 +441,16 @@ struct Snapshot: Decodable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case me = "self", devices, jobs, clipSync, clips, goals, canThink, account, accounts, shares, schedules, metrics, pool
+        case me = "self", devices, jobs, chatSessions, clipSync, clips, goals, canThink, account, accounts, shares, schedules, metrics, pool, intelligence
     }
 }
 
 struct Reply: Decodable {
     let offerId: String?
-    let reply: String
+    let reply: String?
     let job: Job?
+    let goal: Goal?
+    let session: ChatSession?
 }
 
 enum Command {
