@@ -169,7 +169,7 @@ test('targeted device request waits for the actual receipt before finishing, no 
 test('a generated owner timer is authorized once and waits for the receiving phone receipt',async t=>{
   const choices=[]
   const {hub,calls,sessions,pair,activity}=await setup(t,choices)
-  const sender=pair(),phone=pair('owner','android')
+  const sender=pair(),phone=pair('owner','windows')
   choices.push(decide('machines.inspect'),decide('machines.act',{machine:phone,command:'Set a 2 minute timer'}),done('Timer started'))
   const input=ask('Plan a short focus break',{background:true})
   const first=await sessions.ask(sender,input)
@@ -310,7 +310,7 @@ test('machine inspection returns actual resource status even when the model omit
 
 test('Agent offers one eligible handoff under pressure, then follows the receiving machine receipt',async t=>{
   const {hub,sessions,pair,activity,executions,calls}=await setup(t)
-  const owner=pair(),phone=pair('owner','android')
+  const owner=pair(),phone=pair('owner','windows')
   hub.pool.record('mac',{cpuPercent:96})
   hub.pool.record(phone,{cpuPercent:10,autoRun:true})
   const task=ask('Set a 3 minute timer',{advise:true})
@@ -347,7 +347,7 @@ test('Agent offers one eligible handoff under pressure, then follows the receivi
 
 test('Agent handoff respects an explicitly named machine, cancellation and later revocation',async t=>{
   const {agent,hub,sessions,pair}=await setup(t)
-  const owner=pair(),phone=pair('owner','android')
+  const owner=pair(),phone=pair('owner','windows')
   hub.pool.record('mac',{cpuPercent:99})
   hub.pool.record(phone,{cpuPercent:8,autoRun:true})
   const direct=await sessions.ask(owner,ask('On my Mac, Note hello',{advise:true}))
@@ -510,9 +510,9 @@ test('a generated action cannot override a selected remote device or introduce a
 
 test('a hardware alias that also names a different machine cannot silently reroute a job',async t=>{
   const {hub,pair,sessions}=await setup(t)
-  const desk=studio(hub,'Phone')
-  pair('owner','android')
-  const blocked=await sessions.ask('mac',ask('On Phone, Note test message'))
+  const desk=studio(hub,'Windows')
+  pair('owner','windows')
+  const blocked=await sessions.ask('mac',ask('On Windows, Note test message'))
   assert.equal(blocked.session.state,'failed')
   assert.match(blocked.reply,/conflicts/)
   assert.deepEqual(hub.data.jobs,[])

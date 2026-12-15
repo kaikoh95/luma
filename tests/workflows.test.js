@@ -13,7 +13,7 @@ function setup(t,options={}) {
   const hub=new Hub(dir,options)
   const goals=new Goals(hub)
   function phone(name) {
-    return hub.pair({code:hub.createInvite().code,name,platform:'android',capabilities:['note','timer']}).deviceId
+    return hub.pair({code:hub.createInvite().code,name,platform:'windows',capabilities:['note','timer']}).deviceId
   }
   const owner=phone('A'),other=phone('B')
   const run=async n=>{for(let i=0;i<n;i++) await goals.tick()}
@@ -121,10 +121,10 @@ test('missed word limit stops after three revisions and leaves no saved note',as
 
 test('spoken device names resolve uniquely and ambiguous requests stay unsent',async t=>{
   const {hub,owner,other}=setup(t)
-  assert.equal((await hub.ask('mac',{text:'Set a timer for 8 minutes on my phone'})).job,null)
+  assert.equal((await hub.ask('mac',{text:'Set a timer for 8 minutes on my Windows'})).job,null)
   assert.equal((await hub.ask('mac',{text:'Note meeting on my Mac',target:owner})).job.value,'meeting on my Mac')
   assert.equal((await hub.ask(owner,{text:'On B, note tea'})).job.target,other)
   assert.equal((await hub.ask(other,{text:'Set a 5 min timer on my Mac'})).job.target,'mac')
-  assert.equal((await hub.ask('mac',{text:'On my iPhone, note tea'})).job,null)
+  assert.equal((await hub.ask('mac',{text:'On my Windows, note tea'})).job,null)
   assert.equal(hub.data.jobs.length,3)
 })

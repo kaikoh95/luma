@@ -163,6 +163,12 @@ On upgrade, Agent ignores previous manual step limits and selections of built-in
 | Claude Code | The text-only option uses a compatible native installation on macOS or Linux. Luma disables model tools and user customizations. Administrator-managed hooks can still run. |
 | Native agents | On supported Macs, **Codex agent**, **Claude Code agent** and **Gemini agent** can use their own planning or to-do tools in a temporary workspace. Luma validates and performs the file and machine actions you permit. These options use the installed client’s provider account. See [installation requirements](agent-cli.md#native-agents-on-mac). |
 
+## Workflows and goals
+
+Open **Workflows → New workflow** to save a reusable prompt on the coordinator. The linked owner workspace can use the same prompts. Choose **Use in chat**, **New goal** or **Schedule**. You can also add a workflow when writing a goal or schedule. Each task keeps the exact copy you review, even if you change or delete the original later.
+
+**Goals → New goal** starts an interactive task as soon as you select **Start goal**. A date in your brief can describe the work itself. Use **Schedules** when you want it to start later. **View chat** opens the agent conversation with progress, usage, steering and stop controls.
+
 ## Schedule Agent tasks
 
 ### Start in chat
@@ -173,17 +179,17 @@ For less structured requests, the selected model may suggest a schedule as its f
 
 1. On the latest reply, choose **Review schedule**. A chat draft stays with the original sender and machine. Starting a new turn in that conversation supersedes the draft.
 2. Check the time zone, first run and repeat frequency. Supply a start time if it is missing or already past. Edit the task and schedule name as needed.
-3. Review the selected provider, tools and charges. Confirm access and save. A saved draft cannot be submitted again. If the reply is lost, check **Schedules** before making another one.
+3. Review the selected provider, machine and timing. Choose **Create schedule**. A saved draft cannot be submitted again. If the response is lost, check **Schedules** before creating another.
 
 To change the machine, make a new request. For a custom time or a request that Luma could not parse, open **Schedules** and set it directly. Put the timing first when dictating a note or clipboard command to keep its contents separate from timing.
 
 ### Start in Schedules
 
-On the coordinator or in the linked owner workspace, open **Schedules → Schedule Agent task**. Each occurrence starts a fresh Agent conversation. It uses the reviewed model and tools without borrowing files or conversation history from other chats.
+On the coordinator or in the linked owner workspace, choose **Schedules → New schedule**. Each occurrence starts a fresh agent chat with its own history and files.
 
-1. Give the task a name. Describe a self-contained result, for example `Check the available machines and write a short capacity report in capacity.md`.
-2. Choose a machine you own. Agent runs on the coordinator. The selected machine is the only destination for device actions and app lookup. Every machine action from a scheduled Agent needs review. For previously approved fixed steps, use a regular routine.
-3. Choose the first run, time zone and repeat frequency. Review the provider and tool list. External providers can receive task data and tool results. Every occurrence can incur charges, even when the browser is closed. Confirm access and save.
+1. Describe a self-contained result. For example, try `Check the available machines and write a short capacity report in capacity.md`. The name is optional. You can insert a saved workflow, then edit that copy.
+2. Check the selected machine. Agent runs on the coordinator and targets that machine. Exact eligible requests, such as starting a timer, can run automatically under its permissions. Other actions require review. Earlier Agent schedules retain their existing review policy until you save an edit.
+3. Check the first run, time zone and frequency, then choose **Create schedule**. External providers can receive task data and tool results. Each occurrence can incur charges even when the browser is closed.
 4. Open a run from its schedule or **Work in progress**. The conversation shows the original instruction, live activity, final response and usage for that run. Opening it never submits the task again. **Stop** ends the current turn. **Pause schedule** stops future occurrences. Removing a schedule leaves work already in progress alone.
 
 Keep the coordinator awake and online. A missed period produces at most one catch-up run. If the same schedule is already running, its next occurrence is skipped. If six chats are busy, a due task waits for space. The oldest due time gets priority. If the coordinator restarts during work, the interrupted turn needs review. Luma never replays it automatically.

@@ -349,7 +349,7 @@ async function firstDraft(){
   const input=page.locator('#input')
   const tick=()=>page.clock.runFor(2100)
   const go=()=>page.evaluate(()=>document.querySelector('aside [data-do=usage]').click())
-  await page.evaluate(()=>fixture.data.devices.push({id:'phone',name:'Phone',platform:'ios',online:true,capabilities:['note']}))
+  await page.evaluate(()=>fixture.data.devices.push({id:'phone',name:'Phone',platform:'windows',online:true,capabilities:['note']}))
   await tick()
   await page.evaluate(()=>{
     document.querySelector('#target-menu [data-id=phone]').click()
@@ -414,7 +414,7 @@ async function interruptedAgent(){
   await page.evaluate(()=>{
     const {data}=fixture
     data.agent.revision='before-restart'
-    data.devices.push({id:'phone',name:'Other destination',platform:'ios',online:true,capabilities:['note']})
+    data.devices.push({id:'phone',name:'Other destination',platform:'windows',online:true,capabilities:['note']})
     const chats=JSON.parse(localStorage.chats)
     const chat=chats[14],session=data.chatSessions[14]
     const step={state:'done',title:'Calculate',detail:'42'}
@@ -707,33 +707,33 @@ async function scheduledRuns(){
   await page.evaluate(()=>{
     const {data}=fixture
     const stamp=delta=>new Date(Date.now()+delta*60000).toISOString()
-    data.devices.push({id:'phone',name:'Studio phone',platform:'ios',online:false,capabilities:['note']})
+    Object.assign(data.agent,{revision:'grant',canConfigure:true,canSchedule:true})
+    data.devices.push({id:'phone',name:'Studio phone',platform:'windows',online:false,accountId:'owner'})
     const create=(id,status,state,target='mac')=>{
-      const step={kind:'action',action:'note',title:'Save '+id,state:state==='active'?'running':state}
-      const goal={scheduleId:id,scheduleName:id+' schedule',createdAt:stamp(-10),state,owner:'mac',target,
-        brief:'Test '+id,id:'run-'+id,index:['active','blocked'].includes(state)?0:1,steps:[step],mode:'routine'}
-      const entry={id:goal.id,at:goal.createdAt,result:'Running · 0 of 1'}
-      const schedule={id,status,name:goal.scheduleName,owner:'mac',lastGoalId:goal.id,history:[entry],
-        template:{mode:'routine',target,steps:[{...step}]},cadence:status==='finished'?'once':'daily',
+      const turnId='run-'+id,chatId='chat-'+id,scheduleName=id+' schedule'
+      const entry={id:turnId,chatId,at:stamp(-10),result:'Stored result <em>literal</em>'}
+      const schedule={id,status,name:scheduleName,owner:'mac',lastGoalId:turnId,history:[entry],
+        template:{mode:'agent',brief:'Review '+id,target,agent:data.agent},cadence:status==='finished'?'once':'daily',
         nextAt:status==='finished'?'':stamp(90),timeZone:'UTC'}
-      data.goals.push(goal)
+      const row={scheduleId:id,scheduleName,turnId,chatId,target,state,agent:{},self:'mac'}
+      data.chatSessions.push(row)
       data.schedules.push(schedule)
-      return {step,goal,schedule,entry}
+      return {schedule,row,entry}
     }
-    const phone=create('remote','finished','active','phone')
-    phone.step.jobId='j0'
+    const phone=create('remote','finished','running','phone')
+    phone.row.agent.pending='j0'
     phone.entry.scheduledAt=stamp(-19)
     Object.assign(data.jobs[0],{status:'pending',target:'phone'})
-    const blocked=create('missed','active','blocked')
-    blocked.entry.skippedAt=stamp(-2)
-    blocked.step.detail='Check network <em>before retrying</em>'
-    const earlier=create('reopened','paused','active')
+    const missed=create('missed','active','failed')
+    missed.entry.skippedAt=stamp(-2)
+    const waiting=create('waiting','active','complete')
+    waiting.schedule.waitingForChat=true
+    waiting.schedule.nextAt=stamp(-1)
+    const earlier=create('reopened','paused','running')
     earlier.entry.manual=true
-    earlier.schedule.lastGoalId='newer'
-    earlier.schedule.history.unshift({id:'newer',at:stamp(-3),result:'Complete'})
-    data.goals.unshift({...earlier.goal,id:'newer',state:'complete',index:1})
+    earlier.schedule.history.push({id:'older',at:stamp(-24),result:'Complete'})
     create('closed','finished','complete')
-    for(let i=0;i<5;i++) create('draft'+i,'active','review')
+    create('other','active','running').schedule.owner='guest'
   })
   await tick()
   await go('schedules')
@@ -746,69 +746,55 @@ async function scheduledRuns(){
   assert.equal(await remote.locator('[data-do=sched-run]').count(),0)
   assert.equal(await state(missed),'Needs attention')
   assert.match(await missed.innerText(),/Skipped .*while this run was unfinished/)
-  assert.equal(await missed.locator('em').count(),0)
-  assert.equal(await missed.locator('[data-do=sched-run]').count(),0)
-  assert.equal(await page.locator('#open-run-reopened').getAttribute('data-id'),'run-reopened')
+  assert.equal(await page.locator('#schedule-other').count(),0)
+  assert.equal(await page.locator('#latest-chat-run-reopened').getAttribute('data-id'),'run-reopened')
   assert.match(await page.locator('#schedule-reopened').innerText(),/Started manually/)
   assert.equal(await page.locator('#schedule-reopened [data-do=sched-run]').count(),0)
   assert.equal(await page.locator('#schedule-closed [data-do=sched-run]').count(),1)
+  assert.equal(await page.locator('#schedule-waiting [data-do=sched-run]').count(),0)
   await page.evaluate(()=>{
     fixture.card=document.querySelector('#schedule-missed')
     fixture.card.querySelector('details').open=true
-    document.querySelector('#open-run-remote').focus()
+    document.querySelector('#latest-chat-run-remote').focus()
     fixture.data.devices[1].online=true
-    fixture.data.goals=fixture.data.goals.filter(g=>g.id!=='run-closed')
-    fixture.data.schedules.find(s=>s.id==='closed').history[0].result='Complete'
+    fixture.data.chatSessions.find(s=>s.turnId==='run-closed').self='other'
   })
   await tick()
   assert.equal(await state(remote),'Waiting for approval')
-  assert.match(await page.locator('#schedule-closed').innerText(),/goal is no longer available/)
-  assert.equal(await page.locator('#schedule-closed [data-do=sched-view]').count(),0)
+  assert.match(await page.locator('#schedule-closed').innerText(),/Chat unavailable/)
+  assert.equal(await page.locator('#schedule-closed [data-do=sched-chat],#schedule-closed em').count(),0)
   assert.ok(await page.evaluate(()=>fixture.card.isConnected && fixture.card.querySelector('details').open &&
-    document.activeElement.id==='open-run-remote'))
+    document.activeElement.id==='latest-chat-run-remote'))
   await page.evaluate(()=>{fixture.data.jobs[0].status='running'})
   await tick()
   assert.equal(await state(remote),'Awaiting receipt')
   await page.evaluate(()=>{
     const {data}=fixture
-    const g=data.goals.find(g=>g.id==='run-remote')
     data.jobs[0].status='done'
-    g.state='review'
-    g.steps[0].state='done'
-    g.index=1
+    data.chatSessions.find(s=>s.turnId==='run-remote').state='complete'
   })
   await tick()
-  assert.equal(await state(remote),'Ready for review')
+  assert.equal(await state(remote),'Complete')
   assert.equal(await remote.locator('[data-do=sched-run]').count(),1)
-  await page.evaluate(()=>document.querySelector('#open-run-remote').click())
-  assert.equal(await page.evaluate(()=>document.activeElement.id),'goal-run-remote')
-  assert.ok(await page.locator('#goal-run-remote [data-do=g-accept]').count())
   await go('activity')
-  assert.equal(await page.locator('#scheduled-work .scheduled-link').count(),8)
-  assert.equal(await page.locator('#scheduled-next [data-id=missed]').count(),0)
-  assert.ok(await page.locator('#scheduled-work details').count())
+  assert.equal(await page.locator('#scheduled-next [data-id=waiting]').count(),0)
+  assert.equal(await page.locator('#scheduled-next [data-id=missed]').count(),1)
   await page.evaluate(()=>{
     fixture.monitor=document.querySelector('#work-panel .live-sessions')
-    document.querySelector('#scheduled-work details').open=true
-    document.querySelector('#scheduled-link-run-missed').focus()
-    fixture.data.goals.find(g=>g.id==='run-missed').state='active'
+    document.querySelector('#scheduled-next [data-id=missed]').focus()
+    fixture.data.schedules.find(s=>s.id==='closed').history[0].result='Updated'
   })
   await tick()
-  assert.ok(await page.evaluate(()=>fixture.monitor.isConnected && document.querySelector('#scheduled-work details').open &&
-    document.activeElement.id==='scheduled-link-run-missed'))
+  assert.ok(await page.evaluate(()=>fixture.monitor.isConnected && document.activeElement.dataset.id==='missed'))
   await page.setViewportSize({width:330,height:698})
   const fits=()=>page.evaluate(()=>document.querySelector('#content').scrollWidth<=document.querySelector('#content').clientWidth+1)
   assert.ok(await fits(),'Scheduled dashboard fits narrow screens')
   await page.evaluate(()=>document.querySelector('#scheduled-next [data-id=missed]').click())
   assert.equal(await page.evaluate(()=>document.activeElement.id),'schedule-missed')
   assert.ok(await fits(),'Scheduled run details fit narrow screens')
-  await page.evaluate(()=>{
-    document.querySelector('#schedule-reopened details').open=true
-    document.querySelector('#schedule-reopened .run-entry [data-do=sched-view]').click()
-  })
-  assert.equal(await page.evaluate(()=>document.activeElement.id),'goal-newer')
+  assert.equal(await page.evaluate(()=>fixture.unexpected),undefined)
   await page.close()
-  console.log('PASS Desktop schedules · offline recovery, active and reopened runs, blocked slots, catch-up, history, focus and dashboard links')
+  console.log('PASS Desktop schedules · offline recovery, active and completed runs, blocked slots, catch-up, history, focus and dashboard links')
 }
 async function activityLists(){
   const page=await open(true)
@@ -822,7 +808,7 @@ async function activityLists(){
       {...data.devices[0],id:'unused',name:'Other'})
     Object.assign(data.jobs[0],{target:'paired',status:'pending',value:'Example',canReview:true})
     Object.assign(data.jobs[1],{from:'paired',status:'pending'})
-    data.goals=[{id:'goal',state:'complete',steps:[{}],index:0,brief:'Example'}]
+    data.goals=[{id:'goal',mode:'agent',owner:'mac',state:'complete',steps:[{}],index:0,brief:'Example'}]
     document.querySelector('aside [data-do=activity]').click()
   })
   await tick()
@@ -874,7 +860,7 @@ async function activityLists(){
   assert.equal(await outbound.count(),0)
   await page.evaluate(()=>{
     const {data}=fixture
-    fixture.moving=document.querySelector('[data-job=j4] button')
+    fixture.moving=document.querySelector('[data-job=j4]')
     fixture.moving.focus()
     data.jobs[0].status='done'
     data.jobs.pop()
@@ -889,7 +875,7 @@ async function activityLists(){
   await page.evaluate(()=>{
     fixture.data.pool.id='changed'
     fixture.data.jobs=[fixture.data.jobs[0]]
-    document.querySelector('[data-job=j4] button').focus()
+    document.querySelector('[data-job=j4]').focus()
   })
   await tick()
   assert.equal(await retained(),0,'A new pool cannot reuse receipts even with matching IDs')

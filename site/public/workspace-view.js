@@ -78,7 +78,7 @@ function el(tag,content,cls){
   return element
 }
 
-const pages={chat:'Companion',chats:'Chats',goals:'Goals',schedules:'Schedules',clips:'Clipboard',organizer:'Notes & timers',machines:'Machine pool',activity:'Activity',usage:'Usage',advanced:'Advanced',settings:'Settings'}
+const pages={chat:'Companion',chats:'Chats',goals:'Goals',schedules:'Schedules',workflows:'Workflows',clips:'Clipboard',organizer:'Notes & timers',machines:'Machine pool',activity:'Activity',usage:'Usage',advanced:'Advanced',settings:'Settings'}
 const panels=[...root.querySelectorAll('[data-page]')]
 let active='chat',selectedChat,usageKey='',deviceKey='',chatKey='',recentKey=''
 let library,libraryRows=[],openThread
@@ -291,7 +291,7 @@ function resources(state){
     const name=(device.shared?device.accountName+' · ':'')+device.name
     button.title=name+' · '+(device.online?'Online':'Offline')
     button.setAttribute('aria-label',button.title)
-    button.append(icon(['ios','android'].includes(device.platform)?'phone':'monitor'),el('span',name,'cut'),el('span',null,device.online?'dot online':'dot'))
+    button.append(icon('monitor'),el('span',name,'cut'),el('span',null,device.online?'dot online':'dot'))
     button.onclick=()=>{
       if(!device.online || !device.capabilities?.length) return go('machines')
       $('target').value=device.id

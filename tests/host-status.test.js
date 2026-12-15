@@ -93,7 +93,7 @@ test('Mac permission probes require the native launch proof, validate all flags,
     assert.deepEqual(await bad.json(),{error:'Could not verify Mac permissions.'})
   }
   const screen=app.hub.assistance
-  const id=app.hub.pair({name:'Test device',platform:'ios',code:app.hub.createInvite('owner').code,capabilities:['note']}).deviceId
+  const id=app.hub.pair({name:'Test device',platform:'windows',code:app.hub.createInvite('owner').code,capabilities:['note']}).deviceId
   await screen.handle('mac',{op:'access',accountId:'owner',allow:true})
   async function approve(){
     const {session}=await screen.handle(id,{op:'request',target:'mac'})

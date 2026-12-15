@@ -135,7 +135,7 @@ for(const change of ['chat replaced','pairing expired','sender removed','Agent d
 test('only a current owner web pairing over task sync can configure Agent remotely',async t=>{
   const {hub,owner,pair,agent,settings}=await setup(t)
   const member=hub.manage({op:'create',name:'Guest'}).account
-  const memberWeb=await pair(member.id,'web'),native=await pair('owner','android')
+  const memberWeb=await pair(member.id,'web'),native=await pair('owner','windows')
   const invite=hub.createInvite('owner')
   invite.browser=true
   const direct=hub.pair({code:invite.code,name:'Local browser',platform:'web',capabilities:[]},true).deviceId
@@ -521,7 +521,7 @@ test('owner tool status reflects actual grants and the coordinator release witho
   const tool=local.catalog.find(x=>x.id.startsWith('mcp.'))
   const enabled=await settings(accept(local.revision,{tools:[tool.id]}))
   const expected=local.catalog.filter(x=>x.available && !x.id.startsWith('mcp.'))
-  const guest=await pair(hub.manage({op:'create',name:'Guest'}).account.id,'android')
+  const guest=await pair(hub.manage({op:'create',name:'Guest'}).account.id,'windows')
   const askStatus=(text,agent=true)=>owner.call('ask',{...ask(),text,agent})
   agent.scan=agent.servicesFor=()=>assert.fail('Status must not start discovery')
   const result=await askStatus('What tools can you use?')

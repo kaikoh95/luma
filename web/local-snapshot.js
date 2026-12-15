@@ -1,6 +1,6 @@
 // In-memory only, scoped to one dashboard page. The app still runs its
 // normal timers, progress checks and access updates on every refresh.
-export const dashboardSections=Object.freeze(['jobs','goals','schedules','chatSessions','metrics','clips','notes','appCatalog','macCatalogs'])
+export const dashboardSections=Object.freeze(['jobs','goals','schedules','workflows','chatSessions','metrics','clips','notes','appCatalog','macCatalogs'])
 function immutable(value){
   if(value && typeof value==='object' && !Object.isFrozen(value)){
     for(const key of Object.keys(value)) immutable(value[key])

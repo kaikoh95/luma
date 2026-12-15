@@ -24,7 +24,7 @@ export function manualDevice(state,row,last){
      !row.target || !last || last.received || last.target!==(row.requestedTarget||row.target)) return
   const device=state.devices?.find(d=>d.id===row.target)
   if(device?.online===true && !device.shared && device.accountId==='owner' &&
-     ['macos','linux','windows','ios','android'].includes(device.platform)) return device
+     ['macos','linux','windows'].includes(device.platform)) return device
 }
 // Only copy the marker from a pending handoff. Its contents belong exclusively
 // to the owner’s exact status read after they enter that conversation.

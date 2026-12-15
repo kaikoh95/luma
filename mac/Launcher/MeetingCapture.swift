@@ -26,8 +26,7 @@ struct MeetingOptions: Equatable {
         return (dimension(size.width), dimension(size.height))
     }
 
-    // The save panel grants a location, never permission to replace a file.
-    // Recheck after the picker and microphone dialogs, just before recording.
+    // Check the fresh writer URL immediately before creating the stream.
     func validate(_ url: URL) throws {
         let name = url.lastPathComponent
         guard LocalRecording.allows(url), url.pathExtension.lowercased() == suffix,
@@ -47,14 +46,144 @@ struct MeetingOptions: Equatable {
 }
 
 enum MeetingIssue: String, LocalizedError {
-    case location = "Choose a new file in a local folder on this Mac, outside shared or cloud storage."
-    case exists = "Choose a new name. Luma won’t replace an existing recording."
+    case location = "Check that Movies and Luma Recordings are local folders on this Mac, with Luma Recordings private to you."
+    case exists = "Try a different name. Luma won’t replace an existing recording."
     case source = "The selected source is unavailable. Choose a window, app or display again."
     case microphone = "Allow microphone access in System Settings or turn off Microphone here."
     case audio = "Couldn’t save the selected audio. Check the source, microphone and available space."
     case start = "Couldn’t start recording. Check your selection, macOS permissions and free space."
     case save = "Recording didn’t finish normally. Check the file and available space before trying again."
     var errorDescription: String? { rawValue }
+}
+
+/// Each writer streams into a fresh private folder. A normal stop publishes
+/// by exclusive rename on the same disk, with no second copy of the media.
+/// A crash leaves any partial capture visible in its In progress folder.
+final class RecordingDestination {
+    private static let flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW_ANY
+    static let folder = "Luma Recordings"
+    static func datedName(_ label: String = "Luma", at date: Date = .now) -> String {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        return label + " " + format.string(from: date)
+    }
+
+    static func validName(_ value: String) -> Bool {
+        guard !value.isEmpty, value.utf8.count <= 160, !value.hasPrefix("."), !value.hasSuffix("."),
+              value == value.trimmingCharacters(in: .whitespacesAndNewlines) else { return false }
+        return value.rangeOfCharacter(from: .controlCharacters.union(.newlines)
+            .union(CharacterSet(charactersIn: "/\\:"))) == nil
+    }
+
+    let writerURL: URL
+    private let base: URL
+    private let folderFD: Int32, stageFD: Int32
+    private let stem: String, suffix: String
+    private let stage: String
+    private var published: (name: String, file: stat)?
+
+    private static func checked(_ url: URL, parent: Int32? = nil, privateFolder: Bool = false,
+                                fresh: Bool = false) throws -> Int32 {
+        let name = url.lastPathComponent
+        if let parent, mkdirat(parent, name, 0o700) != 0 && (fresh || errno != EEXIST) {
+            throw MeetingIssue.location
+        }
+        let fd = open(url.path, flags)
+        guard fd >= 0 else { throw MeetingIssue.location }
+        var volume = statfs(), info = stat(), parentInfo = stat()
+        var clean = url
+        clean.removeAllCachedResourceValues()
+        guard fstatfs(fd, &volume) == 0, volume.f_flags & UInt32(MNT_LOCAL) != 0,
+              fstat(fd, &info) == 0, info.st_uid == getuid(),
+              !privateFolder || info.st_mode & 0o077 == 0,
+              let attributes = try? clean.resourceValues(forKeys: [.isUbiquitousItemKey, .isAliasFileKey]),
+              attributes.isUbiquitousItem != true, attributes.isAliasFile != true,
+              parent.map({ fstat($0, &parentInfo) == 0 && parentInfo.st_dev == info.st_dev &&
+                  same(fd, at: $0, path: name) }) ?? true else {
+            close(fd)
+            throw MeetingIssue.location
+        }
+        return fd
+    }
+
+    private static func same(_ fd: Int32, at parent: Int32, path: String) -> Bool {
+        var file = stat(), found = stat()
+        return fstat(fd, &file) == 0 && fstatat(parent, path, &found, AT_SYMLINK_NOFOLLOW_ANY) == 0 &&
+            found.st_dev == file.st_dev && found.st_ino == file.st_ino
+    }
+
+    init(stem: String, suffix: String, home: URL = FileManager.default.homeDirectoryForCurrentUser) throws {
+        guard Self.validName(stem), ["mp4","m4a","aac","wav","mp3","ogg","webm","flac"].contains(suffix),
+              LocalRecording.allows(home.appendingPathComponent("Movies", isDirectory: false))
+        else { throw MeetingIssue.location }
+        self.stem = stem
+        self.suffix = suffix
+        let owner = try Self.checked(home)
+        defer { close(owner) }
+        let movies = home.appendingPathComponent("Movies", isDirectory: true)
+        let fd = try Self.checked(movies, parent: owner)
+        defer { close(fd) }
+        base = movies.appendingPathComponent(Self.folder, isDirectory: true)
+        let root = try Self.checked(base, parent: fd, privateFolder: true)
+        stage = "In progress " + UUID().uuidString
+        let pending = base.appendingPathComponent(stage, isDirectory: true)
+        do {
+            stageFD = try Self.checked(pending, parent: root, privateFolder: true, fresh: true)
+        } catch {
+            close(root)
+            throw error
+        }
+        folderFD = root
+        writerURL = pending.appendingPathComponent(stem + "." + suffix, isDirectory: false)
+    }
+
+    deinit {
+        if Self.same(stageFD, at: folderFD, path: stage) {
+            // Empty folders only. Never recursively remove interrupted work.
+            unlinkat(folderFD, stage, AT_REMOVEDIR)
+        }
+        close(stageFD)
+        close(folderFD)
+    }
+
+    private var current: Bool {
+        Self.same(folderFD, at: AT_FDCWD, path: base.path) &&
+            Self.same(stageFD, at: folderFD, path: stage)
+    }
+
+    func finish(expectedBytes: Int64? = nil) throws -> URL {
+        guard current, published == nil else { throw MeetingIssue.location }
+        let leaf = writerURL.lastPathComponent
+        let fd = openat(stageFD, leaf, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+        guard fd >= 0 else { throw MeetingIssue.save }
+        defer { close(fd) }
+        var file = stat(), dir = stat()
+        guard fstat(fd, &file) == 0, fstat(folderFD, &dir) == 0, dir.st_mode & 0o077 == 0,
+              file.st_mode & S_IFMT == S_IFREG, file.st_uid == getuid(), file.st_nlink == 1,
+              file.st_dev == dir.st_dev, file.st_size > 0, expectedBytes == nil || file.st_size == expectedBytes,
+              fchmod(fd, 0o600) == 0 else { throw MeetingIssue.save }
+        for index in 1...1000 {
+            let name = stem + (index == 1 ? "" : " (\(index))") + "." + suffix
+            guard current, Self.same(fd, at: stageFD, path: leaf) else { throw MeetingIssue.location }
+            if renameatx_np(stageFD, leaf, folderFD, name, UInt32(RENAME_EXCL)) == 0 {
+                published = (name, file)
+                unlinkat(folderFD, stage, AT_REMOVEDIR)
+                guard let result = savedURL else { throw MeetingIssue.location }
+                return result
+            }
+            guard errno == EEXIST else { throw MeetingIssue.save }
+        }
+        throw MeetingIssue.exists
+    }
+
+    var savedURL: URL? {
+        var info = stat()
+        guard let (name, file) = published, Self.same(folderFD, at: AT_FDCWD, path: base.path),
+              fstatat(folderFD, name, &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_dev == file.st_dev,
+              info.st_ino == file.st_ino, info.st_nlink == 1, info.st_mode & S_IFMT == S_IFREG else { return nil }
+        return base.appendingPathComponent(name, isDirectory: false)
+    }
 }
 
 // A short shared timeline for the two independently delivered tracks. Write

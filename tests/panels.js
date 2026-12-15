@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright'
-import { start } from '../hub/server.js'
+import {start} from './apple-fixture.js'
 
 const dir = mkdtempSync(join(tmpdir(), 'luma-panels-'))
 const actions = []
@@ -17,8 +17,11 @@ try {
       actions.push(payload)
       return {ok:true,result:payload.action === 'launch' ? 'Opened Calendar.' : 'Volume adjusted.'}
     },
-    think:null
+    think:async(_,options)=>options.includes('--check')?{available:true}:
+      {tool:'finish',input:'{}',answer:'The synthetic morning report is ready.'},
+    providerKey:null,providerFetch:async()=>{throw Error('No external provider')}
   })
+  app.hub.data.agentSettings={...app.hub.agent.settings(),enabled:true}
   browser = await chromium.launch({channel:existsSync('/Applications/Google Chrome.app') ? 'chrome' : undefined})
   const page = await browser.newPage({viewport:{width:1160,height:800}, timezoneId:'Asia/Singapore', reducedMotion:'reduce'})
   page.setDefaultTimeout(12_000)
@@ -89,14 +92,9 @@ try {
 
   await click('schedules')
   await click('sched-add')
-  await click('sched-goal',modal)
-  await page.selectOption('#mode','routine')
-  await page.selectOption('#goal-device','mac')
-  await page.fill('#brief','Set volume to 20%\nOpen Calendar\nNote Review the day’s priorities')
-  await click('create-goal',modal)
-  await page.locator('#schedule-name').waitFor()
-  assert.equal(await modal.locator('.plan-line').count(),3)
-  assert.equal(await page.isChecked('#auto-run'),false)
+  await page.fill('#schedule-task','Summarize yesterday’s notes and suggest a focus for today.')
+  await page.locator('#schedule-options summary').click()
+  assert.equal(await modal.locator('input[type=checkbox]').count(),0)
   await page.fill('#schedule-name','Morning focus')
   const tomorrow = await page.evaluate(() => {
     const date = new Date()
@@ -106,15 +104,15 @@ try {
   })
   await page.fill('#first-run',tomorrow)
   await page.selectOption('#repeat-type','weekdays')
-  await page.check('#auto-run')
-  await click('sched-create',modal)
+  await page.click('#schedule-agent-save')
   await closed()
   const card = page.locator('.scheduled').filter({hasText:'Morning focus'})
   await card.waitFor()
   const schedule = app.hub.state('mac').schedules[0]
   assert.equal(schedule.timeZone,'Asia/Singapore')
   assert.equal(schedule.cadence,'weekdays')
-  assert.equal(schedule.autoRun,true)
+  assert.equal(schedule.autoRun,false)
+  assert.equal(schedule.template.mode,'agent')
   assert.equal(schedule.nextAt,new Date(tomorrow + ':00+08:00').toISOString())
   assert.deepEqual(actions,[])
 
@@ -126,28 +124,22 @@ try {
   assert.equal(schedule.status,'active')
   await click('sched-run',card)
   await card.locator('summary').click()
-  await card.locator('.run-entry').filter({hasText:'Ready for review'}).waitFor()
-  assert.deepEqual(actions,[{action:'volume',value:'20'},{action:'launch',value:'Calendar'}])
-  assert.equal(app.hub.state('mac').notes[0].text,'Review the day’s priorities')
+  await card.locator('.run-entry').filter({hasText:'Complete'}).waitFor()
+  assert.deepEqual(actions,[])
   assert.equal(schedule.history.length,1)
   await shot('schedules')
-  const runId = schedule.lastGoalId
-  await click('sched-view',card.locator('.run-entry'))
-  const run = page.locator('#goal-' + runId)
-  await run.waitFor()
-  assert.equal(await run.locator('.step.done').count(),3)
-  await click('g-accept',run)
-  await run.getByText('Complete',{exact:true}).waitFor()
+  await click('sched-chat',card.locator('.run-entry'))
+  await page.locator('.answer').filter({hasText:'The synthetic morning report is ready.'}).waitFor()
   await click('schedules')
   await click('sched-remove',card)
   await click('sched-delete',modal)
   await closed()
-  await page.getByText('Choose what to run',{exact:true}).waitFor()
+  await page.getByText('No schedules yet',{exact:true}).waitFor()
   const final = app.hub.state('mac')
   assert.deepEqual(final.schedules,[])
-  assert.equal(final.goals.find(g => g.id === runId).state,'complete')
+  assert.equal(final.goals.length,0)
   assert.deepEqual(errors,[])
-  console.log('Passed account creation, member pairing, grants, revocation, routine scheduling, approval, pause, resume, run history and deletion.')
+  console.log('Passed account creation, member pairing, grants, revocation, Agent scheduling, pause, resume, run history and deletion.')
 } finally {
   await browser?.close()
   app?.close()

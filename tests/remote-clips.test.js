@@ -18,7 +18,7 @@ function fixture(t){
     const invite=hub.createInvite(accountId)
     invite.browser=web
     if(cloud) invite.cloudPin=randomBytes(32).toString('hex')
-    return hub.pair({name:'Fixture',platform:web?'web':'android',code:invite.code,
+    return hub.pair({name:'Fixture',clipSync:false,platform:web?'web':'windows',code:invite.code,
       capabilities:web?[]:['note','clipboard']},web).deviceId
   }
   const viewer=pair('owner',true)

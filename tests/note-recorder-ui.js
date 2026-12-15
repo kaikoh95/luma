@@ -200,7 +200,7 @@ try{
   await page.addScriptTag({path:fileURLToPath(import.meta.resolve('axe-core/axe.min.js'))})
   await page.evaluate(async()=>{
     const {noteRecorder}=await import('/note-recorder.js')
-    window.mount=()=>{window.recorder=noteRecorder(document.querySelector('#host'),{
+    window.mount=(recordingKey='A'.repeat(43))=>{window.recorder=noteRecorder(document.querySelector('#host'),{recordingKey,
       insert:value=>{if(fixture.accept) fixture.inserts.push(value);return fixture.accept},
       announce:text=>fixture.announcements.push(text)
     })}
@@ -273,9 +273,11 @@ try{
   await page.evaluate(()=>fixture.accept=true)
   await layout(320,'dark')
   await layout(720)
-  await click('download')
   const [[name,type,size]]=await page.evaluate(()=>fixture.downloads)
-  assert.match(name,/^Luma-audio-[0-9T-]+\.m4a$/)
+  assert.equal(await page.evaluate(()=>fixture.downloads.length),1,'One automatic request at Stop')
+  assert.match(name,/^Luma-audio-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-[a-f0-9]{12}\.m4a$/)
+  await click('download')
+  assert.deepEqual(await page.evaluate(()=>fixture.downloads[1]),[name,type,size],'Retry uses the original name')
   assert(type.startsWith('audio/mp4'))
   assert.equal(size,125)
   await root.locator('audio').evaluate(el=>el.currentTime=8.4)
@@ -451,6 +453,7 @@ try{
   await page.evaluate(()=>{fixture.access='yes';fixture.holdFinal=true;mount()})
   await prepare()
   await click('start')
+  await state('recording')
   await page.evaluate(()=>recorder.stop())
   await state('finishing')
   assert(await page.evaluate(()=>fixture.tracks.at(-1).stopped))
@@ -581,8 +584,13 @@ try{
 
   // File writes are ordered and bounded by pending bytes instead of total
   // duration. Simulate >64 MiB without allocating a large media buffer.
+  // A legacy workspace has no recovery key. Only a selected local file
+  // can be used, with the limitation visible before recording.
+  await page.evaluate(()=>mount(null))
   const downloads=await page.evaluate(()=>fixture.downloads.length)
   await screenSetup('shared','mic')
+  assert(await control('start').isDisabled())
+  assert.match(await root.innerText(),/Local recovery is unavailable/)
   await control('file').evaluate(el=>el.click())
   assert.equal(await page.evaluate(()=>fixture.files.length),0)
   await page.evaluate(()=>fixture.existing=1)
@@ -600,16 +608,18 @@ try{
   await clean()
   const file=await page.evaluate(()=>fixture.files.at(-1))
   assert(file.closed && !file.aborted)
+  assert.match(file.name,/^Luma-screen-[0-9T-]+-[a-f0-9]{12}\.webm$/)
   assert.deepEqual(file.writes,[31*1024*1024,35*1024*1024,120])
   assert.match(await root.innerText(),/Saved to your file/)
   assert(!await control('download').isVisible())
   assert.equal(await page.evaluate(()=>fixture.downloads.length),downloads)
   await discard()
 
-  await page.evaluate(()=>fixture.fullDisk=true)
+  await page.evaluate(()=>{fixture.fullDisk=true;mount()})
   await prepare()
   await click('file')
   await click('start')
+  await state('recording')
   await page.evaluate(()=>fixture.recorders.at(-1).chunk())
   await state('idle')
   assert.match(await root.innerText(),/Couldn’t save/)
@@ -621,6 +631,7 @@ try{
   await click('file')
   await click('start')
   await state('asking')
+  await page.waitForFunction(()=>!!fixture.releaseWriter)
   await page.evaluate(()=>{recorder.dispose();fixture.releaseWriter()})
   await clean()
   assert(await page.evaluate(()=>fixture.files.at(-1).aborted))
@@ -635,10 +646,243 @@ try{
   assert.deepEqual(await page.evaluate(()=>fixture.recorders.at(-1).stream.getTracks().map(t=>t.kind)),['video','audio'])
   await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')))
   await clean()
+  // Real browser IndexedDB, synthetic audio only. Inspect the journal while
+  // the recorder is running, then lose the page before a final stop event.
+  const key='F'.repeat(42)+'A',other='G'.repeat(42)+'A'
+  const recoverEmpty=async()=>{
+    await click('recover')
+    await root.getByText(/No recordings to recover/).waitFor()
+  }
+  await page.evaluate(key=>{
+    fixture.holdWriter=false
+    fixture.db=()=>new Promise((resolve,reject)=>{
+      const open=indexedDB.open('luma.recordings.v1')
+      open.onerror=()=>reject(Error())
+      open.onsuccess=()=>{
+        const db=open.result,tx=db.transaction(['chunks','takes'])
+        const chunks=tx.objectStore('chunks').getAll(),takes=tx.objectStore('takes').getAll()
+        tx.oncomplete=()=>{
+          db.close()
+          resolve({length:chunks.result.length,encrypted:[...chunks.result,...takes.result].every(v=>
+            v.iv.byteLength===12 && v.box.byteLength>=16 && Object.keys(v).length===2 &&
+            !new TextDecoder().decode(v.box).includes('First sentence'))})
+        }
+      }
+    })
+    mount(key)
+  },key)
+  const initialChunks=(await page.evaluate(()=>fixture.db())).length
+  const prior=await page.evaluate(()=>fixture.downloads.length)
+  await prepare()
+  await click('start')
+  await state('recording')
+  await page.evaluate(()=>{
+    for(const text of ['First sentence ', 'then more.'])
+      fixture.recorders.at(-1).ondataavailable({data:new Blob([text],{type:'audio/webm'})})
+  })
+  await page.waitForFunction(async n=>(await fixture.db()).length===n+2,initialChunks)
+  assert((await page.evaluate(()=>fixture.db())).encrypted)
+  // A second editor in this browser must not offer another active take for
+  // recovery or removal. The owner can recover it after the page closes.
+  await page.evaluate(async key=>{
+    const {noteRecorder}=await import('/note-recorder.js')
+    const host=document.createElement('div')
+    host.id='second'
+    document.body.append(host)
+    fixture.second=noteRecorder(host,{recordingKey:key})
+  },key)
+  await page.locator('#second [data-nr=recover]').click()
+  await page.locator('#second').getByText(/No recordings to recover/).waitFor()
+  await page.evaluate(()=>{fixture.second.dispose();document.querySelector('#second').remove()})
+  await page.evaluate(key=>{window.dispatchEvent(new Event('pagehide'));mount(key)},other)
+  await recoverEmpty()
+  await page.evaluate(key=>mount(key),key)
+  await click('recover')
+  await state('recover')
+  assert.equal(await control('copies').locator('option').count(),1)
+  assert.match(await control('copies').textContent(),/Audio/)
+  await layout(320,'dark')
+  await control('restore').press('Enter')
+  await state('ready')
+  assert.match(await root.innerText(),/interrupted recording may be incomplete/)
+  assert.equal(await page.evaluate(()=>fixture.downloads.length),prior)
+  assert.equal(await page.evaluate(()=>fixture.urls.values().next().value.text()),'First sentence then more.')
+  assert.equal(await root.locator('textarea').inputValue(),'')
+  await click('download')
+  assert.equal(await page.evaluate(()=>fixture.downloads.length),prior+1)
+  await discard()
+  await recoverEmpty()
+  assert.equal((await page.evaluate(()=>fixture.db())).length,initialChunks)
+  // A trusted stop requests one download. A denied request or non-confirmable
+  // browser leaves recovery available. No file content is sent on restore.
+  await page.evaluate(()=>{
+    fixture.click=HTMLAnchorElement.prototype.click
+    HTMLAnchorElement.prototype.click=()=>{throw Error('Private browser detail')}
+  })
+  await prepare()
+  await click('start')
+  await click('stop')
+  await state('ready')
+  assert.match(await root.innerText(),/Allow downloads/)
+  assert.doesNotMatch(await root.innerText(),/Private browser detail|Saved to your file/)
+  await page.evaluate(()=>HTMLAnchorElement.prototype.click=fixture.click)
+  await click('download')
+  assert.equal(await page.evaluate(()=>fixture.downloads.length),prior+2)
+  const interruptedName=await page.evaluate(()=>fixture.downloads.at(-1)[0])
+  await page.evaluate(key=>mount(key),key)
+  await click('recover')
+  await state('recover')
+  await click('restore')
+  await state('ready')
+  await click('download')
+  assert.equal(await page.evaluate(()=>fixture.downloads.at(-1)[0]),interruptedName)
+  await discard()
+
+  // A successful file close clears recovery without another download. The
+  // picker suggestion is unique even if two takes start in the same second.
+  await prepare()
+  await click('file')
+  await click('start')
+  await state('recording')
+  await click('stop')
+  await state('ready')
+  assert.equal(await page.evaluate(()=>fixture.downloads.length),prior+3)
+  assert.equal(await page.evaluate(()=>fixture.files.at(-1).closed),true)
+  await discard()
+  await recoverEmpty()
+  // WKWebView confirms only the original suggested file. An unrelated
+  // callback must neither clear recovery nor imply a save.
+  await page.evaluate(()=>{document.documentElement.dataset.lumaRecording='available'})
+  await prepare()
+  await click('start')
+  await click('stop')
+  await state('ready')
+  const nativeName=await page.evaluate(()=>fixture.downloads.at(-1)[0])
+  assert.notEqual(nativeName,interruptedName)
+  assert(await control('download').isDisabled())
+  const nativeResult=(name,ok)=>page.evaluate(detail=>window.dispatchEvent(new CustomEvent('lumaRecordingSaved',{detail})),{name,ok})
+  await nativeResult('another.webm',true)
+  assert(await control('download').isDisabled())
+  await nativeResult(nativeName,false)
+  assert(await control('download').isEnabled())
+  await click('download')
+  await nativeResult(nativeName,true)
+  assert.match(await root.innerText(),/Saved in Movies/)
+  assert(!await control('download').isVisible())
+  await discard()
+  await recoverEmpty()
+  const nativeCount=await page.evaluate(()=>fixture.downloads.length)
+  await prepare()
+  await click('start')
+  await state('recording')
+  await page.evaluate(()=>fixture.tracks.at(-1).onended())
+  await state('ready')
+  assert.equal(await page.evaluate(()=>fixture.downloads.length),nativeCount)
+  assert.match(await root.innerText(),/Choose Save recording/)
+  await page.evaluate(key=>{delete document.documentElement.dataset.lumaRecording;mount(key)},key)
+  await click('recover')
+  await state('recover')
+  await click('remove')
+  assert.equal(await control('remove').textContent(),'Confirm removal')
+  await click('remove')
+  await state('idle')
+  await recoverEmpty()
+
+  // When disk space runs out, stop capture, leave already committed parts,
+  // present the complete in-memory take and offer the normal download.
+  await prepare()
+  await click('start')
+  await state('recording')
+  await page.evaluate(()=>fixture.recorders.at(-1).chunk(3))
+  await page.waitForFunction(async n=>(await fixture.db()).length===n+1,initialChunks)
+  await page.evaluate(()=>{
+    fixture.add=IDBObjectStore.prototype.add
+    IDBObjectStore.prototype.add=()=>{throw new DOMException('Private disk','QuotaExceededError')}
+    fixture.recorders.at(-1).chunk(4)
+  })
+  await state('ready')
+  await page.evaluate(()=>IDBObjectStore.prototype.add=fixture.add)
+  assert.match(await root.innerText(),/storage filled or failed/)
+  assert.doesNotMatch(await root.innerText(),/Private disk/)
+  assert.equal(await page.evaluate(()=>fixture.downloads.at(-1)[2]),127)
+  await page.evaluate(key=>mount(key),key)
+  await click('recover')
+  await state('recover')
+  await click('restore')
+  await state('ready')
+  assert.equal(await page.evaluate(()=>fixture.urls.values().next().value.size),3)
+  await discard()
+  await recoverEmpty()
+  // The original encrypted piece must authenticate before a single byte can
+  // be previewed. A damaged copy can still be removed by its owner.
+  await prepare()
+  await click('start')
+  await click('stop')
+  await state('ready')
+  await page.evaluate(async key=>{
+    const id=(await navigator.locks.query()).held.find(v=>v.name.startsWith('luma.recording.')).name.split('.').at(-1)
+    const db=await new Promise((resolve,reject)=>{
+      const open=indexedDB.open('luma.recordings.v1')
+      open.onsuccess=()=>resolve(open.result)
+      open.onerror=()=>reject(Error())
+    })
+    await new Promise((resolve,reject)=>{
+      const tx=db.transaction('chunks','readwrite')
+      const cursor=tx.objectStore('chunks').openCursor()
+      cursor.onsuccess=()=>{
+        const row=cursor.result
+        if(!row) return reject(Error())
+        if(row.key[1]!==id) return row.continue()
+        const value=row.value
+        new Uint8Array(value.box)[0]^=1
+        row.update(value)
+      }
+      tx.onabort=()=>reject(Error())
+      tx.oncomplete=resolve
+    })
+    db.close()
+    mount(key)
+  },key)
+  await click('recover')
+  await state('recover')
+  await click('restore')
+  await root.getByText(/Couldn’t recover/).waitFor()
+  assert.equal(await page.evaluate(()=>fixture.urls.size),0)
+  await click('remove')
+  await click('remove')
+  await state('idle')
+  // A denied browser store blocks recording before MediaRecorder starts.
+  const recordCount=await page.evaluate(()=>fixture.recorders.length)
+  await page.evaluate(key=>{
+    fixture.openDB=indexedDB.open
+    indexedDB.open=()=>{throw Error('Private browser details')}
+    mount(key)
+  },key)
+  await prepare()
+  await click('start')
+  await state('idle')
+  assert.equal(await page.evaluate(()=>fixture.recorders.length),recordCount)
+  assert.match(await root.innerText(),/Check browser storage/)
+  assert.doesNotMatch(await root.innerText(),/Private browser/)
+  await clean()
+  await page.evaluate(()=>indexedDB.open=fixture.openDB)
+
+  // Stale recovery data is pruned only in the active owner's scope.
+  await prepare()
+  await click('start')
+  await click('stop')
+  await state('ready')
+  await page.evaluate(other=>{const now=Date.now;Date.now=()=>now()+8*86400000;mount(other)},other)
+  await recoverEmpty()
+  assert.equal((await page.evaluate(()=>fixture.db())).length,initialChunks+1)
+  await page.evaluate(key=>mount(key),key)
+  await recoverEmpty()
+  assert.equal((await page.evaluate(()=>fixture.db())).length,initialChunks)
+
   await page.evaluate(()=>{window.MediaRecorder=undefined;mount()})
   await state('unavailable')
   assert.equal(await control('record').isVisible(),false)
   assert.deepEqual(await page.evaluate(()=>[fixture.installs,fixture.submits,fixture.urls.size,fixture.plays]),[0,0,0,0])
   assert.deepEqual(errors,[])
-  console.log('Note recorder passed consent, dictation, timestamps, review, display capture, sound mixing, stop, saving, caps, races, 320px, keyboard and axe.')
+  console.log('Note recorder passed consent, dictation, timestamps, review, display capture, sound mixing, automatic downloads, encrypted local recovery, owner isolation, caps, races, 320px, keyboard and axe.')
 }finally{await browser.close()}

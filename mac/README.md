@@ -31,11 +31,11 @@ Choose **Settings → AI provider** (⌘ ,) to select the regular chat model, co
 | Show Luma | ⌥ Space | Brings the companion forward. The shortcut toggles its visibility. Pending requests replace this item with **Review requests**. |
 | Clipboard History | ⌥ ⇧ V | Opens the clipboard view, including when the window is hidden. Opening it leaves your sharing and capture settings unchanged. |
 | Schedules | ⌘ 4 | Opens schedules and their run controls. |
-| Record Meeting or Screen… | Menu bar icon | Opens recording setup on macOS 15 or later. You choose the source and when to start. |
+| Record Meeting or Screen… | Menu bar icon | Choose sources on macOS 15 or later. Files save as you go in Movies → Luma Recordings on this Mac. |
 | Transcribe Recording… | Menu bar icon | Opens the audio picker on macOS 26 or later. Review the language and permission before starting. |
 | Open web dashboard | File menu | Opens the same Mac hub in your default browser. |
 
-Use ⌘ 1 through ⌘ 9 to switch between Chats, Notes, Goals, Schedules, Activity, Clipboard, Machine pool, Accounts and Advanced. Use ⌘ 0 for Usage, ⌘ , for Settings and ⌘ K for a new chat.
+Use ⌘ 1 through ⌘ 9 for Chats, Notes, Goals, Schedules, Workflows, Activity, Clipboard, Machine pool and Accounts. Use ⌘ ⇧ 9 for Advanced. Use ⌘ 0 for Usage, ⌘ , for Settings and ⌘ K for a new chat.
 
 Luma registers the two global shortcuts independently. If another app already owns a shortcut, its menu item remains available without the shortcut hint.
 
@@ -51,7 +51,7 @@ Luma releases its request when the coordinator reports no active work, including
 
 Use an **Open URLs** action in Shortcuts with a link such as `luma://open/goals` or `luma://open/clipboard`. The Mac app brings its window forward and waits for the dashboard to load. If several links arrive during startup, the latest valid destination wins.
 
-The supported screen names are `home`, `pool`, `goals`, `clipboard`, `schedules`, `activity`, `notes`, `accounts`, `usage`, `settings`, `install`, `tailscale`, `pair` and `join`. These links only open screens. The launcher ignores query strings, fragments, pairing invitations and extra path segments by rejecting the entire link. Enter a private invitation inside Luma when pairing.
+The supported screen names are `chats`, `workflows`, `advanced`, `home`, `pool`, `goals`, `clipboard`, `schedules`, `activity`, `notes`, `accounts`, `usage`, `settings`, `install`, `tailscale`, `pair` and `join`. These links only open screens. The launcher ignores query strings, fragments, pairing invitations and extra path segments by rejecting the entire link. Enter a private invitation inside Luma when pairing.
 
 ## Build and open
 

@@ -280,10 +280,11 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             edit.addItem(withTitle: name, action: NSSelectorFromString(selector), keyEquivalent: key)
         }
         let view = submenu("View")
-        let pages: [DashboardNavigation.Screen] = [.chats, .notes, .goals, .schedules, .activity, .clipboard, .pool, .accounts, .advanced, .usage]
-        for (i, page) in pages.enumerated() {
+        for shortcut in DashboardNavigation.sidebar {
+            let page = shortcut.page
             let title = page == .pool ? "Machine pool" : page.rawValue.capitalized
-            let item = view.addItem(withTitle: title, action: #selector(openSidebar(_:)), keyEquivalent: String((i + 1) % 10))
+            let item = view.addItem(withTitle: title, action: #selector(openSidebar(_:)), keyEquivalent: shortcut.key)
+            item.keyEquivalentModifierMask = shortcut.modifiers
             item.target = self
             item.representedObject = page.rawValue
             // Status-item key equivalents only work while that menu is open.
@@ -410,11 +411,12 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     @objc private func openSchedules() { fromStatus(.schedules) }
     @objc private func openMeeting() { fromStatus(.record) }
     @objc private func openSidebar(_ sender: NSMenuItem) {
-        guard let name = sender.representedObject as? String, let page = DashboardNavigation.Screen(rawValue: name) else { return }
+        guard let name = sender.representedObject as? String,
+              let shortcut = DashboardNavigation.sidebar.first(where: { $0.page.rawValue == name }) else { return }
         if let window, window.isKeyWindow, let web, DashboardNavigation.isDashboard(web.url), !LocalServer.linked(web.url) {
-            web.evaluateJavaScript("window.dispatchEvent(new CustomEvent('lumaSidebar',{detail:'\(sender.keyEquivalent)'}))")
+            web.evaluateJavaScript("window.dispatchEvent(new CustomEvent('lumaSidebar',{detail:'\(shortcut.detail)'}))")
         } else if NSApp.keyWindow == nil {
-            showCoordinator(.screen(page))
+            showCoordinator(.screen(shortcut.page))
         }
     }
     @objc private func openPermissions() { permissions.open() }

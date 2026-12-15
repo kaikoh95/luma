@@ -181,7 +181,7 @@ test('a remote browse-only grant permits named navigation, keeps app launch priv
   const {hub,executions} = fixture(t, () => ({browser:'Safari',url:'https://www.reddit.com/'}))
   const {account} = hub.manage({op:'create', name:'Guest'})
   const {deviceId} = hub.pair({
-    code:hub.createInvite(account.id).code, platform:'android', name:'Guest phone', capabilities:['note']
+    code:hub.createInvite(account.id).code, platform:'windows', name:'Guest phone', capabilities:['note']
   })
   const grant = capabilities => hub.share('mac', {deviceId:'mac',accountId:account.id,capabilities})
   const send = text => hub.ask(deviceId, {text,target:'mac'})

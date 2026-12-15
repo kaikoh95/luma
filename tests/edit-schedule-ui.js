@@ -4,17 +4,17 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright'
-import { start } from '../hub/server.js'
-import { Goals } from '../hub/goals.js'
+import {start} from './apple-fixture.js'
 
 const dir=mkdtempSync(join(tmpdir(),'luma-schedule-ui-'))
 let app,browser
 try {
   const calls=[],errors=[],requests=[]
-  app=await start({dir,port:0,lanPort:0,hosts:()=>[],think:null,catalog:{apps:[],browsers:[]},
-    execute:async request=>{calls.push(request);return {ok:false}}})
-  const goals=new Goals(app.hub)
-  goals.handle({op:'create',mode:'routine',brief:'Set volume to 20%'})
+  const unexpected=async()=>{calls.push('unexpected');throw Error('Unexpected model or device request')}
+  app=await start({dir,releaseDir:dir,port:0,lanPort:0,hosts:()=>[],catalog:{apps:[],browsers:[]},
+    think:async(_,flags)=>flags.includes('--check')?{available:true}:unexpected(),execute:unexpected,
+    providerKey:null,providerFetch:unexpected,agentOptions:{scanCLI:unexpected,scanApps:unexpected,scanWorkers:unexpected}})
+  app.hub.data.agentSettings={...app.hub.agent.settings(),enabled:true}
   browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
   const page=await browser.newPage({viewport:{width:1160,height:800},timezoneId:'Asia/Singapore',reducedMotion:'reduce'})
   page.setDefaultTimeout(6000)
@@ -22,16 +22,23 @@ try {
   page.on('request',r=>{if(r.method()==='POST' && new URL(r.url()).pathname==='/v1/schedules') requests.push(r.postDataJSON())})
   const click=action=>page.locator('[data-do="'+action+'"]:visible').first().click()
   const closed=()=>page.locator('#dialog').waitFor({state:'hidden'})
-  const update=async()=>{await click('sched-update');await closed()}
+  const save=page.locator('#schedule-agent-save')
+  const update=async()=>{await save.click();await closed()}
+  const create=async brief=>{
+    await click('sched-add')
+    await page.fill('#schedule-task',brief)
+    await page.locator('#schedule-options summary').click()
+  }
   const time=days=>new Date(Date.now()+days*86400000).toISOString().slice(0,10)+'T14:35'
   const first=time(3),second=time(4)
   const preview=page.locator('#schedule-preview')
   const slots=()=>preview.locator('tbody tr td:first-child time').evaluateAll(nodes=>nodes.map(el=>el.dateTime))
-  await page.goto('http://127.0.0.1:'+app.port+'/#token='+app.token)
+  const origin='http://127.0.0.1:'+app.port
+  await page.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort())
+  await page.goto(origin+'/#token='+app.token)
   await page.waitForSelector('#target svg')
   await click('schedules')
-  await click('sched-add')
-  await page.locator('#dialog [data-do="sched-add"]').click()
+  await create('Summarize recent notes')
   await page.fill('#schedule-name','Studio')
   await page.fill('#first-run',first)
   assert.equal(await page.inputValue('#schedule-zone'),'Asia/Singapore')
@@ -40,22 +47,20 @@ try {
   assert.equal((await slots()).length,3)
   assert.equal(await preview.locator('th').count(),1)
   assert.equal(requests.length,0)
-  assert.equal(await page.isChecked('#auto-run'),false)
-  assert.match(await page.innerText('#schedule-consent'),/wait for approval/)
-  await click('sched-create')
-  await closed()
+  assert.equal(await page.locator('#schedule-agent input[type=checkbox]').count(),0)
+  assert.match(await page.innerText('#schedule-disclosure'),/Eligible instructions run automatically on this machine.*Other actions need review/)
+  await update()
   await click('sched-pause')
   await page.getByText('Paused',{exact:true}).waitFor()
   const [s]=app.hub.data.schedules
   assert.equal(await page.locator('[data-do=sched-skip]').count(),0,'paused schedules cannot skip')
   const original=structuredClone(s)
-  goals.handle({op:'cancel',id:s.goalId})
-  goals.handle({op:'remove',id:s.goalId})
   await click('sched-edit')
   assert.equal(await page.inputValue('#schedule-name'),'Studio')
   assert.equal(await page.inputValue('#first-run'),first)
   assert.equal(await page.inputValue('#repeat-type'),'daily')
-  assert.match(await page.locator('.plan-preview').innerText(),/20/)
+  assert.equal(await page.inputValue('#schedule-task'),'Summarize recent notes')
+  assert(await page.locator('#schedule-task').evaluate(el=>el.readOnly))
   await page.fill('#schedule-name','Discard me')
   await page.keyboard.press('Escape')
   await closed()
@@ -66,9 +71,7 @@ try {
   await page.selectOption('#repeat-type','interval')
   await page.fill('#minutes','3')
   await page.fill('#first-run',second)
-  await page.check('#auto-run')
-  assert.match(await page.innerText('#schedule-consent'),/approves these steps for every run/)
-  assert.equal(await page.isDisabled('[data-do=sched-update]'),true)
+  assert(await save.isDisabled())
   assert.match(await preview.innerText(),/5 to 10,080 whole minutes/)
   assert.equal(requests.length,2)
   assert.deepEqual(s,original)
@@ -76,12 +79,9 @@ try {
   await update()
   await page.getByText('Evening studio',{exact:true}).waitFor()
   const next=new Date(second+':00+08:00').toISOString()
-  assert.deepEqual(s,{...original,firstAt:next,nextAt:next,name:'Evening studio',cadence:'interval',minutes:45,autoRun:true})
+  assert.deepEqual(s,{...original,firstAt:next,nextAt:next,name:'Evening studio',cadence:'interval',minutes:45,autoRun:false})
   await click('sched-edit')
-  assert.equal(await page.isChecked('#auto-run'),true)
   assert.equal(await page.inputValue('#minutes'),'45')
-  await page.uncheck('#auto-run')
-  assert.match(await page.innerText('#schedule-consent'),/wait for approval/)
   await page.selectOption('#repeat-type','weekly')
   await update()
   assert.equal(s.autoRun,false)
@@ -91,22 +91,14 @@ try {
   await page.getByText('Active',{exact:true}).waitFor()
   assert.equal(s.nextAt,next)
   assert.equal(app.hub.data.schedules.length,1)
-  const note=goals.handle({op:'create',mode:'routine',brief:'Note a test reminder'}).goal
-  await page.reload()
-  await click('sched-add')
-  await page.locator('#dialog [data-id="'+note.id+'"]').click()
-  assert.ok(await page.isChecked('#auto-run'))
-  assert.match(await page.innerText('#schedule-consent'),/approves these steps for every run/)
-  await page.uncheck('#auto-run')
+  await create('Review the sample report')
   await page.fill('#first-run',first)
-  await click('sched-create')
-  await closed()
-  const manual=app.hub.data.schedules.find(row=>row.goalId===note.id)
+  await update()
+  const manual=app.hub.data.schedules.find(row=>row.name==='Review the sample report')
   assert.equal(manual.autoRun,false)
   assert.equal(await page.locator('#schedule-'+manual.id+' [data-do=sched-skip]').count(),0,'one-time schedules cannot skip')
   await page.locator('[data-do=sched-edit][data-id="'+manual.id+'"]').click()
-  assert.equal(await page.isChecked('#auto-run'),false)
-  assert.match(await page.innerText('#schedule-consent'),/wait for approval/)
+  assert.equal(await page.inputValue('#schedule-name'),'Review the sample report')
   await page.keyboard.press('Escape')
   await closed()
 
@@ -116,14 +108,13 @@ try {
   const sunday=(month,n)=>new Date(Date.UTC(year,month,1+(7-new Date(Date.UTC(year,month,1)).getUTCDay())%7+7*(n-1))).toISOString().slice(0,10)
   const gap=sunday(2,2),fold=sunday(10,1)
   const before=requests.length
-  await click('sched-add')
-  await page.locator('#dialog [data-id="'+note.id+'"]').click()
+  await create('Prepare a morning summary')
   await page.fill('#schedule-name','New York mornings')
   await page.getByLabel('Time zone',{exact:true}).selectOption('America/New_York')
   await page.fill('#first-run',gap+'T02:30')
   assert.match(await preview.innerText(),/does not exist/)
   assert.equal(await page.getAttribute('#first-run','aria-invalid'),'true')
-  assert.equal(await page.isDisabled('[data-do=sched-create]'),true)
+  assert(await save.isDisabled())
   const aroundGap=delta=>new Date(Date.parse(gap+'T00:00Z')+delta*86400000).toISOString().slice(0,10)
   await page.fill('#first-run',aroundGap(-1)+'T02:30')
   await page.selectOption('#repeat-type','daily')
@@ -145,8 +136,7 @@ try {
   await page.setViewportSize({width:320,height:680})
   assert.ok(await page.locator('#dialog').evaluate(el=>el.scrollWidth<=el.clientWidth && el.getBoundingClientRect().right<=innerWidth))
   assert.equal(requests.length,before)
-  await click('sched-create')
-  await closed()
+  await update()
   const ny=app.hub.data.schedules.find(row=>row.name==='New York mornings')
   assert.equal(ny.firstAt,fold+'T06:30:00.000Z')
   assert.equal(ny.timeZone,'America/New_York')
@@ -241,7 +231,7 @@ try {
   assert.equal(await page.locator('[data-do=sched-skip]').count(),0,'legacy coordinator')
   assert.deepEqual(errors,[])
   assert.deepEqual(calls,[])
-  console.log('PASS Schedule UI · create, cancel, edit, validate, opt in, revoke, pause, resume, time zones, DST, local previews and guarded skip')
+  console.log('PASS Schedule UI · create, cancel, edit, validate, defaults, pause, resume, time zones, DST, local previews and guarded skip')
 } finally {
   await browser?.close()
   app?.close()

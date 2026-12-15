@@ -6,7 +6,7 @@
 
 ## First build
 
-Combine these ideas in a quiet, personal workspace. A Mac hosts the local coordinator. Paired iPhones and Android phones can both send requests and receive them. Keep an explicit capability list per device. Show what is about to happen before handing a request to another app. Start with practical routines like opening a link on another screen, saving a note, and setting a timer. Support native widgets for quick access. No paid service should be required for the core loop.
+Combine these ideas in a personal workspace. A desktop computer hosts the coordinator. Other computers send and receive work, and a web workspace lets the owner follow progress. Show the current machine and how to step in. Support the core flow without paid services.
 
 ## Later opportunities
 

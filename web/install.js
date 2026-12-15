@@ -2,15 +2,14 @@ import {releasePage,releasePrompt,assetRoot,packages} from './release.js'
 import icons from './icons.js'
 
 const $ = id => document.getElementById(id)
-import {platforms,valid,discoveryStep,permissionStep,comingSoon} from './builds.js'
+import {platforms,valid,discoveryStep,permissionStep} from './builds.js'
 import {setupSteps,setupText,privacy,troubleshooting,onboardingPrompt,installerURL,privateInstaller,tailscaleDownload} from './tailscale-setup.js'
 import {parsePage,installerPath,writeRoute} from './routes.js'
 function detect() {
   const ua = navigator.userAgent
-  if (/Android/i.test(ua)) return 'android'
-  if (/iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1)) return 'ios'
-  if (/Windows/i.test(ua)) return 'windows'
-  if (/Macintosh|Mac OS X/i.test(ua)) return 'macos'
+  if (navigator.userAgentData?.mobile || /\bMobile\b/i.test(ua)) return ''
+  if (/Windows NT/i.test(ua)) return 'windows'
+  if (/Macintosh/i.test(ua) && navigator.maxTouchPoints < 2) return 'macos'
   if (/Linux/i.test(ua)) {
     if (/arm64|aarch64/i.test(ua)) return 'linux-arm64'
     if (/x86_64|amd64/i.test(ua)) return 'linux-x64'
@@ -19,12 +18,12 @@ function detect() {
 }
 
 const recommended = detect()
-let selected = recommended || 'macos'
+let selected
 const guide = $('tailscale-guide')
 function readPath(){
   const route=parsePage(location.pathname)
-  selected=route?.platform || recommended || 'macos'
-  guide.open=!!route?.guide && !Object.hasOwn(comingSoon,selected)
+  selected=route?.platform || recommended
+  guide.open=!!route?.guide
 }
 readPath()
 const local = location.hostname === '127.0.0.1'
@@ -39,40 +38,19 @@ function drawIcon(element, name) {
 for (const icon of document.querySelectorAll('[data-icon]')) drawIcon(icon, icon.dataset.icon)
 
 function render() {
-  const upcoming=Object.hasOwn(comingSoon,selected)
   const platform=platforms[selected]
-  const title=upcoming?comingSoon[selected]:platform.title
-  document.title=(upcoming?'Luma for ':'Install Luma for ')+title
+  document.title=platform?'Install Luma for '+platform.title:'Install Luma'
   for (const choice of choices) choice.setAttribute('aria-pressed', String(choice.dataset.platform === selected))
-  $('build').textContent='Luma for '+title
-  $('recommended').hidden=!upcoming && selected!==recommended
-  $('recommended').textContent=upcoming?'Coming soon':'For this device'
-  $('steps').hidden=upcoming
+  document.querySelector('.package').hidden=!platform
+  document.querySelector('.back span').textContent=platform?'Open Luma':'Open web workspace'
   $('steps').replaceChildren()
   $('preview').open=$('manual-link').open=$('verify').open=false
   $('manual-link').hidden=$('setup-text').hidden=true
   $('download').removeAttribute('href')
   $('download').removeAttribute('download')
   for(const id of ['feedback','prompt','setup-text','checksum','file','link-text']) $(id).textContent=''
-  guide.hidden=upcoming || local && !guide.open
-  if(upcoming){
-    guide.open=false
-    document.querySelector('.subtitle').textContent='Available now for macOS, Windows and Linux.'
-    $('requirements').textContent='You can use Luma in your browser today.'
-    for(const id of ['local','private','availability','download','verify','assistant','installed']) $(id).hidden=true
-    for(const id of ['public-sums','tailscale-link','native-link']) $(id).removeAttribute('href')
-    $('connection-steps').replaceChildren()
-    $('connection-help').textContent=''
-    return
-  }
-  const publicBuild=local || platform.publicOnly
+  guide.hidden=(local || !platform) && !guide.open
   $('tailscale-link').href=tailscaleDownload
-  $('public-sums').href=assetRoot+'SHA256SUMS'
-  $('local').hidden=!publicBuild
-  $('private').hidden=!!publicBuild
-  document.querySelector('.subtitle').textContent=local?'Download from GitHub. Pair privately on your Wi-Fi.':
-    publicBuild?'Linux builds are available from GitHub. Pair privately with your coordinator.':'Use Tailscale to reach your coordinator’s downloads.'
-  $('ai-info').textContent=publicBuild?'Covers the download, checksums, AI discovery, permissions and private pairing.':'Includes Tailscale, download verification and installation.'
   const file = files?.find(item => item.platform === selected)
   const options={platform:selected,origin:location.origin,file}
   $('connection-steps').replaceChildren(...setupSteps(options).slice(0,2).map(s=>{
@@ -82,6 +60,21 @@ function render() {
   }))
   $('connection-help').textContent=troubleshooting+' '+privacy
   $('setup-text').textContent=setupText(options)
+  if(!platform){
+    document.querySelector('.subtitle').textContent='Open Luma in your browser or choose a computer to install the app.'
+    $('local').hidden=$('private').hidden=true
+    $('native-link').removeAttribute('href')
+    return
+  }
+  $('build').textContent='Luma for '+platform.title
+  $('recommended').hidden=selected!==recommended
+  const publicBuild=local || platform.publicOnly
+  $('public-sums').href=assetRoot+'SHA256SUMS'
+  $('local').hidden=!publicBuild
+  $('private').hidden=!!publicBuild
+  document.querySelector('.subtitle').textContent=local?'Download from GitHub. Pair privately on your Wi-Fi.':
+    publicBuild?'Linux builds are available from GitHub. Pair privately with your coordinator.':'Use Tailscale to reach your coordinator’s downloads.'
+  $('ai-info').textContent=publicBuild?'Covers the download, checksums, AI discovery, permissions and private pairing.':'Includes Tailscale, download verification and installation.'
   $('native-link').href='luma://open/'+(selected==='macos'?'join':'pair')
   $('native-link').hidden=selected!==recommended || !!platform.publicOnly
   $('copy-link').hidden=!tailnet && !local
@@ -133,7 +126,7 @@ async function load() {
   failed = false
   files = null
   render()
-  if(local || Object.hasOwn(comingSoon,selected)) return
+  if(local || !selected) return
   if (!tailnet) {
     $('message').textContent = 'Open the coordinator’s private install link over Tailscale.'
     return
@@ -213,7 +206,6 @@ for (const button of choices) button.addEventListener('click', () => {
   update()
 })
 guide.addEventListener('toggle',()=>{
-  if(Object.hasOwn(comingSoon,selected)) return
   if(!!parsePage(location.pathname)?.guide!==guide.open) writeRoute(installerPath(selected,guide.open))
 })
 window.addEventListener('popstate',()=>{readPath();update()})

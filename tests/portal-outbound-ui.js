@@ -9,7 +9,7 @@ import {site} from '../hub/cloud.js'
 import {fixture,reading} from './cloud-fixture.js'
 import {createChats} from '../site/public/workspace-chat.js'
 
-export async function portalFixture(test){
+export async function portalFixture(test,{hasTouch=false}={}){
   const source=await fixture()
   const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
   try{
@@ -26,7 +26,7 @@ export async function portalFixture(test){
     await chats.append(other,{role:'user',text:'Different conversation'})
     await chats.append(chatId,{role:'user',turnId,text:'Organize a note'})
     const errors=[],fixture={drop:()=>false}
-    const page=await browser.newPage({serviceWorkers:'block',reducedMotion:'reduce',viewport:{width:1160,height:820}})
+    const page=await browser.newPage({hasTouch,serviceWorkers:'block',reducedMotion:'reduce',viewport:{width:1160,height:820}})
     page.setDefaultTimeout(6000)
     await page.addInitScript({path:fileURLToPath(import.meta.resolve('axe-core/axe.min.js'))})
     page.on('pageerror',e=>errors.push(e.message))
@@ -50,7 +50,7 @@ export async function portalFixture(test){
             return reply(result)
           }
         }
-        if(['/assist.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/sidebar.js','/theme.js','/theme.css','/agent-files.js','/agent-routing.js','/agent-routing.css','/tmux-card.js','/session-view.js','/chat-rich.js','/chat-rich.css','/work-preview.css','/work-preview.js','/session-view.css','/schedule-time.js',
+        if(['/assist.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/sidebar.js','/theme.js','/theme.css','/agent-files.js','/agent-routing.js','/agent-routing.css','/tmux-card.js','/session-view.js','/chat-rich.js','/chat-rich.css','/work-preview.css','/work-preview.js','/session-view.css','/workflows.css','/workflows.js','/host-move.css','/host-move.js','/host-plan.js','/schedule-time.js',
             '/run-stream.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css','/note-source.css','/note-source.js','/note-passages.js','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js','/note-rich.js'].includes(path))
           return route.fulfill({path:'web'+path})
         if(/^\/[a-z0-9.-]+$/.test(path)) return route.fulfill({path:'site/public'+(path==='/workspace'?'/workspace.html':path)})

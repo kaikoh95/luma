@@ -1,13 +1,13 @@
 // Public distribution never needs a profile, a coordinator’s address or a pairing code.
 // Keep the versioned asset paths separate from the private installer.
-import {platforms,assistantSetup,comingSoon} from './builds.js'
+import {platforms,assistantSetup} from './builds.js'
 export const repository='https://github.com/kaikoh95/luma'
-export const releaseTag='v0.6.36'
+export const releaseTag='v0.6.37'
 export const releasePage=repository+'/releases/tag/'+releaseTag
 export const assetRoot=repository+'/releases/download/'+releaseTag+'/'
 export const packages={macos:'Luma-macOS-arm64.zip',windows:'Luma-Windows-x64.zip','linux-x64':'Luma-Linux-x64.tar.gz','linux-arm64':'Luma-Linux-arm64.tar.gz'}
 export function releasePrompt(platform=''){
-  if(Object.hasOwn(comingSoon,platform)) return ''
+  if(platform && !Object.hasOwn(packages,platform)) return ''
   const build=Object.hasOwn(packages,platform)?platforms[platform]:null
   const steps=build?build.steps.slice(0,2):Object.entries(platforms).map(([key,p])=>p.title+' ('+p.requirements+') · '+assetRoot+packages[key]+'\n'+p.steps.slice(0,2).join(' '))
   return [

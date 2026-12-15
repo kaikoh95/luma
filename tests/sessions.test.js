@@ -140,7 +140,7 @@ test('overlapping chats queue only model calls, cancel independently and keep se
 
 test('status, cancellation and retries are scoped to the sending installation and account',async t=>{
   const {hub,sessions,pair,handle}=fixture(t)
-  const owner=pair(),sibling=pair(),phone=pair('owner','android')
+  const owner=pair(),sibling=pair(),phone=pair('owner','windows')
   const guest=pair(hub.manage({op:'create',name:'Guest'}).account.id)
   const input=turn('Set a 2 minute timer',{target:phone})
   const {job,session}=await sessions.ask(owner,input)
@@ -167,7 +167,7 @@ test('status, cancellation and retries are scoped to the sending installation an
 
 test('an empty terminal receipt never replays a waiting message in status or follow-up',async t=>{
   const {hub,sessions,pair,handle,queries}=fixture(t)
-  const phone=pair('owner','android')
+  const phone=pair('owner','windows')
   for(const status of ['done','declined','failed','cancelled']){
     const original=turn('Set a 2 minute timer',{target:phone})
     const {job}=await sessions.ask('mac',original)
@@ -189,7 +189,7 @@ test('an empty terminal receipt never replays a waiting message in status or fol
 
 test('paired and coordinator follow-ups use only the current sender’s action status',async t=>{
   const {hub,sessions,pair,queries,handle}=fixture(t)
-  const phone=pair('owner','android'),chatId=randomUUID()
+  const phone=pair('owner','windows'),chatId=randomUUID()
   const outgoing=turn('Note private payload',{target:phone,chatId})
   const {job}=await sessions.ask('mac',outgoing)
   await hub.resolve(phone,job.id,{status:'running'})
@@ -211,7 +211,7 @@ test('paired and coordinator follow-ups use only the current sender’s action s
 
 test('a regular observation retains its actual machine separately from the requested one',async t=>{
   const {hub,sessions,pair,handle}=fixture(t)
-  const phone=pair('owner','android')
+  const phone=pair('owner','windows')
   const input=turn('Check machine resources')
   hub.ask=async()=>({reply:'Fixture reading',engine:{type:'observation'},observedTarget:phone})
   const {session}=await sessions.ask('mac',input)
@@ -282,7 +282,7 @@ test('restart terminates interrupted planning and keeps existing receipts withou
 
 test('multi-device plans report the current target and stop the pending step without repeating earlier steps',async t=>{
   const {hub,sessions,pair,goals,actions,handle}=fixture(t)
-  const sender=pair(),phone=pair('owner','android')
+  const sender=pair(),phone=pair('owner','windows')
   hub.destination(sender,{action:'timer',target:phone})
   const input=turn('Open Calendar then set a 5 minute timer then note All done')
   const {goal,session}=await sessions.ask(sender,input)
@@ -356,7 +356,7 @@ test('restart reconnects to an action receipt persisted before the chat could fi
 
 test('steering a pending phone action withdraws it before planning the replacement',async t=>{
   const {sessions,hub,queries,pair,handle}=fixture(t)
-  const sender=pair(),phone=pair('owner','ios')
+  const sender=pair(),phone=pair('owner','windows')
   const first=turn('Set a 4 minute timer',{target:phone})
   const {job}=await sessions.ask(sender,first)
   assert.equal(job.status,'pending')
@@ -371,9 +371,9 @@ test('steering a pending phone action withdraws it before planning the replaceme
 
 test('spoken step destinations apply only to their own action, including a final machine suffix',async t=>{
   const {sessions,pair,goals,hub,actions}=fixture(t)
-  const sender=pair(),phone=pair('owner','android')
-  for(const text of ['On my Mac, open Calendar then on my Android, set a 5 minute timer',
-                    'Open Calendar then set a 5 minute timer on my Android']){
+  const sender=pair(),phone=pair('owner','windows')
+  for(const text of ['On my Mac, open Calendar then on my Windows, set a 5 minute timer',
+                    'Open Calendar then set a 5 minute timer on my Windows']){
     const input=turn(text,{background:true})
     const {goal}=await sessions.ask(sender,input)
     assert.deepEqual(goal.steps.map(s=>s.target||goal.target),['mac',phone])

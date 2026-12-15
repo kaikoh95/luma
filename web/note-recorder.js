@@ -9,14 +9,137 @@ const release=stream=>{
   for(const track of stream?.getTracks()||[]) track.stop()
 }
 const mounted=new WeakMap()
-const filename=(video,mime)=>'Luma-'+(video?'screen-':'audio-')+new Date().toISOString().slice(0,19).replaceAll(':','-')+'.'+extension(mime)
+const randomTag=()=>Array.from(crypto.getRandomValues(new Uint8Array(6)),b=>b.toString(16).padStart(2,'0')).join('')
+const timestamp=()=>new Date().toISOString().slice(0,19).replaceAll(':','-')+'-'+randomTag()
+const filename=(video,mime,stamp=timestamp())=>'Luma-'+(video?'screen-':'audio-')+stamp+'.'+extension(mime)
+const nativeSave=()=>document.documentElement.dataset.lumaRecording==='available'
+const keyOK=value=>typeof value==='string' && /^[\w-]{43}$/.test(value)
+const retention=7*24*60*60*1000
+// The owner-specific recovery key stays in memory. Each delivered media chunk
+// and its updated manifest commit together. No note text, transcript, file
+// handle, sign-in information or recording is sent to the coordinator.
+async function localCopies(secret){
+  if(!keyOK(secret)) throw Error()
+  const enc=new TextEncoder()
+  const key=await crypto.subtle.importKey('raw',Uint8Array.from(atob(secret.replaceAll('-','+').replaceAll('_','/')+'='),c=>c.charCodeAt(0)),
+    'AES-GCM',false,['encrypt','decrypt'])
+  const scope=await crypto.subtle.digest('SHA-256',enc.encode('luma.recording.owner.v1|'+secret))
+  const owner=btoa(String.fromCharCode(...new Uint8Array(scope)))
+  const db=await new Promise((resolve,reject)=>{
+    const open=indexedDB.open('luma.recordings.v1',1)
+    open.onupgradeneeded=()=>{
+      open.result.createObjectStore('takes')
+      open.result.createObjectStore('chunks')
+    }
+    open.onsuccess=()=>resolve(open.result)
+    open.onerror=()=>reject(Error())
+    open.onblocked=()=>{
+      open.onsuccess=()=>open.result.close()
+      reject(Error())
+    }
+  })
+  db.onversionchange=()=>db.close()
+  const run=(mode,operation)=>new Promise((resolve,reject)=>{
+    const tx=db.transaction(['takes','chunks'],mode,{durability:'strict'})
+    tx.onabort=()=>reject(Error())
+    let result
+    try{result=operation(tx.objectStore('takes'),tx.objectStore('chunks'))}
+    catch(e){tx.abort();reject(e)}
+    tx.oncomplete=()=>resolve(result?.result)
+  })
+  const params=(id,index,iv)=>({name:'AES-GCM',iv,additionalData:enc.encode('luma.recording.v1|'+owner+'|'+id+'|'+index)})
+  async function seal(id,index,bytes){
+    const iv=crypto.getRandomValues(new Uint8Array(12))
+    const box=await crypto.subtle.encrypt(params(id,index,iv),key,bytes)
+    return {iv,box}
+  }
+  const read=(id,index,{iv,box})=>crypto.subtle.decrypt(params(id,index,iv),key,box)
+  const range=(id)=>IDBKeyRange.bound([owner,id,0],[owner,id,Number.MAX_SAFE_INTEGER])
+  async function append(meta,chunk){
+    const index=meta.count
+    const data=chunk && await seal(meta.id,index,await chunk.arrayBuffer())
+    if(chunk){meta.count++;meta.bytes+=chunk.size}
+    const manifest=await seal(meta.id,-1,enc.encode(JSON.stringify(meta)))
+    await run('readwrite',(takes,chunks)=>{
+      if(data) chunks.add(data,[owner,meta.id,index])
+      takes.put(manifest,[owner,meta.id])
+    })
+  }
+  const remove=id=>run('readwrite',(takes,chunks)=>{
+    takes.delete([owner,id])
+    chunks.delete(range(id))
+  })
+  async function info(id){
+    const manifest=await run('readonly',takes=>takes.get([owner,id]))
+    const meta=JSON.parse(new TextDecoder().decode(await read(id,-1,manifest)))
+    if(meta.id!==id || !Number.isSafeInteger(meta.bytes) || meta.bytes<=0 ||
+       !Number.isSafeInteger(meta.count) || meta.count<=0 || typeof meta.name!=='string') throw Error()
+    return meta
+  }
+  async function current(meta){
+    const now=await info(meta.id)
+    if(now.bytes!==meta.bytes || now.count!==meta.count) throw Error()
+  }
+  async function list(){
+    await cleanup()
+    const rows=await run('readonly',takes=>takes.getAllKeys(IDBKeyRange.bound([owner],[owner,[]])))
+    const result=[]
+    for(const [,id] of rows.reverse()){
+      if(result.length===100) break
+      if(!/^\d{13}-[0-9a-f]{12}$/.test(id)) continue
+      let release
+      try{
+        release=await reserve(id)
+        result.push(await info(id))
+      }catch{ /* Skip active and unverified entries. */ }
+      finally{release?.()}
+    }
+    return result
+  }
+  async function restore(meta,writer,current){
+    const pieces=[]
+    let bytes=0
+    for(let i=0;i<meta.count;i++){
+      if(!current()) throw Error()
+      const part=await run('readonly',(_,chunks)=>chunks.get([owner,meta.id,i]))
+      const data=await read(meta.id,i,part)
+      bytes+=data.byteLength
+      if(!current() || bytes>meta.bytes || !writer && bytes>maxBytes) throw Error()
+      if(writer) await writer.write(data)
+      else pieces.push(data)
+    }
+    if(bytes!==meta.bytes) throw Error()
+    if(!writer) return new Blob(pieces,{type:meta.type})
+  }
+  // Only clean up this owner's old checkpoints, never other pool data.
+  async function cleanup(){
+    const before=String(Date.now()-retention)
+    await run('readwrite',(takes,chunks)=>{
+      const expired=IDBKeyRange.bound([owner],[owner,before])
+      takes.delete(expired)
+      chunks.delete(expired)
+    })
+  }
+  return {append,remove,cleanup,list,current,restore,close:()=>db.close()}
+}
+// A second tab can see completed local chunks, but cannot restore or delete
+// them while the first tab is still recording.
+async function reserve(id){
+  if(!navigator.locks) return ()=>{}
+  return new Promise((resolve,reject)=>{
+    navigator.locks.request('luma.recording.'+id,{ifAvailable:true},lock=>{
+      if(!lock) return reject(Error())
+      return new Promise(release=>resolve(release))
+    }).catch(reject)
+  })
+}
 function outputType(video){
   const choices=video?['video/webm','video/mp4']:['audio/webm','audio/mp4','audio/ogg']
   return choices.find(type=>MediaRecorder.isTypeSupported?.(type))
 }
 const abortFile=writer=>{try{writer?.abort().catch(()=>{})}catch{}}
 
-export function noteRecorder(host,{insert,announce}){
+export function noteRecorder(host,{insert,announce,recordingKey}){
   mounted.get(host)?.dispose()
   const root=document.createElement('section')
   root.className='note-recorder'
@@ -33,10 +156,22 @@ export function noteRecorder(host,{insert,announce}){
       <div class="nr-sources">
         <button type="button" data-nr="record">Record audio</button>
         <button type="button" data-nr="screen">Record screen</button>
+        <button type="button" data-nr="recover">Recover recording</button>
+      </div>
+    </div>
+    <div class="nr-recovery" hidden>
+      <p>On this device for up to 7 days. An interrupted recording may be incomplete or unplayable.</p>
+      <div class="nr-review">
+        <div><label>Recording<select data-nr="copies" autocomplete="off"></select></label></div>
+      </div>
+      <div class="nr-controls">
+        <button type="button" data-nr="restore" class="nr-primary">Review recording</button>
+        <button type="button" data-nr="remove">Remove copy</button>
+        <button type="button" data-nr="backToSetup">Cancel</button>
       </div>
     </div>
     <div class="nr-setup" hidden>
-      <p>Recording stays on this device and can continue when you switch tabs or apps. Stop and save it before leaving Notes.</p>
+      <p>Recording stays on this device and can continue when you switch tabs or apps. Stop before leaving Notes. Check the saved file before closing.</p>
       <fieldset class="nr-capture" hidden>
         <legend>Tab, window or screen</legend>
         <p>Choose what to share in your browser when you start. Hide private content and notifications first.</p>
@@ -54,7 +189,8 @@ export function noteRecorder(host,{insert,announce}){
         <p class="nr-storage-help"></p>
         <button type="button" data-nr="file" hidden>Choose save file</button>
       </div>
-      <label class="nr-permission"><input type="checkbox" data-nr="consent" autocomplete="off">I have permission from everyone being recorded.</label>
+      <p class="nr-backup"></p>
+      <label class="nr-permission"><input type="checkbox" data-nr="consent" autocomplete="off"><span></span></label>
     </div>
     <progress max="7200" value="0" aria-label="Recording time used" hidden></progress>
     <p class="nr-warning" aria-live="polite" hidden></p>
@@ -105,8 +241,12 @@ export function noteRecorder(host,{insert,announce}){
   const el=Object.fromEntries([...root.querySelectorAll('[data-nr]')].map(node=>[node.dataset.nr,node]))
   const clock=find('time'),meter=find('progress'),sound=find('audio'),video=find('video'),draft=find('textarea')
   let player=sound
-  const reviewBar=find('.nr-review'),times=find('.nr-times'),seekHint=find('.nr-seek-hint')
+  const reviewBar=find('.nr-player .nr-review'),times=find('.nr-times'),seekHint=find('.nr-seek-hint')
   const support=find('.nr-support'),status=find('.nr-status'),confirmation=find('.nr-confirm')
+  const scoped=keyOK(recordingKey)
+  const recovery=find('.nr-recovery')
+  let vault,records=[],lookup
+  const storage=()=>vault??=localCopies(recordingKey).catch(e=>{vault=null;throw e})
   const warning=find('.nr-warning'),capture=find('.nr-capture')
   const media=window.isSecureContext && window.MediaRecorder && navigator.mediaDevices
   const microphone=!!media?.getUserMedia,display=!!(media?.getDisplayMedia && window.MediaStream)
@@ -116,7 +256,7 @@ export function noteRecorder(host,{insert,announce}){
   const language=navigator.language||'en-US'
   const fallback='On-device transcription is unavailable here. Type or paste text into your note.'
   const speechHint=speech?'Checks for an installed language pack ('+language+'). No downloads.':fallback
-  const labels={idle:display?'Record a note':'Audio note',setup:'Before recording',asking:'Waiting for microphone',
+  const labels={recover:'Local recordings',idle:display?'Record a note':'Audio note',setup:'Before recording',asking:'Waiting for microphone',
     recording:'Recording',paused:'Paused',finishing:'Finishing recording',ready:'Recording ready',unavailable:'Recording unavailable'}
   const initial=microphone || display?'idle':'unavailable'
   let phase,disposed=false,take,probe,localReady=false,screen=false,selectedFile,picker
@@ -134,23 +274,31 @@ export function noteRecorder(host,{insert,announce}){
     root.dataset.state=phase=next
     const active=phase==='recording'||phase==='paused',ready=phase==='ready'
     const review=ready && !confirmation.hidden
+    const canRecover=scoped && (phase==='idle' || phase==='unavailable')
+    recovery.hidden=phase!=='recover'
+    el.recover.hidden=!canRecover
+    el.recover.disabled=!!lookup
     find('.nr-title strong').textContent=phase==='asking' && screen?'Waiting for access':labels[phase]
     find('.nr-hint').textContent=phase==='unavailable'?'Use a supported browser or type or paste text into your note.':
       phase==='asking'?(screen?'Check your browser’s permission prompts.':'Allow audio access in your browser.'):
-      ready?(take.saved?'Saved to your file.':'Download before closing this note.'):
+      phase==='recover'?'Private to this workspace on this device.':
+      ready?(take.saved?(take.native?'Saved in Movies → Luma Recordings.':'Saved to your file.'):
+        take.nativeWait?'Saving in Movies → Luma Recordings…':!take.url?'No playable recording.':
+        take.recovered?'Recovered for review. Save a copy before closing.':
+        take.requested?'Check Downloads. Retry here if the file is missing.':'Save a copy before closing.'):
       phase==='finishing' && take.file?'Keep this page open while saving.':
       phase==='paused'?(screen?'Recording paused. Sharing is still on.':'Microphone muted'):
       active?take.sources:display?'Local only · Up to 2 hours':'Up to 2 hours · 64 MiB'
     find('.nr-setup').hidden=phase!=='setup'
-    clock.hidden=!active && !ready && phase!=='finishing'
+    clock.hidden=!!take?.recovered || !active && !ready && phase!=='finishing'
     meter.hidden=!active
     find('.nr-player').hidden=!ready || !take.url
     el.record.hidden=phase!=='idle' || !microphone
     el.screen.hidden=phase!=='idle' || !display
-    find('.nr-sources').hidden=phase!=='idle'
+    find('.nr-sources').hidden=phase!=='idle' && !canRecover
     el.cancel.hidden=phase!=='asking' && phase!=='setup'
     el.start.hidden=phase!=='setup'
-    el.start.disabled=!el.consent.checked || !!probe || !!picker || !usable()
+    el.start.disabled=!el.consent.checked || !!probe || !!picker || !usable() || !scoped && !selectedFile
     el.start.textContent=screen?'Choose what to share':'Start recording'
     el.pause.hidden=!active || !take.rec.pause || !take.rec.resume
     el.pause.textContent=phase==='paused'?'Resume':'Pause'
@@ -161,13 +309,14 @@ export function noteRecorder(host,{insert,announce}){
     el.discard.hidden=!ready || review
     el.download.hidden=!ready || !take.url || review || take.saved
     if(ready){
-      el.download.textContent=take.video?'Download video':'Download audio'
+      el.download.disabled=el.discard.disabled=!!take.nativeWait || !!take.removing
+      el.download.textContent=nativeSave()?'Save recording':take.video?'Download video':'Download audio'
       el.keep.textContent=take.saved?'Keep reviewing':take.video?'Keep video':'Keep audio'
       el.discard.textContent=take.saved?'Close review':'Discard'
       el.confirm.textContent=take.saved?'Close review':'Discard recording'
       confirmation.querySelector('p').textContent=take.saved?
         'Close this review and clear the draft transcript? The saved file and inserted text will stay.':
-        'Discard this recording and its draft transcript? Text you inserted stays in the note.'
+        'Remove this local recovery copy and clear the draft transcript? Downloads and inserted text will stay.'
     }
     find('.nr-transcript').hidden=!(active && take.dictate || ready && (take.dictate || draft.value))
     el.insert.hidden=!ready || review
@@ -196,10 +345,19 @@ export function noteRecorder(host,{insert,announce}){
     const save=typeof window.showSaveFilePicker==='function' && !!outputType(useVideo())
     el.file.hidden=!save
     el.file.disabled=!!picker
-    el.file.textContent=selectedFile?'Use memory':'Choose save file'
+    el.file.textContent=selectedFile?'Clear selection':'Choose save file'
+    find('.nr-permission span').textContent=scoped?
+      'I have everyone’s permission and agree to encrypted recovery on this device.':
+      'I have permission from everyone being recorded.'
+    find('.nr-backup').textContent=scoped?
+      'Recover recordings here for 7 days. Clearing site data removes them. No upload or automatic AI.':
+      save?'Choose a file first. Local recovery is unavailable. Keep this tab open until the file is saved.':
+        'Local recovery is unavailable. Update Luma or use a browser that supports choosing a local file.'
     find('.nr-storage-help').textContent=selectedFile?
       'Saving to a new file · Up to 2 hours. Stop and wait for confirmation before closing.':
-      'In memory · Stops near 64 MiB or 2 hours.'+(useVideo()?' Video can fill this in minutes.':'')+
+      !scoped?(save?'Save directly to this device.':'An update is needed to record here.'):
+      (nativeSave()?'Stop saves in Movies → Luma Recordings. ':'Stop requests a download on this device. ')+
+      'Stops near 64 MiB or 2 hours.'+(useVideo()?' Video can fill this in minutes.':'')+
       (save?' For longer recordings, choose a new local file.':'')
     if(!useMic()){
       cancelProbe()
@@ -207,7 +365,143 @@ export function noteRecorder(host,{insert,announce}){
       support.textContent=speechHint
     }
   }
+  function chooseCopy(){
+    const item=records[el.copies.selectedIndex]
+    el.restore.textContent=item?.bytes>maxBytes?'Save recovered file':'Review recording'
+    el.remove.textContent='Remove copy'
+    say(item?.bytes>maxBytes?'Choose a new, empty file to recover a large recording.':'')
+  }
+  function looking(value){
+    el.copies.disabled=el.restore.disabled=el.remove.disabled=!!value
+    lookup=value
+  }
+  function forgetList(){
+    looking(null)
+    records=[]
+    el.copies.replaceChildren()
+    recovery.hidden=true
+  }
+  el.recover.onclick=async event=>{
+    if(!event.isTrusted || disposed || lookup || !scoped || phase!==initial) return
+    const job=lookup={}
+    paint(initial)
+    say('Checking local recordings…')
+    try{
+      const items=await (await storage()).list()
+      if(disposed || lookup!==job || phase!==initial) return
+      lookup=null
+      if(!items.length){
+        say('No recordings to recover in this workspace on this device.')
+        return paint(initial,el.recover)
+      }
+      records=items
+      for(const item of items){
+        const when=new Date(Number(item.id.slice(0,13))).toLocaleString()
+        el.copies.add(new Option((item.video?'Screen':'Audio')+' · '+when+' · '+Math.ceil(item.bytes/1024)+' KiB',item.id))
+      }
+      chooseCopy()
+      paint('recover',el.copies)
+    }catch{
+      if(!disposed && lookup===job){
+        lookup=null
+        say('Local recovery is unavailable. Check browser storage and try again.')
+        paint(initial,el.recover)
+      }
+    }
+  }
+  el.copies.onchange=chooseCopy
+  el.backToSetup.onclick=()=>{
+    if(phase!=='recover') return
+    forgetList()
+    say('')
+    paint(initial,el.recover)
+  }
+  el.remove.onclick=async event=>{
+    if(!event.isTrusted || disposed || phase!=='recover' || lookup) return
+    const item=records[el.copies.selectedIndex]
+    if(!item) return
+    if(el.remove.textContent!=='Confirm removal'){
+      say('Remove this recovery copy from this device? A downloaded file stays on disk.')
+      el.remove.textContent='Confirm removal'
+      return
+    }
+    const job={}
+    looking(job)
+    let release
+    try{
+      release=await reserve(item.id)
+      const local=await storage()
+      if(lookup!==job || disposed) return
+      await local.current(item)
+      if(lookup!==job || disposed) return
+      await local.remove(item.id)
+      if(lookup!==job || disposed) return
+      forgetList()
+      paint(initial,el.recover)
+      say('Local recovery copy removed.')
+    }catch{
+      if(!disposed && lookup===job){
+        looking(null)
+        chooseCopy()
+        say('Couldn’t remove this copy. Close any other recording in this workspace and try again.')
+      }
+    }finally{release?.()}
+  }
+  el.restore.onclick=async event=>{
+    if(!event.isTrusted || disposed || phase!=='recover' || lookup) return
+    const item=records[el.copies.selectedIndex]
+    if(!item) return
+    const job={},current=()=>!disposed && root.isConnected && lookup===job && phase==='recover'
+    looking(job)
+    say('Checking saved chunks…')
+    let writer,release
+    try{
+      if(item.bytes>maxBytes){
+        if(!window.showSaveFilePicker) throw Error()
+        const handle=await window.showSaveFilePicker({suggestedName:item.name})
+        const file=await handle.getFile()
+        if(!current()) return
+        if(file.size || !file.name.toLowerCase().endsWith('.'+extension(item.type))) throw Error()
+        writer=await handle.createWritable({mode:'exclusive'})
+      }
+      if(!current()) return
+      release=await reserve(item.id)
+      const local=await storage()
+      if(!current()) return
+      await local.current(item)
+      if(!current()) return
+      const blob=await local.restore(item,writer,current)
+      if(!current()) return
+      if(writer){
+        await writer.close()
+        writer=null
+        if(!current()) return
+        looking(null)
+        say('File saved. Check playback before removing the recovery copy.')
+        el.backToSetup.focus()
+        return
+      }
+      const r={...item,ms:0,local,meta:item,marks:new Set(),tracks:new Set(),nodes:[],
+        recovered:true,unlock:release,url:URL.createObjectURL(blob)}
+      release=null
+      take=r
+      removal.observe(document,{childList:true,subtree:true})
+      forgetList()
+      preview(r)
+      say('Recovered locally. An interrupted recording may be incomplete. Download a copy and check playback.')
+    }catch(error){
+      if(current()){
+        looking(null)
+        say(error?.name==='AbortError'?'Save cancelled. The local copy is still here.':
+          'Couldn’t recover this recording. It may still be open or incomplete. Try again with an empty file.')
+      }
+    }finally{
+      release?.()
+      if(writer) abortFile(writer)
+    }
+  }
   function setup(displayMode){
+    forgetList()
     screen=displayMode
     el.video.checked=screen
     localReady=el.mic.checked=el.shared.checked=el.consent.checked=el.live.checked=false
@@ -228,21 +522,21 @@ export function noteRecorder(host,{insert,announce}){
   el.file.onclick=async event=>{
     if(!event.isTrusted || phase!=='setup' || disposed || picker) return
     if(selectedFile){selectedFile=null;configure();say('');return}
-    const video=useVideo(),mime=outputType(video),job=picker={}
+    const video=useVideo(),mime=outputType(video),job=picker={},name=filename(video,mime)
     paint('setup')
     el.file.disabled=true
     try{
-      const handle=await window.showSaveFilePicker({suggestedName:filename(video,mime),
+      const handle=await window.showSaveFilePicker({suggestedName:name,
         types:[{description:video?'Screen recording':'Audio recording',accept:{[mime]:['.'+extension(mime)]}}],excludeAcceptAllOption:true})
       if(picker!==job || disposed || video!==useVideo()) return
       const file=await handle.getFile()
       if(picker!==job || disposed || video!==useVideo()) return
       if(file.size!==0 || !file.name.toLowerCase().endsWith('.'+extension(mime)))
         return say('Choose a new, empty .'+extension(mime)+' file to avoid replacing a recording.')
-      selectedFile={handle,mime,video}
+      selectedFile={handle,mime,video,name}
       say('File selected. Recording starts only when you choose to begin.')
     }catch(error){
-      if(picker===job && error.name!=='AbortError') say('Couldn’t select a local file. You can still record in memory.')
+      if(picker===job && error.name!=='AbortError') say('Couldn’t select a local file. Try a new, empty file.')
     }finally{
       if(picker===job){picker=null;configure();paint('setup')}
     }
@@ -493,6 +787,7 @@ export function noteRecorder(host,{insert,announce}){
   function clear(message='',focus=screen?el.screen:el.record){
     cancelProbe()
     selectedFile=picker=null
+    forgetList()
     warn('')
     removal.disconnect()
     const r=take
@@ -502,6 +797,10 @@ export function noteRecorder(host,{insert,announce}){
       if(r.rec && r.rec.state!=='inactive') try{r.rec.stop()}catch{}
       releaseInput(r)
       if(r.writer) abortFile(r.writer)
+      clearTimeout(r.nativeWait)
+      if(r.unlock) Promise.resolve(r.writes).then(async()=>{
+        if(!r.bytes && r.local && r.meta) await r.local.remove(r.meta.id)
+      }).catch(()=>{}).finally(r.unlock)
       r.parts=[]
       r.marks.clear()
       el.timestamps.replaceChildren()
@@ -523,8 +822,8 @@ export function noteRecorder(host,{insert,announce}){
       paint(initial,focus)
     }
   }
-  // File mode feeds one ordered stream of native chunks into a fresh file.
-  // Stop before the in-memory queue fills. A slow or full disk is visible.
+  // Journal chunks in delivery order. A bounded queue also covers a slow
+  // disk. The selected file is finalized separately, only on a clean stop.
   function chunk(r,data){
     if(take!==r || !data?.size || r.full || r.failed) return
     const buffered=r.file?r.pending:r.bytes
@@ -533,19 +832,97 @@ export function noteRecorder(host,{insert,announce}){
       r.reason='Recording stopped at the memory limit. The last part was too large to keep. Check the file.'
       return finish(r,r.reason)
     }
+    if(!r.bytes){
+      r.type=data.type || r.rec.mimeType || r.file?.mime || 'application/octet-stream'
+      r.name=r.file?.name || filename(r.video,r.type,r.stamp)
+      if(r.meta) Object.assign(r.meta,{type:r.type,name:r.name})
+    }
     r.bytes+=data.size
-    if(r.file){
-      r.pending+=data.size
-      r.writes=r.writes.then(async()=>{
-        if(take!==r || r.failed) return
-        try{await r.writer.write(data)}
-        catch{r.failed=true;finish(r,'Saving failed.')}
-        finally{r.pending-=data.size}
-      })
-    }else r.parts.push(data)
+    r.pending+=data.size
+    if(!r.file) r.parts.push(data)
+    r.writes=r.writes.then(async()=>{
+      try{
+        // Previously delivered chunks still belong to this owner if the
+        // page is closed or disposed while the writes are in flight.
+        if(r.local && !r.backupFailed){
+          try{await r.local.append(r.meta,data)}
+          catch{
+            r.backupFailed=true
+            r.reason='Local recovery storage filled or failed. Recording stopped early. Check the file.'
+            finish(r,r.reason)
+          }
+        }
+        if(take===r && r.file && !r.failed) await r.writer.write(data)
+      }catch{r.failed=true;finish(r,'Saving failed.')}
+      finally{r.pending-=data.size}
+    })
     // Leave headroom for the final dataavailable event when stopping.
     if(buffered+data.size>=maxBytes-2*1024*1024)
       finish(r,r.file?'Saving fell behind. Recording stopped early.':'Recording stopped near the 64 MiB memory limit.')
+  }
+  function preview(r){
+    if(r.url){
+      player=r.video?video:sound
+      sound.hidden=r.video
+      video.hidden=!r.video
+      player.src=r.url
+      showTimes(r)
+    }
+    clock.textContent=stamp(r.ms/1000)
+    clock.dateTime='PT'+Math.floor(r.ms/1000)+'S'
+    paint('ready',r.url?player:draft)
+  }
+  async function savedCopy(r){
+    if(!r.meta || !r.local) return
+    try{
+      await r.local.remove(r.meta.id)
+      r.meta=null
+    }catch{
+      if(take===r) say('File saved. A local recovery copy may remain. Check Recover recording before leaving.')
+    }
+  }
+  function nativeResult(event){
+    const r=take
+    if(!nativeSave() || !r?.nativeWait || phase!=='ready' || event.detail?.name!==r.name) return
+    clearTimeout(r.nativeWait)
+    r.nativeWait=null
+    if(event.detail.ok===true){
+      r.native=r.saved=true
+      void savedCopy(r)
+    }
+    paint('ready')
+    say(r.saved?'Saved in Movies → Luma Recordings.':'Couldn’t confirm a save. Check Movies → Luma Recordings or choose Save recording to retry.')
+  }
+  function download(r,automatic=false){
+    if(!r || take!==r || phase!=='ready' || !r.url || r.saved || r.nativeWait || !confirmation.hidden) return
+    const native=nativeSave()
+    const message=text=>say([r.reason,text].filter(Boolean).join(' '))
+    if(native && automatic && !(r.trustedStop>Date.now()-9500)){
+      message('Choose Save recording to save in Movies → Luma Recordings.')
+      return
+    }
+    const link=document.createElement('a')
+    try{
+      if(native){
+        r.nativeWait=setTimeout(()=>nativeResult({detail:{name:r.name,ok:false}}),15000)
+        message('Saving to Movies → Luma Recordings…')
+      }else{
+        r.requested=true
+        message('Download requested. Check Downloads and use the download button if the file is missing.')
+      }
+      paint('ready')
+      link.href=r.url
+      link.download=r.name
+      root.append(link)
+      link.click()
+    }catch{
+      if(native) nativeResult({detail:{name:r.name,ok:false}})
+      else{
+        r.requested=false
+        paint('ready')
+        message('The browser couldn’t start the download. Allow downloads and try the download button.')
+      }
+    }finally{link.remove()}
   }
   async function ready(r){
     if(take!==r || phase==='ready' || r.closing) return
@@ -557,50 +934,44 @@ export function noteRecorder(host,{insert,announce}){
     }
     unhook(r)
     releaseInput(r)
-    const type=r.parts[0]?.type || r.rec.mimeType || r.file?.mime || 'application/octet-stream'
+    await r.writes
+    if(take!==r) return
+    const type=r.type || r.rec.mimeType || r.file?.mime || 'application/octet-stream'
     let blob
     if(r.file){
       try{
-        await r.writes
-        if(take!==r) return
         if(!r.bytes || r.failed || !r.writer) throw Error()
         await r.writer.close()
         r.writer=null
         if(take!==r) return
-        r.saved=true
         blob=await r.file.handle.getFile()
         if(take!==r) return
         if(blob.size!==r.bytes){
           blob=null
           r.reason='The saved file size differs from the recording. Check it before closing.'
+        }else{
+          r.saved=true
+          await savedCopy(r)
+          if(take!==r) return
         }
       }catch{
         if(take!==r) return
         if(r.writer) abortFile(r.writer)
         r.writer=null
-        r.reason=r.saved?'File saved. Preview unavailable here.':'Couldn’t save this recording. Check available space and choose a new file.'
+        r.reason='Couldn’t save this recording. Check available space.'+(r.meta?.bytes?' Use Recover recording to review saved chunks.':'')
       }
     }else if(r.bytes) blob=new Blob(r.parts,{type})
     r.parts=[]
     r.rec=null
     if(blob){
-      try{
-        r.url=URL.createObjectURL(blob)
-        r.name=filename(r.video,type)
-        player=r.video?video:sound
-        sound.hidden=r.video
-        video.hidden=!r.video
-        player.src=r.url
-        showTimes(r)
-      }catch{r.reason=r.saved?'File saved. Preview unavailable here.':'Couldn’t prepare the recording. No copy was saved.'}
+      try{r.url=URL.createObjectURL(blob)}
+      catch{r.reason=r.saved?'File saved. Preview unavailable here.':'Couldn’t prepare a download. Try Recover recording.'}
     }
     if(!r.url && !draft.value) return clear(r.reason || (r.video?'No video was captured. Check screen sharing and try again.':
       'No audio was captured. Check microphone access and try again.'))
-    clock.textContent=stamp(r.ms/1000)
-    clock.dateTime='PT'+Math.floor(r.ms/1000)+'S'
-    paint('ready',r.url?player:draft)
-    say(r.reason || (!r.url?'No recording was captured. You can still review the draft transcript.':
-      r.saved?'Recording saved to your file.':r.screen?'Sharing stopped. Review and download a copy.':'Microphone off. Play the recording or download a copy.'))
+    preview(r)
+    if(r.url && !r.file) download(r,true)
+    else say(r.reason || (!r.url?'No recording was captured. You can still review the draft transcript.':'Recording saved to your file.'))
   }
   function finish(r,reason=''){
     if(take!==r || !['recording','paused'].includes(phase)) return
@@ -619,13 +990,12 @@ export function noteRecorder(host,{insert,announce}){
     const writer=await r.file.handle.createWritable({mode:'exclusive'})
     if(take!==r){abortFile(writer);return}
     r.writer=writer
-    r.pending=0
-    r.writes=Promise.resolve()
   }
   el.start.onclick=async event=>{
-    if(!event.isTrusted || disposed || phase!=='setup' || !root.isConnected || !el.consent.checked || probe || picker || !usable()) return
+    if(!event.isTrusted || disposed || phase!=='setup' || !root.isConnected || !el.consent.checked || probe || picker || !usable() || !scoped && !selectedFile) return
     const mic=useMic(),shared=useShared()
     const r=take={parts:[],bytes:0,ms:0,marks:new Set(),tracks:new Set(),nodes:[],screen,
+      pending:0,writes:Promise.resolve(),stamp:timestamp(),
       video:useVideo(),file:selectedFile,dictate:mic && localReady && el.live.checked}
     removal.observe(document,{childList:true,subtree:true})
     let stage=screen?'share':'mic'
@@ -671,6 +1041,22 @@ export function noteRecorder(host,{insert,announce}){
       if(!r.video && !track) throw Error()
       const stream=screen?new MediaStream([...(r.video?[picture]:[]),...(track?[track]:[])]):source
       r.sources=[r.video?'Screen':'',r.shared?'Shared audio':'',r.track?'Microphone':'',!track?'No sound':''].filter(Boolean).join(' · ')
+      if(scoped){
+        stage='recovery'
+        const local=await storage()
+        if(take!==r) return
+        await local.cleanup()
+        if(take!==r) return
+        const id=Date.now()+'-'+randomTag()
+        const unlock=await reserve(id)
+        if(take!==r){unlock();return}
+        r.local=local
+        r.unlock=unlock
+        r.meta={id,bytes:0,count:0,video:r.video}
+        r.writes=local.append(r.meta)
+        await r.writes
+        if(take!==r) return
+      }
       if(r.file){
         stage='save'
         await startFile(r)
@@ -695,7 +1081,8 @@ export function noteRecorder(host,{insert,announce}){
       say('Recording started.'+(r.warning?' '+r.warning:''))
       dictate(r)
     }catch(error){
-      if(take===r) clear(stage==='save'?'Couldn’t open the local file. Choose a new, empty file and try again.':
+      if(take===r) clear(stage==='recovery'?'Can’t store local recovery chunks. Check browser storage and free space before recording.':
+        stage==='save'?'Couldn’t open the local file. Choose a new, empty file and try again.':
         stage==='mix'?'Couldn’t combine these audio sources. Choose one source and try again.':
         stage==='share'?'Screen sharing was cancelled or unavailable. Try a supported desktop browser or record audio only.':
         stage==='mic' && error?.name==='NotAllowedError'?'Microphone access was denied. Allow access to try again, or type or paste notes.':
@@ -734,7 +1121,10 @@ export function noteRecorder(host,{insert,announce}){
     if(phase==='asking'||phase==='setup') clear('',null)
     else if(take) finish(take)
   }
-  el.stop.onclick=stop
+  el.stop.onclick=event=>{
+    if(take && event.isTrusted) take.trustedStop=Date.now()
+    stop()
+  }
   const selected=()=>draft.selectionStart!==draft.selectionEnd
   const excerpt=()=>selected()?draft.value.slice(draft.selectionStart,draft.selectionEnd).trim():draft.value.trim()
   function updateInsert(){
@@ -771,16 +1161,7 @@ export function noteRecorder(host,{insert,announce}){
       updateReview()
     }
   }
-  el.download.onclick=()=>{
-    if(phase!=='ready' || !take?.url || take.saved || !confirmation.hidden) return
-    const link=document.createElement('a')
-    link.href=take.url
-    link.download=take.name
-    root.append(link)
-    link.click()
-    link.remove()
-    say('Check your downloads before discarding the recording.')
-  }
+  el.download.onclick=event=>{if(event.isTrusted) download(take)}
   el.discard.onclick=()=>{
     if(phase!=='ready' || !take) return
     player.pause()
@@ -792,7 +1173,19 @@ export function noteRecorder(host,{insert,announce}){
     confirmation.hidden=true
     paint('ready',el.discard)
   }
-  el.confirm.onclick=()=>{if(phase==='ready' && !confirmation.hidden) clear(take.saved?'Review closed. Your file is saved.':'Recording discarded.')}
+  el.confirm.onclick=async()=>{
+    const r=take
+    if(!r || phase!=='ready' || confirmation.hidden || r.removing) return
+    if(r.meta && !r.saved){
+      r.removing=el.keep.disabled=el.confirm.disabled=true
+      try{await r.local.remove(r.meta.id)}
+      catch{
+        if(take===r) say('Couldn’t clear local recovery. Try removing this copy again.')
+        return
+      }finally{r.removing=el.keep.disabled=el.confirm.disabled=false}
+    }
+    if(take===r) clear(r.saved?'Review closed. Your file is saved.':'Review cleared. Any downloaded files stay on this device.')
+  }
   const leave=()=>clear('',null)
   const check=()=>{if(take) tick(take)}
   const removal=new MutationObserver(()=>{if(!root.isConnected) dispose()})
@@ -802,7 +1195,10 @@ export function noteRecorder(host,{insert,announce}){
     removal.disconnect()
     window.removeEventListener('pagehide',leave)
     document.removeEventListener('visibilitychange',check)
+    window.removeEventListener('lumaRecordingSaved',nativeResult)
+    const writes=take?.writes
     clear()
+    if(vault) Promise.allSettled([vault,writes]).then(([entry])=>entry.value?.close())
     root.remove()
     mounted.delete(host)
   }
@@ -810,6 +1206,7 @@ export function noteRecorder(host,{insert,announce}){
   mounted.set(host,controls)
   host.append(root)
   paint(initial)
+  window.addEventListener('lumaRecordingSaved',nativeResult)
   window.addEventListener('pagehide',leave)
   document.addEventListener('visibilitychange',check)
   return controls

@@ -73,7 +73,7 @@ try{
   const refresh=async()=>{await page.evaluate(()=>window.dispatchEvent(new Event('focus')));await tick()}
   const review=page.getByRole('button',{name:'Review schedule',exact:true})
   const input=page.locator('#input'),dialog=page.locator('#dialog'),start=page.locator('#first-run')
-  const consent=page.locator('#schedule-agent-consent'),save=page.locator('#schedule-agent-save')
+  const save=page.locator('#schedule-agent-save')
   const close=async(escape=false)=>{
     if(escape) await page.keyboard.press('Escape')
     else await dialog.getByRole('button',{name:'Cancel',exact:true}).click()
@@ -111,8 +111,9 @@ try{
   assert.equal(await start.inputValue(),'2030-11-03T01:30')
   assert.equal(Number(await page.inputValue('#schedule-occurrence')),Date.parse(timing.firstAt))
   assert.equal(await page.locator('#schedule-preview tbody tr').count(),3)
-  assert.match(await page.locator('#schedule-disclosure').textContent(),/charges/)
-  assert(await save.isDisabled() && !await consent.isChecked())
+  assert.match(await page.locator('#schedule-disclosure').textContent(),/charges/i)
+  assert(await save.isEnabled())
+  assert.equal(await dialog.locator('.wf-picker,input[type=checkbox]').count(),0)
   await close(true)
   await page.locator('[data-do=review-schedule]:focus').waitFor()
   assert.deepEqual(await input.evaluate(el=>[el.value,el.selectionStart,el.selectionEnd]),['Keep this private draft',3,8])
@@ -134,13 +135,12 @@ try{
   await page.evaluate(()=>fixture.offline=false)
   await refresh()
   await open()
-  await consent.check()
   await page.locator('#schedule-agent').evaluate(form=>form.addEventListener('submit',()=>{
     fixture.state.agent.revision='changed'
   },{capture:true,once:true}))
   await save.click()
   await page.locator('#modal-error').filter({hasText:/changed/}).waitFor()
-  assert(await save.isDisabled() && !await consent.isChecked())
+  assert(await save.isDisabled())
   // Native dialog close events arrive asynchronously. An immediate click
   // in the composer must win even when it precedes the queued close event.
   await dialog.evaluate(el=>{
@@ -157,15 +157,12 @@ try{
   assert.equal(await start.inputValue(),'')
   assert.match(await page.locator('#start-hint').textContent(),/Monday/)
   assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
-  await consent.check()
   assert(await save.isDisabled())
   await start.fill('2030-01-21T09:00')
-  assert(!await consent.isChecked())
-  await consent.check()
   assert(await save.isEnabled())
   await page.evaluate(()=>fixture.state.devices[1].online=false)
   await refresh()
-  assert(await save.isDisabled() && !await consent.isChecked())
+  assert(await save.isDisabled())
   await close()
   await page.evaluate(()=>fixture.state.devices[1].online=true)
   await submit({...timing,firstAt:'2029-12-31T12:00:00.000Z',cadence:'once'})
@@ -173,13 +170,12 @@ try{
   assert.equal(await start.inputValue(),'')
   assert.match(await page.locator('#start-hint').textContent(),/passed/)
   await start.fill('2030-02-14T12:00')
-  await consent.check()
   await page.locator('#schedule-agent').evaluate(form=>form.addEventListener('submit',()=>{
     fixture.state.chatSessions[0].turnId='newer'
   },{capture:true,once:true}))
   await save.click()
   await page.locator('#modal-error').filter({hasText:/changed/}).waitFor()
-  assert(await save.isDisabled() && !await consent.isChecked())
+  assert(await save.isDisabled())
   await close()
   assert(!await review.count())
   await submit(timing)
@@ -201,16 +197,14 @@ try{
   assert.equal(await page.inputValue('#minutes'),'45')
   await page.fill('#schedule-task','Edited task')
   await page.fill('#schedule-name','My schedule')
-  await consent.check()
   await page.fill('#minutes','75')
-  assert(!await consent.isChecked() && await save.isDisabled())
-  await consent.check()
+  assert(await save.isEnabled())
   await page.evaluate(()=>fixture.allow=true)
   await save.press('Enter')
   await dialog.waitFor({state:'hidden'})
   const end=await calls()
   assert.deepEqual(end.writes,[{op:'createAgent',prompt:'Edited task',name:'My schedule',target:'second',
-    firstAt:timing.firstAt,timeZone:timing.timeZone,cadence:'interval',minutes:75,revision:'changed',consent:true,
+    firstAt:timing.firstAt,timeZone:timing.timeZone,cadence:'interval',minutes:75,revision:'changed',consent:true,useDevicePolicy:true,
     draft:{chatId:original.chatId,turnId:original.turnId}}])
   assert.deepEqual([...end.unexpected,...errors],[])
   await page.close()
@@ -247,7 +241,6 @@ async function coordinatorCheck(){
     // Keep even a test started just before Monday 08:10 out of the execution window.
     const later=new Date(Date.parse(hub.data.chatRuns[0].timing.firstAt)+7*86400000)
     await page.fill('#first-run',later.toISOString().slice(0,16))
-    await page.check('#schedule-agent-consent')
     await page.click('#schedule-agent-save')
     await page.locator('#schedule-agent').waitFor({state:'hidden'})
     assert.equal(hub.data.schedules.length,1)

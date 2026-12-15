@@ -32,7 +32,7 @@ await portalFixture(async({page,hub,cloud,desk,settled,refresh,history})=>{
   assert.equal(await page.locator('#machines [data-inventory]').count(),0)
   assert.match(await page.locator('.pool-access').textContent(),/Add account.*local member/)
   assert.deepEqual(await page.locator('#rail nav [data-nav]').evaluateAll(nodes=>nodes.map(n=>n.dataset.nav)),
-    ['chats','organizer','goals','schedules','activity','clips','machines','advanced'])
+    ['chats','organizer','goals','schedules','workflows','activity','clips','machines','advanced'])
   assert.deepEqual(await page.locator('.rail-bottom [data-nav]').evaluateAll(nodes=>nodes.map(n=>n.dataset.nav)),['usage','settings'])
   assert.deepEqual(calls,[])
   await page.locator('#rail [data-nav=advanced]').press('Enter')

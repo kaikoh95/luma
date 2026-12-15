@@ -20,7 +20,7 @@ function fixture(t, options = {}) {
     const start = (brief, config) => act(create(brief, config), 'start')
     const tick = () => goals.tick()
     const pair = () => hub.pair({
-      code:hub.createInvite().code, platform:'ios', name:'Test iPhone', capabilities:['note','timer']
+      code:hub.createInvite().code, platform:'windows', name:'Test laptop', capabilities:['note','timer']
     }).deviceId
     return {hub, create, start, act, tick, pair, reopen}
   }
@@ -118,9 +118,9 @@ test('only the destination can approve a remote step, and waiting does not stall
   await tick()
   assert.equal(remote.index, 0)
   assert.equal(hub.state(target).jobs.length, 1)
-  await hub.resolve(target,id,{status:'done',result:'Saved on iPhone'})
+  await hub.resolve(target,id,{status:'done',result:'Saved on Windows'})
   await tick()
-  assert.equal(remote.steps[0].detail, 'Saved on iPhone')
+  assert.equal(remote.steps[0].detail, 'Saved on Windows')
   assert.equal(remote.steps[1].state, 'queued')
   await tick()
   await hub.resolve(target,remote.steps[1].jobId,{status:'declined'})

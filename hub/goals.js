@@ -1,3 +1,4 @@
+import {createAgentGoal,manageAgentGoal,changeWorkflow} from './agent-goals.js'
 import {baseId} from './coordinator.js'
 import {recordRun,activeRun} from './run-history.js'
 import { randomUUID } from 'node:crypto'
@@ -18,15 +19,20 @@ export class Goals {
     this.hub=hub
     this.inFlight=new Set()
     for(const goal of hub.data.goals) {
+      if(goal.mode==='agent') continue
       const step=goal.steps[goal.index]
       if (goal.state==='active' && step?.state==='running' && !step.jobId && !(step.kind==='wait' && Number.isFinite(step.until)))
         this.block(goal, step, 'Interrupted. Check the output before retrying.')
     }
   }
-  handle({op,id,brief,target=baseId,mode,index,autoRun},owner=baseId,requestRoute,targets=[]) {
+  handle(input,owner=baseId,requestRoute,targets=[]) {
+    let {op,id,brief,target=baseId,mode,index,autoRun}=input
     const hub=this.hub
     const goals=hub.data.goals
     hub.identity(owner)
+    if(op==='saveWorkflow' || op==='removeWorkflow') return changeWorkflow(hub,owner,input)
+    if(op==='createAgent') return createAgentGoal(hub,owner,input)
+    if(op==='fromJob' || op==='create') requireThat(!hub.agent?.canConfigure?.(owner),409,'Start a new Agent goal instead.')
     if(op==='fromJob') {
       const job=hub.data.jobs.find(j=>j.id===id && j.from===owner && j.status==='done')
       requireThat(job,404,'No matching completed request.')
@@ -77,6 +83,7 @@ export class Goals {
     }
     const goal=goals.find(g=>g.id===id && (g.owner||baseId)===owner)
     requireThat(goal,404,'Goal not found.')
+    if(goal.mode==='agent') return manageAgentGoal(hub,goal,op)
     const step=goal.steps[goal.index]
     if(op==='start' && goal.state==='planned') {
       checkPlan(hub,owner,goal)
@@ -136,7 +143,7 @@ export class Goals {
     hub.maintain()
     // Waiting on a person shouldn't hold up other goals.
     const goal=hub.data.goals.find(g=>{
-      if(g.state!=='active' || this.inFlight.has(g.id)) return false
+      if(g.mode==='agent' || g.state!=='active' || this.inFlight.has(g.id)) return false
       const step=g.steps[g.index]
       if(step.kind==='wait') return !step.until || Date.now()>=step.until
       if (step.jobId) return !hub.data.jobs.some(j=>j.id===step.jobId && ['pending','running'].includes(j.status))

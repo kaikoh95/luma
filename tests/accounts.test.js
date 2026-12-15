@@ -14,7 +14,7 @@ function setup(t, options = {}) {
   const goals = new Goals(hub)
   const create = name => hub.manage({op:'create',name}).account.id
   const enroll = (accountId, name) => hub.pair({
-    code:hub.createInvite(accountId).code, name, platform:'ios', capabilities:['note','timer','clipboard']
+    code:hub.createInvite(accountId).code, name, platform:'windows', capabilities:['note','timer','clipboard']
   })
   const share = (deviceId, accountId, capabilities, sender=deviceId) =>
     hub.share(sender, {deviceId,accountId,capabilities})
@@ -36,7 +36,7 @@ test('accounts bind to invitations, reject duplicate names and expire unused cod
   assert.equal(hub.state(a).account.name, 'Alice Chen')
   const invite = hub.createInvite(alice)
   invite.expires = Date.now() - 1
-  const client = {platform:'ios',name:'New phone',capabilities:['timer']}
+  const client = {platform:'windows',name:'New phone',capabilities:['timer']}
   assert.throws(() => hub.pair({...client,code:invite.code}), {status:403})
   const next = hub.pair({...client,code:hub.createInvite(alice).code})
   assert.equal(hub.identity(next.deviceId).id, alice)
@@ -145,7 +145,7 @@ test('member removal withdraws invitations, devices, goals, grants, requests and
   hub.clipboard(a,{text:'Private text'})
   const {code} = hub.createInvite(alice)
   hub.manage({op:'remove',accountId:alice})
-  assert.throws(() => hub.pair({code,name:'Lost phone',platform:'ios',capabilities:['timer']}), {status:403})
+  assert.throws(() => hub.pair({code,name:'Lost phone',platform:'windows',capabilities:['timer']}), {status:403})
   assert.throws(() => hub.authenticate(second.token), {status:401})
   assert.throws(() => hub.identity(a), {status:401})
   assert.equal(incoming.status,'cancelled')

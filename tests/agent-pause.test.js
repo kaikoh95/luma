@@ -64,7 +64,7 @@ test('Pause requires the exact sender, chat and turn and cancels only once befor
   const {hub,task,resume,control,signal,settle,tools,prompts}=await fixture(t)
   assert.equal(control().session.agent.canPause,true)
   assert.equal(hub.state('mac').chatSessions[0].agent.canPause,true)
-  const other=hub.pair({code:hub.createInvite().code,name:'Phone',platform:'android',capabilities:['timer']}).deviceId
+  const other=hub.pair({code:hub.createInvite().code,name:'Phone',platform:'windows',capabilities:['timer']}).deviceId
   assert.throws(()=>control('pause',{},other),{status:404})
   assert.throws(()=>control('pause',{turnId:undefined}),{status:400})
   for(const extra of [{chatId:randomUUID()},{turnId:randomUUID()}])

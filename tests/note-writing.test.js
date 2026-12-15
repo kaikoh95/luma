@@ -318,7 +318,7 @@ test('pinning an exact writer persists only the display identity, grants no cons
   const {f,hub,send,owner,calls,profile,preview,metrics}=await setup(t)
   hub.data.pool={name:'Art studio'}
   const member=await f.pair(hub.manage({op:'create',name:'Member'}).account.id,'web')
-  const device=await f.pair('owner','android')
+  const device=await f.pair('owner','windows')
   const worker={id:'worker:codex',available:true}
   hub.agent.cache={models:[],clients:[],workers:[worker]}
   hub.agent.worker=async()=>assert.fail('Preference must never start a provider.')

@@ -63,7 +63,7 @@ fi
 "$tmp/navigation-tests"
 "${compiler[@]}" Launcher/Hub.swift Launcher/Navigation.swift Launcher/AssistIndicator.swift Tests/AssistIndicatorTests.swift -o "$tmp/indicator-tests"
 "$tmp/indicator-tests"
-"${compiler[@]}" Launcher/Hub.swift Launcher/Navigation.swift Launcher/NoteAudio.swift Tests/NoteAudioTests.swift -o "$tmp/note-audio-tests"
+"${compiler[@]}" Launcher/Hub.swift Launcher/Navigation.swift Launcher/NoteTranscriber.swift Launcher/MeetingCapture.swift Launcher/NoteAudio.swift Tests/NoteAudioTests.swift -o "$tmp/note-audio-tests"
 "$tmp/note-audio-tests"
 "${compiler[@]}" Launcher/NoteTranscriber.swift Tests/NoteTranscriberTests.swift -o "$tmp/note-transcriber-tests"
 "$tmp/note-transcriber-tests"

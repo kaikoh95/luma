@@ -24,24 +24,28 @@ await portalFixture(async({page,cloud,settled})=>{
     assert.deepEqual(await selection(),initial)
   }
   assert.equal(await page.getByRole('button',{name:'Quick actions'}).count(),0)
-  for(const width of [1170,320]){
-    const mobile=width===320
+  for(const width of [1170,390,320]){
+    const mobile=width<400
+    const activate=element=>mobile?element.tap():element.click()
     await page.setViewportSize({width,height:770})
-    await account.click()
+    await activate(account)
     assert.doesNotMatch(await menu.innerText(),/quick actions/i)
     for(const choice of ['light','dark','system']){
       const button=menu.locator('[data-theme-choice='+choice+']')
-      await button.press('Enter')
+      if(mobile) await button.tap()
+      else await button.press('Enter')
       assert.equal(await button.getAttribute('aria-pressed'),'true')
       assert(await menu.isVisible())
       assert(await menu.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
     }
-    await page.keyboard.press('Escape')
-    if(mobile) await page.click('#sidebar-toggle')
+    if(mobile) await account.tap()
+    else await page.keyboard.press('Escape')
+    assert(await menu.isHidden())
+    if(mobile) await page.tap('#sidebar-toggle')
     assert(await page.locator('.rail-bottom').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight))
-    await usage.click()
+    await activate(usage)
     await page.locator('[data-page=usage]').waitFor()
-    if(mobile) await page.click('#sidebar-toggle')
+    if(mobile) await page.tap('#sidebar-toggle')
     assert.equal(await usage.getAttribute('aria-current'),'page')
     const layout=await page.locator('#rail [data-nav]').evaluateAll(buttons=>buttons.map(el=>({
       x:el.querySelector('svg').getBoundingClientRect().left,
@@ -54,9 +58,9 @@ await portalFixture(async({page,cloud,settled})=>{
     assert(selected.padding>=10 && selected.height>=(mobile?44:39))
     assert(layout.every(row=>row.x===selected.x && row.padding===selected.padding))
     assert.notEqual(selected.fill,layout.find(row=>row.section==='advanced').fill)
-    await page.click('#rail [data-nav=chat]')
+    await activate(page.locator('#rail [data-nav=chat]'))
     assert.deepEqual(await selection(),initial)
   }
   assert.deepEqual(unexpected,[])
-})
-console.log('PASS portal sidebar, appearance menu, draft selection and retired shortcuts at desktop and phone widths')
+},{hasTouch:true})
+console.log('PASS portal sidebar, appearance menu, draft selection and retired shortcuts using desktop controls and phone touch input')

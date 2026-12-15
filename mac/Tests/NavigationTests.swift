@@ -90,14 +90,24 @@ struct NavigationTests {
     }
 
     static func run() async throws {
-        let names = ["home", "chats", "pool", "goals", "clipboard", "schedules", "activity", "notes", "accounts", "advanced",
+        let names = ["home", "chats", "pool", "goals", "clipboard", "schedules", "workflows", "activity", "notes", "accounts", "advanced",
                      "usage", "settings", "install", "tailscale", "pair", "join"]
         precondition(Set(Screen.allCases.map(\.rawValue)) == Set(names))
         for name in names {
             precondition(Screen(url: URL(string: "luma://open/" + name)!)?.rawValue == name)
         }
+        let shortcuts = DashboardNavigation.sidebar
+        precondition(shortcuts.map(\.page) == [.chats, .notes, .goals, .schedules, .workflows, .activity,
+                                                .clipboard, .pool, .accounts, .advanced, .usage])
+        precondition(shortcuts.map(\.key) == ["1","2","3","4","5","6","7","8","9","9","0"])
+        precondition(shortcuts.map(\.detail) == ["1","2","3","4","5","6","7","8","9","10","0"])
+        for shortcut in shortcuts {
+            let expected: NSEvent.ModifierFlags = shortcut.page == .advanced ? [.command, .shift] : .command
+            precondition(shortcut.modifiers == expected)
+        }
         for invalid in [
             "luma://open", "luma://open/", "luma://open/actions", "luma://open/launch",
+            "luma://open/workflows?run=1", "luma://open/workflows/start",
             "luma://open/goals/", "luma://open/goals?", "luma://open/goals#", "luma://open/goals?run=1",
             "luma://open/pair?code=example", "luma://pair?url=example", "luma://open/join#code=example",
             "luma://open/%67oals", "luma://open/goals%2Fhome", "luma://open/../goals",
@@ -112,6 +122,7 @@ struct NavigationTests {
         precondition(!LocalServer.linked(LocalServer.origin.appendingPathComponent("linked-copy")))
         precondition(!LocalServer.linked(URL(string: "http://127.0.0.1:9044/linked/clipboard")))
         precondition(DashboardNavigation.isDashboard(LocalServer.origin.appendingPathComponent("setup/tailscale")))
+        precondition(DashboardNavigation.isDashboard(LocalServer.origin.appendingPathComponent("workflows")))
         precondition(!DashboardNavigation.isDashboard(LocalServer.origin.appendingPathComponent("install/windows")))
         let local = LocalServer.origin, linked = local.appendingPathComponent("linked")
         let other = URL(string: "https://example.invalid/settings")
@@ -197,6 +208,9 @@ struct NavigationTests {
         _ = try await page.evaluateJavaScript(script)
         try await expect("goals")
         _ = try await page.evaluateJavaScript("history.pushState(null, '', '/goals')")
+        routes.request(.screen(.workflows))
+        try await expect("workflows")
+        _ = try await page.evaluateJavaScript("history.pushState(null, '', '/workflows')")
         routes.request(.screen(.join))
         try await expect("join")
         routes.request(.screen(.usage))

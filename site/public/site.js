@@ -16,7 +16,7 @@ let auth, authConfig, challenge, mode, switchToken
 let fresh = false
 // A fixed local panel is the only sign-in return target. Never accept a
 // redirect URL or concatenate a query string from a callback or storage.
-const workspacePanels = new Set(['chats','goals','schedules','clips','organizer','machines','activity','usage','advanced','settings'])
+const workspacePanels = new Set(['chats','goals','schedules','workflows','clips','organizer','machines','activity','usage','advanced','settings'])
 const panel = value => workspacePanels.has(value) ? value : ''
 const signInHash = '#signin-workspace'
 const requestedPanel = !location.search && location.hash.startsWith(signInHash+'-') ?
@@ -91,25 +91,27 @@ document.addEventListener('keydown', event => {
 }, true)
 
 // All packages remain available without JavaScript, an account or a working API.
-function recommend() {
+function desktopPlatform() {
   const ua = navigator.userAgent
-  let platform
-  if (/Android/i.test(ua)) platform = 'android'
-  else if (/iPad|iPhone|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) platform = 'ios'
-  else if (/Windows/i.test(ua)) platform = 'windows'
-  else if (/Macintosh|Mac OS X/i.test(ua)) platform = 'macos'
-  else if (/Linux/i.test(ua) && /arm64|aarch64/i.test(ua)) platform = 'linux-arm64'
-  else if (/Linux/i.test(ua) && /x86_64|amd64/i.test(ua)) platform = 'linux-x64'
+  if (navigator.userAgentData?.mobile || /\bMobile\b/i.test(ua)) return ''
+  if (/Windows NT/i.test(ua)) return 'windows'
+  if (/Macintosh/i.test(ua) && navigator.maxTouchPoints < 2) return 'macos'
+  if (/Linux/i.test(ua)) {
+    if (/arm64|aarch64/i.test(ua)) return 'linux-arm64'
+    if (/x86_64|amd64/i.test(ua)) return 'linux-x64'
+  }
+  return ''
+}
+function recommend() {
+  const platform = desktopPlatform()
   const link = byId('recommended')
   if (!platform) {
-    byId('all-platforms').hidden = true
-    return
-  }
-  if (platform === 'ios' || platform === 'android') {
+    byId('open-app').hidden = true
+    byId('member-home').querySelector('.caption').hidden = true
     link.href = '/workspace'
     link.querySelector('span').textContent = 'Open web workspace'
     link.querySelector('use').setAttribute('href','#arrow')
-    byId('build-note').textContent = (platform === 'ios' ? 'iOS' : 'Android') + ' app coming soon'
+    byId('build-note').textContent = 'Use Luma in your browser. No installation needed.'
     return
   }
   const file = byId(platform)

@@ -54,7 +54,7 @@ async function exercise(portal){
     f.mount=(text='',writing,source=true)=>{
       f.editor?.dispose()
       if(!dialog.open) dialog.showModal()
-      f.editor=noteEditor(dialog.firstElementChild,{text,writing,
+      f.editor=noteEditor(dialog.firstElementChild,{text,writing,recordingKey:'A'.repeat(43),
         close(){dialog.close();f.closed++},
         generate(request){f.calls.push(request);f.ai=Promise.withResolvers();return f.ai.promise},
         save(text){f.saves.push(text);f.pending=Promise.withResolvers();return f.pending.promise}
@@ -469,14 +469,14 @@ async function exercise(portal){
   assert.match(await page.locator('.ne-confirm').textContent(),/audio/)
   await keep.click()
   await save.click()
-  await button('Save and discard recording').click()
+  await button('Save note and close').click()
   assert(await page.evaluate(()=>f.track.stopped))
   await page.evaluate(()=>f.pending.reject(Error('Check the updated note first.')))
   await button('Download audio').waitFor()
   assert.match(await status.textContent(),/updated note/)
   const value=await draft.inputValue()
   await save.click()
-  await button('Save and discard recording').click()
+  await button('Save note and close').click()
   assert.deepEqual(await page.evaluate(()=>f.saves),[value,value])
   await page.evaluate(()=>f.pending.resolve())
   await dialog.waitFor({state:'hidden'})

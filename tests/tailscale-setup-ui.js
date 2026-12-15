@@ -13,9 +13,8 @@ const root=mkdtempSync(join(tmpdir(),'luma-setup-ui-'))
 const releaseDir=join(root,'releases')
 const privateOrigin='http://100.99.99.4:9443'
 const builds={macos:'Luma-macOS-arm64.zip',windows:'Luma-Windows-x64.zip'}
-const phones={ios:'iOS',android:'Android'}
 const linux={'linux-x64':'Luma-Linux-x64.tar.gz','linux-arm64':'Luma-Linux-arm64.tar.gz'}
-const release='https://github.com/kaikoh95/luma/releases/download/v0.6.36/'
+const release='https://github.com/kaikoh95/luma/releases/download/v0.6.37/'
 const digest=name=>createHash('sha256').update(name).digest('hex')
 let browser,app
 try {
@@ -110,19 +109,14 @@ try {
     await action('link-access').click()
     const publicPrompt=await copy(action('link-release-prompt'),true)
     for(const file of Object.values({...builds,...linux})) assert.ok(publicPrompt.includes(release+file))
-    assert.doesNotMatch(publicPrompt,/iOS|Android|IPA\b|APK\b|Xcode/i)
+    assert.equal(publicPrompt.split(release).length-1,5,'Four desktop packages and the checksum file')
     assert.match(publicPrompt,/Start coordinator/)
     assert.match(publicPrompt,/\.\/Luma\.sh/)
     await action('link-guide').click()
     const panel=page.locator('#dialog')
     await action('link-prompt').waitFor()
     assert.match(await panel.innerText(),/Tailscale/i)
-    for(const [platform,title] of Object.entries(phones)){
-      await page.selectOption('#setup-platform',platform)
-      assert.equal(await page.innerText('#guide-body'),title+' · Coming soon')
-      assert.equal(await action('link-prompt').count()+await action('link-steps').count(),0)
-    }
-    await page.selectOption('#setup-platform','')
+    assert.deepEqual(await page.locator('#setup-platform option').evaluateAll(opts=>opts.map(o=>o.value)),['',...Object.keys({...builds,...linux})])
     await checkWidth(390)
     const prompt=await copy(action('link-prompt'))
     assert.doesNotMatch(prompt,/127\.0\.0\.1|localhost|0\.0\.0\.0/)
@@ -164,24 +158,27 @@ try {
         assert.doesNotMatch(prompt,/127\.0\.0\.1|localhost/)
       }
     }
-    for(const [platform,title] of Object.entries(phones)){
-      await page.click('[data-platform="'+platform+'"]')
-      assert.equal(await page.innerText('#build'),'Luma for '+title)
-      assert.equal(await page.innerText('#recommended'),'Coming soon')
-      assert.equal(await page.locator('main a[href]').count(),1,'Only Open Luma remains')
-      for(const id of ['download','copy-prompt','steps','assistant','tailscale-guide','copy-link','availability']){
-        assert(await page.isHidden('#'+id),id+' hidden for '+platform)
-      }
-      assert.equal(await page.innerText('#prompt'),'')
-      assert.equal(await page.textContent('#setup-text'),'')
-      await checkWidth(320)
-    }
-    await page.click('[data-platform="windows"]')
-    await page.locator('#copy-prompt').waitFor()
-    assert.equal(await page.getAttribute('#download','href'),(origin===mac?release:'/releases/')+builds.windows)
+    assert.deepEqual(await page.locator('[data-platform]').evaluateAll(opts=>opts.map(o=>o.dataset.platform)),Object.keys({...builds,...linux}))
   }
-  // Mobile visitors can use the web workspace while the apps are pending.
-  const phone=await browser.newPage({userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)',
+  // On a touch tablet that reports a desktop user agent, stay in the browser
+  // until a computer is explicitly selected, including on history navigation.
+  const tablet=await context.newPage()
+  await tablet.addInitScript(()=>{
+    Object.defineProperty(navigator,'userAgent',{value:'Mozilla/5.0 (Macintosh; Intel Mac OS X)'})
+    Object.defineProperty(navigator,'maxTouchPoints',{value:5})
+  })
+  await tablet.goto(privateOrigin+'/install')
+  const workspace=tablet.getByRole('link',{name:'Open web workspace'})
+  assert.equal(await workspace.getAttribute('href'),'/')
+  assert(await tablet.isHidden('.package'))
+  await tablet.click('[data-platform="windows"]')
+  await tablet.waitForSelector('#copy-prompt')
+  assert.equal(await tablet.getAttribute('#download','href'),'/releases/'+builds.windows)
+  await tablet.goBack()
+  await workspace.waitFor()
+  assert(await tablet.isHidden('.package'))
+  await tablet.close()
+  const phone=await browser.newPage({userAgent:'Mozilla/5.0 (Mobile; like Mac OS X) Mobile/15',
     viewport:{width:390,height:844},reducedMotion:'reduce',serviceWorkers:'block'})
   phone.on('pageerror',e=>errors.push(e.message))
   const landing='https://landing.invalid'
@@ -209,12 +206,7 @@ try {
     assert.doesNotMatch(await phone.locator('#downloads').innerText(),/checksum|source|icons|Tailscale|GitHub|setup prompt/i)
     assert.equal(await phone.locator('a[href*="SHA256"],a[href*="source.zip"],a[href*="App-Icons"],a[href*="arm64.zip"]').count(),0)
     assert.match(await phone.locator('#windows').innerText(),/unsigned/i)
-    for(const id of Object.keys(phones)){
-      const card=phone.locator('#downloads div.soon#'+id)
-      assert.match(await card.innerText(),/Coming soon/i)
-      assert.equal(await card.locator('a,button,[tabindex]').count(),0)
-    }
-    assert.equal(await phone.locator('a[href$=".ipa"],a[href$=".apk"],a[href*="iOS-source"]').count(),0)
+    assert.equal(await phone.locator('#downloads .build').count(),4)
     assert.ok(await phone.locator('#faq #copy-setup').isHidden())
   }
   const fits=async width=>{
@@ -254,7 +246,7 @@ try {
   }
   await phone.click('#setup a[href="#installation"]')
   await phone.waitForSelector('#installation[open]')
-  assert.match(await phone.locator('#installation').innerText(),/ad hoc.*notarization.*unsigned.*coming soon.*web workspace/is)
+  assert.match(await phone.locator('#installation').innerText(),/ad hoc.*notarization.*unsigned.*web workspace/is)
   await phone.locator('#setup-assistant > summary').press('Enter')
   await phone.waitForSelector('#copy-setup')
   await phone.locator('#setup-guide > summary').press('Space')
@@ -267,9 +259,9 @@ try {
   assert.equal(copied,(await phone.locator('#setup-prompt').textContent()).trim())
   assert.match(copied,/Scan this computer/)
   assert.match(copied,/Ollama, LM Studio or llama.cpp/)
-  assert.match(copied,/DMG.*Windows.*Linux.*coming soon/is)
-  assert.doesNotMatch(copied,/Tailscale|source ZIP|\.ipa\b|\.apk\b|Xcode/i)
-  assert.ok(copied.includes('v0.6.36'))
+  assert.match(copied,/DMG.*Windows.*Linux.*workspace/is)
+  assert.doesNotMatch(copied,/Tailscale|source ZIP/i)
+  assert.ok(copied.includes('v0.6.37'))
   await phone.evaluate(()=>{navigator.clipboard.writeText=async()=>{throw Error('denied')}})
   await phone.click('#copy-setup')
   assert.ok(await phone.locator('#setup-prompt').isVisible())
@@ -278,20 +270,31 @@ try {
   assert.equal(await phone.getAttribute('#recommended','href'),'/workspace')
   assert.match(await phone.innerText('#recommended'),/Open web workspace/)
   assert.ok(await phone.isVisible('#all-platforms'))
-  assert.match(await phone.innerText('#build-note'),/iOS app coming soon/i)
+  assert.match(await phone.innerText('#build-note'),/No installation needed/i)
   signedIn=true
   await phone.goto(landing+'/?member')
   await phone.waitForSelector('#member-home')
   await assertHome()
   assert.match(await phone.locator('#member-home').innerText(),/Mira.*multiple AI agents.*paired machines.*separate chats.*multi-step tasks at the same time.*schedule recurring work/s)
   assert.equal(await phone.locator('#member-home .primary').getAttribute('href'),'/workspace')
+  assert(await phone.isHidden('#open-app'))
   for(const width of [320,390,768,1160]) await fits(width)
   await accessible()
+  signedIn=false
+  await phone.addInitScript(()=>{
+    const ua=new URL(location.href).searchParams.get('fixture')
+    if(ua) Object.defineProperty(navigator,'userAgent',{value:ua})
+  })
+  for(const [id,ua] of Object.entries({macos:'Macintosh',windows:'Windows NT 10.0','linux-x64':'X11; Linux x86_64','linux-arm64':'X11; Linux aarch64'})){
+    await phone.goto(landing+'/?fixture='+encodeURIComponent(ua))
+    await phone.waitForSelector('#unavailable')
+    assert.equal(await phone.getAttribute('#recommended','href'),latest+installers[id])
+  }
   await phone.close()
   assert.deepEqual(errors,[])
   assert.equal(app.browserURL,'')
   assert.equal(app.hub.data.devices.length,0)
-  console.log('PASS Four desktop installers, mobile Coming soon, Agent intro, FAQ prompt, sign-in, keyboard, axe and mobile. Private setup, signing, Linux, links and clipboard fallback passed.')
+  console.log('PASS Four desktop installers, phone and tablet browser access, Agent intro, FAQ prompt, sign-in, keyboard, axe and mobile. Private setup, signing, Linux, links and clipboard fallback passed.')
 } finally {
   await browser?.close()
   app?.close()

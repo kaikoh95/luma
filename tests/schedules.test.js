@@ -20,7 +20,7 @@ function fixture(t, options={}) {
     const hub = new Hub(dir, options)
     const goals = new Goals(hub)
     const schedules = new Schedules(hub)
-    const phone = name => hub.pair({code:hub.createInvite().code,platform:'ios',name,capabilities:['note','timer']}).deviceId
+    const phone = name => hub.pair({code:hub.createInvite().code,platform:'windows',name,capabilities:['note','timer']}).deviceId
     const plan = (brief='Note tea', owner='mac', target=owner, mode='routine') =>
       goals.handle({op:'create',brief,mode,target},owner).goal
     const create = (goal, config={}, owner='mac') => {
@@ -271,7 +271,7 @@ test('a one-time schedule finishes once, including when run manually before its 
 
 test('active and blocked runs prevent overlap, and retry only repeats a declined step', async t => {
   const {hub,goals,schedules,plan,create,act,phone} = fixture(t)
-  const owner = phone('iPhone')
+  const owner = phone('Office')
   const s = create(plan('Note first\nTimer 10s',owner,'mac'),{autoRun:false},owner)
   schedules.tick(first)
   await goals.tick()

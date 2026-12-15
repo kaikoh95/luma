@@ -50,7 +50,7 @@ test('each coordinator discovers its own providers and keeps Chat separated from
       await assert.rejects(save(change))
     }
     const guest=hub.manage({op:'create',name:'Member'}).account
-    const guestId=hub.pair({code:hub.createInvite(guest.id).code,name:'Phone',platform:'android',capabilities:['note']}).deviceId
+    const guestId=hub.pair({code:hub.createInvite(guest.id).code,name:'Phone',platform:'windows',capabilities:['note']}).deviceId
     await assert.rejects(save({},guestId),e=>e.status===403)
     const ticket=hub.createInvite('owner')
     ticket.browser=true

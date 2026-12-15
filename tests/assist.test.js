@@ -13,7 +13,7 @@ function testSession(t,locate=()=>match){
   t.after(()=>rmSync(dir,{recursive:true,force:true}))
   const hub=new Hub(dir)
   const account=hub.manage({op:'create',name:'Example'}).account.id
-  const add=()=>hub.pair({name:'Example phone',platform:'ios',code:hub.createInvite(account).code,capabilities:['note']}).deviceId
+  const add=()=>hub.pair({name:'Example phone',platform:'windows',code:hub.createInvite(account).code,capabilities:['note']}).deviceId
   const a=add(),b=add(),calls=[]
   let now=Date.now()
   const adapter=async (cmd,args,signal)=>{

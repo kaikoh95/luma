@@ -5,7 +5,7 @@ import WebKit
 @MainActor
 final class DashboardNavigation {
     enum Screen: String, CaseIterable {
-        case home, chats, pool, goals, clipboard, schedules, activity, notes, accounts, advanced, usage, settings, install, tailscale, pair, join
+        case home, chats, pool, goals, clipboard, schedules, workflows, activity, notes, accounts, advanced, usage, settings, install, tailscale, pair, join
 
         init?(url: URL) {
             // Match the canonical spelling before decoding. No credentials, ports,
@@ -16,6 +16,23 @@ final class DashboardNavigation {
             self.init(rawValue: String(raw.dropFirst(prefix.count)))
         }
     }
+
+    // The web sidebar uses the button position for its guarded click handler.
+    // Keep the menu key separate: Advanced is button 10, while ⌘0 opens Usage.
+    struct SidebarShortcut {
+        let page: Screen
+        let detail: String
+        var key: String { page == .advanced ? "9" : detail }
+        var modifiers: NSEvent.ModifierFlags { page == .advanced ? [.command, .shift] : .command }
+    }
+
+    static let sidebar: [SidebarShortcut] = {
+        let pages: [Screen] = [.chats, .notes, .goals, .schedules, .workflows, .activity,
+                               .clipboard, .pool, .accounts, .advanced, .usage]
+        return pages.enumerated().map { index, page in
+            SidebarShortcut(page: page, detail: page == .usage ? "0" : String(index + 1))
+        }
+    }()
 
     enum Destination {
         case screen(Screen)

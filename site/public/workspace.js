@@ -1,3 +1,4 @@
+import {workflowLibrary} from '/workflows.js'
 import {workspaceAgent,actionDetails,actionNames} from '/workspace-agent.js'
 import {agentSettings} from '/workspace-agent-settings.js'
 import {automations} from '/workspace-automations.js'
@@ -209,7 +210,40 @@ const agentPreferences=agentSettings({task,session,run,status,
   }
 })
 const automation=automations({...options,openScheduled}),clipboard=clipboardPanel(options)
-const organize=organizer({...options,openPlan:automation.fromNote,canSchedule:automation.canScheduleAgent,
+const workflowPage=workflowLibrary($('workflows'),{portal:true,notify:status,
+  async save(data){
+    if(working || !online || !available || view.route()!=='workflows') throw Error('Reconnect before saving workflows.')
+    const scope=generation
+    let result
+    await run(async()=>{
+      if(scope===generation && view.route()==='workflows') result=await task('goals',data)
+    })
+    return result
+  },
+  use(kind,brief){
+    if(working || !online || !available || view.route()!=='workflows' || !latest?.agent?.enabled)
+      return status('Reconnect and enable Agent to use this workflow.',true)
+    if(kind!=='chat') return automation.fromNote(kind,brief)
+    const id=blankChat()
+    chatModes.set(id,true)
+    showChat(id)
+    if(chatId!==id){chatModes.delete(id);return}
+    $('text').value=brief
+    $('text').dispatchEvent(new Event('input',{bubbles:true}))
+    focusEditor()
+  }
+})
+// Domain-separated key for this origin and owner pairing. Neither it nor
+// any media is written to the portal, the coordinator or synchronized chat.
+async function recordingKey(){
+  const p=peer
+  if(!p?.token || !p.pool || latest?.self!==p.id || latest.account?.id!=='owner' ||
+    latest.account.role!=='owner' || !crypto.subtle) return
+  const bytes=new TextEncoder().encode(JSON.stringify(['luma.recording.local.v1',location.origin,p.pool,p.id,p.token]))
+  const hash=await crypto.subtle.digest('SHA-256',bytes)
+  if(peer===p) return btoa(String.fromCharCode(...new Uint8Array(hash))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
+}
+const organize=organizer({...options,recordingKey,openPlan:automation.fromNote,canSchedule:automation.canScheduleAgent,
   canPlan:()=>available && online && !paused && !wakeQueued && !recheck && !failures &&
     peer?.expires>Date.now() && latest?.self===peer.id && latest.account?.id==='owner' && latest.account.role==='owner'
 })
@@ -273,6 +307,7 @@ $('preview-open').onclick=async()=>{
   }catch{notice('Could not open the preview. Reload this page to try again.')}
 }
 document.querySelector('.workspace').addEventListener('workspacepage',({detail})=>{
+  if(move && move.page!==detail) closeMove()
   if(detail!=='chat') previews?.close()
   agent.syncOutputs()
   followRun()
@@ -324,6 +359,8 @@ function status(value,warn=false){
 // Only changes of connection state are announced. Relative age and the
 // unambiguous local timestamp update independently of assistive announcements.
 function health(){
+  if(!online || failures || !(peer?.expires>Date.now()) || !(Date.parse(latest?.browserSession?.expiresAt)>Date.now()))
+    syncMove()
   if(inventory && (!online || failures || !inventory.active())) clearInventory()
   clearTimeout(healthTimer)
   if(live && !watchedTurn()) followRun()
@@ -369,6 +406,7 @@ function cancelRead(){
   clearTimeout(timer)
 }
 function reset(keepDrafts=false){
+  closeMove()
   closeComputer()
   handoff.reset()
   clearInventory()
@@ -414,6 +452,7 @@ function reset(keepDrafts=false){
   $('waiting-input').hidden=true
   $('waiting-input').onclick=null
   $('waiting-count').textContent=''
+  workflowPage.reset()
   automation.reset()
   clipboard.reset()
   organize.reset()
@@ -838,6 +877,68 @@ function node(type,content){
   if(content!=null) el.textContent=content
   return el
 }
+// This guide only prepares prompts. Bind the names it displays to one
+// verified owner and pool, including while the optional module loads.
+const moveDialog=$('move-dialog')
+let move
+function moveOptions(){
+  if(!available || !online || failures || !account || !binding || !(peer?.expires>Date.now()) ||
+     latest?.self!==peer.id || latest.account?.id!=='owner' || latest.account.role!=='owner' ||
+     !(Date.parse(latest.browserSession?.expiresAt)>Date.now()) || !latest.pool?.coordinatorId) return
+  const rows=new Map(latest.pool.machines.map(row=>[row.id,row]))
+  const own=latest.devices.filter(d=>d.accountId==='owner' && d.shared===false &&
+    ['macos','linux','windows'].includes(d.platform) && rows.has(d.id))
+  const current=own.find(d=>d.id===latest.pool.coordinatorId && rows.get(d.id).coordinator===true)
+  if(!current) return
+  const machines=own.filter(d=>d!==current && !rows.get(d.id).coordinator).map(({id,name})=>({id,name}))
+  return {current:current.name,machines}
+}
+function closeMove(){
+  if(!move) return
+  const old=move
+  move=null
+  old.trigger.removeAttribute('aria-busy')
+  old.panel?.dispose()
+  if(moveDialog.open) moveDialog.close()
+}
+function syncMove(){
+  const options=moveOptions()
+  for(const id of ['move-coordinator','move-portal']){
+    const hidden=!options
+    if($(id).hidden!==hidden) $(id).hidden=hidden
+  }
+  if(move && (!options || !move.valid(options))) closeMove()
+}
+async function openMove(kind,trigger){
+  const options=moveOptions(),page=kind==='portal'?'settings':'machines'
+  if(!options || move || document.hidden || paused || recheck || view.route()!==page ||
+    trigger.hidden || document.querySelector('dialog[open]')) return
+  const stamp=JSON.stringify(options),scope=generation,source=peer,bound=binding
+  const entry=move={page,trigger,valid:next=>scope===generation && source===peer && bound===binding &&
+    page===view.route() && stamp===JSON.stringify(next)}
+  trigger.setAttribute('aria-busy','true')
+  try{
+    const {hostMove}=await import('/host-move.js')
+    if(move!==entry) return
+    if(!entry.valid(moveOptions()) || document.hidden || paused || recheck || document.querySelector('dialog[open]'))
+      return closeMove()
+    entry.panel=hostMove($('move-panel'),{...options,kind,portalOrigin:location.origin,close:closeMove})
+    trigger.removeAttribute('aria-busy')
+    moveDialog.showModal()
+    moveDialog.querySelector('[aria-selected=true]').focus({preventScroll:true})
+  }catch{
+    if(move!==entry) return
+    closeMove()
+    status('Couldn’t load the move guide. Refresh and try again.',true)
+  }
+}
+for(const kind of ['coordinator','portal']){
+  const trigger=$('move-'+kind)
+  trigger.onclick=()=>openMove(kind,trigger)
+}
+$('move-dismiss').onclick=closeMove
+moveDialog.oncancel=event=>{event.preventDefault();closeMove()}
+moveDialog.onclose=()=>{if(!moveDialog.open) closeMove()}
 function button(parent,label,action,minor=true){
   const el=node('button',label)
   if(minor) el.className='minor'
@@ -1485,6 +1586,7 @@ function render(state){
   lastSync=Date.now()
   failures=0
   recheck=false
+  syncMove()
   turns.clear()
   for(const t of state.chatSessions||[]) turns.set(t.chatId,t)
   const devices=state.devices.filter(d=>d.platform!=='web')
@@ -1493,6 +1595,8 @@ function render(state){
     return d?(d.shared?d.accountName+' · ':'')+d.name:'Unavailable'
   }
   renderSettings(state,devices,name)
+  workflowPage.render(state.account?.role==='owner' && state.agent?.canConfigure?state.workflows:undefined,
+    JSON.stringify([generation,state.self,state.account?.id]),state.agent?.enabled)
   automation.render(state)
   clipboard.render(state)
   organize.render(state)
@@ -1505,7 +1609,7 @@ function render(state){
     const row=state.pool.machines.find(r=>r.id===d.id)
     card.dataset.state=row?.status
     card.dataset.machine=d.id
-    const platform=({windows:'Windows',macos:'macOS',ios:'iPhone',android:'Android',linux:'Linux'})[d.platform]||d.platform
+    const platform=({windows:'Windows',macos:'macOS',linux:'Linux'})[d.platform]||d.platform
     const high=row?.pressure||[]
     const busy=high.includes('cpu') && high.includes('memory')?'High CPU and memory use':
       high.includes('cpu')?'High CPU':high.includes('memory')?'High memory use':
@@ -1595,10 +1699,6 @@ function render(state){
         approve.onclick=()=>{if(approve.isConnected) reviewAction(j)}
         el.append(approve)
       }
-      if(j.status==='done' && j.from===peer.id) button(el,'Turn into schedule',async()=>{
-        const {goal}=await task('goals',{op:'fromJob',id:j.id})
-        automation.review(goal,{})
-      })
       if(j.status==='pending' && j.from===peer.id) button(el,'Cancel request',()=>task('resolve',{status:'cancelled'},j.id))
       return el
     })
@@ -2291,39 +2391,42 @@ $('session-stop').onclick=event=>interruptTurn('stop',event)
 $('session-pause').onclick=event=>interruptTurn('pause',event)
 // The coordinator starts a separate chat for each run. Only an explicit
 // Open chat may bring its prompt and receipt into encrypted browser history.
-async function openScheduled({id,turnId,scheduleId}){
+async function openScheduled({id,turnId,scheduleId,agentGoalId}){
   if(working) return status('Finish the current request before opening a conversation.',true)
   const version=generation,source=chats,page=location.hash
-  const unavailable='This scheduled chat is no longer available in this workspace.'
+  const unavailable='This chat is no longer available in this workspace.'
   const valid=t=>t?.chatId===id && (!t.self || t.self===peer.id) &&
     (!t.accountId || t.accountId===latest.account.id)
   const scoped=()=>version===generation && chats===source && !document.hidden && page===location.hash &&
     currentHistory() && latest.account?.role==='owner'
   if(!scoped()) return status('Refresh the workspace before opening this chat.',true)
   if(assistance?.session) return status('Finish screen control before opening a scheduled chat.',true)
+  const goal=agentGoalId && latest.goals.find(g=>g.owner===peer.id && g.id===agentGoalId && g.mode==='agent' &&
+    g.chatId===id && g.turnId===turnId)
   const schedule=latest.schedules.find(s=>s.id===scheduleId),row=turns.get(id)
-  if(!id || !turnId || !scheduleId || !valid(row) || (schedule && (schedule.owner!==peer.id ||
+  if(!id || !turnId || (agentGoalId?!goal || scheduleId:!scheduleId) || !valid(row) || (schedule && (schedule.owner!==peer.id ||
     schedule.template?.mode!=='agent' || !schedule.history?.some(h=>h.id===turnId && h.chatId===id))))
     return status(unavailable,true)
   // Follow-up turns replace the coordinator summary. Never substitute an
   // earlier turn for the current one or reinsert a prompt above later work.
   if(row.turnId!==turnId){
-    if(schedule && source.messages(id).length) return showChat(id)
+    if((goal || schedule) && source.messages(id).length) return showChat(id)
     return status(unavailable,true)
   }
-  if(row.scheduleId!==scheduleId) return status(unavailable,true)
+  if(row.scheduleId!==scheduleId || row.agentGoalId!==agentGoalId) return status(unavailable,true)
   let verified=false
   await run(async()=>{
     if(!scoped()) return
-    const {session:t,scheduledPrompt,result}=await task('sessions',{op:'status',chatId:id,turnId})
+    const {session:t,scheduledPrompt,goalPrompt,result}=await task('sessions',{op:'status',chatId:id,turnId})
     await session()
     if(!scoped()) return
-    if(!valid(t) || t.turnId!==turnId || t.scheduleId!==scheduleId || turns.get(id)?.turnId!==turnId ||
-       typeof scheduledPrompt!=='string' || !scheduledPrompt.trim() || [...scheduledPrompt].length>2000 ||
+    const prompt=goal?goalPrompt:scheduledPrompt
+    if(!valid(t) || t.turnId!==turnId || t.agentGoalId!==agentGoalId || t.scheduleId!==scheduleId || turns.get(id)?.turnId!==turnId ||
+       typeof prompt!=='string' || !prompt.trim() || [...prompt].length>2000 ||
        (row.requestedTarget||row.target)!==(t.requestedTarget||t.target)) throw new Error(unavailable)
     turns.set(id,t)
     if(!source.messages(id).length)
-      await append('user',scheduledPrompt,latest.devices.find(d=>d.id===(t.requestedTarget||t.target))?.name,undefined,turnId,id)
+      await append('user',prompt,latest.devices.find(d=>d.id===(t.requestedTarget||t.target))?.name,undefined,turnId,id)
     if(!scoped() || !source.messages(id).length) return
     if(!inFlight(t)) await recordResult(t,result)
     verified=true
@@ -3141,7 +3244,9 @@ $('ask').onsubmit=e=>{
     if(resumable(result?.session) && (typeof result.reply!=='string' || !result.reply.trim())) return
     await reply(answer,machineLabel(result,label),result?.job?.id,turnId)
     current(version)
-    if(result?.goal) automation.review(result.goal,result.timing)
+    if(result?.timing?.mode==='prompt' && !result.job && latest?.self===peer.id)
+      automation.review({owner:peer.id,brief:result.timing.brief,target:result.timing.target},result.timing)
+    else if(result?.goal) automation.review(result.goal,result.timing)
     status(staleHistory?'Chat history is waiting to sync.':'Up to date',staleHistory)
   })
 }
@@ -3229,6 +3334,7 @@ function pause(event){
   paused=true
   clearInventory()
   if(event?.type==='pagehide'){
+    closeMove()
     closeComputer()
     handoff.reset()
     clipboard.reset()

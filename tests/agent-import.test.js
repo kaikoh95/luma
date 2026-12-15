@@ -99,7 +99,7 @@ test('decoding rejects noncanonical base64, changed bytes, filtering and invalid
 test('owner account, authorized browser, latest completed turn and Agent history are all required',async t=>{
   const {agent,hub,turn,owner,linked,pair,mac}=await setup(t)
   const member=await pair(hub.manage({op:'create',name:'Guest'}).account.id,'web')
-  const phone=await pair('owner','android'),other=await pair('owner','web')
+  const phone=await pair('owner','windows'),other=await pair('owner','web')
   const invite=hub.createInvite('owner')
   invite.browser=true
   const direct=hub.pair({name:'Browser',platform:'web',code:invite.code,capabilities:[]},true).deviceId

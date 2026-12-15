@@ -104,7 +104,7 @@ try{
     think,providerKey:null,providerFetch:async()=>{throw Error('No remote AI')}})
   // Regular Chat exercises its own background model and receiver workflow.
   app.hub.data.agentSettings={...app.hub.agent.settings(),startInAgent:false}
-  const phone=app.hub.pair({code:app.hub.createInvite().code,name:'Test phone',platform:'ios',capabilities:['note','timer']})
+  const phone=app.hub.pair({code:app.hub.createInvite().code,name:'Test phone',platform:'windows',capabilities:['note','timer']})
   const origin='http://127.0.0.1:'+app.port
   browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
   const context=await browser.newContext({viewport:{width:1160,height:800},reducedMotion:'reduce'})
@@ -243,12 +243,23 @@ try{
   await click('decline')
   await idle()
   await click('new')
-  await message('Set a 5 minute timer then note Make a list')
-  await page.waitForSelector('[data-do=sched-view]')
-  assert.ok(await page.isHidden('#session-bar'))
-  await click('sched-view')
-  await page.waitForSelector('.goal [data-do=g-start]')
-  assert.equal(app.hub.data.goals[0].state,'planned')
+  // Ordinary Chat cannot create a fixed plan or dispatch the first step.
+  // The explicit Goal prefix opens an editable review without a second ask.
+  const compound='Set a 5 minute timer then note Make a list'
+  const jobsBefore=app.hub.data.jobs.length,goalsBefore=app.hub.data.goals.length
+  await message(compound)
+  await reply('Use Agent mode or start a goal')
+  await idle()
+  assert.equal(await page.locator('[data-do=sched-view]').count(),0)
+  const asksBefore=asks.length
+  await message('Goal: '+compound)
+  await page.waitForSelector('#goal-agent')
+  assert.equal(await page.inputValue('#brief'),compound)
+  assert.equal(await page.inputValue('#goal-device'),'mac')
+  await page.getByRole('button',{name:'Cancel',exact:true}).click()
+  assert.equal(asks.length,asksBefore)
+  assert.equal(app.hub.data.goals.length,goalsBefore)
+  assert.equal(app.hub.data.jobs.length,jobsBefore)
 
   // A missing device requires an explicit selection. Clearing local chats
   // still leaves a running coordinator task reachable without its transcript.

@@ -52,7 +52,7 @@ function fixture(dir,fetcher=transport(),keychain,native=null){
   const ai=hub.ai=localModels(hub,native,{fetcher,keychain})
   hub.think=ai.engine()
   const metrics=new Metrics(hub)
-  function pair(platform='ios',account='owner'){
+  function pair(platform='windows',account='owner'){
     const invite=hub.createInvite(account)
     invite.browser=platform==='web'
     return hub.pair({code:invite.code,name:'Test device',platform,capabilities:['note']},invite.browser).deviceId
@@ -252,7 +252,7 @@ test('members stay on built-in commands when an owner chooses an external model'
   const dir=directory(t),fetcher=transport(answer,answer)
   const {ai,change,hub,pair,chat,metrics}=fixture(dir,fetcher,null,apple)
   const member=hub.manage({op:'create',name:'Member'}).account.id
-  const owner=pair(),browser=pair('web'),guest=pair('ios',member)
+  const owner=pair(),browser=pair('web'),guest=pair('windows',member)
   hub.share('mac',{deviceId:'mac',capabilities:['note'],accountId:member})
   await change({...custom,rates})
   for(const id of [owner,browser]){

@@ -41,7 +41,7 @@ async function open(kind,options={}){
       if(options.mobile){
         row.requestedTarget='mac'
         row.target='mobile'
-        data.devices.push({id:'mobile',platform:'android',name:'Pocket & Office',accountId:'owner',online:true,capabilities:['note']})
+        data.devices.push({id:'mobile',platform:'windows',name:'Pocket & Office',accountId:'owner',online:true,capabilities:['note']})
       }
       delete handoff.origin
       Object.assign(handoff,{machineId:row.target,machine:data.devices.at(-1).name,canRequestScreen:false,

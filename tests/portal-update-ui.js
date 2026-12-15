@@ -115,11 +115,22 @@ await portalFixture(async({page,settled,refresh,history})=>{
   assert.deepEqual(await selection(),before)
   assert.equal(history().revision,saved)
   assert(await dot())
-  await page.evaluate(()=>{
-    const changes=new BroadcastChannel('luma.workspace.sessions')
-    changes.postMessage({signedOut:true})
-    changes.close()
-  })
+  // A delayed sign-out message is only a hint. A still-valid session keeps
+  // the notice and draft until the portal itself confirms sign-out.
+  const signalSignOut=async()=>{
+    const prior=await page.evaluate(()=>{
+      const changes=new BroadcastChannel('luma.workspace.sessions')
+      changes.postMessage({signedOut:true})
+      changes.close()
+      return window.checks
+    })
+    await page.waitForFunction(count=>window.checks>count,prior)
+  }
+  await signalSignOut()
+  assert(await dot())
+  assert.deepEqual(await selection(),before)
+  await page.route(site+'/api/session',route=>route.fulfill({json:{user:null}}))
+  await signalSignOut()
   await page.locator('#signin').waitFor()
   assert.equal(await menu.count(),0)
   assert.equal(await page.textContent('#update-status'),'')

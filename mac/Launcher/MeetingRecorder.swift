@@ -2,7 +2,6 @@ import AppKit
 import AVFoundation
 import ScreenCaptureKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 @MainActor
 protocol MeetingControl: AnyObject {
@@ -68,10 +67,9 @@ private final class MeetingPicker: NSObject, SCContentSharingPickerObserver {
 
 @available(macOS 15, *)
 @MainActor
-final class MeetingRecorder: NSObject, ObservableObject, MeetingControl, NSWindowDelegate, NSOpenSavePanelDelegate {
+final class MeetingRecorder: NSObject, ObservableObject, MeetingControl, NSWindowDelegate {
     @Published var options = MeetingOptions() {
         didSet {
-            if options.video != oldValue.video { destination = nil }
             consent = false
             warning = nil
         }
@@ -79,7 +77,11 @@ final class MeetingRecorder: NSObject, ObservableObject, MeetingControl, NSWindo
     @Published var consent = false
     @Published private(set) var choosing = false
     @Published private(set) var source: String?
-    @Published private(set) var destination: URL?
+    @Published var fileName = "" {
+        didSet { consent = false }
+    }
+    var validName: Bool { RecordingDestination.validName(fileName) }
+    var destination: URL? { output?.savedURL }
     @Published private(set) var warning: String?
     @Published private(set) var saved = false
     @Published private(set) var clock = MeetingLifecycle()
@@ -90,7 +92,7 @@ final class MeetingRecorder: NSObject, ObservableObject, MeetingControl, NSWindo
     private let stopItem = NSMenuItem(title: "Stop Recording", action: nil, keyEquivalent: "")
     private var setup: NSWindow?
     private var control: NSPanel?
-    private var savePanel: NSSavePanel?
+    private var output: RecordingDestination?
     private var picker: MeetingPicker?
     private var filter: SCContentFilter?
     private var stream: SCStream?
@@ -132,6 +134,7 @@ final class MeetingRecorder: NSObject, ObservableObject, MeetingControl, NSWindo
         if let control { control.orderFrontRegardless(); return }
         guard NSApp.modalWindow == nil else { return }
         if let setup { setup.makeKeyAndOrderFront(nil); return }
+        fileName = RecordingDestination.datedName()
         let window = NSWindow(contentViewController: NSHostingController(rootView: MeetingSetup(recorder: self)))
         window.title = "Record Meeting or Screen"
         window.styleMask = [.titled, .closable]
@@ -149,14 +152,12 @@ final class MeetingRecorder: NSObject, ObservableObject, MeetingControl, NSWindo
     }
     func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? NSWindow, window === setup else { return }
-        savePanel?.cancel(nil)
-        savePanel = nil
+        output = nil
         resetPicker()
         setup = nil
         recordedFile = nil
         options = MeetingOptions()
         saved = false
-        destination = nil
         needsMic = false
     }
 
@@ -227,32 +228,14 @@ final class MeetingRecorder: NSObject, ObservableObject, MeetingControl, NSWindo
         shared.present()
     }
 
-    func chooseFile() {
-        guard foreground, !saved, options.valid, let setup else { return }
-        let panel = NSSavePanel()
-        panel.title = "Save Recording"
-        panel.prompt = "Choose"
-        panel.message = "Choose a new file on this Mac. Recording starts only when you press Start Recording."
-        panel.allowedContentTypes = options.video ? [.mpeg4Movie] : [.mpeg4Audio]
-        panel.canCreateDirectories = true
-        panel.isExtensionHidden = false
-        let date = DateFormatter()
-        date.locale = Locale(identifier: "en_US_POSIX")
-        date.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        panel.nameFieldStringValue = "Luma " + date.string(from: Date()) + "." + options.suffix
-        panel.delegate = self
-        savePanel = panel
-        consent = false
-        panel.beginSheetModal(for: setup) { [weak self, weak panel] result in
-            guard let self, let panel, self.savePanel === panel else { return }
-            self.savePanel = nil
-            guard result == .OK, let url = panel.url else { return }
-            self.warning = nil
-            self.destination = url
+    func reveal() {
+        guard foreground, saved else { return }
+        guard let destination else {
+            warning = "The recording has moved or changed. Check Movies → Luma Recordings."
+            return
         }
+        NSWorkspace.shared.activateFileViewerSelecting([destination])
     }
-
-    func panel(_ sender: Any, validate url: URL) throws { try options.validate(url) }
 
     func microphoneChanged() {
         needsMic = options.microphone && AVCaptureDevice.authorizationStatus(for: .audio) != .authorized
@@ -287,7 +270,7 @@ final class MeetingRecorder: NSObject, ObservableObject, MeetingControl, NSWindo
     }
 
     func start() {
-        guard !saved, let filter, let destination, let setup,
+        guard !saved, validName, let filter, let setup,
               options.canStart(foreground: foreground, selected: true, consent: consent, micAllowed: !needsMic)
         else { return }
         guard canUse() else { warning = "End screen assistance and Notes recording first."; return }
@@ -319,6 +302,8 @@ final class MeetingRecorder: NSObject, ObservableObject, MeetingControl, NSWindo
         consent = false
         interrupted = false
         do {
+            let pending = try RecordingDestination(stem: fileName, suffix: options.suffix)
+            let destination = pending.writerURL
             try options.validate(destination)
             if options.video {
                 let output = SCRecordingOutputConfiguration()
@@ -340,9 +325,10 @@ final class MeetingRecorder: NSObject, ObservableObject, MeetingControl, NSWindo
                 }
                 self.sound = sound
             }
+            output = pending
         } catch {
             warning = (error as? MeetingIssue ?? .start).rawValue
-            self.destination = nil
+            output = nil
             resetPicker()
             return
         }
@@ -470,13 +456,15 @@ final class MeetingRecorder: NSObject, ObservableObject, MeetingControl, NSWindo
         control?.orderOut(nil)
         control = nil
         resetPicker()
-        if #available(macOS 26, *), success, options.hasAudio, let destination {
+        let committed = success ? try? output?.finish() : nil
+        if #available(macOS 26, *), let destination = committed, options.hasAudio {
             recordedFile = try? LocalRecording(destination)
         }
-        saved = success
-        if !success {
-            warning = (audioOnly && issue == .save ? MeetingIssue.audio : issue).rawValue
-            destination = nil
+        saved = committed != nil
+        if !saved {
+            let reason = audioOnly && issue == .save ? MeetingIssue.audio : issue
+            warning = reason.rawValue + " Check the In progress folders in Movies → Luma Recordings for partial files."
+            output = nil
         } else if interrupted {
             warning = "Capture ended outside Luma. Check the recording before using it."
         }
@@ -568,16 +556,23 @@ private struct MeetingSetup: View {
                     Text(recorder.source ?? "Window, app or display").lineLimit(1)
                 }
                 GridRow {
-                    Button("Save As…") { recorder.chooseFile() }
-                    Text(recorder.destination?.lastPathComponent ?? "New local file")
-                        .lineLimit(1).truncationMode(.middle)
+                    Text("Save as")
+                    HStack(spacing: 4) {
+                        TextField("Recording name", text: $recorder.fileName)
+                            .accessibilityLabel("Recording name")
+                        Text("." + recorder.options.suffix).foregroundStyle(.secondary)
+                    }
                 }
             }.disabled(!recorder.options.valid)
+            if !recorder.validName {
+                Text("Enter a short filename without slashes, colons or a leading dot.")
+            }
+            Label("This Mac → Movies → Luma Recordings", systemImage: "folder")
             Divider()
-            Text("Recording continues while you switch apps. Use the floating Stop button or Luma menu. Hiding Luma stops the recording. Luma won’t upload this file.")
+            Text("Luma saves locally as you record, even when you switch apps. Use the floating Stop button or the Luma menu to finish. Hiding Luma stops the recording.")
                 .foregroundStyle(.secondary)
             Toggle("I have permission from everyone being recorded.", isOn: $recorder.consent)
-                .disabled(recorder.source == nil || recorder.destination == nil || recorder.needsMic)
+                .disabled(recorder.source == nil || !recorder.validName || recorder.needsMic)
         }
         .fixedSize(horizontal: false, vertical: true)
         .disabled(recorder.choosing)
@@ -588,6 +583,7 @@ private struct MeetingSetup: View {
             if recorder.saved {
                 Label("Recording saved", systemImage: "checkmark.circle.fill").font(.title2.bold())
                 Text(recorder.destination?.lastPathComponent ?? "Saved on this Mac").lineLimit(2)
+                Button("Show in Finder", systemImage: "folder") { recorder.reveal() }
                 if #available(macOS 26, *), recorder.canReview {
                     Text("Review the audio on this Mac. Choose a language and confirm permission before transcription.")
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -611,7 +607,7 @@ private struct MeetingSetup: View {
                     Button("Start Recording") { recorder.start() }
                         .buttonStyle(.borderedProminent)
                         .disabled(!recorder.options.valid || recorder.needsMic || !recorder.consent ||
-                            recorder.source == nil || recorder.destination == nil || recorder.choosing)
+                            recorder.source == nil || !recorder.validName || recorder.choosing)
                 }
             }
         }.frame(width: 408).padding(24)

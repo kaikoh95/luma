@@ -6,9 +6,10 @@ import Foundation
 private struct MeetingTests {
     static func main() throws {
         try policy()
+        try localSaving()
         lifecycle()
         try mixing()
-        print("PASS Meeting recorder consent, media choices, destinations, stop ordering and bounded audio mixing")
+        print("PASS Meeting consent, private incremental saves, exclusive naming, stop ordering and bounded audio mixing")
     }
 
     static func expect(_ error: MeetingIssue, _ work: () throws -> Void) {
@@ -69,6 +70,83 @@ private struct MeetingTests {
         expect(.location) { try options.validate(audio) }
     }
 
+    static func localSaving() throws {
+        let fm = FileManager.default, data = Data("first".utf8)
+        let home = URL(fileURLWithPath: fm.currentDirectoryPath).appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: home, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: home) }
+        let movies = home.appendingPathComponent("Movies", isDirectory: true)
+        let base = movies.appendingPathComponent("Luma Recordings", isDirectory: true)
+        let name = RecordingDestination.datedName()
+        precondition(name.range(of: #"^Luma [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}\.[0-9]{2}\.[0-9]{2}$"#,
+                                options: .regularExpression) != nil)
+        func prepare() throws -> RecordingDestination {
+            try RecordingDestination(stem: name, suffix: "mp4", home: home)
+        }
+        for bad in ["", ".hidden", "../escape", "a:b", "a\\b", "\nunsafe", "trailing ",
+                    "invisible\u{202e}", String(repeating: "界", count: 54)] {
+            precondition(!RecordingDestination.validName(bad))
+        }
+        precondition(RecordingDestination.validName("Team review · 週一"))
+        expect(.location) { _ = try RecordingDestination(stem: name, suffix: "../mp4", home: home) }
+        expect(.location) { _ = try RecordingDestination(stem: name, suffix: "mp4",
+            home: home.appendingPathComponent("Library/CloudStorage/Fake", isDirectory: true)) }
+        precondition(!fm.fileExists(atPath: movies.path))
+        try fm.createSymbolicLink(at: movies, withDestinationURL: home)
+        expect(.location) { _ = try prepare() }
+        try fm.removeItem(at: movies)
+
+        let first = try prepare(), second = try prepare()
+        precondition(first.writerURL != second.writerURL)
+        precondition(first.writerURL.deletingLastPathComponent().deletingLastPathComponent().path == base.path)
+        let privateMode = try fm.attributesOfItem(atPath: base.path)[.posixPermissions] as? Int
+        precondition(privateMode == 0o700)
+        try MeetingOptions().validate(first.writerURL)
+        let firstName = base.appendingPathComponent(name + ".mp4")
+        try data.write(to: first.writerURL)
+        let identity = try fm.attributesOfItem(atPath: first.writerURL.path)[.systemFileNumber] as? NSNumber
+        precondition(!fm.fileExists(atPath: firstName.path))
+        let firstResult = try first.finish()
+        precondition(firstResult == firstName && first.savedURL == firstResult)
+        precondition(!fm.fileExists(atPath: first.writerURL.deletingLastPathComponent().path))
+        let savedMode = try fm.attributesOfItem(atPath: firstName.path)[.posixPermissions] as? Int
+        precondition(savedMode == 0o600)
+        let finalIdentity = try fm.attributesOfItem(atPath: firstName.path)[.systemFileNumber] as? NSNumber
+        precondition(identity != nil && finalIdentity == identity)
+        expect(.location) { _ = try first.finish() }
+        let alias = base.appendingPathComponent(name + " (2).mp4")
+        try fm.createSymbolicLink(at: alias, withDestinationURL: firstName)
+        try Data("second".utf8).write(to: second.writerURL)
+        let secondResult = try second.finish()
+        precondition(secondResult.lastPathComponent == name + " (3).mp4")
+        precondition((try? Data(contentsOf: firstName)) == data)
+        try fm.removeItem(at: firstName)
+        try fm.createSymbolicLink(at: firstName, withDestinationURL: secondResult)
+        precondition(first.savedURL == nil)
+
+        let link = try prepare()
+        try fm.createSymbolicLink(at: link.writerURL, withDestinationURL: secondResult)
+        expect(.save) { _ = try link.finish() }
+        let hardLink = try prepare()
+        try fm.linkItem(at: secondResult, to: hardLink.writerURL)
+        expect(.save) { _ = try hardLink.finish() }
+        let stale = try prepare(), stage = stale.writerURL.deletingLastPathComponent()
+        try data.write(to: stale.writerURL)
+        let moved = base.appendingPathComponent("swapped", isDirectory: true)
+        try fm.moveItem(at: stage, to: moved)
+        try fm.createSymbolicLink(at: stage, withDestinationURL: moved)
+        expect(.location) { _ = try stale.finish() }
+
+        // Keep interrupted media in place. A later recording must not reuse it.
+        var interrupted: RecordingDestination? = try prepare()
+        let partial = interrupted!.writerURL
+        try data.write(to: partial)
+        interrupted = nil
+        precondition((try? Data(contentsOf: partial)) == data)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: base.path)
+        expect(.location) { _ = try prepare() }
+    }
+
     static func lifecycle() {
         var state = MeetingLifecycle()
         precondition(!state.active && !state.requestStop())
@@ -103,6 +181,9 @@ private struct MeetingTests {
             try mix.add($0, at: 0, write: write)
             try mix.add($0, at: 1, write: write)
         }
+        // The mixer delivers bounded blocks before Stop, retaining only
+        // a short window to align late microphone and system samples.
+        precondition(output.count == MeetingMix.rate * 3 / 4)
         try mix.finish(write: write)
         precondition(output.count == MeetingMix.rate + 3)
         precondition(Array(output.prefix(3)) == [0.5, 1, -1])

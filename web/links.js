@@ -1,6 +1,6 @@
 import {releasePage,releasePrompt} from './release.js'
 import {setupSteps,setupText,onboardingPrompt,privacy,troubleshooting,privateInstaller} from './tailscale-setup.js'
-import {platforms,valid,comingSoon} from './builds.js'
+import {platforms,valid} from './builds.js'
 // Installed machines and browser profiles have independent invitations.
 export function connectionControls({state,button,esc,icon,modal,confirmModal,close,post,api,toast,$,pairForm,copy,createInvite}) {
   function render() {
@@ -18,7 +18,7 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
     const data=state()
     const address=enabled?origin+'/install':''
     modal('Install on another device',`<div class="row">${icon('Download')}<b>GitHub Releases</b></div>
-      <p class="schedule-note">Download for macOS, Windows or Linux. No VPN or sign-in needed. iOS and Android are coming soon.</p>
+      <p class="schedule-note">Download for macOS, Windows or Linux. No VPN or sign-in needed.</p>
       <div class="row">${button('link-release',icon('Link2')+'Copy GitHub link','primary')}${button('link-release-qr',icon('QrCode')+'Show QR')}</div>
       <div class="row">${button('link-release-prompt',icon('Sparkles')+'Copy AI prompt')}<a class="btn" id="local-install" href="/install" target="_blank" rel="noopener noreferrer">${icon('Download')}Install steps</a></div>
       <details class="release-preview"><summary>Review installation prompt</summary><p class="prompt-preview">${esc(releasePrompt())}</p></details>
@@ -44,7 +44,7 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
     modal('Set up Tailscale',`<p>Send these steps to the new device before it can reach your coordinator.</p>
       <div class="setup-grid">
         <div><label for="setup-audience">For</label><select id="setup-audience"><option value="personal">My devices</option><option value="guest">Another person</option></select></div>
-        <div><label for="setup-platform">Installing on</label><select id="setup-platform"><option value="">Any computer</option>${Object.entries(platforms).map(([key,p])=>`<option value="${key}">${p.title}</option>`).join('')}${Object.entries(comingSoon).map(([key,title])=>`<option value="${key}">${title} · Coming soon</option>`).join('')}</select></div>
+        <div><label for="setup-platform">Installing on</label><select id="setup-platform"><option value="">Any computer</option>${Object.entries(platforms).map(([key,p])=>`<option value="${key}">${p.title}</option>`).join('')}</select></div>
       </div>
       <div class="row setup-buttons">${button('link-steps',icon('Copy')+'Copy steps')}${button('link-prompt',icon('Sparkles')+'Copy AI prompt','primary')}</div>
       <div role="status" id="setup-copied"></div>
@@ -52,12 +52,6 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
       <div class="row">${button('link-access','Back to downloads')}</div>`)
     const draw=()=>{
       const prefs=options()
-      const upcoming=Object.hasOwn(comingSoon,prefs.platform)
-      $('.setup-buttons').hidden=upcoming
-      if(upcoming){
-        $('#guide-body').textContent=comingSoon[prefs.platform]+' · Coming soon'
-        return
-      }
       $('#guide-body').innerHTML=`${privateInstaller(prefs.origin)?'':'<p class="setup-notice">On this machine, connect Tailscale and enable private web access in Install on another device. Copy again to include the private address.</p>'}
       ${prefs.audience==='guest'?'<p class="setup-notice">Create a separate Luma account. If needed, use Machines → Share in Tailscale to send a private, one-use machine invite. Check which services your network permits first.</p>':''}
       <ol class="setup-list">${setupSteps(prefs).map(s=>'<li>'+esc(s)+'</li>').join('')}</ol>
@@ -84,7 +78,6 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
     if(action==='link-guide') return guide()
     if(action==='link-steps'||action==='link-prompt'){
       const prefs=options()
-      if(Object.hasOwn(comingSoon,prefs.platform)) return
       await copy(action==='link-steps'?setupText(prefs):onboardingPrompt(prefs))
       if($('#setup-copied') && prefs.platform===$('#setup-platform')?.value){
         $('#modal-error').textContent=''

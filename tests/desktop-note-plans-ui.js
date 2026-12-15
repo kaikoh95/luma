@@ -26,7 +26,7 @@ try{
       text:['Private minutes #work','[ ] First task','- [X] Complete','~~~','[ ] Sample','~~~','* [ ] Meet Robin','Internal detail'].join('\r\n')}
     const machine={name:'This Mac',id:'mac',platform:'macos',online:true,accountId:'owner',shared:false,capabilities:['note']}
     const state={self:'mac',account:{id:'owner',role:'owner',name:'Ada'},accounts:[],profile:{intelligence:true},
-      canThink:true,devices:[machine,{...machine,id:'second',name:'Second machine'}],managedDevices:[],addresses:[],
+      workflows:[{name:'Check facts',prompt:'Use the latest receipts.'}],canThink:true,devices:[machine,{...machine,id:'second',name:'Second machine'}],managedDevices:[],addresses:[],
       shares:[],clips:[],notes:[note],jobs:[],goals:[],schedules:[],chatSessions:[],timers:[],
       pool:{id:'original',coordinatorId:'mac',offers:[],reserve:{},machines:[{id:'mac',coordinator:true,status:'unknown'}]},
       agent:{name:'Test provider',enabled:true,external:true,tools:['math.calculate'],maxSteps:6,
@@ -82,16 +82,44 @@ try{
   await goal.press('Enter')
   await page.locator('#brief').waitFor()
   assert.equal(await page.inputValue('#brief'),edited)
-  assert.equal(await page.inputValue('#mode'),'routine')
+  assert.equal(await page.locator('#mode').count(),0)
+  assert.match(await page.innerText('#goal-disclosure'),/Test provider.*start now.*Charges/)
   assert.equal(await page.inputValue('#goal-device'),'mac')
   assert.doesNotMatch(await modal.innerHTML(),/Private minutes|Internal detail|First task|Meet Robin/)
   assert.deepEqual(await calls(),{checks:[check],writes:[],unexpected:[]})
+  const goalSave=page.locator('#goal-agent-save')
+  await modal.getByLabel('Add workflow').selectOption('0')
+  assert.equal(await page.inputValue('#brief'),'Use the latest receipts.\n\n'+edited)
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'brief')
+  await page.fill('#brief','Agent: ')
+  assert(await goalSave.isDisabled())
+  assert.deepEqual((await calls()).writes,[])
   await page.fill('#brief',edited+' today')
+  assert(await goalSave.isEnabled())
   await page.evaluate(()=>fixture.allow='/v1/goals')
-  await modal.getByRole('button',{name:'Preview steps'}).click()
+  await modal.getByRole('button',{name:'Start goal'}).click()
   await page.locator('main[data-page=goals]').waitFor()
-  assert.deepEqual((await calls()).writes,[{path:'/v1/goals',data:{op:'create',mode:'routine',target:'mac',brief:edited+' today'}}])
+  const requestId=(await calls()).writes[0].data.requestId
+  assert.match(requestId,/^[a-f0-9-]{36}$/)
+  assert.deepEqual((await calls()).writes,[{path:'/v1/goals',data:{op:'createAgent',target:'mac',brief:edited+' today',requestId,revision:'original-grant'}}])
 
+  // Selecting a machine never dispatches. Revoking the selected machine
+  // between review and submit must block the request and preserve the text.
+  await page.getByRole('button',{name:'New goal',exact:true}).click()
+  assert(await goalSave.isDisabled())
+  await page.fill('#brief','Review the fixture')
+  await page.selectOption('#goal-device','second')
+  await page.locator('#goal-agent').evaluate(form=>form.addEventListener('submit',()=>{
+    fixture.state.devices[1].shared=true
+  },{capture:true,once:true}))
+  await goalSave.click()
+  await modal.getByText(/machine or Agent settings changed/).waitFor()
+  assert.equal(await page.inputValue('#brief'),'Review the fixture')
+  assert(await goalSave.isDisabled())
+  assert.equal((await calls()).writes.length,1)
+  await page.keyboard.press('Escape')
+  await page.evaluate(()=>{fixture.state.devices[1].shared=false})
+  await refresh()
   // A compact proof and an older full draft both require the exact source version and open line.
   await navigate('notes')
   await open()
@@ -122,19 +150,18 @@ try{
   await page.locator('#schedule-task').waitFor()
   assert.equal(await page.inputValue('#schedule-task'),edited)
   assert.equal(await page.inputValue('#schedule-machine'),'mac')
-  assert.match(await modal.innerText(),/charges/)
+  assert.match(await modal.innerText(),/charges/i)
   assert.doesNotMatch(await modal.innerHTML(),/Private minutes|Internal detail|First task|Meet Robin/)
-  const consent=page.locator('#schedule-agent-consent'),save=page.locator('#schedule-agent-save')
-  assert(!await consent.isChecked() && await save.isDisabled())
-  await consent.check()
+  const save=page.locator('#schedule-agent-save')
   assert(await save.isEnabled())
+  await page.locator('#schedule-options summary').click()
   await page.selectOption('#schedule-machine','second')
-  assert(!await consent.isChecked() && await save.isDisabled())
-  await consent.check()
+  assert.match(await page.innerText('#schedule-options summary'),/Second machine/)
+  assert(await save.isEnabled())
   await page.evaluate(()=>fixture.state.agent.revision='changed-grant')
   await save.click()
   await modal.getByText(/Agent settings changed/).waitFor()
-  assert(!await consent.isChecked() && await save.isDisabled())
+  assert(await save.isDisabled())
   assert.equal((await calls()).writes.length,1)
   await page.keyboard.press('Escape')
 
@@ -174,18 +201,22 @@ try{
   await task.fill(edited)
   await schedule.click()
   await page.locator('#schedule-task').waitFor()
+  await modal.getByLabel('Add workflow').selectOption('0')
+  assert.equal(await page.inputValue('#schedule-task'),'Use the latest receipts.\n\n'+edited)
+  assert.equal((await calls()).writes.length,1)
   const prompt=edited+' tomorrow'
   await page.fill('#schedule-task',prompt)
+  await page.locator('#schedule-options summary').click()
   await page.selectOption('#schedule-machine','second')
+  assert.match(await page.innerText('#schedule-options summary'),/Second machine/)
   const firstAt=new Date(await page.inputValue('#first-run')+'Z').toISOString()
-  await consent.check()
   await page.evaluate(()=>fixture.allow='/v1/schedules')
   await save.click()
   await page.locator('main[data-page=schedules]').waitFor()
   const final=await calls()
   assert.equal(final.writes.length,2)
   assert.deepEqual(final.writes[1],{path:'/v1/schedules',data:{op:'createAgent',prompt,name:prompt,
-    target:'second',firstAt,timeZone:'UTC',cadence:'once',minutes:0,revision:'changed-grant',consent:true}})
+    target:'second',firstAt,timeZone:'UTC',cadence:'once',minutes:0,revision:'changed-grant',consent:true,useDevicePolicy:true}})
   assert.deepEqual(final.unexpected,[])
   assert(!await page.evaluate(()=>/Private minutes|Note review|Meet Robin/.test(JSON.stringify([localStorage,sessionStorage]))))
   assert.deepEqual(errors,[])

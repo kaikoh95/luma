@@ -183,9 +183,9 @@ test('real coordinator requires separate consent, keeps discovery private, meter
   let app=await start(settings)
   t.after(()=>{app.close();rmSync(dir,{recursive:true,force:true})})
   const hub=app.hub,agent=hub.agent
-  const peer=hub.pair({code:hub.createInvite().code,platform:'ios',name:'Phone',capabilities:['timer']}).deviceId
+  const peer=hub.pair({code:hub.createInvite().code,platform:'windows',name:'Phone',capabilities:['timer']}).deviceId
   const member=hub.manage({op:'create',name:'Member'}).account
-  const guest=hub.pair({code:hub.createInvite(member.id).code,platform:'ios',name:'Guest',capabilities:['timer']}).deviceId
+  const guest=hub.pair({code:hub.createInvite(member.id).code,platform:'windows',name:'Guest',capabilities:['timer']}).deviceId
   await assert.rejects(agent.handle(peer,{op:'scan'}),{status:403})
   assert.equal(calls.length,0)
   const first=await agent.handle('mac',{op:'describe'})

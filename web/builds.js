@@ -44,7 +44,6 @@ export const platforms = {
   'linux-x64':linuxBuild('x64'),
   'linux-arm64':linuxBuild('arm64')
 }
-export const comingSoon={android:'Android',ios:'iOS'}
 
 export function valid(file) {
   return file && Object.hasOwn(platforms, file.platform) && !platforms[file.platform].publicOnly &&

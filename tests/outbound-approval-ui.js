@@ -26,7 +26,7 @@ try{
   await page.addInitScript(({value,id})=>{
     const device={accountId:'owner',accountName:'Ada',shared:false,capabilities:['note','shortcut'],online:true}
     const desk={...device,id:'mac',name:'Desk',platform:'macos'}
-    const tablet={...device,id:'tablet',name:'Studio & Lab',platform:'ios'}
+    const tablet={...device,id:'tablet',name:'Studio & Lab',platform:'windows'}
     const job={id,from:'mac',target:'tablet',action:'note',summary:'Save a project note',value,
       createdAt:new Date().toISOString(),status:'pending',canReview:true}
     const jobs=[job,{...job,id:'incoming',from:'tablet',target:'mac'},

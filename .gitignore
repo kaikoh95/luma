@@ -56,7 +56,7 @@ __pycache__/
 *.pyc
 .vercel/
 
-# Native mobile prototypes stay local until supported.
+# Keep retired projects and their private drafts out of releases.
 /ios/
 /android/
 /docs/store-listings.md

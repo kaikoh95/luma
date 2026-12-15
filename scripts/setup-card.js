@@ -83,7 +83,7 @@ footer strong { display:block; margin-bottom:3px }
 <section>
   <div class="copy">
     <h2><span>2</span>Install Luma</h2>
-    <p>Open the private installer below and choose your platform. For iPhone, you’ll need Xcode on a Mac.</p>
+    <p>Open the private installer below and choose your platform. Use the web workspace on a phone.</p>
     <p>For optional AI help, choose <strong>Copy prompt</strong>. Review it before pasting it into a trusted assistant.</p>
     <a href="${installer}">${installer}</a>
   </div>

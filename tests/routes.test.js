@@ -36,14 +36,16 @@ test('setup links contain only verified-format private numeric origins and canon
   }
 })
 
-test('old phone links open a status page without an installer URL or setup prompt',()=>{
+test('only supported desktop builds have routes, installer URLs and setup prompts',()=>{
   const origin='http://100.64.0.1:9443'
-  for(const platform of ['ios','android']){
+  assert.deepEqual(installerPlatforms,['macos','windows','linux-x64','linux-arm64'])
+  assert.deepEqual(Object.keys(packages),installerPlatforms)
+  for(const platform of ['unknown','linux','macos-arm64']){
     const path='/install/'+platform
     const options={platform,origin}
-    assert.equal(installerPath(platform,true),path)
+    assert.equal(installerPath(platform,true),'/install/tailscale')
     for(const suffix of ['','/tailscale']) for(const peer of [false,true])
-      assert.deepEqual(parsePage(path+suffix,peer),{page:'install',platform,guide:false})
+      assert.equal(parsePage(path+suffix,peer),null)
     assert.equal(installerURL(origin,platform),'')
     assert.equal(packages[platform],undefined)
     assert.equal(releasePrompt(platform),'')

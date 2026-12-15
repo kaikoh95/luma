@@ -55,7 +55,7 @@ test('an ordinary retry recovers its result, late retries of forgotten, cleared 
     await assert.rejects(restored.sessions.ask('mac',{...input,chatId:randomUUID(),text:'Revised'}),{status:409})
   }
   assert.equal(dispatches,before)
-  const {deviceId}=restored.pair({code:restored.createInvite().code,platform:'ios',name:'Demo',capabilities:['note']})
+  const {deviceId}=restored.pair({code:restored.createInvite().code,platform:'windows',name:'Demo',capabilities:['note']})
   await restored.sessions.ask(deviceId,forgotten)
   await restored.sessions.ask('mac',{...forgotten,turnId:randomUUID()})
   assert.equal(dispatches,before+2)
@@ -88,7 +88,7 @@ test('offline account removal keeps only the route for retry after restart, incl
   function pair(accountId,cloudPin){
     const invite=first.createInvite(accountId)
     invite.cloudPin=cloudPin
-    return first.pair({code:invite.code,platform:'ios',name:'Demo',capabilities:['note']})
+    return first.pair({code:invite.code,platform:'windows',name:'Demo',capabilities:['note']})
   }
   pair(account.id,route)
   const owner=pair('owner',other)
@@ -213,7 +213,7 @@ test('a restarted coordinator clears the actual relay route before the old clien
   await first.invite('owner',false)
   const {cloudPin:pin,code}=hub.invite
   await send({op:'activate',key:hub.data.cloud.key,pin})
-  const {deviceId}=hub.pair({code,platform:'ios',name:'Synthetic',capabilities:['note']})
+  const {deviceId}=hub.pair({code,platform:'windows',name:'Synthetic',capabilities:['note']})
   offline=true
   hub.unpair(deviceId)
   first.maintain()

@@ -916,7 +916,7 @@ try{
   assert.ok(requests.at(-1).steer && requests.at(-1).agent)
   // A repeated result gives a verified stopping point. Switching the target
   // for an unsent draft must not redirect a continuation to that machine.
-  const phone=app.hub.pair({name:'Fixture phone',platform:'ios',capabilities:['note'],code:app.hub.createInvite().code})
+  const phone=app.hub.pair({name:'Fixture phone',platform:'windows',capabilities:['note'],code:app.hub.createInvite().code})
   await send('Keep my progress')
   await page.waitForSelector('[data-do="continue-agent"]')
   const stopped=requests.at(-1),total=requests.length

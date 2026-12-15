@@ -1,4 +1,5 @@
-// A recurrence can commission a new chat. It never grants a device action.
+// A recurrence commissions a fresh chat. Only an explicit submission can
+// authorize exact device instructions under the existing unattended policy.
 // The fixed owner, destination and reviewed provider follow the schedule.
 // The coordinator creates the chat and turn IDs, never the browser.
 import {randomUUID} from 'node:crypto'
@@ -77,6 +78,7 @@ export function agentTemplate(hub,owner,input,existing){
   requireThat(typeof brief==='string' && brief.trim() && brief.length<=2000 &&
     !/^agent:/i.test(brief.trim()) && !brief.includes('\0'),400,'Enter up to 2,000 characters without the Agent prefix.')
   const template={mode:'agent',brief:brief.trim(),target,steps:[],agent}
+  if(input.useDevicePolicy===true) template.useDevicePolicy=true
   checkDestination(hub,owner,template)
   return template
 }
@@ -115,7 +117,7 @@ export function scheduleTurn(hub,s,item){
   // ask stores the row before starting any work. The same save commits the
   // occurrence ID and the following due date. A restart won't replay it.
   hub.sessions.ask(owner,{agent:true,text,target,chatId:item.chatId,turnId:item.id},
-    {id:s.id,name:s.name}).catch(()=>{
+    {id:s.id,name:s.name,useDevicePolicy:s.template.useDevicePolicy===true}).catch(()=>{
       // Validation or saturation before the chat was admitted. Fail closed
       // without an automatic replay, or a link to a nonexistent chat.
       if(!hub.data.schedules.includes(s) || !s.history.includes(item) ||

@@ -24,8 +24,6 @@ WIN = "Luma-Windows-x64.zip"
 PORTABLE = {WIN, "Luma-Linux-x64.tar.gz", "Luma-Linux-arm64.tar.gz"}
 CORE = {MAC} | PORTABLE
 # Only an intact prior managed release may retire these files on exchange.
-PREVIOUS_MOBILE = {"Luma-Android-debug.apk", "Luma-iOS-source.zip", "Luma-iOS-unsigned.ipa"}
-RETIRED_LINKS = tuple(name.encode("ascii") for name in PREVIOUS_MOBILE)
 EXTRA = {"Luma-App-Icons.zip", "Luma-macOS-arm64.dmg"}
 MANIFESTS = {"SHA256SUMS": CORE, "Luma-Extras-SHA256SUMS": EXTRA}
 WINDOWS_INPUTS = {"Luma.exe", "README.md", "Desktop-LICENSE.txt", "Runtime-LICENSE.txt", "Third-party-notices.txt"}
@@ -73,12 +71,8 @@ def checksums(folder, allow_legacy=False):
         result[prompt] = digest(normal(folder / prompt, MIB))
         files.remove(prompt)
     expected = CORE | EXTRA | MANIFESTS.keys()
-    manifests = MANIFESTS
-    if allow_legacy and files == expected | PREVIOUS_MOBILE:
-        expected |= PREVIOUS_MOBILE
-        manifests = {**MANIFESTS, "SHA256SUMS": CORE | PREVIOUS_MOBILE}
     require(files == expected, "Expected exactly the fixed release files")
-    for manifest, names in manifests.items():
+    for manifest, names in MANIFESTS.items():
         lines = normal(folder / manifest, 2048).read_text("ascii").splitlines()
         entries = {}
         for line in lines:
@@ -321,8 +315,7 @@ def verify_archive(path, source=None, runtime=()):
         require(key not in seen and len(seen) < 4096 and str(member) == name and not member.is_absolute()
                 and ".." not in member.parts and "\\" not in name and ":" not in name and not PRIVATE.search(key),
                 "Unexpected, duplicate or private path in " + path.name)
-        require(not key.endswith((".apk", ".ipa")) and member.name not in PREVIOUS_MOBILE,
-                "Unexpected mobile package in " + path.name)
+        require(not key.endswith((".apk", ".ipa", ".msi", ".dmg", ".pkg")), "Unexpected nested installer in " + path.name)
         seen.add(key)
         size += length
         require(length <= 160*MIB and size <= 384*MIB, "Archive exceeds release size bounds")
@@ -331,15 +324,12 @@ def verify_archive(path, source=None, runtime=()):
         needed.discard(name)
         if source and prefix and (name.startswith((prefix + "web/", prefix + "hub/")) or path.name == MAC):
             require(name in compare, "Unexpected packaged source in " + path.name)
-        public_text = name.startswith((prefix + "web/", prefix + "hub/")) or key.endswith((".md", ".txt"))
         sha, last = hashlib.sha256(), b""
         with stream:
             while chunk := stream.read(MIB):
                 sha.update(chunk)
                 window = last + chunk
                 require(not any(s in window for s in markers), "Possible private data in " + path.name)
-                if public_text:
-                    require(not any(s in window for s in RETIRED_LINKS), "Retired mobile link in " + path.name)
                 last = window[-512:]
         if name in compare:
             require(compare.pop(name) == sha.hexdigest(), "Stale packaged file: " + name)

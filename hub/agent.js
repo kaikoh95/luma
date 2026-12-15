@@ -706,7 +706,10 @@ export class AgentRuntime{
     const literal=sequence || (!intent.error && (intent.selected===device.id || pinned) &&
       matchesIntent(intent.message,action,device,devices))
     const localControl=['launch','timer','volume','window'].includes(action.action)
-    const direct=!row.scheduleId && eligible(target,action,true) && (literal || localControl)
+    // New schedules authorize exact, eligible instructions on this one owned
+    // machine. A model-generated payload still goes back to the user.
+    const direct=row.scheduleId?row.useDevicePolicy===true && literal && eligible(target,action):
+      eligible(target,action,true) && (literal || localControl)
     check()
     const {job}=hub.enqueue(self,target,input.command,action)
     step.actionKey=identity
@@ -767,7 +770,7 @@ export class AgentRuntime{
     const fail=reply=>({reply,failed:true,engine,job:null})
     try{
       progress('Preparing the workspace')
-      if(!prior && !row.scheduleId){
+      if(!prior && !row.scheduleId && !row.agentGoalId){
         const draft=scheduleDraft(hub,self,text,row.requestedTarget,settings)
         if(draft) return draft
       }
@@ -944,7 +947,7 @@ export class AgentRuntime{
           .replace(/^[\uDC00-\uDFFF]/,'')
       }
       if(prior) rememberBoundary()
-      const canDraft=settings.canSchedule && !prior && !row.scheduleId && !destination.shared &&
+      const canDraft=settings.canSchedule && !prior && !row.scheduleId && !row.agentGoalId && !destination.shared &&
         destination.platform!=='web' && !action && !inspection && !calculation
       const pairs=list=>list.map(t=>[t.id,t.description])
       const available=pairs(tools)

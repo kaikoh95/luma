@@ -965,7 +965,7 @@ try {
   await fresh.getByRole('button',{name:'Pause',exact:true}).waitFor()
   assert.equal(hub.hub.data.schedules.length,1)
   assert.equal(hub.hub.data.schedules[0].template.target,'mac')
-  assert.equal(hub.hub.data.schedules[0].autoRun,true)
+  assert.equal(hub.hub.data.schedules[0].autoRun,false)
   await accessibility(fresh,'schedules')
   const scheduleBeforeSkip=hub.hub.data.schedules[0]
   const due=scheduleBeforeSkip.nextAt
@@ -983,7 +983,7 @@ try {
   assert.equal(scheduleBeforeSkip.skippedSlot,due)
   assert(Date.parse(scheduleBeforeSkip.nextAt)>Date.parse(due))
   assert.equal(scheduleBeforeSkip.history.length,0)
-  assert.equal(scheduleBeforeSkip.autoRun,true)
+  assert.equal(scheduleBeforeSkip.autoRun,false)
   assert.equal(scheduleBeforeSkip.status,'active')
   console.log('Verified one explicit skip over the encrypted relay with no new run or approval change.')
   await fresh.reload()

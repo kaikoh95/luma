@@ -1,0 +1,164 @@
+// Use the portal's encrypted task relay, real coordinator and session history.
+// portalFixture intercepts all requests. The model finishes without any tools.
+import assert from 'node:assert/strict'
+import {site} from '../hub/cloud.js'
+import {portalFixture} from './portal-outbound-ui.js'
+
+await portalFixture(async({page,hub,web,chatId,open,settled,refresh,history,chats})=>{
+  const calls=[]
+  hub.ai.agentModel=()=>({provider:'ollama',name:'Fixture model',enabled:true,local:true})
+  hub.ai.agentCompletion=async(_,input,signal,self)=>{
+    calls.push({self,goal:JSON.parse(input.user).goal})
+    return {text:JSON.stringify({tool:'finish',input:{},answer:'Review complete '+calls.length+'.'}),usage:{input:11,output:4}}
+  }
+  hub.data.agentSettings={...hub.agent.settings(),startInAgent:false}
+  const button=(root,name)=>root.getByRole('button',{name,exact:true})
+  const nav=async route=>{await settled();await page.click('#rail [data-nav='+route+']')}
+  const library=page.locator('#workflows'),card=library.locator('article')
+  const editor=page.locator('dialog.wf-edit[open]'),dialog=page.locator('dialog.auto-dialog[open]')
+  const goalCard=page.locator('#goals article.auto-card'),scheduleCard=page.locator('#schedules article.auto-card')
+  const composer=page.locator('#text'),draft='Keep this unsent message.'
+  const mobile=async scope=>{
+    assert(await scope.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth+1))
+    assert.deepEqual(await scope.evaluate(async el=>(await window.axe.run(el,{
+      runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}
+    })).violations.map(v=>v.id)),[])
+  }
+  async function save(name,prompt){
+    await editor.getByLabel('Name (optional)').fill(name)
+    await editor.getByLabel('Instructions').fill(prompt)
+    await button(editor,'Save workflow').evaluate(el=>{el.click();el.click()})
+    await editor.waitFor({state:'detached'})
+    await card.getByRole('heading',{name,exact:true}).waitFor()
+    await settled()
+    assert.equal(hub.data.workflows.length,1)
+    const [saved]=hub.data.workflows
+    assert.equal(saved.prompt,prompt)
+    return saved
+  }
+
+  await page.goto(site+'/workspace')
+  await settled()
+  await open(chatId)
+  await composer.fill(draft)
+  await nav('workflows')
+  await page.setViewportSize({width:320,height:680})
+  await button(library,'New workflow').press('Enter')
+  await editor.locator('textarea:focus').waitFor()
+  await mobile(editor)
+  const original=await save('First version','Check the weekly brief.')
+  await button(card,'Edit').click()
+  assert.equal(await editor.getByLabel('Instructions').inputValue(),original.prompt)
+  const workflow=await save('Weekly review','Review the <b>sample</b> brief.\nList open questions.')
+  assert.equal(workflow.id,original.id)
+  assert.notEqual(workflow.version,original.version)
+  await card.locator('summary').click()
+  assert.equal(await card.locator('details p').innerText(),workflow.prompt)
+  assert.equal(await card.locator('details b').count(),0)
+  await mobile(library)
+
+  // The new goal gets its own editable copy. Merely opening it costs no calls.
+  await button(card,'New goal').press('Enter')
+  const brief=dialog.locator('#goal-brief')
+  await dialog.locator('#goal-brief:focus').waitFor()
+  assert.equal(await brief.inputValue(),workflow.prompt)
+  assert.equal(await dialog.locator('#goal-device').inputValue(),'mac')
+  // A weekday in an explicitly started goal must not turn it into a schedule draft.
+  const goalText=workflow.prompt+'\n\nFocus on Monday.'
+  await brief.fill(goalText)
+  await mobile(dialog)
+  assert.equal(history().revision,2)
+  assert.deepEqual(calls,[])
+  assert.deepEqual(hub.data.goals,[])
+  await button(dialog,'Start goal').press('Enter')
+  await goalCard.waitFor()
+  await page.setViewportSize({width:1160,height:820})
+  await refresh()
+  await goalCard.getByText('Complete',{exact:true}).waitFor()
+  const [goal]=hub.data.goals
+  assert.equal(goal.owner,web.id)
+  assert.notEqual(goal.chatId,chatId)
+  assert.equal(goal.brief,goalText)
+  assert.equal(goal.state,'complete')
+  assert.deepEqual(calls,[{self:web.id,goal:goalText}])
+  await button(goalCard,'View chat').click()
+  await page.locator('#transcript .assistant .body').filter({hasText:'Review complete 1.'}).waitFor()
+  await settled()
+  await chats.refresh()
+  assert.deepEqual(chats.messages(goal.chatId).map(m=>m.text),[goalText,'Review complete 1.'])
+  await open(chatId)
+  assert.equal(await composer.inputValue(),draft)
+
+  await nav('workflows')
+  await button(card,'Schedule').click()
+  const prompt=dialog.locator('#schedule-prompt')
+  assert.equal(await prompt.inputValue(),workflow.prompt)
+  const picker=dialog.getByLabel('Add workflow')
+  await prompt.fill('x'.repeat(2000))
+  await picker.selectOption('0')
+  assert.match(await dialog.locator('.wf-picker [role=status]').innerText(),/Shorten/)
+  assert.equal(await prompt.inputValue(),'x'.repeat(2000))
+  await prompt.fill('Focus on Friday.')
+  await picker.selectOption('0')
+  const scheduled=workflow.prompt+'\n\nFocus on Friday.'
+  assert.equal(await prompt.inputValue(),scheduled)
+  await dialog.locator('#schedule-name').fill('Friday review')
+  const date=new Date(Date.now()+7*86400000).toISOString().slice(0,10)
+  await dialog.locator('#schedule-date').fill(date)
+  await dialog.locator('#schedule-time').fill('09:30')
+  await dialog.locator('#schedule-zone').selectOption('UTC')
+  await dialog.locator('#schedule-repeat').selectOption('weekly')
+  assert.deepEqual(hub.data.schedules,[])
+  await button(dialog,'Create schedule').click()
+  await scheduleCard.waitFor()
+  await settled()
+  const [schedule]=hub.data.schedules
+  assert.equal(schedule.owner,web.id)
+  assert.equal(schedule.template.brief,scheduled)
+  assert.equal(schedule.cadence,'weekly')
+  assert.equal(schedule.nextAt,date+'T09:30:00.000Z')
+  assert.deepEqual(schedule.history,[])
+
+  // Editing and later deleting the source must leave both copies intact.
+  await nav('workflows')
+  await button(card,'Edit').click()
+  const revised=await save('New review','Summarize the revised brief.')
+  await button(card,'Use in chat').click()
+  await composer.waitFor()
+  assert.equal(await composer.inputValue(),revised.prompt)
+  assert.equal(await page.getAttribute('#agent-mode','aria-pressed'),'true')
+  assert.equal(calls.length,1)
+  const message=revised.prompt+' Include one question.'
+  await composer.fill(message)
+  await page.click('#send')
+  await page.locator('#transcript .assistant .body').filter({hasText:'Review complete 2.'}).waitFor()
+  await settled()
+  assert.deepEqual(calls[1],{self:web.id,goal:message})
+  await chats.refresh()
+  assert.deepEqual(chats.messages(goal.chatId).map(m=>m.text),[goalText,'Review complete 1.'])
+  await open(chatId)
+  assert.equal(await composer.inputValue(),draft)
+  await nav('workflows')
+  await button(card,'Remove').click()
+  assert(await button(editor,'Cancel').evaluate(el=>el===document.activeElement))
+  await button(editor,'Remove').click()
+  await library.locator('.wf-empty').waitFor()
+  await settled()
+  assert.deepEqual(hub.data.workflows,[])
+  assert.equal(hub.data.goals[0].brief,goalText)
+  assert.equal(hub.data.schedules[0].template.brief,scheduled)
+  assert.equal(calls.length,2)
+
+  // Confirm an actual triggered occurrence uses the saved snapshot.
+  await nav('schedules')
+  await button(scheduleCard,'Run now').click()
+  await button(dialog,'Run now').click()
+  await dialog.waitFor({state:'detached'})
+  await settled()
+  await refresh()
+  assert.equal(schedule.history.length,1)
+  assert(schedule.history[0].chatId && schedule.history[0].chatId!==goal.chatId)
+  assert.deepEqual(calls.map(c=>c.goal),[goalText,message,scheduled])
+  assert.deepEqual(hub.data.jobs,[])
+  console.log('Portal workflows passed creation, editing, goal chat, schedule snapshots, chat drafts, deletion, keyboard and 320px accessibility checks.')
+})

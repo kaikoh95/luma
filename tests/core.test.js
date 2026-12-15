@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { Hub } from '../hub/core.js'
-import { desktop, duration, mobile, plan, validate } from '../hub/planner.js'
+import { desktop, duration, plan, validate } from '../hub/planner.js'
 import { start } from '../hub/server.js'
 
 function temporaryDirectory(t) {
@@ -15,13 +15,14 @@ function temporaryDirectory(t) {
   return dir
 }
 const fixture = (t, options = {}) => new Hub(temporaryDirectory(t), {catalog,...options})
-function pair(hub, platform='ios', capabilities=mobile) {
-  return hub.pair({name:platform, platform, capabilities, code:hub.createInvite().code})
+const basic=['note','timer','open_url','maps','clipboard']
+function pair(hub, platform='windows', capabilities=basic) {
+  return hub.pair({name:platform, platform, capabilities, clipSync:false, code:hub.createInvite().code})
 }
 const mac = {...catalog,id:'mac', platform:'macos', name:'Mac', online:true, capabilities:desktop}
-const iphone = {id:'phone', platform:'ios', name:'Phone', online:false, capabilities:mobile}
+const restrictedDesktop = {id:'phone', platform:'windows', name:'Office', online:false, capabilities:basic}
 const windows = {id:'win', platform:'windows', name:'PC', online:true, capabilities:['window','launch','note']}
-const parse = (text, target=mac) => plan(text, target, [mac, iphone, windows])
+const parse = (text, target=mac) => plan(text, target, [mac, restrictedDesktop, windows])
 
 test('planner turns familiar phrases into specific, reviewable values', () => {
   for (const [input, action, value, device] of [
@@ -35,11 +36,10 @@ test('planner turns familiar phrases into specific, reviewable values', () => {
     ['tile my window to the left', 'window','left'],
     ['maximize the window', 'window','maximize', windows],
     ['run shortcut Morning focus', 'shortcut', 'Morning focus'],
-    ['take a quick note: Coffee\nTea', 'note','Coffee\nTea', iphone],
-    ['copy Hello world to the clipboard','clipboard','Hello world', iphone],
-    ['remind me to water plants','reminder','water plants', iphone],
-    ['maps for Kyoto','maps','Kyoto', iphone],
-    ['directions to Kyoto Station','maps','Kyoto Station', iphone],
+    ['take a quick note: Coffee\nTea', 'note','Coffee\nTea', restrictedDesktop],
+    ['copy Hello world to the clipboard','clipboard','Hello world', restrictedDesktop],
+    ['maps for Kyoto','maps','Kyoto', restrictedDesktop],
+    ['directions to Kyoto Station','maps','Kyoto Station', restrictedDesktop],
     ['visit https://EXAMPLE.org/coffee','open_url','https://example.org/coffee'],
     ['set a 5 minute timer','timer','300'],
     ['start a timer for one hour and five minutes','timer','3900'],
@@ -59,7 +59,7 @@ test('planner turns familiar phrases into specific, reviewable values', () => {
 
 test('planner respects target capabilities and rejects invalid arguments', () => {
   for (const [input, device] of [
-    ['open Safari', iphone], ['open Safari', windows], ['open Notepad', mac],
+    ['open Safari', restrictedDesktop], ['open Safari', windows], ['open Notepad', mac],
     ['volume 101%'], ['timer 0 seconds'], ['timer 1 day'], ['timer 25 hours'],
     ['open http://example.com'], ['visit https://user@example.org/'],
     ['run shortcut -test'], ['note ' + 'x'.repeat(1801)]
@@ -68,11 +68,11 @@ test('planner respects target capabilities and rejects invalid arguments', () =>
   }
   assert.equal(validate('window','bottom',mac).job, null)
   assert.equal(validate('timer', 5, mac).job, null)
-  assert.equal(validate('reminder','first\nsecond',iphone).job, null)
-  assert.equal(validate('note', 'a'.repeat(1800), iphone).action, 'note')
-  assert.match(parse('list my devices').reply, /Phone · offline/)
-  assert.match(parse('what can you do?',iphone).reply, /Remind me/)
-  assert.doesNotMatch(parse('help',iphone).reply, /volume/i)
+  assert.equal(validate('reminder','first\nsecond',restrictedDesktop).job, null)
+  assert.equal(validate('note', 'a'.repeat(1800), restrictedDesktop).action, 'note')
+  assert.match(parse('list my devices').reply, /Office · offline/)
+  assert.match(parse('what can you do?',restrictedDesktop).reply, /timer/i)
+  assert.doesNotMatch(parse('help',restrictedDesktop).reply, /volume/i)
   assert.match(parse('help',windows).reply, /Open Calculator/)
   assert.doesNotMatch(parse('help',windows).reply, /Calendar/)
   assert.equal(parse('compose an opera'), null)
@@ -81,7 +81,7 @@ test('planner respects target capabilities and rejects invalid arguments', () =>
 test('pairing is one-use and time-limited, with platform-filtered actions', t => {
   const hub = fixture(t)
   const invite = hub.createInvite()
-  const phone = {name:'My phone', platform:'ios', code:invite.code, capabilities:['note','launch','shortcut','note']}
+  const phone = {name:'My phone', platform:'linux', code:invite.code, capabilities:['note','launch','shortcut','note']}
   assert.throws(() => hub.pair({...phone, name:' '}), {status:400})
   assert.throws(() => hub.pair({...phone, capabilities:[]}), {status:400})
   const paired = hub.pair(phone)
@@ -102,7 +102,7 @@ test('pairing is one-use and time-limited, with platform-filtered actions', t =>
 
 test('only participants see a request and only its target can claim and complete it', async t => {
   const hub = fixture(t)
-  const sender = pair(hub, 'android').deviceId
+  const sender = pair(hub, 'windows').deviceId
   const target = pair(hub).deviceId
   const {job} = await hub.ask(sender, {text:'Note green tea', target})
   assert.equal(job.status, 'pending')
@@ -133,7 +133,7 @@ test('sender cancellation and target decline are terminal, including self reques
   assert.equal(own.status, 'pending')
   await hub.resolve(phone, own.id, {status:'declined'})
   await assert.rejects(hub.resolve(phone, own.id, {status:'running'}), {status:409})
-  const target = pair(hub,'android').deviceId
+  const target = pair(hub,'windows').deviceId
   const sent = (await hub.ask(phone, {text:'note coffee',target})).job
   await hub.resolve(phone, sent.id, {status:'cancelled'})
   await assert.rejects(hub.resolve(target, sent.id, {status:'running'}), {status:409})
@@ -264,7 +264,7 @@ test('clipboard opt-in is per-device, with bounded, expiring shared entries and 
 
 // The HTTPS client trusts only the test hub's ephemeral certificate. Its identity
 // check uses the exact leaf fingerprint distributed by the pairing invitation.
-function mobileRequest(origin, pin, ca, token) {
+function peerRequest(origin, pin, ca, token) {
   return (path, data, status=200) => new Promise((resolve, reject) => {
     const client = request(new URL('/v1/' + path, origin), {
       ca, agent:false,
@@ -328,15 +328,15 @@ test('HTTP dashboard and paired HTTPS client exchange approved actions on loopba
       assert.match(url, /^https:\/\/127\.0\.0\.1:\d+$/)
       assert.match(pin, /^[0-9a-f]{64}$/)
       const ca = readFileSync(join(dir,'hub.pem'))
-      const publicApi = mobileRequest(url,pin,ca)
+      const publicApi = peerRequest(url,pin,ca)
       await publicApi('state', undefined, 401)
-      const enrollment = {platform, name:'Test ' + platform, code, capabilities:['note','timer']}
+      const enrollment = {platform, clipSync:false, name:'Test ' + platform, code, capabilities:['note','timer']}
       const {token, deviceId} = await publicApi('pair', enrollment)
       await publicApi('pair', enrollment, 403)
-      return {id:deviceId, api:mobileRequest(url,pin,ca,token)}
+      return {id:deviceId, api:peerRequest(url,pin,ca,token)}
     }
-    const phone = await createDevice('ios')
-    const tablet = await createDevice('android')
+    const phone = await createDevice('windows')
+    const tablet = await createDevice('windows')
     assert.equal((await phone.api('state')).self, phone.id)
     assert.equal((await dashboard('state')).devices.length, 3)
     const unsupported = await phone.api('ask', {text:'Open Safari', target:tablet.id})

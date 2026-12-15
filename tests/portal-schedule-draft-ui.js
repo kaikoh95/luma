@@ -102,7 +102,7 @@ await portalFixture(async({page,hub,cloud,desk,chatId,other,open,settled,refresh
   online=true
   await refresh()
   await review.press('Enter')
-  await dialog.locator('h2:focus').waitFor()
+  await dialog.locator('#schedule-prompt:focus').waitFor()
   assert.deepEqual(requests('sessions').at(-1),{op:'status',chatId,turnId})
   await close()
   assert.deepEqual(await page.locator('#text').evaluate(el=>[el.value,el.selectionStart,el.selectionEnd,el.selectionDirection]),
@@ -125,17 +125,16 @@ await portalFixture(async({page,hub,cloud,desk,chatId,other,open,settled,refresh
   await review.click()
   await page.fill('#schedule-prompt','Unfinished private edit')
   await page.fill('#schedule-name','Edited name')
-  await consent.check()
   settings.enabled=false
   await syncOpen()
   await dialog.locator('.auto-error').filter({hasText:'Copy your edits'}).waitFor()
   assert.equal(await page.inputValue('#schedule-prompt'),'Unfinished private edit')
   assert.equal(await page.inputValue('#schedule-name'),'Edited name')
-  assert(!(await consent.isChecked()) && await consent.isDisabled() && await save.isDisabled())
+  assert(await save.isDisabled())
   settings.enabled=true
   await syncOpen()
   await page.fill('#schedule-time','10:00')
-  assert(await consent.isDisabled() && await save.isDisabled())
+  assert(await save.isDisabled())
   assert.equal(requests('schedules').length,0)
   settings.canConfigure=false
   await syncOpen()
@@ -147,11 +146,10 @@ await portalFixture(async({page,hub,cloud,desk,chatId,other,open,settled,refresh
   // A consent given before a disconnect never queues a write. Losing
   // access while the form is open clears the private prompt and closes it.
   await review.click()
-  await consent.check()
+  await dialog.waitFor()
   await page.evaluate(()=>window.dispatchEvent(new Event('offline')))
   await save.click()
   await dialog.locator('.auto-error').filter({hasText:'Refresh the chat'}).waitFor()
-  assert.equal(await consent.isChecked(),false)
   assert.equal(requests('schedules').length,0)
   owner=false
   await page.evaluate(()=>window.dispatchEvent(new Event('online')))
@@ -194,21 +192,17 @@ await portalFixture(async({page,hub,cloud,desk,chatId,other,open,settled,refresh
   assert.equal(await page.inputValue('#schedule-repeat'),'weekly')
   assert.equal(await dialog.locator('.auto-slots time').count(),3)
   await layout(dialog)
-  assert.equal(await consent.isChecked(),false)
-  await save.click()
-  assert(await consent.evaluate(el=>el.validity.valueMissing))
-  await consent.check()
+  assert.equal(await consent.count(),0)
+  assert.equal(await dialog.locator('.wf-picker').count(),0)
   await page.fill('#schedule-prompt','Edited task')
-  assert.equal(await consent.isChecked(),false)
   await page.fill('#schedule-name','Weekly review')
-  await consent.check()
   assert.equal(requests('schedules').length,0)
   await save.evaluate(el=>{el.click();el.click()})
   await page.locator('#schedules article.auto-card').waitFor()
   await page.setViewportSize({width:1160,height:820})
   await settled()
   assert.deepEqual(requests('schedules'),[{op:'createAgent',prompt:'Edited task',target:desk.id,draft:{chatId,turnId},
-    name:'Weekly review',firstAt:timing.firstAt,cadence:'weekly',timeZone:'Asia/Singapore',minutes:0,revision:settings.revision,consent:true}])
+    name:'Weekly review',firstAt:timing.firstAt,cadence:'weekly',timeZone:'Asia/Singapore',minutes:0,revision:settings.revision,consent:true,useDevicePolicy:true}])
   assert.equal(hub.data.schedules.length,1)
   assert.equal(requests('ask').length,1)
   await page.click('#rail [data-nav=chat]')
@@ -216,12 +210,12 @@ await portalFixture(async({page,hub,cloud,desk,chatId,other,open,settled,refresh
   await refresh()
   assert(await review.isHidden())
 
-  // Ordinary timing continues to open the existing goal editor.
+  // Ordinary timing continues to open the editable prompt editor.
   await page.fill('#text','Every day at 9 am, set a 10 minute timer')
   if(await page.getAttribute('#agent-mode','aria-pressed')==='true') await page.click('#agent-mode')
   await page.press('#text','Enter')
   assert.equal(await dialog.locator('#schedule-time').inputValue(),'09:00')
-  assert.equal(await dialog.locator('#schedule-prompt').count(),0)
+  assert.match(await dialog.locator('#schedule-prompt').inputValue(),/timer/i)
   assert.equal(hub.data.schedules.length,1)
   console.log('Verified owner schedule draft review, stale and offline guards, accessible mobile editing and a single confirmed save.')
 })

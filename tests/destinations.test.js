@@ -16,7 +16,7 @@ function fixture(t,think=null) {
   const hub=reopen()
   const goals=hub.goalRunner=new Goals(hub)
   const schedules=new Schedules(hub)
-  function add(name,accountId='owner',platform='android',capabilities=['timer','note','clipboard','reminder'],catalog) {
+  function add(name,accountId='owner',platform='windows',capabilities=['timer','note','clipboard','maps'],catalog) {
     const ticket=hub.createInvite(accountId)
     if(platform==='web') ticket.browser=true
     return hub.pair({name,platform,capabilities,catalog,code:ticket.code},platform==='web').deviceId
@@ -100,25 +100,25 @@ test('explicit device names win a clarification, deterministic commands use the 
   const studio=add('Studio','owner','macos',['launch','browse'],{apps:['Gallery','Chromium'],browsers:['Chromium']})
   pin('launch',studio)
   pin('browse',studio)
-  pin('reminder',phone)
+  pin('note',phone)
   stopped(await ask('On my Mac, open Gallery'),/assigned|saved destination|more than one/i)
   stopped(await ask('On Blue, open Gallery',phone),/assigned|saved destination/i)
   assert.equal((await ask('On Studio, open Gallery',phone)).job.target,studio)
   const open=(await ask('Open Chromium and go to https://example.org/gallery',phone)).job
   assert.equal(open.target,studio)
   assert.deepEqual(JSON.parse(open.value),{browser:'Chromium',url:'https://example.org/gallery'})
-  assert.equal((await ask('Remind me to bring frames')).job.target,phone)
+  assert.equal((await ask('Note bring frames')).job.target,phone)
   assert.equal(hub.data.jobs.length,3)
   assert.deepEqual(queries,[])
 })
 
 test('a model action uses the pinned receiver and pauses if preferences change while planning',async t=>{
   const pending=Promise.withResolvers()
-  const answers=[{action:'reminder',value:'Collect posters'},pending.promise]
+  const answers=[{action:'maps',value:'Kyoto'},pending.promise]
   const {hub,add,pin,ask}=fixture(t,async()=>answers.shift())
   const phone=add('Phone')
-  pin('reminder',phone)
-  const job=(await ask('Please make sure I collect the posters')).job
+  pin('maps',phone)
+  const job=(await ask('Show me directions for my trip to Kyoto')).job
   assert.equal(job.target,phone)
   assert.equal(job.status,'pending')
   const future=ask('Can you jot down this thought?')

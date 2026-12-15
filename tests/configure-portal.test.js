@@ -81,7 +81,6 @@ test('source-only preview, complete portal and installer retargeting, bundle che
   assert(read('scripts/portal-monitor.py').includes('HOST = "'+host+'"'))
   assert(read('windows/TaskRelay.cs').includes('"'+origin+'"'))
   assert(read('windows/tests/CloudChecks.cs').includes(origin+'/api/tasks'))
-  for(const directory of ['ios','android']) assert.equal(existsSync(path(directory)),false)
   assert(read('tests/routing-ui.js').includes('test-team\\/custom\\.desk\\/releases'))
   for(const file of ignored) assert.equal(read(file),original)
   const bundle='site/public/auth-client.js'

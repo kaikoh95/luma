@@ -44,7 +44,7 @@ async function fixture(t,decide,settings={}){
   await agent.handle('mac',config)
   const pair=(account='owner')=>{
     const invite=hub.createInvite(account)
-    return hub.pair({code:invite.code,name:'Test phone',platform:'android',capabilities:['note','timer']}).deviceId
+    return hub.pair({code:invite.code,name:'Test phone',platform:'windows',capabilities:['note','timer']}).deviceId
   }
   const run=task=>sessions.ask('mac',task)
   const status=task=>sessions.handle('mac',{op:'status',chatId:task.chatId,turnId:task.turnId})

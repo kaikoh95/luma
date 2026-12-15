@@ -41,7 +41,7 @@ await portalFixture(async({page,hub,cloud,web,desk,settled,refresh,open,chatId,h
   }
   const button=(root,name)=>root.getByRole('button',{name,exact:true})
   const dialog=page.locator('dialog.auto-dialog[open]'),schedules=page.locator('#schedules')
-  const start=button(schedules,'Schedule Agent task'),save=button(dialog,'Create schedule')
+  const start=button(schedules,'New schedule'),save=button(dialog,'Create schedule')
   const consent=dialog.getByRole('checkbox'),card=schedules.locator('article.auto-card')
   const latest=card.locator('.auto-current [data-run]'),callsOf=type=>calls.filter(([op])=>op===type).map(([,data])=>data)
   const nav=async route=>{await settled();await page.click('#rail [data-nav='+route+']')}
@@ -60,7 +60,7 @@ await portalFixture(async({page,hub,cloud,web,desk,settled,refresh,open,chatId,h
     const old=settings[key]
     delete settings[key]
     await refresh()
-    assert.equal(await start.count(),0)
+    assert(await start.isDisabled())
     settings[key]=old
   }
   owner=false
@@ -70,7 +70,7 @@ await portalFixture(async({page,hub,cloud,web,desk,settled,refresh,open,chatId,h
   owner=true
   await refresh()
   await start.press('Enter')
-  await dialog.locator('h2:focus').waitFor()
+  await dialog.locator('#schedule-prompt:focus').waitFor()
   await page.keyboard.press('Escape')
   assert(await start.evaluate(el=>el===document.activeElement))
   await page.setViewportSize({width:320,height:660})
@@ -88,21 +88,17 @@ await portalFixture(async({page,hub,cloud,web,desk,settled,refresh,open,chatId,h
   await page.selectOption('#schedule-zone','UTC')
   await page.selectOption('#schedule-repeat','weekly')
   assert.equal(await dialog.locator('.auto-slots time').count(),3)
-  assert.match(await dialog.innerText(),/Test model[\s\S]*External · Automatic progress[\s\S]*Read text, Calculate, Local connector · 12345678[\s\S]*charges[\s\S]*offline[\s\S]*require review/)
-  assert.doesNotMatch(await dialog.innerText(),/12345678hidden/)
+  assert.match(await dialog.innerText(),/Test model[\s\S]*External provider[\s\S]*offline[\s\S]*Eligible instructions run automatically[\s\S]*need review[\s\S]*Charges/)
+  assert.doesNotMatch(await dialog.innerText(),/12345678|Read text, Calculate/)
   await layout(dialog)
-  assert.equal(await consent.isChecked(),false)
-  await save.click()
-  assert.equal(await consent.evaluate(el=>el.validity.valueMissing),true)
-  await consent.check()
+  assert.equal(await consent.count(),0)
+  assert.equal(await save.getAttribute('aria-describedby'),'auto-terms')
   await page.fill('#schedule-name','Weekly review')
-  assert.equal(await consent.isChecked(),false)
-  await consent.check()
   await save.evaluate(el=>{el.click();el.click()})
   await card.waitFor()
   await settled()
   assert.deepEqual(callsOf('schedules'),[{op:'createAgent',prompt,target:desk.id,name:'Weekly review',
-    firstAt:date+'T09:30:00.000Z',cadence:'weekly',timeZone:'UTC',minutes:0,revision:settings.revision,consent:true}])
+    firstAt:date+'T09:30:00.000Z',cadence:'weekly',timeZone:'UTC',minutes:0,revision:settings.revision,consent:true,useDevicePolicy:true}])
   const [schedule]=hub.data.schedules
   const runNow=async()=>{
     await button(card,'Run now').click()
@@ -190,7 +186,6 @@ await portalFixture(async({page,hub,cloud,web,desk,settled,refresh,open,chatId,h
   await page.locator('#status').filter({hasText:'no longer available'}).waitFor()
   assert.equal(history().revision,committed)
   await button(card,'Edit').click()
-  await consent.check()
   settings.revision=randomUUID()
   settings.name='Updated model'
   schedule.status='paused'
@@ -198,16 +193,15 @@ await portalFixture(async({page,hub,cloud,web,desk,settled,refresh,open,chatId,h
   // Simulate the normal background snapshot while the dialog is modal.
   await page.locator('#refresh').evaluate(button=>button.click())
   await settled()
-  await button(dialog,'Save changes').click()
+  assert(await button(dialog,'Save changes').isDisabled())
   await dialog.locator('[role=alert]').filter({hasText:'changed'}).waitFor()
   assert(!callsOf('schedules').some(r=>r.op==='edit'))
   await page.keyboard.press('Escape')
   for(const label of ['Resume','Run now']) assert.equal(await button(card,label).count(),0)
   await button(card,'Edit').click()
   assert.equal(await dialog.locator('#schedule-prompt,#schedule-target,literal').count(),0)
-  assert.match(await dialog.innerText(),/Updated model[\s\S]*Automatic progress/)
-  assert.equal(await consent.isChecked(),false)
-  await consent.check()
+  assert.match(await dialog.innerText(),/Updated model[\s\S]*External provider/)
+  assert.equal(await consent.count(),0)
   await button(dialog,'Save changes').click()
   await dialog.waitFor({state:'detached'})
   await settled()
@@ -225,5 +219,32 @@ await portalFixture(async({page,hub,cloud,web,desk,settled,refresh,open,chatId,h
   assert(await latest.isVisible() && await button(card,'Delete').isVisible() && await button(card,'Pause').isVisible())
   assert.deepEqual(callsOf('ask'),[])
   assert.equal(launched.length,2)
+  settings.enabled=true
+  hub.data.workflows=[{id:randomUUID(),version:randomUUID(),name:'Weekly briefing',prompt:'Prepare a weekly briefing.'}]
+  await refresh()
+  await nav('goals')
+  const goals=page.locator('#goals'),goalCard=goals.locator('article.auto-card')
+  await button(goals,'New goal').click()
+  await dialog.locator('#goal-brief:focus').waitFor()
+  assert.equal(await dialog.locator('#goal-device').inputValue(),'mac')
+  await dialog.getByLabel('Add workflow').selectOption('0')
+  assert.equal(await dialog.locator('#goal-brief').inputValue(),'Prepare a weekly briefing.')
+  const brief='Prepare my weekly briefing.'
+  await dialog.locator('#goal-brief').fill(brief)
+  assert.equal(callsOf('goals').length,0)
+  await button(dialog,'Start goal').evaluate(el=>{el.click();el.click()})
+  await goalCard.waitFor()
+  await settled()
+  const goal=hub.data.goals.find(g=>g.mode==='agent')
+  assert.deepEqual(callsOf('goals'),[{op:'createAgent',brief,target:'mac',requestId:goal.turnId,revision:settings.revision}])
+  assert.equal(launched.length,3)
+  await button(goalCard,'Schedule again').click()
+  assert.equal(await dialog.locator('#schedule-prompt').inputValue(),brief)
+  assert.equal(await dialog.locator('#schedule-target').inputValue(),'mac')
+  await page.keyboard.press('Escape')
+  await button(goalCard,'View chat').click()
+  await page.locator('#transcript').getByText(brief,{exact:true}).waitFor()
+  assert.equal(launched.length,3)
+  assert(callsOf('sessions').some(r=>r.op==='status' && r.chatId===goal.chatId && r.turnId===goal.turnId))
   console.log('Portal Agent schedules passed owner, timing, consent, Activity, exact history, Stop, draft, 320px and accessibility checks.')
 })

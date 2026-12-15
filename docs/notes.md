@@ -35,25 +35,37 @@ Checking a box records progress in the note. It never creates a schedule, sends 
 
 Open a saved note card with unfinished items. Select **Plan a task**, choose a line, then edit the proposed text. Include any necessary context from the meeting. The review form starts with only your edited task, up to 1,500 characters. Check the wording, especially names, recipients and dates.
 
-- **Review goal** opens a draft. Check the machine, choose the workflow, then preview the steps. Choose an AI option only if you want the model to see the text.
+- **Review goal** opens an editable brief. Add a workflow if helpful, check the machine and provider, then choose **Start goal**.
 - **Schedule Agent task** appears when the owner has enabled scheduling for Agent. Check the destination, time zone, first run, repeat interval and model access. Review the task and confirm the schedule to allow future runs.
 
-If the note changes on another device while you choose a line, refresh before continuing. Cancel to leave the task in Notes. A saved plan or schedule is independent. Editing or checking off the original line does not change a saved plan, stop a schedule or mark a run as finished. Manage each schedule from **Schedules**.
+If the note changes on another device while you choose a line, refresh before continuing. Cancel to leave the task in Notes. A saved goal or schedule is independent. Editing or checking off the original line does not change a saved plan, stop a schedule or mark a run as finished. Manage each schedule from **Schedules**.
 
 ## Record with permission
 
 1. Tell everyone how the recording and any transcript will be used. Proceed only with their permission.
 2. Choose **Record audio** for your microphone. On a supported browser, choose **Record screen** for a tab, window or display. Pick any supported combination of screen video, shared audio and microphone. To capture a meeting without video, turn off screen video and choose shared audio. Enable audio in the browser picker too. A tab or system source can capture playback even with headphones. Availability depends on the operating system, browser and selected source. Confirm permission, then start recording.
 3. Choose **Insert timestamp** to mark a point in the note. You can also pause and resume. Capture can continue while using another app or tab, but a browser or device may suspend it.
-4. Choose **Stop recording** and review the result. Save a copy before leaving. In-memory capture stops near 64 MiB or after two hours. On supported browsers **Choose save file** streams to a new local file for up to two hours. Stop the recording to finalize the file.
+4. Choose **Stop recording** and check the file on the device that started the recording. Luma suggests a dated filename with a unique suffix. The browser requests a download automatically. If the file is missing, leave the note open, allow downloads and choose **Download audio** or **Download video**. In the Mac app, check **Movies → Luma Recordings** and use **Save recording** to retry.
+
+For longer meetings, **Choose save file** in a supported browser streams to a new, empty file as you record. Pick a local folder outside cloud sync. Wait for confirmation after stopping. This path skips the automatic download. Without a chosen file, capture stops near 64 MiB. Video can reach that limit within minutes. Both modes stop after two hours or earlier if storage runs low.
 
 During playback, select an inserted timestamp and choose **Jump**. Use **Back 10 seconds** to replay a detail or adjust **Speed**. Seeking depends on the playable range of the recording. Playback never starts automatically. The marker list belongs to this take and clears when you discard it. Any timestamps inserted into saved note text remain as text.
 
-**Only the note text is saved to the coordinator.** The audio and draft transcript are temporary. Discarding or leaving the editor, signing out, reloading or changing pools can remove them. Downloaded files stay on the device where you saved them. Closing the Mac window stops capture. No camera or screen permission is needed.
+### Recover an interrupted recording
+
+With your permission, Luma saves each chunk supplied by the browser in encrypted storage on the recording device. Luma keeps recordings out of the clipboard, coordinator backups and AI requests. Only text you insert in your note follows its save and sync settings. The live transcript draft disappears when you leave.
+
+1. On that device, return to the same browser profile or Mac app and open a note in the same owner workspace. Select **Recover recording**.
+2. Choose the recording by date and size. Select **Review recording**, then download and check playback. Larger recordings offer **Save recovered file**. Interruptions can leave the last few seconds missing or the file unplayable.
+3. Once you have a good file, choose **Remove copy** and confirm, or **Discard** in review. Downloaded files stay in place. A confirmed Mac save or a completed direct file save clears the temporary recovery copy. Browsers cannot confirm ordinary downloads.
+
+Recovery is available for seven days, subject to browser storage and available space. Luma clears expired chunks the next time this owner uses recording or recovery. Clearing site data, changing domains, losing access to the original pairing or closing a private browser session can make recovery unavailable. Older workspaces without encrypted recovery require **Choose save file** and a clean stop.
+
+Moving the portal to another host leaves your files on the original recording device. Keep the same hostname and workspace access for browser recovery. Verify a downloaded copy before moving hosts or changing accounts.
 
 ### Record in the Mac app
 
-On macOS 15 or later, click the Luma menu bar icon and choose **Record Meeting or Screen…**. Pick a window, app or display, decide whether to include system audio or your microphone, and choose a new file. The floating control and Luma menu can stop recording. Screen video saves as MP4 and audio-only recording as M4A. Hiding the app stops native capture. Screen control is a separate permission.
+On macOS 15 or later, click the Luma menu bar icon and choose **Record Meeting or Screen…**. Pick a window, app or display, decide whether to include system audio or your microphone, and check the suggested dated name. Luma writes to a private folder in **Movies → Luma Recordings** as it captures. Stop finalizes the file without another save dialog. If the Mac stops unexpectedly, check the **In progress** folder for partial media. An unfinished file may be unplayable. The floating control and Luma menu can stop recording. Screen video saves as MP4 and audio-only recording as M4A. Hiding the app stops native capture. Screen control is a separate permission.
 
 ## Use a transcript
 

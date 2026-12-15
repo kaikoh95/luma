@@ -122,20 +122,17 @@ h2 {font-weight:580;font-size:clamp(32px,3.15vw,44px);letter-spacing:-.061em}
 h2+p {margin-top:10px}
 .heading {display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:25px}
 .downloads {border-top:1px solid var(--line);padding:54px 0 78px}
-.builds {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}
+.builds {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
 .build {display:flex;align-items:center;gap:17px;padding:24px 20px;background:#fff;border:1px solid var(--line);border-radius:21px;box-shadow:0 2px 4px #2e453903}
 a.build:hover {transform:translateY(-3px);box-shadow:0 12px 32px #31584d10;border-color:#a9c9bb}
 .build>svg {margin-left:auto;color:var(--soft);width:19px}
 a.build:hover>svg {color:var(--teal)}
-.build.soon {background:transparent;border-style:dashed;cursor:default}
 .build strong {display:block;font-size:18px;letter-spacing:-.038em}
 .build small {display:block;font-size:13px;color:var(--soft);letter-spacing:-.016em;margin-top:2px;text-wrap:balance}
 .platform {width:47px;height:47px;display:grid;place-items:center;border-radius:15px;flex:none}
 .platform svg {width:25px;height:25px;stroke-width:1.65}
 .teal {color:#057466;background:#e3f6f0}
 .blue {color:#3464a8;background:#eaf2ff}
-.green {color:#377344;background:#e8f6e5}
-.pink {color:#a15277;background:#fbeaf1}
 .amber {color:#976118;background:#fdf2d9}
 .violet {color:#774ba4;background:#f2ebfb}
 
@@ -187,7 +184,6 @@ footer .appearance>span {padding-inline-start:3px}
 .coffee-link:hover {color:#562f0f;background:#f8e6c7}
 
 @media(max-width:1080px){
-  .builds {grid-template-columns:repeat(2,minmax(0,1fr))}
   .actions {gap:10px 20px}
   .primary {padding:16px 20px}
   .hero {grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}
@@ -302,7 +298,7 @@ footer .appearance>span {padding-inline-start:3px}
     --line:light-dark(#dce6e1,#344c45);--paper:light-dark(#fbfcfa,#111c1a);
     --surface:light-dark(white,#192926)
   }
-  .skip,#signout,.build:not(.soon),.portal-options article {background:var(--surface)}
+  .skip,#signout,.build,.portal-options article {background:var(--surface)}
   #unavailable {background:light-dark(#fff9,#192926)}
   .setup,.privacy-summary {background:light-dark(#edf6f1,#1a302a)}
   .setup-helper {background:light-dark(#eff6f2,#1a302a)}

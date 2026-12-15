@@ -144,7 +144,7 @@ test('manual device waits show only the owner’s available device and a link to
   item.received=false
   session.agent={handoff:{kind:'computer',id:'marker',message:'Private task',action:'Private instructions'}}
   const args={state,history:[chat],esc,icon,online:true}
-  for(const platform of ['ios','android','macos','windows','linux']){
+  for(const platform of ['macos','windows','linux']){
     state.devices[1].platform=platform
     const html=liveSessions(args)
     assert.match(html,/Your turn on a device/)

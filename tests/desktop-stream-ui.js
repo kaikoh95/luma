@@ -39,7 +39,7 @@ async function open(mode,live=true,agentCase){
     const data={self,account:{id:'owner',name:'Ada'},profile:{},accounts:[],jobs:[job],timers:[],goals:[],
       schedules:[],notes:[],managedDevices:[],shares:[],addresses:[],clips:[],chatSessions:[turn],
       pool:{machines:[],offers:[],reserve:{}},agent:{enabled:true,name:'Fixture',tools:[]},
-      devices:[{...device,id:'mac',platform:'macos',name:'Studio Mac'},{...device,id:'tablet',name:'Tablet & Desk',platform:'ios'},
+      devices:[{...device,id:'mac',platform:'macos',name:'Studio Mac'},{...device,id:'tablet',name:'Tablet & Desk',platform:'windows'},
         ...(!desktop?[{...device,id:self,name:'Viewer',platform:linked?'macos':'web'}]:[])]}
     if(desktop){
       const earlier=Array.from({length:20},(_,i)=>({text:'Previous '+i,reply:'Original answer '+i,phase:'complete',received:true}))

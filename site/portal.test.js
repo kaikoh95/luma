@@ -113,13 +113,16 @@ test('only exact static revisions persist in the browser, and optional previews 
   const sidebar=await fetchPage('/sidebar.js'+version)
   assert.equal(sidebar.code,200)
   assert.match(sidebar.body,/export function chatLibrary/)
+  assert.ok((await fetchPage('/host-move.js'+version)).body.includes('/host-plan.js'+version))
+  assert.ok((await fetchPage('/workspace.js'+version)).body.includes('/host-move.js'+version))
+  assert.match((await fetchPage('/workflows.js'+version)).body,/export function workflowLibrary/)
   assert.ok((await fetchPage('/workspace-view.js'+version)).body.includes('/sidebar.js'+version))
   const hints=Array.from(home.body.matchAll(/rel="modulepreload" href="([^"]+)"/g),m=>m[1])
   const expected=['workspace-agent','workspace-agent-settings','workspace-automations','workspace-clips',
-    'workspace-organizer','workspace-progress','workspace-view','sidebar','tmux-card','chat-rich','workspace-chat',
+    'workspace-organizer','workspace-progress','workspace-view','sidebar','workflows','tmux-card','chat-rich','workspace-chat',
     'workspace-pools','agent-files','agent-routing','schedule-time','usage-report','usage-chart','usage-search']
   assert.deepEqual(hints.sort(),expected.map(file=>'/'+file+'.js'+version).sort())
-  assert.ok(!hints.some(path=>/^\/(?:table-|note-|pdf-|session-view|work-preview)/.test(path)))
+  assert.ok(!hints.some(path=>/^\/(?:table-|note-|pdf-|session-view|work-preview|host-move|host-plan)/.test(path)))
   for(const path of [...hints,'/workspace.js'+version,'/table-preview.css'+version,'/table-data.js'+version]){
     assert.ok(path.endsWith(version))
     const {code,cache,body}=await fetchPage(path,'HEAD')

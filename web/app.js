@@ -1,3 +1,4 @@
+import {workflowLibrary} from './workflows.js'
 import {modelPicker,providerBadge} from './model-settings.js'
 import {agentPanel} from './agent.js'
 import {liveSessions,resumableSession,ownerRow as belongsToOwner,waitingChats,requestAttributes,manualDevice} from './live-sessions.js'
@@ -15,7 +16,7 @@ import {usageChart} from './usage-chart.js'
 import {sessionSearch} from './usage-search.js'
 import icons from './icons.js'
 import { accountsPanel } from './accounts.js'
-import { schedulesPanel,localRunMode } from './schedules.js'
+import { schedulesPanel } from './schedules.js'
 import { connectionControls } from './links.js'
 import { mediaPanel } from './media.js'
 
@@ -671,7 +672,7 @@ function jobCard(job,turn){
   const controls=approval && !sending?
     (guarded?'':button('run','Approve & run','primary',job.id))+button('decline','Decline','',job.id):
     job.status==='pending' && job.from==='mac' && !sending?reviewButton+button('cancel','Cancel request','',job.id):
-    job.status==='done' && job.from==='mac' && targetDevice(job.target)?button('sched-job',icon('CalendarClock')+'Schedule','',job.id):''
+    ''
   const hint=job.approvedUntil>Date.now()?'Approved. Waiting for a receipt from the destination.':
     sending?'Sending approval…':review?'Review here or on the destination.':'Open Luma on the destination to review this request.'
   return `<article class="job" data-job="${esc(job.id)}" tabindex="-1"><div class="job-head">${tile(job.action)}<div class="meta">${route}<br>${when(job.createdAt)}</div>
@@ -706,6 +707,7 @@ function chatTurn(msg,i,job,activeGoal,files,canContinue,canSchedule,outputs){
     ${pool.choice(msg.offerId)}
     ${canContinue?`<div class="agent-continue">${button('continue-agent','Continue','',msg.turnId)}<span>Pick up from verified work</span></div>`:''}
     ${canSchedule?`<div class="row plan-chat"><button type="button" class="btn primary" data-do="review-schedule" data-id="${esc(msg.turnId)}" aria-haspopup="dialog">${icon('CalendarClock')}Review schedule</button></div>`:''}
+    ${msg.timing?.mode==='prompt' && schedules.canSchedule()?button('plan-time',icon('CalendarClock')+'Review schedule','primary',i):''}
     ${activeGoal?`${msg.detail && activeGoal.state!=='planned'?`<p class="meta turn-detail">${esc(msg.detail)}</p>`:''}<div class="row plan-chat">${msg.timing?button('plan-time',icon('CalendarClock')+'Review schedule','primary',i):''}${button('sched-view',activeGoal.state==='planned'?'Review plan':'View goal',msg.timing?'':'primary',msg.goalId)}</div>`:''}
     ${msg.reply?`<div class="answer-label">${msg.model?`<span dir="auto">${esc(msg.model)}</span>`:''}${small('copy-answer','Copy','Copy answer',i)}${small('save-answer','StickyNote','Save answer as note',i)}</div>`:''}`}
     </div></div>`
@@ -1123,7 +1125,7 @@ async function mountLibrary(host){
         if(!latest || !sameNotes([note],[latest])) throw Error(changed)
       }
       if(schedule) schedules.planAgent(task)
-      else goalForm(task,'routine',state.self)
+      else schedules.agentGoal(task)
       notePlan=id
       return true
     }
@@ -1161,39 +1163,22 @@ async function mountLibrary(host){
 }
 const goalStatus={planned:'Ready to start',active:'In progress',blocked:'Needs help',review:'Ready to review',complete:'Complete',cancelled:'Stopped'}
 function withAI(){return state.canThink && (state.intelligence?.enabled ?? state.profile.intelligence)}
-function stepTarget(g,s,i){
-  if(s.kind!=='action' || state.devices.length<2 && !s.target) return ''
-  const id=s.target||g.target
-  if(g.state!=='planned') return `<span class="step-target">${deviceName(id)}</span>`
-  return `<button class="step-target" data-do="retarget" data-id="${g.id}/${i}">${deviceName(id)}${icon('ChevronDown')}</button>`
-}
 function goals(){
-  return listTitle('Goals',button('goal',icon('Plus')+'New goal','primary'))+ (state.goals.map(g=>{
-    const active=g.steps[g.index]
-    const mode=localRunMode(g,state.unattended)
-    const job=state.jobs.find(j=>j.id===active?.jobId)
-    const next={planned:['start','Approve plan'],blocked:['retry','Retry this step'],review:['accept','Mark complete']}
-    const done=['cancelled','complete'].includes(g.state)
-    return `<article class="goal" id="goal-${g.id}" tabindex="-1" aria-labelledby="goal-title-${g.id}"><div class="row"><span class="badge">${goalStatus[g.state]}</span><span class="meta">${g.index} / ${g.steps.length} · ${g.steps.some(s=>s.target && s.target!==g.target)?'Across devices':deviceName(g.target)}</span></div>
-      ${g.scheduleName?`<div class="schedule-note meta">${icon('CalendarClock')} ${esc(g.scheduleName)} · ${when(g.createdAt)}</div>`:''}
+  const items=state.goals.filter(g=>g.mode==='agent' && g.owner===state.self)
+  if(!schedules.canGoal() && !items.length) return listTitle('Goals','')+
+    empty('ListChecks','Connect an agent to get started','Enable Agent in Settings and reconnect to the coordinator.')+
+    button('agent-setup','Agent settings','primary')
+  return listTitle('Goals',schedules.canGoal()?button('goal',icon('Plus')+'New goal','primary'):'')+ (items.map(g=>{
+    const done=g.state!=='active'
+    return `<article class="goal" id="goal-${g.id}" tabindex="-1" aria-labelledby="goal-title-${g.id}">
+      <div class="row"><span class="badge">${goalStatus[g.state]}</span><span class="meta">${deviceName(g.currentTarget||g.target)} · ${when(g.createdAt)}</span></div>
       <h3 id="goal-title-${g.id}">${esc(g.brief)}</h3>
-      ${g.steps.map((s,i)=>`<div class="step ${s.state}">${icon(({done:'CircleCheck',running:'Hourglass',blocked:'CircleAlert',queued:'CircleDashed'})[s.state]||'CircleX')}<div>${esc(s.title)} ${stepTarget(g,s,i)}
-        ${s.kind==='wait' && s.state==='running'?`<time class="remaining" data-deadline="${s.until}"></time>`:''}
-        ${s.detail && ['draft','check','revise'].includes(s.kind) && s.state==='done'?
-          `<details data-key="${g.id}-${i}" ${i===2?'open':''}><summary>${i===2?'Final draft':'Read '+(i===1?'review':'draft')}</summary><p class="pre">${esc(s.detail)}</p></details>`:
-          s.detail?`<div class="meta">${esc(s.detail)}</div>`:''}</div></div>`).join('')}
-      ${g.state==='active' && job?jobCard(job):''}
-      ${g.state==='planned'?`<p class="meta">${g.mode==='write'?'Luma will draft, review and revise your text before you review the result.':mode==='simple'?'Approving this plan runs these steps in order on this machine without asking again.':mode==='optional'?'Approve the plan to start. You can review each action as it comes up or approve all steps now.':'Each action will wait for approval on the receiving device.'}</p>`:''}
-      ${g.state==='planned' && mode==='optional'?
-        `<label class="toggle approve-steps"><input type="checkbox" id="approve-${g.id}">Approve all listed actions on this machine for this run</label>`:''}
-      ${g.state==='review'?'<p class="meta">Check the results before marking this goal complete.</p>':''}
-      <div class="row">${next[g.state]?button('g-'+next[g.state][0],next[g.state][1],'primary',g.id):''}
-      ${g.mode==='write' && g.steps[2].state==='done'?button('final-copy',icon('Copy')+'Copy draft','',g.id):''}
-      ${g.mode==='write' && g.state==='review'?button('revise','Request changes','',g.id):''}
-      ${['complete','planned','review'].includes(g.state)?button('sched-add',icon('CalendarClock')+'Schedule','',g.id):''}
-      ${done?button('repeat','Use again','',g.id):''}
+      <p class="meta">${esc(g.steps[0]?.detail)}</p>
+      <div class="row">${button('goal-chat',icon('MessageSquareText')+'View chat','primary',g.id)}
+      ${done && schedules.canGoal()?button('repeat','Use again','',g.id):''}
+      ${schedules.canSchedule()?button('goal-schedule',icon('CalendarClock')+'Schedule','',g.id):''}
       ${button(done?'g-remove':'g-cancel',done?'Remove':'Stop','',g.id)}</div></article>`
-  }).join('')||empty('ListChecks','What would you like to finish?','Give Luma a writing brief or build a sequence of actions.'))
+  }).join('')||empty('ListChecks','What would you like to finish?','Describe the outcome. Follow progress and steer the agent in chat.'))
 }
 let updateSessions
 const usageTitles=()=>state.self && state.account?.id?
@@ -1644,10 +1629,12 @@ async function reviewSchedule(turnId){
     !result.timing || key && draftKey(result.timing)!==key) return stale()
   schedules.planAgent(result.timing.brief,{timing:result.timing,ref:{chatId,turnId},valid,retained,reconcile:resumeHistory})
 }
-async function openScheduled(chatId,turnId,scheduleId){
-  const unavailable=()=>toast('This scheduled chat is no longer available.')
+async function openScheduled(chatId,turnId,scheduleId,agentGoalId){
+  const unavailable=()=>toast('This chat is no longer available.')
   const latest=()=>state.chatSessions?.find(s=>s.chatId===chatId)
-  const matches=row=>scheduledRow(row) && row.chatId===chatId && row.turnId===turnId && row.scheduleId===scheduleId
+  const matches=row=>ownerRow(row) && row.chatId===chatId && row.turnId===turnId &&
+    (agentGoalId?row.agentGoalId===agentGoalId && state.goals.some(g=>g.owner===state.self && g.id===agentGoalId &&
+      g.chatId===chatId && g.turnId===turnId):scheduleId && row.scheduleId===scheduleId)
   if(!online || !resumeHistory()) return
   const before=latest()
   if(!ownerRow(before)) return unavailable()
@@ -1655,18 +1642,19 @@ async function openScheduled(chatId,turnId,scheduleId){
   if(retainedChat(chatId,turnId) || retainedChat(chatId,before.turnId)) return navigate('chat',chatId)
   if(!matches(before) || historyList.some(c=>c.id===chatId)) return unavailable()
   const ticket=++openingSchedule,scope=scopeOf(state)
-  const {session,scheduledPrompt,result}=await api('sessions',{op:'status',chatId,turnId},AbortSignal.timeout(15000))
+  const {session,scheduledPrompt,goalPrompt,result}=await api('sessions',{op:'status',chatId,turnId},AbortSignal.timeout(15000))
   if(ticket!==openingSchedule || dialog.open || !online || scope!==scopeOf(state) || !resumeHistory()) return
   const currentRow=latest()
   if(!ownerRow(currentRow)) return unavailable()
   if(retainedChat(chatId,turnId) || retainedChat(chatId,currentRow.turnId)) return navigate('chat',chatId)
+  const prompt=agentGoalId?goalPrompt:scheduledPrompt
   if(!matches(session) || !matches(currentRow) || historyList.some(c=>c.id===chatId) ||
-     typeof scheduledPrompt!=='string' || !scheduledPrompt.trim() || scheduledPrompt.length>2000 ||
+     typeof prompt!=='string' || !prompt.trim() || prompt.length>2000 ||
      (!activePhase(session.state) && !result) ||
      (activePhase(session.state) && !activePhase(currentRow.state))) return unavailable()
   const target=session.requestedTarget||session.target
-  const item={turnId,text:scheduledPrompt,target}
-  const chat={id:chatId,title:session.scheduleName||'Scheduled Agent task',target,agentMode:true,items:[item]}
+  const item={turnId,text:prompt,target}
+  const chat={id:chatId,title:agentGoalId?prompt.slice(0,72):session.scheduleName||'Scheduled Agent task',target,agentMode:true,items:[item]}
   if(!receiveTurn(chat,item,session,result)) return unavailable()
   historyList.unshift(chat)
   persist()
@@ -1674,7 +1662,22 @@ async function openScheduled(chatId,turnId,scheduleId){
 }
 // Only the visible page needs a comparison. Keep pool telemetry and the
 // complete clipboard out of chat snapshots, and vice versa.
+let workflowPage
+function useWorkflow(kind,brief){
+  if(!online || view!=='workflows' || !schedules.canGoal()) return toast('Reconnect and enable Agent to use this workflow.')
+  if(kind==='goal') return schedules.agentGoal(brief)
+  if(kind==='schedule') return schedules.planAgent(brief)
+  if(drafts.get(homeDraft)?.value) return toast('Send or clear the draft in New chat before adding a workflow.')
+  navigate('new')
+  if(view!=='home') return
+  agentDraft=true
+  input.value=brief
+  input.dispatchEvent(new Event('input',{bubbles:true}))
+  renderControls()
+  input.focus()
+}
 function pagePatch(){
+  if(view!=='workflows' && workflowPage){workflowPage.reset();workflowPage=null}
   if(view!=='activity') mountedActivity=null
   if(view!=='usage' && sections.delete('usage-chart')){
     updateSessions=null
@@ -1693,7 +1696,8 @@ function pagePatch(){
   switch(view){
     case 'clipboard': data=[scopeOf(state),state.clipSync,state.account?.name,state.clipRetentionDays,state.clipRevision,state.clipCursor,state.clips,names,withAI()];break
     case 'activity': data=scopeOf(state);break
-    case 'goals': data=[state.goals,state.jobs,names,state.unattended,state.jobs.map(canReview),[...approving]];break
+    case 'workflows': data=[scopeOf(state),state.workflows,online,state.agent?.enabled,state.agent?.canConfigure];break
+    case 'goals': data=[state.goals,names,online,state.agent?.revision,state.agent?.enabled];break
     case 'notes': data=scopeOf(state);break
     case 'pool': data=[state.pool,state.devices,state.cloud?.enabled,!!state.linkedMac,online,scopeOf(state),state.account?.role];break
     case 'chats': data=scopeOf(state);break
@@ -1736,6 +1740,17 @@ function pagePatch(){
       updateLibrary(entries)
     }
   }
+  if(view==='workflows') return replace?()=>{
+    if(!workflowPage){
+      content.replaceChildren(document.createElement('div'))
+      workflowPage=workflowLibrary(content.firstChild,{notify:toast,use:useWorkflow,save:data=>{
+        if(view!=='workflows' || !online) throw Error('Reconnect to save this workflow.')
+        return post('goals',data)
+      }})
+      media.prune()
+    }
+    workflowPage.render(state.workflows,scopeOf(state),schedules.canGoal())
+  }:undefined
   if(view==='activity') return activityPatch(replace)
   if(view==='usage'){
     const metrics=state.metrics||{}
@@ -1831,7 +1846,7 @@ function render(scroll=false) {
     main.dataset.view=['home','chat'].includes(view)?view:'list'
   }
   if(changed('title',[view,current?.title])){
-    $('#page').textContent=({home:'Companion',chats:'Chats',pool:'Machine pool',advanced:'Advanced',chat:current?.title,goals:'Goals',activity:'Activity',notes:'Notes',clipboard:'Clipboard',accounts:'Accounts',schedules:'Schedules',usage:'Usage'})[view]
+    $('#page').textContent=({home:'Companion',chats:'Chats',pool:'Machine pool',advanced:'Advanced',chat:current?.title,goals:'Goals',activity:'Activity',notes:'Notes',clipboard:'Clipboard',accounts:'Accounts',schedules:'Schedules',workflows:'Workflows',usage:'Usage'})[view]
     $('#page').className='cut'
   }
   if(online && changed('privacy',[withAI(),state.intelligence])){
@@ -2134,7 +2149,7 @@ function syncTurns(sessions){
   const summaries=new Map(sessions.map(s=>[s.chatId,s]))
   const known=new Set(historyList.map(c=>c.id))
   for(const s of sessions){
-    if(s.scheduleId || !['running','queued','waiting'].includes(s.state) || known.has(s.chatId)) continue
+    if(s.scheduleId || s.agentGoalId || !['running','queued','waiting'].includes(s.state) || known.has(s.chatId)) continue
     // The local transcript may have been erased while the coordinator was busy.
     known.add(s.chatId)
     historyList.push({id:s.chatId,title:'Background task',target:s.requestedTarget||s.target,agentMode:!!s.agent,items:[]})
@@ -2144,7 +2159,7 @@ function syncTurns(sessions){
     if(submitting.has(chat)) continue
     const session=summaries.get(chat.id)
     let item=session && chat.items.findLast(msg=>msg.turnId===session.turnId)
-    if(session && !session.scheduleId && !item && ['running','queued','waiting'].includes(session.state)){
+    if(session && !session.scheduleId && !session.agentGoalId && !item && ['running','queued','waiting'].includes(session.state)){
       item={text:'',turnId:session.turnId,target:session.requestedTarget||session.target}
       chat.items.push(item)
       changedTurn(chat,item)
@@ -2268,10 +2283,7 @@ async function ask(message,fromComposer=false,resume=null){
   if(explicitAgent && !state.agent?.enabled) return toast('Agent is unavailable. Check Agent settings before sending.')
   const useAgent=!!resume || fromComposer && (agentMode() || explicitAgent)
   if(!prior && !useAgent && /^(?:goal|routine|plan actions):\s*./i.test(text)) {
-    const kind=text.split(':')[0].toLowerCase()
-    const selection=kind==='goal'?'write':kind==='routine'?'routine':'suggest'
-    if(selection!=='routine' && !withAI()) return toast('Choose an AI model in Settings or try a routine.')
-    goalForm(text.slice(text.indexOf(':')+1).trim(),selection)
+    schedules.agentGoal(text.slice(text.indexOf(':')+1).trim())
     return
   }
   if(!current || view!=='chat') {
@@ -2333,6 +2345,21 @@ window.addEventListener('pagehide',()=>{
   clearHandoff()
   if(workspacePanel || invite?.workspace || picker || validateResume || outboundReview || agent.hasFilesOpen() || $('#schedule-agent[data-chat]')) close(false)
 })
+async function openHostMove(){
+  const scope=scopeOf(state)
+  const valid=()=>view==='pool' && online && scope===scopeOf(state) && state.self==='mac' &&
+    state.account?.id==='owner' && state.account.role==='owner' && !dialog.open
+  if(!valid()) return
+  const {hostMove}=await import('/host-move.js')
+  if(!valid()) return
+  const own=state.devices.filter(d=>d.accountId==='owner' && d.shared===false && ['macos','linux','windows'].includes(d.platform))
+  const machines=own.filter(d=>d.id!==state.self).map(({id,name})=>({id,name}))
+  modal('Move Luma','<div id="host-move"></div>')
+  const panel=hostMove($('#host-move'),{current:own.find(d=>d.id===state.self)?.name,machines,
+    portalOrigin:new URL(workspaceURL).origin,local:true,close:()=>close(),status:()=>api('host/move')})
+  dialog.addEventListener('close',()=>panel.dispose(),{once:true})
+  $('#host-move [aria-selected=true]').focus({preventScroll:true})
+}
 function modal(title,html){
   workspacePanel=null
   noteRemoval=notePlan=undefined
@@ -2426,29 +2453,6 @@ function clipSettings(){
     <p class="meta">Turning off sync hides this device’s clips from the web workspace. Existing clips stay on the coordinator until deleted or expired.</p>
     <div class="row">${button('save-clips','Save','primary')}${state.clipSync?button('clear-clips','Clear shared clips','danger'):''}</div>`)
   media.settings($('#enabled'),true)
-}
-function goalForm(brief='',mode='',destination=target,forSchedule=false){
-  const ai=state.canThink && (state.intelligence?.enabled ?? state.profile.intelligence)
-  modal(forSchedule?'Plan a scheduled task':'New goal',`<input type="hidden" id="for-schedule" value="${forSchedule?'yes':'no'}"><label for="mode">Workflow</label>
-    <select id="mode">${ai?'<option value="write">Write, review and revise with AI</option><option value="suggest">Plan actions with AI</option>':''}<option value="routine">Run actions in sequence</option></select>
-    <div id="brief-prompt"></div>
-    <label for="brief">Your brief</label><textarea rows="5" id="brief" maxlength="1500"></textarea>
-    <div class="row">${button('create-goal','Preview steps','primary')}</div>`)
-  const update=()=>{
-    const write=$('#mode').value==='write'
-    const suggest=$('#mode').value==='suggest'
-    $('#modal [data-do="create-goal"]').textContent=suggest?'Suggest actions':'Preview steps'
-    $('#brief-prompt').innerHTML=write?
-      '<p class="meta">Luma will draft, critique, revise and save a draft on this machine. Check facts before using it.</p>':
-      `<label for="goal-device">Destination</label><select id="goal-device">${machines(state).map(d=>`<option value="${d.id}" ${destination===d.id?'selected':''}>${esc(d.name)}</option>`).join('')}</select>
-        <p class="meta">${suggest?'Describe what you want to do. You can edit the suggestions before approving anything.':'Use one command per line. Add “Wait 10 minutes” between actions to pause and resume.'}</p>`
-    $('#brief').placeholder=write?'Draft a friendly invite for a Saturday picnic at 11 am. Include what to bring.':suggest?'Prepare for 20 minutes of focus. Set the volume to 20%, open Notes and start a timer.':'Note start a focus session\nSet a 25 minute timer'
-  }
-  if(mode && (ai || mode==='routine')) $('#mode').value=mode
-  $('#brief').value=brief.slice(0,1500)
-  $('#mode').onchange=update
-  update()
-  $('#brief').focus()
 }
 const workspaceURL='https://luma.kaikoh.io/workspace'
 const workspaceLink=(label,fragment='')=>`<a id="workspace-signin" href="${esc(workspaceURL+fragment)}" target="_blank" rel="noopener noreferrer" class="btn">${label}${icon('ArrowUpRight')}</a>`
@@ -2692,25 +2696,22 @@ async function command(action,id='',checkpointId,pointer=false){
   }
   if(action==='cloud-off') return confirmModal('Disconnect sync?','This signs this computer out of Luma sync. All cloud-linked apps and browsers will be unpaired. Their pending requests, goals and schedules will be removed. Local pairings stay connected.','cloud-confirm','Disconnect')
   if(action==='cloud-confirm'){await post('cloud',{disable:true});return close()}
+  if(action==='pool-move') return openHostMove()
   if(action.startsWith('pool-')) return pool.command(action,id)
   if(action.startsWith('people-')) return people.command(action,id)
   if(action.startsWith('sched-')) return schedules.command(action,id)
   if(action.startsWith('files-')) return media.command(action,id)
   if(action.startsWith('g-')) {
     const op=action.slice(2)
-    if(op==='retry') return confirmModal('Retry this step?','Check the receiving device first. An action with a missing receipt may have already run.','retry-confirm','Retry',id)
-    if(op==='remove') return confirmModal('Remove this goal?','The plan and drafts will be removed. Saved notes and action receipts stay.','remove-confirm','Remove',id)
-    const goal=state.goals.find(g=>g.id===id)
-    const autoRun=op==='start' && (goal && localRunMode(goal,state.unattended)==='simple' || !!$('#approve-'+id)?.checked)
-    await post('goals',{op,id,autoRun})
-    if(op==='accept') celebrate()
+    if(op==='remove') return confirmModal('Remove this goal?','Your chat and saved files will stay.','remove-confirm','Remove',id)
+    if(op==='cancel') await post('goals',{op,id})
     return
   }
   switch(action){
     case 'pause-turn':await interruptTurn(id,'pause');break
     case 'stop-turn':await interruptTurn(id,'stop');break
     case 'advanced-screen':return openScreenControls(id)
-    case 'chats': case 'advanced': case 'pool': case 'usage': case 'accounts': case 'schedules': case 'new': case 'activity': case 'goals': case 'notes': case 'clipboard': case 'chat':
+    case 'workflows': case 'chats': case 'advanced': case 'pool': case 'usage': case 'accounts': case 'schedules': case 'new': case 'activity': case 'goals': case 'notes': case 'clipboard': case 'chat':
       if(action==='chat' && view==='activity' && !historyList.some(c=>c.id===id)){
         const row=state.chatSessions?.find(s=>s.chatId===id)
         if(scheduledRow(row)) return openScheduled(row.chatId,row.turnId,row.scheduleId)
@@ -2816,60 +2817,24 @@ async function command(action,id='',checkpointId,pointer=false){
     case 'ai-clip':{
       const value=media.find(id)?.text
       if(!value) throw new Error('This text is no longer available.')
-      goalForm('Summarize the following text and list any next steps.\n\n'+value,'write')
-      if(value.length>1430) toast('Only the beginning fits in the brief. Review it before continuing.')
+      schedules.agentGoal('Summarize the following text and list any next steps.\n\n'+value.slice(0,1940))
+      if(value.length>1940) toast('Only the beginning fits in the brief. Review it before continuing.')
       break
     }
-    case 'retarget':{
-      const [gid,n]=id.split('/')
-      const step=state.goals.find(g=>g.id===gid)?.steps[+n]
-      if(!step) return
-      modal('Choose where to run this step','<p>'+esc(step.title)+'</p><div class="choices">'+state.devices.filter(d=>d.capabilities.includes(step.action)).map(d=>
-        `<button data-do="change-step" data-id="${id}/${d.id}">${deviceIcon(d)}${esc(d.name)}${presence(d)}</button>`).join('')+'</div>')
-      break
+    case 'repeat':case 'goal-chat':case 'goal-schedule':{
+      const goal=state.goals.find(g=>g.id===id && g.owner===state.self && g.mode==='agent')
+      if(!goal) return toast('This goal has changed. Refresh Goals.')
+      if(action==='goal-chat') return openScheduled(goal.chatId,goal.turnId,undefined,goal.id)
+      if(action==='goal-schedule') return schedules.planAgent(goal.brief,undefined,{target:goal.currentTarget||goal.target})
+      return schedules.agentGoal(goal.brief)
     }
-    case 'change-step':{
-      const [goalId,index,dst]=id.split('/')
-      await post('goals',{op:'retarget',id:goalId,index:Number(index),target:dst})
-      close();break
-    }
-    case 'repeat':{
-      const g=state.goals.find(g=>g.id===id)
-      if(g) goalForm(g.brief,g.mode,g.target)
-      break
-    }
-    case 'revise':
-      modal('Request changes','<label for="feedback">What needs to improve?</label><textarea id="feedback" rows="4" maxlength="700"></textarea><p class="meta">Luma will review the latest draft again and update the goal’s note.</p><div class="row">'+button('revise-start','Review and revise','primary',id)+'</div>')
-      $('#feedback').focus();break
-    case 'revise-start':await post('goals',{op:'revise',id,brief:$('#feedback').value});close();break
-    case 'final-copy':await copy(state.goals.find(g=>g.id===id)?.steps[2]?.detail);break
     case 'review-schedule':return reviewSchedule(id)
     case 'plan-time':{
-      const msg=current.items[+id]
-      schedules.form(msg.goalId,msg.timing)
-      break
+      const item=current.items[+id]
+      return schedules.planAgent(item.timing?.brief||item.text,undefined,item.timing)
     }
-    case 'goal':goalForm();break
-    case 'create-goal':{
-      const forSchedule=$('#for-schedule').value==='yes'
-      if($('#mode').value==='suggest'){
-        const dst=$('#goal-device').value
-        const btn=$('#modal [data-do="create-goal"]')
-        btn.textContent='Planning…'
-        let suggestion
-        try {suggestion=await api('outline',{target:dst,brief:$('#brief').value})}
-        finally {if(btn.isConnected) btn.textContent='Suggest actions'}
-        if(!btn.isConnected || !dialog.open) break
-        goalForm(suggestion.commands.join('\n'),'routine',dst,forSchedule)
-        $('#brief-prompt').insertAdjacentHTML('beforeend','<p class="heading">Review the suggested commands. Edit anything missing or incorrect.</p>')
-        if(suggestion.skipped) toast('Some suggestions were unsupported and have been left out.')
-        break
-      }
-      const {goal}=await post('goals',{op:'create',mode:$('#mode').value,brief:$('#brief').value,target:$('#goal-device')?.value||'mac'})
-      if(forSchedule) return schedules.form(goal.id)
-      close();navigate('goals');break
-    }
-    case 'retry-confirm':case 'remove-confirm':
+    case 'goal':return schedules.agentGoal()
+    case 'remove-confirm':
       await post('goals',{op:action.split('-')[0],id});close();break
   }
 }
@@ -2947,7 +2912,7 @@ document.addEventListener('pointermove',e=>{
   const weight=Math.max(175,Math.hypot(dx,dy))
   $('.art .face').style.transform=`translate(${7*dx/weight}px,${6*dy/weight}px)`
 })
-const ui={state:()=>state,button,small,esc,icon,modal,confirmModal,close,post,toast,$,actions,listTitle,deviceIcon,pairForm,deviceName,navigate,when,goalForm,empty,withAI,handlers,token,refresh,dialog}
+const ui={state:()=>state,button,small,esc,icon,modal,confirmModal,close,post,toast,$,actions,listTitle,deviceIcon,pairForm,deviceName,navigate,when,empty,withAI,handlers,token,refresh,dialog}
 const pool=poolPanel({...ui,owner:true,api,
   inventoryTarget:()=>view==='advanced'?advancedMachine:'mac',
   inventoryScope:()=>online && (view==='chat' && current?scopeOf(state)+':'+current.id:

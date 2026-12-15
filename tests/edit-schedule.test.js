@@ -52,7 +52,7 @@ test('edit preserves the snapshot, history and a paused schedule even after sour
 
 test('an edit validates before mutation and never grants access to other plans or devices',t=>{
   const {hub,create,edit}=fixture(t)
-  const phone=hub.pair({code:hub.createInvite().code,platform:'ios',name:'Phone',capabilities:['note']}).deviceId
+  const phone=hub.pair({code:hub.createInvite().code,platform:'windows',name:'Phone',capabilities:['note']}).deviceId
   const remote=create('Note tea',{},phone)
   const s=create('Note tea',{},'mac',phone)
   const local=create()

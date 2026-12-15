@@ -95,7 +95,7 @@ test('a slow model call does not block unrelated active device actions',async t=
 
 test('only the requester can reuse a successful receipt and unattended consent excludes clipboard writes and shortcuts',async t=>{
   const {hub,goals,ask}=fixture(t)
-  const phone=hub.pair({code:hub.createInvite().code,name:'Test phone',platform:'ios',capabilities:['note']}).deviceId
+  const phone=hub.pair({code:hub.createInvite().code,name:'Test phone',platform:'windows',capabilities:['note']}).deviceId
   const {job}=await ask('Open Test Browser and go to https://example.org')
   const clone=owner=>goals.handle({op:'fromJob',id:job.id},owner)
   assert.throws(()=>clone('mac'),{status:404})

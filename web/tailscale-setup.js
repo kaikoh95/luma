@@ -1,6 +1,6 @@
 // Shared between the host's pre-connection guide and the install page.
 // Never include an account invitation, the current page URL or arbitrary caller text.
-import {platforms,valid,assistantSetup,comingSoon} from './builds.js'
+import {platforms,valid,assistantSetup} from './builds.js'
 import {assetRoot,packages} from './release.js'
 import {installerPath} from './routes.js'
 
@@ -24,12 +24,13 @@ const signIn={
 }
 export const privacy='Keep the connection private. No public DNS, public certificates, Tailscale Serve, Funnel, port forwarding or exit node is needed.'
 export const troubleshooting='If access is pending, ask the network administrator to approve this device in Machines. If the page won’t open, check that both devices are connected, the coordinator is awake and Luma’s private access is on. Ask the owner to confirm you have access to TCP 9443 for downloads and 9044 for installed apps.'
+const supported=platform=>!platform || platform==='generic' || Object.hasOwn(platforms,platform)
 export function installerURL(origin,platform){
-  return !Object.hasOwn(comingSoon,platform) && privateInstaller(origin)?origin+installerPath(platform):''
+  return supported(platform) && privateInstaller(origin)?origin+installerPath(platform):''
 }
 const publicDownload=platform=>'Download '+assetRoot+packages[platform]+' from GitHub. Compare the SHA-256 of the archive with its entry in '+assetRoot+'SHA256SUMS before extracting it. Stop if they differ or verification is unavailable.'
 export function setupSteps({origin,platform='generic',audience='both'}={}){
-  if(Object.hasOwn(comingSoon,platform)) return []
+  if(!supported(platform)) return []
   const url=installerURL(origin,platform)
   const build=Object.hasOwn(platforms,platform)?platforms[platform]:null
   return [
@@ -41,11 +42,11 @@ export function setupSteps({origin,platform='generic',audience='both'}={}){
   ]
 }
 export function setupText(options){
-  if(Object.hasOwn(comingSoon,options?.platform)) return ''
+  if(!supported(options?.platform)) return ''
   return ['Connect to Luma over Tailscale',...setupSteps(options).map((s,i)=>(i+1)+'. '+s),troubleshooting,privacy,'Keep login details and invitations private.'].join('\n\n')
 }
 export function networkPrompt({origin,audience='both',platform}={}){
-  if(Object.hasOwn(comingSoon,platform)) return ''
+  if(!supported(platform)) return ''
   const url=installerURL(origin,platform)
   return [
     'Help me connect this device to my Luma coordinator using Tailscale. Detect my operating system and check whether Tailscale is already connected. If I need it, help me install the official app from '+tailscaleDownload+'. Preserve any existing connection and settings.',
@@ -56,7 +57,7 @@ export function networkPrompt({origin,audience='both',platform}={}){
 }
 export function onboardingPrompt(options={}){
   const {origin,platform,file}=options
-  if(Object.hasOwn(comingSoon,platform)) return ''
+  if(!supported(platform)) return ''
   const build=Object.hasOwn(platforms,platform)?platforms[platform]:null
   const artifact=valid(file)&&file.platform===platform?file:null
   return [

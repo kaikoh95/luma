@@ -414,7 +414,7 @@ await portalFixture(async({page,hub,web,cloud,open,refresh,settled,history,chatI
 // Exercise the real encrypted request and Mac approval path against a
 // disposable coordinator. The only available screen is a blank canvas.
 await portalFixture(async({page,hub,web,desk,cloud,refresh,settled,open,history,chatId,turnId,other})=>{
-  const phone={id:randomUUID(),name:'My phone',accountId:'owner',platform:'ios',online:true,shared:false,capabilities:['note']}
+  const phone={id:randomUUID(),name:'My phone',accountId:'owner',platform:'windows',online:true,shared:false,capabilities:['note']}
   const state=hub.state.bind(hub),handle=cloud.handle.bind(cloud),assist=cloud.services.assistance
   const controls=[],decisions=[],ops=[]
   const image=await page.evaluate(()=>{

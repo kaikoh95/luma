@@ -10,8 +10,6 @@ Install [Tailscale](https://tailscale.com/download) on every device, including t
 | --- | --- |
 | [Mac](https://tailscale.com/docs/install/mac) | Install the standalone app, follow the VPN setup prompts and sign in. |
 | [Windows](https://tailscale.com/docs/install/windows) | Run the installer. Open Tailscale in the system tray and choose **Log in**. |
-| [iPhone](https://tailscale.com/docs/install/ios) | Get Tailscale from the App Store. Tap **Get Started**, approve the VPN configuration and log in. |
-| [Android](https://tailscale.com/docs/install/android) | Get Tailscale from Google Play. Tap **Get Started**, approve the VPN configuration and sign in. |
 
 **Your own devices** can use the same Tailscale login and Luma account. Once they share a Tailscale network, go straight to **Get the installer**.
 
@@ -31,7 +29,7 @@ For a native app, select your platform and download the build. Expand the filena
 
 - **Second Mac** — Unzip Luma and move it to your Applications folder. Open **Accounts → Join another Mac**.
 - **Windows** — Extract the ZIP and open `Luma.exe`.
-- **iOS and Android** — Native apps are coming soon. Use the [web workspace](https://luma.kaikoh.io/workspace) on your phone.
+- **Phone browser** — Open the [web workspace](https://luma.kaikoh.io/workspace).
 - **Browser** — Skip the download and request a browser invite.
 
 ## 3. Pair privately

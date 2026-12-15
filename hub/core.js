@@ -1,3 +1,4 @@
+import {workflowsFor} from './agent-goals.js'
 import {baseId,platformFor,defaultName} from './coordinator.js'
 import { randomBytes, randomUUID, createHash } from 'node:crypto'
 import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
@@ -8,7 +9,7 @@ import {destinations,setDestination,checkTarget,routing} from './destinations.js
 import {observe,readIntent} from './observations.js'
 import {inferenceMode} from './intelligence.js'
 import {modelNavigation,wantsNavigation} from './navigation.js'
-import { desktop, mobile, plan, validate, routeCommand, windowsApps, delayStep } from './planner.js'
+import { desktop, windowsActions, plan, validate, routeCommand, windowsApps, delayStep } from './planner.js'
 
 export class Problem extends Error {
   constructor(status,message) { super(message); this.status = status }
@@ -240,8 +241,8 @@ export class Hub {
   pair({name,platform,capabilities,code,catalog,clipSync},browser=false) {
     const i=this.invite
     requireThat(i && i.expires>Date.now() && i.code===code,403,'This invite is invalid or has expired. Create a fresh code on the coordinator.')
-    requireThat((browser?platform==='web' && i.browser===true:!i.browser && ['ios','android','windows','macos','linux'].includes(platform)) && Array.isArray(capabilities),400,'Unsupported device.')
-    const supported=browser?[]:platform==='linux'?['timer','note']:platform==='macos'?desktop:platform==='windows'?[...mobile.filter(c=>c!=='reminder'),'launch','window']:mobile
+    requireThat((browser?platform==='web' && i.browser===true:!i.browser && ['windows','macos','linux'].includes(platform)) && Array.isArray(capabilities),400,'Unsupported device.')
+    const supported=browser?[]:platform==='linux'?['timer','note']:platform==='macos'?desktop:windowsActions
     const allowed=supported.filter(c=>capabilities.includes(c))
     // Direct browser profiles are still temporary. The account portal has
     // independent sign-in sessions and an explicit, revocable pairing.
@@ -319,6 +320,7 @@ export class Hub {
       shares:this.data.shares.filter(s=>devices.some(d=>d.id===s.deviceId && !d.shared)),
       clipSync,clipRetentionDays:clipDays(this.data.clipRetention?.[account.id]),clipRevision:this.data.clipRevisions?.[account.id]||0,
       ...(clipSync?this.clipPage(account.id):{clips:[]}),
+      workflows:workflowsFor(this,self),
       schedules:this.data.schedules.filter(s=>s.owner===self),
       goals:this.data.goals.filter(goal=>(goal.owner||baseId)===self),
       canThink:this.ai?(self===baseId?this.ai.ready(self):this.ai.enabled(self)):!!this.think && (self===baseId || profile.intelligence),
@@ -419,6 +421,16 @@ export class Hub {
     const timing=this.goalRunner && !/^(?:note|copy|clipboard)\b/i.test(original)?readTiming(original):undefined
     if(timing?.error) return {reply:timing.error,job:null}
     const request=timing?.message||original
+    // The owner's interactive Chat must never create a retired fixed plan
+    // or silently send a prompt to an external provider.
+    const promptOnly=this.agent?.canConfigure?.(self)
+    if(timing && promptOnly){
+      const {message,...when}=timing
+      const route=routeCommand(message,this.devices(self),target===self?baseId:target)
+      if(route.error) return {job:null,reply:route.error}
+      return {job:null,reply:'Review the prompt and timing in Schedules. Nothing has run yet.',
+        timing:{...when,mode:'prompt',brief:route.message,target:route.selected}}
+    }
     // A suffix on the final step must never redirect the whole workflow.
     const lines=this.goalRunner?separateSteps(request):[request]
     const {message,selected,error}=routeCommand(lines[0],this.devices(self),target)
@@ -433,6 +445,7 @@ export class Hub {
     if(observation) return {...await observation,observedTarget:selectedDevice.id}
     const route=routing(this,self,this.device(target,self),lines[0]!==message)
     const parts=lines.length===1?(this.goalRunner?separateSteps(message):[message]):[message,...lines.slice(1)]
+    if(promptOnly && parts.length>1) return {job:null,reply:'Use Agent mode or start a goal to run a multi-step request.'}
     if(parts.length>8) return {reply:'Choose up to eight actions for each plan.',job:null}
     const writing=timing && /^(?:draft|write|summari[sz]e|compose)\b/i.test(message) && !/^write (?:a )?note\b/i.test(message)
     const writingBrief=writing?[message,...lines.slice(1)].join(' then '):''
@@ -454,6 +467,7 @@ export class Hub {
       route.unchanged()
       if(proposal.reply) return proposal
       if(proposal.routine) {
+        if(promptOnly) return {job:null,reply:'Open Goals to start this task in an Agent chat.'}
         if(parts.length>1) return {reply:'Please list one action per step for a multi-machine plan.',job:null}
         commands.push(proposal.routine)
         continue

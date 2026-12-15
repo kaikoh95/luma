@@ -44,7 +44,7 @@
 
 The isolated Chromium suite checked two visible documents in one browser context, tab selection, closing a tab, reloading a page, stale references, safe text highlights and abort cleanup. Synthetic sessions compared pages, turned back and paused for a private step. A simulated access refusal stopped public requests without automatically retrying.
 
-The landing page test checks six direct installers, the iPhone signing disclosure and the setup prompt behind the FAQ. Desktop and linked owner tests exercise exact website review, keyboard activation and a decision-only response with no private browser content. These tests do not sign in to external websites or grant Agent a personal browser session.
+Desktop and linked owner tests exercise exact website review, keyboard activation and a decision-only response with no private browser content. These tests do not sign in to external websites or grant Agent a personal browser session.
 
 ## Version 0.6.25
 
@@ -80,7 +80,7 @@ A Codex CLI check on an isolated coordinator proposed a Friday 17:00 UTC draft i
 
 ## Version 0.6.21
 
-Synthetic native clients paused a verified task and reviewed the original chat, machine and provider before continuing. Fixtures covered stale settings, encrypted requests, missing permissions, previous turns and uncertain replies. Tests used the physical iPhone SDK, Android JVM fixtures and Windows cross-builds. No native device interaction was tested.
+Synthetic native clients paused a verified task and reviewed the original chat, machine and provider before continuing. Fixtures covered stale settings, encrypted requests, missing permissions, previous turns and uncertain replies. No native device interaction was tested.
 
 Agent result tests traversed 463 uneven records in order and retrieved excerpts from all 31 matching notes across multiple model decisions. The mock model received excerpts without unrelated notes or the text outside each excerpt.
 
@@ -90,7 +90,7 @@ The short verification read returned the note identifier, version and line numbe
 
 ## Version 0.6.20
 
-Android, iPhone and Windows mode tests covered explicit Chat choice, fresh Agent defaults, legacy coordinators and steering. Paired client tests used synthetic accounts and model responses. The iPhone checks used the physical device SDK. Windows checks ran through the cross-build and protocol fixtures. Native app behavior on those devices still needs a hands-on check.
+Windows mode tests covered explicit Chat choice, fresh Agent defaults, legacy coordinators and steering. Paired client tests used synthetic accounts and model responses. Windows checks ran through the cross-build and protocol fixtures. Native app behavior on those devices still needs a hands-on check.
 
 Synthetic transcripts up to 160,000 characters reassembled exactly. The tests covered Unicode boundaries, CRLF, timestamps, manual excerpts, changes during a pending preview and explicit discard. With a 3,500-line transcript in a narrow owner workspace, only the selected sentence reached the coordinator and mock model. The separate note and unselected text stayed out of the request.
 
@@ -114,7 +114,7 @@ The desktop tests exercised delayed searches, out-of-order refreshes, editing an
 
 ## Version 0.6.17
 
-Node 24 passed 510 coordinator and shared tests and 67 portal service tests. Fifteen release checks and ten retention and wrapper checks passed. Android compiled and passed transport tests. Windows passed the cross-build checks. The Mac launcher and iPhone protocol tests ran on Apple silicon without a mobile simulator.
+Node 24 passed 510 coordinator and shared tests and 67 portal service tests. Fifteen release checks and ten retention and wrapper checks passed. Windows passed the cross-build checks.
 
 The owner editor tests cover reviewed AI suggestions, provider changes, account changes, denied permission, selected text, editing conflicts, keyboard navigation, accessibility and 320-pixel layouts. A local Apple Intelligence preview of a synthetic meeting produced action items, recorded a usage entry and created no saved note.
 
@@ -122,7 +122,7 @@ Recording tests used synthetic streams and speech results. They cover consent, p
 
 ## Version 0.6.16
 
-Node 24 passed 506 coordinator and shared tests plus 67 portal service tests. Packaging passed 14 cases and the wrapper and retention checks passed 10. The iPhone protocol smoke test ran on the host. Android used synthetic JVM and transport tests. The Windows checks ran from a cross-build.
+Node 24 passed 506 coordinator and shared tests plus 67 portal service tests. Packaging passed 14 cases and the wrapper and retention checks passed 10. The Windows checks ran from a cross-build.
 
 Live checks covered explicit tool receipts, 48 steps with only the latest 32 retained, a follow-up edit interrupted by another pause, two destinations, conflicting receipts, and JSON and CSV validation before commit. A bad edit kept the previous bytes. Compact session summaries omitted individual filenames.
 
@@ -130,7 +130,7 @@ A live local tmux read returned six labels matching the inventory in 16 ms on on
 
 ## Version 0.6.15
 
-Node 24 passed 488 coordinator and shared tests and 67 portal service tests. Fourteen packaging tests and ten retention and wrapper tests passed. Mac, Windows, iPhone and Android protocol and build checks used fixtures without a simulator.
+Node 24 passed 488 coordinator and shared tests and 67 portal service tests. Fourteen packaging tests and ten retention and wrapper tests passed.
 
 The encrypted owner portal test got distinct tmux replies for new turns, replayed one turn without a second read and dropped a response after revocation. It kept names out of event labels and later model context. A disposable coordinator on the development Mac queried the actual default tmux server in Agent mode with zero model calls. Tests did not attach to sessions or access their contents.
 
@@ -138,7 +138,7 @@ A synthetic dashboard with unchanged history fell from 86,871 to 2,187 bytes on 
 
 ## Version 0.6.14
 
-Node 24 passed 476 coordinator and shared tests, 67 portal tests, 14 release tests and 10 wrapper and retention cases. The native Mac tests, iPhone host suite, Android protocol checks and cross-built Windows tests used synthetic actions and local fixtures.
+Node 24 passed 476 coordinator and shared tests, 67 portal tests, 14 release tests and 10 wrapper and retention cases.
 
 Scheduled Agent tests verified owner-only creation, encrypted web delivery, exact-turn recovery, usage after follow-ups and restart, consent changes, device removal, missed slots and a task waiting behind six busy chats. The test PC received one reviewed note and returned one receipt. In another case 81 automatic runs preserved the original personal chat. A held action never ran after Stop.
 
@@ -148,7 +148,7 @@ Desktop and portal browser checks covered a 320-pixel layout, keyboard access, c
 
 Node 24 passed 460 coordinator and shared tests, 67 portal tests, 14 packaging tests and 10 wrapper and retention cases. A held model, four waiting chats and a simulated three-hour jump exercised first-in, first-out scheduling, cancellation at handoff, shutdown and independent usage. The rate limit fixture wrote one file, delayed a rejected planning request and let a second chat finish during the delay. Tests also covered Stop during the delay, retry exhaustion, malformed responses, usage and manual limits.
 
-A 49-round run counted all 48 tool steps while retaining details for 32. The browser suites checked distinct elapsed and model times, narrow layouts, keyboard focus and older records. Protocol fixtures exercised iPhone, Android and Windows over pinned and encrypted transports, including cancellation, replay, stale deliveries and final receipt recovery. The iPhone client typechecked against the arm64 iPhoneOS SDK. The Android and Windows projects cross-built on macOS. Physical phone and Windows UI tests remain outstanding.
+A 49-round run counted all 48 tool steps while retaining details for 32. The browser suites checked distinct elapsed and model times, narrow layouts, keyboard focus and older records. Physical phone and Windows UI tests remain outstanding.
 
 ## Version 0.6.12
 
@@ -194,9 +194,7 @@ Five isolated installer tests cover update, concurrent deployment, preflight fai
 
 Node 24 passed 353 coordinator and shared module tests and 66 portal service tests. In a linked browser test, a model response arrived after Pause. The usage report updated from one call to two while the late answer stayed out of chat. Only sending the reviewed follow-up started a new turn.
 
-The Android and iPhone protocol tests on macOS and the Windows protocol tests passed. They cover late usage, missing counts, cache tokens, small costs and partially priced external calls. The desktop test keeps the full step list and the expanded receipt during a late update. Windows keyboard focus restoration still needs testing in a Windows window. The mobile checks do not exercise a phone display.
-
-Fourteen packaging tests include reusing unchanged iPhone inputs, rebuilding the source ZIP and device IPA after a source change, and rejecting incomplete archives before swapping the releases folder. The iPhone build uses the physical device SDK without signing or a simulator.
+They cover late usage, missing counts, cache tokens, small costs and partially priced external calls. The desktop test keeps the full step list and the expanded receipt during a late update. Windows keyboard focus restoration still needs testing in a Windows window. The mobile checks do not exercise a phone display.
 
 ## Version 0.6.6
 
@@ -224,7 +222,7 @@ Node 24 passed 328 coordinator tests and 65 portal service tests. The provider c
 
 Calculator tests verify that a literal expression can write its result without sending a model prompt. They compare the tool receipt, saved text and reply and check handling of existing files, malformed formulas, permissions and manual limits.
 
-The Apple silicon desktop tests passed with a rebuilt development app. The Windows build passed protocol tests on the Mac and the Android package passed signature verification. Four isolated script tests exercise local build behavior. The release verifier compares the iPhone app and widget versions to the Xcode project and [installation guide](install.md).
+The Apple silicon desktop tests passed with a rebuilt development app. Four isolated script tests exercise local build behavior.
 
 ## Version 0.6.1
 
@@ -238,7 +236,7 @@ Node 24 passed 316 coordinator tests and 65 portal service tests. A synthetic ta
 
 A live Codex check on Apple silicon used a disposable coordinator with only the calculator and text writer enabled. It multiplied 45 by 83, saved the result and finished in three planning calls. Luma read back `3735` in the same workspace. The CLI reported 27,158 tokens across the three calls. Timing and token use vary by model. Claude and Gemini response handling was tested with fixtures. A live account is required to check their responses on each installation.
 
-The [release builder](../scripts/build-release.md) verifies a clean main checkout and replaces the local download set with an atomic directory exchange. The iPhone source and unsigned IPA remain the previously verified mobile artifacts.
+The [release builder](../scripts/build-release.md) verifies a clean main checkout and replaces the local download set with an atomic directory exchange.
 
 ## Web workspace update after 0.5.2
 
@@ -267,7 +265,7 @@ The bundled Apple silicon runtime used Apple Intelligence in a disposable profil
 
 All 248 coordinator and 52 portal service tests passed on Node 24. The Mac build passed checks for Dock metadata, duplicate launch selection, window recovery, menu navigation and the optional permission guide. Permission tests used synthetic states. A separate discovery run used the bundled Mac build and a minimal launch environment. It identified all three installed CLIs, checked their eligibility and left the active model unchanged. The packaged Apple Intelligence helper wrote and recovered a verified file across restarts.
 
-Run `python3 scripts/verify-installers.py <distribution-folder>` on the build Mac to repeat the release checks. All nine deliverables matched their SHA-256 manifests. The verifier loaded each packaged desktop coordinator with the build Mac’s Node and a disposable profile. It checked Linux and Windows CPU targets, the Android APK signature and launcher, the Mac signature, app metadata and DMG checksum, and the physical iPhone app and widget metadata. Tests used the signed Mac app, a development-signed Android package and unsigned Windows and iPhone builds. No physical phone, simulator, native Linux session or Windows desktop was used. iPhone installation requires separate signing.
+Run `python3 scripts/verify-installers.py <distribution-folder>` on the build Mac to repeat the release checks. All nine deliverables matched their SHA-256 manifests. The verifier loaded each packaged desktop coordinator with the build Mac’s Node and a disposable profile. No physical phone, simulator, native Linux session or Windows desktop was used.
 
 ## Version 0.5.0
 
@@ -275,7 +273,7 @@ Node 24 passed 243 coordinator tests and 52 portal service tests. Agent cases in
 
 On an Apple silicon Mac, Apple Intelligence calculated 87 × 43, saved 3741 to a verified text file and created a separate Markdown checklist. A live navigation prediction for “Open Safari and go to Reddit” produced a Safari request for https://www.reddit.com/. An isolated receiver recorded the action and returned the receipt. No browser was opened for this test.
 
-The iPhone app and widget were built for arm64 physical devices. The public IPA is unsigned, uses standalone light icons and requires provisioning and signing. Android passed APK signature and alignment checks. The Windows client was cross-compiled. No physical phone installation, simulator, Windows GUI session or paid model call was used in these tests. Provider and connector integration tests used local fixtures.
+The Windows client was cross-compiled. No physical phone installation, simulator, Windows GUI session or paid model call was used in these tests. Provider and connector integration tests used local fixtures.
 
 ## Version 0.4.2
 
@@ -283,13 +281,13 @@ Node 24 passed 202 coordinator tests and 52 portal service tests. Session cases 
 
 The desktop and portal browser tests exercised provider setup, consent, cost estimates, screen-reader labels, narrow layouts, steering, stopped turns and encrypted chat recovery. Live Apple Intelligence completed a writing goal, resolved a Safari destination without opening it and proposed a routine. External provider responses, credentials and key storage used test fixtures. No paid inference was requested.
 
-The Mac app compiled for Apple silicon. The permission guide used simulated grants. Android's development APK passed signature and alignment checks. The unsigned iPhone app and widget compiled against the device SDK with asset compilation excluded. The icon sources were checked separately. The Windows client cross-compiled for x64. Mobile and Windows protocol suites used disposable coordinators. No simulator, physical phone, Windows desktop or live external provider was involved.
+The Mac app compiled for Apple silicon. The permission guide used simulated grants. The icon sources were checked separately. The Windows client cross-compiled for x64. Mobile and Windows protocol suites used disposable coordinators. No simulator, physical phone, Windows desktop or live external provider was involved.
 
 ## Version 0.4.1
 
 Checks used disposable coordinators, synthetic accounts and simulated device actions. Node 24 passed 160 coordinator tests and 51 portal service tests. Coverage includes automatic execution on the same account, separate approval for shared machines, owner-scoped scheduling, stale authorizations, dropped receipts, local model selection and read-only tmux observations. The browser test checked a same-account note and cancellation of a shared request. Model routing and tmux permissions used fixtures. Additional live Apple Intelligence checks resolved a browser destination, planned a weekday sequence and completed a writing goal within its word limit. The navigation check declined the proposed launch.
 
-The iPhone app and embedded widget built unsigned against the device SDK. The light and dark launcher images passed separate checks. Android’s development APK passed signature verification and matched the previous signing identity. The Windows client cross-compiled for x64. Swift, Java and .NET integration checks ran against temporary coordinators on macOS. These checks leave physical device UI, platform permissions and external app handoffs for a live test.
+The light and dark launcher images passed separate checks. The Windows client cross-compiled for x64. Swift, Java and .NET integration checks ran against temporary coordinators on macOS. These checks leave physical device UI, platform permissions and external app handoffs for a live test.
 
 Run `npm test` for coordinator checks, `npm run test:ui` for browser workflows and `npm run test:portal` for portal accounts, appearance preferences, synced clips, schedules, notes, timers and model selection. See the [build guide](../README.md#build-and-test) for dependencies.
 
@@ -307,8 +305,6 @@ The tests used disposable hubs and synthetic devices for pairing and actions. An
 | Web | Eight Chrome workflows covered owner and paired browser views, desktop and phone layouts, light and dark appearance, file previews, goals, scheduling, editing, sharing and session revocation. Browser clipboard writes were simulated. WebKit loaded the owner dashboard, native bridges and menu destinations. | Check everyday workflows and accessibility preferences in each browser in use |
 | Mac | Apple silicon bundle, ad hoc signature, bundled Node startup, 55 helper checks, global clipboard shortcut registration, real isolated pasteboard image and file restoration, receipt tracking and offscreen WebKit | Confirm notification permission, live shortcuts and window movement on the intended Mac |
 | Apple Intelligence | A real local writing goal produced a draft, critique, revision and saved note. The real outline helper suggested volume, app launch and timer steps from a focus brief. A live request opened Reddit in Safari. A weekday request produced a plan for navigation, a ten-minute wait and Calendar. It was left unstarted in a temporary hub. | Quality varies by prompt and available model. Review facts and actions |
-| iOS | Swift app, widget and Shortcuts metadata compiled unsigned for both SDKs. Real Swift HTTPS client exercised pairing, actions, consent, clips, retries and both goal paths | The Mac had no installed iOS simulator runtime. Icon catalog compilation, signing, UI, camera, permissions, widget installation and device actions remain unverified |
-| Android | Signed development APK, signing verification, native Java transport integration. Android lint found zero errors and flagged the custom certificate trust check. Mismatched pins were rejected | Two headless emulator attempts crashed during boot before installation. Test the UI, launcher widget and intent handlers on Android |
 | Windows | Built a self-contained x64 executable. The .NET network client completed real hub tests on macOS for pairing, clipboard, goals, pending actions, rejection and retries | The Windows UI, DPAPI storage and OS actions require verification on Windows |
 
 Client integration suites use deterministic model outputs to make the writing cases repeatable. The real model checks were separate. With the Mac helpers built and Apple Intelligence enabled, run `node tests/model-smoke.js` to check the live writing workflow in isolation. The [walkthrough](Luma-preview.mp4) is a recording of a local two-step routine. The [dashboard screenshot](screens/dashboard.png) uses isolated test devices and example receipts. No paid API or cloud service was provisioned.

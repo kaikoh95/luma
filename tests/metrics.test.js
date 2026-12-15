@@ -13,7 +13,7 @@ test('per-chat usage persists, isolates accounts and never stores model text or 
   const hub=new Hub(dir,{think:async()=>({action:'chat',reply:'sample response'})})
   const meter=new Metrics(hub)
   const account=hub.manage({op:'create',name:'Another member'}).account.id
-  const self=hub.pair({code:hub.createInvite(account).code,platform:'android',capabilities:['note'],name:'Test'}).deviceId
+  const self=hub.pair({code:hub.createInvite(account).code,platform:'windows',capabilities:['note'],name:'Test'}).deviceId
   const chat=randomUUID()
   const ask=(self,id,text)=>meter.track(self,id,'Chat',()=>hub.ask(self,{text}))
   await ask('mac',chat,'Note stored locally')

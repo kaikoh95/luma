@@ -220,7 +220,7 @@ test('only the coordinator can register, approve and revoke a connector, with ex
   const hub=new Hub(dir,{think:null,execute:null})
   hub.ai={agentModel:()=>({local:true,name:'Fixture',enabled:true}),settings:async()=>({models:[],configs:{}})}
   const runtime=new AgentRuntime(hub,null,{scanCLI:async()=>[]})
-  const peer=hub.pair({code:hub.createInvite().code,platform:'ios',name:'Phone',capabilities:['timer']}).deviceId
+  const peer=hub.pair({code:hub.createInvite().code,platform:'windows',name:'Phone',capabilities:['timer']}).deviceId
   const add={op:'add',name:'Shelf',endpoint:f.entry.endpoint}
   await assert.rejects(runtime.handle(peer,{...add,consent:true}),error(403))
   await assert.rejects(runtime.handle('mac',add),error(400))

@@ -72,7 +72,7 @@ async function setup(t) {
         ? undefined : new Error('Unexpected test hub certificate')
     }
     const {token,deviceId}=await client(url,null,tls).json('pair',{
-      platform:'ios',name:'Test phone',code,capabilities:['clipboard']
+      platform:'windows',clipSync:false,name:'Test device',code,capabilities:['clipboard']
     })
     return {...client(url,token,tls),id:deviceId}
   }

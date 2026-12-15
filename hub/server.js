@@ -12,6 +12,8 @@ import http from 'node:http'
 import {AgentRuntime} from './agent.js'
 import {importBodyLimit} from './agent-tools.js'
 import {ChatSessions} from './sessions.js'
+import {retireOwnerPlans} from './agent-goals.js'
+import {assertNotMoving,readiness,recordingKey} from './move-coordinator.js'
 import {handleOrganizer} from './organizer.js'
 import {installedRoutes} from './installed-routes.js'
 import { Metrics } from './metrics.js'
@@ -129,6 +131,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   port=9043,lanPort=9044,browserOrigin,releaseDir,token=process.env.LUMA_MAC_TOKEN||secret(),instance=process.env.LUMA_MAC_INSTANCE,permissionsProof,
   hosts=interfaces,execute=helper('action'),assistAdapter,think=helper('intelligence'),catalog}={}) {
   mkdirSync(dir,{recursive:true,mode:0o700})
+  assertNotMoving(dir)
   if (think) {
     try { if (!(await think({},['--check'])).available) think=null } catch { think=null }
   }
@@ -140,7 +143,9 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       if(Array.isArray(result.apps) && Array.isArray(result.browsers)) return result
     } catch { /* unavailable without a native helper */ }
   }
-  const hub=new Hub(dir,{hostPlatform,execute,think,catalog:await installed(),name:/^[a-z]{1,20}$/i.test(name)?name[0].toUpperCase()+name.slice(1):''})
+  const installedCatalog=await installed()
+  assertNotMoving(dir)
+  const hub=new Hub(dir,{hostPlatform,execute,think,catalog:installedCatalog,name:/^[a-z]{1,20}$/i.test(name)?name[0].toUpperCase()+name.slice(1):''})
   const pool=hub.pool=new MachinePool(hub,{sample})
   const ai=hub.ai=localModels(hub,think,{keychain:providerKey,fetcher:providerFetch})
   hub.think=ai.engine()
@@ -166,6 +171,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   const packages=downloads(releaseDir|| (existsSync(join(root,'releases'))?join(root,'releases'):join(dir,'Installers')))
   const linked=new LinkedMac(dir,hub)
   assistance.attach(linked.link)
+  retireOwnerPlans(hub)
   const goals=new Goals(hub)
   hub.goalRunner=goals
   hub.agent=new AgentRuntime(hub,metrics,{...(discoverOnLaunch?{scanInstalled:installedRoutes}:{}),...agentOptions})
@@ -295,6 +301,8 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     }
     if (local) requireThat(auth==='Bearer '+token,401,'Reopen the dashboard from Luma on this computer.')
     const self=local?baseId:pair?null:browser?browsers.authenticate(req):hub.authenticate(/^Bearer (.+)$/.exec(auth)?.[1]||'')
+    if(local && get && path==='/v1/host/move') return readiness(hub.data,{
+      sharing:!!assistance.session,terminal:!!hub.terminal?.current,invite:hub.invite?.expires>Date.now()})
     if(local && get && path==='/v1/host/status'){
       const status=hostStatus(hub,assistance,linked)
       const current=assistance.session
@@ -384,7 +392,11 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       return local?localSnapshot(snapshot,req.headers['x-luma-snapshot']):snapshot
     }
     if (!get && path==='/v1/clipboard') return hub.clipboard(self,data)
-    if(!get && local && path==='/v1/organizer') return handleOrganizer(hub,self,data,metrics)
+    if(!get && local && path==='/v1/organizer'){
+      const result=await handleOrganizer(hub,self,data,metrics)
+      if(data.op==='draft' && data.checkLine===undefined) return {...result,recordingKey:recordingKey(dir)}
+      return result
+    }
     if (!get && local && path==='/v1/outline') return metrics.track(self,data.chatId,'Plan',()=>outline(hub,data))
     if (!get && path==='/v1/schedules') return schedules.handle(data,self)
     if (!get && path==='/v1/goals') return goals.handle(data,self)
@@ -444,6 +456,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   const browsers=new BrowserAccess({hub,listener,listen,loopback:browserOrigin==='loopback',hosts,isTailscaleIPv4})
   const local=http.createServer(listener(true))
   port=await listen(local,port,'127.0.0.1')
+  try{assertNotMoving(dir)}catch(error){local.close();throw error}
   await reconcile()
   if(browserOrigin==='loopback') await browsers.open()
 

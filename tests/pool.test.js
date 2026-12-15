@@ -65,7 +65,7 @@ test('coordinator identity remains stable across platforms and explicit platform
     assert.equal(platformFor(os),platform)
     assert.equal(defaultName(platform),name)
     const {hub,pool,add,ask}=fixture(t,platform)
-    const phone=add('Pine','owner','android')
+    const phone=add('Pine','owner','windows')
     const host=hub.device(baseId,phone)
     assert.equal(host.platform,platform)
     assert.equal(host.name,name)

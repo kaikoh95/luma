@@ -296,11 +296,14 @@ await portalFixture(async({page,hub,cloud,web,desk,settled,refresh,chatId,turnId
   await enter()
   await enable()
   await visible(true)
+  // Session changes are hints. A hidden tab checks the portal on return.
+  await page.route(site+'/api/session',route=>route.fulfill({json:{user:null}}))
   await page.evaluate(()=>{
     const account=new BroadcastChannel('luma.workspace.sessions')
     account.postMessage({signedOut:true})
     account.close()
   })
+  await visible(false)
   await page.waitForSelector('#signin:visible')
   assert.deepEqual(await delays(),[])
   assert.deepEqual(await notices(),[])

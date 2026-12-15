@@ -12,7 +12,7 @@ function workload(row){
   }
   return labels[row.status]||labels.unknown
 }
-const names={macos:'macOS',linux:'Linux',windows:'Windows',ios:'iOS',android:'Android'}
+const names={macos:'macOS',linux:'Linux',windows:'Windows'}
 const bytes=n=>n>=2**40?(n/2**40).toFixed(1)+' TiB':n>=2**30?(n/2**30).toFixed(1)+' GiB':Math.round(n/2**20)+' MiB'
 function trend(series=[]){
   if(series.filter(Number.isFinite).length<2) return ''
@@ -177,7 +177,7 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
     const own=!d.shared
     const tag=[names[d.platform]||'Computer',row.coordinator?'Coordinator':d.id===state().self?'This machine':'',own?'':d.accountName+' shared'].filter(Boolean).join(' · ')
     return `<article class="machine-card ${row.status}">
-      <div class="machine-head"><span class="machine-icon">${icon(['android','ios'].includes(d.platform)?'Smartphone':'Laptop')}</span>
+      <div class="machine-head"><span class="machine-icon">${icon('Laptop')}</span>
         <div class="flex cut"><h3 class="cut">${esc(d.name)}</h3><p class="meta cut">${esc(tag)}</p></div>
         ${trend(row.series)}<span class="pool-status">${workload(row)}</span></div>
       ${row.metrics?`<div class="resources">${Object.keys(fields).map(k=>meter(k,row)).join('')}</div>`:''}
@@ -201,7 +201,7 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
         <div class="row"><b>${online} of ${p.machines.length} online</b>${limited?`<span class="pool-status">${limited} busy</span>`:''}${storage?`<span class="pool-status">${storage} low on storage</span>`:''}</div>
         <p>${storage?'Low storage alone doesn’t stop tasks. Check free space before saving large files.':owner&&!p.configured?'This computer coordinates the pool. Give it a name, then pair a machine or add a pool member.':'When CPU or memory use is high, Luma can suggest another authorized machine. You choose where to send it.'}</p>
         <div class="pool-reserve">Reserves · CPU ${p.reserve.cpu}% · Memory ${p.reserve.memory}% · Storage warning at ${p.reserve.disk}% free</div>
-        ${owner?`<div class="row">${button('pair',icon('Plus')+'Pair machine','primary')}${button('people-add','Add pool member')+button('cloud-info',state().cloud?.enabled?'Manage sync':'Luma sync')}${button(state().linkedMac?'link-open':'link-mac',state().linkedMac?'Open linked pool':'Join another pool')}</div>`:''}
+        ${owner?`<div class="row">${button('pair',icon('Plus')+'Pair machine','primary')}${button('people-add','Add pool member')+button('cloud-info',state().cloud?.enabled?'Manage sync':'Luma sync')}${button(state().linkedMac?'link-open':'link-mac',state().linkedMac?'Open linked pool':'Join another pool')+button('pool-move','Change coordinator')}</div>`:''}
       </section>
       ${p.offers.map(o=>choice(o.id)).join('')}
       ${p.machines.map(card).join('')||'<p>No shared machines yet. Ask an owner to allow specific actions.</p>'}

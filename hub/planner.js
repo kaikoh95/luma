@@ -2,7 +2,7 @@ import {baseId} from './coordinator.js'
 import {readIntent} from './observations.js'
 import {directNavigation, matchApp, webURL, multipleDestinations, wantsNavigation} from './navigation.js'
 export const windowsApps=['Notepad','Calculator','Paint','Explorer','Edge','Settings']
-export const mobile = ['note','timer','open_url','maps','clipboard','reminder']
+export const windowsActions = ['note','timer','open_url','maps','clipboard','launch','window']
 export const desktop = ['note','timer','open_url','maps','clipboard','launch','volume','window','shortcut','browse']
 const names = {note:'Save note', maps:'Search Maps', clipboard:'Copy to clipboard', reminder:'Add undated reminder',
   launch:'Open', window:'Position window', shortcut:'Run Apple Shortcut', open_url:'Open link'}
@@ -132,11 +132,11 @@ export function routeCommand(message,devices,selected) {
   // Ordinary prose (especially a note's contents) must remain literal.
   const query=!prefix && /^([^,\n]{1,240}?) (?:on|from) (?:my |the |our )?([^,\n]{1,60}?)[.!?]*$/i.exec(message)
   const read=query && ['resources','tmux'].includes(readIntent(query[1])) && query
-  const suffix=read || /^((?:open|launch|set|start|tile|move|run shortcut|mute|center|maximize)\b.+?) on (?:my |the )?(mac|macbook|iphone|android|windows|pc|phone|linux|coordinator|base|hub)[.!?]*$/i.exec(message)
+  const suffix=read || /^((?:open|launch|set|start|tile|move|run shortcut|mute|center|maximize)\b.+?) on (?:my |the )?(mac|macbook|windows|pc|linux|coordinator|base|hub)[.!?]*$/i.exec(message)
   const link=/^send (https:\/\/\S+) to (?:my |the )?([^,\n]+)$/i.exec(message)
   if(!prefix && !suffix && !link) return {message,selected}
   const label=(prefix?.[1] || suffix?.[2] || link[2]).trim().toLowerCase()
-  const aliases={linux:['linux'],mac:['macos'],macbook:['macos'],iphone:['ios'],android:['android'],windows:['windows'],pc:['windows'],phone:['ios','android']}
+  const aliases={linux:['linux'],mac:['macos'],macbook:['macos'],windows:['windows'],pc:['windows']}
   const machines=devices.filter(d=>d.platform!=='web')
   const matches=machines.filter(d=>['base','coordinator','hub'].includes(label)?d.id===baseId:Object.hasOwn(aliases,label)?aliases[label].includes(d.platform):d.name.toLowerCase()===label)
   if(machines.some(d=>d.name.toLowerCase()===label && !matches.includes(d)))

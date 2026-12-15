@@ -12,7 +12,7 @@ import {start} from '../hub/server.js'
 
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex')
 const web={name:'Studio browser',platform:'web',capabilities:['open_url','clipboard','launch']}
-const native={name:'Studio phone',platform:'ios',capabilities:['clipboard']}
+const native={name:'Studio phone',platform:'windows',capabilities:['clipboard']}
 
 async function fixture(t) {
   const temp=mkdtempSync(join(tmpdir(),'luma-browser-'))
@@ -100,7 +100,7 @@ test('browser and native invitations are distinct and pair only on the intended 
   const id=await peer.pair(browserCode)
   assert.equal((await peer.api('state')).json.self,id)
   const devices=(await local('state')).managedDevices
-  assert.deepEqual(devices.map(d=>d.platform).sort(),['ios','web'])
+  assert.deepEqual(devices.map(d=>d.platform).sort(),['web','windows'])
 })
 
 test('the browser origin requires its own Host and same-origin POST requests',async t=>{
@@ -166,7 +166,7 @@ test('expired, revoked and disconnected browsers lose access and leave the devic
 test('install page publishes only desktop packages before pairing, with accurate SHA-256 metadata',async t=>{
   const {releaseDir,browser,mac,request,local}=await fixture(t)
   const builds={macos:'Luma-macOS-arm64.zip',windows:'Luma-Windows-x64.zip'}
-  const old=['Luma-Android-debug.apk','Luma-iOS-source.zip','Luma-iOS-unsigned.ipa']
+  const old=['Luma-obsolete.zip']
   for(const name of old) writeFileSync(join(releaseDir,name),'unpublished')
   const bytes=Object.fromEntries(Object.keys(builds).map((key,i)=>[key,Buffer.alloc(65537+i,0xf0+i)]))
   for(const [platform,name] of Object.entries(builds)) writeFileSync(join(releaseDir,name),bytes[platform])

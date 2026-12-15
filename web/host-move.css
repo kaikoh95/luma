@@ -1,0 +1,87 @@
+/* The host supplies the dialog, its heading and the close affordance. */
+:is(#screen-dialog,dialog):has(.host-move){
+  width:min(572px,calc(100vw - 24px));max-height:90dvh;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin
+}
+.host-move{
+  --hm-copy:#4c605b;--hm-accent:#106654;--hm-warn:#835118;--hm-surface:var(--surface,#fff);
+  --hm-line:var(--line,#e0e8e4);--hm-tint:var(--mint,#e9f6f1);--hm-paper:var(--paper,#f7f8f6);
+  color:var(--ink,#222724);font-size:14px;line-height:1.55;overflow-wrap:anywhere;min-width:0;container-type:inline-size
+}
+:root[data-theme=dark] .host-move{--hm-copy:#bacbc7;--hm-accent:#96e7cf;--hm-warn:#edc494;--hm-surface:var(--surface,#1b2526)}
+.host-move *{box-sizing:border-box}
+.host-move [hidden],.host-move :is(.hm-source,.hm-readout,.hm-warning,.hm-feedback):empty{display:none!important}
+.host-move :is(button,a,summary){
+  cursor:pointer;font-size:13px;font-weight:570;line-height:1.35;color:var(--hm-accent)
+}
+.host-move button{
+  display:inline-flex;justify-content:center;align-items:center;padding:8px 11px;min-height:36px;
+  background:var(--hm-tint);border:1px solid transparent;border-radius:10px;min-width:0;text-align:center
+}
+.host-move button:hover{border-color:currentColor;background:var(--hm-tint)}
+.host-move button[aria-disabled=true]{cursor:wait}
+.host-move :is(button,input,select,summary,a,pre):focus-visible{outline:2px solid var(--hm-accent);outline-offset:2px}
+.host-move .hm-tabs{display:grid;grid-template-columns:1.24fr 1fr;gap:4px;background:var(--hm-paper);border-radius:14px;padding:4px}
+.host-move .hm-tabs .hm-tab{font-size:14px;padding:8px;color:var(--hm-copy);background:transparent;min-height:40px}
+.host-move .hm-tabs .hm-tab[aria-selected=true]{
+  color:var(--hm-accent);background:var(--hm-surface);border-color:var(--hm-line);box-shadow:0 2px 4px #10291c0d
+}
+.host-move .hm-intro{margin:14px 0 12px;color:var(--hm-copy)}
+.host-move :is(.hm-source,.hm-tools,.hm-step,.hm-footer){
+  display:flex;align-items:center;justify-content:space-between;gap:7px 12px;flex-wrap:wrap
+}
+.host-move .hm-source{color:var(--hm-copy);font-size:13px;align-items:baseline;gap:2px 9px}
+.host-move .hm-source bdi{font-weight:570;color:var(--ink);max-width:100%;text-align:end}
+.host-move .hm-target{margin:9px 0 12px}
+.host-move .hm-label{display:block;font-weight:590;font-size:13px;line-height:1.4;color:var(--ink);margin:9px 0 5px}
+.host-move .hm-target :is(.hm-machine,input.hm-custom){
+  font:inherit;display:block;min-width:0;max-width:100%;width:100%;padding:9px 11px;border-radius:11px;
+  color:var(--ink);background:var(--hm-surface);border:1px solid var(--hm-line);text-overflow:ellipsis;margin:0;min-height:42px
+}
+#screen-dialog-content .host-move input.hm-custom{margin:0}
+.host-move .hm-custom::placeholder{color:var(--hm-copy);opacity:1}
+.host-move .hm-warning{font-size:13px;color:var(--hm-warn);padding:1px 0 1px 12px;border-inline-start:2px solid currentColor;margin:11px 0}
+.host-move button.hm-readiness{background:transparent;border-color:var(--hm-line)}
+.host-move button.hm-readiness:hover{border-color:currentColor}
+.host-move .hm-readout{font-size:13px;color:var(--hm-copy);margin:10px 0;border-radius:13px;background:var(--hm-paper);padding:11px 13px}
+.host-move .hm-checks{list-style:none;padding:0;margin:5px 0 0}
+.host-move .hm-checks li{display:grid;grid-template-columns:49px minmax(0,1fr);gap:7px;padding:3px 0}
+.host-move :is(.hm-ok,.hm-attention){font-size:12px;font-weight:610;padding-top:1px}
+.host-move .hm-ok{color:var(--hm-accent)}
+.host-move .hm-attention{color:var(--hm-warn)}
+.host-move .hm-tools{margin-top:18px;border-top:1px solid var(--hm-line);padding-top:16px}
+.host-move .hm-tools h3{font-size:17px;letter-spacing:-.03em;font-weight:620;line-height:1.35;margin:0}
+.host-move button.hm-all{background:#096e61;color:white}
+.host-move button.hm-all:hover{background:#05584c}
+:root[data-theme=dark] .host-move button.hm-all{background:#9be7d0;color:#153e36}
+.host-move .hm-feedback{font-size:13px;font-weight:540;color:var(--hm-accent);margin-top:5px}
+.host-move .hm-steps{list-style:none;padding:0;margin:8px 0 0;counter-reset:move}
+.host-move .hm-steps li{counter-increment:move;margin:0;padding:10px 0 10px 34px;position:relative}
+.host-move .hm-steps li:before{
+  content:counter(move);display:grid;place-items:center;position:absolute;top:16px;left:0;
+  width:24px;height:24px;background:var(--hm-tint);color:var(--hm-accent);border-radius:50%;font-size:12px;font-weight:650
+}
+.host-move .hm-steps li:not(:last-child):after{
+  content:"";position:absolute;top:46px;left:11px;bottom:-9px;border-left:1px solid var(--hm-line)
+}
+.host-move .hm-where{font-size:12.5px;line-height:1.35;color:var(--hm-accent);font-weight:580;flex:1 1 90px}
+.host-move .hm-steps h4{color:var(--ink);font-size:15px;line-height:1.4;letter-spacing:-.02em;font-weight:615;margin:5px 0 2px}
+.host-move .hm-body{font-size:13px;line-height:1.55;color:var(--hm-copy);white-space:pre-wrap}
+.host-move .hm-preview summary{padding:8px 0;width:fit-content;font-size:12.5px}
+.host-move .hm-prompt{
+  background:var(--hm-paper);margin:6px 0 0;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink);
+  max-height:32dvh;overflow:auto;font:13px/1.55 ui-monospace,monospace;border-radius:12px;user-select:text;-webkit-user-select:text
+}
+.host-move .hm-footer{border-top:1px solid var(--hm-line);padding-top:13px;margin-top:4px}
+.host-move a.hm-guide{text-decoration:underline;text-underline-offset:3px;padding:8px 0}
+.host-move .hm-footer button{padding-inline:22px;margin-inline-start:auto}
+@container (max-width:380px){
+  .host-move .hm-tabs .hm-tab{font-size:13px;padding:7px}
+  .host-move .hm-target :is(.hm-machine,input.hm-custom){font-size:16px}
+  .host-move button{min-height:44px}
+  .host-move .hm-steps li{padding-left:29px}
+  .host-move .hm-steps li:before{top:20px}
+  .host-move .hm-steps li:not(:last-child):after{top:50px}
+  .host-move .hm-tools h3{font-size:15px}
+  .host-move .hm-copy{padding:6px 9px}
+  .host-move .hm-preview summary{padding:12px 0}
+}

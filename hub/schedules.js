@@ -54,12 +54,14 @@ export class Schedules {
     const s=creating?null:schedules.find(s=>s.id===id && s.owner===owner)
     if(!creating) requireThat(s,404,'No such schedule.')
     const agent=op==='createAgent'||s?.template.mode==='agent'
+    if(!agent) requireThat(!this.hub.agent?.canConfigure?.(owner),409,'Create an Agent schedule instead.')
     if(creating || op==='edit'){
       // A schedule keeps a snapshot even if its original goal was later removed.
       const goal=agent?agentTemplate(this.hub,owner,input,s?.template):
         s?s.template:goals.find(g=>g.id===goalId && (g.owner||baseId)===owner)
       requireThat(goal,404,'Goal not found.')
       if(!agent){
+        requireThat(goal.mode!=='agent',400,'Schedule the Agent prompt directly.')
         if(!s) requireThat(['planned','review','complete'].includes(goal.state),409,'Finish or preview the goal first.')
         checkPlan(this.hub,owner,goal)
       }

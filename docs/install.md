@@ -1,8 +1,8 @@
-# Install Luma v0.6.36
+# Install Luma v0.6.37
 
 Choose a Mac, Windows PC or Linux computer as your **coordinator**. It keeps account permissions, routes requests and stores results. Keep it awake with Luma running while you use the other devices. You can start with just that computer.
 
-[Public release](https://github.com/kaikoh95/luma/releases/tag/v0.6.36) · [Checksum list](https://github.com/kaikoh95/luma/releases/download/v0.6.36/SHA256SUMS) · [Web workspace](https://luma.kaikoh.io/workspace) · [AI installation prompt](#ask-an-ai-assistant-for-help)
+[Public release](https://github.com/kaikoh95/luma/releases/tag/v0.6.37) · [Checksum list](https://github.com/kaikoh95/luma/releases/download/v0.6.37/SHA256SUMS) · [Web workspace](https://luma.kaikoh.io/workspace) · [AI installation prompt](#ask-an-ai-assistant-for-help)
 
 ## Choose your package
 
@@ -10,10 +10,10 @@ Download the matching named asset from the release. **Verify it before extractin
 
 | Computer | Download | Requirements |
 | --- | --- | --- |
-| [Mac](../mac/README.md) | [Luma-macOS-arm64.dmg](https://github.com/kaikoh95/luma/releases/download/v0.6.36/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.36/Luma-macOS-arm64.zip) | Apple silicon, macOS 14 or later |
-| [Windows](../windows/README.md) | [Luma-Windows-x64.zip](https://github.com/kaikoh95/luma/releases/download/v0.6.36/Luma-Windows-x64.zip) | Windows x64 |
-| Linux x64 | [Luma-Linux-x64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.36/Luma-Linux-x64.tar.gz) | Desktop Linux, `uname -m` returns `x86_64` |
-| Linux arm64 | [Luma-Linux-arm64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.36/Luma-Linux-arm64.tar.gz) | Desktop Linux, `uname -m` returns `aarch64` |
+| [Mac](../mac/README.md) | [Luma-macOS-arm64.dmg](https://github.com/kaikoh95/luma/releases/download/v0.6.37/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.37/Luma-macOS-arm64.zip) | Apple silicon, macOS 14 or later |
+| [Windows](../windows/README.md) | [Luma-Windows-x64.zip](https://github.com/kaikoh95/luma/releases/download/v0.6.37/Luma-Windows-x64.zip) | Windows x64 |
+| Linux x64 | [Luma-Linux-x64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.37/Luma-Linux-x64.tar.gz) | Desktop Linux, `uname -m` returns `x86_64` |
+| Linux arm64 | [Luma-Linux-arm64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.37/Luma-Linux-arm64.tar.gz) | Desktop Linux, `uname -m` returns `aarch64` |
 
 Linux packages need kernel 4.18+, glibc 2.28+ and `xdg-open` for automatic browser launch. Desktop packages include their runtimes. The [local build guide](../README.md#build-and-test) covers building from source.
 
@@ -26,8 +26,8 @@ Bookmark [Activity](https://luma.kaikoh.io/workspace#activity), [Usage](https://
 Try these steps in the sidebar. On a narrow screen, open the sidebar with the button in the top bar.
 
 1. Check **Machine pool** for online devices and the actions they accept. Pick your own machine in **Companion**. Ask `What model are you using?` or `Show CPU usage`. Use **New chat** to start another conversation. A supported request such as `Note buy tea` can run immediately on your machine. Look for its result in **Activity**.
-2. In **Goals → New goal**, choose **One action or a routine**. Enter `Note Start focus block` and `Set a 25 minute timer` on separate lines. Choose **Preview steps**, check each destination and select **Start goal**. Clear **Run these steps without asking again** if you want to approve each action separately. An AI model also enables suggested actions and writing drafts.
-3. Open **Schedules → New schedule**. Pick an existing goal, a completed request or **Plan a new task**. Check the steps, time zone, first run and repeat frequency, then choose **Create schedule**. Use **Edit** to change timing or **Pause** to suspend future runs. **Run now** consumes a one-time run. Check an active or blocked goal before starting another.
+2. In **Goals → New goal**, enter a prompt. Add saved instructions from **Workflows** if useful. Review the machine and provider, then choose **Start goal**. Open the chat to follow progress.
+3. In **Schedules → New schedule**, enter the prompt, check the time zone, first run and repeat frequency and choose **Create schedule**. Each occurrence gets a fresh chat. Keep the coordinator online.
 4. Open **Clipboard** to [read synced items](#use-clipboard-across-devices). **Notes & timers** lets the owner manage notes and timers stored on the coordinator. It leaves local phone and PC notes alone.
 5. **Usage** shows model calls, estimated or reported tokens and estimated API costs. Use **Settings → Action destinations** to pin an action to a machine. If that machine becomes unavailable, Luma pauses the request until you fix the connection or change the pin.
 
@@ -43,7 +43,7 @@ The owner can also revoke the workspace under **Accounts** on the coordinator. R
 
 ## Verify the download
 
-For the Mac DMG and [app icons](https://github.com/kaikoh95/luma/releases/download/v0.6.36/Luma-App-Icons.zip), save [Luma-Extras-SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.36/Luma-Extras-SHA256SUMS). For all other packages, save [SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.36/SHA256SUMS) from the same release. In the folder containing the package, run the command for your system. Substitute the exact downloaded filename where needed.
+For the Mac DMG and [app icons](https://github.com/kaikoh95/luma/releases/download/v0.6.37/Luma-App-Icons.zip), save [Luma-Extras-SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.37/Luma-Extras-SHA256SUMS). For all other packages, save [SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.37/SHA256SUMS) from the same release. In the folder containing the package, run the command for your system. Substitute the exact downloaded filename where needed.
 
 **macOS**
 
@@ -127,7 +127,7 @@ You can [run the web portal on your own Mac](self-hosting.md). The guide uses a 
 
 ### Encrypted Luma sync across networks
 
-Luma sync works without Tailscale. The coordinator and participating clients need internet access. The coordinator reads tasks and controls access. Use v0.6.36 on the coordinator and receiving devices for the current workspace and automatic execution features.
+Luma sync works without Tailscale. The coordinator and participating clients need internet access. The coordinator reads tasks and controls access. Use v0.6.37 on the coordinator and receiving devices for the current workspace and automatic execution features.
 
 1. **Your computer.** In the desktop dashboard choose **Sign in**. Check the account and compare the code in your browser. The computer appears under **Signed-in computers**. Choose **Pair this workspace** on the computer and confirm in the browser to use its machines. Already paired through a setup code? Sign in on the computer with the same verified account to keep the existing link. For manual setup use **Connect coordinator** in the [web workspace](https://luma.kaikoh.io/workspace) and **Use a one-time coordinator code** in the app.
 2. **Another person.** On the coordinator open **Accounts → Add pool member**. Use **Pair device** on that member’s row. Choose **Pair web workspace** and send them the one-use link privately. The first verified account to redeem it claims the link. They sign in to their own workspace and choose **Link pool**. Use **Share device** to grant only the machines and actions you intend. A member can also pair an installed app with a separate **Pair app** invitation. Keep owner invitations for yourself.
@@ -166,7 +166,7 @@ Luma checks future changes while capture is enabled. A newer copy can replace a 
 
 ## On your phone
 
-**iOS and Android apps are coming soon.** Open the [web workspace](https://luma.kaikoh.io/workspace) on your phone and select your linked coordinator.
+Open the [web workspace](https://luma.kaikoh.io/workspace) on your phone and select your linked coordinator.
 
 ## Open the receiving app
 
@@ -186,7 +186,7 @@ If an action times out, check the destination and its activity before sending ag
 
 On first launch, review the optional permissions for your platform. On Mac, open **Settings → Mac permissions** to review access again. Choose Notifications for timers, Accessibility for window arrangement and approved input, or Screen Recording for supervised screen sharing. If you see **Arrange windows only**, choose **Request input control** to review the additional macOS prompt. The guide shows how many accounts can request control and provides shortcuts to **Accounts**, pairing and Agent settings. Each request to macOS needs your own click. You can skip these and still use chat. Only allow capabilities you intend to use. Pairing does not grant operating system permissions.
 
-Pair only machines and browsers you trust. A supported, explicit command from a paired sender on **your own Luma account** can run immediately. Examples include opening an app, copying text to a clipboard or creating an iPhone reminder. In regular chat, local dashboard commands on that computer still show an approval step. Interactive Agent can also choose app launches, timers, volume changes and window controls on eligible devices you own. Other accounts always require permission and review. If automatic authorization expires after one minute, check the request on the receiving device.
+Pair only machines and browsers you trust. A supported, explicit command from a paired sender on **your own Luma account** can run immediately. Examples include opening an app, copying text to a clipboard or setting a timer. In regular chat, local dashboard commands on that computer still show an approval step. Interactive Agent can also choose app launches, timers, volume changes and window controls on eligible devices you own. Other accounts always require permission and review. If automatic authorization expires after one minute, check the request on the receiving device.
 
 Eligible routines run after you start or schedule them. Notes, timers, installed app launches, volume, window positioning, maps and HTTPS navigation can qualify. Every target must be your own and support its assigned action. Routines with clipboard writes, reminders, Apple Shortcuts or shared targets require review. Selecting manual review in the portal keeps that choice for future scheduled runs.
 
@@ -212,13 +212,12 @@ Screen control has a separate permission, off by default even for the owner. Clo
 Copy this prompt or use **Accounts → Install on another device → Copy AI prompt**. Keep credentials, invitation links, dashboard URLs and setup codes private.
 
 ```text
-Help me install Luma v0.6.36 from the public GitHub release at
-https://github.com/kaikoh95/luma/releases/tag/v0.6.36
+Help me install Luma v0.6.37 from the public GitHub release at
+https://github.com/kaikoh95/luma/releases/tag/v0.6.37
 
 Choose the installer for my operating system and processor. Use the Apple
 silicon DMG, Windows x64 ZIP, or Linux x64 or Arm64 archive.
 On a phone, open https://luma.kaikoh.io/workspace in a browser.
-Native iOS and Android apps are coming soon.
 Ask before downloading, extracting or replacing files. Verify the file
 against the integrity information published with the release.
 Stop if verification fails or my operating system warns me.

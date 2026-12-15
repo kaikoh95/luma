@@ -9,6 +9,7 @@ import {Problem,requireThat} from './core.js'
 import {runUsage} from './metrics.js'
 import {RunEvents} from './run-events.js'
 import {AgentHandoffs} from './agent-handoffs.js'
+import {updateAgentGoal} from './agent-goals.js'
 import {recordAgentRun} from './agent-schedules.js'
 import {currentDraft} from './agent-drafts.js'
 
@@ -104,6 +105,7 @@ export class ChatSessions {
       if(Number.isSafeInteger(elapsed) && elapsed>=0) agent.elapsedMs=elapsed
     }
     if(row.scheduleId) recordAgentRun(this.hub,row)
+    if(row.agentGoalId) updateAgentGoal(this.hub,row)
   }
   signal(){return this.scope.getStore()?.controller.signal}
   check(){
@@ -239,6 +241,7 @@ export class ChatSessions {
         steps:(compact?steps.slice(-1):steps).map(s=>publishedStep(s,compact?null:files))}
     }
     return {chatId,turnId,state,target,...(currentDraft(this.hub,row)?{scheduleDraft:true}:{}),...(state==='review' && row.offerId?{offerId:row.offerId}:{}),
+      ...(row.agentGoalId?{agentGoalId:row.agentGoalId}:{}),
       ...(row.scheduleId?{scheduleId:row.scheduleId,scheduleName:row.scheduleName}:{}),
       ...(agent || row.hadAgent?{hadAgent:true}:{}),...(agent?{agent}:row.usage?{usage:runUsage(row.usage)}:{}),
       ...(row.requestedTarget && row.requestedTarget!==target?{requestedTarget:row.requestedTarget}:{}),updatedAt,jobId,goalId,detail:String(detail||'').slice(0,140)}
@@ -398,6 +401,7 @@ export class ChatSessions {
       status.session.agent.handoff=this.handoffs.view(row,true)
       status.session.agent.inputWaitMs=this.handoffs.inputWaitMs(row)
     }
+    if(op==='status' && row.agentGoalId) status.goalPrompt=row.text
     if(op==='status' && row.scheduleId) status.scheduledPrompt=row.text
     // Return the original task only for an exact review of this sender's
     // latest resumable turn. It never belongs in state polls or event feeds.
@@ -411,7 +415,7 @@ export class ChatSessions {
     for(const row of this.rows) if(row.self===self && busy(row.state) && ++count>=maxConcurrent) return false
     return true
   }
-  async ask(self,input,scheduled){
+  async ask(self,input,scheduled,agentGoal){
     const {chatId,background,turnId=randomUUID(),steer,previousTurnId,resumeTurnId,text,target=self}=input
     requireThat((background===undefined || typeof background==='boolean') &&
       (steer===undefined || typeof steer==='boolean'),400,'Choose a valid turn mode.')
@@ -455,7 +459,23 @@ export class ChatSessions {
     }else requireThat(!prior || !(background?current(this.summary(prior).state):busy(prior.state)),409,'This chat is working. Steer it or stop the current turn.')
     requireThat(this.hasCapacity(self),429,'Finish one of your active turns first.')
     const row={chatId,turnId,self,account,target,requestedTarget:target,signature:signature({text,target,agent,resumeTurnId}),text,updatedAt:stamp(),state:'running',detail:'Working on your request'}
-    if(scheduled) Object.assign(row,{scheduleId:scheduled.id,scheduleName:scheduled.name})
+    if(agentGoal){
+      row.agentGoalId=agentGoal.id
+      this.hub.data.goals.unshift(agentGoal)
+    }
+    else if(agent && prior?.agentGoalId && (steer || resumeTurnId)){
+      const goal=this.hub.data.goals.find(g=>g.id===prior.agentGoalId && g.owner===self && g.chatId===chatId && g.turnId===prior.turnId)
+      if(goal){
+        goal.turnId=turnId
+        goal.currentTarget=target
+        row.agentGoalId=goal.id
+        updateAgentGoal(this.hub,row)
+      }
+    }
+    if(scheduled){
+      Object.assign(row,{scheduleId:scheduled.id,scheduleName:scheduled.name})
+      if(scheduled.useDevicePolicy===true) row.useDevicePolicy=true
+    }
     if(agent || thread.some(r=>r.agent || r.hadAgent)) row.hadAgent=true
     // Keep only bounded conversation memory. Long-lived goals and receipts
     // have their own storage and are referenced rather than duplicated.

@@ -1,9 +1,9 @@
 // Preferences belong to the sending installation. They are constraints, never
 // grants. A broken pin remains visible until its sender replaces or clears it.
 import {Problem,requireThat} from './core.js'
-import {desktop,mobile,plan,windowsApps} from './planner.js'
+import {desktop,windowsActions,plan,windowsApps} from './planner.js'
 
-const actions=new Set([...desktop,...mobile])
+const actions=new Set([...desktop,...windowsActions])
 const conflict=message=>{throw Object.assign(new Problem(409,message),{destination:true})}
 
 export function setDestination(hub,sender,{action,target}){

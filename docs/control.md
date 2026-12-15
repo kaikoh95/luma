@@ -79,10 +79,9 @@ Built-in commands can use zero model calls. Luma uses reported provider counts w
 | Destination | Example |
 | --- | --- |
 | Goals, schedules, activity, clipboard or usage | `/goals`, `/schedules`, `/activity`, `/clipboard`, `/usage` |
-| Local owner screens | `/accounts`, `/notes`, `/settings`, `/pair`, `/join`, `/setup`, `/setup/tailscale` |
+| Local owner screens | `/workflows`, `/accounts`, `/notes`, `/settings`, `/pair`, `/join`, `/setup`, `/setup/tailscale` |
 | Second Mac workspace | `/linked/goals`, `/linked/usage` |
 | Platform downloads | `/install/macos`, `/install/windows`, `/install/linux-x64`, `/install/linux-arm64` |
-| Coming soon | `/install/ios`, `/install/android` |
 | Expanded setup | `/install/macos/tailscale` or `/install/tailscale` |
 | Installed app | `luma://open/home`, `luma://open/goals`, `luma://open/schedules`, `luma://open/clipboard`, `luma://open/usage`, `luma://open/pair` |
 

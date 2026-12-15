@@ -63,7 +63,7 @@ async function interrupted(t,mode){
   const machine=['pending','running'].includes(mode)
   let phone
   if(machine){
-    phone=first.pair({code:first.createInvite().code,name:'Phone',platform:'android',capabilities:['timer']}).deviceId
+    phone=first.pair({code:first.createInvite().code,name:'Phone',platform:'windows',capabilities:['timer']}).deviceId
     choices.push(call('machines.act',{command:'Set a 2 minute timer',machine:phone}))
   }
   const status=hub=>hub.sessions.handle('mac',{op:'status',...task}).session

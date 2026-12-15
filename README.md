@@ -2,7 +2,7 @@
 
 Coordinate AI agents across your paired computers. Give each task its own chat, follow the work as it happens and schedule routines to run again. Luma uses the apps, models, assistants and tools already available on your machines. Choose a **Mac, Windows PC or Linux computer** as your coordinator.
 
-[Download v0.6.36](https://github.com/kaikoh95/luma/releases/tag/v0.6.36) · [Installation guide and AI prompt](docs/install.md) · [Luma portal](https://luma.kaikoh.io) · [Self-host the portal](docs/self-hosting.md) · [Watch the walkthrough](docs/Luma-preview.mp4) · [Build checks and known gaps](docs/verification.md)
+[Download v0.6.37](https://github.com/kaikoh95/luma/releases/tag/v0.6.37) · [Installation guide and AI prompt](docs/install.md) · [Luma portal](https://luma.kaikoh.io) · [Self-host the portal](docs/self-hosting.md) · [Watch the walkthrough](docs/Luma-preview.mp4) · [Build checks and known gaps](docs/verification.md)
 
 ## Work on several tasks at once
 
@@ -54,7 +54,7 @@ In **Advanced**, the pool owner can select a Mac or Linux machine to see its tmu
 
 [Follow work while away](docs/agent.md#follow-work-while-away) with optional browser alerts or the Mac menu’s **Keep Mac awake during Agent work** setting. Both start off.
 
-Try `Every Monday at 8:10 am UTC, summarize my meeting notes` in Agent chat and choose **Review schedule**. You can also [schedule an Agent task](docs/agent.md#schedule-agent-tasks) from **Schedules** on the coordinator or in your linked owner workspace. Each run gets a fresh chat, its own files and a usage receipt. Choose a machine, review the current provider and tools, then confirm the timing. Machine actions from scheduled chats wait for review.
+Try `Every Monday at 8:10 am UTC, summarize my meeting notes` in Agent chat and choose **Review schedule**. You can also [schedule an Agent task](docs/agent.md#schedule-agent-tasks) from **Schedules**. Each run gets a fresh chat, its own files and a usage receipt.
 
 Follow [live progress in chat](docs/agent.md#follow-a-long-running-task) from the desktop, web portal, linked Mac or Windows app. For example, try `On Studio, open Calendar then on Desk PC, set a 5 minute timer` in Agent mode. Use names from your own pool. Luma checks the list first and waits for each machine’s receipt before sending the next action. Eligible commands on your own devices can run immediately.
 
@@ -66,19 +66,20 @@ Open **Agent settings → Models by feature** to see what this coordinator can u
 2. Start the coordinator. In its dashboard, open **Machine pool → Set up pool** and give the computer a name such as `Studio`. Keep it running and awake while other devices need it.
 3. Send `Set a 5 minute timer` to that computer. Review the duration and choose **Approve & run**. You can try this before adding another device.
 4. Install Luma on another device. On trusted Wi-Fi, open **Accounts → Pair device** on the coordinator, select your account and the reachable address, then choose **Create pairing code**. Scan or paste the one-use invitation in the receiving app within five minutes.
-5. Select your new device under the message box. Send `Note bring the tickets`. With both devices on your account, Luma can save the note immediately. Check the receipt on the sender. On a phone, open the [web workspace](https://luma.kaikoh.io/workspace). Native iOS and Android apps are coming soon. This repository currently includes desktop and web clients only.
+5. Select your new device under the message box. Send `Note bring the tickets`. With both devices on your account, Luma can save the note immediately. Check the receipt on the sender. On a phone, open the [web workspace](https://luma.kaikoh.io/workspace).
 
-| Platform | v0.6.36 package | First launch |
+| Platform | v0.6.37 package | First launch |
 | --- | --- | --- |
-| Apple silicon Mac | [Mac installer](https://github.com/kaikoh95/luma/releases/download/v0.6.36/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.36/Luma-macOS-arm64.zip) | Open the DMG, drag Luma to Applications, eject the disk and open Luma. The [menu bar](mac/README.md) keeps the coordinator running when you close its window. |
-| Windows x64 | [Windows ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.36/Luma-Windows-x64.zip) | Extract the entire ZIP. Open `Luma.exe` and choose **Start coordinator**. To receive [native Windows actions](windows/README.md), pair the app with the chosen coordinator. |
-| Linux desktop | [x64 archive](https://github.com/kaikoh95/luma/releases/download/v0.6.36/Luma-Linux-x64.tar.gz) · [arm64 archive](https://github.com/kaikoh95/luma/releases/download/v0.6.36/Luma-Linux-arm64.tar.gz) | Extract the archive. In its folder run `./Luma.sh` as your regular user. Keep the terminal open. |
-| iOS and Android | Coming soon | Use the [web workspace](https://luma.kaikoh.io/workspace) in a mobile browser. |
+| Apple silicon Mac | [Mac installer](https://github.com/kaikoh95/luma/releases/download/v0.6.37/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.37/Luma-macOS-arm64.zip) | Open the DMG, drag Luma to Applications, eject the disk and open Luma. The [menu bar](mac/README.md) keeps the coordinator running when you close its window. |
+| Windows x64 | [Windows ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.37/Luma-Windows-x64.zip) | Extract the entire ZIP. Open `Luma.exe` and choose **Start coordinator**. To receive [native Windows actions](windows/README.md), pair the app with the chosen coordinator. |
+| Linux desktop | [x64 archive](https://github.com/kaikoh95/luma/releases/download/v0.6.37/Luma-Linux-x64.tar.gz) · [arm64 archive](https://github.com/kaikoh95/luma/releases/download/v0.6.37/Luma-Linux-arm64.tar.gz) | Extract the archive. In its folder run `./Luma.sh` as your regular user. Keep the terminal open. |
 | Browser | [Encrypted web workspace](https://luma.kaikoh.io/workspace) | Link a pool once. Sign in to the same account in any browser to use your authorized machines and continue recent web chats. |
 
-These are development packages. The Mac app has an ad hoc signature without Apple notarization, and Windows is unsigned. Use [additional checksums](https://github.com/kaikoh95/luma/releases/download/v0.6.36/Luma-Extras-SHA256SUMS) for the Mac disk image and the [icon pack](https://github.com/kaikoh95/luma/releases/download/v0.6.36/Luma-App-Icons.zip). Check the other packages in [SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.36/SHA256SUMS). If the operating system blocks a build, stop and verify it with the publisher.
+These are development packages. The Mac app has an ad hoc signature without Apple notarization, and Windows is unsigned. Use [additional checksums](https://github.com/kaikoh95/luma/releases/download/v0.6.37/Luma-Extras-SHA256SUMS) for the Mac disk image and the [icon pack](https://github.com/kaikoh95/luma/releases/download/v0.6.37/Luma-App-Icons.zip). Check the other packages in [SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.37/SHA256SUMS). If the operating system blocks a build, stop and verify it with the publisher.
 
 On a Mac, enable [launch at login and automatic recovery](docs/mac-login.md) to keep a coordinator available after you log back in. The [portal monitor](docs/portal-monitor.md) runs separately on the portal host.
+
+Changing computers? [Move your coordinator and existing pool](docs/move-coordinator.md).
 
 ## Choose a connection
 
@@ -112,8 +113,9 @@ Choose **Light**, **Dark**, or **System** in the sidebar. Luma remembers your ch
 
 | Tab | What you can do |
 | --- | --- |
-| Goals | Preview a routine, choose compatible machines for individual steps and start it. When AI is enabled, draft and revise writing or ask for an editable plan. |
-| Schedules | Create a run from a new plan, a saved goal or a repeatable completed request. Edit timing, pause, resume or run now and check previous runs. |
+| Goals | Describe the outcome and start an agent. View the chat to follow progress, steer or stop it. |
+| Schedules | Give an agent a prompt and a time. Repeat, pause, skip a slot or open the chat for a previous run. |
+| Workflows | Save reusable instructions on your coordinator and add an editable copy to a chat, goal or schedule. |
 | Clipboard | Find text and files shared by your account’s devices. Copy text, preview supported media or download a file. |
 | Notes & timers | The pool owner can edit coordinator notes and start, restart or stop coordinator timers. Notes and timers saved on other machines stay there. |
 | Activity | Review paused work in **Ready to continue** or jump to an active chat, scheduled run or approval. Inspect recent receipts and cancel pending work before a machine claims it. |
@@ -149,7 +151,7 @@ On the desktop dashboard or [signed-in portal](https://luma.kaikoh.io/workspace)
 ## Workflows
 
 - For **web navigation** on a Mac, try **Open Safari and go to Reddit**. Luma discovers installed Mac applications and HTTPS handlers. The selected model can resolve a named site. Check the destination whenever Luma asks for review. For a precise URL or when AI is off, try **Open Safari and go to https://www.reddit.com/**. A receipt confirms the browser accepted the link. It cannot prove the page finished loading.
-- For **routines and schedules** on a Mac coordinator, try **Every weekday at 9 am, open Safari and go to Reddit then wait 10 minutes then open Calendar**. Choose **Review schedule**, inspect all steps and time, choose whether eligible actions on your devices should run automatically and choose **Create schedule**. A preview never starts a schedule. A plan is also saved in Goals. Use **Schedules** to edit, pause, resume, run immediately or remove a schedule. A completed action in chat can be scheduled again.
+- For **recurring work**, open **Schedules → New schedule**. Try *Summarize this week’s meeting notes and flag unanswered questions.* Choose the time, repeat frequency and machine. Review the selected provider and choose **Create schedule**.
 - Under **Appearance**, choose light, dark or system in Settings. Toggle the animated character independently.
 
 [Accounts preview](docs/screens/accounts.png) · [Schedule preview](docs/screens/schedules.png) · [Dark appearance](docs/screens/evening.png)
@@ -170,15 +172,15 @@ On the desktop dashboard or [signed-in portal](https://luma.kaikoh.io/workspace)
 ## What to try
 
 - Open **Chats** to search retained conversation titles, filter for running, paused or waiting chats and resume a conversation. The local app and each web workspace keep separate histories.
-- Use **⌘1–4** on Mac or **Ctrl+1–4** on other desktops for **Chats**, **Notes**, **Goals** and **Schedules** in sidebar order. In the web workspace, use **Alt+Shift+number** if the browser reserves a shortcut.
+- Use **⌘1–5** on Mac or **Ctrl+1–5** on other desktops for **Chats**, **Notes**, **Goals**, **Schedules** and **Workflows**. In browsers, use **Alt+Shift+number** if the browser reserves a shortcut. Use **⌘⇧9** on Mac for **Advanced**.
 - In **Notes**, type `/` to add a checklist, table or date, import text, open AI writing tools or set up a recording. Backspace at the start of a formatted line clears its marker.
 
 - **⌥ Space** toggles the Mac window when the shortcut is available. **⌘ K** starts a conversation. **⌘ ,** opens Settings.
 - **Open Safari on my Mac**, **Set volume to 30%**, **Tile window left**, **On my Mac, open Reminders**, **On my Mac, open https://example.org**. If several devices match, use the destination picker. Window positioning requires Accessibility permission. A named Apple Shortcut can run multiple actions, so inspect it before approving.
 - **Activity** shows running tasks, pending requests, open goals and recent receipts. The Mac menu bar badge counts pending requests. Open **Machine pool** to check your computers or **Accounts** to manage access.
-- Under **Goals → New goal → Run actions in sequence**, enter one action per line. Try `Note Start focus block` followed by `Set a 25 minute timer`. Check the plan and press **Approve plan**. In the dashboard or portal, choose a compatible destination for each step before starting. The app waits for each receipt before advancing. Starting a timer completes its action immediately.
-- **Plan actions with AI** on coordinators with AI enabled proposes editable commands. Try *Prepare for 20 minutes of focus. Open Notes, turn the volume down to 20% and start a timer.* Review the list for missing or incorrect actions before starting. Built-in commands work even when the model is off.
-- **Write, review and revise with AI** turns a brief into a draft, critique and revision. Try *Write a warm invitation under 45 words for a Saturday picnic at 11. Ask everyone to bring water.* Use **Request changes** to revise a draft. Writing started from a paired app or portal stays in that goal on the coordinator. Check facts and quality before accepting.
+- In **Workflows**, save instructions for a task you often repeat. Try *Summarize each decision, list the owner and flag missing deadlines.* Choose **Use in chat** to add the brief. Review the text before sending. Editing a saved workflow leaves prior copies alone.
+- In **Goals → New goal**, choose a workflow if useful and describe the outcome. Only the prompt is required. **Start goal** launches an agent chat. Choose **View chat** to steer it or check the result.
+- On the recording device, check the saved file when you stop. [Recover a recording](docs/notes.md#recover-an-interrupted-recording) in that same browser or app. Transcription and AI writing are optional.
 - To **turn a clip into a brief**, select the sparkle icon on a text clip or note and edit the brief before sending it to the coordinator’s selected model.
 
 ## Control, routing and usage
@@ -190,19 +192,19 @@ On the desktop dashboard or [signed-in portal](https://luma.kaikoh.io/workspace)
 
 ## How Luma works
 
-The coordinator keeps goals and receipts across restarts. A routine can run unattended when every action is eligible and every target belongs to the sender’s account. Eligible actions include notes, timers, app launches, volume, window positioning, maps and HTTPS navigation. Clipboard writes, reminders and Shortcuts require review in routines. Turn off **Run these steps without asking again** in the portal for step-by-step approval.
+The coordinator keeps goals and receipts across restarts. New owner goals and schedules run through the selected agent. The agent chooses its steps and can use tools available to it. Machine permissions and pool access still apply. Upgrading removes older fixed plans and fixed schedules from the coordinator owner’s local and linked web workspaces. It preserves Agent schedules, saved notes, chats and receipts.
 
-Unanswered requests expire after 24 hours. If an action starts and no receipt arrives for five minutes, Luma reports an uncertain result. Check the device before retrying. Stopping a plan withdraws pending work and leaves completed actions intact. A handoff means an app received the request. The app may still require your input.
+Unanswered requests expire after 24 hours. If an action starts and no receipt arrives for five minutes, Luma reports an uncertain result. Check the device before retrying. Stopping a goal withdraws pending work and leaves completed actions intact. A handoff means an app received the request. The app may still require your input.
 
-**Wait** pauses a routine for up to 24 hours, including across restarts. Set a timer to get a notification and continue immediately. A repeating schedule can run every 5 to 10,080 minutes, daily, on weekdays or weekly. Local times use the saved time zone. Missed runs after sleep coalesce into one catch-up. Active or blocked work prevents overlap. Pausing or removing a schedule stops future launches. To stop an active run, use Goals. Each schedule keeps the last 12 runs.
+Schedules can run once, every 5 to 10,080 minutes, daily, on weekdays or weekly. Saving a schedule authorizes those runs, including when your browser is closed. Exact, eligible instructions such as setting a timer can run automatically on the selected machine. Generated actions that differ from your request still need review. Existing Agent schedules keep their older review policy until you edit and save them.
 
 In the desktop editor or [web Schedules panel](https://luma.kaikoh.io/workspace#schedules), select the time zone where the routine should run. The preview shows the first three planned slots for a repeating schedule and your local times if they differ. When a clock change repeats a start time, select the first or second occurrence. A missing start time requires another choice. Future calendar runs keep their original local time and shift forward across a missing hour. Intervals count elapsed minutes.
 
 Choose **Skip next** on an active repeating schedule to omit its next slot. Review the date to skip and the following date before confirming. A skip leaves active work and approval settings alone. It survives a restart or a pause and resume. Changing the timing replaces the skip. If another session changes either slot during review, reopen the schedule to check the new dates.
 
-On the coordinator dashboard or web portal, open **Schedules** to check the current step and its machine. **No future runs** means a one-time schedule has used its slot. Its task can still be waiting for approval or ready for review. Use **Open run** to go to the step that needs attention. History shows manual starts, late starts and the latest slot skipped while an earlier task was unfinished.
+Open **Schedules** to see current work, the selected machine and run history. Each occurrence has a separate chat. Pausing future runs leaves the current conversation running. Use **Stop** in that chat to interrupt it.
 
-The built-in parser handles common commands first. The coordinator’s selected model can answer questions, draft text and propose supported actions. Luma validates proposed actions against the latest request and destination capabilities. Explicit English word limits such as “under 50 words” trigger up to three revision attempts. If a step cannot finish, Luma pauses for review. It cannot independently browse arbitrary websites, operate every interface, or verify every claim.
+The built-in parser handles common commands. Agent uses the selected model and checks proposed actions against the current user, machine and task. Review important results. A completed run cannot guarantee that an external site or another application accepted a change.
 
 ## Privacy and limits
 

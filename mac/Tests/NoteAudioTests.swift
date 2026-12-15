@@ -69,6 +69,12 @@ struct NoteAudioTests {
                 const button = {dataset:{nr},closest: () => root}
                 click({isTrusted: trusted, target:{closest: s => s.includes('[data-nr]') ? button : null}})
             }
+            function save(href = 'matching', parentElement = root) {
+                const download = 'Luma-audio-2026-12-16T00-00-00-4b135acc1f99.m4a'
+                const link = {href,download,parentElement,matches: s => s === 'a[download]'}
+                click({target:link, isTrusted:false})
+                return checkNoteAction('save',href) === download
+            }
             const file = {isConnected: true, multiple: false, parentElement:{}, closest: () => null,
                 matches: s => s === 'input[type=file]' || s.startsWith('.ns-import')}
             const inputClick = target => click({target, isTrusted: false})
@@ -112,12 +118,23 @@ struct NoteAudioTests {
         expect("root.dataset.state='setup'; tap('start'); root.dataset.state='asking'; tick+=120001; checkNoteAction('prompt')", false)
         expect("root.dataset.state='setup'; tap('start'); root.dataset.state='asking'; checkNoteAction('clear'); checkNoteAction('capture')", false)
         expect("root.dataset.state='setup'; tap('start'); root.dataset.state='recording'; checkNoteAction('capture')", true)
-        expect("root.dataset.state='ready'; tap('download',false); checkNoteAction('save','matching')", false)
-        expect("tap('download'); checkNoteAction('save','other')", false)
-        expect("tap('download'); checkNoteAction('save','matching')", true)
-        expect("checkNoteAction('save','matching')", false)
-        expect("tap('download'); tick+=5001; checkNoteAction('save','matching')", false)
-        expect("tap('download'); location.href='other'; checkNoteAction('save','matching')", false)
+        expect("tap('stop',false); root.dataset.state='ready'; save()", false)
+        expect("root.dataset.state='recording'; tap('stop'); root.dataset.state='ready'; save('other')", false)
+        expect("root.dataset.state='recording'; tap('stop'); root.dataset.state='ready'; save()", true)
+        expect("save()", false)
+        expect("root.dataset.state='paused'; tap('stop'); root.dataset.state='ready'; save()", true)
+        expect("root.dataset.state='paused'; tap('stop'); root.dataset.state='ready'; tick+=10001; save()", false)
+        expect("root.dataset.state='recording'; tap('stop'); root.dataset.state='ready'; tap('confirm'); save()", false)
+        expect("root.dataset.state='recording'; tap('stop'); root.dataset.state='ready'; root.isConnected=false; save()", false)
+        expect("root.isConnected=true; checkNoteAction('clear'); root.dataset.state='recording'; tap('stop'); root.dataset.state='ready'; save()", false)
+        expect("root.dataset.state='ready'; tap('download',false); save()", false)
+        expect("tap('download'); save('other')", false)
+        expect("tap('download'); save('matching',{})", false)
+        expect("tap('download'); checkNoteAction('save','matching')", false)
+        expect("tap('download'); save()", true)
+        expect("save()", false)
+        expect("tap('download'); tick+=5001; save()", false)
+        expect("tap('download'); location.href='other'; save()", false)
         let url = NoteAudio.page.absoluteString
         let id = UUID().uuidString
         expect("location.href='\(url)'; choose(); checkNoteAction('pick')", false)
@@ -160,8 +177,8 @@ struct NoteAudioTests {
         expect("root.dataset.state='setup'; tap('start'); root.dataset.state='recording'; checkNoteAction('capture')", true)
         expect("location.href='\(url)#note/\(id)'; checkNoteAction('active')", true)
         expect("root.isConnected=false; checkNoteAction('active')", false)
-        expect("root.isConnected=true; root.dataset.state='ready'; tap('download'); checkNoteAction('save','matching')", true)
-        expect("tap('download'); location.href='\(url)#note/new'; checkNoteAction('save','matching')", false)
+        expect("root.isConnected=true; root.dataset.state='ready'; tap('download'); save()", true)
+        expect("tap('download'); location.href='\(url)#note/new'; save()", false)
         expect("location.href='\(url)#note/new?x'; choose(); checkNoteAction('pick')", false)
     }
 
@@ -183,13 +200,21 @@ struct NoteAudioTests {
         let fm = FileManager.default, folder = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try fm.createDirectory(at: folder, withIntermediateDirectories: false)
         defer { try? fm.removeItem(at: folder) }
-        let url = folder.appendingPathComponent("demo.m4a")
-        precondition(NoteAudio.newFile(url, ext: "m4a") && !NoteAudio.newFile(url, ext: "mp3"))
-        try Data("example".utf8).write(to: url)
-        precondition(!NoteAudio.newFile(url, ext: "m4a"))
-        let link = folder.appendingPathComponent("broken.m4a")
-        try fm.createSymbolicLink(at: link, withDestinationURL: folder.appendingPathComponent("missing"))
-        precondition(!NoteAudio.newFile(link, ext: "m4a"))
+        let stem = "Luma-audio-2026-12-16T00-00-00-4b135acc1f99"
+        precondition(NoteAudio.audioStem(stem + ".m4a", suffix: "m4a") == stem)
+        for name in ["demo.m4a", "../" + stem + ".m4a", stem + ".mp4", "dangerous.app.m4a"] {
+            precondition(NoteAudio.audioStem(name, suffix: "m4a").hasPrefix("Luma Audio "))
+        }
+        // FileManager.temporaryDirectory can start with the macOS /var
+        // symlink. Production rejects linked paths, so use the real fixture.
+        guard let resolved = realpath(folder.path, nil) else { preconditionFailure("Missing fixture") }
+        defer { free(resolved) }
+        let home = URL(fileURLWithPath: String(cString: resolved), isDirectory: true)
+        let pending = try RecordingDestination(stem: stem, suffix: "m4a", home: home)
+        try Data("example".utf8).write(to: pending.writerURL)
+        precondition((try? pending.finish(expectedBytes: 8)) == nil)
+        let url = try pending.finish(expectedBytes: 7)
+        precondition(url.lastPathComponent == stem + ".m4a")
         precondition(!NoteAudio.transcriptFile(url))
         for suffix in ["txt", "vtt", "SRT", "json", "csv", "md", "MARKDOWN", "html"] {
             let target = folder.appendingPathComponent("transcript." + suffix)

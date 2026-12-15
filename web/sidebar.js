@@ -13,6 +13,12 @@ if(rail){
   if(fresh) fresh.setAttribute('aria-keyshortcuts','Meta+K Control+K')
   for(const [key,el] of shortcuts){
     if(!el) continue
+    if(key==='10'){
+      el.setAttribute('aria-keyshortcuts','Meta+Shift+9 Control+Shift+9')
+      el.dataset.hotkey=apple?'⇧⌘9':'Ctrl Shift 9'
+      el.title=el.textContent.trim()+' · '+el.dataset.hotkey
+      continue
+    }
     el.setAttribute('aria-keyshortcuts','Meta+'+key+' Control+'+key+' Alt+Shift+'+key)
     el.dataset.hotkey=(apple?'⌘':'Ctrl ')+key
     el.title=el.textContent.trim()+' · '+el.dataset.hotkey+' · '+(apple?'⌥⇧':'Alt + Shift + ')+key
@@ -27,6 +33,10 @@ if(rail){
   }
   document.addEventListener('keydown',e=>{
     if(e.target.closest?.('.session-view') || e.isComposing || e.defaultPrevented || e.getModifierState('AltGraph')) return
+    if(e.shiftKey && !e.altKey && e.metaKey!==e.ctrlKey && e.code==='Digit9' && shortcuts.has('10')){
+      if(e.repeat || jump('10')){e.preventDefault();e.stopPropagation()}
+      return
+    }
     const backup=e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey
     if(!backup && (e.shiftKey || e.altKey || e.metaKey===e.ctrlKey)) return
     const digit=/^(?:Digit|Numpad)([0-9])$/.exec(e.code)?.[1]

@@ -9,7 +9,7 @@ import {LinkedMac} from '../hub/linked.js'
 import {Goals} from '../hub/goals.js'
 import {Schedules} from '../hub/schedules.js'
 import {eligible,matchesIntent} from '../hub/requests.js'
-import {desktop,mobile} from '../hub/planner.js'
+import {desktop,windowsActions} from '../hub/planner.js'
 
 const catalog={apps:['Terminal','Safari'],browsers:['Safari']}
 function fixture(t){
@@ -25,7 +25,7 @@ function fixture(t){
     const invite=hub.createInvite(accountId)
     const browser=platform==='web'
     if(browser) invite.browser=true
-    const capabilities=browser?[]:platform==='macos'?desktop:mobile
+    const capabilities=browser?[]:platform==='macos'?desktop:windowsActions
     return hub.pair({platform,code:invite.code,name:'Fixture '+platform,capabilities,catalog},browser).deviceId
   }
   return {dir,hub,pair,calls,reopen}
@@ -64,8 +64,8 @@ test('a proposal needs a matching explicit action or a single verified named hom
 test('members can send fresh typed same-account requests while shared access stays manual',async t=>{
   const {hub,pair,reopen}=fixture(t)
   const account=hub.manage({op:'create',name:'Gallery'}).account.id
-  const browser=pair('web',account),phone=pair('ios',account)
-  for(const text of ['Copy green tea','Remind me to collect prints','Open https://example.org','Map Kyoto']){
+  const browser=pair('web',account),phone=pair('windows',account)
+  for(const text of ['Copy green tea','Note collect prints','Open https://example.org','Map Kyoto']){
     const {job}=await hub.ask(browser,{text,target:phone})
     assert.equal(job.accountRun,true)
     assert.equal(job.fromAccountId,account)
@@ -92,9 +92,9 @@ test('members can send fresh typed same-account requests while shared access sta
 test('a browser owner can retarget one step and schedule it, with shared and personal actions excluded',async t=>{
   const {hub,pair}=fixture(t)
   const goals=new Goals(hub),schedules=new Schedules(hub)
-  const browser=pair('web'),phone=pair('ios')
+  const browser=pair('web'),phone=pair('windows')
   const other=hub.manage({op:'create',name:'Guest'}).account.id
-  const guest=pair('ios',other)
+  const guest=pair('windows',other)
   hub.share(guest,{deviceId:guest,accountId:'owner',capabilities:['note']})
   const plan=(target,brief)=>goals.handle({op:'create',mode:'routine',target,brief},browser).goal
   const goal=plan('mac','Note first\nTimer 5 minutes')
@@ -102,7 +102,7 @@ test('a browser owner can retarget one step and schedule it, with shared and per
   assert.throws(()=>goals.handle(retarget,phone),{status:404})
   goals.handle(retarget,browser)
   const schedule={op:'create',goalId:goal.id,name:'Plan',firstAt:new Date(Date.now()+360000).toISOString(),cadence:'daily',timeZone:'UTC'}
-  for(const excluded of [plan(guest,'Note shared'),plan(phone,'Copy test'),plan(phone,'Remind me to call')]){
+  for(const excluded of [plan(guest,'Note shared'),plan(phone,'Copy test')]){
     assert.throws(()=>goals.handle({op:'start',id:excluded.id,autoRun:true},browser),{status:403})
     assert.throws(()=>schedules.handle({...schedule,goalId:excluded.id,autoRun:true},browser),{status:403})
   }

@@ -135,7 +135,7 @@ test('no browser capability on another target or headless host, no interactive p
   const f=await setup(t,[finish,finish,finish])
   const {hub}=f
   const code=hub.createInvite('owner').code
-  const target=hub.pair({code,name:'Test phone',platform:'android',capabilities:['note']}).deviceId
+  const target=hub.pair({code,name:'Test phone',platform:'windows',capabilities:['note']}).deviceId
   await f.run(undefined,{target})
   f.browser.detect=()=>undefined
   await f.run(undefined,{turnId:randomUUID()})
@@ -348,7 +348,7 @@ test('routes reject credentials and new approvals from other accounts',async t=>
   const f=await setup(t,[])
   const agent=f.hub.agent
   const guest=f.hub.manage({op:'create',name:'Guest'}).account
-  const id=f.hub.pair({code:f.hub.createInvite(guest.id).code,name:'Test',platform:'android',capabilities:['note']}).deviceId
+  const id=f.hub.pair({code:f.hub.createInvite(guest.id).code,name:'Test',platform:'windows',capabilities:['note']}).deviceId
   const add={op:'routes',action:'add',consent:true,revision:f.settings.revision,routeRevision:f.settings.routes.revision,
     name:'Research',kind:'connector',via:'Gemini'}
   await assert.rejects(agent.handle(id,add),e=>e.status===403)

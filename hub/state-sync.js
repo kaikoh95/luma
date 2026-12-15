@@ -18,7 +18,7 @@ async function pack(view){
 // Only replace large, repeatable sections. Each request first computes a
 // fresh authorized view, including every device, grant and availability flag.
 // There is no shared coordinator cache or client-controlled field selection.
-const sections=['jobs','goals','schedules','chatSessions','metrics']
+const sections=['jobs','goals','schedules','workflows','chatSessions','metrics']
 export function workspaceSnapshot(state,data){
   const prior=data?.snapshotV1
   if(!prior || typeof prior!=='object' || Array.isArray(prior) || !state.browserSession) return state

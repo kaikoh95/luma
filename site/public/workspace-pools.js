@@ -93,7 +93,7 @@ export function rememberComputer({challenge,expires}){
 // A cache belongs to one in-memory peer object. Each request captures its
 // own immutable base so overlapping refreshes cannot combine two versions.
 const snapshots=new WeakMap()
-const largeSections=['jobs','goals','schedules','chatSessions','metrics']
+const largeSections=['jobs','goals','schedules','workflows','chatSessions','metrics']
 // Authenticate the envelope first. Cap the decoded output as it arrives,
 // before parsing it or replacing any verified pool state.
 async function unpack(data){

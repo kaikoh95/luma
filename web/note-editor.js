@@ -117,7 +117,7 @@ export function noteRoute(portal=false){
   return {read,show,list}
 }
 
-export function notePage(host,{note,autosave,writing,portal=false,pointer,request,filters,refresh,closed}){
+export function notePage(host,{recordingKey,note,autosave,writing,portal=false,pointer,request,filters,refresh,closed}){
   const page=document.createElement('section')
   page.className='note-page'
   page.setAttribute('aria-label',note?'Edit note':'New note')
@@ -175,7 +175,7 @@ export function notePage(host,{note,autosave,writing,portal=false,pointer,reques
   const body=document.createElement('div')
   page.append(body)
   try{
-    editor=noteEditor(body,{text:note?.text||'',writing,autosave:!!autosave,save,close,
+    editor=noteEditor(body,{recordingKey,text:note?.text||'',writing,autosave:!!autosave,save,close,
       configure:async options=>{
         if(options.op==='scan'){
           await request({op:'scan'},'agent')
@@ -194,7 +194,7 @@ export function notePage(host,{note,autosave,writing,portal=false,pointer,reques
     get id(){return row?.id||'new'},get busy(){return editor.busy},restore:()=>route.show(row?.id,true)}
 }
 
-export function noteEditor(host,{text='',writing,save,close,generate,configure,autosave=false}){
+export function noteEditor(host,{recordingKey,text='',writing,save,close,generate,configure,autosave=false}){
   editors.get(host)?.dispose()
   const root=document.createElement('div')
   root.className='note-editor'
@@ -672,7 +672,7 @@ export function noteEditor(host,{text='',writing,save,close,generate,configure,a
   keyTarget.addEventListener('keydown',escape)
   keyTarget.addEventListener('keydown',shortcut)
   dialog?.addEventListener('close',closed)
-  const recorder=noteRecorder(root.querySelector('.note-audio'),{insert(value){
+  const recorder=noteRecorder(root.querySelector('.note-audio'),{recordingKey,insert(value){
     const at=draft.selectionEnd,stamp=/^\[\d+:\d+\]$/.test(value)
     const prefix=at && !/\s/.test(draft.value[at-1])?(stamp?' ':'\n'):''
     return insert(prefix+value+(stamp?' ':''))
@@ -744,11 +744,11 @@ export function noteEditor(host,{text='',writing,save,close,generate,configure,a
     find('confirm p').textContent=[
       !saveOnly && draft.value!==original?'Your edits won’t be saved.':'',
       transcript.dirty?'The pasted transcript will be cleared. Only text added to the note can be saved.':'',
-      audio?'Stop and save the recording first to keep it. Closing discards unsaved audio, video and transcript text.':'',
+      audio?'Stop recording and check the local audio or video file before leaving. Closing can lose the last part. Encrypted recovery chunks may remain on this device.':'',
       hasPreview()?'Preview text you haven’t added will be lost.':'',
       generating?'The preview request may still finish. Its result won’t be kept.':''
     ].filter(Boolean).join(' ')
-    find('accept').textContent=saveOnly?(audio?'Save and discard recording':'Save note only'):'Discard and close'
+    find('accept').textContent=saveOnly?(audio?'Save note and close':'Save note only'):'Discard and close'
     body.inert=true
     review.hidden=false
     find('keep').focus()

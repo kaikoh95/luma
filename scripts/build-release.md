@@ -7,18 +7,18 @@ Use `scripts/build-release.py` on an Apple silicon Mac to replace the six deskto
 | `SHA256SUMS` | `Luma-macOS-arm64.zip`, `Luma-Windows-x64.zip`, `Luma-Linux-x64.tar.gz`, `Luma-Linux-arm64.tar.gz` |
 | `Luma-Extras-SHA256SUMS` | `Luma-macOS-arm64.dmg`, `Luma-App-Icons.zip` |
 
-iOS and Android are coming soon. The repository contains the desktop and web clients. No mobile SDK is required.
+The release includes macOS, Windows and Linux desktop builds.
 
 ## Before you build
 
 - Use a clean checkout of `main`, including staged and untracked files. Run the project tests first.
 - Install Xcode, standalone Node.js 24 with npm and its license, and uv with Python 3.12. Set `LUMA_NODE` to select a specific Node binary if needed.
 - Prepare the Windows x64 build under `windows/build/release/` with `Luma.exe`, `README.md` and the three notices. Ensure it is the intended app version. The packager checks its PE architecture and embedded icons.
-- Leave the current release intact. For migration the builder accepts the previous full set with the Android APK, iPhone source ZIP and unsigned IPA when both manifests match every download. It checks them again before replacement. The obsolete `Luma-AI-prompt.txt` is also recognized. Partial sets, altered downloads and unrelated files block replacement.
+- Leave the current release intact. Both manifests must match the existing downloads. Partial sets, altered downloads and unrelated files block replacement.
 
 ## Commands
 
-From the project root, inspect an existing desktop-only set offline. For the first transition from a mobile-inclusive set, start with `--check-only`.
+Inspect the current desktop set offline from the project root.
 
 ```sh
 uv run --offline --python 3.12 scripts/build-release.py --verify-only

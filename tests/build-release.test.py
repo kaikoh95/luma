@@ -36,15 +36,6 @@ def fixture(folder, payload):
     return release.checksums(folder)
 
 
-def previous_fixture(folder):
-    fixture(folder, b"old")
-    with (folder / "SHA256SUMS").open("a") as manifest:
-        for name in ("Luma-Android-debug.apk", "Luma-iOS-source.zip", "Luma-iOS-unsigned.ipa"):
-            (folder / name).write_bytes(b"previous " + name.encode())
-            manifest.write(f"{release.digest(folder / name)}  {name}\n")
-    return release.checksums(folder, allow_legacy=True)
-
-
 @contextmanager
 def checkout():
     with tempfile.TemporaryDirectory() as directory:
@@ -92,9 +83,9 @@ class ReleaseTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     verify(folder)
 
-    def test_snapshot_does_not_copy_device_projects(self):
+    def test_snapshot_copies_only_release_sources(self):
         with checkout() as root:
-            inputs = {"ios/package-ipa.sh", "ios/Luma/App.swift", "android/src/Luma.kt",
+            inputs = {"scratch/review.sh", "spare/Extra.swift", "other/src/Extra.js",
                       "hub/server.js", "web/app.js", "mac/Launcher/App.swift"}
             with patch.object(release, "git", return_value="\0".join(inputs).encode()), \
                     patch.object(release, "command", side_effect=InterruptedError) as archive:
@@ -103,16 +94,13 @@ class ReleaseTests(unittest.TestCase):
             files = archive.call_args.args[0]
             self.assertEqual(set(files[files.index("--") + 1:]), release.SOURCES |
                              {"hub/server.js", "web/app.js", "mac/Launcher/App.swift"})
-            self.assertFalse(any(str(p).startswith(("ios/", "android/")) for p in files))
+            self.assertFalse(any(str(p).startswith(("scratch/", "spare/", "other/")) for p in files))
 
     def test_prior_full_release_must_be_complete_and_verified_for_migration(self):
         with checkout() as root:
             folder = root / "releases"
-            original = previous_fixture(folder)
-            self.assertEqual(len(original), 9)
-            for verify in (release.checksums, installer.verify_hashes):
-                with self.assertRaises(ValueError):
-                    verify(folder)
+            original = fixture(folder, b"old")
+            self.assertEqual(len(original), 6)
             for name in original:
                 path = folder / name
                 data = path.read_bytes()
@@ -123,15 +111,16 @@ class ReleaseTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     release.checksums(folder, allow_legacy=True)
                 path.write_bytes(data)
-            release.write_core(folder)
-            with self.assertRaisesRegex(ValueError, "Unexpected checksums"):
+            with (folder / "SHA256SUMS").open("a") as manifest:
+                manifest.write("a" * 64 + "  obsolete.zip\n")
+            with self.assertRaisesRegex(ValueError, "Invalid or duplicate checksum"):
                 release.checksums(folder, allow_legacy=True)
 
     @unittest.skipUnless(sys.platform == "darwin", "Darwin atomic directory exchange")
     def test_verified_migration_is_atomic_and_only_retires_expected_files(self):
         with checkout() as root:
             folder = root / "releases"
-            previous_fixture(folder)
+            fixture(folder,b"old")
             (folder / "Luma-AI-prompt.txt").write_bytes(b"prior")
             old = release.checksums(folder, allow_legacy=True)
 
@@ -155,11 +144,11 @@ class ReleaseTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     release.head()
 
-    def test_recheck_before_exchange_includes_retiring_mobile_files(self):
+    def test_recheck_before_exchange_includes_current_files(self):
         with checkout() as root:
             folder = root / "releases"
-            previous_fixture(folder)
-            changed = folder / "Luma-Android-debug.apk"
+            fixture(folder,b"old")
+            changed = folder / release.WIN
 
             def candidate(work, commit):
                 changed.write_bytes(b"new data")
@@ -237,20 +226,17 @@ class ReleaseTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "Missing release contents"):
                         release.verify_archive(path)
 
-    def test_desktop_archive_rejects_embedded_mobile_packages_and_stale_download_links(self):
+    def test_desktop_archive_rejects_nested_installers(self):
         with checkout() as root:
             (root / "LICENSE").write_bytes(b"fixture")
             package = root / release.WIN
             prefix, required = release.required(release.WIN)
-            for name, payload in [("old.apk", b"unused"), ("other.ipa", b"unused"),
-                                  ("Luma-iOS-source.zip", b"unused"),
-                                  (prefix + "web/release.js", b"/download/Luma-iOS-unsigned.ipa"),
-                                  ("README.md", b"download/Luma-Android-debug.apk")]:
+            for name, payload in [("old.pkg", b"unused"), ("other.msi", b"unused")]:
                 with zipfile.ZipFile(package, "w") as archive:
                     for entry in required - {name}:
                         archive.writestr(entry, b"placeholder")
                     archive.writestr(name, payload)
-                with self.assertRaisesRegex(ValueError, "mobile"):
+                with self.assertRaisesRegex(ValueError, "nested installer"):
                     release.verify_archive(package)
 
     def test_private_staging_only_copies_verified_mac_and_windows_zips(self):

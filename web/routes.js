@@ -1,10 +1,9 @@
 // Only page destinations belong here. Commands, invitations and account IDs
 // deliberately have no routable equivalent.
 export const sharedScreens = ['home','pool','goals','activity','clipboard','schedules','usage']
-export const ownerScreens = [...sharedScreens,'chats','notes','accounts','advanced','settings','install','tailscale','pair','join']
+export const ownerScreens = [...sharedScreens,'workflows','chats','notes','accounts','advanced','settings','install','tailscale','pair','join']
 export const overlays = ['settings','install','tailscale','pair','join']
 export const installerPlatforms = ['macos','windows','linux-x64','linux-arm64']
-const mobile=platform=>platform==='android'||platform==='ios'
 
 export function screenPath(screen,linked=false){
   const base=linked?'/linked':''
@@ -14,15 +13,13 @@ export function screenPath(screen,linked=false){
   return base+'/'+screen
 }
 export function installerPath(platform='',guide=false){
-  // Keep older shared links useful without offering a mobile setup flow.
-  if(mobile(platform)) return '/install/'+platform
   const suffix=installerPlatforms.includes(platform)?'/'+platform:''
   return '/install'+suffix+(guide?'/tailscale':'')
 }
 export function parsePage(path,privateBrowser=false){
   if(typeof path!=='string' || path.length>64) return null
-  const installer=/^\/install(?:\/(macos|windows|android|ios|linux-x64|linux-arm64))?(\/tailscale)?$/.exec(path)
-  if(installer) return {page:'install',platform:installer[1]||'',guide:!!installer[2] && !mobile(installer[1])}
+  const installer=/^\/install(?:\/(macos|windows|linux-x64|linux-arm64))?(\/tailscale)?$/.exec(path)
+  if(installer) return {page:'install',platform:installer[1]||'',guide:!!installer[2]}
   const linked=!privateBrowser && (path==='/linked'||path.startsWith('/linked/'))
   const peer=linked||privateBrowser
   const screen=(peer?sharedScreens:ownerScreens).find(name=>screenPath(name,linked)===path)

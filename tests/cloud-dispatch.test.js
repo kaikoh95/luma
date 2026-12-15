@@ -76,7 +76,7 @@ async function fixture(t,{think,deliver,receive,remove}={}){
   function peer(accountId='owner'){
     const invitation=hub.createInvite(accountId)
     const pin=invitation.cloudPin=randomBytes(32).toString('hex')
-    const {token,deviceId}=hub.pair({code:invitation.code,platform:'ios',name:'Demo',capabilities:['note','timer']})
+    const {token,deviceId}=hub.pair({code:invitation.code,platform:'windows',name:'Demo',capabilities:['note','timer']})
     const message=(op,data={},request=randomUUID())=>{
       const id=randomBytes(16).toString('hex'),answer=Promise.withResolvers()
       const box=seal({op,data,token,request,at:Date.now()},hash(token),pin,'request')

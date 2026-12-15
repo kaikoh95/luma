@@ -16,6 +16,8 @@
 <link rel="stylesheet" href="/workspace-agent-settings.css">
 <link rel="stylesheet" href="/agent-routing.css">
 <link rel="stylesheet" href="/session-view.css">
+<link rel="stylesheet" href="/host-move.css">
+  <link rel="stylesheet" href="/workflows.css">
 <link rel="stylesheet" href="/chat-rich.css">
   <link rel="stylesheet" href="/work-preview.css">
 <link rel="stylesheet" href="/usage-chart.css">
@@ -151,6 +153,7 @@
           <button data-nav="organizer"><i data-icon="note"></i>Notes &amp; timers</button>
           <button data-nav="goals"><i data-icon="goals"></i>Goals</button>
           <button data-nav="schedules"><i data-icon="calendar"></i>Schedules</button>
+          <button data-nav="workflows"><i data-icon="layers"></i>Workflows</button>
           <button data-nav="activity"><i data-icon="history"></i>Activity<span id="pending-count" class="badge"></span></button>
           <button data-nav="clips"><i data-icon="clipboard"></i>Clipboard</button>
           <button data-nav="machines"><i data-icon="layers"></i>Machine pool<span id="machine-count" class="badge"></span></button>
@@ -281,6 +284,7 @@
         <div class="page-title"><h1>Machine pool</h1><span id="machine-summary"></span></div>
         <p>Choose an available machine to use it in chat. Each machine controls which actions it allows.</p>
         <div id="machines"></div>
+        <button type="button" class="minor" id="move-coordinator" aria-haspopup="dialog" aria-controls="move-dialog" hidden>Change coordinator</button>
         <details class="pool-access">
           <summary>Account access &amp; pairing</summary>
           <div id="grants"></div>
@@ -309,6 +313,7 @@
         <div id="advanced-sessions"></div>
       </section>
       <section class="page" data-page="goals" id="goals" hidden></section>
+      <section class="page" data-page="workflows" id="workflows" hidden></section>
       <section class="page" data-page="schedules" id="schedules" hidden></section>
       <section class="page" data-page="clips" id="clips" hidden></section>
       <section class="page" data-page="organizer" id="organizer" hidden></section>
@@ -352,6 +357,7 @@
             <p id="pool-duration" hidden></p>
             <p>Keep your coordinator online to open this pool and its chats. Use the pool menu at the top of your workspace to switch between linked pools.</p>
             <button class="minor" id="link-pool"><i data-icon="plus"></i>Link another pool</button>
+            <button type="button" class="minor" id="move-portal" aria-haspopup="dialog" aria-controls="move-dialog" hidden>Move self-hosted portal</button>
           </div>
         </article>
         <article class="setting">
@@ -552,6 +558,13 @@
         <button id="agent-ask-file" type="button" aria-describedby="agent-file-hint" hidden><i data-icon="sparkles"></i>Ask Agent</button>
       </footer>
       <p id="agent-file-hint" role="status" hidden></p>
+    </dialog>
+    <dialog id="move-dialog" aria-labelledby="move-title">
+      <div class="toolbar">
+        <h2 id="move-title">Move Luma</h2>
+        <button type="button" class="icon" id="move-dismiss" aria-label="Close move guide"><i data-icon="close"></i></button>
+      </div>
+      <div id="move-panel"></div>
     </dialog>
     <dialog id="screen-dialog" aria-labelledby="screen-title">
       <div class="toolbar"><h2 id="screen-title"></h2><button type="button" class="minor" data-do="close">Close</button></div>

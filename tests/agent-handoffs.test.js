@@ -382,7 +382,7 @@ test('computer review refuses sensitive instructions, elevated work and supplied
 
 test('computer review is limited to an online original device with unchanged ownership and identity',async t=>{
   const {hub,sessions,pair,handle}=open(t)
-  const member=hub.manage({op:'create',name:'Member'}).account.id,shared=pair(member,'android')
+  const member=hub.manage({op:'create',name:'Member'}).account.id,shared=pair(member,'windows')
   hub.share(shared,{deviceId:shared,accountId:'owner',capabilities:['note']})
   const web=pair(),offline=pair('owner','linux')
   hub.seen.delete(offline)
@@ -393,7 +393,7 @@ test('computer review is limited to an online original device with unchanged own
     assert.equal(session.agent.handoff,undefined)
   }
   for(const change of ['offline','replace','account','unpair','original','reroute']){
-    const target=pair('owner','android')
+    const target=pair('owner','windows')
     const outcome=worker(hub,manual(target)),{session}=await sessions.ask('mac',{...input(),target})
     assert.equal(session.agent.handoff.kind,'computer')
     if(change==='offline') hub.seen.delete(target)
@@ -415,7 +415,7 @@ test('only the configuring owner on an interactive turn may request or answer',a
   const {hub,sessions,pair}=open(t)
   const member=pair(hub.manage({op:'create',name:'Member'}).account.id)
   await assert.rejects(sessions.ask(member,input()),{status:403})
-  for(const [self,scheduled] of [[pair('owner','web',false)],[pair('owner','android')],['mac',{id:randomUUID(),name:'Scheduled'}]]){
+  for(const [self,scheduled] of [[pair('owner','web',false)],[pair('owner','windows')],['mac',{id:randomUUID(),name:'Scheduled'}]]){
     const outcome=worker(hub)
     const {session}=await sessions.ask(self,input(),scheduled)
     assert.equal((await outcome).status,403)
@@ -436,7 +436,7 @@ test('only the configuring owner on an interactive turn may request or answer',a
 test('a changed provider revision, revoked client, replaced sender, stale turn or missing target cancels permanently',async t=>{
   const {hub,sessions,pair}=open(t)
   for(const change of ['revision','grant','sender','turn','machine']){
-    const self=pair(),device=pair('owner','android')
+    const self=pair(),device=pair('owner','windows')
     const outcome=worker(hub),{session}=await sessions.ask(self,{...input(),target:device})
     const row=sessions.rows[0],sender=hub.clipOwner(self)
     const revision=hub.agent.revision,can=hub.agent.canConfigure
