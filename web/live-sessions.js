@@ -10,6 +10,35 @@ const short=(value,n=64)=>{
   const clean=typeof value==='string'?value.replace(/\s+/g,' ').replace(/[\p{C}]/gu,'').trim():''
   return clean.length>n?clean.slice(0,n-1).trimEnd().toWellFormed()+'…':clean
 }
+export const ownerRow=(s,data)=>data.self==='mac' && data.account?.id==='owner' &&
+  (!data.account.role || data.account.role==='owner') && s && (!s.self || s.self===data.self) && (!s.owner || s.owner===data.self) &&
+  (!s.sender || s.sender===data.self) && (!s.accountId || s.accountId===data.account.id) &&
+  (!s.account || (s.account.id||s.account)===data.account.id)
+
+const requests={question:'Agent has a question',approval:'Agent needs approval',browser:'Your turn in the browser'}
+// Only copy the marker from a pending handoff. Its contents belong exclusively
+// to the owner’s exact status read after they enter that conversation.
+export function waitingChats({state,history=[],online}){
+  if(!online || !ownerRow({},state) || !state.agent?.enabled || state.agent.canConfigure===false ||
+    !state.chatSessions?.some(s=>s.agent?.handoff)) return []
+  const chats=new Map(),seen=new Set(),waiting=[]
+  for(const c of history) chats.set(c.id,chats.has(c.id)?null:c)
+  for(const row of state.chatSessions){
+    const {chatId,turnId,agent}=row
+    if(seen.has(chatId)) continue
+    seen.add(chatId)
+    const h=agent?.handoff
+    if(!h || typeof h.id!=='string' || !h.id || !Object.hasOwn(requests,h.kind) || !chatId || !turnId ||
+       row.state!=='running' || row.scheduleId || row.jobId || row.goalId || agent.pending) continue
+    const chat=chats.get(chatId),last=chat?.items?.at(-1)
+    if(!ownerRow(row,state) || !ownerRow(chat,state) || !ownerRow(last,state) ||
+       last.phase!=='running' || last.turnId!==turnId || last.received) continue
+    const time=Date.parse(row.updatedAt)
+    waiting.push({chatId,turnId,id:h.id,kind:h.kind,label:requests[h.kind],since:Number.isFinite(time)?time:null})
+  }
+  return waiting.sort((a,b)=>(a.since??Infinity)-(b.since??Infinity))
+}
+export const requestAttributes=(request,esc)=>`data-turn="${esc(request.turnId)}" data-handoff="${esc(request.id)}" data-kind="${esc(request.kind)}"`
 
 function describe(session,goal,job,self){
   const {state,agent}=session
@@ -92,6 +121,7 @@ function readySection(rows){
 export function liveSessions({state,history=[],esc,icon,online,busy}){
   if(!state?.self || !state.chatSessions?.length || !history.length) return ''
   const {self}=state
+  const attention=waitingChats({state,history,online})
   const chats=new Map(),duplicate=new Set()
   for(const chat of history){
     if(chats.has(chat.id)) duplicate.add(chat.id)
@@ -108,6 +138,22 @@ export function liveSessions({state,history=[],esc,icon,online,busy}){
     // from local storage before rendering this panel.
     if(!chat || seen.has(chatId) || (session.self && session.self!==self) || (chat.self && chat.self!==self)) continue
     seen.add(chatId)
+    if(agent?.handoff){
+      const index=attention.findIndex(h=>h.chatId===chatId && h.turnId===session.turnId)
+      if(index<0) continue
+      const request=attention[index],machine=short(devices.get(session.target)?.name,44)
+      const time=request.since===null?'':new Date(request.since).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})
+      const info=[machine,time?'Waiting since '+time:'Waiting for your input'].filter(Boolean).join(' · ')
+      const symbol={question:'MessageSquareText',approval:'ShieldCheck',browser:'Globe'}[request.kind]
+      rows.push({priority:index-attention.length,markup:`<button class="live-session" type="button" id="live-${esc(chatId)}"
+        data-do="chat" data-id="${esc(chatId)}" ${requestAttributes(request,esc)}
+        aria-label="${esc('Open chat, '+request.label+'. '+info)}">
+        <span class="tile amber" aria-hidden="true">${icon(symbol)}</span>
+        <span class="flex live-copy"><span class="live-name">${request.label}</span>
+          <span class="live-info meta" dir="auto">${esc(info)}</span></span>
+        <span class="live-state review">Open chat</span>${icon('ChevronRight')}</button>`})
+      continue
+    }
     const destination=resumableSession({state,chat,session,online})
     if(destination && !duplicate.has(chatId) && !busy?.(chat)){
       const device=devices.get(destination)
@@ -150,9 +196,10 @@ export function liveSessions({state,history=[],esc,icon,online,busy}){
   const shelf=readySection(ready)
   if(!rows.length) return shelf
   rows.sort((a,b)=>a.priority-b.priority)
+  const visible=Math.max(4,attention.length),more=rows.length-visible
   const group=items=>`<div class="agenda">${items.map(r=>r.markup).join('')}</div>`
   return `<section class="live-sessions" aria-labelledby="live-heading">
     <h3 id="live-heading" class="heading">Work in progress <span class="badge" aria-live="polite" aria-atomic="true">${rows.length}</span></h3>
-    ${group(rows.slice(0,4))}
-    ${rows.length>4?`<details data-key="live-more"><summary>Show ${rows.length-4} more ${rows.length===5?'conversation':'conversations'}</summary>${group(rows.slice(4))}</details>`:''}</section>`+shelf
+    ${group(rows.slice(0,visible))}
+    ${more>0?`<details data-key="live-more"><summary>Show ${more} more ${more===1?'conversation':'conversations'}</summary>${group(rows.slice(visible))}</details>`:''}</section>`+shelf
 }

@@ -98,6 +98,26 @@
       </div>
     </main>
   </div>
+  <template id="handoff-card">
+    <section id="agent-handoff" aria-labelledby="handoff-heading">
+      <h3 id="handoff-heading"></h3>
+      <div id="handoff-body" hidden>
+        <p id="handoff-message" dir="auto"></p>
+        <dl></dl>
+        <div id="handoff-question" hidden>
+          <label for="handoff-answer">Your answer</label>
+          <textarea id="handoff-answer" rows="2" maxlength="1000" aria-describedby="handoff-hint" autocomplete="off" spellcheck="false"></textarea>
+        </div>
+        <p id="handoff-hint"></p>
+        <div class="handoff-actions">
+          <button class="btn primary" type="button" id="handoff-confirm" aria-describedby="handoff-message"></button>
+          <button class="btn" type="button" id="handoff-decline">Decline</button>
+        </div>
+      </div>
+      <p id="handoff-status" role="status" aria-atomic="true"></p>
+      <button class="btn" type="button" id="handoff-retry" hidden>Check again</button>
+    </section>
+  </template>
   <dialog id="dialog" aria-labelledby="modal-title"><div id="modal"></div></dialog>
   <div id="toast" role="status" hidden></div>
 </body>

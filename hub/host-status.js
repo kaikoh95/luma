@@ -18,7 +18,7 @@ export function hostStatus(hub,assistance,linked){
     for(const [row,controller] of sessions.active){
       if(!row.agent || row.account!=='owner' || controller.signal.aborted ||
         (row.state!=='running' && row.state!=='queued')) continue
-      if(row.agent.pending && reviews.get(row.agent.pending)===row.self) waiting++
+      if(sessions.handoffs?.has(row) || (row.agent.pending && reviews.get(row.agent.pending)===row.self)) waiting++
       else working++
     }
   }

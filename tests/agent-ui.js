@@ -19,11 +19,16 @@ assert.equal(renderUsage({calls:'bad'}),'')
 const old=panel.trace({agent:{maxSteps:8,autoSteps:false,steps:[{state:'done',title:'Old action'}]}},0,new Map())
 assert.match(old,/Old action/)
 assert.doesNotMatch(old,/Up to|Step limit|Max steps/)
-const longRun=panel.trace({phase:'complete',agent:{stepCount:83,elapsedMs:11880000,usage:{calls:7},
+const longRun=panel.trace({phase:'complete',agent:{stepCount:83,elapsedMs:11880000,inputWaitMs:126000,usage:{calls:7},
   steps:Array.from({length:32},()=>({state:'done',title:'Checked'}))}},0,new Map())
 assert.match(longRun,/83 steps/)
 assert.match(longRun,/Showing the latest 32 steps of 83/)
 assert.match(longRun,/Total run time.*3 hr 18 min/)
+assert.match(longRun,/Waiting for your input.*2 min 6 s/)
+for(const inputWaitMs of [-20,0,1001,'500',null]){
+  const invalid=panel.trace({phase:'complete',agent:{elapsedMs:1000,inputWaitMs,usage:{calls:1}}},0,new Map())
+  assert.doesNotMatch(invalid,/Waiting for your input/)
+}
 assert.doesNotMatch(old,/agent-usage/)
 assert.match(renderUsage({calls:0,cost:0}),/No model calls/)
 for(const phase of ['queued','running','stopped','failed']){
@@ -42,6 +47,7 @@ const originalFetch=globalThis.fetch
 const content='Meeting notes · 東京\n<script>test.only()</script>\n'
 const requests=[],actions=[],unexpected=[],errors=[]
 let scans=0,app,browser,corrupt=false,legacy=true,offlineConnector=false,checkReply,fileReply,fileState
+let interactive=['askUser','browser']
 const think=async(input,args,signal)=>{
   if(args[0]==='--check') return {available:true}
   if(args[0]!=='--agent') return {action:'chat',reply:'Ordinary answer'}
@@ -127,9 +133,10 @@ try{
           delete json.canCheck
           delete json.modelLed
           delete json.coordinatorVersion
+          delete json.interactive
           delete json.startInAgent
           Object.assign(json,{autoSteps:false,maxSteps:15,tools:['files.list']})
-        }
+        }else json.interactive=interactive
         if(offlineConnector) json.catalog=json.catalog.filter(t=>!t.id.startsWith('mcp.'))
         json.catalog.push({id:'unavailable.test',name:'Offline tool',group:'Workspace',available:false,
           description:'Read a sample.',detail:'Needs <b>another platform</b>.'})
@@ -173,21 +180,26 @@ try{
     assert.equal(await page.locator('#agent-auto-steps,#agent-limit,#agent-config input[type=number],.agent-groups input').count(),0)
     assert.doesNotMatch(await page.innerText('#agent-config'),/Up to \d+ steps|Step limit|Max steps|manual steps/i)
     await see('.agent-automatic','Automatic planning')
-    await see('#agent-count',builtins.length+' built-in tools available')
+    const plan=await page.innerText('.agent-automatic')
+    assert.match(plan,/model chooses how to approach/)
+    assert.doesNotMatch(await page.innerText('#agent-config'),/built-in tools|\d+ tools available|adjust volume/i)
     if(legacy){
       assert.equal(await page.locator('#agent-version').count(),0)
-      assert.doesNotMatch(await page.innerText('.agent-automatic'),/no fixed step cap/i)
+      assert.doesNotMatch(plan,/no fixed step cap|follow-up questions|public web pages/i)
     }else{
       assert.equal(await page.innerText('#agent-version'),'Coordinator '+releaseTag.slice(1))
-      await see('.agent-automatic','No fixed step cap')
+      assert.match(plan,/no fixed step cap/)
+      assert.equal(plan.includes('follow-up questions'),interactive.includes('askUser'))
+      assert.equal(/With your approval.*public web pages.*visible browser window on this coordinator/.test(plan),interactive.includes('browser'))
+      await see('#agent-config','Protected requests appear in chat for review')
     }
-    assert.match(await page.innerText('#agent-config'),/automatically use available tools on authorized machines/)
+    assert.match(await page.innerText('#agent-config'),/depend on your provider and each machine’s permissions/)
     assert.equal(await page.locator('[data-builtin="notes.search"],[data-builtin="files.list"]').count(),2)
     assert.match(await page.innerText('[data-builtin="unavailable.test"]'),/Unavailable.*Needs <b>another platform<\/b>/)
     assert.equal(await page.locator('[data-builtin="unavailable.test"] b').count(),0)
   }
   await automatic()
-  await see('#agent-count','0 MCP tools authorized')
+  assert.equal(await page.locator('#agent-count').count(),0)
   assert.equal(await page.locator('#agent-check').count(),0)
   await page.click('#agent-discovery summary')
   await see('#agent-discovery','Codex Desktop')
@@ -300,8 +312,15 @@ try{
   await page.click('#agent-save')
   await see('#agent-feedback','Settings changed')
   assert.equal(actions.at(-1).revision,stale)
+  interactive=['askUser']
   await page.click('#agent-scan')
   await see('#agent-feedback','Scan complete')
+  await automatic()
+  interactive=['browser']
+  await page.click('#agent-scan')
+  await see('#agent-feedback','Scan complete')
+  await automatic()
+  interactive=['askUser','browser']
   assert.equal(await page.inputValue('#agent-provider'),'worker:codex')
   assert.ok(!await page.isChecked('#agent-worker-consent'))
   await page.check('#agent-consent')
@@ -489,7 +508,7 @@ try{
   await page.click('#agent-toggle')
   assert.ok((await cursor())[0])
   await see('#agent-config-label','Automatic')
-  await see('#agent-config-label',builtins.length+' built-in · 1 MCP')
+  assert.doesNotMatch(await page.innerText('#agent-config-label'),/\d+ (built-in|tools|MCP)/)
   // Simulate changing usage independently of step changes on the existing
   // state poll. The normal coordinator still runs the task and approvals.
   const sessions=app.hub.sessions,summary=sessions.summary
@@ -946,7 +965,7 @@ try{
   await page.click('[data-remove]')
   await see('#agent-feedback','Server removed')
   assert.equal(await connector.count(),0)
-  await see('#agent-count','0 MCP tools authorized')
+  assert.equal(await page.locator('#agent-count').count(),0)
   await page.uncheck('#agent-enabled')
   await page.click('#agent-save')
   await page.waitForSelector('#dialog',{state:'hidden'})

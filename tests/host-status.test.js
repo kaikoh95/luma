@@ -100,6 +100,8 @@ test('owner Agent work and review are counted separately across portal and local
   const {hub,cloud}=f,call=local(f),browser=await f.pair('owner','web','Private portal'),pc=await f.pair()
   hub.ai.agentModel=()=>({name:'Private provider',enabled:true,local:true,provider:'ollama'})
   hub.ai.agentCompletion=async(_,input,signal)=>{
+    if(JSON.parse(input.user).goal==='Clarify a preference')
+      return {text:JSON.stringify({tool:'askUser',input:{question:'Which colour do you prefer?'}})}
     if(JSON.parse(input.user).goal==='Draft a private brief')
       return {text:JSON.stringify({tool:'machines.act',input:{command:'Note private contents'}})}
     await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}))
@@ -108,6 +110,11 @@ test('owner Agent work and review are counted separately across portal and local
   const ask=(target='mac',text='Plan a private task')=>({target,text,agent:true,background:true,chatId:randomUUID(),turnId:randomUUID()})
   const stop=({chatId,turnId})=>({op:'stop',chatId,turnId})
   const check=async(working,waiting)=>assert.deepEqual(await call(),{...idle,agent:'local',working,waiting})
+  const live=ask('mac','Clarify a preference')
+  assert.equal((await call('ask',live)).session.agent.handoff.kind,'question')
+  await check(0,1)
+  await call('sessions',stop(live))
+  await check(0,0)
   const proposal=ask(pc.id,'Draft a private brief')
   const {session}=await browser.call('ask',proposal)
   assert(session.agent.pending)

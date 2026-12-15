@@ -503,6 +503,9 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
       [u.missingUsage && u.output?'Output subtotal':'Output tokens',amount(u.output)],
       [u.unpriced && u.unpriced<u.external?'Subtotal · USD':'API cost · USD',apiCost(u)],['Model time',exact.format(u.ms)+' ms']
     ]
+    if(!live && Number.isSafeInteger(agent.inputWaitMs) && agent.inputWaitMs>0 &&
+      Number.isSafeInteger(agent.elapsedMs) && agent.inputWaitMs<=agent.elapsedMs)
+      readings.push(['Waiting for your input',duration(agent.inputWaitMs)])
     for(const [label,value] of readings){
       const cell=make('div')
       cell.append(make('dt',label),make('dd',value))
@@ -564,7 +567,7 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
       (!reviewAction || step.target===j.target) &&
       ['pending','running'].includes(j.status) && (!j.fromAccountId || j.fromAccountId===state.account?.id))
     const device=job && state.devices.find(d=>d.id===job.target)
-    const key=JSON.stringify([id,turn?.turnId,turn?.state,opener.hidden,agent?.provider,agent?.steps,agent?.files,agent?.stepCount,agent?.elapsedMs,
+    const key=JSON.stringify([id,turn?.turnId,turn?.state,opener.hidden,agent?.provider,agent?.steps,agent?.files,agent?.stepCount,agent?.elapsedMs,live?null:agent?.inputWaitMs,
       job && [job.id,job.target,job.status,job.action,job.summary,job.value,job.canReview,job.approvedUntil,device?.name,device?.online]])
     if(sameTurn && rendered===key){
       if(agent){

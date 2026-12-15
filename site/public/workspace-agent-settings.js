@@ -49,12 +49,8 @@ export function agentSettings({task,session,run,status,saved}){
   const check=$('agent-check'),connection=$('agent-connection'),output=$('agent-check-result')
   const save=$('agent-save'),reload=$('agent-reload'),scan=$('agent-scan'),feedback=$('agent-feedback')
   const catalog=$('agent-catalog'),consent=$('agent-consent'),workerConsent=$('agent-worker-consent')
-  const access=$('agent-count').parentElement,approved=node('span'),progress=form.querySelector('.agent-flow p')
+  const approved=$('agent-mcp-count'),progress=form.querySelector('.agent-flow p')
   const legacyProgress=progress.textContent
-  access.classList.add('agent-access')
-  access.querySelector('h3').textContent='Tool access'
-  approved.id='agent-mcp-count'
-  access.append(approved)
   const fields=selector=>[...catalog.querySelectorAll(selector)]
   const provider=()=>descriptor?.providers.find(p=>p.id===picker.value)
   let owner,hostName,descriptor,busy=false,stale=false,generation=0,checking
@@ -105,6 +101,7 @@ export function agentSettings({task,session,run,status,saved}){
     if(dialog.open) dialog.close()
     descriptor=null
     approved.textContent=''
+    approved.hidden=$('agent-questions').hidden=$('agent-browser').hidden=true
     progress.textContent=legacyProgress
     renderCoordinator()
     busy=stale=false
@@ -113,7 +110,7 @@ export function agentSettings({task,session,run,status,saved}){
     picker.replaceChildren()
     catalog.replaceChildren()
     $('agent-found').replaceChildren()
-    for(const id of ['provider-info','scanned','count','worker-label','consent-label','start-info','check-hint']) $('agent-'+id).textContent=''
+    for(const id of ['provider-info','scanned','worker-label','consent-label','start-info','check-hint']) $('agent-'+id).textContent=''
     save.hidden=reload.hidden=options.hidden=true
     $('agent-discovery').open=false
     message('')
@@ -150,7 +147,7 @@ export function agentSettings({task,session,run,status,saved}){
     renderCoordinator()
     const summary=a.enabled?[a.name,a.external?'External':'','Automatic progress',
       a.startInAgent!==false?'Agent for new chats':''].filter(Boolean).join(' · '):
-      'Agent is off. Choose a provider and review built-in tools for the owner account.'
+      'Agent is off. Choose a provider and review permissions for the owner account.'
     if($('agent-summary').textContent!==summary) $('agent-summary').textContent=summary
     if(dialog.open && (!busy || checking) && !stale && descriptor && a.revision!=null && a.revision!==descriptor.revision) changed()
   }
@@ -192,10 +189,10 @@ export function agentSettings({task,session,run,status,saved}){
   function tools(selected,expanded){
     const groups=new Map(),extras=descriptor.catalog.filter(connector)
     const builtins=descriptor.catalog.filter(t=>!connector(t))
-    $('agent-count').textContent=count(builtins.filter(t=>t.available).length,'built-in')+' available'
     // Report saved approvals even while a scan preserves unsaved selections.
     const approvals=new Set(descriptor.tools.filter(id=>typeof id==='string' && id.startsWith('mcp.')))
     approved.textContent=count(approvals.size,'MCP tool')+' approved'
+    approved.hidden=!extras.length && !approvals.size
     catalog.replaceChildren()
     for(const tool of builtins){
       const label=tool.available?(tool.group||'Other'):'Unavailable here'
@@ -206,7 +203,8 @@ export function agentSettings({task,session,run,status,saved}){
       const group=node('details'),summary=node('summary')
       group.dataset.group=label
       group.open=expanded?expanded.has(label):optional
-      summary.append(node('span',label),node('small'))
+      summary.append(node('span',label))
+      if(optional) summary.append(node('small'))
       group.append(summary)
       catalog.append(group)
       return group
@@ -222,7 +220,6 @@ export function agentSettings({task,session,run,status,saved}){
     for(const [label,items] of groups){
       const group=section(label),list=node('ul')
       const preview=node('small',items.map(t=>t.name).join(', '))
-      group.querySelector('summary>small').textContent=count(items.length,'tool')
       group.querySelector('summary>span').append(preview)
       if(!items[0].available) group.className='agent-unavailable'
       for(const tool of items){
@@ -290,7 +287,10 @@ export function agentSettings({task,session,run,status,saved}){
     if(draft && descriptor.revision!==data.revision){changed();return false}
     descriptor=data
     renderCoordinator()
-    progress.textContent=data.modelLed===true?'The model chooses each step with no fixed step cap. '+legacyProgress:legacyProgress
+    progress.textContent=data.modelLed===true?'The model chooses how to approach each task. There is no fixed step budget. '+legacyProgress:legacyProgress
+    const interactive=Array.isArray(data.interactive)?data.interactive:[]
+    $('agent-questions').hidden=!interactive.includes('askUser')
+    $('agent-browser').hidden=!interactive.includes('browser')
     checkStatus()
     const initial=draft||data
     enabled.checked=initial.enabled

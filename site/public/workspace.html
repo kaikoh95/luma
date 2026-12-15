@@ -147,6 +147,9 @@
     </aside>
 
     <div class="stage">
+      <button id="waiting-input" type="button" hidden>
+        <i data-icon="chat"></i><span id="waiting-count" aria-live="polite"></span><strong>Review next</strong>
+      </button>
       <section data-page="chat" id="chat" aria-label="Chat">
         <div id="chat-feed">
           <div id="welcome">
@@ -181,6 +184,25 @@
             </header>
             <p id="screen-notice" role="status" hidden></p>
           </div>
+          <section id="agent-handoff" aria-labelledby="handoff-title" hidden>
+            <header><i data-icon="chat"></i><h2 id="handoff-title" tabindex="-1"></h2></header>
+            <div id="handoff-body" hidden>
+              <p id="handoff-message" dir="auto"></p>
+              <dl id="handoff-facts"></dl>
+              <p id="handoff-help"></p>
+              <div id="handoff-response" hidden>
+                <label for="handoff-answer">Your answer</label>
+                <textarea id="handoff-answer" rows="3" maxlength="1000" dir="auto" autocomplete="off"
+                  autocorrect="off" spellcheck="false" aria-describedby="handoff-message handoff-help"></textarea>
+              </div>
+              <div class="row">
+                <button id="handoff-confirm" type="button" aria-describedby="handoff-message handoff-facts"></button>
+                <button id="handoff-decline" type="button" class="minor">Decline</button>
+              </div>
+            </div>
+            <p id="handoff-status" tabindex="-1" role="status" aria-atomic="true"></p>
+            <button id="handoff-check" type="button" class="minor" hidden>Check again</button>
+          </section>
         </div>
         <div id="controls">
           <p id="agent-description" hidden></p>
@@ -290,7 +312,7 @@
               <button type="button" class="minor" id="run-alert-toggle" role="switch" aria-checked="false"
                 aria-labelledby="run-alert-title" aria-describedby="run-alert-help run-alert-state">Off</button>
             </div>
-            <p id="run-alert-help">Keep this tab open. While it’s hidden, Luma checks this pool for Agent tasks that finish or need review. Alerts hide task details. No push service or service worker is used.</p>
+            <p id="run-alert-help">Keep this tab open. While it’s hidden, Luma checks this pool for Agent tasks that finish, need review or await your input. Alerts hide task details. No push service or service worker is used.</p>
             <small id="run-alert-state" role="status"></small>
           </div>
         </article>
@@ -369,10 +391,12 @@
                 <p>Agent keeps working until the task is done, it’s blocked or you stop it. You can pause after a verified step. External providers may keep charging while the chat is closed.</p>
               </div>
             </div>
-            <div class="agent-heading"><h3>Built-in tools</h3><span id="agent-count" role="status"></span></div>
-            <p class="agent-policy">Agent can use all available built-in tools on authorized machines. On your own devices it can open apps, set timers, adjust volume and arrange windows without another prompt. Review other proposals in chat or Activity.</p>
+            <div class="agent-heading agent-access"><h3>Capabilities and permissions</h3><span id="agent-mcp-count" hidden></span></div>
+            <p class="agent-policy">Agent works on authorized machines. What it can do depends on the machine, provider and permissions. Explicit commands on your own machines can run automatically. Protected requests appear in chat for review.</p>
+            <p class="agent-policy" id="agent-questions" hidden>Agent can ask follow-up questions in chat. Your answers go to the selected provider. Leave out secrets.</p>
+            <p class="agent-policy" id="agent-browser" hidden>With your approval, Agent can read public webpages in a visible browser window on the coordinator. If a step needs you, take over there and return to chat to continue.</p>
             <div id="agent-catalog"></div>
-            <p>Each chat can hold 16 files totaling 256 KiB. Explicit commands on your own machines can run automatically.</p>
+            <p>Each chat can hold 16 files totaling 256 KiB.</p>
             <div id="agent-permissions">
               <div id="agent-worker" hidden>
                 <p>This agent can use its native tools in a dedicated workspace under the coordinator’s policy. It gains no extra machine access. If it’s unavailable, the task stops.</p>

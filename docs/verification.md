@@ -1,5 +1,13 @@
 # Build verification · 15 December 2026
 
+## Version 0.6.25
+
+A disposable owner chat in Chrome paused for a question, survived reload, resumed the original model turn and showed one final answer. The linked workspace tests exercised all three card types, uncertain delivery, stale requests, offline recovery, keyboard input and a 320-pixel viewport. Coordinator tests checked a second chat, linked-owner encryption, permission changes, declined requests, expired turns, shutdown and absence of raw requests or answers from the saved run.
+
+Synthetic public pages exercised same-site references, Unicode text, manual review and an isolated Chromium window. Injected DNS and HTTPS fixtures checked the public address policy, TLS identity, cancellation, response validation and timeouts. The browser test loaded no live website or signed-in profile. These fixtures do not establish compatibility with individual sites.
+
+The Mac activity indicator distinguished pending owner questions from working tasks. Tests tracked wait time independently of model time, including overlapping chats, Stop and restart. A live Codex check in a disposable owner workspace asked a two-option question and returned the selected option in the same turn on the second call.
+
 ## Version 0.6.24
 
 A long-run check used a synthetic planner and the real coordinator with a saved two-step configuration and only the calculator selected. All 1,001 planning decisions received all 14 available built-ins on the test Mac. The run performed 999 calculations, saved a verified file on step 1,000 and finished on the next decision. The activity log kept the latest 32 steps and the total count. Replaying the same turn caused no additional decisions. The synthetic planner did not contact a live provider.

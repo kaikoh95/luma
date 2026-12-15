@@ -1,0 +1,298 @@
+// Only local fixture assets, a synthetic owner and simulated session responses.
+import assert from 'node:assert/strict'
+import {existsSync} from 'node:fs'
+import {fileURLToPath} from 'node:url'
+import {chromium} from 'playwright'
+
+const origin='http://127.0.0.1:19392'
+const errors=[]
+const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
+const ids={chatId:'conversation',turnId:'one'}
+async function open(kind,options={}){
+  const page=await browser.newPage({offline:true,serviceWorkers:'block',reducedMotion:'reduce',
+    viewport:{width:options.width||1000,height:740}})
+  page.setDefaultTimeout(4000)
+  page.on('pageerror',e=>errors.push(e.message))
+  await page.addInitScript({path:fileURLToPath(import.meta.resolve('axe-core/axe.min.js'))})
+  await page.route('**/*',route=>{
+    const url=new URL(route.request().url()),name=url.pathname==='/'?'index.html':url.pathname.slice(1)
+    if(url.origin===origin && /^[a-z.-]+\.(?:html|css|js|woff2|png)$/.test(name))
+      return route.fulfill({path:fileURLToPath(new URL('../web/'+name,import.meta.url))})
+    errors.push('Unexpected request')
+    return route.abort()
+  })
+  await page.clock.install({time:new Date('2026-05-04T10:00:00Z')})
+  await page.clock.pauseAt(new Date('2026-05-04T10:00:01Z'))
+  await page.addInitScript(({ids,kind,options})=>{
+    sessionStorage.setItem('luma','offline')
+    const marker={id:'ephemeral-id',kind}
+    const handoff={...marker,message:'Private handoff <b>details</b> & next steps',...(kind==='question'?{}:{
+      origin:'https://fixture.invalid',action:'Review <img src=x> '+ 'a'.repeat(62),machine:'Studio & Office'})}
+    const row={...ids,state:'running',target:'mac',self:'mac',accountId:'owner',detail:'Waiting for you',
+      agent:{provider:'Fixture',steps:[],files:[],serial:1,live:!!options.watch,...(!options.watch?{handoff:marker}:{})}}
+    const data={self:'mac',account:{id:'owner',role:'owner'},agent:{enabled:true,canConfigure:true,name:'Fixture',tools:[]},
+      profile:{},accounts:[],jobs:[],timers:[],goals:[],schedules:[],notes:[],managedDevices:[],shares:[],addresses:[],
+      clips:[],chatSessions:[row],pool:{machines:[],offers:[],reserve:{}},
+      devices:[{id:'mac',platform:'macos',name:'Studio',accountId:'owner',online:true,capabilities:['note']}]}
+    if(options.member) data.account={id:'guest',role:'member'}
+    if(!localStorage.chats) localStorage.chats=JSON.stringify([
+      {id:ids.chatId,title:'Fixture',target:'mac',agentMode:true,items:[{text:'Work on a sample',turnId:ids.turnId,phase:'running',target:'mac'}]},
+      {id:'other',title:'Another chat',items:[{text:'Hello',reply:'Welcome',received:true}]}])
+    history.replaceState(options.start==='home'?{}:{chat:options.start||ids.chatId},'',location.pathname)
+    const f=window.fixture={...options,data,row,handoff,requests:[],watch:[],unexpected:[]}
+    f.push=(serial,marker)=>{
+      const session={...row,agent:{...row.agent,serial,handoff:marker}}
+      f.watch.shift()(Response.json({session,events:[],cursor:serial,ended:false}))
+    }
+    window.fetch=async(path,init)=>{
+      if(path==='/v1/state' && init.method==='GET'){
+        if(f.offline) throw Error('Offline fixture')
+        return Response.json(data)
+      }
+      const body=JSON.parse(init.body||'{}')
+      if(path!=='/v1/sessions' || init.method!=='POST'){
+        f.unexpected.push(path)
+        throw Error('Unexpected operation')
+      }
+      f.requests.push(body)
+      if(body.op==='watch') return new Promise(reply=>f.watch.push(reply))
+      if(body.op==='status'){
+        const session={...row,...f.mismatch,agent:{...row.agent,handoff:f.missing?undefined:handoff}}
+        const reply=Response.json({session})
+        if(f.hold) return new Promise(resolve=>{f.release=()=>resolve(reply)})
+        return reply
+      }
+      if(body.op==='respond'){
+        if(f.fail) throw Error('Delivery uncertain')
+        if(f.conflict) return Response.json({error:'out of date'},{status:409})
+        return new Promise(resolve=>{f.finish=()=>resolve(Response.json({ok:true}))})
+      }
+      if(body.op==='stop'){
+        row.state='stopped'
+        delete row.agent.handoff
+        return Response.json({session:row,result:{reply:'Stopped'}})
+      }
+      f.unexpected.push(body.op)
+      throw Error('Unexpected session operation')
+    }
+  },{ids,kind,options})
+  await page.goto(origin)
+  await page.locator(options.start?'#handoff-next':'#session-bar').waitFor()
+  await page.clock.runFor(60)
+  return page
+}
+const poll=async(page,change)=>{
+  if(change) await page.evaluate(change)
+  await page.clock.runFor(2080)
+}
+const responses=page=>page.evaluate(()=>fixture.requests.filter(r=>r.op==='respond'))
+async function check(page){
+  const snapshot=await page.evaluate(()=>({
+    fit:[document.documentElement,document.querySelector('#content'),document.querySelector('#agent-handoff')]
+      .filter(Boolean).every(el=>el.scrollWidth<=el.clientWidth+1),
+    storage:JSON.stringify({...localStorage,...sessionStorage}),unexpected:fixture.unexpected
+  }))
+  assert.ok(snapshot.fit)
+  assert.deepEqual(snapshot.unexpected,[])
+  assert.doesNotMatch(snapshot.storage,/Private handoff|private answer|ephemeral-id|fixture\.invalid/)
+}
+async function priority(start){
+  const page=await open('question',{width:320,start})
+  const input=page.locator('#input'),jump=page.getByRole('button',{name:'Open chat',exact:true})
+  await input.fill('Keep my draft')
+  await input.evaluate(el=>el.setSelectionRange(1,6,'backward'))
+  await poll(page)
+  assert.equal(await page.evaluate(()=>fixture.requests.length),0)
+  assert.match(await page.innerText('.handoff-jump'),/Agent has a question/)
+  assert.equal(await page.textContent('#count'),'1')
+  assert.equal(await page.textContent('#recents .chat-state.input'),'Needs you')
+  assert.ok(await page.evaluate(()=>document.querySelector('#alerts').scrollWidth<=document.querySelector('#alerts').clientWidth))
+  await jump.focus()
+  await page.keyboard.press('Enter')
+  await page.locator('#handoff-answer').waitFor()
+  assert.equal(await input.inputValue(),'')
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'agent-handoff')
+  assert.equal(await jump.count(),0)
+  assert.deepEqual(await page.evaluate(()=>fixture.requests),[{op:'status',...ids}])
+  await page.goBack()
+  await jump.waitFor()
+  assert.deepEqual(await input.evaluate(el=>[el.value,el.selectionStart,el.selectionEnd,el.selectionDirection]),['Keep my draft',1,6,'backward'])
+  await poll(page,()=>{fixture.offline=true})
+  assert.equal(await jump.count(),0)
+  assert.equal(await page.textContent('#count'),'')
+  await poll(page,()=>{fixture.offline=false})
+  await jump.waitFor()
+  await page.evaluate(()=>document.querySelector('nav [data-do=activity]').click())
+  const review=page.locator('#work-panel [data-handoff]')
+  await review.waitFor()
+  assert.doesNotMatch(await review.innerText(),/Private handoff|fixture\.invalid/)
+  await check(page)
+  await review.focus()
+  await page.keyboard.press('Enter')
+  await page.locator('#handoff-answer').waitFor()
+  assert.deepEqual(await responses(page),[])
+  await check(page)
+  await page.close()
+}
+async function question(){
+  const page=await open('question',{width:320})
+  const card=page.getByRole('region',{name:'Agent has a question'})
+  const field=card.getByRole('textbox',{name:'Your answer'})
+  const send=card.getByRole('button',{name:'Send answer'})
+  assert.deepEqual(await page.evaluate(()=>fixture.requests),[{op:'status',...ids}])
+  assert.equal(await card.locator('#handoff-message').innerText(),'Private handoff <b>details</b> & next steps')
+  assert.equal(await card.locator('b,img,a').count(),0)
+  assert.match(await card.innerText(),/Agent provider.*passwords.*keys.*codes.*secrets/)
+  assert.ok(await page.isEnabled('[data-do=stop-turn]'))
+  assert.equal(await page.getAttribute('#send','aria-label'),'Steer this chat')
+  assert.ok(await send.isDisabled())
+  await page.fill('#input','Keep this draft')
+  await field.fill('  ')
+  assert.ok(await send.isDisabled())
+  await field.fill('A'.repeat(1001))
+  assert.equal((await field.inputValue()).length,1000)
+  await field.evaluate(el=>{el.value+='A';el.dispatchEvent(new Event('input'))})
+  assert.ok(await send.isDisabled())
+  await field.fill('private answer')
+  await field.press('End')
+  await field.press('Enter')
+  await field.press('a')
+  await field.evaluate(e=>e.setSelectionRange(3,7))
+  await poll(page,()=>{fixture.row.agent.serial++;fixture.row.detail='New progress'})
+  await poll(page,()=>window.dispatchEvent(new Event('lumaFocus')))
+  assert.deepEqual(await field.evaluate(e=>[document.activeElement===e,e.selectionStart,e.selectionEnd]),[true,3,7])
+  assert.equal(await page.inputValue('#input'),'Keep this draft')
+  assert.equal(await page.evaluate(()=>fixture.requests.length),1)
+  assert.equal(await field.inputValue(),'private answer\na')
+  await check(page)
+  await poll(page,()=>{fixture.offline=true})
+  assert.ok(await send.isDisabled())
+  assert.ok(await card.getByRole('button',{name:'Decline'}).isDisabled())
+  assert.match(await card.innerText(),/Disconnected/)
+  await poll(page,()=>{fixture.offline=false})
+  assert.equal(await field.inputValue(),'private answer\na')
+  assert.deepEqual(await responses(page),[])
+  await field.focus()
+  await page.keyboard.press('Tab')
+  assert.ok(await send.evaluate(e=>document.activeElement===e && getComputedStyle(e).outlineStyle!=='none'))
+  await page.keyboard.press('Enter')
+  assert.ok(await send.isDisabled())
+  await send.evaluate(el=>el.click())
+  await poll(page)
+  assert.deepEqual(await responses(page),[{op:'respond',...ids,handoffId:'ephemeral-id',decision:'answer',answer:'private answer\na'}])
+  await page.evaluate(()=>fixture.finish())
+  await page.clock.runFor(100)
+  assert.ok(await send.isHidden())
+  await check(page)
+  await poll(page,()=>{delete fixture.row.agent.handoff})
+  assert.equal(await card.count(),0)
+  await page.close()
+}
+async function review(kind,decline=false){
+  const page=await open(kind,{width:320})
+  const card=page.locator('#agent-handoff')
+  if(kind==='browser'){
+    await page.reload()
+    await card.waitFor()
+    assert.match(await card.innerText(),/visible browser/)
+  }
+  if(kind!=='question'){
+    assert.match(await card.innerText(),/Studio & Office/)
+    assert.match(await card.innerText(),/fixture\.invalid/)
+    assert.match(await card.innerText(),/Review <img src=x>/)
+    assert.equal(await card.locator('img,a').count(),0)
+    assert.ok(await page.isHidden('#handoff-answer'))
+  }
+  assert.deepEqual(await responses(page),[])
+  await check(page)
+  const decision=decline?'decline':kind==='approval'?'approve':'continue'
+  await card.getByRole('button',{name:decline?'Decline':kind==='approval'?'Approve once':'Continue'}).click()
+  assert.deepEqual(await responses(page),[{op:'respond',...ids,handoffId:'ephemeral-id',decision}])
+  await page.evaluate(()=>fixture.finish())
+  await page.close()
+}
+async function stale(){
+  for(const options of [{mismatch:{turnId:'other'}},{mismatch:{chatId:'other'}},{mismatch:{self:'other'}},{missing:true},{member:true}]){
+    const page=await open('approval',options)
+    assert.ok(await page.isHidden('#handoff-confirm'))
+    assert.doesNotMatch(await page.innerText('#content'),/Private handoff/)
+    if(options.member) assert.equal(await page.evaluate(()=>fixture.requests.length),0)
+    assert.deepEqual(await responses(page),[])
+    await page.close()
+  }
+  const page=await open('question',{hold:true})
+  await poll(page,()=>{fixture.row.agent.handoff={id:'different',kind:'approval'};fixture.hold=false})
+  await page.evaluate(()=>fixture.release())
+  await page.clock.runFor(60)
+  assert.doesNotMatch(await page.innerText('#content'),/Private handoff/)
+  assert.deepEqual(await responses(page),[])
+  await page.close()
+  const late=await open('question',{hold:true})
+  await late.click('#recents [data-id=other]')
+  await late.evaluate(()=>fixture.release())
+  await late.clock.runFor(50)
+  assert.ok(await late.isHidden('#agent-handoff'))
+  assert.doesNotMatch(await late.innerText('#content'),/Private handoff/)
+  await check(late)
+  await late.close()
+  const revoked=await open('question')
+  await revoked.fill('#handoff-answer','private answer')
+  await poll(revoked,()=>{fixture.data.account={id:'another',role:'member'}})
+  assert.equal(await revoked.locator('#agent-handoff').count(),0)
+  assert.deepEqual(await responses(revoked),[])
+  await check(revoked)
+  await revoked.close()
+}
+async function watch(){
+  const page=await open('approval',{watch:true})
+  assert.equal(await page.locator('#agent-handoff').count(),0)
+  await page.evaluate(()=>fixture.push(2,{id:'ephemeral-id',kind:'approval'}))
+  await page.locator('#handoff-confirm').waitFor()
+  await poll(page) // The state read is older than the watch.
+  assert.equal(await page.locator('#agent-handoff').count(),1)
+  await page.evaluate(()=>fixture.push(3))
+  await page.clock.runFor(50)
+  assert.equal(await page.locator('#agent-handoff').count(),0)
+  await check(page)
+  await page.close()
+}
+async function failure(){
+  const page=await open('question',{fail:true})
+  await page.fill('#handoff-answer','private answer')
+  await page.click('#handoff-confirm')
+  await poll(page)
+  assert.match(await page.innerText('#handoff-status'),/uncertain/)
+  assert.ok(await page.isDisabled('#handoff-confirm'))
+  assert.equal((await responses(page)).length,1)
+  await page.click('#handoff-retry')
+  assert.equal(await page.inputValue('#handoff-answer'),'private answer')
+  assert.equal((await responses(page)).length,1)
+  await page.evaluate(()=>{fixture.fail=false;fixture.conflict=true})
+  await page.click('#handoff-confirm')
+  await poll(page)
+  assert.ok(await page.isHidden('#handoff-confirm'))
+  assert.equal((await responses(page)).length,2)
+  await poll(page,()=>{fixture.data.account={id:'another',role:'member'}})
+  assert.equal(await page.locator('#agent-handoff').count(),0)
+  await check(page)
+  await page.close()
+}
+try{
+  await priority('other')
+  await priority('home')
+  await question()
+  await review('approval')
+  await review('browser')
+  for(const kind of ['approval','question','browser']) await review(kind,true)
+  await stale()
+  await watch()
+  await failure()
+  const page=await open('question')
+  await page.clock.resume()
+  assert.deepEqual(await page.evaluate(async()=>(await axe.run('#agent-handoff')).violations.map(v=>v.id)),[])
+  await page.click('[data-do=stop-turn]')
+  await page.locator('#agent-handoff').waitFor({state:'detached'})
+  assert.deepEqual(await responses(page),[])
+  assert.deepEqual(errors,[])
+  console.log('PASS Desktop Agent handoff cards · owner scope, watch, questions, approvals, browser, decline, stop, stale and offline, keyboard and 320 px')
+}finally{await browser.close()}

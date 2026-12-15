@@ -1,5 +1,15 @@
 # Luma device API v1
 
+## Live owner requests
+
+Agent descriptions expose an optional `interactive` list. An active owner turn can include `session.agent.handoff` with `id` and `kind` in state and watch results. Send `{op:"status",chatId,turnId}` to the sessions endpoint from the original workspace to get the live message and optional action, origin and machine. Recheck this exact request before submission. Render all values as text.
+
+Send `{op:"respond",chatId,turnId,handoffId,decision}` with `answer` and a plain-text answer field for a question, `approve` for an approval or `continue` for a browser handoff. Use `decline` to stop any request. Only the question response may include an answer field of 1 to 1,000 characters. Never retry a response automatically. Acknowledgement confirms receipt only. Read the final turn for the outcome.
+
+Requests are in memory, bound to the active owner, original sender, target, turn and model revision. The general stream carries no prompt or answer. Response handling bypasses the chat queue so a pending foreground request can be answered. No new permission is added to scheduled grants.
+
+The optional integer `session.agent.inputWaitMs` counts time spent waiting for a live response. Lists and watches carry completed waits. An exact active status can include the current wait. The coordinator keeps total elapsed time and model time separate. Pending waits have no durable start time and cannot accrue downtime on restart.
+
 ## Direct client connections
 
 The coordinator dashboard creates a one-use QR/paste string, valid for 5 minutes. Example format `luma://pair?url=https%3A%2F%2F192.168.1.10%3A9044&pin=64lowercasehex&code=randomBase64url`. Query values are percent-encoded. Require HTTPS and compare SHA256 of leaf DER with pin before sending or accepting data, including at pair time. Self-signed local cert, no redirects. Use platform-protected storage for bearer credentials. Clear credentials on 401. All clients use JSON. Errors are {"error":"message"}.

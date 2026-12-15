@@ -113,8 +113,11 @@ function showProgress(update){
      (update.session.self && update.session.self!==peer.id) ||
      (update.session.accountId && update.session.accountId!==latest.account.id) ||
      update.cursor<t.agent.serial || (progress?.session.turnId===t.turnId && update.cursor<progress.cursor))) return
+  const lastInput=progress?.session.agent?.handoff
   progress=update
   agent.checks(update?.session)
+  handoff.sync()
+  if(chats && (lastInput?.id!==update?.session.agent?.handoff?.id)) drawProgress(chats.list())
   elapsedRun()
   const panel=$('chat-live'),last=update?.events.at(-1)
   panel.hidden=!last
@@ -151,8 +154,14 @@ feed.addEventListener('scroll',()=>{
   follow=feed.scrollHeight-feed.clientHeight-feed.scrollTop<80
 },{passive:true})
 const followTail=()=>{
-  if(follow && !feed.hidden && !document.querySelector('dialog[open]') && $('transcript').childElementCount)
-    feed.scrollTop=feed.scrollHeight
+  if(!follow || feed.hidden || document.querySelector('dialog[open]') || !$('transcript').childElementCount) return
+  // A phone may fit the request or the composer but not both. Keep the
+  // question visible without moving focus or interrupting a steering draft.
+  const card=$('agent-handoff')
+  if(!card.hidden && !$('handoff-body').hidden && !(document.activeElement===editor && (editor.value || steering))){
+    if(!card.contains(document.activeElement))
+      feed.scrollTop+=card.getBoundingClientRect().top-feed.getBoundingClientRect().top-10
+  }else feed.scrollTop=feed.scrollHeight
 }
 window.addEventListener('resize',()=>{sizeEditor();followTail()})
 const tailWatcher=new ResizeObserver(followTail)
@@ -168,6 +177,7 @@ const agent=workspaceAgent({task,run,session,status,typedMode,showProvider,revie
   const version=generation
   return ()=>current(version)
 }})
+const handoff=agentHandoff()
 const options={task,run,go:view.go,status,chatId:()=>chatId}
 const agentPreferences=agentSettings({task,session,run,status,
   // New Chat is available immediately after Save, even if the following
@@ -203,7 +213,8 @@ const organize=organizer({...options,openPlan:automation.fromNote,canSchedule:au
   canPlan:()=>available && online && !paused && !wakeQueued && !recheck && !failures &&
     peer?.expires>Date.now() && latest?.self===peer.id && latest.account?.id==='owner' && latest.account.role==='owner'
 })
-const work=workPanel({open:({id,route,goalId,jobId,turnId,scheduleId})=>{
+const work=workPanel({open:({id,route,goalId,jobId,turnId,scheduleId,input})=>{
+  if(input) return handoff.review(input)
   if(route==='scheduledChat') return openScheduled({scheduleId,id,turnId})
   if(route==='checkpoint'){
     if(working) return status('Finish the current request before opening a conversation.',true)
@@ -245,6 +256,7 @@ const work=workPanel({open:({id,route,goalId,jobId,turnId,scheduleId})=>{
 }})
 document.querySelector('.workspace').addEventListener('workspacepage',({detail})=>{
   followRun()
+  handoff.sync()
   if(outbound && outbound.page!==detail) outbound.close()
   if(detail!=='machines') clearInventory()
   if(detail!=='chat') agent.closeFiles()
@@ -288,6 +300,7 @@ function health(){
   if(inventory && (!online || failures || !inventory.active())) clearInventory()
   clearTimeout(healthTimer)
   if(live && !watchedTurn()) followRun()
+  handoff.sync()
   if(progress) elapsedRun()
   const bar=$('sync-health'),label=$('sync-label'),age=$('sync-age'),refresh=$('refresh')
   bar.hidden=!peer
@@ -327,6 +340,7 @@ function cancelRead(){
   clearTimeout(timer)
 }
 function reset(keepDrafts=false){
+  handoff.reset()
   clearInventory()
   live?.stop()
   if(progress) showProgress()
@@ -361,6 +375,9 @@ function reset(keepDrafts=false){
   clearTimeout(timer)
   palette.reset()
   work.reset()
+  $('waiting-input').hidden=true
+  $('waiting-input').onclick=null
+  $('waiting-count').textContent=''
   automation.reset()
   clipboard.reset()
   organize.reset()
@@ -869,6 +886,18 @@ function showProvider(state,useAgent,typed){
     if(editor.placeholder!==placeholder) editor.placeholder=placeholder
   }
 }
+// State and watch events contain routing markers only. Project safe fields
+// explicitly, so even a detailed status never enters alerts or the sidebar.
+const inputLabels={question:'Question',approval:'Approval',browser:'Browser'}
+function waitingInput(state,t){
+  const h=t?.agent?.handoff
+  if(!h || t.state!=='running' || t.agent.pending || !t.chatId || !t.turnId ||
+    state?.self!==peer?.id || state?.account?.id!=='owner' || state.account.role!=='owner' ||
+    state.agent?.enabled!==true || state.agent.canConfigure===false ||
+    (t.self && t.self!==state.self) || (t.accountId && t.accountId!==state.account.id) ||
+    typeof h.id!=='string' || !h.id || h.id.length>128 || !Object.hasOwn(inputLabels,h.kind)) return
+  return {id:t.chatId,turnId:t.turnId,handoffId:h.id,label:inputLabels[h.kind],generation}
+}
 // The opt-in and active lock live in this document only. No preference,
 // device ID or notification payload goes to a notification service.
 const runAlerts=agentAlerts()
@@ -919,7 +948,7 @@ function agentAlerts(){
     if(!event.isTrusted || document.hidden || !supported || !eligible(latest)) return
     if(!online || failures || recheck || peer.expires<=Date.now() || Date.now()-lastSync>20000)
       return reset('Refresh this workspace before enabling alerts.')
-    const a=choice={source:peer,binding,profile:account.name,owner:latest.account.id}
+    const a=choice={source:peer,binding,profile:account.name,owner:latest.account.id,seen:new Set()}
     reason=''
     paint()
     try{
@@ -957,16 +986,17 @@ function agentAlerts(){
       if(active) due=0
       const job=t.agent.pending && state.jobs.find(j=>j.id===t.agent.pending && j.from===state.self)
       const review=active && job?.status==='pending' && !job.approvedUntil
-      const kind=review?'review':t.state==='failed'?'attention':
+      const input=waitingInput(state,t)
+      const kind=input?'input':review?'review':t.state==='failed'?'attention':
         t.state==='complete'?(t.agent.resume?'attention':'finished'):''
-      runs.set(t.turnId,{chat:t.chatId,turn:t.turnId,schedule:t.scheduleId,active,kind,
-        at:Date.parse(t.updatedAt),key:kind && t.turnId+'|'+(review?job.id:'end')})
+      runs.set(t.turnId,{chat:t.chatId,turn:t.turnId,schedule:t.scheduleId,active,kind,input,
+        at:Date.parse(t.updatedAt),key:input?'input|'+input.handoffId:kind && t.turnId+'|'+(review?job.id:'end')})
     }
     return {runs,schedules,due}
   }
   function notify(item){
     dismiss()
-    const a=choice,body=item.kind==='review'?'An Agent task needs review.':
+    const a=choice,body=item.input?'An Agent task needs your input.':item.kind==='review'?'An Agent task needs review.':
       item.kind==='finished'?'An Agent task finished.':'An Agent task needs attention.'
     try{
       const n=notice=new Notification('Luma',{body})
@@ -994,9 +1024,9 @@ function agentAlerts(){
         b.last.schedules.get(item.schedule)!==item.turn && next.schedules.get(item.schedule)===item.turn
       if(!(old?.active && old.chat===item.chat || scheduled) || b.errors ||
          !(item.at>=b.since-3000 && item.at<=Date.now()+60000 && Date.now()-item.at<90000)) continue
-      if(!selected || item.kind==='review') selected=item
+      if(!selected || item.input || (!selected.input && item.kind==='review')) selected=item
     }
-    if(selected) notify(selected)
+    if(selected && (!displayed?.input || selected.input)) notify(selected)
     b.last=next
     b.since=Date.now()
   }
@@ -1037,7 +1067,9 @@ function agentAlerts(){
     if(!choice?.release || background || working || !online || !document.hidden) return
     if(!same(choice) || permission()!=='granted') return reset()
     const last=observe(latest,turns.values())
-    const seen=new Set([...last.runs.values()].map(item=>item.key).filter(Boolean))
+    const seen=choice.seen
+    for(const item of last.runs.values()) if(item.key) seen.add(item.key)
+    while(seen.size>256) seen.delete(seen.values().next().value)
     const errors=failures || recheck || Date.now()-lastSync>=20000?1:0
     background={a:choice,last,seen,errors,since:Date.now()}
     queue(background)
@@ -1048,10 +1080,13 @@ function agentAlerts(){
     // The click is only an intent. Wait for the normal foreground session,
     // grant and state checks before routing anywhere.
     const item=jump
+    if(item?.input && loadingChats) return
     jump=null
     if(!item || document.hidden || working || item.until<Date.now() || document.querySelector('dialog[open]')) return
     const t=turns.get(item.chat)
-    if(t?.turnId!==item.turn || !observe(latest,[t]).runs.has(item.turn)) return
+    const current=t?.turnId===item.turn && observe(latest,[t]).runs.get(item.turn)
+    if(!current || (item.input && current.key!==item.key)) return
+    if(item.input && chats?.messages(item.chat).length) return handoff.review(item.input)
     if(!staleHistory && chats?.messages(item.chat).length) return showChat(item.chat)
     if(item.schedule && !inFlight(t) && automation.locate('schedule',item.schedule)) return
     view.go('activity')
@@ -1059,7 +1094,7 @@ function agentAlerts(){
     target.tabIndex=-1
     target.focus()
   }
-  return {reset,hide,stopReading,render}
+  return {reset,hide,stopReading,render,historyReady(){if(jump?.input) render()}}
 }
 function renderSettings(state,devices,name){
   agentPreferences.render(state)
@@ -1289,6 +1324,207 @@ function render(state){
   runAlerts.render()
 }
 
+// The stream and state carry markers only. Keep the exact prompt and reply
+// out of the transcript, composer drafts, notifications and progress events.
+function agentHandoff(){
+  const card=$('agent-handoff'),body=$('handoff-body'),answer=$('handoff-answer'),facts=$('handoff-facts')
+  const confirm=$('handoff-confirm'),decline=$('handoff-decline'),retry=$('handoff-check'),info=$('handoff-status')
+  const choices={question:['Agent has a question','Send answer','answer'],
+    approval:['Review before proceeding','Approve','approve'],browser:['Take over in the browser','Continue','continue']}
+  const sent=new Set()
+  let active
+  const ours=(row,id=chatId)=>row?.chatId===id && (!row.self || row.self===peer.id) &&
+    (!row.accountId || row.accountId===latest.account.id) && row.state==='running' && !row.agent?.pending
+  function marker(id=chatId){
+    if(!peer || !chats || !binding || !account || !available || peer.expires<=Date.now() ||
+        latest?.self!==peer.id || latest.account?.id!=='owner' || latest.account.role!=='owner' ||
+        latest.agent?.enabled!==true || latest.agent.canConfigure===false) return
+    const base=turns.get(id)
+    if(!base?.turnId || !ours(base,id)) return
+    const row=progress?.session?.turnId===base.turnId && progress.session.chatId===id &&
+      progress.cursor>base.agent?.serial?progress.session:base
+    const input=waitingInput(latest,row)
+    if(!input || !chats.needsReply(id,row.turnId)) return
+    const h=row.agent.handoff
+    const ref={chatId:id,turnId:row.turnId,handoffId:h.id}
+    const key=JSON.stringify([generation,peer.pool,peer.id,ref,h.kind,latest.agent.revision,row.target])
+    return {key,ref,kind:h.kind,target:row.target,input}
+  }
+  function waiting(threads){
+    const all=new Map(),button=$('waiting-input')
+    if(currentHistory()) for(const {id} of threads){
+      const item=marker(id)
+      if(item && !sent.has(item.key)) all.set(id,item.input)
+    }
+    const others=[...all.values()].filter(item=>item.id!==chatId)
+    const label=others.length===1?'1 chat needs input':others.length?others.length+' chats need input':''
+    if($('waiting-count').textContent!==label) $('waiting-count').textContent=label
+    button.hidden=!others.length
+    button.onclick=others.length?()=>review(others[0]):null
+    return all
+  }
+  function review(input){
+    if(input.generation!==generation || document.hidden || document.querySelector('dialog[open]')) return
+    const next=marker(input.id)
+    if(!ready() || !next || sent.has(next.key) || next.ref.turnId!==input.turnId ||
+      next.ref.handoffId!==input.handoffId || next.input.label!==input.label)
+      return status('This request changed. Refresh to check the latest task.',true)
+    if(working || assistance?.session) return status('Finish the current request before switching chats.',true)
+    if(input.id!==chatId && answer.value){
+      answer.focus()
+      return status('Finish or clear your answer before switching chats.',true)
+    }
+    showChat(input.id)
+    if(active?.key===next.key && !card.hidden){
+      $('handoff-title').focus({preventScroll:true})
+      $('handoff-title').scrollIntoView({block:'start'})
+    }
+  }
+  function clear(){
+    active?.request?.abort()
+    active=null
+    card.hidden=body.hidden=retry.hidden=true
+    facts.replaceChildren()
+    answer.value=info.textContent=$('handoff-message').textContent=$('handoff-help').textContent=''
+  }
+  function reset(){clear();sent.clear()}
+  const ready=()=>currentHistory() && !document.hidden && !wakeQueued && $('connect').hidden && !$('desk').hidden
+  const valid=item=>active===item && ready() && marker()?.key===item.key
+  function controls(){
+    const busy=!!active?.request || !active?.details || !ready() || working
+    answer.readOnly=decline.disabled=busy
+    confirm.disabled=busy || (active.kind==='question' && (!answer.value.trim() || answer.value.length>1000))
+  }
+  function notice(message,canRetry=false){
+    const focused=card.contains(document.activeElement)
+    body.hidden=true
+    retry.hidden=!canRetry
+    facts.replaceChildren()
+    $('handoff-message').textContent=$('handoff-help').textContent=''
+    info.classList.remove('sr-only')
+    info.textContent=message
+    if(focused) (canRetry?retry:info).focus({preventScroll:true})
+  }
+  function present(item,details){
+    const {message,action,origin,machine}=details
+    const question=item.kind==='question'
+    $('handoff-message').textContent=message
+    for(const [label,value] of [['Machine',machine],['Website',origin],['Action',action]]){
+      if(!value) continue
+      const entry=node('dd',value)
+      entry.dir='auto'
+      facts.append(node('dt',label),entry)
+    }
+    const provider=latest.agent.name||'the selected provider'
+    $('handoff-help').textContent=question?
+      'Your answer goes to '+provider+'. Leave out passwords, keys, verification codes and other secrets.':
+      item.kind==='browser'?'Complete the step yourself in the visible browser'+(machine?' on the machine above':'')+'. Return here and choose Continue when finished.':
+      'Approve only if you recognize this request and want Agent to proceed.'
+    $('handoff-response').hidden=!question
+    confirm.textContent=choices[item.kind][1]
+    item.details=details
+    body.hidden=false
+    info.classList.add('sr-only')
+    info.textContent=choices[item.kind][0]+'. Your response is needed.'
+    controls()
+    followTail()
+  }
+  async function exact(item,signal){
+    const {chatId,turnId,handoffId}=item.ref
+    await session(false,signal)
+    if(!valid(item)) return
+    const {session:row}=await task('sessions',{op:'status',chatId,turnId},undefined,signal)
+    await session(false,signal)
+    if(!valid(item) || !ours(row) || row.turnId!==turnId || row.target!==item.target) return
+    const h=row.agent?.handoff
+    if(!h || h.id!==handoffId || h.kind!==item.kind || typeof h.message!=='string' ||
+      !h.message.trim() || h.message.length>1000) return
+    const {message,action,origin,machine}=h
+    for(const [field,max] of [[action,500],[origin,300],[machine,100]])
+      if(field!==undefined && (typeof field!=='string' || field.length>max)) return
+    return {message,action,origin,machine}
+  }
+  async function check(item,decision){
+    if(!item || item.request || !valid(item) || sent.has(item.key) || (decision && !item.details)) return
+    const response=decision==='answer'?answer.value.trim():null
+    if(decision==='answer' && (!response || response.length>1000)) return
+    const request=item.request=new AbortController()
+    const current=()=>item.request===request && valid(item)
+    const same=()=>item.request===request && active===item
+    const focus=decision && card.contains(document.activeElement)
+    retry.hidden=true
+    info.classList.remove('sr-only')
+    info.textContent=decision?'Checking your response…':'Checking the request…'
+    controls()
+    try{
+      const details=await exact(item,request.signal)
+      if(!current()) return
+      if(!details || (item.details && JSON.stringify(item.details)!==JSON.stringify(details))){
+        item.details=null
+        answer.value=''
+        return notice('The request changed. Check the latest request before responding.',true)
+      }
+      if(!decision) return present(item,details)
+      if(working || (response && answer.value.trim()!==response))
+        return notice('The chat changed. Review the request again.',true)
+      // Reserve the ID before dispatch. A lost acknowledgement must never
+      // replay a private answer, even after switching away and coming back.
+      sent.add(item.key)
+      if(sent.size>64) sent.delete(sent.values().next().value)
+      const data={op:'respond',...item.ref,decision,...(response?{answer:response}:{})}
+      answer.value=''
+      item.details=null
+      notice('Sending your response…')
+      if(focus) info.focus({preventScroll:true})
+      const result=await task('sessions',data,undefined,request.signal)
+      if(!same()) return
+      if(result?.ok!==true) throw Error()
+      notice(decision==='decline'?'Request declined.':'Response sent. Waiting for Agent.')
+    }catch(error){
+      if(!same()) return
+      if([401,403,404,409,410].includes(error.status)){
+        item.details=null
+        answer.value=''
+        notice('This request is no longer available. Check the latest task status.')
+      }else if(sent.has(item.key)) notice('Delivery unconfirmed. Check the task status before taking further action.')
+      else notice('Could not verify this request. Check your connection.',true)
+    }finally{
+      if(same()){
+        item.request=null
+        controls()
+        if(sent.has(item.key) && !working) void refreshState()
+      }
+    }
+  }
+  function sync(){
+    const next=!feed.hidden && marker()
+    if(active && next?.key!==active.key) clear()
+    if(!next) return
+    if(!ready()){
+      if(active && !active.suspended){
+        active.request?.abort()
+        active.request=null
+        active.suspended=true
+        notice('Reconnect to check this request.')
+      }
+      return
+    }
+    if(active && !active.suspended) return controls()
+    if(working) return
+    active??=next
+    active.suspended=false
+    card.hidden=false
+    $('handoff-title').textContent=choices[next.kind][0]
+    if(sent.has(next.key)) return notice('Response attempted. Checking the latest task status.')
+    void check(active)
+  }
+  answer.oninput=controls
+  confirm.onclick=()=>{if(active && !body.hidden && !confirm.disabled) void check(active,choices[active.kind][2])}
+  decline.onclick=()=>{if(active && !body.hidden && !decline.disabled) void check(active,'decline')}
+  retry.onclick=()=>{if(active && !retry.hidden) void check(active)}
+  return {sync,reset,waiting,review}
+}
+
 const canPause=t=>t?.agent?.canPause===true && !t.agent.pending && ['queued','running'].includes(t.state)
 function draftTurn(t){
   return t?.scheduleDraft===true && t.state==='complete' && t.chatId===chatId && t.turnId &&
@@ -1320,6 +1556,7 @@ function resumeProblem(t,draft){
   return ''
 }
 function paintTurn(){
+  handoff.sync()
   const t=turns.get(chatId),active=inFlight(t)
   if(!active || t.turnId!==steering) steering=null
   const bar=$('chat-session')
@@ -1579,7 +1816,10 @@ function drawChats(){
     return {...row,target:[row.target,note].filter(Boolean).join(' · '),text}
   }))
   followRun()
-  if(pinned && $('transcript').childElementCount) feed.scrollTop=feed.scrollHeight
+  if(pinned && $('transcript').childElementCount){
+    if($('agent-handoff').hidden) feed.scrollTop=feed.scrollHeight
+    else followTail()
+  }
   if($('clear-chat')) $('clear-chat').disabled=!threads.some(t=>t.id===chatId)
 }
 function currentHistory(){
@@ -1631,11 +1871,12 @@ function checkpoints(threads){
 function hideStaleCheckpoints(){
   if(!chats || currentHistory()) return
   if(!online || failures || staleHistory || !agent.holdPicker()) agent.closeFiles()
-  if(!$('ready-progress').hidden) drawProgress(chats.list())
+  if(!$('ready-progress').hidden || !$('waiting-input').hidden || $('recent-chats').querySelector('[data-input]')) drawProgress(chats.list())
 }
 function drawProgress(threads){
   const rows=checkpoints(threads)
-  work.render(latest,threads,turns,rows)
+  const waiting=handoff.waiting(threads)
+  work.render(latest,threads,turns,rows,waiting)
   const onHold=new Set(rows.filter(row=>row.badge==='Paused').map(row=>row.id))
   // A blank conversation has no encrypted history entry yet. Keep a link to
   // its composer in this pool and tab without copying draft content into
@@ -1647,7 +1888,7 @@ function drawProgress(threads){
     const name=device?.name||'This tab'
     local.push({id,title:'Unsent draft'+(local.length?' '+(local.length+1):'')+' · '+name})
   }
-  view.recent([...local.reverse(),...threads],turns,chatId,showChat,onHold)
+  view.recent([...local.reverse(),...threads],turns,chatId,showChat,onHold,waiting,handoff.review)
 }
 function startMode(id){
   if(latest.account?.role==='owner' && latest.agent?.enabled && latest.agent.startInAgent!==false && !assistance?.session && !latest.assistance?.session)
@@ -1778,6 +2019,7 @@ async function syncChats(first=false,force=false){
     if(active===chats){
       loadingChats=false
       drawChats()
+      runAlerts.historyReady()
     }
   }
 }
@@ -2186,6 +2428,8 @@ changes?.addEventListener('message',event=>{
 })
 function pause(event){
   paused=true
+  if(event?.type==='pagehide') handoff.reset()
+  else handoff.sync()
   followRun()
   if(event?.type==='pagehide') agent.closeFiles()
   hideStaleCheckpoints()

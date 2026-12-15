@@ -10,6 +10,7 @@ const tools=new Map(Object.entries({
   'files.list':'List files','files.write':'Save text','files.edit':'Edit text',
   'files.read':'Read text','files.search':'Search files','files.verify':'Verify file',
   'math.calculate':'Calculation','data.query':'Table query','machines.act':'Device action',
+  'askUser':'Question','browser':'Browser task','waitForUser':'Browser review',
   'machines.inspect':'Machine check','apps.search':'App search','notes.search':'Note search',
   'schedules.list':'Schedule check','shortcuts.list':'Shortcut search'
 }))
@@ -80,7 +81,18 @@ export class RunEvents {
   readers=new Set()
   constructor(sessions){this.sessions=sessions}
   serial(row){return this.feeds.get(row)?.serial||0}
+  // Handoffs are transient. Wake readers even though no save is needed,
+  // and never put a question, answer or browser destination in the feed.
+  handoff(row,open,at){
+    if(this.sessions.closed || !working(row.state) || !this.sessions.active.has(row)) return
+    const detail=open?'Waiting for your input':'Review closed'
+    this.sessions.mark(row,row.state,detail,at)
+    if(!this.feeds.has(row)) this.feeds.set(row,new Feed())
+    this.feeds.get(row).emit('progress',detail,open?'waiting':'running')
+    this.notify()
+  }
   saved(){
+    this.sessions.handoffs.revalidate()
     // Observe every committed transition, even when no client is listening.
     // Only active workers need tracking. Old rows fall out with chat history.
     for(const row of this.sessions.active.keys()) if(row.agent){

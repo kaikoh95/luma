@@ -1,0 +1,336 @@
+import assert from 'node:assert/strict'
+import {randomUUID} from 'node:crypto'
+import {mkdtempSync,readFileSync,rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import test from 'node:test'
+import {setImmediate as yieldLoop} from 'node:timers/promises'
+import {Hub,Problem} from '../hub/core.js'
+import {AgentRuntime} from '../hub/agent.js'
+import {Metrics} from '../hub/metrics.js'
+import {ChatSessions} from '../hub/sessions.js'
+import {fixture} from './cloud-fixture.js'
+
+const question={kind:'question',message:'Which synthetic-marker?\nChoose a colour.'}
+const input=()=>({chatId:randomUUID(),turnId:randomUUID(),target:'mac',background:true,agent:true,text:'Help choose a colour'})
+const status=({chatId,turnId})=>({op:'status',chatId,turnId})
+const reply=(turn,decision,extra)=>({...status(turn),op:'respond',handoffId:turn.agent.handoff.id,decision,...extra})
+const safe=value=>assert.doesNotMatch(JSON.stringify(value),/synthetic-marker|answer-marker|fixture\.example/)
+const model={local:true,enabled:true,provider:'ollama',name:'Fixture'}
+
+// Exercise real session workers and authorization with a synthetic tool.
+// No provider, browser or machine action runs in this fixture.
+function worker(hub,prompt=question,signal){
+  const {sessions}=hub,outcome=Promise.withResolvers()
+  hub.agent.run=async(self,{text},row)=>{
+    if(text==='Steer') return {reply:'Replacement'}
+    const step={tool:prompt.kind==='question'?'askUser':'browser',state:'running',title:'Review'}
+    row.agent={steps:[step],files:[],provider:model.name,rounds:1,startedAt:new Date(Date.now()).toISOString()}
+    sessions.mark(row,'running','Planning step 1')
+    hub.save()
+    try{
+      const value=await sessions.handoffs.request(row,prompt,signal||sessions.signal())
+      step.state='done'
+      outcome.resolve(value)
+      return {reply:'Received'}
+    }catch(error){
+      outcome.resolve(error)
+      throw error
+    }
+  }
+  return outcome.promise
+}
+function open(t){
+  const dir=mkdtempSync(join(tmpdir(),'luma-owner-review-')),hub=new Hub(dir,{hostPlatform:'linux'})
+  const metrics=new Metrics(hub)
+  hub.ai={agentModel:()=>model,ready:()=>true,enabled:()=>true}
+  hub.agent=new AgentRuntime(hub,metrics,{scanCLI:async()=>[]})
+  const sessions=hub.sessions=new ChatSessions(hub,metrics,{grace:1})
+  t.after(async()=>{
+    sessions.close()
+    await yieldLoop()
+    rmSync(dir,{recursive:true,force:true})
+  })
+  function pair(account='owner',platform='web',linked=true){
+    const invite=hub.createInvite(account)
+    invite.browser=platform==='web'
+    if(linked) invite.cloudPin=randomUUID()
+    return hub.pair({name:'Fixture',code:invite.code,platform,capabilities:['note']},invite.browser).deviceId
+  }
+  const handle=data=>sessions.handle('mac',data)
+  return {hub,sessions,pair,handle,dir}
+}
+
+test('only exact status reveals the prompt, open and close wake streams, answers stay out of state and files',
+  {timeout:2500},async t=>{
+    const {hub,sessions,pair,handle}=open(t)
+    const outcome=worker(hub),ask=input()
+    const initial=await sessions.ask('mac',ask),turn=initial.session
+    const ref=turn.agent.handoff
+    assert.deepEqual(ref,{id:ref.id,kind:'question'})
+    assert.equal(turn.detail,'Waiting for your input')
+    const read=after=>handle({...status(turn),op:'watch',after})
+    const opened=await read(0)
+    assert.equal(opened.events[0].text,'Question started')
+    assert.equal(opened.events.at(-1).text,'Waiting for your input')
+    assert.equal(opened.events.at(-1).state,'waiting')
+    assert.deepEqual(opened.session.agent.handoff,ref)
+    assert.deepEqual(handle(status(turn)).session.agent.handoff,{...ref,...question})
+    handle(status(turn)).session.agent.handoff.message='Modified'
+    assert.equal(handle(status(turn)).session.agent.handoff.message,question.message)
+    safe([initial,opened,hub.state('mac'),await sessions.ask('mac',ask),handle({op:'status',chatId:turn.chatId})])
+    assert.deepEqual(hub.state('mac').chatSessions[0].agent.handoff,ref)
+    assert.throws(()=>sessions.handle(pair(),status(turn)),{status:404})
+    const row=sessions.rows[0]
+    await assert.rejects(sessions.handoffs.request(row,question),{status:409})
+    hub.save()
+    const disk=()=>readFileSync(hub.file,'utf8')
+    safe(disk())
+    assert(!disk().includes(ref.id))
+    const watch=read(opened.cursor)
+    const answer='answer-marker\nBlue 🍐'
+    const response=reply(turn,'answer',{answer})
+    assert.deepEqual(handle(response),{ok:true})
+    assert.throws(()=>handle(response),{status:409})
+    const closed=await watch
+    assert.equal(closed.events[0].text,'Review closed')
+    assert.equal(closed.session.agent.handoff,undefined)
+    assert.deepEqual(await outcome,{decision:'answer',answer})
+    await yieldLoop()
+    assert.equal(handle(status(turn)).session.state,'complete')
+    safe([closed,disk(),hub.state('mac'),handle(status(turn)),await read(0)])
+  })
+
+test('a fresh request on the same turn wakes an idle watch and rejects the previous response',{timeout:2000},async t=>{
+  const {hub,sessions,handle}=open(t)
+  const start=Date.now()
+  let now=start
+  t.mock.method(Date,'now',()=>now)
+  const saves=t.mock.method(hub,'save')
+  const proceed=Promise.withResolvers(),firstDone=Promise.withResolvers()
+  hub.agent.run=async(self,task,row)=>{
+    row.agent={steps:[],files:[],provider:model.name,startedAt:new Date(start).toISOString(),usage:{ms:17}}
+    const request=()=>sessions.handoffs.request(row,question,sessions.signal())
+    now+=100
+    await request()
+    firstDone.resolve()
+    await proceed.promise
+    await request()
+    return {reply:'Done'}
+  }
+  const {session}=await sessions.ask('mac',input())
+  const before=saves.mock.callCount()
+  const row=sessions.rows[0]
+  assert.equal(Date.parse(row.updatedAt),start+100)
+  assert.equal(row.detail,'Waiting for your input')
+  const snapshot=hub.state('mac').chatSessions
+  now+=350
+  assert.equal(handle(status(session)).session.agent.inputWaitMs,350)
+  assert.deepEqual(hub.state('mac').chatSessions,snapshot)
+  assert.equal(snapshot[0].agent.inputWaitMs,0)
+  const first=reply(session,'answer',{answer:'Blue'})
+  handle(first)
+  await firstDone.promise
+  assert.equal(Date.parse(row.updatedAt),start+450)
+  assert.equal(row.detail,'Review closed')
+  now+=200
+  const {serial}=handle(status(session)).session.agent
+  const watch=handle({...status(session),op:'watch',after:serial})
+  const other=handle({...status(session),op:'watch',after:serial})
+  assert.equal(sessions.events.readers.size,2)
+  proceed.resolve()
+  const packet=await watch
+  assert.deepEqual(await other,packet)
+  assert.equal(packet.session.agent.inputWaitMs,350)
+  assert.equal(Date.parse(packet.session.updatedAt),start+650)
+  now+=250
+  assert.equal(handle(status(session)).session.agent.inputWaitMs,600)
+  assert.deepEqual(packet.events,[{kind:'progress',text:'Waiting for your input',state:'waiting',seq:serial+1}])
+  assert.notEqual(packet.session.agent.handoff.id,first.handoffId)
+  assert.throws(()=>handle(first),{status:409})
+  assert.deepEqual(handle(reply(packet.session,'answer',{answer:'Green'})),{ok:true})
+  assert.equal(saves.mock.callCount(),before)
+  await yieldLoop()
+  const final=handle(status(session)).session
+  assert.equal(final.state,'complete')
+  assert.equal(final.agent.inputWaitMs,600)
+  assert.equal(final.agent.elapsedMs,900)
+  assert.equal(final.agent.usage.ms,17)
+  safe(packet)
+})
+
+test('Stop and decline freeze independent waits, a new turn starts at zero and downtime never accrues',async t=>{
+  const {hub,sessions,handle,dir}=open(t)
+  let now=Date.now()
+  t.mock.method(Date,'now',()=>now)
+  const run=async(chatId=randomUUID())=>{
+    worker(hub)
+    return (await sessions.ask('mac',{...input(),chatId})).session
+  }
+  const first=await run()
+  now+=120
+  const second=await run()
+  now+=80
+  handle({...status(first),op:'stop'})
+  now+=160
+  handle(reply(second,'decline'))
+  await yieldLoop()
+  now+=1000
+  assert.equal(handle(status(first)).session.agent.inputWaitMs,200)
+  assert.equal(handle(status(first)).session.agent.elapsedMs,200)
+  assert.equal(handle(status(second)).session.agent.inputWaitMs,240)
+  const latest=await run(first.chatId)
+  assert.equal(latest.agent.inputWaitMs,0)
+  now+=300
+  hub.save()
+  safe(readFileSync(hub.file,'utf8'))
+  sessions.close()
+  await yieldLoop()
+  now+=3600000
+  const restored=new Hub(dir,{hostPlatform:'linux'})
+  const recovered=new ChatSessions(restored,new Metrics(restored))
+  const after=turn=>recovered.handle('mac',status(turn)).session.agent
+  assert.equal(after(latest).inputWaitMs,0)
+  assert.equal(after(latest).elapsedMs,undefined)
+  assert.equal(after(latest).handoff,undefined)
+  assert.equal(after(first).inputWaitMs,200)
+  assert.equal(after(second).inputWaitMs,240)
+  recovered.close()
+})
+
+test('malformed, private, stale or mixed responses leave the valid decision pending',async t=>{
+  const {hub,handle,sessions}=open(t)
+  const outcome=worker(hub),{session}=await sessions.ask('mac',input())
+  const response=reply(session,'answer',{answer:'Blue'})
+  for(const answer of [undefined,null,0,{},'', ' \n ', 'x'.repeat(1001),'line\u0000','\ud800','a\u202eb',
+    'password: sample','API key = fixture','Bearer sample','123456','one-time code 000000','luma://pair?code=synthetic'])
+    assert.throws(()=>handle({...response,answer}),{status:400})
+  for(const changes of [{decision:'approve'},{decision:'continue'},{decision:'decline'},{decision:'send'},
+    {turnId:undefined},{handoffId:null},{extra:true}])
+    assert.throws(()=>handle({...response,...changes}),{status:400})
+  assert.throws(()=>handle({...response,handoffId:randomUUID()}),{status:409})
+  for(const key of ['turnId','chatId']) assert.throws(()=>handle({...response,[key]:randomUUID()}),{status:404})
+  assert.equal(handle(status(session)).session.agent.handoff.id,response.handoffId)
+  const answer='a'.repeat(1000)
+  assert.deepEqual(handle({...response,answer}),{ok:true})
+  assert.deepEqual(await outcome,{decision:'answer',answer})
+})
+
+test('approval and browser handoffs allow only the matching explicit decision or decline',async t=>{
+  const {hub,sessions,handle}=open(t)
+  for(const [kind,decision] of [['approval','approve'],['browser','continue'],['approval','decline']]){
+    const prompt={kind,message:'Ready to proceed?',origin:'https://fixture.example',action:'synthetic-marker',machine:'Desk'}
+    const outcome=worker(hub,prompt)
+    const {session}=await sessions.ask('mac',input())
+    safe([session,hub.state('mac')])
+    const {events}=await handle({...status(session),op:'watch',after:0})
+    assert.equal(events[0].text,'Browser task started')
+    safe(events)
+    assert.deepEqual(handle(status(session)).session.agent.handoff,{...prompt,id:session.agent.handoff.id})
+    for(const type of ['answer',kind==='browser'?'approve':'continue'])
+      assert.throws(()=>handle(reply(session,type)),{status:400})
+    assert.throws(()=>handle(reply(session,decision,{answer:''})),{status:400})
+    assert.deepEqual(handle(reply(session,decision)),{ok:true})
+    const result=await outcome
+    if(decision==='decline') assert(result instanceof Problem && result.status===409)
+    else assert.deepEqual(result,{decision})
+    await yieldLoop()
+    safe([hub.data,handle(status(session))])
+  }
+})
+
+test('only the configuring owner on an interactive turn may request or answer',async t=>{
+  const {hub,sessions,pair}=open(t)
+  const member=pair(hub.manage({op:'create',name:'Member'}).account.id)
+  await assert.rejects(sessions.ask(member,input()),{status:403})
+  for(const [self,scheduled] of [[pair('owner','web',false)],[pair('owner','android')],['mac',{id:randomUUID(),name:'Scheduled'}]]){
+    const outcome=worker(hub)
+    const {session}=await sessions.ask(self,input(),scheduled)
+    assert.equal((await outcome).status,403)
+    assert.equal(session.agent.handoff,undefined)
+  }
+  const self=pair(),other=pair()
+  const outcome=worker(hub),{session}=await sessions.ask(self,input())
+  const response=reply(session,'answer',{answer:'Blue'})
+  for(const sender of [member,other,'mac']){
+    assert.throws(()=>sessions.handle(sender,status(session)),{status:404})
+    assert.throws(()=>sessions.handle(sender,response),{status:404})
+  }
+  hub.unpair(self)
+  assert.equal((await outcome).status,409)
+  assert.throws(()=>sessions.handle(self,response),{status:401})
+})
+
+test('a changed provider revision, revoked client, replaced sender, stale turn or missing target cancels permanently',async t=>{
+  const {hub,sessions,pair}=open(t)
+  for(const change of ['revision','grant','sender','turn','machine']){
+    const self=pair(),device=pair('owner','android')
+    const outcome=worker(hub),{session}=await sessions.ask(self,{...input(),target:device})
+    const row=sessions.rows[0],sender=hub.clipOwner(self)
+    const revision=hub.agent.revision,can=hub.agent.canConfigure
+    if(change==='revision') hub.agent.revision=randomUUID()
+    if(change==='grant') hub.agent.canConfigure=()=>false
+    if(change==='sender') hub.data.devices=hub.data.devices.map(d=>d===sender?{...d}:d)
+    if(change==='turn') sessions.rows.unshift({...row,turnId:randomUUID(),state:'complete'})
+    if(change==='machine') hub.unpair(device)
+    hub.save()
+    hub.agent.revision=revision
+    hub.agent.canConfigure=can
+    assert.equal((await outcome).status,409)
+    assert.throws(()=>sessions.handle(self,reply(session,'decline')),{status:409})
+    assert.equal(sessions.handle(self,status(session)).session.agent.handoff,undefined)
+  }
+})
+
+test('Stop, steering, caller abort and shutdown release the pending promise without resubmission',async t=>{
+  const {hub,sessions,handle}=open(t)
+  for(const mode of ['stop','steer','abort','close']){
+    const controller=new AbortController(),outcome=worker(hub,question,controller.signal)
+    const {session}=await sessions.ask('mac',input())
+    const row=sessions.rows[0]
+    if(mode==='stop') handle({...status(session),op:'stop'})
+    if(mode==='steer'){
+      const next=await sessions.ask('mac',{...input(),chatId:session.chatId,steer:true,previousTurnId:session.turnId,text:'Steer'})
+      assert.equal(next.reply,'Replacement')
+    }
+    if(mode==='abort') controller.abort()
+    if(mode==='close') sessions.close()
+    assert.equal((await outcome).status,409)
+    assert(!sessions.handoffs.has(row))
+    assert.throws(()=>handle(reply(session,'decline')),{status:409})
+    await yieldLoop()
+    assert.equal(sessions.active.size,0)
+  }
+})
+
+test('request text and detail fields are bounded and plain, with no automatic secret collection',async t=>{
+  const {hub,sessions}=open(t)
+  for(const invalid of [{kind:'unsupported'},{message:''},{message:'What is your password?'},{message:'\0'},
+    {message:'m'.repeat(1001)},{origin:'a'.repeat(301)},{machine:'m'.repeat(101)},
+    {action:'a'.repeat(501)},{origin:'\nA'},{action:[]}]){
+    const outcome=worker(hub,{...question,...invalid})
+    const {session}=await sessions.ask('mac',input())
+    assert.equal((await outcome).status,400)
+    assert.equal(session.agent.handoff,undefined)
+  }
+})
+
+test('an encrypted owner workspace can request the details and send one response',async t=>{
+  const f=await fixture()
+  t.after(f.close)
+  const {hub}=f
+  hub.sessions.grace=1
+  hub.ai.agentModel=()=>model
+  const owner=await f.pair('owner','web'),outcome=worker(hub)
+  const {session}=await owner.call('ask',input())
+  const read=await owner.call('sessions',status(session))
+  assert.equal(read.session.agent.handoff.message,question.message)
+  const response=reply(session,'answer',{answer:'answer-marker'})
+  assert.deepEqual(await owner.call('sessions',response),{ok:true})
+  assert.deepEqual(await outcome,{decision:'answer',answer:'answer-marker'})
+  await assert.rejects(owner.call('sessions',response),{status:409})
+  const persisted=JSON.parse(readFileSync(hub.file,'utf8'))
+  const history=persisted.devices.find(d=>d.id===owner.id).history
+  assert(history.length && history.every(r=>Object.keys(r).sort().join(',')==='id,until'))
+  safe([f.wire,persisted,hub.data,await owner.call('state'),session])
+})

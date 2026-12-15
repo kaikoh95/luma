@@ -8,13 +8,14 @@ import {baseId} from './coordinator.js'
 import {Problem,requireThat} from './core.js'
 import {runUsage} from './metrics.js'
 import {RunEvents} from './run-events.js'
+import {AgentHandoffs} from './agent-handoffs.js'
 import {recordAgentRun} from './agent-schedules.js'
 import {currentDraft} from './agent-drafts.js'
 
 const valid=value=>typeof value==='string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
 const busy=state=>state==='queued'||state==='running'
 const current=state=>busy(state)||state==='waiting'
-const stamp=()=>new Date(Date.now()).toISOString()
+const stamp=(at=Date.now())=>new Date(at).toISOString()
 const stopped='Stopped. Actions already running on a machine may still finish.'
 const paused='Paused by you. Review the verified work before continuing.'
 // The worker drops this private snapshot before starting any tool. Check
@@ -36,6 +37,7 @@ export class ChatSessions {
     this.scope=new AsyncLocalStorage()
     this.active=new Map()
     this.events=new RunEvents(this)
+    this.handoffs=new AgentHandoffs(this)
     this.goals=new Map()
     this.closed=false
     hub.data.chatRuns??=[]
@@ -59,13 +61,14 @@ export class ChatSessions {
     if(dirty) hub.save()
   }
   get rows(){return this.hub.data.chatRuns}
-  mark(row,state,detail){
+  mark(row,state,detail,at){
     row.state=state
     row.detail=detail
-    row.updatedAt=stamp()
+    row.updatedAt=stamp(at)
     // Freeze the wall clock once. An interrupted run loaded at startup has
     // no trustworthy end time, so never count downtime as a running task.
     const agent=row.agent
+    if(agent && this.active.has(row)) agent.inputWaitMs??=0
     if(agent && !busy(state) && this.active.has(row) && agent.elapsedMs===undefined){
       const elapsed=Date.parse(row.updatedAt)-Date.parse(agent.startedAt)
       if(Number.isSafeInteger(elapsed) && elapsed>=0) agent.elapsedMs=elapsed
@@ -155,6 +158,8 @@ export class ChatSessions {
     }
   }
   summary(row,compact=false){
+    // Revalidation may close a revoked handoff and change the row's stamp.
+    const handoff=this.handoffs.view(row)
     const {chatId,turnId,updatedAt,jobId,goalId}=row
     let {target,state,detail}=row
     const {job,goal}=this.references(row)
@@ -191,10 +196,12 @@ export class ChatSessions {
       }
       const {checks}=row.agent
       agent={provider,...(row.agent.modelLed?{modelLed:true}:{maxSteps}),pending,autoSteps:!!autoSteps,rounds,usage:runUsage(row.agent.usage),
+        ...(handoff?{handoff}:{}),
         ...(checks?{checks:compact?{total:checks.total,verified:checks.verified}:checks}:{}),
         live:true,serial:this.events.serial(row),
         ...(Number.isSafeInteger(row.agent.stepCount)?{stepCount:row.agent.stepCount}:{}),
         ...(Number.isSafeInteger(row.agent.elapsedMs)?{elapsedMs:row.agent.elapsedMs}:{}),
+        ...(Number.isSafeInteger(row.agent.inputWaitMs)?{inputWaitMs:row.agent.inputWaitMs}:{}),
         ...(typeof row.agent.startedAt==='string'?{startedAt:row.agent.startedAt}:{}),
         ...(wasPaused?{paused:true}:{}),...(this.canPause(row)?{canPause:true}:{}),
         resume:canResume,files:compact?[]:files,
@@ -232,7 +239,7 @@ export class ChatSessions {
     this.mark(row,result.failed?'failed':'complete',result.failed?(row.agent?'Task needs attention':'Model request failed'):'Finished')
   }
   canPause(row){
-    return !this.closed && busy(row.state) && this.active.has(row) &&
+    return !this.closed && busy(row.state) && this.active.has(row) && !this.handoffs.has(row) &&
       !this.active.get(row).signal.aborted && recoverable(row)
   }
   pause(row){
@@ -304,7 +311,8 @@ export class ChatSessions {
     this.hub.agent?.cancelCheck?.()
     for(const c of [...this.active.values(),...this.goals.values()]) c.abort()
   }
-  handle(self,{chatId,turnId,op,after},{signal}={}){
+  handle(self,data,{signal}={}){
+    const {chatId,turnId,op,after}=data
     if(op==='watch'){
       requireThat(valid(chatId) && valid(turnId) && Number.isSafeInteger(after) && after>=0,400,'Choose a turn and progress cursor.')
       return this.events.watch(self,chatId,turnId,after,signal)
@@ -326,6 +334,10 @@ export class ChatSessions {
     }
     const row=this.rows.find(r=>matches(r) && (!turnId || r.turnId===turnId))
     requireThat(row,404,'Chat turn unavailable.')
+    if(op==='respond'){
+      requireThat(turnId===row.turnId && valid(data.handoffId),400,'Choose the exact turn and request.')
+      return this.handoffs.respond(row,data)
+    }
     requireThat(op==='status' || ((op==='stop'||op==='pause') && turnId===row.turnId),400,'Choose the exact turn to stop or pause.')
     if(op==='pause'){
       requireThat(row===this.rows.find(matches),409,'This chat has moved on. Check the current turn.')
@@ -333,6 +345,12 @@ export class ChatSessions {
     }
     if(op==='stop') this.stop(row)
     const status=this.status(row)
+    // Keep regular snapshots stable between transitions. An exact owner
+    // status request can include the live portion without a timer or save.
+    if(op==='status' && turnId===row.turnId && status.session.agent?.handoff){
+      status.session.agent.handoff=this.handoffs.view(row,true)
+      status.session.agent.inputWaitMs=this.handoffs.inputWaitMs(row)
+    }
     if(op==='status' && row.scheduleId) status.scheduledPrompt=row.text
     // Return the original task only for an exact review of this sender's
     // latest resumable turn. It never belongs in state polls or event feeds.
@@ -369,9 +387,10 @@ export class ChatSessions {
     const proof=retiredId(self,turnId)
     requireThat(!this.hub.data.retiredTurns?.some(([id,until])=>id===proof && until>Date.now()),
       409,'This turn has left chat history. Check Activity before sending a new request.')
+    let allowed
     if(agent){
       requireThat(this.hub.agent && (!prefix || prefix[0].length<text.trim().length),400,'Describe your task after Agent.')
-      const allowed=this.hub.agent.authorize(self)
+      allowed=this.hub.agent.authorize(self)
       if(resumeTurnId && input.agentRevision!==undefined) requireThat(allowed.runRevision && input.agentRevision===allowed.runRevision,
         409,'Agent settings changed. Review the current provider and permissions before continuing.')
     }
@@ -407,6 +426,7 @@ export class ChatSessions {
     this.hub.save()
     const controller=new AbortController()
     this.active.set(row,controller)
+    if(allowed) this.handoffs.bind(row,allowed)
     // A client's history can include local tmux session names. Rebuild
     // context from this sender's verified rows when that tool was used.
     const privateRead=r=>r.engine?.type==='observation' && r.engine.name==='tmux'
@@ -441,7 +461,10 @@ export class ChatSessions {
         }
         if(!background && !controller.signal.aborted) throw e
         return {reply:row.detail,job:null,session:this.summary(row)}
-      }finally{this.active.delete(row)}
+      }finally{
+        this.active.delete(row)
+        this.handoffs.release(row)
+      }
     })
     if(!background) return worker
     let timer

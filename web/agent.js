@@ -17,9 +17,7 @@ function modelTime(ms){
 }
 const authorized=tools=>new Set(Array.isArray(tools)?tools.filter(id=>typeof id==='string' && id.startsWith('mcp.')):[])
 function agentLabel(a){
-  const total=a.tools?.length||0,mcp=authorized(a.tools).size
-  const tools=a.modelLed && mcp?(total-mcp)+' built-in · '+mcp+' MCP':total?count(total,a.modelLed?'built-in tool':'tool'):''
-  return [a.name||'Agent',a.external?'External':'',a.modelLed || a.autoSteps?'Automatic':'',tools].filter(Boolean).join(' · ')
+  return [a.name||'Agent',a.external?'External':'',a.modelLed || a.autoSteps?'Automatic':''].filter(Boolean).join(' · ')
 }
 const detectedOnly=p=>p?.kind==='cli' && p.detected && !p.available
 const providerStatus=p=>detectedOnly(p)?'Detected only':p?.available?'Available':'Unavailable'
@@ -134,6 +132,8 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
         ${metric('Input tokens',missing && !total?'Unknown':format(n('input')))}${metric('Output tokens',missing && !total?'Unknown':format(n('output')))}
         ${metric('Model time',format(n('ms'))+' ms')}
         ${!live && Number.isSafeInteger(a.elapsedMs) && a.elapsedMs>=0?metric('Total run time',modelTime(a.elapsedMs)):''}
+        ${!live && Number.isSafeInteger(a.inputWaitMs) && a.inputWaitMs>0 && Number.isSafeInteger(a.elapsedMs) &&
+          a.inputWaitMs<=a.elapsedMs?metric('Waiting for your input',modelTime(a.inputWaitMs)):''}
         ${metric('Cached input',format(n('cached')))}${metric('Cache-write tokens',format(n('cacheWrite')))}
         ${metric(unknown && priced?'Subtotal · USD':'API cost · USD',price)}
       </dl>
@@ -656,9 +656,9 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
         rows.get(group).push(t)
       }
       return Array.from(rows,([name,tools],i)=>{
-        const ready=tools.filter(t=>t.available).length
+        const unavailable=tools.filter(t=>!t.available).length
         return `<details class="agent-group" data-group="${esc(name)}" ${expanded?expanded.has(name)?'open':'':i===0?'open':''}>
-          <summary>${icon(groups[name]||'Layers3')}${esc(name)}<small>${ready===tools.length?count(ready,'tool'):ready+' of '+tools.length+' available'}</small>${icon('ChevronDown')}</summary>
+          <summary>${icon(groups[name]||'Layers3')}${esc(name)}<small>${unavailable?unavailable+' unavailable':'Available'}</small>${icon('ChevronDown')}</summary>
           <ul>${tools.map(t=>`<li class="agent-tool" data-builtin="${esc(t.id)}">
             ${icon(t.available?'CircleCheck':'CircleAlert',t.available?'':'problem')}${toolInfo(t)}
           </li>`).join('')}</ul></details>`
@@ -715,18 +715,16 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     }
     function draw(data,draft=data,expanded,keepServers=false,keepDiscovery=false){
       descriptor=data
-      const ready=data.catalog.filter(t=>!connector(t) && t.available).length
+      const interactive=new Set(Array.isArray(data.interactive)?data.interactive.filter(id=>id==='askUser'||id==='browser'):[])
       const saved=authorized(data.tools)
       const unavailable=saved.size-data.catalog.filter(t=>t.available && saved.has(t.id)).length
       const version=typeof data.coordinatorVersion==='string'?data.coordinatorVersion.trim():''
       root.innerHTML=`<section class="agent-automatic" aria-labelledby="agent-plan-heading">
           <div class="agent-line">${icon('Sparkles')}<b id="agent-plan-heading">Automatic planning</b>
             ${version?`<small id="agent-version">Coordinator ${esc(version)}</small>`:''}</div>
-          <p>${data.modelLed===true?'No fixed step cap. ':''}Agent works until it finishes, needs your input, gets blocked or you stop it. Provider charges can continue while the chat is closed.</p>
-          <div id="agent-count">
-            <span>${count(ready,'built-in tool')} available</span>
-            ${Array.isArray(data.tools)?`<span>${count(saved.size,'MCP tool')} authorized${unavailable>0?' ('+unavailable+' unavailable)':''}</span>`:''}
-          </div>
+          <p>The model chooses how to approach your task${data.modelLed===true?', with no fixed step cap':''}. Stop or steer it in chat. Provider charges can continue while the chat is closed.</p>
+          ${interactive.has('askUser')?'<p>Agent can ask follow-up questions in chat when it needs your input.</p>':''}
+          ${interactive.has('browser')?'<p>With your approval, Agent can read public web pages in a separate, visible browser window on this coordinator.</p>':''}
         </section>
         <div class="agent-switch">
           <label class="toggle"><input id="agent-enabled" type="checkbox" ${draft.enabled?'checked':''}>Allow Agent for the owner account</label>
@@ -754,10 +752,11 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
         </div>`:''}
         ${discoveryPanel(data,keepDiscovery)}
         <p>Scan checks this computer and registered MCP servers.</p>
-        <div class="agent-heading"><b>Built-in tools</b></div>
-        <p>Agent can automatically use available tools on authorized machines. On your own devices, it can open apps, set timers, adjust volume and arrange windows without another prompt. Review other proposals in chat or on the Dashboard.</p>
+        <div class="agent-heading"><b>What Agent can use</b></div>
+        <p>Capabilities depend on your provider and each machine’s permissions. Agent can use authorized tools automatically.${interactive.size?' Protected requests appear in chat for review.':''} Some actions require approval on the destination device.</p>
         <div class="agent-groups">${toolGroups(expanded)}</div>
         <p>Each chat holds up to 16 files and 256 KiB in total.</p>
+        ${Array.isArray(data.tools) && (saved.size || data.catalog.some(connector))?`<div id="agent-count">${count(saved.size,'MCP tool')} authorized${unavailable>0?' ('+unavailable+' unavailable)':''}</div>`:''}
         ${connectorTools(draft.tools,expanded)}
         <details id="agent-servers" ${keepServers?'open':''}><summary>${icon('Link2')}Local MCP servers ${icon('ChevronDown')}</summary>
           <p>Register a trusted HTTP server on this computer, then choose which tools to allow under Optional MCP tools. Removing a server revokes its tools.</p>

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {liveSessions,resumableSession} from '../web/live-sessions.js'
+import {liveSessions,resumableSession,waitingChats} from '../web/live-sessions.js'
 import icons from '../web/icons.js'
 import {ChatSessions} from '../hub/sessions.js'
 
@@ -109,6 +109,34 @@ function checkpoint(id='mine',phase='stopped'){
     devices:devices.map(d=>({...d,accountId:d.shared?'guest':'owner'})),chatSessions:[session]}
   return {state,session,chat,item,online:true}
 }
+
+test('current owner requests come first, oldest first, without prompt, site or step details',()=>{
+  const entries=['approval','browser','question'].map((kind,i)=>{
+    const entry=checkpoint(kind,'running')
+    entry.item.received=false
+    entry.session.updatedAt=new Date(30000-10000*i).toISOString()
+    entry.session.agent={handoff:{id:'id-'+kind,kind,message:'Private prompt',origin:'https://private.invalid'},
+      steps:[{title:'Private step',state:'running'}]}
+    entry.chat.title='Private title'
+    return entry
+  })
+  const {state}=entries[0]
+  state.chatSessions=[row('other'),...entries.map(e=>e.session)]
+  const args={state,history:[{id:'other',title:'Ordinary task'},...entries.map(e=>e.chat)],esc,icon,online:true}
+  assert.deepEqual(waitingChats(args).map(h=>h.kind),['question','browser','approval'])
+  const html=liveSessions(args)
+  assert.deepEqual(ids(html),['question','browser','approval','other'])
+  assert.match(html,/Agent has a question/)
+  assert.match(html,/Your turn in the browser/)
+  assert.match(html,/Agent needs approval/)
+  assert.doesNotMatch(html,/private|https:|data-do="(?:approve|respond|decline)"/i)
+  assert.doesNotMatch(liveSessions({...args,online:false}),/data-handoff/)
+  entries[0].item.turnId='older'
+  entries[1].session.sender='elsewhere'
+  entries[2].session.agent.handoff.kind='other'
+  assert.deepEqual(waitingChats(args),[])
+  assert.deepEqual(ids(liveSessions(args)),['other'])
+})
 
 test('resumable rows have a separate count and open just the original conversation for review',()=>{
   const entries=['stopped','failed','complete','failed'].map((phase,i)=>checkpoint('r'+i,phase))

@@ -1,6 +1,6 @@
 import {modelPicker,providerBadge} from './model-settings.js'
 import {agentPanel} from './agent.js'
-import {liveSessions,resumableSession} from './live-sessions.js'
+import {liveSessions,resumableSession,ownerRow as belongsToOwner,waitingChats,requestAttributes} from './live-sessions.js'
 import {readChats,mergeChats} from './chat-history.js'
 import {localReader} from './local-snapshot.js'
 import {poolPanel} from './pool.js'
@@ -57,7 +57,7 @@ function followRun(){
     (session.self && session.self!==state.self)) return progress?.follow(null)
   if(!progress){
     loadingProgress??=import('./chat-progress.js').then(({chatProgress})=>{
-      progress=chatProgress({content,read:(body,signal)=>api('sessions',body,signal),finish:()=>refresh(true)})
+      progress=chatProgress({content,read:readProgress,finish:()=>refresh(true)})
       followRun()
     }).catch(()=>{}) // Ordinary state and receipt polling still work on older installations.
     return
@@ -66,6 +66,15 @@ function followRun(){
   // proposal fully visible, with its own controls, alongside the live entry.
   const anchor=rows.get(turn)?.node.querySelector('.answer>div>:is(.bubble,.job)')
   progress.follow(session,scopeOf(state),anchor,state.devices)
+}
+async function readProgress(body,signal){
+  const scope=scopeOf(state)
+  const packet=await api('sessions',body,signal)
+  const row=packet?.session
+  if(!signal.aborted && scope===scopeOf(state) && row?.chatId===body.chatId && row.turnId===body.turnId &&
+     row.agent?.live && Number.isSafeInteger(packet.cursor) && row.agent.serial===packet.cursor &&
+     (row.agent.handoff || handoff || handoffPulse)) syncHandoff(row)
+  return packet
 }
 let agentDraft=false,agentSetupQueued=false
 // Sample the owner's preference only when creating a fresh composer. Polling
@@ -264,11 +273,13 @@ async function readState() {
     if(online || !routed) toast(e.message)
     online=false
     progress?.stop()
+    if([401,403].includes(e.status)) clearHandoff()
+    else handoff?.sync()
     agent.syncFiles()
     sections.delete('privacy')
     $('#privacy').innerHTML=icon('WifiOff')+'Disconnected'
     $('#privacy').classList.add('offline')
-    if(outboundReview || view==='pool' || view==='schedules' || view==='notes' || $('#content [data-do=review-outbound]') ||
+    if(outboundReview || view==='pool' || view==='schedules' || view==='notes' || $('#content [data-do=review-outbound], [data-handoff], .chat-state.input') ||
       (view==='chat' && $('#content .agent-continue, #session-bar [data-do=pause-turn], #content [data-do=review-schedule], #schedule-agent[data-chat]')) ||
       (view==='activity' && $('#ready-heading'))) render()
     else validateResume?.()
@@ -312,10 +323,11 @@ function changed(key,fields){
   sections.set(key,next)
   return true
 }
-function renderRail(waiting){
+function renderRail(waiting,attention){
   const rows=historyList.map(c=>{
     const item=activeTurn(c)||c.items.at(-1)
-    const phase=item?.phase==='stopped' && item.agent?.paused===true?'paused':
+    const phase=attention.some(h=>h.chatId===c.id)?'input':
+      item?.phase==='stopped' && item.agent?.paused===true?'paused':
       item && ['sending','checking','queued','running','waiting','review','failed'].includes(item.phase)?item.phase:''
     return [c.id,c.title,phase]
   })
@@ -334,7 +346,7 @@ function renderRail(waiting){
       existing.delete(id)
       if(entry.querySelector('.cut')?.textContent!==title || entry.dataset.phase!==phase){
         entry.dataset.phase=phase
-        entry.innerHTML=`<span class="cut">${esc(title)}</span>${phase?`<span class="chat-state ${phase}">${phase==='paused'?'Paused':turnStates[phase]}</span>`:''}`
+        entry.innerHTML=`<span class="cut">${esc(title)}</span>${phase?`<span class="chat-state ${phase}">${phase==='input'?'Needs you':phase==='paused'?'Paused':turnStates[phase]}</span>`:''}`
       }
       entry.classList.toggle('selected',current?.id===id && view==='chat')
       const before=list.children[index+1]||null
@@ -346,7 +358,7 @@ function renderRail(waiting){
     $('#devices').innerHTML=machines(state).map(d=>`<button data-do="device" data-id="${esc(d.id)}">${deviceIcon(d)}<span class="cut">${deviceName(d.id)}</span>${presence(d)}</button>`).join('')+
       (state.linkedMac?`<button data-do="link-open">${icon('Link2')}<span class="cut">${esc(state.linkedMac.accountName)} · Linked</span>${presence(state.linkedMac)}</button>`:'')
   }
-  const count=String(waiting+(state.linkedMac?.pending||0)||'')
+  const count=String(waiting+attention.length+(state.linkedMac?.pending||0)||'')
   if($('#count').textContent!==count) $('#count').textContent=count
   if(changed('nav',view)) for(const item of $$('nav [data-do],aside button[data-do=usage]')) item.classList.toggle('selected',item.dataset.do===view)
 }
@@ -878,10 +890,189 @@ function openSession(scope,entry){
 }
 // Scheduled Agent runs begin without a local user message. Show a temporary
 // dashboard link, and only fetch the original task when its owner opens it.
-const ownerRow=(s,data=state)=>data.self==='mac' && data.account?.id==='owner' &&
-  (!data.account.role || data.account.role==='owner') && s && (!s.self || s.self===data.self) && (!s.owner || s.owner===data.self) &&
-  (!s.sender || s.sender===data.self) && (!s.accountId || s.accountId===data.account.id) &&
-  (!s.account || (s.account.id||s.account)===data.account.id)
+const ownerRow=(s,data=state)=>belongsToOwner(s,data)
+const needsInput=()=>waitingChats({state,history:historyList,online})
+function openWaiting({id,turn,handoff:marker,kind}){
+  if(!resumeHistory()) return
+  const request=needsInput().find(h=>h.chatId===id && h.turnId===turn && h.id===marker && h.kind===kind)
+  if(!request) return toast('This request changed. Check the Dashboard for the latest status.')
+  navigate('chat',id)
+  if(handoff){
+    handoff.node.tabIndex=-1
+    handoff.node.focus({preventScroll:true})
+  }
+}
+// The transcript holds progress only. The focused turn gets one transient
+// review, populated exclusively from an exact, owner-scoped status read.
+let handoff,handoffPulse
+const responding=new Set()
+const handoffKinds={
+  question:['Agent has a question','Send answer','answer','Your answer goes to the Agent provider. Never share passwords, keys, verification codes or other secrets.'],
+  approval:['Review this action','Approve once','approve','Approve only if you recognize this action and its destination.'],
+  browser:['Your turn in the browser','Continue','continue','Complete this step yourself in the visible browser window. Continue when you’re done.']
+}
+function handoffRequest(pulse){
+  const item=visibleTurn()
+  if(!item || item!==current.items.at(-1) || item.phase!=='running' || !state.agent?.enabled ||
+     !ownerRow(current) || !ownerRow(item) || !historyList.includes(current)) return
+  const chatId=current.id,turnId=item.turnId
+  const row=state.chatSessions?.find(s=>s.chatId===chatId)
+  if(!ownerRow(row) || row.turnId!==turnId || row.state!=='running' || !row.agent) return
+  const scope=JSON.stringify([scopeOf(state),chatId,turnId,state.agent.runRevision||state.agent.revision])
+  // A watch can arrive before the ordinary poll. Retain only its marker,
+  // never a full prompt or a stream response from another turn.
+  if(handoffPulse && (scope!==handoffPulse.scope || row.agent.serial>=handoffPulse.serial)) handoffPulse=null
+  if(ownerRow(pulse) && pulse.chatId===chatId && pulse.turnId===turnId &&
+    pulse.agent.serial>Math.max(row.agent.serial??-1,handoffPulse?.serial??-1)){
+    const h=pulse.state==='running' && pulse.agent.handoff
+    handoffPulse={scope,serial:pulse.agent.serial,marker:h?{id:h.id,kind:h.kind}:null}
+  }
+  const marker=handoffPulse?handoffPulse.marker:row.agent.handoff
+  if(!marker || !Object.hasOwn(handoffKinds,marker.kind) || typeof marker.id!=='string' || !marker.id) return
+  return {chatId,turnId,handoffId:marker.id,kind:marker.kind,key:JSON.stringify([scope,marker.id,marker.kind])}
+}
+function clearHandoff(){
+  handoff?.dispose()
+  handoff=handoffPulse=null
+}
+function syncHandoff(pulse){
+  const request=handoffRequest(pulse)
+  if(!request){
+    handoff?.dispose()
+    handoff=null
+    if(!visibleTurn()) handoffPulse=null
+    return
+  }
+  if(handoff?.key!==request.key){
+    handoff?.dispose()
+    handoff=online?handoffCard(request):null
+  }
+  handoff?.sync()
+}
+function handoffCard({chatId,turnId,handoffId,kind,key}){
+  const card=$('#handoff-card').content.firstElementChild.cloneNode(true)
+  const get=name=>card.querySelector('#handoff-'+name)
+  const field=get('answer'),confirm=get('confirm'),decline=get('decline'),retry=get('retry')
+  const [title,label,decision,hint]=handoffKinds[kind]
+  const currentCard=()=>handoff?.node===card && key===handoffRequest()?.key
+  const validAnswer=()=>!!field.value.trim() && field.value.length<=1000
+  let read,phase='new',reviewed
+  get('heading').innerHTML=icon(kind==='browser'?'Globe':kind==='approval'?'ShieldCheck':'Sparkles')+title
+  get('hint').textContent=hint
+  get('question').hidden=kind!=='question'
+  confirm.textContent=label
+  function update(){
+    const blocked=phase!=='ready' || !online || locked() || responding.has(key)
+    field.readOnly=blocked
+    confirm.disabled=blocked || (kind==='question' && !validAnswer())
+    decline.disabled=blocked
+  }
+  function show(next,text){
+    const pinned=content.scrollHeight-content.clientHeight-content.scrollTop<80
+    phase=next
+    get('body').hidden=!reviewed || ['changed','sent'].includes(next)
+    get('status').classList.toggle('sr-agent',next==='ready')
+    get('status').textContent=next==='ready'?title:text
+    retry.hidden=!['changed','error'].includes(next)
+    update()
+    if(pinned && card.isConnected){
+      content.scrollTop=content.scrollHeight
+      // For long requests show the start of the review before its controls.
+      if(next==='ready') content.scrollTop+=Math.min(0,card.getBoundingClientRect().top-content.getBoundingClientRect().top-8)
+    }
+  }
+  function erase(){
+    field.value=''
+    reviewed=null
+    get('message').textContent=''
+    card.querySelector('dl').replaceChildren()
+  }
+  function changed(){
+    erase()
+    show('changed','This request changed or is no longer available. Check its status before responding.')
+  }
+  async function verify(){
+    if(!online || !currentCard() || read || responding.has(key)) return
+    const controller=read=new AbortController()
+    const deadline=setTimeout(()=>controller.abort(),15000)
+    show('checking','Checking this request…')
+    try{
+      const {session}=await api('sessions',{op:'status',chatId,turnId},controller.signal)
+      if(!currentCard() || controller!==read) return
+      if(controller.signal.aborted) return show('error','This check timed out. Check again before responding.')
+      const h=session?.agent?.handoff
+      if(!ownerRow(session) || session.chatId!==chatId || session.turnId!==turnId || session.state!=='running' ||
+         h?.id!==handoffId || h.kind!==kind || typeof h.message!=='string' || !h.message.trim() || h.message.length>1000 ||
+         [['origin',300],['action',500],['machine',100]].some(([k,max])=>h[k]!==undefined && (typeof h[k]!=='string' || h[k].length>max))) return changed()
+      const identity=JSON.stringify([h.message,h.machine,h.origin,h.action])
+      if(reviewed && reviewed!==identity) return changed()
+      reviewed=identity
+      get('message').textContent=h.message
+      const details=card.querySelector('dl')
+      details.replaceChildren()
+      for(const [label,value] of [['Machine',h.machine],['Origin',h.origin],['Action',h.action]]){
+        if(!value) continue
+        const term=document.createElement('dt'),item=document.createElement('dd')
+        term.textContent=label
+        item.dir='auto'
+        item.textContent=value
+        details.append(term,item)
+      }
+      show('ready','')
+    }catch(error){
+      if(!currentCard() || controller!==read) return
+      if([401,403,404,409,410].includes(error.status)) return changed()
+      show('error','Couldn’t verify the request. Check your connection and try again.')
+    }finally{
+      clearTimeout(deadline)
+      if(read===controller) read=null
+    }
+  }
+  async function respond(choice){
+    if(!currentCard() || !online || locked() || phase!=='ready' || responding.has(key) ||
+      (choice==='answer' && !validAnswer())) return
+    responding.add(key)
+    show('sending','Sending your response…')
+    try{
+      const result=await api('sessions',{op:'respond',chatId,turnId,handoffId,decision:choice,
+        ...(choice==='answer'?{answer:field.value.trim()}:{})},AbortSignal.timeout(15000))
+      if(!currentCard()) return
+      if(result?.ok!==true) throw Error()
+      erase()
+      show('sent','Response received. Waiting for Agent…')
+    }catch(error){
+      if(!currentCard()) return
+      if([401,403,404,409,410].includes(error.status)) changed()
+      else show('error','Delivery is uncertain. Check this request again before responding.')
+    }finally{
+      responding.delete(key)
+      void refresh(true)
+    }
+  }
+  field.oninput=update
+  confirm.onclick=()=>respond(decision)
+  decline.onclick=()=>respond('decline')
+  retry.onclick=()=>verify()
+  function sync(){
+    const list=content.querySelector('.chat')
+    if(list && card.parentElement!==list){
+      const pinned=content.scrollHeight-content.clientHeight-content.scrollTop<80
+      list.append(card)
+      if(pinned) content.scrollTop=content.scrollHeight
+    }
+    if(!online && !['sending','sent','offline'].includes(phase)){
+      read?.abort()
+      read=null
+      show('offline','Disconnected. Reconnect to verify this request.')
+    }else if(online && ['new','offline'].includes(phase)) void verify()
+    update()
+  }
+  return {node:card,key,sync,dispose(){
+    read?.abort()
+    erase()
+    card.remove()
+  }}
+}
 const scheduledRow=(s,data=state)=>ownerRow(s,data) && s.scheduleId && s.chatId && s.turnId
 function dashboardChats(){
   const known=new Set(historyList.map(c=>c.id))
@@ -1092,13 +1283,18 @@ function render(scroll=false) {
   }
   $('#app').classList.toggle('plain',localStorage.getItem('plain')==='true')
   $('#app').classList.toggle('thinking',['sending','checking','queued','running'].includes(visibleTurn()?.phase))
-  const waiting=pending().length
-  renderRail(waiting)
+  const waiting=pending().length,attention=needsInput()
+  renderRail(waiting,attention)
   renderControls()
   agent.syncFiles()
   const warning=['chat','home'].includes(view)?pool.warning(target):''
-  if(changed('alerts',[view,warning,state.linkedMac?.pending,waiting,state.timers])){
-    $('#alerts').innerHTML=warning+(state.linkedMac?.pending?`<div class="alert">${icon('Inbox')}${state.linkedMac.pending} on linked coordinator<span class="flex"></span><button data-do="link-open">Review ${icon('ChevronRight')}</button></div>`:'')+(waiting && !['activity','goals','chat'].includes(view)?
+  const next=view==='home' || view==='chat' && !handoffRequest()?attention[0]:null
+  if(changed('alerts',[view,warning,state.linkedMac?.pending,waiting,state.timers,next,attention.length])){
+    const jump=next?`<div class="alert handoff-jump">${icon('MessageSquareText')}
+      <span role="status">${attention.length===1?next.label:attention.length+' chats need your input'}</span>
+      <button type="button" id="handoff-next" data-do="chat" data-id="${esc(next.chatId)}" ${requestAttributes(next,esc)}>
+        ${attention.length===1?'Open chat':'Open first'}${icon('ChevronRight')}</button></div>`:''
+    $('#alerts').innerHTML=jump+warning+(state.linkedMac?.pending?`<div class="alert">${icon('Inbox')}${state.linkedMac.pending} on linked coordinator<span class="flex"></span><button data-do="link-open">Review ${icon('ChevronRight')}</button></div>`:'')+(waiting && !['activity','goals','chat'].includes(view)?
       `<div class="alert">${icon('Inbox')}${waiting} awaiting approval<span class="flex"></span><button data-do="activity">Review ${icon('ChevronRight')}</button></div>`:'')+
       state.timers.map(t=>`<div class="alert">${icon('Timer')}<time data-deadline="${t.endsAt}"></time><span class="flex"></span>${small('stop-timer','X','Dismiss timer',t.id)}</div>`).join('')
   }
@@ -1110,6 +1306,7 @@ function render(scroll=false) {
     for(const d of $$('#content details[data-key]')) if(details.has(d.dataset.key)) d.open=details.get(d.dataset.key)
   }
   followRun()
+  syncHandoff()
   if(scroll || follow) content.scrollTop=view==='chat'?content.scrollHeight:0
   else if(patch) content.scrollTop=old
   recoverFocus(focused)
@@ -1172,7 +1369,7 @@ function navigate(next,id,push=true) {
   let position
   // A first message has no chat ID. Keep it separate from every retained
   // conversation when the user visits a list, opens a chat and goes Back.
-  if(view==='home' && !['home','chat','new'].includes(next)){
+  if(view==='home' && (next==='chat'?!!id:!['home','new'].includes(next))){
     drafts.set(homeDraft,{...selection(),target,review:input.dataset.reviewTarget,agent:agentDraft})
   }
   if(view==='chat' && current && (next!=='chat' || id && current.id!==id)){
@@ -1250,6 +1447,11 @@ function celebrate(){
 }
 // Keep the selected destination separate from the actual receipt destination.
 // A saved routing rule can send one action elsewhere without moving the chat.
+function transcriptAgent(agent){
+  if(!agent?.handoff) return agent
+  const {handoff,...progress}=agent
+  return progress
+}
 function receiveTurn(chat,item,session,result){
   if(session && (session.chatId!==chat.id || session.turnId!==item.turnId || !Object.hasOwn(turnStates,session.state))) return false
   changedTurn(chat,item)
@@ -1258,7 +1460,7 @@ function receiveTurn(chat,item,session,result){
   item.assigned=session?.target
   if(session?.agent) {
     // Older completed summaries omit files and all but the final step.
-    if(!item.agent || !item.received || ['queued','running','waiting'].includes(item.phase)) item.agent=session.agent
+    if(!item.agent || !item.received || ['queued','running','waiting'].includes(item.phase)) item.agent=transcriptAgent(session.agent)
     // A provider may finalize usage after Pause or Stop. Merge only these
     // fields so a compact summary cannot erase the full trace or files.
     else{
@@ -1324,7 +1526,7 @@ function summaryChanged(item,session){
     session.jobId && item.jobId!==session.jobId || session.goalId && item.goalId!==session.goalId ||
     item.agent && typeof session.agent?.resume==='boolean' && item.agent.resume!==session.agent.resume ||
     item.agent && session.agent?.usage && JSON.stringify(item.agent.usage)!==JSON.stringify(session.agent.usage) ||
-    (!item.received || ['queued','running','waiting'].includes(session.state)) && JSON.stringify(item.agent)!==JSON.stringify(session.agent)
+    (!item.received || ['queued','running','waiting'].includes(session.state)) && JSON.stringify(item.agent)!==JSON.stringify(transcriptAgent(session.agent))
 }
 function syncTurns(sessions){
   let changed=false
@@ -1366,6 +1568,7 @@ async function interruptTurn(id,op){
   statusRequests.delete(item)
   submitting.add(chat)
   renderControls()
+  handoff?.sync()
   try{
     const {session,result}=await api('sessions',{op,chatId:chat.id,turnId:id},AbortSignal.timeout(15000))
     if(owner===scopeOf(state) && historyList.includes(chat) && activeTurn(chat)===item &&
@@ -1516,6 +1719,7 @@ function clearPicker(){
 }
 window.addEventListener('pagehide',()=>{
   openingSchedule++
+  clearHandoff()
   if(picker || validateResume || outboundReview || agent.hasFilesOpen() || $('#schedule-agent[data-chat]')) close(false)
 })
 function modal(title,html){
@@ -2024,7 +2228,10 @@ document.addEventListener('click',async event=>{
   const action=button.dataset.do
   const disable=!['target','sidebar','stop-turn','pause-turn'].includes(action)
   if(disable) button.disabled=true
-  try { await command(action,button.dataset.id,button.dataset.checkpoint,event.detail>0) }
+  try {
+    if(action==='chat' && button.dataset.handoff) return openWaiting(button.dataset)
+    await command(action,button.dataset.id,button.dataset.checkpoint,event.detail>0)
+  }
   catch(e) {toast(e.message);await refresh()}
   finally {if(disable) button.disabled=false}
 })
@@ -2056,7 +2263,7 @@ document.addEventListener('keydown',e=>{
     ask(input.value,true)
   }
 })
-window.addEventListener('lumaFocus',()=>focusComposer())
+window.addEventListener('lumaFocus',()=>{if(!handoff?.node.contains(document.activeElement)) focusComposer()})
 window.addEventListener('lumaReview',()=>{close();navigate('activity')})
 for(const [event,open] of [
   ['lumaHistory',()=>{navigate('clipboard');$('#search')?.focus()}],

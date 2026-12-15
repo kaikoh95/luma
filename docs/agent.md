@@ -14,6 +14,28 @@ When Agent is enabled, new owner chats start in Agent mode by default on updated
 
 For an exact transfer of a calculator result, try `Calculate (45 + 22) × 8 and save the result to total.txt`. When the request contains just a literal arithmetic expression and an optional new text, Markdown or JSON filename, Luma can use **Calculate** and **Save text** directly with no model call. It checks the saved bytes against the calculator output. Choose a new filename to keep an existing file intact. Arithmetic uses floating-point numbers. Rounding instructions, formatted reports and multi-part tasks still use the model.
 
+## Answer a live question
+
+On the coordinator or in its owner web workspace, try `Ask me which audience to write for before drafting an introduction.` If the model asks for a detail, the original turn waits. Answer from that chat or choose **Decline** to end the request. A waiting turn does not keep calling the model. Other chats can continue. Refreshing the workspace can recover a pending request while the coordinator is still running.
+
+The selected model receives your answer. Keep passwords, sign-in codes, keys and private material out of the field. The raw form and answer stay out of Luma’s saved run history. Model replies and saved files can still include what you tell it. **Stop**, steering, a provider change or a coordinator restart can retire the request. After a connection error, check the current request before sending again.
+
+### Find chats waiting for you
+
+Look for the waiting request in **Work in progress** or use the shortcut from another chat. Luma rechecks the chat and active turn before showing a question or acting on your decision. The shortcut keeps ordinary composer drafts in place. Reply in the chat where the request started. An unsent answer in a private prompt clears when you leave that review.
+
+In the linked web workspace, requests that need you appear first in Conversations and Activity. Use **Review next** to return to one. If you turn on alerts in that tab, notifications omit the question and your answer.
+
+The Mac activity indicator counts requests waiting for you separately from active work. Expand a finished run’s usage to see the time you spent on live requests. It is part of total elapsed time. Model time, tokens and estimated cost appear separately.
+
+## Read a public page
+
+Select the coordinator as the destination and try `Use Luma Reader to read https://example.com/ and summarize the page.` Review the full address and model in chat. If you approve, a separate browser window opens on that computer. The model receives public text and can follow same-site links. A new address proposed independently requires its own review. The window closes at the end of the turn. One chat at a time can use Reader.
+
+Reader needs an installed Chrome, Edge or Chromium browser in a supported location and a graphical desktop. It identifies itself to sites. It reads anonymous, static HTTPS pages up to 1 MiB. It skips scripts, forms, downloads and private sessions. Pages requiring redirects, query strings, sign-in or interactive checks can be unavailable. After a page is read, the model can work with public pages, the calculator and files in this chat. Start a fresh turn for device or connector actions.
+
+To work in your usual browser, ask Agent to open a site on an authorized machine. During a multi-step task, the model can pause while you complete a private step there. Choose **Continue** in the original chat when finished. Luma cannot verify what you did inside that browser. Scheduled tasks and native peer chats do not offer live questions or Reader.
+
 ## Write without a chat
 
 Use [Notes](notes.md) to record a conversation with permission, collect timestamps and review AI suggestions. Notes uses the coordinator’s writing model and keeps previews separate from chat and Agent actions.
@@ -90,7 +112,7 @@ If a provider explicitly rejects a planning request with HTTP 429 and asks for a
 
 ### How a run finishes
 
-The selected model can use all available built-in tools on each decision. Luma verifies requested saves, calculations and device receipts before reporting completion. It continues while there is useful work, with no fixed step count or overall time limit. The activity view keeps the latest 32 attempts and counts the entire run. Individual provider requests and device handoffs have timeouts. A missing permission, unavailable service, repeated action or lack of progress can interrupt a run. Check the receipts before you continue.
+The model chooses among capabilities available for this task and machine. Luma verifies requested saves, calculations and device receipts before reporting completion. It continues while there is useful work, with no fixed step count or overall time limit. The activity view keeps the latest 32 attempts and counts the entire run. Individual provider requests and device handoffs have timeouts. A missing permission, unavailable service, repeated action or lack of progress can interrupt a run. Check the receipts before you continue.
 
 **Paid providers can keep charging while the browser is closed.** Use **Stop** to cancel pending work. Check Usage for the calls already made.
 

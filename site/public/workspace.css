@@ -107,8 +107,17 @@ label{font-size:13px;font-weight:540}
 .recents{flex:1;min-height:95px;overflow:auto;margin-top:24px;scrollbar-width:thin}
 .rail-title{padding:6px 12px;color:#79817b;font-size:12px;font-weight:550;letter-spacing:.01em}
 #rail #recent-chats button,#rail #device-list button{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;min-height:34px;font-size:13px;font-weight:445}
-#rail #recent-chats button[data-paused]{display:flex;justify-content:space-between}
-#rail #recent-chats button[data-paused] .badge{background:#fff1d7;color:#794c0c;flex:none}
+#rail #recent-chats button:is([data-paused],[data-input]){display:flex;justify-content:space-between}
+#rail #recent-chats button:is([data-paused],[data-input]) .badge{background:#fff1d7;color:#794c0c;flex:none}
+#recent-chats [data-input]:before{display:none}
+#waiting-input{display:flex;align-items:center;justify-content:center;gap:8px;align-self:center;margin:4px 12px 8px;
+  max-width:calc(100% - 24px);padding:9px 15px;min-height:44px;flex:none;font-size:13px;border:1px solid #efdfc4;
+  border-radius:22px;background:#fff7e8;color:#68430c}
+#waiting-input strong{font-weight:620;text-decoration:underline;text-underline-offset:3px}
+#waiting-input:hover{background:#ffefcd}
+#waiting-input svg{width:16px;height:16px}
+.stage:has(#chat[hidden]) #waiting-input{display:none}
+#handoff-title{scroll-margin-top:18px}
 .empty-chats{padding:4px 12px;font-size:12.5px;color:#777e79}
 #recent-chats:not(:empty)+.empty-chats,.devices:has(#device-list:empty){display:none}
 .devices{max-height:26vh;overflow:auto;scrollbar-width:thin;margin-top:16px;flex:none}
@@ -609,6 +618,27 @@ progress.high{--fill:#d99c42}
 #chat-session #session-schedule{min-height:44px;background:#146553;border-color:transparent;color:white;font-weight:550}
 #chat-session #session-schedule:hover{background:#105745}
 #chat-session #session-schedule[aria-busy=true]{cursor:wait;opacity:.86}
+#agent-handoff{margin:12px 0 4px;padding:18px;border-radius:20px;color:var(--ink);background:linear-gradient(145deg,#edf9f4,#fbfdfc 72%);border:1px solid #c4e5d7;overflow-wrap:anywhere;scroll-margin-block:14px}
+#agent-handoff header{display:flex;align-items:center;gap:9px;color:#145849}
+#agent-handoff h2{font-size:16px}
+#agent-handoff header svg{background:#d8f1e6;border-radius:9px;padding:6px;width:30px;height:30px}
+#handoff-message{font-size:15px;margin:11px 0;color:var(--ink);white-space:pre-wrap}
+#handoff-facts:not(:empty){display:grid;grid-template-columns:auto 1fr;gap:6px 13px;background:white;border-radius:12px;border:1px solid var(--line);padding:12px;line-height:1.55;font-size:13px;margin:12px 0}
+#handoff-facts:empty,#handoff-status:empty{display:none}
+#handoff-facts dt{color:var(--copy)}
+#handoff-facts dd{margin:0;min-width:0;white-space:pre-wrap;font-weight:530}
+#handoff-status,#handoff-help{font-size:13px;color:#415c52;line-height:1.55;margin-top:10px}
+#handoff-response label{display:block;margin:12px 0 6px;font-weight:570}
+#handoff-answer{display:block;width:100%;padding:11px 13px;border:1px solid #a3bfb2;border-radius:12px;resize:vertical;min-height:82px;font-size:16px;line-height:1.5;scroll-margin-block:14px}
+#agent-handoff .row,#handoff-check{margin-top:14px}
+#agent-handoff button{min-height:44px}
+#handoff-decline{background:white;border:1px solid #ccdad3;color:#394c44}
+#handoff-decline:hover{background:var(--paper)}
+@media(max-width:600px),(max-height:680px){
+  #agent-handoff{padding:14px}
+  #agent-handoff .row button{flex:1 0 auto}
+  #chat:has(#agent-handoff:not([hidden])) #controls{position:static;box-shadow:none}
+}
 @media(max-width:480px){#session-detail{flex-basis:100%}#chat-session button{flex-grow:1;min-height:40px}}
 @media(max-width:380px){#chat-session button{padding-inline:7px}}
 

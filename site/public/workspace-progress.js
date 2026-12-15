@@ -1,6 +1,6 @@
 // Join the current sender's sessions to this pool's own conversations.
 // Jobs and goals supply status only. Never list unrelated pool activity.
-function progressRows(state,threads,turns){
+function progressRows(state,threads,turns,waiting){
   if(!state?.self || !turns.size) return []
   const machines=new Map(state.devices.map(d=>[d.id,d]))
   const jobs=new Map(state.jobs.map(j=>[j.id,j]))
@@ -36,6 +36,12 @@ function progressRows(state,threads,turns){
     const device=machines.get(target)
     const machine=device?.platform==='web'?'Coordinator':device?
       [device.shared && device.accountName,device.name].filter(Boolean).join(' · '):'Unavailable machine'
+    const input=waiting?.get(id)
+    if(input){
+      rows.push({id,title:title||'Untitled chat',machine,input,priority:-1,badge:'Review',route:'input',
+        detail:input.label+' · Waiting for your input'})
+      continue
+    }
     const route=choose?'machines':goal?'goal':proposal?'proposal':pending && job.canReview?'request':'chat'
     const priority=proposal?0:pending?1:t.state==='review'?2:blocked?3:t.state==='running'?4:t.state==='queued'?5:6
     const badge=['Review','Review','Review','Blocked','Running','Queued','Waiting'][priority]
@@ -147,7 +153,7 @@ function progressList(open,prefix,key,noun,limit){
     const text=document.createElement('span'),title=label('strong',row.title)
     title.dir='auto'
     const meta=label('small',[row.machine,row.detail].filter(Boolean).join(' · '))
-    const destination={machines:'Choose a machine',goal:'Open goal',schedule:'Open scheduled run',scheduledChat:'Open chat',request:'Review device request',proposal:'Review in chat',checkpoint:'Review in chat',chat:'Open chat'}[row.route]
+    const destination={input:'Review in chat',machines:'Choose a machine',goal:'Open goal',schedule:'Open scheduled run',scheduledChat:'Open chat',request:'Review device request',proposal:'Review in chat',checkpoint:'Review in chat',chat:'Open chat'}[row.route]
     const hint=label('span',destination)
     hint.className='sr-only'
     text.append(title,meta)
@@ -202,8 +208,8 @@ export function workPanel({open}){
   const scheduled=progressList(open,'scheduled','goal','run',3)
   const ready=progressList(open,'ready','chat','conversation',3)
   return {
-    render(state,threads,turns,checkpoints){
-      chats.render(progressRows(state,threads,turns))
+    render(state,threads,turns,checkpoints,waiting){
+      chats.render(progressRows(state,threads,turns,waiting))
       scheduled.render(scheduledRows(state))
       ready.render(checkpoints)
     },

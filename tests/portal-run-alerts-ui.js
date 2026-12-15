@@ -5,7 +5,7 @@ import {randomUUID} from 'node:crypto'
 import {site} from '../hub/cloud.js'
 import {portalFixture} from './portal-outbound-ui.js'
 
-await portalFixture(async({page,hub,cloud,web,desk,settled,refresh,chatId,turnId,history})=>{
+await portalFixture(async({page,hub,cloud,web,desk,settled,refresh,chatId,turnId,history,chats})=>{
   const state=hub.state.bind(hub),handle=cloud.handle.bind(cloud),calls=[]
   const turn={chatId,turnId,state:'running',target:desk.id,detail:'Private information',updatedAt:new Date().toISOString(),
     agent:{provider:'Private model',steps:[],maxSteps:8}}
@@ -32,7 +32,11 @@ await portalFixture(async({page,hub,cloud,web,desk,settled,refresh,chatId,turnId
         await gate.release.promise
       }
     }
-    if(op==='sessions' && data.op==='status') return {session:turn,result:{reply:'Private answer'}}
+    if(op==='sessions' && data.op==='status'){
+      if(turn.agent.handoff) return {session:{...turn,agent:{...turn.agent,
+        handoff:{...turn.agent.handoff,message:'Private handoff',origin:'https://fixture.invalid'}}}}
+      return {session:turn,result:{reply:'Private answer'}}
+    }
     return handle(self,request,signal)
   }
   await page.route(site+'/api/session',route=>wrongSession?
@@ -247,6 +251,48 @@ await portalFixture(async({page,hub,cloud,web,desk,settled,refresh,chatId,turnId
   assert.equal(attempts,reads)
   assert.deepEqual(await delays(),[])
   assert.equal(await toggle.getAttribute('aria-checked'),'false')
+  // A changing question ID is the only trigger, even across foreground
+  // transitions. A stale click must never open the replacement request.
+  turn.turnId=randomUUID()
+  await chats.refresh()
+  await chats.append(chatId,{role:'user',turnId:turn.turnId,text:'Next private task'})
+  const revision=history().revision
+  await enter()
+  await enable()
+  const baseline=transcripts
+  calls.length=0
+  await visible(true)
+  const first={kind:'question',id:randomUUID()}
+  turn.agent.handoff=first
+  turn.updatedAt=new Date().toISOString()
+  await tick()
+  await tick()
+  const generic={title:'Luma',options:{body:'An Agent task needs your input.'},closed:false}
+  assert.deepEqual(await notices(),[generic])
+  assert.equal(transcripts,baseline)
+  assert.deepEqual(new Set(calls),new Set(['state']))
+  await page.evaluate(()=>window.alertTest.list.at(-1).onclick())
+  turn.agent.handoff={kind:'approval',id:randomUUID()}
+  await visible(false)
+  await settled()
+  assert(await toggle.isVisible())
+  assert(await page.locator('#agent-handoff').isHidden())
+  await visible(true)
+  turn.agent.handoff=first
+  await tick()
+  assert.equal((await notices()).length,1)
+  turn.agent.handoff={kind:'browser',id:randomUUID()}
+  turn.updatedAt=new Date().toISOString()
+  await tick()
+  await tick()
+  assert.deepEqual(await notices(),[{...generic,closed:true},generic])
+  assert.equal(await page.evaluate(()=>window.alertTest.requests),1)
+  await page.evaluate(()=>window.alertTest.list.at(-1).onclick())
+  await visible(false)
+  await page.waitForSelector('#handoff-title:focus')
+  await page.locator('#handoff-confirm').filter({hasText:'Continue'}).waitFor()
+  assert.equal(history().revision,revision)
+  delete turn.agent.handoff
   await enter()
   await enable()
   await visible(true)

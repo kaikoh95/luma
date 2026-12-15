@@ -7,6 +7,7 @@ import {existsSync,mkdtempSync,rmSync} from 'node:fs'
 import {request} from 'node:http'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
+import {fileURLToPath} from 'node:url'
 import {setTimeout as delay} from 'node:timers/promises'
 import {chromium} from 'playwright'
 import {portal} from '../site/server.js'
@@ -297,8 +298,10 @@ async function agentPreferences(page){
   const version=(await runtime.describe('mac')).coordinatorVersion
   assert.match(version,/^\d+\.\d+\.\d+$/)
   assert((await page.textContent('#agent-coordinator')).startsWith('Coordinator v'+version))
-  assert.match(await page.textContent('.agent-flow'),/no fixed step cap/)
-  assert.equal(await page.textContent('#agent-count'),runtime.builtinIds.length+' built-ins available')
+  assert.match(await page.textContent('.agent-flow'),/model chooses.*no fixed step budget/)
+  assert.match(await page.innerText('#agent-config'),/machine, provider and permissions.*Protected requests appear in chat/)
+  assert.equal(await page.locator('#agent-count,#agent-catalog details:not(.agent-extras) summary>small').count(),0)
+  assert.equal(await page.locator('#agent-catalog li').count(),runtime.builtinIds.length)
   assert.equal(await page.textContent('#agent-mcp-count'),'0 MCP tools approved')
   assert.match(await page.textContent('#agent-scanned'),/Last checked/)
   assert.equal(await page.locator('#agent-config input:is([type=text],[type=url],[type=password])').count(),0)
@@ -452,6 +455,7 @@ async function agentPreferences(page){
       runtime.describe=async self=>{
         const data=await describe.call(runtime,self)
         if(legacy){
+          delete data.interactive
           delete data.coordinatorVersion
           delete data.canCheck
           delete data.modelLed
@@ -460,6 +464,7 @@ async function agentPreferences(page){
             {id:'mcp.offline',name:'Offline connector',available:false},
             {id:'shortcuts.unsupported',name:'Unsupported action',available:false,detail:'Requires a different machine.'})
         }else{
+          data.interactive=['askUser','browser']
           data.coordinatorVersion='8.7.6'
           data.catalog.push({id:'mcp.saved',name:'Saved tool',available:true},{id:'mcp.fresh',name:'Unapproved tool',available:true})
           data.tools.push('mcp.saved')
@@ -469,10 +474,12 @@ async function agentPreferences(page){
       }
       await setup()
       assert(await page.isHidden('#agent-connection'))
-      assert.equal(await page.textContent('#agent-count'),runtime.builtinIds.length+' built-ins available')
+      assert.equal(await page.locator('#agent-count').count(),0)
+      assert.equal(await page.isVisible('#agent-questions'),!legacy)
+      assert.equal(await page.isVisible('#agent-browser'),!legacy)
       if(legacy){
         assert.doesNotMatch(await page.textContent('#agent-coordinator'),/ v\d/)
-        assert.doesNotMatch(await page.textContent('.agent-flow'),/no fixed step cap/)
+        assert.doesNotMatch(await page.textContent('.agent-flow'),/no fixed step budget/)
         assert(await start.isChecked())
         await start.uncheck()
         const extra=page.locator('#agent-catalog input[value="mcp.example"]')
@@ -493,6 +500,8 @@ async function agentPreferences(page){
         assert.deepEqual(request.tools,[...runtime.builtinIds,'mcp.example'])
       }else{
         assert((await page.textContent('#agent-coordinator')).startsWith('Coordinator v8.7.6'))
+        assert.match(await page.innerText('#agent-questions'),/follow-up.*provider/)
+        assert.match(await page.innerText('#agent-browser'),/approval.*public webpages.*visible browser.*coordinator/)
         assert.equal(await page.textContent('#agent-mcp-count'),'1 MCP tool approved')
         assert.match(await page.textContent('#agent-provider-info'),/Unavailable.*Start the fixture provider/)
         await page.keyboard.press('Escape')
@@ -624,7 +633,8 @@ try {
     errors.push(name)
     await route.abort()
   }
-  await ctx.addInitScript({path:'node_modules/axe-core/axe.min.js'})
+  const axe=fileURLToPath(import.meta.resolve('axe-core/axe.min.js'))
+  await ctx.addInitScript({path:axe})
   await ctx.route('**/*',intercept)
   const page=probe=await ctx.newPage()
   page.setDefaultTimeout(5500)
@@ -685,7 +695,7 @@ try {
   const original=await page.locator('#transcript .message.assistant .body').first().textContent()
   assert.ok(original)
   const other=await browser.newContext({viewport:{width:1340,height:850},reducedMotion:'reduce'})
-  await other.addInitScript({path:'node_modules/axe-core/axe.min.js'})
+  await other.addInitScript({path:axe})
   await other.route('**/*',intercept)
   const fresh=await other.newPage()
   fresh.setDefaultTimeout(8500)

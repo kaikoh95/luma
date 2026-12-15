@@ -108,6 +108,11 @@ main[data-view=home] #controls{margin-bottom:0}
 .alert button{font-weight:550}
 .alert svg{width:16px}
 .alert:only-child{flex:1}
+#alerts .handoff-jump{flex:1 0 100%;gap:8px;padding:3px 12px;flex-wrap:nowrap}
+.handoff-jump [role=status]{flex:1;line-height:1.4;font-weight:510}
+#handoff-next{flex:none;min-height:44px;gap:3px;border-radius:8px}
+#agent-handoff:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.recents .chat-state.input{font-weight:570;color:var(--warning,#845314)}
 .alert time{font-variant-numeric:tabular-nums}
 .chat,.chat-turn{display:flex;flex-direction:column;gap:26px}
 .chat{padding-top:16px}
@@ -137,6 +142,24 @@ main[data-view=home] #controls{margin-bottom:0}
 .run-progress time:not(:empty)+span:not(:empty)::before{content:" · "}
 .run-progress ol:empty,.run-progress small:has(time:empty+span:empty){display:none}
 @media(max-width:480px){.run-progress{padding:11px 12px}.run-progress li+li{display:none}}
+#agent-handoff{min-width:0;margin:-18px 0 12px 50px;padding:15px 17px;border:1px solid #b5d9cf;border-radius:17px;background:var(--surface,#fff);box-shadow:0 3px 14px #16433409;overflow-wrap:anywhere;line-height:1.5}
+#handoff-heading{display:flex;align-items:center;gap:8px;color:var(--teal);font-size:14px;font-weight:600}
+#handoff-message{font-size:15px;margin-top:9px;white-space:pre-wrap;user-select:text}
+#agent-handoff dl:not(:empty){display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;font-size:13px;margin:10px 0 0;background:var(--paper);border-radius:11px;padding:10px 12px}
+#agent-handoff dl:empty,#handoff-status:empty{display:none}
+#agent-handoff dt{font-weight:550}
+#agent-handoff dd{margin:0;white-space:pre-wrap;user-select:text}
+#handoff-question label{display:block;font-size:13px;font-weight:540;margin:12px 0 5px}
+#handoff-answer{display:block;width:100%;resize:vertical;min-height:64px;max-height:30vh;line-height:1.45;border:1px solid #82978f;border-radius:11px;padding:9px 11px;background:transparent}
+#handoff-hint,#handoff-status{font-size:13px;line-height:1.45;color:var(--dim);margin-top:8px}
+.handoff-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:13px}
+#agent-handoff .btn{min-height:42px;max-width:100%;white-space:normal}
+#handoff-retry{margin-top:9px}
+@media(max-width:520px){
+  #agent-handoff{margin-inline-start:0;padding:13px}
+  #handoff-answer{font-size:16px}
+  #agent-handoff .btn{min-height:44px;flex:1 0 auto}
+}
 .job,.note{padding:17px;border:1px solid var(--line);border-radius:18px;background:white;box-shadow:0 2px 7px #132b2005;min-width:0}
 .job-head{display:flex;align-items:center;gap:11px;margin-bottom:9px}
 .tile{width:34px;height:34px;display:inline-grid;place-items:center;border-radius:11px;flex-shrink:0}
@@ -279,6 +302,9 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
 :is(.live-sessions,.ready-sessions) .live-info{overflow-wrap:anywhere;color:var(--ink);font-size:12px}
 .live-sessions .live-state{font-size:12px;font-weight:570;color:var(--teal)}
 .live-sessions .live-state:is(.blocked,.review){color:var(--warning,#845314)}
+.agenda .live-session[data-handoff]{border-inline-start:3px solid #c4832e}
+.live-session[data-handoff] .live-state{flex:none}
+.live-session[data-handoff] .live-name{overflow-wrap:anywhere}
 :is(.live-sessions,.ready-sessions) .tile svg:last-child{width:18px;color:inherit}
 :is(.live-sessions,.ready-sessions) summary{font-size:13px;font-weight:520;color:var(--teal);cursor:pointer;padding:12px 4px}
 :is(.live-sessions,.ready-sessions) summary:focus-visible{outline:2px solid var(--teal);border-radius:5px}
