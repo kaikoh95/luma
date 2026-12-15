@@ -2,7 +2,7 @@
   "name": "luma-companion",
   "private": true,
   "type": "module",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "engines": {
     "node": ">=22.18"
   },
@@ -10,7 +10,7 @@
     "start": "node hub/server.js",
     "test": "node --test tests/*.test.js",
     "test:ui": "node tests/ui.js && node tests/panels.js && node tests/media-ui.js && node tests/edit-schedule-ui.js && node tests/browser-ui.js && node tests/tailscale-setup-ui.js && node tests/routing-ui.js && node tests/assist-ui.js && node tests/pool-ui.js && node tests/agent-ui.js && node tests/desktop-performance-ui.js",
-    "test:portal": "node tests/portal-agent-usage-ui.js && node tests/portal-account-ui.js && node tests/remote-clips-ui.js && node tests/workspace-actions.js && node tests/workspace-automations.js && node tests/workspace-organizer.js && node tests/model-picker-ui.js && node tests/provider-picker-ui.js && node tests/desktop-sessions-ui.js && node tests/workspace-reconnect-ui.js",
+    "test:portal": "node tests/portal-usage-chart-ui.js && node tests/portal-agent-usage-ui.js && node tests/portal-account-ui.js && node tests/remote-clips-ui.js && node tests/workspace-actions.js && node tests/workspace-automations.js && node tests/workspace-organizer.js && node tests/model-picker-ui.js && node tests/provider-picker-ui.js && node tests/desktop-sessions-ui.js && node tests/workspace-reconnect-ui.js",
     "test:site": "node --test site/*.test.js",
     "assets": "node scripts/assets.js",
     "mac": "bash mac/build.sh",

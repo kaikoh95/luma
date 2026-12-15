@@ -24,6 +24,35 @@ function modelInfo(hub,self,info=hub.ai?.info(self)){
 function increment(total,counts){
   for(const key of counters) total[key]=(total[key]||0)+(counts[key]||0)
 }
+const dayStamp=ms=>new Date(ms).toISOString().slice(0,10)
+const firstVisible=ms=>dayStamp(ms-29*86400000)
+// Sessions can span dates or roll out of the recent list. Attribute each
+// increment once at the same instant as its all-time counterpart.
+function daily(group,counts,now){
+  const date=dayStamp(now)
+  const log=group.timeline??={since:date,days:[]}
+  let row=log.days.at(-1)
+  if(row?.date!==date){
+    const from=firstVisible(now)
+    log.days=log.days.filter(d=>d.date>=from)
+    if(date<log.since) log.since=date
+    row=log.days.find(d=>d.date===date)
+    if(!row){
+      row={date,...blank()}
+      log.days.push(row)
+      log.days.sort((a,b)=>a.date.localeCompare(b.date))
+      if(log.days.length>30) log.days.length=30
+    }
+  }
+  increment(row,counts)
+}
+function timeline(log){
+  if(!log) return
+  const now=Date.now(),today=dayStamp(now),from=firstVisible(now)
+  if(log.since>today) return
+  return {today,since:log.since,days:log.days.filter(d=>d.date>=from && d.date<=today)
+    .map(d=>({date:d.date,...runUsage(d)}))}
+}
 // A new object for each API response, including when a turn is still
 // running. Expose counters only, never a provider response or sender ID.
 export function runUsage(source){
@@ -167,7 +196,9 @@ export class Metrics {
     }
     increment(group.total,counts)
     increment(row,counts)
-    row.updatedAt=new Date().toISOString()
+    const now=Date.now()
+    row.updatedAt=new Date(now).toISOString()
+    daily(group,counts,now)
     group.sessions=[row,...group.sessions.filter(e=>e!==row)].slice(0,250)
     this.hub.save()
   }
@@ -185,6 +216,7 @@ export class Metrics {
     const group=this.hub.data.usage[this.hub.identity(self).id]
     const sessions=(group?.sessions||[]).map(({sender,...row})=>({...row,here:sender===self}))
     const total=group?.total||blank()
-    return {total,sessions,estimated:(total.measured||0)<total.calls,currency:'USD',provider:modelInfo(this.hub,self).model}
+    const history=timeline(group?.timeline)
+    return {total,sessions,...(history?{timeline:history}:{}),estimated:(total.measured||0)<total.calls,currency:'USD',provider:modelInfo(this.hub,self).model}
   }
 }

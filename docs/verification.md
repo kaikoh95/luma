@@ -1,5 +1,11 @@
 # Build verification · 15 December 2026
 
+## Version 0.6.3
+
+Node 24 passed 332 coordinator tests and 66 portal service tests. The daily usage cases cover a model call that crosses midnight, leap day, 30-day retention, sparse activity, account separation, persisted counters and older profiles with no daily records. They also verify that earlier all-time usage remains intact. Tests ran with Singapore and Los Angeles time zones.
+
+The portal and coordinator use the same chart. Browser fixtures check it at a 320-pixel width with keyboard navigation, retained focus when new data arrives, partial costs and earlier coordinators. A service test checks the revisioned stylesheet and nested JavaScript import used after a deployment.
+
 ## Version 0.6.2
 
 Node 24 passed 328 coordinator tests and 65 portal service tests. The provider check tests cover the saved model and owner grants, quota and sign-in errors, invalid responses, use of reported counts, interruption, a second tab and coordinator shutdown. They verify that a response suggesting an action cannot create a machine job.

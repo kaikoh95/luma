@@ -12,6 +12,30 @@ import {portal} from './server.js'
 import {start} from '../hub/server.js'
 import {site,cloudExchange} from '../hub/cloud.js'
 
+test('portal versions the shared usage chart together with its importer and stylesheet',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'luma-usage-site-'))
+  const listener=portal({clientId:'123456-offline.apps.googleusercontent.com',secret:randomBytes(32).toString('base64url'),dir})
+  t.after(()=>{listener.close();listener.closeAllConnections();rmSync(dir,{recursive:true,force:true})})
+  await new Promise(resolve=>listener.listen(0,'127.0.0.1',resolve))
+  const get=path=>new Promise((resolve,reject)=>{
+    const req=request({host:'127.0.0.1',port:listener.address().port,path,headers:{Host:new URL(site).host}},res=>{
+      let text=''
+      res.setEncoding('utf8')
+      res.on('data',piece=>text+=piece)
+      res.on('end',()=>res.statusCode===200?resolve(text):reject(Error('Missing '+path)))
+    })
+    req.on('error',reject)
+    req.end()
+  })
+  const page=await get('/workspace')
+  const version=page.match(/src="\/workspace\.js(\?v=[a-f0-9]+)"/)[1]
+  assert.ok(page.includes('/usage-chart.css'+version))
+  assert.ok((await get('/workspace.js'+version)).includes('/workspace-view.js'+version))
+  assert.ok((await get('/workspace-view.js'+version)).includes('/usage-chart.js'+version))
+  assert.match(await get('/usage-chart.js'+version),/usageChart/)
+  assert.ok((await get('/usage-chart.css'+version)).length>50)
+})
+
 test('signed-in profiles have no machine authority until an explicit invitation and action grant',async t=>{
   const home=mkdtempSync(join(tmpdir(),'luma-portal-'))
   const {privateKey,publicKey}=await generateKeyPair('RS256')

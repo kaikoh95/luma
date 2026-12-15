@@ -98,6 +98,14 @@ The model can receive recent conversation context, machine identifiers, file nam
 Download important files before deleting a chat. In the portal, stop active work and use **Settings → Delete current chat** while the coordinator is reachable. The coordinator dashboard’s **Clear history** removes its inactive chats and finished receipts. Saved workspaces can also be removed as older chats drop out of coordinator history or a sender is unpaired. Downloads, changes on devices, provider records and usage totals have separate lifetimes.
 
 
+## Compare days in Usage
+
+Open **Usage** on the coordinator or in a linked browser. Under **Daily activity**, choose **7 days** or **30 days**, then **Tokens**, **Calls** or **Cost**. Tap or drag across the bars, use the previous and next buttons, or focus the graph and use the arrow keys. Home and End select the first and last visible day.
+
+The coordinator uses UTC so the same account shows the same days in different time zones. A request counts when it starts. Each model call contributes tokens and cost on the day it finishes. A chat can cross midnight. The daily totals include provider checks. A failed call may still have usage.
+
+Daily tracking begins with the first recorded activity on a coordinator running 0.6.3 or later. Earlier sessions remain in all-time totals. The chart marks earlier dates as **Not tracked**. A zero means a tracked day has no recorded usage for that metric. **~** marks an estimate. If prices or counts are missing, the chart shows a known subtotal plus unknown usage when available. It keeps up to 30 UTC dates per account, with no message contents or chat identifiers in these records.
+
 ## Read the usage for one run
 
 Open **Agent activity** in the web workspace or the run’s usage details in the desktop dashboard. Counts update after each model response and cover just this turn. A continuation starts its own count. The chat totals include both turns. Opening a chat or recovering an existing turn does not repeat the model request.

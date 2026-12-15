@@ -102,6 +102,78 @@ async function open(native){
   assert.equal(await page.locator('#recents button').count(),35)
   return page
 }
+async function usageTimeline(){
+  const page=await open(false)
+  const tick=()=>page.clock.runFor(2100)
+  const chart=page.locator('#usage-chart')
+  const slider=chart.getByRole('slider')
+  await page.evaluate(()=>document.querySelector('aside [data-do="usage"]').click())
+  assert.equal(await page.locator('.usage-row').count(),35)
+  assert.ok(await chart.isHidden(),'Older coordinators retain totals and the session log')
+  await page.evaluate(()=>{
+    const m=fixture.data.metrics
+    m.total={requests:7,input:620,output:15,calls:5,external:2,cost:0.00016,unpriced:1}
+    m.timeline={today:'2026-01-02',since:'2025-12-19',days:[
+      {date:'2025-12-31',requests:3,calls:2,measured:1,input:420,output:10,external:1,cost:0.00016},
+      {date:'2026-01-01',requests:2,calls:1,failed:1,missingUsage:1,external:1,unpriced:1},
+      {date:'2026-01-02',requests:2,calls:2,measured:2,input:200,output:5}
+    ]}
+  })
+  await tick()
+  assert.ok(await chart.isVisible())
+  assert.ok(await chart.locator('[data-period="7"][aria-pressed="true"]').count())
+  assert.ok(await chart.locator('[data-metric="tokens"][aria-pressed="true"]').count())
+  assert.ok(await slider.getAttribute('aria-valuetext'))
+  assert.ok(await slider.getAttribute('aria-label') || await slider.getAttribute('aria-labelledby'))
+  await page.setViewportSize({width:320,height:740})
+  await chart.locator('[data-period="30"]').press('Enter')
+  await chart.locator('[data-metric="cost"]').press('Space')
+  await slider.focus()
+  await page.keyboard.press('ArrowLeft')
+  assert.ok(await chart.locator('[data-selected][data-date="2026-01-01"]').count())
+  assert.match(await slider.getAttribute('aria-valuetext'),/unknown/i)
+  assert.ok(await page.evaluate(()=>['#content','#usage-chart'].every(selector=>{
+    const el=document.querySelector(selector)
+    return el.scrollWidth<=el.clientWidth+1
+  })))
+  await page.evaluate(()=>{
+    fixture.host=document.querySelector('#usage-chart')
+    fixture.slider=document.activeElement
+    fixture.observe()
+  })
+  const reads=await page.evaluate(()=>fixture.metrics.reads)
+  await tick()
+  assert.equal(await page.evaluate(()=>fixture.metrics.reads),reads+1)
+  assert.equal(await page.evaluate(()=>fixture.mutations),0,'Unrelated polls leave Usage untouched')
+  await page.evaluate(()=>{
+    fixture.disconnect()
+    fixture.data.metrics.sessions[0].input++
+    fixture.data.metrics.total.input++
+  })
+  await tick()
+  assert.ok(await page.evaluate(()=>document.activeElement===fixture.slider && fixture.host.isConnected))
+  await page.evaluate(()=>{
+    fixture.row=document.querySelector('.usage-row')
+    fixture.row.open=true
+    fixture.data.metrics.timeline.days.at(-1).cost=0.02
+  })
+  await tick()
+  assert.ok(await page.evaluate(()=>fixture.host.isConnected && fixture.row.isConnected && fixture.row.open &&
+    document.activeElement===document.querySelector('#usage-chart [role="slider"]')))
+  assert.ok(await chart.locator('[data-selected][data-date="2026-01-01"]').count())
+  assert.ok(await chart.locator('[data-period="30"][aria-pressed="true"]').count())
+  assert.ok(await chart.locator('[data-metric="cost"][aria-pressed="true"]').count())
+  await page.keyboard.press('End')
+  assert.ok(await chart.locator('[data-selected][data-date="2026-01-02"]').count())
+  await page.evaluate(()=>{delete fixture.data.metrics.timeline})
+  await tick()
+  assert.ok(await chart.isHidden())
+  assert.equal(await chart.locator('button,[role="slider"]').count(),0)
+  assert.ok(await page.isVisible('.usage-summary'))
+  await page.close()
+  console.log('PASS Desktop usage · sparse UTC days, no extra polls, keyboard, 320px fit, stable focus and session disclosures')
+}
+
 async function scheduledRuns(){
   const page=await open(true)
   const go=name=>page.evaluate(name=>document.querySelector('nav [data-do="'+name+'"]').click(),name)
@@ -213,6 +285,7 @@ async function scheduledRuns(){
   console.log('PASS Desktop schedules · offline recovery, active and reopened runs, blocked slots, catch-up, history, focus and dashboard links')
 }
 try{
+  await usageTimeline()
   await scheduledRuns()
   const page=await open(true)
   const stats=()=>page.evaluate(()=>fixture.metrics)

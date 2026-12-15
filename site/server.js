@@ -14,13 +14,14 @@ const origin='https://luma.kaikoh.io'
 const mime={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8',txt:'text/plain; charset=utf-8',xml:'application/xml',png:'image/png',ico:'image/x-icon',woff2:'font/woff2',webmanifest:'application/manifest+json'}
 function assets(supabase){
   const pages=new Map(),source=new Map(),revision=createHash('sha256')
+  const shared=['assist.js','usage-chart.js','usage-chart.css']
   for(const file of ['index.html','site.js','site.css','auth.css',...(supabase?['auth-client.js']:[]),'privacy.html','privacy.css','workspace.html','workspace.js','workspace-view.js','workspace-agent.js','workspace-progress.js','workspace-chat.js','workspace-pools.js','workspace.css',
     ...['automations','clips','organizer','actions','agent-settings'].flatMap(part=>['workspace-'+part+'.js','workspace-'+part+'.css']),'orb.png','social.png','favicon.ico',
-    'icon-96.png','icon-192.png','icon-512.png','apple-touch-icon.png','inter.woff2','manifest.webmanifest','robots.txt','sitemap.xml','assist.js']){
+    'icon-96.png','icon-192.png','icon-512.png','apple-touch-icon.png','inter.woff2','manifest.webmanifest','robots.txt','sitemap.xml',...shared]){
     const path=file==='index.html'?'/':file==='privacy.html'?'/privacy':file==='workspace.html'?'/workspace':'/'+file
     const type=file.split('.').at(-1)
     const local=new URL('./public/'+file,import.meta.url)
-    const bytes=readFileSync(file==='assist.js'&&!existsSync(local)?new URL('../web/assist.js',import.meta.url):local)
+    const bytes=readFileSync(shared.includes(file)&&!existsSync(local)?new URL('../web/'+file,import.meta.url):local)
     source.set(path,{type,bytes})
     if(type==='css'||type==='js') revision.update(path).update(bytes)
   }
@@ -30,7 +31,7 @@ function assets(supabase){
   for(const [path,entry] of source) {
     const {type}=entry
     let bytes=entry.bytes
-    if(type==='html'||path==='/site.js'||path==='/workspace.js'){
+    if(type==='html'||path==='/site.js'||path==='/workspace.js'||path==='/workspace-view.js'){
       const text=bytes.toString('utf8').replace(/(["'])(\/[a-z-]+\.(?:js|css))\1/g,
         (original,quote,url)=>source.has(url)?quote+url+'?v='+version+quote:original)
       bytes=Buffer.from(text)

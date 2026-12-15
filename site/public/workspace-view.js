@@ -1,4 +1,5 @@
 // Presentation only. The workspace controller owns account, pool and chat state.
+import {usageChart} from '/usage-chart.js'
 const $=id=>document.getElementById(id)
 const root=document.querySelector('.workspace')
 const compact=matchMedia('(max-width: 800px)')
@@ -326,13 +327,23 @@ function usage(metrics={},chatId){
     }
     return item
   }
-  $('usage').replaceChildren(stats,info)
+  // Keep the interactive chart mounted, including its focused day or
+  // selector, while chat and all-time totals refresh around it.
+  const area=$('usage')
+  let chart=area.querySelector('.usage-chart')
+  if(!chart){
+    chart=el('div',null,'usage-chart')
+    area.replaceChildren(stats,chart,el('div'))
+  }else area.firstElementChild.replaceWith(stats)
+  usageChart(chart,metrics?.timeline)
+  const history=chart.nextElementSibling
+  history.replaceChildren(info)
   if(total.models?.length){
     const models=el('div',null,'usage-log')
     for(const model of total.models){
       models.append(usageRow(model,'model-'+model.provider+'-'+model.model,model.model,count(model.calls,'AI call')+' · '+split(model)))
     }
-    $('usage').append(el('h2','By model · All time'),models)
+    history.append(el('h2','By model · All time'),models)
   }
   const log=el('div',null,'usage-log')
   for(const row of sessions){
@@ -341,7 +352,7 @@ function usage(metrics={},chatId){
     const meta=[date(row.updatedAt,true),row.here?'Here':'Another device',count(row.requests,'request')].filter(Boolean).join(' · ')
     log.append(usageRow(row,row.id,label,meta))
   }
-  $('usage').append(el('h2','Recent sessions'),sessions.length?log:el('p','Send a message to see your first session here.'))
+  history.append(el('h2','Recent sessions'),sessions.length?log:el('p','Send a message to see your first session here.'))
 }
 
 function caption({target,time}){

@@ -6,7 +6,8 @@ import {poolPanel} from './pool.js'
 import {ownerScreens,overlays,screenPath,parsePage,writeRoute} from './routes.js'
 import {destinations,machines} from './destinations.js'
 import {assistancePanel} from './assist.js'
-import {chatMeter,usagePage} from './metrics.js'
+import {chatMeter,usageTotals,usageInfo,usageSessions} from './metrics.js'
+import {usageChart} from './usage-chart.js'
 import icons from './icons.js'
 import { accountsPanel } from './accounts.js'
 import { schedulesPanel,localRunMode } from './schedules.js'
@@ -516,6 +517,10 @@ function goals(){
 // Only the visible page needs a comparison. Keep pool telemetry and the
 // complete clipboard out of chat snapshots, and vice versa.
 function pagePatch(){
+  if(view!=='usage' && sections.delete('usage-chart')){
+    sections.delete('usage-rows')
+    sections.delete('usage-total')
+  }
   const names=state.devices.map(d=>[d.id,d.name,d.shared,d.accountName])
   if(view==='chat'){
     sections.delete('page')
@@ -533,7 +538,7 @@ function pagePatch(){
     case 'goals': data=[state.goals,state.jobs,names,state.unattended];break
     case 'notes': data=[state.notes,withAI()];break
     case 'pool': data=[state.pool,state.devices,state.cloud?.enabled,!!state.linkedMac];break
-    case 'usage': data=[state.metrics,current?.id,historyList.map(c=>[c.id,c.title])];break
+    case 'usage': data=state.account?.id;break
     case 'schedules': data=[state.schedules,names,state.devices.map(d=>d.online),
       state.goals.filter(g=>g.scheduleId).map(g=>[g.id,g.scheduleId,g.state,g.target,g.index,g.steps[g.index]]),
       state.jobs.map(j=>[j.id,j.status,j.approvedUntil>Date.now()])];break
@@ -558,6 +563,28 @@ function pagePatch(){
   sections.delete('work')
   sections.delete('scheduled')
   sections.delete('upcoming')
+  if(view==='usage'){
+    const metrics=state.metrics||{}
+    const totalChanged=changed('usage-total',metrics.total||{})
+    const chartChanged=changed('usage-chart',metrics.timeline||null)
+    const rowsChanged=changed('usage-rows',[metrics.sessions,current?.id,historyList.map(c=>[c.id,c.title])])
+    if(!replace && !totalChanged && !chartChanged && !rowsChanged) return
+    return ()=>{
+      // Preserve chart controls and the selected day across state updates.
+      if(replace){
+        const prior=$('#usage-chart')
+        if(prior) usageChart(prior,null)
+        content.innerHTML='<div id="usage-totals"></div><div id="usage-chart" hidden></div><div id="usage-info"></div><div id="usage-sessions"></div>'
+        media.prune()
+      }
+      if(replace || totalChanged){
+        $('#usage-totals').innerHTML=usageTotals(metrics.total)
+        $('#usage-info').innerHTML=usageInfo(metrics.total,esc)
+      }
+      if(replace || chartChanged) usageChart($('#usage-chart'),metrics.timeline)
+      if(replace || rowsChanged) $('#usage-sessions').innerHTML=usageSessions({metrics,id:current?.id,history:historyList,esc,icon})
+    }
+  }
   if(!replace) return
   if(view==='schedules'){
     const patch=schedules.patch(content)
@@ -566,7 +593,7 @@ function pagePatch(){
   }
   return ()=>{
     if(view==='clipboard' && state.clipSync && $('#clip-results')) return media.sync()
-    content.innerHTML=({pool:pool.render,usage:()=>usagePage({metrics:state.metrics,id:current?.id,history:historyList,esc,icon}),notes,goals,clipboard:media.render,accounts:people.render})[view]?.()||''
+    content.innerHTML=({pool:pool.render,notes,goals,clipboard:media.render,accounts:people.render})[view]?.()||''
     media.prune()
     if(view==='clipboard') media.search()
   }
