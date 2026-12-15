@@ -75,6 +75,12 @@ Watch the step list and check **Activity** for the destination and receipt. Andr
 
 **Stop** withdraws pending work. **Steer** replaces the unfinished task with new instructions. Neither undoes completed changes. An action already running can still finish. After an interruption or coordinator restart, check Activity and the workspace before repeating a request.
 
+### Pause a task
+
+On the coordinator or in the linked web chat, choose **Pause** while Agent plans its next step. This option appears after verified work, between tools. The coordinator marks the turn as paused, requests cancellation of the model call and discards any late instructions. A provider may still charge for that call.
+
+Look for **Paused** in the conversation before closing the app. If the next action has already started, check its receipt and try again when Pause returns. When you are ready, choose **Continue**, review the follow-up and send it. You can leave a paused chat and return later, even after the coordinator restarts. **Stop** ends a running task without saving a continuation.
+
 ### Continue an incomplete task
 
 When Luma can safely reuse verified work, **Continue** appears on the latest incomplete Agent turn. For example, a task might save a table and reach its step limit before writing the summary. Check the saved file and receipts first.

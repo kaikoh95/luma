@@ -13,6 +13,11 @@ const busy=state=>state==='queued'||state==='running'
 const current=state=>busy(state)||state==='waiting'
 const stamp=()=>new Date().toISOString()
 const stopped='Stopped. Actions already running on a machine may still finish.'
+const paused='Paused by you. Review the verified work before continuing.'
+// The worker drops this private snapshot before starting any tool. Check
+// for old or incomplete receipts too, even when the client saw a checkpoint.
+const recoverable=row=>!!(row.agent?.recovery && !row.jobId && !row.goalId && !row.offerId &&
+  !row.agent.pending && !row.agent.steps.some(s=>s.state==='running'||(s.jobId && s.state!=='done')))
 const safeError=e=>e instanceof Problem?e.message:'This turn couldn’t finish. Check Activity before retrying.'
 const signature=({text,target,agent,resumeTurnId})=>createHash('sha256').update(JSON.stringify(
   resumeTurnId?[text,target,'agent',resumeTurnId]:agent?[text,target,'agent']:[text,target])).digest('hex')
@@ -36,8 +41,7 @@ export class ChatSessions {
       if(row.agent){
         const a=row.agent
         // Decide before withdraw removes evidence of an unfinished action.
-        const recover=a.recovery && !row.jobId && !row.goalId && !a.pending &&
-          !a.steps.some(s=>s.state==='running'||(s.jobId && s.state!=='done'))
+        const recover=recoverable(row)
         if(recover) Object.assign(a,{resume:true,checkpoint:a.recovery})
         else {delete a.resume;delete a.checkpoint}
         this.withdraw(row)
@@ -144,12 +148,14 @@ export class ChatSessions {
     if(row.agent){
       const {provider,maxSteps,pending,files,steps,autoSteps,rounds,resume}=row.agent
       let canResume=false
-      if(resume && !pending && (state==='failed'||state==='complete')){
+      const wasPaused=state==='stopped' && row.agent.paused===true
+      if(resume && !pending && (state==='failed'||state==='complete'||wasPaused)){
         // A turn can outlive its sender or provider. Availability here is
         // only for presentation. ask() verifies the current grant again.
         try{canResume=this.hub.agent?.state(row.self)?.enabled===true}catch{}
       }
       agent={provider,maxSteps,pending,autoSteps:!!autoSteps,rounds,usage:runUsage(row.agent.usage),
+        ...(wasPaused?{paused:true}:{}),...(this.canPause(row)?{canPause:true}:{}),
         resume:canResume,files:compact?[]:files,
         steps:(compact?steps.slice(-1):steps).map(({title,detail,state,target,jobId})=>({title,detail,state,target,jobId}))}
     }
@@ -180,6 +186,23 @@ export class ChatSessions {
     row.engine=result.engine
     row.reply=String(result.reply||'').slice(0,10000)
     this.mark(row,result.failed?'failed':'complete',result.failed?(row.agent?'Task needs attention':'Model request failed'):'Finished')
+  }
+  canPause(row){
+    return !this.closed && busy(row.state) && this.active.has(row) &&
+      !this.active.get(row).signal.aborted && recoverable(row)
+  }
+  pause(row){
+    if(row.state==='stopped' && row.agent?.paused) return
+    requireThat(this.canPause(row),409,'Pause is available between verified steps. Check the latest progress or use Stop.')
+    this.hub.agent.authorize(row.self)
+    // No await between checking the boundary, marking the exact turn and
+    // signalling its worker. Late decisions must fail check() before dispatch.
+    const agent=row.agent
+    Object.assign(agent,{paused:true,resume:true,checkpoint:agent.recovery})
+    delete agent.recovery
+    this.mark(row,'stopped',paused)
+    this.active.get(row).abort()
+    this.hub.save()
   }
   stop(row){
     if(!current(this.summary(row).state)) return
@@ -253,7 +276,11 @@ export class ChatSessions {
     }
     const row=this.rows.find(r=>matches(r) && (!turnId || r.turnId===turnId))
     requireThat(row,404,'Chat turn unavailable.')
-    requireThat(op==='status' || (op==='stop' && turnId===row.turnId),400,'Choose the exact turn to stop.')
+    requireThat(op==='status' || ((op==='stop'||op==='pause') && turnId===row.turnId),400,'Choose the exact turn to stop or pause.')
+    if(op==='pause'){
+      requireThat(row===this.rows.find(matches),409,'This chat has moved on. Check the current turn.')
+      this.pause(row)
+    }
     if(op==='stop') this.stop(row)
     return this.status(row)
   }

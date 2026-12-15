@@ -493,6 +493,140 @@ async function interruptedAgent(){
   console.log('PASS Desktop Agent recovery · verified receipt, original destination, review, revision, cancel and exact-once explicit Send')
 }
 
+async function pauseAgent(){
+  const page=await open(true)
+  const tick=()=>page.clock.runFor(2100)
+  const chat=i=>page.evaluate(i=>document.querySelector('#recents [data-id=c'+i+']').click(),i)
+  const pause=page.locator('[data-do=pause-turn]'),stop=page.locator('[data-do=stop-turn]')
+  const review=page.locator('[data-do=continue-agent]'),draft=page.locator('#input')
+  const cursor=()=>draft.evaluate(el=>[el.value,el.selectionStart,el.selectionEnd,el.selectionDirection])
+  const calls=()=>page.evaluate(()=>fixture.ops)
+  await chat(0)
+  assert.equal(await pause.count(),0,'Legacy session')
+  await page.evaluate(()=>{
+    const {data}=fixture
+    data.agent.revision='fixture'
+    const sessions=data.chatSessions
+    for(const row of sessions.slice(0,4)){
+      row.agent={provider:'Fixture',canPause:true,steps:[{state:'done',title:'Verified'}],files:[]}
+    }
+    sessions[1].state='queued'
+    const original=window.fetch
+    fixture.ops=[]
+    window.fetch=async(path,init)=>{
+      if(!['/v1/ask','/v1/sessions'].includes(path)) return original(path,init)
+      const req=JSON.parse(init.body),session=sessions.find(s=>s.chatId===req.chatId)
+      fixture.ops.push(req)
+      if(path==='/v1/ask'){
+        Object.assign(session,{turnId:req.turnId,state:'complete',agent:{provider:'Fixture',steps:[]}})
+        return Response.json({session,reply:'Explicitly continued.'})
+      }
+      if(req.op==='pause' && req.chatId==='c0') await new Promise(resolve=>{fixture.finishPause=resolve})
+      if(req.op==='pause' && req.chatId==='c1'){
+        session.agent.canPause=false
+        return Response.json({error:'A step has started.'},{status:409})
+      }
+      if(req.chatId==='c2'){
+        session.state='complete'
+        session.agent={steps:[],resume:false}
+        return Response.json({session,result:{reply:'Already finished.'}})
+      }
+      const paused=req.op==='pause'
+      // Even a stale resume bit on a plain Stop must never offer Continue.
+      session.state='stopped'
+      Object.assign(session.agent,{paused,canPause:false,resume:true})
+      session.detail=paused?'Paused by you. Review the verified work before continuing.':'Stopped.'
+      return Response.json({session,result:{reply:session.detail}})
+    }
+  })
+  await tick()
+  await page.setViewportSize({width:320,height:730})
+  assert.equal(await pause.count(),1)
+  assert.match(await pause.getAttribute('title'),/verified work/)
+  assert.match(await stop.getAttribute('title'),/without a Continue/)
+  assert.ok(await page.evaluate(()=>{
+    const bar=document.querySelector('#session-bar')
+    const [pause,stop]=[...bar.querySelectorAll('button')].map(el=>el.getBoundingClientRect())
+    return bar.scrollWidth<=bar.clientWidth+1 && pause.right<=stop.left && pause.top===stop.top && stop.right<=innerWidth
+  }))
+  await draft.fill('Keep this paused draft')
+  await draft.evaluate(el=>el.setSelectionRange(3,6,'backward'))
+  const original=await cursor()
+  await pause.focus()
+  await page.evaluate(()=>{fixture.data.chatSessions[0].agent.canPause=false})
+  await tick()
+  assert.equal(await pause.count(),0)
+  assert.ok(await draft.evaluate(el=>el===document.activeElement))
+  assert.deepEqual(await cursor(),original)
+  await page.evaluate(()=>{fixture.data.chatSessions[0].agent.canPause=true})
+  await tick()
+  await page.evaluate(()=>{fixture.fail=true})
+  await tick()
+  assert.equal(await pause.count(),0,'The coordinator disconnected')
+  await page.evaluate(()=>{fixture.fail=false})
+  await tick()
+  assert.deepEqual(await calls(),[])
+  await pause.press('Space')
+  assert.ok(await pause.isDisabled() && await stop.isDisabled())
+  assert.deepEqual(await calls(),[{op:'pause',chatId:'c0',turnId:'t0-59'}])
+  await chat(1)
+  assert.equal(await pause.getAttribute('data-id'),'t1-59')
+  assert.ok(await pause.isEnabled() && await stop.isEnabled())
+  await draft.fill('Keep the other draft')
+  await pause.press('Enter')
+  await tick()
+  assert.equal(await pause.count(),0,'A stale request was rejected between tools')
+  assert.ok(await stop.isEnabled())
+  assert.match(await page.locator('#session-state').innerText(),/Queued/)
+  await page.evaluate(()=>fixture.finishPause())
+  await tick()
+  assert.equal(await draft.inputValue(),'Keep the other draft')
+  assert.equal(await review.count(),0)
+  assert.match(await page.locator('#recents [data-id=c0]').textContent(),/Paused/)
+  assert.equal((await calls()).length,2,'A failed pause never falls back to Stop or retries')
+  await stop.click()
+  await tick()
+  assert.equal(await review.count(),0,'Stopped by user')
+  await chat(2)
+  await pause.click()
+  await tick()
+  assert.match(await page.locator('.chat-turn:last-child .answer').innerText(),/Already finished/)
+  assert.equal(await review.count(),0,'Completion won the race')
+  await chat(0)
+  assert.deepEqual(await cursor(),original)
+  assert.match(await page.locator('.chat-turn:last-child .answer').innerText(),/Paused by you/)
+  assert.equal(await review.count(),1)
+  await page.evaluate(()=>{
+    fixture.data.agent.enabled=false
+    Object.assign(fixture.data.chatSessions[0].agent,{steps:[],resume:false})
+  })
+  await tick()
+  assert.equal(await review.count(),0)
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.chats)[0].items.at(-1).agent.resume),false)
+  await page.evaluate(()=>{
+    fixture.data.agent.enabled=true
+    fixture.data.chatSessions[0].agent.resume=true
+  })
+  await tick()
+  assert.equal(await review.count(),1,'The provider became available after Pause')
+  assert.match(await page.locator('.chat-turn:last-child .agent-trace').innerText(),/Verified/,'Compact updates preserve the receipt')
+  await review.click()
+  await page.locator('#resume-prompt').fill('Use verified work only.')
+  assert.deepEqual((await calls()).map(op=>op.op),['pause','pause','stop','pause'])
+  await page.locator('#resume-send').click()
+  await tick()
+  const operations=await calls()
+  assert.equal(operations.length,5)
+  const resumed=operations.at(-1)
+  assert.deepEqual([resumed.chatId,resumed.resumeTurnId,resumed.agentRevision,resumed.text,resumed.steer],
+    ['c0','t0-59','fixture','Use verified work only.',false])
+  assert.equal(await review.count(),0)
+  assert.deepEqual(await cursor(),original)
+  assert.equal(await page.evaluate(()=>fixture.unexpected),undefined)
+  await page.close()
+  console.log('PASS Desktop Agent Pause · safe boundary, stale responses, Stop separation, 320px, focus, independent drafts and explicit Continue')
+}
+
 async function scheduledRuns(){
   const page=await open(true)
   const go=name=>page.evaluate(name=>document.querySelector('nav [data-do="'+name+'"]').click(),name)
@@ -608,6 +742,7 @@ try{
   await usageSearch()
   await firstDraft()
   await interruptedAgent()
+  await pauseAgent()
   await scheduledRuns()
   const page=await open(true)
   const stats=()=>page.evaluate(()=>fixture.metrics)

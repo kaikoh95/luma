@@ -155,6 +155,44 @@ test('Stop reaches a waiting foreground turn immediately, independent of its ord
   t.diagnostic('Stop and original turn settled in '+(performance.now()-start).toFixed(1)+' ms.')
 })
 
+test('Pause reaches a blocked Agent, retains verified work and rejects a second sender',
+  {timeout:5000},async t=>{
+  const f=await fixture(t),peer=f.peer(),other=f.peer()
+  const model={provider:'ollama',name:'Fixture',local:true,enabled:true}
+  const entered=Promise.withResolvers(),late=Promise.withResolvers()
+  const turn={chatId:randomUUID(),turnId:randomUUID()}
+  let calls=0
+  f.hub.ai.agentModel=()=>model
+  f.hub.ai.agentCompletion=async(_provider,_prompt,signal)=>{
+    if(++calls===1) return {text:JSON.stringify({tool:'math.calculate',input:'{"expression":"12*3"}',answer:''})}
+    entered.resolve(signal)
+    await late.promise
+    return {text:JSON.stringify({tool:'files.write',input:'{"name":"late.txt","text":"discard"}',answer:''})}
+  }
+  const task=peer.message('ask',{...turn,text:'Calculate the product and then summarize.',target:'mac',agent:true})
+  f.cloud.maintain()
+  try{
+    const signal=await entered.promise
+    const status=(await peer.message('sessions',{...turn,op:'status'}).result).data.session
+    assert.equal(status.agent.canPause,true)
+    assert.equal(status.agent.steps[0].state,'done')
+    const pause={...turn,op:'pause'}
+    assert.equal((await other.message('sessions',pause).result).status,404)
+    assert.equal(signal.aborted,false)
+    const {session,result}=(await peer.message('sessions',pause).result).data
+    assert.equal(signal.aborted,true)
+    assert.equal(session.state,'stopped')
+    assert.equal(session.agent.paused,true)
+    assert.equal(session.agent.resume,true)
+    assert.match(result.reply,/paused/i)
+    assert.ok(f.uploads.every(r=>r.id!==task.id))
+    assert.equal((await peer.message('sessions',pause).result).data.session.updatedAt,session.updatedAt)
+  }finally{late.resolve()}
+  assert.equal((await task.result).data.session.agent.paused,true)
+  assert.deepEqual(await f.hub.agent.tools.files({self:peer.id,chatId:turn.chatId}),[])
+  assert.equal(calls,2)
+})
+
 test('mutations stay in order during slow work, duplicate claims conflict and delivery retries never re-run a command',
   {timeout:4000},async t=>{
   const started=Promise.withResolvers(),release=Promise.withResolvers(),upload=Promise.withResolvers()

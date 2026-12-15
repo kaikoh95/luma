@@ -808,8 +808,10 @@ function render(state){
   health()
 }
 
+const canPause=t=>t?.agent?.canPause===true && !t.agent.pending && ['queued','running'].includes(t.state)
+const pausedByUser=t=>t?.state==='stopped' && t.agent?.paused===true
 function resumable(t){
-  return t?.agent?.resume===true && !t.agent.pending && ['failed','complete'].includes(t.state)
+  return t?.agent?.resume===true && !t.agent.pending && (['failed','complete'].includes(t.state) || pausedByUser(t))
 }
 function resumeProblem(t,draft){
   if(!peer || peer.expires<=Date.now() || latest?.self!==peer.id || !online || recheck || failures)
@@ -839,14 +841,17 @@ function paintTurn(){
   next.textContent=continuation?'Cancel continuation':'Continue'
   bar.hidden=!reason && next.hidden && !active && t?.state!=='review' && t?.state!=='stopped' && !(t?.state==='failed' && t.goalId)
   bar.toggleAttribute('data-working',active)
+  bar.toggleAttribute('data-paused',pausedByUser(t))
   const name=latest?.devices.find(d=>d.id===(checkpoint?t.requestedTarget||t.target:t?.target))?.name
-  const detail=bar.hidden?'':reason?reason:continuation?
+  const detail=bar.hidden?'':reason?(pausedByUser(t)?'Paused. ':'')+reason:continuation?
     [name,providerInfo(latest,true).engine,'Edit the follow-up and send to continue.'].filter(Boolean).join(' · '):
     steering?'Your next message replaces unfinished work. Started actions may still finish.':
+    pausedByUser(t)?t.detail:
     checkpoint?'Agent saved a checkpoint. Review the reply before continuing.':
     [t.detail,name].filter(Boolean).join(' · ')
   if($('session-detail').textContent!==detail) $('session-detail').textContent=detail
   $('session-steer').hidden=$('session-stop').hidden=!active
+  $('session-pause').hidden=!canPause(t)
   $('session-goal').hidden=!t?.goalId
   $('session-steer').setAttribute('aria-pressed',String(!!steering))
   $('session-steer').textContent=steering?'Cancel steering':'Steer'
@@ -866,6 +871,7 @@ function machineLabel(result,fallback){
 }
 async function recordResult(t,result){
   if(!result || !chats?.needsReply(t.chatId,t.turnId)) return
+  if(resumable(t) && (typeof result.reply!=='string' || !result.reply.trim())) return
   const text=result.job?.result || result.reply || t.detail
   const label=latest?.devices.find(d=>d.id===t.target)?.name
   if(t.chatId===chatId) $('reply').textContent=text
@@ -886,7 +892,6 @@ async function recoverTurn(t){
     const latestTurn=turns.get(t.chatId)
     if(state?.turnId!==t.turnId || state.chatId!==t.chatId || latestTurn?.turnId!==t.turnId) return
     if(resumable(latestTurn) && !resumable(state)) return
-    if(resumable(state) && (typeof result?.reply!=='string' || !result.reply.trim())) return
     await recordResult(state,result)
   }catch(error){
     if(version!==generation) return
@@ -934,19 +939,38 @@ $('session-steer').onclick=()=>{
   agent.controls()
   $('text').focus()
 }
-$('session-stop').onclick=()=>{
+function interruptTurn(op,event){
   const t=turns.get(chatId)
-  if(!inFlight(t)) return
+  if(working || !inFlight(t) || (op==='pause' && !canPause(t))) return
+  const version=generation,keyboard=event.detail===0 && event.currentTarget===document.activeElement
+  const same=()=>version===generation && chatId===t.chatId && turns.get(chatId)?.turnId===t.turnId
   run(async()=>{
-    const version=generation
-    const {session:state,result}=await task('sessions',{op:'stop',chatId,turnId:t.turnId})
+    if(!same()) return
+    let response
+    try{
+      response=await task('sessions',{op,chatId:t.chatId,turnId:t.turnId})
+    }catch(error){
+      if(!same()) return
+      if(op!=='pause' || error.status===429) throw error
+      // The task can finish before Pause arrives, or its reply can be lost.
+      // Let run() read the new state once. Never replay a control request.
+      status(error.status===409?'The task changed. Checking its status…':'Pause unconfirmed. Checking the task…',true)
+      return
+    }
     await session()
     current(version)
+    const {session:state,result}=response
+    if(!same() || state?.chatId!==t.chatId || state.turnId!==t.turnId) return
     rememberTurn(state)
-    await recordResult(state,result)
+    if(op==='stop' || !inFlight(state)) await recordResult(state,result)
+    if(!same()) return
     status(state.detail)
+    if(keyboard && pausedByUser(state) && document.activeElement===document.body && !$('agent-continue').hidden)
+      $('agent-continue').focus({preventScroll:true})
   })
 }
+$('session-stop').onclick=event=>interruptTurn('stop',event)
+$('session-pause').onclick=event=>interruptTurn('pause',event)
 function openUsageChat(source,id){
   if(working) return status('Finish the current request before opening a conversation.',true)
   if(!peer || source!==chats || peer.expires<=Date.now() || latest?.self!==peer.id || staleHistory ||
@@ -1296,7 +1320,7 @@ async function run(fn,refresh=true){
   cancelRead()
   health()
   if(assistance?.session && !assistance.session.active) schedule()
-  const controls=[...document.querySelectorAll('#issue,#join button,#send,#disconnect,#pool-picker,#new-chat,#session-stop,#session-steer,#legacy-link button,#refresh')]
+  const controls=[...document.querySelectorAll('#issue,#join button,#send,#disconnect,#pool-picker,#new-chat,#session-stop,#session-pause,#session-steer,#legacy-link button,#refresh')]
     .filter(el=>!el.disabled)
   controls.forEach(el=>el.disabled=true)
   $('ask').setAttribute('aria-busy','true')

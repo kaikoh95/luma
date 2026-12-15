@@ -6,6 +6,7 @@ import {existsSync} from 'node:fs'
 import {chromium} from 'playwright'
 import {fixture,sha} from './cloud-fixture.js'
 import {site} from '../hub/cloud.js'
+import {Problem} from '../hub/core.js'
 import {createChats} from '../site/public/workspace-chat.js'
 
 const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
@@ -264,6 +265,108 @@ async function concurrentProfiles(){
   assert.equal(main.count.transcript,priorHistory)
   console.log('PASS Independent cooldowns, immediate Stop, session and pool verification, no replay after a lost approval.')
   await main.profile.close()
+}
+async function pauseFixture(){
+  const row=await createPool('Pause fixture'),{hub}=row.source
+  const chats=createChats({pool:row.id,key:await crypto.subtle.importKey('raw',key,'AES-GCM',false,['encrypt','decrypt']),
+    load:async()=>row.history,save:async({revision,box})=>(row.history={revision:revision+1,box})})
+  const agent={enabled:true,provider:'current',name:'Local model',tools:['files.read'],maxSteps:8,revision:randomUUID()}
+  const sessions=[],asks=[],pauses=[],replies=new Map(),gate=Promise.withResolvers()
+  stops.push(gate.resolve)
+  const paused='Paused by you. Review the verified work before continuing.'
+  const start=async text=>{
+    const t={chatId:randomUUID(),turnId:randomUUID(),target:'mac',state:'running',updatedAt:new Date().toISOString(),
+      detail:'Planning',agent:{provider:agent.name,canPause:true,steps:[{title:'Read the report',state:'done'}]}}
+    await chats.append(t.chatId,{role:'user',text,turnId:t.turnId})
+    sessions.unshift(t)
+    return t
+  }
+  const lost=await start('Lost acknowledgement'),fast=await start('Finish first'),t=await start('Pause this report')
+  t.state='queued'
+  delete t.agent.canPause
+  const state=hub.state.bind(hub)
+  hub.state=id=>({...state(id),agent,chatSessions:sessions})
+  hub.sessions.handle=async(id,data)=>{
+    const turn=sessions.find(item=>item.chatId===data.chatId && item.turnId===data.turnId)
+    if(data.op==='pause'){
+      pauses.push(data)
+      if(turn===t) await gate.promise
+      if(turn===fast){
+        turn.state='complete'
+        replies.set(turn,'Finished before pause arrived.')
+        throw new Problem(409,'Already finished.')
+      }
+      if(turn===lost) drop=true
+      Object.assign(turn,{state:'stopped',detail:paused})
+      Object.assign(turn.agent,{canPause:false,resume:true,paused:true})
+      replies.set(turn,paused)
+    }
+    return {session:turn,result:replies.has(turn)?{reply:replies.get(turn)}:undefined}
+  }
+  hub.sessions.ask=(id,data)=>{
+    asks.push(data)
+    const next={...t,turnId:data.turnId,state:'complete',detail:'Finished',agent:{...t.agent,resume:false,paused:false}}
+    sessions[0]=next
+    return {session:next,reply:'Completed on request.'}
+  }
+  const client=await signedInProfile(),{tab}=client
+  const refresh=async()=>{await tab.click('#refresh');await client.fresh()}
+  const pause=tab.getByRole('button',{name:/^Pause Agent and keep verified work/}),next=tab.locator('#agent-continue')
+  const transcript=text=>tab.locator('#transcript').getByText(text,{exact:true})
+  assert(await pause.isHidden())
+  assert(await tab.isVisible('#session-stop'))
+  t.agent.canPause=true
+  await refresh()
+  await pause.waitFor()
+  t.state='waiting'
+  await refresh()
+  assert(await pause.isHidden())
+  t.state='running'
+  await refresh()
+  await tab.setViewportSize({width:320,height:680})
+  await tab.fill('#text','Keep my draft')
+  await tab.click('#session-steer')
+  assert(await tab.locator('#chat-session').evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth))
+  await pause.press('Enter')
+  await tab.waitForSelector('#session-pause:disabled')
+  await pause.evaluate(el=>el.click())
+  await tab.locator('#recent-chats button[title="Finish first"]').evaluate(el=>el.onclick())
+  gate.resolve()
+  await tab.waitForSelector('#agent-continue:focus')
+  assert.deepEqual(pauses,[{op:'pause',chatId:t.chatId,turnId:t.turnId}])
+  assert.equal(await tab.textContent('#session-detail'),paused)
+  assert(await pause.isHidden() && await tab.isHidden('#session-stop'))
+  await next.click()
+  assert.equal(await tab.inputValue('#text'),'Keep my draft')
+  await tab.fill('#text','')
+  await next.click()
+  await tab.fill('#text','Continue with the report')
+  assert.equal(asks.length,0)
+  await tab.click('#send')
+  await transcript('Completed on request.').waitFor()
+  await client.fresh()
+  assert.equal(asks.length,1)
+  assert.equal(asks[0].resumeTurnId,t.turnId)
+  assert.equal(asks[0].agentRevision,agent.revision)
+  await tab.setViewportSize({width:1170,height:840})
+  await tab.click('#recent-chats button[title="Finish first"]')
+  await pause.click()
+  await transcript('Finished before pause arrived.').waitFor()
+  assert(await pause.isHidden() && await next.isHidden())
+  assert.equal(await transcript(paused).count(),0)
+  await tab.click('#recent-chats button[title="Lost acknowledgement"]')
+  await pause.click()
+  await next.waitFor()
+  await refresh()
+  assert.equal(await transcript(paused).count(),1)
+  assert.deepEqual(pauses.map(p=>p.turnId),[t.turnId,fast.turnId,lost.turnId])
+  assert.equal(asks.length,1)
+  lost.agent.paused=false // A stopped turn without an explicit pause is final.
+  await refresh()
+  assert(await next.isHidden())
+  await client.profile.close()
+  pools.delete(row.id)
+  console.log('PASS Pause eligibility, keyboard and mobile use, draft retention, explicit Continue, finish race and no replay.')
 }
 async function resumeFixture(){
   const row=await createPool('Resume fixture'),{hub}=row.source
@@ -597,6 +700,7 @@ try{
   assert.equal(await page.locator('#sync-health').isVisible(),false)
   assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length,document.cookie]),[0,0,''])
   await resumeFixture()
+  await pauseFixture()
   await concurrentProfiles()
   assert.deepEqual(errors,[])
   console.log('PASS Offline, resumed tab, conditional sync, receipt recovery, draft isolation, revocation and stale reads.')

@@ -242,7 +242,7 @@ async function readState() {
     sections.delete('privacy')
     $('#privacy').innerHTML=icon('WifiOff')+'Disconnected'
     $('#privacy').classList.add('offline')
-    if(view==='chat' && $('#content .agent-continue')) render()
+    if(view==='chat' && $('#content .agent-continue, #session-bar [data-do=pause-turn]')) render()
     else validateResume?.()
     if(!routed){
       main.dataset.view='list'
@@ -287,7 +287,8 @@ function changed(key,fields){
 function renderRail(waiting){
   const rows=historyList.map(c=>{
     const item=activeTurn(c)||c.items.at(-1)
-    const phase=item && ['sending','checking','queued','running','waiting','review','failed'].includes(item.phase)?item.phase:''
+    const phase=item?.phase==='stopped' && item.agent?.paused===true?'paused':
+      item && ['sending','checking','queued','running','waiting','review','failed'].includes(item.phase)?item.phase:''
     return [c.id,c.title,phase]
   })
   if(changed('recent',[view==='chat'?current?.id:null,rows])){
@@ -305,7 +306,7 @@ function renderRail(waiting){
       existing.delete(id)
       if(entry.querySelector('.cut')?.textContent!==title || entry.dataset.phase!==phase){
         entry.dataset.phase=phase
-        entry.innerHTML=`<span class="cut">${esc(title)}</span>${phase?`<span class="chat-state ${phase}">${turnStates[phase]}</span>`:''}`
+        entry.innerHTML=`<span class="cut">${esc(title)}</span>${phase?`<span class="chat-state ${phase}">${phase==='paused'?'Paused':turnStates[phase]}</span>`:''}`
       }
       entry.classList.toggle('selected',current?.id===id && view==='chat')
       const before=list.children[index+1]||null
@@ -321,21 +322,44 @@ function renderRail(waiting){
   if($('#count').textContent!==count) $('#count').textContent=count
   if(changed('nav',view)) for(const item of $$('nav [data-do],aside button[data-do=usage]')) item.classList.toggle('selected',item.dataset.do===view)
 }
+// Only the coordinator knows when the task is between tools. Stored progress
+// may predate a restart, an approval or another window's Stop.
+function canPause(task){
+  if(!online || !task?.text?.trim() || !['queued','running'].includes(task.phase) || current?.items.at(-1)!==task) return false
+  const session=state.chatSessions?.find(s=>s.chatId===current.id)
+  return session?.turnId===task.turnId && session.state===task.phase && !session.agent?.pending && session.agent?.canPause===true
+}
 function renderControls(){
   const d=targetDevice(target)
   if(!d) return
   const task=visibleTurn(),steer=task && !locked()
-  if(!changed('controls',[view,state.devices,target,input.dataset.reviewTarget,task?.turnId,task?.phase,task?.assigned,task?.target,locked(),agentMode(),state.agent,withAI(),state.profile.name,new Date().getHours()])) return
+  const pausable=canPause(task)
+  if(!changed('controls',[view,state.devices,target,input.dataset.reviewTarget,task?.turnId,task?.phase,task?.assigned,task?.target,pausable,locked(),agentMode(),state.agent,withAI(),state.profile.name,new Date().getHours()])) return
   const bar=$('#session-bar')
+  const stop=bar.querySelector('[data-do=stop-turn]'),focus=document.activeElement
+  let pause=bar.querySelector('[data-do=pause-turn]')
+  const focused=focus===pause || focus===stop
+  if(pause && (!pausable || pause.dataset.id!==task.turnId)){
+    pause.remove()
+    pause=null
+  }
+  if(pausable){
+    if(!pause){
+      pause=$('#pause-control').content.firstElementChild.cloneNode(true)
+      pause.dataset.id=task.turnId
+      stop.before(pause)
+    }
+    pause.disabled=locked()
+  }
   bar.hidden=!task || ['sending','checking'].includes(task.phase)
   if(!bar.hidden){
     const name=targetDevice(task.assigned||task.target)?.name||'Unavailable machine'
     const title=turnStates[task.phase]+' · '+name
     if($('#session-state').textContent!==title) $('#session-state').textContent=title
-    const stop=bar.querySelector('button')
     stop.dataset.id=task.turnId
     stop.disabled=locked()
   }
+  if(focused && (bar.hidden || !focus.isConnected || focus.disabled)) focusComposer()
   agent.controls(agentMode(),view==='home')
   const hint=steer?'What should I change?':agentMode()?'Give Agent a task…':withAI()?'Ask Luma anything…':'What should I do on this device?'
   if(input.placeholder!==hint) input.placeholder=hint
@@ -395,8 +419,10 @@ function checkpoint(){
     !last.text?.trim() || !last.reply?.trim() || !state.agent?.enabled || !state.self || !state.account?.id ||
     !historyList.includes(current) || locked() || visibleTurn()) return
   const session=state.chatSessions?.find(s=>s.chatId===current.id)
-  if(!session || session.turnId!==last.turnId || session.agent?.resume!==true || session.agent.pending ||
-    session.state!==last.phase || !['complete','failed'].includes(session.state)) return
+  if(!session || session.turnId!==last.turnId || session.agent?.resume!==true || session.agent.pending || session.state!==last.phase) return
+  if(session.state==='stopped'){
+    if(session.agent.paused!==true || last.agent.paused!==true) return
+  }else if(!['complete','failed'].includes(session.state)) return
   const destination=session.requestedTarget||session.target
   const device=targetDevice(destination)
   if(last.target!==destination || !device?.online) return
@@ -830,6 +856,9 @@ function receiveTurn(chat,item,session,result){
   if(session?.agent) {
     // Older completed summaries omit files and all but the final step.
     if(!item.agent || !item.received || ['queued','running','waiting'].includes(item.phase)) item.agent=session.agent
+    // A provider may come back after we saved a paused receipt. Refresh
+    // the permission to continue without losing the full trace or files.
+    else if(typeof session.agent.resume==='boolean') item.agent.resume=session.agent.resume
   }
   item.jobId=session?.jobId||result?.job?.id
   item.goalId=session?.goalId||result?.goal?.id
@@ -887,6 +916,7 @@ window.addEventListener('pagehide',flushStatuses)
 function summaryChanged(item,session){
   return item.phase!==session.state || (item.detail||'')!==(session.detail||'') || item.assigned!==session.target ||
     session.jobId && item.jobId!==session.jobId || session.goalId && item.goalId!==session.goalId ||
+    item.agent && typeof session.agent?.resume==='boolean' && item.agent.resume!==session.agent.resume ||
     (!item.received || ['queued','running','waiting'].includes(session.state)) && JSON.stringify(item.agent)!==JSON.stringify(session.agent)
 }
 function syncTurns(sessions){
@@ -923,19 +953,24 @@ function syncTurns(sessions){
   if(changed) persist()
   return changed
 }
-async function stopTurn(id){
-  const chat=current,item=visibleTurn()
-  if(!item || item.turnId!==id || locked()) return
+async function interruptTurn(id,op){
+  const chat=current,item=visibleTurn(),owner=scopeOf(state)
+  if(!item || item.turnId!==id || locked() || (op==='pause' && !canPause(item))) return
   statusRequests.delete(item)
   submitting.add(chat)
   renderControls()
   try{
-    const {session,result}=await api('sessions',{op:'stop',chatId:chat.id,turnId:id})
-    if(session && receiveTurn(chat,item,session,result)) persist()
+    const {session,result}=await api('sessions',{op,chatId:chat.id,turnId:id},AbortSignal.timeout(15000))
+    if(owner===scopeOf(state) && historyList.includes(chat) && activeTurn(chat)===item &&
+      session && receiveTurn(chat,item,session,result)) persist()
+  }catch(error){
+    // A step may have started or finished between the poll and this click.
+    // Refresh its receipt once. Never turn a failed Pause into a Stop.
+    if(owner===scopeOf(state) && current===chat && visibleTurn()===item) toast(error.message)
   }finally{
     submitting.delete(chat)
     await refresh(true)
-    render(view==='chat' && current===chat)
+    render(view==='chat' && current===chat && chat.items.at(-1)===item)
   }
 }
 let validateResume
@@ -1352,7 +1387,8 @@ async function command(action,id=''){
     return
   }
   switch(action){
-    case 'stop-turn':await stopTurn(id);break
+    case 'pause-turn':await interruptTurn(id,'pause');break
+    case 'stop-turn':await interruptTurn(id,'stop');break
     case 'pool': case 'usage': case 'accounts': case 'schedules': case 'new': case 'activity': case 'goals': case 'notes': case 'clipboard': case 'chat':
       navigate(action,id)
       if(action==='clipboard' && handlers?.lumaMedia) $('#search')?.focus()
@@ -1516,10 +1552,11 @@ document.addEventListener('click',async event=>{
   }
   if(!button || button.disabled) return
   const action=button.dataset.do
-  if(!['target','sidebar'].includes(action)) button.disabled=true
+  const disable=!['target','sidebar','stop-turn','pause-turn'].includes(action)
+  if(disable) button.disabled=true
   try { await command(action,button.dataset.id) }
   catch(e) {toast(e.message);await refresh()}
-  finally {button.disabled=false}
+  finally {if(disable) button.disabled=false}
 })
 document.addEventListener('input',e=>{
   if(e.target.id==='input') adjust()

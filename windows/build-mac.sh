@@ -23,9 +23,11 @@ if [[ ! -x build/dotnet/dotnet ]]; then
     tar -xzf build/sdk.tar.gz -C build/dotnet
 fi
 . ./local-sdk.sh
-dotnet publish Luma.Windows.csproj -c Release -o build/release
+# Only this shell owns the publish lock. The compiler server can live longer
+# than the build and would otherwise keep the next build waiting.
+dotnet publish Luma.Windows.csproj -c Release -o build/release 9>&-
 if [[ ${1:-} == --test ]]; then
-    node tests/smoke.mjs
+    node tests/smoke.mjs 9>&-
 fi
 cp build/packages/microsoft.windowsdesktop.app.runtime.win-x64/10.0.16/LICENSE build/release/Desktop-LICENSE.txt
 cp build/packages/microsoft.netcore.app.runtime.win-x64/10.0.16/LICENSE.TXT build/release/Runtime-LICENSE.txt

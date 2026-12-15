@@ -1,5 +1,11 @@
 # Build verification · 15 December 2026
 
+## Version 0.6.6
+
+Node 24 passed 353 coordinator and shared module tests and 66 portal service tests. The Pause cases hold a provider open, pause at a verified boundary and then inject a late decision to write a file. The file is never created. An encrypted relay test confirms a second sender cannot pause the task. Tests also cover restart, withdrawn permissions, stale clicks, a write in progress and a first step with no verified results.
+
+Desktop and portal checks include a 320-pixel viewport, keyboard controls, draft retention and explicit Continue. Five isolated build wrapper tests cover the local Mac and Windows scripts, including checking that an idle compiler cannot retain the Windows publish lock.
+
 ## Version 0.6.5
 
 Node 24 passed 345 coordinator and shared module tests and 66 portal service tests. Eleven recovery cases start disposable coordinators from copies of interrupted tasks. Verified writes and calculations survive a restart. Two restarts preserve an edited follow-up. A simulated provider limit pauses after verified work. No recovery is offered for Stop, revoked access, a write awaiting verification, an unresolved machine action or a task without verified work. A continuation using a stale settings revision is rejected before sending a model request.

@@ -80,12 +80,12 @@ const retryDelay=attempt=>Math.min(15000,300*2**Math.min(attempt,6))
 const shortRead=({op,data})=>['resources','state','clips','catalog'].includes(op) ||
   (op==='sessions' && data.op==='status') || (op==='assist' && data.op==='frame')
 // Serialize changes from a pairing. Independent chats have their own worker
-// and turn IDs. Never put Stop or a device receipt behind a turn awaiting it.
+// and turn IDs. Never queue Pause, Stop or a receipt behind a waiting turn.
 function lane({op,data,id},self){
   // Checks take the model slot immediately or fail busy. Never queue a
   // second paid prompt, or make a settings change wait to cancel the first.
   if(op==='agent' && data.op==='check') return
-  if(shortRead({op,data}) || op==='unpair' || (op==='sessions' && data.op==='stop') ||
+  if(shortRead({op,data}) || op==='unpair' || (op==='sessions' && (data.op==='stop'||data.op==='pause')) ||
     (op==='assist' && data.op==='stop') || (op==='ask' && data.steer===true)) return
   if(['resolve','approve'].includes(op) && uuid.test(id)) return self+':job:'+id
   if(op==='shares') return self+':grants'

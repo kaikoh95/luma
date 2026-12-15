@@ -146,6 +146,16 @@ fi""")
         self.invoke("windows/build-mac.sh")
         self.assertEqual((build / "sdk.tar.gz").read_text(), "unrelated")
 
+    def test_windows_compiler_and_tests_do_not_inherit_the_publish_lock(self):
+        build = self.windows()
+        check = 'if (true >&9) 2>/dev/null; then echo "inherited publish lock" >&2; exit 1; fi\n'
+        executable(self.tools / "fake-dotnet", check + 'echo current > build/release/Luma.exe')
+        executable(self.tools / "node", check + 'touch build/tested')
+        self.invoke("windows/build-mac.sh", "--test")
+        self.assertTrue((build / "tested").is_file())
+        with (build / ".publish.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
     def test_windows_keeps_the_previous_zip_and_archive_on_failure(self):
         build = self.windows()
         original = self.archive.read_bytes()
