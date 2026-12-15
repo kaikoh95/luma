@@ -370,8 +370,12 @@ dialog:has(#agent-config,.agent-preview,#chat-library){width:min(600px,calc(100v
 #agent-config :is(#agent-worker-info,.agent-automatic) p{color:var(--dim);margin-top:4px}
 #agent-worker-info{border-inline-start:3px solid var(--teal)}
 #agent-config #agent-worker-permission{border-top:1px solid var(--line);margin-top:11px;padding-top:11px}
-.agent-automatic{display:flex;align-items:flex-start;gap:10px}
-.agent-automatic>svg,.agent-tool>svg{width:16px;height:16px;flex:none;color:var(--teal);margin-top:2px}
+.agent-automatic{margin:0 0 12px}
+.agent-automatic .agent-line{flex-wrap:wrap;row-gap:2px}
+.agent-automatic svg,.agent-tool>svg{width:16px;height:16px;flex:none;color:var(--teal);margin-top:2px}
+#agent-plan-heading{margin-inline-end:auto}
+#agent-version{font-size:12px;color:var(--dim);user-select:text}
+#agent-count{display:flex;flex-wrap:wrap;gap:2px 16px;margin-top:8px;padding-top:8px;border-top:1px solid var(--line);font-weight:520;font-variant-numeric:tabular-nums}
 #agent-provider{min-width:0;text-overflow:ellipsis}
 .agent-check{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) auto;column-gap:14px}
 #agent-config .agent-check p{margin-top:10px;color:var(--dim);font-size:12.5px}

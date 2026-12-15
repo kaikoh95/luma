@@ -82,13 +82,17 @@ test('only exact static revisions persist in the browser, and optional previews 
       let body=''
       res.setEncoding('utf8')
       res.on('data',data=>body+=data)
-      res.on('end',()=>resolve({code:res.statusCode,cache:res.headers['cache-control'],body}))
+      res.on('end',()=>resolve({code:res.statusCode,cache:res.headers['cache-control'],revision:res.headers['x-luma-revision'],body}))
     })
     req.on('error',reject)
     req.end()
   })
   const home=await fetchPage('/workspace')
   const version=home.body.match(/src="\/workspace\.js(\?v=[a-f0-9]+)"/)[1]
+  const session=await fetchPage('/api/session')
+  assert.equal(session.revision,version.slice(3))
+  assert.equal(home.revision,undefined)
+  assert.equal((await fetchPage('/api/tasks')).revision,undefined)
   const hints=Array.from(home.body.matchAll(/rel="modulepreload" href="([^"]+)"/g),m=>m[1])
   assert.equal(hints.length,5)
   assert(!hints.some(path=>path.startsWith('/table-')))

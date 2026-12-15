@@ -294,7 +294,12 @@ async function agentPreferences(page){
   const workspace=page.locator('#agent-catalog details[data-group="Workspace"]')
   await workspace.locator('summary').press('Enter')
   assert.match(await workspace.innerText(),/checksums in this chat/)
-  assert.equal(await page.textContent('#agent-count'),runtime.state('mac').tools.length+' available')
+  const version=(await runtime.describe('mac')).coordinatorVersion
+  assert.match(version,/^\d+\.\d+\.\d+$/)
+  assert((await page.textContent('#agent-coordinator')).startsWith('Coordinator v'+version))
+  assert.match(await page.textContent('.agent-flow'),/no fixed step cap/)
+  assert.equal(await page.textContent('#agent-count'),runtime.builtinIds.length+' built-ins available')
+  assert.equal(await page.textContent('#agent-mcp-count'),'0 MCP tools approved')
   assert.match(await page.textContent('#agent-scanned'),/Last checked/)
   assert.equal(await page.locator('#agent-config input:is([type=text],[type=url],[type=password])').count(),0)
   await accessibility(page,'agent-settings')
@@ -335,6 +340,7 @@ async function agentPreferences(page){
   assert.match(await page.textContent('#agent-worker'),/dedicated workspace/)
   await page.setViewportSize({width:320,height:670})
   assert(await page.locator('.agent-scroll').evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+  assert((await page.textContent('#agent-coordinator')).includes(version))
   await accessibility(page,'agent-worker-phone')
   await page.check('#agent-consent')
   await page.click('#agent-save')
@@ -446,18 +452,27 @@ async function agentPreferences(page){
       runtime.describe=async self=>{
         const data=await describe.call(runtime,self)
         if(legacy){
+          delete data.coordinatorVersion
           delete data.canCheck
           delete data.modelLed
           delete data.startInAgent
           data.catalog.push({id:'mcp.example',name:'Look up a fixture',available:true},
             {id:'mcp.offline',name:'Offline connector',available:false},
             {id:'shortcuts.unsupported',name:'Unsupported action',available:false,detail:'Requires a different machine.'})
-        }else Object.assign(data.providers.find(p=>p.id===data.provider),{available:false,detail:'Start the fixture provider.'})
+        }else{
+          data.coordinatorVersion='8.7.6'
+          data.catalog.push({id:'mcp.saved',name:'Saved tool',available:true},{id:'mcp.fresh',name:'Unapproved tool',available:true})
+          data.tools.push('mcp.saved')
+          Object.assign(data.providers.find(p=>p.id===data.provider),{available:false,detail:'Start the fixture provider.'})
+        }
         return data
       }
       await setup()
       assert(await page.isHidden('#agent-connection'))
+      assert.equal(await page.textContent('#agent-count'),runtime.builtinIds.length+' built-ins available')
       if(legacy){
+        assert.doesNotMatch(await page.textContent('#agent-coordinator'),/ v\d/)
+        assert.doesNotMatch(await page.textContent('.agent-flow'),/no fixed step cap/)
         assert(await start.isChecked())
         await start.uncheck()
         const extra=page.locator('#agent-catalog input[value="mcp.example"]')
@@ -466,6 +481,8 @@ async function agentPreferences(page){
         assert.equal(await page.locator(limited).count(),0)
         await page.check('#agent-consent')
         await extra.press('Space')
+        assert.equal(await page.textContent('#agent-mcp-count'),'0 MCP tools approved')
+        assert.equal(await page.textContent('.agent-extras summary small'),'1 selected')
         assert(!await page.isChecked('#agent-consent'))
         await page.check('#agent-consent')
         await save()
@@ -475,6 +492,8 @@ async function agentPreferences(page){
         assert.equal(request.startInAgent,false)
         assert.deepEqual(request.tools,[...runtime.builtinIds,'mcp.example'])
       }else{
+        assert((await page.textContent('#agent-coordinator')).startsWith('Coordinator v8.7.6'))
+        assert.equal(await page.textContent('#agent-mcp-count'),'1 MCP tool approved')
         assert.match(await page.textContent('#agent-provider-info'),/Unavailable.*Start the fixture provider/)
         await page.keyboard.press('Escape')
         await page.waitForSelector('#agent-setup:focus')
@@ -488,6 +507,8 @@ async function agentPreferences(page){
   await page.locator('#refresh').evaluate(button=>button.click())
   await page.waitForSelector('#agent-management',{state:'hidden'})
   assert.equal(await page.locator('#agent-config[open],#agent-provider option,#agent-catalog input').count(),0)
+  assert.equal(await page.textContent('#agent-coordinator'),'')
+  assert.equal(await page.textContent('#agent-mcp-count'),'')
   runtime.canConfigure=permission
   await page.click('#refresh')
   await page.waitForSelector('#agent-setup:visible')

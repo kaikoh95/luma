@@ -1,5 +1,13 @@
 # Build verification · 15 December 2026
 
+## Version 0.6.24
+
+A long-run check used a synthetic planner and the real coordinator with a saved two-step configuration and only the calculator selected. All 1,001 planning decisions received all 14 available built-ins on the test Mac. The run performed 999 calculations, saved a verified file on step 1,000 and finished on the next decision. The activity log kept the latest 32 steps and the total count. Replaying the same turn caused no additional decisions. The synthetic planner did not contact a live provider.
+
+A disposable coordinator checked owner tool status in both chat modes over the encrypted link. The reply matched the available built-ins and coordinator version. A member could not see the owner’s settings. These checks used no provider calls or machine actions and disclosed no connector endpoint or schema.
+
+The portal revision tests checked the asset URL and session header, older and out-of-order responses, repeated session checks, sign-out and a fresh tab opened without a referrer or opener. At phone width, a keyboard user could find the update and keep the existing draft and selection.
+
 ## Version 0.6.23
 
 The file question checks used disposable desktop and portal sessions. Tests covered 320-pixel layouts, text selection, existing drafts, paused or active work, account changes, changed metadata and leaving the preview before a check finished. Preparing a question sent no chat turn.

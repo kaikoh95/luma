@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {fixture} from './cloud-fixture.js'
 import {ProviderError} from '../hub/providers.js'
+import {releaseTag} from '../web/release.js'
 
 const endpoint='http://127.0.0.1:8100/privateFixture'
 const ask=()=>({agent:true,target:'mac',chatId:randomUUID(),turnId:randomUUID(),text:'Compute the difference'})
@@ -509,6 +510,41 @@ test('owner chooses the initial mode across linked browsers without changing the
   const regular=await settings(accept(old.revision,{startInAgent:false}))
   assert.equal(regular.startInAgent,false)
   assert.equal(hub.agent.state('mac').startInAgent,false)
+})
+
+test('owner tool status reflects actual grants and the coordinator release without discovery or a provider call',async t=>{
+  const {hub,agent,settings,owner,pair,calls,wire}=await setup(t)
+  const info=await settings({op:'describe'})
+  assert.equal(info.coordinatorVersion,releaseTag.slice(1))
+  assert.equal((await agent.describe()).coordinatorVersion,info.coordinatorVersion)
+  const local=await agent.handle('mac',{op:'add',endpoint,name:'Library',consent:true})
+  const tool=local.catalog.find(x=>x.id.startsWith('mcp.'))
+  const enabled=await settings(accept(local.revision,{tools:[tool.id]}))
+  const expected=local.catalog.filter(x=>x.available && !x.id.startsWith('mcp.'))
+  const guest=await pair(hub.manage({op:'create',name:'Guest'}).account.id,'android')
+  const askStatus=(text,agent=true)=>owner.call('ask',{...ask(),text,agent})
+  agent.scan=agent.servicesFor=()=>assert.fail('Status must not start discovery')
+  const result=await askStatus('What tools can you use?')
+  assert.equal(result.session.state,'complete')
+  assert.equal(result.engine.type,'observation')
+  assert.match(result.reply,/Codex agent/)
+  assert(result.reply.includes('Luma '+releaseTag))
+  assert(result.reply.includes(expected.length+' built-in tools · 1 approved MCP tool'))
+  assert(expected.every(spec=>result.reply.includes(spec.name)))
+  assert.doesNotMatch(result.reply,/privateFixture|127\.0\.0\.1|inputSchema|mcp\.|Library/)
+  assert.equal(result.session.agent.usage.calls,0)
+  assert.equal(result.session.agent.steps[0].title,'Check Agent tools')
+  for(const text of ['Agent status','/tools','How many steps can you take?'])
+    assert.equal((await askStatus(text,false)).reply,result.reply)
+  const privateResult=await hub.ask(guest.id,{text:'Agent status',target:guest.id})
+  assert.match(privateResult.reply,/Only the owner/)
+  assert.doesNotMatch(privateResult.reply,/Codex|MCP/)
+  assert.doesNotMatch(JSON.stringify(wire),/approved MCP|privateFixture/)
+  delete agent.scan
+  await settings({op:'set',enabled:false,revision:enabled.revision})
+  assert.match((await askStatus('Agent status',false)).reply,/off or its provider is unavailable/)
+  assert.equal(calls.length,0)
+  assert.equal(hub.data.jobs.length,0)
 })
 
 test('Agent and Chat share fresh live checks over the encrypted owner link, including private follow-up context',async t=>{

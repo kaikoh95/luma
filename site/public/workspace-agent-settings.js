@@ -49,9 +49,23 @@ export function agentSettings({task,session,run,status,saved}){
   const check=$('agent-check'),connection=$('agent-connection'),output=$('agent-check-result')
   const save=$('agent-save'),reload=$('agent-reload'),scan=$('agent-scan'),feedback=$('agent-feedback')
   const catalog=$('agent-catalog'),consent=$('agent-consent'),workerConsent=$('agent-worker-consent')
+  const access=$('agent-count').parentElement,approved=node('span'),progress=form.querySelector('.agent-flow p')
+  const legacyProgress=progress.textContent
+  access.classList.add('agent-access')
+  access.querySelector('h3').textContent='Tool access'
+  approved.id='agent-mcp-count'
+  access.append(approved)
   const fields=selector=>[...catalog.querySelectorAll(selector)]
   const provider=()=>descriptor?.providers.find(p=>p.id===picker.value)
-  let owner,descriptor,busy=false,stale=false,generation=0,checking
+  let owner,hostName,descriptor,busy=false,stale=false,generation=0,checking
+
+  function renderCoordinator(){
+    const v=descriptor?.coordinatorVersion
+    const version=typeof v==='string' && /^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(v)?' v'+v:''
+    const label=hostName || version?'Coordinator'+version+(hostName?' · '+hostName:''):'Owner account'
+    const el=$('agent-coordinator')
+    if(el.textContent!==label) el.textContent=label
+  }
 
   function message(value,problem=false){
     feedback.textContent=value
@@ -90,6 +104,9 @@ export function agentSettings({task,session,run,status,saved}){
     checkStatus()
     if(dialog.open) dialog.close()
     descriptor=null
+    approved.textContent=''
+    progress.textContent=legacyProgress
+    renderCoordinator()
     busy=stale=false
     form.reset()
     form.removeAttribute('aria-busy')
@@ -103,6 +120,7 @@ export function agentSettings({task,session,run,status,saved}){
   }
   function reset(){
     owner=null
+    hostName=null
     close()
     $('agent-management').hidden=true
     $('agent-summary').textContent=''
@@ -128,9 +146,8 @@ export function agentSettings({task,session,run,status,saved}){
     owner=state.self
     $('agent-management').hidden=false
     const coordinator=state.pool?.machines?.find(m=>m.coordinator)
-    const host=state.devices.find(d=>d.id===coordinator?.id)
-    const hostLabel=host?'Coordinator · '+host.name:'Owner account'
-    if($('agent-coordinator').textContent!==hostLabel) $('agent-coordinator').textContent=hostLabel
+    hostName=state.devices.find(d=>d.id===coordinator?.id)?.name
+    renderCoordinator()
     const summary=a.enabled?[a.name,a.external?'External':'','Automatic progress',
       a.startInAgent!==false?'Agent for new chats':''].filter(Boolean).join(' · '):
       'Agent is off. Choose a provider and review built-in tools for the owner account.'
@@ -175,7 +192,10 @@ export function agentSettings({task,session,run,status,saved}){
   function tools(selected,expanded){
     const groups=new Map(),extras=descriptor.catalog.filter(connector)
     const builtins=descriptor.catalog.filter(t=>!connector(t))
-    $('agent-count').textContent=builtins.filter(t=>t.available).length+' available'
+    $('agent-count').textContent=count(builtins.filter(t=>t.available).length,'built-in')+' available'
+    // Report saved approvals even while a scan preserves unsaved selections.
+    const approvals=new Set(descriptor.tools.filter(id=>typeof id==='string' && id.startsWith('mcp.')))
+    approved.textContent=count(approvals.size,'MCP tool')+' approved'
     catalog.replaceChildren()
     for(const tool of builtins){
       const label=tool.available?(tool.group||'Other'):'Unavailable here'
@@ -269,6 +289,8 @@ export function agentSettings({task,session,run,status,saved}){
         (!Number.isSafeInteger(data.revision) && !(typeof data.revision==='string' && data.revision))) return false
     if(draft && descriptor.revision!==data.revision){changed();return false}
     descriptor=data
+    renderCoordinator()
+    progress.textContent=data.modelLed===true?'The model chooses each step with no fixed step cap. '+legacyProgress:legacyProgress
     checkStatus()
     const initial=draft||data
     enabled.checked=initial.enabled

@@ -15,8 +15,12 @@ function modelTime(ms){
   if(ms>=3600000) return Math.floor(ms/3600000)+' hr '+Math.floor(ms%3600000/60000)+' min'
   return Math.floor(ms/60000)+' min '+Math.floor(ms%60000/1000)+' s'
 }
-const agentLabel=a=>[a.name||'Agent',a.external?'External':'',
-  a.modelLed || a.autoSteps?'Automatic':'',a.tools?.length?count(a.tools.length,'tool'):''].filter(Boolean).join(' · ')
+const authorized=tools=>new Set(Array.isArray(tools)?tools.filter(id=>typeof id==='string' && id.startsWith('mcp.')):[])
+function agentLabel(a){
+  const total=a.tools?.length||0,mcp=authorized(a.tools).size
+  const tools=a.modelLed && mcp?(total-mcp)+' built-in · '+mcp+' MCP':total?count(total,a.modelLed?'built-in tool':'tool'):''
+  return [a.name||'Agent',a.external?'External':'',a.modelLed || a.autoSteps?'Automatic':'',tools].filter(Boolean).join(' · ')
+}
 const detectedOnly=p=>p?.kind==='cli' && p.detected && !p.available
 const providerStatus=p=>detectedOnly(p)?'Detected only':p?.available?'Available':'Unavailable'
 const providerLabel=p=>[p.name,p.kind==='worker'?'Native agent · External':'',p.available?'':providerStatus(p)].filter(Boolean).join(' · ')
@@ -550,7 +554,11 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     }
     function counts(){
       const total=get('agent-connector-count')
-      if(total) total.textContent=selected().length+' selected'
+      if(!total) return
+      const saved=authorized(descriptor.tools)
+      const changed=all('[data-tool]:not(:disabled)').some(el=>el.checked!==saved.has(el.value))
+      const label=selected().length+' selected'+(changed?' · unsaved':'')
+      if(total.textContent!==label) total.textContent=label
     }
     function checkReady(){
       const p=provider()
@@ -660,7 +668,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       const tools=descriptor.catalog.filter(connector)
       if(!tools.length) return ''
       return `<details class="agent-group agent-connectors" data-group="Connectors" ${expanded?.has('Connectors')?'open':''}>
-        <summary>${icon('Link2')}Optional MCP tools<small id="agent-connector-count"></small>${icon('ChevronDown')}</summary>
+        <summary>${icon('Link2')}Optional MCP tools<small id="agent-connector-count" role="status" aria-atomic="true"></small>${icon('ChevronDown')}</summary>
         <p>Allow only the read-only tools you trust. Each tool receives the arguments Agent sends to it.</p>
         ${tools.map(t=>`<label class="agent-tool">
           <input type="checkbox" data-tool value="${esc(t.id)}" ${t.available && checked.includes(t.id)?'checked':''} ${t.available?'':'disabled'}>
@@ -708,7 +716,19 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     function draw(data,draft=data,expanded,keepServers=false,keepDiscovery=false){
       descriptor=data
       const ready=data.catalog.filter(t=>!connector(t) && t.available).length
-      root.innerHTML=`<div class="agent-switch">
+      const saved=authorized(data.tools)
+      const unavailable=saved.size-data.catalog.filter(t=>t.available && saved.has(t.id)).length
+      const version=typeof data.coordinatorVersion==='string'?data.coordinatorVersion.trim():''
+      root.innerHTML=`<section class="agent-automatic" aria-labelledby="agent-plan-heading">
+          <div class="agent-line">${icon('Sparkles')}<b id="agent-plan-heading">Automatic planning</b>
+            ${version?`<small id="agent-version">Coordinator ${esc(version)}</small>`:''}</div>
+          <p>${data.modelLed===true?'No fixed step cap. ':''}Agent works until it finishes, needs your input, gets blocked or you stop it. Provider charges can continue while the chat is closed.</p>
+          <div id="agent-count">
+            <span>${count(ready,'built-in tool')} available</span>
+            ${Array.isArray(data.tools)?`<span>${count(saved.size,'MCP tool')} authorized${unavailable>0?' ('+unavailable+' unavailable)':''}</span>`:''}
+          </div>
+        </section>
+        <div class="agent-switch">
           <label class="toggle"><input id="agent-enabled" type="checkbox" ${draft.enabled?'checked':''}>Allow Agent for the owner account</label>
           <p>Available here and on the owner’s linked clients.</p>
           <label class="toggle"><input id="agent-start" type="checkbox" aria-describedby="agent-start-hint" ${draft.startInAgent!==false?'checked':''}>Start new chats in Agent mode</label>
@@ -734,11 +754,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
         </div>`:''}
         ${discoveryPanel(data,keepDiscovery)}
         <p>Scan checks this computer and registered MCP servers.</p>
-        <div class="agent-automatic">
-          ${icon('Sparkles')}<div><b>Automatic planning</b>
-          <p>Agent chooses the next step and keeps working until it finishes, needs your input, gets blocked or you stop it. Provider charges can continue while the chat is closed.</p></div>
-        </div>
-        <div class="agent-line agent-heading"><b>Built-in tools</b><span class="flex"></span><span id="agent-count">${ready} available</span></div>
+        <div class="agent-heading"><b>Built-in tools</b></div>
         <p>Agent can automatically use available tools on authorized machines. On your own devices, it can open apps, set timers, adjust volume and arrange windows without another prompt. Review other proposals in chat or on the Dashboard.</p>
         <div class="agent-groups">${toolGroups(expanded)}</div>
         <p>Each chat holds up to 16 files and 256 KiB in total.</p>

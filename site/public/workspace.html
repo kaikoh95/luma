@@ -46,12 +46,18 @@
     <button class="icon linked" id="refresh" title="Refresh workspace" aria-label="Refresh workspace"><i data-icon="refresh"></i></button>
     <button class="icon mobile-new linked" id="new-mobile" title="New chat" aria-label="New chat"><i data-icon="edit"></i></button>
     <div id="account">
-      <button id="account-button" aria-label="Account menu" title="Account menu" aria-controls="account-panel" aria-expanded="false"><i data-icon="user"></i></button>
+      <button id="account-button" aria-label="Account menu" title="Account menu" aria-controls="account-panel" aria-expanded="false" aria-describedby="update-status"><i data-icon="user"></i></button>
+      <span class="sr-only" id="update-status" role="status" aria-atomic="true"></span>
       <div id="account-panel" hidden>
         <small>Signed in as</small>
         <strong id="account-name"></strong>
         <button class="linked" data-nav="settings"><i data-icon="settings"></i>Workspace settings</button>
         <a href="/#downloads"><i data-icon="down"></i>Install on a device</a>
+        <div id="workspace-update" hidden>
+          <strong>Workspace update available</strong>
+          <p id="update-hint">Opens in a new tab. Unsent drafts stay here.</p>
+          <a href="/workspace" target="_blank" rel="noopener noreferrer" aria-describedby="update-hint">Open latest workspace <i data-icon="arrow"></i></a>
+        </div>
         <a href="/"><i data-icon="home"></i>Luma home</a>
         <button id="signout"><i data-icon="logout"></i>Sign out</button>
       </div>

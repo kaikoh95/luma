@@ -8,6 +8,7 @@ import {join} from 'node:path'
 import {chromium} from 'playwright'
 import {start} from '../hub/server.js'
 import {agentPanel} from '../web/agent.js'
+import {releaseTag} from '../web/release.js'
 
 // No new calls are required to render historical turns. Older saved chats may
 // have steps but no counters. A run with no tool steps can still have usage.
@@ -40,7 +41,7 @@ const dir=mkdtempSync(join(tmpdir(),'luma-agent-ui-'))
 const originalFetch=globalThis.fetch
 const content='Meeting notes · 東京\n<script>test.only()</script>\n'
 const requests=[],actions=[],unexpected=[],errors=[]
-let scans=0,app,browser,corrupt=false,legacy=true,checkReply,fileReply,fileState
+let scans=0,app,browser,corrupt=false,legacy=true,offlineConnector=false,checkReply,fileReply,fileState
 const think=async(input,args,signal)=>{
   if(args[0]==='--check') return {available:true}
   if(args[0]!=='--agent') return {action:'chat',reply:'Ordinary answer'}
@@ -125,9 +126,11 @@ try{
         if(legacy){
           delete json.canCheck
           delete json.modelLed
+          delete json.coordinatorVersion
           delete json.startInAgent
           Object.assign(json,{autoSteps:false,maxSteps:15,tools:['files.list']})
         }
+        if(offlineConnector) json.catalog=json.catalog.filter(t=>!t.id.startsWith('mcp.'))
         json.catalog.push({id:'unavailable.test',name:'Offline tool',group:'Workspace',available:false,
           description:'Read a sample.',detail:'Needs <b>another platform</b>.'})
         return route.fulfill({response,json})
@@ -170,12 +173,21 @@ try{
     assert.equal(await page.locator('#agent-auto-steps,#agent-limit,#agent-config input[type=number],.agent-groups input').count(),0)
     assert.doesNotMatch(await page.innerText('#agent-config'),/Up to \d+ steps|Step limit|Max steps|manual steps/i)
     await see('.agent-automatic','Automatic planning')
+    await see('#agent-count',builtins.length+' built-in tools available')
+    if(legacy){
+      assert.equal(await page.locator('#agent-version').count(),0)
+      assert.doesNotMatch(await page.innerText('.agent-automatic'),/no fixed step cap/i)
+    }else{
+      assert.equal(await page.innerText('#agent-version'),'Coordinator '+releaseTag.slice(1))
+      await see('.agent-automatic','No fixed step cap')
+    }
     assert.match(await page.innerText('#agent-config'),/automatically use available tools on authorized machines/)
     assert.equal(await page.locator('[data-builtin="notes.search"],[data-builtin="files.list"]').count(),2)
     assert.match(await page.innerText('[data-builtin="unavailable.test"]'),/Unavailable.*Needs <b>another platform<\/b>/)
     assert.equal(await page.locator('[data-builtin="unavailable.test"] b').count(),0)
   }
   await automatic()
+  await see('#agent-count','0 MCP tools authorized')
   assert.equal(await page.locator('#agent-check').count(),0)
   await page.click('#agent-discovery summary')
   await see('#agent-discovery','Codex Desktop')
@@ -449,10 +461,17 @@ try{
   await open()
   await page.click('.agent-connectors summary')
   assert.ok(!await connector.isChecked())
+  await see('#agent-count','0 MCP tools authorized')
   await page.check('#agent-consent')
   await connector.check()
   assert.ok(!await page.isChecked('#agent-consent'))
-  await see('#agent-connector-count','1 selected')
+  await see('#agent-connector-count','1 selected · unsaved')
+  await page.click('#agent-scan')
+  await see('#agent-feedback','Scan complete')
+  assert.ok(await connector.isChecked())
+  await see('#agent-connector-count','1 selected · unsaved')
+  await see('#agent-count','0 MCP tools authorized')
+  assert.ok(!await page.isChecked('#agent-start'))
   await page.click('#agent-save')
   await see('#agent-feedback','Confirm model access')
   assert.ok(await fits())
@@ -470,6 +489,7 @@ try{
   await page.click('#agent-toggle')
   assert.ok((await cursor())[0])
   await see('#agent-config-label','Automatic')
+  await see('#agent-config-label',builtins.length+' built-in · 1 MCP')
   // Simulate changing usage independently of step changes on the existing
   // state poll. The normal coordinator still runs the task and approvals.
   const sessions=app.hub.sessions,summary=sessions.summary
@@ -905,11 +925,28 @@ try{
   assert.ok(await fits())
   await automatic()
   assert.ok(await connector.isChecked())
+  await see('#agent-count','1 MCP tool authorized')
+  await page.click('.agent-connectors summary')
+  assert.equal(await page.innerText('#agent-connector-count'),'1 selected')
+  await connector.uncheck()
+  await see('#agent-connector-count','0 selected · unsaved')
+  await see('#agent-count','1 MCP tool authorized')
+  await page.click('#agent-scan')
+  await see('#agent-feedback','Scan complete')
+  assert.ok(!await connector.isChecked())
+  await see('#agent-connector-count','0 selected · unsaved')
+  offlineConnector=true
+  await page.click('#agent-scan')
+  await see('#agent-count','1 MCP tool authorized (1 unavailable)')
+  assert.equal(await connector.count(),0)
+  assert.ok(await fits())
+  offlineConnector=false
   await page.click('#agent-servers summary')
   await page.click('[data-remove]')
   await page.click('[data-remove]')
   await see('#agent-feedback','Server removed')
   assert.equal(await connector.count(),0)
+  await see('#agent-count','0 MCP tools authorized')
   await page.uncheck('#agent-enabled')
   await page.click('#agent-save')
   await page.waitForSelector('#dialog',{state:'hidden'})

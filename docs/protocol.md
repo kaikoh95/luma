@@ -28,6 +28,8 @@ A restart clears pending automatic approvals. An expired approval leaves the job
 
 ## Agent tasks
 
+The owner’s `agent` settings descriptor may include a display-only `coordinatorVersion`. Keep using the opaque `revision` when saving. A version string is never evidence of access. The owner command `/tools` uses the current grant without discovery or inference. It reports a count of approved MCP tools and omits their identities.
+
 See the [Agent guide](agent.md) for setup and examples. The coordinator authenticates every call. Only clients on its owner account receive `state.agent` and can start an Agent turn. Treat an absent object or `enabled:false` as unavailable. When present it contains `enabled`, `provider`, `name`, `external`, `modelLed:true`, `autoSteps:true`, `startInAgent` and the available built-ins plus approved connector IDs in `tools`. Show the provider and external-processing notice before sending. Only the coordinator and linked owner workspace can configure these settings.
 
 ### Configure on the coordinator
@@ -148,6 +150,8 @@ Enable the existing per-device clipboard sync first. The same pinned HTTPS and A
 * GET /v1/state clips array contains normal clips with kind "text" (older clips may have no kind) or {id,from,createdAt,text,kind,name,mime,size}. kind is "image", "video", "audio" or "file". text equals filename as a fallback. size is an integer byte count. All other fields strings. Safe raster images detected from bytes can be previewed. Bound image decoding. Sanitize filenames for local output. Never accept absolute or parent paths. Apply the same 50 item / 24h history plus 256 MiB total file bytes per account. Only explicit user actions for sharing on mobile.
 
 ## Encrypted web workspace
+
+Workspace clients may compare the `v` query on the loaded module with `X-Luma-Revision` on a verified session GET. Each is a 16-character lowercase hexadecimal digest prefix of public assets. Ignore absent, malformed or out-of-order values. A mismatch offers a fresh tab at `/workspace`. Never copy unsent messages, pairing parameters or account credentials into that URL.
 
 The [portal account](portal-accounts.md) links one verified identity to a browser pairing. Encrypted tasks relay requests to the coordinator. The ordinary sync state omits clips and includes the most recent 18 jobs plus active requests. The coordinator applies account, capability and approval checks to each operation.
 

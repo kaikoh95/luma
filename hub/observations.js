@@ -140,6 +140,7 @@ function selection(message){
        /^(?:terminals? |(?:run|execute|type|send|paste|read|list|check|show|inspect|what(?:'s|’s| is) in)\b.*\bterminals?\b)/.test(request)) return {kind:'unsupported'}
   }
   if(/^(?:(?:check|show|list|get|what(?:'s| is| are)?|how(?:'s| is)) (?:me )?)?(?:(?:my|the|this|current|machine|mac|system|computer|device) )*(?:resources|cpu|memory|ram|disk|storage|machine status|system load|capacity)(?: (?:usage|space|status|load|available|left|right now))?$/.test(request)) return {kind:'resources'}
+  if(/^(?:agent status|\/tools|(?:list|show|check) (?:my |your |the )?(?:available |agent )?tools|(?:what|which) tools (?:are available|can you use|do you have)|how many steps can you take|is there a step limit)$/.test(request)) return {kind:'tools'}
   if(/^(?:what (?:ai|model)(?: is (?:running|this|powering (?:you|chat))| are you using)?|which model|who powers (?:you|chat)|ai status|model status)$/.test(request)) return {kind:'model'}
 }
 export function readIntent(message){return selection(message)?.kind}
@@ -165,6 +166,10 @@ export function observe(hub,self,device,message,{timing,readTmux=tmuxSnapshot}={
   const reply=(text,failed=false)=>({reply:text,job:null,...(failed?{failed:true}:{}),engine:{type:'observation',name:kind==='tmux'?'tmux':kind==='resources'?'Machine resources':'Luma'}})
   if(kind==='unsupported') return reply('Try “List tmux sessions” or “Count detached tmux sessions” on the coordinator. I don’t run terminal commands or read pane contents.',true)
   if(timing) return reply('Ask for a live check in chat without a scheduled time.',true)
+  if(kind==='tools'){
+    const status=hub.agent?.toolStatus?.(self,device)
+    return status?reply(status):reply('Only the owner can check Agent tools.',true)
+  }
   if(kind==='model'){
     const model=hub.ai?.info(self) ?? {name:hub.think?'On-device AI':'Built-in commands'}
     return reply(hub.hasAI(self)?

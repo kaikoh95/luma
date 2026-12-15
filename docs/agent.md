@@ -32,6 +32,14 @@ For fewer details, ask **How many tmux sessions are there?** to skip the name lo
 
 Ask **Show CPU usage** for a live resource reading on your selected machine or **What model are you using?** to see the provider for the current mode. These direct checks use no model tokens. AI-generated actions still follow the configured tools and the destination’s grants.
 
+### Check Agent access
+
+In an owner chat, type `/tools` or ask `What tools can you use?`. This reads the coordinator’s current settings. It shows the provider and version, built-in tools by category, the number of approved MCP tools and the action count for the selected device. It makes no model call, performs no machine action and does not connect to optional tools. Availability can change when a connector goes offline.
+
+New coordinator versions let the model decide how long a task needs. There is no fixed step count. A repeated action or a missing receipt can still pause a task. Stop and Steer stay available while Agent works.
+
+A dot on the account menu means the web workspace has an update. Choose **Open latest workspace** to start a new tab. Unsent drafts stay in the original tab. Agent settings show which version the coordinator runs. Updating the browser leaves the installed coordinator unchanged.
+
 ## Choose the model and tools
 
 The pool owner can configure Agent on the coordinator or in an owner-linked web workspace. Check the pool and coordinator name before saving. The choice applies to **all clients linked to this pool’s owner account**. A member account cannot use or configure Agent even if the owner shares a machine.

@@ -77,14 +77,21 @@ label{font-size:13px;font-weight:540}
   #sync-health:has(+#status.warn){display:none}
 }
 #account{position:relative}
-#account-button{width:34px;height:34px;border-radius:50%;background:#e3f3ec;color:#226455;border:1px solid #d6e9df;padding:0;text-transform:uppercase}
+#account-button{position:relative;width:34px;height:34px;border-radius:50%;background:#e3f3ec;color:#226455;border:1px solid #d6e9df;padding:0;text-transform:uppercase}
 #account-button:hover,#account-button[aria-expanded=true]{background:#cce9dd}
+#account-button[data-update]:after{content:'';position:absolute;top:-1px;right:-1px;width:9px;height:9px;border:2px solid white;border-radius:50%;background:#08766a}
+@media(forced-colors:active){#account-button[data-update]:after{background:Highlight;border-color:Canvas;forced-color-adjust:none}}
 #account-panel{position:absolute;right:0;top:calc(100% + 9px);padding:8px;background:white;border:1px solid var(--line);border-radius:17px;box-shadow:0 15px 45px #253a3020,0 2px 7px #233e3008;width:min(260px,90vw)}
 #account-panel small{margin:6px 10px 2px}
 #account-name{display:block;font-size:13px;font-weight:530;border-bottom:1px solid var(--line);padding:0 10px 13px;margin-bottom:6px;line-height:1.45}
 #account-panel a,#account-panel button,#rail button:not(.icon){display:flex;align-items:center;justify-content:flex-start;gap:12px;padding:0 12px;min-height:39px;width:100%;background:none;border-radius:10px;font-size:13.5px;font-weight:490;color:#525954;text-align:left}
 #account-panel a:hover,#account-panel button:hover,#rail button:not(.icon):hover,#rail [aria-current]:not([aria-current=false]){color:var(--ink);background:#ebeeea}
 #account-panel #signout{color:#a23727}
+#workspace-update{margin:5px 1px;padding:12px 12px 4px;background:var(--mint);color:#124f43;border-radius:13px;line-height:1.4;font-size:13.5px}
+#update-hint{margin-top:4px;color:#395f55;line-height:1.45;font-size:13px}
+#account-panel #workspace-update a{width:auto;min-height:44px;margin:2px -7px 0;padding:0 7px;gap:6px;color:#085f51;font-weight:590}
+#account-panel #workspace-update a:hover{background:#d9eee7}
+#workspace-update svg{width:16px;transform:rotate(-45deg)}
 .mobile-new,#sidebar-close,.veil{display:none}
 #desk,.stage,#chat{display:flex;flex-direction:column;min-height:0;flex:1}
 .stage{overflow:auto}

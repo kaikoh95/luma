@@ -4,6 +4,7 @@ import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {setTimeout as delay} from 'node:timers/promises'
 import {baseId} from './coordinator.js'
+import {releaseTag} from '../web/release.js'
 import {Problem,requireThat} from './core.js'
 import {retryLabel} from './run-events.js'
 import {observe as liveCheck,readIntent} from './observations.js'
@@ -183,6 +184,31 @@ export class AgentRuntime{
       ...(ready?{runRevision:this.revision}:{}),
       ...(canConfigure?{revision:this.revision,canSchedule:true}:{})}
   }
+  // Read the exact account grant. A status question must never start
+  // discovery, contact a provider or enumerate private connector metadata.
+  toolStatus(self,device){
+    const current=this.state(self)
+    if(!current) return
+    if(!current.enabled) return 'Agent is off or its provider is unavailable. Check Agent settings on the coordinator.'
+    const selected=new Set(current.tools),groups=new Map()
+    let count=0
+    for(const {id,group,name,available} of this.catalog([])){
+      if(!available || !selected.has(id)) continue
+      if(!groups.has(group)) groups.set(group,[])
+      groups.get(group).push(name)
+      count++
+    }
+    const additional=current.tools.filter(id=>id.startsWith('mcp.')).length
+    const actions=device.capabilities?.length||0
+    const access=String(actions)+' supported device action'+(actions===1?'':'s')
+    return ['Agent · '+current.name+' · Luma '+releaseTag,
+      'The model chooses its next step. There is no fixed step count or total run timer. Stop or steer in chat.',
+      count+' built-in tool'+(count===1?'':'s')+' · '+additional+' approved MCP tool'+(additional===1?'':'s'),
+      ...[...groups].map(([name,list])=>name+' · '+list.join(', ')),
+      ...(additional?['Connector availability is checked when Agent connects.']:[]),
+      safe(device.name,80)+' · '+(device.online?'Online':'Offline')+' · '+access,
+      'Machine permissions, account grants and provider limits still apply.'].join('\n')
+  }
   async scan(){
     if(this.scanning) return this.scanning
     this.scanning=this.find().finally(()=>{this.scanning=null})
@@ -269,11 +295,12 @@ export class AgentRuntime{
         detail:'Selected model unavailable. Start its server, then scan again.'})
     const catalog=this.catalog(services)
     requireThat(revision===this.revision,409,'Settings changed. Reopen Agent settings to review them.')
-    const view={...selected,revision,canCheck:true,providers,discovery,catalog}
+    const coordinatorVersion=releaseTag.slice(1)
+    const view={...selected,coordinatorVersion,revision,canCheck:true,providers,discovery,catalog}
     if(self===baseId) return {...view,connectors:services.map(({catalog,...entry})=>entry)}
     // Send only display values. Connector addresses, schemas, executable
     // paths and provider configuration always stay on the coordinator.
-    return {...selected,revision,canCheck:true,connectors:[],
+    return {...selected,coordinatorVersion,revision,canCheck:true,connectors:[],
       providers:providers.map(({id,name,kind,service,detected,available,external,detail})=>
         ({id,name,kind,service,detected,available,external,detail})),
       catalog:catalog.map(({id,name,description,group,available,detail})=>({id,name,group,available,detail,
@@ -684,7 +711,7 @@ export class AgentRuntime{
           return fail('Check tmux in an interactive chat. Scheduled tasks cannot read session names.')
         if(kind && !row.scheduleId){
           const device=hub.device(route.selected,self)
-          const title=kind==='tmux'?'List tmux sessions':kind==='resources'?'Check resources':kind==='model'?'Check model':'Check request'
+          const title=kind==='tmux'?'List tmux sessions':kind==='resources'?'Check resources':kind==='model'?'Check model':kind==='tools'?'Check Agent tools':'Check request'
           const step={tool:'live.'+kind,title,state:'running',detail:'',target:device.id}
           addStep(session,step)
           progress(title)

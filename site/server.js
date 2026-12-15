@@ -46,7 +46,7 @@ function assets(supabase){
     const versioned=type==='js'||type==='css'?path+'?v='+version:null
     pages.set(path,{type,files,versioned})
   }
-  return pages
+  return {pages,version}
 }
 function headers(res,login,supabase,workspace){
   res.setHeader('X-Content-Type-Options','nosniff')
@@ -78,7 +78,7 @@ export function portal({clientId,secret,dir,keys,trustTunnel=false,supabase:opti
   if(options?.acl!==undefined && typeof options.acl!=='boolean') throw Error('Invalid access configuration')
   const settings={clientId,secret,dir,origin,keys,sync:true,supabase:options?.acl?{...supabase,acl:true}:supabase}
   const auth=identity(settings),inbox=tasks(settings)
-  const pages=assets(supabase)
+  const {pages,version}=assets(supabase)
   const byIP=new Map()
   let reset=0
   const server=createServer({maxHeaderSize:16384,requestTimeout:18000,headersTimeout:12000},async(req,res)=>{
@@ -109,6 +109,9 @@ export function portal({clientId,secret,dir,keys,trustTunnel=false,supabase:opti
           catch{return fail(400)}
           if(!req.body || Array.isArray(req.body)||typeof req.body!=='object') return fail(400)
         }
+        // Share only the public asset revision already in the module URLs.
+        // Existing session checks keep open tabs current without another poll.
+        if(path==='/api/session' && req.method==='GET') res.setHeader('X-Luma-Revision',version)
         req.clientAddress=ip
         return await (path==='/api/session'?auth:inbox)(req,res)
       }

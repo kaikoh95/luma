@@ -275,7 +275,6 @@ function lostSession(){
   available=false
   pools=[]
   reset()
-  $('account-name').textContent=''
   status(signInError,true)
   throw new Error(signInError)
 }
@@ -382,7 +381,11 @@ function reset(keepDrafts=false){
   $('desk').hidden=true
   $('connect').hidden=!account || !available
   $('signin').hidden=!!account
-  if(!account) signInLink()
+  if(!account){
+    $('account-name').textContent=''
+    showUpdate(false)
+    signInLink()
+  }
   $('headline').textContent='Your machine pool'
   $('ticket').value=$('text').value=$('link').value=$('reply').textContent=''
   $('ticket').hidden=$('copy').hidden=true
@@ -410,7 +413,22 @@ function retryAt(error,count){
   const wait=error.retryAfter||Math.min(60000,10000*2**Math.min(count-1,3))
   return Date.now()+wait+Math.floor(Math.random()*350)
 }
+// Compare only verified session responses with this tab's original bundle.
+// An older, slower request must not undo a more recent deployment check.
+const revisionPattern=/^[0-9a-f]{16}$/
+const [moduleRevision,...extraVersions]=new URL(import.meta.url).searchParams.getAll('v')
+let sessionRead=0,lastRevisionRead=0
+function showUpdate(visible){
+  const notice=$('workspace-update'),button=$('account-button')
+  if(notice.hidden===!visible) return
+  if(!visible && account && notice.contains(document.activeElement)) button.focus({preventScroll:true})
+  notice.hidden=!visible
+  button.toggleAttribute('data-update',visible)
+  button.title=visible?'Account menu · Workspace update available':'Account menu'
+  $('update-status').textContent=visible?'Workspace update available in the account menu.':''
+}
 async function session(legacy=false,stop){
+  const read=++sessionRead
   const version=generation
   const headers={'X-Luma-Workspace':'1'}
   if(!key) headers['X-Luma-Pools']='1'
@@ -433,7 +451,12 @@ async function session(legacy=false,stop){
   account=next.user
   binding=next.binding
   available=next.sync===true
-  $('account-name').textContent=account.email
+  if($('account-name').textContent!==account.email) $('account-name').textContent=account.email
+  const revision=response.headers.get('X-Luma-Revision')
+  if(read>lastRevisionRead && !extraVersions.length && revisionPattern.test(moduleRevision) && revisionPattern.test(revision)){
+    lastRevisionRead=read
+    showUpdate(revision!==moduleRevision)
+  }
   return next
 }
 // Bind the request to the initiating session as well as the HttpOnly cookie.
