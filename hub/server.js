@@ -5,6 +5,7 @@ import {systemSampler} from './resources.js'
 import {baseId,platformFor} from './coordinator.js'
 import http from 'node:http'
 import {AgentRuntime} from './agent.js'
+import {importBodyLimit} from './agent-tools.js'
 import {ChatSessions} from './sessions.js'
 import { Metrics } from './metrics.js'
 import { Assistance } from './assist.js'
@@ -76,18 +77,19 @@ function listen(server,port,host) {
     server.listen(port,host,()=>{server.off('error',fail);resolve(server.address().port)})
   })
 }
-async function body(req) {
+async function body(req,allowImport=false) {
   requireThat(/^application\/json\b/i.test(req.headers['content-type']||''),415,'Please send JSON.')
   let raw='',size=0
   req.setEncoding('utf8')
   for await (const part of req) {
     size+=Buffer.byteLength(part)
-    requireThat(size<=16384,413,'Message too long.')
+    requireThat(size<=(allowImport?importBodyLimit:16384),413,'Message too long.')
     raw+=part
   }
   let value
   try { value=JSON.parse(raw||'{}') } catch { throw new Problem(400,'Invalid JSON.') }
   requireThat(value && typeof value==='object' && !Array.isArray(value),400,'Expected an object.')
+  requireThat(size<=16384 || (allowImport && value.op==='import'),413,'Message too long.')
   return value
 }
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css',
@@ -231,7 +233,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     }
     if(!get && path==='/v1/clips') return hub.files.upload(hub,self,req)
     if(get && /^\/v1\/clips\/[a-f0-9-]{36}$/.test(path)) return hub.files.download(hub,self,path.split('/')[3],res)
-    const data=get?{}:await body(req)
+    const data=get?{}:await body(req,local && path==='/v1/agent')
     if (pair) {
       requireThat(!hub.invite?.cloudPin,403,'Create a direct invite first.')
       if(browser) return browsers.pair(data,req,res)

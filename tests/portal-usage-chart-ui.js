@@ -1,13 +1,14 @@
 // Offline, synthetic UTC readings. The browser can only request local UI assets.
 import assert from 'node:assert/strict'
-import {existsSync} from 'node:fs'
+import {existsSync,readFileSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright'
 
 const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
 const page=await browser.newPage({hasTouch:true,locale:'en-US',timezoneId:'America/Los_Angeles',
   viewport:{width:1180,height:850},reducedMotion:'reduce',serviceWorkers:'block'})
-const errors=[]
+const errors=[],downloads=[]
+page.on('download',file=>downloads.push(file))
 page.on('console',m=>{if(m.type()==='error') errors.push(m.text())})
 page.on('pageerror',e=>errors.push(e.message))
 await page.route('**/*',route=>{
@@ -15,7 +16,7 @@ await page.route('**/*',route=>{
   if(origin==='https://portal.test'){
     if(pathname==='/workspace.js') return route.fulfill({body:'',contentType:'text/javascript'})
     if(pathname==='/workspace') return route.fulfill({path:'site/public/workspace.html'})
-    if(['/workspace-view.js','/workspace.css','/usage-search.js'].includes(pathname) || /^\/usage-chart\.(js|css)$/.test(pathname)){
+    if(['/workspace-view.js','/workspace.css','/usage-search.js','/usage-report.js'].includes(pathname) || /^\/usage-chart\.(js|css)$/.test(pathname)){
       const dir=pathname.startsWith('/workspace')?'site/public':'web'
       return route.fulfill({path:fileURLToPath(new URL('../'+dir+pathname,import.meta.url))})
     }
@@ -45,6 +46,113 @@ async function checkLayout(width){
   assert.deepEqual(problems,[])
   assert.deepEqual(await chart.evaluate(card=>[card,...card.querySelectorAll('*')].filter(el=>
     el.clientWidth && el.scrollWidth>el.clientWidth+1).map(el=>el.className)),[],'No overflow at '+width+'px')
+}
+const header='date_utc,coverage,requests,model_calls,failed_attempts,unavailable_attempts,external_attempts,input_tokens,output_tokens,cached_input_tokens,cache_write_tokens,token_status,measured_calls,missing_usage,known_usd,cost_status,unpriced_attempts,model_ms'
+const reportName=period=>'Luma-usage-2024-02-'+(period===7?'24':'01')+'-to-2024-03-01.csv'
+function checkReport({name,text},period){
+  assert.equal(name,reportName(period))
+  assert.doesNotMatch(text,/private|Résumé|Ember|design|@|[^\x00-\x7f]/i)
+  const [fields,...rows]=text.split('\r\n')
+  assert.equal(fields,header)
+  assert.equal(rows.pop(),'','CSV ends with CRLF')
+  assert.equal(rows.length,period)
+  for(const [i,line] of rows.entries()){
+    const date=new Date(Date.UTC(2024,2,1)-(period-1-i)*86400000).toISOString().slice(0,10)
+    const cols=line.split(',')
+    assert.equal(cols.length,18,'Fixed columns even for numbers over 1,000')
+    assert.equal(cols[0],date,'Ascending UTC days across February 29')
+    if(date<'2024-02-04') assert.deepEqual(cols.slice(1),['untracked',...Array(16).fill('')])
+    else assert.equal(cols[1],'tracked')
+    if(date==='2024-02-29') assert.equal(line,'2024-02-29,tracked,6,4,2,1,3,1850,301,360,80,partial,2,1,0.003245,partial,1,5614')
+    if(date==='2024-02-28') assert.equal(line,'2024-02-28,tracked,1,1,0,0,1,,,,,unknown,0,1,,unknown,1,15')
+    if(date==='2024-02-12') assert.equal(cols[7],'7888')
+    if(date==='2024-03-01') assert.deepEqual(cols.slice(2,11),Array(9).fill('0'))
+  }
+}
+async function exportsUI(){
+  // Private account, model, session and message data coexist with aggregate
+  // counters. Only the selected range of daily counters may leave this page.
+  await page.evaluate(async()=>{
+    const {view}=await import('/workspace-view.js')
+    const session={id:'private-id',category:'Chat',here:true,calls:12345,input:77777,model:'Private model'}
+    const timeline={today:'2024-03-01',since:'2024-02-04',days:[
+      {date:'2024-02-12',input:7888,calls:1,measured:1},
+      {date:'2024-02-28',requests:1,calls:1,external:1,missingUsage:1,unpriced:1,ms:15},
+      {date:'2024-02-29',requests:6,calls:4,failed:2,unavailable:1,external:3,input:1850,output:301,cached:360,
+        cacheWrite:80,measured:2,missingUsage:1,cost:0.003245,unpriced:1,ms:5614,model:'Private provider',text:'Private note'}
+    ]}
+    view.render({metrics:{timeline,total:session,sessions:[session]}},{name:'Private profile',chatId:session.id})
+    view.sessions([session],[{id:session.id,title:'Private title'}],session.id,()=>{})
+    view.chat([{role:'user',text:'Private message',target:'Private machine'}])
+  })
+  const button=chart.getByRole('button',{name:'Export CSV',exact:true})
+  const status=chart.locator('.uc-export-status')
+  assert.equal(await status.getAttribute('role'),'status')
+  assert.equal(downloads.length,0,'Navigation, refresh, search and chart interactions never export')
+  const reports=[]
+  for(const period of [7,30]){
+    await chart.locator('[data-period="'+period+'"]').press('Enter')
+    await metric(period===7?'tokens':'calls').press('Enter')
+    await plot.press('Home')
+    assert.equal(await button.evaluate(el=>document.getElementById(el.getAttribute('aria-describedby')).textContent),
+      'All metrics · '+period+' days · UTC. Created on this device.')
+    assert.equal(downloads.length,reports.length)
+    const [file]=await Promise.all([page.waitForEvent('download'),button.press('Enter')])
+    const report={name:file.suggestedFilename(),text:readFileSync(await file.path(),'utf8')}
+    checkReport(report,period)
+    reports.push(report)
+    assert.equal(await status.textContent(),period+'-day download started.')
+    assert.equal(await selection(),period===7?'2024-02-24':'2024-02-01')
+    assert.ok(await button.evaluate(el=>el===document.activeElement))
+    await checkLayout(period===7?1180:320)
+  }
+  assert.ok(!reports[0].text.includes('7888'))
+  assert.ok(!reports[1].text.includes('77777'))
+
+  // Emulate the Mac save sheet, including a pending reply. No real file
+  // picker or machine access is involved, even when the bridge rejects.
+  await page.evaluate(()=>{
+    window.saves=[]
+    window.webkit={messageHandlers:{lumaMedia:{postMessage:payload=>new Promise((resolve,reject)=>{
+      window.saves.push(payload)
+      window.finishSave=resolve
+      window.failSave=()=>reject(Error('Private machine detail'))
+    })}}}
+  })
+  await metric('cost').tap()
+  assert.deepEqual(await page.evaluate(()=>window.saves),[])
+  await button.press('Space')
+  await status.getByText('Saving 30-day report…',{exact:true}).waitFor()
+  assert.equal(await button.getAttribute('aria-disabled'),'true')
+  await button.press('Enter')
+  assert.deepEqual(await page.evaluate(()=>window.saves),[{op:'saveArtifact',...reports[1]}])
+  await page.evaluate(()=>window.finishSave(true))
+  await status.getByText('30-day report saved.',{exact:true}).waitFor()
+  assert.ok(await button.evaluate(el=>el===document.activeElement))
+  await chart.locator('[data-period="7"]').tap()
+  await button.tap()
+  await page.evaluate(()=>window.finishSave(false))
+  await status.getByText('Export cancelled.',{exact:true}).waitFor()
+  await button.press('Enter')
+  await page.evaluate(()=>window.failSave())
+  await status.getByText('Couldn’t save the report. Try again.',{exact:true}).waitFor()
+  assert.equal(await button.isEnabled(),true)
+  assert.deepEqual(await page.evaluate(()=>window.saves),[reports[1],reports[0],reports[0]].map(report=>({op:'saveArtifact',...report})))
+  assert.equal(downloads.length,2,'Native saves, cancellation and failure never start an extra browser download')
+  await checkLayout(320)
+  // A completion belongs to the data the user chose. Suppress an old
+  // completion when a different range or a new UTC day is on screen.
+  await button.press('Enter')
+  await chart.locator('[data-period="30"]').press('Enter')
+  await page.evaluate(()=>window.finishSave(true))
+  assert.equal(await status.textContent(),'')
+  assert.ok(await button.isEnabled())
+  await button.press('Enter')
+  await render({today:'2024-03-02',since:'2024-03-02',days:[]})
+  await page.evaluate(()=>window.failSave())
+  assert.equal(await status.textContent(),'')
+  assert.ok(await button.isEnabled())
+  assert.deepEqual(await page.evaluate(()=>window.saves.slice(-2)),[reports[0],reports[1]].map(report=>({op:'saveArtifact',...report})))
 }
 async function sessionSearchUI(){
   await page.evaluate(async()=>{
@@ -178,6 +286,7 @@ try{
   assert.equal(await chart.locator('.uc-max').textContent(),'$0.01')
   assert.equal(await chart.locator('[data-quality=none]').count(),0)
   await sessionSearchUI()
+  await exportsUI()
   await render({...leap,today:'2024-02-31'})
   assert.equal(await chart.count(),0)
   await render(leap)
@@ -185,5 +294,7 @@ try{
   await render()
   assert.equal(await chart.count(),0)
   assert.deepEqual(errors,[])
-  console.log('PASS Portal daily usage, UTC coverage, estimates, private session search, focus, keyboard, touch, accessibility and legacy fallback.')
+  assert.equal(await page.evaluate(()=>window.saves.length),5)
+  assert.equal(downloads.length,2)
+  console.log('PASS Portal daily usage, UTC coverage, scoped CSV downloads, Mac save, cancel and failure, private session search, focus, keyboard, touch, accessibility and legacy fallback.')
 }finally{await browser.close()}

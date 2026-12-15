@@ -1032,7 +1032,7 @@ function checkpoints(threads){
 }
 function hideStaleCheckpoints(){
   if(!chats || currentHistory()) return
-  agent.closeFiles()
+  if(!online || failures || staleHistory || !agent.holdPicker()) agent.closeFiles()
   if(!$('ready-progress').hidden) drawProgress(chats.list())
 }
 function drawProgress(threads){
@@ -1570,8 +1570,9 @@ changes?.addEventListener('message',event=>{
     else void listPools().then(selector).catch(()=>{})
   }
 })
-function pause(){
+function pause(event){
   paused=true
+  if(event?.type==='pagehide') agent.closeFiles()
   hideStaleCheckpoints()
   cancelRead()
   clearTimeout(healthTimer)

@@ -101,6 +101,14 @@ const think=async({text},args,signal)=>{
       await lateDecision.promise
       return {tool:'finish',input:'{}',answer:'Discard this obsolete answer.'}
     }
+    if(plan.goal==='Total the model calls in the tracked rows of my daily report.'){
+      const name=plan.files.find(name=>name.endsWith('.csv'))
+      assert(name)
+      if(!plan.completed.length) return {tool:'data.query',answer:'',input:JSON.stringify({
+        name,where:{column:'coverage',equals:'tracked'},aggregate:'sum',column:'model_calls'})}
+      const result=JSON.parse(JSON.parse(plan.observations).result)
+      return {tool:'finish',input:'{}',answer:'Model calls in the report · '+result[0].sum}
+    }
     assert.equal(plan.goal,'Make result.md')
     if(plan.files.includes('result.md')) return {tool:'finish',input:'{}',answer:'The report is ready.'}
     return {tool:'files.write',input:JSON.stringify({name:'result.md',text:'My report'}),answer:''}
@@ -766,6 +774,33 @@ try {
   await fresh.waitForFunction(()=>document.querySelector('.agent-file').getBoundingClientRect().bottom<=document.querySelector('#controls').getBoundingClientRect().top+1)
   await accessibility(fresh,'agent-mobile')
   await fresh.setViewportSize({width:1340,height:850})
+  const beforeReport=hub.hub.data.chatRuns.length
+  await fresh.click('#rail [data-nav=usage]')
+  const downloading=fresh.waitForEvent('download')
+  await fresh.click('#usage .uc-export')
+  const report=await downloading
+  const contents=await Array.fromAsync(await report.createReadStream())
+  const bytes=Buffer.concat(contents)
+  const lines=bytes.toString().trim().split('\r\n')
+  assert.equal(lines.length,8)
+  const calls=lines.slice(1).reduce((total,row)=>total+Number(row.split(',')[3]),0)
+  assert(calls>0)
+  await fresh.click('#rail [data-nav=chat]')
+  await fresh.click('#chat-files')
+  const choosing=fresh.waitForEvent('filechooser')
+  await fresh.click('#chat-file-add:enabled')
+  await (await choosing).setFiles({name:report.suggestedFilename(),mimeType:'text/csv',buffer:bytes})
+  await fresh.waitForSelector('#chat-file-review:visible')
+  await fresh.click('#chat-file-confirm')
+  await fresh.locator('#chat-file-status').filter({hasText:'Added '+report.suggestedFilename()}).waitFor()
+  await fresh.click('#chat-file-close')
+  assert.equal(hub.hub.data.chatRuns.length,beforeReport)
+  await fresh.fill('#text','Total the model calls in the tracked rows of my daily report.')
+  await fresh.click('#send')
+  await fresh.locator('#transcript').getByText('Model calls in the report · '+calls,{exact:true}).waitFor()
+  await fresh.waitForSelector('#ask:not([aria-busy])')
+  assert.equal(hub.hub.data.chatRuns.length,beforeReport+1)
+  console.log('Report downloaded and imported with owner consent. Agent queried the CSV and matched the independently computed call count.')
   await fresh.click('#agent-mode')
   assert((await selection())[0])
   console.log('Verified agent file creation, signed-in recovery and multiline caret on the web.')

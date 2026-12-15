@@ -617,12 +617,23 @@ progress.high{--fill:#d99c42}
 #chat-file-dialog :is(header,.file-options,.row){display:flex;align-items:center;gap:10px;justify-content:space-between}
 #chat-file-dialog h2{font-size:21px}
 #chat-file-dialog p{font-size:14px;margin:2px 0 16px}
+#chat-file-add{margin-left:auto;min-height:42px;padding:8px 12px}
+#chat-file-add svg{width:16px}
+#chat-file-limits{display:block;font-size:13px;color:var(--copy)}
+#chat-file-dialog:has(#chat-file-review:not([hidden])) :is(#chat-file-help,.file-options,#chat-file-list,#chat-file-refresh){display:none}
+#chat-file-review{margin-top:6px;overflow:auto;padding:4px}
+#chat-file-review h3{font-size:16px;font-weight:560;letter-spacing:-.02em}
+#chat-file-details{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;margin:13px 0;padding:14px 16px;background:#eff8f4;border:1px solid #daeae2;border-radius:14px;color:#154f42}
+#chat-file-size{font-size:13px;margin-left:auto;color:#345e52;font-variant-numeric:tabular-nums}
+.import-actions{display:flex;flex-wrap:wrap;gap:10px}
+.import-actions button{min-height:44px}
+.import-actions [aria-disabled=true]{opacity:.65;cursor:default}
 #chat-file-dialog .file-query{position:relative;flex:1;min-width:0}
 #chat-file-dialog .file-query svg{position:absolute;left:12px;top:12px;color:#56695f;pointer-events:none}
 #chat-file-search{padding-left:37px;height:44px}
 #chat-file-sort{min-width:0;border:1px solid #cad8d2;border-radius:11px;background:#f7faf8;font-size:14px;padding:0 8px;height:44px}
 #chat-file-dialog .row{flex-wrap:nowrap;margin:4px 0}
-#chat-file-status{font-size:13px;line-height:1.45;color:#536059}
+#chat-file-status{font-size:13px;line-height:1.45;color:#536059;overflow-wrap:anywhere}
 #chat-file-status.warn{color:#973b21}
 #chat-file-refresh{flex:none;min-height:42px;color:#09665a}
 #chat-file-refresh[aria-disabled=true]{opacity:.58;cursor:default}

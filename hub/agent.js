@@ -127,6 +127,7 @@ export class AgentRuntime{
     this.epoch=0
     this.revision=randomUUID()
     this.running=new Set()
+    this.importing=new Set()
     this.cache=null
   }
   owner(self){
@@ -162,7 +163,7 @@ export class AgentRuntime{
       (!this.cache || this.cache.workers.some(item=>item.id===provider && item.available)))
     const ready=!!(enabled && allowed && model?.enabled && model.name===name),canConfigure=this.canConfigure(self)
     return {enabled:ready,startInAgent:ready && startInAgent===true,provider,name:model?.name||name||'Unavailable',
-      external:model?.local===false,tools,maxSteps,autoSteps:autoSteps===true,canConfigure,
+      external:model?.local===false,tools,maxSteps,autoSteps:autoSteps===true,canConfigure,canImport:ready && canConfigure,
       ...(canConfigure?{revision:this.revision}:{})}
   }
   async scan(){
@@ -262,9 +263,40 @@ export class AgentRuntime{
       discovery:{scannedAt:discovery.scannedAt,apps:discovery.apps.map(({id,name,detected})=>({id,name,detected})),
         servers:discovery.servers.map(({id,name,detected,count,detail})=>({id,name,detected,count,detail}))}}
   }
+  async importFile(self,data){
+    requireThat(this.canConfigure(self),403,'Add files on the coordinator or in the owner’s linked workspace.')
+    const {chatId,turnId,name,base64,sha256,revision}=data
+    requireThat(checkId(chatId) && checkId(turnId) &&
+      Object.keys(data).every(key=>['op','chatId','turnId','name','base64','sha256','revision'].includes(key)),
+      400,'Choose a file and the current chat turn.')
+    const {sessions}=this.hub
+    const sameChat=r=>r.self===self && r.chatId===chatId
+    const row=sessions.rows.find(sameChat)
+    requireThat(row?.account==='owner' && (row.agent || row.hadAgent),404,'Choose an agent chat.')
+    // A newer ordinary turn also supersedes this request. Check the live
+    // projection because a completed planner can still have a pending job.
+    const validate=()=>{
+      requireThat(!sessions.closed && !this.changing && revision===this.revision,409,
+        'Agent settings changed. Refresh before adding a file.')
+      requireThat(this.canConfigure(self) && this.state(self)?.canImport,403,'Enable Agent in the owner workspace to add files.')
+      requireThat(sessions.rows.find(sameChat)===row && row.turnId===turnId && row.state==='complete' &&
+        row.account==='owner' && (row.agent || row.hadAgent) && !row.agent?.pending && !row.agent?.resume &&
+        sessions.summary(row,true).state==='complete' && ![...sessions.active.keys()].some(sameChat) &&
+        !sessions.rows.some(r=>r!==row && sameChat(r) && ['running','queued','waiting'].includes(sessions.summary(r,true).state)),
+        409,'Finish the current work and reopen Chat files before adding a file.')
+    }
+    validate()
+    requireThat(!this.importing.has(row),409,'Another file is being added to this chat.')
+    this.importing.add(row)
+    try{
+      const file=await this.tools.importFile({self,chatId},{name,base64,sha256},validate)
+      return {file}
+    }finally{this.importing.delete(row)}
+  }
   async handle(self,data){
     requireThat(this.owner(self),403,'Agent access is limited to the owner account.')
     const {op,chatId}=data
+    if(op==='import') return this.importFile(self,data)
     if(op==='read'||op==='files'){
       // Saved files belong to the sender's chat even when Agent is off.
       // Keep the original row so forgetting and recreating a chat with the

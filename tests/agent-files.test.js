@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import test from 'node:test'
-import {fileList,validFile,verifyFile} from '../web/agent-files.js'
+import {fileList,validFile,verifyFile,prepareImport,importRequest,verifyImport} from '../web/agent-files.js'
 
 function record(name,text=''){
   const sha256=createHash('sha256').update(text).digest('hex')
@@ -47,4 +47,35 @@ test('edits, wrong replies, corrupted bytes and control characters invalidate a 
     await assert.rejects(verifyFile(meta,v),/changed|could not be verified/i)
   for(const text of ['a\u0000','a\u202eb','\ud800','\udc00','a'.repeat(65537)])
     await assert.rejects(verifyFile(...record('test.txt',text)),/changed/)
+})
+
+test('import review binds the exact UTF-8 bytes and name to a minimal request and receipt',async()=>{
+  const chatId=crypto.randomUUID(),turnId=crypto.randomUUID(),revision=crypto.randomUUID()
+  for(const text of ['','\ufeffcol1,col2\r\n一,é\r\n','🌏'.repeat(4096)]){
+    const source=new File([text],'re\u0301sume\u0301.Csv',{type:'text/csv',lastModified:99})
+    const [file]=record('résumé.Csv',text)
+    const copy=await prepareImport(source)
+    assert.deepEqual(copy,{...file,base64:Buffer.from(text).toString('base64')})
+    const data=importRequest({...copy,source,unexpected:'extra'},chatId,turnId,revision)
+    assert.deepEqual(data,{op:'import',name:file.name,sha256:file.sha256,chatId,turnId,revision,base64:copy.base64})
+    assert.ok(Buffer.byteLength(JSON.stringify(data))<=23040)
+    assert.deepEqual(verifyImport(copy,{file:{...file,text}}),file)
+    for(const wrong of [null,{},file,{file:null},{file:{...file,size:-1}},{file:{...file,name:'other.Csv'}},
+      {file:{...file,sha256:'a'.repeat(64)}},{file:{...file,size:file.size+1}}]){
+      assert.throws(()=>verifyImport(copy,wrong),/Refresh Chat files/)
+    }
+  }
+})
+
+test('import rejects unsupported data before a request without disclosing file contents',async()=>{
+  let read=false
+  const tooBig={name:'a.txt',size:16385,arrayBuffer(){read=true}}
+  await assert.rejects(prepareImport(tooBig),/16 KiB/)
+  for(const name of ['bad.html','file.md.zip','nul.json','secret\u202e.txt','../a.txt','d'.repeat(94)+'.csv'])
+    await assert.rejects(prepareImport({...tooBig,name,size:12}),/filename/)
+  assert.equal(read,false)
+  for(const bytes of [Uint8Array.of(0xc0,0x80),Uint8Array.of(0xff,0xfe),'binary\x00value','hidden\u2066value'])
+    await assert.rejects(prepareImport(new File([bytes],'draft.txt')),/UTF-8/)
+  await assert.rejects(prepareImport({name:'test.csv',size:1,arrayBuffer(){throw Error('private path')}}),/^Error: Could not read the file\. Choose it again\.$/)
+  await assert.rejects(prepareImport({name:'test.csv',size:1,arrayBuffer(){return new ArrayBuffer(2)}}),/file changed/)
 })

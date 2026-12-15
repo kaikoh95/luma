@@ -113,3 +113,18 @@ final class PermissionEntry: NSObject, WKScriptMessageHandler {
         show()
     }
 }
+
+@MainActor
+enum ChatFilePicker {
+    static func allows(frame: URL?, page: URL?, main: Bool) -> Bool {
+        main && DashboardNavigation.isDashboard(frame) && DashboardNavigation.isDashboard(page)
+            && !LocalServer.linked(frame) && !LocalServer.linked(page)
+    }
+
+    static func isDocument(_ url: URL) -> Bool {
+        guard url.isFileURL, ["txt", "md", "csv", "json"].contains(url.pathExtension.lowercased()),
+              let file = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .isAliasFileKey])
+        else { return false }
+        return file.isRegularFile == true && file.isSymbolicLink != true && file.isAliasFile != true
+    }
+}

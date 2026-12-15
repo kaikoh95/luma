@@ -1,6 +1,6 @@
 // Chat activity uses only owner-authorized tools. Permission changes live
 // in the separate owner settings dialog.
-import {fileList,verifyFile} from '/agent-files.js'
+import {fileList,verifyFile,prepareImport,importRequest,verifyImport} from '/agent-files.js'
 const exact=new Intl.NumberFormat()
 const compact=new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:1})
 const dollars=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:6})
@@ -61,8 +61,9 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
   }
   const opener=$('chat-files'),browser=$('chat-file-dialog'),list=$('chat-file-list')
   const search=$('chat-file-search'),sort=$('chat-file-sort'),refresh=$('chat-file-refresh'),note=$('chat-file-status')
+  const add=$('chat-file-add'),review=$('chat-file-review'),confirm=$('chat-file-confirm'),cancel=$('chat-file-cancel')
   const known=new Set()
-  let files,reading
+  let files,reading,fileScope,adding,picking
   function message(value,warn=false){
     note.textContent=value
     note.classList.toggle('warn',warn)
@@ -72,9 +73,15 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     $('agent-text').textContent=$('agent-filename').textContent=$('agent-copied').textContent=''
   }
   function closeFiles(){
-    if(!reading && !files && !latestFile && !browser.open && !preview.open && !note.textContent) return
+    if(!reading && !adding && !picking && !files && !latestFile && !browser.open && !preview.open && !note.textContent) return
     reading?.abort()
     reading=null
+    fileScope=picking=null
+    clearImport()
+    // A delayed chooser result must never follow a reopened dialog.
+    const input=$('chat-file-input')
+    input.value=''
+    input.replaceWith(input.cloneNode())
     if(preview.open) preview.close()
     clearPreview()
     if(browser.open) browser.close()
@@ -123,10 +130,10 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     row.append(fileButton(file,true))
     return row
   }
-  // Metadata is fetched only on Open or Refresh. Closing or changing scope
+  // Metadata is fetched on Open, Refresh or a verified import. Changing scope
   // cancels the read without blocking chat, Stop or a different workspace.
-  async function load(file){
-    if(reading || opener.hidden || preview.open) return
+  async function load(file,added){
+    if(reading || adding || opener.hidden || preview.open) return
     if(!connected()) return status('Reconnect before opening chat files.',true)
     const id=chat,turn=active.turnId,self=state.self,check=current(),fromList=browser.open,prior=note.textContent
     const operation=reading=new AbortController(),{signal}=operation
@@ -135,7 +142,8 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
       return id===chat && turn===active?.turnId && self===state?.self && connected() && !opener.hidden
     }
     const live=()=>reading===operation && valid() && browser.open===fromList
-    if(!file){files=null;list.replaceChildren()}
+    if(!file){files=fileScope=null;list.replaceChildren()}
+    syncImport()
     if(fromList){
       list.setAttribute('aria-busy','true')
       refresh.setAttribute('aria-disabled','true')
@@ -153,7 +161,13 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
       verifying=true
       if(!file){
         files=fileList(result?.files)
+        fileScope=valid
         displayFiles()
+        if(added){
+          if(files.some(f=>f.name===added.name && f.size===added.size && f.sha256===added.sha256))
+            message('Added '+added.name+' to Chat files.')
+          else message('The copy was confirmed, but the list has changed. Refresh Chat files.',true)
+        }
         return
       }
       const text=await verifyFile(file,result)
@@ -177,18 +191,175 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
       if(!fromList) return status(reason,true)
       files=null
       list.replaceChildren()
-      message(reason,true)
+      message(added?'Copy confirmed. Refresh to see the latest files.':reason,true)
       refresh.focus()
     }finally{
       if(reading===operation){
         if(!live()) closeFiles()
         else{
           reading=null
+          syncImport()
           list.removeAttribute('aria-busy')
           refresh.removeAttribute('aria-disabled')
           sort.disabled=search.disabled=false
         }
       }
+    }
+  }
+  function eligible(){
+    return !opener.hidden && state?.agent?.enabled===true && state.agent.canImport===true && !!state.agent.revision &&
+      active?.state==='complete' && !!(active.agent || active.hadAgent===true)
+  }
+  function syncImport(){
+    const hide=!eligible(),busy=!!reading || !!adding || !files || !!picking?.suspended
+    if(add.hidden!==(hide || !review.hidden)) add.hidden=hide || !review.hidden
+    if(add.disabled!==busy) add.disabled=busy
+    if($('chat-file-limits').hidden!==hide) $('chat-file-limits').hidden=hide
+  }
+  function clearImport(){
+    adding?.controller.abort()
+    adding=null
+    review.hidden=true
+    $('chat-file-name').textContent=$('chat-file-size').textContent=''
+    confirm.removeAttribute('aria-disabled')
+    cancel.hidden=false
+    syncImport()
+  }
+  function currentImport(op){
+    if(op!==adding) return false
+    if(matches(op)) return true
+    closeFiles()
+    return false
+  }
+  function matches(op){
+    return browser.open && !document.hidden && eligible() && fileScope?.() &&
+      op.revision===state.agent.revision && op.provider===state.agent.provider
+  }
+  function endReview(){
+    clearImport()
+    displayFiles()
+    add.focus()
+  }
+  add.onclick=()=>{
+    if(!browser.open || add.hidden || add.disabled) return
+    if(!fileScope?.() || !eligible() || document.hidden) return closeFiles()
+    picking={valid:fileScope,revision:state.agent.revision,provider:state.agent.provider}
+    $('chat-file-input').click()
+  }
+  // Mobile file pickers can hide the page. Keep only the native chooser
+  // and scope check. Reopen no files, prepare no bytes and send no writes
+  // until wake has checked pool membership and the latest turn.
+  function holdPicker(){
+    if(!picking || !browser.open || adding || reading || preview.open) return false
+    if(picking.suspended) return true
+    if(!document.hidden) return false
+    picking.suspended=true
+    files=fileScope=null
+    list.replaceChildren()
+    search.value=''
+    sort.disabled=search.disabled=true
+    refresh.setAttribute('aria-disabled','true')
+    syncImport()
+    message('Checking access…')
+    return true
+  }
+  async function resumePicker(){
+    const choice=picking
+    if(!choice?.suspended || choice.checking || document.hidden || !connected()) return
+    if(!choice.valid() || !eligible() || choice.revision!==state.agent.revision || choice.provider!==state.agent.provider)
+      return closeFiles()
+    choice.checking=true
+    await load()
+    if(choice!==picking) return
+    picking=null
+    syncImport()
+    if(!matches(choice) || !choice.valid()) return closeFiles()
+    await chooseFile($('chat-file-input'))
+  }
+  browser.addEventListener('change',event=>{
+    if(event.target.id!=='chat-file-input' || picking?.suspended) return
+    if(document.hidden) return holdPicker() || closeFiles()
+    void chooseFile(event.target)
+  })
+  async function chooseFile(input){
+    const choice=picking
+    picking=null
+    const file=input.files[0]
+    input.value=''
+    if(!file || add.disabled || add.hidden || !browser.open) return
+    if(choice && (!matches(choice) || !choice.valid())) return closeFiles()
+    const op=adding={controller:new AbortController(),revision:state.agent.revision,provider:state.agent.provider,
+      chatId:chat,turnId:active.turnId}
+    if(!currentImport(op)) return
+    syncImport()
+    message('Checking file on this device…')
+    let checked=false
+    try{
+      await session(false,op.controller.signal)
+      if(!currentImport(op)) return
+      checked=true
+      const prepared=await prepareImport(file)
+      if(!currentImport(op)) return
+      if(files.some(f=>f.name.toLowerCase()===prepared.name.toLowerCase()))
+        throw Error('A file with this name already exists. Choose another name.')
+      op.prepared=prepared
+      $('chat-file-name').textContent=prepared.name
+      $('chat-file-size').textContent=count(prepared.size,'byte')
+      message('')
+      review.hidden=false
+      syncImport()
+      $('chat-file-question').focus()
+    }catch(error){
+      if(!currentImport(op)) return
+      endReview()
+      message(checked?error.message:'Could not verify access. Refresh Chat files.',true)
+    }
+  }
+  cancel.onclick=()=>{if(adding && !adding.sent) endReview()}
+  browser.addEventListener('cancel',event=>{
+    if(event.target.id==='chat-file-input' && !picking?.suspended) picking=null
+    if(event.target===browser && adding && !adding.sent){
+      event.preventDefault()
+      endReview()
+    }
+  })
+  confirm.onclick=async()=>{
+    const op=adding
+    if(!op?.prepared || op.busy || review.hidden || !currentImport(op)) return
+    op.busy=true
+    confirm.setAttribute('aria-disabled','true')
+    message('Checking access…')
+    const {signal}=op.controller
+    try{
+      await session(false,signal)
+      if(!currentImport(op)) return
+      const request=importRequest(op.prepared,op.chatId,op.turnId,op.revision)
+      op.sent=true
+      cancel.hidden=true
+      message('Adding file…')
+      const result=await task('agent',request,undefined,signal)
+      if(!currentImport(op)) return
+      await session(false,signal)
+      if(!currentImport(op)) return
+      const receipt=verifyImport(op.prepared,result)
+      clearImport()
+      search.value=''
+      refresh.focus()
+      await load(null,receipt)
+    }catch(error){
+      if(!currentImport(op)) return
+      if(error?.status===403 || error?.status===401){
+        closeFiles()
+        return status('Chat files are no longer available for this account.',true)
+      }
+      // Reconcile a lost reply through a fresh list. Never replay the copy.
+      files=fileScope=null
+      clearImport()
+      list.replaceChildren()
+      message(!op.sent?'Could not verify access. Refresh Chat files.':
+        error?.status===409?'The chat changed or a file has this name. Refresh Chat files.':
+          'Could not confirm this copy. Refresh Chat files before trying again.',true)
+      refresh.focus()
     }
   }
   opener.onclick=event=>{
@@ -199,7 +370,7 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     void load()
   }
   search.oninput=sort.onchange=displayFiles
-  refresh.onclick=()=>{if(browser.open) void load()}
+  refresh.onclick=()=>{if(browser.open && !picking?.suspended) void load()}
   $('chat-file-close').onclick=closeFiles
   browser.addEventListener('close',()=>{if(!browser.open) closeFiles()})
   $('agent-download').onclick=()=>{
@@ -292,6 +463,9 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     state=snapshot
     active=turn
     chat=id
+    if(adding) currentImport(adding)
+    syncImport()
+    if(picking?.suspended) void resumePicker()
     controls()
     const agent=turn?.agent
     const job=agent?.pending && state?.jobs.find(j=>j.id===agent.pending && j.from===state.self && j.status==='pending')
@@ -364,5 +538,5 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     }
     if(focused) [...panel.querySelectorAll('summary,button')].find(el=>el.textContent===focused)?.focus({preventScroll:true})
   }
-  return {selected,controls,reset,render,closeFiles,activate:()=>modes.set(chat,true),forget:id=>{modes.delete(id);known.delete(id)}}
+  return {selected,controls,reset,render,closeFiles,holdPicker,activate:()=>modes.set(chat,true),forget:id=>{modes.delete(id);known.delete(id)}}
 }

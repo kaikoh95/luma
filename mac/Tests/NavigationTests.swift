@@ -56,6 +56,28 @@ struct NavigationTests {
             precondition(!PermissionEntry.accepts("open", frame: bad, page: local, main: true))
             precondition(!PermissionEntry.accepts("open", frame: local, page: bad, main: true))
         }
+        precondition(ChatFilePicker.allows(frame: local, page: local.appendingPathComponent("home"), main: true))
+        precondition(!ChatFilePicker.allows(frame: local, page: local, main: false))
+        for invalid in [linked, other, nil, local.appendingPathComponent("install")] {
+            precondition(!ChatFilePicker.allows(frame: invalid, page: local, main: true))
+            precondition(!ChatFilePicker.allows(frame: local, page: invalid, main: true))
+        }
+        let manager = FileManager.default
+        let dir = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try manager.createDirectory(at: dir, withIntermediateDirectories: false)
+        defer { try? manager.removeItem(at: dir) }
+        let document = dir.appendingPathComponent("notes.MD")
+        try Data("Sample".utf8).write(to: document)
+        precondition(ChatFilePicker.isDocument(document))
+        let link = dir.appendingPathComponent("link.md")
+        try manager.createSymbolicLink(at: link, withDestinationURL: document)
+        precondition(!ChatFilePicker.isDocument(link))
+        let folder = dir.appendingPathComponent("folder.txt")
+        try manager.createDirectory(at: folder, withIntermediateDirectories: false)
+        precondition(!ChatFilePicker.isDocument(folder))
+        let otherFile = dir.appendingPathComponent("sample.mov")
+        try Data("Sample".utf8).write(to: otherFile)
+        precondition(!ChatFilePicker.isDocument(otherFile))
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         let page = WKWebView(frame: NSRect(x: 0, y: 0, width: 900, height: 640), configuration: config)

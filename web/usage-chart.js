@@ -1,5 +1,8 @@
 // Use the coordinator's UTC calendar, even if a browser is in another time zone.
+import {saveUsageReport,usageTimeline} from '/usage-report.js'
+
 const day=86400000,update=Symbol('usageChart')
+let descriptionId=0
 const dateFormat=options=>new Intl.DateTimeFormat(undefined,{...options,timeZone:'UTC'})
 const full=dateFormat({month:'short',day:'numeric',year:'numeric'})
 const brief=dateFormat({month:'short',day:'numeric'})
@@ -8,8 +11,6 @@ const number=new Intl.NumberFormat()
 const usd=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:12})
 const compact=new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:1})
 const keys=['input','output','calls','measured','unavailable','missingUsage','external','cost','unpriced']
-const valid=date=>typeof date==='string' && /^\d{4}-\d\d-\d\d$/.test(date) &&
-  Number.isFinite(Date.parse(date)) && new Date(date).toISOString().startsWith(date)
 function reading(row,metric){
   if(!row) return {quality:'none',text:'Not tracked'}
   const {calls=0,input=0,output=0,cost=0,measured=0,missingUsage=0,unavailable=0,unpriced=0,external=0}=row
@@ -76,8 +77,37 @@ function build(container){
   }
   const previous=step(-1),next=step(1),legend=node('div','legend')
   footer.append(previous,selected,next)
-  card.append(head,overview,graph,footer,legend)
+  const report=node('div','report'),save=node('button','export','Export CSV')
+  const copy=node('div','export-copy'),info=node('div','export-info'),feedback=node('div','export-status')
+  info.id='uc-export-info-'+(++descriptionId)
+  save.type='button'
+  save.setAttribute('aria-describedby',info.id)
+  feedback.setAttribute('role','status')
+  feedback.setAttribute('aria-atomic','true')
+  copy.append(info,feedback)
+  report.append(save,copy)
+  card.append(head,overview,graph,footer,legend,report)
   container.replaceChildren(card)
+
+  save.onclick=async()=>{
+    if(!card.isConnected || card.parentNode!==container || save.hasAttribute('aria-disabled')) return
+    const range=period,source=key
+    // Preserve keyboard focus while the system save dialog is open.
+    save.setAttribute('aria-disabled','true')
+    feedback.removeAttribute('data-error')
+    feedback.textContent='Saving '+range+'-day report…'
+    let result
+    try{result=await saveUsageReport(timeline,range)}catch{}
+    save.removeAttribute('aria-disabled')
+    if(!card.isConnected || card.parentNode!==container || source!==key || range!==period) return
+    if(result==='saved') feedback.textContent=range+'-day report saved.'
+    else if(result==='started') feedback.textContent=range+'-day download started.'
+    else if(result==='cancelled') feedback.textContent='Export cancelled.'
+    else{
+      feedback.setAttribute('data-error','')
+      feedback.textContent='Couldn’t save the report. Try again.'
+    }
+  }
 
   function inspect(i){
     if(i<0 || i>=period || i===index) return
@@ -131,6 +161,11 @@ function build(container){
     const summary=reading(sum,metric)
     amount.textContent=summary.text
     coverage.textContent=tracked+' of '+period+' days tracked · UTC'
+    const description='All metrics · '+period+' days · UTC. Created on this device.'
+    if(info.textContent!==description){
+      info.textContent=description
+      feedback.textContent=''
+    }
     for(const button of card.querySelectorAll('.uc-choice')){
       button.setAttribute('aria-pressed',String(button.dataset.period===String(period) || button.dataset.metric===metric))
     }
@@ -165,6 +200,7 @@ function build(container){
     const date=rows?.[index]?.date
     const follow=date===timeline?.today
     key=next
+    if(feedback.textContent) feedback.textContent=''
     timeline=data
     draw(follow?data.today:date)
   }
@@ -172,9 +208,7 @@ function build(container){
 
 // Keep the selected metric, range and inspected day on this mount only.
 export function usageChart(container,timeline){
-  if(!valid(timeline?.today) || !valid(timeline.since) || timeline.since>timeline.today ||
-      !Array.isArray(timeline.days) || timeline.days.some(row=>!valid(row?.date) ||
-        keys.some(k=>k in row && (!Number.isFinite(row[k]) || row[k]<0)))){
+  try{timeline=usageTimeline(timeline)}catch{
     if(container[update]) container.replaceChildren()
     delete container[update]
     container.hidden=true

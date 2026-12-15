@@ -1,6 +1,7 @@
 import AppKit
 import WebKit
 import UserNotifications
+import UniformTypeIdentifiers
 
 @main
 @MainActor
@@ -22,6 +23,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     private var hasKey = false
 
     private let routes = DashboardNavigation()
+    private weak var importPanel: NSOpenPanel?
 
     static func main() {
         let app = NSApplication.shared
@@ -338,6 +340,8 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        importPanel?.cancel(nil)
+        importPanel = nil
         routes.detach()
         clipboard.stop()
     }
@@ -357,6 +361,35 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { reload() }
+
+    // WKWebView requires a delegate to handle file inputs on macOS. Only
+    // return an explicit choice to the originating dashboard document.
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        guard hub?.ready == true, webView === web, importPanel == nil, window.attachedSheet == nil,
+              !parameters.allowsMultipleSelection, !parameters.allowsDirectories,
+              ChatFilePicker.allows(frame: frame.request.url, page: webView.url, main: frame.isMainFrame)
+        else { completionHandler(nil); return }
+        let panel = NSOpenPanel()
+        panel.title = "Add a file to this chat"
+        panel.message = "Choose a UTF-8 text file up to 16 KiB. Review it in Luma before adding a copy."
+        panel.prompt = "Review"
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.allowsMultipleSelection = false
+        panel.resolvesAliases = false
+        panel.allowedContentTypes = ["txt", "md", "json", "csv"].compactMap { UTType(filenameExtension: $0) }
+        importPanel = panel
+        panel.beginSheetModal(for: window) { [weak self, weak webView] response in
+            guard let self, self.importPanel === panel else { completionHandler(nil); return }
+            self.importPanel = nil
+            guard response == .OK, self.hub?.ready == true, self.web === webView,
+                  ChatFilePicker.allows(frame: frame.request.url, page: webView?.url, main: frame.isMainFrame),
+                  let url = panel.url, ChatFilePicker.isDocument(url)
+            else { completionHandler(nil); return }
+            completionHandler([url])
+        }
+    }
 
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {

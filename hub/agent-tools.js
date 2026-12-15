@@ -8,6 +8,9 @@ import {setImmediate as yieldLoop} from 'node:timers/promises'
 import {Problem,requireThat} from './core.js'
 
 const maxBytes=64*1024, chatBytes=4*maxBytes, maxFiles=16, maxPreview=4096
+const maxImportBytes=16384
+// Allow a canonical base64 file (21,848 characters) plus the import fields.
+export const importBodyLimit=23040
 const sha=value=>createHash('sha256').update(value).digest('hex')
 const invalid='Use the fields in the tool description.'
 const privateStore='This chat workspace is unavailable. Check local storage.'
@@ -81,6 +84,19 @@ function put(files,name,text,digest){
   const artifact=metadata(file)
   return {artifact,text:'Saved '+name+' · '+artifact.size+' bytes · SHA-256 '+artifact.sha256+
     (filtered!==text?' · Sensitive values were redacted.':'')}
+}
+function importedText(base64,sha256){
+  const large='Choose a text file up to 16 KiB.'
+  check(typeof base64==='string','Choose a text file.')
+  requireThat(base64.length<=4*Math.ceil(maxImportBytes/3),413,large)
+  const bytes=Buffer.from(base64,'base64')
+  check(bytes.toString('base64')===base64,'Invalid file encoding.')
+  requireThat(bytes.length<=maxImportBytes,413,large)
+  check(typeof sha256==='string' && /^[a-f0-9]{64}$/i.test(sha256),'Provide a SHA-256 digest.')
+  requireThat(sha(bytes)===sha256.toLowerCase(),409,'File digest mismatch. Select the file again.')
+  // Preserve a leading BOM, CRLF and the precise bytes the sender verified.
+  try{return new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes)}
+  catch{throw new Problem(400,cleanText)}
 }
 function identity({self,chatId}={}){
   check(typeof self==='string' && /^[\w-]{1,96}$/.test(self) && typeof chatId==='string' &&
@@ -157,7 +173,7 @@ function storage(dir){
       safe(!st || validFile(st))
       requireThat(before?same(before,st) && st.ctimeNs===before.ctimeNs:!st,409,'Workspace changed. Refresh first.')
     }
-    function commit(signal){
+    function commit(signal,validate){
       unchanged()
       if(!before) quota(key)
       const tmp=join(root,randomUUID()+'.tmp')
@@ -173,6 +189,7 @@ function storage(dir){
         unchanged()
         const latest=inspect(tmp)
         safe(validFile(latest) && same(staged,latest))
+        validate?.()
         renameSync(tmp,path)
       }finally{
         try{if(directory() && same(staged,inspect(tmp))) unlinkSync(tmp)}catch{}
@@ -291,7 +308,7 @@ function table(file){
   }
   check(/\.json$/i.test(file.name),malformed)
   let rows
-  try{rows=JSON.parse(file.text)}catch{check(false,malformed)}
+  try{rows=JSON.parse(file.text.replace(/^\uFEFF/,''))}catch{check(false,malformed)}
   check(Array.isArray(rows) && rows.length<=1000 && rows.every(object),malformed)
   const cols=Object.keys(rows[0]||{})
   check(cols.length<=64 && cols.every(column) && rows.every(row=>Object.keys(row).length===cols.length &&
@@ -422,18 +439,20 @@ export function agentTools(dir){
   const load=storage(dir),queue=new Map()
   // Keep mutations and forget ordered across a yield. Other chats can proceed
   // independently. Recheck cancellation before committing a staged change.
-  async function access(context,signal,call){
+  async function access(context,signal,call,validate){
     check(object(context))
     const key=identity(context)
     const pending=(queue.get(key)||Promise.resolve()).then(async()=>{
       stop(signal)
       try{
+        validate?.()
         const workspace=load(key)
         const result=call(workspace)
         if(result?.changed){
           await yieldLoop()
           stop(signal)
-          workspace.commit(signal)
+          validate?.()
+          workspace.commit(signal,validate)
         }
         return result?.value
       }catch(error){
@@ -452,6 +471,19 @@ export function agentTools(dir){
         const value=execute(files,id,input)
         return {value,changed:id==='files.write' || id==='files.edit' || (id==='data.query' && !!value.artifact)}
       })
+    },
+    // An explicit owner upload is create-only and is never a model tool.
+    async importFile(context,{name,base64,sha256},validate){
+      check(typeof validate==='function')
+      filename(name)
+      const text=importedText(base64,sha256),folded=name.toLowerCase()
+      return access(context,null,({files})=>{
+        requireThat(![...files.keys()].some(existing=>existing.toLowerCase()===folded),
+          409,'That file already exists. Choose another name.')
+        const {artifact}=put(files,name,text)
+        check(files.get(name).text===text,'Remove sensitive values before adding this file.')
+        return {value:artifact,changed:true}
+      },validate)
     },
     async files(context){return access(context,null,({files})=>({value:ordered(files).map(metadata)}))},
     async read(context,name){return access(context,null,({files})=>({value:item(files,name).text}))},

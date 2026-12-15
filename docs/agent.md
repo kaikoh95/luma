@@ -118,6 +118,25 @@ The coordinator uses UTC so the same account shows the same days in different ti
 
 Daily tracking begins with the first recorded activity on a coordinator running 0.6.3 or later. Earlier sessions remain in all-time totals. The chart marks earlier dates as **Not tracked**. A zero means a tracked day has no recorded usage for that metric. **~** marks an estimate. If prices or counts are missing, the chart shows a known subtotal plus unknown usage when available. It keeps up to 30 UTC dates per account, with no message contents or chat identifiers in these records.
 
+### Add a file to an Agent chat
+
+In a completed conversation that has used Agent, open **Chat files → Add file** on the coordinator or in the linked owner web workspace. Select a TXT, Markdown, CSV or JSON file in UTF-8 up to 16 KiB. Review the filename and size, then choose **Add to chat**. The original stays on your device. There is no model call until you send a request. The coordinator stores a private copy for this chat. File names and content can reach your chosen provider during future Agent tasks, including an external provider. Leave out private credentials and only add files you trust. Detection of sensitive values is incomplete.
+
+1. To try it with your own numbers, export a small usage report below and add it to a chat.
+2. With **Query a table** enabled, select **Agent** and ask `In the daily CSV, filter coverage to tracked and sum model_calls. Which date had the most calls?`
+3. Check the steps and compare the answer with your CSV. You can also analyze a small flat JSON array or ask about notes with **Read text** enabled.
+
+The owner must have Agent enabled. To start from an empty chat, send a first Agent request such as `List the files in this chat.` and wait for it to finish. File selection is unavailable while the conversation is running, waiting for a decision or paused. Luma checks the current turn, permissions and settings before saving. Existing names cannot be replaced by an import. If you lose the connection, refresh **Chat files** before trying again. To keep a version unchanged, retain the original on your own device. A later task with editing permission can change the copy.
+
+### Export a daily usage report
+
+In **Usage → Daily activity**, choose **7 days** or **30 days**, then **Export CSV**. The Mac app opens a Save dialog. A browser starts a download. Luma prepares the file locally from the daily counters already displayed. The selected range ends on the coordinator’s current UTC date. Every export includes tokens, calls and known USD costs regardless of the selected chart metric.
+
+- Each date has one row. Untracked dates have blank counters. A tracked day without activity has zero counts.
+- The input total includes cached input and cache writes. Adding those columns to the total would count tokens twice.
+- A partial amount includes only the known subtotal. An unknown amount is blank. A local-only day has no external price and shows zero USD. Estimates can differ from a provider’s bill.
+- No message text, session titles, model names, account details, machine identifiers or credentials are included. Treat the report as private since the dates and amounts can reveal your activity.
+
 ## Find the conversation behind a charge
 
 In **Usage → Recent sessions**, enter a word from a title, a model name, a category such as `Provider check`, or a combination. A chat that used more than one model can match any of them. Open a row to see its breakdown. Choose **Open chat** to return to a conversation that is still in this workspace. Opening the chat does not send a prompt.

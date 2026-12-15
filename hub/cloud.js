@@ -7,6 +7,7 @@ import {handleOrganizer} from './organizer.js'
 import {outline} from './outline.js'
 import {handleClips} from './remote-clips.js'
 import {workspaceSnapshot} from './state-sync.js'
+import {importBodyLimit} from './agent-tools.js'
 import {Problem,requireThat} from './core.js'
 
 export const site='https://luma.kaikoh.io'
@@ -82,9 +83,9 @@ const shortRead=({op,data})=>['resources','state','clips','catalog'].includes(op
 // Serialize changes from a pairing. Independent chats have their own worker
 // and turn IDs. Never queue Pause, Stop or a receipt behind a waiting turn.
 function lane({op,data,id},self){
-  // Checks take the model slot immediately or fail busy. Never queue a
-  // second paid prompt, or make a settings change wait to cancel the first.
-  if(op==='agent' && data.op==='check') return
+  // Checks and file imports guard their own slots. Never hold an owner’s
+  // permission change behind either operation while it is still pending.
+  if(op==='agent' && (data.op==='check' || data.op==='import')) return
   if(shortRead({op,data}) || op==='unpair' || (op==='sessions' && (data.op==='stop'||data.op==='pause')) ||
     (op==='assist' && data.op==='stop') || (op==='ask' && data.steer===true)) return
   if(['resolve','approve'].includes(op) && uuid.test(id)) return self+':job:'+id
@@ -227,7 +228,8 @@ export class CloudTasks {
       (recipient.platform!=='web' || Date.parse(recipient.expiresAt)>Date.now())
     try{
       requireThat(Number.isSafeInteger(msg.at) && Math.abs(Date.now()-msg.at)<60000,409,'Request expired. Check your clock.')
-      requireThat(msg.data && typeof msg.data==='object' && !Array.isArray(msg.data) && JSON.stringify(msg.data).length<=16384,400,'Invalid task data.')
+      const limit=msg.op==='agent' && msg.data?.op==='import'?importBodyLimit:16384
+      requireThat(msg.data && typeof msg.data==='object' && !Array.isArray(msg.data) && JSON.stringify(msg.data).length<=limit,400,'Invalid task data.')
       if(pending){
         requireThat(msg.op==='pair' && msg.data.code===i.code && (msg.data.platform==='web')===i.browser,403,'Wrong invitation type.')
         data=await this.ordered(pin,msg,async()=>{

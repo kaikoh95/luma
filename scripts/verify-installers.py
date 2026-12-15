@@ -89,7 +89,7 @@ const app=await start({dir:process.argv[1],port:0,lanPort:0,catalog:{apps:[],bro
   agentOptions:{scanApps:async()=>[],scanCLI:async()=>[]}})
 try{
   const base='http://127.0.0.1:'+app.port
-  for(const file of ['/health','/','/app.js','/install','/agent.js','/icons.js','/panels.css','/release.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/agent-files.js','/schedule-time.js']){
+  for(const file of ['/health','/','/app.js','/install','/agent.js','/icons.js','/panels.css','/release.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/agent-files.js','/schedule-time.js','/usage-report.js']){
     const reply=await fetch(base+file)
     assert.equal(reply.status,200,file)
     const text=await reply.text()

@@ -1,6 +1,7 @@
 // A real disposable coordinator, fake assistants/providers, fake clipboard,
 // and a simulated read-only MCP service. No installed program is discovered.
 import assert from 'node:assert/strict'
+import {createHash} from 'node:crypto'
 import {existsSync,mkdtempSync,readFileSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -97,6 +98,7 @@ try{
     if(url.pathname==='/v1/ask') requests.push(req.postDataJSON())
     if(url.pathname==='/v1/state' && fileState){
       const response=await route.fetch(),json=await response.json()
+      if(typeof fileState==='function') fileState(json)
       if(fileState==='disabled') json.agent.enabled=false
       if(fileState==='other') json.account.id='other'
       return route.fulfill({response,json})
@@ -110,7 +112,7 @@ try{
         return route.fulfill({response,json})
       }
       if(data.op==='check' && checkReply) return route.fulfill({json:await checkReply(data)})
-      if(fileReply && ['read','files'].includes(data.op)) return fileReply(data,route)
+      if(fileReply && ['read','files','import'].includes(data.op)) return fileReply(data,route)
       if(corrupt && data.op==='read'){
         const response=await route.fetch()
         return route.fulfill({response,json:{...await response.json(),text:corrupt==='digest'?'Z'+content.slice(1):'Changed bytes'}})
@@ -516,6 +518,7 @@ try{
     await page.setViewportSize({width:320,height:740})
     await page.locator('#chat-files').press('Enter')
     await see('#file-status','3 files')
+    assert.ok(await page.isHidden('#file-add'),'Disabled Agent leaves the file browser read-only')
     assert.ok(await fits())
     assert.equal(await page.evaluate(()=>document.activeElement.id),'file-search')
     const list=page.locator('#file-list bdi')
@@ -606,6 +609,127 @@ try{
       await page.waitForSelector('#chat-files')
       assert.equal(await page.evaluate(()=>window.nativeSave.length),2)
     }
+    // A completed normal follow-up with hadAgent can accept one reviewed copy.
+    const turnId=requests.at(-1).turnId,asks=requests.length
+    const imports=()=>actions.filter(a=>a.op==='import')
+    const draft='Review this sample here'
+    await page.fill('#input',draft)
+    await page.locator('#input').evaluate(el=>el.setSelectionRange(3,8,'backward'))
+    const position=await cursor()
+    const add=page.getByRole('button',{name:'Add file',exact:true})
+    const confirm=page.getByRole('button',{name:'Add to chat',exact:true})
+    const bytes=Buffer.from('Résumé · 東京 · fixture only\n')
+    const record={name:'Study.md',size:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')}
+    const choose=async(name=record.name,buffer=bytes)=>{
+      const chooser=page.waitForEvent('filechooser')
+      await add.press('Enter')
+      await (await chooser).setFiles({name,mimeType:'text/plain',buffer})
+    }
+    let access='legacy',outcome='success'
+    const started=Promise.withResolvers(),release=Promise.withResolvers(),finished=Promise.withResolvers()
+    let imported=[]
+    fileState=json=>{
+      json.agent.canImport=access!=='legacy'
+      if(access==='revoked') json.agent.enabled=false
+      const row=json.chatSessions.find(item=>item.chatId===thread)
+      if(access==='changed') row.turnId='11111111-1111-4111-8111-111111111111'
+      if(access==='busy') row.state='running'
+      if(access==='regular'){delete row.agent;delete row.hadAgent}
+    }
+    fileReply=async(data,route)=>{
+      if(data.op==='files') return route.fulfill({json:{files:imported}})
+      if(data.op!=='import') return route.abort()
+      if(outcome==='wait'){
+        started.resolve()
+        await release.promise
+        await route.fulfill({json:{file:record}})
+        finished.resolve()
+        return
+      }
+      if(outcome==='conflict') return route.fulfill({status:409,json:{error:'Synthetic conflict'}})
+      if(outcome==='success') imported=[record]
+      return route.fulfill({json:{file:outcome==='corrupt'?{...record,sha256:'0'.repeat(64)}:record}})
+    }
+    const refreshState=async scope=>{
+      access=scope
+      await Promise.all([page.waitForResponse(res=>res.url()===origin+'/v1/state'),page.evaluate(()=>dispatchEvent(new Event('focus')))])
+    }
+    await refreshState('legacy')
+    await page.click('#chat-files')
+    await see('#file-status','No files')
+    assert.equal(await add.count(),0)
+    await refreshState('ready')
+    await add.waitFor()
+    await choose('Large.txt',Buffer.alloc(16385))
+    await see('#modal-error','16 KiB')
+    await choose('Invalid.txt',Buffer.from([255]))
+    await see('#modal-error','UTF-8')
+    await choose()
+    await see('#file-review','external providers')
+    assert.ok(await fits())
+    assert.equal(await page.textContent('.file-summary bdi'),record.name)
+    assert.equal(await page.textContent('.file-summary small'),bytes.length+' bytes')
+    assert.ok(await page.isVisible('#file-heading:focus'))
+    assert.equal((await page.textContent('#file-review')).includes('fixture only'),false)
+    await page.click('#file-cancel')
+    assert.ok(await add.evaluate(el=>el===document.activeElement))
+    assert.equal(imports().length,0)
+    for(const reason of ['busy','regular']){
+      await refreshState(reason)
+      await add.waitFor({state:'hidden'})
+      await refreshState('ready')
+      await add.waitFor()
+    }
+    for(const reason of ['revoked','changed']){
+      await choose()
+      const stale=await confirm.elementHandle()
+      await refreshState(reason)
+      await page.waitForSelector('#dialog',{state:'hidden'})
+      await stale.evaluate(el=>el.click())
+      assert.equal(imports().length,0)
+      await refreshState('ready')
+      await page.click('#chat-files')
+    }
+    for(const reason of ['conflict','corrupt','unlisted']){
+      outcome=reason
+      await choose()
+      await confirm.click()
+      await see('#file-status',reason==='conflict'?'changed':'Couldn’t confirm')
+      assert.equal(await add.count(),0)
+      await page.click('#file-refresh')
+    }
+    assert.equal(imports().length,3)
+    outcome='wait'
+    await choose()
+    await confirm.evaluate(el=>{el.click();el.click()})
+    await see('#file-progress','Adding')
+    await started.promise
+    await close()
+    const beforeLate=files().length
+    release.resolve()
+    await finished.promise
+    await refreshState('ready')
+    assert.equal(files().length,beforeLate)
+    assert.equal(imports().length,4)
+    outcome='success'
+    await page.click('#chat-files')
+    await choose()
+    await confirm.press('Enter')
+    await see('#file-status','File added')
+    assert.deepEqual(await list.allTextContents(),[record.name])
+    assert.equal(imports().length,5)
+    assert.deepEqual(imports().at(-1),{op:'import',name:record.name,chatId:thread,turnId,revision:app.hub.agent.revision,base64:bytes.toString('base64'),sha256:record.sha256})
+    await choose()
+    await see('#modal-error','already in use')
+    assert.equal(imports().length,5)
+    assert.ok(await fits())
+    await close()
+    assert.equal(requests.length,asks)
+    assert.deepEqual(await cursor(),position)
+    assert.equal(await page.inputValue('#input'),draft)
+    assert.ok(!await page.evaluate(value=>JSON.stringify(localStorage).includes(value),bytes.toString('base64')))
+    fileReply=fileState=null
+    console.log('PASS Chat file imports · limits, consent, stale and revoked turns, duplicate guard, verified list, draft and focus.')
     await page.setViewportSize({width:1160,height:800})
     await page.click('#agent-toggle')
   }

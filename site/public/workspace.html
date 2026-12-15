@@ -353,9 +353,23 @@
     <dialog id="chat-file-dialog" aria-labelledby="chat-file-title" aria-describedby="chat-file-help">
       <header>
         <h2 id="chat-file-title">Chat files</h2>
+        <button type="button" class="minor" id="chat-file-add" aria-describedby="chat-file-help" hidden><i data-icon="plus"></i>Add file</button>
+        <input type="file" id="chat-file-input" accept=".txt,.md,.json,.csv" aria-label="Choose a text file" hidden>
         <button type="button" class="icon" id="chat-file-close" aria-label="Close chat files"><i data-icon="close"></i></button>
       </header>
-      <p id="chat-file-help">Text files saved by Agent in this chat. Open a file to read its contents.</p>
+      <p id="chat-file-help">Open a text file to read its contents.<span id="chat-file-limits" hidden> Add UTF-8 files up to 16 KiB each · TXT, MD, JSON or CSV.</span></p>
+      <section id="chat-file-review" aria-labelledby="chat-file-question" hidden>
+        <h3 id="chat-file-question" tabindex="-1" aria-describedby="chat-file-details chat-file-warning">Add this file?</h3>
+        <div id="chat-file-details">
+          <strong id="chat-file-name" dir="auto"></strong>
+          <span id="chat-file-size"></span>
+        </div>
+        <p id="chat-file-warning">This saves a copy on the coordinator for this chat’s Agent. Future Agent tasks may send the contents to external providers. Avoid secrets.</p>
+        <div class="import-actions">
+          <button type="button" id="chat-file-confirm" aria-describedby="chat-file-details chat-file-warning">Add to chat</button>
+          <button type="button" id="chat-file-cancel" class="minor">Cancel</button>
+        </div>
+      </section>
       <div class="file-options">
         <label class="file-query">
           <i data-icon="search"></i><span class="sr-only">Find a file</span>

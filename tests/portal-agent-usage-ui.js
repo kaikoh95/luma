@@ -20,7 +20,7 @@ const html=`<!doctype html><html lang="en"><meta charset="utf-8"><title>Agent te
   <main id="chat"><div id="chat-feed">
   <section id="agent-log" aria-label="Agent activity" hidden></section></div>
   <div hidden><button id="agent-mode"></button><p id="agent-description"></p></div>
-  ${footer}</main>${dialogs}</html>`
+  ${footer}</main><textarea hidden id="text">Keep my draft</textarea>${dialogs}</html>`
 const origin='https://portal.test'
 await page.route('**/*',route=>{
   const url=new URL(route.request().url())
@@ -166,6 +166,155 @@ async function checkFiles(){
   assert(await preview.isHidden() && await open.isHidden())
   console.log('Chat files passed explicit loading, later chat turns, search, keyboard, accessibility, copy, download and stale responses.')
 }
+async function checkImports(){
+  const dialog=page.locator('#chat-file-dialog'),review=dialog.locator('#chat-file-review')
+  const open=page.locator('#chat-files'),feedback=dialog.locator('#chat-file-status')
+  const add=dialog.getByRole('button',{name:'Add file',exact:true})
+  const confirm=dialog.getByRole('button',{name:'Add to chat',exact:true})
+  const cancel=dialog.getByRole('button',{name:'Cancel',exact:true})
+  const display=options=>page.evaluate(props=>window.conversation({enabled:true,canImport:true,...props}),options)
+  const imports=()=>page.evaluate(()=>mock.calls.filter(c=>c.op==='import'))
+  const item=(name,text)=>({name,mimeType:'text/plain',buffer:Buffer.from(text)})
+  const example=item('Résumé notes.md','These are local notes. ☕\n')
+  const choose=async(file=example)=>{
+    const [picker]=await Promise.all([page.waitForEvent('filechooser'),add.press('Enter')])
+    assert.equal(picker.isMultiple(),false)
+    await picker.setFiles(file)
+  }
+  const start=async()=>{
+    await open.press('Enter')
+    await dialog.locator('#chat-file-add:enabled').waitFor()
+  }
+  await page.evaluate(()=>{window.mock={calls:[],files:[]}})
+  await display({canImport:undefined})
+  await open.click()
+  await feedback.filter({hasText:'No files saved'}).waitFor()
+  assert.ok(await add.isHidden(),'Older coordinators only allow reads')
+  for(const options of [{enabled:false},{state:'failed'},{state:'queued'},{state:'running'},{state:'waiting'},{state:'stopped'}]){
+    await display(options)
+    assert.ok(await add.isHidden())
+  }
+  await display()
+  await choose(item('Too big.txt','a'.repeat(16385)))
+  await feedback.filter({hasText:'16 KiB'}).waitFor()
+  await choose(item('invalid.txt',[0xff]))
+  await feedback.filter({hasText:'UTF-8'}).waitFor()
+  await choose(item('notes.pdf','text'))
+  await feedback.filter({hasText:'.txt'}).waitFor()
+  await choose()
+  await page.waitForSelector('#chat-file-question:focus')
+  assert.match(await text(review),/Résumé notes.md/)
+  assert.match(await text(review),new RegExp(example.buffer.length+' bytes'))
+  assert.match(await text(review),/coordinator.*Agent.*external providers.*secrets/)
+  assert.doesNotMatch(await text(review),/These are local notes/)
+  assert.equal(await dialog.locator('input[type=file]').inputValue(),'')
+  for(const width of [320,1140]){
+    await page.setViewportSize({width,height:690})
+    assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth))
+    assert.deepEqual(await dialog.evaluate(async el=>(await axe.run(el,{
+      runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}})).violations.map(v=>v.id)),[])
+  }
+  await cancel.press('Enter')
+  assert.ok(await add.evaluate(el=>el===document.activeElement))
+  await choose()
+  await review.waitFor()
+  await page.keyboard.press('Escape')
+  assert.ok(await review.isHidden() && await dialog.isVisible())
+  assert.deepEqual(await page.evaluate(()=>mock.calls),[{op:'files',chatId:'retained'}])
+
+  // Mobile system pickers may briefly hide the browser. Only an empty
+  // picker can survive this. No preparation or submission while hidden.
+  const [system]=await Promise.all([page.waitForEvent('filechooser'),add.click()])
+  assert.equal(await page.evaluate(()=>{
+    Object.defineProperty(document,'hidden',{value:true,configurable:true})
+    return window.holdPicker()
+  }),true)
+  await system.setFiles(example)
+  assert.ok(await review.isHidden())
+  assert.deepEqual(await page.evaluate(()=>mock.calls),[{op:'files',chatId:'retained'}])
+  await page.evaluate(()=>{delete document.hidden})
+  await display()
+  await review.waitFor()
+  assert.equal(await page.evaluate(()=>window.holdPicker()),false)
+  assert.deepEqual(await page.evaluate(()=>mock.calls.map(c=>c.op)),['files','files'])
+  assert.match(await text(review),/Résumé notes.md/)
+  await cancel.click()
+
+  // An explicit confirmation uploads one immutable copy, even if the
+  // user hits Enter again before the receipt arrives.
+  await choose()
+  await page.evaluate(()=>mock.hold=true)
+  await confirm.press('Enter')
+  await page.waitForFunction(()=>mock.release)
+  await confirm.press('Enter')
+  const expected={op:'import',name:example.name,revision:'reviewed',base64:example.buffer.toString('base64'),
+    sha256:createHash('sha256').update(example.buffer).digest('hex'),chatId:'retained',turnId:'regular'}
+  assert.deepEqual(await imports(),[expected])
+  const release=()=>page.evaluate(()=>{mock.hold=false;mock.release();mock.release=null})
+  await release()
+  await feedback.filter({hasText:'Added Résumé notes.md'}).waitFor()
+  assert.equal(await dialog.locator('#chat-file-list strong').textContent(),example.name)
+  assert.deepEqual(await page.evaluate(()=>mock.calls.map(c=>c.op)),['files','files','import','files'])
+  await choose(item(example.name,'Different contents'))
+  await feedback.filter({hasText:'already exists'}).waitFor()
+  assert.equal((await imports()).length,1)
+  assert.equal(await page.inputValue('#text'),'Keep my draft')
+
+  for(const failure of ['wrong','lost','conflict']){
+    await choose(item(failure+'.txt','data'))
+    await page.evaluate(failure=>mock.importFailure=failure,failure)
+    await confirm.click()
+    await feedback.filter({hasText:'Refresh Chat files'}).waitFor()
+    assert.ok(await add.isDisabled())
+    assert.doesNotMatch(await text(dialog),/Private fixture/)
+    assert.equal(await page.evaluate(()=>mock.calls.at(-1).op),'import','No automatic retry or list after unverified result')
+    await display()
+    await dialog.getByRole('button',{name:'Refresh'}).click()
+    await dialog.locator('#chat-file-add:enabled').waitFor()
+  }
+  assert.equal((await imports()).length,4)
+  await page.evaluate(()=>mock.importFailure=null)
+  await choose(item('scope.txt','data'))
+  await review.waitFor()
+  await page.evaluate(()=>window.pool='another')
+  await confirm.click()
+  await dialog.waitFor({state:'hidden'})
+  await start()
+  await choose(item('scope.txt','data'))
+  await review.waitFor()
+  await display({state:'running'})
+  assert.ok(await dialog.isHidden())
+  await display()
+  await start()
+  await choose(item('scope.txt','data'))
+  await review.waitFor()
+  await display({canImport:false})
+  assert.ok(await dialog.isHidden())
+  await display()
+  await start()
+  await choose(item('scope.txt','data'))
+  await review.waitFor()
+  await page.evaluate(()=>mock.waitSession=true)
+  await confirm.click()
+  await page.waitForFunction(()=>mock.releaseSession)
+  await display({turnId:'new'})
+  await page.evaluate(()=>{mock.waitSession=false;mock.releaseSession()})
+  assert.equal((await imports()).length,4)
+  await start()
+  await choose(item('scope.txt','data'))
+  await page.evaluate(()=>mock.hold=true)
+  await confirm.click()
+  await page.waitForFunction(()=>mock.release)
+  await display({chat:'other'})
+  await release()
+  assert.ok(await dialog.isHidden())
+  assert.equal(await page.textContent('#chat-file-name'),'')
+  assert.equal(await page.textContent('#chat-file-status'),'')
+  assert.equal(await page.evaluate(()=>mock.calls.at(-1).op),'import')
+  assert.equal(await page.inputValue('#text'),'Keep my draft')
+  await page.evaluate(()=>window.reset())
+  console.log('Chat file import passed eligibility, explicit review, cancel, duplicate, integrity, lost receipt, scope and accessibility checks.')
+}
 try{
   await page.goto(origin)
   await page.addScriptTag({path:fileURLToPath(import.meta.resolve('axe-core'))})
@@ -179,9 +328,19 @@ try{
       if(mock.fail) throw new Error('Private fixture diagnostic')
       if(data.op==='files') return {files:mock.files}
       if(data.op==='read') return mock.result
+      if(data.op==='import'){
+        if(mock.importFailure==='lost') throw Error('Private fixture diagnostic')
+        if(mock.importFailure==='conflict') throw Object.assign(Error('Private fixture diagnostic'),{status:409})
+        const file={name:data.name,size:atob(data.base64).length,sha256:data.sha256}
+        if(mock.importFailure==='wrong') return {file:{...file,sha256:'0'.repeat(64)}}
+        mock.files=[...mock.files,file]
+        return {file}
+      }
       unexpected()
     }
-    const panel=workspaceAgent({task,run:unexpected,typedMode:()=>'',showProvider:()=>{},session:async()=>{},
+    const panel=workspaceAgent({task,run:unexpected,typedMode:()=>'',showProvider:()=>{},session:async()=>{
+      if(window.mock?.waitSession) await new Promise(resolve=>mock.releaseSession=resolve)
+    },
       connected:()=>true,current:()=>{const pool=window.pool;return ()=>{if(pool!==window.pool) throw Error()}},
       status:value=>{window.message=value}})
     const snapshot={devices:[{id:'mac',name:'Studio'}],self:'web',agent:{enabled:true},
@@ -192,10 +351,11 @@ try{
       panel.render(snapshot,chat,{turnId,state,agent})
     }
     window.reset=panel.reset
-    window.conversation=({chat='retained',turnId='regular',role='owner',hadAgent=true,retained=true,inline=false}={})=>{
-      const turn={chatId:chat,turnId,state:'complete',hadAgent}
+    window.holdPicker=panel.holdPicker
+    window.conversation=({chat='retained',turnId='regular',state='complete',role='owner',hadAgent=true,retained=true,inline=false,enabled=false,canImport}={})=>{
+      const turn={chatId:chat,turnId,state,hadAgent}
       if(inline) turn.agent={steps:[],files:mock.files}
-      panel.render({...snapshot,account:{id:role,role},agent:{enabled:false}},chat,turn,retained)
+      panel.render({...snapshot,account:{id:role,role},agent:{enabled,canImport,revision:'reviewed'}},chat,turn,retained)
     }
   })
   await render(undefined)
@@ -251,6 +411,7 @@ try{
   await page.evaluate(()=>window.reset())
   assert.equal(await details.count(),0)
   await checkFiles()
+  await checkImports()
   assert.deepEqual(errors,[])
   console.log('Portal Agent usage passed live, final, legacy, unknown, keyboard and narrow-screen checks.')
 }finally{

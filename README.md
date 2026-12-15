@@ -2,13 +2,15 @@
 
 Luma is an animated companion for computers, phones and browsers. Ask it to open a site, save a note or run a routine across your devices. Choose a **Mac, Windows PC or Linux computer** to coordinate your machines. That computer manages your accounts, permissions, requests and results.
 
-[Download v0.6.9](https://github.com/kaikoh95/companion-assistant/releases/tag/v0.6.9) · [Installation guide and AI prompt](docs/install.md) · [Luma portal](https://luma.kaikoh.io) · [Watch the walkthrough](docs/Luma-preview.mp4) · [Build checks and known gaps](docs/verification.md)
+[Download v0.6.10](https://github.com/kaikoh95/companion-assistant/releases/tag/v0.6.10) · [Installation guide and AI prompt](docs/install.md) · [Luma portal](https://luma.kaikoh.io) · [Watch the walkthrough](docs/Luma-preview.mp4) · [Build checks and known gaps](docs/verification.md)
 
 ![Luma running on a Mac](docs/screens/welcome.png)
 
 ## Work with Agent
 
 Choose **Agent** beside the chat input on the coordinator or [linked web workspace](https://luma.kaikoh.io/workspace). Try `Use the calculator to multiply 87 by 43 and save the result in totals.txt.` Open the file in the conversation to check it. Use **Steer** or **Stop** during a task. When **Continue** appears on an incomplete result, review the saved work, edit the follow-up and send it in the same chat on the original machine.
+
+To [analyze a local file](docs/agent.md#add-a-file-to-an-agent-chat), open **Chat files → Add file** in a completed Agent chat. Review a TXT, Markdown, CSV or JSON file up to 16 KiB and choose **Add to chat**. Your next Agent request can use the copy. Keep sensitive information out of files shared with external providers.
 
 Open **Chat files** in a conversation to find saved reports from earlier turns. To pick up paused work, open **Ready to continue** in the [web Activity panel](https://luma.kaikoh.io/workspace#activity) or the desktop Dashboard. Review the original task before sending a follow-up.
 
@@ -26,16 +28,16 @@ Scan the coordinator for installed assistants and models served by Ollama, LM St
 4. Install Luma on another device. On trusted Wi-Fi, open **Accounts → Pair device** on the coordinator, select your account and the reachable address, then choose **Create pairing code**. Scan or paste the one-use invitation in the receiving app within five minutes.
 5. Select your new device under the message box. Send `Note bring the tickets`. With both devices on your account, Luma can save the note immediately. Check the receipt on the sender. Keep mobile clients open while they receive work.
 
-| Platform | v0.6.9 package | First launch |
+| Platform | v0.6.10 package | First launch |
 | --- | --- | --- |
-| Apple silicon Mac | [Mac installer](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.9/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.9/Luma-macOS-arm64.zip) | Open the DMG, drag Luma to Applications, eject the disk and open Luma. The [menu bar](mac/README.md) keeps the coordinator running when you close its window. |
-| Windows x64 | [Windows ZIP](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.9/Luma-Windows-x64.zip) | Extract the entire ZIP. Open `Luma.exe` and choose **Start coordinator**. To receive [native Windows actions](windows/README.md), pair the app with the chosen coordinator. |
-| Linux desktop | [x64 archive](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.9/Luma-Linux-x64.tar.gz) · [arm64 archive](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.9/Luma-Linux-arm64.tar.gz) | Extract the archive. In its folder run `./Luma.sh` as your regular user. Keep the terminal open. |
-| Android 8+ | [Development APK](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.9/Luma-Android-debug.apk) | Review the installer, open Luma and pair your phone. See [widgets and sharing](android/README.md). |
-| iOS 17+ | [Unsigned IPA](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.9/Luma-iOS-unsigned.ipa) · [Xcode source ZIP](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.9/Luma-iOS-source.zip) | Re-sign and provision the app and widget before installing the IPA. You can also build from source on a Mac with Xcode 26.1+. See [iPhone setup](docs/install.md#install-the-iphone-app). |
+| Apple silicon Mac | [Mac installer](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.10/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.10/Luma-macOS-arm64.zip) | Open the DMG, drag Luma to Applications, eject the disk and open Luma. The [menu bar](mac/README.md) keeps the coordinator running when you close its window. |
+| Windows x64 | [Windows ZIP](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.10/Luma-Windows-x64.zip) | Extract the entire ZIP. Open `Luma.exe` and choose **Start coordinator**. To receive [native Windows actions](windows/README.md), pair the app with the chosen coordinator. |
+| Linux desktop | [x64 archive](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.10/Luma-Linux-x64.tar.gz) · [arm64 archive](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.10/Luma-Linux-arm64.tar.gz) | Extract the archive. In its folder run `./Luma.sh` as your regular user. Keep the terminal open. |
+| Android 8+ | [Development APK](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.10/Luma-Android-debug.apk) | Review the installer, open Luma and pair your phone. See [widgets and sharing](android/README.md). |
+| iOS 17+ | [Unsigned IPA](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.10/Luma-iOS-unsigned.ipa) · [Xcode source ZIP](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.10/Luma-iOS-source.zip) | Re-sign and provision the app and widget before installing the IPA. You can also build from source on a Mac with Xcode 26.1+. See [iPhone setup](docs/install.md#install-the-iphone-app). |
 | Browser | [Encrypted web workspace](https://luma.kaikoh.io/workspace) | Link a pool once. Sign in to the same account in any browser to use your authorized machines and continue recent web chats. |
 
-These are development packages. The Mac app has an ad hoc signature without Apple notarization, Windows is unsigned, and Android uses a development key. Use [additional checksums](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.9/Luma-Extras-SHA256SUMS) for the Mac disk image and the [icon pack](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.9/Luma-App-Icons.zip). Check the other packages in [SHA256SUMS](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.9/SHA256SUMS). If the operating system blocks a build, stop and verify it with the publisher.
+These are development packages. The Mac app has an ad hoc signature without Apple notarization, Windows is unsigned, and Android uses a development key. Use [additional checksums](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.10/Luma-Extras-SHA256SUMS) for the Mac disk image and the [icon pack](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.10/Luma-App-Icons.zip). Check the other packages in [SHA256SUMS](https://github.com/kaikoh95/companion-assistant/releases/download/v0.6.10/SHA256SUMS). If the operating system blocks a build, stop and verify it with the publisher.
 
 On a Mac, enable [launch at login and automatic recovery](docs/mac-login.md) to keep a coordinator available after you log back in. The [portal monitor](docs/portal-monitor.md) runs separately on the portal host.
 
@@ -125,7 +127,7 @@ On a Mac or Linux coordinator running tmux, the owner can select the coordinator
 
 - Use **Saved destinations** in Accounts or browser Settings to route one action type from this client to a named machine. Try “On Studio Mac, open Safari” for a one-off request. Only an account’s own devices and specifically granted actions are eligible.
 - **Screen control** starts off for every account. On a supported Mac coordinator, open **Accounts**, select the requesting account and allow screen control requests. Request a session from a paired workspace. Someone at the Mac approves each session for up to five minutes. Either side can stop sharing. Agent steps require separate approval.
-- **Usage** shows model tokens, API cost, account totals and up to 250 recent sessions. Luma uses reported counts when available and labels estimates. Supply model rates to estimate external fees. Unknown costs are shown separately. A built-in command can use zero model calls. These figures track Luma conversations. They exclude hosting costs and the separate development log.
+- **Usage** shows model tokens, API cost, account totals and up to 250 recent sessions. Luma uses reported counts when available and labels estimates. Supply model rates to estimate external fees. Unknown costs are shown separately. A built-in command can use zero model calls. To save daily totals, choose a 7-day or 30-day range under **Daily activity** and [export a CSV](docs/agent.md#export-a-daily-usage-report). These figures track Luma conversations. They exclude hosting costs and the separate development log.
 - [Control guide](docs/control.md) covers permissions, session expiry, chat-driven agent steps, direct links and limits.
 
 ## How Luma works

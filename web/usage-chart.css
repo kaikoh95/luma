@@ -39,6 +39,13 @@
 .uc-card .uc-legend :is(.uc-before,.uc-partial):before{content:'';display:inline-block;width:15px;height:11px;vertical-align:-1px;border-radius:3px;margin-right:5px}
 .uc-card .uc-legend .uc-before:before{border:1px solid var(--chart-hatch)}
 .uc-card .uc-legend .uc-partial:before{background-color:var(--chart-bar)}
+.uc-card .uc-report{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px 14px;margin-top:14px;padding-top:14px;border-top:1px solid var(--chart-gap)}
+.uc-card .uc-export{min-height:42px;padding:8px 14px;display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--chart-hatch);color:var(--chart-accent);font-weight:600;cursor:pointer}
+.uc-card .uc-export[aria-disabled=true]{cursor:progress;background:var(--paper,#f4f7f5)}
+.uc-card .uc-export-copy{font-size:12px;color:var(--chart-muted);text-wrap:pretty}
+.uc-card .uc-export-status{font-weight:550;color:var(--chart-accent)}
+.uc-card .uc-export-status[data-error]{color:#a23221}
+:root[data-theme=dark] .uc-card .uc-export-status[data-error]{color:#ffab9c}
 @container (max-width:490px){
   .uc-card .uc-selected{flex-direction:column;gap:1px;text-align:center}
   .uc-card .uc-switch{flex:1}
@@ -47,6 +54,10 @@
   .uc-card .uc-total{flex-basis:100%}
   .uc-card .uc-graph{column-gap:7px}
   .uc-card .uc-axis{font-size:11px}
+}
+@container (max-width:380px){
+  .uc-card .uc-report{grid-template-columns:minmax(0,1fr);text-align:center}
+  .uc-card .uc-export{min-height:44px}
 }
 @container (max-width:300px){
   .uc-card .uc-heading{flex-basis:100%}

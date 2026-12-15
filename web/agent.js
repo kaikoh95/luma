@@ -1,6 +1,6 @@
 // This module is loaded only by the local coordinator dashboard. Discovery,
 // connector registration and every file read require a separate user action.
-import {fileList,verifyFile,validFile} from './agent-files.js'
+import {fileList,verifyFile,validFile,prepareImport,importRequest,verifyImport} from './agent-files.js'
 const groups={Workspace:'File',Analysis:'LineChart',Machines:'Laptop',Connectors:'Link2'}
 const welcomeKey='luma.agent.intro.v1'
 const count=(n,label)=>n+' '+label+(n===1?'':'s')
@@ -183,6 +183,13 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       !row || (row.self && row.self!==s.self)) return
     if(row.hadAgent || row.agent || thread.items.some(m=>m.agent)) return thread
   }
+  function importTurn(thread){
+    const s=state(),latest=thread.items.at(-1)
+    if(s.agent?.canImport!==true || !s.agent.revision || s.agent.enabled!==true || s.account?.role!=='owner') return
+    const row=s.chatSessions?.find(r=>r.chatId===thread.id)
+    if(row?.state==='complete' && (row.agent || row.hadAgent) && row.turnId && row.turnId===latest?.turnId)
+      return row.turnId
+  }
   function releaseFiles(){
     viewer?.root?.remove()
     viewer=null
@@ -193,15 +200,20 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     if(button.disabled===online()) button.disabled=!online()
     if(viewer && !viewer.live()){
       const showing=viewer.root?.isConnected && dialog.open
+      const importing=viewer.importing
       releaseFiles()
       if(showing) close(false)
-    }
+      if(showing && importing) toast('The chat or file access changed. Reopen Chat files to check the latest list.')
+    }else viewer?.syncImport?.()
   }
   function startView(root){
     const thread=fileChat(),binding=scope()
     if(!thread || !online()) throw Error('Reconnect and open this chat again.')
+    const chatId=thread.id
     const view={thread,root,version:0,live:(version=view.version)=>viewer===view && version===view.version &&
-      online() && binding===scope() && fileChat()===thread && (root?root.isConnected && dialog.open:!dialog.open)}
+      online() && binding===scope() && thread.id===chatId && fileChat()===thread &&
+      (!view.importing || (view.importing===importTurn(thread) && view.revision===state().agent.revision)) &&
+      (root?root.isConnected && dialog.open:!dialog.open)}
     viewer=view
     return view
   }
@@ -268,6 +280,10 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
             placeholder="Search filenames" aria-label="Search filenames" aria-controls="file-list">
           <button type="button" class="btn" id="file-refresh">${icon('RefreshCw')}Refresh</button>
         </div>
+        <div id="file-import" hidden>
+          <button type="button" class="btn" id="file-add" aria-describedby="file-limits">${icon('Plus')}Add file</button>
+          <span id="file-limits">UTF-8 text up to 16 KiB · TXT, MD, JSON or CSV.</span>
+        </div>
         <div id="file-status" role="status" aria-atomic="true"></div>
         <ul id="file-list" aria-label="Files in this chat"></ul>
       </div>
@@ -275,7 +291,109 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     </section>`)
     const view=startView($('#chat-library')),search=$('#file-search'),refresh=$('#file-refresh')
     const browser=$('#file-browser'),list=$('#file-list'),status=$('#file-status'),host=$('#file-preview')
+    const add=$('#file-add'),entry=$('#file-import')
     let files,loading=false
+    view.syncImport=()=>{
+      const hidden=!files || !importTurn(view.thread)
+      if(entry.hidden!==hidden) entry.hidden=hidden
+    }
+    async function manifest(){
+      const result=await api('agent',{op:'files',chatId:view.thread.id},AbortSignal.timeout(15000))
+      return fileList(result.files)
+    }
+    add.onclick=()=>{
+      if(!view.live() || browser.hidden || !files || loading) return
+      const turnId=importTurn(view.thread),chatId=view.thread.id
+      if(!turnId) return
+      const version=++view.version,valid=()=>view.live(version)
+      view.importing=turnId
+      view.revision=state().agent.revision
+      entry.querySelector('input')?.remove()
+      const input=document.createElement('input')
+      input.type='file'
+      input.accept='.txt,.md,.json,.csv'
+      input.hidden=true
+      entry.append(input)
+      const back=()=>{
+        view.version++
+        view.importing=null
+        host.replaceChildren()
+        host.hidden=true
+        browser.hidden=false
+        view.syncImport()
+        ;(entry.hidden?refresh:add).focus()
+      }
+      input.oncancel=()=>{
+        input.remove()
+        if(valid()) back()
+      }
+      input.onchange=async()=>{
+        const selected=input.files[0]
+        input.value=''
+        input.remove()
+        if(!valid()) return
+        if(!selected) return back()
+        $('#modal-error').textContent=''
+        browser.hidden=true
+        host.hidden=false
+        host.innerHTML='<div role="status">Checking file…</div>'
+        let prepared
+        try{
+          prepared=await prepareImport(selected)
+        }catch(error){
+          if(valid()){back();toast(error.message)}
+          return
+        }
+        if(!valid()) return
+        if(files.some(f=>f.name.toLowerCase()===prepared.name.toLowerCase())){
+          back()
+          return toast('This filename is already in use. Rename the file before adding it.')
+        }
+        if(files.length>=16 || files.reduce((total,file)=>total+file.size,prepared.size)>256*1024){
+          back()
+          return toast('This chat can hold up to 16 files and 256 KiB in total.')
+        }
+        host.innerHTML=`<section id="file-review" aria-labelledby="file-heading">
+          <h3 id="file-heading" tabindex="-1">Add this file?</h3>
+          <div class="file-summary">${icon('File')}<span><bdi>${esc(prepared.name)}</bdi><small>${count(prepared.size,'byte')}</small></span></div>
+          <p id="file-warning">This saves a copy on the coordinator for this chat’s Agent. Future Agent tasks may send the contents to external providers. Avoid secrets.</p>
+          <div class="row"><button class="btn" type="button" id="file-cancel">Cancel</button>
+            <button class="btn primary" type="button" id="file-confirm" aria-describedby="file-warning">Add to chat</button></div>
+          <div role="status" id="file-progress"></div>
+        </section>`
+        const confirm=$('#file-confirm'),cancel=$('#file-cancel'),progress=$('#file-progress')
+        dialog.scrollTop=0
+        $('#file-heading').focus({preventScroll:true})
+        cancel.onclick=()=>{if(valid() && !cancel.disabled) back()}
+        confirm.onclick=async()=>{
+          if(!valid() || confirm.disabled) return
+          cancel.disabled=confirm.disabled=true
+          progress.textContent='Adding file…'
+          try{
+            const result=await api('agent',importRequest(prepared,chatId,turnId,view.revision),AbortSignal.timeout(15000))
+            if(!valid()) return
+            const receipt=verifyImport(prepared,result)
+            const updated=await manifest()
+            if(!valid()) return
+            verifyImport(receipt,{file:updated.find(f=>f.name===receipt.name)})
+            files=updated
+            search.value=''
+            draw()
+            back()
+            status.textContent='File added. '+status.textContent
+          }catch(error){
+            if(!valid()) return
+            // The coordinator may already have the bytes. Never resubmit on a lost receipt.
+            files=null
+            list.replaceChildren()
+            back()
+            status.textContent=error.status===409?'The chat or file list changed. Refresh to check the latest files.':
+              'Couldn’t confirm the copy. Refresh Chat files to check what was saved.'
+          }
+        }
+      }
+      input.click()
+    }
     function draw(){
       const visible=fileList(files,search.value)
       status.textContent=!files.length?'No files in this chat yet.':!visible.length?'No filenames match this search.':
@@ -312,11 +430,13 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       status.textContent='Loading files…'
       list.replaceChildren()
       files=null
+      view.syncImport()
       try{
-        const result=await api('agent',{op:'files',chatId:view.thread.id},AbortSignal.timeout(15000))
+        const result=await manifest()
         if(!view.live(version)) return
-        files=fileList(result.files)
+        files=result
         draw()
+        view.syncImport()
       }catch{
         if(view.live(version)) status.textContent='Couldn’t load a verified file list. Check the connection and refresh.'
       }finally{
@@ -324,7 +444,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
         refresh.removeAttribute('aria-disabled')
       }
     }
-    search.oninput=()=>{if(files && view.live()){view.version++;draw()}}
+    search.oninput=()=>{if(!browser.hidden && files && view.live()){view.version++;draw()}}
     search.onkeydown=e=>{
       if(e.key==='Escape' && search.value && !e.isComposing){
         e.preventDefault()

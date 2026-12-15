@@ -1,5 +1,13 @@
 # Build verification · 15 December 2026
 
+## Version 0.6.10
+
+Node 24 passed 403 coordinator and shared module tests and 66 portal service tests. A browser using a temporary account downloaded the daily report, opened the file picker, confirmed an import and sent a follow-up request. A simulated model chose **Query a table** on the real coordinator. The returned sum matched an independent count of the original CSV. Preparing, exporting and importing the file created no chat turn.
+
+Import tests exercised the 16 KiB limit, UTF-8 byte order marks, line endings, unsupported names, duplicate names, file integrity and quota handling. The coordinator rejected a stale settings revision, a new turn, revocation during a pending copy and a pending device job even after a later reply. Browser tests covered cancellation, lost replies, keyboard focus, preserved drafts, narrow layouts and simulated mobile backgrounding.
+
+Report tests included a leap day, quiet and untracked dates, unknown and partial charges, invalid counters and exclusion of private text. Offscreen Mac WebKit sent both report sizes through a native message handler and Luma’s filename validator. Save and cancellation responses were simulated. These checks do not exercise an actual user’s files or physical phone.
+
 ## Version 0.6.9
 
 Node 24 passed 380 coordinator and shared module tests and 66 portal service tests. Schedule previews matched the next three coordinator slots for 10,032 schedules across 418 runtime time zones. Separate tests cover both occurrences of a repeated hour, a missing hour, the half-hour transition on Lord Howe Island, local weekends, a weekday clock change in Cairo and preservation of the original local time when renaming.
