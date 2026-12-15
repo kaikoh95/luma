@@ -306,11 +306,14 @@ function signInLink(){
 }
 window.addEventListener('hashchange',signInLink)
 signInLink()
-function lostSession(){
+function clearAccount(){
   account=binding=key=null
   available=false
   pools=[]
   reset()
+}
+function lostSession(){
+  clearAccount()
   status(signInError,true)
   throw new Error(signInError)
 }
@@ -495,8 +498,14 @@ async function session(legacy=false,stop){
   const next=await response.json()
   stop?.throwIfAborted()
   if(version!==generation) throw new Error(signInError)
-  if(!next.user?.email || typeof next.binding!=='string' || !next.binding ||
-     (binding && binding!==next.binding) || (account && account.email!==next.user.email)) lostSession()
+  if(!next.user?.email || typeof next.binding!=='string' || !next.binding) lostSession()
+  if(binding && binding!==next.binding){
+    // A regular wake can notice a switch before any message arrives. Stop
+    // this operation and open the current account separately, without replay.
+    checkAccount()
+    lostSession()
+  }
+  if(account && account.email!==next.user.email) lostSession()
   if(!next.sync && available) lostSession()
   const imported=key || (next.sync && await accountKey(next.poolKey))
   if(version!==generation) throw new Error(signInError)
@@ -2826,6 +2835,7 @@ async function run(fn,refresh=true){
     }
   }finally{
     working=false
+    if(accountCheckQueued) checkAccount()
     controls.forEach(el=>el.disabled=false)
     $('ask').removeAttribute('aria-busy')
     health()
@@ -3159,10 +3169,10 @@ $('signout').onclick=async()=>{
   try{
     const res=await fetch('/api/session',{method:'DELETE',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8000)})
     if(!res.ok) throw new Error()
-    changes?.postMessage({signedOut:true})
-    account=binding=key=null
-    pools=[]
-    reset()
+    accountCheckVersion++
+    clearTimeout(accountCheckTimer)
+    try{changes?.postMessage({signedOut:true})}catch{}
+    clearAccount()
     location.replace('/workspace')
   }catch{status('Could not sign out. Check your connection and try again.',true)}
 }
@@ -3172,8 +3182,37 @@ $('refresh').onclick=()=>{
   if(stateAfter>Date.now()) return status('Updates are paused briefly. Luma will retry automatically.')
   void refreshState(true)
 }
+// Same-origin messages are hints only. A late sign-out notification must
+// never discard a current draft or interrupt a request in another tab.
+let accountCheckQueued=false,accountCheckTimer,accountCheckVersion=0
+function checkAccount(){
+  const version=++accountCheckVersion
+  clearTimeout(accountCheckTimer)
+  accountCheckQueued=working || document.hidden || !online
+  if(accountCheckQueued) return
+  accountCheckTimer=setTimeout(async()=>{
+    if(working || document.hidden || !online){accountCheckQueued=true;return}
+    const snapshot=generation, previous=binding
+    try{
+      const response=await fetch('/api/session',{cache:'no-store',redirect:'error',
+        headers:{'X-Luma-Workspace':'1'},signal:signalFor(8000)})
+      if(!response.ok) return
+      const next=await response.json()
+      if(version!==accountCheckVersion) return
+      if(snapshot!==generation || previous!==binding) return checkAccount()
+      if(working || document.hidden || !online){accountCheckQueued=true;return}
+      if(next.user===null){
+        if(account) lostSession()
+        return
+      }
+      if(!next.user?.email || typeof next.binding!=='string' || !next.binding || next.binding===binding) return
+      if(account) clearAccount()
+      void run(restore,false)
+    }catch{ /* Keep the current view on transport failures. */ }
+  },120)
+}
 changes?.addEventListener('message',event=>{
-  if(event.data?.signedOut){try{lostSession()}catch{}}
+  if(event.data?.signedOut || event.data?.sessionChanged) checkAccount()
   else if(event.data?.removed){
     const id=event.data.removed
     poolDrafts.delete(id)
@@ -3210,6 +3249,7 @@ function wake(){
   runAlerts.stopReading()
   paused=false
   if(working){wakeQueued=true;return}
+  if(accountCheckQueued) checkAccount()
   if(peer){
     if(refreshRead) return
     recheck=true
@@ -3221,6 +3261,7 @@ function wake(){
     if(availablePools.length && !firstPool().offline) await selectPool(firstPool())
   },false)
   else if($('signin').hidden) void run(restore,false)
+  else checkAccount()
 }
 document.addEventListener('visibilitychange',()=>document.hidden?pause():wake())
 window.addEventListener('offline',()=>{
@@ -3240,6 +3281,7 @@ window.addEventListener('pagehide',pause)
 window.addEventListener('pageshow',e=>{if(e.persisted) wake()})
 window.addEventListener('focus',()=>{
   if(peer && !working && !document.hidden && (paused || failures || Date.now()-lastSync>=15000)) wake()
+  else if(!document.hidden && !working && !peer) checkAccount()
 })
 await run(restore,false)
 if(startupRequest){

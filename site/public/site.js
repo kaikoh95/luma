@@ -25,6 +25,52 @@ let workspaceLogin = !location.search && (location.hash === signInHash || !!requ
 let workspacePanel = requestedPanel || ''
 let challengeTime = 0
 
+// A tab only announces that something changed. Never send identity, return
+// targets or provider data between tabs. The portal cookie is authoritative.
+let changes, initialized = false, checkPending = false, checkTimer, checkVersion = 0
+try { changes = new BroadcastChannel('luma.workspace.sessions') } catch {}
+function announceSession(signedOut = false) {
+  checkVersion++
+  checkPending = false
+  clearTimeout(checkTimer)
+  try { changes?.postMessage(signedOut ? {signedOut:true} : {sessionChanged:true}) } catch {}
+}
+function checkAccount() {
+  const version = ++checkVersion
+  checkPending = true
+  clearTimeout(checkTimer)
+  if (!initialized || document.hidden || busy || dialog.open) return
+  checkTimer = setTimeout(async () => {
+    if (version !== checkVersion || document.hidden || busy || dialog.open) return
+    checkPending = false
+    try {
+      const {user,nonce} = await session()
+      if (version !== checkVersion || (user !== null && !user?.email)) return
+      if (document.hidden || busy || dialog.open) {
+        checkPending = true
+        return
+      }
+      // Drop the old page's in-memory provider client on an account change.
+      if ((user?.email || '') !== byId('email').textContent) location.reload()
+      else if (!user && authConfig && nonce !== challenge) {
+        challenge = nonce
+        challengeTime = Date.now()
+      }
+    } catch { /* A failed read isn't a sign-out. Recheck on the next return. */ }
+  }, 120)
+}
+changes?.addEventListener('message', ({data}) => {
+  if (!data?.sessionChanged && !data?.signedOut) return
+  // If a form is open, let finishLogin confirm replacement before submitting.
+  challengeTime = 0
+  checkAccount()
+})
+function returned() {
+  if (initialized && !document.hidden) checkAccount()
+}
+window.addEventListener('focus', returned)
+document.addEventListener('visibilitychange', returned)
+
 // Keep the caret and active border on direct entry. A keyboard or assistive
 // focus gets the usual ring, including when returning from the welcome title.
 dialog.addEventListener('pointerdown', ({target}) => {
@@ -94,7 +140,9 @@ async function session(method = 'GET', payload) {
   }
   const response = await fetch('/api/session', options)
   if (!response.ok) throw new Error('Session unavailable')
-  return response.json()
+  const result = await response.json()
+  if (method === 'POST' && result.user) announceSession()
+  return result
 }
 
 function showMember(user, provider) {
@@ -133,6 +181,7 @@ async function signIn(response) {
     showError('Google sign-in could not be verified. Refresh to try again.')
   } finally {
     busy = false
+    if (checkPending) checkAccount()
   }
 }
 
@@ -145,6 +194,7 @@ signout.addEventListener('click', async () => {
     if (auth) try { await auth.signOut() } catch {}
     const result = await session('DELETE')
     if (!result.ok) throw new Error('Sign-out failed')
+    announceSession(true)
     byId('name').textContent = ''
     byId('email').textContent = ''
     byId('member-home').hidden = true
@@ -155,6 +205,7 @@ signout.addEventListener('click', async () => {
     showError('Couldn’t sign out. Check your connection and try again.')
     signout.disabled = false
     busy = false
+    if (checkPending) checkAccount()
   }
 })
 
@@ -269,9 +320,9 @@ async function attempt(label, action) {
 
 async function finishLogin(accessToken) {
   if (!accessToken) throw new Error('No sign-in response. Please try again.')
-  let result
+  let result, clearedAccount = false
   try {
-    if (challenge && Date.now() - challengeTime > 9 * 60000) {
+    if (challenge && (checkPending || Date.now() - challengeTime > 9 * 60000)) {
       const current = await session()
       challenge = current.nonce
       challengeTime = Date.now()
@@ -286,6 +337,7 @@ async function finishLogin(accessToken) {
       // session after an explicit confirmation or password form submission.
       const cleared = await session('DELETE')
       if (!cleared.ok) throw new Error()
+      clearedAccount = true
       byId('member-home').hidden = signout.hidden = true
       byId('name').textContent = byId('email').textContent = ''
       byId('public-home').hidden = signin.hidden = false
@@ -295,6 +347,8 @@ async function finishLogin(accessToken) {
     if (!challenge) throw new Error()
     result = await session('POST', {accessToken, nonce:challenge})
   } catch {
+    // Never announce the transient signed-out state during a successful switch.
+    if (clearedAccount) announceSession(true)
     throw new Error('Couldn’t verify your sign-in. Refresh the page and try again.')
   }
   challenge = switchToken = undefined
@@ -323,6 +377,7 @@ dialog.addEventListener('close', () => {
   email.value = password.value = confirmation.value = ''
   switchToken = undefined
   visibility(false)
+  if (checkPending) checkAccount()
 })
 byId('show-password').addEventListener('click', () => visibility(password.type === 'password'))
 byId('change-auth').addEventListener('click', () => changeView(mode === 'login' ? 'signup' : 'login'))
@@ -378,6 +433,7 @@ register.addEventListener('click', async () => {
     status.textContent = errorText(error)
   } finally {
     busy = register.disabled = signout.disabled = false
+    if (checkPending) checkAccount()
   }
 })
 
@@ -491,4 +547,7 @@ function offerSetupPrompt(){
 offerSetupPrompt()
 recommend()
 revealAnswer()
-initialize()
+initialize().finally(() => {
+  initialized = true
+  if (checkPending) checkAccount()
+})
