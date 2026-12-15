@@ -242,6 +242,29 @@ progress.high{--fill:#d99c42}
 .usage-log summary>span:nth-child(2){text-align:right}
 .usage-log details[open] svg{transform:rotate(180deg)}
 .usage-log details p{padding:0 0 17px;font-size:13px}
+.usage-sessions{margin-top:26px}
+.usage-sessions .row{justify-content:space-between}
+.usage-sessions .row small{font-variant-numeric:tabular-nums;color:var(--copy)}
+.usage-search{display:flex;align-items:center;gap:8px;padding:3px 6px 3px 13px;margin-top:13px;border:1px solid #d6e1da;border-radius:14px;background:#fff}
+.usage-search:focus-within{border-color:var(--teal);box-shadow:0 0 0 3px #087e7117}
+.usage-search svg{color:#526a60}
+.usage-search input,.usage-search input:focus-visible{appearance:none;border:0;box-shadow:none;outline:none;padding:9px 0;flex:1;min-width:0;font-size:15px}
+.usage-search input::-webkit-search-cancel-button{display:none}
+.usage-search input::placeholder{color:#606c65}
+.usage-search button{min-height:38px;padding-inline:10px;flex:none;color:#096b5e}
+.usage-sessions .usage-log{margin-top:10px}
+.usage-sessions .usage-log details{border:0}
+.usage-sessions details:not([hidden])~details:not([hidden]){border-top:1px solid var(--line)}
+.usage-sessions summary>span{min-width:0;overflow-wrap:anywhere}
+.usage-sessions summary>span:nth-child(2){max-width:42%}
+.usage-sessions details button{margin-bottom:15px}
+.usage-sessions>p{padding:21px 10px;text-align:center}
+@media(max-width:540px){
+  .usage-search{gap:5px;padding-inline:9px 3px}
+  .usage-search input{font-size:16px}
+  .usage-search button,.usage-sessions details button{min-height:44px}
+  .usage-sessions details button{width:100%}
+}
 #connect,:is(#signin,#load-failed){flex:1;min-height:0;overflow:auto;background:radial-gradient(ellipse 500px 360px at 45% 10%,#e1f9ef,transparent),radial-gradient(ellipse 450px 300px at 58% 18%,#edf6ff,transparent)}
 :is(#signin,#load-failed){text-align:center;padding:15vh 20px 40px}
 :is(#signin,#load-failed) h1{margin:20px 0 10px}

@@ -1,5 +1,6 @@
 // Presentation only. The workspace controller owns account, pool and chat state.
 import {usageChart} from '/usage-chart.js'
+import {sessionSearch} from '/usage-search.js'
 const $=id=>document.getElementById(id)
 const root=document.querySelector('.workspace')
 const compact=matchMedia('(max-width: 800px)')
@@ -23,6 +24,7 @@ const icons={
   chat:'M21 11.5A9 9 0 0 1 8 20l-5 1 1-5a9 9 0 1 1 17-4.5M8 10h8M8 14h5',
   history:'M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v5l3 2',
   chart:'M4 20V10m5 10V4m6 16v-7m5 7V7',
+  search:'M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0',
   sparkles:'M10 3Q10 12 2 12q8 0 8 9 0-9 8-9-8 0-8-9M19 2v6m-3-3h6M19 16v5m-2.5-2.5h5',
   plus:'M5 12h14M12 5v14',unlink:'M9 5l1.5-1.5A7 7 0 0 1 21 13l-2 2M5 9l-2 2a7 7 0 0 0 10 10l2-2M3 3l18 18',
   timer:'M20 14a8 8 0 1 1-16 0 8 8 0 1 1 16 0M10 2h4M12 10v4M18 7l2-2',
@@ -288,6 +290,103 @@ const counts=row=>[
   row.missingUsage && number(row.missingUsage)+' without token counts'
 ].filter(Boolean).join(' · ')||'No model calls'
 const missing=row=>row.unpriced?'Cost unknown for '+count(row.unpriced,'external call')+' without pricing or complete usage.':''
+function usageRow(row,key,title,meta,expanded){
+  const item=el('details'),summary=el('summary')
+  item.dataset.key=key
+  item.open=!!expanded
+  const name=el('span',title)
+  name.append(el('small',meta))
+  const cost=el('span',tokens(row)+' tokens')
+  cost.append(el('small',money(row)))
+  summary.append(name,cost,icon('down'))
+  const detail=[row.models?.length>1?'':row.model,split(row),count(row.calls,'AI call'),number(row.failed)+' failed',
+    ((row.ms||0)/1000).toFixed(1)+'s in model calls',counts(row),missing(row)].filter(Boolean)
+  item.append(summary,el('p',detail.join(' · ')))
+  if(row.models?.length>1) for(const model of row.models){
+    const breakdown=el('p')
+    breakdown.append(el('strong',model.model),' · '+tokens(model)+' tokens · '+money(model),el('small',split(model)))
+    item.append(breakdown)
+  }
+  return item
+}
+
+let sessionPanel
+function recentSessions(){
+  const panel=el('section',null,'usage-sessions'),header=el('div',null,'row')
+  const matches=el('small'),field=el('div',null,'usage-search'),input=el('input')
+  const clear=el('button','Clear','quiet'),log=el('div',null,'usage-log'),empty=el('p')
+  matches.setAttribute('role','status')
+  matches.setAttribute('aria-atomic','true')
+  header.append(el('h2','Recent sessions'),matches)
+  input.type='search'
+  input.maxLength=180
+  input.spellcheck=false
+  input.autocomplete='off'
+  input.placeholder='Search titles or models'
+  input.setAttribute('aria-label','Search sessions')
+  clear.type='button'
+  field.append(icon('search'),input,clear)
+  panel.append(header,field,log,empty)
+  $('usage').append(panel)
+  let signature,entries=[]
+  function filter(){
+    let shown=0
+    for(const {match,item} of entries){
+      const visible=match(input.value)
+      if(item.hidden===visible) item.hidden=!visible
+      if(visible) shown++
+    }
+    const status=number(shown)+' of '+count(entries.length,'session')
+    if(matches.textContent!==status) matches.textContent=status
+    clear.disabled=!input.value
+    log.hidden=!shown
+    empty.hidden=!!shown
+    empty.textContent=entries.length?'No sessions match this search.':'Send a message to see your first session here.'
+  }
+  input.oninput=filter
+  clear.onclick=()=>{input.value='';filter();input.focus()}
+  return (rows,threads,chatId,open)=>{
+    const key=JSON.stringify([rows,chatId,threads.map(t=>[t.id,t.title])])
+    if(key===signature) return
+    signature=key
+    const old=new Map(entries.map(entry=>[entry.key,entry]))
+    const focus=log.contains(document.activeElement)?document.activeElement:null
+    const current=focus?.closest('details')?.dataset.key
+    entries=sessionSearch(rows,threads).map(({row,key,title,match},index)=>{
+      const prior=old.get(key)
+      old.delete(key)
+      const active=title && row.id===chatId
+      const stamp=JSON.stringify([row,title,active])
+      let item=prior?.item
+      if(prior?.stamp!==stamp){
+        const category=row.category||'Session'
+        const meta=[active?'Current chat':row.here===true?'Here':'Another device',title && !active && category,
+          row.model,date(row.updatedAt,true),count(row.requests,'request')].filter(Boolean).join(' · ')
+        item=usageRow(row,key,title||category,meta,item?.open)
+        if(title){
+          const button=el('button','Open chat','minor')
+          button.type='button'
+          button.onclick=()=>{if(item.isConnected && !item.hidden && item.open) open(row.id)}
+          item.append(button)
+        }
+        prior?.item.replaceWith(item)
+      }
+      if(log.children[index]!==item) log.insertBefore(item,log.children[index]||null)
+      return {key,stamp,item,match}
+    })
+    for(const entry of old.values()) entry.item.remove()
+    filter()
+    if(focus && focus!==document.activeElement){
+      const row=entries.find(entry=>entry.key===current)?.item
+      const same=row && !row.hidden && (row.querySelector(focus.localName)||row.querySelector('summary'))
+      ;(same||input).focus({preventScroll:true})
+    }
+  }
+}
+function sessions(rows=[],threads,chatId,open){
+  sessionPanel??=recentSessions()
+  sessionPanel(rows,threads,chatId,open)
+}
 function usage(metrics={},chatId){
   const signature=JSON.stringify([chatId,metrics])
   if(signature===usageKey) return
@@ -306,53 +405,26 @@ function usage(metrics={},chatId){
   if(total.unpriced) info.append(el('p',missing(total)))
   info.append(el('p','~ marks estimates. Missing token counts are estimated from message size when a reply is available. Local commands and on-device models have no API charge.'))
   if(total.external) info.append(el('p','External costs use your prices at the time of each call. Cache rates default to the input price. Provider bills may differ.'))
-  const previous=$('usage').querySelectorAll('details')
-  const expanded=new Set([...previous].filter(row=>row.open).map(row=>row.dataset.key))
-  const usageRow=(row,key,title,meta)=>{
-    const item=el('details'),summary=el('summary')
-    item.dataset.key=key
-    item.open=expanded.has(key)
-    const name=el('span',title)
-    name.append(el('small',meta))
-    const cost=el('span',tokens(row)+' tokens')
-    cost.append(el('small',money(row)))
-    summary.append(name,cost,icon('down'))
-    const detail=[row.models?.length>1?'':row.model,split(row),count(row.calls,'AI call'),number(row.failed)+' failed',
-      ((row.ms||0)/1000).toFixed(1)+'s in model calls',counts(row),missing(row)].filter(Boolean)
-    item.append(summary,el('p',detail.join(' · ')))
-    if(row.models?.length>1) for(const model of row.models){
-      const breakdown=el('p')
-      breakdown.append(el('strong',model.model),' · '+tokens(model)+' tokens · '+money(model),el('small',split(model)))
-      item.append(breakdown)
-    }
-    return item
-  }
   // Keep the interactive chart mounted, including its focused day or
   // selector, while chat and all-time totals refresh around it.
   const area=$('usage')
   let chart=area.querySelector('.usage-chart')
   if(!chart){
     chart=el('div',null,'usage-chart')
-    area.replaceChildren(stats,chart,el('div'))
+    area.prepend(stats,chart,el('div'))
   }else area.firstElementChild.replaceWith(stats)
   usageChart(chart,metrics?.timeline)
   const history=chart.nextElementSibling
+  const expanded=new Set([...history.querySelectorAll('details[open]')].map(row=>row.dataset.key))
   history.replaceChildren(info)
   if(total.models?.length){
     const models=el('div',null,'usage-log')
     for(const model of total.models){
-      models.append(usageRow(model,'model-'+model.provider+'-'+model.model,model.model,count(model.calls,'AI call')+' · '+split(model)))
+      const key='model-'+model.provider+'-'+model.model
+      models.append(usageRow(model,key,model.model,count(model.calls,'AI call')+' · '+split(model),expanded.has(key)))
     }
     history.append(el('h2','By model · All time'),models)
   }
-  const log=el('div',null,'usage-log')
-  for(const row of sessions){
-    const active=row.here && row.id===chatId
-    const label=active?'Current chat':(row.category||'Chat')+' · '+String(row.id).slice(0,6)
-    const meta=[date(row.updatedAt,true),row.here?'Here':'Another device',count(row.requests,'request')].filter(Boolean).join(' · ')
-    log.append(usageRow(row,row.id,label,meta))
-  }
-  history.append(el('h2','Recent sessions'),sessions.length?log:el('p','Send a message to see your first session here.'))
 }
 
 function caption({target,time}){
@@ -408,10 +480,11 @@ function reset(){
   $('greeting').textContent='Hello'
   devices=[]
   usageKey=deviceKey=chatKey=recentKey=''
+  sessionPanel=null
   selectedChat=undefined
   for(const key of ['device-list','usage','chat-meter','machine-summary','machine-count','pending-count','quick']) $(key).replaceChildren()
   delete $('quick').dataset.allowed
   chat([])
   go('chat',false)
 }
-export const view={go,link,chat,recent,render,reset,route}
+export const view={go,link,chat,recent,sessions,render,reset,route}

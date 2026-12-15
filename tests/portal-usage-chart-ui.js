@@ -15,8 +15,8 @@ await page.route('**/*',route=>{
   if(origin==='https://portal.test'){
     if(pathname==='/workspace.js') return route.fulfill({body:'',contentType:'text/javascript'})
     if(pathname==='/workspace') return route.fulfill({path:'site/public/workspace.html'})
-    if(pathname==='/workspace-view.js' || /^\/usage-chart\.(js|css)$/.test(pathname)){
-      const dir=pathname==='/workspace-view.js'?'site/public':'web'
+    if(['/workspace-view.js','/workspace.css','/usage-search.js'].includes(pathname) || /^\/usage-chart\.(js|css)$/.test(pathname)){
+      const dir=pathname.startsWith('/workspace')?'site/public':'web'
       return route.fulfill({path:fileURLToPath(new URL('../'+dir+pathname,import.meta.url))})
     }
     if(/^\/[\w.-]+\.(css|png|woff2)$/.test(pathname)) return route.fulfill({path:'site/public'+pathname})
@@ -45,6 +45,65 @@ async function checkLayout(width){
   assert.deepEqual(problems,[])
   assert.deepEqual(await chart.evaluate(card=>[card,...card.querySelectorAll('*')].filter(el=>
     el.clientWidth && el.scrollWidth>el.clientWidth+1).map(el=>el.className)),[],'No overflow at '+width+'px')
+}
+async function sessionSearchUI(){
+  await page.evaluate(async()=>{
+    const {view}=await import('/workspace-view.js')
+    window.visits=[]
+    const same={id:'private-id',category:'Chat',calls:2,measured:2,input:480,output:20}
+    const remote={...same,model:'Another model',here:false}
+    const check={...same,id:'check',category:'Provider check',model:'Other model',here:true}
+    window.updateSessions=(tokens=1800,deleted=false)=>{
+      const own={...same,here:true,input:tokens,model:'Local model',models:[{model:'Ember'},{model:'Local model'}]}
+      const rows=tokens===1800?[own,remote,check]:[remote,check,own]
+      const titles=[{id:'check',title:'Private unrelated title'}]
+      if(!deleted) titles.push({id:same.id,title:'Résumé <b>design</b>'})
+      view.sessions(rows,titles,same.id,id=>window.visits.push(id))
+    }
+    window.updateSessions()
+  })
+  const box=page.locator('.usage-sessions')
+  const search=box.getByRole('searchbox',{name:'Search sessions'})
+  const shown=box.locator('details:not([hidden])')
+  const open=box.getByRole('button',{name:'Open chat'})
+  assert.equal(await search.getAttribute('placeholder'),'Search titles or models')
+  assert.equal(await box.locator('details button').count(),1)
+  assert.equal(await box.locator('summary b').count(),0)
+  assert.doesNotMatch(await box.textContent(),/Private unrelated title|private-id/)
+  await search.fill('Ember resume')
+  assert.equal(await shown.count(),1)
+  assert.equal(await box.getByRole('status').textContent(),'1 of 3 sessions')
+  await search.evaluate(el=>el.setSelectionRange(1,5))
+  await page.evaluate(()=>window.updateSessions(2100))
+  assert.deepEqual(await search.evaluate(el=>[el===document.activeElement,el.selectionStart,el.selectionEnd]),[true,1,5])
+  assert.equal(await metric('cost').getAttribute('aria-pressed'),'true')
+  assert.equal(await selection(),'2024-02-29')
+  await shown.locator('summary').press('Enter')
+  await open.focus()
+  await page.evaluate(()=>window.updateSessions(1800))
+  assert(await open.evaluate(el=>el===document.activeElement))
+  assert.equal(await shown.locator('summary').count(),1)
+  assert.match(await shown.textContent(),/Résumé <b>design/)
+  assert(await box.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+  assert.deepEqual(await box.evaluate(async el=>(await axe.run(el)).violations.map(v=>v.id)),[])
+  await open.press('Enter')
+  assert.deepEqual(await page.evaluate(()=>window.visits),['private-id'])
+  await page.evaluate(()=>window.updateSessions(1800,true))
+  assert.equal(await shown.count(),0)
+  assert.doesNotMatch(await box.textContent(),/Résumé/)
+  assert(await search.evaluate(el=>el===document.activeElement))
+  assert(await box.getByText('No sessions match this search.').isVisible())
+  await search.fill('private-id')
+  assert.equal(await shown.count(),0)
+  await search.fill('provider check')
+  assert.equal(await shown.count(),1)
+  await search.fill('another model')
+  assert.equal(await shown.count(),1)
+  assert.equal(await shown.locator('button').count(),0)
+  await box.getByRole('button',{name:'Clear'}).tap()
+  assert.equal(await search.inputValue(),'')
+  assert.equal(await shown.count(),3)
+  assert(await search.evaluate(el=>el===document.activeElement))
 }
 try{
   await page.goto('https://portal.test/workspace')
@@ -118,6 +177,7 @@ try{
   assert.match(await value(),/Feb 29, 2024 · UTC, estimated \$0\.01 USD/)
   assert.equal(await chart.locator('.uc-max').textContent(),'$0.01')
   assert.equal(await chart.locator('[data-quality=none]').count(),0)
+  await sessionSearchUI()
   await render({...leap,today:'2024-02-31'})
   assert.equal(await chart.count(),0)
   await render(leap)
@@ -125,5 +185,5 @@ try{
   await render()
   assert.equal(await chart.count(),0)
   assert.deepEqual(errors,[])
-  console.log('PASS Portal daily usage, UTC coverage, partial estimates, focus, keyboard, touch, accessibility and legacy fallback.')
+  console.log('PASS Portal daily usage, UTC coverage, estimates, private session search, focus, keyboard, touch, accessibility and legacy fallback.')
 }finally{await browser.close()}

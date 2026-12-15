@@ -51,25 +51,87 @@ export function usageInfo(total={},esc){
 }
 
 const sessionDate=new Intl.DateTimeFormat([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
-export function usageSessions({metrics,id,esc,icon,history=[]}){
-  const sessions=metrics?.sessions||[]
-  const titles=new Map(history.map(chat=>[chat.id,chat.title]))
-  const rowHTML=(row,key,label,subline,breakdown='')=>`<details class="usage-row" data-key="${esc(key)}">
+function sessionRow(row,key,label,active,esc,icon,action=''){
+  const stamp=Date.parse(row.updatedAt)
+  const date=Number.isFinite(stamp)?sessionDate.format(stamp):'Unknown time'
+  const subline=date+' · '+(active?'Current chat':row.here?'Here':'Another device')+' · '+countLabel(row.requests,'request')
+  const breakdown=row.models?.length>1?row.models.map(m=>
+    `<br>${esc(m.model)} · ${tokens(m)} tokens · ${money(m)} · ${split(m)}`).join(''):''
+  return `<details class="usage-row" data-key="${esc(key)}">
     <summary><span class="cut">${esc(label)}<small>${esc(subline)}</small></span>
     <span>${tokens(row)}<small>tokens · ${money(row)}</small></span>${icon('ChevronDown')}</summary>
     <div class="usage-detail">${detail(row)}<br>${counts(row)}${row.unpriced?'<br>'+missing(row):''}
-      ${row.model?'<br>Last model · '+esc(row.model):''}${breakdown}</div>
+      ${row.model?'<br>Last model · '+esc(row.model):''}${breakdown}${action}</div>
   </details>`
+}
+
+// The desktop keeps the field, selection and expanded disclosures mounted while
+// filtering. The caller supplies a fresh search index only when a row changes.
+export function sessionPanel(host,{esc,icon,open}){
+  host.innerHTML=`<div class="usage-heading heading"><h3>Recent sessions</h3><span role="status" aria-atomic="true"></span></div>
+    <div class="usage-find">${icon('Search')}<input type="search" id="usage-search" aria-label="Search sessions" placeholder="Search titles or models"
+      maxlength="180" autocomplete="off" spellcheck="false" aria-controls="usage-results">
+      <button type="button">Clear</button></div>
+    <section class="usage-log" id="usage-results" aria-label="Recent sessions"></section><p class="meta"></p>`
+  const search=host.querySelector('input'),clear=host.querySelector('button'),log=host.querySelector('.usage-log')
+  const count=host.querySelector('[role=status]'),empty=host.querySelector('p')
+  let entries=[]
+  function filter(){
+    let visible=0
+    for(const {match,node} of entries){
+      const show=match(search.value)
+      if(show) visible++
+      if(node.hidden===show) node.hidden=!show
+    }
+    const status=number(visible)+' of '+countLabel(entries.length,'session')
+    if(count.textContent!==status) count.textContent=status
+    clear.disabled=!search.value
+    log.hidden=!visible
+    empty.hidden=!!visible
+    if(!visible) empty.textContent=entries.length || search.value?'No sessions match this search.':'Send a message to see your first session here.'
+  }
+  function reset(){
+    search.value=''
+    filter()
+    search.focus()
+  }
+  clear.onclick=reset
+  search.oninput=filter
+  search.onkeydown=e=>{
+    if(e.key==='Escape' && search.value && !e.isComposing){
+      e.preventDefault()
+      e.stopPropagation()
+      reset()
+    }
+  }
+  return (rows,id)=>{
+    const focused=log.contains(document.activeElement)?document.activeElement.closest('details')?.dataset.key:null
+    const opening=focused && document.activeElement.matches('.usage-open')
+    log.innerHTML=rows.map(({row,key,title})=>{
+      const label=title||((row.category||'Session')+' · '+row.id.slice(0,6))
+      const action=title?`<button type="button" class="usage-open" id="usage-open-${esc(key)}" aria-label="Open chat · ${esc(title)}">Open chat ${icon('ArrowRight')}</button>`:''
+      return sessionRow(row,'usage-'+key,label,title && row.id===id,esc,icon,action)
+    }).join('')
+    entries=rows.map((entry,i)=>{
+      const node=log.children[i]
+      if(entry.title) node.querySelector('button').onclick=()=>{
+        if(node.isConnected && node.open && !node.hidden) open(entry)
+      }
+      return {node,match:entry.match}
+    })
+    filter()
+    if(focused && !entries.some(({node})=>node.dataset.key===focused && !node.hidden &&
+      (!opening || node.querySelector('button')))) search.focus()
+  }
+}
+export function usageSessions({metrics,id,esc,icon,history=[]}){
+  const sessions=metrics?.sessions||[]
+  const titles=new Map(history.map(chat=>[chat.id,chat.title]))
   const rows=sessions.map(row=>{
     const active=row.here && row.id===id
     const title=row.here && titles.get(row.id)
     const label=title||((row.category==='Chat'?'Chat':row.category)+' · '+row.id.slice(0,6))
-    const stamp=Date.parse(row.updatedAt)
-    const date=Number.isFinite(stamp)?sessionDate.format(stamp):'Unknown time'
-    const parts=row.models?.length>1?row.models.map(m=>
-      `<br>${esc(m.model)} · ${tokens(m)} tokens · ${money(m)} · ${split(m)}`).join(''):''
-    return rowHTML(row,'usage-'+row.id,label,date+' · '+(active?'Current chat':row.here?'Here':'Another device')+' · '+countLabel(row.requests,'request'),
-      parts)
+    return sessionRow(row,'usage-'+row.id,label,active,esc,icon)
   })
   return `<div class="heading">Recent sessions · ${sessions.length}</div>
     ${rows.length?'<section class="usage-log">'+rows.join('')+'</section>':'<p class="meta">Send a message to see your first session here.</p>'}`

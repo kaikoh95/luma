@@ -106,6 +106,12 @@ The coordinator uses UTC so the same account shows the same days in different ti
 
 Daily tracking begins with the first recorded activity on a coordinator running 0.6.3 or later. Earlier sessions remain in all-time totals. The chart marks earlier dates as **Not tracked**. A zero means a tracked day has no recorded usage for that metric. **~** marks an estimate. If prices or counts are missing, the chart shows a known subtotal plus unknown usage when available. It keeps up to 30 UTC dates per account, with no message contents or chat identifiers in these records.
 
+## Find the conversation behind a charge
+
+In **Usage → Recent sessions**, enter a word from a title, a model name, a category such as `Provider check`, or a combination. A chat that used more than one model can match any of them. Open a row to see its breakdown. Choose **Open chat** to return to a conversation that is still in this workspace. Opening the chat does not send a prompt.
+
+Search uses the most recent 250 entries for the current pool account. It runs on this device and excludes message bodies and unsent drafts. Titles and links appear only for matching conversations in this sender’s available history. A cleared chat or another device’s entry can still contribute to your account totals.
+
 ## Read the usage for one run
 
 Open **Agent activity** in the web workspace or the run’s usage details in the desktop dashboard. Counts update after each model response and cover just this turn. A continuation starts its own count. The chat totals include both turns. Opening a chat or recovering an existing turn does not repeat the model request.

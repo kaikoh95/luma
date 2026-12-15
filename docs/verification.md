@@ -1,5 +1,9 @@
 # Build verification · 15 December 2026
 
+## Version 0.6.4
+
+Node 24 passed 334 coordinator and shared module tests and 66 portal service tests. The shared session search tests cover case and accent matching, a title and model in the same query, duplicate chat identifiers across senders and ambiguous or removed history entries. Search excludes draft text, message bodies and identifiers. The portal service test checks that the search module uses the same version as the workspace.
+
 ## Version 0.6.3
 
 Node 24 passed 332 coordinator tests and 66 portal service tests. The daily usage cases cover a model call that crosses midnight, leap day, 30-day retention, sparse activity, account separation, persisted counters and older profiles with no daily records. They also verify that earlier all-time usage remains intact. Tests ran with Singapore and Los Angeles time zones.

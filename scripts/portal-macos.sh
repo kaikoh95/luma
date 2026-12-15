@@ -20,7 +20,7 @@ mkdir -p "$app/site/lib" "$app/site/public" "$stage/agents" "$stage/old"
 cp -X scripts/portal-{web,tunnel}.sb "$app/"
 cp -X site/lib/*.js "$app/site/lib/"
 cp -X site/{server.js,package.json,package-lock.json} "$app/site/"
-cp -X site/public/* web/assist.js web/usage-chart.js web/usage-chart.css "$app/site/public/"
+cp -X site/public/* web/assist.js web/usage-chart.js web/usage-chart.css web/usage-search.js "$app/site/public/"
 cp -X "$node" "$app/node"
 export PATH="$(dirname "$node"):$PATH"
 if [[ -f "$base/supabase.json" ]]; then

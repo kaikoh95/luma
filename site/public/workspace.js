@@ -651,7 +651,9 @@ function render(state){
     throw new Error('The pool identity changed. Check your account.')
   }
   const focused=document.activeElement
-  const section=focused?.closest('#machines,#jobs,#offers,#usage,#device-list')
+  // Session rows manage focus by their own keys. Several buttons can
+  // have identical text even when they open different conversations.
+  const section=focused?.closest('.usage-sessions')?null:focused?.closest('#machines,#jobs,#offers,#usage,#device-list')
   const focusLabel=section && (focused.getAttribute('aria-label')||focused.textContent)
   const focusKey=el=>{
     const data=el?.closest('article')?.dataset
@@ -918,14 +920,29 @@ $('session-stop').onclick=()=>{
     status(state.detail)
   })
 }
+function openUsageChat(source,id){
+  if(working) return status('Finish the current request before opening a conversation.',true)
+  if(!peer || source!==chats || peer.expires<=Date.now() || latest?.self!==peer.id || staleHistory ||
+      !latest.metrics?.sessions?.some(row=>row.here===true && row.category==='Chat' && row.id===id) ||
+      !source.list().some(thread=>thread.id===id && thread.title)){
+    return status('This chat is no longer available in the current workspace.',true)
+  }
+  showChat(id)
+}
 function drawChats(){
   if(!chats) return
   const pinned=feed.scrollHeight-feed.clientHeight-feed.scrollTop<80
   paintTurn()
   for(const t of turns.values()) void recoverTurn(t)
   agent.render(latest,chatId,turns.get(chatId))
-  const threads=chats.list()
+  const source=chats,threads=source.list()
   work.render(latest,threads,turns)
+  // A transcript refresh or deletion can change the titles independently
+  // of the counters. Only use the current pool's history, before drafts.
+  if(latest && peer && latest.self===peer.id){
+    const permitted=!staleHistory && peer.expires>Date.now()
+    view.sessions(latest.metrics?.sessions,permitted?threads:[],chatId,id=>openUsageChat(source,id))
+  }
   // A blank conversation has no encrypted history entry yet. Keep a link to
   // its composer in this pool and tab without copying draft content into
   // search, the sidebar, device requests or the shared transcript.

@@ -6,8 +6,9 @@ import {poolPanel} from './pool.js'
 import {ownerScreens,overlays,screenPath,parsePage,writeRoute} from './routes.js'
 import {destinations,machines} from './destinations.js'
 import {assistancePanel} from './assist.js'
-import {chatMeter,usageTotals,usageInfo,usageSessions} from './metrics.js'
+import {chatMeter,usageTotals,usageInfo,sessionPanel} from './metrics.js'
 import {usageChart} from './usage-chart.js'
+import {sessionSearch} from './usage-search.js'
 import icons from './icons.js'
 import { accountsPanel } from './accounts.js'
 import { schedulesPanel,localRunMode } from './schedules.js'
@@ -27,6 +28,8 @@ if(location.hash) history.replaceState(null,'',location.pathname)
 let state={profile:{},devices:[],jobs:[],timers:[],notes:[],goals:[],clips:[],addresses:[]}
 let view='home',target='mac',current=null,toastTimer,online=false,invite=null
 const submitting=new Set(),statusRequests=new WeakMap(),drafts=new Map()
+const homeDraft=Symbol('unsent first message')
+const scopeOf=s=>JSON.stringify([s.self,s.account?.id,s.pool?.coordinatorId,s.pool?.id])
 const turnStates={sending:'Sending',checking:'Checking status',running:'Running',queued:'Queued',waiting:'Waiting',review:'Review',complete:'Complete',stopped:'Stopped',failed:'Failed'}
 // A large transcript is immutable between turns. Track only messages still
 // requiring recovery, and refresh the index when a turn changes.
@@ -66,6 +69,7 @@ function reconcileHistory(){
   })
   historyBase=raw
   const retained=new Set(historyList)
+  if(!retained.size) drafts.delete(homeDraft)
   for(const c of previous.values()) if(!retained.has(c)) drafts.delete(c.id)
   if(current && !retained.has(current)){
     current=null
@@ -188,8 +192,12 @@ async function readState() {
     online=true
     const activeGoals=new Set(state.goals.filter(g=>g.state==='active').map(g=>g.id))
     const finished=updated.goals.some(g=>g.state==='review' && activeGoals.has(g.id))
+    if(scopeOf(updated)!==scopeOf(state)) drafts.delete(homeDraft)
     state=updated
-    if(!state.agent?.enabled) agentDraft=false
+    if(!state.agent?.enabled){
+      agentDraft=false
+      if(drafts.has(homeDraft)) drafts.get(homeDraft).agent=false
+    }
     if(finished) celebrate()
     if(!targetDevice(target)){
       target='mac'
@@ -514,10 +522,25 @@ function goals(){
       ${button(done?'g-remove':'g-cancel',done?'Remove':'Stop','',g.id)}</div></article>`
   }).join('')||empty('ListChecks','What would you like to finish?','Give Luma a writing brief or build a sequence of actions.'))
 }
+let updateSessions
+const usageTitles=()=>state.self && state.account?.id?
+  historyList.map(c=>({id:c.id,title:c.items.length?c.title:''})):[]
+function openSession(scope,entry){
+  if(!online || view!=='usage' || scope!==scopeOf(state)) return toast('Refresh Usage before opening this chat.')
+  // A different window may have cleared history before its storage event.
+  try {reconcileHistory()} catch {return toast('Could not check local history.')}
+  const match=sessionSearch(state.metrics?.sessions,usageTitles()).find(e=>e.key===entry.key)
+  if(!match?.title || match.title!==entry.title || match.row.here!==true || match.row.id!==entry.row.id){
+    render()
+    return toast('This chat is no longer available here.')
+  }
+  navigate('chat',match.row.id)
+}
 // Only the visible page needs a comparison. Keep pool telemetry and the
 // complete clipboard out of chat snapshots, and vice versa.
 function pagePatch(){
   if(view!=='usage' && sections.delete('usage-chart')){
+    updateSessions=null
     sections.delete('usage-rows')
     sections.delete('usage-total')
   }
@@ -538,7 +561,7 @@ function pagePatch(){
     case 'goals': data=[state.goals,state.jobs,names,state.unattended];break
     case 'notes': data=[state.notes,withAI()];break
     case 'pool': data=[state.pool,state.devices,state.cloud?.enabled,!!state.linkedMac];break
-    case 'usage': data=state.account?.id;break
+    case 'usage': data=scopeOf(state);break
     case 'schedules': data=[state.schedules,names,state.devices.map(d=>d.online),
       state.goals.filter(g=>g.scheduleId).map(g=>[g.id,g.scheduleId,g.state,g.target,g.index,g.steps[g.index]]),
       state.jobs.map(j=>[j.id,j.status,j.approvedUntil>Date.now()])];break
@@ -567,7 +590,8 @@ function pagePatch(){
     const metrics=state.metrics||{}
     const totalChanged=changed('usage-total',metrics.total||{})
     const chartChanged=changed('usage-chart',metrics.timeline||null)
-    const rowsChanged=changed('usage-rows',[metrics.sessions,current?.id,historyList.map(c=>[c.id,c.title])])
+    const titles=usageTitles()
+    const rowsChanged=changed('usage-rows',[metrics.sessions,current?.id,titles])
     if(!replace && !totalChanged && !chartChanged && !rowsChanged) return
     return ()=>{
       // Preserve chart controls and the selected day across state updates.
@@ -575,6 +599,7 @@ function pagePatch(){
         const prior=$('#usage-chart')
         if(prior) usageChart(prior,null)
         content.innerHTML='<div id="usage-totals"></div><div id="usage-chart" hidden></div><div id="usage-info"></div><div id="usage-sessions"></div>'
+        updateSessions=sessionPanel($('#usage-sessions'),{esc,icon,open:entry=>openSession(data,entry)})
         media.prune()
       }
       if(replace || totalChanged){
@@ -582,7 +607,7 @@ function pagePatch(){
         $('#usage-info').innerHTML=usageInfo(metrics.total,esc)
       }
       if(replace || chartChanged) usageChart($('#usage-chart'),metrics.timeline)
-      if(replace || rowsChanged) $('#usage-sessions').innerHTML=usageSessions({metrics,id:current?.id,history:historyList,esc,icon})
+      if(replace || rowsChanged) updateSessions(sessionSearch(metrics.sessions,titles),current?.id)
     }
   }
   if(!replace) return
@@ -705,16 +730,34 @@ function navigate(next,id,push=true) {
   $('#target-menu').hidden=true
   $('#target').setAttribute('aria-expanded','false')
   let position
+  // A first message has no chat ID. Keep it separate from every retained
+  // conversation when the user visits a list, opens a chat and goes Back.
+  if(view==='home' && !['home','chat','new'].includes(next)){
+    drafts.set(homeDraft,{...selection(),target,review:input.dataset.reviewTarget,agent:agentDraft})
+  }
   if(view==='chat' && current && (next!=='chat' || id && current.id!==id)){
     if(input.value) drafts.set(current.id,selection())
     else drafts.delete(current.id)
   }
   if(next==='new') {
+    drafts.delete(homeDraft)
     agentDraft=newChatMode()
     delete input.dataset.reviewTarget
     current=null
     input.value=''
     next='home'
+  }else if(next==='home' && view!=='home'){
+    current=null
+    position=drafts.get(homeDraft)
+    drafts.delete(homeDraft)
+    input.value=position?.value||''
+    if(position){
+      agentDraft=!!state.agent?.enabled && position.agent
+      const valid=targetDevice(position.target)
+      target=valid?position.target:'mac'
+      if(position.review || !valid) input.dataset.reviewTarget='required'
+      else delete input.dataset.reviewTarget
+    }
   }
   if(next==='chat' && id && (view!=='chat' || current?.id!==id)){
     current=historyList.find(c=>c.id===id)

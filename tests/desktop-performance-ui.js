@@ -45,7 +45,7 @@ async function open(native){
       jobs:items(100,i=>({id:'j'+i,action:'note',target:'mac',from:'mac',createdAt:now,summary:'Note '+i,status:'done'})),
       timers:[],goals:[],schedules:[],notes:[],accounts:[],managedDevices:[],shares:[],addresses:[],
       devices:[{id:'mac',name:'Fixture Mac',platform:'macos',online:true,capabilities:['note','timer']}],
-      metrics:{sessions:chats.map(chat=>({id:chat.id,here:true,calls:2,input:20,updatedAt:now}))},
+      metrics:{sessions:chats.map(chat=>({id:chat.id,here:true,category:'Chat',calls:2,input:20,updatedAt:now}))},
       pool:{machines:[{id:'mac',status:'ready',series:[]}],offers:[],reserve:{cpu:15,memory:15,disk:15}},
       chatSessions:sessions,agent:{enabled:true,name:'Fixture',tools:[],maxSteps:12},
       appCatalog:{apps:items(1000,i=>'App '+i)},canThink:true,unattended:['note','timer']
@@ -84,6 +84,7 @@ async function open(native){
         data.clips.pop()
         return Response.json({ok:true})
       }
+      fixture.unexpected=path
       throw Error('Unexpected operation')
     }
     run.observe=()=>{
@@ -172,6 +173,178 @@ async function usageTimeline(){
   assert.ok(await page.isVisible('.usage-summary'))
   await page.close()
   console.log('PASS Desktop usage · sparse UTC days, no extra polls, keyboard, 320px fit, stable focus and session disclosures')
+}
+
+async function usageSearch(){
+  const page=await open(false)
+  const tick=()=>page.clock.runFor(2100)
+  const go=()=>page.evaluate(()=>document.querySelector('aside [data-do=usage]').click())
+  const search=page.getByRole('searchbox',{name:'Search sessions'})
+  const results=page.locator('#usage-results')
+  const visible=results.locator('.usage-row:visible')
+  await page.evaluate(()=>{
+    const m=fixture.data.metrics
+    const chats=JSON.parse(localStorage.chats)
+    chats[0].title='Réunion <b>Q4</b> 東京'
+    chats[0].agentMode=true
+    chats[0].target='removed'
+    chats[33].title='Legacy thread'
+    chats[34].title='Unrelated goal'
+    chats[32].items=[]
+    chats[32].title='Empty thread'
+    localStorage.setItem('chats',JSON.stringify(chats))
+    dispatchEvent(new StorageEvent('storage',{key:'chats',storageArea:localStorage}))
+    Object.assign(m.sessions[0],{model:'Orchid',models:[{model:'Orchid'},{model:'Quasar 2'}]})
+    delete m.sessions[33].category
+    m.sessions[34].category='Goal'
+    m.sessions.push({...m.sessions[0],here:false,model:'Other model',models:[]})
+    m.timeline={today:'2026-01-02',since:'2025-12-19',days:[{date:'2026-01-02',requests:2,input:9}]}
+  })
+  await tick()
+  await page.evaluate(()=>{
+    document.querySelector('#recents [data-id=c0]').click()
+    const input=document.querySelector('#input')
+    input.value='private unsent draft'
+    input.focus()
+    input.setSelectionRange(2,6,'backward')
+  })
+  await go()
+  await page.setViewportSize({width:320,height:740})
+  await page.locator('#usage-chart [data-period="30"]').press('Enter')
+  const before=await page.evaluate(()=>{
+    fixture.slider=document.querySelector('#usage-chart [role=slider]')
+    fixture.row=document.querySelector('.usage-row')
+    return fixture.metrics.reads
+  })
+  assert.equal(await search.getAttribute('placeholder'),'Search titles or models')
+  assert.equal(await search.getAttribute('maxlength'),'180')
+  assert.equal(await visible.count(),36)
+  assert.equal(await results.locator('b').count(),0,'Titles remain text')
+  assert.equal(await results.locator('.usage-open').count(),32)
+  for(const term of ['c0','Turn 0','private unsent','Empty thread','Legacy thread','Unrelated goal']){
+    await search.fill(term)
+    assert.equal(await visible.count(),0)
+  }
+  assert.match(await page.locator('#usage-sessions').innerText(),/No sessions match/)
+  await search.fill('Other model')
+  assert.equal(await visible.count(),1)
+  assert.match(await visible.innerText(),/Another device/)
+  assert.doesNotMatch(await visible.innerText(),/Réunion/)
+  assert.equal(await visible.locator('button').count(),0)
+  await search.press('Escape')
+  assert.equal(await visible.count(),36)
+  await search.fill('goal')
+  assert.equal(await visible.count(),1)
+  assert.equal(await visible.locator('button').count(),0)
+  await page.locator('.usage-find button').press('Enter')
+  assert.equal(await search.inputValue(),'')
+  assert.ok(await search.evaluate(el=>document.activeElement===el))
+  await search.fill('REUNION quasar')
+  await search.press('Enter')
+  assert.equal(await visible.count(),1)
+  assert.match(await page.locator('.usage-heading [role=status]').textContent(),/1 of 36 sessions/)
+  assert.ok(await page.evaluate(()=>fixture.row.isConnected && fixture.slider.isConnected))
+  assert.equal(await page.evaluate(()=>fixture.metrics.reads),before,'Filtering does not fetch or poll')
+  await visible.locator('summary').press('Space')
+  assert.match(await visible.innerText(),/Quasar 2/)
+  await search.evaluate(el=>{el.focus();el.setSelectionRange(2,6,'backward')})
+  await page.evaluate(()=>fixture.data.metrics.sessions[4].calls++)
+  await tick()
+  assert.ok(await search.evaluate(el=>document.activeElement===el && el.selectionStart===2 && el.selectionEnd===6 && el.selectionDirection==='backward'))
+  assert.equal(await search.inputValue(),'REUNION quasar')
+  assert.equal(await page.locator('.usage-row[open]').count(),1,'Foreign row sharing an ID stays closed')
+  assert.ok(await page.evaluate(()=>fixture.slider.isConnected && ['#content','#usage-sessions','#usage-results'].every(s=>{
+    const el=document.querySelector(s)
+    return el.scrollWidth<=el.clientWidth+1
+  })))
+  const openChat=visible.getByRole('button',{name:/Open chat/})
+  await openChat.focus()
+  await page.evaluate(()=>fixture.data.metrics.sessions[0].input++)
+  await tick()
+  assert.ok(await openChat.evaluate(el=>document.activeElement===el))
+  await openChat.press('Enter')
+  assert.equal(await page.evaluate(()=>history.state.chat),'c0')
+  assert.deepEqual(await page.locator('#input').evaluate(el=>[el.value,el.selectionStart,el.selectionEnd,el.selectionDirection]),
+    ['private unsent draft',2,6,'backward'])
+  assert.equal(await page.locator('#agent-toggle').getAttribute('aria-pressed'),'true')
+  assert.match(await page.locator('#target').innerText(),/Choose device/)
+  await go()
+  await search.fill('réunion')
+  await visible.locator('summary').press('Enter')
+  await page.evaluate(()=>{
+    // Clear the original on disk immediately before click, without waiting for a storage event.
+    localStorage.setItem('chats',JSON.stringify(JSON.parse(localStorage.chats).slice(1)))
+    document.querySelector('.usage-row[open] .usage-open').click()
+  })
+  assert.equal(await visible.count(),0)
+  assert.match(await page.locator('#toast').innerText(),/no longer available/)
+  await page.evaluate(()=>{fixture.data.metrics.sessions=[]})
+  await tick()
+  await search.press('Escape')
+  assert.match(await page.locator('#usage-sessions').innerText(),/first session/)
+  assert.equal(await page.evaluate(()=>fixture.unexpected),undefined,'Only state was requested')
+  await page.close()
+  console.log('PASS Desktop session search · exact retained chat, keyboard, model history, recipient, paused polling and stale deletion')
+}
+
+async function firstDraft(){
+  const page=await open(false)
+  const input=page.locator('#input')
+  const tick=()=>page.clock.runFor(2100)
+  const go=()=>page.evaluate(()=>document.querySelector('aside [data-do=usage]').click())
+  await page.evaluate(()=>fixture.data.devices.push({id:'phone',name:'Phone',platform:'ios',online:true,capabilities:['note']}))
+  await tick()
+  await page.evaluate(()=>{
+    document.querySelector('#target-menu [data-id=phone]').click()
+    document.querySelector('#agent-toggle').click()
+  })
+  await input.fill('First draft')
+  await input.evaluate(el=>el.setSelectionRange(1,5,'backward'))
+  await go()
+  await page.evaluate(()=>{
+    const row=document.querySelector('.usage-row')
+    row.open=true
+    row.querySelector('.usage-open').click()
+  })
+  assert.equal(await input.inputValue(),'')
+  assert.equal(await page.locator('#agent-toggle').getAttribute('aria-pressed'),'false')
+  await input.fill('Different draft')
+  await page.evaluate(()=>fixture.data.devices.pop())
+  await tick()
+  await page.goBack()
+  await page.goBack()
+  assert.deepEqual(await input.evaluate(el=>[el.value,el.selectionStart,el.selectionEnd,el.selectionDirection]),['First draft',1,5,'backward'])
+  assert.equal(await page.locator('#agent-toggle').getAttribute('aria-pressed'),'true')
+  assert.match(await page.locator('#target').innerText(),/Choose device/)
+  await input.press('Enter')
+  assert.match(await page.locator('#toast').innerText(),/Choose a destination/)
+  await go()
+  await page.evaluate(()=>document.querySelector('aside [data-do=new]').click())
+  assert.equal(await input.inputValue(),'')
+  assert.equal(await page.locator('#agent-toggle').getAttribute('aria-pressed'),'false')
+  for(const change of ['account','pool','clear']){
+    await input.fill('Discard on '+change)
+    await go()
+    await page.locator('#usage-search').fill('Chat')
+    await page.evaluate(change=>{
+      fixture.old=document.querySelector('.usage-open')
+      if(change==='account') fixture.data.account.id='other'
+      else if(change==='pool') fixture.data.pool.coordinatorId='other'
+      else{
+        localStorage.removeItem('chats')
+        dispatchEvent(new StorageEvent('storage',{key:'chats',storageArea:localStorage}))
+      }
+    },change)
+    await tick()
+    if(change!=='clear') assert.equal(await page.locator('#usage-search').inputValue(),'')
+    await page.evaluate(()=>fixture.old.click())
+    assert.equal(await page.locator('#page').innerText(),'Usage')
+    await page.goBack()
+    assert.equal(await input.inputValue(),'')
+  }
+  assert.equal(await page.evaluate(()=>fixture.unexpected),undefined,'Opening a chat never sends a draft')
+  await page.close()
+  console.log('PASS Desktop first draft · Back retains text, selection and mode, New and account changes discard it')
 }
 
 async function scheduledRuns(){
@@ -286,6 +459,8 @@ async function scheduledRuns(){
 }
 try{
   await usageTimeline()
+  await usageSearch()
+  await firstDraft()
   await scheduledRuns()
   const page=await open(true)
   const stats=()=>page.evaluate(()=>fixture.metrics)
