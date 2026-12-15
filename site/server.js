@@ -14,9 +14,9 @@ const origin='https://luma.kaikoh.io'
 const mime={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8',txt:'text/plain; charset=utf-8',xml:'application/xml',png:'image/png',ico:'image/x-icon',woff2:'font/woff2',webmanifest:'application/manifest+json'}
 function assets(){
   const pages=new Map()
-  for(const file of ['index.html','site.js','site.css','workspace.html','workspace.js','workspace.css','orb.png','social.png','favicon.ico',
+  for(const file of ['index.html','site.js','site.css','privacy.html','privacy.css','workspace.html','workspace.js','workspace.css','orb.png','social.png','favicon.ico',
     'icon-96.png','icon-192.png','icon-512.png','apple-touch-icon.png','inter.woff2','manifest.webmanifest','robots.txt','sitemap.xml','assist.js']){
-    const path=file==='index.html'?'/':file==='workspace.html'?'/workspace':'/'+file
+    const path=file==='index.html'?'/':file==='privacy.html'?'/privacy':file==='workspace.html'?'/workspace':'/'+file
     const type=file.split('.').at(-1)
     const local=new URL('./public/'+file,import.meta.url)
     const bytes=readFileSync(file==='assist.js'&&!existsSync(local)?new URL('../web/assist.js',import.meta.url):local)

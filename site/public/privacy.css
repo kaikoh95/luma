@@ -1,0 +1,6 @@
+main{width:min(720px,89%);margin:64px auto 110px}
+main h1{font-size:clamp(36px,6vw,64px);margin:12px 0 25px;line-height:1.06}
+main h2{font-size:24px;letter-spacing:-.03em;margin:36px 0 10px}
+main p{font-size:16px;line-height:1.75;margin-bottom:15px;color:#364d49}
+main p a{color:#036253;text-underline-offset:3px;text-decoration:underline}
+main a.primary{margin-top:22px}

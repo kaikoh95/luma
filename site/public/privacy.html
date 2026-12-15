@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Privacy Policy | Luma Companion</title>
+<meta name="description" content="How Luma handles Google sign-in, device pairing, encrypted requests, clipboard history and supervised screen sessions.">
+<link rel="canonical" href="https://luma.kaikoh.io/privacy">
+<link rel="icon" type="image/png" href="/icon-96.png" sizes="96x96">
+<link rel="stylesheet" href="/site.css">
+<link rel="stylesheet" href="/privacy.css">
+</head>
+<body>
+<header><div class="wrap bar"><a class="brand" href="/"><img src="/icon-96.png" width="39" height="39" alt="">Luma</a><a class="text-link" href="/">Home</a></div></header>
+<main>
+  <div class="eyebrow">Luma Companion · December 15, 2026</div>
+  <h1>Privacy policy</h1>
+  <p>This policy covers the Luma Companion website, Luma sync and the companion apps published through <a href="https://github.com/kaikoh95/companion-assistant">our GitHub repository</a>. You can download an app and pair devices directly on your own network without a Google account.</p>
+  <h2>Google sign-in</h2>
+  <p>We use your Google account identifier, verified email address and display name to authenticate you, show your profile and limit requests for coordinator registration. Google’s identity response can also include a profile picture URL. We keep only your identifier, email address and name in the encrypted session profile. Luma does not ask for access to your Gmail, Drive, contacts or calendars through Google sign-in.</p>
+  <p>Google validates your sign-in. Our server checks Google’s signed identity response. A temporary sign-in cookie lasts up to ten minutes. A successful sign-in creates a secure, encrypted browser cookie for up to eight hours. The website does not create a separate permanent Google profile database. We do not sell Google account information, use it for advertising or send it to an AI model.</p>
+  <h2>Pairing and permissions</h2>
+  <p>Signing in grants no device access. The coordinator owner creates local accounts and gives each app or browser its own one-time invitation. Only join a coordinator you trust. Its operator controls the machine where the data lives. Another account must receive specific permissions before it can request actions on your machine.</p>
+  <p>The portal keeps keyed hashes of registration credentials, route associations and expiration times on its server. Registrations last up to 30 days. Expired credentials stop working and are removed during registry updates. The web workspace stores an encrypted pairing in this tab’s session storage, bound to the signed-in session. Setup codes and new invitations expire after five minutes.</p>
+  <h2>Where tasks run</h2>
+  <p>Your browser or app encrypts cross-network requests for your coordinator. It reads the request, checks permissions and assigns work to a machine. The portal holds encrypted messages in memory while delivering them. Pending delivery times out after about 38 seconds. The portal can observe route identifiers, network addresses, message sizes and timing. A browser relies on this website to serve the workspace code.</p>
+  <p>Coordinators store local accounts, device details, requests, results, goals, schedules and usage information. Resource reports include available processor, memory and storage measurements. Current readings stay in memory. Shared machines show availability to other authorized accounts. Local actions can create files, notes or reminders that remain on the target after unpairing.</p>
+  <p>Direct clipboard sync is optional. It makes shared material available to opted-in devices on your account. The coordinator retains clipboard history for up to 24 hours, subject to storage limits. You can clear it earlier. Clipboard file transfer requires a direct private connection.</p>
+  <h2>Screen sessions</h2>
+  <p>Screen access starts off. A supported Mac must approve each session. Close sensitive windows before sharing. An approved viewer can see your main display and provide input for up to five minutes. Stop sharing at any time. Reviewed agent steps require additional consent. Luma does not record the screen stream. A viewer can still capture what they see.</p>
+  <h2>Service providers</h2>
+  <p><a href="https://policies.google.com/privacy">Google</a> provides authentication. <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare</a> carries portal traffic, terminates HTTPS and provides delivery and security services. <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub</a> hosts source code and downloads. These providers can process connection and technical information under their respective policies.</p>
+  <h2>Manage your data</h2>
+  <p>Use <strong>Unpair</strong> in the workspace to revoke the browser pairing. Sign out on the homepage to clear the session cookie. You can also remove Luma from <a href="https://myaccount.google.com/connections">your Google connections</a>. To end sync, disconnect it in the coordinator’s Machine pool settings. Contact your coordinator owner to revoke device permissions or delete a local account. Unpairing does not erase copies already saved on devices.</p>
+  <p>For privacy questions or deletion requests about the portal, use the support email listed on Luma Companion’s Google sign-in screen. Please keep personal information, pairing links and screenshots out of public issue reports.</p>
+  <a class="primary" href="/">Back to Luma</a>
+</main>
+</body></html>
