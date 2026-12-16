@@ -59,7 +59,7 @@
 
 ## Version 0.6.40
 
-- Open Advanced with ⌘7 or Ctrl 7. Use Settings to reach Constellation and History. Check appearance in the top-right account menu.
+- Open Advanced with ⌘7 or Ctrl 7. Use Settings to reach Constellation and History. Check appearance in the sidebar profile menu.
 - On Mac, choose **All Chats** from the menu bar with Luma hidden. Check **File → Transcribe Recording** on macOS 26 or later.
 - In **Install on another device**, visit GitHub and check Back from the QR code, AI prompt and install steps. Only the explicit copy button should change the clipboard.
 - Choose a workflow and a note with `@`. Check the exact copies in the sent message. Test a machine change and disconnection before sending.

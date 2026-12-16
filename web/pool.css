@@ -1,6 +1,25 @@
 .pool-board{padding-bottom:24px}
 .pool-board .list-title{margin-bottom:16px}
 .pool-board .row,.pool-choice .row{gap:7px}
+#pool-members{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;padding-bottom:20px}
+#pool-members .list-title{margin:0}
+#pool-members .person+.list-title{margin-top:16px}
+#pool-members :is(.person,.intro-panel){margin:0}
+#pool-members .person{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+#pool-members .person>:is(.row,.account-device){margin:0}
+#pool-members :is(.person-name,.person-connection>div){min-width:0;overflow-wrap:anywhere}
+#pool-members .person-connection{display:grid;grid-template-columns:auto minmax(0,1fr) auto;padding:10px 12px}
+#pool-members .person-connection .meta{margin-top:3px}
+#pool-members .btn{min-height:40px;white-space:normal;overflow-wrap:anywhere}
+#pool-members .machines{gap:14px}
+#pool-members .machines button{min-width:0}
+@media(max-width:480px){
+  #pool-members .person{padding:14px}
+  #pool-members .person-connection{grid-template-columns:auto minmax(0,1fr)}
+  #pool-members .person-connection .btn{grid-column:1/-1}
+  #pool-members .btn{min-height:44px}
+  #pool-members .row .btn{flex:1 1 auto}
+}
 .pool-board .btn,.pool-choice .btn{white-space:normal;overflow-wrap:anywhere}
 .pool-overview,.machine-card,.pool-choice{border-radius:21px;padding:21px;margin:0 0 14px;border:1px solid var(--line)}
 .pool-overview{background:radial-gradient(ellipse at 83% 35%,#ffffef91,transparent 48%),linear-gradient(113deg,#e2f7ef,#ecf5fb);border:0;color:#1c413c;position:relative;overflow:hidden}

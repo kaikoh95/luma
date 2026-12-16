@@ -131,7 +131,7 @@ try{
   assert.deepEqual(await stored(),[])
   assert.equal(sessions.length,0)
   await page.setViewportSize({width:1110,height:800})
-  await page.locator('aside [data-do=settings]').click()
+  await page.keyboard.press('Control+,')
   await page.locator('#settings-links [data-do=activity]').click()
   const row=page.locator('#work-panel .live-session').filter({hasText:'Weekly digest'})
   await row.waitFor()

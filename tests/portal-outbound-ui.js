@@ -122,7 +122,7 @@ if(import.meta.main) await portalFixture(async({fixture,page,hub,web,desk,chatId
   assert(await start.evaluate(el=>el===document.activeElement))
   await open(other)
   assert.equal(await card.count(),0)
-  await page.click('#rail [data-nav=settings]')
+  await page.keyboard.press('Control+,')
   await page.click('#settings-links [data-nav=activity]')
   await button(page.locator('#jobs'),'Run on Desk PC').click()
   assert.equal(await review.locator('pre').textContent(),value)

@@ -408,7 +408,7 @@ await portalFixture(async({page,hub,web,desk,chatId,turnId,other,open,settled,re
   await chatsPage.getByRole('listitem').getByRole('button').press('Enter')
   await page.waitForSelector('#text:visible')
   assert.equal(await page.inputValue('#text'),'Draft')
-  await page.click('#rail [data-nav=settings]')
+  await page.keyboard.press('Control+,')
   page.once('dialog',d=>d.accept())
   await page.click('#clear-chat')
   await page.waitForSelector('#transcript:empty',{state:'attached'})

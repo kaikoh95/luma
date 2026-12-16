@@ -28,8 +28,27 @@
 .cs-legend span{gap:6px}
 .cs-linked::before,.cs-shared::before{content:'';width:19px;border-top:2px solid var(--link)}
 .cs-shared::before{border-top-style:dashed;border-color:var(--share)}
-.cs-viewport{max-height:min(510px,62vh);overflow:auto;scrollbar-width:thin}
-.cs-sky{position:relative;min-height:148px;isolation:isolate}
+.cs-viewport{position:relative;display:grid;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--orbit) transparent}
+.cs-frame{margin:auto;overflow:clip}
+.cs-sky{position:relative;isolation:isolate;transform-origin:top left;user-select:none;-webkit-user-select:none;touch-action:none;cursor:grab}
+.cs-controls{display:flex;align-items:center;gap:2px;padding:2px;border:1px solid color-mix(in srgb,var(--orbit) 27%,transparent);background:var(--sky);border-radius:14px}
+.cs-map .cs-controls .cs-control{
+  display:grid;place-items:center;min-width:34px;min-height:34px;margin:0;border:0;background:none;
+  color:var(--text);font:inherit;font-weight:530;padding:0 7px;box-shadow:none;border-radius:10px;cursor:pointer
+}
+.cs-map .cs-controls .cs-control:where(:first-child,:nth-child(3)){font-size:19px}
+.cs-map .cs-controls .cs-control:nth-child(2){min-width:53px;font-variant-numeric:tabular-nums}
+.cs-map .cs-controls .cs-control:disabled{opacity:.45;cursor:default}
+.cs-map .cs-controls .cs-control:enabled:hover{background:var(--ocean)}
+.cs-map .cs-control:focus-visible,.cs-grip:focus-visible{outline:2px solid var(--orbit);outline-offset:-2px}
+.cs-grip{display:grid;place-items:center;cursor:ns-resize;touch-action:none;height:24px;margin:0 auto;width:100px;border-radius:10px}
+.cs-grip::after{content:'';width:46px;height:4px;border-radius:6px;background:var(--shade);opacity:.55}
+.cs-grip:is(:hover,:focus-visible)::after{opacity:1}
+@container constellation (width < 520px){
+  .cs-map .cs-controls{margin-inline:auto}
+  .cs-map .cs-summary::after{content:'';flex:1 0 100%;order:1;height:0}
+  .cs-map .cs-controls{order:2}
+}
 .cs-map .cs-wires{display:block;position:absolute;inset:0;pointer-events:none;width:100%;height:100%;stroke:var(--link);stroke-width:1.65;fill:none;stroke-linecap:round}
 .cs-wires path{transition:opacity .2s;opacity:.86}
 .cs-wires .cs-share{stroke:var(--share);stroke-dasharray:4 6}
@@ -39,8 +58,9 @@
   transform:translate(-50%,-38px);gap:0;max-width:none;min-width:0;height:auto;
   background:none;box-shadow:none;border:0;border-radius:20px;color:var(--text);padding:0;
   font:inherit;text-align:center;line-height:1.25;cursor:pointer;transition:opacity .15s;
-  touch-action:manipulation
+  touch-action:none
 }
+.cs-map .cs-dragging,.cs-map .cs-dragging .cs-node{cursor:grabbing}
 .cs-map .cs-node:focus-visible{outline:2px solid var(--orbit);outline-offset:1px}
 .cs-icon{display:grid;place-items:center;position:relative;width:76px;height:76px;flex:none;
   border-radius:50%;box-sizing:border-box;background:radial-gradient(circle,var(--sky) 62%,transparent 67%)}

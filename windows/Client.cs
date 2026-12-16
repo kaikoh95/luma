@@ -21,7 +21,8 @@ record Device(string Id, string Name, string Platform, bool Online, string[] Cap
 }
 record Job(string Id, string From, string Target, string Text, string Action, string Value,
     string Summary, string Status, string Result, DateTimeOffset CreatedAt,
-    string? FromAccountName, string? FromDeviceName, long? ApprovedUntil = null, string? FromAccountId = null, bool AccountRun = false);
+    string? FromAccountName, string? FromDeviceName, long? ApprovedUntil = null, string? FromAccountId = null,
+    bool AccountRun = false, bool CapacityRun = false);
 record Clip(string Id, string From, string Text, DateTimeOffset CreatedAt,
     string? Kind = null, string? Name = null, string? Mime = null, long Size = 0, string? Fingerprint = null) {
     public bool Attachment => Kind is "image" or "video" or "audio" or "file";
@@ -302,8 +303,11 @@ record Snapshot(string Self, Device[] Devices, Job[] Jobs, bool ClipSync, Clip[]
     }
 }
 record Session(string Endpoint, string Pin, string Token, string DeviceId,
-    string? AutoRunAccount = null, Dictionary<string,long>? AutoAttempts = null, Guid? ChatId = null,
+    string? AccountId = null, Dictionary<string,long>? AutoAttempts = null, Guid? ChatId = null,
     ClipCapture? Capture = null) {
+    // Preserve an existing pairing's account binding when reading an older vault.
+    [JsonPropertyName("AutoRunAccount"),JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public string? PreviousAccount { get => null; init => AccountId ??= value; }
     public override string ToString() => "Luma pairing";
 }
 record Proposal(string Reply, Job? Job, string? OfferId = null, ChatTurn? Session = null, bool Background = false);
@@ -442,7 +446,7 @@ sealed partial class Hub : IDisposable {
             throw new UserError("Invalid pairing response.");
         var capture = (!Cloud || ticket.ClipSync==true) && clipSync && ticket.Account is { Id.Length: > 0 } account
             ? new ClipCapture(account.Id,true,!Cloud) : null;
-        Session = new Session(Session.Endpoint,Session.Pin,ticket.Token,ticket.DeviceId,ChatId:Guid.NewGuid(),Capture:capture);
+        Session = new Session(Session.Endpoint,Session.Pin,ticket.Token,ticket.DeviceId,ticket.Account?.Id,ChatId:Guid.NewGuid(),Capture:capture);
         // Older coordinators didn't accept a clipboard preference at pairing.
         // Only reconcile on a fresh invitation, never when a user reconnects.
         if (!Cloud && ticket.ClipSync != clipSync) {
@@ -473,16 +477,19 @@ sealed partial class Hub : IDisposable {
         return await response.Content.ReadFromJsonAsync<T>(timeout.Token) ?? throw new UserError("Empty response from the coordinator.");
     }
 
-    ResourceSample WithConsent(ResourceSample sample) =>
-        sample with { AutoRun = !string.IsNullOrEmpty(Session.AutoRunAccount) };
-    public Task<Ok> ReportResources(ResourceSample sample) => Call<Ok>("/v1/resources",WithConsent(sample));
+    // Older coordinators use this wire flag to show Approve & run. The client
+    // still checks the exact account, action and approval before every claim.
+    static ResourceSample WithCapabilities(ResourceSample sample) => sample with { AutoRun = true };
+    public Task<Ok> ReportResources(ResourceSample sample) => Call<Ok>("/v1/resources",WithCapabilities(sample));
 
     public async Task<Snapshot> State(bool reportResources=true) {
         object? data = null;
         if (reportResources && Cloud && await Resources.ForCloudState() is ResourceSample sample)
-            data = new { report=WithConsent(sample) };
+            data = new { report=WithCapabilities(sample) };
         var state = await Call<Snapshot>("/v1/state",data);
         if (state.Self != Session.DeviceId) throw new Revoked();
+        if (Session.AccountId != null && !MatchesAccount(state))
+            throw new UserError("The paired account changed. Disconnect and pair this PC again.");
         return Cloud ? CloudClipState(state) : state;
     }
     public Task<Proposal> Ask(string text, string target) => Call<Proposal>("/v1/ask", new { text, target, chatId = ChatId, advise = true, modelFirst = true });
@@ -563,9 +570,10 @@ sealed partial class Hub : IDisposable {
     }
     public Task<Ok> Remove(string id) => Cloud ? UpdateCloudClips(new { op="delete",id }) :
         Call<Ok>("/v1/clipboard", new { delete = id });
-    public async Task<Job> Resolve(Job job, string status, string result = "") {
+    public async Task<Job> Resolve(Job job, string status, string result = "", long? approval = null) {
         if (!Guid.TryParseExact(job.Id, "D", out _)) throw new UserError("Invalid request identifier.");
-        return (await Call<Receipt>($"/v1/jobs/{job.Id}/resolve", new { status, result })).Job;
+        object data = approval.HasValue ? new { status, result, approval } : new { status, result };
+        return (await Call<Receipt>($"/v1/jobs/{job.Id}/resolve", data)).Job;
     }
 
     // Receipts cross devices. Avoid exception details, local paths and application names.
@@ -581,9 +589,9 @@ sealed partial class Hub : IDisposable {
         };
     }
 
-    public async Task<Job> Approve(Job preview, Func<Job, string> perform) {
+    public async Task<Job> Approve(Job preview, Func<Job, string> perform, long? approval = null) {
         if (preview.Target != Session.DeviceId || preview.Status != "pending") throw new UserError("Request is unavailable.");
-        var claimed = await Resolve(preview, "running");
+        var claimed = await Resolve(preview, "running", approval:approval);
         if (claimed.Status != "running" || claimed.Target != Session.DeviceId || claimed.Id != preview.Id
             || claimed.Action != preview.Action || claimed.Value != preview.Value || claimed.From != preview.From)
             throw new UserError("Request changed. No action was taken.");

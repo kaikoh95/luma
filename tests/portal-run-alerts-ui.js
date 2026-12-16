@@ -174,7 +174,7 @@ await portalFixture(async({page,hub,cloud,web,desk,settled,refresh,chatId,turnId
   await page.waitForSelector('#chat:visible')
   await page.locator('#transcript .assistant .body').filter({hasText:'Private answer'}).waitFor()
   await settled()
-  await page.click('#rail [data-nav=settings]')
+  await page.keyboard.press('Control+,')
   // A short scheduled task may start and finish between two reads.
   const at=new Date().toISOString()
   schedule={owner:web.id,id:randomUUID(),name:'Private schedule',template:{mode:'agent',target:desk.id,brief:'Private',
@@ -194,7 +194,7 @@ await portalFixture(async({page,hub,cloud,web,desk,settled,refresh,chatId,turnId
   await settled()
   assert.equal(history().revision,3,'Opening a schedule does not create a transcript')
   schedule=scheduled=null
-  await page.click('#rail [data-nav=settings]')
+  await page.keyboard.press('Control+,')
   turn.state='running'
   turn.updatedAt=new Date().toISOString()
   await refresh()

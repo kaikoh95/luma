@@ -196,10 +196,10 @@ await portalFixture(async({page,hub,web,settled,refresh})=>{
       assert(await launcher.evaluate(button=>{
         const rect=id=>document.getElementById(id).getBoundingClientRect()
         const icon=button.querySelector('.run-luma').getBoundingClientRect(),bounds=button.getBoundingClientRect()
-        return icon.width>=(innerWidth>800?52:44) && bounds.top>=0 && bounds.right<=rect('account-button').left &&
+        return icon.width>=(innerWidth>800?52:44) && bounds.top>=0 && bounds.right<=Math.min(innerWidth,button.closest('.topbar').getBoundingClientRect().right) &&
           bounds.left>=rect('refresh').right && (!rect('sync-health').width || rect('sync-health').right<=bounds.left ||
           rect('sync-health').top>=bounds.bottom)
-      }),'Prominent mascot fits beside the status, refresh and account controls at '+width+'px')
+      }),'Prominent mascot fits beside the status and refresh controls at '+width+'px')
       assert(await page.locator('#ask').evaluate(form=>{
         const send=form.querySelector('#send').getBoundingClientRect()
         const call=form.querySelector('[data-luma-call]').getBoundingClientRect()

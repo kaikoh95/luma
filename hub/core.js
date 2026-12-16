@@ -83,10 +83,10 @@ export class Hub {
     this.files=new ClipStorage(dir,this.data.clips)
     this.invite = null
     // Approval is a short-lived handoff, never a durable instruction to replay.
-    let expired=false
-    for(const job of this.data.jobs) if(job.status==='pending' && (job.accountRun || job.approvedUntil)){
-      delete job.approvedUntil
-      delete job.accountRun
+    let expired=!!this.data.pool && Object.hasOwn(this.data.pool,'autoRun')
+    if(expired) delete this.data.pool.autoRun
+    for(const job of this.data.jobs) if(job.status==='pending' && (job.accountRun || job.capacityRun || job.approvedUntil)){
+      this.clearApproval(job)
       expired=true
     }
     if(expired) this.save()
@@ -308,8 +308,7 @@ export class Hub {
     this.maintain()
     const {jobs,notes,timers,profile}=this.data
     for(const job of jobs) if(job.status==='pending' && job.approvedUntil && Date.now()>=job.approvedUntil){
-      delete job.approvedUntil
-      delete job.accountRun
+      this.clearApproval(job)
     }
     const visible=jobs.filter(j=>involved(j,self)).filter((j,i)=>i<100 || active(j))
     const account=this.identity(self)
@@ -646,14 +645,23 @@ export class Hub {
     requireThat(job.status==='pending' && !job.approvedUntil,409,'This request has already been handled.')
     return this.runAuthorized(self,this.reviewTarget(self,job),job)
   }
+  clearApproval(job){
+    delete job.approvedUntil
+    delete job.accountRun
+    delete job.capacityRun
+    this.pool?.clearApproval?.(job)
+  }
+  authorizeRemote(self,job){
+    job.accountRun=true
+    job.fromAccountId=this.identity(self).id
+    job.approvedUntil=Date.now()+60000
+  }
   async runAuthorized(self,target,job){
     if(target.id===baseId){
       await this.resolve(baseId,job.id,{status:'running'})
       return {job,reply:job.result}
     }
-    job.accountRun=true
-    job.fromAccountId=this.identity(self).id
-    job.approvedUntil=Date.now()+60000
+    this.authorizeRemote(self,job)
     this.save()
     return {job,reply:'Sent to '+target.name+'. Waiting for its receipt.'}
   }
@@ -671,7 +679,7 @@ export class Hub {
     this.save()
     return {reply:self===target?'Ready for your approval.':'Waiting for '+device.name+' to approve.',job}
   }
-  async resolve(self,id,{status,result}) {
+  async resolve(self,id,{status,result,approval}) {
     this.maintain()
     const job=this.data.jobs.find(j=>j.id===id && involved(j,self))
     requireThat(job,404,'Request not found.')
@@ -680,13 +688,16 @@ export class Hub {
     requireThat(['cancelled','declined','running','done','failed'].includes(status),400,'Invalid status.')
     requireThat((receipt?'running':'pending')===job.status,409,'This request was already handled.')
     if (status==='running'){
+      // A refresh can expire a grant between reading it and claiming the job.
+      // Never let that delayed automatic claim become a manual approval.
+      if(approval!==undefined) requireThat(Number.isSafeInteger(approval) && approval===job.approvedUntil,
+        409,'Approval changed. Review the action on this device.')
       const device=checkTarget(this,job.from,job.target,job.action)
-      const authorized=()=>job.accountRun===true
-        ? device.accountId===job.fromAccountId && this.identity(job.from).id===job.fromAccountId && eligible(device,job,true)
-        : this.pool?.canRun(job.from,job.target,job)
+      const authorized=()=>job.accountRun===true && device.accountId===job.fromAccountId &&
+        this.identity(job.from).id===job.fromAccountId && eligible(device,job,true) &&
+        (this.pool?.validApproval?.(job)??!job.capacityRun)
       if(job.approvedUntil && (Date.now()>=job.approvedUntil || !authorized())) {
-        delete job.approvedUntil
-        delete job.accountRun
+        this.clearApproval(job)
         this.save()
         throw new Problem(409,'Approval changed. Review the action on this device.')
       }

@@ -1,10 +1,13 @@
-.wa-profile,#wa-list li{display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap}
-.wa-profile,.wa-members{border:1px solid var(--line);border-radius:20px;padding:clamp(15px,2.5vw,24px);background:var(--surface,#fff);margin:16px 0}
-.wa-profile>div,.wa-profile p{min-width:0;overflow-wrap:anywhere}
-.wa-profile p{margin-top:4px}
-#wa-list{padding:0;margin:14px 0;list-style:none}
-#wa-list li{padding:12px 0;border-bottom:1px solid var(--line)}
-#accounts a.minor{display:inline-flex;align-items:center;padding:12px 15px;border-radius:12px;font-weight:550}
+#account-details,.wa-members,.wa-profile{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+#account-details{margin-top:16px}
+.wa-members,.wa-profile{border:1px solid var(--line);border-radius:20px;padding:clamp(15px,2.5vw,24px);background:var(--surface,#fff)}
+#wa-list{padding:0;margin:0;list-style:none}
+#wa-list li{display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid var(--line)}
+#wa-list li:first-child{padding-top:0}
+.wa-linked{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;width:100%;background:var(--paper);border-radius:12px;padding:12px}
+.wa-linked svg{color:var(--teal)}
+.wa-linked small{margin-top:5px}
+#accounts a.minor{display:inline-flex;align-items:center;justify-content:center;padding:11px 16px;border-radius:12px;font-weight:550;min-height:44px;font-size:13px}
 #wa-dialog{background:var(--surface,#fff);color:var(--ink);border-radius:22px;border:1px solid var(--line);width:min(460px,94vw);max-height:90dvh;padding:clamp(17px,4vw,26px);box-shadow:0 24px 70px #13211f30}
 #wa-dialog::backdrop{background:#10252466}
 #wa-dialog h2{font-size:21px}
@@ -32,8 +35,9 @@
 #wa-dialog #wa-close{color:var(--copy)}
 #wa-list strong{min-width:0}
 #machine-summary{margin-right:auto}
-#grants{margin-bottom:8px}
+#grants{display:grid;gap:8px}
+#grants:empty{display:none}
 #wa-response:empty{display:none}
 @media(max-width:430px){
-  #wa-dialog button,.wa-profile button,#accounts-pair{flex:1 0 100%}
+  #wa-dialog button,.wa-profile :is(button,a),#accounts-pair{flex:1 0 100%}
 }

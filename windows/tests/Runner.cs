@@ -445,26 +445,42 @@ var receiverState = await receiver.State();
 var spare = (await hub.State()).Devices.Single(d => d.Id == receiverState.Self);
 var cool = new ResourceSample(8,5);
 await hub.ReportResources(sample with { CpuPercent=96 });
-await receiver.ReportResources(cool with { AutoRun=true });
+await receiver.ReportResources(cool);
 async Task<PlacementOffer> Offer(string text) {
     var response = await hub.Ask(text,initial.Self);
     return (await hub.State()).Offers.Single(o=>o.Id==response.OfferId);
 }
-var off = await Offer("Note manual");
-Check(!off.AutoRun && !receiver.ReceivesApproved(receiverState),"Automatic actions must start disabled.");
-try { await hub.Place(off,spare,true); throw new Exception("Opt-in bypassed."); } catch(UserError) { }
-await hub.Discard(off.Id);
-receiver.SetAutoRun(receiverState,true,Persist);
-await receiver.ReportResources(cool);
+var manualOffer = await Offer("Note manual");
+Check(manualOffer.AutoRun && saved.AccountId=="owner","Paired devices should support approved notes.");
+var manualJob = (await hub.Place(manualOffer,spare)).Job!;
+Check(!manualJob.AccountRun && !manualJob.CapacityRun && manualJob.ApprovedUntil==null &&
+    !receiver.EligibleApproval(await receiver.State(),manualJob,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()),
+    "Review-only placement received an approval.");
+// Model a delayed device snapshot after the coordinator has cleared an approval.
+var delayedJob=manualJob with { AccountRun=true, CapacityRun=true, FromAccountId=receiverState.Account!.Id,
+    ApprovedUntil=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()+60000 };
+var delayedState=receiverState with { Jobs=[delayedJob] };
+int delayedRuns=0;
+try {
+    await receiver.RunApproved(delayedState,_=>{ delayedRuns++; return "Unexpected action"; },Persist);
+    throw new Exception("Stale automatic claim was treated as a new manual approval.");
+} catch (UserError error) when (error.Status==409) { }
+Check(delayedRuns==0 && (await receiver.State()).Jobs.Single(j=>j.Id==manualJob.Id).Status=="pending",
+    "A delayed automatic claim must leave the job available for manual review.");
+await receiver.Resolve(manualJob,"declined");
 var autoOffer = await Offer("Note small green book");
-Check(autoOffer.AutoRun && saved.AutoRunAccount=="owner","Explicit opt-in was not advertised.");
 var approvedJob = (await hub.Place(autoOffer,spare,true)).Job!;
+Check(approvedJob.AccountRun && approvedJob.CapacityRun,"Approval was not marked for the receiving PC.");
 var previousChat = receiver.ChatId;
 var preview = await receiver.State(reportResources:false);
 Check(preview.Jobs.Single(j=>j.Id==approvedJob.Id).Status=="pending" && receiver.ChatId==previousChat,
     "Manual refresh must not claim a queued action or switch chats.");
 long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 Check(receiver.EligibleApproval(preview,approvedJob,now),"Expected approved note.");
+var olderApproval=approvedJob with { AccountRun=false,CapacityRun=false };
+Check(receiver.EligibleApproval(preview,olderApproval,now) &&
+    !receiver.EligibleApproval(preview,olderApproval with { Action="launch",Value="Notepad" },now),
+    "Older coordinator approvals must remain limited to notes and timers.");
 foreach (var invalid in new[] {
     approvedJob with { ApprovedUntil=now }, approvedJob with { ApprovedUntil=null },
     approvedJob with { FromAccountId=null }, approvedJob with { FromAccountId="other" },
@@ -490,13 +506,15 @@ Check((await receiver.RunApproved(autoTimer,_=>{ approvedCalls++; throw new User
     "Failed action must produce a failure receipt.");
 Check(await receiver.RunApproved(autoTimer,Simulate,Persist)==null && approvedCalls==2,"Automatic retry after failure.");
 var nextOffer=await Offer("Note withdraw");
-await hub.Place(nextOffer,spare,true);
-receiver.SetAutoRun(await receiver.State(),false,Persist);
-await receiver.ReportResources(cool);
-Check(await receiver.RunApproved(await receiver.State(),Simulate,Persist)==null && saved.AutoRunAccount==null,"Revoke must apply immediately.");
+var nextJob=(await hub.Place(nextOffer,spare,true)).Job!;
+var prior=await receiver.State();
+await hub.Resolve(nextJob,"cancelled");
+try { await receiver.RunApproved(prior,Simulate,Persist); throw new Exception("Cancelled approval claimed."); }
+catch (UserError) { }
+Check(approvedCalls==2,"Withdrawal must block a stale claim.");
 await receiver.Unpair();
 await hub.ReportResources(sample);
-Console.WriteLine("Approved alternatives, per-pair consent, same-account validation, duplicate suppression, failed receipts and revoke passed.");
+Console.WriteLine("Approved alternatives, manual review, account validation, duplicate suppression, failed receipts and withdrawal passed.");
 async Task<Goal> Until(string id, Func<Goal,bool> ready) {
     // The goal worker advances once a second. Keep this multi-device fixture
     // comfortably within the normal per-minute request budget.

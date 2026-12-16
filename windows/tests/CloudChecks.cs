@@ -65,11 +65,11 @@ static class CloudChecks {
         }
         var mock=new RelayMock();
         ResourceSample Capture() => mock.Mode=="missing" ? throw new IOException("Synthetic counter failure")
-            : new ResourceSample(6,22,AutoRun:true);
+            : new ResourceSample(6,22);
         using var hub=new Hub(new(invite.Endpoint,invite.Pin,"","","previous-pairing"),mock,Capture);
         Verify(hub.Cloud);
         await hub.Pair(invite.Code,"Synthetic PC");
-        Verify(hub.Session.AutoRunAccount==null);
+        Verify(hub.Session.AccountId=="owner");
         var state=await hub.State();
         Verify(!state.ClipSync && state.Clips.Length==0 && state.ClipCursor==null &&
             state.ClipRetentionDays==null && hub.CaptureFor(state)==null && mock.Requests==2);
@@ -87,18 +87,16 @@ static class CloudChecks {
         }
         mock.Mode="missing";
         Verify((await hub.State()).Self==state.Self && mock.Requests==3);
-        string stored="";
-        hub.SetAutoRun(state,true,session=>stored=JsonSerializer.Serialize(session));
-        mock.Mode="report-on";
-        await hub.State();
-        Verify(mock.Requests==4);
-        using (var resumed = new Hub(JsonSerializer.Deserialize<Session>(stored)!,new RelayMock { Mode="report-on" },Capture)) {
-            Verify(resumed.ReceivesApproved(await resumed.State()));
-        }
-        hub.SetAutoRun(state,false,session=>stored=JsonSerializer.Serialize(session));
+        string stored=JsonSerializer.Serialize(hub.Session);
+        Verify(!stored.Contains("AutoRunAccount"));
+        var legacy=JsonSerializer.Deserialize<Session>(stored.Replace("\"AccountId\":\"owner\"","\"AutoRunAccount\":\"owner\""))!;
+        Verify(legacy.AccountId=="owner");
         mock.Mode="normal";
-        await hub.State();
-        Verify(mock.Requests==5 && JsonSerializer.Deserialize<Session>(stored)!.AutoRunAccount==null);
+        using (var resumed = new Hub(legacy,new RelayMock(),Capture))
+            Verify((await resumed.State()).Account?.Id==legacy.AccountId);
+        using (var changed = new Hub(legacy with { AccountId="other" },new RelayMock(),Capture)) {
+            try { await changed.State(); throw new Exception("A changed pairing was accepted."); } catch (UserError) { }
+        }
         Verify((await hub.SendTurn(state,"Note crème brûlée","mac")).Reply=="Fixture response");
         var sessions=state with { ChatSessions=[],Agent=new(true,"Fixture",StartInAgent:true) };
         mock.Mode="turn";

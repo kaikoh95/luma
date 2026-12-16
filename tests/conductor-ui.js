@@ -56,12 +56,12 @@ try{
     assert(await launch.evaluate(button=>{
       const rect=el=>el.getBoundingClientRect()
       const bounds=rect(button),icon=rect(button.querySelector('.run-luma'))
-      const header=rect(button.closest('header')),account=rect(document.getElementById('account-button'))
+      const header=rect(button.closest('header'))
       const hangup=rect(document.querySelector('.la-hangup'))
       return icon.width>=(innerWidth>800?52:44) && bounds.top>=header.top && bounds.bottom<=header.bottom &&
-        account.right<=innerWidth && bounds.left>=rect(document.getElementById('preview-open')).right &&
-        (hangup.width?bounds.right<=hangup.left && hangup.right<=account.left:bounds.right<=account.left)
-    }),'The larger Luma mascot fits between the preview, call and account controls')
+        header.right<=innerWidth && bounds.left>=rect(document.getElementById('page')).right &&
+        (hangup.width?bounds.right<=hangup.left && hangup.right<=header.right:bounds.right<=header.right)
+    }),'The larger Luma mascot fits beside the page title and call controls')
   }
   await launch.waitFor()
   await headerFits()
@@ -119,7 +119,7 @@ try{
   for(const width of [320,390,900,1240]){
     await page.setViewportSize({width,height:700})
     await headerFits()
-    assert(await page.evaluate(()=>['#la-panel','.la-launch','#account-button','.la-view'].every(s=>{
+    assert(await page.evaluate(()=>['#la-panel','.la-launch','header [data-do=sidebar]','.la-view'].every(s=>{
       const r=document.querySelector(s).getBoundingClientRect()
       return r.width && r.right<=innerWidth+1 && r.x>=-1 && r.bottom<=innerHeight+1
     })), 'Controls fit width '+width)

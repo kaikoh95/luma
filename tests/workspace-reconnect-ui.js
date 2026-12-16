@@ -91,7 +91,7 @@ const health=state=>page.waitForSelector('#sync-health[data-state="'+state+'"]',
 const settled=()=>page.waitForSelector('#refresh[aria-busy=false]:enabled',{state:'attached'})
 const selection=()=>page.locator('#text').evaluate(el=>[el.value,el.selectionStart,el.selectionEnd,el.selectionDirection,el.scrollTop])
 const showHistory=async tab=>{
-  await tab.click('#rail [data-nav=settings]')
+  await tab.keyboard.press('Control+,')
   await tab.click('#settings-links [data-nav=activity]')
 }
 const switchPool=async(row,name)=>{
@@ -722,6 +722,7 @@ try{
   assert.match(await page.locator('#pool-duration').textContent(),/^Expires /)
   assert.match(await page.locator('#pool-picker').textContent(),/Offline/)
   await page.setViewportSize({width:320,height:568})
+  await page.click('#sidebar-toggle')
   await page.locator('#account-button').press('ArrowDown')
   assert(await page.locator('#account-panel #pool-picker:focus').isVisible())
   assert(await page.locator('#account-panel').evaluate(el=>{

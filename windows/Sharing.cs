@@ -36,7 +36,7 @@ sealed partial class MainWindow {
 
     string DirectoryStamp() {
         var current = state!;
-        return current.Account?.Name + "|" + hub?.Session.AutoRunAccount + "|" + (page == AccountPage ? current.Resources?.ToString() : "") + "|" +
+        return current.Account?.Name + "|" + (page == AccountPage ? current.Resources?.ToString() : "") + "|" +
             string.Join('|', current.Devices.Select(d => $"{d.Id}/{d.Label}/{d.Online}/{string.Join(',', d.Capabilities)}")) +
             string.Join('|', (current.Accounts ?? []).Select(a => $"{a.Id}/{a.Name}/{a.Role}")) +
             string.Join('|', (current.Shares ?? []).Select(g => $"{g.DeviceId}/{g.AccountId}/{string.Join(',',g.Capabilities)}"));
@@ -84,22 +84,6 @@ sealed partial class MainWindow {
         LabelFor(resources,usage,20,42,width-40,35,10,true,Teal);
         LabelFor(resources,hub.Cloud ? "Included with each encrypted state check, about every 8–25 seconds." :
             "Luma sends these totals to your coordinator about every 10 seconds.",20,75,width-40,36,10,false,Muted);
-
-        var automation = Card(width,134);
-        bool enabled = hub!.ReceivesApproved(snapshot);
-        LabelFor(automation,"Approved notes and timers",20,10,width-180,36,13,true);
-        LabelFor(automation,enabled ? "Approve & run is available for notes and timers when this PC is suggested as an alternative. Other accounts always require approval."
-            : "Direct requests from your account run automatically. Turn on to allow Approve & run when Luma suggests this PC as an alternative.",
-            20,48,width-40,72,10,false,Muted);
-        Btn(automation,enabled ? "Turn off" : "Turn on…",width-143,14,123,38,async () => await Run(() => {
-            if (!enabled || hub!.ReceivesApproved(snapshot)) {
-                if (!enabled && !Confirm($"Allow approved notes and timers on this PC?\n\nDevices and linked browsers on {me.Name} can choose Approve & run to save a Luma note or start a timer here without a second prompt. This setting applies only to this pairing."))
-                    return Task.CompletedTask;
-                hub!.SetAutoRun(snapshot,!enabled,SaveSession);
-                status.Text = enabled ? "Approve & run is off for suggested placements." : "Approved notes and timers are on for this pairing.";
-            }
-            return Task.CompletedTask;
-        }));
 
         var intro = Card(width,122);
         LabelFor(intro,"Share this PC",20,14,width-40,33,14,true);

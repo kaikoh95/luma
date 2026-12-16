@@ -167,7 +167,7 @@ test('adoption preserves records, companion identity and TLS pin but resets loca
   assert.equal(next.network,null)
   assert.deepEqual(next.assistAccounts,[])
   assert.deepEqual(next.destinations,[])
-  assert.equal(next.pool.autoRun,false)
+  assert.equal(Object.hasOwn(next.pool,'autoRun'),false)
   assert.deepEqual(next.profile,{name:'Fixture',clipSync:false,autoClip:false,autoMedia:false,intelligence:false})
   assert.deepEqual(next.schedules,[{id:'paused',status:'paused',autoRun:false,needsConsent:true},data.schedules[1]])
   for(const key of ['webOrigin','screenLink','agentSettings','agentConnectors','chatRoute',

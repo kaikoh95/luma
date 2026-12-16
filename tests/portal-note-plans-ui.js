@@ -141,6 +141,7 @@ await portalFixture(async({page,hub,cloud,history,settled,refresh})=>{
         await page.route('**/api/session',route=>route.fulfill({
           json:route.request().method()==='DELETE'?{ok:true}:{user:null}
         }))
+        if(!await page.isVisible('#account-button')) await page.click('#sidebar-toggle')
         await page.click('#account-button')
         await page.click('#signout')
       }

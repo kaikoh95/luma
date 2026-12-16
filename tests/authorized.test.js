@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {Hub} from '../hub/core.js'
 import {LinkedMac} from '../hub/linked.js'
+import {MachinePool} from '../hub/pool.js'
 import {Goals} from '../hub/goals.js'
 import {Schedules} from '../hub/schedules.js'
 import {eligible,matchesIntent} from '../hub/requests.js'
@@ -124,6 +125,93 @@ test('a browser owner can retarget one step and schedule it, with shared and per
   await goals.tick()
   await goals.tick()
   assert.equal(hub.data.timers.length,1)
+})
+
+test('a linked Mac receives only the exact approved placement and honors legacy note and timer receipts',async t=>{
+  const {hub,pair}=fixture(t)
+  const pool=hub.pool=new MachinePool(hub)
+  const member=hub.manage({op:'create',name:'Gallery'}).account.id
+  const busy=pair('windows',member),peer=pair('macos',member),browser=pair('web',member)
+  const target=fixture(t)
+  const linked=new LinkedMac(target.dir,target.hub)
+  target.hub.pool=new MachinePool(target.hub,{sample:()=>({cpuPercent:8})})
+  pool.record(busy,{cpuPercent:97})
+  let legacy=false,expireOnClaim=false
+  const claims=[]
+  function view(job){
+    const result=structuredClone(job)
+    if(legacy){
+      delete result.capacityRun
+      delete result.accountRun
+    }
+    return result
+  }
+  linked.link={connected:true,info:{id:peer},async call(path,data){
+    if(path==='resources'){
+      assert.equal(data.autoRun,true,'Older coordinators advertise approval only for supporting clients')
+      return pool.record(peer,data)
+    }
+    if(path==='state'){
+      const state=structuredClone(hub.state(peer))
+      state.jobs=state.jobs.map(view)
+      return state
+    }
+    assert.match(path,/^jobs\/[\da-f-]+\/resolve$/)
+    claims.push(data.status)
+    if(expireOnClaim && data.status==='running'){
+      const job=hub.data.jobs.find(j=>j.id===path.split('/')[1])
+      assert.equal(data.approval,job.approvedUntil)
+      job.approvedUntil=Date.now()-1
+      hub.state(peer)
+    }
+    const {job}=await hub.resolve(peer,path.split('/')[1],data)
+    return {job:view(job)}
+  }}
+  await linked.poll()
+  const place=async(text,approve)=>{
+    const {offerId}=await hub.ask(browser,{text,target:busy,advise:true})
+    const [offer]=pool.state(browser).offers
+    assert.equal(offer.alternative,peer)
+    assert.equal(offer.autoRun,true)
+    return pool.decide(browser,{id:offerId,target:peer,approve}).job
+  }
+  const review=await place('Note manual',false)
+  await linked.poll()
+  assert.equal(review.status,'pending')
+  assert.deepEqual(claims,[])
+  const job=await place('Note place this once',true)
+  const state=await linked.snapshot()
+  assert.equal(job.fromAccountId,member)
+  assert.equal(linked.authorized(state,job),true)
+  assert.equal(linked.authorized(state,{...job,action:'launch',value:'Terminal'}),false)
+  assert.equal(linked.authorized(state,{...job,fromAccountId:'owner'}),false)
+  assert.equal(linked.authorized({...state,devices:[...state.devices,{id:job.from,accountId:'owner',shared:true}]},job),false)
+  await Promise.all([linked.poll(),linked.poll()])
+  await linked.poll()
+  assert.equal(job.status,'done')
+  assert.equal(job.result,'Saved in Luma Notes.')
+  assert.deepEqual(target.hub.data.notes.map(n=>n.text),['place this once'])
+  assert.deepEqual(claims,['running','done'])
+  legacy=true
+  const timer=await place('Set a 3 minute timer',true)
+  await linked.poll()
+  assert.equal(timer.status,'done')
+  assert.equal(target.hub.data.timers[0].seconds,180)
+  assert.deepEqual(claims,['running','done','running','done'])
+  legacy=false
+  const delayed=await place('Note expired while claiming',true)
+  expireOnClaim=true
+  await linked.poll()
+  expireOnClaim=false
+  assert.equal(delayed.approvedUntil,undefined)
+  assert.equal(delayed.status,'pending')
+  assert.equal(target.hub.data.notes.length,1)
+  await hub.resolve(peer,delayed.id,{status:'declined'})
+  const cancelled=await place('Note discarded',true)
+  hub.unpair(browser)
+  await linked.poll()
+  assert.equal(cancelled.status,'cancelled')
+  assert.equal(target.hub.data.notes.length,1)
 })
 
 test('linked Mac verifies the claim and never repeats a delivery after a lost response or restart',async t=>{

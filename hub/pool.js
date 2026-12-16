@@ -44,6 +44,9 @@ export function loadOf(m){
   return usage
 }
 export class MachinePool {
+  // A placement approval belongs to the exact in-memory request. It never
+  // survives a restart or turns into permission for another job.
+  #approvals=new WeakMap()
   constructor(hub,{now=Date.now,sample}={}){
     this.hub=hub
     this.now=now
@@ -53,7 +56,7 @@ export class MachinePool {
     this.refresh()
   }
   get reserve(){return this.hub.data.pool?.reserve||defaults}
-  configure(self,{name,reserve,autoRun}){
+  configure(self,{name,reserve}){
     requireThat(self===baseId,403,'Only the main computer can change resource settings.')
     requireThat(typeof name==='string' && name.trim().length>0 && name.trim().length<=48 && !/\p{C}/u.test(name),400,'Choose a machine name up to 48 characters.')
     const limits={}
@@ -62,7 +65,7 @@ export class MachinePool {
       requireThat(Number.isInteger(n)&&n>=5&&n<=50,400,'Use a reserve from 5% to 50%.')
       limits[k]=n
     }
-    this.hub.data.pool={name:name.trim().normalize('NFC'),reserve:limits,...(autoRun===true?{autoRun:true}:{})}
+    this.hub.data.pool={name:name.trim().normalize('NFC'),reserve:limits}
     this.hub.save()
     return {ok:true}
   }
@@ -81,7 +84,7 @@ export class MachinePool {
     const series=prior && at-prior.at<=staleMs?[...prior.series]:[]
     if(prior && at-prior.at<2000) series.pop()
     series.push(metrics.cpuPercent??null)
-    this.readings.set(self,{at,metrics,series:series.slice(-16),autoRun:self!==baseId && sample.autoRun===true})
+    this.readings.set(self,{at,metrics,series:series.slice(-16)})
     return {ok:true}
   }
   describe(device){
@@ -111,7 +114,14 @@ export class MachinePool {
       }catch{this.offers.delete(id)}
     }
     const coordinator=machines.find(d=>d.coordinator)
-    return {machines,offers,...(self===baseId?{autoRun:this.hub.data.pool?.autoRun===true}:{}),coordinatorId:coordinator?.id,reserve:this.reserve,configured:!!this.hub.data.pool}
+    return {machines,offers,coordinatorId:coordinator?.id,reserve:this.reserve,configured:!!this.hub.data.pool}
+  }
+  headroom(device,pressure=[]){
+    const report=this.describe({...device,shared:false})
+    if(report.status!=='ready' || compute.some(k=>pressure.includes(k) && report.usage[k]===undefined)) return
+    const remaining=compute.map(k=>report.usage[k]===undefined?null:100-report.usage[k]-this.reserve[k])
+    const margin=Math.min(...remaining.filter(x=>x!==null))
+    if(margin>=5) return margin-remaining.filter(x=>x===null).length*5
   }
   // Use private readings internally. An account with an action grant learns
   // the machine's availability, never another account's counters or workload.
@@ -121,17 +131,13 @@ export class MachinePool {
     const candidates=[]
     for(const d of this.hub.devices(self)){
       if(!d.online || d.id===from.id || d.platform==='web' || !d.capabilities.includes(proposal.action)) continue
-      const report=this.describe({...d,shared:false})
-      if(report.status!=='ready' || compute.some(key=>source.pressure.includes(key) && report.usage[key]===undefined)) continue
+      const margin=this.headroom(d,source.pressure)
+      if(margin===undefined) continue
       const target=this.hub.device(d.id,self)
       const checked=validate(proposal.action,proposal.value,target)
       if(checked.action!==proposal.action || checked.value!==proposal.value) continue
-      const remaining=compute.map(k=>report.usage[k]===undefined?null:100-report.usage[k]-this.reserve[k])
-      const margin=Math.min(...remaining.filter(x=>x!==null))
-      // Require headroom even after reserving the configured buffers.
-      if(margin<5) continue
       const running=this.hub.data.jobs.filter(j=>j.target===d.id && j.status==='running').length
-      const score=margin-remaining.filter(x=>x===null).length*5-running*5
+      const score=margin-running*5
       candidates.push({id:d.id,score,shared:d.shared})
     }
     return candidates.sort((a,b)=>Number(a.shared)-Number(b.shared)||b.score-a.score)[0]
@@ -144,17 +150,21 @@ export class MachinePool {
     this.offers.set(id,{sender:self,original:device.id,message,proposal,expires})
     return {job:null,offerId:id,reply:'The selected machine is busy. Keep it or choose another machine for this request.'}
   }
-  canRun(self,target,{action}){
+  canRun(self,target,{action},pressure){
     const d=this.hub.device(target,self)
-    if(!d.online || d.shared || !d.capabilities.includes(action)) return false
-    // Only local consent covers other action types. An external device must
-    // opt its pairing into receiving approved notes and timers.
+    if(d.shared || d.platform==='web' || !d.capabilities.includes(action) || this.headroom(d,pressure)===undefined) return false
+    // Only local approval on this coordinator covers other action types.
     if(target===self && self===baseId) return unattended.has(action)
-    if(!['note','timer'].includes(action)) return false
-    if(target===baseId) return this.hub.data.pool?.autoRun===true
-    const row=this.readings.get(target)
-    return !!row?.autoRun && this.now()-row.at<=staleMs
+    return action==='note' || action==='timer'
   }
+  validApproval(job){
+    const grant=this.#approvals.get(job)
+    if(!grant) return !job.capacityRun
+    return job.capacityRun===true && grant.id===job.id && grant.from===job.from &&
+      grant.target===job.target && grant.account===job.fromAccountId && grant.until===job.approvedUntil &&
+      grant.action===job.action && grant.value===job.value && this.canRun(job.from,job.target,job,grant.pressure)
+  }
+  clearApproval(job){this.#approvals.delete(job)}
   decide(self,{id,target,approve}){
     const offer=this.offers.get(id)
     requireThat(offer && offer.sender===self && offer.expires>this.now(),409,'This choice expired. Send a new request.')
@@ -173,15 +183,19 @@ export class MachinePool {
     if(approved) requireThat(target!==original && this.canRun(self,target,verified),403,'Automatic approval is unavailable. Review the destination again.')
     const result=this.hub.enqueue(self,d,message,verified)
     this.offers.delete(id)
+    if(approved && target!==baseId){
+      const job=result.job
+      this.hub.authorizeRemote(self,job)
+      job.capacityRun=true
+      this.#approvals.set(job,{id:job.id,from:self,account:job.fromAccountId,target,until:job.approvedUntil,
+        action:verified.action,value:verified.value,pressure:this.describe({...current,shared:false}).pressure})
+      result.reply='Approved for '+d.name+'. Waiting for its receipt.'
+      this.hub.save()
+    }
     this.hub.sessions?.placement(self,id,result)
-    if(!approved) return result
-    if(target===baseId){
+    if(approved && target===baseId){
       return this.hub.resolve(target,result.job.id,{status:'running'}).then(({job})=>({job,reply:job.result}))
     }
-    result.job.approvedUntil=this.now()+60000
-    result.job.fromAccountId=this.hub.identity(self).id
-    this.hub.save()
-    result.reply='Approved for '+d.name+'. Waiting for its receipt.'
     return result
   }
 }

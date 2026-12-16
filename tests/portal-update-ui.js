@@ -31,7 +31,7 @@ await portalFixture(async({page,settled,refresh,history})=>{
       return new Response(response.body,{status:response.status,headers})
     }
   },newer)
-  const menu=page.getByRole('button',{name:'Account menu',exact:true})
+  const menu=page.getByRole('button',{name:/Account menu/})
   const card=page.locator('#workspace-update'),link=card.getByRole('link',{name:'Open latest workspace'})
   const dot=()=>menu.evaluate(el=>getComputedStyle(el,'::after').content!=='none')
   const editor=page.locator('#text')
@@ -78,6 +78,7 @@ await portalFixture(async({page,settled,refresh,history})=>{
   assert.equal(await card.isHidden(),true)
   assert.equal(await page.locator('#workspace-update').count(),1)
   await page.setViewportSize({width:320,height:568})
+  await page.click('#sidebar-toggle')
   await menu.press('ArrowDown')
   assert(await page.locator('#account-panel [data-nav=machines]:focus').isVisible())
   await page.keyboard.press('Tab')

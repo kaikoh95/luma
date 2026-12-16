@@ -195,6 +195,7 @@ try {
     await page.goto('about:blank')
     await page.goto(mac+'/#token='+app.token)
     await page.locator('#target svg').first().waitFor()
+    await page.click('#account-button')
     await action('settings').click()
     await action('pool').click()
     await action('install').click()

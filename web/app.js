@@ -14,7 +14,7 @@ import {tmuxReceipt,tmuxCard,chatReply} from './tmux-card.js'
 import {ownerScreens,overlays,screenPath,parsePage,writeRoute} from './routes.js'
 import {destinations,machines} from './destinations.js'
 import {assistancePanel,screenFor,desktopGuide} from './assist.js'
-import {chartView,chatLibrary,mountSidebar,titles,bindAccountMenu,chatPermissions,libraryHeader,libraryBlank} from './sidebar.js'
+import {chartView,chatLibrary,mountSidebar,titles,bindAccountMenu,profileName,chatPermissions,libraryHeader,libraryBlank} from './sidebar.js'
 import {chatMeter,currentUsage,conversationUsage,usageTotals,usageInfo,sessionPanel} from './metrics.js'
 import {usageChart} from './usage-chart.js'
 import {sessionSearch} from './usage-search.js'
@@ -380,11 +380,13 @@ function renderConnection(){
 }
 let updateLibrary
 function renderRail(waiting,attention){
-  if(changed('workspace-link',[!!state.cloud,state.cloud?.signedIn,state.cloud?.paired,state.cloud?.email,state.account?.name])){
+  if(changed('workspace-link',[!!state.cloud,state.cloud?.signedIn,state.cloud?.paired,state.cloud?.email,state.cloud?.machineId,state.account?.name,state.profile?.name])){
     const entry=$('#workspace-link')
     const signedIn=state.cloud?.signedIn===true
     $('#account-status').textContent=signedIn?(state.cloud.paired?'Signed in · Paired':'Signed in'):'Local account'
     $('#account-identity').textContent=(signedIn && state.cloud.email) || state.account?.name || 'Luma'
+    profileName(state.profile?.name || state.account?.name || (signedIn && state.cloud.email) || 'Account')
+    $('#signout').hidden=$('#desktop-signout-note').hidden=!signedIn || !state.cloud?.machineId || !ownerRow({})
     entry.hidden=!state.cloud
     entry.querySelector('span').textContent=signedIn?(state.cloud.paired?'Manage Luma sync':'Pair this workspace'):'Sign in or create account'
     entry.dataset.do=signedIn?'cloud-info':'cloud-sign-in'
@@ -428,6 +430,7 @@ function renderRail(waiting,attention){
   if(changed('nav',view)){
     const child=['pool','activity','install'].includes(view)
     for(const item of $$('aside nav [data-do],aside button.settings')) item.classList.toggle('selected',item.dataset.do===(child?'settings':view))
+    $('#account-button').classList.toggle('selected',child || view==='settings')
     $('#settings-index').hidden=view!=='settings'
     $('#settings-permissions').hidden=!handlers?.lumaPermissions
     content.hidden=view==='settings'
@@ -1873,7 +1876,8 @@ function pagePatch(){
     // Capacity updates should leave focused member controls in place.
     const mount=!content.querySelector('#pool-members')
     const accessChanged=changed('members',[state.account,state.accounts,names,state.managedDevices,state.shares,state.addresses,
-      state.webOrigin,state.linkedMac,state.cloud?.enabled,state.assistance?.available,state.assistance?.hostAvailable,
+      state.webOrigin,state.linkedMac,state.cloud?.enabled,state.cloud?.signedIn,state.cloud?.paired,state.cloud?.email,
+      state.assistance?.available,state.assistance?.hostAvailable,
       state.assistance?.upstream,state.assistance?.accounts,state.assistance?.trustedCount])
     if(!replace && !mount && !accessChanged) return
     return ()=>{
@@ -3113,6 +3117,12 @@ async function command(action,id='',checkpointId,pointer=false){
   if(action.startsWith('link-')) return connections.command(action,id,pointer)
   if(action==='cloud-app'||action==='cloud-browser') return createInvite(action==='cloud-browser',true)
   if(action==='cloud-sign-in') return signIn()
+  if(action==='cloud-signout'){
+    const {machineId,signedIn}=state.cloud||{}
+    if(!online || !ownerRow({}) || !signedIn || !machineId) return toast('Reconnect to Luma and check your account.')
+    await post('cloud',{op:'signOut',machineId})
+    return toast('Signed out on this computer. Your devices stay linked.')
+  }
   if(action==='cloud-pair-workspace') return createInvite(true,true,true)
   if(action==='cloud-info') return syncPanel()
   if(action==='cloud-copy') return copy(workspaceURL)
@@ -3161,6 +3171,7 @@ async function command(action,id='',checkpointId,pointer=false){
       if(action==='clipboard' && handlers?.lumaMedia) $('#search')?.focus()
       break
     case 'sidebar':
+      accountMenu(false)
       $('#app').classList.toggle(matchMedia('(max-width:760px)').matches?'nav-open':'folded');break
     case 'close':close();break
     case 'target': {

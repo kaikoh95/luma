@@ -125,7 +125,205 @@ function arrange(graph,width){
   return {points,height:y+4,labelWidth:width*.45}
 }
 
-function diagram(root,graph){
+const clamp=(value,low,high)=>Math.min(high,Math.max(low,value))
+function interactiveMap({viewport,sky,head,wires,graph,nodes,paths,prior}){
+  const frame=el('div','frame'),controls=el('div','controls')
+  viewport.append(frame)
+  frame.append(sky)
+  head.append(controls)
+  const offsets=new Map(prior?.offsets)
+  const keys=new Map([...nodes].map(([key,b])=>[b,key]))
+  let scale=prior?.scale??1,custom=prior?.custom||0
+  let layout,sceneWidth,sceneHeight,nodeWidth,width=0,drag,pinch,blockClick=false
+  function control(label,title,handler){
+    const b=el('button','control',label)
+    b.type='button'
+    b.title=title
+    b.setAttribute('aria-label',title)
+    b.onclick=handler
+    controls.append(b)
+    return b
+  }
+  const minus=control('−','Zoom out',()=>zoom(scale/1.25))
+  const fit=control('100%','Fit to view',()=>zoom(Math.min(1,viewport.clientWidth/sceneWidth,viewport.clientHeight/sceneHeight)))
+  const plus=control('+','Zoom in',()=>zoom(scale*1.25))
+  control('Reset','Reset map',()=>{
+    offsets.clear()
+    scale=1
+    custom=0
+    resize(true)
+    viewport.scrollTo(0,0)
+  })
+  const handle=el('div','grip')
+  handle.tabIndex=0
+  handle.setAttribute('role','separator')
+  handle.setAttribute('aria-label','Map height')
+  handle.setAttribute('aria-orientation','horizontal')
+  handle.setAttribute('aria-valuemin','160')
+  handle.title='Drag or use the arrow keys to resize'
+  viewport.after(handle)
+  function drawEdge({from,to},path){
+    const a=layout.points.get(from),b=layout.points.get(to)
+    const x=(a.x+b.x)/2,y=(a.y+b.y)/2
+    const vertical=layout.columns && Math.abs(a.y-b.y)>65
+    const curve=vertical?`C${a.x} ${y} ${b.x} ${y}`:`C${x} ${a.y} ${x} ${b.y}`
+    path.setAttribute('d',`M${a.x} ${a.y} ${curve} ${b.x} ${b.y}`)
+  }
+  function place(key,x,y){
+    const b=nodes.get(key),point=layout.points.get(key)
+    point.x=clamp(x,nodeWidth/2+3,sceneWidth-nodeWidth/2-3)
+    point.y=clamp(y,42,sceneHeight-81)
+    b.style.left=point.x+'px'
+    b.style.top=point.y+'px'
+  }
+  function move(key,x,y){
+    place(key,x,y)
+    const p=layout.points.get(key)
+    offsets.set(key,[p.x/sceneWidth,p.y/sceneHeight])
+    for(const [e,path] of paths) if(e.from===key || e.to===key) drawEdge(e,path)
+  }
+  function transform(){
+    frame.style.width=Math.ceil(sceneWidth*scale)+'px'
+    frame.style.height=Math.ceil(sceneHeight*scale)+'px'
+    sky.style.transform='scale('+scale+')'
+    minus.disabled=scale<=.25
+    plus.disabled=scale>=3
+    fit.textContent=Math.round(scale*100)+'%'
+    fit.setAttribute('aria-label',fit.textContent+' · Fit to view')
+  }
+  function zoom(next,x=viewport.clientWidth/2,y=viewport.clientHeight/2){
+    if(!layout) return
+    const ratio=clamp(next,.1,3)/scale
+    // Anchor to the pointer or the center of the visible map.
+    const left=(viewport.scrollLeft+x-frame.offsetLeft)*ratio
+    const top=(viewport.scrollTop+y-frame.offsetTop)*ratio
+    scale=clamp(next,.1,3)
+    transform()
+    viewport.scrollTo(left-x+frame.offsetLeft,top-y+frame.offsetTop)
+  }
+  const maxHeight=()=>Math.max(230,Math.floor(innerHeight*.82))
+  function resize(force=false){
+    const w=viewport.clientWidth
+    if(!w || (!force && width===w)) return
+    width=w
+    const owners=new Set(graph.devices.map(n=>n.owner))
+    const slots=graph.devices.length+graph.people.filter(p=>!owners.has(p.key)).length
+    // Very large groups scroll horizontally instead of stacking into a tall list.
+    sceneWidth=slots>5?Math.max(w,slots*148):w
+    layout=arrange(graph,sceneWidth)
+    nodeWidth=Math.floor(Math.min(168,layout.labelWidth))
+    const height=clamp(custom||Math.min(layout.height,510,innerHeight*.62),160,maxHeight())
+    viewport.style.height=height+'px'
+    handle.setAttribute('aria-valuemax',maxHeight())
+    handle.setAttribute('aria-valuenow',Math.round(height))
+    sceneHeight=Math.max(layout.height,height)
+    sky.style.width=sceneWidth+'px'
+    sky.style.height=sceneHeight+'px'
+    wires.setAttribute('viewBox','0 0 '+sceneWidth+' '+sceneHeight)
+    for(const [key,b] of nodes){
+      const p=layout.points.get(key),at=offsets.get(key)
+      b.style.width=nodeWidth+'px'
+      if(at) place(key,at[0]*sceneWidth,at[1]*sceneHeight)
+      else place(key,p.x,p.y+(sceneHeight-layout.height)/2)
+    }
+    for(const [edge,path] of paths) drawEdge(edge,path)
+    transform()
+    if(prior){
+      viewport.scrollTo(prior.left,prior.top)
+      prior=null
+    }
+  }
+  function setHeight(value){
+    custom=clamp(value,160,maxHeight())
+    resize(true)
+  }
+  handle.onkeydown=e=>{
+    const next={ArrowDown:viewport.clientHeight+32,ArrowUp:viewport.clientHeight-32,Home:160,End:maxHeight()}[e.key]
+    if(next!==undefined){e.preventDefault();setHeight(next)}
+  }
+  let sizing
+  handle.onpointerdown=e=>{
+    if(e.button!==0 || !e.isPrimary) return
+    sizing=viewport.clientHeight-e.clientY
+    handle.setPointerCapture(e.pointerId)
+  }
+  handle.onpointermove=e=>{
+    if(e.isPrimary && handle.hasPointerCapture(e.pointerId)) setHeight(sizing+e.clientY)
+  }
+  for(const [key,b] of nodes){
+    b.title='Select to see connections. Drag or use arrow keys to move.'
+    b.onkeydown=e=>{
+      if(!layout || e.metaKey || e.ctrlKey || e.altKey) return
+      const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key]
+      if(!d) return
+      e.preventDefault()
+      const p=layout.points.get(key),step=(e.shiftKey?32:8)/scale
+      move(key,p.x+d[0]*step,p.y+d[1]*step)
+      b.scrollIntoView({block:'nearest',inline:'nearest'})
+    }
+  }
+  const touches=new Map()
+  function span(){
+    const [a,b]=touches.values(),rect=viewport.getBoundingClientRect()
+    return {distance:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY),
+      x:(a.clientX+b.clientX)/2-rect.left,y:(a.clientY+b.clientY)/2-rect.top}
+  }
+  sky.onpointerdown=e=>{
+    if(!layout || e.button!==0 || touches.size>1) return
+    const b=e.target.closest('.cs-node'),key=keys.get(b),capture=b||sky
+    // Capture on the original button to preserve native click activation.
+    capture.setPointerCapture(e.pointerId)
+    touches.set(e.pointerId,e)
+    if(touches.size===2){
+      pinch={...span(),scale}
+      drag=null
+      blockClick=true
+      return
+    }
+    blockClick=false
+    drag={key,x:e.clientX,y:e.clientY,start:key?{...layout.points.get(key)}:{x:viewport.scrollLeft,y:viewport.scrollTop}}
+  }
+  sky.onpointermove=e=>{
+    if(!touches.has(e.pointerId)) return
+    touches.set(e.pointerId,e)
+    if(pinch && touches.size===2){
+      const {distance,x,y}=span()
+      zoom(pinch.scale*distance/Math.max(1,pinch.distance),x,y)
+      return
+    }
+    if(!drag) return
+    const dx=e.clientX-drag.x,dy=e.clientY-drag.y
+    if(!blockClick && Math.hypot(dx,dy)<5) return
+    blockClick=true
+    sky.classList.add('cs-dragging')
+    if(drag.key) move(drag.key,drag.start.x+dx/scale,drag.start.y+dy/scale)
+    else viewport.scrollTo(drag.start.x-dx,drag.start.y-dy)
+  }
+  function end(e){
+    if(!touches.delete(e.pointerId)) return
+    drag=pinch=null
+    sky.classList.remove('cs-dragging')
+  }
+  sky.onpointerup=sky.onpointercancel=sky.onlostpointercapture=end
+  sky.addEventListener('click',e=>{
+    if(blockClick && e.detail){e.stopPropagation();e.preventDefault()}
+  },true)
+  viewport.addEventListener('wheel',e=>{
+    if(!(e.ctrlKey || e.metaKey) || !e.cancelable) return
+    e.preventDefault()
+    const box=viewport.getBoundingClientRect()
+    zoom(scale*Math.exp(-e.deltaY*.005),e.clientX-box.left,e.clientY-box.top)
+  },{passive:false})
+  const update=()=>resize(true)
+  const observer=new ResizeObserver(()=>resize())
+  observer.observe(viewport)
+  window.addEventListener('resize',update)
+  resize()
+  return {snapshot:()=>({offsets,custom,scale,left:viewport.scrollLeft,top:viewport.scrollTop}),
+    disconnect(){observer.disconnect();window.removeEventListener('resize',update)}}
+}
+
+function diagram(root,graph,prior){
   const {people,devices,edges}=graph
   const all=[...people,...devices],index=new Map(all.map(n=>[n.key,n]))
   const nodes=new Map(),paths=new Map()
@@ -197,34 +395,8 @@ function diagram(root,graph){
   }
   map.onkeydown=e=>{if(e.key==='Escape' && selected){e.stopPropagation();highlight()}}
   sky.addEventListener('click',e=>{if(e.target===sky) highlight()})
-  let size=0
-  function fit(){
-    const w=sky.clientWidth
-    if(!w || w===size) return
-    size=w
-    const {points,height,labelWidth,columns}=arrange(graph,w)
-    sky.style.height=height+'px'
-    wires.setAttribute('viewBox','0 0 '+w+' '+height)
-    for(const [key,b] of nodes){
-      const {x,y}=points.get(key)
-      b.style.left=x+'px'
-      b.style.top=y+'px'
-      b.style.width=Math.floor(Math.min(168,labelWidth))+'px'
-    }
-    for(const [edge,path] of paths){
-      const a=points.get(edge.from),b=points.get(edge.to)
-      // Run long connections down the open space between the two columns
-      // on phones so a shared link never crosses another computer's label.
-      const middle=(a.x+b.x)/2
-      const curve=columns?`Q${a.x*.75+b.x*.25} ${a.y*.23+b.y*.77}`:
-        `C${middle} ${a.y} ${middle} ${b.y}`
-      path.setAttribute('d',`M${a.x} ${a.y} ${curve} ${b.x} ${b.y}`)
-    }
-  }
-  const observer=new ResizeObserver(fit)
-  observer.observe(sky)
-  fit()
-  return {map,disconnect:()=>observer.disconnect(),focus:()=>[...nodes].find(([,b])=>b===document.activeElement)?.[0],
+  const controls=interactiveMap({viewport,sky,head,wires,graph,nodes,paths,prior})
+  return {map,...controls,focus:()=>[...nodes].find(([,b])=>b===document.activeElement)?.[0],
     select:()=>selected,restore(key,focus){
       if(nodes.has(key)) highlight(key)
       nodes.get(focus)?.focus({preventScroll:true})
@@ -235,6 +407,11 @@ function diagram(root,graph){
 // workspace, reset immediately on sign-out, coordinator or account changes.
 let last
 export function drawConstellation(root,graph,scope){
+  if(!graph.people.length){
+    clearConstellation()
+    root.replaceChildren()
+    return
+  }
   const signature=JSON.stringify(graph)
   const previous=last
   if(previous?.scope===scope && previous.signature===signature){
@@ -243,8 +420,9 @@ export function drawConstellation(root,graph,scope){
   }
   const keep=previous?.scope===scope
   const key=keep && previous.select(),focused=keep && previous.focus()
+  const prior=keep?previous.snapshot():null
   clearConstellation()
-  last={...diagram(root,graph),scope,signature}
+  last={...diagram(root,graph,prior),scope,signature}
   last.restore(key,focused)
 }
 export function clearConstellation(){

@@ -43,7 +43,10 @@ await portalFixture(async({page,cloud,settled})=>{
   await page.keyboard.press('Control+b')
   assert.equal(await toggle.getAttribute('aria-expanded'),'true')
   assert.equal(await page.locator('#rail kbd:visible').count(),0)
-  assert.equal(await page.locator('#rail luma-appearance,#pair-device').count(),0)
+  assert.equal(await page.locator('.topbar #account,#pair-device,.rail-bottom > [data-nav=settings]').count(),0)
+  assert.equal(await page.innerText('#rail .rail-bottom #profile-name'),'Alex')
+  assert.equal(await page.getAttribute('#rail .rail-bottom #profile-avatar','data-initials'),'A')
+  assert.deepEqual(await page.evaluate(async()=> (await axe.run('#account')).violations.map(v=>v.id)),[])
   assert.equal(await page.locator('#rail .devices button[aria-label="Add a computer"]').count(),1)
   assert.equal(await page.locator('#rail button svg').evaluateAll(nodes=>nodes.every(svg=>!!svg.childElementCount)),true)
   await account.click()
@@ -54,7 +57,7 @@ await portalFixture(async({page,cloud,settled})=>{
   assert.equal(new URL(page.url()).hash,'#machines')
   assert.equal(await page.title(),'Luma · Constellation')
   for(const legacy of ['accounts','settings/accounts']){
-    await page.click('#rail [data-nav=settings]')
+    await page.keyboard.press('Control+,')
     await page.goto(site+'/workspace#'+legacy)
     await page.locator('[data-page=machines]').waitFor()
     assert.equal(await page.locator('#settings-links [data-nav=accounts]').count(),0)
@@ -62,9 +65,10 @@ await portalFixture(async({page,cloud,settled})=>{
   }
   for(const [pageName,screen] of Object.entries({advanced:'advanced',workflows:'workflows',organizer:'notes',clips:'clipboard',
       machines:'pool',goals:'goals',schedules:'schedules',activity:'activity',usage:'usage',settings:'settings',chats:'chats',chat:'home'})){
-    if(['machines','activity'].includes(pageName)){
-      await page.click('#rail [data-nav=settings]')
-      await page.click('#settings-links [data-nav='+pageName+']')
+    if(['machines','activity','settings'].includes(pageName)){
+      await account.click()
+      await menu.locator('[data-nav=settings]').click()
+      if(pageName!=='settings') await page.click('#settings-links [data-nav='+pageName+']')
     }else await page.click(pageName==='chat'?'#new-chat':'#rail [data-nav='+pageName+']')
     const section=page.locator('[data-page='+pageName+']')
     await section.waitFor()
@@ -89,7 +93,12 @@ await portalFixture(async({page,cloud,settled})=>{
     const mobile=width<400
     const activate=element=>mobile?element.tap():element.click()
     await page.setViewportSize({width,height:770})
+    if(mobile) await page.tap('#sidebar-toggle')
     await activate(account)
+    assert(await menu.evaluate(el=>{
+      const rect=el.getBoundingClientRect(),anchor=document.getElementById('account-button').getBoundingClientRect()
+      return rect.left>=0 && rect.top>=0 && rect.right<=innerWidth && rect.bottom<=anchor.top
+    }))
     assert.doesNotMatch(await menu.innerText(),/quick actions/i)
     for(const choice of ['light','dark','system']){
       const button=menu.locator('[data-theme-choice='+choice+']')
@@ -102,13 +111,12 @@ await portalFixture(async({page,cloud,settled})=>{
     if(mobile) await account.tap()
     else await page.keyboard.press('Escape')
     assert(await menu.isHidden())
-    if(mobile) await page.tap('#sidebar-toggle')
     assert(await page.locator('.rail-bottom').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight))
     await activate(usage)
     await page.locator('[data-page=usage]').waitFor()
     if(mobile) await page.tap('#sidebar-toggle')
     assert.equal(await usage.getAttribute('aria-current'),'page')
-    const layout=await page.locator('#rail [data-nav]').evaluateAll(buttons=>buttons.map(el=>({
+    const layout=await page.locator('#rail [data-nav]:visible').evaluateAll(buttons=>buttons.map(el=>({
       x:el.querySelector('svg').getBoundingClientRect().left,
       height:el.getBoundingClientRect().height,
       padding:parseFloat(getComputedStyle(el).paddingLeft),

@@ -152,12 +152,13 @@ export class CloudTasks {
     return (this.hub.data.cloud?.origin??'https://luma.kaikoh.io')===site
   }
   get active(){return this.samePortal && this.hub.data.cloud?.expires>Date.now()}
+  get signedIn(){return this.active && !!this.hub.data.cloud.machineId && !this.hub.data.cloud.signedOut}
   get status(){
     return {enabled:this.active,connected:this.active && this.last>Date.now()-65000,
-      signedIn:this.active && !!this.hub.data.cloud?.machineId,signInPending:!!this.signIn,
+      signedIn:this.signedIn,signInPending:!!this.signIn,
       ...(this.signInError?{signInError:this.signInError}:{}),
       paired:this.active && !!this.ownerPool(),
-      ...(this.active && this.hub.data.cloud?.machineId?{machineId:this.hub.data.cloud.machineId,email:this.hub.data.cloud.email}:{}),
+      ...(this.signedIn?{machineId:this.hub.data.cloud.machineId,email:this.hub.data.cloud.email}:{}),
       expires:this.hub.data.cloud?.expires,available:this.hub.data.devices.filter(d=>d.cloudPin).length}
   }
   ownerPool(){
@@ -195,6 +196,7 @@ export class CloudTasks {
         (old?this.active && !update.key:credential.test(update.key) && update.expires===untilRemoved),409,'Sign-in changed.')
       const email=typeof update.email==='string' && update.email.length<=320 && !/[\p{C}]/u.test(update.email)?update.email:undefined
       hub.data.cloud={...(old||{key:update.key,origin:site,expires:untilRemoved}),machineId:update.id,email}
+      delete hub.data.cloud.signedOut
       try{hub.save()}catch(error){hub.data.cloud=old;throw error}
       // An unsigned owner's pending web invitation did not require
       // this identity. Retire it on enrollment, leaving guest invites alone.
@@ -212,8 +214,23 @@ export class CloudTasks {
       this.signInError='Sign-in was not completed. Check the account and try again.'
     }
   }
-  async setup({ticket,disable,op}){
+  async setup({ticket,disable,op,machineId}){
     if(op==='signIn') return this.startSignIn()
+    if(op==='signOut'){
+      // A machine registration binds future sign-ins to the same account.
+      // End the local profile without disconnecting existing paired clients.
+      const hub=this.hub,old=hub.data.cloud
+      requireThat(this.signedIn && machineId===old.machineId && !disable && !ticket,409,'Account changed. Check the current sign-in.')
+      hub.data.cloud={...old,signedOut:true}
+      delete hub.data.cloud.email
+      try{hub.save()}catch(error){hub.data.cloud=old;throw error}
+      this.signIn=this.signInError=null
+      if(hub.invite?.accountId==='owner' && hub.invite.browser && hub.invite.cloudPin){
+        this.route(hub.invite.cloudPin).controller.abort()
+        hub.invite=null
+      }
+      return {ok:true}
+    }
     this.signIn=null
     this.signInError=null
     const hub=this.hub
@@ -272,10 +289,11 @@ export class CloudTasks {
     const app=browser?null:appInvitation()
     const pin=app?.pin??randomBytes(32).toString('hex'),key=this.hub.data.cloud.key
     const ownerWeb=browser && accountId==='owner'
-    requireThat(!ownerWeb || !this.signIn,409,'Finish signing in before pairing your workspace.')
+    requireThat(!ownerWeb || (!this.signIn && !this.hub.data.cloud.signedOut),409,'Finish signing in before pairing your workspace.')
+    const registration=this.hub.data.cloud
     const personal=ownerWeb && this.hub.data.cloud.machineId
     await this.send({op:personal?'createWorkspace':'create',key,pin},{signal:this.controller.signal,timeout:12000})
-    requireThat(this.current(key) && (!ownerWeb || !this.signIn && personal===this.hub.data.cloud.machineId),409,'Sync settings changed.')
+    requireThat(this.current(key) && (!ownerWeb || !this.signIn && registration===this.hub.data.cloud),409,'Sync settings changed.')
     this.route(pin)
     if(issuer && (!this.pairingOwner(issuer) || prior!==this.hub.invite || !this.hub.data.accounts.includes(account))){
       this.maintain()

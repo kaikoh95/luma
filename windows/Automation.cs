@@ -9,32 +9,23 @@ sealed partial class Hub {
         && snapshot.Candidate(offer,target.Id) == target && !target.Shared
         && snapshot.Account is { Id.Length: > 0 } account && target.AccountId == account.Id;
 
-    public bool ReceivesApproved(Snapshot snapshot) =>
+    bool MatchesAccount(Snapshot snapshot) =>
         Session.DeviceId == snapshot.Self && snapshot.Account is { Id.Length: > 0 } account
-        && account.Id == Session.AutoRunAccount && snapshot.ThisPC.AccountId == account.Id;
-
-    public void SetAutoRun(Snapshot snapshot,bool enabled,Action<Session> save) {
-        if (Session.DeviceId != snapshot.Self || snapshot.Account is not { Id.Length: > 0 } account
-            || snapshot.ThisPC.AccountId != account.Id)
-            throw new UserError("Refresh this PC’s account and try again.");
-        var updated = Session with { AutoRunAccount = enabled ? account.Id : null };
-        save(updated);
-        Session = updated;
-        Resources.RequestRefresh();
-    }
+        && (Session.AccountId == null || Session.AccountId == account.Id)
+        && snapshot.Devices.Any(d => d.Id == snapshot.Self && !d.Shared && d.AccountId == account.Id && d.Platform=="windows");
 
     // The account ID comes from the coordinator. A browser sender may be absent
     // from the device picker, but its account must still be present on the job.
     public bool EligibleApproval(Snapshot snapshot,Job job,long now) {
-        if ((!job.AccountRun && !ReceivesApproved(snapshot)) || Session.DeviceId != snapshot.Self
-            || snapshot.Account is not { Id.Length: > 0 } account || snapshot.ThisPC.Shared
-            || snapshot.ThisPC.AccountId != account.Id || job.Target != Session.DeviceId || job.Status != "pending"
+        if (!MatchesAccount(snapshot) || job.Target != Session.DeviceId || job.Status != "pending"
             || job.ApprovedUntil is not > 0 || job.ApprovedUntil <= now || job.ApprovedUntil > now + 90000
-            || job.FromAccountId != account.Id || string.IsNullOrWhiteSpace(job.From)
+            || job.FromAccountId != snapshot.Account!.Id || string.IsNullOrWhiteSpace(job.From)
             || !Guid.TryParseExact(job.Id,"D",out _) || !snapshot.ThisPC.Capabilities.Contains(job.Action)
             || string.IsNullOrWhiteSpace(job.Value) || job.Value.Length > 1800) return false;
         var source = snapshot.Devices.FirstOrDefault(d => d.Id == job.From);
-        if (source != null && (source.Shared || source.AccountId != account.Id)) return false;
+        if (source != null && (source.Shared || source.AccountId != job.FromAccountId)) return false;
+        // Older coordinators omit AccountRun for approved placements.
+        if (job.CapacityRun && job.Action is not ("note" or "timer")) return false;
         if (Regex.IsMatch(job.Value,@"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069]")) return false;
         return job.Action switch {
             "note" => true,
@@ -65,10 +56,11 @@ sealed partial class Hub {
         Session = updated;
         save(updated);
         return await Approve(job,claimed => {
-            if (claimed.AccountRun != job.AccountRun || claimed.ApprovedUntil != job.ApprovedUntil || claimed.FromAccountId != job.FromAccountId
+            if (claimed.AccountRun != job.AccountRun || claimed.CapacityRun != job.CapacityRun ||
+                claimed.ApprovedUntil != job.ApprovedUntil || claimed.FromAccountId != job.FromAccountId
                 || !EligibleApproval(snapshot,job,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()))
                 throw new UserError("Approval changed or expired. No action was taken.");
             return perform(claimed);
-        });
+        },job.ApprovedUntil);
     }
 }

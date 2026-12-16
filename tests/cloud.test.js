@@ -20,7 +20,7 @@ test('encrypted application messages require a unique request, pairing, live gra
   assert.deepEqual(state.clips,[])
   assert(!JSON.stringify(state).includes(pc.peer.pin))
   assert.throws(()=>hub.authenticate(pc.peer.token),{status:401})
-  const active={cpuPercent:16,autoRun:true}
+  const active={cpuPercent:16}
   await pc.call('state',{report:active})
   const {offerId}=await browser.call('ask',{text:'Note weekly review',target:baseId,advise:true})
   const choices=(await browser.call('state')).pool.offers
@@ -29,6 +29,8 @@ test('encrypted application messages require a unique request, pairing, live gra
   assert.equal(hub.data.jobs.length,0)
   const {job}=await browser.call('placement',{id:offerId,target:pc.id,approve:true})
   assert.equal(job.status,'pending')
+  assert.equal(job.accountRun,true)
+  assert.equal(job.capacityRun,true)
   const tokenHash=sha(browser.peer.token)
   const copy=wire.at(-1)
   const reply=await send(copy)

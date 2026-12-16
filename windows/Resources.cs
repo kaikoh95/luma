@@ -74,7 +74,6 @@ sealed class ResourceReporter(Func<ResourceSample> capture, Func<ResourceSample,
     long? last;
     bool sending;
     Task<ResourceSample?>? sampling;
-    public void RequestRefresh() => last = null;
 
     // A slow volume or a missing counter must never hold up cloud requests.
     // Don't start another reader if an earlier sample is still blocked.

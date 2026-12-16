@@ -36,7 +36,7 @@ A newly authorized remote job carries `accountRun:true`, `fromAccountId` and a o
 2. Require a fresh, bounded deadline and validate the action and exact arguments against the local implementation. The coordinator’s `state.unattended` lists eligible routine actions. Explicit single commands can also request supported clipboard writes and reminders.
 3. Record the attempt before claiming. Recheck the returned job ID, sender, account, target, authorization, status, deadline, action and value against the preview. Only execute an unchanged claim in `running` state. Send a single honest receipt and leave uncertain actions for inspection.
 
-When `advise:true` yields an `offerId`, consult `state.pool.offers`. POST `/v1/placement` with the offer ID as `id` and a permitted `target`, or use `null` to discard it. A normal placement goes to review. An eligible alternative may accept `approve:true` for this one request. Remote placement approvals without `accountRun:true` require the receiver’s separate, per-pairing opt-in for notes and timers, advertised through `/v1/resources` as `autoRun:true`.
+When `advise:true` yields an `offerId`, consult `state.pool.offers`. POST `/v1/placement` with the offer ID as `id` and a permitted `target`, or use `null` to discard it. A normal placement goes to review. An offer with `autoRun:true` accepts `approve:true` for this request only. Paired computers on the same account can receive approved notes and timers. Other accounts require review at the destination.
 
 A restart clears pending automatic approvals. An expired approval leaves the job available for manual review. A pending request expires after 24 hours. A running job without a receipt fails after five minutes. Never infer completion from a lost response.
 

@@ -37,6 +37,12 @@ await page.addInitScript(({challenge,pairURL})=>{
     const data=JSON.parse(body)
     f.posts.push({path,data})
     if(path==='/v1/cloud'){
+      if(data.op==='signOut'){
+        state.cloud.signedIn=false
+        delete state.cloud.email
+        delete state.cloud.machineId
+        return Response.json({ok:true})
+      }
       if(data.op==='signIn'){
         state.cloud.signInPending=true
         delete state.cloud.signInError
@@ -83,6 +89,7 @@ const update=changes=>page.evaluate(next=>{
   dispatchEvent(new Event('focus'))
 },changes)
 const showEntry=async()=>{
+  if(!await page.isVisible('#account-button')) await page.click('header [data-do=sidebar]')
   if(!await entry.isVisible()) await page.click('#account-button')
   await entry.click()
 }
@@ -101,6 +108,8 @@ try{
   assert.equal(await entry.textContent(),'Sign in or create account')
   assert.equal(await page.innerText('#account-identity'),'Ada')
   assert.equal(await page.innerText('#account-status'),'Local account')
+  assert.equal(await page.innerText('aside #profile-name'),'Ada')
+  assert.ok(await page.locator('#signout').isHidden())
   assert(await entry.evaluate(el=>el===document.activeElement))
   assert.deepEqual(await posts(),[])
   await entry.press('Enter')
@@ -160,6 +169,14 @@ try{
   assert.match(await dialog.innerText(),/will be unpaired/)
   await page.keyboard.press('Escape')
   assert.ok(!(await posts()).some(p=>p.data.disable))
+  await page.click('#account-button')
+  await page.click('#signout')
+  await page.waitForFunction(()=>document.getElementById('account-status').textContent==='Local account')
+  assert.deepEqual((await posts()).at(-1),{path:'/v1/cloud',data:{op:'signOut',machineId:'e1eeef'+'2'.repeat(26)}})
+  assert(await page.evaluate(()=>fixture.state.cloud.paired && fixture.state.cloud.enabled))
+  assert.equal(await page.inputValue('#input'),'Preserve this draft')
+  assert.equal(await entry.textContent(),'Sign in or create account')
+  await update({signedIn:true,email:'synthetic@example.invalid',machineId:'e1eeef'+'2'.repeat(26)})
   await update({paired:false})
   await page.waitForFunction(()=>document.getElementById('account-status').textContent==='Signed in')
   await showEntry()
@@ -327,8 +344,8 @@ try{
 
   // A receiving machine can join from the same Devices + dialog, even
   // before signing into the portal. Pasting alone must never redeem a link.
-  await page.click('main [data-do=sidebar]')
   const add=page.locator('aside .devices').getByRole('button',{name:'Add a computer',exact:true})
+  if(!await add.isVisible()) await page.click('main [data-do=sidebar]')
   assert.equal(await add.count(),1)
   await add.click()
   await dialog.getByRole('button',{name:'I have a code'}).click()

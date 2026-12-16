@@ -23,7 +23,7 @@ A paired app or browser can send a direct command to a machine on the same Luma 
 
 An explicit clipboard write or supported reminder can run as a direct request. Routines containing either action need step-by-step approval. Every Apple Shortcut requires separate review. For eligible routines, check the steps, targets and **Run these steps without asking again** setting in the portal before starting or scheduling. Changing a schedule affects future runs.
 
-When Luma offers another machine, **Send for review** keeps manual approval. For eligible alternatives, **Approve & run** authorizes one request. Receiving suggested notes and timers this way requires a separate opt-in on the receiving device. See the [platform settings](install.md#permissions-and-approvals).
+When Luma offers another machine, choose **Approve & run** to run a note or timer once on your own paired computer. **Send for review** asks at the destination. Other accounts always need that review.
 
 If an automatic authorization expires or the coordinator restarts with an unclaimed request, the receiver can review it manually. A failure or lost receipt can leave the result uncertain. Check the machine before retrying.
 

@@ -96,7 +96,7 @@ test('only local configuration persists, validates before saving and immediately
   assert.throws(()=>pool.configure(pc,settings),{status:403})
   pool.record(baseId,{...active,cpuPercent:80,memoryAvailableBytes:300,diskAvailableBytes:200})
   assert.deepEqual(row(baseId).pressure,['disk'])
-  pool.configure(baseId,{...settings,name:'  Cafe\u0301  '})
+  pool.configure(baseId,{...settings,name:'  Cafe\u0301  ',autoRun:true})
   assert.deepEqual(row(baseId).pressure,['cpu','memory','disk'])
   assert.equal(hub.device(baseId,pc).name,'Café')
   for(const name of ['',null,'  ','\u0001','host\nname','x'.repeat(49)])
@@ -106,6 +106,9 @@ test('only local configuration persists, validates before saving and immediately
   assert.throws(()=>pool.configure(baseId,{name:'test',reserve:{cpu:20}}),{status:400})
   const reopened=open()
   assert.deepEqual(reopened.data.pool,{name:'Café',reserve:settings.reserve})
+  reopened.data.pool.autoRun=true
+  reopened.save()
+  assert.equal(Object.hasOwn(open().data.pool,'autoRun'),false)
   assert.doesNotMatch(readFileSync(join(dir,'luma.json'),'utf8'),/cpuPercent|diskAvailableBytes|series|sampledAt/)
   const next=new MachinePool(reopened).state(baseId)
   assert.equal(next.configured,true)
@@ -354,17 +357,17 @@ test('offer count is bounded per sender and expiration frees slots without dispa
   assert.equal(hub.data.jobs.length,0)
 })
 
-test('approved alternatives need a fresh opt-in, same account, eligible action and explicit approval',async t=>{
+test('approved alternatives need the same account, eligible action and explicit choice, independent of legacy flags',async t=>{
   const {hub,pool,add,ask,tick,share}=fixture(t)
   const source=add('Busy','owner','windows',['note','timer','clipboard','launch'])
   const dest=add('Ready','owner','windows',['note','timer','clipboard','launch'])
   pool.record(source,active)
   const decide=(id,target=dest,approve=true)=>pool.decide(baseId,{id,target,approve})
-  for(const autoRun of [undefined,false,'true',1]){
-    pool.record(dest,{...idle,autoRun})
+  for(const report of [idle,{...idle,autoRun:false},{...idle,autoRun:true},{...idle,autoRun:'true'}]){
+    pool.record(dest,report)
     const {offerId}=await ask(source)
-    assert.equal(pool.state(baseId).offers[0].autoRun,false)
-    assert.throws(()=>decide(offerId),{status:403})
+    assert.equal(pool.state(baseId).offers[0].autoRun,true)
+    assert.equal(hub.data.jobs.length,0)
     decide(offerId,null)
   }
   pool.record(dest,{...idle,autoRun:true})
@@ -380,14 +383,21 @@ test('approved alternatives need a fresh opt-in, same account, eligible action a
   assert.equal(pool.state(baseId).offers[0].autoRun,true)
   assert.throws(()=>decide(first.offerId,source),{status:403})
   assert.equal(decide(first.offerId,dest,'true').job.approvedUntil,undefined)
+  pool.record(dest,idle)
   for(const text of ['Note Approved sample','Set a 3 minute timer']){
     const {offerId}=await ask(source,text)
     const {job}=decide(offerId)
     assert.equal(job.fromAccountId,'owner')
     assert.equal(job.status,'pending')
+    assert.equal(job.accountRun,true)
+    assert.equal(job.capacityRun,true)
     assert.ok(job.approvedUntil>Date.now())
     assert.throws(()=>decide(offerId),{status:409})
-    assert.equal((await hub.resolve(dest,job.id,{status:'running'})).job.status,'running')
+    const approval=job.approvedUntil
+    await assert.rejects(hub.resolve(dest,job.id,{status:'running',approval:approval-1}),{status:409})
+    assert.equal(job.status,'pending')
+    assert.equal(job.approvedUntil,approval)
+    assert.equal((await hub.resolve(dest,job.id,{status:'running',approval})).job.status,'running')
     await hub.resolve(dest,job.id,{status:'done',result:'Dry run'})
   }
   const guest=hub.manage({op:'create',name:'Guest'}).account.id
@@ -402,29 +412,43 @@ test('approved alternatives need a fresh opt-in, same account, eligible action a
   assert.equal(pool.canRun(baseId,dest,{action:'note'}),false)
 })
 
-test('withdrawal and expiration block an automatic claim, coordinator approval saves a local note only when enabled',async t=>{
-  const {hub,pool,add,ask}=fixture(t)
+test('an exact placement must still have a fresh, capable destination at claim time',async t=>{
+  const {hub,pool,add,ask,tick,open}=fixture(t)
   const pc=add('Spare')
-  pool.record(baseId,active)
-  for(const expire of [true,false]){
-    pool.record(pc,{...idle,autoRun:true})
+  for(const invalidate of [
+    job=>job.approvedUntil=Date.now()-1,job=>job.approvedUntil+=1000,job=>job.value='Different note',
+    job=>job.fromAccountId='other',job=>job.action='clipboard',job=>delete job.capacityRun,
+    ()=>pool.record(pc,active),()=>pool.record(pc,{cpuPercent:81}),
+    ()=>pool.record(pc,{memoryTotalBytes:500,memoryAvailableBytes:450}),()=>tick(35001)
+  ]){
+    pool.record(baseId,active)
+    pool.record(pc,idle)
     const {offerId}=await ask()
     const {job}=pool.decide(baseId,{id:offerId,target:pc,approve:true})
-    if(expire) job.approvedUntil=Date.now()-1
-    else pool.record(pc,idle)
-    await assert.rejects(hub.resolve(pc,job.id,{status:'running'}),{status:409})
+    invalidate(job)
+    await assert.rejects(hub.resolve(pc,job.id,{status:'running'}),{status:job.action==='clipboard'?403:409})
     assert.equal(job.status,'pending')
-    assert.equal(job.approvedUntil,undefined)
+    if(job.action!=='clipboard') assert.equal(job.approvedUntil,undefined)
+    await hub.resolve(pc,job.id,{status:'declined'})
   }
+  pool.record(baseId,active)
+  pool.record(pc,idle)
+  const {offerId}=await ask()
+  const {job}=pool.decide(baseId,{id:offerId,target:pc,approve:true})
+  const restored=open().data.jobs.find(j=>j.id===job.id)
+  assert.ok(!restored.approvedUntil && !restored.accountRun && !restored.capacityRun)
+})
+
+test('a paired sender can explicitly approve its own coordinator without changing a setting',async t=>{
+  const {hub,pool,add,ask}=fixture(t)
+  const pc=add('Busy')
   pool.record(baseId,idle)
   pool.record(pc,active)
   const {offerId}=await ask(pc,'Note save here',pc)
-  assert.equal(pool.state(pc).offers[0].autoRun,false)
-  assert.throws(()=>pool.decide(pc,{id:offerId,target:baseId,approve:true}),{status:403})
-  pool.configure(baseId,{...settings,autoRun:true})
   assert.equal(pool.state(pc).offers[0].autoRun,true)
   assert.equal(pool.state(pc).autoRun,undefined)
-  assert.equal(pool.state(baseId).autoRun,true)
+  assert.equal(pool.state(baseId).autoRun,undefined)
+  assert.equal(hub.data.notes.length,0)
   const {job}=await pool.decide(pc,{id:offerId,target:baseId,approve:true})
   assert.equal(job.status,'done')
   assert.equal(hub.data.notes.length,1)
@@ -480,7 +504,7 @@ test('loopback API binds resources to paired machines, config to coordinator and
   await peer('pool',settings,404)
   await peer('resources',{cpuPercent:-1},400)
   assert.deepEqual(await local('pool',settings),{ok:true})
-  assert.deepEqual(await peer('resources',{...idle,id:baseId,autoRun:true,username:'ignored'}),{ok:true})
+  assert.deepEqual(await peer('resources',{...idle,id:baseId,username:'ignored'}),{ok:true})
   const state=await web('state')
   assert.equal(state.devices.find(d=>d.id===baseId).name,settings.name)
   assert.equal(state.devices.find(d=>d.id===baseId).platform,'windows')

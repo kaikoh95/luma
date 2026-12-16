@@ -139,7 +139,7 @@ try{
     await page.setViewportSize({width:1110,height:740})
     await page.evaluate(()=>{fixture.a.upstream.terminalAvailable=true})
     await refresh(page)
-    await page.locator('aside [data-do=settings]').click()
+    await page.keyboard.press('Control+,')
     await page.locator('#settings-links [data-do=pool]').click()
     await action(page,'terminal-access').filter({hasText:'Off'}).click()
     assert.match(await page.innerText('#dialog'),/Commands run as your desktop user/)
@@ -159,7 +159,7 @@ try{
   for(const platform of ['windows','linux']){
     const page=await desktop(platform)
     await page.setViewportSize({width:1110,height:740})
-    await page.locator('aside [data-do=settings]').click()
+    await page.keyboard.press('Control+,')
     await page.locator('#settings-links [data-do=pool]').click()
     await action(page,'upstream').click()
     await action(page,'connect').click()

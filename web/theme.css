@@ -26,13 +26,13 @@ luma-appearance .luma-palette{box-sizing:border-box;background:var(--choice-bg);
 aside .side-scroll{display:flex;flex-direction:column;flex:1;min-height:70px;overflow:auto;scrollbar-width:thin;margin:-4px;padding:4px}
 aside :is(nav,.connected,.recents,#recent-chats){display:flex;flex-direction:column;gap:3px}
 aside :is(nav,.rail-bottom,.connected){flex:none}
-aside :is(.side-scroll,.rail-bottom) button:not(.icon),aside>button.settings{
+aside .side-scroll button:not(.icon),aside .rail-bottom>button,aside>button.settings{
   display:flex;align-items:center;justify-content:flex-start;flex-shrink:0;width:100%;gap:12px;
   border-radius:10px;min-height:39px;padding:0 12px;font-size:13.5px;font-weight:490;line-height:1.4;
   text-align:left;background:none;color:var(--rail-copy,#525954)
 }
-aside :is(.side-scroll,.rail-bottom) button svg,aside>button.settings svg{color:var(--rail-icon,#666f6a);stroke-width:1.8}
-aside :is(.side-scroll,.rail-bottom) button:not(.icon):hover,aside>button.settings:hover{
+aside .side-scroll button svg,aside .rail-bottom>button svg,aside>button.settings svg{color:var(--rail-icon,#666f6a);stroke-width:1.8}
+aside .side-scroll button:not(.icon):hover,aside .rail-bottom>button:hover,aside>button.settings:hover{
   color:var(--ink);background:var(--hover,#ebeeea)
 }
 aside :is(.side-scroll,.rail-bottom) button:is(.selected,[aria-current=page]),aside>button.settings.selected{
@@ -83,7 +83,7 @@ aside .rail-bottom::before,aside>button.settings[data-do=usage]::before{content:
   aside .side-scroll button.new{margin-bottom:5px;min-height:36px}
 }
 @media(max-width:800px){
-  aside :is(.side-scroll,.rail-bottom) button:not(.icon),aside .side-scroll .recents button:not(.icon){font-size:14px;min-height:44px}
+  aside .side-scroll button:not(.icon),aside .rail-bottom>button.settings,aside .side-scroll .recents button:not(.icon){font-size:14px;min-height:44px}
   aside .side-scroll button.new{min-height:46px}
   aside .side-heading .icon{width:40px;height:40px}
 }
@@ -215,6 +215,32 @@ main:is([data-page=chats],[data-page=notes],[data-page=goals],[data-page=schedul
 
 /* Account disclosure shared by the native dashboard and the signed-in web workspace. */
 #account:has(#account-panel){position:relative;flex:none}
+#account-button .profile-info{display:none}
+.rail-bottom #account-button{
+  display:flex;gap:6px;align-items:center;justify-content:flex-start;width:100%;height:auto;min-height:46px;
+  padding:8px;border-radius:12px;text-transform:none;color:var(--ink);text-align:left;font:550 14px/1.4 Inter,sans-serif;
+  border:0;background:transparent;overflow:hidden
+}
+.rail-bottom #account-button:is(:hover,[aria-expanded=true],.selected){background:var(--hover,#ebeeea)}
+.rail-bottom #account-button>:is(svg,i,.guest-only){display:none}
+.rail-bottom #account-button .profile-info{display:flex;align-items:center;gap:9px;flex:1;min-width:0}
+.rail-bottom #profile-avatar{
+  display:grid;place-items:center;flex:none;width:30px;height:30px;overflow:hidden;border-radius:50%;
+  color:var(--rail-accent,#0b6052);background:var(--mint);font-size:12px;font-weight:650
+}
+.rail-bottom #profile-avatar::before{content:attr(data-initials)}
+.rail-bottom #profile-name{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;flex:1}
+.rail-bottom #account-button .profile-info svg{color:var(--rail-icon,#666f6a);width:16px;transform:rotate(-90deg)}
+.rail-bottom #account-button[aria-expanded=true] .profile-info svg{transform:rotate(90deg)}
+:root[data-shortcuts] .rail-bottom #account-button .profile-info svg{display:none}
+.rail-bottom #account-panel{
+  position:fixed;z-index:10;inset:auto auto var(--account-bottom,76px) 12px;
+  max-height:calc(100dvh - var(--account-bottom,76px) - max(12px,env(safe-area-inset-top)));
+  overscroll-behavior:contain;scroll-padding:8px
+}
+:root[data-theme=dark] .rail-bottom #account-button{background:transparent;color:var(--ink)}
+:root[data-theme=dark] .rail-bottom #account-button:is(:hover,[aria-expanded=true],.selected){background:var(--hover,#2e5a50)}
+.rail-bottom #account-panel #signout{color:var(--error,#a23727)}
 #account-button{position:relative;width:34px;height:34px;border-radius:50%;background:#e3f3ec;color:#226455;border:1px solid #d6e9df;padding:0;text-transform:uppercase}
 #account-button:hover,#account-button[aria-expanded=true]{background:#cce9dd}
 #account-panel{position:absolute;right:0;top:calc(100% + 9px);padding:8px;max-height:calc(100dvh - 84px);overflow:auto;background:white;border:1px solid var(--line);border-radius:17px;box-shadow:0 15px 45px #253a3020,0 2px 7px #233e3008;width:min(312px,calc(100vw - 24px))}

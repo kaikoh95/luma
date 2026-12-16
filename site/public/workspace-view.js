@@ -156,6 +156,7 @@ $('pool-picker').addEventListener('change',()=>{
   $('account-button').focus({preventScroll:true})
 })
 function sidebar(open){
+  if(!open) account(false)
   root.classList.toggle('compact',!open)
   $('sidebar-toggle').setAttribute('aria-expanded',String(open))
   const drawer=open && compact.matches
@@ -199,8 +200,10 @@ function go(page,update=true,noteId){
   $('page').textContent=pages[page]
   document.title=page==='chat'?'Luma':'Luma · '+pages[page]
   for(const panel of panels) panel.hidden=panel.dataset.page!==page
-  for(const button of $('rail').querySelectorAll('[data-nav]')){
-    if(button.dataset.nav===(['machines','activity','install'].includes(page)?'settings':page)) button.setAttribute('aria-current','page')
+  const section=['machines','activity','install'].includes(page)?'settings':page
+  $('account-button').classList.toggle('selected',section==='settings')
+  for(const button of root.querySelectorAll('#rail [data-nav],#account-panel [data-nav]')){
+    if(button.dataset.nav===section) button.setAttribute('aria-current','page')
     else button.removeAttribute('aria-current')
   }
   root.dispatchEvent(new CustomEvent('workspacepage',{detail:page}))

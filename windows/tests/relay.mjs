@@ -36,7 +36,7 @@ export function syntheticRelay({mode,body}){
       result={token,deviceId,clipSync:true,account:{id:'owner',role:'owner',name:'Fixture'}}
       break
     case 'state':
-      assert.deepEqual(data,mode==='missing'?{}:{report:{cores:6,cpuPercent:22,...(mode==='report-on'?{autoRun:true}:{})}})
+      assert.deepEqual(data,mode==='missing'?{}:{report:{cores:6,cpuPercent:22,autoRun:true}})
       result={self:deviceId,account:{id:'owner',role:'owner',name:'Fixture'},
         devices:[{id:deviceId,platform:'windows',accountId:'owner',capabilities:['note','timer']},
           {id:'mac',name:'Fixture Mac',online:true,accountId:'owner',platform:'macos',capabilities:['note']}],

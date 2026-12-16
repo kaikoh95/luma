@@ -100,7 +100,7 @@ function resetHost(data){
     if(s.status==='paused'){s.autoRun=false;s.needsConsent=true}
   }
   data.profile={name:data.profile.name,clipSync:false,autoClip:false,autoMedia:false,intelligence:false}
-  if(data.pool) data.pool.autoRun=false
+  if(data.pool) delete data.pool.autoRun
   for(const key of ['agentSettings','featureRoutes','agentConnectors','chatRoute','linkAttempts','noteWriter','noteWriterPreference','screenLink','terminalLink'])
     delete data[key]
 }

@@ -45,32 +45,35 @@ try{
   await shot('welcome')
   const checkSidebar=async()=>{
     const rows=await page.locator('aside button.settings').evaluateAll(buttons=>buttons.map(button=>{
-      const box=button.getBoundingClientRect(),icon=button.querySelector('svg').getBoundingClientRect()
+      const box=button.getBoundingClientRect(),icon=button.querySelector('#profile-avatar,svg').getBoundingClientRect()
       const css=getComputedStyle(button)
-      return {name:button.dataset.do,top:css.paddingTop,bottom:css.paddingBottom,left:icon.left,centered:Math.abs((box.top+box.bottom)-(icon.top+icon.bottom))<=1}
+      return {name:button.dataset.do||button.id,top:css.paddingTop,bottom:css.paddingBottom,left:icon.left,centered:Math.abs((box.top+box.bottom)-(icon.top+icon.bottom))<=1}
     }))
-    assert.deepEqual(rows.map(row=>row.name),['usage','settings'])
-    assert.ok(rows.every(row=>row.centered && row.top===row.bottom && parseFloat(row.top)>=8 && row.left===rows[0].left))
+    assert.deepEqual(rows.map(row=>row.name),['usage','account-button'])
+    assert.ok(rows.every(row=>row.centered && row.top===row.bottom && parseFloat(row.top)>=8 && Math.abs(row.left-rows[0].left)<=5))
     assert.ok(await page.locator('aside').evaluate(el=>el.scrollWidth<=el.clientWidth))
     assert.deepEqual(await page.locator('aside nav button').evaluateAll(list=>list.map(b=>b.dataset.do)),
       ['new','chats','notes','goals','schedules','workflows','clipboard','advanced'])
-    assert.equal(await page.locator('aside luma-appearance').count(),0)
+    assert.equal(await page.locator('aside #account-panel luma-appearance').count(),1)
     assert.equal(await page.locator('aside [data-do=pair]').count(),1)
   }
   const checkMenu=async()=>{
-    assert.equal(await page.locator('header > #privacy').count(),0)
+    assert.equal(await page.locator('header #privacy,header #account-button').count(),0)
     assert.ok(await page.locator('#privacy').isHidden())
+    const compact=!await page.isVisible('#account-button')
+    if(compact) await click('header [data-do=sidebar]')
     await click('#account-button')
     assert.ok(await page.locator('#account-panel #workspace-link + #privacy').isVisible())
     assert.ok(await page.locator('#account-panel').getByRole('button',{name:/Chat and profile/}).isVisible())
     assert.ok(await page.locator('#account-panel').evaluate(el=>{
       const rect=el.getBoundingClientRect()
-      return rect.left>=0 && rect.right<=innerWidth && rect.bottom<=innerHeight &&
+      return rect.left>=0 && rect.top>=0 && rect.right<=innerWidth && rect.bottom<=document.getElementById('account-button').getBoundingClientRect().top &&
         el.scrollWidth<=el.clientWidth && [...el.querySelectorAll('button')].every(b=>b.scrollWidth<=b.clientWidth)
     }))
     assert.deepEqual(await page.locator('#account-panel luma-appearance span:visible').allTextContents(),['Light','Dark','System'])
     await page.keyboard.press('Escape')
     assert(await page.locator('#account-button:focus').isVisible())
+    if(compact) await page.keyboard.press('Escape')
   }
   await checkSidebar()
   assert.equal(await page.evaluate(()=>location.hash),'')
@@ -111,6 +114,7 @@ try{
   const opened=await app.hub.ask(peer.deviceId,{text:'open Safari',target:'mac'})
   assert.equal(opened.job.status,'done')
   await app.hub.ask(peer.deviceId,{text:'run shortcut Studio',target:'mac'})
+  await click('#account-button')
   await doIt('settings')
   await doIt('activity')
   await see('Open · Safari')
@@ -215,6 +219,7 @@ try{
   await shot('evening')
   await page.setViewportSize({width:390,height:844})
   await click('header [data-do="sidebar"]')
+  await click('#account-button')
   await doIt('settings')
   await doIt('activity')
   await see('Device requests')

@@ -65,6 +65,8 @@ Keep the owner dashboard URL private. It authorizes local access. To test a devi
 
 ## Connect another device
 
+Open your profile at the bottom of the sidebar, then **Settings → Constellation**. Solid lines connect accounts to their computers. Dashed lines show shared access. Select a person or computer to highlight its connections. Drag a node or focus it and use the arrow keys. Pinch or use **+** and **−** to zoom, select the percentage to fit, or drag the bottom handle to resize. **Reset** restores the layout. Moving a node never changes access.
+
 | Where you want to use Luma | Choose |
 | --- | --- |
 | Another computer on your trusted network | [Direct Wi-Fi](#direct-wi-fi) |
@@ -81,7 +83,7 @@ Pair only trusted devices. **Invitations are single-use and expire in five minut
 
 ### Encrypted Luma sync across networks
 
-1. In the coordinator’s top-right account menu, choose **Sign in or create account**. Check the account and compare the code in your browser.
+1. In the coordinator’s sidebar profile menu, choose **Sign in or create account**. Check the account and compare the code in your browser.
 2. Choose **Pair this workspace** on the computer and confirm in your browser. Signing in alone grants no machine access.
 3. For your own computer, open **Settings → Constellation → Add a computer → My computer** in the app or linked owner portal. The **+** beside **Devices** opens the same dialog.
 4. [Enter the pairing code](#open-the-receiving-app) on the new computer. The private link works too, including when an older version shows only a link. Both redeem the same invitation.
@@ -109,7 +111,7 @@ Open the [web workspace](https://luma.kaikoh.io/workspace) in your browser. Sign
 
 ## Return to your web workspace
 
-Sign in with the same verified identity. If you have multiple Constellations, select one from the top-right account menu. Choose a machine under **Run on**. A matching email through another sign-in provider can represent a different account.
+Sign in with the same verified identity. If you have multiple Constellations, select one from the sidebar profile menu. Choose a machine under **Run on**. A matching email through another sign-in provider can represent a different account.
 
 - Resume a web conversation in **Recent chats**. Installed app chats stay separate.
 - Bookmark [History](https://luma.kaikoh.io/workspace#activity), [Usage](https://luma.kaikoh.io/workspace#usage) or [Schedules](https://luma.kaikoh.io/workspace#schedules). Check the Constellation before starting work.
@@ -130,7 +132,7 @@ Choose the agent provider in **Settings → Agent settings**. Set a fallback und
 ## Permissions and approvals
 
 - Supported actions on **your own machines** can run immediately from a paired sender. Other accounts need both a grant and review. Each Apple Shortcut needs review.
-- To receive **Approve & run** for suggested notes and timers, enable **Settings → Constellation → Resource settings → Accept approved notes and timers** on the destination or **Account & sharing → Approved notes and timers** in Windows. This starts off.
+- For suggested notes and timers, **Approve & run** works across your paired computers. **Send for review** leaves the decision to the destination. Other accounts still need approval there.
 - On Mac, review **Settings → Mac permissions** for timer notifications, Accessibility and Screen Recording. Pairing does not grant system permissions.
 - **Screen control** starts off. Enable requests only for trusted accounts and close private windows first. [Screen access and stopping a session](control.md#work-together-on-screen)
 

@@ -102,7 +102,7 @@ try {
   }
 
   // Create a member, invite their browser through the owner UI, and pair it.
-  await owner.locator('aside [data-do=settings]').click()
+  await owner.keyboard.press('Control+,')
   await owner.locator('#settings-links [data-do=pool]').click()
   await owner.locator('[data-do="assist-access"][data-id="owner"]').click()
   assert.deepEqual(await owner.evaluate(()=>window.permissionRequests),[])

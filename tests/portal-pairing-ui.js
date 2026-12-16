@@ -28,6 +28,15 @@ await portalFixture(async({page,hub,web,cloud,settled,refresh})=>{
   const pool=page.locator('[data-page="machines"]')
   await pool.getByRole('heading',{name:'Constellation',level:1}).waitFor()
   assert.equal(await pool.locator('[data-constellation]').count(),1)
+  assert.equal(await pool.locator('#wa-list #wa-email').innerText(),'alex@example.test')
+  assert.match(await pool.locator('#wa-list .wa-linked').innerText(),/Signing out leaves this link in place/)
+  assert.equal(await pool.locator('#wa-list li').filter({hasText:'Test member'}).locator('.wa-linked').count(),0)
+  for(const width of [320,1160]){
+    await page.setViewportSize({width,height:780})
+    assert.ok(await pool.locator('#account-details').evaluate(el=>el.scrollWidth<=el.clientWidth &&
+      el.lastElementChild.getBoundingClientRect().top-el.firstElementChild.getBoundingClientRect().bottom>=12))
+    assert.deepEqual(await page.evaluate(async()=> (await axe.run('#accounts')).violations.map(v=>[v.id,v.nodes.map(n=>n.target)])),[])
+  }
   await pool.locator('.settings-back').click()
   await page.waitForURL('**/workspace#settings')
   assert.deepEqual(await page.locator('#settings-links [data-nav]').evaluateAll(nodes=>nodes.map(n=>n.dataset.nav)),['machines','activity','install'])

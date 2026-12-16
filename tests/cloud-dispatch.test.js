@@ -375,3 +375,45 @@ test('owner enrollment retires only outstanding anonymous owner workspace invita
     assert.equal(cloud.status.paired,false)
   }
 })
+
+test('desktop sign-out retires the local profile and pending web invitation without unpairing or disabling sync',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'luma-sign-out-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const key=credential(),machineId=randomBytes(16).toString('hex')
+  const account={machineId,email:'owner@example.test',key,expires:Date.UTC(9999,11,31)}
+  const paired={id:'computer',platform:'macos',accountId:'owner'}
+  const pending={accountId:'owner',browser:true,cloudPin:hash(credential())}
+  const hub={file:join(dir,'luma.json'),hostPlatform:'macos',data:{cloud:account,devices:[paired]},
+    invite:pending,account(){},save(){}}
+  const response=Promise.withResolvers()
+  const cloud=new CloudTasks(hub,{},async ({op})=>{
+    if(op==='verifyDevice') return {ok:true}
+    if(op==='createWorkspace') return response.promise
+    assert.equal(op,'finishDevice')
+    return {id:machineId,email:account.email}
+  })
+  t.after(()=>cloud.close())
+  const route=cloud.route(pending.cloudPin)
+  const inFlight=cloud.invite('owner',true)
+  await assert.rejects(cloud.setup({op:'signOut',machineId:'wrong'}),{status:409})
+  assert.equal(cloud.status.signedIn,true)
+  hub.save=()=>{throw Error('Unavailable')}
+  await assert.rejects(cloud.setup({op:'signOut',machineId}),/Unavailable/)
+  assert.equal(cloud.status.email,account.email)
+  hub.save=()=>{}
+  await cloud.setup({op:'signOut',machineId})
+  response.resolve({ok:true})
+  await assert.rejects(inFlight,{status:409})
+  assert.equal(hub.invite,null)
+  assert.equal(route.controller.signal.aborted,true)
+  assert.equal(cloud.status.signedIn,false)
+  assert.equal(cloud.status.enabled,true)
+  assert.ok(!cloud.status.machineId && !cloud.status.email && !hub.data.cloud.email)
+  assert.equal(hub.data.cloud.key,key)
+  assert.deepEqual(hub.data.devices,[paired])
+  await assert.rejects(cloud.invite('owner',true),{status:409})
+  await cloud.setup({op:'signIn'})
+  await eventually(()=>cloud.status.signedIn)
+  assert.equal(cloud.status.email,account.email)
+  assert.equal(hub.data.cloud.key,key)
+})

@@ -47,7 +47,8 @@ export class LinkedMac {
     const sender=state.devices.find(d=>d.id===job.from)
     if(!mine || mine.shared || mine.accountId!==account || !mine.capabilities.includes(job.action) ||
        (sender && (sender.shared || sender.accountId!==account))) return false
-    if(job.accountRun!==true && !(this.hub.data.pool?.autoRun===true && ['note','timer'].includes(job.action))) return false
+    // Older coordinators only mark approved placements with approvedUntil.
+    if((job.accountRun!==true || job.capacityRun) && !['note','timer'].includes(job.action)) return false
     return eligible(this.hub.device(baseId),job,true)
   }
   wake(){
@@ -64,7 +65,8 @@ export class LinkedMac {
       const row=this.hub.pool?.readings.get(baseId)
       if(row && Date.now()-row.at<15000 && (!this.reported || row.at-this.reported>=9000)){
         this.reported=row.at
-        await this.link.call('resources',{...row.metrics,autoRun:this.hub.data.pool?.autoRun===true}).catch(()=>{})
+        // Legacy coordinators use this capability to offer Approve & run.
+        await this.link.call('resources',{...row.metrics,autoRun:true}).catch(()=>{})
       }
       for(const [id,until] of this.attempted) if(until<=Date.now()) this.attempted.delete(id)
       const ready=current.jobs.find(j=>j.status==='pending' && this.authorized(current,j) &&
@@ -74,7 +76,7 @@ export class LinkedMac {
         this.hub.data.linkAttempts=[...this.attempted]
         this.hub.save()
         await this.handle('jobs/'+ready.id+'/resolve',{status:'running',action:ready.action,value:ready.value,
-          approval:ready.approvedUntil,account:current.account.id,from:ready.from,accountRun:ready.accountRun})
+          approval:ready.approvedUntil,account:current.account.id,from:ready.from,accountRun:ready.accountRun,capacityRun:ready.capacityRun})
       }
     }catch(error){
       if(error?.status===401 || error?.status===403) this.goals.disconnect()
@@ -98,11 +100,6 @@ export class LinkedMac {
       if(data.hostGoals===true){
         this.link.setHostGoals(info.id,true)
         this.wake()
-      }
-      // A fresh upstream pairing never inherits automatic execution consent.
-      if(this.hub.data.pool?.autoRun){
-        delete this.hub.data.pool.autoRun
-        this.hub.save()
       }
       this.pending=0;this.online=true
       return this.link.info
@@ -139,10 +136,10 @@ export class LinkedMac {
         const before=state.jobs.find(j=>j.id===id && j.target===this.link.info?.id)
         const preview=validate(before?.action,before?.value,this.hub.device(baseId))
         requireThat(before?.status==='pending' && preview.action && preview.action===data.action && preview.value===data.value,409,'The request changed. Review it again.')
-        const permission=j=>!data.approval || (this.authorized(state,j) && j.accountRun===data.accountRun &&
+        const permission=j=>!data.approval || (this.authorized(state,j) && j.accountRun===data.accountRun && j.capacityRun===data.capacityRun &&
           j.from===data.from && j.fromAccountId===data.account && j.approvedUntil===data.approval)
         requireThat(permission(before),409,'Approval changed.')
-        const {job}=await this.link.call(path,{status:'running'})
+        const {job}=await this.link.call(path,{status:'running',...(data.approval?{approval:data.approval}:{})})
         const device=this.link.info?.id
         const checked=validate(job?.action,job?.value,this.hub.device(baseId))
         requireThat(permission(job) && device && job?.status==='running' && job.target===device && job.id===id &&

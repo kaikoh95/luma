@@ -11,7 +11,7 @@ import {clipboardPanel,attachment} from '/workspace-clips.js'
 import {organizer} from '/workspace-organizer.js'
 import {workPanel,pausedByUser,resumable,readyRows} from '/workspace-progress.js'
 import {view} from '/workspace-view.js'
-import {chatPermissions,libraryHeader,libraryBlank} from '/sidebar.js'
+import {chatPermissions,libraryHeader,libraryBlank,profileName} from '/sidebar.js'
 import {tmuxReceipt,tmuxCard,chatReply} from '/tmux-card.js'
 import {renderOutputs,chatResults} from '/chat-rich.js'
 import {createChats} from '/workspace-chat.js'
@@ -565,6 +565,7 @@ function signInLink(){
 }
 function accountHeader(){
   $('account-name').textContent=account?.email||''
+  profileName(account?.name||account?.email||'Account')
   $('account').classList.toggle('guest',!account)
   const button=$('account-button')
   button.title=account?'Account menu':'Sign in options'

@@ -5,13 +5,13 @@ import icons from '/icons.js'
 const icon=name=>`<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name]}</svg>`
 const pairingCode=/^[0-9ABCDEFGHJKMNPQRSTVWXYZ]{4}(?:-[0-9ABCDEFGHJKMNPQRSTVWXYZ]{4}){5}$/
 export function workspaceAccounts({host,send,link,computers,report}){
-  host.innerHTML=`<section class="wa-profile">
-      <div><h2 id="wa-account"></h2><p id="wa-email"></p></div>
+  host.innerHTML=`<section class="wa-members"><h2>People</h2><ul id="wa-list"></ul><div id="grants"></div><p id="wa-guide"></p></section>
+    <section class="wa-profile">
+      <h2>Connections</h2>
       <div class="row"><button id="wa-computers" type="button" class="minor" aria-haspopup="dialog">Signed-in computers</button>
-        <button id="wa-pool" type="button" class="minor">Link another Constellation</button></div>
-    </section>
-    <section class="wa-members"><h2>People</h2><ul id="wa-list"></ul><div id="grants"></div><p id="wa-guide"></p></section>
-    <a class="minor" href="#install">Install on another device</a>`
+        <button id="wa-pool" type="button" class="minor">Link another Constellation</button>
+        <a class="minor" href="#install">Install on another device</a></div>
+    </section>`
   const dialog=document.createElement('dialog')
   dialog.id='wa-dialog'
   dialog.setAttribute('aria-labelledby','wa-title')
@@ -192,7 +192,7 @@ export function workspaceAccounts({host,send,link,computers,report}){
     reset(){
       clear()
       context=stamp=null
-      for(const id of ['wa-list','wa-account','wa-email','wa-guide','grants']) $(id).replaceChildren()
+      for(const id of ['wa-list','wa-guide','grants']) $(id).replaceChildren()
       for(const b of triggers) b.hidden=true
     },
     render(state,email,scope,ready){
@@ -216,14 +216,20 @@ export function workspaceAccounts({host,send,link,computers,report}){
       }
       if(stamp===key) return
       stamp=key
-      $('wa-account').textContent=state.account.name+' · '+(state.account.role==='owner'?'Owner':'Member')
-      $('wa-email').textContent=email
       $('wa-list').replaceChildren(...list.map(a=>{
         const item=document.createElement('li')
         const label=document.createElement('strong'),role=document.createElement('small')
         label.textContent=a.name+(a.id===state.account.id?' (you)':'')
         role.textContent=a.role==='owner'?'Owner':'Member'
         item.append(label,role)
+        if(a.id===state.account.id){
+          const portal=document.createElement('div')
+          portal.className='wa-linked'
+          portal.innerHTML=`${icon('Globe')}<div><strong>Linked portal account</strong><p id="wa-email"></p>
+            <small>Signing out leaves this link in place. To disconnect all browsers on this account, use Settings → Remove this Constellation.</small></div>`
+          portal.querySelector('#wa-email').textContent=email
+          item.append(portal)
+        }
         return item
       }))
       $('wa-guide').textContent=owner?

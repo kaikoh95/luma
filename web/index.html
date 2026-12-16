@@ -55,6 +55,9 @@
             <button data-do="pool"><i data-icon="Laptop"></i>Constellation</button>
             <button data-do="settings"><i data-icon="Settings"></i>Settings</button>
             <div class="appearance"><span>Appearance</span><luma-appearance></luma-appearance></div>
+            <small id="desktop-signout-note" hidden>Sign out on this computer only. It stays linked, local data remains available and browser sessions stay signed in.</small>
+            <button type="button" id="signout" data-do="cloud-signout" aria-describedby="desktop-signout-note" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round"><path d="M10 3H5q-2 0-2 2v14q0 2 2 2h5M9 12h12m-5-5 5 5-5 5"/></svg>Sign out</button>
           </div>
         </div>
       </header>

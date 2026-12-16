@@ -234,9 +234,7 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
       <input id="pool-name" maxlength="48" value="${esc(device(p.coordinatorId).name)}" autocomplete="off">
       <p>When CPU or memory reaches its reserve, Luma looks for an authorized machine with another five percentage points to spare. Low storage shows a warning only.</p>
       <div class="pool-inputs">${Object.entries(fields).map(([k,name])=>`<div><label for="pool-${k}">${name} %</label><input type="number" id="pool-${k}" min="5" max="50" step="1" value="${p.reserve[k]}"></div>`).join('')}</div>
-      <p class="meta">Choose 5–50% for each resource. These thresholds apply to your Constellation. Access still requires an explicit grant.</p>
-      <label class="toggle"><input type="checkbox" id="pool-auto" ${p.autoRun?'checked':''}>Accept approved notes and timers</label>
-      <p class="meta">Your other paired devices can approve a suggested note or timer for this computer. This also applies in a linked Constellation. Leave off to review each request here. Other accounts always need local approval.</p>
+      <p class="meta">Choose 5–50% for each resource. These thresholds apply to your Constellation.</p>
       <div class="row">${button('pool-save','Save settings','primary')}${button('close','Cancel')}</div>`)
   }
   const sending=new Set()
@@ -244,7 +242,7 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
     if(action==='pool-config' && owner) return settings()
     if(action==='pool-save' && owner){
       const reserve=Object.fromEntries(Object.keys(fields).map(k=>[k,Number($('#pool-'+k).value)]))
-      await api('pool',{name:$('#pool-name').value,reserve,autoRun:$('#pool-auto').checked})
+      await api('pool',{name:$('#pool-name').value,reserve})
       $('#dialog').close()
       await refresh(true)
       toast('Resource settings saved')

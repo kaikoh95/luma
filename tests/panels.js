@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import {fileURLToPath} from 'node:url'
 import { chromium } from 'playwright'
 import {start} from './apple-fixture.js'
 
@@ -24,6 +25,7 @@ try {
   app.hub.data.agentSettings={...app.hub.agent.settings(),enabled:true}
   browser = await chromium.launch({channel:existsSync('/Applications/Google Chrome.app') ? 'chrome' : undefined})
   const page = await browser.newPage({viewport:{width:1160,height:800}, timezoneId:'Asia/Singapore', reducedMotion:'reduce'})
+  await page.addInitScript({path:fileURLToPath(import.meta.resolve('axe-core/axe.min.js'))})
   page.setDefaultTimeout(12_000)
   const errors = []
   page.on('pageerror',error => errors.push(error.message))
@@ -48,6 +50,7 @@ try {
   await page.goto('http://127.0.0.1:' + app.port + '/#token=' + app.token)
   await page.locator('#target svg').first().waitFor()
   await page.evaluate(() => document.fonts.ready)
+  await page.click('#account-button')
   await click('settings')
   await page.locator('#settings-links').getByRole('button',{name:/^Constellation/}).click()
   await page.locator('#pool-machines').getByRole('heading',{name:'Constellation',exact:true}).waitFor()
@@ -103,6 +106,45 @@ try {
   await closed()
   assert.equal(visibleMac(),undefined)
   assert.equal(await person.locator('.grant').count(),0)
+
+  // A portal link belongs to a person and never adds a computer. Revoking
+  // the link requires confirmation and must leave the laptop paired.
+  app.hub.invite={code:'test',accountId:member.id,browser:true,cloudPin:'f'.repeat(64),expires:Date.now()+60000}
+  const portal=app.hub.pair({code:'test',name:'Web workspace',capabilities:[],platform:'web'},true)
+  app.hub.invite={code:'direct',accountId:'owner',browser:true,expires:Date.now()+60000}
+  const profile=app.hub.pair({code:'direct',name:'Browser profile',capabilities:[],platform:'web'},true)
+  await page.evaluate(()=>dispatchEvent(new Event('focus')))
+  const web=person.locator('.person-connection').filter({hasText:'Linked portal account'})
+  await web.waitFor()
+  const direct=page.locator('.person-connection').filter({hasText:'Private browser'})
+  await direct.waitFor()
+  assert.equal(await page.locator('.person-name .meta').first().innerText(),'Owner · You · 1 computer')
+  assert.equal(await person.locator('.person-name .meta').innerText(),'Member · 1 computer')
+  assert.match(await web.innerText(),/signed-in browsers/)
+  for(const width of [320,1160]){
+    await page.setViewportSize({width,height:800})
+    assert.ok(await page.locator('#pool-members').evaluate(el=>{
+      const cards=el.querySelector('.machines')
+      return el.scrollWidth<=el.clientWidth && cards.nextElementSibling.getBoundingClientRect().top-cards.getBoundingClientRect().bottom>=12
+    }))
+    assert.deepEqual(await page.evaluate(async()=> (await axe.run('#pool-members')).violations.map(v=>[v.id,v.nodes.map(n=>n.target)])),[])
+  }
+  await web.getByRole('button',{name:'Disconnect portal for Mira'}).click()
+  assert.match(await modal.innerText(),/Every browser/)
+  assert.match(await modal.innerText(),/Sign out/)
+  await modal.getByRole('button',{name:'Cancel'}).click()
+  await closed()
+  assert.ok(app.hub.clipOwner(portal.deviceId))
+  await click('people-disconnect',web)
+  await click('people-confirm-disconnect',modal)
+  await closed()
+  assert.equal(app.hub.clipOwner(portal.deviceId),undefined)
+  assert.ok(app.hub.clipOwner(laptop.deviceId))
+  await click('people-disconnect',direct)
+  assert.match(await modal.innerText(),/Only the private browser/)
+  await page.keyboard.press('Escape')
+  await closed()
+  assert.ok(app.hub.clipOwner(profile.deviceId))
 
   await click('schedules')
   await click('sched-add')

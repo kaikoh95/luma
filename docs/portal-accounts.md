@@ -6,6 +6,10 @@ Supabase Auth is optional. Without `supabase.json`, the [Mac portal installer](s
 
 ## What follows the account
 
+Open your profile at the bottom of the sidebar for **Settings** and **Sign out**. In a browser, signing out ends that browser session. On desktop it clears the local sign-in profile. Your computer stays paired and sync continues. Local data is still available to anyone using that OS account.
+
+To revoke access across browsers, open **Settings → Constellation → People** on the main computer and disconnect the portal for that person. Each portal link represents an account. Browsers do not count as computers.
+
 **Your computer.** In the desktop account menu choose **Sign in or create account**. Check the account and compare the code in your browser. The computer appears under **Signed-in computers**. Choose **Pair this workspace** on the computer and confirm in the browser to use its machines. Already paired through a setup code? Sign in on the computer with the same verified account to keep the existing link.
 
 **Another person.** On the main computer, open **Settings → Constellation → People**. Choose **Add member** or select **Add a computer** on an existing member’s row. Choose **More options → Pair web workspace**. Send the private link only to that person. They sign in, paste it under **Pair your workspace** and choose **Pair workspace**. The first verified account to redeem the link claims it. Use **Manage access** to grant specific actions. [Installed apps need their own invitation](sharing.md#pair-then-grant-access).

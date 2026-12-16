@@ -84,7 +84,7 @@ export function mountSidebar(){
         <div id="${portal?'device-list':'devices'}"></div>
       </div>
     </div>
-    <div class="rail-bottom">${footer.map(item).join('')}</div>`
+    <div class="rail-bottom">${footer.filter(([key])=>key!=='settings'||!document.getElementById('account')).map(item).join('')}</div>`
   host.replaceWith(layout.content)
   bindShortcuts()
   bindComposerViewport(portal)
@@ -137,7 +137,7 @@ function bindShortcuts(){
   const shortcuts=new Map(items.map((el,i)=>[String(i+1),el]))
   const find=key=>rail.querySelector(`[data-nav="${key}"],[data-do="${key}"]`)
   shortcuts.set('0',find('usage'))
-  shortcuts.set(',',find('settings'))
+  shortcuts.set(',',find('settings')||document.querySelector('#account-panel :is([data-nav=settings],[data-do=settings])'))
   const fresh=rail.querySelector('#new-chat,[data-do=new]')
   const toggle=document.querySelector(portal?'#sidebar-toggle':'header [data-do=sidebar]')
   if(toggle) toggle.setAttribute('aria-keyshortcuts','Meta+B Control+B')
@@ -152,7 +152,9 @@ function bindShortcuts(){
     hint.setAttribute('aria-hidden','true')
     hint.dataset.hotkey=(portal && el!==fresh?alternate:main)+key
     if(el!==fresh) hint.dataset.alternate=alternate+key
-    el.append(hint)
+    // Settings still has a direct shortcut when its menu is closed.
+    const display=el.closest('#account-panel')?document.getElementById('account-button'):el
+    display.append(hint)
   }
   const root=document.documentElement
   if(apple && window.webkit?.messageHandlers?.lumaFloat) root.dataset.lumaPanelKey=''
@@ -209,21 +211,60 @@ function bindShortcuts(){
   window.addEventListener('lumaSidebar',event=>jump(String(event.detail)))
 }
 
-// This is a disclosure with native links and controls, including a select
-// when the signed-in account can switch between machine pools.
+// The guest and setup screens have no sidebar. Move the one disclosure,
+// including all account-specific controls, when the workspace opens.
+export function profileName(name){
+  const label=document.getElementById('profile-name')
+  if(!label) return
+  const text=name?.trim()||'Account'
+  if(label.textContent===text) return
+  label.textContent=text
+  const parts=text.split('@')[0].split(/[\s._-]+/u).filter(Boolean)
+  const initials=[parts[0],parts.length>1?parts.at(-1):''].filter(Boolean).map(part=>Array.from(part)[0]).join('')
+  document.getElementById('profile-avatar').dataset.initials=initials.toLocaleUpperCase()||'L'
+}
 export function bindAccountMenu(){
   const root=document.getElementById('account')
   const button=document.getElementById('account-button')
   const panel=document.getElementById('account-panel')
+  const original=root.parentNode,footer=rail.querySelector('.rail-bottom'),desk=document.getElementById('desk')
+  const connect=document.getElementById('connect')
+  const profile=document.createElement('span')
+  profile.className='profile-info'
+  profile.innerHTML='<span id="profile-avatar" aria-hidden="true"></span><bdi id="profile-name"></bdi><span id="profile-action" hidden>Account menu</span>'+icon('ChevronRight')
+  button.prepend(profile)
+  button.classList.add('settings')
+  function place(){
+    const linked=footer && (!desk || !desk.hidden && connect.hidden)
+    const host=linked?footer:original
+    if(linked) button.setAttribute('aria-labelledby','profile-name profile-action')
+    else button.removeAttribute('aria-labelledby')
+    if(root.parentNode===host) return
+    show(false)
+    host.append(root)
+  }
+  if(desk){
+    const observer=new MutationObserver(place)
+    for(const el of [desk,connect]) observer.observe(el,{attributeFilter:['hidden']})
+  }
+  place()
+  function position(){
+    if(panel.hidden || root.parentNode!==footer) return
+    const rect=button.getBoundingClientRect()
+    if(!rect.width) return show(false)
+    panel.style.setProperty('--account-bottom',Math.max(12,window.innerHeight-rect.top+6)+'px')
+  }
+  window.addEventListener('resize',position)
+  rail.addEventListener('scroll',position,{passive:true})
   function show(open){
     if(open===!panel.hidden) return
     panel.hidden=!open
     button.setAttribute('aria-expanded',String(open))
-    if(open) panel.scrollTop=0
+    if(open){position();panel.scrollTop=0}
   }
   button.onclick=()=>show(panel.hidden)
   button.addEventListener('keydown',event=>{
-    if(event.key!=='ArrowDown') return
+    if(!['ArrowDown','ArrowUp'].includes(event.key)) return
     event.preventDefault()
     show(true)
     for(const target of panel.querySelectorAll('select:enabled,button:enabled,a[href]')){
@@ -233,6 +274,9 @@ export function bindAccountMenu(){
   root.addEventListener('focusout',event=>{
     if(event.relatedTarget && !root.contains(event.relatedTarget)) show(false)
   })
+  document.addEventListener('pointerdown',event=>{
+    if(!panel.hidden && !root.contains(event.target)) show(false)
+  },true)
   document.addEventListener('click',event=>{
     if(!panel.hidden && (!root.contains(event.target) ||
         event.target.closest('#account-panel > button,#account-panel a'))) show(false)

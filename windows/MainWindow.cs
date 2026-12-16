@@ -316,8 +316,6 @@ sealed partial class MainWindow : Form {
             state = await hub.State(reportResources:!refreshOnly);
             connected = true;
             FollowProgress();
-            if (hub.Session.AutoRunAccount != null && !hub.ReceivesApproved(state))
-                throw new UserError("The paired account changed. Disconnect and pair this PC again.");
             // Ctrl+R only reads. Leave resource reports and already-approved
             // actions on their normal polling schedule.
             if (!refreshOnly) {

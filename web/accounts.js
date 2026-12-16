@@ -1,8 +1,22 @@
 // The local admin manages membership. Permissions to actually send actions are separate.
+import {ownerRow} from './live-sessions.js'
+
 export function accountsPanel({state,button,small,esc,icon,modal,confirmModal,close,post,toast,$,actions,listTitle,deviceIcon,pairForm,connections}) {
   const byId=id=>state().accounts.find(a=>a.id===id)
   const own=()=>state().devices.filter(d=>!d.shared && d.platform!=='web')
   const peers=()=>state().accounts.filter(a=>a.id!==state().account.id)
+  function connection(d,account,email){
+    const web=d.platform==='web',portal=web && d.cloud
+    const title=portal?'Linked portal account':web?'Private browser':d.name
+    const detail=portal?(email||d.name)+' · Access across signed-in browsers':
+      web?d.name+' · Until '+new Date(d.expiresAt).toLocaleDateString():
+      d.cloud?'Luma sync':state().addresses.find(h=>h.host===d.host)?.name||'Offline'
+    const name=portal?'Disconnect portal for '+account.name:'Disconnect '+d.name
+    return `<div class="account-device person-connection">${deviceIcon(d)}
+      <div><strong>${esc(title)}</strong><div class="meta">${esc(detail)}</div></div>
+      <button class="btn" data-do="people-disconnect" data-id="${esc(account.id+'/'+d.id)}" aria-label="${esc(name)}" aria-haspopup="dialog">Disconnect</button>
+    </div>`
+  }
   function render(){
     const data=state(),host=data.assistance?.hostAvailable??data.assistance?.available,upstream=data.assistance?.upstream
     return listTitle('People',button('people-add',icon('Plus')+'Add member'))+
@@ -22,13 +36,18 @@ export function accountsPanel({state,button,small,esc,icon,modal,confirmModal,cl
       data.accounts.map(a=>{
         const me=a.id===data.account.id
         const devices=data.managedDevices.filter(d=>d.accountId===a.id)
+        const computers=devices.filter(d=>d.platform!=='web').length+Number(me)
+        // A desktop sign-in alone doesn't identify a portal link. Never put
+        // the owner's email on a member, private browser or ambiguous link.
+        const email=me && ownerRow({},data) && data.cloud?.signedIn && data.cloud.paired &&
+          devices.filter(d=>d.platform==='web' && d.cloud).length===1?data.cloud.email:undefined
         const screen=data.assistance?.accounts?.includes(a.id)
         const grants=data.shares.filter(s=>s.accountId===a.id)
         return `<article class="goal person">
           <div class="row"><span class="monogram">${esc(Array.from(a.name)[0].toUpperCase())}</span>
-          <div class="flex cut"><strong>${esc(a.name)}</strong><div class="meta">${me?'Owner · You':'Member'} · ${devices.length+Number(me)} linked</div></div>
+          <div class="flex person-name"><strong>${esc(a.name)}</strong><div class="meta">${me?'Owner · You':'Member'} · ${computers} computer${computers===1?'':'s'}</div></div>
           ${small('people-edit','Pencil',me?'Rename owner':'Rename member',a.id)}${me?'':small('people-remove','Trash2','Remove member',a.id)}</div>
-          ${devices.map(d=>`<div class="account-device">${deviceIcon(d)}<span class="cut">${esc(d.name)}</span><span class="flex"></span><span class="meta">${d.cloud?'Luma sync':d.platform==='web'?'Browser · until '+esc(new Date(d.expiresAt).toLocaleDateString()):esc(data.addresses.find(h=>h.host===d.host)?.name||'Offline')}</span>${small('disconnect','X','Unpair device',d.id)}</div>`).join('')}
+          ${devices.map(d=>connection(d,a,email)).join('')}
           ${grants.map(s=>`<button class="account-device grant" data-do="people-grant" data-id="${a.id}/${s.deviceId}">${icon('Link2')}<span class="cut">${esc(own().find(d=>d.id===s.deviceId)?.name)} · ${s.capabilities.length} allowed</span>${icon('ChevronRight')}</button>`).join('')}
           ${host?`<button class="account-device screen-access" data-do="assist-access" data-id="${a.id}">${icon('Monitor')}<span>This machine · Screen control</span><span class="flex"></span><b>${me && data.assistance?.trustedCount?'Full control · '+data.assistance.trustedCount:screen?'Ask each time':'Off'}</b>${icon('ChevronRight')}</button>`:''}
           ${me?'':`<div class="row">${button('people-pair','Add a computer','',a.id)}${data.webOrigin?button('link-browser','Link browser','',a.id):''}${button('people-grant','Manage access','',a.id)}</div>`}
@@ -53,6 +72,24 @@ export function accountsPanel({state,button,small,esc,icon,modal,confirmModal,cl
   async function command(action,id){
     const [person,device]=id.split('/')
     const account=byId(person)
+    if(action==='people-disconnect' || action==='people-confirm-disconnect'){
+      const data=state()
+      const d=data.managedDevices?.find(d=>d.id===device && d.accountId===person)
+      if(!account || !d || d.id===data.self || !ownerRow({},data)) throw Error('Connection changed. Check People and try again.')
+      if(action==='people-confirm-disconnect'){
+        await post('unpair',{id:d.id})
+        close()
+        return toast('Disconnected')
+      }
+      const web=d.platform==='web',portal=web && d.cloud
+      const title=portal?'Disconnect portal access?':web?'Disconnect private browser?':'Disconnect computer?'
+      const scope=portal?'Every browser using this portal link for <b>'+esc(account.name)+'</b> will lose access to this Constellation. Synced web chats for this link will be removed.':
+        web?'Only the private browser <b>'+esc(d.name)+'</b> will lose access.':
+        'Requests and clipboard sync will stop for <b>'+esc(d.name)+'</b>. Files already on the computer stay there.'
+      const help=portal?'<br><br>To leave just one browser, choose <b>Sign out</b> in that browser instead.':''
+      return confirmModal(title,scope+' Linked goals, schedules and pending requests will be removed.'+help,
+        'people-confirm-disconnect',portal?'Disconnect portal':'Disconnect',id)
+    }
     if(action==='people-add' || action==='people-edit') {
       modal(account?'Edit display name':'Add member',`<p>${account?'This changes the name shown in Constellation.':'Create a local membership for someone you trust. They start without access to your computers.'}</p>
         ${account?'':'<p class="meta">Next, send them a private invitation. They use their own web sign-in. You can share a computer later in Settings → Constellation.</p>'}

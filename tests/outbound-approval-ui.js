@@ -122,7 +122,7 @@ try{
   await tick()
   assert.deepEqual(await posts(),[])
 
-  await page.locator('aside [data-do=settings]').click()
+  await page.keyboard.press('Control+,')
   await page.locator('#settings-links [data-do=activity]').click()
   assert.equal(await page.locator('[data-do=review-outbound]').count(),1)
   assert.equal(await page.locator('.job [data-do=run]').count(),2,'Incoming and local approval remain separate')
