@@ -42,6 +42,7 @@ try{
     return route.continue()
   })
   const open=async()=>{
+    if(!await page.isVisible('#account-button')) await page.click('header [data-do=sidebar]')
     await page.click('#account-button')
     await page.click('#account-panel #privacy')
     assert(await page.isHidden('#model-provider'))

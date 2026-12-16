@@ -2279,6 +2279,13 @@ window.lumaNavigate=screen=>{
 function selection(){
   return {value:input.value,refs:chatRefs.snapshot(),files:uploads.snapshot(),start:input.selectionStart,end:input.selectionEnd,direction:input.selectionDirection,scroll:input.scrollTop}
 }
+// A mobile drawer stops being a dialog when the layout grows a fixed rail.
+// Clear it before restoring the caret or switching back to a narrow window.
+const compactRail=matchMedia('(max-width:760px)')
+compactRail.addEventListener('change',()=>{
+  $('#app').classList.remove('nav-open')
+  accountMenu(false)
+})
 function focusComposer(position){
   if(dialog.open || !['home','chat'].includes(view) || $('#app').classList.contains('nav-open')) return
   const range=position||selection()
@@ -3172,7 +3179,7 @@ async function command(action,id='',checkpointId,pointer=false){
       break
     case 'sidebar':
       accountMenu(false)
-      $('#app').classList.toggle(matchMedia('(max-width:760px)').matches?'nav-open':'folded');break
+      $('#app').classList.toggle(compactRail.matches?'nav-open':'folded');break
     case 'close':close();break
     case 'target': {
       const menu=$('#target-menu')

@@ -162,6 +162,7 @@ try{
     await page.press('#input','Enter')
   }
   const openPreferences=async()=>{
+    if(!await page.isVisible('#account-button')) await page.click('header [data-do=sidebar]')
     await page.click('#account-button')
     await page.click('#account-panel #privacy')
   }
@@ -320,7 +321,9 @@ try{
   await page.click('#agent-save')
   await page.waitForSelector('#dialog',{state:'hidden'})
   actions.length=0
+  assert.ok(await page.isVisible('aside .close-nav'))
   await page.setViewportSize({width:1160,height:800})
+  await page.waitForSelector('#app:not(.nav-open)')
   await page.fill('#input','one\ntwo\nthree')
   await page.locator('#input').evaluate(e=>e.setSelectionRange(1,6,'backward'))
   const initial=await cursor()
@@ -918,6 +921,7 @@ try{
   await page.click('#agent-save')
   await page.waitForSelector('#dialog',{state:'hidden'})
   await page.locator('#composer .la-options').waitFor({state:'hidden'})
+  if(await page.isVisible('aside .close-nav')) await page.keyboard.press('Escape')
   const beforeFallback=requests.length
   await send('Keep this Luma conversation private')
   await see('#toast','Choose an agent provider')
@@ -946,6 +950,7 @@ try{
   await page.evaluate(()=>window.dispatchEvent(new Event('lumaFocus')))
   assert.ok(!((await cursor())[0]))
   await close()
+  if(await page.isVisible('aside .close-nav')) await page.keyboard.press('Escape')
   assert.deepEqual(await cursor(),initial)
   assert.deepEqual(await page.locator('#input').evaluate(e=>[e.clientHeight,e.scrollHeight]),[76,76])
   await page.addInitScript(()=>{window.grants=[];window.webkit={messageHandlers:{lumaPermissions:{postMessage:value=>window.grants.push(value)}}}})
