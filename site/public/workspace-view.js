@@ -237,7 +237,6 @@ $('chat-usage').onclick=()=>{
 }
 $('link-pool').onclick=()=>link()
 $('back-desk').onclick=()=>link(false)
-$('new-mobile').onclick=()=>$('new-chat').click()
 $('new-chat').addEventListener('click',()=>go('chat'))
 $('recent-chats').addEventListener('click',event=>{if(event.target.closest('button')) go('chat')})
 document.addEventListener('keydown',event=>{

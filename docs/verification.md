@@ -2,6 +2,10 @@
 
 [Build and test](../README.md#build-and-test) · [First device](#first-live-device-check) · [Release checks](../scripts/build-release.md)
 
+## Version 0.6.49
+
+- At phone and desktop widths, check that the app and portal have no **New chat** button beside the Luma mascot. Open the sidebar to start a new chat, then return to the previous draft.
+
 ## Version 0.6.48
 
 - In **Settings → Install Luma**, check each platform’s download and AI prompt. Compare with the public `/install` page. Verify the QR opens GitHub’s latest release.

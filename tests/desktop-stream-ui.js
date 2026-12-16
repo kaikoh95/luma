@@ -111,6 +111,7 @@ async function open(mode,live=true,agentCase){
 async function exercise(mode){
   const {page,assets}=await open(mode)
   const desktop=mode==='desktop'
+  assert.equal(await page.locator('main header [data-do=new]').count(),0)
   assert(assets.includes('chat-progress.js') && assets.includes('run-stream.js'))
   const card=page.locator('.run-progress')
   const checks=page.getByRole('group',{name:'Execution checks'})
@@ -246,6 +247,15 @@ async function exercise(mode){
   await page.close()
 }
 
+async function newPhoneChat(page){
+  await page.getByRole('button',{name:'Toggle navigation'}).click()
+  const menu=page.getByRole('navigation',{name:'Main'})
+  await menu.getByRole('button',{name:'New chat',exact:true}).click()
+  await menu.waitFor({state:'hidden'})
+  await page.locator('#welcome').waitFor()
+  assert.equal(await page.locator('#input').inputValue(),'')
+}
+
 async function peerReceipts(mode){
   const {page}=await open(mode)
   const checks=page.getByRole('group',{name:'Execution checks'})
@@ -281,7 +291,7 @@ async function peerReceipts(mode){
   assert.deepEqual(await page.evaluate(()=>fixture.operations.filter(op=>op!=='watch')),
     [mode==='direct'?'status':'stop','ask','ask','ask'])
   assert.deepEqual(await page.evaluate(()=>[localStorage.length,Object.keys(sessionStorage)]),[0,mode==='linked'?['luma']:[]])
-  if(mode==='linked') await page.locator('.mobile-new').click()
+  if(mode==='linked') await newPhoneChat(page)
   else await page.evaluate(()=>{
     fixture.data.pool.id='replacement'
     fixture.data.chatSessions=[]
@@ -331,13 +341,16 @@ async function peerAgent(mode){
   await change(false)
   await selected(true)
   await send('Keep this task',true)
-  await page.locator('.mobile-new').click()
+  await newPhoneChat(page)
   await selected(true)
   await draft.fill('Existing draft')
+  await page.getByRole('button',{name:'Toggle navigation'}).click()
+  await page.locator('aside').getByRole('button',{name:'Close navigation'}).click()
+  assert.equal(await draft.inputValue(),'Existing draft')
   await change(true)
   await selected(true)
   await send('Existing draft',true)
-  await page.locator('.mobile-new').click()
+  await newPhoneChat(page)
   await selected(true)
   await draft.fill('Unsent')
   await page.evaluate(()=>{fixture.data.agent.enabled=false;fixture.hide(false)})

@@ -33,6 +33,12 @@ async function check({page,hub,settled,url}){
   const form=page.locator(portal?'#ask':'#composer')
   const transcript=page.locator(portal?'#transcript':'#content')
   const newChat=page.locator('aside .new')
+  const header=page.locator(portal?'.topbar':'#app main > header')
+  async function checkHeader(){
+    await header.locator('#luma-agent .la-launch').waitFor()
+    assert.equal(await header.getByRole('button',{name:'New chat',exact:true,includeHidden:true}).count(),0)
+    assert.equal(await newChat.count(),1)
+  }
   const recents=page.locator(portal?'#recent-chats':'#recents')
   const switchTo=title=>recents.getByRole('button').filter({hasText:title}).click()
   const remove=form.getByRole('button',{name:'Remove '+name})
@@ -47,6 +53,7 @@ async function check({page,hub,settled,url}){
     }
     // A new chat has no file library. The first click opens the OS chooser.
     await form.getByRole('button',{name:'Attach files'}).waitFor()
+    await checkHeader()
     const direct=page.waitForEvent('filechooser')
     await clip.click()
     await (await direct).setFiles([])
@@ -72,6 +79,7 @@ async function check({page,hub,settled,url}){
     assert(await menu.isHidden() && await clip.evaluate(el=>el===document.activeElement))
     const viewport=page.viewportSize()
     await page.setViewportSize({width:320,height:660})
+    await checkHeader()
     await clip.click()
     assert(await menu.evaluate(el=>{
       const r=el.getBoundingClientRect()

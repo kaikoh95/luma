@@ -26,7 +26,7 @@ kbd{font:500 11px Inter,sans-serif;color:#888f8a;letter-spacing:.02em}
 .icon:hover{background:#eff2ef;color:var(--ink)}
 #app{height:100vh;height:100dvh;display:flex}
 aside{display:flex;flex-direction:column;flex-shrink:0;background:var(--paper);width:var(--rail);border-right:1px solid var(--line);padding:0 15px 14px;z-index:5;overflow-y:auto;scrollbar-width:thin}
-.folded aside,.veil,.close-nav,.mobile-new{display:none}
+.folded aside,.veil,.close-nav{display:none}
 .brand{height:82px;flex:none;display:flex;align-items:center;gap:9px;padding-left:8px;font-size:23px;font-weight:620;letter-spacing:-1.15px}
 .brand img{filter:drop-shadow(0 2px 4px #1ca99825)}
 :root[data-theme=dark]{--sync-accent:var(--teal)}
@@ -266,7 +266,7 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
 @media(max-width:760px){
   :root{--rail:240px}
   .folded aside,aside{position:absolute;inset:0 auto 0 0;display:none;padding:0 14px 14px}
-  .nav-open aside,.nav-open .veil,.close-nav,.mobile-new{display:flex}
+  .nav-open aside,.nav-open .veil,.close-nav{display:flex}
   .veil{position:fixed;inset:0;background:#16261f42;z-index:4}
   header{padding:0 14px;gap:10px;height:58px}
   #controls{width:calc(100% - 32px);max-width:var(--col);margin-bottom:16px}

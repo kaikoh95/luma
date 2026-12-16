@@ -94,7 +94,7 @@ label{font-size:13px;font-weight:540}
 #account-panel #workspace-update a{width:auto;min-height:44px;margin:2px -7px 0;padding:0 7px;gap:6px;color:#085f51;font-weight:590}
 #account-panel #workspace-update a:hover{background:#d9eee7}
 #workspace-update svg{width:16px;transform:rotate(-45deg)}
-.mobile-new,#sidebar-close,.veil{display:none}
+#sidebar-close,.veil{display:none}
 #desk,.stage,#chat{display:flex;flex-direction:column;min-height:0;flex:1}
 .stage{overflow:auto}
 #rail{position:fixed;inset:0 auto 0 0;display:flex;flex-direction:column;width:var(--rail);background:var(--paper);border-right:1px solid var(--line);padding:0 15px max(14px,env(safe-area-inset-bottom));overflow:auto;scrollbar-width:thin;z-index:8}
@@ -504,7 +504,7 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   .workspace:has(#desk:not([hidden])):has(#connect[hidden]):not(.compact){padding:0}
   #rail{width:min(298px,88vw);padding-top:env(safe-area-inset-top);box-shadow:0 5px 36px #132b2030}
   .workspace:not(.compact) .veil{display:block;position:fixed;inset:0;width:100%;height:100%;background:#14261f65;border-radius:0;z-index:7}
-  #sidebar-close,.mobile-new{display:inline-flex}
+  #sidebar-close{display:inline-flex}
   .topbar, .topbar:has(.standalone){padding: max(10px,env(safe-area-inset-top)) 12px 10px;min-height:60px;gap:4px}
   .topbar .divider{margin-right:8px}
   .icon,#account-button,#send{width:44px;height:44px}
@@ -594,9 +594,6 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   #chat-usage{min-height:44px}
   #resume-assist{order:11;flex-basis:100%}
   .workspace:has(#chat[hidden] #live-assist:not(:empty)) #resume-assist{font-size:13px}
-}
-@media(max-width:319px){
-  #new-mobile{display:none}
 }
 
 /* Keep model selection discoverable without crowding machine targeting. */
