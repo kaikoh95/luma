@@ -541,7 +541,7 @@ document.querySelector('.workspace').addEventListener('workspacepage',({detail})
   }
   if(detail==='organizer') void organize.open()
 })
-let changes
+let changes,passportSession,signingOut=false
 try{changes=new BroadcastChannel('luma.workspace.sessions')}catch{}
 
 // Carry only the current named panel to sign-in. Never copy the URL, a
@@ -799,6 +799,11 @@ async function session(legacy=false,stop){
   if(version!==generation) throw new Error(signInError)
   key=imported
   account=next.user
+  const shared=passport && next.provider==='supabase' && location.origin==='https://luma.kaikoh.io'
+  if(shared) passportSession??=import('/passport-session.js').catch(()=>null)
+  $('logout-scope').hidden=!shared
+  if(shared) $('signout').setAttribute('aria-describedby','logout-scope')
+  else $('signout').removeAttribute('aria-describedby')
   binding=next.binding
   available=next.sync===true
   if($('account-name').textContent!==account.email) accountHeader()
@@ -3839,17 +3844,32 @@ $('disconnect').onclick=()=>{
 // Changing appearance should keep the account panel open and focus in
 // the selector. Ordinary menu actions still dismiss it.
 $('account-panel').querySelector('luma-appearance')?.addEventListener('click',event=>event.stopPropagation())
+async function signOutLocally(){
+  const res=await fetch('/api/session',{method:'DELETE',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8000)})
+  if(!res.ok) throw new Error()
+  const result=await res.json()
+  if(!result.ok) throw new Error()
+  accountCheckVersion++
+  clearTimeout(accountCheckTimer)
+  try{changes?.postMessage({signedOut:true})}catch{}
+  clearAccount()
+  $('signin').hidden=true
+  return result
+}
 $('signout').onclick=async()=>{
+  if(signingOut || !account) return
+  signingOut=true
+  document.body.inert=true
   runAlerts.reset()
   try{
-    const res=await fetch('/api/session',{method:'DELETE',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8000)})
-    if(!res.ok) throw new Error()
-    accountCheckVersion++
-    clearTimeout(accountCheckTimer)
-    try{changes?.postMessage({signedOut:true})}catch{}
-    clearAccount()
-    location.replace('/workspace')
-  }catch{status('Could not sign out. Check your connection and try again.',true)}
+    const shared=await passportSession
+    const complete=shared?await shared.signOut(signOutLocally):!(await signOutLocally()).passport
+    location.replace(complete?'/workspace':'/#finish-sign-out')
+  }catch{
+    signingOut=false
+    document.body.inert=false
+    status('Could not sign out. Check your connection and try again.',true)
+  }
 }
 $('refresh').onclick=()=>{
   if(!peer || working || refreshRead) return
@@ -3861,6 +3881,7 @@ $('refresh').onclick=()=>{
 // never discard a current draft or interrupt a request in another tab.
 let accountCheckQueued=false,accountCheckTimer,accountCheckVersion=0
 function checkAccount(){
+  if(signingOut) return
   const version=++accountCheckVersion
   clearTimeout(accountCheckTimer)
   accountCheckQueued=working || document.hidden || !online

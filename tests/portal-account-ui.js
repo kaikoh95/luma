@@ -11,6 +11,7 @@ import {fileURLToPath} from 'node:url'
 import {setTimeout as delay} from 'node:timers/promises'
 import {chromium} from 'playwright'
 import {portal} from '../site/server.js'
+import {hostedPassport} from '../site/public/passport-session.js'
 import {start} from './apple-fixture.js'
 import {cloudExchange} from '../hub/cloud.js'
 
@@ -24,6 +25,10 @@ const app=portal({supabase:config,dir:path,secret:randomBytes(32).toString('base
 const shared=portal({supabase:{...config,passportClientId},dir:join(path,'shared'),secret:randomBytes(32).toString('base64url')})
 await Promise.all([app,shared].map(server=>new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))))
 let activePortal=shared
+const hosted=hostedPassport(host,{passportClientId})
+const logoutURL='https://kaikoh.io/api/auth/passport-logout'
+const logoutStarted=Promise.withResolvers(),logoutRelease=Promise.withResolvers()
+let logoutCount=0
 // A coordinator, two active browser profiles and onboarding share a single
 // loopback address. Give the next group of interactions its own minute
 // when accelerated clicks would otherwise exhaust the real relay budget.
@@ -645,6 +650,22 @@ try {
   const intercept=async route=>{
     const r=route.request(), url=new URL(r.url())
     if(url.origin===host) return proxy(route,r,url)
+    if(r.url()===logoutURL){
+      const headers={'access-control-allow-origin':host,'access-control-allow-credentials':'true',
+        'access-control-allow-methods':'POST','access-control-allow-headers':'content-type'}
+      if(r.method()==='OPTIONS') return route.fulfill({status:204,headers})
+      assert.equal(r.method(),'POST')
+      assert.equal(r.headers().authorization,undefined)
+      assert.equal(r.headers()['content-type'],'application/json')
+      assert.equal(r.postData(),'{}')
+      assert.equal(r.headers().referer,host+'/')
+      if(++logoutCount===1){
+        logoutStarted.resolve()
+        await logoutRelease.promise
+        return route.fulfill({status:204,headers})
+      }
+      return route.fulfill({status:200,headers})
+    }
     if(url.origin!==provider || !url.pathname.startsWith('/auth/v1/')){
       errors.push('Unknown host or API')
       return route.abort()
@@ -726,8 +747,24 @@ try {
   assert.equal(page.url(),host+'/workspace#activity')
   assert.equal(checks,1)
   await page.click('#account-button')
+  assert.equal(await page.isVisible('#logout-scope'),hosted)
+  await page.route(host+'/api/session',route=>route.request().method()==='DELETE'?
+    route.fulfill({json:{ok:false}}):route.fallback())
   await page.click('#signout')
+  await page.locator('#status').filter({hasText:'Could not sign out'}).waitFor({state:'attached'})
+  assert.equal(logoutCount,0)
+  await page.unroute(host+'/api/session')
+  if(!await page.isVisible('#signout')) await page.click('#account-button')
+  await page.click('#signout')
+  if(hosted){
+    try{
+      assert(await Promise.race([logoutStarted.promise.then(()=>true),delay(5000,false,{ref:false})]))
+      assert(await page.evaluate(()=>document.body.inert))
+      assert(await page.isHidden('#workspace-login'))
+    }finally{logoutRelease.resolve()}
+  }
   await page.waitForSelector('#workspace-login:visible')
+  assert.equal(logoutCount,hosted?1:0)
   console.log('Shared sign-in restores History through the OAuth callback and a workspace reload.')
   for(const hash of ['#signup-workspace-activity','#signup','#signin']){
     await page.goto('about:blank')
@@ -775,8 +812,14 @@ try {
   assert.equal(await page.getAttribute('#account-passport','href'),'/#passport-settings')
   assert(await page.isHidden('#account-passkey'))
   await page.goto(host+'/')
+  await page.waitForSelector('#member-home:visible')
+  assert.equal(await page.isVisible('#logout-scope'),hosted)
   await page.click('#signout')
   await page.waitForSelector('#signin:visible')
+  assert.equal(logoutCount,hosted?2:0)
+  assert.equal(await page.isVisible('#logout-notice'),hosted)
+  if(hosted) assert.equal(await page.getAttribute('#logout-notice a','href'),'https://kaikoh.io/account')
+  assert.equal(page.url(),host+'/')
   activePortal=app
   access=makeAccess()
   await page.goto('about:blank')
@@ -798,6 +841,7 @@ try {
   assert.equal(checks,3)
   assert(await page.isVisible('#register-passkey'))
   assert(await page.isHidden('#passport-settings'))
+  assert(await page.isHidden('#logout-scope'))
   assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length,document.cookie]),[0,0,''])
   await page.click('#signout')
   await page.waitForSelector('#signin:visible')
@@ -1347,6 +1391,7 @@ try {
   await hub.cloud.setup({disable:true})
   console.log('Same-email different user denied, and ACL removal blocks the original user.')
   assert.deepEqual(conflicts.filter(c=>!c.recovered).map(c=>c.revision),[],'Every stale write must reload a newer transcript')
+  assert.equal(logoutCount,hosted?2:0)
   assert.deepEqual(errors,[])
   assert.deepEqual(axeFindings,[])
   console.log('Accessibility checks passed for setup, mobile chat and desktop workspace pages.')

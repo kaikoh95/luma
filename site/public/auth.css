@@ -49,6 +49,9 @@ html:has(#auth-dialog[open]) {overflow:hidden}
   container-type:inline-size; text-align:left; margin:0 0 22px; padding:14px 16px 6px;
   max-width:490px; border:1px solid var(--line); border-radius:18px; font-size:14px;
 }
+#logout-notice {padding:14px 20px; border:1px solid var(--line); border-radius:14px; font-size:14px}
+#logout-notice a {text-decoration:underline; text-underline-offset:3px}
+#passport-settings #logout-scope {border-top:1px solid var(--line); padding:10px 0 6px; margin:0}
 #methods-title {font-size:16px; letter-spacing:-.025em}
 #passport-settings ul {list-style:none; padding:0; margin:6px 0 0}
 #passport-settings li {

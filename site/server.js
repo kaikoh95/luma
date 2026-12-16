@@ -44,7 +44,7 @@ export function assets(supabase){
     revision.update(path).update(bytes)
   }
   const shared=['install-page.js','install-page.css','install-public.html','builds.js','release.js','browser-review.js','browser-review.css','conductor.js','conductor.css','voice-session.js','diagram.js','sidebar.js','icons.js','lucide-LICENSE.txt','host-move.js','host-plan.js','host-move.css','workflows.js','workflows.css','theme.js','theme.css','chat-rich.js','chat-rich.css','work-preview.js','work-preview.css','tmux-card.js','note-source.js','note-source.css','note-passages.js','note-library.js','note-library.css','note-lines.js','note-rich.js','agent-routing.css','agent-routing.js','note-editor.js','note-editor.css','note-recorder.js','note-recorder.css','assist.js','session-view.js','session-view.css','run-stream.js','usage-chart.js','usage-chart.css','usage-search.js','agent-files.js','schedule-time.js','usage-report.js','table-data.js','table-preview.js','table-preview.css']
-  for(const file of ['index.html','site.js','site.css','auth.css',...(supabase?['auth-client.js']:[]),'privacy.html','privacy.css','workspace.html','workspace.js','workspace-view.js','workspace-agent.js','workspace-progress.js','workspace-chat.js','workspace-pools.js','workspace.css',
+  for(const file of ['index.html','site.js','site.css','auth.css',...(supabase?['auth-client.js','passport-session.js']:[]),'privacy.html','privacy.css','workspace.html','workspace.js','workspace-view.js','workspace-agent.js','workspace-progress.js','workspace-chat.js','workspace-pools.js','workspace.css',
     ...['automations','accounts','clips','organizer','agent-settings'].flatMap(part=>['workspace-'+part+'.js','workspace-'+part+'.css']),'orb.png','orb.webp','social.png','favicon.ico',
     'icon-96.png','icon-192.png','icon-512.png','apple-touch-icon.png','inter.woff2','manifest.webmanifest','robots.txt','sitemap.xml',...shared]){
     const path=file==='install-public.html'?'/install':file==='index.html'?'/':file==='privacy.html'?'/privacy':file==='workspace.html'?'/workspace':'/'+file
@@ -120,7 +120,7 @@ export function portal({clientId,secret,dir,keys,trustTunnel=false,supabase:opti
   const server=createServer({maxHeaderSize:16384,requestTimeout:18000,headersTimeout:12000},async(req,res)=>{
     const path=req.url.split('?')[0]
     const fail=status=>{res.statusCode=status;res.end()}
-    headers(res,path==='/',supabase,path==='/workspace')
+    headers(res,path==='/',supabase,path==='/workspace',origin)
     if(req.headers.host!==new URL(origin).host) return fail(404)
     if(trustTunnel && req.headers['x-forwarded-proto']!=='https'){
       if(req.headers['x-forwarded-proto']==='http' && req.method==='GET' && (pages.has(path) || path===req.url && screens.has(path))){

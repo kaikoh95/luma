@@ -120,6 +120,7 @@
         <a href="#google-questions" id="unavailable" hidden><svg aria-hidden="true"><use href="#info"/></svg>Sign-in unavailable</a>
       </div>
     </div>
+    <p id="logout-notice" class="wrap" role="alert" hidden>You’re signed out of Luma. We couldn’t confirm sign-out from kaikoh.io. <a href="https://kaikoh.io/account" rel="noreferrer">Open your Kai Koh account</a> and sign out there.</p>
     <div id="notice" class="wrap" role="status" hidden><span></span><button id="retry">Try again</button></div>
   </header>
   <dialog id="auth-dialog" aria-labelledby="auth-title" aria-describedby="auth-subtitle">
@@ -200,6 +201,7 @@
               <a href="https://kaikoh.io/account#google" target="_blank" rel="noopener noreferrer">Manage</a>
             </li>
           </ul>
+          <div role="note" id="logout-scope" class="caption" hidden>Signing out here also signs you out of kaikoh.io in this browser. Other apps stay signed in.</div>
         </section>
         <div id="passkey-settings" hidden>
           <button id="register-passkey" type="button"><svg aria-hidden="true"><use href="#key"/></svg>Add a passkey</button>

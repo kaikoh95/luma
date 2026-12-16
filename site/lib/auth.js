@@ -1,3 +1,4 @@
+import {hostedPassport} from '../public/passport-session.js'
 import {createHmac, randomBytes} from 'node:crypto'
 import {createRemoteJWKSet, decodeJwt, decodeProtectedHeader, EncryptJWT, jwtDecrypt, jwtVerify} from 'jose'
 
@@ -190,9 +191,10 @@ export function identity({clientId,secret,supabase,sync=false,keys=google,origin
        (req.headers['sec-fetch-site'] && !['same-origin','none'].includes(req.headers['sec-fetch-site'])) ||
        ((req.method!=='GET' || req.headers.origin!==undefined) && req.headers.origin!==origin)) return error(403,'Use the Luma website.')
     if(req.method==='DELETE'){
+      const passport=hostedPassport(origin,project) && (await activeSession(req,config,origin))?.provider==='supabase'
       const clear=config.acl || field(req,aclCookies[0]) ? aclCookies.map(name=>cookie(name)) : []
       res.setHeader('Set-Cookie',[cookie(session),cookie(challenge),...clear])
-      return reply(res,200,{ok:true})
+      return reply(res,200,passport?{ok:true,passport:true}:{ok:true})
     }
     if(!enabled) return req.method==='GET'?reply(res,200,{user:null}):error(503,'Sign-in is unavailable.')
     if(req.method==='GET'){

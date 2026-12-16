@@ -7,6 +7,7 @@ import {beforeEach, test} from 'node:test'
 import {EncryptJWT, SignJWT, jwtDecrypt} from 'jose'
 import {identity, publicSupabase, signedInSubject, workspaceSession} from './lib/auth.js'
 import {tasks} from './lib/tasks.js'
+import {headers as portalHeaders} from './lib/headers.js'
 
 const session='__Host-luma', challenge='__Host-luma-challenge'
 const origin='https://example.invalid', secret=randomBytes(32).toString('base64url')
@@ -34,7 +35,7 @@ function token(changes={}){
 
 function browser(config=options){
   const auth=identity(config), jar=new Map()
-  const headers=()=>({host:'example.invalid',origin,'sec-fetch-site':'same-origin','content-type':'application/json',
+  const headers=()=>({host:new URL(config.origin).host,origin:config.origin,'sec-fetch-site':'same-origin','content-type':'application/json',
     cookie:[...jar].map(([key,value])=>key+'='+value).join('; ')})
   const request=async(method='GET',body,extra={},handler=auth)=>{
     const output={}, ages={}
@@ -347,5 +348,31 @@ test('Passport method status uses only the verified account, on demand, without 
     const before=remote.mock.callCount()
     assert.equal((await read(independent)).json.methods ?? null,null)
     assert.equal(remote.mock.callCount(),before)
+  }
+})
+
+test('only live hosted Passport sessions authorize shared sign-out',async t=>{
+  const host='https://luma.kaikoh.io',url='https://kaikoh.io/api/auth/passport-logout'
+  const project={...supabase,acl:true,passportClientId:randomUUID()}
+  const csp=(address,config,login,workspace)=>{
+    const output={}
+    portalHeaders({setHeader(k,v){output[k]=v}},login,config,workspace,address)
+    return output['Content-Security-Policy'].split('; ').find(value=>value.startsWith('connect-src'))
+  }
+  assert.equal(csp(host,project,false,true),"connect-src 'self' "+url)
+  assert.equal(csp(host,project,true,false),"connect-src 'self' "+project.url+'/auth/v1/ '+url)
+  assert.equal(csp(host,project,false,false),"connect-src 'self'")
+  for(const [address,config] of [[host,supabase],[origin,project],[host,project]]){
+    const hosted=address===host && !!config.passportClientId
+    assert.equal(csp(address,config,false,true).includes(url),hosted)
+    const portal=browser({...options,origin:address,supabase:config})
+    const logout=async()=>assert.deepEqual((await portal.request('DELETE')).json,{ok:true})
+    await logout()
+    assert.equal((await portal.login()).status,200)
+    assert.deepEqual((await portal.request('DELETE')).json,hosted?{ok:true,passport:true}:{ok:true})
+    await logout()
+    assert.equal((await portal.login()).status,200)
+    t.mock.timers.tick(3600001)
+    await logout()
   }
 })

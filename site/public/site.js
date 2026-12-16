@@ -33,7 +33,7 @@ function renderMethods(methods) {
 }
 
 let busy = false
-let auth, authConfig, challenge, mode, switchToken
+let auth, authConfig, challenge, mode, switchToken, passportSession
 let fresh = false
 // A fixed local panel is the only sign-in return target. Never accept a
 // redirect URL or concatenate a query string from a callback or storage.
@@ -191,6 +191,10 @@ function showMember(user, provider) {
   byId('public-home').hidden = true
   byId('member-home').hidden = false
   methodsPanel.hidden = !authConfig?.passportClientId || provider !== 'supabase'
+  byId('logout-scope').hidden = methodsPanel.hidden || !passportSession
+  if (!byId('logout-scope').hidden) signout.setAttribute('aria-describedby','logout-scope')
+  else signout.removeAttribute('aria-describedby')
+  byId('logout-notice').hidden = true
   if (!methodsPanel.hidden) {
     checkAccount()
     if (location.hash === '#passport-settings') methodsPanel.scrollIntoView({block:'nearest'})
@@ -222,25 +226,32 @@ async function signIn(response) {
   }
 }
 
+async function signOutLocally() {
+  // A provider error must not prevent expiry of the local portal cookie.
+  if (auth) try { await auth.signOut() } catch {}
+  const result = await session('DELETE')
+  if (!result.ok) throw new Error('Sign-out failed')
+  announceSession(true)
+  byId('name').textContent = byId('email').textContent = ''
+  byId('member-home').hidden = methodsPanel.hidden = true
+  renderMethods()
+  byId('public-home').hidden = false
+  window.google?.accounts?.id?.disableAutoSelect?.()
+  return result
+}
+
 signout.addEventListener('click', async () => {
-  if (busy) return
+  if (busy || signout.hidden) return
   busy = true
   signout.disabled = true
+  document.body.inert = true
   try {
-    // A provider error must not prevent expiry of the local portal cookie.
-    if (auth) try { await auth.signOut() } catch {}
-    const result = await session('DELETE')
-    if (!result.ok) throw new Error('Sign-out failed')
-    announceSession(true)
-    byId('name').textContent = ''
-    byId('email').textContent = ''
-    byId('member-home').hidden = true
-    methodsPanel.hidden = true
-    renderMethods()
-    byId('public-home').hidden = false
-    window.google?.accounts?.id?.disableAutoSelect?.()
+    const shared = await passportSession
+    const complete = shared ? await shared.signOut(signOutLocally) : !(await signOutLocally()).passport
+    if (!complete) history.replaceState(null,'','/#finish-sign-out')
     location.reload()
   } catch {
+    document.body.inert = false
     showError('Couldn’t sign out. Check your connection and try again.')
     signout.disabled = false
     busy = false
@@ -426,7 +437,10 @@ dialog.addEventListener('close', () => {
 byId('show-password').addEventListener('click', () => visibility(password.type === 'password'))
 byId('change-auth').addEventListener('click', () => changeView(mode === 'login' ? 'signup' : 'login'))
 byId('forgot-password').addEventListener('click', () => changeView('forgot'))
-byId('auth-passport').addEventListener('click', () => attempt('Opening kaikoh.io…', () => auth.passport()))
+byId('auth-passport').addEventListener('click', () => attempt('Opening kaikoh.io…', async () => {
+  const shared = await passportSession
+  return shared ? shared.sequence(() => auth.passport()) : auth.passport()
+}))
 byId('auth-google').addEventListener('click', () => attempt('Opening Google…', () => auth.google()))
 byId('auth-passkey').addEventListener('click', () => attempt('Waiting for your passkey…', async () => {
   await finishLogin((await auth.passkeySignIn()).accessToken)
@@ -483,6 +497,8 @@ register.addEventListener('click', async () => {
 })
 
 async function configureAccount({user, provider, nonce, supabase}) {
+  if (supabase.passportClientId && location.origin === 'https://luma.kaikoh.io')
+    passportSession = import('/passport-session.js').catch(() => null)
   // Keep email enabled for outstanding reset callbacks. New sign-ins and
   // passkey registration belong to the shared account when configured.
   authConfig = supabase.passportClientId ? {...supabase,google:false,passkeys:false} : supabase
@@ -544,6 +560,11 @@ async function initialize() {
   try {
     const result = await session()
     const { user, clientId, nonce } = result
+    if (!location.search && location.hash === '#finish-sign-out') {
+      history.replaceState(null,'','/')
+      if (!user && result.supabase?.passportClientId && location.origin === 'https://luma.kaikoh.io')
+        byId('logout-notice').hidden = false
+    }
     if (result.supabase) return await configureAccount(result)
     if (user) return showMember(user)
     if (!clientId || !nonce) {
