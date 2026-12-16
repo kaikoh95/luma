@@ -87,7 +87,8 @@
 }
 .chat-rich .chat-table :is(th,td){
   min-width:7em;max-width:28em;padding:10px 13px;text-align:left;vertical-align:top;
-  border:0;border-bottom:1px solid var(--line,#dae5df);white-space:normal;overflow-wrap:anywhere
+  /* Size columns for whole words. Only split text that exceeds the cell limit. */
+  border:0;border-bottom:1px solid var(--line,#dae5df);white-space:normal;overflow-wrap:break-word
 }
 .chat-rich .chat-table th{
   position:sticky;top:0;z-index:1;background:var(--paper,#f7f8f6);

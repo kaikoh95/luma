@@ -14,6 +14,11 @@ async function checkReport(container){
   const wrapper=container.locator('.chat-rich .chat-table')
   await wrapper.waitFor()
   assert.deepEqual(await wrapper.locator('th[scope=col]').allTextContents(),['Machine','Day','Requests','Input','Output','State'])
+  assert(await wrapper.locator('th').evaluateAll(headers=>headers.every(header=>{
+    const range=document.createRange()
+    range.selectNodeContents(header)
+    return range.getClientRects().length===1
+  })),'Short column names stay on one line even in the narrowest floating panel')
   assert.equal(await wrapper.locator('td strong').textContent(),'Done')
   assert(await wrapper.evaluate(el=>{
     const panel=el.closest('#la-panel'),frame=panel.getBoundingClientRect(),box=el.getBoundingClientRect()

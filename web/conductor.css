@@ -112,8 +112,7 @@
 #la-panel :is(.la-preview,.la-log){display:flex;flex-direction:column;gap:15px;font-size:14px;color:var(--ink)}
 #la-panel :is(.la-mine,.la-reply:not(.chat-rich),.la-heard){white-space:pre-wrap;overflow-wrap:anywhere;margin:0;line-height:1.55;font-size:14px}
 #la-panel .chat-rich .chat-table{font-size:13px}
-#la-panel .chat-rich .chat-table :is(th,td){min-width:5em;padding:8px 9px}
-#la-panel .chat-rich .chat-table :is(th,td):first-child{min-width:4em}
+#la-panel .chat-rich .chat-table :is(th,td){min-width:3.5em;padding:8px 6px}
 #la-panel .chat-rich .chat-code-bar button{padding:6px 10px;background:transparent;color:inherit;font:inherit}
 @media(max-width:370px){
   #la-panel .la-bar{gap:2px;padding:8px 6px 0}
