@@ -116,7 +116,42 @@
       <div id="account">
         <div id="google-signin"></div>
         <button id="signin" type="button" aria-haspopup="dialog" aria-controls="auth-dialog" hidden>Sign in <svg aria-hidden="true"><use href="#arrow"/></svg></button>
-        <button id="signout" hidden>Sign out</button>
+        <button id="account-button" type="button" aria-controls="account-panel" aria-expanded="false" aria-label="Account menu" hidden>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2"/></svg>
+          <span>Account</span>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div id="account-panel" hidden>
+          <div class="identity">
+            <strong id="account-name" dir="auto"></strong>
+            <span id="email" dir="auto"></span>
+          </div>
+          <a href="/workspace#settings"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h6m4 0h8M7 3v6m10 0v6m-8 0v6"/></svg>Workspace settings</a>
+          <section id="passport-settings" aria-labelledby="methods-title" hidden>
+            <h2 id="methods-title">Sign-in methods</h2>
+            <ul aria-live="polite" aria-busy="true">
+              <li data-method="passkey">
+                <span>Passkey</span><span class="method-state">Checking…</span>
+                <a href="https://kaikoh.io/account#passkey" target="_blank" rel="noopener noreferrer">Manage</a>
+              </li>
+              <li data-method="password">
+                <span>Email and password</span><span class="method-state">Checking…</span>
+                <a href="https://kaikoh.io/account#password" target="_blank" rel="noopener noreferrer">Manage</a>
+              </li>
+              <li data-method="google">
+                <span>Google</span><span class="method-state">Checking…</span>
+                <a href="https://kaikoh.io/account#google" target="_blank" rel="noopener noreferrer">Manage</a>
+              </li>
+            </ul>
+          </section>
+          <div id="passkey-settings" hidden>
+            <button id="register-passkey" type="button"><svg aria-hidden="true"><use href="#key"/></svg>Add a passkey</button>
+            <span id="passkey-status" role="status"></span>
+          </div>
+          <div class="appearance"><span>Appearance</span><luma-appearance></luma-appearance></div>
+          <p id="logout-scope" hidden>Signing out here also signs you out of kaikoh.io in this browser. Other apps stay signed in.</p>
+          <button type="button" id="signout" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5M9 12h12m-4-4 4 4-4 4"/></svg>Sign out</button>
+        </div>
         <a href="#google-questions" id="unavailable" hidden><svg aria-hidden="true"><use href="#info"/></svg>Sign-in unavailable</a>
       </div>
     </div>
@@ -182,37 +217,11 @@
         <p class="caption" id="build-note">Free to download. No sign-in required.</p>
       </div>
       <div class="intro" id="member-home" hidden>
-        <div class="eyebrow"><span class="signal"></span>Signed in to Luma Companion</div>
-        <div id="member-title" role="heading" aria-level="1">Welcome, <em id="name"></em></div>
-        <dl class="identity">
-          <dt id="account-kind">Google account</dt>
-          <dd id="email"></dd>
-        </dl>
-        <section id="passport-settings" aria-labelledby="methods-title" hidden>
-          <h2 id="methods-title">Sign-in methods</h2>
-          <ul aria-live="polite" aria-busy="true">
-            <li data-method="passkey">
-              <span>Passkey</span><span class="method-state">Checking…</span>
-              <a href="https://kaikoh.io/account#passkey" target="_blank" rel="noopener noreferrer">Manage</a>
-            </li>
-            <li data-method="password">
-              <span>Email and password</span><span class="method-state">Checking…</span>
-              <a href="https://kaikoh.io/account#password" target="_blank" rel="noopener noreferrer">Manage</a>
-            </li>
-            <li data-method="google">
-              <span>Google</span><span class="method-state">Checking…</span>
-              <a href="https://kaikoh.io/account#google" target="_blank" rel="noopener noreferrer">Manage</a>
-            </li>
-          </ul>
-          <div role="note" id="logout-scope" class="caption" hidden>Signing out here also signs you out of kaikoh.io in this browser. Other apps stay signed in.</div>
-        </section>
-        <div id="passkey-settings" hidden>
-          <button id="register-passkey" type="button"><svg aria-hidden="true"><use href="#key"/></svg>Add a passkey</button>
-          <span id="passkey-status" role="status"></span>
-        </div>
+        <div class="eyebrow"><span class="signal"></span>Luma Companion</div>
+        <div id="member-title" role="heading" aria-level="1">Welcome back<span id="greeting-name" hidden>, <em id="name" dir="auto"></em></span></div>
         <p><strong>Coordinate multiple AI agents</strong> across your paired machines. Open separate chats to run multi-step tasks at the same time, or <strong>schedule recurring work</strong> from your coordinator.</p>
         <div class="actions">
-          <a class="primary" href="/workspace">Open workspace</a>
+          <a class="primary" href="/workspace">Open workspace <svg aria-hidden="true"><use href="#arrow"/></svg></a>
           <a id="open-app" class="text-link" href="luma://open/pool"><span>Open the app</span><svg aria-hidden="true"><use href="#external"/></svg></a>
         </div>
         <p class="caption">The app link opens Luma on supported computers. <a href="#downloads">Get the app</a></p>
@@ -275,12 +284,12 @@
 
     <section class="wrap hosting" id="hosting" aria-labelledby="hosting-title">
       <h2 id="hosting-title">Who runs your web portal?</h2>
-      <p>The portal handles sign-in and relays encrypted requests. Your computer runs the tasks.</p>
+      <p>Your computer runs the tasks. Only paired accounts and people you authorize get access. Running the portal gives an administrator no automatic control of your devices.</p>
       <div class="portal-options">
         <article aria-labelledby="hosted-title">
           <h3 id="hosted-title"><span class="platform teal"><svg aria-hidden="true"><use href="#cloud"/></svg></span>Hosted portal</h3>
           <p>The downloads above use <strong>luma.kaikoh.io</strong>. On your coordinator, choose <strong>Sign in</strong>, then <strong>Pair this workspace</strong>. Confirm in your browser.</p>
-          <p>The operator keeps account, routing and permission records and can derive your workspace key for standard links. <a href="/privacy#history">See what that means for your chats</a>.</p>
+          <p>The portal keeps account, routing and permission records. It sees network addresses, timing and message sizes. <a href="/privacy#history">How your chats are protected</a>.</p>
           <a class="text-link" href="/workspace">Open web workspace <svg aria-hidden="true"><use href="#arrow"/></svg></a>
         </article>
         <article aria-labelledby="managed-title">
@@ -290,7 +299,7 @@
           <a class="text-link" href="https://github.com/kaikoh95/luma/blob/main/docs/self-hosting.md" target="_blank" rel="noopener noreferrer">Self-hosting guide <svg aria-hidden="true"><use href="#external"/></svg></a>
         </article>
       </div>
-      <p class="portal-access"><svg aria-hidden="true"><use href="#key"/></svg><span><strong>Pair only with an account you trust.</strong> Every browser signed in to that account can open standard links. For extra protection, choose <strong>Require a browser key</strong> when pairing. You’ll need your encrypted key file on each new browser. Screen access requires separate permission.</span></p>
+      <p class="portal-access"><svg aria-hidden="true"><use href="#key"/></svg><span><strong>Require a browser key</strong> is on by default for new pairings. Save the encrypted key file for your next browser. If you turn this off, every browser signed in to that account can open the standard link. Existing links keep their settings. Screen access requires separate permission.</span></p>
     </section>
 
     <section class="wrap faq" id="faq" aria-labelledby="faq-title">
@@ -391,7 +400,7 @@ automatic approvals and screen sharing unchanged.</pre>
         </details>
         <details>
           <summary>Can I use Luma away from home?</summary>
-          <p>Yes. After pairing, sign in to the <a href="/workspace">web workspace</a> with the same account from another browser. If you chose browser key protection, select your saved key file there. Keep the coordinator awake and online. Signing in alone gives you no control over an unpaired computer.</p>
+          <p>Yes. After pairing, sign in to the <a href="/workspace">web workspace</a> with the same account from another browser. For a protected link, select your saved key file there the first time. Keep the coordinator awake and online. Signing in alone gives you no control over an unpaired computer.</p>
         </details>
         <details>
           <summary>Who can control my devices?</summary>
@@ -400,7 +409,7 @@ automatic approvals and screen sharing unchanged.</pre>
         <details id="privacy">
           <summary>Where does my chat history live?</summary>
           <p>Your coordinator stores new web chats and Constellation access details in encrypted form. Keep it online to open your Constellation and chats. Older encrypted copies stay on the portal until the coordinator confirms the transfer or the link expires or is removed.</p>
-          <p>On standard links, the portal can derive your key at sign-in and read the encrypted records. With browser key protection, your browser keeps an extra key. You still need to trust the portal serving the workspace code. The coordinator also keeps local task records, which may include your instructions and results. Read the <a href="/privacy">privacy policy</a>.</p>
+          <p>A browser key stays on your device. The portal’s records alone cannot unlock a protected link or its chats. For standard links, the portal operator can decrypt access details and web chats. Choose a portal you trust because it supplies the code your browser runs. Your coordinator also keeps local task records, including instructions and results. Read the <a href="/privacy">privacy policy</a>.</p>
         </details>
         <details id="self-hosting">
           <summary>Can I use Luma without the hosted portal?</summary>

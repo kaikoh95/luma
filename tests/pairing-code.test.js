@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
+import https from 'node:https'
+import {EventEmitter} from 'node:events'
+import {Readable} from 'node:stream'
 import test from 'node:test'
 import {site,cloudExchange} from '../hub/cloud.js'
 import {MacLink} from '../hub/mac-link.js'
@@ -39,9 +42,13 @@ test('local cloud invitations work once via either desktop format and stay priva
   }
   const invite=browser=>post(origin,token,'invite',{cloud:true,browser})
   const pair=(link,status)=>post('http://127.0.0.1:'+desktop.port,desktop.token,'linked/pair',{link,name:'Fixture'},status)
-  const endpoint=t.mock.method(globalThis,'fetch',async (url,{body})=>{
+  const endpoint=t.mock.method(https,'request',(url,options,resolve)=>{
     assert.equal(url,site+'/api/tasks')
-    return Response.json(await send(JSON.parse(body)))
+    const req=new EventEmitter()
+    req.end=body=>send(JSON.parse(body)).then(data=>{
+      resolve(Object.assign(Readable.from([Buffer.from(JSON.stringify(data))]),{statusCode:200}))
+    }).catch(error=>req.emit('error',error))
+    return req
   })
   for(const link of malformed) await pair(link,400)
   assert.equal(endpoint.mock.callCount(),0)

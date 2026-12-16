@@ -12,6 +12,47 @@ const password = byId('auth-password')
 const confirmation = byId('auth-confirm')
 const register = byId('register-passkey')
 const methodsPanel = byId('passport-settings')
+const account = byId('account')
+const accountButton = byId('account-button')
+const accountPanel = byId('account-panel')
+const methodsVisible = () => !accountPanel.hidden && !methodsPanel.hidden
+function showAccount(open) {
+  if (accountButton.hidden || open === !accountPanel.hidden) return
+  accountButton.setAttribute('aria-expanded', String(open))
+  accountPanel.hidden = !open
+  if (open) {
+    accountPanel.scrollTop = 0
+    if (methodsVisible()) checkAccount()
+  }
+}
+accountButton.addEventListener('click', () => showAccount(accountPanel.hidden))
+document.addEventListener('keydown', event => {
+  if (accountButton.hidden || dialog.open || event.defaultPrevented || event.isComposing) return
+  if (event.key === 'Escape' && !accountPanel.hidden) {
+    event.preventDefault()
+    showAccount(false)
+    accountButton.focus({preventScroll:true})
+  } else if (account.contains(event.target) && ['ArrowDown','ArrowUp'].includes(event.key)) {
+    event.preventDefault()
+    showAccount(true)
+    const items = [...accountPanel.querySelectorAll('a[href],button:enabled')].filter(item => item.getClientRects().length)
+    const index = items.indexOf(document.activeElement)
+    const next = event.key === 'ArrowDown' ? (index + 1) % items.length : Math.max(index,0) - 1
+    items.at(next)?.focus()
+  }
+})
+function dismissAccount(event) {
+  if (!accountPanel.hidden && !account.contains(event.target)) showAccount(false)
+}
+document.addEventListener('pointerdown', dismissAccount, true)
+document.addEventListener('click', dismissAccount, true)
+document.addEventListener('focusin', dismissAccount)
+function showMethods() {
+  if (location.hash !== '#passport-settings' || methodsPanel.hidden) return
+  showAccount(true)
+  methodsPanel.querySelector('a').focus()
+}
+window.addEventListener('hashchange', showMethods)
 const actions = {passkey:'Add passkey', password:'Set password', google:'Link Google'}
 function renderMethods(methods) {
   methodsPanel.querySelector('ul').setAttribute('aria-busy', String(methods === undefined))
@@ -58,7 +99,7 @@ function announceSession(signedOut = false) {
 }
 function checkAccount() {
   const version = ++checkVersion
-  if (!methodsPanel.hidden) renderMethods()
+  if (methodsVisible()) renderMethods()
   checkPending = true
   clearTimeout(checkTimer)
   if (!initialized || document.hidden || busy || dialog.open) return
@@ -66,7 +107,7 @@ function checkAccount() {
     if (version !== checkVersion || document.hidden || busy || dialog.open) return
     checkPending = false
     try {
-      const {user,nonce,methods} = await session('GET', undefined, !methodsPanel.hidden)
+      const {user,nonce,methods} = await session('GET', undefined, methodsVisible())
       if (version !== checkVersion || (user !== null && !user?.email)) return
       if (document.hidden || busy || dialog.open) {
         checkPending = true
@@ -74,13 +115,13 @@ function checkAccount() {
       }
       // Drop the old page's in-memory provider client on an account change.
       if ((user?.email || '') !== byId('email').textContent) location.reload()
-      else if (user && !methodsPanel.hidden) renderMethods(methods ?? null)
+      else if (user && methodsVisible()) renderMethods(methods ?? null)
       else if (!user && authConfig && nonce !== challenge) {
         challenge = nonce
         challengeTime = Date.now()
       }
     } catch {
-      if (version === checkVersion && !methodsPanel.hidden) renderMethods(null)
+      if (version === checkVersion && methodsVisible()) renderMethods(null)
     }
   }, 120)
 }
@@ -185,8 +226,12 @@ function showMember(user, provider) {
   }
   if (dialog.open) dialog.close()
   signin.hidden = true
-  if (authConfig && provider !== 'google') byId('account-kind').textContent = 'Account'
-  byId('name').textContent = user.name?.trim() || user.email
+  const name = user.name?.trim() || ''
+  const first = name.split(/\s+/)[0]
+  const greet = first.length > 0 && first.length <= 24 && !name.includes('@')
+  byId('name').textContent = greet ? first : ''
+  byId('greeting-name').hidden = !greet
+  byId('account-name').textContent = name && name !== user.email ? name : 'Signed in as'
   byId('email').textContent = user.email
   byId('public-home').hidden = true
   byId('member-home').hidden = false
@@ -195,12 +240,8 @@ function showMember(user, provider) {
   if (!byId('logout-scope').hidden) signout.setAttribute('aria-describedby','logout-scope')
   else signout.removeAttribute('aria-describedby')
   byId('logout-notice').hidden = true
-  if (!methodsPanel.hidden) {
-    checkAccount()
-    if (location.hash === '#passport-settings') methodsPanel.scrollIntoView({block:'nearest'})
-  }
   googleSlot.replaceChildren()
-  signout.hidden = false
+  accountButton.hidden = signout.hidden = false
   unavailable.hidden = true
   notice.hidden = true
   if (authConfig?.passkeys && auth) {
@@ -209,6 +250,16 @@ function showMember(user, provider) {
     register.hidden = !available
     byId('passkey-status').textContent = available ? '' : 'Sign out and sign in again on a supported browser to add a passkey.'
   }
+  showMethods()
+}
+
+function clearMember() {
+  showAccount(false)
+  byId('name').textContent = byId('account-name').textContent = byId('email').textContent = ''
+  accountButton.hidden = signout.hidden = byId('member-home').hidden = methodsPanel.hidden = true
+  byId('passkey-settings').hidden = true
+  renderMethods()
+  byId('public-home').hidden = false
 }
 
 async function signIn(response) {
@@ -232,10 +283,7 @@ async function signOutLocally() {
   const result = await session('DELETE')
   if (!result.ok) throw new Error('Sign-out failed')
   announceSession(true)
-  byId('name').textContent = byId('email').textContent = ''
-  byId('member-home').hidden = methodsPanel.hidden = true
-  renderMethods()
-  byId('public-home').hidden = false
+  clearMember()
   window.google?.accounts?.id?.disableAutoSelect?.()
   return result
 }
@@ -243,6 +291,7 @@ async function signOutLocally() {
 signout.addEventListener('click', async () => {
   if (busy || signout.hidden) return
   busy = true
+  showAccount(false)
   signout.disabled = true
   document.body.inert = true
   try {
@@ -254,6 +303,7 @@ signout.addEventListener('click', async () => {
     document.body.inert = false
     showError('Couldn’t sign out. Check your connection and try again.')
     signout.disabled = false
+    accountButton.focus({preventScroll:true})
     busy = false
     if (checkPending) checkAccount()
   }
@@ -420,9 +470,8 @@ async function finishLogin(accessToken) {
       const cleared = await session('DELETE')
       if (!cleared.ok) throw new Error()
       clearedAccount = true
-      byId('member-home').hidden = signout.hidden = true
-      byId('name').textContent = byId('email').textContent = ''
-      byId('public-home').hidden = signin.hidden = false
+      clearMember()
+      signin.hidden = false
       challenge = (await session()).nonce
       challengeTime = Date.now()
     }
@@ -436,6 +485,7 @@ async function finishLogin(accessToken) {
   challenge = switchToken = undefined
   fresh = true
   showMember(result.user, result.provider)
+  if (methodsVisible()) return
   byId('member-title').tabIndex = -1
   byId('member-title').focus({preventScroll:true})
   if (document.activeElement === byId('member-title')) byId('member-title').toggleAttribute('data-quiet-focus', true)

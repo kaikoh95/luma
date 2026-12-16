@@ -124,14 +124,14 @@
         <div>
           <h2>Pair your workspace</h2>
           <p>On your main computer, choose <b>Pair this workspace</b> and confirm in your browser. If someone invited you, paste their private web pairing link below.</p>
-          <label class="browser-lock"><input id="link-private" type="checkbox"><span><b>Require a browser key</b><small>Other browsers will need your sign-in and an encrypted key file. Save the file after linking. Clearing browser data can remove your copy.</small></span></label>
+          <label class="browser-lock"><input id="link-private" type="checkbox" checked><span><b>Require a browser key</b><small>Save the encrypted key file after pairing. Another browser needs both your sign-in and this file. Turn this off for a standard link.</small></span></label>
           <form id="join">
             <label for="link">One-time link</label>
             <div class="row"><input id="link" type="password" placeholder="luma://pair?…" required autocomplete="off" maxlength="1024"><button>Pair workspace <i data-icon="arrow"></i></button></div>
           </form>
         </div>
       </article>
-      <p class="note"><i data-icon="shield"></i><span>Only pair with a portal and main computer you trust. Standard pairing lets the portal derive your access key at sign-in. A browser key adds a private key you keep on trusted browsers. The owner chooses which computers and actions you can use. <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></span></p>
+      <p class="note"><i data-icon="shield"></i><span>Use a portal you trust. It supplies the code your browser runs. For standard links, the portal operator can decrypt access details and web chats. The owner decides which machines and actions you can use. <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></span></p>
     </div>
   </section>
 
@@ -144,7 +144,7 @@
     <p id="computer-description"></p>
     <strong id="device-code" hidden></strong>
     <p id="computer-help"></p>
-    <label class="browser-lock" id="pair-lock" hidden><input id="pair-private" type="checkbox"><span><b>Require a browser key</b><small>Save the encrypted key file after pairing. You’ll need it to open this Constellation in another browser or after clearing browser data.</small></span></label>
+    <label class="browser-lock" id="pair-lock" hidden><input id="pair-private" type="checkbox" checked><span><b>Require a browser key</b><small>Save the encrypted file for other browsers or after clearing site data. Turn this off for a standard link that the portal operator can decrypt.</small></span></label>
     <ul id="computer-list" aria-label="Signed-in computers" hidden></ul>
     <p id="computer-reply" role="status" aria-atomic="true"></p>
     <div class="row">
@@ -398,7 +398,7 @@
           <div>
             <h2>Access &amp; privacy</h2>
             <p>The coordinator reads requests and checks your permissions. The portal keeps account and routing records, delivers encrypted tasks and sees timing, transfer sizes and network addresses.</p>
-            <p>Only use a portal and coordinator you trust. The portal serves the workspace. For standard links it can derive your key at sign-in. A protected link also needs a key kept on your browser. <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></p>
+            <p>New pairings use a browser key by default. Existing links keep their settings. The portal’s records alone cannot unlock protected chats. For standard links, the portal operator can decrypt access details and web chats. Use a portal you trust because it supplies the workspace code. <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></p>
             <p>Clipboard shows synced items from your own devices. The portal never watches your browser clipboard. Screen control starts off. The owner can approve individual sessions or trust a paired workspace on the Mac. That permission applies to every signed-in browser that can open the Constellation.</p>
           </div>
         </article>

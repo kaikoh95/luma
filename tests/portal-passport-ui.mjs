@@ -19,7 +19,7 @@ try{
     const page=await browser.newPage({viewport:{width,height:760},reducedMotion})
     page.setDefaultTimeout(5000)
     const errors=[]
-    let visits=0
+    let visits=0,signedIn=false,methodChecks=0
     page.on('pageerror',error=>errors.push(error.message))
     await page.route('**/*',async route=>{
       const url=new URL(route.request().url())
@@ -33,7 +33,15 @@ try{
         return route.fulfill({contentType:'text/html',body:'<!doctype html><title>Account</title>'})
       }
       if(url.origin!==origin) return route.abort()
-      if(url.pathname==='/api/session') return route.fulfill({json:{user:null,nonce:'fixture',supabase}})
+      if(url.pathname==='/api/session'){
+        if(!signedIn) return route.fulfill({json:{user:null,nonce:'fixture',supabase}})
+        const user={name:'Mira Harper',email:'mira@example.test'}
+        if(route.request().headers()['x-luma-methods']){
+          methodChecks++
+          return route.fulfill({json:{user,methods:{passkey:true,google:true,password:false}}})
+        }
+        return route.fulfill({json:{user,supabase,provider:'supabase'}})
+      }
       const asset=pages.get(url.pathname)
       if(!asset) return route.abort()
       const contentType={html:'text/html; charset=utf-8',css:'text/css',js:'text/javascript',woff2:'font/woff2'}[asset.type]
@@ -83,8 +91,26 @@ try{
     await page.locator('#auth-error').filter({hasText:'could not start'}).waitFor()
     await ready()
     assert.equal(visits,2)
+    signedIn=true
+    await page.setViewportSize({width,height:width===320?568:760})
+    await page.goto(origin+'/')
+    const trigger=page.locator('#account-button')
+    await trigger.waitFor()
+    assert(await page.locator('#account-panel').isHidden())
+    assert.equal(methodChecks,0)
+    assert(!(await page.innerText('body')).includes('mira@example.test'))
+    assert(await page.locator('#member-home .primary').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight))
+    await page.goto(origin+'/#passport-settings')
+    await page.waitForSelector('#passport-settings ul[aria-busy="false"]')
+    assert.equal(await trigger.getAttribute('aria-expanded'),'true')
+    assert(await page.locator('[data-method="passkey"] a:focus').isVisible())
+    assert.equal(await page.innerText('#email'),'mira@example.test')
+    assert.equal(await page.innerText('[data-method="password"] a'),'Set password')
+    assert(await page.locator('#account-panel').evaluate(el=>el.scrollWidth<=el.clientWidth && el.getBoundingClientRect().bottom<=innerHeight))
+    await page.keyboard.press('Escape')
+    assert(await trigger.evaluate(el=>el===document.activeElement && el.getAttribute('aria-expanded')==='false'))
     assert.deepEqual(errors,[])
     await page.close()
   }
-  console.log('PASS Passport progress stays inside the button on mobile and desktop, prevents duplicate redirects and recovers after Back, cancellation and failure.')
+  console.log('PASS Passport progress, retry and cancellation, signed-in homepage and sign-in methods deep link on mobile and desktop.')
 }finally{await browser.close()}

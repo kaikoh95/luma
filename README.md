@@ -39,10 +39,12 @@ The selected machine still runs your tasks while it’s awake and connected. For
 ## Your machines and your data
 
 - **Direct pairing** works over a trusted network. Leave Luma sync off. No domain or portal account is required.
-- **Hosted workspace** uses [Luma’s portal](https://luma.kaikoh.io). By default, pair once and sign in from any browser with the same account. Choose [Require a browser key](docs/portal-accounts.md#require-a-browser-key) when linking a Constellation to limit access to browsers where you save or import its encrypted key. The portal stores account and routing records, relays encrypted requests and can derive the standard account key. [Storage and retention](docs/self-hosting.md#trust-data-and-availability)
+- **Hosted workspace** uses [Luma’s portal](https://luma.kaikoh.io). New web pairings [require a browser key](docs/portal-accounts.md#require-a-browser-key) by default. Save the encrypted key file. Each new browser needs that file and your sign-in. Existing links keep their settings.
 - **Self-hosting** uses your domain, sign-in provider and matching desktop builds. Choose a [Cloudflare Worker](docs/cloud-hosting.md) or a [Mac or Linux host with a tunnel](docs/self-hosting.md). Give your setup agent this prompt.
 
 > Start with `docs/self-hosting.md` in the Luma repo. Confirm my domain, fork and hosting choice. Set up sign-in and the portal, build the desktop apps for my domain, then verify pairing in a second browser. Keep the coordinator private and secrets outside Git.
+
+The portal relays encrypted requests, keeps account and routing records, and sees network addresses, timing and message sizes. The portal’s records alone cannot unlock a protected link or its chats. For standard links, the portal operator can decrypt access details and web chats. Use a portal you trust because it supplies the code your browser runs. [Storage and retention](docs/self-hosting.md#trust-data-and-availability)
 
 Your coordinator stores notes, schedules, requests, receipts and recent web chats. Its administrator can read local data. External AI providers receive the content you send. Machine control across accounts requires the owner’s explicit permission. Keep the local dashboard URL private.
 
@@ -58,7 +60,7 @@ Open **View chat** to follow, steer or stop a goal. Every scheduled run has its 
 
 ## Clipboard history
 
-New supported desktop pairings enable sync by default. Check **Clipboard → Manage** before copying sensitive material. History defaults to 90 days. The portal can read synced clips and download attachments on demand. It never watches the browser clipboard.
+New supported desktop pairings enable sync by default. Check **Clipboard → Manage** before copying sensitive material. History defaults to 90 days. An authorized browser can display synced clips and download attachments on demand. Luma never watches the browser clipboard.
 
 ## Guides
 

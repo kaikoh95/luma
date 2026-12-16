@@ -59,6 +59,31 @@ const event=page=>page.evaluate(()=>{
 try{
   const front=await open('/'),work=await open('/workspace'),other=await open('/workspace')
   await email(front,'#email','alice')
+  const trigger=front.getByRole('button',{name:'Account menu'}),panel=front.locator('#account-panel')
+  assert(await panel.isHidden())
+  assert(await front.locator('#email').isHidden())
+  assert.equal(await front.locator('#member-home .primary').getAttribute('href'),'/workspace')
+  await trigger.press('ArrowDown')
+  assert(await panel.locator('a[href="/workspace#settings"]:focus').isVisible())
+  await front.keyboard.press('ArrowUp')
+  assert(await panel.locator('#signout:focus').isVisible())
+  await front.keyboard.press('Escape')
+  assert(await trigger.evaluate(el=>el===document.activeElement && el.getAttribute('aria-expanded')==='false'))
+  await trigger.press('Enter')
+  assert(await panel.locator('#email').isVisible())
+  await front.keyboard.press('Shift+Tab')
+  assert(await panel.isHidden())
+  for(const [width,height] of [[320,480],[800,360],[1160,800]]){
+    await front.setViewportSize({width,height})
+    await trigger.click()
+    assert(await panel.evaluate(el=>{
+      const menu=el.getBoundingClientRect(),button=document.getElementById('account-button').getBoundingClientRect()
+      return menu.top>=button.bottom && Math.abs(menu.right-button.right)<1 &&
+        menu.left>=0 && menu.bottom<=innerHeight && el.scrollWidth<=el.clientWidth
+    }))
+    await front.mouse.click(2,2)
+    assert(await panel.isHidden())
+  }
   await email(work,'#account-name','alice')
   await work.locator('#connect').waitFor()
   await other.locator('#connect').waitFor()
@@ -83,9 +108,11 @@ try{
   await email(work,'#account-name','bob')
   assert.deepEqual(await observer.evaluate(()=>messages),[{sessionChanged:true}])
   assert.equal(await work.locator('#link').inputValue(),'')
+  await start.locator('#account-button').click()
   await start.locator('#signout').click()
   await work.locator('#signin').waitFor()
   await front.locator('#signin').waitFor()
+  assert(await front.locator('#account-button').isHidden())
   const form=await open('/#signin')
   assert(await form.isHidden('#auth-passport'))
   await form.locator('#auth-email').fill('local@example.test')

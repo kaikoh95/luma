@@ -47,9 +47,9 @@ try {
       const setup=await choices.innerText()
       assert.match(setup,/Hosted portal.*Pair this workspace/s)
       assert.match(setup,/Self-managed portal.*Rebuild Luma/s)
-      assert.match(setup,/operator keeps account, routing and permission records and can derive your workspace key/)
-      assert.match(setup,/Every browser signed in to that account.*Screen access requires separate permission/)
-      assert.match(setup,/Require a browser key.*encrypted key file/)
+      assert.match(setup,/portal keeps account, routing and permission records.*network addresses, timing and message sizes/)
+      assert.match(setup,/Require a browser key.*on by default for new pairings.*encrypted key file/)
+      assert.match(setup,/turn this off, every browser signed in to that account.*standard link.*Screen access requires separate permission/)
       assert.equal(await choices.getByRole('link',{name:'Self-hosting guide'}).getAttribute('href'),repo+'/blob/main/docs/self-hosting.md')
       for(const id of ['privacy','self-hosting']) await page.locator('#'+id+'>summary').press('Enter')
     }else if(file==='workspace'){
@@ -71,7 +71,8 @@ try {
     const body=await page.locator('body').innerText()
     assert.match(body,/coordinator stores new web chats and Constellation access details in encrypted form/i)
     assert.match(body,/older encrypted copies.*expires or is removed/i)
-    assert.match(body,/can derive your (?:account )?key at sign-in/i)
+    assert.match(body,/Existing links keep their settings/)
+    assert.match(body,/For standard links, the portal operator can decrypt access details and web chats/)
     if(file!=='workspace'){
       assert.match(body,/scripts\/configure-portal\.js/)
       assert.match(body,/Cloudflare Tunnel.*Unix socket.*Never expose.*9043/)

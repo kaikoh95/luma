@@ -154,14 +154,16 @@ In a second shell, use the [local health check](#check-the-move) before connecti
 
 1. Choose **Sign in** on the rebuilt coordinator. Confirm the matching code at your own HTTPS origin. Verify the computer appears in **Signed-in computers** without granting control.
 2. Use **Pair this workspace** on that computer and confirm in your browser. Check that only authorized machines appear. Never paste an invitation into a chat or public log.
-3. Send a harmless message. Sign in to the same verified account in a second browser. Standard links open immediately. If you chose [Require a browser key](portal-accounts.md#require-a-browser-key), verify the Constellation stays locked until you import its encrypted file. Check the message and confirm an unrelated test account cannot see the Constellation.
+3. Send a harmless message. Sign in to the same account in a second browser. With the [default browser key](portal-accounts.md#require-a-browser-key), verify the Constellation stays locked until you select the saved key file. Standard links open after sign-in. Check the message and confirm an unrelated test account cannot see the Constellation.
 4. Choose **Settings → Remove Constellation access for this account** on the test Constellation. Verify both browsers lose the link. Signing out alone ends only the current login.
 
 ## Trust, data and availability
 
-The portal derives an account key at sign-in that can decrypt standard Constellation links and web chats. Optional browser keys protect individual links and their chats with a separate key kept on trusted browsers. Portal backups cannot replace a lost browser key. **Trust the portal and identity provider even with browser keys.** The portal serves the browser code and can observe routing, timing, traffic sizes and addresses.
+New web pairings use a browser key by default. Existing links keep their settings. The browser keeps the extra key locally. A portal backup alone cannot unlock a protected link or restore a lost key. For standard links, the portal operator can decrypt access details and web chats.
 
-The coordinator keeps encrypted workspace access details and synchronized chat history. The portal retains account, routing and access-control metadata plus operational keys. Older encrypted workspace records on the portal remain until transfer is confirmed, the link is removed or it expires. Keep old state through migration.
+The coordinator keeps encrypted access details and web chats. The portal relays encrypted messages in memory. It sees network addresses, timing and message sizes, and keeps account, routing and access records plus operational keys. Older encrypted records stay on the portal until transfer is confirmed, the link expires or access is removed. Keep old state through migration.
+
+**Trust still matters.** The portal supplies the code that opens messages in your browser. Protect that code and the deployment account. With your own domain, identity provider, relay and matching builds, pairing and workspace traffic go to your service. Your hosting, sign-in and AI providers may still process data.
 
 The coordinator enforces permissions. Requests to a user's own machines may run immediately. Other accounts' machines need explicit grants and review. A linked browser can read eligible shared clips and request supervised Mac assistance with separate consent. Review [Constellation access](portal-accounts.md) and [AI provider settings](ai.md) before inviting users.
 

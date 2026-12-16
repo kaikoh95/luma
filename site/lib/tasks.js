@@ -351,7 +351,9 @@ export function tasks({clientId, secret, supabase, origin, dir, store, receiveMs
     return waiting
   }
   async function storage(res,user,pin,grant,pinHash,storage){
-    const ms=Math.min(sendMs,storage.op==='access'?2600:6800)
+    // Allow a cold connection to the coordinator while leaving headroom
+    // for the account lookup within the portal's eight-second list deadline.
+    const ms=Math.min(sendMs,storage.op==='access'?4800:6800)
     const reply=await deliver(res,{key:grant.key,pin,pinHash,storage,user,expires:Date.now()+ms},ms)
     fresh(user)
     requireThat(routes.pin(pin)===grant)

@@ -726,7 +726,7 @@ function reset(keepDrafts=false){
   $('offline-pools')?.remove()
   $('backup-browser').close()
   $('save-pool-key').hidden=true
-  $('link-private').checked=false
+  $('link-private').checked=true
   for(const id of ['machines','jobs','offers','target','pool-picker','recent-chats']) $(id).replaceChildren()
   $('desk').hidden=true
   $('connect').hidden=!account || !available
@@ -3212,6 +3212,11 @@ function waitForPool(selected){
 async function selectPool(selected,snapshot,switching=false){
   if(switching && peer){
     keepDraft()
+    // Chromium can replay the old textarea caret on the next click after
+    // reset. Its document selection points just before the editor.
+    const selection=document.getSelection()
+    if(selection?.isCollapsed && selection.anchorNode?.childNodes[selection.anchorOffset]===editor)
+      selection.removeAllRanges()
     poolDrafts.set(peer.pool,{chatId,drafts:new Map(drafts),destinations:new Map(destinations),selectedMachine})
   }
   reset(switching)
@@ -3513,7 +3518,7 @@ function closeComputer(){
   computerRead=undefined
   if(computerReview.open) computerReview.close()
   $('pair-lock').hidden=true
-  $('pair-private').checked=false
+  $('pair-private').checked=true
   $('computer-list').replaceChildren()
   $('computer-list').hidden=$('device-code').hidden=$('computer-refresh').hidden=confirmComputer.hidden=true
   for(const id of ['computer-title','computer-description','computer-email','computer-help','device-code','computer-reply','signin-next']) $(id).textContent=''
@@ -3551,7 +3556,7 @@ function showComputer(request){
     const pairing=!!request.pair
     title.textContent=pairing?'Pair this workspace?':'Check the code'
     $('pair-lock').hidden=!pairing
-    description.textContent=pairing?'This links the Constellation to your account. By default, all signed-in browsers can open it. Only accept an invitation from a coordinator you trust.':
+    description.textContent=pairing?'This links the Constellation to your account. Only accept an invitation from a coordinator you trust.':
       'Compare this code with Luma on the computer you’re signing in to. Continue only if they match and you started this request.'
     if(!pairing){
       code.textContent=request.challenge.slice(0,8).toUpperCase()

@@ -7,6 +7,9 @@ import {mkdtempSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
+import https from 'node:https'
+import {EventEmitter} from 'node:events'
+import {Readable} from 'node:stream'
 import {start} from './apple-fixture.js'
 import {CloudTasks,seal,unseal,service} from '../hub/cloud.js'
 
@@ -334,19 +337,33 @@ test('transient errors and instant empty polls back off, disable and close abort
   assert.equal(f.aborts,2)
 })
 
-test('transport passes cancellation through fetch and preserves status for retry handling without echoing errors',async t=>{
-  let calls=0
-  t.mock.method(globalThis,'fetch',async(url,{signal})=>{
-    calls++
-    if(calls===1) return new Response('private network diagnostics',{status:403})
-    await new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}))
+test('relay uses its own dual-stack connection budget, preserves cancellation and never follows redirects or retries writes',async t=>{
+  const calls=[],replies=[[403,'private network diagnostics'],[302,'redirect'],[200,'{"tasks":[]}'],[200,'x'.repeat(1048577)]]
+  t.mock.method(https,'request',(url,options,resolve)=>{
+    const req=new EventEmitter()
+    req.end=body=>{
+      calls.push({url,options,body})
+      const reply=replies.shift()
+      if(reply) resolve(Object.assign(Readable.from([Buffer.from(reply[1])]),{statusCode:reply[0]}))
+      else options.signal.addEventListener('abort',()=>req.emit('error',options.signal.reason),{once:true})
+    }
+    return req
   })
   await assert.rejects(service({op:'receive'}),e=>e.status===503 && e.relayStatus===403 && !e.message.includes('diagnostics'))
+  await assert.rejects(service({op:'receive'}),{status:503,relayStatus:302})
+  assert.deepEqual(await service({op:'receive'}),{tasks:[]})
+  await assert.rejects(service({op:'receive'}),{status:503})
   const controller=new AbortController()
   const request=service({op:'receive'},{signal:controller.signal})
   controller.abort()
   await assert.rejects(request,{status:503})
-  assert.equal(calls,2)
+  assert.equal(calls.length,5)
+  const {agent}=calls[0].options
+  assert.notEqual(agent,https.globalAgent)
+  assert.equal(agent.options.autoSelectFamily,true)
+  assert.ok(agent.options.autoSelectFamilyAttemptTimeout>=1000)
+  assert.ok(calls.every(({options,body})=>options.agent===agent && options.method==='POST' &&
+    options.headers['content-length']===body.length && JSON.parse(body).op==='receive'))
 })
 
 test('owner enrollment retires only outstanding anonymous owner workspace invitations',async t=>{

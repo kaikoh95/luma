@@ -48,15 +48,35 @@ header {position:relative;z-index:2}
 nav {display:flex;gap:clamp(18px,3vw,40px);font-size:14px;color:var(--copy);font-weight:515}
 nav a {padding:10px 0}
 nav a:hover, footer a:hover, .text-link:hover {color:var(--teal)}
-#account {min-height:42px;margin-left:auto;display:flex;align-items:center;justify-content:flex-end}
+#account {min-height:44px;margin-left:auto;display:flex;align-items:center;justify-content:flex-end;position:relative}
 #unavailable {display:flex;align-items:center;gap:7px;font-size:13px;color:var(--soft);border:1px solid var(--line);border-radius:30px;padding:9px 15px;background:#fff9}
 #unavailable:hover {color:var(--ink);border-color:#a9c5bb}
 #google-signin:empty {display:none}
-#account[aria-busy=true]:has(#google-signin:empty):not(:has(:is(button,a):not([hidden])))::before {
+#account[aria-busy=true]:has(#google-signin:empty):not(:has(> :is(button,a):not([hidden])))::before {
   content:'';width:96px;height:38px;border-radius:24px;background:color-mix(in srgb,currentColor 10%,transparent)
 }
-#signout {padding:9px 19px;background:white;border:1px solid var(--line);border-radius:24px;font-size:14px;font-weight:540}
-#signout:hover {border-color:#a9c5bb}
+#account #account-button {
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  width:auto;height:44px;border-radius:24px;padding:0 13px;
+  font-size:14px;font-weight:560;text-transform:none
+}
+#account-button svg:first-child {width:19px;height:19px}
+#account-button svg:last-child {width:15px;height:15px}
+#account-button[aria-expanded=true] svg:last-child {transform:rotate(180deg)}
+#account #account-panel {
+  width:min(340px,90vw);max-height:calc(100dvh - 96px);overscroll-behavior:contain;
+  scroll-padding:8px;font-size:14px;line-height:1.45;letter-spacing:-.012em
+}
+#account-panel .identity {display:grid;gap:3px;padding:8px 12px 14px;border-bottom:1px solid var(--line);margin-bottom:5px;overflow-wrap:anywhere}
+#account-panel #email {color:var(--copy);font-size:13px}
+#account-panel #logout-scope {font-size:12px;line-height:1.5;padding:6px 12px}
+#account #account-panel #signout {color:#a3382e}
+:root[data-theme=dark] #account #account-panel #signout {color:#ffbfae}
+#account-panel :focus-visible {outline-offset:-2px}
+@media(prefers-reduced-motion:no-preference) {
+  #account-panel:not([hidden]) {animation:show-account .15s ease-out}
+  @keyframes show-account {from {opacity:0;transform:translateY(-4px)}}
+}
 #notice {display:flex;align-items:center;justify-content:center;gap:16px;font-size:14px;color:#763e0d;background:#fff3de;border-radius:14px;padding:12px 20px}
 #notice button {flex:none;font-weight:620;text-decoration:underline;text-underline-offset:4px}
 
@@ -77,9 +97,6 @@ h1 em, #member-title em {color:var(--teal);font-style:normal}
 .text-link svg {width:17px;height:17px}
 .intro .caption {margin-top:15px;font-size:13px;color:var(--soft);letter-spacing:-.012em;line-height:1.6}
 #member-title {font-size:clamp(42px,4.7vw,62px);overflow-wrap:anywhere;margin-bottom:15px}
-.identity {display:flex;gap:4px 10px;align-items:baseline;flex-wrap:wrap;margin-bottom:20px;font-size:14px}
-.identity dt {color:var(--soft)}
-.identity dd {font-weight:610;overflow-wrap:anywhere}
 
 .illustration {width:100%;aspect-ratio:1.15;position:relative;display:grid;place-items:center;pointer-events:none}
 .glow, .orbit, .orb, .satellite, .spark {position:absolute}
@@ -227,7 +244,7 @@ footer .appearance>span {padding-inline-start:3px}
   .eyebrow {justify-content:center;font-size:13px}
   h1, #member-title {font-size:clamp(29px,9.2vw,51px);margin:14px 0 17px}
   .intro p {margin-inline:auto;text-wrap:balance}
-  .actions, .identity {justify-content:center}
+  .actions {justify-content:center}
   .actions {margin-top:23px;gap:9px 22px}
   .intro .caption {margin-top:11px}
   .downloads {padding:40px 0 48px}
@@ -275,6 +292,10 @@ footer .appearance>span {padding-inline-start:3px}
   .build small {font-size:12px}
   footer {font-size:13px;gap:12px}
 }
+@media(max-width:720px) and (max-height:640px){
+  .hero:has(#member-home:not([hidden])) .illustration {max-width:210px}
+  #member-home .eyebrow {display:none}
+}
 @media(prefers-reduced-motion:reduce){
   *, *::before, *::after {animation:none !important;transition:none !important}
 }
@@ -301,7 +322,7 @@ footer .appearance>span {padding-inline-start:3px}
     --line:light-dark(#dce6e1,#344c45);--paper:light-dark(#fbfcfa,#111c1a);
     --surface:light-dark(white,#192926)
   }
-  .skip,#signout,.build,.portal-options article {background:var(--surface)}
+  .skip,.build,.portal-options article {background:var(--surface)}
   #unavailable {background:light-dark(#fff9,#192926)}
   .setup,.privacy-summary {background:light-dark(#edf6f1,#1a302a)}
   .setup-helper {background:light-dark(#eff6f2,#1a302a)}
@@ -331,6 +352,7 @@ footer .appearance>span {padding-inline-start:3px}
   #auth-dialog #auth-submit:hover {background:light-dark(#0a7364,#a4f3da)}
 }
 :root[data-theme=dark] .glow {opacity:.23}
+:root[data-theme=dark] #account {--mint:#1f403a;--edge:var(--line);--hover:#26423a}
 @media (prefers-color-scheme:dark) {
   :root:not([data-theme]) .glow {opacity:.23}
 }

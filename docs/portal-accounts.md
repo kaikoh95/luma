@@ -16,9 +16,11 @@ To revoke access across browsers, open **Settings → Constellation → People**
 
 Setup codes and invitations last five minutes. Owners can still choose **Connect coordinator** for manual setup. Use **Settings → Link another Constellation** to add more. To migrate a saved browser pairing, choose **Link existing Constellation to my account** in the original browser.
 
-By default, any browser signed in to the same identity can open linked Constellations, use authorized machines and continue recent web chats. You can also [require a browser key](#require-a-browser-key) for a new link. The identity includes the provider, project where applicable and user ID. Matching email addresses cannot transfer a grant.
+New web pairings [require a browser key](#require-a-browser-key) by default. To use another browser, sign in and open your saved key file there. Existing links keep their settings. With a standard link, every browser signed in to the same verified account can use its authorized machines and read recent web chats. Luma checks the provider, project where applicable and user ID. An email match alone cannot transfer access.
 
-Keep the coordinator online. It stores encrypted workspace access details and recent web chats in its local `web-workspaces` directory. The portal relays these in memory, retains routing and access records, and derives the account key at login. That key can decrypt standard links and their chats. Use an operator you trust or [host your own portal](self-hosting.md). Each Constellation link holds up to 128 KiB of encoded encrypted messages across all threads. Installed app chats stay separate.
+Keep the coordinator online. It stores encrypted access details and recent web chats in its local `web-workspaces` directory. The portal relays encrypted messages in memory and keeps account, routing and permission records. For standard links, the portal operator can decrypt access details and web chats. Use a [portal you trust](self-hosting.md) because it supplies the code your browser runs.
+
+Each Constellation link holds up to 128 KiB of encoded encrypted messages across all threads. Installed app chats stay separate.
 
 A signed-in browser can resume a web chat, steer ongoing work and stop an exact turn. The coordinator retains up to 80 recent turns per sender plus active work. Closing a tab or signing out leaves that work running. The coordinator must be online to delete its copy. Usage, receipts and separate goals remain. See [AI and background chats](ai.md) for model access and external processing.
 
@@ -38,13 +40,13 @@ Sign-out ends the current login. **Remove Constellation access for this account*
 
 ## Require a browser key
 
-1. When linking a new Constellation in a trusted browser, select **Require a browser key** before confirming. Existing links stay unchanged.
+1. In a trusted browser, leave **Require a browser key** checked when pairing. Turning it off creates a standard link.
 2. Choose **Save key file**. Keep the encrypted `.lumakey` file private. To save another copy, open the Constellation in a browser that already has access and choose **Account menu → Save browser key**.
 3. In another trusted browser, sign in to the same account on the same portal. With the coordinator online, open the locked Constellation and select **Choose key file**. The browser checks the file locally and remembers an encrypted copy.
 
 Signing out keeps the local copy. Clearing site data can erase it. If you lose every copy, choose **Link settings → Remove this Constellation link** on the locked Constellation and pair again. Removal revokes the link across browsers. Luma cannot recover old protected chats.
 
-The browser generates a separate key for this link and its web chats. The account key alone cannot decrypt them. You still need to trust the portal that delivers the browser code and the coordinator that runs your requests.
+Your browser creates an extra key for this link and its web chats. It stores an encrypted copy locally and checks the backup file on your device. The account key alone cannot unlock these records. The coordinator still reads your requests to do the work.
 
 ## Upgrade from an earlier portal
 
@@ -110,7 +112,7 @@ For an independent portal, omit `passportClientId` to use the portal’s own Goo
 
 ## Move a portal to a different Supabase project
 
-An existing portal uses the verified project and user ID to identify its coordinator and derive account keys. A project URL change alone breaks that continuity. Back up the private portal configuration, key, state and coordinator data together before changing projects. Keep the same portal origin. Preserve the destination’s Site URL and existing providers, then add your portal’s exact callback URL to the [redirect allowlist](https://supabase.com/docs/guides/auth/redirect-urls).
+An existing portal uses the verified project and user ID to identify the account and create its encryption key. A project URL change alone breaks that continuity. Back up the private portal configuration, key, state and coordinator data together before changing projects. Keep the same portal origin. Preserve the destination’s Site URL and existing providers, then add your portal’s exact callback URL to the [redirect allowlist](https://supabase.com/docs/guides/auth/redirect-urls).
 
 Verify control of both accounts with the identity provider. An email match alone is insufficient. Install the Luma migrations in the destination and enable the [custom schema](https://supabase.com/docs/guides/api/using-custom-schemas). Transfer only the owner’s current unrevoked grants under the verified destination UUID. Keep the same opaque grant IDs. Do not transfer passwords, sessions, disabled grants or unrelated application data.
 

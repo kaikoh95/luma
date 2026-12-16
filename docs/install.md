@@ -84,7 +84,7 @@ Pair only trusted devices. **Invitations are single-use and expire in five minut
 ### Encrypted Luma sync across networks
 
 1. In the coordinator’s sidebar profile menu, choose **Sign in or create account**. Check the account and compare the code in your browser.
-2. Choose **Pair this workspace** on the computer and confirm in your browser. Signing in alone grants no machine access.
+2. Choose **Pair this workspace** on the computer and confirm in your browser. Keep **Require a browser key** checked and choose **Save key file**. Store the encrypted `.lumakey` file privately. Signing in alone grants no machine access.
 3. For your own computer, open **Settings → Constellation → Add a computer → My computer** in the app or linked owner portal. The **+** beside **Devices** opens the same dialog.
 4. [Enter the pairing code](#open-the-receiving-app) on the new computer. The private link works too, including when an older version shows only a link. Both redeem the same invitation.
 
@@ -111,13 +111,15 @@ Open the [web workspace](https://luma.kaikoh.io/workspace) in your browser. Sign
 
 ## Return to your web workspace
 
-Sign in with the same verified identity. If you have multiple Constellations, select one from the sidebar profile menu. Choose a machine under **Run on**. A matching email through another sign-in provider can represent a different account.
+Sign in with the same verified identity. In a new browser, open the locked Constellation and use **Choose key file** to select your saved `.lumakey` file. The browser checks it locally. [Save another copy or recover access](portal-accounts.md#require-a-browser-key).
+
+If you have multiple Constellations, select one from the sidebar profile menu. Choose a machine under **Run on**. A matching email through another sign-in provider can represent a different account.
 
 - Resume a web conversation in **Recent chats**. Installed app chats stay separate.
 - Bookmark [History](https://luma.kaikoh.io/workspace#activity), [Usage](https://luma.kaikoh.io/workspace#usage) or [Schedules](https://luma.kaikoh.io/workspace#schedules). Check the Constellation before starting work.
 - **Sign out** ends this login. **Settings → Remove Constellation access for this account** revokes the link across browsers. If the coordinator is offline, ask its owner to remove the pairing under **Settings → Constellation → People** too.
 
-The coordinator stores encrypted web chats and Constellation access. The portal retains account and routing records and can derive the workspace key at sign-in. Use a trusted portal. [Account privacy and older pairings](portal-accounts.md)
+New web pairings use a browser key by default. Existing links keep their settings. The coordinator stores encrypted access details and web chats. The portal keeps account and routing records and serves the workspace code. Use one you trust. For standard links, the portal operator can decrypt access details and web chats. [Account privacy and older pairings](portal-accounts.md)
 
 ## Discover AI on this computer
 

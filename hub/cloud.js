@@ -1,6 +1,7 @@
 // Luma task sync accepts an explicit list of application messages. It has no
 // general file access or account administration. Screen sessions require local consent.
 import {createCipheriv,createDecipheriv,createHash,randomBytes,randomUUID} from 'node:crypto'
+import https from 'node:https'
 import {windowsApps} from './planner.js'
 import {workspaceTerminal} from './workspace-terminal.js'
 import {sessionInventory} from './session-inventory.js'
@@ -33,21 +34,33 @@ export function unseal(box,key,pin,dir){
   decipher.setAuthTag(bytes.subarray(-16))
   return JSON.parse(Buffer.concat([decipher.update(bytes.subarray(12,-16)),decipher.final()]).toString('utf8'))
 }
+// Some dual-stack connections take longer than Node's default 250 ms to
+// establish TCP. Give each address a chance before switching families.
+// Keep this local to the relay, and never retry a POST after sending it.
+const relayAgent=new https.Agent({keepAlive:true,maxFreeSockets:8,timeout:60000,
+  autoSelectFamily:true,autoSelectFamilyAttemptTimeout:2400})
+function post(payload,signal){
+  return new Promise((resolve,reject)=>{
+    const body=Buffer.from(JSON.stringify(payload))
+    const req=https.request(site+'/api/tasks',{method:'POST',agent:relayAgent,signal,
+      headers:{'content-type':'application/json','content-length':body.length}},resolve)
+    req.on('error',reject)
+    req.end(body)
+  })
+}
 export async function service(payload,{signal,timeout=50000}={}){
   let relayStatus
   try{
     const deadline=AbortSignal.timeout(timeout)
-    const response=await fetch(site+'/api/tasks',{method:'POST',redirect:'error',
-      headers:{'content-type':'application/json'},body:JSON.stringify(payload),
-      signal:signal?AbortSignal.any([signal,deadline]):deadline})
-    if(!response.ok){
-      relayStatus=response.status
-      await response.body?.cancel()
+    const response=await post(payload,signal?AbortSignal.any([signal,deadline]):deadline)
+    if(response.statusCode!==200){
+      relayStatus=response.statusCode
+      response.destroy()
       throw new Error()
     }
     const chunks=[]
     let total=0
-    for await(const chunk of response.body){
+    for await(const chunk of response){
       total+=chunk.length
       if(total>1048576) throw new Error()
       chunks.push(chunk)
