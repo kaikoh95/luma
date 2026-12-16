@@ -280,7 +280,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         restore.target = self
         restore.isHidden = true
         agentWindow.changed = { [weak restore] pinned in restore?.isHidden = !pinned }
-        view.addItem(withTitle: "Explore Agent tools…", action: #selector(openAgent), keyEquivalent: "").target = self
+        view.addItem(withTitle: "Luma intelligence…", action: #selector(openAgent), keyEquivalent: "").target = self
         view.addItem(.separator())
         view.addItem(withTitle: "Reload Luma", action: #selector(reloadPage), keyEquivalent: "r").target = self
         let windows = submenu("Window")

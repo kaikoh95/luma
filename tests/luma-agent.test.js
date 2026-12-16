@@ -127,6 +127,10 @@ test('a parent starts two distinct authorized agent chats with verified results 
   assert.equal(session.delegates.length,2)
   assert.equal(new Set(session.delegates.map(d=>d.chatId)).size,2)
   assert.deepEqual(session.delegates.map(d=>d.target),['mac',pc.id])
+  for(const task of session.delegates){
+    assert.equal(task.provider,'Test assistant')
+    assert.equal(task.host,'mac','The PC receives actions while the coordinator runs the AI')
+  }
   assert.deepEqual(calls[0].accountMachines.map(d=>d.id),['mac',pc.id])
   const state=await portal.call('state')
   assert.equal(state.chatSessions.length,3)
@@ -145,6 +149,20 @@ test('a parent starts two distinct authorized agent chats with verified results 
   }
   assert.equal(session.agent.usage.calls,1)
   assert.equal(state.metrics.total.calls,3)
+  assert.deepEqual(state.metrics.actors.map(a=>[a.actor,a.requests,a.calls]),[['luma',1,1],['delegated',2,2]])
+  const machine=id=>state.devices.find(d=>d.id===id).name
+  for(const child of session.delegates){
+    const [item]=state.metrics.sessions.find(s=>s.id===child.chatId).work
+    assert.equal(item.actor,'delegated')
+    assert.equal(item.provider,'Ollama')
+    assert.equal(item.target,machine(child.target))
+    assert.equal(item.host,machine('mac'))
+    assert.equal(item.parentChatId,request.chatId)
+    assert.equal(item.calls,1)
+  }
+  const otherMetrics=(await other.call('state')).metrics
+  assert(otherMetrics.sessions.every(s=>s.work.every(item=>!item.parentChatId)))
+  assert.doesNotMatch(JSON.stringify(state.metrics),/Private task|Private receipt|Do separate work/)
   for(const task of calls.slice(1)){
     assert.equal(task.self,portal.id)
     assert(task.delegated)
@@ -155,6 +173,8 @@ test('a parent starts two distinct authorized agent chats with verified results 
   assert.equal((await portal.call('ask',request)).reply,reply)
   assert.equal(calls.length,3)
   assert.equal(hub.data.chatRuns.length,3)
+  hub.ai.agentModel=()=>({name:'New default',provider:'ollama',enabled:true,local:true})
+  assert.deepEqual((await portal.call('sessions',exact(request))).session.delegates,session.delegates)
 })
 
 test('an agent-authored device payload waits for review and a real machine receipt in the delegated chat',
@@ -169,9 +189,13 @@ test('an agent-authored device payload waits for review and a real machine recei
   const parent=()=>read(request,portal.id).session
   const child=await until(()=>parent().delegates.find(d=>d.needsInput))
   assert.equal(child.state,'waiting')
+  assert.equal(child.provider,'Test assistant')
+  assert.equal(child.host,'mac')
+  assert.equal(child.activity,undefined)
   const packet=await portal.call('sessions',{...exact(request,'watch'),after:0})
   assert(packet.events.some(e=>e.text==='Delegated chat · Waiting for input' && e.target===pc.id))
   assert(!JSON.stringify(packet).includes('Private work item'))
+  assert(!JSON.stringify(packet.events).includes('Test assistant'))
   assert.equal(parent().state,'running')
   const [job]=hub.data.jobs
   assert.equal(job.from,portal.id)
@@ -181,10 +205,12 @@ test('an agent-authored device payload waits for review and a real machine recei
   assert.equal(read(child,portal.id).session.agent.pending,job.id)
   await hub.resolve(pc.id,job.id,{status:'running'})
   assert.equal(parent().delegates[0].needsInput,undefined)
+  assert.equal(parent().delegates[0].activity,'Running on the machine')
   assert.equal(parent().state,'running')
   await hub.resolve(pc.id,job.id,{status:'done',result:'Confirmed by PC'})
   await until(()=>parent().state==='complete')
   assert.equal(parent().delegates[0].state,'complete')
+  assert.equal(parent().delegates[0].activity,undefined)
   assert.equal(read(child,portal.id).result.reply,'The note is saved.')
   assert(!JSON.stringify(parent()).includes('Confirmed by PC'))
 })
@@ -231,6 +257,9 @@ test('steering a child keeps the parent active and follows only the replacement 
   assert.equal(updated.session.state,'running')
   assert.equal(read(parent).session.state,'running')
   assert.equal(read(parent).session.delegates[0].turnId,replacement.turnId)
+  assert.equal(read(parent).session.delegates[0].provider,'Test assistant')
+  assert.equal(read(parent).session.delegates[0].host,'mac')
+  assert.equal(read(parent).session.delegates[0].activity,'Planning step 1')
   pending.resolve(finish('Review finished.'))
   await until(()=>!sessions.active.size)
   assert.equal(read(parent).session.state,'complete')
@@ -451,7 +480,12 @@ test('owner chat choices are scoped to provider, machine and discovery revision,
   assert.equal(custom.reply,'Verified.')
   const execution={model:'beta',effort:'high',permission:'workspace-write'}
   assert.deepEqual(custom.session.agent.execution,execution)
-  assert.deepEqual((await portal.call('state')).metrics.sessions.find(row=>row.id===first.chatId).execution,execution)
+  const metered=(await portal.call('state')).metrics.sessions.find(row=>row.id===first.chatId)
+  assert.deepEqual(metered.execution,execution)
+  assert.deepEqual(metered.work.map(item=>[item.actor,item.requests,item.calls,item.provider]),
+    [['machine',0,1,'Codex agent'],['luma',1,1,'Codex agent']])
+  assert.equal(metered.calls,2)
+  assert.equal(metered.requests,1)
   assert.equal(standard.reply,'Default provider')
   assert.equal(calls.length,1)
   assert.equal(worker.length,1)
@@ -466,6 +500,9 @@ test('owner chat choices are scoped to provider, machine and discovery revision,
   const request={id:agentChoice.id,revision:view.revision,model:'',effort:''}
   const result=await send(nextTurn(first,'Check on the other computer',{agentChoice:request}))
   assert.equal(result.session.delegates.length,1)
+  const [task]=result.session.delegates
+  assert.deepEqual(task,{chatId:task.chatId,turnId:task.turnId,target:pc.id,state:'complete',detail:'Finished',
+    provider:'Codex agent',host:'mac'})
   assert.deepEqual(result.session.agent.execution,{permission:'read-only'})
   const earlier=[{turnId:first.turnId,execution}]
   assert.deepEqual(result.session.previousExecutions,earlier)

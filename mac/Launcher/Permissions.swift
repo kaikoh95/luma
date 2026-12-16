@@ -844,20 +844,20 @@ private struct PermissionPanel: View {
 
     private var agentStatus: String {
         switch state.setup?.agent {
-        case .ready: return "Agent is ready. Check provider details in Agent settings."
+        case .ready: return "Agent is ready. Check provider details in Luma intelligence."
         case .local: return "Agent is ready with a local model."
         case .external: return "Agent is ready with an external provider."
         case .off: return "Agent is off or needs a provider."
-        case nil: return "Check Agent settings for provider availability."
+        case nil: return "Check Luma intelligence for provider availability."
         }
     }
 
     private var tools: some View {
         Group {
-            section("Models & Agent tools", icon: "sparkles") {
+            section("Luma intelligence", icon: "sparkles") {
                 Text(agentStatus).font(.callout.weight(.medium))
-                Text("Choose an installed assistant or a model. Agent can use all available built-in tools. Optional MCP tools need your approval. Chat files and calculations work without screen sharing or Full Disk Access.")
-                Text("External providers may receive prompts, recent messages and tool results. Charges may apply.")
+                Text("Choose your own AI account, API connection or local model. Luma can use all available built-in tools. Optional MCP tools need your approval. Chat files and calculations work without screen sharing or Full Disk Access.")
+                Text("Luma is free. No extra subscription. Your provider’s rates and limits still apply. External providers may receive prompts, recent messages and tool results.")
                     .font(.callout).foregroundStyle(.secondary)
                 ViewThatFits(in: .horizontal) {
                     HStack { agentButtons }
@@ -887,7 +887,7 @@ private struct PermissionPanel: View {
     }
 
     @ViewBuilder private var agentButtons: some View {
-        Button("Explore Agent tools…") { navigate(.agentSetup) }
+        Button("Luma intelligence…") { navigate(.agentSetup) }
             .buttonStyle(.borderedProminent).tint(.teal)
         Button("AI provider settings…") { navigate(.screen(.settings)) }
     }

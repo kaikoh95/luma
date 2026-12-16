@@ -90,7 +90,7 @@ test('interactive chat passes every request to the selected agent before choosin
 test('interactive chat without a configured model gives setup instructions, never executes a command',async t=>{
   const {owner,hub}=await setup(t)
   const answer=await owner.call('ask',{...ask(),agent:false,text:'Note do not save this',modelFirst:true})
-  assert.match(answer.reply,/Agent settings/)
+  assert.match(answer.reply,/Luma intelligence/)
   assert.equal(hub.data.notes.length,0)
 })
 

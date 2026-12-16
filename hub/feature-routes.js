@@ -9,7 +9,7 @@ const label=s=>typeof s==='string' && s.trim()===s && /^[\p{L}\p{N}][\p{L}\p{N} 
 const normalize=value=>value.normalize('NFKC').toLowerCase().trim()
 const key=({kind,name,via})=>JSON.stringify([kind,normalize(name),normalize(via)])
 const identifier=row=>'installed-'+createHash('sha256').update(key(row)).digest('hex').slice(0,24)
-const clear='Refresh Agent settings before changing skills or connectors.'
+const clear='Refresh Luma intelligence before changing skills or connectors.'
 const kinds=new Set(['skill','connector','mcp'])
 const direct=item=>item.kind==='skill' && item.via==='Luma' && item.origin==='custom'
 const visible=({id,kind,name,via,enabled,origin})=>({id,kind,name,via,enabled,origin})

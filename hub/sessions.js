@@ -7,9 +7,9 @@ import {sessionFollowUp} from './observations.js'
 import {AsyncLocalStorage} from 'node:async_hooks'
 import {baseId} from './coordinator.js'
 import {Problem,requireThat} from './core.js'
-import {runUsage} from './metrics.js'
+import {agentHost,runUsage} from './metrics.js'
 import {execution} from '../web/usage-report.js'
-import {RunEvents} from './run-events.js'
+import {RunEvents,delegateActivity} from './run-events.js'
 import {AgentHandoffs} from './agent-handoffs.js'
 import {updateAgentGoal} from './agent-goals.js'
 import {recordAgentRun} from './agent-schedules.js'
@@ -131,7 +131,7 @@ export class ChatSessions {
       this.#manual.delete(row)
       this.remember(row)
     }
-    this.metrics.startBrowserTask(row.self,row.chatId)
+    this.metrics.startBrowserTask(row)
   }
   closeBrowser(row){
     if(!this.#manual.delete(row) || !row.luma) return
@@ -250,7 +250,13 @@ export class ChatSessions {
       const state=needsInput?'waiting':review?'review':child.state
       const detail=({running:'Working',queued:'Waiting for the model',waiting:'Waiting for input',
         review:'Review required',failed:'Needs attention',complete:'Finished',stopped:'Stopped'})[state]
-      result.push({chatId,turnId,target,state,detail,...(needsInput?{needsInput:true}:{})})
+      // The task's destination can differ from the computer running its AI.
+      // Read the child's recorded provider, even if the owner changed defaults.
+      const provider=child.agent?.provider,host=agentHost(child)
+      const activity=state==='running' && delegateActivity(child,job)
+      result.push({chatId,turnId,target,state,detail,
+        ...(typeof provider==='string' && provider.trim() && visible.has(host)?{provider,host}:{}),
+        ...(activity?{activity}:{}),...(needsInput?{needsInput:true}:{})})
     }
     return result.reverse()
   }
@@ -361,7 +367,7 @@ export class ChatSessions {
       const {checks}=row.agent
       const settings=execution(row.agent.execution)
       const takeoverJob=pending && this.handoffs.takeoverJob(row)
-      agent={provider,...(row.agent.modelLed?{modelLed:true}:{maxSteps}),pending,autoSteps:!!autoSteps,rounds,usage:runUsage(row.agent.usage),
+      agent={provider,...(row.agent.modelLed?{modelLed:true,host:agentHost(row)}:{maxSteps}),pending,autoSteps:!!autoSteps,rounds,usage:runUsage(row.agent.usage),
         ...(settings?{execution:settings}:{}),
         ...(takeoverJob?{takeoverJob}:{}),...(handoff?{handoff}:{}),...(browserControl?{browserControl}:{}),
         ...(checks?{checks:compact?{total:checks.total,verified:checks.verified}:checks}:{}),
@@ -683,7 +689,7 @@ export class ChatSessions {
       if(agentPermission) requireThat(allowed.canConfigure && allowed.revision && input.agentRevision===allowed.revision &&
         allowed.permissionModes?.some(mode=>mode.id===agentPermission),409,'The provider or its permissions changed. Check this chat and try again.')
       if(resumeTurnId && input.agentRevision!==undefined) requireThat(allowed.runRevision && input.agentRevision===allowed.runRevision,
-        409,'Agent settings changed. Review the current provider and permissions before continuing.')
+        409,'Luma intelligence settings changed. Review the current provider and permissions before continuing.')
     }
     const thread=prev.filter(r=>r.chatId===chatId)
     const prior=thread[0]
@@ -807,7 +813,7 @@ export class ChatSessions {
           if(agent) return this.hub.agent.run(self,{text:query,context,modelFirst,attachments,browserStart,advise:input.advise,inventorySession:input.inventorySession},row,resumeTurnId?prior.agent:undefined)
           row.usage=this.metrics.startRun(self,chatId)
           return this.hub.ask(self,{...input,text:query,context})
-        },{deferRequest:browserOnly})
+        },{turn:row,agent,deferRequest:browserOnly})
         this.check()
         if(!modelFirst && !result.failed && privateRead(result)) row.liveQuery=query
         if(result.failed) this.withdraw(row)

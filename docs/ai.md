@@ -2,7 +2,9 @@
 
 Start a **New chat** in the app or owner portal. Luma can save notes, create workflows and delegate tasks to your machines. A supported [native agent](agent-cli.md#native-agents-on-mac) can work on local projects using its existing tools and permissions.
 
-**Run on** selects the destination. The coordinator runs the model by default. To use a provider installed on a paired machine, enable hosting there, then choose its provider in **Chat settings**. Model, effort and permission options depend on the installation. Overrides apply to that chat and machine in the current window. Reloading restores the defaults.
+Luma uses your own AI account, API connection or local model. You don’t need a Luma subscription, and Luma doesn’t charge for AI usage. Your provider’s rates and limits apply to both conversations and delegated tasks.
+
+**Run on** selects the destination. By default, Luma uses the AI provider set up on your coordinator. To use a provider installed on a paired machine, enable hosting there, then choose its provider in **Chat settings**. Model, effort and permission options depend on the installation. Overrides apply to that chat and machine in the current window. Reloading restores the defaults.
 
 Select the header mascot on any page. **Chats** shows the current conversation, work in progress and recent chats. Choose a conversation to preview its messages, then **Open chat** to continue or review a request. **New** starts a separate conversation. Use **More actions** for chat settings, files, diagrams and references, or **Start voice** to speak.
 
@@ -12,7 +14,7 @@ Use **@** for references or draw a diagram. With a coordinator provider, attach 
 
 ## Models by feature
 
-Each Mac, Windows or Linux coordinator checks its own compatible installations when Luma starts. Choose a Constellation in the owner portal, then open **Settings → Agent settings → Models by feature**. Scan again after installing software or starting a model server. Discovery checks availability. It does not submit a test prompt or prove a provider account can run a task.
+Each Mac, Windows or Linux coordinator checks its own compatible installations when Luma starts. Choose a Constellation in the owner portal, then open **Settings → Luma intelligence → Models by feature**. Scan again after installing software or starting a model server. Discovery checks availability. It does not submit a test prompt or prove a provider account can run a task.
 
 - **Chat** uses the primary agent automatically. The fallback model handles messages when no primary agent is configured.
 - **Goals** use the selected machine’s default provider. In **New goal**, choose **AI provider** to use a different available provider for that goal only.
@@ -36,9 +38,9 @@ Open **Settings → AI provider** on the computer hosting the Constellation. Onl
 
 ### Choose a separate provider for Agent
 
-The Constellation owner can open **Settings → Agent settings** on the coordinator or **Settings → Agent settings → Models by feature** in a linked owner browser. **Current model** follows the regular AI choice. Selecting another assistant affects Agent tasks across the owner’s linked clients. The portal can select a saved connection or available model and manage approved MCP tools. Credentials, endpoint changes and local server registration stay on the coordinator.
+The Constellation owner can open **Settings → Luma intelligence** on the coordinator or **Settings → Luma intelligence → Models by feature** in a linked owner browser. **Current model** follows the regular AI choice. Selecting another assistant affects Agent tasks across the owner’s linked clients. The portal can select a saved connection or available model and manage approved MCP tools. Credentials, endpoint changes and local server registration stay on the coordinator.
 
-In **Agent settings**, choose **AI provider** first. Pick a model, reasoning effort and permissions where available. **Other model…** accepts a model ID when supported. A manual scan also asks saved API connections for available models. Opening settings checks local installations only. Save to change defaults.
+In **Luma intelligence**, choose **AI provider** first. Pick a model, reasoning effort and permissions where available. **Other model…** accepts a model ID when supported. A manual scan also asks saved API connections for available models. Opening settings checks local installations only. Save to change defaults.
 
 Native tasks inherit the installed tool’s settings unless you choose a supported permission mode. Feature defaults and chat overrides take precedence over the global choice. Modes marked **CLI only** are informational. The machine’s operating system and managed policies still apply.
 
@@ -57,7 +59,9 @@ Choosing an external service requires confirmation. This includes a custom Ollam
 
 Luma encrypts saved API keys on the coordinator. The Mac package keeps the wrapping key in Keychain. Portable installations store it in the private coordinator profile. Protect that profile and its backups. A person who can read the entire portable profile could recover the keys. **Forget provider** removes the saved connection. Revoke the key with its provider to invalidate it elsewhere.
 
-**Usage** shows totals and recent chats. Reported token counts take precedence. A tilde marks an estimate. To estimate external costs, enter input and output prices in USD per million tokens under **Optional pricing**. Cached input and cache writes default to the input price. Prices apply to future calls. Unpriced calls are marked separately. Luma cannot determine your final provider invoice. Local inference has no API fee.
+**Usage** separates Luma, machine agents and delegated tasks. Search recent sessions by chat title, machine or model. Expand a session to see which provider ran the work and which machine received it. **Open parent chat** returns to the original conversation when it’s available here. A chat lists delegated usage separately. Each call counts once toward your total.
+
+Luma keeps details for up to 250 recent sessions. Older activity can appear as **Earlier usage**. A disconnected machine may be unable to report its final calls. Reported token counts take precedence. A tilde marks an estimate. To estimate external costs, enter input and output prices in USD per million tokens under **Optional pricing**. Cached input and cache writes default to the input price. Prices apply to future calls. Unpriced calls are marked separately. Luma cannot determine your final provider invoice. Local inference has no API fee.
 
 ## Work across machines in one conversation
 

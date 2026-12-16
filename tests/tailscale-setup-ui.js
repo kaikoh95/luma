@@ -335,25 +335,25 @@ try {
   const fits=async width=>{
     await phone.setViewportSize({width,height:844})
     assert.ok(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth &&
-      [...document.querySelectorAll('.build,.intro,.setup-helper,#setup-prompt')].every(el=>el.scrollWidth<=el.clientWidth+1)),
+      [...document.querySelectorAll('.build,.intro,.providers li,.setup-helper,#setup-prompt')].every(el=>el.scrollWidth<=el.clientWidth+1)),
       'Homepage fits '+width+'px')
   }
   const accessible=async()=>assert.deepEqual(await phone.evaluate(async()=>(await window.axe.run(document,{
     runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}
   })).violations.map(v=>[v.id,v.nodes.map(n=>n.target)])),[])
   await assertHome()
-  const headline='Coordinate AI agents across your machines'
+  const headline='Your AI. Your machines. One Luma'
   assert.equal(await phone.locator('#public-home h1').textContent(),headline+'.')
-  assert.match(await phone.locator('#public-home p').first().innerText(),/Talk or type to Luma on desktop or web.*delegate multi-step tasks.*paired machines.*schedule recurring work/)
+  assert.match(await phone.locator('#public-home p').first().innerText(),/Talk or type to Luma on desktop or web.*your own AI.*delegate multi-step tasks.*paired machines.*schedule recurring work/)
   assert.match(await phone.locator('#multiple-agents p').first().textContent(),/New chat.*select the Luma mascot.*Chat settings/)
-  assert.equal(await phone.title(),'Luma Companion | '+headline)
+  assert.equal(await phone.title(),'Luma Companion | Coordinate AI agents across your machines')
   for(const [attribute,format] of [['property','og'],['name','twitter']]){
     const meta=key=>phone.locator(`meta[${attribute}="${format}:${key}"]`).getAttribute('content')
     assert.equal(await meta('title'),await phone.title())
     assert.ok((await meta('image:alt')).includes(headline))
   }
   const description=await phone.locator('meta[name=description]').getAttribute('content')
-  assert.match(description,/multiple AI agents across paired machines.*multi-step tasks in separate chats at the same time.*schedule recurring work/)
+  assert.match(description,/your own AI.*across paired machines.*multiple agents.*schedule recurring work.*No Luma subscription required/)
   assert.equal(await phone.locator('meta[property="og:description"]').getAttribute('content'),description)
   assert.equal(await phone.locator('meta[name="twitter:description"]').getAttribute('content'),description)
   const appInfo=JSON.parse(await phone.locator('script[type="application/ld+json"]').textContent())['@graph'].find(node=>node['@type']==='SoftwareApplication')
@@ -368,6 +368,9 @@ try {
     await fits(width)
     assert.equal(await phone.locator('#public-home h1').evaluate(el=>Math.round(el.offsetHeight/parseFloat(getComputedStyle(el).lineHeight))),2,'Balanced headline at '+width+'px')
   }
+  await phone.locator('.providers a[href="#pricing"]').press('Enter')
+  await phone.waitForSelector('#pricing[open]')
+  assert.match(await phone.locator('#pricing').innerText(),/Luma charges no subscription or AI fees.*your own AI account.*Your provider’s rates and limits still apply/s)
   await phone.click('#setup a[href="#installation"]')
   await phone.waitForSelector('#installation[open]')
   assert.match(await phone.locator('#installation').innerText(),/ad hoc.*notarization.*unsigned.*web workspace/is)
@@ -401,7 +404,7 @@ try {
   await phone.goto(landing+'/?member')
   await phone.waitForSelector('#member-home')
   await assertHome()
-  assert.match(await phone.locator('#member-home').innerText(),/Mira.*multiple AI agents.*paired machines.*separate chats.*multi-step tasks at the same time.*schedule recurring work/s)
+  assert.match(await phone.locator('#member-home').innerText(),/Mira.*multi-step tasks across paired machines.*separate chats.*schedule recurring work.*your own AI.*No Luma subscription required/s)
   assert.equal(await phone.locator('#member-home .primary').getAttribute('href'),'/workspace')
   assert(await phone.isHidden('#open-app'))
   for(const width of [320,390,768,1160]) await fits(width)

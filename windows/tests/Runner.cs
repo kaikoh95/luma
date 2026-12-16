@@ -418,6 +418,28 @@ Check((breakdown with { Models=null }).ModelDetails()=="Model  ·  Claude Code" 
     ModelUsage.Label("Ollama · team/demo:1")=="Ollama · team/demo:1","Invalid or missing model fallback.");
 Check(byModel.Current(Guid.NewGuid())==null && (byModel with { Sessions=[byModel.Sessions[0]] }).Current(metered.ChatId)==null,
     "A new, evicted or other-device chat invented totals.");
+var byRole=JsonSerializer.Deserialize<UsageReport>("""
+    {"total":{"calls":3,"input":25,"output":5,"cost":0},"actors":[
+      {"actor":"luma","calls":1,"input":20,"output":2,"measured":1,"cost":0},
+      {"actor":"delegated","calls":2,"input":5,"output":3,"measured":2,"cost":0}],
+     "sessions":[{"id":"c9c4ea73-54d2-498f-ab78-29bb4cd370eb","category":"Chat","here":true,
+        "calls":1,"input":20,"output":2,"measured":1,"cost":0,"work":[
+          {"actor":"luma","target":"Desk","host":"Studio","provider":"Claude Code","calls":1,"input":20,
+           "output":2,"measured":1,"cost":0,"execution":{"model":"team/v2","effort":"high","permission":"read-only",
+           "reported":{"model":true,"effort":true}}}]},
+        {"id":"ba593926-d5a5-40b2-bafd-194ad046c74c","category":"Chat","here":true,"work":[
+          {"actor":"delegated","parentChatId":"c9c4ea73-54d2-498f-ab78-29bb4cd370eb","calls":1,"input":3,"output":1,"measured":1,"cost":0},
+          {"actor":"delegated","parentChatId":"c9c4ea73-54d2-498f-ab78-29bb4cd370eb","calls":1,"input":2,"output":2,"measured":1,"cost":0}]}]}
+    """,JsonSerializerOptions.Web)!;
+var currentRole=byRole.Current(metered.ChatId)!;
+Check(currentRole.ModelDetails().Contains("Luma · Desk · Claude Code via Studio · team/v2 · Effort high · Permissions read-only (configured)") &&
+    byRole.RoleTotals().Contains("Delegated task · 2 calls · 8 tokens") &&
+    byRole.Delegated(metered.ChatId).Contains("1 recent delegated task · 2 calls · 8 tokens") &&
+    currentRole.TokenLabel=="22 tokens" && byRole.Total.Calls==3,"Incorrect route, permission or delegated totals.");
+var otherSender=byRole.Sessions[1] with {Here=false};
+Check((byRole with {Sessions=[currentRole,otherSender]}).Delegated(metered.ChatId)=="" &&
+    byModel.RoleTotals()=="" && byModel.Delegated(metered.ChatId)=="","Other-device and historical work must stay separate.");
+Check(new UsageSettings("https://private.invalid","private","/private",null).Summary()=="","Unexpected route metadata.");
 var ordinary=JsonSerializer.Deserialize<ChatTurn>("""
     {"chatId":"c9c4ea73-54d2-498f-ab78-29bb4cd370eb","turnId":"25e1caf9-852b-4687-90bd-e9b9cb3aeada",
      "state":"complete","target":"mac","detail":"Done","updatedAt":"2026-12-13T12:13:14Z",

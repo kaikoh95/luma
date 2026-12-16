@@ -1,6 +1,6 @@
 // Only use provider and tool IDs supplied by this coordinator. Connection
 // management stays on the computer that stores the credentials.
-import {agentRouting,agentRoutes,orderedProviders,fillProviders,providerAction} from '/agent-routing.js'
+import {agentRouting,agentRoutes,orderedProviders,fillProviders,providerAction,providerSetup} from '/agent-routing.js'
 const $=id=>document.getElementById(id)
 const count=(n,label)=>n+' '+label+(n===1?'':'s')
 const connector=t=>t.id.startsWith('mcp.')
@@ -131,7 +131,7 @@ export function agentSettings({task,session,run,status,saved}){
     hostName=state.devices.find(d=>d.id===coordinator?.id)?.name
     renderCoordinator()
     const summary=a.enabled?[a.name,a.external?'External':''].filter(Boolean).join(' · '):
-      'Discover the AI on your coordinator and choose where to use it.'
+      'Choose an AI account, API connection or local model on your coordinator.'
     if($('agent-summary').textContent!==summary) $('agent-summary').textContent=summary
     if(dialog.open && (!busy || activeRead) && !stale && descriptor && a.revision!=null && a.revision!==descriptor.revision) changed()
   }
@@ -151,8 +151,6 @@ export function agentSettings({task,session,run,status,saved}){
     const p=provider()
     explainCheck(p)
     $('agent-plan-heading').textContent=p?.available?'Primary provider · '+p.name:picker.value?'Provider unavailable':'Use fallback model'
-    const host=descriptor.routing?.host||hostName||'Your coordinator'
-    $('agent-route-info').textContent='Runs on '+host+' for this account.'
     const info=$('agent-provider-info')
     info.classList.toggle('problem',!!picker.value && !p?.available)
     info.textContent=p?[p.available?'Available':'Unavailable',reason(p)].filter(Boolean).join(' · '):picker.value?
@@ -244,6 +242,7 @@ export function agentSettings({task,session,run,status,saved}){
     if(draft && !chatSaved && !routesSaved && descriptor.revision!==data.revision){changed();return false}
     descriptor=data
     renderCoordinator()
+    providerSetup($('agent-route-info'),data.routing?.host||hostName||'your coordinator')
     checkStatus()
     const initial=draft||data
     cli?.dispose()
@@ -304,7 +303,7 @@ export function agentSettings({task,session,run,status,saved}){
       if(!live() || signal?.aborted) return
       if(error?.status===403){
         reset()
-        status('Agent settings are unavailable for this account.',true)
+        status('Luma intelligence is unavailable for this account.',true)
         return
       }
       if((error?.status===409 && !scanning) || (testing && result && (result.provider!==data.provider || result.revision!==data.revision))){

@@ -517,12 +517,34 @@ main[data-view] #desktop-loading,main:not([data-view]) #desktop-loading~:is(#con
 #controls :is(#composer,#ask).la-composer .tools{
   display:flex;flex:0 1 auto;margin:0;gap:6px;flex-wrap:nowrap;align-items:center;min-width:0;max-width:100%
 }
-#controls :is(#composer,#ask).la-composer .tools :is(.machine,#target){max-width:156px;flex:0 1 auto}
+#controls :is(#composer,#ask).la-composer .tools > :is(.machine,#target){max-width:156px;flex:0 1 auto}
 :is(#composer,#ask).la-composer .tools :is(.flex,.grow){align-items:center;flex:1 0 auto;gap:1px}
 :is(#composer,#ask).la-composer .tools :is(#send,.la-voice){width:38px;height:38px;min-width:38px;flex:none;padding:0}
 @container la-composer (max-width:790px){
   :is(#composer,#ask).la-composer{padding:7px 10px 9px;border-radius:22px}
   :is(#composer,#ask).la-composer :is(#input,#text){flex-basis:100%;margin:4px 0 8px}
   #controls :is(#composer,#ask).la-composer .tools{flex:0 0 100%;gap:4px}
-  #controls :is(#composer,#ask).la-composer .tools :is(.machine,#target){max-width:min(156px,100% - 134px)}
+  #controls :is(#composer,#ask).la-composer .tools > :is(.machine,#target){max-width:min(156px,100% - 134px)}
 }
+
+/* Shared account totals and the work behind each session. */
+.usage-actors,.usage-work{
+  --usage-copy:#50645d;--usage-amount:#0b6052;
+  display:grid;min-width:0;gap:9px;margin:14px 0 18px;overflow-wrap:anywhere;
+  color:var(--usage-copy);font-size:12px;line-height:1.5;font-variant-numeric:tabular-nums
+}
+:root[data-theme=dark] :is(.usage-actors,.usage-work){--usage-copy:#b6c8c1;--usage-amount:var(--teal)}
+.usage-actors strong,.usage-work strong{font-weight:600;font-size:14px;color:var(--ink)}
+.usage-actors>strong{font-size:16px;letter-spacing:-.02em}
+.usage-actors>div{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,204px),1fr))}
+.usage-actors>div>div,.usage-work>div{
+  display:grid;gap:4px;padding:13px 15px;min-width:0;align-content:start;
+  border:1px solid var(--line);border-radius:14px;background:var(--surface,#fff)
+}
+.usage-actors strong+span,.usage-work .usage-amount{color:var(--usage-amount);font-size:13px;font-weight:550}
+.usage-work{margin:0 0 12px;gap:6px}
+.usage-work>div{background:var(--paper);border:0;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr))}
+.usage-work span:not(.usage-amount){grid-column:1/-1}
+.usage-work .usage-amount{justify-self:end}
+.usage-work{container-type:inline-size}
+@container (max-width:470px){.usage-work .usage-amount{justify-self:start;grid-column:1/-1}}

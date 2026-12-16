@@ -257,6 +257,20 @@ test('refusals, tool calls, truncated and malformed outputs keep the provider us
   }
 })
 
+test('a rejected completion retains safe provider settings but never copies returned text or connection details',async()=>{
+  for(const model of ['reported-v2',key,'api.openai.com']){
+    const data={model,reasoning:{effort:'medium'},output_text:'private invalid JSON',usage:{input_tokens:13,output_tokens:16}}
+    await assert.rejects(complete(openai,structured,transport(data)),error=>{
+      assert.deepEqual(error.usage,{input:13,output:16})
+      if(model==='reported-v2')
+        assert.deepEqual(error.execution,{model,effort:'medium',reported:{model:true,effort:true}})
+      else assert.equal(error.execution,undefined)
+      assert.doesNotMatch(JSON.stringify(error),/private invalid JSON|synthetic_fixture_key|api\.openai\.com/)
+      return error instanceof ProviderError
+    })
+  }
+})
+
 test('invalid numbers fall back to estimates and zero counts are valid',async()=>{
   for(const usage of [undefined,null,{}, {input_tokens:1,output_tokens:'4'},
     {input_tokens:1,output_tokens:-2},{input_tokens:1,output_tokens:4,input_tokens_details:{cached_tokens:12}}]){

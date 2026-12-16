@@ -45,6 +45,21 @@ assert.match(renderUsage({calls:1,measured:1,input:8,output:5,cost:0}),/13 token
 assert.match(renderUsage({calls:1,missingUsage:1,external:1,unpriced:1,cost:0}),/Tokens unknown · Cost unknown/)
 assert.match(renderUsage({calls:1,input:17,external:1,cost:0.00000032}),/~17 tokens · Under \$0.000001/)
 assert.match(renderUsage({calls:1,input:17,external:1,cost:0.00000032}),/\$0.00000032/)
+const devices=[{id:'mac',name:'Studio'},{id:'pc',name:'Office PC'}]
+const receipts=agentPanel({state:()=>({devices,agent:{name:'Changed default'}}),esc:s=>String(s).replaceAll('<','&lt;'),icon:()=>''})
+const actor={provider:'Claude Code',host:'mac',usage:{calls:1},execution:receiptSettings}
+const delegated=receipts.trace({target:'mac',assigned:'pc',turnId:'child',delegated:true,agent:actor},0,new Map())
+assert.match(delegated,/Delegated task · Office PC · Claude Code via Studio/)
+assert.doesNotMatch(delegated,/Changed default|parentChatId/)
+const own=receipts.trace({target:'mac',turnId:'owner',luma:true,agent:actor},0,new Map())
+assert.match(own,/Luma · Studio · Claude Code/)
+assert.doesNotMatch(own,/via Studio/)
+const peer=receipts.trace({target:'pc',luma:true,agent:{...actor,host:'pc'}},0,new Map())
+assert.match(peer,/Machine agent · Office PC · Claude Code/)
+assert.doesNotMatch(peer,/via Office PC/)
+const unavailable=receipts.trace({target:'removed-1',agent:{...actor,host:'removed-2',provider:'<label>'}},0,new Map())
+assert.match(unavailable,/&lt;label>/)
+assert.doesNotMatch(unavailable,/removed-|via Studio|Changed default|<label>/)
 
 const dir=mkdtempSync(join(tmpdir(),'luma-agent-ui-'))
 const originalFetch=globalThis.fetch
@@ -191,7 +206,7 @@ try{
   const automatic=async()=>{
     assert.equal(await page.locator('#agent-auto-steps,#agent-limit,#agent-config input[type=number],.agent-groups input').count(),0)
     assert.doesNotMatch(await page.innerText('#agent-config'),/Up to \d+ steps|Step limit|Max steps|manual steps/i)
-    await see('.agent-automatic','Runs on')
+    await see('.agent-automatic','Use your own AI')
     assert.doesNotMatch(await page.innerText('#agent-config'),/What Agent can use|built-in tools|\d+ tools available|adjust volume|Agent mode/i)
     assert.equal(await page.locator('[data-builtin]').count(),0)
     if(legacy) assert.equal(await page.locator('#agent-version').count(),0)

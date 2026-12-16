@@ -10,7 +10,7 @@ import {deviceSequence} from './agent-actions.js'
 import {routeCommand} from './planner.js'
 import {baseId} from './coordinator.js'
 
-const review='Agent settings changed. Edit this schedule and confirm the current settings.'
+const review='Luma intelligence settings changed. Edit this schedule and confirm the current settings.'
 const targetChanged='Select an installed machine on your own account.'
 const destination='Use only the selected machine in this task.'
 const receipt={queued:'Queued',running:'Running',failed:'Needs attention',complete:'Complete',stopped:'Stopped'}
@@ -29,7 +29,7 @@ function configuration(hub,owner){
   const current=hub.agent?.state(owner)
   requireThat(current?.canSchedule && current.canConfigure && hub.sessions && !hub.sessions.closed,
     403,'Only the owner can schedule Agent tasks from this coordinator or a linked workspace.')
-  requireThat(current.enabled,409,'Choose a provider in Agent settings first.')
+  requireThat(current.enabled,409,'Choose a provider in Luma intelligence first.')
   const {name,external,autoSteps,modelLed,tools}=current
   requireThat(autoSteps===true && modelLed===true && Array.isArray(tools) && tools.length && tools.every(id=>typeof id==='string' && id) &&
     new Set(tools).size===tools.length,409,review)

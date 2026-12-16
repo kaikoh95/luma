@@ -75,7 +75,7 @@ export class PairedAgents {
   inventory(target){
     const host=this.hosts.get(target)
     requireThat(host && host.until>Date.now() && host.device===this.hub.clipOwner(target) &&
-      validMachine(host.device),409,'Check Agent settings on the paired machine and reconnect it.')
+      validMachine(host.device),409,'Check Luma intelligence on the paired machine and reconnect it.')
     return host.view
   }
   chatInventory(target){
@@ -171,7 +171,7 @@ export class PairedAgents {
     return {active:[...host.jobs.keys()],...(watch?{watch:true}:{}),
       ...(next?{task:next.task}:{}),...(answers.length?{answers}:{}),...(queries.length?{queries}:{})}
   }
-  run({target,providerRevision,id,chat,options},brief,signal,{ask,progress,context,browser,offer,browserStart,browserOnly}={}){
+  run({target,providerRevision,id,chat,options},brief,signal,{ask,progress,usage,context,browser,offer,browserStart,browserOnly}={}){
     const view=this.inventory(target),host=this.hosts.get(target)
     requireThat((!chat || host.chat) && view.revision===providerRevision && view.providers.some(p=>p.id===id),409,stale)
     signal.throwIfAborted()
@@ -187,7 +187,7 @@ export class PairedAgents {
         host.browserReady=true
         host.wake?.(true)
       }
-      const update=({prompt,review,round,stage,browser:proposal,tab,execution:settings})=>{
+      const update=({prompt,review,round,stage,browser:proposal,tab,execution:settings,usage:counts})=>{
         const request=task.browserV1 && !prompt && browserReview(proposal)
         // Never copy step text from the peer. Rebuild progress from known
         // stages and a counter so a receipt cannot masquerade as a prompt.
@@ -196,6 +196,7 @@ export class PairedAgents {
           stage==='planning' && number?'Planning step '+number:stage==='using'?'Using a native tool':
           stage==='reviewing'?'Reviewing tool results':'Running the selected agent'
         const snapshot=execution(settings)
+        if(counts) usage?.(counts,snapshot)
         const key=status+':'+number+':'+JSON.stringify(snapshot)
         if(last!==key){
           last=key
@@ -349,7 +350,7 @@ export class GoalHost {
     const stage=row.detail?.startsWith('Planning step ')?'planning':
       row.detail==='Using a native tool'?'using':row.detail==='Reviewing tool results'?'reviewing':undefined
     return {id,prompt,...(browser?{browser}:{}),...(tab?{tab}:{}),review:!prompt && !!(handoff || row.agent?.pending),stage,
-      round:row.agent?.rounds,execution:execution(row.agent?.execution)}
+      round:row.agent?.rounds,execution:execution(row.agent?.execution),usage:runUsage(row.agent?.usage)}
   }
   respond(answers){
     if(!Array.isArray(answers)) return

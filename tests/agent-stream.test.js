@@ -58,6 +58,41 @@ function check(packet){
   return events.map(e=>e.text)
 }
 
+test('parent summaries use recorded providers and fixed activity labels without copying child content',async t=>{
+  const {hub,sessions,read}=open(t)
+  const parent=Object.assign(seed(hub),{luma:true,delegating:true})
+  const child=Object.assign(seed(hub),{parentChatId:parent.chatId,parentTurnId:parent.turnId,
+    text:'Private instructions',reply:'Private reply',detail:'Private detail'})
+  const active=()=>sessions.publicTurn(parent).delegates[0]
+  for(const [tool,browserOp,expected] of [
+    ['files.read',undefined,'Reading a file'],
+    ['liveBrowser','read','Reading page text'],
+    ['browser','private link','Using the browser'],
+    ['private connector',undefined,undefined]
+  ]){
+    child.agent.steps=[{tool,browserOp,state:'running',title:'Private name',detail:'Private receipt'}]
+    hub.save()
+    const packet=await read(parent)
+    check(packet)
+    const [task]=packet.session.delegates
+    assert.equal(task.activity,expected)
+    assert.deepEqual(task,active())
+    assert.doesNotMatch(JSON.stringify(packet),/private/i)
+  }
+  child.agent.steps=[]
+  child.detail='Checking the result'
+  assert.equal(active().activity,'Checking the result')
+  child.detail='Planning step 3 with private instructions'
+  assert.equal(active().activity,'Planning step 1')
+  child.chatSelection={host:randomUUID()}
+  assert.equal(active().host,undefined)
+  assert.equal(active().provider,undefined)
+  delete child.chatSelection
+  delete child.agent.provider
+  assert.equal(active().host,undefined)
+  assert.equal(active().provider,undefined)
+})
+
 test('Reader streams use only trusted operation labels in events and watch summaries',async t=>{
   const {hub,read}=open(t)
   const row=seed(hub)

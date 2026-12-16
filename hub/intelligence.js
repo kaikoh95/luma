@@ -297,7 +297,7 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
     metrics.install(engine())
   }
   async function routed(route,input,mode,self,signal){
-    const mismatch='Your Chat model is unavailable. Scan the coordinator and choose a model in Agent settings.'
+    const mismatch='Your Chat model is unavailable. Scan the coordinator and choose a model in Luma intelligence.'
     function check(){
       const model=hub.agent.model(route.id)
       requireThat(chatRoute(self)===route && model?.enabled && model.name===route.name &&
@@ -325,7 +325,7 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
       check()
       const result=parseAnswer(answer.text,prompt.format)
       return {...result,...(wrapped?{action:'chat'}:{}),usage,reportedCost,...(answer.execution?{execution:answer.execution}:{})}
-    }catch{throw new ProviderError(mismatch,502,usage,reportedCost)}
+    }catch{throw ProviderError.fromReport(mismatch,502,{usage,reportedCost,execution:answer?.execution})}
   }
   async function generate(input,args=[],job,self=job?.owner||baseId){
     if(!enabled(self)) return {available:false}
@@ -336,12 +336,13 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
       try{return await routed(route,input,args[0],self,signal)}
       catch(error){
         const report=error instanceof ProviderError?error:{}
-        return {error:'The selected Chat model could not finish. Check Agent settings on this coordinator.',
-          usage:report.usage,reportedCost:route.provider==='claude'?report.reportedCost:undefined}
+        return {error:'The selected Chat model could not finish. Check Luma intelligence on this coordinator.',
+          usage:report.usage,reportedCost:route.provider==='claude'?report.reportedCost:undefined,
+          ...(report.execution?{execution:report.execution}:{})}
       }
     }
     if(provider==='apple') return apple(input,args,signal)
-    let usage
+    let usage,snapshot
     try{
       let config
       if(provider==='ollama') config=classic(profile.ollama)
@@ -355,11 +356,14 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
       const prompt=requestFor(input,args[0])
       const result=await complete(config,prompt,fetcher,signal)
       usage=result.usage
+      snapshot=result.execution
       if(config.apiKey && result.text?.includes(config.apiKey)) throw Error()
       return {...parseAnswer(result.text,prompt.format),usage,...(result.execution?{execution:result.execution}:{})}
     }catch(error){
       const safe=error instanceof ProviderError || error instanceof Problem
-      return {error:safe?error.message:'The AI returned an unusable response. Try a supported chat model.',usage:usage||error?.usage}
+      if(error instanceof ProviderError) snapshot=error.execution
+      return {error:safe?error.message:'The AI returned an unusable response. Try a supported chat model.',usage:usage||error?.usage,
+        ...(snapshot?{execution:snapshot}:{})}
     }
   }
   // Agent sessions can select an already authorized model without changing
@@ -388,7 +392,7 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
   async function agentCompletion(id,prompt,signal,self){
     requireThat(owner(self),403,'This agent connection is for the owner account.')
     const selected=agentModel(id)
-    requireThat(selected?.enabled,409,'Choose an available provider in Agent settings.')
+    requireThat(selected?.enabled,409,'Choose an available provider in Luma intelligence.')
     if(selected.provider==='apple'){
       if(prompt.write===true){
         // The native writing helper takes instructions and content in text.
@@ -412,14 +416,14 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
     if(selected.local) return completeOllama(selected.model,prompt,signal,fetcher)
     if(serverModel(id)) return completeFromServer(id,prompt,signal,fetcher)
     const saved=store.all()[selected.provider]
-    requireThat(saved && (id!=='current' || saved.model===selected.model),409,'Choose an available provider in Agent settings.')
+    requireThat(saved && (id!=='current' || saved.model===selected.model),409,'Choose an available provider in Luma intelligence.')
     const config=await connection(selected.provider,{model:selected.model,endpoint:saved.endpoint})
     const current=store.all()[selected.provider]
     requireThat(owner(self) && current && current.sealed===saved.sealed && current.endpoint===saved.endpoint &&
       agentModel(id)?.name===selected.name,403,'The agent connection changed.')
     const response=await complete(config,prompt,fetcher,signal)
     if(config.apiKey && response.text.includes(config.apiKey))
-      throw new ProviderError('The model returned an invalid response.',502,response.usage)
+      throw ProviderError.fromReport('The model returned an invalid response.',502,response)
     return response
   }
   function engine(){return ready()?generate:null}

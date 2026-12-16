@@ -8,7 +8,7 @@ const short=(v,n)=>typeof v==='string' && v.trim() && v.length<=n && v.isWellFor
 const safe=v=>short(v,96) && !sensitive(v) && !/[@:/\\]|\b(?:\d[ -]?){5,}\b/.test(v)
 const restricted=/\b(?:pay|buy|purchase|subscribe|checkout|send|post|invite|publish|delete|erase|remove|discard|trash|format|approve|accept|grant|allow|permission|execute|install|download|upload|open file|save|submit|confirm|authorize|sign ?in|log ?in|auth|password|verify|unlock|security|share|close|quit|reset|transfer|run|replace|connect|export|terminal|console|shell)\b/i
 export const permittedLabel=value=>safe(value) && !restricted.test(value.normalize('NFKC').replace(/([a-z])([A-Z])/g,'$1 $2'))
-const expired='The screen, application or Agent settings changed.'
+const expired='The screen, application or Luma intelligence settings changed.'
 const roles=new Set(['button','tab','checkbox','radio'])
 const commands=new Set(['activate','handoff','finish'])
 const format={type:'object',properties:{tool:{type:'string'},input:{type:'string'},answer:{type:'string'}},
@@ -161,7 +161,7 @@ export class DesktopTask {
         await delay(250,undefined,{signal})
       }
     }
-    agent.metrics.track(s.sender,chatId,'Chat',run).catch(()=>{
+    agent.metrics.track(s.sender,chatId,'Chat',run,{desktop:s.target}).catch(()=>{
       if(this.controller===controller) this.stop('failed','Could not verify this step. Check the foreground app before trying again.')
     })
     return {ok:true,work:this.status()}

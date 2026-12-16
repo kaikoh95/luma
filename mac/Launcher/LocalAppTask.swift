@@ -90,7 +90,7 @@ import WebKit
             return
         }
         guard let body = data as? [String:String], let goal = Goal(body) else {
-            emit(chat,"failed","Use one line of up to 1,000 characters. Refresh if Agent settings changed.")
+            emit(chat,"failed","Use one line of up to 1,000 characters. Refresh if Luma intelligence settings changed.")
             return
         }
         guard !active, ready, let hub, web.window?.isKeyWindow == true, NSApp.isActive else {
@@ -165,7 +165,7 @@ import WebKit
             try await countdown(item)
             try await launch(item)
         } catch {
-            finish(item,"failed","Check your Agent settings and Mac permissions. End any screen or terminal session first.")
+            finish(item,"failed","Check Luma intelligence and Mac permissions. End any screen or terminal session first.")
         }
     }
     private func countdown(_ item:Run) async throws {

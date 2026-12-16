@@ -76,7 +76,7 @@ async function exercise(apple){
     assert.equal(await page.isDisabled('#ai'),true)
     assert.equal(await page.locator('#model-provider option[value=apple]').count(),Number(apple))
     assert.match(await page.locator('#local-model option').first().textContent(),/No model selected/)
-    assert.match(await page.innerText('#model-agent-path'),/Agent settings.*Models by feature/)
+    assert.match(await page.innerText('#model-agent-path'),/Luma intelligence.*Models by feature/)
     assert.equal(app.hub.ai.info().provider,'commands')
     assert.equal(app.hub.ai.info().appleAvailable,apple)
     assert.deepEqual(calls,[])

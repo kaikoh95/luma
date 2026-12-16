@@ -11,7 +11,7 @@ const errors=[]
 const template=readFileSync(new URL('../site/public/workspace.html',import.meta.url),'utf8')
 const portalDialog=template.match(/<dialog id="agent-config"[\s\S]*?<\/dialog>/)[0]
 const root='<span id="agent-summary"></span><div id="agent-management"></div><span id="agent-intro"></span><button id="agent-setup">Configure Agent</button>'
-const localDialog='<dialog id="dialog" aria-label="Agent settings"><div id="modal"></div></dialog>'
+const localDialog='<dialog id="dialog" aria-label="Luma intelligence"><div id="modal"></div></dialog>'
 
 async function exercise(portal,cli=false){
   const page=await browser.newPage({locale:'en-US',offline:true,reducedMotion:'reduce',serviceWorkers:'block',
@@ -93,6 +93,8 @@ async function exercise(portal,cli=false){
   const open=async()=>{
     await by('setup').click()
     await provider.waitFor()
+    assert.equal(await by('route-info').locator('bdi').textContent(),'Studio computer')
+    assert.match(await by('route-info').textContent(),/Use your own AI on Studio computer\. Luma is free\. No extra subscription\. Your provider’s rates and limits still apply\./)
     assert.equal(await page.locator('#agent-enabled,#agent-start,#agent-access,#agent-permissions,#agent-consent,#agent-worker-consent,#agent-chat-consent,#agent-chat-worker-consent').count(),0)
     assert(await by('save').isDisabled())
   }
@@ -604,5 +606,5 @@ try{
   await exercise(false,'info')
   await exercise(true,'info')
   assert.deepEqual(errors,[])
-  console.log('PASS Chat + Agent settings • CLI models and effort, native permission overrides, skills and connectors, explicit saves, scan, save, reset, legacy, keyboard, axe and 320px')
+  console.log('PASS Chat + Luma intelligence • CLI models and effort, native permission overrides, skills and connectors, explicit saves, scan, save, reset, legacy, keyboard, axe and 320px')
 }finally{await browser.close()}

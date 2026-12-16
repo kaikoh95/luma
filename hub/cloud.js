@@ -552,10 +552,11 @@ export class CloudTasks {
         return workspaceSnapshot({...state,intelligence:hub.ai?.info(self),...clips,clips:[],clipCursor:undefined,jobs,metrics:metrics.view(self),pool:hub.pool.state(self),assistance:assistance.status(self)},data)
       }
       case 'assist': {
-        requireThat((data.op==='host' && hub.clipOwner(self)?.platform!=='web') ||
-          (assistance.status(self).available && ['request','frame','input','plan','run','discard','stop','goal','takeover','stopGoal','resumeGoal','terminalAttach','terminalDetach','terminalFrame','terminalInput'].includes(data.op)),403,'Screen assistance is unavailable.')
-        if(data.op==='plan' && assistance.status(self).session?.agent)
-          return metrics.track(self,data.chatId,'Chat',()=>assistance.handle(self,data))
+        const status=data.op!=='host' && assistance.status(self)
+        requireThat(data.op==='host'?hub.clipOwner(self)?.platform!=='web':
+          (status.available && ['request','frame','input','plan','run','discard','stop','goal','takeover','stopGoal','resumeGoal','terminalAttach','terminalDetach','terminalFrame','terminalInput'].includes(data.op)),403,'Screen assistance is unavailable.')
+        if(data.op==='plan' && status.session?.agent)
+          return metrics.track(self,data.chatId,'Chat',()=>assistance.handle(self,data),{desktop:status.session.target})
         return assistance.handle(self,data)
       }
       case 'ask': return hub.sessions.ask(self,data)
@@ -576,7 +577,7 @@ export class CloudTasks {
       }
       case 'organizer': return handleOrganizer(hub,self,data,metrics)
       case 'clips': return handleClips(hub,self,data)
-      case 'outline': return metrics.track(self,data.chatId,'Chat',()=>outline(hub,data,self))
+      case 'outline': return metrics.track(self,data.chatId,'Plan',()=>outline(hub,data,self))
       case 'placement': return hub.pool.decide(self,data)
       case 'resources': return hub.pool.record(self,data)
       case 'resolve':

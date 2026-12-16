@@ -261,6 +261,25 @@ test('validated provider cost reaches chat usage, while unknown spend stays unpr
   assert.doesNotMatch(JSON.stringify(view),/Fixture-only|@record|fixtureField/)
 })
 
+test('a failed machine call meters the reported model without recording diagnostics or reply text',async()=>{
+  const metrics=new Metrics({data:{},identity:()=>({id:'owner'}),save(){}})
+  const chat=randomUUID(),turn={luma:true,target:'mac'}
+  const failure={...completed,type:'turn.failed',model:'codex-runtime',reasoning_effort:'medium',error:{message:'private error'}}
+  const model={name:'Codex agent',provider:'codex',local:false,options:{model:'configured'}}
+  await assert.rejects(metrics.track('mac',chat,'Chat',()=>metrics.agent('mac',model,prompt,
+    ()=>parse('codex',stream(failure),1),'machine'),{turn}),ProviderError)
+  const view=metrics.view('mac')
+  const [item]=view.sessions[0].work
+  assert.equal(item.actor,'machine')
+  assert.equal(item.failed,1)
+  assert.equal(item.input,codexCounts.input)
+  assert.equal(item.provider,'Codex agent')
+  assert.equal(item.execution.model,'codex-runtime')
+  assert.equal(item.execution.reported.model,true)
+  assert.equal(item.execution.effort,'medium')
+  assert.doesNotMatch(JSON.stringify(view),/private error|configured/)
+})
+
 test('failed exits, denied tools and unexpected actions discard text but preserve valid usage',()=>{
   const failWith=counts=>e=>{
     assert.deepEqual(e.usage,counts)

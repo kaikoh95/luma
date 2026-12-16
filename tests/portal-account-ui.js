@@ -372,7 +372,8 @@ async function agentPreferences(page){
   assert(await page.isHidden('#agent-reload'))
   const limited='#agent-mode,#agent-enabled,#agent-start,#agent-access,#agent-consent,#agent-worker-consent,#agent-auto,#agent-limit,#agent-catalog input:not([value^="mcp."])'
   assert.equal(await page.locator(limited).count(),0)
-  assert.match(await page.textContent('#agent-route-info'),/Runs on .* for this account/)
+  assert.equal(await page.textContent('#agent-config-title'),'Luma intelligence')
+  assert.match(await page.textContent('#agent-route-info'),/Use your own AI on .+\./)
   assert(await page.isDisabled('#agent-save'))
   const discovery=page.locator('#agent-discovery')
   await discovery.locator('summary').press('Enter')
@@ -649,7 +650,7 @@ async function agentPreferences(page){
   await openConversation(page,accountChat)
   console.log('Verified Pause through the relay, late usage without a late answer, and one explicit continuation.')
   runtime.handle=handle
-  console.log('Verified Agent settings, worker consent, built-ins, stale saves, disable, focus and explicit Continue.')
+  console.log('Verified Luma intelligence, worker consent, built-ins, stale saves, disable, focus and explicit Continue.')
 }
 try {
   let grantType,passportChallenge

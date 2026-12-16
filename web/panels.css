@@ -429,7 +429,13 @@ dialog:has(#agent-config,.agent-preview,#chat-library){width:min(600px,calc(100v
 .agent-checks p{margin:3px 0 0;color:inherit;line-height:inherit}
 .agent-trace{margin:3px 0 14px;border:1px solid var(--line);border-radius:17px;padding:14px 16px;font-size:13px;line-height:1.45;overflow-wrap:anywhere}
 .agent-trace>.agent-line{color:var(--teal);font-size:12px;white-space:nowrap}
+.agent-trace>.agent-line>span[dir]{white-space:normal;min-width:0}
+.agent-trace>.agent-line>span[dir]:empty{display:none}
 .agent-trace>.agent-line strong{font-size:14px;font-weight:590}
+@media(max-width:540px){
+  .agent-trace>.agent-line{flex-wrap:wrap;row-gap:4px}
+  .agent-trace>.agent-line>span[dir]{order:1;flex-basis:100%}
+}
 .agent-trace ol{list-style:none;margin:0;padding:0}
 .agent-trace li{margin-top:12px;display:flex;align-items:flex-start;gap:9px}
 .agent-trace li>svg{margin-top:2px;width:16px;height:16px;color:var(--teal)}

@@ -281,6 +281,11 @@ await portalFixture(async({page,hub,web,settled,refresh})=>{
         return form.scrollWidth<=form.clientWidth+1 && call.height && call.right<=send.left &&
           Math.abs((call.top+call.height/2)-(send.top+send.height/2))<=1
       }),'Keep Call and Send on the same row at '+width+'px')
+      assert(await page.locator('#ask #target').evaluate(select=>{
+        const style=getComputedStyle(select)
+        const textWidth=select.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)
+        return select.clientWidth>=select.parentElement.clientWidth-1 && textWidth>=40
+      }),'The machine name has room to render inside the picker at '+width+'px')
       await audit(['.topbar','#ask'])
       await launcher.press('Enter')
       await panel.getByRole('textbox').waitFor()
@@ -356,6 +361,85 @@ await portalFixture(async({page,hub,web,settled,refresh})=>{
   assert.equal(asks,3)
 },{hasTouch:true})
 console.log('Portal Luma layout, contrast, keyboard, phone, immediate navigation, minimized result and revoked-session checks passed.')
+
+// A delegated task shows where it runs and which machine supplies its AI.
+// Older coordinators can omit both progress and provider information.
+await portalFixture(async({page,hub,web,desk,chatId,turnId,open,settled,refresh})=>{
+  const state=hub.state.bind(hub),updatedAt=new Date().toISOString()
+  const task={chatId:randomUUID(),turnId:randomUUID(),target:desk.id,host:'mac',provider:'Codex agent',
+    state:'running',activity:'Reviewing files',detail:'Working'}
+  const review={chatId:randomUUID(),turnId:randomUUID(),target:'mac',host:'mac',provider:'Claude Code',
+    state:'waiting',needsInput:true,detail:'Waiting'}
+  const legacy={chatId:randomUUID(),turnId:randomUUID(),target:'mac',state:'complete',detail:'Finished'}
+  const parent={chatId,turnId,target:'mac',luma:true,state:'running',updatedAt,detail:'Coordinating tasks',
+    delegates:[task,review,legacy]}
+  const child={chatId:task.chatId,turnId:task.turnId,target:desk.id,parentChatId:chatId,parentTurnId:turnId,
+    state:'running',updatedAt}
+  hub.state=id=>{
+    const base=state(id)
+    return id!==web.id?base:{...base,agent:{...base.agent,enabled:true,lumaAgent:true,name:'Codex agent'},
+      devices:base.devices.map(d=>d.id==='mac'?{...d,name:'Mac Studio'}:d.id===desk.id?{...d,name:'Windows PC'}:d),
+      chatSessions:[parent,child]}
+  }
+  hub.sessions.handle=(self,request)=>{
+    assert.equal(self,web.id)
+    assert.equal(request.op,'status')
+    const session=request.chatId===chatId?parent:child
+    assert.equal(request.chatId,session.chatId)
+    assert.equal(request.turnId,session.turnId)
+    return session===parent?{session}:{session,delegatedPrompt:'Review the report',result:{reply:'Report reviewed.'}}
+  }
+  await page.goto(site+'/workspace')
+  await settled()
+  await open(chatId)
+  const main=page.locator('#controls .la-children'),popup=page.locator('#la-panel .la-children')
+  const check=async group=>{
+    await group.getByText('Luma is coordinating 3 tasks').waitFor()
+    assert.equal(await group.locator('.la-task-review').textContent(),'1 needs you')
+    assert.deepEqual(await group.locator('bdi').allTextContents(),['Windows PC','Mac Studio','Mac Studio'])
+    assert.deepEqual(await group.locator('small').allTextContents(),['Codex agent via Mac Studio','Claude Code',''])
+    assert.deepEqual(await group.locator('.la-task-status').allTextContents(),['Reviewing files','Needs you','Finished'])
+    assert.equal(await group.locator('[data-state=review]').count(),1)
+    assert(await group.evaluate(el=>[el,...el.querySelectorAll('button')].every(node=>
+      node.scrollWidth<=node.clientWidth+1 && node.getBoundingClientRect().right<=innerWidth)))
+  }
+  await check(main)
+  await auditPanel(page,['#controls .la-children'])
+  await page.setViewportSize({width:320,height:680})
+  await check(main)
+  await page.locator('.la-launch').click()
+  await check(popup)
+  await auditPanel(page,['#la-panel .la-children'])
+  const heading=popup.locator('summary'),first=popup.locator('.la-task').first()
+  const original=await first.elementHandle()
+  await heading.press('Enter')
+  assert(await first.isHidden())
+  task.state=child.state='complete'
+  task.activity='Report ready'
+  review.needsInput=false
+  review.state='complete'
+  review.detail='Finished'
+  parent.state='complete'
+  await refresh()
+  await popup.getByText('3 delegated tasks').waitFor()
+  assert(await first.isHidden(),'Refresh keeps the list collapsed')
+  assert(await original.evaluate(button=>button.isConnected),'Progress updates preserve the existing button')
+  assert(await popup.locator('.la-task-review').isHidden())
+  await heading.press('Space')
+  await popup.getByText('Report ready').waitFor()
+  parent.delegates=[task]
+  await refresh()
+  await popup.getByText('1 delegated task').waitFor()
+  assert(await original.evaluate(button=>{
+    button.click()
+    return !button.isConnected && !button.disabled
+  }),'Clicks from the previous task list cannot start a navigation')
+  await popup.getByRole('button',{name:/Windows PC/}).press('Enter')
+  await page.locator('#transcript').getByText('Report reviewed.').waitFor()
+  assert.match(await page.innerText('#transcript'),/Review the report/)
+  assert(await main.isHidden())
+},{hasTouch:true})
+console.log('Portal delegated tasks show the destination, provider, progress and attention in both chat views.')
 
 // The popup reads only the current account's locally verified messages.
 // Browsing chats must never submit a turn or discard either draft.

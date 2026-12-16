@@ -28,7 +28,7 @@ export async function localAppTask(service,input){
     exact('providerRevision')
     const {providerRevision}=input
     requireThat(!service.session && !service.busy && uuid(providerRevision) &&
-      localTaskReady(service,providerRevision),409,'Check Agent settings and finish any screen sharing, private steps or attached terminals first.')
+      localTaskReady(service,providerRevision),409,'Check Luma intelligence and finish any screen sharing, private steps or attached terminals first.')
     // Reserve synchronously, before the launcher displays its consent sheet.
     // Only one preview and one start are possible on a reservation.
     service.session={nativeTask:true,id,sender:baseId,target:baseId,providerRevision,

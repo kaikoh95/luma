@@ -17,6 +17,23 @@ export function execution(value){
   return result
 }
 
+// A saved desktop message calls the actual destination "assigned". On the
+// portal it is "target". Never substitute today's default provider or expose
+// an internal ID when a machine is no longer visible to this account.
+export function turnLabel(turn,devices=[]){
+  const name=id=>typeof id==='string' && id && devices.find(d=>d.id===id)?.name
+  const target=turn.assigned||turn.target||turn.requestedTarget
+  const host=turn.agent?.host
+  const via=host!==target && name(host)
+  const provider=typeof turn.agent?.provider==='string' && turn.agent.provider.trim()
+  // "mac" is the coordinator’s wire ID on every OS. A Luma chat can
+  // explicitly run its provider on a paired machine instead.
+  const actor=turn.delegated===true || turn.parentChatId?'delegated':
+    host && host!=='mac'?'machine':turn.luma===true?'luma':host?'machine':''
+  const role=roles.get(actor)
+  return [role,name(target),via?(provider||'AI')+' via '+via:provider].filter(Boolean).join(' · ')
+}
+
 // Display only the snapshot attached to this call. A provider may confirm
 // the model but leave effort or permissions at their configured values.
 const unreported='Model, effort and permissions not reported'
@@ -180,4 +197,103 @@ export function runReceipt({usage,elapsedMs,stepCount}){
     }
   }else fields.push('Usage unavailable')
   return fields.join(' · ')
+}
+
+// A session can span several machines or models. Keep work groups separate
+// from the model rollup. Both already contribute to the account total.
+const roles=new Map([
+  ['luma','Luma'],['machine','Machine agent'],['delegated','Delegated task'],
+  ['other','Other AI work'],['earlier','Earlier usage']
+])
+const kinds=new Map([
+  ['goal','Goal'],['schedule','Scheduled task'],['browser','Browser'],['desktop','App task'],
+  ['notes','Notes'],['check','Provider check'],['plan','Plan']
+])
+const workRole=item=>item.rolled && item.actor==='delegated'?'Earlier delegated work':roles.get(item.actor)||'Other AI work'
+const groupedName=actor=>actor==='delegated'?'Delegated tasks':actor==='machine'?'Machine agents':roles.get(actor)||'Other AI work'
+const workTitle=item=>[workRole(item),kinds.get(item.kind),item.target].filter(Boolean).join(' · ')
+const via=item=>item.host && item.host!==item.target?' via '+item.host:''
+const workCount=(n,label)=>runDigits.format(n||0)+' '+label+(n===1?'':'s')
+const workTime=new Intl.DateTimeFormat([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
+export function hasWorkDetails(row){
+  return !!row?.work?.some(item=>item.actor!=='earlier')
+}
+export function workSummary(row){
+  const item=row?.work?.[0]
+  return item?[row.work.length>1 && 'Latest',workTitle(item),item.provider?item.provider+via(item):via(item).trim()].filter(Boolean).join(' · '):''
+}
+
+// Child chats have their own counters. Never add them to the conversation
+// receipt or associate another sender's matching chat ID with this device.
+export function delegatedUsage(row,sessions=[]){
+  if(!row?.id || row.here!==true || row.category!=='Chat') return ''
+  const tasks=new Set()
+  const totals={calls:0,input:0,output:0,measured:0,missingUsage:0,cost:0,unpriced:0,external:0,reportedCosts:0,unavailable:0}
+  for(const other of sessions){
+    if(other.here!==true || other.category!=='Chat' || !other.id || other.id===row.id || tasks.has(other.id)) continue
+    for(const item of other.work||[]){
+      if(item.actor!=='delegated' || item.parentChatId!==row.id) continue
+      tasks.add(other.id)
+      for(const key of Object.keys(totals)) totals[key]+=item[key]||0
+    }
+  }
+  return tasks.size?workCount(tasks.size,'recent delegated task')+' · '+runReceipt({usage:totals})+' · Counted separately':''
+}
+
+function block(tag,text,cls){
+  const node=document.createElement(tag)
+  if(cls) node.className=cls
+  if(text) node.textContent=text
+  return node
+}
+function workCounts(item){
+  return [workCount(item.calls,'call'),item.failed && runDigits.format(item.failed)+' failed',
+    item.unavailable && runDigits.format(item.unavailable)+' unavailable'].filter(Boolean).join(' · ')
+}
+
+export function actorTotals(actors){
+  const panel=block('div',null,'usage-actors')
+  panel.append(block('strong','AI work · All time'))
+  const list=block('div')
+  for(const item of actors){
+    const cell=block('div')
+    cell.append(block('strong',groupedName(item.actor)),block('span',runReceipt({usage:item})),
+      block('span',workCounts(item)))
+    list.append(cell)
+  }
+  panel.append(list,block('span','Luma is free. No extra subscription. Your provider’s rates and limits still apply.'))
+  return panel
+}
+
+// Build the expanded breakdown only when a row is opened. Most sessions
+// stay collapsed, including during live refreshes of the Usage page.
+export function sessionWork(details,row,parent){
+  if(!hasWorkDetails(row)) return
+  function show(){
+    if(!details.open) return
+    details.removeEventListener('toggle',show)
+    const list=block('div',null,'usage-work')
+    for(const item of row.work){
+      const card=block('div'),date=Date.parse(item.updatedAt)
+      const ago=Number.isFinite(date)?workTime.format(date):''
+      const title=workTitle(item)
+      const model=item.provider||item.model
+      const settings=executionSummary(item.execution)
+      const info=[model && model+via(item),settings].filter(Boolean).join(' · ')
+      const counts=[workCounts(item),item.ms && runDigits.format(item.ms)+' ms',
+        item.input && runDigits.format(item.input)+' input',item.output && runDigits.format(item.output)+' output',
+        item.cached && runDigits.format(item.cached)+' cached',item.cacheWrite && runDigits.format(item.cacheWrite)+' cache writes'
+      ].filter(Boolean).join(' · ')
+      card.append(block('strong',title),block('span',runReceipt({usage:item}),'usage-amount'))
+      if(info) card.append(block('span',info))
+      card.append(block('span',[ago,counts].filter(Boolean).join(' · ')))
+      if(parent && item.actor==='delegated' && item.parentChatId===parent.row.id){
+        card.append(block('span','From chat · '+parent.title))
+      }
+      list.append(card)
+    }
+    details.querySelector('summary').after(list)
+  }
+  details.addEventListener('toggle',show)
+  show()
 }

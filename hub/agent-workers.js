@@ -169,7 +169,7 @@ function usage(input,output,cached=0,cacheWrite=0){
 // reasoning, tools, or user text for run metadata.
 function metadata(id,event,prior){
   let current
-  if(id==='codex' && ['thread.started','turn.started','turn.completed'].includes(event.type))
+  if(id==='codex' && ['thread.started','turn.started','turn.completed','turn.failed'].includes(event.type))
     current=reportedExecution(event.model,event.reasoning_effort??event.model_reasoning_effort??event.reasoning?.effort)
   if(id==='claude'){
     if(event.type==='system' && event.subtype==='init')
@@ -231,21 +231,22 @@ export function workerResult(id,{code,output}){
       text=result.response
     }
   }catch{success=false}
-  checkFailure(id,providerFailure,tokens,reportedCost)
-  if(code!==0) throw new ProviderError(off,502,tokens,reportedCost)
-  if(!success || typeof text!=='string' || !text.trim() || text.length>64000) throw new ProviderError(invalid,502,tokens,reportedCost)
+  const report={usage:tokens,reportedCost,execution:snapshot}
+  checkFailure(id,providerFailure,report)
+  if(code!==0) throw ProviderError.fromReport(off,502,report)
+  if(!success || typeof text!=='string' || !text.trim() || text.length>64000) throw ProviderError.fromReport(invalid,502,report)
   return {text,...(tokens?{usage:tokens}:{}),...(reportedCost!==undefined?{reportedCost}:{}),...(snapshot?{execution:snapshot}:{})}
 }
 
 // Only display a known remedy. CLI diagnostics may contain prompt text,
 // sensitive directories, account details or links that cannot be trusted.
-function checkFailure(id,providerFailure,tokens,reportedCost){
+function checkFailure(id,providerFailure,report){
   if(typeof providerFailure==='string'){
     const name=workerNames['worker:'+id]
     if(/not (?:logged|signed) in|login required|authentication required|unauthenticated|please (?:log|sign) in/i.test(providerFailure))
-      throw new ProviderError(name+' needs sign-in. Open its CLI on the Mac, sign in and try again.',401,tokens,reportedCost)
+      throw ProviderError.fromReport(name+' needs sign-in. Open its CLI on the Mac, sign in and try again.',401,report)
     if(/rate limit|usage limit|quota exceeded|resource_exhausted|too many requests/i.test(providerFailure))
-      throw new ProviderError(name+' reached its provider limit. Try later or select a different provider.',429,tokens,reportedCost)
+      throw ProviderError.fromReport(name+' reached its provider limit. Try later or select a different provider.',429,report)
   }
 }
 
@@ -332,9 +333,10 @@ function taskStream(id,onProgress){
   }
   function result({code}){
     try{write()}catch{failed=true}
-    checkFailure(id,diagnostic,tokens,cost)
-    if(denied) throw new ProviderError(taskDenied,403,tokens,cost)
-    if(code!==0 || !finished || failed || !text.trim()) throw new ProviderError(taskFailure,502,tokens,cost)
+    const report={usage:tokens,reportedCost:cost,execution:snapshot}
+    checkFailure(id,diagnostic,report)
+    if(denied) throw ProviderError.fromReport(taskDenied,403,report)
+    if(code!==0 || !finished || failed || !text.trim()) throw ProviderError.fromReport(taskFailure,502,report)
     return {text,...(tokens?{usage:tokens}:{}),...(cost!==undefined?{reportedCost:cost}:{}),...(snapshot?{execution:snapshot}:{})}
   }
   return {write,result}
@@ -387,14 +389,14 @@ export function nativeWorkers({find=installation,start=spawn}={}){
       if(entry.ready===false) throw new ProviderError(off,503)
       const result=await run(start,runner,[],{input,signal,timeout:120000,prepare:work=>nativeCommand(id,entry,work,request.format,choice),
         parseResult:output=>workerResult(id,output)})
-      if(signal?.aborted) throw new ProviderError(off,408,result.usage,result.reportedCost)
+      if(signal?.aborted) throw ProviderError.fromReport(off,408,result)
       return result
     }catch(error){
       const report=error instanceof ProviderError?error:{}
       if(signal?.aborted || report.status===408)
-        throw new ProviderError('The native agent stopped or timed out.',408,report.usage,report.reportedCost)
+        throw ProviderError.fromReport('The native agent stopped or timed out.',408,report)
       if(error instanceof ProviderError && (error.message===invalid || [401,429].includes(error.status))) throw error
-      throw new ProviderError(off,report.status===503?503:502,report.usage,report.reportedCost)
+      throw ProviderError.fromReport(off,report.status===503?503:502,report)
     }
   }
   async function nativeTask(key,prompt,signal,choice,onProgress){
@@ -413,9 +415,9 @@ export function nativeWorkers({find=installation,start=spawn}={}){
     }catch(error){
       const report=error instanceof ProviderError?error:{}
       if(signal?.aborted || report.status===408)
-        throw new ProviderError('The native task stopped.',408,report.usage,report.reportedCost)
+        throw ProviderError.fromReport('The native task stopped.',408,report)
       if(error instanceof ProviderError && [400,401,403,429].includes(error.status)) throw error
-      throw new ProviderError(launched?taskFailure:off,launched?502:503,report.usage,report.reportedCost)
+      throw ProviderError.fromReport(launched?taskFailure:off,launched?502:503,report)
     }
   }
   return {discoverWorkers,workerComplete,nativeTask}

@@ -141,7 +141,7 @@ try{
     fixture.state.devices[1].shared=true
   },{capture:true,once:true}))
   await goalSave.click()
-  await modal.getByText(/machine or Agent settings changed/).waitFor()
+  await modal.getByText(/machine or Luma intelligence settings changed/).waitFor()
   assert.equal(await page.inputValue('#brief'),'Review the fixture')
   assert(await goalSave.isDisabled())
   assert.equal((await calls()).writes.length,1)
@@ -188,7 +188,7 @@ try{
   assert(await save.isEnabled())
   await page.evaluate(()=>fixture.state.agent.revision='changed-grant')
   await save.click()
-  await modal.getByText(/Agent settings changed/).waitFor()
+  await modal.getByText(/Luma intelligence settings changed/).waitFor()
   assert(await save.isDisabled())
   assert.equal((await calls()).writes.length,1)
   await page.keyboard.press('Escape')

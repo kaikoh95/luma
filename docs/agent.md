@@ -90,15 +90,15 @@ Use **Advanced** for a fresh list, attachment status and [terminal access](insta
 
 ### Check Agent access
 
-Open **Settings → Agent settings** to see the selected provider and available connections. **Settings → Constellation** shows current resource use. You can ask Agent to check a machine during a task.
+Open **Settings → Luma intelligence** to see the selected provider and available connections. **Settings → Constellation** shows current resource use. You can ask Agent to check a machine during a task.
 
 New coordinator versions let the model decide how long a task needs. There is no fixed step count. A repeated action or a missing receipt can still pause a task. Stop and Steer stay available while Agent works.
 
-A dot on the account menu means the web workspace has an update. Choose **Open latest workspace** to start a new tab. Unsent drafts stay in the original tab. Agent settings show which version the coordinator runs. Updating the browser leaves the installed coordinator unchanged.
+A dot on the account menu means the web workspace has an update. Choose **Open latest workspace** to start a new tab. Unsent drafts stay in the original tab. Luma intelligence shows which version the coordinator runs. Updating the browser leaves the installed coordinator unchanged.
 
 ## Skills and connectors
 
-In **Agent settings → Skills & connectors**, check the provider next to each name. A scan can find supported skill folders, plug-ins and MCP settings installed for your user account. Review the label and enable only the routes you want to share with your selected Agent provider. An installation alone does not prove sign-in or access.
+In **Luma intelligence → Skills & connectors**, check the provider next to each name. A scan can find supported skill folders, plug-ins and MCP settings installed for your user account. Review the label and enable only the routes you want to share with your selected Agent provider. An installation alone does not prove sign-in or access.
 
 - **Luma skill** saves reusable writing or workflow instructions on this coordinator. Add a short name and plain instructions. For example, add a Weekly brief skill and ask Agent to use it on a report. Never store secrets in a skill.
 - **Via another AI** identifies the assistant that owns the skill or connection. Luma prepares a request and waits in chat. Review it in that assistant and return a non-sensitive result. This route does not import the other assistant’s account or send the request automatically.
@@ -110,9 +110,9 @@ For names shared by multiple providers, specify the provider in the request. Own
 
 The owner’s choice sets the Constellation default. Finish current work first. Changing settings or adding or removing a server stops active agent runs. Actions already sent to a device may still finish.
 
-1. Open **Settings → Agent settings** on the coordinator or **Settings → Agent settings** on the web.
+1. Open **Settings → Luma intelligence** on the coordinator or **Settings → Luma intelligence → Models by feature** on the web.
 2. Scan the coordinator, choose an available provider and check the data it receives.
-3. Select any trusted MCP tools and choose **Save Agent settings**.
+3. Select any trusted MCP tools then choose **Use provider** or **Save changes**.
 4. Optionally run **Check connection**. It sends a fixed prompt that may incur a charge. It checks the model’s response format. Test machine access separately.
 
 Under **Native permissions**, choose a provider default or override it for Chat, Notes, Goals or Schedules. In a chat, the permission selector applies only to that conversation on that machine. [See how discovery works](ai.md#models-by-feature).
@@ -156,7 +156,7 @@ The model chooses among capabilities available for this task and machine. Luma v
 
 **Paid providers can keep charging while the browser is closed.** Use **Stop** to cancel pending work. Check Usage for the calls already made.
 
-On upgrade, Agent ignores previous manual step limits and selections of built-in tools. Saved provider choices, explicit regular-chat preferences and disabled Agent settings persist. Schedules with an old manual limit or a different set of tools pause for a fresh review. Local MCP servers still require explicit permission for each tool.
+On upgrade, Agent ignores previous manual step limits and selections of built-in tools. Saved provider choices, explicit regular-chat preferences and any decision to disable the agent persist. Schedules with an old manual limit or a different set of tools pause for a fresh review. Local MCP servers still require explicit permission for each tool.
 
 ### Available providers
 
@@ -176,7 +176,7 @@ Open **Workflows → New workflow** to save a reusable prompt on the coordinator
 
 In **Goals → New goal**, choose a machine. Leave **AI provider** on **Machine default** or choose an available provider for just this goal. **Start goal** runs it immediately. Use **Schedules** to start later. **View chat** opens the agent conversation with progress, usage, steering and stop controls.
 
-On a second desktop, choose a provider in **Agent settings** and pair with **Connect with AI**. The Constellation owner can see provider names and results, run chats and goals, approve browser actions and take over public task tabs. Change AI sharing in **Settings → Constellation → Manage connection**.
+On a second desktop, choose a provider in **Luma intelligence** and pair with **Connect with AI**. The Constellation owner can see provider names and results, run chats and goals, approve browser actions and take over public task tabs. Change AI sharing in **Settings → Constellation → Manage connection**.
 
 ## Use references
 
@@ -213,7 +213,7 @@ Keep the coordinator awake and online. A missed period produces at most one catc
 
 Each schedule shows up to 12 recent occurrences. Completed run summaries report elapsed time, attempted steps, tokens and estimated cost for the original scheduled turn. Follow-ups remain separate. Missing prices and missing token counts are marked unknown. The coordinator keeps a separate window of 32 scheduled turns per sender so frequent tasks don't displace interactive chats. After a turn expires or you delete its chat, a history entry can remain without an available conversation. Save important results before they expire.
 
-Changing Agent settings, connections or tools can pause a schedule. Use **Edit** to review the new permissions, then **Resume**. A removed destination needs a new schedule. Create a new schedule to change the task or its target.
+Changing Luma intelligence settings, connections or tools can pause a schedule. Use **Edit** to review the new permissions, then **Resume**. A removed destination needs a new schedule. Create a new schedule to change the task or its target.
 
 ## What the tools can do
 
@@ -230,9 +230,9 @@ For a long list of devices, applications, notes, schedules or Shortcuts, Agent c
 
 ### Add a local connector
 
-On the coordinator, use **Local MCP servers** in Agent settings to register a Model Context Protocol server you already run and trust. Enter a name and a Streamable HTTP address such as `http://127.0.0.1:8200/mcp`. Luma accepts only loopback hosts with explicit ports from 1024 to 65535. It does not start the server, import another app’s credentials or follow redirects. The owner portal can select already registered tools. Server addresses and registration controls remain on the coordinator.
+On the coordinator, use **Local MCP servers** in Luma intelligence to register a Model Context Protocol server you already run and trust. Enter a name and a Streamable HTTP address such as `http://127.0.0.1:8200/mcp`. Luma accepts only loopback hosts with explicit ports from 1024 to 65535. It does not start the server, import another app’s credentials or follow redirects. The owner portal can select already registered tools. Server addresses and registration controls remain on the coordinator.
 
-Confirm trust and choose **Register server**. Review the discovered tools under **Connectors**, select the ones you want and save Agent settings. Registration alone grants no tool permission. Luma accepts only tools marked read-only with supported flat input fields. **The server itself must honor that declaration.** It receives the arguments sent to it and can use its own connections and access rights.
+Confirm trust and choose **Register server**. Review the discovered tools under **Connectors**, select the ones you want and save your changes. Registration alone grants no tool permission. Luma accepts only tools marked read-only with supported flat input fields. **The server itself must honor that declaration.** It receives the arguments sent to it and can use its own connections and access rights.
 
 You can register up to six servers. A changed tool description, schema or annotation requires a fresh scan and approval. Removing a server revokes its tools. The built-ins remain available.
 
@@ -272,7 +272,7 @@ If the coordinator restarts while a model is planning the next step, Luma can ke
 2. Choose **Continue**. The coordinator and native apps open a separate follow-up review. Check the original task, target and provider. The portal prepares an editable message in an empty composer and preserves any existing draft. Edit the message, for example `Use the saved table and write just the missing summary.`
 3. Check the current Agent provider, tool permissions and machine. Choose **Send** to start a new turn. Opening Continue alone runs no tools.
 
-The coordinator brings forward the original goal, earlier follow-ups and retained evidence. It checks saved files again and guards against repeating verified actions. Your follow-up can refine what remains. Changing Agent settings while reviewing a continuation requires a fresh review. If an action is unresolved, the checkpoint is stale or **Continue** is absent, check **History** and the receiving machine before requesting more work.
+The coordinator brings forward the original goal, earlier follow-ups and retained evidence. It checks saved files again and guards against repeating verified actions. Your follow-up can refine what remains. Changing Luma intelligence settings while reviewing a continuation requires a fresh review. If an action is unresolved, the checkpoint is stale or **Continue** is absent, check **History** and the receiving machine before requesting more work.
 
 ## Files, privacy and usage
 

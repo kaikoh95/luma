@@ -311,8 +311,7 @@ function syncLuma(){
   const sessions=[]
   if(scope && latest.account?.id==='owner' && latest.account.role==='owner') for(const t of visibleTurns().values()){
     if(!t.linked && !ownTurn(t)) continue
-    sessions.push(t.delegates?.length?{...t,delegates:t.delegates.map(d=>({...d,
-      machineName:latest.devices.find(machine=>machine.id===d.target)?.name}))}:t)
+    sessions.push(t)
   }
   const checking=!!scope && latest.account?.id==='owner' && latest.account.role==='owner' &&
     latest.agent?.enabled===true && latest.agent?.lumaAgent===true && !!reason
@@ -2856,9 +2855,9 @@ function resumeProblem(t,draft){
      draft.self!==peer.id || draft.pool!==peer.pool || draft.target!==(t.requestedTarget||t.target))))
     return 'This task changed. Cancel the continuation and review the chat.'
   if(draft?.problem) return draft.problem
-  if(!latest.agent?.enabled) return 'Agent is unavailable. Review Agent settings before continuing.'
+  if(!latest.agent?.enabled) return 'Agent is unavailable. Review Luma intelligence before continuing.'
   if(draft && (draft.revision!==latest.agent.revision || draft.provider!==latest.agent.provider))
-    return 'Agent settings changed. Cancel the continuation and review the new settings.'
+    return 'Luma intelligence settings changed. Cancel the continuation and review the new settings.'
   if(staleHistory || chats?.needsReply(chatId,t.turnId)) return 'Waiting for the confirmed reply to sync before continuing.'
   if(!chats?.hasReceipt(chatId,t.turnId)) return 'Continue needs the original prompt and reply in this chat.'
   if(assistance?.session || screenDraft) return 'Finish the screen session before continuing.'

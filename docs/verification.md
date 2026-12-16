@@ -2,6 +2,13 @@
 
 [Build and test](../README.md#build-and-test) · [First device](#first-live-device-check) · [Release checks](../scripts/build-release.md)
 
+## Version 0.6.63
+
+- Check the public home page and **Settings → Luma intelligence** on desktop and web. Confirm both explain whose AI account is used and how provider rates apply.
+- Start a Luma chat and delegate a task to another machine. Check the task card, provider, destination and AI host while it runs and when it needs review. Open the task from the main chat and from the Luma panel.
+- In **Usage**, search by machine, provider or parent title. Check that **Open parent chat** returns to the correct conversation. A deleted parent or a matching ID from another sender should give no shortcut.
+- Compare the conversation receipt with the individual calls. Delegated work has its own subtotal and counts once in account totals. Try a provider with no price or token report, then check that old entries remain separate.
+
 ## Version 0.6.62
 
 - Open a signed-out workspace with an expired login. Check that the page has a single sign-in message. Try **Login** and the center button, close with Escape, then continue with kaikoh.io and verify the original section reopens.

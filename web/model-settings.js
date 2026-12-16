@@ -46,7 +46,7 @@ export function modelPicker({root,api,dialog,icon,state,refresh}){
   const discovery=state().agent?.canConfigure===true
   root.innerHTML=`<details id="model-manual" ${discovery?'':'open'}>
     <summary>Manual AI provider <span class="meta" id="model-current"></span></summary>
-    <p id="model-agent-path" ${discovery?'':'hidden'}>To use an AI you already have, open Agent settings and choose Models by feature.</p>
+    <p id="model-agent-path" ${discovery?'':'hidden'}>Choose your AI in Luma intelligence. Open Models by feature to set a fallback.</p>
     ${state().intelligence?.route?'<p class="setup-notice">Chat uses a separate model. Reset it in Models by feature to use this provider.</p>':''}
     <div class="row"><label for="model-provider">AI provider</label>
       <button type="button" class="model-link" id="forget-provider" hidden>Forget provider</button></div>

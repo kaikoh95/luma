@@ -231,9 +231,8 @@
 #la-panel .lm-refs .lm-chip.lm-missing,#la-panel .lm-refs .lm-remove{color:var(--lm-error)}
 #la-panel .lm-refs .dg-surface{width:100%;height:auto}
 #la-panel button:disabled{cursor:default;opacity:.5}
-#la-panel .la-actions,#la-panel .la-call,#la-panel .la-children{display:flex;gap:6px;flex-wrap:wrap}
-#la-panel .la-children button{justify-content:flex-start;width:100%;text-align:left;overflow-wrap:anywhere}
-#la-panel .la-children:not(:empty),#la-panel .la-actions:has(button:not([hidden])){margin-top:12px}
+#la-panel .la-actions,#la-panel .la-call{display:flex;gap:6px;flex-wrap:wrap}
+#la-panel .la-children,#la-panel .la-actions:has(button:not([hidden])){margin-top:12px}
 #la-panel .la-call{justify-content:center}
 #la-panel .la-call button{padding:7px 11px;margin-top:10px}
 #la-panel .la-start,#la-panel .la-reveal,#la-panel .la-steer[aria-pressed=true],#la-panel[data-phase=review] .la-view{background:var(--mint);color:var(--teal)}
@@ -314,13 +313,56 @@
   display:inline-flex;gap:7px;align-items:center;min-height:32px;max-width:100%;padding:4px 10px;margin:0
 }
 .la-attachments bdi{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.la-results:not([hidden]){display:flex;gap:6px;align-items:center;overflow:auto;overscroll-behavior:contain;padding:4px 3px 8px}
-#controls .la-results button{
-  flex:none;background:var(--mint);color:var(--teal);border:0;cursor:pointer;font:inherit;
+.la-results:not([hidden]){display:grid;gap:6px;padding:4px 2px 8px}
+#controls .la-receipt{
+  justify-self:start;background:var(--mint);color:var(--teal);border:0;cursor:pointer;font:inherit;
   font-size:14px;font-weight:550;padding:8px 13px;border-radius:16px;max-width:100%;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis
 }
-#controls .la-results button:hover{text-decoration:underline;text-underline-offset:3px}
+#controls .la-receipt:hover{text-decoration:underline;text-underline-offset:3px}
+
+/* Both composers keep the same task list. Limit the sticky one so a long
+   batch still leaves room for the conversation above it. */
+.la-children{
+  --task-accent:#0a6658;--task-review:#874900;--task-muted:#53655f;
+  min-width:0;background:var(--surface,#fff);border:1px solid var(--line);border-radius:16px;
+  color:var(--ink);font-size:13px;line-height:1.4
+}
+:root[data-theme=dark] .la-children{--task-accent:var(--teal);--task-review:var(--warning,#f8ce89);--task-muted:var(--dim)}
+.la-children summary{
+  display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;min-height:40px;
+  padding:8px 14px;overflow-wrap:anywhere;color:var(--task-accent)
+}
+.la-children summary::-webkit-details-marker{display:none}
+.la-children summary strong{flex:1;font-weight:600}
+.la-children .la-task-review{color:var(--task-review);font-size:12px;font-weight:560}
+.la-children .la-task-review:empty,.la-children small:empty{display:none}
+.la-children summary:after,.la-task:after{
+  content:'';display:block;flex:none;width:6px;height:6px;margin-right:3px;
+  border:solid currentColor;border-width:0 1.6px 1.6px 0;transform:rotate(-45deg)
+}
+.la-children summary:after{transform:rotate(45deg);margin:-3px 2px 0 4px}
+.la-children[open] summary:after{transform:rotate(225deg);margin-top:3px}
+.la-task-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:6px;padding:0 6px 6px}
+#controls .la-task-list,#la-panel .la-task-list{max-height:clamp(66px,24dvh,232px);overflow:auto;overscroll-behavior:contain;scroll-padding:4px}
+@media(max-height:740px){
+  #controls .la-task-list,#la-panel .la-task-list{max-height:clamp(68px,14dvh,105px)}
+}
+:is(#controls,#la-panel) .la-task{
+  display:flex;align-items:center;justify-content:flex-start;gap:10px;padding:10px 12px;min-width:0;min-height:54px;
+  border:none;border-radius:11px;text-align:start;color:var(--ink);background:var(--paper);cursor:pointer;
+  font:inherit;overflow-wrap:anywhere;white-space:normal
+}
+:is(#controls,#la-panel) .la-task:is(:hover,:focus-visible){background:var(--mint)}
+:is(#controls,#la-panel) .la-children :is(button,summary):focus-visible{outline:2px solid var(--teal);outline-offset:-2px;border-radius:11px}
+.la-task:after{color:var(--task-muted)}
+.la-task .la-task-info{flex:1;min-width:0}
+.la-task bdi{font-size:14px;font-weight:590}
+.la-task small{display:block;color:var(--task-muted);font-size:12px;line-height:1.4;margin-top:2px}
+.la-task-status{max-width:42%;font-size:12px;font-weight:560;color:var(--task-accent);text-align:end}
+.la-task[data-state=review] .la-task-status{color:var(--task-review)}
+.la-task[data-state=failed] .la-task-status{color:var(--error,#9b303a)}
+.la-task:is([data-state=queued],[data-state=stopped]) .la-task-status{color:var(--task-muted)}
 
 /* The real layout can settle behind the opening screen. Keep account controls
    out of both the first paint and tab order until the first read settles. */

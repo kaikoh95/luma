@@ -35,9 +35,18 @@ try {
       assert.equal(await page.locator('#downloads a.build[href]').count(),4)
       for(const home of ['#public-home','#member-home']){
         const copy=await page.locator(home+' p').first().textContent()
-        assert.match(copy,/paired machines/)
-        assert.match(copy,/multi-step task.*schedule recurring work/)
+        assert.match(copy,/your own AI/)
+        assert.match(copy,/multi-step tasks.*paired machines.*schedule recurring work/)
+        assert.match(copy,/No Luma subscription required/)
       }
+      const providers=page.getByRole('region',{name:'Bring your own AI'})
+      assert.match(await providers.innerText(),/Web chats use the AI you choose on your computer.*Luma adds no AI fees.*Your provider’s rates and limits still apply/)
+      assert.deepEqual(await providers.locator('li p').allTextContents(),[
+        'Codex, Claude Code or Gemini CLI','Ollama, LM Studio or llama.cpp','OpenAI, Anthropic, Google or xAI'
+      ])
+      await page.locator('#pricing>summary').press('Enter')
+      assert.match(await page.locator('#pricing').innerText(),/no subscription or AI fees.*your own AI account, API key or local model.*rates and limits still apply.*estimated costs/s)
+      assert.match(await page.locator('#setup').innerText(),/Settings → Luma intelligence.*scan your computer/)
       const question=page.locator('#multiple-agents>summary')
       assert.equal(await question.evaluate(el=>getComputedStyle(el,'::after').content),'"+"')
       await question.press('Enter')
@@ -157,7 +166,7 @@ try {
       const rect=await support.boundingBox()
       assert.ok(rect.x>=0&&rect.x+rect.width<=width&&rect.height>=44&&rect.y>=0&&rect.y+rect.height<=801)
       assert.ok(await page.evaluate(()=>[document.documentElement,document.querySelector('.stage')].every(el=>!el||el.scrollWidth<=el.clientWidth)))
-      const scope=file==='workspace'?'[data-page=settings]':file==='privacy'?'header,main,footer':'header,.hero,#setup,#hosting,#multiple-agents,#recurring-work,#privacy,#self-hosting,footer'
+      const scope=file==='workspace'?'[data-page=settings]':file==='privacy'?'header,main,footer':'header,.hero,.providers,#setup,#hosting,#pricing,#multiple-agents,#recurring-work,#privacy,#self-hosting,footer'
       const violations=await page.evaluate(async selector=>(await window.axe.run(document.querySelectorAll(selector),{
         runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}
       })).violations.map(v=>[v.id,v.nodes.map(n=>n.target)]),scope)

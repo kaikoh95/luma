@@ -13,7 +13,7 @@ Manage accounts, pair devices and review connections from that dashboard. Closin
 
 Choose **Review PC access** before pairing or **Settings → PC access** later. Use a regular Windows account. If Windows blocks an action, skip it or try another app window. To keep your clipboard private, uncheck **Sync clipboard with my account** before connecting. To share manually later, choose **Clipboard → Enable sync** and leave automatic sharing off. Opening Luma links from other apps is optional and starts off.
 
-The coordinator owner can discover optional AI tools from the dashboard under **Settings → Agent settings → Scan this computer**.
+The coordinator owner can discover optional AI tools from the dashboard under **Settings → Luma intelligence → Scan this computer**.
 
 Pair only with a trusted coordinator and account. While Luma is open, devices and signed-in browsers paired to **your account** can send supported commands that run without another prompt. This includes opening HTTPS links and writing text to the clipboard. The operating system may ask for permission. Requests from a different account always require your review.
 
@@ -124,6 +124,10 @@ While the main Luma window is active, use **Ctrl+1** for Chats, **Ctrl+2** for N
 Press **Ctrl+R** to refresh the current page while keeping your chat and clipboard drafts. Refresh reads the latest information without resending a request or starting a device action. The shortcut is inactive during pairing, dialogs and other operations.
 
 ## Usage
+
+Luma is free. No extra subscription. Your provider’s rates and limits still apply.
+
+**This chat** shows which machine and provider handled the work. When another machine supplies the AI, its name follows **via**. Settings marked **configured** reflect the selection made for that run. Recent delegated tasks are listed separately from this chat and included once in your account total.
 
 Choose **Details** on the Agent card to review the current turn. You can use Tab and Space to expand and collapse the breakdown. Model calls, time, tokens and costs update as the coordinator reports them. Cached tokens are already part of input. Missing prices appear as unknown or as a partial total. Older coordinators may omit this breakdown.
 

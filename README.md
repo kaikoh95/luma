@@ -1,6 +1,6 @@
 # Luma
 
-Talk or type to Luma. Capture notes, create workflows and delegate work to agents on paired computers. Luma uses the models and tools your machines already have.
+Talk or type to Luma. Capture notes, create workflows and delegate work to agents on paired computers. Luma uses the models and tools your machines already have. Luma is free. Your provider’s rates and limits still apply.
 
 [Download the latest release](https://github.com/kaikoh95/luma/releases/latest) · [Open the web workspace](https://luma.kaikoh.io/workspace) · [Buy Me a Coffee](https://buymeacoffee.com/kaikoh)
 
@@ -17,7 +17,7 @@ Open [Install Luma](https://luma.kaikoh.io/install) or choose **Settings → Ins
 These are development builds. [Check the download and platform requirements](docs/install.md). iOS and Android apps are coming soon. On phones and tablets, use the [web workspace](https://luma.kaikoh.io/workspace) in your browser.
 
 1. Choose your main computer (the coordinator). Keep it awake and online for remote work and schedules.
-2. Open **Settings → Agent settings → Scan this computer**. Choose a provider and review permissions.
+2. Open **Settings → Luma intelligence → Scan this computer**. Choose a provider and review permissions.
 3. Start a chat. Try *Calculate 18% of 120 and save the result in tip.md.* Check the file in the reply.
 4. Select an online computer under **Machines** to chat on it. Open **Settings → Constellation** to see your computers, who owns them and what’s shared. For access from the portal, [link your workspace](docs/install.md#encrypted-luma-sync-across-networks).
 5. To add your own computer with Luma sync, choose **Add a computer → My computer** in the app or linked owner portal. On the new computer, select **+** beside **Machines**, then **I have a code**. Enter the pairing code or private link. [Windows and direct Wi-Fi setup](docs/install.md#connect-another-device)

@@ -1,8 +1,8 @@
 // This module is loaded only by the local coordinator dashboard. Discovery,
 // connector registration and every file read require a separate user action.
 import {fileList,previewTable,verifyFile,validFile,prepareImport,importRequest,verifyImport,agentChecks,chatFileAccess} from './agent-files.js'
-import {agentRouting,agentRoutes,orderedProviders,fillProviders,providerAction} from './agent-routing.js'
-import {executionFields} from './usage-report.js'
+import {agentRouting,agentRoutes,orderedProviders,fillProviders,providerAction,providerSetup} from './agent-routing.js'
+import {executionFields,turnLabel} from './usage-report.js'
 const connector=tool=>tool.id.startsWith('mcp.')
 const welcomeKey='luma.agent.intro.v1'
 const count=(n,label)=>n+' '+label+(n===1?'':'s')
@@ -66,7 +66,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     const a=state().agent
     if(!mayConfigure()) return ''
     const label='Models by feature · '+(a.enabled?agentLabel(a):'Discover the AI on this computer')
-    return `<button data-do="agent-setup" class="agent-settings">${icon('Layers3')}<span>Agent settings<small>${esc(label)}</small></span>${icon('ChevronRight')}</button>`
+    return `<button data-do="agent-setup" class="agent-settings">${icon('Layers3')}<span>Luma intelligence<small>${esc(label)}</small></span>${icon('ChevronRight')}</button>`
   }
   function usageInfo(m){
     if(!m || !Number.isSafeInteger(m.calls) || m.calls<0) return null
@@ -157,7 +157,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     const compact=outputs && msg.phase==='complete' && steps.every(s=>s?.state==='done')
     const earlier=compact?steps.length:steps.length>5?steps.length-3:0
     return `<section class="agent-trace" aria-label="Agent progress">
-      <div class="agent-line">${icon('Layers3')}<strong>Agent</strong><span class="cut">${esc(a.provider)}</span><span class="flex"></span>${progress}</div>
+      <div class="agent-line">${icon('Layers3')}<strong>Activity</strong><span dir="auto">${esc(turnLabel(msg,state?.()?.devices))}</span><span class="flex"></span>${progress}</div>
       ${total>steps.length?`<p class="meta">Showing the latest ${count(steps.length,'step')} of ${total}.</p>`:''}
       ${earlier?`<details data-key="agent-${esc(msg.turnId)}"><summary>${compact?'Review steps':'Show '+earlier+' earlier steps'}</summary><ol>${steps.slice(0,earlier).map(step).join('')}</ol></details>`:''}
       ${earlier<steps.length?'<ol>'+steps.slice(earlier).map(step).join('')+'</ol>':''}
@@ -533,9 +533,9 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
 
   let checkPending=false
   async function setup(){
-    if(!mayConfigure()) return toast('Open Agent settings on the owner’s coordinator.')
+    if(!mayConfigure()) return toast('Open Luma intelligence on the owner’s coordinator.')
     dismiss()
-    modal('Agent settings',`<section id="agent-config" aria-label="Agent setup"><p role="status">Loading providers…</p>
+    modal('Luma intelligence',`<section id="agent-config" aria-label="Luma intelligence"><p role="status">Loading providers…</p>
       <div class="luma-skeleton" aria-hidden="true"></div></section>`)
     const root=$('#agent-config')
     const binding=settingsScope=scope()
@@ -596,7 +596,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
         const result=await api('agent',{op:'check',provider:id,revision,consent:true},AbortSignal.timeout(25000))
         if(!current()) return
         if(result?.revision!==revision || result.provider!==id)
-          return show('Agent settings changed. Scan this computer again before checking.',true)
+          return show('Luma intelligence settings changed. Scan this computer again before checking.',true)
         if(typeof result.ok!=='boolean' || typeof result.message!=='string' || !result.message.trim())
           return show('The coordinator returned an incomplete result.',true)
         show(result.message,!result.ok)
@@ -611,7 +611,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
         }
       }catch(error){
         if(current()) show(error.status===429?'The provider is busy. Try again when it’s free.':
-          error.status===409?'Agent settings changed. Scan this computer again before checking.':
+          error.status===409?'Luma intelligence settings changed. Scan this computer again before checking.':
           error.status===408 || error.name==='TimeoutError'?'The check timed out. The provider may still charge for the request.':
           'Couldn’t confirm the connection. Check the saved provider and its availability.',true)
       }finally{
@@ -708,7 +708,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       root.innerHTML=`<section class="agent-automatic" aria-labelledby="agent-plan-heading">
           <div class="agent-line">${icon('Sparkles')}<b id="agent-plan-heading"></b>
             ${version?`<small id="agent-version">Coordinator ${esc(version)}</small>`:''}</div>
-          <p>Runs on <bdi>${esc(host)}</bdi> for this account.</p>
+          <p id="agent-route-info"></p>
         </section>
         <div class="agent-line agent-heading"><label for="agent-provider">AI provider</label><span class="flex"></span>
           <button class="model-link" id="agent-scan" type="button">${icon('RefreshCw')}Scan this computer</button>
@@ -737,8 +737,9 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
           <button class="btn" id="agent-add" type="button">${icon('Plus')}Register server</button>
         </details>
         <p>Changing providers or connectors stops running tasks.</p>
-        <div class="agent-footer"><p id="agent-feedback" role="status"></p><div class="row"><button class="btn primary" id="agent-save" type="button">Save Agent settings</button>
+        <div class="agent-footer"><p id="agent-feedback" role="status"></p><div class="row"><button class="btn primary" id="agent-save" type="button">Save changes</button>
         <button class="btn" data-do="close" type="button">Close</button></div></div>`
+      providerSetup(get('agent-route-info'),host)
       const anchor=get('agent-discovery')||get('agent-servers')
       agentRouting(anchor,data,change,routingOpen,chatSaved)
       agentRoutes(anchor,data,change,routesOpen)
@@ -855,7 +856,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       const data=await api('agent',{op:'scan'})
       if(live()) draw(data)
     }catch{
-      if(live()) root.innerHTML='<p>Couldn’t load Agent settings. Check the coordinator and try again.</p>'+button('agent-setup','Try again')
+      if(live()) root.innerHTML='<p>Couldn’t load Luma intelligence. Check the coordinator and try again.</p>'+button('agent-setup','Try again')
     }
   }
   function command(action,id){

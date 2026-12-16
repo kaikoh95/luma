@@ -15,6 +15,12 @@ function el(tag,text){
   return node
 }
 
+// Use the same cost explanation before setup and on later provider changes.
+export function providerSetup(note,host){
+  note.replaceChildren('Use your own AI on ',el('bdi',host),
+    '. ',el('strong','Luma is free. No extra subscription.'),' Your provider’s rates and limits still apply.')
+}
+
 // The coordinator assigns an ID to each server / model combination. Group
 // display names, but pass those IDs through unchanged (never reconstruct one).
 function providerMenu(picker,providers,selected,saved){
@@ -126,7 +132,7 @@ export function goalProviderPicker({target,picker,terms,discover,changed,preferr
     if(signal.aborted || !picker.isConnected || machine!==target.value) return
     if(!Array.isArray(data?.providers) || !label(data.revision))
       return unavailable(machine===coordinator?'Could not check providers. Make sure this machine is online and up to date.':
-        'Check Agent settings on the paired machine. In Manage connection, choose Share this computer’s AI.')
+        'Check Luma intelligence on the paired machine. In Manage connection, choose Share this computer’s AI.')
     const providers=data.providers.filter(p=>label(p?.id) && label(p.name) && p.available!==false)
     if(!providers.length) return unavailable('Set up a provider on this machine, or choose another machine.')
     options={...data,providers}
@@ -556,7 +562,7 @@ export function agentRoutes(anchor,descriptor,save,open=false){
     list.append(more)
   }
   if(!items.length) list.append(el('p','No skills or connectors detected.'))
-  if(items.some(item=>item.kind==='mcp')) list.append(el('p','Manage direct MCP access in Agent settings on the coordinator.'))
+  if(items.some(item=>item.kind==='mcp')) list.append(el('p','Manage direct MCP access in Luma intelligence on the coordinator.'))
 
   function addRoute(button){
     const type=el('select'),name=el('input'),via=el('input'),detail=el('textarea'),description=el('label')
@@ -793,7 +799,7 @@ export function chatProviderPicker({button,discover,settings,changed}){
     sync(context)
     const pick=selected(current)
     if(!pick) return {}
-    if(pick.version!==current.version) throw Error('Agent settings changed. Review chat settings before sending.')
+    if(pick.version!==current.version) throw Error('Luma intelligence settings changed. Review chat settings before sending.')
     if(!current.chatId && newChatId){
       picks.delete('')
       picks.set(newChatId,pick)
@@ -863,7 +869,7 @@ export function chatProviderPicker({button,discover,settings,changed}){
       const valid=label(data?.revision) && (data.host===target || data.host==='mac') && Array.isArray(data.providers)
       const providers=valid?data.providers.filter(p=>label(p?.id) && label(p.name) && p.available!==false):[]
       if(!providers.length){
-        const note=el('p',valid?'No providers available. Check your agent settings.':'Could not check providers. Make sure the machine is online.')
+        const note=el('p',valid?'No providers available. Check Luma intelligence.':'Could not check providers. Make sure the machine is online.')
         note.setAttribute('role','status')
         body.replaceChildren(note)
         if(prior) footer.append(reset)
@@ -934,7 +940,7 @@ export function chatProviderPicker({button,discover,settings,changed}){
         problem.textContent='The previous provider is unavailable. Choose a provider or use the default.'
         apply.disabled=true
       }else if(prior && (prior.version!==version || prior.request.revision!==data.revision) && !problem.textContent)
-        problem.textContent='Agent settings changed. Review your choices and apply to continue.'
+        problem.textContent='Luma intelligence settings changed. Review your choices and apply to continue.'
     }
     void load()
   }

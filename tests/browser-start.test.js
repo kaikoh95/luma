@@ -259,6 +259,8 @@ test('inline tabs belong to Browsers until a validated task becomes one chat',as
   assert.equal((await f.read('status')).session.browserPrompt,answer)
   assert.equal(f.hub.data.chatRuns[0].text,answer)
   assert.equal(f.hub.data.usage.owner.total.requests,1)
+  const {work}=f.hub.agent.metrics.view('mac').sessions[0]
+  assert.deepEqual(work.map(item=>[item.actor,item.kind,item.requests,item.calls]),[['luma','browser',1,1]])
   assert(!JSON.stringify(f.hub.data).includes(url))
 })
 

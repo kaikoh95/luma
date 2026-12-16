@@ -267,7 +267,7 @@ export class AgentRuntime{
   toolStatus(self,device){
     const current=this.state(self)
     if(!current) return
-    if(!current.enabled) return 'Agent is off or its provider is unavailable. Check Agent settings on the coordinator.'
+    if(!current.enabled) return 'Agent is off or its provider is unavailable. Check Luma intelligence on the coordinator.'
     const selected=new Set(current.tools),groups=new Map()
     let count=0
     for(const {id,group,name,available} of this.catalog([])){
@@ -414,14 +414,14 @@ export class AgentRuntime{
     const configured=p=>p.options?{...p,options:{...p.options,model:'',effort:'',...this.hub.data.workerPreferences?.[p.id]}}:p
     providers.push(...models,...workers.map(w=>configured({...w,...(w.available?{nativeTasks:true}:{})})),
       ...textClients.map(c=>configured({kind:'cli',external:true,detected:c.available,...c})))
-    requireThat(this.canConfigure(self),403,'Agent settings require the owner’s linked workspace.')
+    requireThat(this.canConfigure(self),403,'Luma intelligence requires the owner’s linked workspace.')
     const selected=this.state(self)
     if(/^(local|lmstudio|llamacpp):/.test(selected.provider) && !models.some(m=>m.id===selected.provider))
       providers.push({id:selected.provider,name:selected.name,detected:false,available:false,external:selected.external,kind:'model',
         service:selected.provider.startsWith('local:')?'ollama':selected.provider.split(':')[0],
         detail:'Selected model unavailable. Start its server, then scan again.'})
     const catalog=this.catalog(services)
-    requireThat(revision===this.revision,409,'Settings changed. Reopen Agent settings to review them.')
+    requireThat(revision===this.revision,409,'Settings changed. Reopen Luma intelligence to review them.')
     const coordinatorVersion=releaseTag.slice(1)
     const interactive=this.interactive()
     const routing=this.featureModels(self,selected,providers)
@@ -524,7 +524,7 @@ export class AgentRuntime{
     // projection because a completed planner can still have a pending job.
     const validate=()=>{
       requireThat(!sessions.closed && !this.changing && revision===this.revision,409,
-        'Agent settings changed. Refresh before adding a file.')
+        'Luma intelligence settings changed. Refresh before adding a file.')
       requireThat(this.canConfigure(self) && this.state(self)?.canImport,403,'Choose a provider in the owner workspace to add files.')
       requireThat(sessions.rows.find(sameChat)===row && row.turnId===turnId && row.state==='complete' &&
         row.account==='owner' && (row.agent || row.hadAgent) && !row.agent?.pending && !row.agent?.resume &&
@@ -561,9 +561,9 @@ export class AgentRuntime{
       requireThat(this.hub.sessions.rows.includes(row) && belongs(row),404,'Choose an agent chat.')
       return op==='files'?{files:result}:{name,text:result,sha256:digest(result)}
     }
-    requireThat(this.canConfigure(self) && (self===baseId || ['describe','scan','set','check','setChat','routes'].includes(op)),403,'Open Agent settings on the coordinator or in the owner’s linked workspace.')
+    requireThat(this.canConfigure(self) && (self===baseId || ['describe','scan','set','check','setChat','routes'].includes(op)),403,'Open Luma intelligence on the coordinator or in the owner’s linked workspace.')
     if(op==='describe') return this.describe(self)
-    requireThat(!this.changing,409,'Agent settings are being updated.')
+    requireThat(!this.changing,409,'Luma intelligence settings are being updated.')
     if(op==='check') return this.checkConnection(self,data)
     this.changing=true
     try{
@@ -578,7 +578,7 @@ export class AgentRuntime{
         return view
       }
       if(op==='routes'){
-        requireThat(data.revision===this.revision && this.canConfigure(self),409,'Reopen Agent settings and review access.')
+        requireThat(data.revision===this.revision && this.canConfigure(self),409,'Reopen Luma intelligence and review access.')
         this.featureRoutes.update(data)
         // Routes belong only to interactive owner turns. Let unrelated
         // schedules finish under their original, separate grants.
@@ -590,7 +590,7 @@ export class AgentRuntime{
       if(op==='setChat'){
         allowedKeys(data,['op','provider','revision','consent','workerConsent','workerOptions'])
         const options=(await this.describe(self)).routing
-        requireThat(this.canConfigure(self) && data.revision===this.revision,409,'Reopen Agent settings and review the selected model.')
+        requireThat(this.canConfigure(self) && data.revision===this.revision,409,'Reopen Luma intelligence and review the selected model.')
         const choice=options.chatChoices.find(c=>c.id===data.provider)
         requireThat(options.canSetChat && data.consent===true && (data.provider==='default' || choice) &&
           (choice?.kind!=='worker' || data.workerConsent===true),400,'Choose an available Chat model and review access.')
@@ -611,8 +611,8 @@ export class AgentRuntime{
       if(op==='set'){
         const {enabled,provider,tools=[],maxSteps,consent,autoSteps=true,startInAgent=true,revision}=data
         const validate=()=>{
-          requireThat(this.canConfigure(self),403,'Your access to Agent settings changed.')
-          requireThat((self===baseId && revision===undefined) || revision===this.revision,409,'Settings changed. Reopen Agent settings to review them.')
+          requireThat(this.canConfigure(self),403,'Your access to Luma intelligence settings changed.')
+          requireThat((self===baseId && revision===undefined) || revision===this.revision,409,'Settings changed. Reopen Luma intelligence to review them.')
         }
         validate()
         requireThat(typeof enabled==='boolean' && typeof startInAgent==='boolean',400,'Invalid provider setting.')
@@ -667,7 +667,7 @@ export class AgentRuntime{
   }
   authorize(self){
     const info=this.state(self)
-    requireThat(info?.enabled,403,'Choose an available provider in Agent settings.')
+    requireThat(info?.enabled,403,'Choose an available provider in Luma intelligence.')
     return info
   }
   cancelCheck(self){
@@ -678,10 +678,10 @@ export class AgentRuntime{
     requireThat(consent===true && Object.keys(data).every(k=>['op','provider','revision','consent'].includes(k)),
       400,'Confirm one connection check for the saved provider.')
     const validate=()=>{
-      requireThat(!hub.sessions.closed && this.canConfigure(self),403,'Access to Agent settings changed.')
+      requireThat(!hub.sessions.closed && this.canConfigure(self),403,'Access to Luma intelligence settings changed.')
       const info=this.state(self)
       requireThat(this.revision===revision && info?.enabled && info.provider===provider,
-        409,'Save the selected provider or reload Agent settings before checking.')
+        409,'Save the selected provider or reload Luma intelligence before checking.')
       return info
     }
     const settings=validate()
@@ -734,7 +734,7 @@ export class AgentRuntime{
     const choice=settings.options??activeOptions(this.hub.data.workerPreferences?.[provider],feature,permission)
     const selected=this.model(provider)
     return this.metrics.agent(self,{...selected,options:choice},prompt,()=>
-      this.taskRunner(provider,prompt,signal,choice,onProgress))
+      this.taskRunner(provider,prompt,signal,choice,onProgress),'machine')
   }
   async planStep(self,settings,prompt,check,session,progress,planning,signal){
     // This loop wraps only the planner. Each attempt is metered separately,
@@ -1004,7 +1004,9 @@ export class AgentRuntime{
         addStep(session,step)
         progress('Running the selected agent')
         try{
+          const recordUsage=this.metrics.pairedRecorder(self,selection)
           const response=await this.machines.run(selection,text,signal,{
+            usage:(counts,settings)=>{if(!row.browserOnly) recordUsage(counts,settings||session.execution)},
             context,browserStart,browserOnly:row.browserOnly,progress:(status,round=0,settings)=>{
               if(settings && !row.browserOnly) session.execution=settings
               session.rounds=Math.max(session.rounds,round)
@@ -1026,10 +1028,10 @@ export class AgentRuntime{
               }
             }:{})
           })
+          if(!row.browserOnly) recordUsage(response.usage,response.execution||session.execution)
           check()
           hub.device(selection.target,self)
           if(response.execution && !row.browserOnly) session.execution=response.execution
-          if(response.usage && !row.browserOnly) this.metrics.paired(self,selection,response.usage,session.execution)
           step.state=response.failed?'failed':'done'
           step.detail=response.failed?'The paired machine stopped':'Received the machine’s reply'
           // The host supplied an outcome and the owner reviewed a browser
@@ -1069,7 +1071,7 @@ export class AgentRuntime{
           const result=kind==='model'?{
             reply:'Agent uses '+settings.name+(settings.external?' through an external provider.':' on this coordinator.')+
               ' Direct commands and live checks run without a model call.',
-            job:null,engine:{type:'observation',name:'Agent settings'}
+            job:null,engine:{type:'observation',name:'Luma intelligence'}
           }:await liveCheck(hub,self,device,route.message,{readTmux:hub.readTmux,inventorySession})
           check()
           hub.device(device.id,self)

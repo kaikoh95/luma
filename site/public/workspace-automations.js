@@ -302,7 +302,7 @@ export function automations({task,run,go,status,openScheduled,references}){
       throw new Error('Finish the current review and reopen the task in Notes.')
     if(!value || !['goal','schedule'].includes(kind)) throw new Error('Choose an open task and enter the task text.')
     if(value.length>2000) throw new Error('Shorten this task to 2,000 characters.')
-    if(!canUseAgent() || (kind==='schedule' && !canScheduleAgent())) throw new Error('Check Agent settings before planning this task.')
+    if(!canUseAgent() || (kind==='schedule' && !canScheduleAgent())) throw new Error('Check Luma intelligence before planning this task.')
     if(kind==='schedule') timingForm({brief:value})
     else newGoal({brief:value})
     return dialog.open
@@ -316,12 +316,12 @@ export function automations({task,run,go,status,openScheduled,references}){
       form.blocked=true
       if(document.activeElement===save) focus.focus()
       save.disabled=true
-      form.querySelector('.auto-error').textContent='Agent settings changed or the provider is unavailable. Copy your edits before closing, then review the task again.'
+      form.querySelector('.auto-error').textContent='Luma intelligence settings changed or the provider is unavailable. Copy your edits before closing, then review the task again.'
       return false
     }
   }
   function newGoal(goal={}){
-    if(!canUseAgent()) return status('Check Agent settings before starting a goal.',true)
+    if(!canUseAgent()) return status('Check Luma intelligence before starting a goal.',true)
     const agent={...state.agent}
     const repeatMachine=boundMachine(goal)
     if(goal.target && goal.target!==state.self && !ownTargets().some(d=>d.id===goal.target))
@@ -384,7 +384,7 @@ export function automations({task,run,go,status,openScheduled,references}){
     timingForm({mode:'agent',brief:timing.brief},{...timing,date,needsTime},false,{ref,current})
   }
   function timingForm(goal={},preset={},editing=false,draft){
-    if(!canScheduleAgent()) return status('Check Agent settings before scheduling a task.',true)
+    if(!canScheduleAgent()) return status('Check Luma intelligence before scheduling a task.',true)
     const agent={...state.agent}
     const finished=editing && preset.status==='finished'
     // An expanded machine reference belongs to the original device ID.
@@ -644,8 +644,8 @@ export function automations({task,run,go,status,openScheduled,references}){
       s.skippedSlot?detail('Last skipped slot · '+when(s.skippedSlot,s.timeZone)+' · '+s.timeZone):null,
       text('Agent · '+destination(template.target)+' · '+template.agent.name),
       !canStart(s)?div('auto-current blocked',text(canScheduleAgent()?
-        'Agent settings changed. Edit this schedule to review and authorize future runs.':
-        'Scheduling is unavailable. Check Agent settings on the coordinator.')):null,
+        'Luma intelligence settings changed. Edit this schedule to review and authorize future runs.':
+        'Scheduling is unavailable. Check Luma intelligence on the coordinator.')):null,
       latest?currentChat(s,latest):s.lastResult?detail('Last result · '+s.lastResult):null,plan)
     card.dataset.id=s.id
     card.tabIndex=-1
@@ -711,7 +711,7 @@ export function automations({task,run,go,status,openScheduled,references}){
       newButton.disabled=!canCreate
     }
     const description=element('p','library-info',!state.owner?'Only the Constellation owner can start Agent tasks.':!canCreate?
-      'Check Agent settings on the coordinator to start tasks here.':isGoal?
+      'Check Luma intelligence on the coordinator to start tasks here.':isGoal?
       'Give Agent a goal and follow its progress in chat.':'Keep the coordinator running. After sleep, Luma catches up once and skips overlapping runs.')
     description.hidden=canCreate && isGoal && !rows.length
     const content=div('auto-list')

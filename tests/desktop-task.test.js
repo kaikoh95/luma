@@ -42,8 +42,22 @@ async function setup(t,{inspect=()=>inspection,model=()=>press,automation=true}=
     for(let i=0;i<150 && status()?.stage!==state;i++) await delay(10)
     assert.equal(status()?.stage,state)
   }
-  return {call,host,ready,status,chatId,calls,settings,inputs,hub,viewer}
+  return {call,host,ready,status,chatId,calls,settings,inputs,hub,viewer,cloud:f.cloud}
 }
+test('portal usage distinguishes a screen session from a routine plan',async t=>{
+  const {call,hub,viewer,chatId,cloud}=await setup(t)
+  await call('plan',{text:'Press tab'})
+  const outline=randomUUID()
+  hub.hasAI=()=>true
+  hub.agent.metrics.install(async()=>({commands:['Note test']}))
+  await cloud.handle(viewer.id,{op:'outline',data:{brief:'Remember test',chatId:outline}})
+  const {metrics,devices}=await viewer.call('state')
+  const work=id=>metrics.sessions.find(row=>row.id===id).work[0]
+  assert.equal(work(chatId).kind,'desktop')
+  assert.equal(work(chatId).target,devices.find(device=>device.id==='mac').name)
+  assert.equal(work(outline).kind,'plan')
+  assert.equal(work(outline).calls,1)
+})
 test('two model decisions activate one verified UI element, account for the chat and leave no prompt on disk',async t=>{
   const extra=['Delete forever','Publish','Password','Select account','Select account','Page 2325567','Private@fixture.example']
   const {call,status,ready,calls,inputs,chatId,hub,viewer}=await setup(t,{
@@ -61,7 +75,11 @@ test('two model decisions activate one verified UI element, account for the chat
   assert.deepEqual(inputs[0].controls,[{ref:1,label:'Gallery',role:'tab'}])
   assert.doesNotMatch(JSON.stringify(inputs),/signature|base64|TEST|scope|Password|Private|account|Delete|Publish/)
   assert.equal(status().steps,1)
-  assert.equal(hub.agent.metrics.view(viewer.id).sessions.filter(r=>r.id===chatId).length,1)
+  const rows=hub.agent.metrics.view(viewer.id).sessions.filter(r=>r.id===chatId)
+  assert.equal(rows.length,1)
+  assert.equal(rows[0].work[0].actor,'machine')
+  assert.equal(rows[0].work[0].kind,'desktop')
+  assert.equal(rows[0].work[0].target,hub.device('mac',viewer.id).name)
   hub.save()
   assert.doesNotMatch(readFileSync(hub.file,'utf8'),/Choose the gallery|Gallery|base64,TEST/)
 })

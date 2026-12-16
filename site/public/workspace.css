@@ -472,7 +472,7 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
 @media(forced-colors:active){
   #ask:has(#text:focus),:is(.picker,.usage-search):has(:is(input,select):focus){outline:2px solid Highlight;outline-offset:2px}
 }
-#chat:not(:has(#transcript:empty)) #ask:focus-within{box-shadow:0 0 0 5px #fff}
+#chat:not(:has(#transcript:empty)) #ask:focus-within{box-shadow:0 0 0 5px var(--paper,#fff)}
 #connect-title:focus{outline:none}
 @media(max-height:785px){
   .art{height:125px;margin-bottom:13px}
@@ -809,6 +809,7 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
 #ask .picker select{min-width:0;width:100%;text-overflow:ellipsis}
 @media(max-width:540px){
   #agent-log{margin-left:2px}
+  #agent-log summary>span{grid-column:1/-1}
   #agent-log .agent-brief{column-gap:13px}
   #agent-log .agent-brief span+span{border:0;margin:0;padding:0}
   #agent-log .agent-usage dl{grid-template-columns:repeat(2,minmax(0,1fr))}

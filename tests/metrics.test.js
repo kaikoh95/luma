@@ -69,6 +69,7 @@ test('recent usage is bounded while all-time counts are retained',async t=>{
   const data=meter.view('mac')
   assert.equal(data.total.requests,255)
   assert.equal(data.sessions.length,250)
+  assert.equal(data.actors[0].requests,255)
 })
 
 test('Chat and Agent charge provider reports once per invocation, including rejected replies and late completions',async t=>{
@@ -99,8 +100,10 @@ test('Chat and Agent charge provider reports once per invocation, including reje
   assert.equal(b.calls,2)
   assert.equal(b.failed,1)
   assert.equal(b.reportedCosts,2)
-  const {total,sessions,timeline}=meter.view('mac')
-  for(const item of [total,sessions[0],total.models[0],sessions[0].models[0],timeline.days[0]]){
+  const {total,sessions,timeline,actors}=meter.view('mac')
+  assert.equal(sessions[0].work.length,1)
+  assert.equal(sessions[0].work[0].requests,2)
+  for(const item of [total,sessions[0],total.models[0],sessions[0].models[0],timeline.days[0],actors[0],sessions[0].work[0]]){
     assert.equal(item.input+item.output,117)
     assert.equal(item.cached,18)
     assert.equal(item.cacheWrite,6)
@@ -114,6 +117,63 @@ test('Chat and Agent charge provider reports once per invocation, including reje
   assert.equal(sessions.length,1)
   assert.deepEqual(new Metrics(new Hub(dir)).view('mac').total,total)
   assert.doesNotMatch(JSON.stringify(hub.data.usage),/prompt never persisted|private reply/)
+})
+
+test('paired reports are cumulative, including failed attempts, across retries, late updates and older chats',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'luma-cumulative-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const hub=new Hub(dir),meter=new Metrics(hub),id=randomUUID(),target=randomUUID()
+  const legacy={calls:4,requests:3,input:23,output:2}
+  hub.data.usage.owner={total:{...legacy},sessions:[{sender:'mac',category:'Chat',id,...legacy}]}
+  assert.equal(meter.view('mac').sessions[0].work[0].actor,'earlier')
+  const selection={name:'Peer worker',target,external:true}
+  const turn={target,luma:true,chatSelection:selection}
+  let usage,report
+  await meter.track('mac',id,'Chat',()=>{
+    usage=meter.startRun('mac',id)
+    report=meter.pairedRecorder('mac',selection)
+    const failure={failed:1,unavailable:1,missingUsage:1,external:1,requests:1}
+    report(failure)
+    report(failure)
+    report({calls:1,input:300})
+    assert.equal(usage.calls,0)
+    assert.equal(usage.failed,1)
+  },{turn})
+  await meter.track('mac',id,'Chat',()=>meter.agent('mac',{provider:'ollama',local:true},{},
+    async()=>({usage:{input:3,output:4}})),{turn:{luma:true,target:'mac'}})
+  const result={calls:1,failed:1,unavailable:1,missingUsage:1,external:2,input:11,output:5,requests:1}
+  report(result,{model:'peer-v1'})
+  report(result,{model:'peer-v1'})
+  const {sessions:[row],actors,total}=new Metrics(new Hub(dir)).view('mac')
+  assert.equal(row.requests,5)
+  assert.equal(row.input,37)
+  assert.equal(total.calls,6)
+  assert.equal(usage.requests,1)
+  assert.equal(usage.calls,1)
+  assert.deepEqual(actors.map(a=>[a.actor,a.requests,a.calls,a.failed]),[['earlier',3,4,0],['machine',1,1,1],['luma',1,1,0]])
+  assert.equal(row.work[0].model,'Peer worker · peer-v1')
+  assert.equal(row.work[0].updatedAt,row.updatedAt)
+  assert(!JSON.stringify(row.work).includes(target),'A removed machine should not be identifiable')
+  for(const key of ['calls','input','output','failed','requests','unavailable','external'])
+    assert.equal(row.work.reduce((sum,item)=>sum+item[key],0),total[key])
+})
+
+test('long delegated chats retain their parent and every counter when older models roll up',async()=>{
+  const hub={identity:()=>({id:'owner'}),data:{},save(){}}
+  const meter=new Metrics(hub),chat=randomUUID(),parentChatId=randomUUID()
+  const turn={parentChatId,target:'mac'}
+  for(let i=0;i<24;i++){
+    const provider={provider:'ollama',model:'local-'+i}
+    await meter.track('mac',chat,'Chat',()=>meter.agent('mac',provider,{},
+      async()=>({usage:{input:2,output:1}})),{turn})
+  }
+  const {sessions:[row]}=meter.view('mac')
+  assert.equal(row.work.length,8)
+  assert(row.work.every(item=>item.actor==='delegated' && item.parentChatId===parentChatId))
+  assert.equal(row.work.reduce((sum,item)=>sum+item.calls,0),24)
+  assert.equal(row.work.reduce((sum,item)=>sum+item.requests,0),24)
+  assert.equal(row.work[0].model,'Ollama · local-23')
+  assert(!meter.view('another').sessions[0].work.some(item=>item.parentChatId))
 })
 
 test('only supported provider envelopes can supply a USD charge and other rates stay estimated',async t=>{

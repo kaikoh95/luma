@@ -454,8 +454,8 @@ export class Hub {
   async conversation(self,{text:raw,target=self,context='',advise,inventorySession}){
     const message=text(raw)
     const device=this.device(target,self)
-    const setup=this.agent?.state(self)?.enabled?'Switch to Agent to use the configured assistant, or choose a Chat model in Settings → Agent settings.':
-      this.agent?.canConfigure(self)?'Choose a model in Settings → Agent settings to start chatting.':'Ask the coordinator owner to enable a Chat model for this account.'
+    const setup=this.agent?.state(self)?.enabled?'Switch to Agent to use the configured assistant, or choose a Chat model in Settings → Luma intelligence.':
+      this.agent?.canConfigure(self)?'Choose a model in Settings → Luma intelligence to start chatting.':'Ask the coordinator owner to enable a Chat model for this account.'
     if(!this.hasAI(self) || !this.think) return {reply:setup,job:null,failed:true}
     const route=routing(this,self,device)
     const capabilities=[...route.planner.capabilities]
@@ -478,7 +478,7 @@ export class Hub {
     if(result?.action==='chat' && typeof result.reply==='string' && result.reply.trim())
       return {reply:result.reply.trim().slice(0,4000),job:null,engine}
     if(!capabilities.includes(result?.action))
-      return {reply:'The model returned an unsupported response. Review your model in Agent settings.',job:null,engine,failed:true}
+      return {reply:'The model returned an unsupported response. Review your model in Luma intelligence.',job:null,engine,failed:true}
     if(result.action==='tmux') return sessionCheck(this,self,current,{filter:result.value||'all',countOnly:true,inventorySession})
     if(result.action==='tmux_create') return this.createEmptySession(self,target,result.value)
     if(result.action==='schedule'){
@@ -528,7 +528,7 @@ export class Hub {
     if(observation) return {...await observation,observedTarget:selectedDevice.id}
     const route=routing(this,self,this.device(target,self),lines[0]!==message)
     const parts=lines.length===1?(this.goalRunner?separateSteps(message):[message]):[message,...lines.slice(1)]
-    if(promptOnly && parts.length>1) return {job:null,reply:'Choose a provider in Agent settings or start a goal for a multi-step request.'}
+    if(promptOnly && parts.length>1) return {job:null,reply:'Choose a provider in Luma intelligence or start a goal for a multi-step request.'}
     if(parts.length>8) return {reply:'Choose up to eight actions for each plan.',job:null}
     const writing=timing && /^(?:draft|write|summari[sz]e|compose)\b/i.test(message) && !/^write (?:a )?note\b/i.test(message)
     const writingBrief=writing?[message,...lines.slice(1)].join(' then '):''

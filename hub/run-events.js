@@ -51,6 +51,33 @@ export const retryLabel=seconds=>Number.isInteger(seconds) && seconds>=1 && seco
   'Rate limited · waiting '+seconds+(seconds===1?' second':' seconds'):undefined
 const targetId=value=>value===baseId || (typeof value==='string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value))
 
+function progressLabel({state,agent,detail}){
+  if(state==='queued') return 'Waiting for the model'
+  if(progress.has(detail) || detail===retryLabel(agent.retrySeconds)) return detail
+  if(Number.isSafeInteger(agent.rounds) && agent.rounds>0 && detail?.startsWith('Planning step '))
+    return 'Planning step '+agent.rounds
+}
+
+// Only trusted operation IDs can describe an active step in its parent chat.
+// A title, tool result or connector name might contain private information.
+const activity=new Map(Object.entries({
+  'files.list':'Listing files','files.read':'Reading a file','files.search':'Searching files',
+  'files.write':'Saving a file','files.edit':'Editing a file','files.verify':'Verifying a file',
+  'math.calculate':'Calculating','data.query':'Checking data','machines.act':'Preparing device action',
+  'machines.inspect':'Checking the machine','apps.search':'Looking for an app','notes.search':'Searching notes'
+}))
+export function delegateActivity(row,job){
+  if(!row.agent) return
+  if(job?.status==='running') return 'Running on the machine'
+  if(job?.status==='pending') return 'Waiting for the machine'
+  const step=row.agent.steps.at(-1)
+  if(step?.state==='running'){
+    if(step.tool==='browser'||step.tool==='liveBrowser') return reader.get(step.browserOp)?.[1]||'Using the browser'
+    if(activity.has(step.tool)) return activity.get(step.tool)
+  }
+  return progressLabel(row)
+}
+
 class Feed {
   serial=0
   events=[]
@@ -112,10 +139,7 @@ class Feed {
       else this.emit('job','Device action stopped','failed',target)
       return
     }
-    const label=state==='queued'?'Waiting for the model':
-      progress.has(row.detail) || row.detail===retryLabel(agent.retrySeconds)?row.detail:
-      Number.isSafeInteger(agent.rounds) && agent.rounds>0 && row.detail?.startsWith('Planning step ')?
-        'Planning step '+agent.rounds:undefined
+    const label=progressLabel(row)
     if(label && label!==this.label) this.emit('progress',label,state)
     this.label=label
   }

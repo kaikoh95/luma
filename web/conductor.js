@@ -1,7 +1,7 @@
 import {voiceSession} from '/voice-session.js'
 import {chatProviderPicker} from '/agent-routing.js'
 import {composerActions,composerFiles} from '/agent-files.js'
-import {renderRich} from '/chat-rich.js'
+import {renderRich,delegatedTasks} from '/chat-rich.js'
 import {markReferences,mentionField,requestText} from '/workflows.js'
 
 const pages=new Map(Object.entries({chats:'Chats',browsers:'Browsers',organizer:'Notes',goals:'Goals',schedules:'Schedules',
@@ -169,7 +169,6 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
       <div class="la-preview" role="region" aria-label="Recent messages" hidden></div>
       <p class="la-heard" dir="auto" hidden></p>
       <div class="la-progress" role="status" hidden></div>
-      <div class="la-children"></div>
       <div class="la-actions">
         <button class="la-settings" type="button" hidden>Open Settings</button>
         <button class="la-view" type="button" hidden>Open chat</button>
@@ -235,7 +234,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   button.dataset.hotkey=panelKey
   button.setAttribute('aria-keyshortcuts',floating?'Meta+L':'Alt+Shift+L')
   let pinned=false,visibleMood=''
-  let scope='',available=false,reason='',ticket,reply,action,sessions=[],busy=false,issue='',revision=0,childrenKey='',speakingTurn
+  let scope='',available=false,reason='',ticket,reply,action,sessions=[],busy=false,issue='',revision=0,speakingTurn
   // Floating drafts own the destination, references and files they submit.
   // A page change underneath the panel must never redirect a voice request.
   const target=$('.la-target'),options=$('.la-options'),extras=$('.la-extras')
@@ -324,6 +323,8 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   })
   const current=()=>ticket && sessions.find(row=>exact(row,ticket) && row.luma)
   const tracking=()=>ticket && !reply?{...ticket}:null
+  const tasks=delegatedTasks((id,turn)=>visit(()=>open(id,turn)))
+  $('.la-actions').before(tasks.group)
   const children=()=>current()?.delegates||[]
   function attention(){
     return children().find(needs) || (needs(current())?current():null)
@@ -633,7 +634,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     goal.value=$('.la-desktop p').textContent=''
     ticket=reply=action=speakingTurn=undefined
     busy=false
-    issue=childrenKey=box.value=''
+    issue=box.value=''
     chosen=undefined
     if(reset) picker.clear()
     const draft=drafts.get('')
@@ -645,7 +646,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     syncTools()
     if(reset || !inline.bound()) call.stop()
     log.replaceChildren()
-    $('.la-children').replaceChildren()
+    tasks.sync()
     draw()
   }
   function controls(){
@@ -724,7 +725,6 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     if(desktop && !inCall) $('h2').textContent=desktop.name
     log.hidden=!!desktop || !!row
     $('.la-actions').hidden=!!desktop
-    $('.la-children').hidden=!!desktop || !!row
     $('.la-new').hidden=!hasStory || busy || !!desktop || hasDraft()
     const message=row?[stateLabel(row),active(row) && row.detail!==stateLabel(row) && row.detail].filter(Boolean).join(' · '):
       handoff?(request?.message || 'Review the next step in chat.'):pending?current()?.detail||'Connecting to your agent…':''
@@ -744,18 +744,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     steerButton.setAttribute('aria-pressed',String(!!steering))
     box.placeholder=steering?'What should I change?':pending && !canSteer()?'Reply when this task finishes…':pending?'Choose Steer to change this task…':'Ask Luma…'
     showMessages(row,local)
-    const key=JSON.stringify(children())
-    if(key!==childrenKey){
-      childrenKey=key
-      $('.la-children').replaceChildren(...children().map((row,index)=>{
-        const link=document.createElement('button')
-        link.type='button'
-        const name=row.machineName||row.name||'Task '+(index+1)
-        link.textContent=name+' · '+(needs(row)?'Review':row.detail||row.state)+' ↗'
-        link.onclick=()=>visit(()=>open(row.chatId,row.turnId))
-        return link
-      }))
-    }
+    tasks.sync(desktop?undefined:visibleTurn(),devices)
     $('.la-start').hidden=inCall || !voice.supported || !!localRun
     $('.la-start').disabled=!available || busy || (pending && !steering && (hasDraft() || !canJoin(visibleTurn())))
     $('.la-mic').hidden=$('.la-end').hidden=!inCall

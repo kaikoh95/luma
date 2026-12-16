@@ -90,23 +90,89 @@ record ModelUsage(string? Model, long Calls, long Input, long Output, decimal? C
     public string Line => $"{Label(Model)}  ·  {TokenLabel}  ·  {Amount}" +
         (Cache.Length>0 ? "\n"+Cache : "");
 }
+record ReportedSettings(bool Model=false,bool Effort=false,bool Permission=false);
+record UsageSettings(string? Model,string? Effort,string? Permission,ReportedSettings? Reported) {
+    static string Field(string value,bool? confirmed) => value+(confirmed==true ? "" : " (configured)");
+    public string Summary() {
+        var fields=new List<string>();
+        if (Model is {Length:>0 and <=96} && Regex.IsMatch(Model,@"\A[\w][\w.-]*(?:/[\w-][\w.-]*)?(?::[\w.-]+)?\z") &&
+            !Model.Contains("..") && !Regex.IsMatch(Model,@"(?i)\A(?:https?:|localhost:|[\w.-]+\.[a-z]{2,}(?:/|:)|(?:users|home|private|var|tmp|etc|opt|volumes)/)|\.gguf\z|(?:\A|[/:])(?:sk-|hf_|gh[pousr]_|xai-|github_pat_|AIza|AKIA|eyJ)"))
+            fields.Add(Field(Model,Reported?.Model));
+        if (Effort is "none" or "minimal" or "low" or "medium" or "high" or "xhigh" or "max" or "ultra" or "persistent" or "adaptive" or "auto")
+            fields.Add("Effort "+Field(Effort,Reported?.Effort));
+        if (Permission!=null && Regex.IsMatch(Permission,@"\A(?!sk-|hf_|gh[pousr]_|xai-|github_pat_|AIza|AKIA)[A-Za-z][A-Za-z_-]{0,39}\z"))
+            fields.Add("Permissions "+Field(Permission,Reported?.Permission));
+        return string.Join(" · ",fields);
+    }
+}
+record UsageWork(string? Actor,long Calls,long Input,long Output,decimal? Cost,
+    long Measured=0,long MissingUsage=0,long Unavailable=0,long External=0,long Unpriced=0,long ReportedCosts=0,
+    string? Kind=null,string? Host=null,string? Target=null,string? Provider=null,string? Model=null,
+    UsageSettings? Execution=null,string? ParentChatId=null)
+    : UsageTotals(0,Calls,Input,Output,Cost,Measured:Measured,MissingUsage:MissingUsage,Unavailable:Unavailable,
+        External:External,Unpriced:Unpriced,ReportedCosts:ReportedCosts) {
+    public string Role => Actor switch {
+        "luma"=>"Luma", "machine"=>"Machine agent", "delegated"=>"Delegated task",
+        "earlier"=>"Earlier usage", _=>"Other AI work"
+    };
+    public string Counts => Calls+Unavailable==0 ? "No recorded calls" :
+        $"{Calls:N0} "+(Calls==1 ? "call" : "calls")+$" · {TokenLabel} · {Amount}";
+    static string Machine(string? name) => name is {Length:>0 and <=150} && !Regex.IsMatch(name,@"[\p{C}\p{Zl}\p{Zp}]|://") ? name.Trim() : "";
+    public string Detail() {
+        string kind=Kind switch {
+            "goal"=>"Goal", "schedule"=>"Schedule", "browser"=>"Browser", "desktop"=>"App task",
+            "notes"=>"Notes", "check"=>"Provider check", "plan"=>"Plan", _=>""
+        };
+        string target=Machine(Target),host=Machine(Host);
+        string label=string.IsNullOrWhiteSpace(Provider) ? Model ?? "" : Provider;
+        string provider=label.Length>0 ? ModelUsage.Label(label) : "";
+        if (host.Length>0 && host!=target) provider=(provider.Length>0 ? provider : "AI")+" via "+host;
+        string[] fields=[Role,kind,target,provider,Execution?.Summary() ?? "",Counts];
+        return string.Join(" · ",fields.Where(s=>s.Length>0));
+    }
+}
 record UsageEntry(string Id, string Category, DateTimeOffset UpdatedAt, long Requests, long Calls,
     long Input, long Output, decimal? Cost, bool? Here = null, long Failed = 0, long Ms = 0,
     long Measured = 0, long MissingUsage = 0, long Unavailable = 0, long External = 0, long Unpriced = 0,
     long Cached = 0, long CacheWrite = 0, long ReportedCosts = 0, decimal ReportedUSD = 0,
-    string? Model = null, ModelUsage[]? Models = null)
+    string? Model = null, ModelUsage[]? Models = null, UsageWork[]? Work = null)
     : UsageTotals(Requests, Calls, Input, Output, Cost, Failed, Ms, Measured, MissingUsage, Unavailable, External, Unpriced,
         Cached,CacheWrite,ReportedCosts,ReportedUSD) {
     public bool IsCurrent(Guid chatId) => Here != false && Guid.TryParse(Id, out var id) && id == chatId;
     public string ModelDetails() {
+        if (Work?.Any(w=>w?.Actor!=null && w.Actor!="earlier")==true)
+            return string.Join("\n",Work.OfType<UsageWork>().Take(9).Select(w=>w.Detail()));
         var rows=(Models ?? []).OfType<ModelUsage>().Take(4).ToArray();
         if (rows.Length>1) return string.Join("\n",rows.Select(item=>item.Line));
         var label=rows.FirstOrDefault()?.Model ?? Model;
         return string.IsNullOrWhiteSpace(label) ? "" : "Model  ·  "+ModelUsage.Label(label);
     }
 }
-record UsageReport(UsageTotals Total, UsageEntry[] Sessions) {
+record UsageReport(UsageTotals Total, UsageEntry[] Sessions, UsageWork[]? Actors=null) {
     public UsageEntry? Current(Guid chatId) => Sessions.FirstOrDefault(row => row.IsCurrent(chatId));
+    public string RoleTotals() => string.Join("\n",(Actors ?? []).OfType<UsageWork>().Take(5)
+        .Select(item=>item.Role+" · "+item.Counts));
+    // Child counters already contribute to account usage. Only the originating
+    // sender can associate them with the current chat, never another device.
+    public string Delegated(Guid chatId) {
+        if (chatId==Guid.Empty || Current(chatId) is not {Here:true,Category:"Chat"}) return "";
+        var tasks=new HashSet<Guid>();
+        var work=new List<UsageWork>();
+        foreach (var session in Sessions) {
+            if (session.Here!=true || session.Category!="Chat" || !Guid.TryParse(session.Id,out var child) ||
+                child==chatId || child==Guid.Empty || tasks.Contains(child)) continue;
+            foreach (var item in session.Work ?? []) {
+                if (item?.Actor!="delegated" || !Guid.TryParse(item.ParentChatId,out var parent) || parent!=chatId) continue;
+                tasks.Add(child);
+                work.Add(item);
+            }
+        }
+        if (tasks.Count==0) return "";
+        var total=new UsageWork("delegated",work.Sum(w=>w.Calls),work.Sum(w=>w.Input),work.Sum(w=>w.Output),
+            work.Sum(w=>w.Cost ?? 0),work.Sum(w=>w.Measured),work.Sum(w=>w.MissingUsage),work.Sum(w=>w.Unavailable),
+            work.Sum(w=>w.External),work.Sum(w=>w.Cost==null ? 1 : w.Unpriced),work.Sum(w=>w.ReportedCosts));
+        return $"{tasks.Count:N0} recent delegated "+(tasks.Count==1 ? "task" : "tasks")+" · "+total.Counts+" · Counted separately";
+    }
 }
 // Only known service labels and model families belong in notifications. Never echo custom URLs.
 record AIService(string? Provider, string? Model, bool Enabled, bool Local) {

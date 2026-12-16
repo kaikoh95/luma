@@ -176,7 +176,7 @@ export async function run(start,file,args,{input,home,timeout,signal,prepare,par
     if(result.stopped || signal?.aborted){
       let report
       try{report=parseResult(result)}catch(error){if(error instanceof ProviderError) report=error}
-      throw new ProviderError(interrupted,408,report?.usage,report?.reportedCost)
+      throw ProviderError.fromReport(interrupted,408,report)
     }
     return parseResult(result)
   }catch(error){
@@ -192,13 +192,13 @@ function parse({code,output}){
   let result
   try{result=JSON.parse(output)}catch{}
   const report=claudeCodeReport(result)
-  if(code!==0 || result?.is_error===true) throw new ProviderError(unavailable,502,report.usage,report.reportedCost)
+  if(code!==0 || result?.is_error===true) throw ProviderError.fromReport(unavailable,502,report)
   if(result?.type!=='result' || result.subtype!=='success' || result.is_error!==false ||
      (result.num_turns!=null && result.num_turns!==1) ||
      (result.stop_reason!=null && result.stop_reason!=='end_turn') ||
      result.permission_denials?.length || Object.values(result.usage?.server_tool_use||{}).some(Boolean) ||
      typeof result.result!=='string' || !result.result.trim() || result.result.length>64000)
-    throw new ProviderError(invalid,502,report.usage,report.reportedCost)
+    throw ProviderError.fromReport(invalid,502,report)
   return {text:result.result,...report}
 }
 
@@ -251,7 +251,7 @@ export function agentAdapters({find,start,platform,timeout=45000,hints=async()=>
     const current=await lookup(id)
     if(current?.file!==entry.file || current.stamp!==entry.stamp) throw new ProviderError(unavailable,503)
     const response=await run(start,entry.file,[...flags,...cliFlags(id,options,choice)],{input,home:entry.home,signal,timeout,parseResult:parse})
-    if(signal?.aborted) throw new ProviderError(interrupted,408,response.usage,response.reportedCost)
+    if(signal?.aborted) throw ProviderError.fromReport(interrupted,408,response)
     return response
   }
   return {discoverCLI,cliComplete}

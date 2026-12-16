@@ -47,7 +47,7 @@ export async function createAgentGoal(hub,self,{requestId,brief,target=baseId,re
   const agent=hub.agent?.state(self)
   requireThat(hub.identity(self)?.id==='owner' && agent?.canConfigure && agent.enabled && hub.sessions && !hub.sessions.closed,
     403,'Choose a provider on the coordinator or in its owner workspace.')
-  requireThat(revision && agent.revision===revision,409,'Agent settings changed. Review the provider and try again.')
+  requireThat(revision && agent.revision===revision,409,'Luma intelligence settings changed. Review the provider and try again.')
   requireThat(uuid(requestId) && typeof brief==='string' && brief.trim() && brief.length<=promptLimit(brief) && !brief.includes('\0'),
     400,'Give your goal up to 2,000 characters.')
   const device=hub.device(target,self)

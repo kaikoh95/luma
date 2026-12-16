@@ -209,6 +209,44 @@ async function chatIndex(){
   await page.keyboard.press('Control+Comma')
   assert.equal(new URL(page.url()).pathname,'/workspace/settings')
 }
+async function workUsageUI(){
+  await page.setViewportSize({width:320,height:740})
+  await page.evaluate(async()=>{
+    const {view}=await import('/workspace-view.js')
+    const common={calls:1,measured:1,input:100,output:10,external:1,cost:0,missingUsage:0,unpriced:1,updatedAt:'2026-03-03T10:15:00Z'}
+    const main={...common,actor:'luma',target:'Studio',provider:'Claude Code'}
+    const task={...common,actor:'delegated',target:'Office PC',provider:'Codex agent',host:'Studio',parentChatId:'lead',
+      execution:{model:'demo-v3',effort:'high',permission:'read-only',reported:{model:true}}}
+    const base={...common,category:'Chat',here:true}
+    const rows=[{...base,id:'lead',work:[main]},{...base,id:'work',work:[task]},
+      {...base,id:'other',here:false,work:[{...task,target:'Tablet'}]}]
+    const actors=[main,{...task,calls:2,measured:2,input:200,output:20,external:2,unpriced:2}]
+    const total={...common,calls:3,requests:3,measured:3,input:300,output:30,external:3,unpriced:3}
+    view.render({metrics:{total,sessions:rows,actors}},{chatId:'lead'})
+    window.visits=[]
+    view.sessions(rows,[{id:'lead',title:'Review meeting'}],'lead',id=>window.visits.push(id))
+  })
+  const section=page.locator('.usage-actors'),box=page.locator('.usage-sessions')
+  assert.match(await section.textContent(),/Luma110 tokens.*Delegated tasks220 tokens.*Your provider’s rates and limits still apply/)
+  assert.match(await page.textContent('#conversation-receipt'),/Luma · Studio · Claude Code.*1 recent delegated task · 110 tokens · Cost unknown · Counted separately/)
+  const search=box.getByRole('searchbox'),row=box.locator('details:not([hidden])')
+  await search.fill('tablet')
+  assert.equal(await row.locator('button').count(),0)
+  await search.fill('meeting office high')
+  assert.equal(await row.count(),1)
+  assert.equal(await row.locator('.usage-work').count(),0)
+  await row.locator('summary').press('Enter')
+  const work=row.locator('.usage-work')
+  await work.waitFor()
+  assert.match(await work.textContent(),/Delegated task · Office PC.*Codex agent via Studio · Model demo-v3 · Effort high.*Permissions read-only.*From chat · Review meeting/)
+  for(const part of [box,section]){
+    assert(await part.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+    assert.deepEqual(await part.evaluate(async el=>(await axe.run(el)).violations.map(v=>v.id)),[])
+  }
+  await row.getByRole('button',{name:'Open parent chat'}).press('Enter')
+  assert.deepEqual(await page.evaluate(()=>window.visits),['lead'])
+  await search.fill('')
+}
 async function sessionSearchUI(){
   await page.evaluate(async()=>{
     const {view}=await import('/workspace-view.js')
@@ -230,7 +268,7 @@ async function sessionSearchUI(){
   const search=box.getByRole('searchbox',{name:'Search sessions'})
   const shown=box.locator('details:not([hidden])')
   const open=box.getByRole('button',{name:'Open chat'})
-  assert.equal(await search.getAttribute('placeholder'),'Search titles or models')
+  assert.equal(await search.getAttribute('placeholder'),'Search chats, machines or models')
   assert.equal(await box.locator('details button').count(),1)
   assert.equal(await box.locator('summary b').count(),0)
   assert.doesNotMatch(await box.textContent(),/Private unrelated title|private-id/)
@@ -346,6 +384,7 @@ try{
   assert.equal(await chart.locator('[data-quality=none]').count(),0)
   await sessionSearchUI()
   await exportsUI()
+  await workUsageUI()
   await render({...leap,today:'2024-02-31'})
   assert.equal(await chart.count(),0)
   await render(leap)

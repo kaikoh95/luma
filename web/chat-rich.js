@@ -403,6 +403,73 @@ export function renderOutputs(host,{agent,fileActions,read,valid=()=>true,machin
   return true
 }
 
+// The coordinator supplies only the child turn, its provider and safe progress.
+// The destination can be different from the machine supplying the AI.
+export function delegatedTasks(open,issue){
+  const group=part('details','la-children'),heading=part('summary',''),list=part('div','la-task-list')
+  const count=part('strong',''),attention=part('span','la-task-review')
+  heading.append(count,attention)
+  group.append(heading,list)
+  group.hidden=true
+  let parent,keys=''
+  function sync(row,devices=[]){
+    const tasks=row?.luma?row.delegates||[]:[]
+    if(!tasks.length){
+      if(keys) list.replaceChildren()
+      keys=''
+      parent=undefined
+      group.hidden=true
+      return
+    }
+    const turn=JSON.stringify([row.chatId,row.turnId])
+    const identity=JSON.stringify([turn,tasks.map(t=>[t.chatId,t.turnId])])
+    if(parent!==turn){
+      parent=turn
+      group.open=true
+      list.scrollTop=0
+    }
+    if(keys!==identity){
+      keys=identity
+      list.replaceChildren(...tasks.map(task=>{
+        const link=part('button','la-task')
+        link.type='button'
+        link.innerHTML='<span class="la-task-info"><bdi></bdi><small dir="auto"></small></span><span class="la-task-status"></span>'
+        link.onclick=async()=>{
+          if(link.disabled || keys!==identity || !list.contains(link)) return
+          link.disabled=true
+          try{await open(task.chatId,task.turnId)}
+          catch(error){if(keys===identity) issue?.(error?.message||'Open the latest chat to continue.')}
+          finally{link.disabled=false}
+        }
+        return link
+      }))
+    }
+    // Keep focus, scroll position and the user's open/closed choice on refresh.
+    const set=(el,text)=>{if(el.textContent!==text) el.textContent=text}
+    const machine=id=>devices.find(d=>d.id===id)?.name
+    let pending=0,working=false
+    tasks.forEach((task,index)=>{
+      const link=list.children[index],info=link.firstElementChild
+      const review=task.needsInput || task.state==='review'
+      if(review) pending++
+      if(review || ['running','queued','waiting'].includes(task.state)) working=true
+      const state=review?'review':task.state
+      const status=review?'Needs you':task.activity||task.detail||'View task'
+      const via=task.host && task.host!==task.target && machine(task.host)
+      const provider=task.provider && via?task.provider+' via '+via:task.provider
+      set(info.firstElementChild,machine(task.target)||'Task '+(index+1))
+      set(info.lastElementChild,provider||'')
+      set(link.lastElementChild,status)
+      if(link.dataset.state!==state) link.dataset.state=state
+    })
+    const total=tasks.length+' task'+(tasks.length===1?'':'s')
+    set(count,working?'Luma is coordinating '+total:tasks.length+' delegated task'+(tasks.length===1?'':'s'))
+    set(attention,pending?pending+' '+(pending===1?'needs':'need')+' you':'')
+    group.hidden=false
+  }
+  return {group,sync}
+}
+
 // A model reply is untrusted text. Only the matching coordinator turn may
 // supply a page or a delegated chat to open, never a URL in the transcript.
 const resultPages=new Map(Object.entries({chats:'Chats',browsers:'Browsers',organizer:'Notes',goals:'Goals',schedules:'Schedules',
@@ -414,6 +481,8 @@ export function chatResults(field,{open,navigate,issue}){
   host.hidden=true
   host.setAttribute('role','group')
   host.setAttribute('aria-label','Luma results')
+  const tasks=delegatedTasks(open,issue)
+  host.append(tasks.group)
   field.form.before(host)
   let pending,rendered
   function request(chatId,turnId){pending={chatId,turnId}}
@@ -421,33 +490,24 @@ export function chatResults(field,{open,navigate,issue}){
     const row=session?.luma?session:undefined
     const receipt=row?.state==='complete' && row.lumaAction
     const page=resultPages.get(receipt?.page)
-    const children=row?.delegates||[]
-    const actions=[]
-    if(page){
-      const label=receipt.noteId?'Open note':receipt.workflowId?'Open workflow':'Open '+page
-      actions.push([label,()=>navigate(receipt)])
-    }
-    for(const child of children){
-      const machine=devices.find(m=>m.id===child.target)?.name||'Machine'
-      const state=child.needsInput?'Needs input':child.detail||'View task'
-      actions.push([machine+' · '+state,()=>open(child.chatId,child.turnId)])
-    }
-    const key=actions.length?JSON.stringify([row.chatId,row.turnId,receipt,children,actions.map(a=>a[0])]):''
+    tasks.sync(row,devices)
+    host.hidden=!page && tasks.group.hidden
+    const key=page?JSON.stringify([row.chatId,row.turnId,receipt]):''
     if(rendered!==key){
       rendered=key
-      host.hidden=!actions.length
-      host.replaceChildren(...actions.map(([label,visit])=>{
-        const button=document.createElement('button')
+      host.querySelector('.la-receipt')?.remove()
+      if(page){
+        const label=receipt.noteId?'Open note':receipt.workflowId?'Open workflow':'Open '+page
+        const button=part('button','la-receipt',label+' ↗')
         button.type='button'
-        button.textContent=label+' ↗'
         button.onclick=async()=>{
           if(button.disabled || key!==rendered) return
           button.disabled=true
-          try{await visit()}catch(error){issue(error.message)}
+          try{await navigate(receipt)}catch(error){issue(error.message)}
           finally{button.disabled=false}
         }
-        return button
-      }))
+        host.append(button)
+      }
     }
     // A live "show me" request may move the foreground page once. Never
     // replay navigation on reload, on another device, or over a new draft.

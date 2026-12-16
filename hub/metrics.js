@@ -3,6 +3,7 @@ import {AsyncLocalStorage} from 'node:async_hooks'
 import {randomUUID} from 'node:crypto'
 import {execution} from '../web/usage-report.js'
 import {activeOptions} from './cli-preferences.js'
+import {workerNames} from './agent-workers.js'
 
 // Keep the legacy numeric cost field as the known subtotal. It is a complete
 // estimate only when unpriced === 0. Counts and prices never include payloads.
@@ -20,7 +21,8 @@ function modelInfo(hub,self,info=hub.ai?.info(self)){
   const options=info?.route?activeOptions(hub.data.workerPreferences?.[info.route]):info?.options
   const id=options?.model??info?.model??(provider==='ollama'?info?.name?.split(' · ')[1]:'')
   const settings=execution({model:id,effort:options?.effort,permission:options?.permissions?.default})
-  return {provider,model:settings?.model?label+' · '+settings.model:label,local,execution:settings}
+  const display=Object.values(workerNames).includes(info?.name)?info.name:label
+  return {provider,display,model:settings?.model?label+' · '+settings.model:label,local,execution:settings}
 }
 function increment(total,counts){
   for(const key of counters) total[key]=(total[key]||0)+(counts[key]||0)
@@ -64,6 +66,76 @@ export function runUsage(source){
     if(typeof n==='number' && n>=0 && Number.isFinite(n)) view[key]=n
   }
   return view
+}
+// The destination receives actions. A coordinator can supply its AI even
+// when the destination is a different machine. Capture this once per turn.
+export function agentHost(turn){
+  const selection=turn?.chatSelection||turn?.goalSelection
+  return selection?.host||selection?.target||baseId
+}
+function route(category,{turn,agent,desktop}){
+  const host=agentHost(turn)
+  const target=turn?.requestedTarget||turn?.target||desktop
+  const parentChatId=uuid.test(turn?.parentChatId)?turn.parentChatId.toLowerCase():undefined
+  const kind=desktop?'desktop':turn?.browserStart?'browser':turn?.scheduleId?'schedule':turn?.agentGoalId?'goal':
+    ({Chat:'chat',Goal:'goal',Notes:'notes',Plan:'plan','Provider check':'check'})[category]||'model'
+  const actor=parentChatId?'delegated':desktop || host!==baseId || turn?.goalSelection?.paired?'machine':
+    turn?.luma?'luma':agent?'machine':'other'
+  return {actor,kind,host,...(target===baseId || uuid.test(target)?{target}:{}),...(parentChatId?{parentChatId}:{})}
+}
+function earlier(source){
+  return counters.some(key=>source[key])?[{actor:'earlier',...runUsage(source)}]:[]
+}
+// Bound detail independently of the account's all-time counters. Never
+// attribute older numbers to a newly discovered provider or machine.
+function workUsage(entry,row,counts,info,actor,updatedAt){
+  const group=entry.group
+  const actors=group.actors??=earlier(group.total)
+  const attribution=entry.route
+  actor=attribution.actor==='delegated'?'delegated':actor||attribution.actor
+  let overall=actors.find(item=>item.actor===actor)
+  if(!overall) actors.push(overall={actor})
+  increment(overall,counts)
+
+  const work=row.work??=earlier(row)
+  const {kind,host,target,parentChatId}=attribution
+  const {display:provider,model,execution:settings}=info||{}
+  // A request can stop before the first call. Keep a provisional request
+  // until that call reports its model, then move it to exactly one bucket.
+  const pending=info && entry.pending?.actor===actor?work.indexOf(entry.pending):-1
+  if(pending>=0){
+    entry.pending.requests--
+    if(entry.pending.requests===0) work.splice(pending,1)
+    entry.pending=null
+    counts={...counts,requests:1}
+  }
+  const index=work.findIndex(item=>!item.rolled && item.actor===actor && item.kind===kind && item.host===host &&
+    item.target===target && item.parentChatId===parentChatId && item.provider===provider && item.model===model &&
+    JSON.stringify(item.execution)===JSON.stringify(settings))
+  const item=index<0?{...attribution,actor,provider,model,execution:settings}:work.splice(index,1)[0]
+  increment(item,counts)
+  item.updatedAt=updatedAt
+  work.unshift(item)
+  if(!info && counts.requests) entry.pending=item
+  // Allow one transient request while waiting for a call to merge it
+  // back into an existing group, without evicting an unrelated model.
+  if(work.length>(info?8:9)){
+    let older=work.at(-1)
+    if(older.actor!=='earlier' && !older.rolled){
+      // Keep the parent link when even the oldest work belongs to the
+      // same delegation. Its counters still count towards that task.
+      older=older.parentChatId?{actor:'delegated',parentChatId:older.parentChatId,rolled:true}:{actor:'earlier'}
+      work.push(older)
+    }
+    while(work.length>8){
+      const folded=work.splice(-2,1)[0]
+      if(older.parentChatId && folded.parentChatId!==older.parentChatId){
+        delete older.parentChatId
+        older.actor='earlier'
+      }
+      increment(older,folded)
+    }
+  }
 }
 function byModel(total,model,counts,limit){
   const models=total.models??=[]
@@ -130,6 +202,7 @@ export class Metrics {
   constructor(hub){
     this.hub=hub
     this.context=new AsyncLocalStorage()
+    this.browsers=new WeakMap()
     hub.data.usage??={}
     this.install(hub.think)
   }
@@ -140,7 +213,8 @@ export class Metrics {
       const tracked=this.context.getStore()
       const sender=self??job?.owner??tracked?.row.sender??baseId
       const entry=tracked?.row.sender===sender?tracked:
-        this.entry(sender,job?.chatId||job?.id,job?.chatId?'Chat':job?'Goal':'Model')
+        this.entry(sender,job?.chatId||job?.id,job?.chatId?'Chat':job?'Goal':'Model',
+          {turn:{target:job?.target,agentGoalId:job?.id,scheduleId:job?.scheduleId}})
       // Snapshot the label and prices before awaiting, in case another client
       // changes the selected model or prices while a response is in flight.
       const info=modelInfo(hub,sender)
@@ -151,7 +225,7 @@ export class Metrics {
         output=await think(query,args,job,sender)
         return output
       }catch(error){
-        output={error:true,usage:error?.usage,reportedCost:error?.reportedCost}
+        output={error:true,usage:error?.usage,reportedCost:error?.reportedCost,execution:error?.execution}
         throw error
       }finally{
         this.recordCall(entry,info,rates,query,output,start)
@@ -168,21 +242,29 @@ export class Metrics {
     entry.agent=agent
     return entry.run
   }
-  paired(self,selection,usage,settings){
+  pairedRecorder(self,selection){
     const entry=this.context.getStore()
     if(!entry || entry.row.sender!==self) throw new Error('Missing chat usage scope')
-    const counts=runUsage(usage)
-    // The originating chat already accounts for this one request. Its
-    // machine reports provider counters, never a second request.
-    counts.requests=0
-    if(!counts.calls || Object.values(counts).some(n=>n>Number.MAX_SAFE_INTEGER)) return
-    if(entry.run) increment(entry.run,counts)
-    const snapshot=execution(settings)
     const name=selection.name.split(' · ')[0]
-    this.record(entry,counts,{provider:'paired',model:snapshot?.model?name+' · '+snapshot.model:selection.name,
-      execution:snapshot,local:!selection.external})
+    let prior=blank()
+    // Updates and the final receipt carry cumulative, per-task counters.
+    // Keep partial reports on interruption and ignore duplicates or stale
+    // snapshots. The request itself belongs to the originating chat.
+    return (usage,settings)=>{
+      const current=runUsage(usage)
+      if(!current) return
+      current.requests=0
+      if(counters.some(key=>current[key]<prior[key] || current[key]>Number.MAX_SAFE_INTEGER)) return
+      if(current.calls===prior.calls && current.failed===prior.failed && current.unavailable===prior.unavailable) return
+      const counts=Object.fromEntries(counters.map(key=>[key,current[key]-prior[key]]))
+      prior=current
+      if(entry.run) increment(entry.run,counts)
+      const snapshot=execution(settings)
+      this.record(entry,counts,{provider:'paired',display:name,model:snapshot?.model?name+' · '+snapshot.model:selection.name,
+        execution:snapshot,local:!selection.external})
+    }
   }
-  async agent(self,selected,prompt,call){
+  async agent(self,selected,prompt,call,actor){
     const entry=this.context.getStore()
     if(!entry || entry.row.sender!==self) throw new Error('Missing chat usage scope')
     const info=modelInfo(this.hub,self,selected),rates={...selected.rates},start=performance.now()
@@ -195,10 +277,10 @@ export class Metrics {
       output={error:true,usage:error?.usage,reportedCost:error?.reportedCost,execution:error?.execution}
       throw error
     }finally{
-      this.recordCall(entry,info,rates,prompt,output,start)
+      this.recordCall(entry,info,rates,prompt,output,start,actor)
     }
   }
-  recordCall(entry,info,rates,query,output,start){
+  recordCall(entry,info,rates,query,output,start,actor){
     const reportedSettings=execution(output?.execution)
     if(reportedSettings){
       info.execution=execution({...info.execution,...reportedSettings})
@@ -210,22 +292,26 @@ export class Metrics {
     const reported=info.provider==='claude'?output?.reportedCost:undefined
     const counts=usage(query,output,info.local,rates,Math.round(performance.now()-start),reported)
     if(entry.run) increment(entry.run,counts)
-    this.record(entry,counts,info)
+    this.record(entry,counts,info,actor)
   }
-  entry(self,id,category){
+  entry(self,id,category,options={}){
     const account=this.hub.identity(self).id
     const group=this.hub.data.usage[account]??={total:blank(),sessions:[]}
     if(typeof id!=='string'||!uuid.test(id)) id=randomUUID()
     id=id.toLowerCase()
     const prior=group.sessions.find(row=>row.id===id && row.sender===self)
     const row=prior||{id,sender:self,category,...blank()}
-    return {group,row}
+    return {group,row,route:route(category,options)}
   }
-  record({group,row},counts,info){
+  record(entry,counts,info,actor){
+    const {group}=entry
     // Concurrent detached calls can finish in either order for the same chat.
-    row=group.sessions.find(item=>item.id===row.id && item.sender===row.sender)||row
+    const row=group.sessions.find(item=>item.id===entry.row.id && item.sender===entry.row.sender)||entry.row
+    const now=Date.now()
+    row.updatedAt=new Date(now).toISOString()
+    workUsage(entry,row,counts,info,actor,row.updatedAt)
     if(info){
-      const {execution:settings,...model}=info
+      const {execution:settings,display,...model}=info
       if(settings) row.execution=settings
       else delete row.execution
       byModel(group.total,model,counts,16)
@@ -233,20 +319,22 @@ export class Metrics {
     }
     increment(group.total,counts)
     increment(row,counts)
-    const now=Date.now()
-    row.updatedAt=new Date(now).toISOString()
     daily(group,counts,now)
     group.sessions=[row,...group.sessions.filter(e=>e!==row)].slice(0,250)
     this.hub.save()
   }
   // Human-only tabs share the async worker scope but only a validated
   // handoff counts as an AI request. Retry and stop never increment it.
-  startBrowserTask(self,chatId){
-    this.record(this.entry(self,chatId,'Chat'),{requests:1})
+  startBrowserTask(turn){
+    const entry=this.browsers.get(turn)
+    if(!entry) return
+    this.browsers.delete(turn)
+    this.record(entry,{requests:1})
   }
-  async track(self,chatId,category,fn,{deferRequest=false}={}){
-    const entry=this.entry(self,chatId,category)
-    if(!deferRequest) this.record(entry,{requests:1})
+  async track(self,chatId,category,fn,options={}){
+    const entry=this.entry(self,chatId,category,options)
+    if(options.deferRequest) this.browsers.set(options.turn,entry)
+    else this.record(entry,{requests:1})
     const result=await this.context.run(entry,fn)
     if(result?.goal && category==='Chat' && this.hub.data.goals.includes(result.goal)){
       result.goal.chatId=entry.row.id
@@ -256,9 +344,19 @@ export class Metrics {
   }
   view(self){
     const group=this.hub.data.usage[this.hub.identity(self).id]
-    const sessions=(group?.sessions||[]).map(({sender,...row})=>({...row,here:sender===self}))
+    // Resolve visible names at read time. A removed machine, revoked share
+    // or another sender's parent reference must not leak into the view.
+    const names=new Map(this.hub.devices?.(self).map(d=>[d.id,d.name]))
+    const sessions=(group?.sessions||[]).map(({sender,...row})=>{
+      const here=sender===self
+      const work=(row.work||earlier(row)).map(({host,target,parentChatId,...item})=>({...item,
+        ...(names.has(host)?{host:names.get(host)}:{}),...(names.has(target)?{target:names.get(target)}:{}),
+        ...(here && parentChatId?{parentChatId}:{})}))
+      return {...row,here,work}
+    })
     const total=group?.total||blank()
+    const actors=group?.actors||earlier(total)
     const history=timeline(group?.timeline)
-    return {total,sessions,...(history?{timeline:history}:{}),estimated:(total.measured||0)<total.calls,currency:'USD',provider:modelInfo(this.hub,self).model}
+    return {total,actors,sessions,...(history?{timeline:history}:{}),estimated:(total.measured||0)<total.calls,currency:'USD',provider:modelInfo(this.hub,self).model}
   }
 }

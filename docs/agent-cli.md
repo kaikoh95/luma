@@ -1,6 +1,6 @@
 # Find AI apps, command-line clients and models
 
-On the coordinator, open **Settings → Agent settings → On this computer**. In a linked owner browser, open **Settings → Agent settings → On the coordinator**. Both views describe the computer hosting the Constellation. Check the last scan time, then choose **Scan this computer** or **Scan coordinator** after installing a client or starting a server.
+On the coordinator, open **Settings → Luma intelligence → On this computer**. In a linked owner browser, open **Settings → Luma intelligence → Models by feature → On the coordinator**. Both views describe the computer hosting the Constellation. Check the last scan time, then choose **Scan this computer** or **Scan coordinator** after installing a client or starting a server.
 
 Choose a provider, review the available settings and save. Owner chats use that provider automatically. Manage credentials, endpoints and connector registration on the coordinator.
 
@@ -55,7 +55,7 @@ The provider can receive the request, conversation context and information the a
 Choose **Claude Code** under **Command-line tools** for text generation. **Claude Code agent** can also perform machine tasks on Mac.
 
 1. Install the vendor’s [native Claude Code build](https://code.claude.com/docs/en/setup) and sign in separately as the operating-system user who runs the coordinator. On macOS, Luma checks the Anthropic code signature. Linux users should verify the vendor’s signed release manifest or use a trusted package manager.
-2. Check **On this computer → Command-line tools** in Agent settings. A supported installation appears as **Claude Code**. An available result confirms compatibility only. Luma does not test billing or account access.
+2. Check **On this computer → Command-line tools** in Luma intelligence. A supported installation appears as **Claude Code**. An available result confirms compatibility only. Luma does not test billing or account access.
 3. Choose Claude Code and confirm external processing only if you trust this installation and your organization's policy. Agent instructions, recent messages and tool results may be sent to Anthropic and count against the signed-in account’s plan. Luma uses the CLI's own sign-in and omits API keys and other credentials from the child environment.
 
 **Managed policy still applies.** Anthropic’s [safe mode guide](https://code.claude.com/docs/en/debug-your-config) describes administrator-managed hooks and hooks in enforced plugins that can still run. Those hooks may process prompts or access local resources according to organizational policy. Leave this provider off if that is unacceptable. Luma does not inspect or change managed settings. Text-only mode limits the model’s tools. It provides no operating-system sandbox for the CLI itself.
@@ -92,4 +92,4 @@ mkdir -p -m 700 "$HOME/.luma-gemini" &&
   HOME="$PWD" gemini
 ```
 
-Choose the Google sign-in option, finish in your browser and exit Gemini. Open **Agent settings → Scan this computer**. Choose **Gemini agent**, review the tools and confirm the provider. The separate profile can retain the CLI’s own registry and task records. Account policies, login expiry or unsupported CLI releases may prevent a call. For a hosted Gemini connection, the coordinator also supports **Settings → AI provider**. Do not paste credentials into chat.
+Choose the Google sign-in option, finish in your browser and exit Gemini. Open **Luma intelligence → Scan this computer**. Choose **Gemini agent**, review the tools and confirm the provider. The separate profile can retain the CLI’s own registry and task records. Account policies, login expiry or unsupported CLI releases may prevent a call. For a hosted Gemini connection, the coordinator also supports **Settings → AI provider**. Do not paste credentials into chat.

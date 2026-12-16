@@ -4,7 +4,7 @@ import {chartView,workspaceHome,chatLibrary,mountSidebar,sidebarMachine,chatMach
 import {currentWorkspace,workspacePath} from '/workspace-routes.js'
 import glyphs from '/icons.js'
 import {usageChart} from '/usage-chart.js'
-import {executionList,executionSummary,lastCallSummary} from '/usage-report.js'
+import {executionList,executionSummary,lastCallSummary,delegatedUsage,workSummary,hasWorkDetails,sessionWork,actorTotals} from '/usage-report.js'
 import {renderRich} from '/chat-rich.js'
 import {sessionSearch} from '/usage-search.js'
 const $=id=>document.getElementById(id)
@@ -366,10 +366,12 @@ function usageRow(row,key,title,meta,expanded){
   const cost=el('span',tokens(row)+' tokens')
   cost.append(el('small',money(row)))
   summary.append(name,cost,icon('down'))
-  const detail=[split(row),count(row.calls,'AI call'),number(row.failed)+' failed',
-    ((row.ms||0)/1000).toFixed(1)+'s in model calls',counts(row),costs(row)].filter(Boolean)
+  const traced=hasWorkDetails(row)
+  const detail=traced && row.work.length===1?[counts(row),costs(row)].filter(Boolean):
+    [split(row),count(row.calls,'AI call'),number(row.failed)+' failed',
+      ((row.ms||0)/1000).toFixed(1)+'s in model calls',counts(row),costs(row)].filter(Boolean)
   item.append(summary,el('p',detail.join(' · ')))
-  const settings=row.id && lastCallSummary(row)
+  const settings=row.id && !traced && lastCallSummary(row)
   if(settings) item.append(el('p',settings))
   if(row.models?.length>1) for(const model of row.models){
     const breakdown=el('p')
@@ -417,7 +419,8 @@ function conversation(rows,threads,id,turn,retained){
   const title=row?sessionSearch([row],threads)[0].title:''
   const latest=turn?.agent?turn.agent.usage:turn?.usage
   const running=['queued','running'].includes(turn?.state)
-  const key=JSON.stringify([id,row,title,latest,turn?.state,!!turn?.agent,turn?.agent?.execution])
+  const delegated=delegatedUsage(row,rows)
+  const key=JSON.stringify([id,row,title,delegated,latest,turn?.state,!!turn?.agent,turn?.agent?.execution])
   if(key===meterKey) return
   meterKey=key
   const interrupted=['stopped','failed'].includes(turn?.state)
@@ -433,6 +436,7 @@ function conversation(rows,threads,id,turn,retained){
   $('usage-title').textContent=title
   $('usage-sum').textContent=summary
   body.replaceChildren()
+  if(workSummary(row)) body.append(el('p',workSummary(row)))
   if(row && !waiting && (row.calls || row.failed)){
     body.append(...receipt(row))
     if(row.models?.length>1){
@@ -445,6 +449,7 @@ function conversation(rows,threads,id,turn,retained){
     }
   }else body.append(el('p',waiting?'Totals refresh as calls finish.':row?
     'No completed model calls were recorded for this conversation.':'No conversation total is available in recent usage.'))
+  if(delegated) body.append(el('p',delegated))
   if(Number.isSafeInteger(latest?.calls) && latest.calls>=0){
     body.append(el('strong',turn.agent?'Latest Agent run':'Latest Chat turn'))
     if(latest.calls || latest.failed || latest.missingUsage) body.append(...receipt(latest))
@@ -468,7 +473,7 @@ function recentSessions(){
   input.maxLength=180
   input.spellcheck=false
   input.autocomplete='off'
-  input.placeholder='Search titles or models'
+  input.placeholder='Search chats, machines or models'
   input.setAttribute('aria-label','Search sessions')
   clear.type='button'
   field.append(icon('search'),input,clear)
@@ -498,21 +503,23 @@ function recentSessions(){
     const old=new Map(entries.map(entry=>[entry.key,entry]))
     const focus=log.contains(document.activeElement)?document.activeElement:null
     const current=focus?.closest('details')?.dataset.key
-    entries=sessionSearch(rows,threads).map(({row,key,title,match},index)=>{
+    entries=sessionSearch(rows,threads).map(({row,key,title,match,parent},index)=>{
       const prior=old.get(key)
       old.delete(key)
       const active=title && row.id===chatId
-      const stamp=JSON.stringify([row,title,active])
+      const stamp=JSON.stringify([row,title,active,parent?.title])
       let item=prior?.item
       if(prior?.stamp!==stamp){
         const category=row.category||'Session'
-        const meta=[active?'Current chat':row.here===true?'Here':'Another device',title && !active && category,
-          row.model,date(row.updatedAt,true),count(row.requests,'request')].filter(Boolean).join(' · ')
+        const meta=[workSummary(row),active?'Current chat':row.here===true?'Here':'Another device',title && !active && category,
+          !hasWorkDetails(row) && row.model,date(row.updatedAt,true),count(row.requests,'request')].filter(Boolean).join(' · ')
         item=usageRow(row,key,title||category,meta,item?.open)
-        if(title){
-          const button=el('button','Open chat','minor')
+        sessionWork(item,row,parent)
+        for(const [name,id] of [['Open chat',title && row.id],['Open parent chat',parent?.row.id]]){
+          if(!id) continue
+          const button=el('button',name,'minor')
           button.type='button'
-          button.onclick=()=>{if(item.isConnected && !item.hidden && item.open) open(row.id)}
+          button.onclick=()=>{if(item.isConnected && !item.hidden && item.open) open(id)}
           item.append(button)
         }
         prior?.item.replaceWith(item)
@@ -524,7 +531,7 @@ function recentSessions(){
     filter()
     if(focus && focus!==document.activeElement){
       const row=entries.find(entry=>entry.key===current)?.item
-      const same=row && !row.hidden && (row.querySelector(focus.localName)||row.querySelector('summary'))
+      const same=row && !row.hidden && ([...row.querySelectorAll('button')].find(b=>b.textContent===focus.textContent)||row.querySelector('summary'))
       ;(same||input).focus({preventScroll:true})
     }
   }
@@ -570,6 +577,7 @@ function usage(metrics={}){
   const history=chart.nextElementSibling
   const expanded=new Set([...history.querySelectorAll('details[open]')].map(row=>row.dataset.key))
   history.replaceChildren(info)
+  if(metrics.actors?.length) history.prepend(actorTotals(metrics.actors))
   if(total.models?.length){
     const models=el('div',null,'usage-log')
     for(const model of total.models){

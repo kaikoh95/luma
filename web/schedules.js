@@ -92,7 +92,7 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
     const a=s.template.agent
     const prompt='<p class="scheduled-prompt" dir="auto"></p>'
     const note=!canSchedule()?(!online()?'Reconnect to manage this task.':'Choose a provider to schedule another run.'):
-      s.needsConsent?'Agent settings changed. Review the provider in Edit before running again.':''
+      s.needsConsent?'Luma intelligence settings changed. Review the provider in Edit before running again.':''
     return `<div class="scheduled-agent-meta">${icon('Layers3')}<bdi>Agent · ${esc(a.name)}</bdi> · ${deviceName(s.template.target)}</div>
       ${note?`<p class="schedule-warning">${esc(note)}</p>`:''}
       ${run?agentRun(s,run,ctx,true):prompt}
@@ -124,7 +124,7 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
     const schedules=visible(),ctx=runs(),canAdd=canSchedule()
     const message=canAdd?'Keep the coordinator running. After sleep, Luma catches up once and skips overlapping runs.':
       !online()?'Reconnect to create a schedule.':!ownerRow({})?'Only the coordinator owner can create schedules.':
-      state().agent?.canSchedule!==true?'Update the coordinator to schedule Agent tasks.':'Choose a provider in Agent settings to create a schedule.'
+      state().agent?.canSchedule!==true?'Update the coordinator to schedule Agent tasks.':'Choose a provider in Luma intelligence to create a schedule.'
     const host=$('#schedule-board')
     const before=new Map(Array.from(host?.children||[],n=>[n.id,n]))
     let changed=false
@@ -275,7 +275,7 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
   }
   function agentForm({goal=false,existing,fields,setZones,description,brief='',draft,suggestion}){
     const allowed=goal?canGoal:canSchedule
-    if(!allowed() || existing && !owner(existing)) throw new Error('Check Agent settings and reconnect as the coordinator owner.')
+    if(!allowed() || existing && !owner(existing)) throw new Error('Check Luma intelligence and reconnect as the coordinator owner.')
     const account=scope(),agent=state().agent,fixed=existing?.template.target,choices=targets(fixed)
     const grant=a=>JSON.stringify([a.revision,a.provider,a.name,a.external,a.modelLed,a.autoSteps,a.autoSteps?null:a.maxSteps,[...(a.tools||[])].sort()])
     const version=s=>s && JSON.stringify([s.id,s.name,s.template,s.status,s.nextAt,s.cadence,s.minutes,s.timeZone,s.needsConsent])
@@ -355,8 +355,8 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
       const source=existing && visible().find(s=>s.id===existing.id)
       if(!allowed() || originalGrant!==grant(state().agent) || originalSchedule!==version(source) ||
         !device || (fixed || repeatMachine) && target.value!==machine || !choices.some(d=>d.id===device.id && d.name===device.name && d.platform===device.platform)){
-        block(goal?'The machine or Agent settings changed. Reopen the goal before starting.':
-          'The machine, schedule or Agent settings changed. Close and review the current settings before saving.')
+        block(goal?'The machine or Luma intelligence settings changed. Reopen the goal before starting.':
+          'The machine, schedule or Luma intelligence settings changed. Close and review the current settings before saving.')
         return false
       }
       return true

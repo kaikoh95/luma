@@ -422,8 +422,9 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       return result
     }
     if (!get && path==='/v1/assist'){
-      if(data.op==='plan' && assistance.status(self).session?.agent)
-        return metrics.track(self,data.chatId,'Chat',()=>assistance.handle(self,data))
+      const session=data.op==='plan' && assistance.status(self).session
+      if(session?.agent)
+        return metrics.track(self,data.chatId,'Chat',()=>assistance.handle(self,data),{desktop:session.target})
       return assistance.handle(self,data)
     }
     if (!get && path==='/v1/destinations') return hub.destination(self,data)

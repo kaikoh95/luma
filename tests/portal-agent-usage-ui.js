@@ -345,10 +345,10 @@ try{
       status:value=>{window.message=value}})
     const snapshot={devices:[{id:'mac',name:'Studio'}],self:'web',agent:{enabled:true},
       jobs:[{id:'1',from:'web',target:'mac',status:'pending',canReview:true,summary:'Save note',value:'Rain'}]}
-    window.paint=(usage,{turnId='first',state='running',chat='work',...props})=>{
+    window.paint=(usage,{turnId='first',state='running',chat='work',turn={},devices=snapshot.devices,...props})=>{
       const agent={provider:'On-device',steps:[{title:'Checked machines',detail:'2 available',state:'done',target:'mac'}],
         files:[],maxSteps:8,rounds:2,autoSteps:true,usage,...props}
-      panel.render(snapshot,chat,{turnId,state,agent})
+      panel.render({...snapshot,devices},chat,{turnId,state,agent,...turn})
     }
     window.reset=panel.reset
     window.holdPicker=panel.holdPicker
@@ -361,6 +361,23 @@ try{
   await render(undefined)
   assert.equal(await brief.count(),0,'Older coordinators have no turn-level usage')
   assert.match(await text(summary),/On-device/)
+  const delegated={turn:{parentChatId:'private-parent',target:'pc',requestedTarget:'mac'},provider:'Claude Code',host:'mac',
+    devices:[{id:'mac',name:'Studio'},{id:'pc',name:'Office PC'}]}
+  await render(measured,delegated)
+  assert.match(await text(summary),/Delegated task · Office PC · Claude Code via Studio/)
+  assert.doesNotMatch(await text(summary),/private-parent/)
+  await checkLayout(320)
+  await render(measured,{...delegated,devices:[{id:'pc',name:'Renamed PC'}]})
+  assert.match(await text(summary),/Delegated task · Renamed PC · Claude Code/)
+  assert.doesNotMatch(await text(summary),/via|Studio|Office PC|mac/)
+  await render(measured,{turn:{luma:true,target:'mac'},provider:'Claude Code',host:'mac'})
+  assert.match(await text(summary),/Luma · Studio · Claude Code/)
+  assert.doesNotMatch(await text(summary),/via Studio/)
+  await render(measured,{...delegated,turn:{luma:true,target:'pc'},host:'pc'})
+  assert.match(await text(summary),/Machine agent · Office PC · Claude Code/)
+  assert.doesNotMatch(await text(summary),/via Office PC/)
+  await render(undefined)
+  await checkLayout(1140)
   const receipt=details.locator('.agent-settings-receipt')
   assert.equal(await receipt.count(),0)
   const execution={model:'lab/model-v2',effort:'high',permission:'read-only',reported:{model:true,effort:true}}

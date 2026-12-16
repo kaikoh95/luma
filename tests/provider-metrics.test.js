@@ -189,9 +189,15 @@ test('older model buckets and legacy counts roll up without inflating totals or 
     config.mac=settings('openai','gpt-test-'+i,{input:1,output:1})
     await ask('mac',reported(10,4))
   }
-  const {total,sessions}=metrics.view('mac')
+  const {total,sessions,actors}=metrics.view('mac')
   assert.equal(total.models.length,16)
   assert.equal(sessions[0].models.length,4)
+  assert.equal(sessions[0].work.length,8)
+  assert.deepEqual(actors.map(item=>[item.actor,item.requests,item.calls]),[['earlier',3,2],['other',28,28]])
+  for(const key of ['input','output','requests','calls','cost','failed','external','measured','unpriced']){
+    approx(sessions[0].work.reduce((acc,m)=>acc+m[key],0),sessions[0][key])
+    approx(actors.reduce((acc,m)=>acc+m[key],0),total[key]||0)
+  }
   assert.equal(total.calls,30)
   assert.equal(total.input,290)
   for(const sum of [total,sessions[0]]){

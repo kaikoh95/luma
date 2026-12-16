@@ -16,6 +16,7 @@ import {destinations,machines} from './destinations.js'
 import {assistancePanel,screenFor,desktopGuide,refreshDisplaySettings} from './assist.js'
 import {linkedAutomation,workspaceHome,chartView,chatLibrary,mountSidebar,inputQueue,sidebarMachine,chatMachine,selectSidebarPage,titles,bindAccountMenu,profileName,libraryHeader,libraryBlank,openingNotePage} from './sidebar.js'
 import {chatMeter,currentUsage,conversationUsage,usageTotals,usageInfo,sessionPanel} from './metrics.js'
+import {actorTotals,delegatedUsage} from './usage-report.js'
 import {usageChart} from './usage-chart.js'
 import {sessionSearch} from './usage-search.js'
 import icons from './icons.js'
@@ -1283,7 +1284,7 @@ async function mountLibrary(host){
         if(!online) throw Error('Reconnect to the coordinator before planning this task.')
         if(scope!==scopeOf(state) || !ownerRow({})) throw Error('Open Notes as the coordinator owner.')
         if(schedule && (!schedules.canSchedule() || state.agent.revision!==revision))
-          throw Error('Review Agent settings before scheduling this task.')
+          throw Error('Review Luma intelligence before scheduling this task.')
       }
       check()
       if(!task || !['goal','schedule'].includes(kind)) throw Error('Enter a task to review.')
@@ -1356,8 +1357,8 @@ function goals(){
   if(!schedules.canGoal() && !items.length && !linked){
     const setup=libraryBlank('goals')
     setup.querySelector('h2').textContent='Connect an agent to get started'
-    setup.querySelector('p').textContent='Choose a provider in Agent settings and reconnect to the coordinator.'
-    setup.insertAdjacentHTML('beforeend',button('agent-setup','Agent settings','primary'))
+    setup.querySelector('p').textContent='Choose a provider in Luma intelligence and reconnect to the coordinator.'
+    setup.insertAdjacentHTML('beforeend',button('agent-setup','Luma intelligence','primary'))
     return header.outerHTML+setup.outerHTML
   }
   return header.outerHTML+ (items.map(g=>{
@@ -2045,13 +2046,14 @@ function pagePatch(){
   if(view==='activity') return activityPatch(replace)
   if(view==='usage'){
     const metrics=state.metrics||{}
-    const totalChanged=changed('usage-total',metrics.total||{})
+    const totalChanged=changed('usage-total',[metrics.total,metrics.actors])
     const chartChanged=changed('usage-chart',metrics.timeline||null)
     const titles=usageTitles()
     const rowsChanged=changed('usage-rows',[metrics.sessions,current?.id,titles])
     const row=currentUsage(metrics,current?.id)
     const turn=row && state.chatSessions?.find(s=>s.chatId===current.id)
-    const currentChanged=changed('usage-current',[current?.id,row,turn?.turnId,turn?.state,turn?.agent?.usage||turn?.usage,turn?.agent?.execution])
+    const delegated=delegatedUsage(row,metrics.sessions)
+    const currentChanged=changed('usage-current',[current?.id,row,delegated,turn?.turnId,turn?.state,turn?.agent?.usage||turn?.usage,turn?.agent?.execution])
     if(!replace && !totalChanged && !chartChanged && !rowsChanged && !currentChanged) return
     return ()=>{
       // Preserve chart controls and the selected day across state updates.
@@ -2062,10 +2064,11 @@ function pagePatch(){
         updateSessions=sessionPanel($('#usage-sessions'),{esc,icon,open:entry=>openSession(data,entry)})
         media.prune()
       }
-      if(replace || currentChanged) $('#usage-current').innerHTML=current?conversationUsage(row,turn,esc):''
+      if(replace || currentChanged) $('#usage-current').innerHTML=current?conversationUsage(row,turn,esc,delegated):''
       if(replace || totalChanged){
         $('#usage-totals').innerHTML=usageTotals(metrics.total)
         $('#usage-info').innerHTML=usageInfo(metrics.total,esc)
+        if(metrics.actors?.length) $('#usage-info').prepend(actorTotals(metrics.actors))
       }
       if(replace || chartChanged) usageChart($('#usage-chart'),metrics.timeline)
       if(replace || rowsChanged) updateSessions(sessionSearch(metrics.sessions,titles),current?.id)
@@ -2184,8 +2187,7 @@ function liveLumaTurn({row,chat,item}){
 }
 function syncLuma(){
   const scope=ownerRow({})?scopeOf(state):''
-  const sessions=scope?displayedSessions().filter(r=>(r.luma || r.parentChatId) && ownerRow(r)).map(row=>row.delegates?
-    {...row,delegates:row.delegates.map(d=>({...d,machineName:state.devices.find(m=>m.id===d.target)?.name}))}:row):[]
+  const sessions=scope?displayedSessions().filter(r=>(r.luma || r.parentChatId) && ownerRow(r)):[]
   assistant.sync({scope,agent:state.agent,devices:state.devices,defaultTarget:target,providerRevision:state.agent?.runRevision,available:canUseLuma(),reason:online?'Choose an agent provider in Settings.':'Reconnect to the coordinator to use Luma.',sessions,archivedChatIds:state.archivedChatIds})
   const t=assistant.tracking()
   const entry=t && lumaTurn(t.chatId,t.turnId)
@@ -2195,7 +2197,7 @@ function syncLuma(){
     assistant.receive({...t,reply:item.reply||item.detail,lumaAction:item.phase==='complete'?item.lumaAction:undefined})
 }
 async function submitLuma(text,id,turn,options={},voiceSource){
-  if(!canUseLuma() || dialog.open || !resumeHistory()) throw Error('Reconnect and check your agent settings.')
+  if(!canUseLuma() || dialog.open || !resumeHistory()) throw Error('Reconnect and check Luma intelligence.')
   const scope=scopeOf(state),steer=options.steer===true
   if(!!id!==!!turn || (steer ? !turn || options.previousTurnId!==turn : options.previousTurnId!==undefined))
     throw Error(lumaError)
@@ -2499,7 +2501,7 @@ window.addEventListener('popstate',()=>{if(online) restoreRoute().catch(e=>toast
 function requestAgentSetup(){
   agentSetupQueued=!online
   if(!online) return
-  if(!state.agent) return toast('Open Agent settings on the coordinator.')
+  if(!state.agent) return toast('Open Luma intelligence on the coordinator.')
   if(dialog.open && invite) return toast('Finish pairing before setting up Agent.')
   if(dialog.open && $('#agent-config')) return
   agent.command('agent-setup').catch(e=>toast(e.message))
@@ -2659,12 +2661,15 @@ function receiveTurn(chat,item,session,result){
   item.detail=session?.detail||''
   item.assigned=session?.target
   if(session?.agent) {
+    if(session.luma) item.luma=true
+    if(session.parentChatId) item.delegated=true
     // Older completed summaries omit files and all but the final step.
     if(!item.agent || !item.received || ['queued','running','waiting'].includes(item.phase)) item.agent=transcriptAgent(session.agent)
     // A provider may finalize usage after Pause or Stop. Merge only these
     // fields so a compact summary cannot erase the full trace or files.
     else{
       if(typeof session.agent.resume==='boolean') item.agent.resume=session.agent.resume
+      if(session.agent.host) item.agent.host=session.agent.host
       if(session.agent.usage) item.agent.usage=session.agent.usage
       if(session.agent.execution) item.agent.execution=session.agent.execution
     }
@@ -2728,6 +2733,8 @@ function flushStatuses(){
 window.addEventListener('pagehide',flushStatuses)
 function summaryChanged(item,session){
   return item.phase!==session.state || (item.detail||'')!==(session.detail||'') || item.assigned!==session.target ||
+    item.agent && session.agent && (session.luma && !item.luma || session.parentChatId && !item.delegated ||
+      session.agent.host && item.agent.host!==session.agent.host) ||
     session.jobId && item.jobId!==session.jobId || session.goalId && item.goalId!==session.goalId ||
     item.agent && typeof session.agent?.resume==='boolean' && item.agent.resume!==session.agent.resume ||
     item.agent && session.agent?.usage && JSON.stringify(item.agent.usage)!==JSON.stringify(session.agent.usage) ||
@@ -2829,7 +2836,7 @@ function continueAgent(id){
     send.disabled=true
     send.textContent='Send'
     prompt.readOnly=true
-    $('#modal-error').textContent=online?'The chat, machine or Agent settings changed. Close and review the latest result.':
+    $('#modal-error').textContent=online?'The chat, machine or Luma intelligence settings changed. Close and review the latest result.':
       'Disconnected. Reconnect and reopen the latest result to continue.'
     return false
   }
@@ -2862,7 +2869,7 @@ async function ask(message,resume=null){
     try{
       const expanded=chatRefs.read().trim()
       if(expanded!==text){
-        if(!canUseAgent()) return toast('Choose an available provider in Agent settings to send references.')
+        if(!canUseAgent()) return toast('Choose an available provider in Luma intelligence to send references.')
         if(state.assistance?.session?.hosting===false && /^(?:agent|control mac)\s*:/i.test(text))
           return toast('Send references separately from a screen command.')
         text=expanded
@@ -2885,7 +2892,7 @@ async function ask(message,resume=null){
   if(locked()) return
   const prior=visibleTurn(),useAgent=canUseAgent()
   if(browserTask(prior)) return toast(browserHint)
-  if(!useAgent && (resume || /^agent:/i.test(text))) return toast('Agent is unavailable. Check Agent settings before sending.')
+  if(!useAgent && (resume || /^agent:/i.test(text))) return toast('Agent is unavailable. Check Luma intelligence before sending.')
   const permission=permissionContext(),fresh=!current || view!=='chat'
   const chat=fresh?{id:crypto.randomUUID(),title:text.split('\n')[0].slice(0,72),items:[]}:current
   const item={text,target:destination,turnId:crypto.randomUUID(),phase:'sending'}

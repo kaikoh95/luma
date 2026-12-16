@@ -61,7 +61,7 @@ sealed partial class MainWindow {
                 await Coordinator.Open();
                 coordinatorOpened = true;
                 if (!launch.IsDisposed) launch.Text = "Open dashboard";
-                if (!info.IsDisposed) info.Text = "Find optional AI under Settings → Agent settings → Scan this computer on the dashboard.";
+                if (!info.IsDisposed) info.Text = "Find optional AI under Settings → Luma intelligence → Scan this computer on the dashboard.";
             } catch (Exception error) {
                 if (!info.IsDisposed) info.Text = error is UserError ? error.Message : "Windows couldn’t open the coordinator. Check the extracted package.";
             } finally {
@@ -79,7 +79,7 @@ sealed partial class MainWindow {
             "Pair only with a trusted account. While Luma is open, your account can save notes, start timers, replace clipboard text, open links and supported apps, and arrange windows. Other accounts need your review.\n\n" +
             "Your coordinator receives requests and CPU, memory and disk readings. " + sharing + "\n\n" +
             "Use Settings → Enable links only if you want Luma screen links to open here. If Windows blocks a request, skip it or try a regular app window. No administrator access is needed.\n\n" +
-            "For optional AI, open Settings → Agent settings → Scan this computer on the coordinator.",
+            "For optional AI, open Settings → Luma intelligence → Scan this computer on the coordinator.",
             "Access on this PC",MessageBoxButtons.OK,MessageBoxIcon.Information);
     }
 

@@ -36,6 +36,14 @@ export class ProviderError extends Error {
     if(usage) this.usage=usage
     if(validCost(reportedCost)) this.reportedCost=reportedCost
   }
+  // A rejected or interrupted result may still have been billed. Keep
+  // the same validated envelope fields as a successful completion.
+  static fromReport(message,status,report){
+    const error=new ProviderError(message,status,report?.usage,report?.reportedCost)
+    const snapshot=execution(report?.execution)
+    if(snapshot) error.execution=snapshot
+    return error
+  }
 }
 
 // The native worker and the text-only CLI share Claude Code's final result
@@ -271,8 +279,8 @@ function buildRequest(kind,model,{system,user,format}){
   }
 }
 
-function content(kind,data,usage){
-  const reject=(message=invalid)=>{throw new ProviderError(message,502,usage)}
+function content(kind,data,report){
+  const reject=(message=invalid)=>{throw ProviderError.fromReport(message,502,report)}
   const finish=(value,done)=>{
     if(value===undefined || value===done) return
     if(['length','max_tokens','model_context_window_exceeded','MAX_TOKENS'].includes(value)) reject(truncated)
@@ -343,16 +351,17 @@ export async function complete(config,prompt,fetcher=fetch,interrupt){
   }
   const data=await request(client,path,payload,fetcher,signal)
   const usage=usageFor(client.kind,data)
-  let text=content(client.kind,data,usage)
-  if(typeof text!=='string' || !text.trim()) throw new ProviderError(invalid,502,usage)
-  if(prompt.format){
-    const fenced=/^\s*```(?:json)?\s*\n([\s\S]*?)\n\s*```\s*$/i.exec(text)
-    try{text=JSON.stringify(JSON.parse(fenced?fenced[1]:text))}
-    catch{throw new ProviderError('The model returned invalid JSON. Try a shorter request.',502,usage)}
-  }
   const model=client.kind==='gemini'?data.modelVersion:data.model
   const snapshot=reportedExecution(model,data.reasoning?.effort??data.reasoning_effort)
   const include=snapshot && !(config.apiKey && snapshot.model?.includes(config.apiKey)) &&
     snapshot.model?.toLowerCase()!==new URL(client.base).hostname
-  return {text:text.trim(),usage,...(include?{execution:snapshot}:{})}
+  const report={usage,...(include?{execution:snapshot}:{})}
+  let text=content(client.kind,data,report)
+  if(typeof text!=='string' || !text.trim()) throw ProviderError.fromReport(invalid,502,report)
+  if(prompt.format){
+    const fenced=/^\s*```(?:json)?\s*\n([\s\S]*?)\n\s*```\s*$/i.exec(text)
+    try{text=JSON.stringify(JSON.parse(fenced?fenced[1]:text))}
+    catch{throw ProviderError.fromReport('The model returned invalid JSON. Try a shorter request.',502,report)}
+  }
+  return {text:text.trim(),...report}
 }

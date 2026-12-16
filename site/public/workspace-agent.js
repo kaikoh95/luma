@@ -1,6 +1,6 @@
 // Providers and optional connectors are managed in the owner settings dialog.
 import {fileList,previewTable,verifyFile,prepareImport,importRequest,verifyImport,syncChecks,chatFileAccess} from '/agent-files.js'
-import {executionList} from '/usage-report.js'
+import {executionList,turnLabel} from '/usage-report.js'
 const exact=new Intl.NumberFormat()
 const compact=new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:1})
 const dollars=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:6})
@@ -648,7 +648,8 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
       device.accountId===state.account.id && device.platform!=='web' && device.capabilities?.includes(job.action))
     const takeover=quick && pending.agent.takeoverJob===job.id && pending.target===job.target &&
       (!pending.requestedTarget || pending.requestedTarget===job.target) && !pending.scheduleId
-    const key=JSON.stringify([id,turn?.turnId,turn?.state,opener.hidden,agent?.provider,agent?.steps,agent?.files,agent?.stepCount,agent?.elapsedMs,live?null:agent?.inputWaitMs,
+    const label=agent && turnLabel(turn,state.devices)
+    const key=JSON.stringify([id,turn?.turnId,turn?.state,opener.hidden,label,agent?.steps,agent?.files,agent?.stepCount,agent?.elapsedMs,live?null:agent?.inputWaitMs,
       job && [job.id,job.target,job.createdAt,job.status,job.action,job.summary,job.value,job.canReview,job.approvedUntil,device?.name,device?.online,
         quick,takeover,!!pending,pending?.target,pending?.updatedAt,state.agent?.revision,state.agent?.runRevision]])
     if(sameTurn && rendered===key){
@@ -667,7 +668,7 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     const steps=agent.steps
     const total=Number.isSafeInteger(agent.stepCount)?Math.max(steps.length,agent.stepCount):steps.length
     const elapsed=!live && Number.isSafeInteger(agent.elapsedMs) && agent.elapsedMs>=0?duration(agent.elapsedMs)+' elapsed':''
-    title.replaceChildren(make('strong','Agent activity'),make('span',[agent.provider,count(total,'step'),elapsed].filter(Boolean).join(' · ')))
+    title.replaceChildren(make('strong','Agent activity'),make('span',[label,count(total,'step'),elapsed].filter(Boolean).join(' · ')))
     if(previous){
       // Keep the native disclosure, its open state and keyboard focus as
       // steps arrive. Metric-only updates also leave review buttons intact.

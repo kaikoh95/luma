@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {executionFields,executionSummary,lastCallSummary,usageReport} from '../web/usage-report.js'
+import {workSummary,delegatedUsage,executionFields,executionSummary,lastCallSummary,usageReport} from '../web/usage-report.js'
 
 test('run receipts separate reported and configured options and never infer settings from current defaults',()=>{
   const execution={model:'lab/team-v1',effort:'high',permission:'workspace-write',reported:{model:true,permission:true}}
@@ -130,4 +130,20 @@ test('report distinguishes reported, mixed and incompletely priced totals withou
   assert.deepEqual([exact,mixed,partial].map(r=>[r.cost_status,r.known_usd]),
     [['reported','0.02'],['mixed','0.02'],['partial','0.02']])
   assert.throws(()=>usageReport({today,since:today,days:[day(today,{...recorded,reportedCosts:3})]},7))
+})
+
+test('a conversation distinguishes its own usage from recent child calls and ignores unrelated work',()=>{
+  const row={id:'parent',category:'Chat',here:true,input:550,work:[{actor:'luma',target:'Studio',provider:'Claude Code'}]}
+  const item={actor:'delegated',parentChatId:row.id,target:'Office PC',host:'Studio',provider:'Codex agent',
+    calls:1,measured:1,input:100,output:10,external:1,unpriced:1}
+  const child={id:'child',here:true,category:'Chat',work:[item,{...item,provider:'Gemini CLI'}]}
+  const missing={...child,id:'second',work:[{...item,input:0,output:0,measured:0,missingUsage:1}]}
+  const unrelated=[{...child,id:'other',here:false},{...child,id:'check',category:'Provider check'},
+    {...child,id:'plain',work:[{...item,actor:'machine'}]},{...child,id:'unknown',work:[{...item,parentChatId:'other'}]}]
+  assert.equal(workSummary(row),'Luma · Studio · Claude Code')
+  assert.equal(workSummary(child),'Latest · Delegated task · Office PC · Codex agent via Studio')
+  assert.equal(delegatedUsage(row,[row,...unrelated]),'')
+  assert.equal(delegatedUsage({...row,here:false},[child]),'')
+  assert.equal(delegatedUsage(row,[row,child,child,missing,...unrelated]),'2 recent delegated tasks · 220 + unknown tokens · Cost unknown · Counted separately')
+  assert.equal(row.input,550)
 })

@@ -34,3 +34,22 @@ test('an ambiguous, cleared or mismatched thread is never eligible for Open chat
   assert.equal(sessionSearch([row],[thread])[0].title,'Private')
   assert.equal(sessionSearch([row])[0].title,'')
 })
+
+test('delegated work links only to a unique, retained parent on this sender',()=>{
+  const parent={id:'private-parent',category:'Chat',here:true}
+  const titles=[{id:parent.id,title:'Quarterly report'}]
+  const work={actor:'delegated',kind:'browser',parentChatId:parent.id,target:'Büro PC',
+    provider:'Codex agent',host:'Studio',execution:{effort:'high',permission:'read-only',model:'demo-v3'},prompt:'unpublished'}
+  const child={...parent,id:'private-child',work:[work]}
+  const [entry]=sessionSearch([child,parent,{...parent,here:false}],titles)
+  assert.equal(entry.parent.row,parent)
+  assert.equal(entry.match('quarterly delegado'),false)
+  assert.equal(entry.match('quarterly BURO studio delegated codex high demo-v3 read-only'),true)
+  for(const term of [parent.id,child.id,'unpublished']) assert.equal(entry.match(term),false)
+  for(const rows of [[{...child,here:false},parent],[child,parent,parent],[child,{...parent,here:false}],
+    [{...child,category:'Goal'},parent],[child]]){
+    const [row]=sessionSearch(rows,titles)
+    assert.ok(!row.parent)
+    assert.equal(row.match('quarterly'),false)
+  }
+})

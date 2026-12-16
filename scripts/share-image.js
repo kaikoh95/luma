@@ -1,6 +1,6 @@
 // Render an Open Graph card from the same responsive illustration as the website.
 import {chromium} from 'playwright'
-import {existsSync,readFileSync} from 'node:fs'
+import {existsSync} from 'node:fs'
 const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
 try{
   const page=await browser.newPage({viewport:{width:1200,height:630},reducedMotion:'reduce'})
@@ -14,10 +14,10 @@ try{
     body{background:radial-gradient(ellipse at 85% 20%,#e8fbf4,transparent 70%),linear-gradient(135deg,#fffff9,#ecf6f8)}
     .hero{display:grid!important;grid-template-columns:1.3fr 1fr!important;align-items:center!important;height:630px!important;margin:0 65px!important;width:1070px!important;padding:0!important}
     h1{font-size:57px!important;letter-spacing:-.065em!important}
-    .intro>p{font-size:23px!important;max-width:490px!important;line-height:1.5!important}
+    .intro>p{font-size:23px!important;max-width:490px!important;line-height:1.5!important;text-wrap:balance}
     .eyebrow{font-size:17px!important}`})
   await page.evaluate(async()=>{
-    document.querySelector('.intro>p').textContent='Run several chats at once. Choose a machine for each task and schedule recurring work.'
+    document.querySelector('.intro>p').textContent='Use your own AI to coordinate tasks across your computers. No Luma subscription required.'
     await document.fonts.ready
   })
   await page.screenshot({path:'site/public/social.png'})

@@ -85,8 +85,9 @@ nav a:hover, footer a:hover, .text-link:hover {color:var(--teal)}
 .eyebrow {display:flex;align-items:center;gap:10px;color:var(--teal);font-size:14px;font-weight:570}
 .signal {display:block;width:8px;height:8px;background:#24a988;box-shadow:0 0 0 4px #29b7931e;border-radius:50%;margin-left:4px}
 h1, h2, h3, #member-title {line-height:1.1;text-wrap:balance}
-h1, #member-title {margin:21px 0 24px;font-size:clamp(39px,4.75vw,62px);font-weight:565;letter-spacing:-.067em;line-height:1.06}
+h1, #member-title {margin:21px 0 24px;font-size:clamp(38px,4.55vw,60px);font-weight:565;letter-spacing:-.067em;line-height:1.06}
 h1 em, #member-title em {color:var(--teal);font-style:normal}
+.intro p strong {display:block;margin-top:4px}
 .intro p {font-size:clamp(17px,1.38vw,19px);line-height:1.6;letter-spacing:-.026em;max-width:490px}
 .actions {display:flex;align-items:center;flex-wrap:wrap;gap:12px clamp(18px,2.3vw,34px);margin-top:32px}
 .primary, .text-link {display:inline-flex;align-items:center;justify-content:center;gap:10px;font-size:15px;font-weight:555;line-height:1.35;letter-spacing:-.018em}
@@ -141,6 +142,13 @@ h1 em, #member-title em {color:var(--teal);font-style:normal}
 h2 {font-weight:580;font-size:clamp(32px,3.15vw,44px);letter-spacing:-.061em}
 h2+p {margin-top:10px}
 .heading {display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:25px}
+.providers {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(22px,5vw,80px);align-items:center;padding:clamp(36px,4vw,54px) 0;border-top:1px solid var(--line)}
+.providers p {max-width:440px}
+.providers .text-link {margin-top:7px;color:var(--teal)}
+.providers .text-link:hover {text-decoration:underline;text-underline-offset:4px}
+.providers ul {display:grid;gap:20px;padding:0;margin:0;list-style:none}
+.providers li {display:flex;align-items:center;gap:16px}
+.providers li p {font-size:15px}
 .downloads {border-top:1px solid var(--line);padding:54px 0 78px}
 .builds {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
 .build {display:flex;align-items:center;gap:17px;padding:24px 20px;background:#fff;border:1px solid var(--line);border-radius:21px;box-shadow:0 2px 4px #2e453903}
@@ -217,7 +225,7 @@ footer .appearance>span {padding-inline-start:3px}
   nav {gap:16px}
   .hero {grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}
   .intro p {font-size:16px}
-  h1 {font-size:5.2vw}
+  h1 {font-size:5vw}
   ol {gap:20px}
   h3 {font-size:19px}
   .build {padding:18px;gap:12px}
@@ -244,11 +252,12 @@ footer .appearance>span {padding-inline-start:3px}
   .phone {right:7%;bottom:8%}
   .intro {text-align:center}
   .eyebrow {justify-content:center;font-size:13px}
-  h1, #member-title {font-size:clamp(29px,9.2vw,51px);margin:14px 0 17px}
+  h1, #member-title {font-size:clamp(28px,8.8vw,51px);margin:14px 0 17px}
   .intro p {margin-inline:auto;text-wrap:balance}
   .actions {justify-content:center}
   .actions {margin-top:23px;gap:9px 22px}
   .intro .caption {margin-top:11px}
+  .providers {grid-template-columns:1fr;gap:18px}
   .downloads {padding:40px 0 48px}
   .builds {grid-template-columns:1fr;gap:10px}
   .build {padding:18px;gap:16px;border-radius:18px}
@@ -290,13 +299,15 @@ footer .appearance>span {padding-inline-start:3px}
   .brand img {width:29px;height:29px}
   nav {gap:18px}
   .platform {width:38px;height:38px;border-radius:12px}
+  .providers li {gap:12px}
   .build {padding:14px}
   .build small {font-size:12px}
   footer {font-size:13px;gap:12px}
 }
 @media(max-width:720px) and (max-height:640px){
-  .hero:has(#member-home:not([hidden])) .illustration {max-width:210px}
-  #member-home .eyebrow {display:none}
+  .hero .illustration {max-width:180px}
+  .hero .eyebrow {display:none}
+  .intro .actions {margin-top:14px}
 }
 @media(prefers-reduced-motion:reduce){
   *, *::before, *::after {animation:none !important;transition:none !important}

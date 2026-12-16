@@ -123,13 +123,13 @@ New web pairings use a browser key by default. Existing links keep their setting
 
 ## Discover AI on this computer
 
-On the coordinator open **Settings → Agent settings → Scan this computer**. Expand **On this computer**. Detection does not confirm provider sign-in or grant tool access. Review the provider, permissions and possible charges before saving. [Set up Agent](agent.md#choose-the-model-and-tools)
+On the coordinator open **Settings → Luma intelligence → Scan this computer**. Expand **On this computer**. Detection does not confirm provider sign-in or grant tool access. Review the provider, permissions and possible charges before saving. [Set up Luma intelligence](agent.md#choose-the-model-and-tools)
 
 ## Choose a local model
 
 Choose an available model before you send your first message. To use Ollama, LM Studio or llama.cpp, start its server, load a model and scan again. Apple Intelligence is optional on supported Macs.
 
-Choose the agent provider in **Settings → Agent settings**. Set a fallback under **Models by feature**. For Notes, open **Writing tools**. In **New goal**, choose the machine first, then use its default provider or choose another one for this goal. [Host goals on a paired computer](agent.md#workflows-and-goals). A local server may forward requests externally. [Providers, privacy and costs](ai.md)
+Choose the agent provider in **Settings → Luma intelligence**. Set a fallback under **Models by feature**. For Notes, open **Writing tools**. In **New goal**, choose the machine first, then use its default provider or choose another one for this goal. [Host goals on a paired computer](agent.md#workflows-and-goals). A local server may forward requests externally. [Providers, privacy and costs](ai.md)
 
 ## Permissions and approvals
 
@@ -202,7 +202,7 @@ regular user.
 Let me review permissions and keep system protections enabled.
 
 Help me choose a computer to run tasks or join one I already use.
-On that computer open Settings → Agent settings → Scan this computer.
+On that computer open Settings → Luma intelligence → Scan this computer.
 Check which installed apps, Codex, Gemini, Claude tools and
 Ollama, LM Studio or llama.cpp models are available. Tell me what each
 provider can access and what it might cost. Let me choose the provider

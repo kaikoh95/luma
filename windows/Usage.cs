@@ -3,7 +3,7 @@ namespace Luma;
 sealed partial class MainWindow {
     string UsageStamp() {
         var report = state?.Metrics;
-        return report == null ? "" : $"{hub?.ChatId}|{report.Total}|" +
+        return report == null ? "" : $"{hub?.ChatId}|{report.Total}|{report.RoleTotals()}|" +
             string.Join('|',state?.ChatSessions?.Select(t => $"{t.ChatId}/{t.State}") ?? []) + "|" + string.Join('|',
             report.Sessions.Select(row => $"{row.Id}/{row.Here}/{row.UpdatedAt.UtcTicks}"));
     }
@@ -14,11 +14,12 @@ sealed partial class MainWindow {
             return;
         }
         var current = report.Current(hub.ChatId);
-        var here = SummaryCard(width,"This chat",current,true);
+        var here = SummaryCard(width,"This chat",current,true,report.Delegated(hub.ChatId));
         Btn(here,"New chat",width-152,16,132,39,async () => await ChooseChat(),true);
         var note=Card(width,72);
-        UsageLines(note,width,14,"≈ marks estimated token counts. Partial totals have missing reports. Reported costs come from the provider. Estimates use configured rates. Your bill may differ.");
-        SummaryCard(width,"Account total",report.Total,false);
+        UsageLines(note,width,14,"Luma is free. No extra subscription. Your provider’s rates and limits still apply.",
+            "≈ marks estimates. Partial totals have missing reports. Check your provider’s bill for actual costs.");
+        SummaryCard(width,"Account total",report.Total,false,report.RoleTotals());
         if (report.Sessions.Length == 0) return;
         LabelFor(Card(width,56),"Recent sessions",20,8,width-40,40,13,true);
         foreach (var row in report.Sessions.OrderByDescending(item => item.UpdatedAt)) {
@@ -62,7 +63,7 @@ sealed partial class MainWindow {
     static string Timing(UsageTotals usage) =>
         $"Time in model calls  {usage.Ms:N0} ms     ·     Failed calls  {usage.Failed:N0}";
 
-    Surface SummaryCard(int width, string title, UsageTotals? usage, bool current) {
+    Surface SummaryCard(int width, string title, UsageTotals? usage, bool current, string work) {
         var card = Card(width,110);
         if (current) card.BackColor = Mist;
         LabelFor(card,title,20,10,width-181,32,12,true);
@@ -71,7 +72,7 @@ sealed partial class MainWindow {
             return card;
         }
         LabelFor(card,usage.TokenLabel,20,48,width-40,37,15,true,ReceiptInk);
-        UsageLines(card,width,88,usage.Split,Counts(usage),Breakdown(usage));
+        UsageLines(card,width,88,usage.Split,Counts(usage),Breakdown(usage),work);
         return card;
     }
 }

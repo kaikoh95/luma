@@ -267,6 +267,39 @@ async function usageTimeline(){
   console.log('PASS Desktop usage · sparse UTC days, no extra polls, keyboard, 320px fit, stable focus and session disclosures')
 }
 
+async function workUsage(){
+  const page=await open(false)
+  await page.evaluate(()=>{
+    const m=fixture.data.metrics
+    const counts={calls:1,measured:1,input:24,output:6,external:1,cost:0,missingUsage:0,unpriced:1}
+    const main={...counts,actor:'luma',target:'Studio',provider:'Claude Code'}
+    const task={...counts,actor:'delegated',target:'Office PC',host:'Studio',provider:'Codex agent',parentChatId:'c0',
+      execution:{model:'demo-v3',effort:'high',permission:'read-only',reported:{model:true}}}
+    Object.assign(m.sessions[0],counts,{work:[main]})
+    Object.assign(m.sessions[1],counts,{work:[task]})
+    m.actors=[main,task]
+    m.total={calls:2,measured:2,input:48,output:12,external:2,unpriced:2}
+    fixture.chat('c0')
+  })
+  await page.clock.runFor(2100)
+  await page.evaluate(()=>document.querySelector('aside [data-do=usage]').click())
+  await page.setViewportSize({width:320,height:740})
+  const current=page.locator('#usage-current')
+  assert.match(await current.innerText(),/Luma · Studio · Claude Code.*1 recent delegated task · 30 tokens · Cost unknown · Counted separately/s)
+  assert.match(await page.locator('.usage-actors').innerText(),/Delegated tasks.*30 tokens.*No extra subscription/s)
+  await page.locator('#usage-search').fill('Office high')
+  const visible=page.locator('#usage-results .usage-row:visible')
+  assert.equal(await visible.count(),1)
+  await visible.locator('summary').press('Enter')
+  const work=visible.locator('.usage-work')
+  await work.waitFor()
+  assert.match(await work.textContent(),/Delegated task · Office PC.*Codex agent via Studio.*Model demo-v3.*Permissions read-only.*From chat/)
+  assert(await visible.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+  await visible.getByRole('button',{name:'Open parent chat'}).press('Enter')
+  assert.equal(await page.evaluate(()=>history.state.chat),'c0')
+  await page.close()
+  console.log('PASS Desktop AI work · provider, delegated usage and source chat')
+}
 async function usageSearch(){
   const page=await open(false)
   const tick=()=>page.clock.runFor(2100)
@@ -310,7 +343,7 @@ async function usageSearch(){
     fixture.row=document.querySelector('.usage-row')
     return fixture.metrics.reads
   })
-  assert.equal(await search.getAttribute('placeholder'),'Search titles or models')
+  assert.equal(await search.getAttribute('placeholder'),'Search chats, machines or models')
   assert.equal(await search.getAttribute('maxlength'),'180')
   assert.equal(await visible.count(),36)
   assert.equal(await results.locator('b').count(),0,'Titles remain text')
@@ -1018,6 +1051,7 @@ try{
   await chatIndex()
   await usageTimeline()
   await usageSearch()
+  await workUsage()
   await chatPermissionChoices()
   await firstDraft()
   await interruptedAgent()
