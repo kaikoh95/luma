@@ -31,6 +31,23 @@
 .session-view .sv-refresh{color:var(--ink);border-color:var(--sv-line)}
 .session-view .sv-panes{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 .session-view .sv-inventory{min-width:0}
+.session-view .sv-results{position:relative;min-width:0}
+/* Reuse the platform's delayed shimmer, with the name, count and status
+   columns in their actual positions. A refresh preserves the list height. */
+.luma-skeleton.sv-loading:not([hidden]){
+  height:186px;border:1px solid var(--line,#e4e9e4);border-radius:16px;
+  background:linear-gradient(var(--sk-soft),var(--sk-soft)) right 14px top 25px / min(20%,95px) 11px no-repeat,
+    linear-gradient(var(--sk-soft),var(--sk-soft)) right 14px top 87px / min(20%,95px) 11px no-repeat,
+    linear-gradient(var(--sk-soft),var(--sk-soft)) right 14px top 149px / min(20%,95px) 11px no-repeat,
+    linear-gradient(to top,var(--sk-soft) 1px,transparent 1px) 0 0/100% 62px var(--surface,#fff)
+}
+.luma-skeleton.sv-loading::before,.luma-skeleton.sv-loading::after{
+  left:14px;top:15px;width:min(44%,220px);box-shadow:0 62px currentColor,0 124px currentColor
+}
+.luma-skeleton.sv-loading::after{top:35px;width:min(23%,85px)}
+.session-view ul:not([hidden])+.sv-loading:not([hidden]){
+  position:absolute;inset:0;height:100%;animation:none;transition:none;visibility:visible
+}
 .session-view .sv-find{margin-block:7px 11px;flex-wrap:wrap}
 .session-view .sv-field{
   flex:1 1 162px;min-width:0;background:var(--sv-paper);border:1px solid var(--sv-line);
@@ -101,6 +118,10 @@
   font:13px/1.5 ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;letter-spacing:0;text-transform:none;
   white-space:pre;overflow-wrap:normal;word-break:normal;user-select:text;direction:ltr;unicode-bidi:isolate;
   scrollbar-color:#496963 #0e1919;scrollbar-width:thin;cursor:text
+}
+.session-view pre[aria-busy=true]::before{
+  content:"";display:block;width:min(56%,320px);height:9px;background:#92cfbd30;border-radius:5px;
+  box-shadow:0 23px #92cfbd19,0 46px #92cfbd26,0 69px #92cfbd19
 }
 .session-view .sv-cursor{position:relative}
 .session-view .sv-cursor:after{
@@ -287,7 +308,12 @@
 @keyframes luma-tilt{40%,60%{transform:translateY(-2px) rotate(6deg)}}
 @keyframes luma-tap{10%,30%,50%{translate:0 -3px}0%,20%,40%,60%,100%{translate:0 0}}
 @keyframes luma-wave{10%,30%,50%{transform:rotate(30deg)}20%,40%{transform:rotate(-20deg)}}
-@keyframes luma-blink{0%,65%,69%,100%{transform:scaleY(1)}67%{transform:scaleY(.12)}}
+/* Keep both eyes painted with the face. Scaling each little eye on its own
+   layer can leave it missing after a blink while the head tilts in WebKit. */
+@keyframes luma-blink{
+  0%,65%,69%,100%{top:39%;height:7px}
+  67%{top:calc(39% + 2.75px);height:1.5px}
+}
 @keyframes luma-wink{55%{scale:.65;opacity:.48}}
 @media(max-width:520px){
   #live-work[data-mood]:not([data-mood=""]){padding-left:49px}

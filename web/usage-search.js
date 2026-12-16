@@ -15,7 +15,7 @@ export function sessionSearch(sessions=[],threads=[]){
     const nth=seen.get(group)||0
     seen.set(group,nth+1)
     const key=group+'-'+nth
-    const fields=[title,label(row.category),label(row.model)]
+    const fields=[title,label(row.category),label(row.model),label(row.execution?.model)]
     if(Array.isArray(row.models)) for(const model of row.models) fields.push(label(model?.model))
     const text=fold(fields.join(' '))
     return {row,key,title,match(query=''){

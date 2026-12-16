@@ -8,16 +8,17 @@ import {AsyncLocalStorage} from 'node:async_hooks'
 import {baseId} from './coordinator.js'
 import {Problem,requireThat} from './core.js'
 import {runUsage} from './metrics.js'
+import {execution} from '../web/usage-report.js'
 import {RunEvents} from './run-events.js'
 import {AgentHandoffs} from './agent-handoffs.js'
 import {updateAgentGoal} from './agent-goals.js'
 import {recordAgentRun} from './agent-schedules.js'
 import {currentDraft} from './agent-drafts.js'
 import {checkDelegate,checkLuma} from './luma-agent.js'
-import {publicPage} from './agent-public-page.js'
+import {browserPage,publicPage} from './agent-public-page.js'
 import {checkedAttachments} from './agent-tools.js'
-import {linkedHistory,readLinkedHistory,checkLinkedTurn} from './linked-history.js'
-import {markLocalChat} from './local-work.js'
+import {archiveChat,archiveId,forgetArchive,readLinkedHistory,checkLinkedTurn} from './linked-history.js'
+import {interactive,markLocalChat} from './local-work.js'
 
 const valid=value=>typeof value==='string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
 const busy=state=>state==='queued'||state==='running'
@@ -43,8 +44,8 @@ function actionDetail(job){
 const recoverable=row=>!!(row.agent?.recovery && !row.jobId && !row.goalId && !row.offerId &&
   !row.agent.pending && !row.agent.steps.some(s=>s.state==='running'||(s.jobId && s.state!=='done')))
 const safeError=e=>e instanceof Problem?e.message:'This turn couldn’t finish. Check History before retrying.'
-const signature=({text,target,agent,resumeTurnId,modelFirst,agentPermission,luma,agentChoice,attachments,browserStart})=>createHash('sha256')
-  .update(browserStart?'browser:':'')
+const signature=({text,target,agent,resumeTurnId,modelFirst,agentPermission,luma,agentChoice,attachments,browserStart,browserOnly})=>createHash('sha256')
+  .update(browserOnly?'inline:':browserStart?'browser:':'')
   .update(luma?'luma:':'').update(modelFirst?'model:':'')
   .update(agentChoice?'provider:'+JSON.stringify(Object.entries(agentChoice).sort(([a],[b])=>a.localeCompare(b)))+':':'')
   .update(attachments?'files:'+JSON.stringify(attachments.map(({name,sha256})=>[name,sha256]))+':':'')
@@ -72,6 +73,10 @@ export class ChatSessions {
   // summaries, persisted chat runs, watch events or a model's context.
   #tmux=new WeakMap()
   #workers=new WeakMap()
+  // Human-only browser windows are never history. Keep the live worker
+  // reachable for exact status, controls and cancellation until handoff.
+  #manual=new Set()
+  #closedBrowsers=new Map()
   get maxDelegates(){return maxConcurrent-1}
   get inTurn(){return !!this.scope.getStore()?.row}
   constructor(hub,metrics,{grace=320}={}){
@@ -105,6 +110,39 @@ export class ChatSessions {
     if(dirty) hub.save()
   }
   get rows(){return this.hub.data.chatRuns}
+  get liveRows(){return this.#manual.size?[...this.#manual,...this.rows]:this.rows}
+  browsers(self){
+    return [...this.#manual].filter(r=>r.self===self && r.luma && r.browserOnly && busy(r.state))
+      .map(row=>this.summary(row,true))
+  }
+  promoteBrowser(row,prompt){
+    requireThat(this.#manual.has(row) && row.browserOnly && row.browserReturned,409,
+      'Finish browsing before handing the tab to Luma.')
+    const hosted=row.goalSelection?.paired===true
+    if(!hosted) checkLinkedTurn(this,row.self,row.chatId,row.turnId,retiredId)
+    delete row.browserOnly
+    delete row.browserAddress
+    delete row.browserOrigin
+    delete row.browserReturned
+    row.text=row.agent.goal=prompt
+    row.browserDelegated=true
+    // A paired host is only a worker. The originating account owns the chat.
+    if(!hosted){
+      this.#manual.delete(row)
+      this.remember(row)
+    }
+    this.metrics.startBrowserTask(row.self,row.chatId)
+  }
+  closeBrowser(row){
+    if(!this.#manual.delete(row) || !row.luma) return
+    // An open may fail before the next poll. Keep a small, redacted receipt
+    // for the submitting client so a network retry cannot reopen the site.
+    const {self,account,chatId,turnId,state,target,signature}=row
+    const session={chatId,turnId,state,target,browserStart:true,browserOnly:true,detail:row.detail,updatedAt:row.updatedAt}
+    const result={reply:row.reply||row.detail,job:null}
+    this.#closedBrowsers.set(retiredId(self,turnId),{self,account,signature,session,result})
+    if(this.#closedBrowsers.size>32) this.#closedBrowsers.delete(this.#closedBrowsers.keys().next().value)
+  }
   mark(row,state,detail,at){
     row.state=state
     row.detail=detail
@@ -259,7 +297,28 @@ export class ChatSessions {
       s.detail='Stopped. Check History before retrying.'
     }
   }
-  summary(row,compact=false){
+  // Keep encrypted portal messages compatible with earlier clients. Settings
+  // come from retained receipts, scoped to this web sender and conversation.
+  executionHistory(self,chatId){
+    if(self===baseId) return
+    const sender=this.hub.clipOwner(self)
+    if(sender?.platform!=='web' || sender.accountId!=='owner' || !(Date.parse(sender.expiresAt)>Date.now())) return
+    const history=new Map()
+    for(const turn of this.rows){
+      if(turn.self!==self || turn.account!=='owner' || chatId && turn.chatId!==chatId) continue
+      if(!history.has(turn.chatId)){
+        history.set(turn.chatId,{latest:turn,previous:[]})
+        continue
+      }
+      const {previous}=history.get(turn.chatId)
+      if(previous.length>=32 || !turn.agent?.execution || turn.historyCleared || !interactive(turn) ||
+        !valid(turn.turnId) || !['complete','failed','stopped'].includes(turn.state)) continue
+      const settings=execution(turn.agent.execution)
+      if(settings) previous.push({turnId:turn.turnId,execution:settings})
+    }
+    return history
+  }
+  summary(row,compact=false,history){
     // Revalidation may close a revoked handoff and change the row's stamp.
     const handoff=this.handoffs.view(row)
     const browserControl=this.handoffs.browserControl(row)
@@ -300,8 +359,10 @@ export class ChatSessions {
         }catch{}
       }
       const {checks}=row.agent
+      const settings=execution(row.agent.execution)
       const takeoverJob=pending && this.handoffs.takeoverJob(row)
       agent={provider,...(row.agent.modelLed?{modelLed:true}:{maxSteps}),pending,autoSteps:!!autoSteps,rounds,usage:runUsage(row.agent.usage),
+        ...(settings?{execution:settings}:{}),
         ...(takeoverJob?{takeoverJob}:{}),...(handoff?{handoff}:{}),...(browserControl?{browserControl}:{}),
         ...(checks?{checks:compact?{total:checks.total,verified:checks.verified}:checks}:{}),
         live:true,serial:this.events.serial(row),
@@ -313,9 +374,13 @@ export class ChatSessions {
         resume:canResume,files:compact?[]:files,
         steps:(compact?steps.slice(-1):steps).map(s=>publishedStep(s,compact?null:files))}
     }
+    const prior=history?.get(chatId)
     return {chatId,turnId,state,target,...(currentDraft(this.hub,row)?{scheduleDraft:true}:{}),...(state==='review' && row.offerId?{offerId:row.offerId}:{}),
+      ...(prior?.latest===row && prior.previous.length && interactive(row) && !row.historyCleared?{previousExecutions:prior.previous}:{}),
       ...(row.luma?{luma:true,delegates:this.delegates(row)}:{}),
       ...(row.browserStart?{browserStart:true}:{}),
+      ...(row.browserOnly?{browserOnly:true,browserOrigin:row.browserOrigin}:{}),
+      ...(row.browserDelegated?{browserDelegated:true}:{}),
       ...(row.luma && state==='complete' && row.state==='complete' && row.lumaAction &&
         this.hub.agent.canConfigure(row.self)?{lumaAction:row.lumaAction}:{}),
       ...(row.parentChatId?{parentChatId:row.parentChatId,parentTurnId:row.parentTurnId}:{}),
@@ -324,18 +389,20 @@ export class ChatSessions {
       ...(agent || row.hadAgent?{hadAgent:true}:{}),...(agent?{agent}:row.usage?{usage:runUsage(row.usage)}:{}),
       ...(row.requestedTarget && row.requestedTarget!==target?{requestedTarget:row.requestedTarget}:{}),updatedAt,jobId,goalId,detail:String(detail||'').slice(0,140)}
   }
-  linkedRevision(self){return linkedHistory(this,self)?.revision}
   list(self){
-    const seen=new Set(),result=[]
+    const seen=new Set(),result=[],history=this.executionHistory(self)
     for(const row of this.rows){
       if(row.self!==self || seen.has(row.chatId)) continue
       seen.add(row.chatId)
-      result.push(this.summary(row,result.length>=12 && !busy(row.state)))
+      result.push(this.summary(row,result.length>=12 && !busy(row.state),history))
     }
     return result
   }
+  publicTurn(row){
+    return this.summary(row,false,this.executionHistory(row.self,row.chatId))
+  }
   status(row){
-    const session=this.summary(row)
+    const session=this.publicTurn(row)
     if(busy(row.state)) return {session}
     const {job,goal}=this.references(row)
     const reply=row.state==='stopped'?row.detail:row.jobId?job?.result||session.detail:row.reply||row.detail
@@ -420,6 +487,7 @@ export class ChatSessions {
     }
   }
   clearHistory(self){
+    forgetArchive(this.hub,self)
     const old=this.rows
     this.hub.data.chatRuns=this.rows.filter(row=>row.self!==self || current(this.summary(row).state))
     // Active turns remain controllable after clearing, but must never be republished.
@@ -428,7 +496,9 @@ export class ChatSessions {
   }
   remove(self){
     this.hub.agent?.cancelCheck?.(self)
-    for(const row of this.rows) if(row.self===self){
+    for(const [key,item] of this.#closedBrowsers) if(item.self===self) this.#closedBrowsers.delete(key)
+    for(const row of this.liveRows) if(row.self===self){
+      this.#manual.delete(row)
       this.active.get(row)?.abort()
       if(row.goalId) this.stopWriting(row.goalId)
     }
@@ -452,10 +522,12 @@ export class ChatSessions {
     this.hub.maintain()
     const account=this.hub.identity(self).id
     if(op==='history') return readLinkedHistory(this,self,data)
-    requireThat(valid(chatId) && (turnId===undefined||valid(turnId)),400,'Choose a chat session.')
+    if(op==='archive') return archiveChat(this,self,data)
+    requireThat((valid(chatId) || op==='forget' && archiveId(chatId)) && (turnId===undefined||valid(turnId)),400,'Choose a chat session.')
     const matches=r=>r.self===self && r.account===account && r.chatId===chatId
     if(op==='forget'){
-      requireThat(!this.rows.some(r=>matches(r) && current(this.summary(r).state)),409,'Stop active work in this chat before deleting it.')
+      requireThat(!this.liveRows.some(r=>matches(r) && current(this.summary(r).state)),409,'Stop active work in this chat before deleting it.')
+      forgetArchive(this.hub,self,chatId)
       const discarded=this.rows.filter(matches)
       for(const r of discarded) if(r.offerId) this.hub.pool?.offers.delete(r.offerId)
       const artifacts=discarded.some(r=>r.agent || r.hadAgent)
@@ -465,7 +537,12 @@ export class ChatSessions {
       if(artifacts) return this.hub.agent.forget(self,chatId).then(()=>({ok:true}))
       return {ok:true}
     }
-    const row=this.rows.find(r=>matches(r) && (!turnId || r.turnId===turnId))
+    const row=this.liveRows.find(r=>matches(r) && (!turnId || r.turnId===turnId))
+    if(!row && turnId && (op==='status' || op==='stop')){
+      const receipt=this.#closedBrowsers.get(retiredId(self,turnId))
+      if(receipt?.account===account && receipt.session.chatId===chatId && receipt.session.turnId===turnId)
+        return {session:receipt.session,result:receipt.result}
+    }
     requireThat(row,404,'Chat turn unavailable.')
     if(op==='browserSurface'){
       requireThat(turnId===row.turnId && valid(data.handoffId) && Object.keys(data).length===5 &&
@@ -498,6 +575,7 @@ export class ChatSessions {
       status.session.agent.handoff=this.handoffs.view(row,true)
       status.session.agent.inputWaitMs=this.handoffs.inputWaitMs(row)
     }
+    if(op==='status' && turnId===row.turnId && row.browserDelegated) status.session.browserPrompt=row.text
     if(op==='status' && row.agentGoalId) status.goalPrompt=row.text
     if(op==='status' && row.scheduleId) status.scheduledPrompt=row.text
     if(op==='status' && row.parentChatId && turnId===row.turnId){
@@ -515,8 +593,27 @@ export class ChatSessions {
   hasCapacity(self,requested=1){
     if(requested>maxConcurrent) return false
     let count=0
-    for(const row of this.rows) if(row.self===self && busy(row.state) && ++count+requested>maxConcurrent) return false
+    for(const row of this.liveRows) if(row.self===self && busy(row.state) && ++count+requested>maxConcurrent) return false
     return true
+  }
+  remember(row){
+    const {self,account}=row,scheduled=!!row.scheduleId
+    const prev=this.rows.filter(r=>r.self===self && r.account===account)
+    // Keep only bounded conversation memory. Long-lived goals and receipts
+    // have their own storage and are referenced rather than duplicated.
+    const retained=new Set(prev.filter(r=>current(this.summary(r).state)||r.state==='queued'||r.state==='running'))
+    // A frequent timer must never displace an interactive chat or its
+    // workspace. Retain scheduled history in its own bounded window.
+    let regular=scheduled?80:79,automatic=scheduled?31:32
+    for(const old of prev){
+      const remaining=old.scheduleId?automatic--:regular--
+      if(remaining>0) retained.add(old)
+    }
+    const old=this.rows
+    this.hub.data.chatRuns=[row,...this.rows.filter(r=>r.self!==self || retained.has(r))]
+    markLocalChat(this.hub,row)
+    this.prune(old)
+    this.hub.save()
   }
   async ask(self,input,scheduled,agentGoal,parent,goalSelection){
     const {chatId,background,turnId=randomUUID(),steer,previousTurnId,resumeTurnId,text,luma=false,target=luma?baseId:self}=input
@@ -526,7 +623,9 @@ export class ChatSessions {
     requireThat(typeof luma==='boolean' && (!luma || modelFirst && input.agent===true && !scheduled && !agentGoal && !parent),
       400,'Open a Luma chat to use account actions.')
     if(luma || parent) checkLuma(this.hub,self)
-    const {agentChoice,browserStart}=input
+    const {agentChoice,browserStart,browserOnly}=input
+    requireThat(browserOnly===undefined || browserOnly===true && browserStart!==undefined,
+      400,'Choose a page to open in Browsers.')
     if(browserStart!==undefined){
       // Paired desktop hosts supply selection internally. A client cannot
       // claim to be a host by adding a field to its request.
@@ -534,7 +633,7 @@ export class ChatSessions {
       requireThat((luma || hosted) && background===true && modelFirst && input.agent===true &&
         !scheduled && !agentGoal && !parent && !steer && !previousTurnId && !resumeTurnId &&
         input.attachments===undefined && agentPermission===undefined &&
-        publicPage(browserStart).href===browserStart && text==='Browse '+browserStart,
+        (browserOnly?browserPage(browserStart):publicPage(browserStart)).href===browserStart && text==='Browse '+browserStart,
         400,'Start a new browser task with a public HTTPS page.')
     }
     if(agentChoice!==undefined) requireThat(luma && !resumeTurnId && agentPermission===undefined &&
@@ -559,8 +658,14 @@ export class ChatSessions {
     requireThat(valid(chatId) && valid(turnId) && typeof text==='string' && text.trim() && text.length<=(agent?promptLimit(text):2000),400,'Choose a chat and a short message.')
     this.hub.maintain()
     const account=this.hub.identity(self).id
-    const prev=this.rows.filter(r=>r.self===self && r.account===account)
-    const proofOfInput=signature({text,target,agent,resumeTurnId,modelFirst,agentPermission,luma,agentChoice,attachments,browserStart})
+    const prev=this.liveRows.filter(r=>r.self===self && r.account===account)
+    const proofOfInput=signature({text,target,agent,resumeTurnId,modelFirst,agentPermission,luma,agentChoice,attachments,browserStart,browserOnly})
+    const closed=this.#closedBrowsers.get(retiredId(self,turnId))
+    if(closed){
+      requireThat(closed.session.chatId===chatId && closed.session.turnId===turnId && closed.account===account &&
+        closed.signature===proofOfInput,409,'This browser was already closed.')
+      return {...closed.result,session:closed.session}
+    }
     const repeat=prev.find(r=>r.turnId===turnId)
     if(repeat){
       requireThat(repeat.chatId===chatId && repeat.signature===proofOfInput,409,'This turn was already sent.')
@@ -599,7 +704,7 @@ export class ChatSessions {
       requireThat(!prior && device.online && !device.shared && device.platform!=='web' &&
         account==='owner' && device.accountId===account,409,'Choose a new chat on an online computer you own.')
       if(target!==baseId) checkDelegate(this.hub,self,target)
-      choice=this.hub.agent.browserChoice(self,target,agentChoice)
+      choice=this.hub.agent.browserChoice(self,target,agentChoice,browserOnly)
     }
     const chatSelection=choice?this.hub.agent.chatSelection(self,target,choice):
       parent?.chatSelection?{...parent.chatSelection,target}:(resumeTurnId || delegated)?prior?.chatSelection:undefined
@@ -630,6 +735,7 @@ export class ChatSessions {
     const row={chatId,turnId,self,account,target,requestedTarget:target,signature:proofOfInput,text,updatedAt:stamp(),state:'running',detail:'Working on your request'}
     if(luma) row.luma=true
     if(browserStart) row.browserStart=true
+    if(browserOnly) Object.assign(row,{browserOnly:true,browserAddress:browserStart,browserOrigin:new URL(browserStart).origin})
     if(chatSelection) row.chatSelection=chatSelection
     if(parent || delegated){
       row.parentChatId=parent?.chatId||prior.parentChatId
@@ -665,21 +771,8 @@ export class ChatSessions {
       if(scheduled.nativeSchedule) row.nativeSchedule=scheduled.nativeSchedule
     }
     if(agent || thread.some(r=>r.agent || r.hadAgent)) row.hadAgent=true
-    // Keep only bounded conversation memory. Long-lived goals and receipts
-    // have their own storage and are referenced rather than duplicated.
-    const retained=new Set(prev.filter(r=>current(this.summary(r).state)||r.state==='queued'||r.state==='running'))
-    // A frequent timer must never displace an interactive chat or its
-    // workspace. Retain scheduled history in its own bounded window.
-    let regular=scheduled?80:79,automatic=scheduled?31:32
-    for(const old of prev){
-      const remaining=old.scheduleId?automatic--:regular--
-      if(remaining>0) retained.add(old)
-    }
-    const old=this.rows
-    this.hub.data.chatRuns=[row,...this.rows.filter(r=>r.self!==self || retained.has(r))]
-    markLocalChat(this.hub,row)
-    this.prune(old)
-    this.hub.save()
+    if(browserOnly) this.#manual.add(row)
+    else this.remember(row)
     const controller=new AbortController()
     this.active.set(row,controller)
     if(allowed) this.handoffs.bind(row,allowed)
@@ -714,25 +807,26 @@ export class ChatSessions {
           if(agent) return this.hub.agent.run(self,{text:query,context,modelFirst,attachments,browserStart,advise:input.advise,inventorySession:input.inventorySession},row,resumeTurnId?prior.agent:undefined)
           row.usage=this.metrics.startRun(self,chatId)
           return this.hub.ask(self,{...input,text:query,context})
-        })
+        },{deferRequest:browserOnly})
         this.check()
         if(!modelFirst && !result.failed && privateRead(result)) row.liveQuery=query
         if(result.failed) this.withdraw(row)
         this.finish(row,result)
         this.hub.save()
-        return {...result,session:this.summary(row)}
+        return {...result,session:this.publicTurn(row)}
       }catch(e){
-        if(!controller.signal.aborted && this.rows.includes(row)){
+        if(!controller.signal.aborted && this.liveRows.includes(row)){
           this.withdraw(row)
           this.mark(row,'failed',safeError(e))
           this.hub.save()
         }
         if(!background && !controller.signal.aborted) throw e
-        return {reply:row.detail,job:null,session:this.summary(row)}
+        return {reply:row.detail,job:null,session:this.publicTurn(row)}
       }finally{
         this.active.delete(row)
         this.#workers.delete(row)
         this.handoffs.release(row)
+        this.closeBrowser(row)
       }
     })
     if(row.parentChatId) this.#workers.set(row,worker)
@@ -740,7 +834,7 @@ export class ChatSessions {
     let timer
     try{
       return await Promise.race([worker,new Promise(resolve=>{
-        timer=setTimeout(()=>resolve({background:true,session:this.summary(row)}),this.grace)
+        timer=setTimeout(()=>resolve({background:true,session:this.publicTurn(row)}),this.grace)
       })])
     }finally{clearTimeout(timer)}
   }

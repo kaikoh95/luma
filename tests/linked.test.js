@@ -436,6 +436,7 @@ test('a linked computer runs its own chosen goal provider, reports usage and sto
   const status=await primary.api('sessions',{op:'status',turnId:goal.turnId,chatId:goal.chatId})
   assert.equal(status.result.reply,'Prepared on Peer')
   assert.equal(status.session.agent.usage.input,14)
+  assert.deepEqual(status.session.agent.execution,{model:'test'})
   assert.deepEqual(calls,Array(2).fill({name:'Peer',id:'saved:openai',goal:brief}))
   assert(!JSON.stringify(primary.hub.data).includes('Product team'))
   assert.equal(primary.hub.agent.settings().provider,'current')
@@ -471,7 +472,7 @@ test('linked chat provider runs on its chosen host with the chosen model, inheri
         permissionModes:[{id:'read-only',label:'Read only'}],defaultPermission:'read-only',private:'secret value'}}],
     worker:async(id,prompt,signal,feature,permission,options)=>{
       calls.push({name:'Peer',id,task:JSON.parse(prompt.user),feature,options})
-      return answer('Peer replied')
+      return {...answer('Peer replied'),execution:{model:'remote-v2',reported:{model:true},private:'must not leak'}}
     }
   })
   const discover=()=>primary.api('agent',{op:'chatProviders',target})
@@ -503,6 +504,12 @@ test('linked chat provider runs on its chosen host with the chosen model, inheri
   const status=await primary.api('sessions',{op:'status',turnId:next.turnId,chatId})
   assert.equal(status.result.reply,'Peer replied')
   assert.equal(status.session.agent.usage.input,3)
+  const snapshot={model:'remote-v2',effort:'high',permission:'read-only',reported:{model:true}}
+  assert.deepEqual(status.session.agent.execution,snapshot)
+  const metrics=(await primary.api('state')).metrics
+  assert.deepEqual(metrics.sessions.find(row=>row.id===chatId).execution,snapshot)
+  assert.equal(metrics.total.models.find(row=>row.provider==='paired').model,'Peer worker · remote-v2')
+  assert(!JSON.stringify(primary.hub.data).includes('must not leak'))
   assert.equal(calls.length,2)
   assert.equal(calls[1].feature,'chat')
   assert.equal(calls[1].id,agentChoice.id)

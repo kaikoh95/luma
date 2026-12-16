@@ -25,7 +25,7 @@ final class DashboardNavigation {
         }
     }
 
-    // Match the web sidebar's guarded shortcuts independently of visual order.
+    // Number the main destinations in sidebar order, just as the web dashboard does.
     struct SidebarShortcut {
         let page: Screen
         let detail: String
@@ -34,13 +34,11 @@ final class DashboardNavigation {
         var title: String { page.rawValue.capitalized }
     }
 
-    static let sidebar: [SidebarShortcut] = [
-        .init(page: .chats, detail: "1"), .init(page: .browsers, detail: "8"),
-        .init(page: .notes, detail: "2"), .init(page: .goals, detail: "3"),
-        .init(page: .schedules, detail: "4"), .init(page: .workflows, detail: "5"),
-        .init(page: .clipboard, detail: "6"), .init(page: .advanced, detail: "7"),
-        .init(page: .usage, detail: "0")
-    ]
+    static let sidebar = [
+        Screen.chats, .browsers, .notes, .goals, .schedules, .workflows, .clipboard, .advanced
+    ].enumerated().map { index, page in
+        SidebarShortcut(page: page, detail: String(index + 1))
+    } + [SidebarShortcut(page: .usage, detail: "0")]
 
     // Keep Command-L local to the active Luma window, including Float.
     // Other apps use it for their address bar or their own commands.

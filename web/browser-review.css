@@ -128,3 +128,36 @@ main[data-page=browsers] #content{padding:var(--library-top) max(var(--library-g
   .browser-library .cl-list button{gap:8px;padding:14px 12px}
   .browser-library .cl-list .cl-state{line-height:1.35;text-align:center}
 }
+
+/* The enlarged tab keeps the same controls, selection and in-flight read. */
+dialog.br-expanded{
+  position:fixed;inset:0;box-sizing:border-box;width:min(1440px,96vw);height:94dvh;
+  max-height:94dvh;max-width:96vw;margin:auto;padding:0;border:1px solid var(--line);
+  border-radius:20px;background:var(--paper);color:var(--ink);overflow:auto;overscroll-behavior:contain
+}
+dialog.br-expanded::backdrop{background:rgb(5 14 17 / .62)}
+dialog.br-expanded>.br-panel{margin:0;padding-top:0;border:0;min-height:100%;align-content:start}
+dialog.br-expanded .br-heading{position:sticky;top:0;z-index:5;background:var(--paper);padding:12px 0;border-bottom:1px solid var(--line)}
+.br-panel .br-toggle,.bl-tab .bl-hand{
+  min-height:42px;max-width:100%;min-width:0;padding:9px 14px;border-radius:12px;
+  border:1px solid var(--line);background:var(--surface,#fff);color:var(--ink);
+  font:inherit;font-weight:570;white-space:normal;overflow-wrap:anywhere;cursor:pointer
+}
+.br-panel .br-toggle:enabled:hover{border-color:var(--teal);background:var(--mint)}
+.br-panel .br-toggle:focus-visible,.bl-task :is(button,input):focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.br-panel :is(.br-toggle,.bl-hand):disabled{cursor:default;opacity:.55}
+.bl-tab .br-mode{min-width:0;flex:1 1 220px}
+.bl-tab>.bl-status{margin:0;color:var(--library-copy)}
+.bl-tab>.bl-status:empty{display:none}
+.bl-tab>.br-toggle{justify-self:start}
+.bl-tab .bl-task{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
+.bl-tab .bl-task input{
+  margin:0;min-width:0;width:100%;font-size:15px;padding:10px 13px;min-height:44px;
+  color:var(--ink);background:var(--surface,#fff);border:1px solid var(--line);border-radius:12px
+}
+.bl-tab .bl-hand{background:var(--teal);color:var(--accent-ink,#fff);min-height:44px}
+.bl-tab .bl-task small{grid-column:1/-1;color:var(--library-copy);font-size:12px}
+@container browser-review (max-width:520px){
+  .bl-tab .bl-task{grid-template-columns:minmax(0,1fr)}
+  .bl-tab .bl-task input{font-size:16px}
+}

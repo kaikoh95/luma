@@ -117,7 +117,8 @@ export function createChats({pool,key,load,save,conditional=false}){
       const combined=merge(messages.get(chat)||[],rows,turnOf,row=>{
         const time=Date.parse(row.updatedAt)
         const items=[{chat,role:'user',text:row.text,time}]
-        if(row.reply) items.push({chat,role:'assistant',text:row.reply,time})
+        if(row.reply) items.push({chat,role:'assistant',text:row.reply,time,
+          ...(row.agent?.execution?{execution:row.agent.execution}:{})})
         heads.set(items.at(-1),row)
         return items
       })
@@ -296,8 +297,24 @@ export function createChats({pool,key,load,save,conditional=false}){
         return sync(undefined,true)
       })
     },
-    messages(chat){
-      return display.filter(row=>row.chat===chat).map(({id,chat,...message})=>message)
+    messages(chat,session){
+      // Settings are joined only for display. The encrypted v1 transcript
+      // rejects extra fields, and the latest turn has its own activity panel.
+      const settings=new Map()
+      if(session?.chatId===chat){
+        const collect=({turnId,execution}={})=>{
+          if(execution && typeof turnId==='string' && uuid.test(turnId) && turnId[14]!=='8')
+            settings.set(answerId(turnId),execution)
+        }
+        if(Array.isArray(session.previousExecutions)) for(const entry of session.previousExecutions)
+          if(entry && entry.turnId!==session.turnId) collect(entry)
+        if(linkedHeads.has(chat)) collect({turnId:session.turnId,execution:session.agent?.execution})
+      }
+      return display.filter(row=>row.chat===chat).map(({id,chat,execution,...message})=>{
+        const receipt=execution || settings.get(id)
+        if(message.role==='assistant' && receipt) message.execution=structuredClone(receipt)
+        return message
+      })
     },
     list(){
       const threads=new Map()

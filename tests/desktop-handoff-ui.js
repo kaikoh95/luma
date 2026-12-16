@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {existsSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright'
+import {checkBannerStack} from './banner-layout.js'
 
 const origin='http://127.0.0.1:19392'
 const errors=[]
@@ -52,6 +53,14 @@ async function open(kind,options={}){
     if(!localStorage.chats) localStorage.chats=JSON.stringify([
       {id:ids.chatId,title:'Fixture',target:'mac',agentMode:true,items:[{text:'Work on a sample',turnId:ids.turnId,phase:'running',target:'mac'}]},
       {id:'other',title:'Another chat',items:[{text:'Hello',reply:'Welcome',received:true}]}])
+    if(options.multiple){
+      const next={...row,chatId:'second',turnId:'two',agent:{...row.agent,handoff:{id:'approval-id',kind:'approval'}}}
+      data.chatSessions.push(next)
+      const chats=JSON.parse(localStorage.chats)
+      chats.push({id:next.chatId,title:'Second conversation',target:'mac',agentMode:true,
+        items:[{text:'Check this',turnId:next.turnId,phase:'running',target:'mac'}]})
+      localStorage.chats=JSON.stringify(chats)
+    }
     history.replaceState(options.start==='home'?{}:{chat:options.start||ids.chatId},'',location.pathname)
     const f=window.fixture={...options,data,row,handoff,requests:[],watch:[],unexpected:[]}
     // Inspect what the card allowed, then cancel every navigation in this fixture.
@@ -131,10 +140,13 @@ async function check(page){
 }
 async function priority(start){
   const page=await open('question',{width:320,start})
-  const input=page.locator('#input'),jump=page.getByRole('button',{name:'Open chat',exact:true})
+  const input=page.locator('#input'),jump=page.locator('#handoff-next')
   await input.fill('Keep my draft')
   await input.evaluate(el=>el.setSelectionRange(1,6,'backward'))
-  await poll(page)
+  await poll(page,()=>fixture.data.pool.machines.push({
+    id:'mac',status:'ready',pressure:['disk'],usage:{cpu:31,memory:67,disk:92}
+  }))
+  await checkBannerStack(page)
   assert.equal(await page.evaluate(()=>fixture.requests.length),0)
   assert.match(await page.innerText('.handoff-jump'),/Agent has a question/)
   assert.equal(await page.textContent('#count'),'1')
@@ -145,7 +157,7 @@ async function priority(start){
   await page.locator('#handoff-answer').waitFor()
   assert.equal(await input.inputValue(),'')
   assert.equal(await page.evaluate(()=>document.activeElement.id),'agent-handoff')
-  assert.equal(await jump.count(),0)
+  assert(await jump.isVisible(),'A pending request remains visible while reviewing its chat')
   assert.deepEqual(await page.evaluate(()=>fixture.requests),[{op:'status',...ids}])
   await page.goBack()
   await jump.waitFor()
@@ -166,6 +178,30 @@ async function priority(start){
   await page.locator('#handoff-answer').waitFor()
   assert.deepEqual(await responses(page),[])
   await check(page)
+  await page.close()
+}
+async function requests(){
+  const page=await open('question',{width:320,start:'home',multiple:true})
+  await page.evaluate(()=>window.lumaNavigate('settings'))
+  await page.locator('#settings-links').waitFor()
+  const banner=page.locator('#handoff-next'),queue=page.locator('dialog.input-queue')
+  assert.match(await banner.innerText(),/2 requests need your input/)
+  await banner.press('Enter')
+  await queue.waitFor()
+  assert.equal(await queue.locator('section button').count(),2)
+  assert.doesNotMatch(await queue.innerText(),/Private handoff|ephemeral-id/)
+  assert(await queue.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth))
+  assert.deepEqual(await page.evaluate(()=>fixture.requests),[])
+  await queue.getByRole('button',{name:/Fixture/}).press('Enter')
+  await page.locator('#handoff-answer').waitFor()
+  assert.deepEqual(await page.evaluate(()=>fixture.requests),[{op:'status',...ids}])
+  assert(await queue.isHidden())
+  await banner.click()
+  await poll(page,()=>fixture.data.chatSessions.pop())
+  assert.equal(await queue.locator('section button').count(),1)
+  await poll(page,()=>{fixture.offline=true})
+  assert(await queue.isHidden())
+  assert(await banner.isHidden())
   await page.close()
 }
 async function question(){
@@ -650,6 +686,7 @@ async function failure(){
 try{
   await priority('other')
   await priority('home')
+  await requests()
   await question()
   await review('approval')
   await review('browser')

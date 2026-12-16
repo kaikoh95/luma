@@ -3,10 +3,16 @@
 .br-surface .bs-top b{margin-right:auto;font-size:13px}
 .br-surface :is([hidden],.bs-choice:empty,.bs-page:empty){display:none}
 .bs-page{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+.bs-placeholder{display:grid;gap:10px}
+.bs-placeholder div{border-radius:14px;background:linear-gradient(105deg,var(--line) 32%,var(--surface) 50%,var(--line) 68%);background-size:240% 100%;opacity:.6}
+.bs-placeholder div:first-child{aspect-ratio:16/10;max-height:72dvh}
+.bs-placeholder div:last-child{min-height:112px;max-height:342px}
+@media(prefers-reduced-motion:no-preference){.bs-placeholder div{animation:bs-load 1.6s linear infinite}}
+@keyframes bs-load{to{background-position:-170% 0}}
 .bs-viewport,.bs-options,.bs-choice{
   min-width:0;border:1px solid var(--line);border-radius:14px;background:var(--surface,#fff);overflow:hidden
 }
-#agent-handoff .br-surface .bs-text{
+:is(#agent-handoff,.br-panel) .br-surface .bs-text{
   font-size:14px;color:var(--ink);padding:13px 14px;white-space:pre-wrap;max-height:150px;overflow:auto;overflow-wrap:anywhere
 }
 .bs-layout{
@@ -15,46 +21,61 @@
   position:relative;aspect-ratio:16/9;max-height:220px;border-top:1px solid var(--line);
   margin:14px 15px 15px
 }
-#agent-handoff .br-surface button{
+:is(#agent-handoff,.br-panel) .br-surface button{
   appearance:none;background:var(--surface,#fff);color:var(--ink);border:1px solid var(--line);border-radius:11px;
   min-height:36px;min-width:0;max-width:100%;padding:7px 11px;white-space:normal;overflow-wrap:anywhere;
   font:inherit;line-height:1.35;font-size:13px;font-weight:550;cursor:pointer
 }
-#agent-handoff .br-surface button:hover:not(:disabled){border-color:var(--teal)}
-#agent-handoff .br-surface button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
-#agent-handoff .br-surface :is(.bs-status,.bs-warning){margin:0;font-size:13px;line-height:1.5;color:var(--copy,var(--ink))}
-#agent-handoff .br-surface .bs-layout button,.bs-num{
+:is(#agent-handoff,.br-panel) .br-surface button:hover:not(:disabled){border-color:var(--teal)}
+:is(#agent-handoff,.br-panel) .br-surface button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+:is(#agent-handoff,.br-panel) .br-surface :is(.bs-status,.bs-warning){margin:0;font-size:13px;line-height:1.5;color:var(--copy,var(--ink))}
+:is(#agent-handoff,.br-panel) .br-surface .bs-layout button,.bs-num{
   display:grid;place-items:center;background:var(--mint);color:var(--teal);border-radius:50%;font-variant-numeric:tabular-nums;
   width:25px;height:25px;min-height:0;border:1px solid currentColor;font-weight:650;padding:0;font-size:12px
 }
-#agent-handoff .br-surface .bs-layout button{position:absolute;transform:translate(-50%,-50%)}
+:is(#agent-handoff,.br-panel) .br-surface .bs-layout button{position:absolute;transform:translate(-50%,-50%)}
 .bs-layout button.bs-active{z-index:1;box-shadow:0 0 0 4px color-mix(in srgb,var(--teal) 25%,transparent)}
+.bs-scroll{overflow:auto;max-height:72dvh;overscroll-behavior:contain;background:var(--paper)}
+.bs-photo{margin:0;border:0;max-height:none;aspect-ratio:auto;line-height:0}
+.bs-photo img{display:block;width:100%;height:auto;max-height:none;border-radius:0;user-select:none}
+.bs-zoom .bs-photo{width:max-content;min-width:100%}
+.bs-zoom .bs-photo img{width:auto;min-width:100%;max-width:none}
+:is(#agent-handoff,.br-panel) .br-surface .bs-photo button{
+  transform:none;background:transparent;border:1.5px solid #068673;border-radius:4px;
+  box-shadow:0 0 0 1px #fff9
+}
+:is(#agent-handoff,.br-panel) .br-surface .bs-photo button.bs-active{
+  z-index:1;background:#63ffdf38;border-color:#00594e;box-shadow:0 0 0 3px #48e4caab
+}
+.bs-transcript summary{padding:10px 14px;font-weight:550;cursor:pointer;color:var(--teal)}
+.bs-transcript{border-top:1px solid var(--line)}
 .bs-options{max-height:260px;overflow-y:auto;overscroll-behavior:contain;scroll-padding:5px}
-#agent-handoff .bs-options button{
+:is(#agent-handoff,.br-panel) .bs-options button{
   display:grid;align-items:center;text-align:start;grid-template-columns:26px minmax(0,1fr) auto;gap:9px;
   padding:10px;width:100%;border:0;border-radius:0;color:var(--ink);border-bottom:1px solid var(--line);outline-offset:-3px
 }
-#agent-handoff .bs-options button:last-child{border-bottom:0}
+:is(#agent-handoff,.br-panel) .bs-options button:last-child{border-bottom:0}
 .bs-options button small{font:inherit;font-weight:450;font-size:12px;color:var(--dim)}
-#agent-handoff .bs-options button:is(.bs-active,[aria-pressed=true]){background:var(--mint)}
+:is(#agent-handoff,.br-panel) .bs-options button:is(.bs-active,[aria-pressed=true]){background:var(--mint)}
 .bs-choice{padding:14px;scroll-margin-block:12px}
 .bs-choice :is(.bs-field,.bs-warning){flex:1 0 100%;min-width:0;overflow-wrap:anywhere}
 .bs-field{display:grid;gap:8px;text-align:start}
-#agent-handoff .bs-field :is(input,select){
+:is(#agent-handoff,.br-panel) .bs-field :is(input,select){
   box-sizing:border-box;background:var(--paper);color:var(--ink);border:1px solid var(--line);
   border-radius:10px;min-height:42px;padding:7px 10px;width:100%;min-width:0;font:inherit;font-size:16px
 }
-#agent-handoff .bs-field :is(input,select):focus-visible{outline:2px solid var(--teal);outline-offset:1px}
-#agent-handoff .br-surface .bs-go{background:var(--teal);color:var(--accent-ink,#fff)}
-#agent-handoff .br-surface button:disabled{opacity:.55}
+:is(#agent-handoff,.br-panel) .bs-field :is(input,select):focus-visible{outline:2px solid var(--teal);outline-offset:1px}
+:is(#agent-handoff,.br-panel) .br-surface .bs-go{background:var(--teal);color:var(--accent-ink,#fff)}
+:is(#agent-handoff,.br-panel) .br-surface button:disabled{opacity:.55}
 @container surface (min-width:620px){
   .bs-page:has(.bs-options){grid-template-columns:1fr 1fr;align-items:start}
+  .bs-placeholder,.bs-page:has(.bs-options):has(.bs-photo){grid-template-columns:minmax(0,1fr) clamp(210px,27%,318px)}
   .bs-options{max-height:342px}
 }
 @container surface (max-width:345px){
   .bs-nav{width:100%}
-  #agent-handoff .bs-nav button{flex:1}
-  #agent-handoff .bs-options button{grid-template-columns:26px minmax(0,1fr)}
+  :is(#agent-handoff,.br-panel) .bs-nav button{flex:1}
+  :is(#agent-handoff,.br-panel) .bs-options button{grid-template-columns:26px minmax(0,1fr)}
   .bs-options button small{grid-column:2}
 }
-@media(pointer:coarse){#agent-handoff .br-surface :is(.bs-nav,.bs-options,.bs-choice) button{min-height:44px}}
+@media(pointer:coarse){:is(#agent-handoff,.br-panel) .br-surface :is(.bs-nav,.bs-options,.bs-choice) button{min-height:44px}}

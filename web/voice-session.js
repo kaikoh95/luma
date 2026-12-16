@@ -10,7 +10,7 @@ const errors={
   microphone:'Allow Luma to use the microphone in System Settings → Privacy & Security → Microphone.',
   speech:'Allow Luma in System Settings → Privacy & Security → Speech Recognition.',
   apple:'Apple speech recognition is unavailable. Check your language and Dictation settings, or type your message.',
-  activation:'Select Start voice in the Luma window to begin.',
+  activation:'Bring Luma forward and start the call again.',
   playback:'Could not play the voice reply. You can still read it in chat.',
   timeout:'Speech recognition did not respond. Check your microphone and start again.',
   interrupted:'The voice call was interrupted. Start again when you’re ready.'
@@ -44,6 +44,10 @@ export function voiceSession({onState=()=>{},onTranscript=()=>{},onDraft=()=>{}}
   let call='',turn=0,phase='idle',error='',disposed=false,paused=false,muted=!canSpeak
   let reader,utterance,draft='',listening=false,idleCount=0,quietUntil=0
   let retry,timeout,playback
+  // Application holds are independent of the user's microphone pause.
+  // Never reopen input while waiting for a task or a private decision.
+  const holds=new Set()
+  let waiting=false,queued,started=false
   const state=()=>({active:!!call,phase,paused,muted,source,supported,canSpeak,error})
   const notify=next=>{phase=next;onState(state())}
   function interim(text){
@@ -88,21 +92,25 @@ export function voiceSession({onState=()=>{},onTranscript=()=>{},onDraft=()=>{}}
     silence()
     if(call && native) send('stop')
     call=''
+    holds.delete('native')
+    waiting=started=false
+    queued=undefined
     paused=false
     error=code?errors[code]||errors.interrupted:''
     notify(code?'error':'idle')
   }
   function fail(code){end(code)}
   function stop(){end()}
-  function start(){
+  function start({wait=false}={}){
     if(disposed || call) return false
     if(!supported){fail('unsupported');return false}
-    if(env.document.hidden) return false
+    if(env.document.hidden || holds.size) return false
     call=env.crypto.randomUUID()
     error=''
     paused=false
     idleCount=0
-    listen(true)
+    if(wait){waiting=true;notify('waiting')}
+    else listen()
     return !!call
   }
   function accepted(id,t){return !!id && call===id && turn===t && listening}
@@ -111,6 +119,7 @@ export function voiceSession({onState=()=>{},onTranscript=()=>{},onDraft=()=>{}}
     if(!text) return noSpeech()
     quiet()
     idleCount=0
+    waiting=true
     notify('waiting')
     if(call) onTranscript(text)
   }
@@ -132,6 +141,11 @@ export function voiceSession({onState=()=>{},onTranscript=()=>{},onDraft=()=>{}}
   function received({detail}){
     if(!native || !detail || !call || detail.call!==call) return
     if(detail.type==='ended') return stop()
+    if(detail.type==='suspend' || detail.type==='resume'){
+      if(detail.turn!==turn) return
+      hold('native',detail.type==='suspend')
+      return
+    }
     if(!accepted(detail.call,detail.turn)) return
     if(detail.type==='ready') ready()
     else if(detail.type==='draft') interim(detail.text)
@@ -164,15 +178,16 @@ export function voiceSession({onState=()=>{},onTranscript=()=>{},onDraft=()=>{}}
       input.start()
     }catch(e){if(valid()) fail(e?.name==='NotAllowedError'?'not-allowed':'interrupted')}
   }
-  function listen(first=false){
+  function listen(){
     if(!call || listening || utterance) return
-    if(env.document.hidden) return stop()
+    waiting=false
+    if(holds.size || env.document.hidden) return notify('held')
     if(paused) return notify('paused')
     env.clearTimeout(retry)
     const remaining=quietUntil-env.performance.now()
     if(remaining>0){
       notify('requesting')
-      retry=env.setTimeout(()=>listen(first),remaining)
+      retry=env.setTimeout(()=>listen(),remaining)
       return
     }
     listening=true
@@ -180,31 +195,49 @@ export function voiceSession({onState=()=>{},onTranscript=()=>{},onDraft=()=>{}}
     timeout=env.setTimeout(()=>fail('timeout'),60000)
     notify('requesting')
     if(!accepted(id,t)) return
-    if(native) send(first?'start':'listen')
-    else browser(id,t)
+    if(native){
+      send(started?'listen':'start')
+      started=true
+    }else browser(id,t)
   }
   function pause(value=true){
     if(!call || !!value===paused) return
     paused=!!value
     if(paused) quiet()
-    if(utterance || phase==='waiting') notify(phase)
+    if(utterance || waiting || holds.size) notify(phase)
     else if(paused) notify('paused')
     else {idleCount=0;listen()}
   }
   function interrupt(){
     if(!call) return
     silence()
-    listen()
+    queued=undefined
+    if(waiting) notify(holds.size?'held':'waiting')
+    else listen()
   }
   function mute(value=true){
     muted=!!value || !canSpeak
     if(muted && utterance) interrupt()
     else notify(phase)
   }
-  function speak(text){
+  function wait(){
     if(!call) return
     quiet()
     silence()
+    queued=undefined
+    waiting=true
+    notify(holds.size?'held':'waiting')
+  }
+  function speak(text,{wait=false}={}){
+    if(!call) return
+    quiet()
+    silence()
+    waiting=wait
+    queued=undefined
+    if(holds.size || env.document.hidden){
+      if(!muted && !paused) queued={text,wait}
+      return notify('held')
+    }
     const chunks=canSpeak && !muted?sentences(text):[]
     let index=0
     function next(){
@@ -213,6 +246,7 @@ export function voiceSession({onState=()=>{},onTranscript=()=>{},onDraft=()=>{}}
       if(index>=chunks.length){
         if(utterance) quietUntil=env.performance.now()+300
         utterance=undefined
+        if(waiting) return notify('waiting')
         return listen()
       }
       try{
@@ -227,7 +261,24 @@ export function voiceSession({onState=()=>{},onTranscript=()=>{},onDraft=()=>{}}
     }
     next()
   }
-  const hidden=()=>{if(env.document.hidden) stop()}
+  function hold(reason,value){
+    if(holds.has(reason)===!!value) return
+    if(value) holds.add(reason)
+    else holds.delete(reason)
+    if(!call) return
+    if(holds.size){
+      if(phase==='held') return
+      quiet()
+      silence()
+      return notify('held')
+    }
+    const reply=queued
+    queued=undefined
+    if(reply && !paused && !muted) speak(reply.text,{wait:reply.wait})
+    else if(waiting) notify('waiting')
+    else listen()
+  }
+  const hidden=()=>hold('visibility',env.document.hidden)
   env.addEventListener('pagehide',stop)
   env.document.addEventListener('visibilitychange',hidden)
   if(native) env.addEventListener('lumaVoice',received)
@@ -238,5 +289,5 @@ export function voiceSession({onState=()=>{},onTranscript=()=>{},onDraft=()=>{}}
     env.document.removeEventListener('visibilitychange',hidden)
     if(native) env.removeEventListener('lumaVoice',received)
   }
-  return {state,start,stop,pause,mute,listen:()=>listen(),speak,interrupt,dispose}
+  return {state,start,stop,pause,mute,listen,wait,hold,speak,interrupt,dispose}
 }

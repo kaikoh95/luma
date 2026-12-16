@@ -4,6 +4,7 @@ import {randomUUID} from 'node:crypto'
 import {baseId} from './coordinator.js'
 import {Problem,requireThat} from './core.js'
 import {runUsage} from './metrics.js'
+import {execution} from '../web/usage-report.js'
 import {chatOptions,validateOptions} from './cli-preferences.js'
 import {browserReview,reviewProof,PairedSurface,serveSurface} from './paired-browser.js'
 
@@ -80,7 +81,7 @@ export class PairedAgents {
   chatInventory(target){
     const host=this.hosts.get(target)
     if(host?.chat && host.until>Date.now() && host.device===this.hub.clipOwner(target) && validMachine(host.device))
-      return {...host.view,instance:host.instance,...(host.browserStart?{browserStart:true}:{})}
+      return {...host.view,instance:host.instance,...(host.browserStart?{browserStart:true}:{}),...(host.browserInline?{browserInline:true}:{})}
   }
   // An idle host can wait for a cue instead of waiting for the next periodic
   // snapshot. This carries no task data and never marks a job as delivered.
@@ -119,7 +120,7 @@ export class PairedAgents {
     const host=this.hosts.get(target)
     if(host) this.expire(target,host)
   }
-  poll(target,{instance,revision,providers,defaultProvider,done,update,chatV1,browserV1,browserStartV1,surface}){
+  poll(target,{instance,revision,providers,defaultProvider,done,update,chatV1,browserV1,browserStartV1,browserInlineV1,surface}){
     const device=this.hub.clipOwner(target)
     requireThat(target!==baseId && validMachine(device),403,'Only a paired owner desktop can host goals.')
     let host=this.hosts.get(target)
@@ -135,7 +136,8 @@ export class PairedAgents {
       const list=publicList(providers,chat)
       requireThat(list.some(p=>p.id===defaultProvider),400,'Choose a default provider.')
       const browser=chat && browserV1===true
-      host={device,instance,chat,browser,browserStart:browser && browserStartV1===true,view:{providers:list,defaultProvider,revision},jobs:new Map()}
+      const browserStart=browser && browserStartV1===true
+      host={device,instance,chat,browser,browserStart,browserInline:browserStart && browserInlineV1===true,view:{providers:list,defaultProvider,revision},jobs:new Map()}
       this.hosts.set(target,host)
     }
     clearTimeout(host.timer)
@@ -144,7 +146,7 @@ export class PairedAgents {
     host.timer.unref()
     const job=done && host.jobs.get(done.id)
     if(job?.sent && typeof done.reply==='string' && done.reply.trim())
-      job.end({reply:done.reply.slice(0,10000),failed:done.failed!==false,usage:runUsage(done.usage)})
+      job.end({reply:done.reply.slice(0,10000),failed:done.failed!==false,usage:runUsage(done.usage),execution:execution(done.execution)})
     const running=update && host.jobs.get(update.id)
     if(running?.sent){
       try{running.update(update)}catch{running.end()}
@@ -169,12 +171,12 @@ export class PairedAgents {
     return {active:[...host.jobs.keys()],...(watch?{watch:true}:{}),
       ...(next?{task:next.task}:{}),...(answers.length?{answers}:{}),...(queries.length?{queries}:{})}
   }
-  run({target,providerRevision,id,chat,options},brief,signal,{ask,progress,context,browser,offer,browserStart}={}){
+  run({target,providerRevision,id,chat,options},brief,signal,{ask,progress,context,browser,offer,browserStart,browserOnly}={}){
     const view=this.inventory(target),host=this.hosts.get(target)
     requireThat((!chat || host.chat) && view.revision===providerRevision && view.providers.some(p=>p.id===id),409,stale)
     signal.throwIfAborted()
-    if(browserStart) requireThat(chat && host.browserStart && browser,409,stale)
-    const task={id:randomUUID(),provider:id,brief,revision:providerRevision,...(browserStart?{browserStart}:{}),...(chat?{chat:true,options,context}:{}),
+    if(browserStart) requireThat(chat && host.browserStart && browser && (!browserOnly || host.browserInline),409,stale)
+    const task={id:randomUUID(),provider:id,brief,revision:providerRevision,...(browserStart?{browserStart}:{}),...(browserOnly?{browserOnly:true}:{}),...(chat?{chat:true,options,context}:{}),
       ...(chat && host.browser && browser?{browserV1:true}:{})}
     return new Promise((resolve,reject)=>{
       let question,last,control
@@ -185,7 +187,7 @@ export class PairedAgents {
         host.browserReady=true
         host.wake?.(true)
       }
-      const update=({prompt,review,round,stage,browser:proposal,tab})=>{
+      const update=({prompt,review,round,stage,browser:proposal,tab,execution:settings})=>{
         const request=task.browserV1 && !prompt && browserReview(proposal)
         // Never copy step text from the peer. Rebuild progress from known
         // stages and a counter so a receipt cannot masquerade as a prompt.
@@ -193,10 +195,11 @@ export class PairedAgents {
         const status=request?'Review the browser request in chat':review?'Review the request on the paired machine':
           stage==='planning' && number?'Planning step '+number:stage==='using'?'Using a native tool':
           stage==='reviewing'?'Reviewing tool results':'Running the selected agent'
-        const key=status+':'+number
+        const snapshot=execution(settings)
+        const key=status+':'+number+':'+JSON.stringify(snapshot)
         if(last!==key){
           last=key
-          progress?.(status,number)
+          progress?.(status,number,snapshot)
         }
         // Older hosts and local-only actions keep the destination review.
         // Bind each mirrored request to the exact immutable proposal.
@@ -294,7 +297,7 @@ export class GoalHost {
       requireThat(choice && typeof task.brief==='string',400,'Check the task.')
       const chat=task.chat===true
       entry.browser=chat && task.browserV1===true
-      if(task.browserStart!==undefined) requireThat(entry.browser && view.browserStart===true,409,stale)
+      if(task.browserStart!==undefined) requireThat(entry.browser && view.browserStart===true && (!task.browserOnly || view.browserInline===true),409,stale)
       const request=chat?validateOptions(choice.options,task.options):undefined
       requireThat(!request?.permissions || Object.keys(request.permissions).every(key=>key==='default'),400,'Check this permission.')
       // An omitted permission must inherit the destination's chat policy
@@ -304,10 +307,10 @@ export class GoalHost {
       // append to, read or stop an unrelated chat, even on a repeated ID.
       const chatId=randomUUID(),turnId=randomUUID()
       const run=hub.sessions.ask(baseId,{target:baseId,text:task.brief,agent:true,background:true,modelFirst:true,
-        chatId,turnId,browserStart:task.browserStart,...(chat?{context:task.context}:{})},undefined,undefined,undefined,
+        chatId,turnId,browserStart:task.browserStart,browserOnly:task.browserOnly,...(chat?{context:task.context}:{})},undefined,undefined,undefined,
         {id:choice.id,name:choice.name,external:choice.external,target:baseId,revision:hub.agent.revision,
           providerRevision:view.revision,paired:true,...(chat?{chat:true,options}:{})})
-      entry.row=hub.sessions.rows.find(r=>r.self===baseId && r.turnId===turnId)
+      entry.row=hub.sessions.liveRows.find(r=>r.self===baseId && r.turnId===turnId)
       await run
       if(!entry.row) entry.failed=true
     }catch{entry.failed=true}
@@ -324,7 +327,7 @@ export class GoalHost {
         while(Buffer.byteLength(JSON.stringify(reply.slice(0,end)))>12500) end=Math.floor(end*.9)
         reply=reply.slice(0,end)+'…\nOpen this chat on the paired machine to read the full reply.'
       }
-      return {id,reply,failed:session.state!=='complete',usage:runUsage(row.agent?.usage)}
+      return {id,reply,failed:session.state!=='complete',usage:runUsage(row.agent?.usage),execution:execution(row.agent?.execution)}
     }
   }
   update(){
@@ -345,7 +348,8 @@ export class GoalHost {
     }
     const stage=row.detail?.startsWith('Planning step ')?'planning':
       row.detail==='Using a native tool'?'using':row.detail==='Reviewing tool results'?'reviewing':undefined
-    return {id,prompt,...(browser?{browser}:{}),...(tab?{tab}:{}),review:!prompt && !!(handoff || row.agent?.pending),stage,round:row.agent?.rounds}
+    return {id,prompt,...(browser?{browser}:{}),...(tab?{tab}:{}),review:!prompt && !!(handoff || row.agent?.pending),stage,
+      round:row.agent?.rounds,execution:execution(row.agent?.execution)}
   }
   respond(answers){
     if(!Array.isArray(answers)) return
@@ -402,16 +406,17 @@ export class GoalHost {
     if(publish){
       const providers=advertisedProviders(view)
       Object.assign(data,{providers,defaultProvider:view.defaultProvider,chatV1:true,browserV1:true,
-        ...(view.browserStart?{browserStartV1:true}:{})})
+        ...(view.browserStart?{browserStartV1:true}:{}),...(view.browserInline?{browserInlineV1:true}:{})})
     }else{
       for(const entry of this.tasks.values()) if(entry.read?.reply){
         const current=browserReview(this.hub.sessions.handoffs.view(entry.row,true))
         if(current && reviewProof(entry.read.reply.id,current)===entry.read.proof){
           read=entry.read
-          data.surface=read.reply
+          data.surface=read.parts?.[0] || read.reply
           break
         }
         delete entry.read.reply
+        delete entry.read.parts
       }
       if(!read){
         data.done=this.receipt()
@@ -419,7 +424,10 @@ export class GoalHost {
       }
     }
     const response=await link.call('agent',data)
-    if(read) delete read.reply
+    if(read?.parts?.length){
+      read.parts.shift()
+      this.wake?.()
+    }else if(read) delete read.reply
     if(!current() || revision!==agent.revision || !Array.isArray(response?.active)) return
     clearTimeout(this.timer)
     this.timer=setTimeout(()=>this.disconnect(),lease)

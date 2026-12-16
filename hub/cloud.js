@@ -113,6 +113,7 @@ function lane({op,data,id},self){
     (op==='assist' && ['stop','takeover','stopGoal'].includes(data.op)) || (op==='ask' && data.steer===true)) return
   if(['resolve','approve'].includes(op) && uuid.test(id)) return self+':job:'+id
   if(op==='shares') return self+':grants'
+  if(op==='sessions' && data.op==='archive') return self+':archive'
   if(['ask','sessions'].includes(op) && uuid.test(data.chatId)) return self+':chat:'+data.chatId
   return self
 }
@@ -362,7 +363,7 @@ export class CloudTasks {
     // An existing turn is a status lookup (or a conflict). The session
     // manager validates its sender, signature and target without replay.
     if(msg.op==='ask' && uuid.test(msg.data.turnId) &&
-      this.hub.sessions.rows.some(r=>r.self===self && r.turnId===msg.data.turnId)) return perform()
+      this.hub.sessions.liveRows.some(r=>r.self===self && r.turnId===msg.data.turnId)) return perform()
     const name=lane(msg,self)
     if(!name) return perform()
     const waiting=this.queued.get(self)||0

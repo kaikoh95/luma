@@ -8,6 +8,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {start} from '../hub/server.js'
 import {hostStatus} from '../hub/host-status.js'
+import {LinkedMac} from '../hub/linked.js'
 import {fixture,reading} from './cloud-fixture.js'
 
 const path='/v1/host/status'
@@ -37,6 +38,8 @@ test('host status is a local authenticated GET, unavailable to an authenticated 
     assert.deepEqual(Object.keys(await res.json()),['error'])
   }
   const headers=await pairBrowser(app,call)
+  for(const asset of ['metrics.js','usage-report.js'])
+    assert.equal((await fetch(app.browserURL+'/'+asset,{headers})).status,200)
   const denied=await fetch(app.browserURL+path,{headers})
   assert.equal(denied.status,404)
   assert.deepEqual(Object.keys(await denied.json()),['error'])
@@ -54,6 +57,41 @@ async function pairBrowser(app,call) {
   assert.equal((await peer.json()).self,(await pair.json()).deviceId)
   return headers
 }
+
+test('native display inventory follows an owner Mac heartbeat to the portal without actions or permission checks',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'luma-display-'))
+  const permissionsProof=randomUUID(),token=randomUUID()
+  const app=await start({dir,port:0,lanPort:0,hosts:()=>[],hostPlatform:'macos',sample:()=>reading,
+    token,instance:randomUUID(),permissionsProof,execute:null,think:null,providerKey:null})
+  t.after(()=>{app.close();rmSync(dir,{force:true,recursive:true})})
+  const origin='http://127.0.0.1:'+app.port,call=local({origin,token})
+  const pulse=async(value,proof=permissionsProof)=>{
+    const response=await fetch(origin+path,{headers:{authorization:'Bearer '+token,'X-Luma-Host':proof,
+      'X-Luma-Virtual-Display':value}})
+    assert.equal(response.status,200)
+    assert.equal('virtualDisplay' in await response.json(),false)
+  }
+  const read=async()=> (await call('state')).pool.machines[0].virtualDisplay
+  await pulse('1-auto',randomUUID())
+  assert.equal(await read(),undefined)
+  const cloud=await fixture()
+  t.after(cloud.close)
+  const paired=await cloud.pair('owner','macos','Studio'),portal=await cloud.pair('owner','web')
+  const mac=new LinkedMac(dir,app.hub)
+  mac.link={connected:true,info:{id:paired.id},call:paired.call}
+  for(const [value,expected] of [['0-auto',{count:0,automatic:true}],['1-auto',{count:1,automatic:true}],
+    ['0-manual',{count:0,automatic:false}],['unsupported',undefined],['2-auto',undefined]]){
+    await pulse(value)
+    assert.deepEqual(await read(),expected)
+    await mac.poll()
+    const state=await portal.call('state')
+    const report=state.pool.machines.find(d=>d.id===paired.id)
+    assert.deepEqual(report.virtualDisplay,expected)
+    assert.equal(report.metrics.cores,reading.cores)
+  }
+  assert.deepEqual(app.hub.data.jobs,[])
+  assert.deepEqual(cloud.hub.data.jobs,[])
+})
 
 test('Mac permission probes require the native launch proof, validate all flags, and preflight each approval',async t=>{
   const dir=mkdtempSync(join(tmpdir(),'luma-mac-flags-'))

@@ -283,7 +283,6 @@ dialog:has(.model-settings){width:min(510px,calc(100vw - 24px));scroll-padding-b
 .turn-detail{margin-top:8px}
 @media(max-width:480px),(max-height:580px){
   #session-bar:not([hidden]){gap:8px;padding:9px 12px}
-  #session-bar:not([hidden])+#composer .tools{margin-top:10px}
 }
 .meter{margin:12px auto 0;gap:7px;font-size:12px;color:var(--dim);padding:7px 11px;border-radius:18px;background:var(--paper);font-variant-numeric:tabular-nums}
 .meter:hover{color:var(--teal)}
@@ -297,7 +296,7 @@ dialog:has(.model-settings){width:min(510px,calc(100vw - 24px));scroll-padding-b
 .usage-summary .stat{min-width:0;display:flex;color:var(--dim);font-size:13px}
 .usage-summary strong{overflow-wrap:anywhere;color:var(--ink)}
 .usage-info{border-radius:16px;background:var(--mint);padding:18px 20px;margin:14px 0 20px;font-size:14px;color:var(--ink)}
-.usage-info p{margin:6px 0 0;font-size:13px;line-height:1.5}
+.usage-info p{margin:6px 0 0;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
 .usage-heading{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 12px;justify-content:space-between}
 .usage-heading h3{font:inherit;margin:0}
 .usage-heading [role=status]{font-size:12px;font-weight:470;font-variant-numeric:tabular-nums;color:var(--dim)}
@@ -340,23 +339,8 @@ dialog:has(.model-settings){width:min(510px,calc(100vw - 24px));scroll-padding-b
 #modal-error.copy-ok{color:var(--teal);font-weight:540}
 
 /* Owner chat tools and Agent setup */
-#agent-context,#agent-intro button{gap:6px;font-size:13px;font-weight:510;line-height:1.35}
-#agent-context:hover{background:var(--mint);color:var(--teal)}
-#agent-context svg,#agent-intro svg{width:15px;height:15px}
-#composer #send{flex:none}
-.chat-provider{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:-7px 0 9px}
-.chat-provider:has(#agent-context[hidden]){display:none}
-#agent-context{min-width:0;max-width:100%;color:var(--teal);padding:4px 6px;border-radius:8px;font-size:12px}
-#chat-permission{font:inherit;font-size:12px;font-weight:520;color:var(--teal);background:var(--mint);border:1px solid transparent;border-radius:9px;max-width:48%;min-width:0;min-height:30px;padding:2px 6px;cursor:pointer}
-.chat-provider{position:relative}
-#chat-permission{appearance:none;width:auto;text-overflow:ellipsis;padding-inline:10px 24px}
-.chat-provider:has(#chat-permission:not([hidden]))::after{
-  content:"";position:absolute;right:11px;top:calc(50% - 5px);
-  width:6px;height:6px;border:solid var(--teal);border-width:0 1.5px 1.5px 0;
-  transform:rotate(45deg);pointer-events:none
-}
-#chat-permission:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
-#chat-permission option{background:var(--paper);color:var(--ink)}
+#agent-intro button{gap:6px;font-size:13px;font-weight:510;line-height:1.35}
+#agent-intro svg{width:15px;height:15px}
 #agent-intro:not([hidden]){display:flex;margin:0 auto 8px;justify-content:center;gap:3px;color:var(--teal)}
 #agent-intro button{border-radius:12px;min-height:30px;padding:3px 8px}
 #agent-intro button:hover{background:var(--mint)}
@@ -364,7 +348,6 @@ dialog:has(.model-settings){width:min(510px,calc(100vw - 24px));scroll-padding-b
 #composer #target{min-width:0}
 #composer #target .cut{min-width:1ch}
 @media(max-width:500px){
-  #composer .tools{gap:6px}
   #composer #target{padding-inline:8px;gap:4px}
 }
 @media(max-height:595px){#agent-intro:not([hidden]){display:none}}
@@ -465,7 +448,7 @@ dialog:has(#agent-config,.agent-preview,#chat-library){width:min(600px,calc(100v
 .agent-usage[open] summary svg{transform:rotate(180deg)}
 .agent-usage dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 14px;margin:10px 0;padding:12px 14px;background:var(--paper);border-radius:12px}
 .agent-usage dt,.agent-usage p{color:var(--dim)}
-.agent-usage dd{margin:2px 0 0;color:var(--ink);font-size:13px;font-weight:560}
+.agent-usage dd{margin:2px 0 0;color:var(--ink);font-size:13px;font-weight:560;overflow-wrap:anywhere}
 .agent-usage p{line-height:1.5;margin:3px 0 0}
 @media(max-width:830px){
   .agent-usage summary{grid-template-columns:1fr 15px;gap:2px 7px;padding:8px 0}

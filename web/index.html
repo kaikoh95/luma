@@ -112,12 +112,8 @@
             <button type="button" data-do="agent-setup"><i data-icon="Sparkles"></i>Set up Agent<i data-icon="ChevronRight"></i></button>
             <button type="button" data-do="agent-dismiss" aria-label="Dismiss Agent introduction" data-icon="X"></button>
           </div>
-          <form id="composer">
-            <div class="chat-provider">
-              <button type="button" id="agent-context" data-do="agent-setup" hidden><i data-icon="SlidersHorizontal"></i><span id="agent-config-label" class="cut"></span></button>
-              <select id="chat-permission" aria-label="Chat permissions" hidden></select>
-            </div>
-            <textarea id="input" aria-label="Message Luma" maxlength="2000" rows="1" placeholder="Ask Luma anything…" autofocus></textarea>
+          <form id="composer" class="la-composer">
+            <textarea id="input" aria-label="Message Luma" maxlength="2000" rows="1" placeholder="Ask Luma…" autofocus></textarea>
             <div class="tools">
               <button id="target" type="button" data-do="target" aria-haspopup="menu"></button>
               <button class="la-options" type="button" hidden></button>
@@ -128,7 +124,7 @@
               <button type="submit" id="send" title="Send" aria-label="Send message" data-icon="ArrowUp" disabled></button>
             </div>
           </form>
-          <div id="target-menu" role="menu" hidden></div>
+          <div id="target-menu" role="menu" aria-label="Run on" hidden></div>
         </div>
       </div>
     </main>

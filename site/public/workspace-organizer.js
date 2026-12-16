@@ -125,6 +125,7 @@ export function organizer({references,recordingKey,task,run,read=run,status,canP
     }
   }
   function close(){
+    host.querySelector('.nl-preview[open]')?.close()
     opening?.done()
     opening=undefined
     editor?.dispose()
@@ -139,7 +140,7 @@ export function organizer({references,recordingKey,task,run,read=run,status,canP
     if(editor){event.preventDefault();editor.requestClose()}
   })
   window.addEventListener('pagehide',close)
-  new MutationObserver(()=>{if(host.hidden && (dialog.open||editor||opening)) close()}).observe(host,{attributes:true,attributeFilter:['hidden']})
+  new MutationObserver(()=>{if(host.hidden) close()}).observe(host,{attributes:true,attributeFilter:['hidden']})
   function remove(item){
     if(!accountId || host.hidden || busy || dialog.open || editor) return
     const title=el('h2','','Delete note?')
@@ -313,9 +314,14 @@ export function organizer({references,recordingKey,task,run,read=run,status,canP
 
   function noteCard(item){
     const body=el('p','org-note',item.text)
-    const copy=button('Copy',()=>copyNote(item,()=>body.isConnected))
-    return el('article','org-card',small((item.updatedAt?'Edited ':'')+when(item.updatedAt||item.createdAt)),
-      body,row(button('Edit',event=>note(item,event.detail>0)),copy,button('Delete',()=>remove(item),'org-danger')))
+    const edit=(item,event)=>note(item,event.detail>0)
+    const actions=row(button('Edit',event=>edit(item,event)),button('Delete',()=>remove(item),'org-danger'))
+    const card=el('article','org-card',small((item.updatedAt?'Edited ':'')+when(item.updatedAt||item.createdAt)),body,actions)
+    import('/note-library.js').then(({viewNoteButton})=>{
+      if(card.isConnected) actions.prepend(viewNoteButton(card,item,{edit,status,
+        copy:item=>copyNote(item,()=>body.isConnected),blocked:()=>host.hidden || busy || dialog.open || !!editor}))
+    }).catch(()=>{if(card.isConnected) status('Couldn’t load note previews. Reopen Notes to try again.',true)})
+    return card
   }
   const createNote=event=>note(undefined,event.detail>0)
   function paint(loading=false){
@@ -353,7 +359,7 @@ export function organizer({references,recordingKey,task,run,read=run,status,canP
     // Earlier coordinators return a simple paginated list without filters.
     const cards=items.notes.map(noteCard)
     if(!cards.length) host.append(libraryBlank('notes',createNote))
-    else host.append(el('div','org-list',...cards))
+    else host.append(el('div','org-list note-library',...cards))
     if(items.totalNotes>items.pageSize){
       const page=items.notePage,pages=Math.ceil(items.totalNotes/items.pageSize)
       const select=async notePage=>{

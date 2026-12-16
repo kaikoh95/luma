@@ -287,7 +287,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
         return res.end(png)
       }
       const filePath=local && page?.page==='install' && !page.guide?'/install-public.html':page?'/'+page.page+'.html':path
-      const assets=['constellation.js','constellation.css','diagram.js','routes.js','pool.js','pool.css','release.js','destinations.js','assist.js','chat-progress.js','agent-files.js','run-stream.js','metrics.js','tailscale-setup.js','builds.js','peer.html','peer.js','peer.css','favicon.png','install.html','install.css','install.js','app.css','panels.css','appearance.js','appearance.css','sidebar.js','theme.js','theme.css','icons.js','orb.png','inter.woff2','media.js']
+      const assets=['constellation.js','constellation.css','diagram.js','routes.js','pool.js','pool.css','release.js','destinations.js','assist.js','chat-progress.js','agent-files.js','run-stream.js','metrics.js','usage-report.js','tailscale-setup.js','builds.js','peer.html','peer.js','peer.css','favicon.png','install.html','install.css','install.js','app.css','panels.css','appearance.js','appearance.css','sidebar.js','theme.js','theme.css','icons.js','orb.png','inter.woff2','media.js']
       if (get && (path==='/' || /^\/[\w.-]+\.(?:html|css|js|svg|woff2|png|webp)$/.test(filePath))) {
         const name=filePath==='/'?'index.html':filePath.slice(1)
         requireThat(!browser || assets.includes(name),404,'File not found.')
@@ -343,6 +343,8 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       const status=hostStatus(hub,assistance,linked)
       const current=assistance.session
       if(nativeMac && req.headers['x-luma-host']===permissionsProof && !req.headers.origin){
+        const display=req.headers['x-luma-virtual-display']
+        if(display!==undefined) pool.observeDisplay(display)
         // Pairing can change while the number of authorized accounts stays the same.
         status.screenPaired=hub.data.assistAccounts.includes('owner') && assistance.candidates().length>0
         if(current && !current.remote && !current.nativeTask && !current.checking){

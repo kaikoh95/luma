@@ -1,3 +1,4 @@
+import {executionSummary,lastCallSummary} from './usage-report.js'
 const number=n=>(Number(n)||0).toLocaleString()
 const usd=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:6})
 function money(m){
@@ -37,6 +38,7 @@ export const currentUsage=(metrics,id)=>id && metrics?.sessions?.find(row=>
 export function conversationUsage(row,turn,esc){
   if(!row) return '<p class="meta">Usage unavailable for this conversation.</p>'
   const latest=turn?.chatId===row.id && (turn.agent?.usage||turn.usage)
+  const settings=latest?executionSummary(turn.agent?.execution,latest.calls>0):lastCallSummary(row)
   const waiting=m=>!m.calls && !m.failed && turn?.chatId===row.id && ['running','queued'].includes(turn.state)
   const summary=m=>waiting(m)?'Waiting for usage…':tokens(m)+' tokens · '+money(m)
   const breakdown=m=>waiting(m)?'Totals update as calls finish.':[detail(m),counts(m),reported(m),missing(m)].filter(Boolean).join('<br>')
@@ -45,6 +47,7 @@ export function conversationUsage(row,turn,esc){
     <p>${breakdown(row)}</p>
     ${row.models?.length?`<p>${row.models.map(m=>esc(m.model)+' · '+summary(m)).join('<br>')}</p>`:''}
     ${latest?`<p><strong>Latest turn</strong> · ${summary(latest)}<br>${breakdown(latest)}</p>`:''}
+    ${settings?`<p>${esc(settings)}</p>`:''}
   </details>`
 }
 export function chatMeter(metrics,id,icon){
@@ -71,6 +74,7 @@ export function usageInfo(total={},esc){
 
 const sessionDate=new Intl.DateTimeFormat([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
 function sessionRow(row,key,label,active,esc,icon,action=''){
+  const settings=lastCallSummary(row)
   const stamp=Date.parse(row.updatedAt)
   const date=Number.isFinite(stamp)?sessionDate.format(stamp):'Unknown time'
   const subline=date+' · '+(active?'Current chat':row.here?'Here':'Another device')+' · '+countLabel(row.requests,'request')
@@ -80,7 +84,7 @@ function sessionRow(row,key,label,active,esc,icon,action=''){
     <summary><span class="cut">${esc(label)}<small>${esc(subline)}</small></span>
     <span>${tokens(row)}<small>tokens · ${money(row)}</small></span>${icon('ChevronDown')}</summary>
     <div class="usage-detail">${detail(row)}<br>${counts(row)}${reported(row)?'<br>'+reported(row):''}${row.unpriced?'<br>'+missing(row):''}
-      ${row.model?'<br>Last model · '+esc(row.model):''}${breakdown}${action}</div>
+      ${settings?'<br>'+esc(settings):''}${breakdown}${action}</div>
   </details>`
 }
 

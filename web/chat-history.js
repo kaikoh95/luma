@@ -180,8 +180,9 @@ export function projectPortalChats(list,rows,changed){
     if(!other.length && !chat.items.some(item=>item.linked)){result.push(chat);continue}
     const local=chat.items.filter(item=>!item.linked)
     const items=mergeLinkedTurns(local,other,item=>item.turnId,
-      ({turnId,target,text,reply,state:phase,luma,updatedAt})=>[
-        {turnId,target,text,reply,phase,luma,updatedAt,linked:true,received:true,model:'Portal'}
+      ({turnId,target,text,reply,state:phase,luma,updatedAt,agent})=>[
+        {turnId,target,text,reply,phase,luma,updatedAt,linked:true,received:true,model:'Portal',
+          ...(agent?.execution?{linkedExecution:agent.execution}:{})}
       ])
     if(!items.length) continue
     const last=items.at(-1)

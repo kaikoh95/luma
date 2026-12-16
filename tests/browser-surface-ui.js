@@ -30,6 +30,7 @@ try{
       const control=(label,role,op,x,y,extra)=>({ref:crypto.randomUUID(),label,role,op,x,y,width:.14,height:.1,...extra})
       window.commands=[]
       window.panel=browserReview({anchor:document.querySelector('#facts'),ref,details,kind:'browser',valid:()=>true,
+        busy:reading=>document.querySelector('#confirm').disabled=reading,
         confirm:document.querySelector('#confirm'),takeover:document.querySelector('#takeover'),read:async request=>{
           const {input}=request
           if(request.op!=='browserSurface'||ref.handoffId!==request.handoffId||ref.turnId!==request.turnId) throw Error()
@@ -42,6 +43,7 @@ try{
             control('<img src=x>','link','click',.65,.8)
           ]}
           if(window.invalid) view.controls[0].op='other'
+          if(window.frameData) view.frame=window.frameData
           if(window.pause) await new Promise(resolve=>window.finish=resolve)
           return {handoffId:ref.handoffId,liveTab:'b2',viewId:crypto.randomUUID(),view}
         }})
@@ -92,10 +94,58 @@ try{
     await page.evaluate(()=>{window.invalid=false;window.pause=true})
     await button('Refresh browser controls').click()
     await page.waitForFunction(()=>window.finish)
+    assert.equal(await button('Hand back to agent').isDisabled(),true)
+    assert.equal(await page.locator('.bs-placeholder').count(),1)
     await page.evaluate(()=>{panel.block(true);window.finish()})
     assert.equal(await entries.count(),0)
     await page.evaluate(()=>{window.pause=false;panel.block(false)})
     await ready()
+    assert.equal(await button('Hand back to agent').isDisabled(),false)
+    await page.evaluate(()=>{
+      const canvas=document.createElement('canvas')
+      canvas.width=1280
+      canvas.height=800
+      const scene=canvas.getContext('2d')
+      scene.fillStyle='white'
+      scene.fillRect(0,0,1280,800)
+      scene.fillStyle='green'
+      scene.fillRect(128,160,179,80)
+      window.frameData=canvas.toDataURL('image/jpeg',.65).split(',')[1]
+    })
+    await button('Refresh browser controls').click()
+    const image=page.locator('.bs-photo img')
+    await image.waitFor()
+    await image.evaluate(el=>el.decode())
+    const photo=await image.boundingBox(),hotspot=page.locator('.bs-photo button').first()
+    const bounds=await hotspot.boundingBox()
+    assert(Math.abs(bounds.x-photo.x-photo.width*.1)<1)
+    assert(Math.abs(bounds.y-photo.y-photo.height*.2)<1)
+    const expanded=page.locator('dialog.br-expanded')
+    const count=(await calls()).length
+    for(const escape of [false,true]){
+      await button('Expand browser').click()
+      await expanded.locator('.bs-photo img').waitFor()
+      assert.equal(await expanded.evaluate(d=>d.scrollWidth>d.clientWidth),false)
+      if(escape) await page.keyboard.press('Escape')
+      else await button('Back to chat').click()
+      await expanded.waitFor({state:'detached'})
+      await page.locator('#agent-handoff .bs-photo img').waitFor()
+      assert.equal((await calls()).length,count)
+    }
+    await button('Zoom in').click()
+    assert.equal((await image.boundingBox()).width,1280)
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
+    await button('Fit to width').click()
+    const before=(await calls()).length
+    await hotspot.click()
+    assert.equal((await calls()).length,before)
+    await button('Click once').click()
+    await image.waitFor()
+    assert.equal((await calls()).at(-1).op,'click')
+    await page.evaluate(()=>window.frameData='https://surface.invalid/untrusted.jpg')
+    await button('Refresh browser controls').click()
+    await page.getByText(/Couldn’t read/).waitFor()
+    assert.equal(await image.count(),0)
     await page.evaluate(()=>panel.dispose())
     assert.equal(await page.locator('.br-panel').count(),0)
     await page.close()

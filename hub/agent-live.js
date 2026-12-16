@@ -3,6 +3,7 @@ import {LiveBrowser,liveTool} from './live-browser.js'
 import {ReaderTabs} from './reader-tabs.js'
 import {baseId} from './coordinator.js'
 import {publicPage} from './agent-public-page.js'
+import {browserTaskQuestion} from './agent-handoffs.js'
 
 const question={id:'askUser',name:'Ask a question',
   description:'{question} Wait for a missing non-sensitive preference in this chat. Never request secrets, codes, credentials or site verification answers.'}
@@ -31,6 +32,7 @@ export class LiveTurn{
     this.tabs=new ReaderTabs(support,this.path,signal,check)
     if(this.path && support.live) this.live=new LiveBrowser({
       start:mode=>support.live(this.path,signal,mode),check,provider:label(row.agent.provider),
+      manualStart:row.browserAddress,
       canOpenWindow:()=>this.canOpenWindow(),
       ask:(prompt,closed)=>this.ask(prompt,device,closed),
       claim:mode=>this.claim(mode)
@@ -75,7 +77,7 @@ export class LiveTurn{
     // A visible window that required manual attention has already paused.
     if(!opened.reviewed) await run({op:'handoff'})
     checkTab()
-    const {answer}=await this.ask({kind:'question',message:'What would you like Luma to do in this tab?'},
+    const {answer}=await this.ask({kind:'question',message:browserTaskQuestion},
       this.device,this.live.activeSignal)
     checkTab()
     const snapshot=await run({op:'inspect'})

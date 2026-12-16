@@ -1,6 +1,21 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {usageReport} from '../web/usage-report.js'
+import {executionFields,executionSummary,lastCallSummary,usageReport} from '../web/usage-report.js'
+
+test('run receipts separate reported and configured options and never infer settings from current defaults',()=>{
+  const execution={model:'lab/team-v1',effort:'high',permission:'workspace-write',reported:{model:true,permission:true}}
+  assert.deepEqual(executionFields(execution),[['Model','lab/team-v1'],['Effort','high (configured)'],['Permissions','workspace-write']])
+  assert.equal(lastCallSummary({execution,model:'Studio · lab/team-v1'}),
+    'Last model · Studio · lab/team-v1 · Effort high (configured) · Permissions workspace-write')
+  assert.equal(lastCallSummary({execution,model:'Stale · other-model'}),
+    'Last model · lab/team-v1 · Effort high (configured) · Permissions workspace-write')
+  assert.equal(lastCallSummary({model:'Studio',execution:{effort:'low'}}),
+    'Last model · Studio · Model not reported · Effort low (configured) · Permissions Not reported')
+  assert.equal(executionSummary(undefined,true),'Model, effort and permissions not reported')
+  assert.equal(executionSummary(undefined),'')
+  assert.equal(lastCallSummary({model:'Legacy',calls:1}),'Last model · Legacy · Run settings not reported')
+  assert.equal(lastCallSummary({calls:0}),'')
+})
 
 const header='date_utc,coverage,requests,model_calls,failed_attempts,unavailable_attempts,external_attempts,'+
   'input_tokens,output_tokens,cached_input_tokens,cache_write_tokens,token_status,measured_calls,missing_usage,'+

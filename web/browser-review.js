@@ -36,7 +36,7 @@ export function browserFields(h){
   }
   return fields
 }
-export function browserReview({anchor,confirm,takeover,ref,details,kind,read,reply,valid}){
+export function browserReview({anchor,confirm,takeover,ref,details,kind,read,reply,valid,busy}){
   const {browserMode,canOpenWindow,canPreview,liveTab}=details
   if(!['visible','background'].includes(browserMode) || !['approval','browser'].includes(kind)) return
   const approval=kind==='approval',background=browserMode==='background'
@@ -103,8 +103,39 @@ export function browserReview({anchor,confirm,takeover,ref,details,kind,read,rep
   let disposed=false,blocked=false,request,timeout,expires=0,version=0
   const fresh=()=>!disposed && host.isConnected && valid() && !document.hidden
   const viewer=interactive?element('div',null,'br-surface'):null
-  let surface,loading=false
-  if(viewer) host.append(viewer)
+  let surface,loading=false,expanded,expand
+  function minimize(){
+    if(!expanded) return
+    const dialog=expanded
+    expanded=null
+    host.append(viewer)
+    dialog.close()
+    dialog.remove()
+    if(!disposed && !blocked) expand.focus({preventScroll:true})
+  }
+  if(viewer){
+    host.append(viewer)
+    expand=button('Expand browser',()=>{
+      if(expanded) return
+      const dialog=expanded=element('dialog',null,'br-expanded')
+      dialog.setAttribute('aria-label','Luma Browser')
+      const toolbar=element('header',null,'br-heading')
+      const back=element('button','Back to chat','br-toggle')
+      back.type='button'
+      back.onclick=minimize
+      toolbar.append(element('strong',details.origin||'Luma Browser','br-mode'),back)
+      const body=element('section',null,'br-panel')
+      body.append(toolbar,viewer)
+      dialog.append(body)
+      dialog.oncancel=e=>{e.preventDefault();minimize()}
+      dialog.onclose=()=>{if(expanded===dialog) minimize()}
+      dialog.onclick=e=>{if(e.target===dialog) minimize()}
+      document.body.append(dialog)
+      dialog.showModal()
+    },'br-toggle')
+    expand.setAttribute('aria-haspopup','dialog')
+    header.append(expand)
+  }
   async function mount(){
     if(!viewer || surface || loading || blocked || !fresh()) return
     loading=true
@@ -113,7 +144,7 @@ export function browserReview({anchor,confirm,takeover,ref,details,kind,read,rep
       const {browserSurface}=await import('/browser-surface.js')
       if(blocked || !fresh()) return
       info.textContent=''
-      surface=browserSurface({host:viewer,ref,details,read,valid})
+      surface=browserSurface({host:viewer,ref,details,read,valid,busy})
       badge.textContent='You control this tab'
     }catch{
       if(blocked || !fresh()) return
@@ -123,6 +154,7 @@ export function browserReview({anchor,confirm,takeover,ref,details,kind,read,rep
     }finally{loading=false}
   }
   function controls(){
+    if(expand) expand.disabled=blocked
     for(const node of host.querySelectorAll(':scope > .br-actions button,:scope > .br-content button')){
       const disabled=blocked || !!request
       if(disabled!==node.disabled) node.disabled=disabled
@@ -254,13 +286,14 @@ export function browserReview({anchor,confirm,takeover,ref,details,kind,read,rep
         return
       }
       blocked=value
-      if(value) pause()
+      if(value){minimize();pause()}
       else resume()
       controls()
     },
     dispose(){
       if(disposed) return
       disposed=true
+      minimize()
       erase()
       surface?.dispose()
       for(const term of anchor.querySelectorAll('.br-action')){
@@ -287,11 +320,13 @@ export function browserReview({anchor,confirm,takeover,ref,details,kind,read,rep
   }
 }
 
-// Catch typos and private links before sending anything to the selected
-// computer. It still enforces publicPage and checks the actual destination.
-function publicStart(value){
-  const match=/^https:\/\/([a-z0-9.-]+)(\/.*)?$/i.exec(value)
-  if(!match || value.length>495 || /[\s\\?#\p{C}]/u.test(value)) return false
+// Shared by the address field and the manual tab launcher. Inspect the raw
+// path before URL normalization, including query keys and hash routes.
+export function publicStart(value){
+  if(typeof value!=='string' || value.length>495 || !value.isWellFormed() || /[\s\\\p{C}]/u.test(value)) return false
+  const [base,...suffix]=value.split(/[?#]/)
+  const match=/^https:\/\/([a-z0-9.-]+)(\/.*)?$/i.exec(base)
+  if(!match) return false
   try{
     const url=new URL(value),host=url.hostname
     if(url.href.length>495 || host!==match[1].toLowerCase() || host.length>253 ||
@@ -299,7 +334,13 @@ function publicStart(value){
        /(?:^|\.)(?:local|localhost|localdomain|internal|intranet|home|lan|private|corp|arpa|onion|i2p|test|example|invalid|ts\.net)$/i.test(host)) return false
     const labels=host.split('.')
     if(!labels.every(label=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) return false
-    return [...labels,...(match[2]||'').split('/')].every(raw=>{
+    const parts=suffix.flatMap(s=>s.split(/[&/]/)).flatMap(pair=>{
+      const [key,...values]=pair.split('=')
+      const name=decodeURIComponent(key).normalize('NFKC').replace(/[-_. ]/g,'')
+      if(values.length && /(?:code|token|secret|auth|signature|password|session|credential|passkey|apikey|accesskey|^(?:key|sig|pin|ticket|state|jwt|sid|pwd|otp))$/i.test(name)) throw Error()
+      return [key,...values].map(v=>v.replaceAll('+',' '))
+    })
+    return [...labels,...(match[2]||'').split('/'),...parts].every(raw=>{
       const part=decodeURIComponent(raw).normalize('NFKC')
       return part!=='.' && part!=='..' && /^[\p{L}\p{N}\p{M}._~()! '-]*$/u.test(part) &&
         !/(?:^|[-_. ])(?:log[-_ ]?(?:in|out|on)|sign[-_ ]?(?:in|out|up)|register|sso|oauth2?|auth|authorize|authentication|callback|accounts?|admin|sessions?|password|passcode|reset|verify|activate|confirm|invites?|join|pair|unsubscribe|webhooks?|checkout|payment|billing|delete|tokens?|secret|api[-_ ]?key|bearer|private)(?:$|[-_. ])/i.test(part) &&
@@ -308,8 +349,8 @@ function publicStart(value){
   }catch{return false}
 }
 
-// The session is owned by the originating chat. A list entry only navigates
-// to it. Never reconstruct a live tab from a title, site or saved URL.
+// Manual tabs are ephemeral. Agent tasks live in Chats and are linked here
+// only while active. Recover an acknowledged task if its sender disconnected.
 export function browserIndex(state,threads,turns,disabledReason=''){
   if(state?.account?.id!=='owner' || state.account.role!=='owner')
     return {machines:[],rows:[],disabledReason:'Open your owner workspace to start a browser.'}
@@ -317,6 +358,15 @@ export function browserIndex(state,threads,turns,disabledReason=''){
     .map(({id,name,online})=>({id,name,online:!!online}))
     .sort((a,b)=>Number(b.online)-Number(a.online) || Number(b.id===state.pool?.coordinatorId)-Number(a.id===state.pool?.coordinatorId))
   const rows=[]
+  const known=new Set(threads.map(t=>t.id))
+  const extras=(state.chatSessions||[]).filter(s=>s.browserDelegated && !known.has(s.chatId))
+  for(const turn of [...(state.browserSessions||[]),...extras]){
+    if(!uuid(turn.chatId) || !uuid(turn.turnId) || turn.linked || turn.parentChatId ||
+      turn.self && turn.self!==state.self || turn.accountId && turn.accountId!=='owner') continue
+    const machine=machines.find(m=>m.id===turn.target)?.name||'Unavailable machine'
+    rows.push({chatId:turn.chatId,turnId:turn.turnId,tab:true,machine,time:turn.updatedAt,
+      title:turn.browserOrigin||'Open browser task',stage:turn.browserDelegated?'chat':turn.agent?.handoff?'manual':'opening'})
+  }
   for(const {id,title} of threads){
     const turn=turns.get(id)
     if(!turn || turn.linked || turn.parentChatId || turn.self && turn.self!==state.self ||
@@ -329,27 +379,211 @@ export function browserIndex(state,threads,turns,disabledReason=''){
     const stage=phase==='complete'?'complete':['stopped','failed','cancelled'].includes(phase)?'stopped':
       handoff==='browser'?'manual':handoff || phase==='waiting'?'review':
       agent?.browserControl || agent?.rounds?'working':'opening'
-    rows.push({chatId:id,turnId,title,machine,stage,time})
+    if(stage!=='complete' && stage!=='stopped') rows.push({chatId:id,turnId,title,machine,stage,time})
   }
-  const live=row=>row.stage!=='complete' && row.stage!=='stopped'
-  rows.sort((a,b)=>Number(live(b))-Number(live(a)) || Date.parse(b.time)-Date.parse(a.time))
+  rows.sort((a,b)=>Date.parse(b.time)-Date.parse(a.time))
   if(!disabledReason && !state.agent?.enabled) disabledReason='Choose a provider in Settings to start a browser.'
   if(!disabledReason && !state.agent?.lumaAgent) disabledReason='Update Luma on your coordinator to start a browser.'
   return {machines,rows,disabledReason}
 }
 
-// Check the selected computer, even if the coordinator could run a chat
-// for it. An older host must never interpret a browser launch as free text.
-export function mountBrowsers(host,data,{discover,submit,open,settings,libraryHeader,libraryBlank}){
+// Keep the tab and its command surface alive through ordinary state updates.
+// Only a successful task submission can add its turn to chat history.
+function manualTab(host,ref,{call,refresh,promote,leave}){
+  const stop=new AbortController()
+  const top=element('header',null,'br-heading')
+  const title=element('strong','Opening browser…','br-mode')
+  const back=element('button','All browsers','br-toggle'),close=element('button','Close tab','br-toggle')
+  const actions=element('div',null,'br-actions')
+  actions.append(back,close)
+  top.append(title,actions)
+  const info=element('p','Connecting to this tab…','bl-status')
+  info.role='status'
+  const again=element('button','Check tab','br-toggle'),approve=element('button','Open site','br-toggle')
+  const task=element('form',null,'bl-task'),prompt=element('input')
+  prompt.placeholder='What should Luma do on this page?'
+  prompt.setAttribute('aria-label','Task for Luma')
+  prompt.autocomplete='off'
+  prompt.required=true
+  prompt.maxLength=1000
+  const hand=element('button','Hand to Luma','bl-hand')
+  const disclosure=element('small')
+  task.append(prompt,hand,disclosure)
+  const viewer=element('div',null,'br-surface')
+  host.append(top,info,again,approve,task,viewer)
+  again.hidden=approve.hidden=task.hidden=true
+  let surface,offer,busy=false,reading=false
+  const active=()=>!stop.signal.aborted && host.isConnected
+  const valid=()=>active() && !document.hidden && !busy
+  const update=()=>{
+    hand.disabled=busy || reading || !prompt.value.trim()
+    prompt.readOnly=busy
+    close.disabled=busy
+    back.disabled=busy
+    again.disabled=approve.disabled=busy
+  }
+  const send=(op,data={},signal)=>call('sessions',{op,...ref,...data},
+    AbortSignal.any([stop.signal,signal||AbortSignal.timeout(20000)]))
+  const read=(data,signal)=>send('browserSurface',{handoffId:offer.id,input:data.input},signal)
+  function pause(){surface?.block(true)}
+  function resume(){
+    if(!valid()) return pause()
+    surface?.block(false)
+  }
+  document.addEventListener('visibilitychange',resume)
+  window.addEventListener('pagehide',pause)
+  window.addEventListener('pageshow',resume)
+  function reset(){
+    surface?.dispose()
+    surface=undefined
+    offer=undefined
+    approve.hidden=task.hidden=true
+  }
+  function dispose(){
+    stop.abort()
+    reset()
+    prompt.value=''
+    document.removeEventListener('visibilitychange',resume)
+    window.removeEventListener('pagehide',pause)
+    window.removeEventListener('pageshow',resume)
+    host.remove()
+  }
+  async function check(action){
+    if(busy || !active() || (action && document.hidden)) return
+    busy=true
+    again.hidden=true
+    update()
+    pause()
+    const accepted=action==='approve' || (action==='hand' && offer.kind==='browser') ? offer.id : null
+    let answer=action==='hand'?prompt.value.trim():''
+    try{
+      if(action==='stop'){
+        await send('stop')
+        if(active()) leave()
+        return
+      }
+      if(action==='approve' || (answer && offer.kind==='browser')){
+        info.textContent=answer?'Preparing the tab for Luma…':'Opening the site…'
+        const sent=await send('respond',{handoffId:offer.id,decision:answer?'continue':'approve'})
+        if(!sent?.ok) throw Error()
+      }
+      reset()
+      // A paired host acknowledges the handback before the task question
+      // arrives. Wait for that exact turn. Never replay a mutation on timeout.
+      const until=Date.now()+30000
+      let delay=160,result
+      while(active()){
+        const data=result||await send('status')
+        if(!active()) return
+        const s=data?.session
+        if(s?.chatId!==ref.chatId || s.turnId!==ref.turnId || !s.browserStart || s.parentChatId ||
+          s.linked || (s.accountId && s.accountId!=='owner')) throw Error()
+        if(!s.browserOnly){
+          if(!s.luma || !s.browserDelegated || !s.browserPrompt?.trim()) throw Error()
+          await promote(data)
+          return
+        }
+        if(['stopped','cancelled','failed','complete'].includes(s.state)){
+          title.textContent='Browser closed'
+          info.textContent=s.detail||'Choose All browsers to start again.'
+          close.hidden=true
+          return
+        }
+        title.textContent=s.browserOrigin||'Opening browser…'
+        const h=s.agent?.handoff
+        if(h && uuid(h.id) && h.id!==accepted){
+          if(h.kind==='approval' && !h.liveTab && h.browserMode==='background' && h.origin && h.action){
+            offer=h
+            info.textContent=h.message
+            approve.textContent=h.action
+            approve.hidden=false
+            return
+          }
+          if(h.kind==='question'){
+            if(answer && !document.hidden){
+              info.textContent='Starting the chat…'
+              result=await send('respond',{decision:'answer',answer,handoffId:h.id})
+              if(!result?.ok) throw Error()
+              answer=''
+              continue
+            }
+            info.textContent='Your tab is ready. Enter a task to start a chat.'
+          }else if(h.kind==='browser' && h.canControl && h.browserMode==='background' &&
+            /^b[1-9]\d{0,7}$/.test(h.liveTab) && !h.website && h.origin===s.browserOrigin){
+            const {browserSurface}=await import('/browser-surface.js')
+            if(!active()) return
+            info.textContent=''
+            offer=h
+            busy=false
+            surface=browserSurface({host:viewer,ref:{...ref,handoffId:h.id},details:h,read,valid,
+              busy:value=>{reading=value;update()},onPrivate:()=>{task.hidden=true}})
+            if(document.hidden) pause()
+          }else{
+            info.textContent='This page needs a private step or changed sites. Close the tab and open a public page directly.'
+            again.hidden=false
+            return
+          }
+          offer=h
+          disclosure.textContent='Handing over starts one chat. '+(s.agent.provider||'The selected provider')+' receives your task and the current public page.'
+          task.hidden=false
+          return
+        }
+        if(Date.now()>=until) throw Error()
+        await new Promise(resolve=>setTimeout(resolve,delay))
+        delay=Math.min(1200,delay*1.6)
+      }
+    }catch(error){
+      if(!active()) return
+      reset()
+      info.textContent=error?.status===400?'Check the task. Use plain text without private details, then check the tab again.':
+        'Couldn’t confirm this step. Check the tab before trying again.'
+      again.hidden=false
+    }finally{
+      busy=false
+      if(active()){update();resume();refresh()}
+    }
+  }
+  function respond(action){
+    if(!valid() || !offer || reading) return
+    void check(action)
+  }
+  task.onsubmit=e=>{e.preventDefault();if(!hand.disabled) respond('hand')}
+  prompt.oninput=update
+  close.onclick=()=>void check('stop')
+  back.onclick=leave
+  again.onclick=()=>void check()
+  approve.onclick=()=>respond('approve')
+  void check()
+  return {dispose}
+}
+
+export function mountBrowsers(host,data,{discover,call,refresh,open,promote,settings,libraryHeader,libraryBlank}){
   const controller=new AbortController()
-  let current=data
+  let current=data,active
   const live=()=>!controller.signal.aborted && host.isConnected && !host.hidden && !document.hidden
   const readyProvider=view=>view?.revision && view.providers?.find(p=>p.id===view.defaultProvider && p.available!==false)
-  const library=browserLibrary(host,{...data,libraryHeader,libraryBlank,open,settings,
+  const supported=view=>view?.browserStart===true && view.browserInline===true
+  function leave(){
+    active?.dispose()
+    active=null
+    library.show()
+    refresh()
+  }
+  function show(ref){
+    active?.dispose()
+    const panel=element('section',null,'br-panel bl-tab')
+    panel.setAttribute('aria-label','Browser tab')
+    library.show(panel)
+    active=manualTab(panel,ref,{call,refresh,promote,leave})
+  }
+  const library=browserLibrary(host,{...data,libraryHeader,libraryBlank,settings,
+    open(ref){
+      if(current.rows.some(r=>r.tab && r.chatId===ref.chatId && r.turnId===ref.turnId)) show(ref)
+      else open(ref)
+    },
     async checkMachine(target,signal){
-      // Check only capabilities. The draft address stays here until Open browser.
       const view=await discover({op:'chatProviders',target},signal)
-      return view?.host===target && view.browserStart===true && !!readyProvider(view)
+      return view?.host===target && supported(view) && !!readyProvider(view)
     },
     async start({target,url}){
       const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(20000)])
@@ -360,14 +594,19 @@ export function mountBrowsers(host,data,{discover,submit,open,settings,libraryHe
       if(current.disabledReason || !current.machines.some(m=>m.id===target && m.online))
         throw Error('This machine is unavailable. Check its connection and try again.')
       if(view?.host!==target) throw Error('Enable AI sharing on this machine or choose another computer.')
-      if(view.browserStart!==true) throw Error('Update Luma and check for a supported browser on this machine.')
+      if(!supported(view)) throw Error('Update Luma and check for a supported browser on this machine.')
       const provider=readyProvider(view)
       if(!provider) throw Error('Choose a default AI provider on this machine first.')
       const agentChoice={id:provider.id,revision:view.revision}
-      const ref=await submit('Browse '+url,undefined,undefined,{target,browserStart:url,agentChoice})
-      if(live()) open(ref)
+      const ref={chatId:crypto.randomUUID(),turnId:crypto.randomUUID()}
+      const {session}=await call('ask',{...ref,agent:true,modelFirst:true,luma:true,background:true,
+        text:'Browse '+url,context:'',target,browserStart:url,browserOnly:true,agentChoice},signal)
+      if(!live()) return
+      if(!session?.browserOnly || session.chatId!==ref.chatId || session.turnId!==ref.turnId)
+        throw Error('Couldn’t confirm the browser on this machine. Check the open tabs.')
+      show(ref)
     }})
-  return {update(next){current=next;library.update(next)},dispose(){controller.abort();library.dispose()}}
+  return {update(next){current=next;library.update(next)},dispose(){controller.abort();active?.dispose();library.dispose()}}
 }
 
 export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start,checkMachine,open,settings,libraryHeader,libraryBlank}){
@@ -399,7 +638,7 @@ export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start
   submit.type='submit'
   const inputs=element('div',null,'bl-fields')
   inputs.append(field('Machine',machine,'-machine'),field('Website',address,'-url'),submit)
-  const hint=element('p','Use a public HTTPS page. Leave out sign-in links and anything from ? or # onward.')
+  const hint=element('p','Open a public HTTPS page, including searches and section links. Keep private access links out.')
   hint.id=prefix+'-hint'
   const alert=element('p',null,'bl-alert'),setup=element('button','Open Settings','bl-settings')
   alert.role='alert'
@@ -422,9 +661,9 @@ export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start
   root.append(header,blank,list)
   host.replaceChildren(root)
 
-  const labels={opening:'Opening',review:'Review needed',manual:'Your turn',working:'Luma working',complete:'Complete',stopped:'Stopped'}
+  const labels={chat:'Open chat',opening:'Opening',review:'Review needed',manual:'Your turn',working:'Luma working',complete:'Complete',stopped:'Stopped'}
   const date=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
-  let expanded=!rows.length,pending=false,disposed=false,target='',machineStamp,rowStamp
+  let panel,expanded=!rows.length,pending=false,disposed=false,target='',machineStamp,rowStamp
   let search,suggestion
   function cancelSearch(){
     search?.abort()
@@ -472,19 +711,19 @@ export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start
   }
   function display(){
     const available=!disabledReason && machines.length>0
-    blank.hidden=!!available && !expanded && !!rows.length
+    blank.hidden=!!panel || !!available && !expanded && !!rows.length
     add.setAttribute('aria-expanded',String(!blank.hidden))
     title.textContent=rows.length?'Start a browser':emptyTitle
-    list.hidden=!rows.length
+    list.hidden=!!panel || !rows.length
     const ready=machines.some(m=>m.online)
     const choice=machines.find(m=>m.id===target)
     const selected=choice?.online
-    inputs.hidden=hint.hidden=add.hidden=!available
+    inputs.hidden=hint.hidden=add.hidden=!!panel || !available
     add.disabled=pending
     machine.disabled=address.disabled=pending
     submit.disabled=pending || !available || !selected
     submit.textContent=pending?'Opening…':'Open browser'
-    const text=pending?'Opening the browser in chat…':
+    const text=pending?'Opening the browser…':
       disabledReason?disabledReason:
       !machines.length?'Set up a machine with a browser and an AI provider to get started.':
       !ready?'Bring a machine online to open a browser.':
@@ -503,7 +742,7 @@ export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start
     const url=/^https:\/\//i.test(raw)?raw:'https://'+raw
     if(!publicStart(url)){
       address.setAttribute('aria-invalid','true')
-      alert.textContent='Enter a public page such as https://example.com. Remove private paths, ports and anything after ? or #.'
+      alert.textContent='Enter a public HTTPS address without private codes, sign-in details or custom ports.'
       address.focus()
       return
     }
@@ -568,7 +807,12 @@ export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start
     display()
   }
   update({disabledReason})
-  return {update,dispose(){
+  return {update,show(node){
+    panel=node
+    expanded=false
+    if(panel) root.append(panel)
+    display()
+  },dispose(){
     disposed=true
     cancelSearch()
     address.value=''

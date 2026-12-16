@@ -20,6 +20,23 @@ const diagramHeader='\x60\x60\x60luma-diagram'
 const visibleText=line=>line.diagram?'\uFFFC':line.line.textContent
 const spanSize=part=>part.diagram?1:part.end-part.start
 
+function diagramEnd(rows,i){
+  if(!rows[i].opensFence || rows[i].raw!==diagramHeader) return -1
+  let stop=i+1
+  while(stop<rows.length && !rows[stop].closesFence) stop++
+  return rows[stop]?.raw==='\x60\x60\x60'?stop:-1
+}
+// Fit the visible drawing once without altering its canvas coordinates.
+function fitDiagram(svg){
+  requestAnimationFrame(()=>{
+    if(!svg.isConnected || !svg.getClientRects().length) return
+    const {x,y,width,height}=svg.getBBox()
+    if(!width && !height) return
+    const w=Math.max(310,width+48),h=Math.max(140,height+48)
+    svg.setAttribute('viewBox',[x+(width-w)/2,y+(height-h)/2,w,h].join(' '))
+  })
+}
+
 // The offsets in parts deliberately leave gaps for the original delimiters.
 // Never simplify list markers, fenced code, spacing or pasted transcript lines.
 function lineView({raw,offset,fenced},parts,marks,cell){
@@ -129,6 +146,49 @@ function tableView(rows,at,parts,marks){
   return block
 }
 
+// Use the same Markdown views as the editor, without mounting a draft,
+// autosaving, or giving checklist and diagram items edit handlers.
+export async function notePreview(surface,text){
+  if(!diagramModule && text.includes(diagramHeader)){
+    try{diagramModule=await import('/diagram.js')}catch{} // Show the original block offline.
+  }
+  if(!surface.isConnected) return
+  const rows=Array.from(noteRows(text)),content=document.createDocumentFragment()
+  for(let i=0;i<rows.length;){
+    const stop=diagramModule?diagramEnd(rows,i):-1
+    if(stop>=0){
+      const svg=diagramModule.diagramPreview(text.slice(rows[i].offset,rows[stop].offset+3))
+      if(svg){
+        const drawing=node('div','ne-diagram')
+        drawing.append(svg)
+        content.append(drawing)
+        fitDiagram(svg)
+        i=stop+1
+        continue
+      }
+    }
+    const block=tableView(rows,i,[],[])
+    if(block){
+      block.wrap.firstElementChild.removeAttribute('aria-description')
+      block.wrap.tabIndex=0
+      content.append(block.wrap)
+      i=block.next
+      continue
+    }
+    const {line,type}=lineView(rows[i++],[],[])
+    if(type==='task'){
+      line.setAttribute('role','checkbox')
+      line.setAttribute('aria-checked',line.dataset.checked)
+      line.setAttribute('aria-disabled','true')
+    }else if(type==='heading'){
+      line.setAttribute('role','heading')
+      line.setAttribute('aria-level',line.dataset.level)
+    }
+    content.append(line)
+  }
+  surface.replaceChildren(content)
+}
+
 export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
   const bar=node('div','ne-tools'),surface=node('div','ne-rich')
   const buttons={},past=[],future=[],events=new AbortController()
@@ -188,11 +248,8 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
   // fenced source occupies one object replacement character. Browser text
   // reconciliation, selection and undo never read SVG labels as note text.
   function diagramView(rows,i,previous){
-    const first=rows[i]
-    if(!first.opensFence || first.raw!==diagramHeader) return
-    let stop=i+1
-    while(stop<rows.length && !rows[stop].closesFence) stop++
-    if(rows[stop]?.raw!=='\x60\x60\x60') return
+    const first=rows[i],stop=diagramEnd(rows,i)
+    if(stop<0) return
     if(!diagramModule){
       if(!loading) loading=import('/diagram.js').then(module=>{
         diagramModule=module
@@ -219,15 +276,7 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
       caption.textContent='Edit diagram'
       button.append(svg,caption)
       line.append(button)
-      // Fit labels and shapes once, after the SVG has a layout box. Keep the
-      // drawing coordinates unchanged when reopening the full canvas.
-      requestAnimationFrame(()=>{
-        if(!svg.isConnected || events.signal.aborted || !svg.getClientRects().length) return
-        const {x,y,width,height}=svg.getBBox()
-        if(!width && !height) return
-        const w=Math.max(310,width+48),h=Math.max(140,height+48)
-        svg.setAttribute('viewBox',[x+(width-w)/2,y+(height-h)/2,w,h].join(' '))
-      })
+      fitDiagram(svg)
     }
     const part={node:line,start,end,diagram:true}
     parts.push(part)

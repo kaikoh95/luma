@@ -1,10 +1,22 @@
-// An owner decision belongs to one live turn. Keep the prompt, answer and
-// resolver out of chatRuns, checkpoints, activity receipts and stream events.
+// An owner decision belongs to one live turn. Do not save review prompts,
+// answers or resolvers. The initial browser task is the new chat's prompt.
 import {randomUUID} from 'node:crypto'
 import {Problem,requireThat} from './core.js'
 import {publicPage} from './agent-public-page.js'
 import {baseId} from './coordinator.js'
 import {privatePairing} from './pairing-code.js'
+
+export const browserTaskQuestion='What would you like Luma to do in this tab?'
+// A site may redirect its root to www. Offer only the submitted path in a
+// fresh context, never a destination path or parameters supplied by the site.
+export function wwwAlternative(start,destination){
+  try{
+    const url=new URL(start)
+    if(url.hostname.startsWith('www.')) return
+    const other=publicPage('https://www.'+url.hostname+url.pathname)
+    if(publicPage(destination).origin===other.origin) return other
+  }catch{ /* Ineligible redirects stay outside the approved origin. */ }
+}
 
 const decisions=new Map([['question','answer'],['approval','approve'],['browser','continue'],['computer','continue']])
 const expired='This request is no longer active. Check the latest turn.'
@@ -71,14 +83,14 @@ export class AgentHandoffs {
     this.#pending.get(row)?.finish()
   }
   #check(row,pending){
-    const {hub,active,closed,rows}=this.sessions
+    const {hub,active,closed,liveRows}=this.sessions
     const turn=this.#turns.get(row)
     requireThat(turn,403,restricted)
     const {self,chatId,turnId,sender,revision,provider,name}=turn
     requireThat(!closed && active.has(row) && !active.get(row).signal.aborted &&
       row.state==='running' && row.agent && (!row.agent.pending || row.agent.pending===pending) && !row.scheduleId &&
       row.self===self && row.account==='owner' && row.chatId===chatId && row.turnId===turnId &&
-      rows.find(r=>r.self===self && r.chatId===chatId)===row,409,expired)
+      liveRows.find(r=>r.self===self && r.chatId===chatId)===row,409,expired)
     requireThat(sender===hub.clipOwner(self) && hub.identity(self).id==='owner' &&
       hub.agent.canConfigure(self),403,restricted)
     const current=hub.agent.state(self)
@@ -162,6 +174,15 @@ export class AgentHandoffs {
     const {kind,message,origin,action,machine,website}=input||{}
     requireThat(decisions.has(kind) && plain(message,1000,true),400,'Choose a short, plain-text request.')
     if(kind==='question') requireThat(!sensitive(message),400,privateAnswer)
+    if(row.browserOnly){
+      const tab=kind==='browser' && input.browserMode==='background' && origin===row.browserOrigin
+      const task=kind==='question' && row.browserReturned && message===browserTaskQuestion
+      const alternative=kind==='approval' && !input.liveTab && !input.canOpenWindow && !row.browserReturned &&
+        input.browserMode==='background' && row.browserOrigin===new URL(row.browserAddress).origin &&
+        wwwAlternative(row.browserAddress,origin)
+      requireThat(tab || task || alternative && action==='Open '+alternative.href,409,
+        'Review the open tab before giving Luma a task.')
+    }
     const prompt={message}
     // Only a chat using the selected desktop's own provider can mirror
     // browser reviews. The peer never supplies the machine identity.
@@ -369,10 +390,16 @@ export class AgentHandoffs {
       assistance?.expire()
       requireThat(assistance?.session?.target!==(entry.prompt.machineId||baseId),409,'End the screen request or sharing session before continuing.')
     }
+    if(row.browserOnly && decision==='approve') row.browserOrigin=entry.prompt.origin
+    if(row.browserOnly && decision==='continue' && entry.kind==='browser')
+      row.browserReturned=!!entry.prompt.canControl
     if(decision==='answer'){
       requireThat(plain(answer,1000,true),400,'Write a plain-text answer of up to 1,000 characters.')
       requireThat(!sensitive(answer),400,privateAnswer)
+      const promote=row.browserOnly
+      if(promote) this.sessions.promoteBrowser(row,answer.trim())
       entry.finish({decision,answer:answer.trim()})
+      if(promote) return {ok:true,session:{...this.sessions.summary(row),browserPrompt:row.text}}
     }else if(decision==='decline') entry.finish(null,'You declined the request.')
     else entry.finish({decision,...(data.browserMode?{browserMode:data.browserMode}:{})})
     return {ok:true}

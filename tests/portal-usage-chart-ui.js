@@ -217,7 +217,8 @@ async function sessionSearchUI(){
     const remote={...same,model:'Another model',here:false}
     const check={...same,id:'check',category:'Provider check',model:'Other model',here:true}
     window.updateSessions=(tokens=1800,deleted=false)=>{
-      const own={...same,here:true,input:tokens,model:'Local model',models:[{model:'Ember'},{model:'Local model'}]}
+      const own={...same,here:true,input:tokens,model:'Local model',models:[{model:'Ember'},{model:'Local model'}],
+        execution:{model:'orbit-v3',effort:'high',permission:'read-only',reported:{model:true}}}
       const rows=tokens===1800?[own,remote,check]:[remote,check,own]
       const titles=[{id:'check',title:'Private unrelated title'}]
       if(!deleted) titles.push({id:same.id,title:'Résumé <b>design</b>'})
@@ -247,6 +248,7 @@ async function sessionSearchUI(){
   assert(await open.evaluate(el=>el===document.activeElement))
   assert.equal(await shown.locator('summary').count(),1)
   assert.match(await shown.textContent(),/Résumé <b>design/)
+  assert.match(await shown.textContent(),/Last model · orbit-v3 · Effort high \(configured\) · Permissions read-only/)
   assert(await box.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
   assert.deepEqual(await box.evaluate(async el=>(await axe.run(el)).violations.map(v=>v.id)),[])
   await open.press('Enter')
@@ -368,10 +370,18 @@ await portalFixture(async({page,hub,web,desk,chatId,turnId,other,open,settled,re
   const turn={chatId,turnId,state:'complete',target:'mac',updatedAt:new Date().toISOString(),usage:latest}
   const state=hub.state.bind(hub)
   hub.state=id=>({...state(id),chatSessions:[turn]})
+  const first=crypto.randomUUID()
+  await chats.append(chatId,{role:'user',turnId:first,text:'Organize a note',time:10})
+  await chats.append(chatId,{role:'assistant',turnId:first,text:'Earlier answer',time:20})
+  turn.previousExecutions=[{turnId:first,execution:{model:'before-v1',effort:'low',reported:{model:true}}}]
   await chats.append(chatId,{role:'assistant',turnId,text:'Saved a note'})
   await page.goto(site+'/workspace')
   await settled()
   await open(chatId)
+  const history=page.locator('#transcript .agent-history-receipt')
+  assert.equal(await history.count(),1)
+  await history.locator('summary').press('Enter')
+  assert.deepEqual(await history.locator('dd').allTextContents(),['before-v1','low (configured)','Not reported'])
   const meter=page.locator('#chat-meter'),card=page.locator('#conversation-usage')
   const summary=card.locator('summary'),content=card.locator('#conversation-receipt')
   assert.equal(await meter.innerText(),'Chat · 900 tokens · ~$0.015')
@@ -389,11 +399,12 @@ await portalFixture(async({page,hub,web,desk,chatId,turnId,other,open,settled,re
     assert(await card.evaluate(el=>[el,...el.querySelectorAll('*')].every(n=>!n.clientWidth || n.scrollWidth<=n.clientWidth+1)))
     assert.deepEqual(await card.evaluate(async el=>(await axe.run(el)).violations.map(v=>v.id)),[])
   }
-  turn.agent={provider:'Model',usage:latest,steps:[],files:[]}
+  turn.agent={provider:'Model',usage:latest,steps:[],files:[],execution:{model:'sample-v3',effort:'medium',permission:'auto'}}
   Object.assign(current,{missingUsage:1,unpriced:1,measured:1,cost:0.004})
   await refresh()
   assert.match(await summary.innerText(),/900 \+ unknown tokens.*\$0\.004 \+ unknown/)
   assert.match(await content.innerText(),/Latest Agent run/)
+  assert.match(await content.innerText(),/Model sample-v3 \(configured\) · Effort medium \(configured\) · Permissions auto/)
   assert.doesNotMatch(await content.innerText(),/Latest Chat turn|~\$0\.004/)
   await page.context().setOffline(true)
   await page.waitForSelector('#usage-sync:visible')
@@ -407,7 +418,7 @@ await portalFixture(async({page,hub,web,desk,chatId,turnId,other,open,settled,re
   const chatsPage=page.locator('#chat-library')
   await chatsPage.getByRole('searchbox',{name:'Search chats'}).fill('Organize')
   assert.equal(await chatsPage.getByRole('listitem').count(),1)
-  await chatsPage.getByRole('listitem').getByRole('button').press('Enter')
+  await chatsPage.getByRole('listitem').getByRole('button',{name:/^Organize a note/}).press('Enter')
   await page.waitForSelector('#text:visible')
   assert.equal(await page.inputValue('#text'),'Draft')
   await page.keyboard.press('Control+,')

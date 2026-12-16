@@ -10,7 +10,7 @@ import {start} from './apple-fixture.js'
 import {site} from '../hub/cloud.js'
 import {portalFixture} from './portal-outbound-ui.js'
 
-const pages=['chats','notes','goals','schedules','workflows']
+const pages=[[1,'chats'],[3,'notes'],[4,'goals'],[5,'schedules'],[6,'workflows']]
 async function exercise(page,portal,settled){
   const shell=portal?'portal':'desktop'
   const host=page.locator(portal?'.page:visible':'#content')
@@ -19,9 +19,9 @@ async function exercise(page,portal,settled){
     await page.setViewportSize({width,height})
     await page.emulateMedia({colorScheme:theme})
     let first
-    for(const [index,key] of pages.entries()){
+    for(const [digit,key] of pages){
       await settled()
-      await page.keyboard.press('Control+'+(index+1))
+      await page.keyboard.press('Control+'+digit)
       await head.locator('h1').filter({hasText:new RegExp('^'+key+'$','i')}).waitFor()
       await blank.getByRole('heading',{name:'No '+key+' yet',exact:true}).waitFor()
       const create=head.getByRole('button',{name:'New '+key.slice(0,-1),exact:true})

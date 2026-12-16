@@ -7,17 +7,139 @@ import {markReferences,mentionField,requestText} from '/workflows.js'
 const pages=new Map(Object.entries({chats:'Chats',browsers:'Browsers',organizer:'Notes',goals:'Goals',schedules:'Schedules',
   workflows:'Workflows',clips:'Clipboard',machines:'Constellation',advanced:'Advanced',
   activity:'History',settings:'Settings',usage:'Usage'}))
-const stages={requesting:'Connecting…',listening:'Listening',waiting:'Working',speaking:'Speaking',paused:'Mic paused'}
+const stages={requesting:'Connecting…',listening:'Listening',waiting:'Working',speaking:'Speaking',paused:'Mic paused',held:'Call on hold'}
 const active=row=>row && ['running','waiting','queued','review','checking','sending'].includes(row.state)
 const needs=row=>row && (row.needsInput || row.agent?.handoff || row.agent?.pending || row.state==='review' || row.state==='waiting' && row.jobId)
+const canJoin=row=>!!(row?.luma && !row.linked && !row.browserStart && (needs(row) || row.delegates?.some(needs)))
 const exact=(a,b)=>a && b && a.chatId===b.chatId && a.turnId===b.turnId
-const face='<span class="run-luma" aria-hidden="true"><i></i><b></b><em></em><span class="la-laptop"></span></span>'
+const face='<span class="run-luma" aria-hidden="true"><i></i><b></b><em></em><span class="la-laptop"></span><span class="la-receiver"></span></span>'
 const wave='<span class="la-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>'
+
+// A call belongs to its starting conversation. Navigation moves the controls
+// and leaves the machine, provider and exact reply binding untouched.
+function chatVoice(trigger,{editor,context,fields,show,result},voice,submit,sessions,panel,prompt,syncRequest){
+  const bar=document.createElement('section')
+  bar.className='la-chat-call'
+  bar.hidden=true
+  bar.setAttribute('aria-label','Voice call')
+  bar.innerHTML=`<div><strong role="status"></strong><small dir="auto"></small></div>
+    <button type="button" data-open>Open chat</button>
+    <button type="button" data-mic></button>
+    <button type="button" data-audio></button>
+    <button type="button" data-skip>Interrupt</button>
+    <button type="button" data-end>End call</button>`
+  editor.form.before(bar)
+  const label=bar.querySelector('strong'),heard=bar.querySelector('small')
+  const [back,mic,audio,skip,end]=bar.querySelectorAll('button')
+  trigger.dataset.voiceStart=''
+  trigger.setAttribute('aria-description','Your speech service transcribes audio. Finished phrases are sent as chat messages. Existing drafts stay editable.')
+  let ref,notice=''
+  function draw(){
+    const {active,paused,phase,muted,canSpeak,error}=voice.state()
+    if(!active){
+      if(ref && error) notice=error
+      ref=undefined
+      heard.textContent=''
+    }
+    const atChat=trigger.getClientRects().length && (!ref || context()?.id===ref.id)
+    const docked=!!ref && !atChat
+    const parent=docked?document.body:editor.form.parentNode
+    if(bar.parentNode!==parent) parent.insertBefore(bar,docked?null:editor.form)
+    bar.classList.toggle('la-docked',docked)
+    bar.hidden=!active && !notice || active && !ref && (!atChat || !panel.hidden)
+    const title=active?'End call':'Call Luma'
+    if(trigger.title!==title){
+      trigger.title=title
+      trigger.setAttribute('aria-label',title)
+      trigger.setAttribute('aria-pressed',String(active))
+    }
+    if(bar.hidden) return
+    bar.dataset.phase=phase
+    const status=notice || (phase!=='held' && prompt()) || stages[phase] || 'On call'
+    if(label.textContent!==status) label.textContent=status
+    back.hidden=!docked || !ref.turnId || !!ref.sending
+    mic.hidden=!active
+    mic.textContent=paused?'Resume mic':'Pause mic'
+    audio.hidden=!active || !canSpeak
+    audio.textContent=muted?'Unmute voice':'Mute voice'
+    skip.hidden=phase!=='speaking'
+    end.textContent=active?'End call':'Dismiss'
+  }
+  function stop(message=''){
+    notice=message
+    ref=undefined
+    voice.stop()
+    draw()
+  }
+  function speak(reply){
+    ref.waiting=false
+    if(voice.state().paused) voice.listen()
+    else voice.speak(reply)
+  }
+  function sync(){
+    if(!ref || ref.sending || !ref.turnId) return draw()
+    const row=sessions().find(s=>s.chatId===ref.chatId)
+    if(!row || row.turnId!==ref.turnId) return stop()
+    if(ref.waiting){
+      if(['failed','stopped'].includes(row.state)) return stop('Call ended. Check your last message.')
+      const reply=row.state==='complete' && result(ref.chatId,ref.turnId)
+      if(reply) speak(reply)
+    }
+    draw()
+  }
+  async function transcript(text){
+    const bound=ref,here=context()
+    const same=here?.id===bound.id
+    if(text.length>editor.maxLength) return stop('That phrase is too long for one message.')
+    // Never send a half-written draft, attachment or steering instruction.
+    if(bound.draft || same && (here.draft || editor.value)){
+      if(!same || editor.value.length+text.length+1>editor.maxLength) return stop('Your draft is unchanged.')
+      editor.value=(editor.value+' '+text).trim()
+      editor.dispatchEvent(new Event('input',{bubbles:true}))
+      return stop('Dictation added. Review your message before sending.')
+    }
+    if(same && (here.blocked || here.target!==bound.target || here.turnId!==bound.turnId))
+      return stop('The chat changed. Check the machine and start again.')
+    bound.sending=true
+    try{
+      const next=await submit(text,bound.chatId,bound.turnId,bound.options,bound.id)
+      if(ref!==bound) return
+      const reveal=!bound.chatId && context()?.id===bound.id && bound.id!==next.chatId
+      Object.assign(bound,{id:next.chatId,chatId:next.chatId,turnId:next.turnId,waiting:true})
+      if(reveal) await show(next.chatId,next.turnId)
+      if(ref!==bound) return
+      bound.sending=false
+      if(next.receipt?.reply) speak(next.receipt.reply)
+      sync()
+    }catch(error){
+      if(ref===bound) stop(error.message||'Open Chats to check your message.')
+    }
+  }
+  trigger.onclick=()=>{
+    if(voice.state().active) return stop()
+    stop()
+    const data=context()
+    if(!data || data.blocked) return stop('Check your connection and selected machine before calling.')
+    try{
+      const wait=!data.draft && !editor.value && sessions().some(row=>exact(row,data) && canJoin(row))
+      ref={...data,waiting:wait,draft:!wait && (data.draft || data.running || !!editor.value),options:{target:data.target,...fields()}}
+      if(!voice.start({wait})) ref=undefined
+      else if(wait) void syncRequest()
+    }catch(error){stop(error.message)}
+  }
+  back.onclick=()=>{if(ref?.turnId) void show(ref.chatId,ref.turnId).catch(error=>stop(error.message))}
+  mic.onclick=()=>voice.pause(!voice.state().paused)
+  audio.onclick=()=>voice.mute(!voice.state().muted)
+  skip.onclick=()=>voice.interrupt()
+  end.onclick=()=>{stop();trigger.focus({preventScroll:true})}
+  editor.addEventListener('input',()=>{if(!ref && notice) stop()})
+  return {stop,sync,draw,transcript,bound:()=>!!ref,turn:()=>ref?.waiting && ref,draft:text=>{heard.textContent=text}}
+}
 
 // The panel owns one foreground conversation. Replies reach it by exact turn,
 // never by title, arrival order, or the machine selected in another chat.
-export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,discover,references,settings,
-  currentChat=()=>undefined,readChat=()=>undefined}){
+export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,discover,references,settings,voiceRequest,
+  currentChat=()=>undefined,readChat=()=>undefined,mainVoice}){
   const root=document.getElementById('luma-agent')
   root.innerHTML=`<button type="button" class="la-launch" aria-label="Luma" aria-controls="la-panel" aria-haspopup="dialog" aria-expanded="false">${face}</button>
     <button type="button" class="la-hangup" hidden title="End call" aria-label="End call"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17c-1 0-2-3-1-5 4-6 16-6 20 0 1 2 0 5-1 5l-5-2v-3a15 15 0 0 0-8 0v3Z"/></svg></button>`
@@ -70,7 +192,11 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
       </div>
       <form><textarea aria-label="Ask Luma" placeholder="Ask Luma…" maxlength="2000" rows="1" dir="auto"></textarea>
         <div class="la-tools">
-          <select class="la-target" aria-label="Run on"></select>
+          <label class="la-machine">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v4m-4 0h8"/></svg>
+            <select class="la-target" aria-label="Run on"></select>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </label>
           <button class="la-more" type="button" hidden></button>
           <div class="la-extras" id="la-extras" role="group" hidden>
             <button class="la-options" type="button" hidden></button>
@@ -160,10 +286,21 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     draw()
   }
   const hasDraft=()=>!!box.value.trim() || uploads.pending
+  let request,callGeneration=0
   let call=voiceSession({
-    onState:()=>draw(),
-    onDraft:text=>{ $('.la-heard').textContent=text;$('.la-heard').hidden=!text;if(text) bottom() },
+    onState:state=>{
+      if(!state.active){
+        callGeneration++
+        speakingTurn=undefined
+        resetRequest()
+      }
+      draw()
+      inline.draw()
+    },
+    onDraft:text=>{ inline.draft(text);if(inline.bound()) return;$('.la-heard').textContent=text;$('.la-heard').hidden=!text;if(text) bottom() },
     onTranscript:text=>{
+      if(request) return void answerQuestion(request,text)
+      if(inline.bound()) return void inline.transcript(text)
       if(!desktop && hasDraft()){
         end()
         const value=(box.value+' '+text).trim()
@@ -191,6 +328,80 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   function attention(){
     return children().find(needs) || (needs(current())?current():null)
   }
+  // Only the active call's exact turn may ask a question. A summary is
+  // enough to pause for review, never enough to read or answer a prompt.
+  function resetRequest(){
+    request?.controller.abort()
+    request=undefined
+  }
+  function reviewTarget(){
+    const binding=inline.bound()?inline.turn():speakingTurn && ticket?.turnId===speakingTurn && ticket
+    const parent=binding && sessions.find(row=>exact(row,binding) && !row.linked && row.luma)
+    if(!parent) return
+    const child=parent.delegates?.find(needs)
+    if(!child) return needs(parent)?parent:undefined
+    return sessions.find(row=>exact(row,child) && row.parentChatId===parent.chatId &&
+      row.parentTurnId===parent.turnId && !row.linked) || child
+  }
+  const requestKey=row=>row && JSON.stringify([scope,row.chatId,row.turnId,row.target,
+    row.agent?.handoff?.id,row.agent?.handoff?.kind,row.jobId,row.offerId])
+  function matches(item){
+    return request===item && call.state().active && available && !document.hidden &&
+      requestKey(reviewTarget())===item.key && !document.querySelector('dialog[open]')
+  }
+  function reviewInChat(item){
+    if(item!==request) return
+    item.label='Review in chat · Mic paused'
+    item.answerable=false
+    call.speak('Please review the next step in chat. I’ll wait here.',{wait:true})
+  }
+  async function question(item){
+    const {session:row}=await voiceRequest({op:'status',...item.ref},
+      AbortSignal.any([item.controller.signal,AbortSignal.timeout(15000)]))
+    const prompt=row?.agent?.handoff
+    if(!matches(item) || !exact(item.ref,row) || row.state!=='running' || row.target!==item.target ||
+       row.agent?.pending || prompt?.kind!=='question' || prompt.id!==item.id ||
+       typeof prompt.message!=='string' || !prompt.message.trim() || prompt.message.length>1000 ||
+       row.parentChatId!==item.parentChatId || row.parentTurnId!==item.parentTurnId) throw Error()
+    return prompt.message
+  }
+  async function syncRequest(){
+    const row=reviewTarget(),key=requestKey(row)
+    if(request?.key===key) return
+    resetRequest()
+    call.wait()
+    if(!row) return
+    const {chatId,turnId,target,parentChatId,parentTurnId}=row
+    const h=row.agent?.handoff
+    const item=request={key,ref:{chatId,turnId},target,parentChatId,parentTurnId,id:h?.id,
+      controller:new AbortController(),label:'Checking request…'}
+    if(!voiceRequest || !h?.id || h.kind!=='question' || row.agent.pending || row.browserStart) return reviewInChat(item)
+    try{
+      const message=await question(item)
+      item.message=message
+      item.label='Answer by voice or in chat'
+      item.answerable=true
+      call.speak(message)
+    }catch{reviewInChat(item)}
+  }
+  async function answerQuestion(item,text){
+    if(!item.answerable) return
+    item.answerable=false
+    item.label='Checking answer…'
+    inline.draw()
+    try{
+      if(!matches(item) || text.length>1000 || await question(item)!==item.message ||
+          document.querySelector('#handoff-answer')?.value.trim()) return reviewInChat(item)
+      // Only a question can receive an answer. Approvals and control changes
+      // always stay on screen. Never replay a response after a lost receipt.
+      const result=await voiceRequest({op:'respond',...item.ref,handoffId:item.id,decision:'answer',answer:text},
+        AbortSignal.any([item.controller.signal,AbortSignal.timeout(15000)]))
+      if(!result?.ok) throw Error()
+      item.label='Answer sent'
+      inline.draw()
+      draw()
+    }catch{reviewInChat(item)}
+  }
   function bottom(){body.scrollTop=body.scrollHeight}
   function message(text,mine){
     if(!text) return
@@ -214,6 +425,8 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   const drafts=new Map()
   let reading,steering,lastPageChat,listKey='',previewKey=''
   const selectable=row=>row.luma && row.chatId && row.turnId && !row.parentChatId
+  let archived=new Set()
+  const listed=row=>selectable(row) && !archived.has(row.chatId)
   const selected=()=>reading && sessions.find(row=>selectable(row) && exact(reading,row))
   const visibleTurn=()=>reading?selected():current()
   const waiting=()=>reading?!selected() || active(selected()):!!tracking() || active(current())
@@ -255,7 +468,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   }
   function showThread(row){
     if(busy) return
-    if(call.state().active) end()
+    if(call.state().active && !inline.bound() && !exact(row,reading||ticket)) end()
     closeList()
     selectThread(row)
     draw()
@@ -263,7 +476,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     box.focus({preventScroll:true})
   }
   function renderList(){
-    const id=currentChat(),rows=sessions.filter(selectable)
+    const id=currentChat(),rows=sessions.filter(listed)
     const groups=[['Current chat',rows.filter(r=>r.chatId===id)],
       ['In progress',rows.filter(r=>r.chatId!==id && active(r))],
       ['Recent',rows.filter(r=>r.chatId!==id && !active(r))]]
@@ -305,7 +518,6 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   function openList(last=false){
     if(busy || desktop || switcher.hidden) return
     closeActions()
-    if(call.state().active) end()
     list.hidden=false
     switcher.setAttribute('aria-expanded','true')
     renderList()
@@ -333,7 +545,6 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     if(row && !rows.length) preview.textContent='Open the chat to see the latest messages.'
     if(row) bottom()
   }
-  let opener=button
   function fit(){
     const viewport=window.visualViewport
     if(panel.hidden || !viewport) return
@@ -378,7 +589,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     event.preventDefault()
     sizePanel(panel.getBoundingClientRect(),...delta)
   }
-  function toggle(show,focusVoice=false){
+  function toggle(show){
     if(show && !scope) return
     closeList()
     if(show){
@@ -396,16 +607,16 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     }
     if(!show && pinned) floating?.postMessage('restore')
     panel.hidden=!show
-    hangup.hidden=show || !call.state().active
+    inline.draw()
+    hangup.hidden=show || !call.state().active || inline.bound()
     button.setAttribute('aria-expanded',String(show))
     if(show){
-      opener=focusVoice?trigger:button
       fit()
       draw()
-      const primary=focusVoice && !$('.la-start').hidden?$('.la-start'):desktop?goal:box
+      const primary=desktop?goal:box
       ;(primary.disabled?$('.la-collapse'):primary).focus({preventScroll:true})
       bottom()
-    }else if(panel.contains(document.activeElement)) (opener.getClientRects().length?opener:button).focus({preventScroll:true})
+    }else if(panel.contains(document.activeElement)) button.focus({preventScroll:true})
   }
   function clear(reset=true){
     closeActions()
@@ -432,7 +643,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     uploads.restore(draft?.files)
     refs.restore(draft?.refs)
     syncTools()
-    call.stop()
+    if(reset || !inline.bound()) call.stop()
     log.replaceChildren()
     $('.la-children').replaceChildren()
     draw()
@@ -447,14 +658,21 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   function draw(){
     const voice=call.state(),inCall=voice.active,pending=waiting() || busy
     const handoff=reading?attentionFor(selected()||{}):attention()
-    const status=handoff?'Your turn':pending || localRun?'Working':inCall?stages[voice.phase]||'On call':'Luma'
-    const phase=handoff?'review':pending || localRun?'working':inCall?voice.phase:'idle'
+    const phase=inCall && voice.phase!=='waiting'?voice.phase:
+      handoff?'review':pending || localRun || inCall?'working':'idle'
+    const status=phase==='review'?'Your turn':phase==='working'?'Working':stages[phase]||'Luma'
     // The launcher reflects work throughout the workspace. The call retains
     // its own turn so a background task cannot interrupt a new conversation.
     const attentionNeeded=visibleMood==='handback' || visibleMood==='waiting' || sessions.some(row=>active(row) && attentionFor(row))
     const other=attentionNeeded?'review':visibleMood==='working' || sessions.some(active)?'working':'idle'
     const headline=phase==='idle'?other:phase
-    const mood=headline==='review'?(visibleMood==='handback'?'handback':'waiting'):
+    // A single, continuously mounted receiver rises on pickup and lowers on
+    // hangup. Changing speech turns never restarts the pickup transition.
+    for(const face of [button,$('.la-orb')]){
+      if(!inCall && face.hasAttribute('data-call')) delete face.dataset.call
+      if(inCall && face.dataset.call!==voice.phase) face.dataset.call=voice.phase
+    }
+    const mood=inCall && headline!=='working'?'calling':headline==='review'?(visibleMood==='handback'?'handback':'waiting'):
       headline==='working' || headline==='waiting'?'working':headline==='listening'?'waiting':'idle'
     if(root.dataset.phase!==headline || button.dataset.mood!==mood){
       root.dataset.phase=headline
@@ -466,7 +684,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     }
     if(panel.dataset.phase!==headline) panel.dataset.phase=headline
     if($('.la-orb').dataset.mood!==mood) $('.la-orb').dataset.mood=mood
-    if(hangup.hidden!==(!inCall || !panel.hidden)) hangup.hidden=!inCall || !panel.hidden
+    if(hangup.hidden!==(!inCall || !panel.hidden || inline.bound())) hangup.hidden=!inCall || !panel.hidden || inline.bound()
     if(panel.hidden) return
     const row=selected()
     if(reading && !row && !busy){
@@ -476,7 +694,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
       steering=undefined
       issue='This task changed. Review your message before sending.'
     }
-    switcher.hidden=!!desktop || !sessions.some(selectable)
+    switcher.hidden=!!desktop || !sessions.some(listed)
     switcher.disabled=busy
     if(switcher.hidden || busy) closeList()
     if(!list.hidden) renderList()
@@ -509,7 +727,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     $('.la-children').hidden=!!desktop || !!row
     $('.la-new').hidden=!hasStory || busy || !!desktop || hasDraft()
     const message=row?[stateLabel(row),active(row) && row.detail!==stateLabel(row) && row.detail].filter(Boolean).join(' · '):
-      handoff?'Review the next step in chat.':pending?current()?.detail||'Connecting to your agent…':''
+      handoff?(request?.message || 'Review the next step in chat.'):pending?current()?.detail||'Connecting to your agent…':''
     $('.la-progress').hidden=!message || !!desktop
     if($('.la-progress').textContent!==message) $('.la-progress').textContent=message
     $('.la-settings').hidden=available || !!row
@@ -539,17 +757,17 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
       }))
     }
     $('.la-start').hidden=inCall || !voice.supported || !!localRun
-    $('.la-start').disabled=!available || busy || (pending && !steering)
+    $('.la-start').disabled=!available || busy || (pending && !steering && (hasDraft() || !canJoin(visibleTurn())))
     $('.la-mic').hidden=$('.la-end').hidden=!inCall
     $('.la-mic').textContent=voice.paused?'Resume mic':'Pause mic'
-    $('.la-mic').disabled=pending && voice.paused
+    $('.la-mic').disabled=pending && voice.paused && !request?.answerable
     $('.la-sound').hidden=!inCall || !voice.canSpeak
     $('.la-sound').textContent=voice.muted?'Unmute voice':'Mute voice'
     $('.la-skip').hidden=voice.phase!=='speaking'
     $('.la-privacy').textContent=!voice.supported?'Voice recognition is unavailable here. Type or use keyboard dictation.':
       desktop?'Dictation uses your speech service. Review the text before starting.':
       hasDraft()?'Your speech service adds dictation to this draft. Review before sending.':
-      inCall?'Each finished phrase goes to your agent. End call stops the mic. Tasks continue.':
+      inCall?voice.phase==='held'?stages.held:request?.label || 'Each finished phrase goes to your agent. End call stops the mic. Tasks continue.':
       'Your '+(voice.source==='mac'?'Mac':'browser')+' may send audio to its speech service. Finished phrases go to your agent as chat.'
     const warning=issue||voice.error||(!available && reason)||''
     $('.la-warning').textContent=warning
@@ -559,7 +777,6 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   async function visit(fn){
     const version=revision
     issue=''
-    if(call.state().active) call.stop()
     toggle(false)
     try{await fn()}catch(error){
       if(version===revision){
@@ -576,7 +793,8 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     issue=''
     line(reply)
     const voice=call.state()
-    if(voice.active && speakingTurn===ticket.turnId){
+    if(voice.active && !inline.bound() && speakingTurn===ticket.turnId){
+      resetRequest()
       if(voice.paused) call.listen()
       else call.speak(reply)
     }
@@ -607,7 +825,9 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     const version=revision,route=contextForChat()
     const ref=reading||ticket
     const history=reading?[...preview.childNodes]:null
-    if(!spoken && call.state().active) call.stop()
+    const generation=callGeneration
+    const onCall=()=>generation===callGeneration && call.state().active && !inline.bound()
+    if(onCall()){resetRequest();call.wait()}
     issue=''
     action=undefined
     busy=true
@@ -631,13 +851,13 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
         uploads.restore()
       }
       syncTools()
-      speakingTurn=spoken && call.state().active?ticket.turnId:undefined
+      speakingTurn=onCall()?ticket.turnId:undefined
       reply=undefined
       line([requestText(message),...(opts.attachments||[]).map(f=>f.name)].join('\n'),true)
       if(next.receipt) receive({...next.receipt,...ticket})
     }catch(error){
       if(version!==revision) return
-      call.stop()
+      if(onCall()) call.stop()
       if(!box.value) box.value=text
       issue=error.message||'Check Chats before sending again.'
     }finally{
@@ -650,6 +870,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     defaultTarget=data.defaultTarget
     available=!!data.scope && !!data.available
     if(scope!==data.scope){
+      inline.stop()
       visibleMood=''
       lastPageChat=undefined
       scope=data.scope||''
@@ -658,32 +879,41 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     }
     providerRevision=data.providerRevision
     sessions=data.sessions||[]
+    archived=new Set(data.archivedChatIds)
     reason=data.reason||'Select a provider in Settings to start.'
     if(root.hidden!==!scope) root.hidden=trigger.hidden=!scope
-    if(call.state().active && (!available || (reading?attentionFor(selected()||{}):attention()))){
-      call.stop()
-      issue=available?'The call ended for a private step. Review the request in chat.':'Connection changed. The call ended.'
+    if(data.checking){
+      call.hold('workspace',true)
+      draw()
+      return
     }
+    if(call.state().active && !available){
+      call.stop()
+      issue='Connection changed. The call ended.'
+    }
+    if(call.state().active && (inline.bound() || !steering)) void syncRequest()
+    inline.sync()
     // The main composer or another window may have advanced this thread.
     // Follow its latest turn without moving a draft into a different chat.
     const ref=reading||ticket
     const latest=!busy && ref && sessions.find(s=>selectable(s) && s.chatId===ref.chatId)
     if(latest && !exact(ref,latest)){
-      if(call.state().active) end()
+      if(call.state().active && !inline.bound()) end()
       const review=hasDraft() || steering
       reading={chatId:latest.chatId,turnId:latest.turnId}
       if(ticket?.chatId===latest.chatId) ticket=reply=action=undefined
       steering=undefined
       if(!review) chosen=latest.requestedTarget||latest.target
       issue=review?'This chat continued elsewhere. Review your draft before sending.':''
-    }else if(!busy && steering && !canSteer() && call.state().active){
+    }else if(!busy && steering && !canSteer() && call.state().active && !inline.bound()){
       end()
     }
     const row=current()
     if(!busy && tracking() && row && ['stopped','failed'].includes(row.state)){
-      call.stop()
+      if(!inline.bound()) call.stop()
       receive({...ticket,reply:row.detail||'Open the chat to check this task.'})
     }
+    call.hold('workspace',false)
     if(!panel.hidden || call.state().active) syncTools()
     draw()
   }
@@ -694,7 +924,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   }
   context.onclick=()=>{
     if(localRun || waiting() || busy) return
-    end()
+    if(!inline.bound()) end()
     issue=''
     desktop=desktop?undefined:machine()
     $('.la-desktop p').textContent=''
@@ -742,7 +972,8 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     window.addEventListener('lumaConductor',()=>toggle(true))
   }
   button.onclick=()=>toggle(panel.hidden)
-  trigger.onclick=()=>toggle(true,true)
+  const inline=mainVoice?chatVoice(trigger,mainVoice,call,submit,()=>sessions,panel,()=>request?.label,syncRequest):
+    {sync(){},stop(){},draw(){},draft(){},bound:()=>false}
   hangup.onclick=$('.la-end').onclick=end
   $('.la-new').onclick=()=>{
     if(busy || desktop || hasDraft()) return
@@ -760,7 +991,21 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   $('.la-reveal').onclick=()=>{if(action) void visit(()=>navigate(action))}
   $('.la-start').onclick=()=>{
     issue=''
-    if(available && (!waiting() || steering) && !busy) call.start()
+    if(!available || busy || call.state().active) return
+    const join=waiting() && !steering
+    if(join && (hasDraft() || !canJoin(visibleTurn()))) return
+    inline.stop()
+    if(call.start({wait:join}) && join){
+      // Rejoin the existing question before opening the microphone. A new
+      // call must not submit the answer as a separate chat message.
+      if(reading){
+        log.replaceChildren(...preview.childNodes)
+        ticket=reading
+        reading=reply=action=undefined
+      }
+      speakingTurn=ticket.turnId
+      void syncRequest()
+    }
     draw()
   }
   $('.la-mic').onclick=()=>call.pause(!call.state().paused)
@@ -768,9 +1013,13 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   $('.la-skip').onclick=()=>call.interrupt()
   steerButton.onclick=()=>{
     if(busy || !canSteer()) return
-    end()
     const {chatId,turnId}=visibleTurn()
     steering=steering?undefined:{chatId,turnId}
+    if(call.state().active && !inline.bound()){
+      resetRequest()
+      if(steering) call.listen()
+      else{call.wait();void syncRequest()}
+    }
     draw()
     box.focus({preventScroll:true})
   }
@@ -778,7 +1027,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     const t=visibleTurn()
     if(!active(t) || !canStop() || !available || busy) return
     steering=undefined
-    end()
+    if(!inline.bound()) end()
     const version=revision
     busy=true
     draw()
@@ -810,6 +1059,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
       if(!event.repeat) toggle(true)
       return
     }
+    if(event.target.closest?.('.luma-dropdown') || (!root.contains(event.target) && !panel.contains(event.target))) return
     if(event.key==='Escape' && !list.hidden){
       event.preventDefault()
       event.stopImmediatePropagation()
@@ -828,19 +1078,17 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
       toggle(false)
     }
   },true)
-  document.addEventListener('pointerdown',event=>{
-    if(!panel.hidden && !root.contains(event.target) && !panel.contains(event.target) && !trigger.contains(event.target) &&
-      !event.target.closest('.ar-chat-floating,.dg-editor')) toggle(false)
-  },true)
-  // Hide the call before reviewing a modal or switching windows. No spoken
-  // permission or private credentials are used as an approval.
+  // The panel is a companion to the page. Modals cover it temporarily.
   const dialogs=new MutationObserver(records=>{
-    const opened=records.filter(r=>r.target.tagName==='DIALOG' && r.target.open)
-    if(!opened.length) return
-    if(call.state().active) end()
-    if(opened.some(r=>!r.target.matches('.ar-chat-floating,.dg-editor'))) toggle(false)
+    if(records.some(r=>r.target.tagName==='DIALOG' || r.removedNodes.length && [...r.removedNodes].some(n=>n.nodeName==='DIALOG')))
+      call.hold('dialog',!!document.querySelector('dialog[open]'))
   })
-  dialogs.observe(document.body,{attributeFilter:['open'],subtree:true})
+  // Switching workspace pages can hide the composer without fetching state.
+  const visibility=new MutationObserver(()=>inline.draw())
+  for(let node=trigger;node && node!==document.body;node=node.parentElement)
+    visibility.observe(node,{attributeFilter:['hidden','data-page']})
+  document.getElementById('target')?.addEventListener('change',()=>inline.draw())
+  dialogs.observe(document.body,{attributeFilter:['open'],childList:true,subtree:true})
   window.addEventListener('pagehide',()=>{end();toggle(false)})
   window.addEventListener('pageshow',()=>draw())
   function chatMood(mood){

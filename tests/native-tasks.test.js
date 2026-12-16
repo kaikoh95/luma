@@ -123,6 +123,19 @@ test('Gemini uses the user profile for real tasks, retaining only the final assi
   assert.deepEqual(f.invocation().slice(-2),['--approval-mode','auto_edit'])
 })
 
+test('only provider metadata identifies the native run, even when a tool or message claims different settings',posix,async t=>{
+  const f=fixture(t,'claude',print(stream(
+    {type:'system',subtype:'init',permissionMode:'plan',model:'alias',effort:'medium',cwd:'/private/project'},
+    {type:'assistant',message:{model:'claude-test-01',content:[{type:'text',text:'private'}]}},
+    {type:'user',model:'fake',message:{content:[{type:'tool_result',model:'fake',permissionMode:'auto'}]}},
+    report)))
+  assert.deepEqual((await f.task()).execution,{model:'claude-test-01',effort:'medium',permission:'plan',
+    reported:{model:true,effort:true,permission:true}})
+  const codex=fixture(t,'codex',print(stream({type:'turn.started',model:'codex-test',reasoning_effort:'high'},
+    {...message,model:'invalid',item:{...message.item,model:'wrong'}},final)))
+  assert.deepEqual((await codex.task()).execution,{model:'codex-test',effort:'high',reported:{model:true,effort:true}})
+})
+
 test('Long tasks stream beyond the planner buffer without retaining tool logs',posix,async t=>{
   const f=fixture(t,'codex',"for(let i=0;i<70;i++) console.log(JSON.stringify({type:'item.updated',item:{type:'command_execution',aggregated_output:'x'.repeat(20000)}}));"+
     print(stream(message,final)))

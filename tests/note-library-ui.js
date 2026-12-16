@@ -14,15 +14,16 @@ async function exercise(portal){
   page.setDefaultTimeout(4500)
   page.on('pageerror',e=>errors.push(e.message))
   const styles=portal?['workspace.css','workspace-organizer.css']:['app.css','panels.css','appearance.css']
+  styles.push('workflows.css','note-editor.css','note-library.css')
   const body=portal?'<main class="stage"><section class="page" id="organizer"><div id="host"></div></section></main>':
     '<div id="app"><main data-view="list"><section id="content"><div id="host"></div></section></main></div>'
   await page.route('**/*',r=>{
     const url=new URL(r.request().url()),name=url.pathname.slice(1)
     if(url.origin===origin && r.request().method()==='GET'){
       if(!name) return r.fulfill({contentType:'text/html',body:`<!doctype html><html lang="en"><meta charset="utf-8">
-        <title>Notes</title>${[...styles,'note-library.css'].map(s=>'<link rel="stylesheet" href="/'+s+'">').join('')}
+        <title>Notes</title>${styles.map(s=>'<link rel="stylesheet" href="/'+s+'">').join('')}
         <body>${body}</body></html>`})
-      if([...styles,'note-lines.js','note-library.js','note-library.css','inter.woff2'].includes(name))
+      if([...styles,'note-lines.js','note-library.js','note-rich.js','diagram.js','inter.woff2'].includes(name))
         return r.fulfill({path:fileURLToPath(new URL((name.startsWith('workspace')?'../site/public/':'../web/')+name,import.meta.url))})
     }
     errors.push('Unexpected network request')
@@ -33,7 +34,8 @@ async function exercise(portal){
   const literal='<img src=x>\nSample text #workshop'
   const data={timers:[],notes:[literal,brief,'Weekend plans\nMeet at the garden after lunch. #work',
     'A large note\n'+'x'.repeat(680)+' #'+('t'.repeat(116)),
-    ...Array.from({length:8},(_,i)=>'Draft '+(i+1))].map((text,id)=>({
+    '# Plan\n**Next**\n| One | Two |\n| --- | --- |\n| Now | Later |\n```luma-diagram\ncanvas 960 600\nA box 22 24 120 60 "Start"\n```',
+    ...Array.from({length:7},(_,i)=>'Draft '+(i+1))].map((text,id)=>({
       id:String(id),text,createdAt:'2026-06-05T17:03:00Z',...(id===2?{pinned:true}:{})}))}
   const hub={data,identity:()=>({id:'owner'}),save(){}}
   const list=options=>handleOrganizer(hub,'browser',{op:'list',...options})
@@ -93,11 +95,50 @@ async function exercise(portal){
   assert.equal(await btn('Plan a task').count(),0,'Planning requires an explicit integration')
   assert.equal(await field.getAttribute('maxlength'),'120')
   assert.equal(await note(0).locator('[data-do=edit-note]').getAttribute('data-id'),'0')
-  for(const name of ['Edit','Copy','Delete']) await btn(name,note(0)).click()
+  assert.equal(await btn('Copy').count(),0,'Copy is only in the preview')
+  const preview=page.getByRole('dialog',{name:'View note'})
+  const view=id=>btn('View note',note(id))
+  const baseline=requests.length
+  await btn('Edit',note(0)).click()
+  await note(0).locator('.nl-body').click({position:{x:12,y:9}})
+  await preview.locator('.ne-line').first().waitFor()
+  assert.equal(await preview.locator('img,textarea,input,[contenteditable]').count(),0)
+  assert.equal(await preview.locator('.ne-line').first().textContent(),'<img src=x>')
+  await btn('Copy',preview).click()
+  await btn('Delete',note(0)).click()
   assert.deepEqual(await page.evaluate(()=>[f.actions,f.bubbled]),[[['edit','0','BUTTON'],['copy','0','BUTTON'],['delete','0','BUTTON']],0])
+  await view(1).press('Enter')
+  const checkInPreview=preview.getByRole('checkbox',{name:'Pack camera'})
+  assert(await checkInPreview.isDisabled())
+  assert.equal(await preview.getByRole('checkbox').count(),2)
+  await page.keyboard.press('Escape')
+  await preview.waitFor({state:'detached'})
+  assert(await view(1).evaluate(el=>el===document.activeElement))
+  await view(4).click()
+  await preview.getByRole('img',{name:/Diagram.*Start/}).waitFor()
+  assert.equal(await preview.getByRole('heading',{level:1}).innerText(),'Plan')
+  assert.equal(await preview.locator('strong').innerText(),'Next')
+  assert.equal(await preview.getByRole('cell').last().innerText(),'Later')
+  assert.equal(await preview.getByRole('table').getAttribute('aria-description'),null)
+  await layout(940,'light')
+  if(process.env.LUMA_SHOTS) await page.screenshot({path:process.env.LUMA_SHOTS+'/preview-'+(portal?'portal':'app')+'.png'})
+  await layout(320,portal?'light':'dark')
+  if(process.env.LUMA_SHOTS) await page.screenshot({path:process.env.LUMA_SHOTS+'/preview-'+(portal?'portal':'app')+'-mobile.png'})
+  await btn('Edit note',preview).click()
+  assert.deepEqual(await page.evaluate(()=>f.actions.at(-1)),['edit','4','BUTTON'])
+  assert.equal(requests.length,baseline,'Reading a note needs no draft or write request')
+  await view(3).click()
+  await preview.getByText(/x{680}/).waitFor()
+  await btn('Close preview',preview).click()
+  await note(0).locator('.nl-body').evaluate(el=>{
+    window.getSelection().selectAllChildren(el)
+    el.click()
+    window.getSelection().removeAllRanges()
+  })
+  assert.equal(await preview.count(),0,'Selecting text leaves the note closed')
   await layout(940,'light')
   await layout(320,portal?'light':'dark')
-  await btn('Show full note').click()
+  await btn('Show full note',note(3)).click()
   await page.evaluate(()=>f.library.reload())
   assert(await btn('Show less').isVisible())
   await select('Next')
@@ -176,6 +217,8 @@ async function exercise(portal){
   assert.deepEqual(await params(),[0,'','all'])
   assert.equal(await cards.count(),3)
   // Coalesce external updates into one fresh request behind the in-flight read.
+  await view(0).click()
+  await preview.waitFor()
   const sync=stall(),count=requests.length
   await page.evaluate(()=>{void f.library.reload()})
   await sync.entered
@@ -183,6 +226,7 @@ async function exercise(portal){
   await page.evaluate(()=>{void f.library.reload();void f.library.reload()})
   sync.release()
   await settled()
+  assert.equal(await preview.count(),0,'The old preview is removed on a version change')
   assert.equal(await note(0).locator('p').textContent(),'Incoming update')
   assert.equal(requests.length,count+2)
   const gone=stall()

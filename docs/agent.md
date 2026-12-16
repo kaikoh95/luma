@@ -22,7 +22,9 @@ The selected model receives your answer. Keep passwords, sign-in codes, keys and
 
 ### Find chats waiting for you
 
-Look for the waiting request in **Work in progress** or use the shortcut from another chat. Luma rechecks the chat and active turn before showing a question or acting on your decision. The shortcut keeps ordinary composer drafts in place. Reply in the chat where the request started. An unsent answer in a private prompt clears when you leave that review.
+Select the request banner to return to the chat. When multiple requests are waiting, choose one from the list. The banner also covers running tasks in archived chats. Luma rechecks the active turn before showing a question or acting on your decision. The shortcut keeps ordinary composer drafts in place. An unsent answer in a private prompt clears when you leave that review.
+
+During a call, Luma can read a follow-up question from the current task and listen for your answer. For approvals or browser handoffs, the microphone pauses while you review the request on screen. Closing the panel keeps the call connected. Use **End call** to hang up.
 
 In the linked web workspace, requests that need you appear first in Conversations and History. Use **Review next** to return to one. If you turn on alerts in that tab, notifications omit the question and your answer.
 
@@ -30,7 +32,9 @@ The Mac activity indicator counts requests waiting for you separately from activ
 
 ## Work in a live tab
 
-**Browse first** from **Browsers → New browser**. Choose a computer and enter a public HTTPS address without a query or fragment. Luma opens a chat for the tab. Choose **Run in background** to use the page controls in chat or **Open in window** if available on the host. Return through **Browsers** in the same app or portal. Select **Hand back to agent** and describe the task. Only then does the model receive your instructions and the current public page. Completed entries reopen the chat after the temporary tab closes.
+**Browsers → New browser** opens a temporary tab inside the app or portal. Choose an online machine and a public HTTPS address. Searches, filters and section links work. Leave out sign-in codes and private links. Use **All browsers** to switch tabs. Closing a manual tab leaves no chat.
+
+To give Luma the current tab, enter a task and choose **Hand to Luma**. This creates one chat. The provider receives your task and the current public page. The tab closes when the task ends.
 
 If your machine goes offline before you start, Luma keeps the address and checks which other computers can run the browser. Choose the suggested machine or pick another one, then select **Open browser**. An active tab stays on its original computer.
 
@@ -44,7 +48,7 @@ Luma checks the owner, machine, provider and active request before showing a pai
 
 An installed agent using its own tools receives the same instructions to pause for a decision. Its own permissions govern those tools. Luma cannot intercept every native command.
 
-**Run in background** works with the monitor off. Keep the computer awake and online. During takeover the agent pauses. Use the control map or list in chat to scroll, click, select or fill public fields. Choose **Hand back to agent** when ready. Controls expire after 30 seconds. Refresh to get the current page. If a click is unconfirmed, check its result before trying again.
+**Run in background** works with the monitor off. Keep the computer awake and online. During takeover the agent pauses. Choose **Expand browser** to see a larger view. **Back to chat** keeps control with you. Use highlighted controls or the list to scroll, click, select or fill public fields. The snapshot updates after actions or **Refresh**. When a picture is unavailable, use the page text and controls. Choose **Hand back to agent** when ready. Controls expire after 30 seconds. Refresh to get the current page. If a click is unconfirmed, check its result before trying again.
 
 **Open in window** lets you use the complete tab on the host computer. Choose this at the start if you expect a sign-in. Wait for the agent to pause and check the site before entering private details. After handback the provider can see updated visible content on the approved site, including signed-in information.
 

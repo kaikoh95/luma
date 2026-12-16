@@ -2,6 +2,7 @@
 // connector registration and every file read require a separate user action.
 import {fileList,previewTable,verifyFile,validFile,prepareImport,importRequest,verifyImport,agentChecks,chatFileAccess} from './agent-files.js'
 import {agentRouting,agentRoutes,orderedProviders,fillProviders,providerAction} from './agent-routing.js'
+import {executionFields} from './usage-report.js'
 const connector=tool=>tool.id.startsWith('mcp.')
 const welcomeKey='luma.agent.intro.v1'
 const count=(n,label)=>n+' '+label+(n===1?'':'s')
@@ -59,16 +60,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     try{localStorage.setItem(welcomeKey,'1')}catch{}
   }
   function controls(available,home){
-    const a=state().agent
     $('#agent-intro').hidden=available || dismissed || !home || !mayConfigure()
-    $('#agent-context').hidden=!available
-    if(available){
-      const label=agentLabel(a)
-      if($('#agent-config-label').textContent!==label){
-        $('#agent-config-label').textContent=label
-        $('#agent-context').title='Agent settings · '+label
-      }
-    }
   }
   function settingsEntry(){
     const a=state().agent
@@ -92,23 +84,29 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
   }
   // This is the turn's own snapshot. A chat can contain several unrelated runs.
   function runUsage(msg,index){
-    const a=msg.agent,m=a.usage
+    const a=msg.agent,m=a?.usage
+    const metric=(title,value)=>`<div><dt>${title}</dt><dd>${value}</dd></div>`
+    const settings=executionFields(msg.linked?msg.linkedExecution:a?.execution,m?.calls>0)
+      .map(([label,value])=>metric(label,esc(value))).join('')
+    const key=esc(msg.turnId||index)
     const usage=usageInfo(m)
-    if(!usage) return ''
+    if(!usage) return settings?`<details class="agent-usage" data-key="run-usage-${key}">
+      <summary><span>Agent activity</span><span>Run settings</span>${icon('ChevronDown')}</summary>
+      <dl>${settings}</dl></details>`:''
     const {n,format,total,missing,unknown,estimated,tokens,cost,priced,shortCost,noCalls}=usage
     const live=['sending','checking','queued','running','waiting'].includes(msg.phase)
     const rounds=numeric(a.rounds)
     const interrupted=['stopped','failed'].includes(msg.phase)
     const summary=noCalls?(live?'No completed calls yet':interrupted?'No completed calls recorded':'No model calls'):
       tokens+' · '+shortCost+' · '+modelTime(n('ms'))+' model time'
-    const metric=(title,value)=>`<div><dt>${title}</dt><dd>${value}</dd></div>`
     const source=[n('measured') && format(n('measured'))+' reported',estimated && format(estimated)+' estimated',
       missing && format(missing)+' missing'].filter(Boolean).join(' · ')
     const price=noCalls && (live || interrupted)?(live?'Pending':'Unknown'):
       priced?(cost>0 && cost<1e-12?'Under $0.000000000001':exactUSD.format(cost)):'Unknown'
-    return `<details class="agent-usage" data-key="run-usage-${esc(msg.turnId||index)}">
+    return `<details class="agent-usage" data-key="run-usage-${key}">
       <summary><span>${live?'Usage so far':'Run usage'}</span><span>${summary}</span>${icon('ChevronDown')}</summary>
       <dl>
+        ${settings}
         ${metric('Model calls',format(m.calls))}${metric('External attempts',format(n('external')))}${metric('Failed attempts',format(n('failed')))}
         ${n('unavailable')?metric('Unavailable',format(n('unavailable'))):''}
         ${metric('Input tokens',missing && !total?'Unknown':format(n('input')))}${metric('Output tokens',missing && !total?'Unknown':format(n('output')))}
@@ -130,6 +128,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
   }
   function trace(msg,index,latestFiles,outputs){
     const a=msg.agent
+    if(msg.linked) return runUsage(msg,index)
     if(!a) return ''
     // The receipt keeps recent activity, including any pending approval.
     const steps=(Array.isArray(a.steps)?a.steps:[]).slice(-32)

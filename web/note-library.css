@@ -10,7 +10,7 @@
   --nl-danger:#ffb59e;--nl-alert:#492e28
 }
 .note-library [hidden]{display:none!important}
-.note-library svg{display:block;flex:none;stroke:currentColor;stroke-width:1.75;fill:none;stroke-linecap:round;
+.note-library svg:not(.dg-surface,.library-blank>svg){display:block;flex:none;stroke:currentColor;stroke-width:1.75;fill:none;stroke-linecap:round;
   stroke-linejoin:round;height:17px;width:17px;margin:0}
 .note-library button{
   display:inline-flex;align-items:center;justify-content:center;min-height:34px;min-width:34px;
@@ -49,6 +49,8 @@
 .note-library .nl-error span{flex:1 1 200px}
 .note-library .nl-retry{color:var(--nl-accent);background:var(--nl-paper);padding-inline:12px}
 .note-library .nl-cards{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.note-library article:is(.nl-card,.org-card){cursor:pointer}
+.note-library .nl-planner{cursor:auto}
 .note-library article.nl-card{
   display:block;max-width:none;margin:0;min-width:0;border:1px solid var(--nl-line);border-radius:18px;
   padding:11px 18px 16px;box-shadow:0 2px 5px #13332805;background:var(--nl-paper);color:var(--nl-ink);
@@ -64,6 +66,34 @@
 .note-library .nl-pin[aria-pressed=true]{color:var(--nl-pin);background:var(--nl-gold)}
 .note-library .nl-pin[aria-pressed=true] svg{fill:var(--nl-pin);stroke-width:1.45}
 .note-library .nl-head .nl-remove:hover{background:var(--nl-alert);color:var(--nl-danger)}
+.note-library .nl-head .nl-view{color:var(--nl-accent)}
+@media(hover:hover){
+  .note-library article.nl-card:has(.nl-view:focus-visible),.note-library article.nl-card:hover{
+    border-color:color-mix(in srgb,var(--nl-accent) 44%,var(--nl-line))
+  }
+}
+.note-library dialog.nl-preview{
+  box-sizing:border-box;width:min(720px,calc(100vw - 24px));max-width:none;max-height:min(880px,90dvh);
+  margin:auto;padding:0;overflow:hidden;cursor:auto;border:1px solid var(--nl-line);border-radius:20px;
+  color:var(--nl-ink);background:var(--nl-paper);box-shadow:0 18px 70px #08181740;text-align:start
+}
+.note-library .nl-preview[open]{display:flex;flex-direction:column}
+.note-library .nl-preview::backdrop{background:#0b191959;backdrop-filter:blur(5px)}
+.note-library .nl-bar{
+  display:flex;align-items:center;gap:6px;padding:12px 14px 12px clamp(16px,4vw,26px);
+  border-bottom:1px solid var(--nl-line)
+}
+.note-library .nl-title{flex:1;min-width:0}
+.note-library .nl-title h2{font-size:17px;line-height:1.4;letter-spacing:-.03em;margin:0;font-weight:620;color:var(--nl-ink)}
+.note-library .nl-bar button{min-height:40px;min-width:40px}
+.note-library .nl-bar .nl-edit{padding-inline:13px;background:var(--nl-tint);color:var(--nl-accent)}
+.note-library .nl-preview .nl-read{
+  padding:clamp(16px,4vw,26px);font-size:16px;line-height:1.65;letter-spacing:-.012em;
+  overflow:auto;overscroll-behavior:contain;user-select:text;-webkit-user-select:text;white-space:pre-wrap;tab-size:4
+}
+.note-library .nl-read[aria-busy=true]{min-height:118px}
+.note-library .nl-read .ne-diagram{background:var(--ne-soft);border:1px solid var(--ne-line);border-radius:14px;padding:10px}
+.note-library :is(.nl-read,.ne-table-wrap):focus-visible{outline:2px solid var(--nl-accent);outline-offset:-2px}
 .note-library .nl-card .nl-body{
   font-size:15px;font-weight:430;line-height:1.62;letter-spacing:-.015em;white-space:pre-wrap;
   margin:0;color:var(--nl-ink);overflow-wrap:anywhere
@@ -146,7 +176,7 @@
   .note-library .nl-filter{padding:6px 9px;min-height:40px;gap:5px;font-size:12.5px;border-radius:16px}
   .note-library .nl-head{gap:1px}
   .note-library .nl-head button,.note-library .nl-clear,.note-library .nl-page{width:42px;height:44px;flex:none}
-  .note-library .nl-edit span{display:none}
+  .note-library .nl-head :is(.nl-edit,.nl-view) span{display:none}
   .note-library .nl-tag{min-height:36px}
   .note-library article.nl-card{padding:6px 14px 13px}
   .note-library .nl-task{min-height:40px;padding-block:7px}
@@ -155,4 +185,11 @@
   .note-library .nl-planner{margin-inline:-5px;padding:11px}
   .note-library .nl-planner :is(select,textarea){font-size:16px;min-height:44px}
   .note-library .nl-decide button{flex:1 1 148px;min-height:44px}
+}
+@media(max-width:420px){
+  .note-library .nl-bar{gap:3px;padding:10px 8px 10px 14px}
+  .note-library .nl-title h2{font-size:16px}
+  .note-library .nl-bar button{min-height:44px;min-width:44px}
+  .note-library .nl-bar .nl-edit{padding-inline:9px}
+  .note-library .nl-bar .nl-edit svg{display:none}
 }

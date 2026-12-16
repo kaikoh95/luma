@@ -81,6 +81,39 @@ test('the read-only projection requires a single live, bound web owner and an en
   assert.throws(()=>read(web,stamp),{status:401})
 })
 
+test('linked turns include only sanitized execution details and keep a stable revision for private changes',t=>{
+  const {sessions,page,web}=fixture(t)
+  const execution={model:'provider-v2',effort:'high',permission:'read-only',reported:{model:true}}
+  const agent={execution:{...execution,raw:'hidden'},steps:[{tool:'private'}],goal:'hidden'}
+  sessions.rows.push(stored('mac',{agent}))
+  const before=page(web)
+  assert.deepEqual(before.rows[0].agent,{execution})
+  agent.execution.raw='changed'
+  assert.equal(page(web).revision,before.revision)
+  agent.execution.model='provider-v3'
+  assert.notEqual(page(web).revision,before.revision)
+  agent.execution={model:'/private/folder',effort:'secret text',permission:'https://test.invalid'}
+  assert.equal(page(web).rows[0].agent,undefined)
+})
+
+test('earlier run settings stay within the latest owner web turn and never cross a chat, sender or cleared history',t=>{
+  const {sessions,web,pair}=fixture(t)
+  const chatId=randomUUID(),other=pair({direct:true})
+  const receipt=(name,overrides={})=>stored(web,{chatId,agent:{execution:{model:name,raw:'hidden'},
+    goal:'hidden',files:[],steps:[]},...overrides})
+  const current=receipt('latest'),others=Array.from({length:36},(_,i)=>receipt('model-'+i))
+  sessions.rows.push(current,receipt('other-chat',{chatId:randomUUID()}),receipt('other-device',{self:other}),
+    receipt('local',{self:'mac'}),receipt('cleared',{historyCleared:true}),receipt('child',{parentChatId:randomUUID()}),
+    receipt('other-account',{account:'other'}),receipt('pending',{state:'running'}),...others)
+  const expected=others.slice(0,32).map(({turnId},i)=>({turnId,execution:{model:'model-'+i}}))
+  assert.deepEqual(sessions.list(web)[0].previousExecutions,expected)
+  assert.deepEqual(sessions.status(current).session.previousExecutions,expected)
+  for(const row of [others[0],sessions.rows[1],sessions.rows[2],sessions.rows[3]])
+    assert.equal(sessions.status(row).session.previousExecutions,undefined)
+  current.historyCleared=true
+  assert.equal(sessions.list(web)[0].previousExecutions,undefined)
+})
+
 test('existing owner turns survive restart and preserve interleaving while other senders stay private',t=>{
   const {hub,sessions,web,pair,start}=fixture(t)
   const peer=pair({platform:'macos'})
@@ -236,4 +269,132 @@ test('a pre-enrollment invitation bound late needs verification against the enro
   await verify(hub.workspacePool(web))
   assert(revision('mac'))
   assert(revision(web))
+})
+
+test('archive and restore persist across linked owners without rewriting history or transferring control',t=>{
+  const {hub,sessions,web,pair,start,page}=fixture(t)
+  const member=pair({accountId:hub.manage({op:'create',name:'Guest'}).account.id})
+  const peer=pair({platform:'windows'}),direct=pair({direct:true})
+  const chatId=randomUUID(),other=stored(web)
+  sessions.rows.push(stored('mac',{chatId}),stored(web,{chatId}),other)
+  const initial=page('mac'),original=structuredClone(sessions.rows)
+  const archive={op:'archive',chatId,archived:true}
+  assert.deepEqual(hub.state(web).archivedChatIds,[])
+  assert.deepEqual(sessions.handle(web,archive),{ok:true,archivedChatIds:[chatId]})
+  assert.deepEqual(sessions.handle(web,archive),{ok:true,archivedChatIds:[chatId]})
+  assert.deepEqual(hub.state('mac').archivedChatIds,[chatId])
+  assert.deepEqual(sessions.rows,original)
+  assert.deepEqual(page('mac'),initial)
+  for(const stranger of [member,peer,direct]){
+    assert.deepEqual(hub.state(stranger).archivedChatIds,[])
+    assert.deepEqual(sessions.handle(stranger,{...archive,archived:false}).archivedChatIds,[])
+  }
+  const restored=start()
+  for(const sender of [web,'mac']) assert.deepEqual(restored.hub.state(sender).archivedChatIds,[chatId])
+  assert.deepEqual(restored.sessions.handle('mac',{...archive,archived:false}),{ok:true,archivedChatIds:[]})
+  assert.deepEqual(restored.hub.state(web).archivedChatIds,[])
+  restored.sessions.handle('mac',{...archive,chatId:other.chatId})
+  assert.deepEqual(restored.hub.state(web).archivedChatIds,[other.chatId])
+  assert.throws(()=>restored.sessions.handle('mac',{op:'status',chatId:other.chatId}),{status:404})
+  restored.hub.unpair(web)
+  assert.deepEqual(restored.hub.state('mac').archivedChatIds,[])
+  assert.throws(()=>restored.sessions.handle(web,archive),{status:401})
+  assert.equal(restored.hub.data.chatArchives,undefined)
+})
+
+test('held, non-interactive and cleared conversations cannot expose or change archive flags across the link',t=>{
+  const {hub,sessions,web,pair}=fixture(t)
+  const shared=stored('mac'),hidden=[stored('mac'),stored('mac',{scheduleId:randomUUID()}),
+    stored('mac',{historyCleared:true}),stored('mac',{parentChatId:randomUUID()}),stored('mac',{text:''})]
+  sessions.rows.push(shared,...hidden)
+  const archive=(self,chatId,archived=true)=>sessions.handle(self,{op:'archive',chatId,archived})
+  hub.data.cloud.localWork={chatIds:[hidden[0].chatId]}
+  for(const row of hidden) archive('mac',row.chatId)
+  assert.deepEqual(hub.state(web).archivedChatIds,[])
+  for(const row of hidden) archive(web,row.chatId,false)
+  assert.deepEqual(hub.state('mac').archivedChatIds,hidden.map(row=>row.chatId))
+  archive(web,shared.chatId)
+  assert.deepEqual(hub.state(web).archivedChatIds,[shared.chatId])
+  hub.data.cloud.signedOut=true
+  assert.deepEqual(hub.state(web).archivedChatIds,[])
+  archive(web,shared.chatId,false)
+  assert(hub.state('mac').archivedChatIds.includes(shared.chatId))
+  hub.data.cloud.signedOut=false
+  const second=pair()
+  for(const id of [web,second]) assert.deepEqual(hub.state(id).archivedChatIds,[])
+  hub.unpair(second)
+  assert.deepEqual(hub.state(web).archivedChatIds,[shared.chatId])
+  sessions.handle('mac',{op:'forget',chatId:shared.chatId})
+  assert.deepEqual(hub.state(web).archivedChatIds,[])
+  hub.edit({kind:'history'})
+  assert.deepEqual(hub.state('mac').archivedChatIds,[])
+})
+
+test('retired and legacy IDs are sender-only, validated and bounded',t=>{
+  const {hub,sessions,web,start}=fixture(t)
+  const archive={op:'archive',archived:true,chatId:'old_1-2'}
+  for(const chatId of ['',false,null,{},'a b','../archive','x'.repeat(129)])
+    assert.throws(()=>sessions.handle(web,{...archive,chatId}),{status:400})
+  for(const extra of [{self:'mac'},{turnId:randomUUID()},{archived:1},{archived:'true'}])
+    assert.throws(()=>sessions.handle(web,{...archive,...extra}),{status:400})
+  const retired=stored('mac')
+  sessions.rows.push(...Array.from({length:79},()=>stored('mac')),retired)
+  sessions.remember(stored('mac'))
+  assert(!sessions.rows.includes(retired))
+  sessions.handle('mac',{...archive,chatId:retired.chatId})
+  assert.deepEqual(hub.state(web).archivedChatIds,[])
+  assert.deepEqual(sessions.handle(web,archive),{ok:true,archivedChatIds:['old_1-2']})
+  const restored=start()
+  assert.deepEqual(restored.hub.state('mac').archivedChatIds,[retired.chatId])
+  assert.deepEqual(restored.hub.state(web).archivedChatIds,['old_1-2'])
+  restored.sessions.handle(web,{op:'forget',chatId:'old_1-2'})
+  assert.deepEqual(restored.hub.state(web).archivedChatIds,[])
+  restored.hub.data.chatArchives[web]=Array.from({length:512},(_,i)=>'item-'+i)
+  const retained=stored(web)
+  restored.sessions.rows.push(retained)
+  restored.hub.data.chatArchives[web][0]=retained.chatId
+  const result=restored.sessions.handle(web,archive)
+  assert(result.archivedChatIds.includes(retained.chatId))
+  assert(!result.archivedChatIds.includes('item-1'))
+  assert(result.archivedChatIds.includes(archive.chatId))
+  assert.equal(restored.hub.state(web).archivedChatIds.length,512)
+  restored.sessions.handle(web,{...archive,chatId:'item-3',archived:false})
+  assert(restored.sessions.handle(web,archive).archivedChatIds.includes(archive.chatId))
+})
+
+test('archiving an active chat preserves the session, usage and ability to stop it',async t=>{
+  const model=Promise.withResolvers()
+  const {web,sessions,hub,page}=fixture(t,{think:()=>model.promise})
+  const req=turn({background:true})
+  try{
+    const {session}=await sessions.ask('mac',req)
+    const before=page(web),metrics=structuredClone(sessions.metrics.view('mac'))
+    sessions.handle(web,{op:'archive',chatId:req.chatId,archived:true})
+    assert.deepEqual(hub.state('mac').archivedChatIds,[req.chatId])
+    assert.equal(sessions.active.size,1)
+    assert.deepEqual(hub.state('mac').chatSessions,[session])
+    assert.deepEqual(sessions.metrics.view('mac'),metrics)
+    assert.deepEqual(page(web),before)
+    assert.throws(()=>sessions.handle(web,{op:'stop',chatId:req.chatId,turnId:req.turnId}),{status:404})
+    assert.throws(()=>sessions.handle('mac',{op:'forget',chatId:req.chatId}),{status:409})
+    assert.deepEqual(hub.state(web).archivedChatIds,[req.chatId])
+    const result=sessions.handle('mac',{op:'stop',chatId:req.chatId,turnId:req.turnId})
+    assert.equal(result.session.state,'stopped')
+    assert.deepEqual(hub.state(web).archivedChatIds,[req.chatId])
+  }finally{model.resolve({action:'chat',reply:'Done'})}
+})
+
+test('a failed save leaves both sides of a shared archive intact',t=>{
+  const {hub,sessions,web}=fixture(t)
+  const chatId=randomUUID()
+  sessions.rows.push(stored('mac',{chatId}),stored(web,{chatId}))
+  const save=hub.save
+  for(const archived of [true,false]){
+    const request={op:'archive',chatId,archived}
+    hub.save=()=>{throw Error('disk full')}
+    assert.throws(()=>sessions.handle(web,request),/disk full/)
+    for(const id of ['mac',web]) assert.deepEqual(hub.state(id).archivedChatIds,archived?[]:[chatId])
+    hub.save=save
+    assert.deepEqual(sessions.handle(web,request),{ok:true,archivedChatIds:archived?[chatId]:[]})
+  }
 })

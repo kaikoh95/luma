@@ -71,10 +71,14 @@ test('a portal owner takes over a paired public tab, uses current controls and r
   const f=await setup(t)
   const {page,handoff}=f
   const act=input=>f.surface(handoff,input)
+  await page.addStyleTag({content:'body{background:linear-gradient(150deg,#ddffc0,#8dcabb)}'})
   let state=await act({op:'inspect'})
   assert.equal(state.handoffId,handoff.id)
   assert.equal(state.liveTab,'b1')
   assert.match(state.view.text,/The garden/)
+  const image=state.view.frame
+  assert.ok(image?.startsWith('/9j/'))
+  assert.ok(f.packets.some(p=>p.data.surface?.fragment))
   assert.doesNotMatch(JSON.stringify(state),/Hidden field value/)
   const command=(label,value)=>{
     const {op,ref}=state.view.controls.find(c=>c.label===label)
@@ -103,6 +107,7 @@ test('a portal owner takes over a paired public tab, uses current controls and r
   assert.equal(f.pages.length,1)
   assert.doesNotMatch(JSON.stringify(f.packets),/Hidden field value/)
   assert.doesNotMatch(JSON.stringify(f.source.hub.data)+JSON.stringify(f.source.wire),/Second option|Tulip|Hidden field value/)
+  assert.ok(!JSON.stringify([f.calls,f.source.hub.data,f.destination.hub.data]).includes(image))
 })
 
 test('a paired transition to a private screen clears the public surface and exposes only the separate landing page',async t=>{

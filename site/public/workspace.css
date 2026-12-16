@@ -103,13 +103,8 @@ label{font-size:13px;font-weight:540}
 .rail-brand .brand{letter-spacing:-1.15px;font-weight:620}
 #rail .badge{margin-left:auto;font-size:11px;background:#e1f2ea;color:#0a7863;border-radius:16px;padding:3px 7px}
 .badge:empty{display:none}
-#waiting-input{display:flex;align-items:center;justify-content:center;gap:8px;align-self:center;margin:4px 12px 8px;
-  max-width:calc(100% - 24px);padding:9px 15px;min-height:44px;flex:none;font-size:13px;border:1px solid #efdfc4;
-  border-radius:22px;background:#fff7e8;color:#68430c}
-#waiting-input strong{font-weight:620;text-decoration:underline;text-underline-offset:3px}
-#waiting-input:hover{background:#ffefcd}
-#waiting-input svg{width:16px;height:16px}
-.stage:has(#chat[hidden]) #waiting-input{display:none}
+.stage:has(#chat[hidden]) #machine-warning{display:none}
+.stage #alerts{position:sticky;top:0;z-index:2}
 #handoff-title{scroll-margin-top:18px}
 #rail #device-list .dot{margin-left:auto}
 
@@ -170,11 +165,10 @@ label{font-size:13px;font-weight:540}
 .user small{text-align:right;padding-right:4px}
 #controls{padding:12px 0 max(14px,env(safe-area-inset-bottom))}
 #chat:has(#transcript:not(:empty)) #controls{margin-top:auto;position:sticky;bottom:0;background:#fff;box-shadow:0 -8px 14px #ffffffea;z-index:2}
-#ask{position:relative;background:white;border:1px solid #dbe1dd;border-radius:24px;padding:20px 15px 14px 19px;box-shadow:0 10px 35px #243b3010,0 2px 6px #233e3008,0 1px 2px #2d51390b;transition:border-color .2s,box-shadow .2s}
+#ask{position:relative;background:white;border:1px solid #dbe1dd;box-shadow:0 10px 35px #243b3010,0 2px 6px #233e3008,0 1px 2px #2d51390b;transition:border-color .2s,box-shadow .2s}
 #ask:focus-within{border-color:#a6c9bf;box-shadow:0 12px 40px #39756012,0 2px 6px #23433708}
 #text{width:100%;border:none;outline:none;background:transparent;resize:none;padding:0 5px;display:block;font-size:16px;line-height:24px;min-height:24px;height:24px;max-height:120px;overflow-y:hidden;box-shadow:none;letter-spacing:normal;caret-color:#086c60;appearance:none;word-break:normal;overflow-wrap:anywhere}
 #text::placeholder{color:#88928c;line-height:inherit;letter-spacing:inherit}#ask{cursor:text}
-.tools{margin-top:25px;display:flex;align-items:center;gap:10px}
 .machine{max-width:calc(100% - 66px)}
 #no-target{display:none}
 .machine:has(#target:empty) #no-target{display:block;padding:8px 12px 8px 36px;color:var(--dim)}
@@ -320,7 +314,8 @@ progress.high{--fill:#d99c42}
 .usage-log details+details{border-top:1px solid var(--line)}
 .usage-log summary{display:flex;align-items:center;gap:10px;padding:16px 0;list-style:none;font-weight:500;line-height:1.55}
 .usage-log summary::-webkit-details-marker{display:none}
-.usage-log summary>span:first-child{flex:1}
+.usage-log summary>span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
+.usage-log details p,#conversation-receipt p{overflow-wrap:anywhere}
 .usage-log summary>span:nth-child(2){text-align:right}
 .usage-log details[open] svg{transform:rotate(180deg)}
 .usage-log details p{padding:0 0 17px;font-size:13px}
@@ -488,7 +483,6 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   #welcome{padding-bottom:12px}
   #welcome h1{font-size:30px}
   #welcome p{margin-top:5px;font-size:16px}
-  .tools{margin-top:15px}
 }
 @media(max-width:1040px){
   .topbar{gap:7px;padding-left:14px;padding-right:16px}
@@ -507,7 +501,6 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   #account-panel>:is(a,button),.picker select,button,.primary{min-height:44px}
   #chat-usage{font-size:12px}
   .page{margin-top:22px}
-  .tools{margin-top:15px}
   .machine{max-width:calc(100% - 62px)}
   .machine select{font-size:14px}
   #chat:has(#transcript:not(:empty)) #controls{padding-bottom:max(4px,env(safe-area-inset-bottom))}
@@ -537,7 +530,6 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   #welcome{padding-bottom:16px}
   #chat .art{height:113px;margin-bottom:14px}
   .orb{width:100px;height:100px}
-  #ask{border-radius:21px;padding:16px 11px 10px 14px}
   .machine select{font-size:13px}
   .setting>svg{display:none}
   .intro h1{font-size:28px}
@@ -590,18 +582,11 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   .workspace:has(#chat[hidden] #live-assist:not(:empty)) #resume-assist{font-size:13px}
 }
 
-/* Keep model selection discoverable without crowding machine targeting. */
-#model{display:block;min-width:0;max-width:44%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:#42675d;padding:5px 8px}
-#model:empty{display:none}
-#model:hover{background:#edf5f1}
 #destinations{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:12px 18px;margin-block:16px 8px}
 #destinations label{display:grid;min-width:0;gap:6px;font-size:13px;font-weight:500}
 #destinations select{min-width:0;width:100%;padding:8px 10px;border:1px solid #b0b9b3;background:white;color:var(--ink);border-radius:10px;font:inherit;height:42px;text-overflow:ellipsis}
 @media(max-width:600px){
-  .tools{gap:6px}
-  #model{max-width:38%;padding-inline:4px;min-height:44px}
   #destinations select{font-size:16px;height:46px}
-  .tools .machine{max-width:calc(60% - 34px)}
 }
 #move-coordinator{margin-top:16px}
 #move-dialog{width:min(572px,calc(100vw - 24px));max-height:90dvh;padding:clamp(16px,4vw,24px);color:var(--ink);
@@ -610,7 +595,6 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
 #move-dialog>.toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
 #move-title{font-size:20px}
 #jobs article button{margin-right:8px;margin-top:8px}
-#model.external{color:#77420d;background:#fff4e0}
 #external-model{font-size:12px;line-height:1.45;color:#6e441d;text-align:center;overflow-wrap:anywhere;margin:0 12px 9px}
 
 #chat-session{display:flex;align-items:center;gap:6px;flex-wrap:wrap;background:#eef7f1;color:#214e44;margin:0 4px 9px;padding:7px 10px 7px 14px;border-radius:18px;font-size:13px;line-height:1.45}
@@ -713,6 +697,12 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
 #agent-log .agent-brief{grid-column:1/-1;display:flex;gap:2px 0;flex-wrap:wrap;color:#146458;font-weight:530}
 #agent-log .agent-brief span+span{border-left:1px solid #c9dfd5;margin-left:10px;padding-left:10px}
 #agent-log :is(.agent-brief,.agent-usage){font-variant-numeric:tabular-nums;line-height:1.5}
+.agent-settings-receipt{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,152px),1fr));
+  gap:8px 16px;line-height:1.5;margin:0 0 12px;padding:10px 12px;color:var(--copy);background:var(--paper);
+  font-size:12px;border-radius:11px;overflow-wrap:anywhere}
+.agent-settings-receipt dd{font-size:13px;font-weight:560;color:var(--ink);margin:0}
+.agent-history-receipt{margin-top:8px;border:1px solid var(--line);border-radius:12px;padding:0 12px}
+.agent-history-receipt summary{font-size:13px;font-weight:550;cursor:pointer;color:var(--ink);padding:10px 0}
 #agent-log .agent-usage{background:#edf6f1;padding:10px 12px;border-radius:11px;margin:0 -4px 12px;font-size:12px}
 #agent-log .agent-usage dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,108px),1fr));gap:8px;margin:0 0 7px;padding:0 0 8px;border-bottom:1px solid #d5e6dc}
 #agent-log .agent-usage dd{margin:0;color:#16534b;font-weight:600;font-size:13px}
@@ -814,35 +804,19 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   #agent-file-hint{text-align:left}
 }
 #agent-preview pre{background:#f5f7f6;white-space:pre-wrap;overflow:auto;line-height:1.6;font:14px/1.6 ui-monospace,monospace;padding:14px;max-height:58dvh;overflow-wrap:anywhere;border-radius:11px;user-select:text}
-#ask .machine,#ask .permissions{min-width:0;max-width:36%}
-#ask .permissions:has(select[hidden]){display:none}
+#ask .machine{min-width:0}
 #ask .picker select{min-width:0;width:100%;text-overflow:ellipsis}
 @media(max-width:540px){
   #agent-log{margin-left:2px}
   #agent-log .agent-brief{column-gap:13px}
   #agent-log .agent-brief span+span{border:0;margin:0;padding:0}
   #agent-log .agent-usage dl{grid-template-columns:repeat(2,minmax(0,1fr))}
-  #ask .machine,#ask .permissions{max-width:44%}
-  #ask:has(#chat-permission:not([hidden])) .tools{
-    display:grid;grid-template-columns:max-content minmax(0,1fr) minmax(0,1fr) 44px;
-  }
-  #ask:has(#chat-permission:not([hidden])) .machine{grid-column:1/3;max-width:100%}
-  #ask .permissions{grid-column:3/5;max-width:100%}
-  #ask:has(#chat-permission:not([hidden])) #model{grid-column:2/4;max-width:100%}
-  #ask:has(#chat-permission:not([hidden])) #send{grid-column:4}
 }
 @media(max-width:420px){
-  #ask:has(#chat-permission[hidden]) .tools{flex-wrap:nowrap}
-  #ask .tools .la-voice{flex:none}
   #ask .picker select{padding-inline:9px 25px;font-size:13px}
   #ask .picker svg:first-child{display:none}
   #ask .picker svg:last-child{right:7px}
 }
-@media(max-width:360px){
-  /* The agent description already names the model above the composer. */
-  #agent-description:not([hidden])~#ask:has(#chat-permission[hidden]) #model{display:none}
-}
-
 #jobs article{scroll-margin-block:18px}
 #jobs article:focus-visible{outline:2px solid #168673;outline-offset:3px}
 
@@ -911,7 +885,6 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   & #account-panel #workspace-update a{color:var(--teal)}
   & #account-panel #workspace-update a:hover{background:#2a514a}
   & #chat-usage,& #sync-age,& #status:not(.warn){color:var(--dim)}
-  & #waiting-input{background:var(--amber-bg);color:var(--warning);border-color:#645034}
   & #sync-health:is([data-state=offline],[data-state=retry],[data-state=stale]){color:var(--warning)}
   & #status.warn,& #resume-assist{background:var(--error-bg);color:var(--error)}
   & .workspace-resources .apps-link{color:var(--teal)}
@@ -929,9 +902,8 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   & :is(.picker,#chat-session button){color:var(--copy);background:var(--raised);border-color:var(--edge)}
   & :is(.picker,#chat-session button):hover{background:var(--hover);border-color:#55716b}
   & #ask:has(#text:placeholder-shown) #send{background:var(--ink)}
-  & :is(#live-machine,#model,#chat-file-refresh,#agent-log .agent-brief,#agent-log .agent-usage dd){color:var(--teal)}
-  & #model:hover{background:var(--hover)}
-  & :is(#model.external,.agent-request){color:var(--warning);background:var(--amber-bg);border-color:#605035}
+  & :is(#live-machine,#chat-file-refresh,#agent-log .agent-brief,#agent-log .agent-usage dd){color:var(--teal)}
+  & .agent-request{color:var(--warning);background:var(--amber-bg);border-color:#605035}
   & :is(#external-model,.agent-request>strong){color:var(--warning)}
   & #chat-session #session-pause,& #session-steer[aria-pressed=true]{color:var(--teal);background:var(--mint);border-color:#3a7667}
   & #chat-session{background:#172f2a;color:var(--ink)}

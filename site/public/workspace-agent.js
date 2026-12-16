@@ -1,5 +1,6 @@
 // Providers and optional connectors are managed in the owner settings dialog.
 import {fileList,previewTable,verifyFile,prepareImport,importRequest,verifyImport,syncChecks,chatFileAccess} from '/agent-files.js'
+import {executionList} from '/usage-report.js'
 const exact=new Intl.NumberFormat()
 const compact=new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:1})
 const dollars=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:6})
@@ -531,15 +532,18 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
   function usage(detail,agent,live){
     const {usage:u,rounds}=agent
     const interrupted=['stopped','failed'].includes(active?.state)
-    const key=JSON.stringify([u,rounds,live,interrupted])
+    const key=JSON.stringify([u,rounds,live,interrupted,agent.execution])
     if(usageKey===key) return
     usageKey=key
     detail.querySelector('.agent-brief')?.remove()
     detail.querySelector('.agent-usage')?.remove()
+    detail.querySelector('.agent-settings-receipt')?.remove()
+    const title=detail.querySelector('summary')
+    const settings=executionList(agent.execution,u?.calls>0)
+    if(settings) title.after(settings)
     // An older coordinator may report steps without per-turn accounting.
     // Never substitute the cumulative chat or account numbers here.
     if(!Number.isSafeInteger(u?.calls) || u.calls<0) return
-    const title=detail.querySelector('summary')
     const brief=make('span')
     brief.className='agent-brief'
     title.append(brief)
@@ -588,7 +592,7 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     if(u.unpriced) box.append(make('p','Cost unknown for '+count(u.unpriced,'external attempt')+'.'))
     if(interrupted) box.append(make('p','Only recorded usage is shown. A provider may still report or bill for interrupted work.'))
     if(estimated || priced(u)) box.append(make('p','~ marks estimates.'+(u.external?' Provider bills may differ.':'')))
-    title.after(box)
+    ;(settings||title).after(box)
   }
   // Watch updates can only change the checklist and run counters on this turn.
   // Never rewrite the disclosure, its controls, or the encrypted transcript.
@@ -603,7 +607,9 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     const counts=source.agent.usage
     const useStream=counts && (counts.calls+(counts.unavailable||0))>=
       ((active.agent.usage?.calls||0)+(active.agent.usage?.unavailable||0))
-    usage(detail,useStream?source.agent:active.agent,['running','queued','waiting'].includes(source.state))
+    const accounting=useStream?source.agent:active.agent
+    usage(detail,{...accounting,execution:source.agent.execution??active.agent.execution},
+      ['running','queued','waiting'].includes(source.state))
     syncChecks(detail,!opener.hidden && allowed(active) && source.agent.checks)
   }
   function render(snapshot,id,turn,retained=false,stream){

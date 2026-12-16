@@ -115,6 +115,42 @@ test('only local configuration persists, validates before saving and immediately
   assert.equal(next.machines.find(d=>d.coordinator).status,'unknown')
 })
 
+test('display inventory is transient, owner-only, single-display and independent of resource counters',t=>{
+  const {hub,pool,add,share,row,tick,dir}=fixture(t,'macos')
+  const guest=hub.manage({op:'create',name:'Guest'}).account.id
+  const member=add('Guest Mac',guest,'macos'),other=add('Studio','owner','macos'),pc=add('PC')
+  const virtualDisplay={count:1,automatic:false}
+  share(baseId,guest,['note'])
+  share(other,guest,['note'])
+  const report=(id,value)=>pool.record(id,{...idle,virtualDisplay:value})
+  for(const id of [baseId,pc,member]){
+    report(id,virtualDisplay)
+    assert.equal(row(id,id).virtualDisplay,undefined)
+  }
+  for(const count of [-1,2,'1',null,true]){
+    report(other,{count,automatic:true})
+    assert.equal(row(other).virtualDisplay,undefined)
+  }
+  report(other,{count:1,automatic:'false'})
+  assert.equal(row(other).virtualDisplay,undefined)
+  report(other,{...virtualDisplay,extra:'not reported'})
+  pool.observeDisplay('1-manual')
+  for(const id of [baseId,other]){
+    assert.deepEqual(row(id).virtualDisplay,virtualDisplay)
+    assert.equal(row(id,member).virtualDisplay,undefined)
+    assert.equal(row(id).metrics.virtualDisplay,undefined)
+  }
+  hub.save()
+  assert.doesNotMatch(readFileSync(join(dir,'luma.json'),'utf8'),/virtualDisplay/)
+  hub.seen.delete(other)
+  assert.equal(row(other).virtualDisplay,undefined)
+  hub.seen.set(other,Date.now())
+  tick(35001)
+  pool.record(baseId,idle)
+  assert.equal(row(other).virtualDisplay,undefined)
+  assert.equal(row(baseId).virtualDisplay,undefined)
+})
+
 test('samples coalesce, retain only sixteen points and expire without inventing missing readings',t=>{
   const {hub,pool,add,row,tick}=fixture(t)
   const id=add('Desk')

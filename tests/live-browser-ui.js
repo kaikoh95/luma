@@ -143,6 +143,7 @@ test('private site steps suspend content, require a safe return and discard earl
   f.act(handoff,'continue')
   const retry=await f.pending('browser')
   assert.notEqual(retry.id,handoff.id)
+  assert.match(retry.message,/Handback received.*still paused.*Return to a regular page/)
   assert.equal(f.prompts.length,1)
   await page.goto(site+'/journal')
   f.act(retry,'continue')
@@ -336,6 +337,7 @@ test('the owner controls the same public tab, retires the proposal and hands bac
   const surface=input=>f.handle('browserSurface',{handoffId:h.id,input})
   const first=await surface({op:'inspect'})
   assert.equal(first.liveTab,'b1')
+  assert.ok(first.view.frame?.startsWith('/9j/'))
   assert.equal(first.view.controls.some(c=>c.label==='Save entry'),false)
   const plant=first.view.controls.find(c=>c.label==='Plant')
   const fill={op:'fill',ref:plant.ref,viewId:first.viewId,value:'Orchid'}
@@ -355,6 +357,7 @@ test('the owner controls the same public tab, retires the proposal and hands bac
   assert.match(last(f.prompts[2]).handoff,/may have acted/)
   assert.match(last(f.prompts[2]).text,/Changed by person/)
   assert.doesNotMatch(JSON.stringify(f.prompts)+f.saved(),/Orchid|Saved locally/)
+  assert.ok(!(JSON.stringify(f.prompts)+f.saved()).includes(first.view.frame))
   assert.equal(f.connected(),false)
 })
 

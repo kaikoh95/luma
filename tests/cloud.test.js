@@ -81,3 +81,31 @@ test('a different owner needs a device grant, can never approve on behalf of the
   assert.equal(f.hub.data.jobs[0].status,'cancelled')
   await assert.rejects(member.call('jobs/'+job.id+'/resolve',{status:'running'}))
 })
+
+test('archive changes cross the desktop and linked workspace routes without changing history or the chat snapshot',async t=>{
+  const f=await fixture()
+  t.after(f.close)
+  const {hub,cloud,pair}=f
+  const web=await pair('owner','web')
+  hub.data.cloud.machineId=randomUUID().replaceAll('-','')
+  assert.equal(cloud.workspace.run(hub.clipOwner(web.id),{op:'bind',pool:randomUUID().replaceAll('-',''),
+    access:Buffer.alloc(64,12).toString('base64url')}).status,200)
+  const desktop=async(path,data)=>{
+    const response=await fetch(f.origin+'/v1/'+path,{headers:{authorization:'Bearer '+f.token,'content-type':'application/json'},
+      ...(data?{method:'POST',body:JSON.stringify(data)}:{})})
+    assert.equal(response.status,200)
+    return response.json()
+  }
+  const chatId=randomUUID()
+  hub.sessions.remember({self:baseId,account:'owner',chatId,turnId:randomUUID(),target:baseId,
+    updatedAt:new Date().toISOString(),state:'complete',text:'Hello',reply:'Hi'})
+  const before=await web.call('state',{snapshotV1:{}})
+  assert.deepEqual(before.archivedChatIds,[])
+  assert(before.linkedChatRevision)
+  assert.deepEqual(await web.call('sessions',{op:'archive',chatId,archived:true}),{ok:true,archivedChatIds:[chatId]})
+  assert.deepEqual((await desktop('state')).archivedChatIds,[chatId])
+  assert.deepEqual(await desktop('sessions',{op:'archive',chatId,archived:false}),{ok:true,archivedChatIds:[]})
+  const after=await web.call('state',{snapshotV1:before.snapshotV1||{}})
+  assert.deepEqual(after.archivedChatIds,[])
+  assert.equal(after.linkedChatRevision,before.linkedChatRevision)
+})

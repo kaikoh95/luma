@@ -226,6 +226,20 @@ test('invalid model counts cannot offset other counts or become plausible totals
   assert.equal(parse('claude',{...clean,total_cost_usd:0}).reportedCost,0)
 })
 
+test('worker snapshots use confirmed outer metadata only, leaving ambiguous or private names unknown',()=>{
+  assert.deepEqual(parse('claude',{...clean,modelUsage:{'sonnet-v2':{inputTokens:10}}}).execution,
+    {model:'sonnet-v2',reported:{model:true}})
+  assert.equal(parse('claude',{...clean,modelUsage:{one:{},two:{}}}).execution,undefined)
+  const single=gemini()
+  delete single.stats.models.beta
+  assert.deepEqual(parse('gemini',single).execution,{model:'alpha',reported:{model:true}})
+  const completedWithMetadata={...completed,model:'codex-test',model_reasoning_effort:'medium',permission:'untrusted'}
+  assert.deepEqual(parse('codex',stream(message,completedWithMetadata)).execution,
+    {model:'codex-test',effort:'medium',reported:{model:true,effort:true}})
+  for(const model of ['/private/config','private/config','work/private.gguf','http://example.org','sk-placeholder','abc/hf_private'])
+    assert.equal(parse('codex',stream(message,{...completed,model})).execution,undefined)
+})
+
 test('validated provider cost reaches chat usage, while unknown spend stays unpriced',async()=>{
   const metrics=new Metrics({data:{},identity:()=>({id:'owner'}),save(){}})
   const chat=randomUUID()

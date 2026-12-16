@@ -5,8 +5,10 @@ import {randomUUID} from 'node:crypto'
 import {site} from '../hub/cloud.js'
 import {Problem} from '../hub/core.js'
 import {portalFixture} from './portal-outbound-ui.js'
+import {reading} from './cloud-fixture.js'
+import {checkBannerStack} from './banner-layout.js'
 
-await portalFixture(async({page,hub,web,cloud,open,refresh,settled,history,chatId,turnId,other,fixture})=>{
+await portalFixture(async({page,hub,web,desk,cloud,open,refresh,settled,history,chatId,turnId,other,fixture})=>{
   const state=hub.state.bind(hub),handle=cloud.handle.bind(cloud)
   const turn={chatId,turnId,state:'running',target:'mac',detail:'Waiting for review',updatedAt:new Date().toISOString(),
     agent:{steps:[],provider:'Fixture model',serial:0}}
@@ -204,6 +206,7 @@ await portalFixture(async({page,hub,web,cloud,open,refresh,settled,history,chatI
   held=null
   assert(await panel.isHidden())
   assert.doesNotMatch(await panel.textContent(),/Late private/)
+  hub.pool.record('mac',{...reading,cpuPercent:31,diskAvailableBytes:8*2**30})
   request('question','Reconnect safely')
   await refresh()
   const next=page.locator('#waiting-input')
@@ -215,6 +218,12 @@ await portalFixture(async({page,hub,web,cloud,open,refresh,settled,history,chatI
   assert.doesNotMatch(await attention.innerText(),/Reconnect safely/)
   await open(other)
   assert(await next.isVisible())
+  await checkBannerStack(page)
+  await page.locator('#target').selectOption(desk.id)
+  assert(await page.locator('#machine-warning').isHidden())
+  assert(await next.isVisible())
+  await page.locator('#target').selectOption('mac')
+  assert(await page.locator('#machine-warning').isVisible())
   await editor.fill('Other unsent draft')
   await editor.evaluate(el=>el.setSelectionRange(2,7,'backward'))
   await page.setViewportSize({width:320,height:640})
@@ -225,7 +234,7 @@ await portalFixture(async({page,hub,web,cloud,open,refresh,settled,history,chatI
   await next.press('Enter')
   await ready(submit)
   assert(await page.locator('#handoff-title:focus').count())
-  assert(await next.isHidden())
+  assert(await next.isVisible(),'A pending request remains visible while reviewing its chat')
   assert.equal(await editor.inputValue(),'Keep my chat draft')
   await page.setViewportSize({width:1160,height:820})
   await open(other)
@@ -732,3 +741,46 @@ await portalFixture(async({page,hub,web,desk,cloud,refresh,settled,open,history,
   assert(!await page.evaluate(msg=>[localStorage,sessionStorage].some(s=>JSON.stringify(s).includes(msg)),message))
   console.log('Portal computer handoffs passed local approval, manual controls, revocation, selection, stale requests, draft and privacy checks.')
 })
+
+await portalFixture(async({page,hub,web,chats,chatId,turnId,settled,refresh})=>{
+  const initial=hub.state.bind(hub),reads=[]
+  const first={chatId,turnId,target:'mac',state:'running',updatedAt:new Date().toISOString(),
+    agent:{provider:'Model',steps:[],serial:1,handoff:{kind:'question',id:randomUUID()}}}
+  const second={...first,chatId:randomUUID(),turnId:randomUUID(),
+    agent:{...first.agent,handoff:{kind:'approval',id:randomUUID()}}}
+  await chats.append(second.chatId,{role:'user',turnId:second.turnId,text:'Another conversation'})
+  let multiple=true
+  hub.state=id=>{
+    const base=initial(id)
+    return id===web.id?{...base,agent:{...base.agent,enabled:true,name:'Model',canConfigure:true},
+      chatSessions:multiple?[first,second]:[first]}:base
+  }
+  hub.sessions.handle=(id,data)=>{
+    reads.push(data)
+    return {session:{...first,agent:{...first.agent,handoff:{...first.agent.handoff,message:'Private question'}}}}
+  }
+  await page.goto(site+'/workspace/usage')
+  await settled()
+  await page.setViewportSize({width:320,height:640})
+  const banner=page.locator('#waiting-input'),queue=page.locator('dialog.input-queue')
+  assert.match(await banner.innerText(),/2 requests need your input/)
+  await banner.press('Enter')
+  await queue.waitFor()
+  assert.equal(await queue.locator('section button').count(),2)
+  assert.doesNotMatch(await queue.innerText(),/Private question/)
+  assert(await queue.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth))
+  assert.deepEqual(await queue.evaluate(async el=>(await window.axe.run(el)).violations.map(v=>v.id)),[])
+  assert.equal(reads.length,0)
+  await queue.getByRole('button',{name:/Organize a note/}).press('Enter')
+  await page.getByText('Private question',{exact:true}).waitFor()
+  assert(await queue.isHidden())
+  assert.deepEqual(reads.map(({op,chatId,turnId})=>({op,chatId,turnId})),[{op:'status',chatId,turnId}])
+  await banner.click()
+  multiple=false
+  await refresh()
+  assert.equal(await queue.locator('section button').count(),1)
+  await page.keyboard.press('Escape')
+  assert(await queue.isHidden())
+  assert.match(await banner.innerText(),/Open chat/)
+})
+console.log('Portal pending requests followed the selected turn, across pages and updates.')

@@ -178,6 +178,12 @@ console.log('Portal Luma scope, drafts, exact receipts, delegated chats, navigat
 // The real panel must follow both immediate and background responses on a
 // phone, without interrupting another page or leaking replies on sign-out.
 await portalFixture(async({page,hub,web,settled,refresh})=>{
+  await page.addInitScript(()=>{
+    window.SpeechRecognition=class {
+      start(){window.listening=this;this.onstart()}
+      abort(){window.listening=null}
+    }
+  })
   const initial=hub.state.bind(hub)
   let current,reply,blocked=false,asks=0
   hub.state=id=>{
@@ -225,6 +231,8 @@ await portalFixture(async({page,hub,web,settled,refresh})=>{
   await page.keyboard.up('Alt')
   await panel.getByRole('textbox').waitFor()
   assert(await panel.locator('textarea:focus').isVisible())
+  await page.locator('#text').click({position:{x:12,y:9}})
+  assert(await panel.isVisible(),'Using the workspace leaves Luma open on the same page')
   const defaultFrame=await panel.boundingBox()
   assert(defaultFrame.height>=950 && defaultFrame.y>=0 && defaultFrame.y+defaultFrame.height<=1000,
     'The default Luma panel fills a tall portal window')
@@ -253,7 +261,7 @@ await portalFixture(async({page,hub,web,settled,refresh})=>{
   await panel.getByRole('textbox').waitFor()
   assert.deepEqual(await panel.boundingBox(),defaultFrame,'Refreshing restores the default width and height')
   await panel.locator('.la-collapse').click()
-  await page.getByRole('combobox',{name:'Chat permissions'}).waitFor()
+  await page.locator('#ask.la-composer .la-more').waitFor()
   await page.evaluate(()=>document.fonts.ready)
   for(const [width,height] of [[1024,768],[320,700],[390,844]]){
     await page.setViewportSize({width,height})
@@ -286,8 +294,10 @@ await portalFixture(async({page,hub,web,settled,refresh})=>{
       assert(await launcher.evaluate(el=>el===document.activeElement))
       const call=page.getByRole('button',{name:'Call Luma',exact:true})
       await call.press('Enter')
-      await panel.waitFor()
-      await page.keyboard.press('Escape')
+      await page.waitForSelector('.la-chat-call[data-phase=listening]')
+      assert(await panel.isHidden())
+      await audit(['.la-chat-call','#ask'])
+      await page.locator('.la-chat-call [data-end]').click()
       assert(await call.evaluate(el=>el===document.activeElement))
     }
   }
@@ -537,3 +547,132 @@ await portalFixture(async({page,hub,web,desk,chatId,turnId,other,chats,open,sett
   assert(!JSON.stringify(chats.messages(chatId)).includes(text))
 })
 console.log('Portal Luma continued an existing chat with a file, steered and stopped the selected task, and kept drafts separate.')
+
+// Starting a call from the composer never detours through the popup. Keep
+// speaking on the original machine and thread while visiting another page.
+await portalFixture(async({page,hub,web,settled,chats})=>{
+  await page.addInitScript(()=>{
+    window.SpeechRecognition=class {
+      start(){window.listening=this;this.onstart()}
+      abort(){window.listening=null}
+    }
+    window.say=text=>{
+      const item=[{transcript:text}]
+      item.isFinal=true
+      window.listening.onresult({results:[item]})
+    }
+    Object.defineProperty(window,'speechSynthesis',{value:{
+      speak(item){window.utterance=item},
+      cancel(){window.utterance=null}
+    }})
+    window.SpeechSynthesisUtterance=class{constructor(text){this.text=text}}
+  })
+  const initial=hub.state.bind(hub),asks=[],answers=[]
+  let current,handoff
+  hub.state=id=>{
+    const state=initial(id)
+    return id===web.id?{...state,agent:{...state.agent,enabled:true,lumaAgent:true},chatSessions:current?[current]:[]}:state
+  }
+  hub.sessions.ask=(id,request)=>{
+    const {chatId,turnId,target,luma}=request
+    assert.deepEqual([id,target,luma],[web.id,'mac',true])
+    asks.push(request)
+    current={chatId,turnId,target,luma,state:'complete',detail:'Finished',updatedAt:new Date().toISOString()}
+    if(handoff){
+      const {id,kind}=handoff
+      Object.assign(current,{state:'running',agent:{handoff:{id,kind},serial:1,steps:[],files:[],live:true,provider:'Test'}})
+      return {session:current,background:true}
+    }
+    return {session:current,reply:'Voice answer '+asks.length}
+  }
+  hub.sessions.handle=(id,data)=>{
+    if(data.op==='respond'){
+      answers.push(data)
+      current={...current,state:'complete',agent:undefined}
+      return {ok:true}
+    }
+    if(current?.agent){
+      if(data.op==='watch') return {session:current,events:[],cursor:1,ended:false}
+      return {session:{...current,agent:{...current.agent,handoff}}}
+    }
+    return {session:current,result:{reply:'Voice answer '+asks.length}}
+  }
+  await page.goto(site+'/workspace/chat')
+  await settled()
+  await page.click('#new-chat')
+  const bar=page.locator('.la-chat-call'),call=page.locator('[data-luma-call]')
+  const say=async text=>{
+    await page.waitForSelector('.la-chat-call[data-phase=listening]')
+    await page.evaluate(t=>window.say(t),text)
+  }
+  await page.fill('#text','My draft')
+  await call.click()
+  await say('More details')
+  assert.equal(await page.inputValue('#text'),'My draft More details')
+  assert.equal(asks.length,0)
+  await page.fill('#text','')
+  await call.click()
+  assert(await page.isHidden('#la-panel'))
+  await say('First message')
+  await page.waitForSelector('.la-chat-call[data-phase=speaking]')
+  await bar.locator('[data-skip]').click()
+  await page.waitForSelector('.la-chat-call[data-phase=listening]')
+  await settled()
+  await page.click('#rail [data-nav=usage]')
+  await page.waitForSelector('.la-chat-call.la-docked')
+  await say('Follow that up')
+  await page.waitForSelector('.la-chat-call[data-phase=speaking]')
+  assert.equal(asks[1].chatId,asks[0].chatId)
+  assert.match(asks[1].context,/Voice answer 1/)
+  await settled()
+  await bar.locator('[data-open]').click()
+  await page.waitForSelector('.la-chat-call:not(.la-docked)')
+  await bar.locator('[data-end]').click()
+  assert(await bar.isHidden())
+  await call.click()
+  await say('From existing chat')
+  await page.waitForSelector('.la-chat-call[data-phase=speaking]')
+  await call.click()
+  assert(await bar.isHidden())
+  assert(await page.isHidden('#la-panel'))
+  assert.equal(asks[2].chatId,asks[0].chatId)
+  await chats.refresh()
+  assert.deepEqual(chats.messages(asks[0].chatId).map(m=>m.text),[
+    'First message','Voice answer 1','Follow that up','Voice answer 2','From existing chat','Voice answer 3'])
+  await settled()
+  await call.click()
+  await page.waitForSelector('.la-chat-call[data-phase=listening]')
+  const visibility=hidden=>page.evaluate(value=>{
+    Object.defineProperty(document,'hidden',{configurable:true,value})
+    document.dispatchEvent(new Event('visibilitychange'))
+  },hidden)
+  await visibility(true)
+  await page.waitForSelector('.la-chat-call[data-phase=held]')
+  assert.equal(await page.locator('.la-launch').getAttribute('data-call'),'held')
+  assert(await page.evaluate(()=>!window.listening))
+  await visibility(false)
+  await settled()
+  handoff={kind:'question',id:randomUUID(),message:'Which day works?'}
+  await say('Pick a day')
+  await page.waitForFunction(()=>window.utterance?.text==='Which day works?')
+  assert.equal(await page.locator('.la-launch').getAttribute('data-call'),'speaking')
+  await page.evaluate(()=>window.utterance.onend())
+  await say('Wednesday')
+  await page.waitForFunction(()=>window.utterance?.text==='Voice answer 4')
+  assert.deepEqual(answers,[{op:'respond',chatId:current.chatId,turnId:current.turnId,
+    handoffId:handoff.id,decision:'answer',answer:'Wednesday'}])
+  await settled()
+  await page.evaluate(()=>window.utterance.onend())
+  handoff={kind:'approval',id:randomUUID(),message:'Private review details'}
+  await say('Propose an action')
+  await page.waitForFunction(()=>window.utterance?.text?.includes('review the next step'))
+  await page.evaluate(()=>window.utterance.onend())
+  await page.waitForSelector('.la-chat-call[data-phase=waiting]')
+  assert.equal(await page.locator('.la-launch').getAttribute('data-call'),'waiting')
+  assert(await page.evaluate(()=>!window.listening))
+  assert.equal(answers.length,1)
+  current={...current,state:'complete',agent:undefined}
+  await page.waitForFunction(()=>window.utterance?.text==='Voice answer 5')
+  await bar.locator('[data-end]').click()
+})
+console.log('Portal direct voice calls kept drafts, selected thread and navigation intact.')

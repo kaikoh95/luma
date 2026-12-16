@@ -75,5 +75,18 @@ try{
   assert.equal(await phone.locator('.luma-dropdown').count(),0)
   await picker.selectOption('Work')
   assert.equal(await picker.inputValue(),'Work')
+  // Only the chat machine picker opts into the compact list on touch screens.
+  await phone.evaluate(()=>{
+    const viewport=document.createElement('meta')
+    viewport.name='viewport'
+    viewport.content='width=device-width, initial-scale=1'
+    document.head.append(viewport)
+    document.body.innerHTML='<div id="la-panel"><select class="la-target" aria-label="Run on"><option>Studio</option><option>Work</option></select></div>'
+  })
+  await phone.locator('.la-target').tap()
+  const machineList=phone.getByRole('listbox',{name:'Run on'})
+  await machineList.getByRole('option',{name:'Work'}).tap()
+  assert.equal(await phone.locator('.la-target').inputValue(),'Work')
+  assert(await machineList.isHidden())
   console.log('PASS Themed selects · app, portal, disabled options, keyboard, stale list, modal and touch fallback')
 }finally{await browser.close()}

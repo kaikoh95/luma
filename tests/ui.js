@@ -93,7 +93,7 @@ try{
   }
   await checkSidebar()
   assert.equal(await page.evaluate(()=>location.hash),'')
-  await page.keyboard.press('Control+8')
+  await page.keyboard.press('Control+2')
   assert.equal(new URL(page.url()).pathname,'/browsers')
   assert.equal(await page.title(),'Luma · Browsers')
   await page.reload()
@@ -203,7 +203,6 @@ try{
   await click('#target-menu [data-id="mac"]')
   app.hub.data.agentSettings.enabled=false
   await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
-  await page.locator('#agent-context').waitFor({state:'hidden'})
   await page.locator('#composer .la-options[hidden]').waitFor({state:'attached'})
   await prompt('Open Safari')
   await see('Open · Safari')

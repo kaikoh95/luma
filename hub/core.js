@@ -2,7 +2,7 @@ import {workflowsFor} from './agent-goals.js'
 import {proposedDraft} from './agent-drafts.js'
 import {baseId,platformFor,defaultName} from './coordinator.js'
 import {markLocalNote} from './local-work.js'
-import {linkedWork} from './linked-history.js'
+import {linkedWork,forgetArchive,historyState} from './linked-history.js'
 import { randomBytes, randomUUID, createHash } from 'node:crypto'
 import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -295,6 +295,7 @@ export class Hub {
     this.data.shares=this.data.shares.filter(s=>s.deviceId!==id)
     this.data.devices=this.data.devices.filter(d=>d.id!==id)
     this.data.destinations=this.data.destinations.filter(d=>d.sender!==id)
+    forgetArchive(this,id)
     this.sessions?.remove(id)
     this.agent?.machines?.remove?.(id)
     this.seen.delete(id)
@@ -319,10 +320,10 @@ export class Hub {
     // Session management remains in managedDevices on the host.
     const devices=this.devices(self).filter(d=>d.id===self || d.platform!=='web')
     const clipSync=!!this.clipOwner(self).clipSync
-    const linkedChatRevision=this.sessions?.linkedRevision?.(self),work=linkedWork(this,self)
+    const work=linkedWork(this,self)
     return {self,account,accounts:this.data.accounts,devices,destinations:destinations(this,self),
-      ...(this.sessions?{chatSessions:this.sessions.list(self)}:{}),
-      ...(linkedChatRevision?{linkedChatRevision}:{}),
+      ...(this.sessions?{chatSessions:this.sessions.list(self),browserSessions:this.sessions.browsers(self),
+        ...historyState(this.sessions,self)}:{}),
       ...(work?{linkedWork:work}:{}),
       ...(this.agent?{agent:this.agent.state(self)}:{}),
       unattended:[...unattended],canAutoRun:true,canSkipNext:true,

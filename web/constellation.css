@@ -1,4 +1,37 @@
 [data-constellation]{min-width:0}
+.cs-displays{
+  --cs-ink:#163d38;--cs-muted:#516660;--cs-accent:#0b6759;--cs-line:#d6e6e1;
+  margin:0 0 16px;padding:16px 20px;border-radius:20px;border:1px solid var(--cs-line);
+  background:var(--surface,#fff);color:var(--cs-ink);font-size:14px;line-height:1.5;
+  overflow-wrap:anywhere;container:displays / inline-size
+}
+:root[data-theme=dark] .cs-displays{
+  --cs-ink:#edf7f5;--cs-muted:#b8ccc7;--cs-accent:#91ecd4;--cs-line:#344a48
+}
+.cs-display-head,.cs-display-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
+.cs-displays .cs-display-head h2{font-size:16px;font-weight:600;letter-spacing:-.025em;margin:0;color:inherit}
+.cs-display-total,.cs-displays button.cs-display-remove{
+  padding:4px 11px;border-radius:18px;font-size:12.5px;line-height:1.5;font-weight:560;
+  color:var(--cs-accent);background:var(--mint,#ddf5ed);font-variant-numeric:tabular-nums
+}
+.cs-display-total{margin-inline-start:auto}
+.cs-displays .cs-display-list{margin:10px 0 0;padding:0;list-style:none}
+.cs-displays .cs-display-row{padding:10px 0;border-top:1px solid var(--cs-line);margin:0}
+.cs-display-name{flex:1 1 140px;min-width:0;font-weight:550}
+.cs-display-state{font-size:13px;font-variant-numeric:tabular-nums;color:var(--cs-muted)}
+.cs-displays button.cs-display-remove{
+  display:inline-flex;align-items:center;min-height:36px;border:none;background:transparent;
+  cursor:pointer;border-radius:10px;box-shadow:inset 0 0 0 1px var(--cs-line)
+}
+.cs-displays button.cs-display-remove:hover{background:var(--mint,#ddf5ed)}
+.cs-displays .cs-display-remove:focus-visible{outline:2px solid var(--cs-accent);outline-offset:1px}
+.cs-displays p.cs-display-hint{margin:0;color:var(--cs-muted);font-size:12.5px;line-height:1.55}
+.cs-display-hint strong{font-weight:550;color:var(--cs-ink)}
+@container displays (max-width:420px){
+  .cs-display-name{flex-basis:100%}
+  .cs-displays button.cs-display-remove{min-height:44px}
+}
+@media(max-width:480px){.cs-displays{padding:14px}}
 .cs-map{
   --sky:#effaf7;--space:#e6f3fc;--ocean:#3adabb36;--glow:#c5b8fa49;--star:#08765d;
   --orbit:#278875;--link:#198874;--share:#7853bd;--text:#123a35;--shade:#3f625e;

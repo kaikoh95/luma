@@ -1,5 +1,6 @@
 import {referencePrompt,requestText} from '../web/workflows.js'
 import {parseDiagram} from '../web/diagram.js'
+import {execution} from '../web/usage-report.js'
 import {randomUUID,createHash} from 'node:crypto'
 import {dirname} from 'node:path'
 import {execFile} from 'node:child_process'
@@ -465,16 +466,17 @@ export class AgentRuntime{
       409,'Providers changed. Reopen chat settings.')
     const {providers,defaultProvider,revision:source,instance}=remote||local
     const browserStart=host===target && (remote?remote.browserStart===true:this.interactive().includes('liveBrowser'))
-    const revision=digest(JSON.stringify([this.revision,target,host,source,instance,defaultProvider,providers,browserStart]))
-    return {host,providers,defaultProvider,revision,...(browserStart?{browserStart:true}:{})}
+    const browserInline=browserStart && (!remote || remote.browserInline===true)
+    const revision=digest(JSON.stringify([this.revision,target,host,source,instance,defaultProvider,providers,browserStart,browserInline]))
+    return {host,providers,defaultProvider,revision,...(browserStart?{browserStart:true}:{}),...(browserInline?{browserInline:true}:{})}
   }
-  browserChoice(self,target,choice){
+  browserChoice(self,target,choice,browserOnly){
     if(target===baseId){
       requireThat(this.interactive().includes('liveBrowser'),409,'Set up a supported browser on this machine first.')
       return choice
     }
     const remote=this.chatHost(self,target)
-    requireThat(remote?.browserStart,409,'Choose a connected machine with a current browser host and an enabled agent.')
+    requireThat(remote?.browserStart && (!browserOnly || remote.browserInline),409,'Choose a connected machine with a current browser host and an enabled agent.')
     return choice || {id:remote.defaultProvider,revision:this.chatView(target,remote).revision}
   }
   rememberChatProviders(catalog,view){
@@ -716,8 +718,10 @@ export class AgentRuntime{
     return hub.withModel(()=>{
       check()
       const model=this.model(settings.provider)
-      const modelId=settings.options?.model || this.hub.data.workerPreferences?.[settings.provider]?.model
-      const selected=modelId?{...model,model:modelId}:model
+      // An explicit empty model means the CLI decides. It must not inherit
+      // a model from a different run or a saved preference.
+      const options=settings.options??activeOptions(hub.data.workerPreferences?.[settings.provider],settings.feature,settings.permission)
+      const selected=options?{...model,options}:model
       return this.metrics.agent(self,selected,prompt,()=>Object.hasOwn(workerNames,settings.provider)?
         this.worker(settings.provider,prompt,signal,settings.feature,settings.permission,settings.options):Object.hasOwn(cliNames,settings.provider)?
         this.cli(settings.provider,prompt,signal,settings.options):hub.ai.agentCompletion(settings.provider,prompt,signal,self))
@@ -729,7 +733,7 @@ export class AgentRuntime{
     const {provider,feature,permission}=settings
     const choice=settings.options??activeOptions(this.hub.data.workerPreferences?.[provider],feature,permission)
     const selected=this.model(provider)
-    return this.metrics.agent(self,{...selected,model:choice?.model},prompt,()=>
+    return this.metrics.agent(self,{...selected,options:choice},prompt,()=>
       this.taskRunner(provider,prompt,signal,choice,onProgress))
   }
   async planStep(self,settings,prompt,check,session,progress,planning,signal){
@@ -984,22 +988,25 @@ export class AgentRuntime{
       if(row.parentChatId || row.luma && row.requestedTarget!==baseId) checkDelegate(hub,self,row.requestedTarget)
     }
     const progress=detail=>{check();hub.sessions.mark(row,'running',detail);hub.save()}
-    row.agent={goal:text,startedAt:new Date(Date.now()).toISOString(),stepCount:0,steps:[],files:[],provider:settings.name,modelLed:true,autoSteps:true,rounds:0,
-      usage:this.metrics.startRun(self,row.chatId)}
+    row.agent={goal:text,startedAt:new Date(Date.now()).toISOString(),stepCount:0,steps:[],files:[],provider:settings.name,modelLed:true,autoSteps:true,rounds:0}
     const session=row.agent
+    session.usage=this.metrics.startRun(self,row.chatId,session)
     let live
     this.running.add(row)
     const engine={name:settings.name,type:'model'}
     const fail=reply=>({reply,failed:true,engine,job:null})
     try{
       if(selection && (selection.host||selection.target)!==baseId){
+        const options=selection.options
+        if(options && !row.browserOnly) session.execution=execution({model:options.model,effort:options.effort,permission:options.permissions?.default})
         const step={tool:'agents.delegate',title:'Run on paired machine',state:'running',detail:'',target:selection.target}
         let reviewedBrowser=false
         addStep(session,step)
         progress('Running the selected agent')
         try{
           const response=await this.machines.run(selection,text,signal,{
-            context,browserStart,progress:(status,round=0)=>{
+            context,browserStart,browserOnly:row.browserOnly,progress:(status,round=0,settings)=>{
+              if(settings && !row.browserOnly) session.execution=settings
               session.rounds=Math.max(session.rounds,round)
               progress(status)
             },
@@ -1021,7 +1028,8 @@ export class AgentRuntime{
           })
           check()
           hub.device(selection.target,self)
-          if(response.usage) this.metrics.paired(self,selection,response.usage)
+          if(response.execution && !row.browserOnly) session.execution=response.execution
+          if(response.usage && !row.browserOnly) this.metrics.paired(self,selection,response.usage,session.execution)
           step.state=response.failed?'failed':'done'
           step.detail=response.failed?'The paired machine stopped':'Received the machine’s reply'
           // The host supplied an outcome and the owner reviewed a browser
@@ -1262,6 +1270,7 @@ export class AgentRuntime{
         try{
           const task=await live.startBrowser(browserStart,maxObservation)
           check()
+          requireThat(!row.browserOnly,409,'Hand the tab to Luma before starting a task.')
           text=task.goal
           observe({tool:'liveBrowser',result:task.snapshot.text,truncated:false})
           Object.assign(step,{state:'done',browserOp:'handoff',title:readerTitle('handoff'),detail:'Received your browser task'})

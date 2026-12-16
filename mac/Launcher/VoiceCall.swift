@@ -12,6 +12,30 @@ import WebKit
         let call: String
         let number: Int
     }
+    // Preserve the approved call across a temporary hide, never its audio
+    // input. Only the dashboard can request another turn after resume.
+    final class Session {
+        enum State { case verifying, approved, suspended }
+        private(set) var state: State = .verifying
+        private(set) var latest: Turn
+        init(_ turn: Turn) { latest = turn }
+        func approve() { if state == .verifying { state = .approved } }
+        func advance(_ next: Turn) -> Bool {
+            guard state != .verifying, next.call == latest.call, next.number > latest.number else { return false }
+            latest = next
+            return true
+        }
+        func suspend() -> Bool {
+            guard state == .approved else { return false }
+            state = .suspended
+            return true
+        }
+        func resume() -> Bool {
+            guard state == .suspended else { return false }
+            state = .approved
+            return true
+        }
+    }
     struct Message {
         let op: String
         let turn: Turn
@@ -28,10 +52,9 @@ import WebKit
     }
 
     private weak var view: WKWebView?
-    private var call: String?
-    var active: Bool { call != nil }
-    private var approved = false
-    private var last = 0
+    private weak var window: NSWindow?
+    private var session: Session?
+    var active: Bool { session != nil }
     private var current: Turn?
     private var engine: AVAudioEngine?
     private var request: SFSpeechAudioBufferRecognitionRequest?
@@ -42,26 +65,53 @@ import WebKit
 
     func install(in web: WKWebView, window: NSWindow) {
         self.view = web
+        self.window = window
         let controller = web.configuration.userContentController
         controller.addUserScript(WKUserScript(source: Self.gesture, injectionTime:.atDocumentStart,
                                               forMainFrameOnly:true, in:Self.world))
         controller.add(self, name:"lumaVoice")
         let center = NotificationCenter.default
-        for name in [NSWindow.willCloseNotification, NSWindow.didMiniaturizeNotification] {
+        center.addObserver(self, selector:#selector(closed(_:)), name:NSWindow.willCloseNotification, object:window)
+        for name in [NSWindow.willMiniaturizeNotification, NSWindow.didMiniaturizeNotification] {
             center.addObserver(self, selector:#selector(hidden(_:)), name:name, object:window)
         }
-        center.addObserver(self, selector:#selector(hidden(_:)), name:NSApplication.didHideNotification, object:NSApp)
+        for name in [NSApplication.willHideNotification, NSApplication.didHideNotification] {
+            center.addObserver(self, selector:#selector(hidden(_:)), name:name, object:NSApp)
+        }
+        for name in [NSWindow.didDeminiaturizeNotification, NSWindow.didBecomeKeyNotification] {
+            center.addObserver(self, selector:#selector(shown(_:)), name:name, object:window)
+        }
+        for name in [NSApplication.didUnhideNotification, NSApplication.didBecomeActiveNotification] {
+            center.addObserver(self, selector:#selector(shown(_:)), name:name, object:NSApp)
+        }
     }
 
-    private var visible: Bool {
-        guard let view, let window = view.window else { return false }
-        return window.isVisible && !window.isMiniaturized && !NSApp.isHidden &&
-            DashboardNavigation.isDashboard(view.url) && !LocalServer.linked(view.url)
+    private var dashboard: Bool {
+        guard let view, let window, view.window === window else { return false }
+        return DashboardNavigation.isDashboard(view.url) && !LocalServer.linked(view.url)
     }
-    @objc private func hidden(_ notification: Notification) { hidden() }
-    private func hidden() {
-        if let call { emit("ended", Turn(call:call, number:last)) }
+    private var visible: Bool {
+        guard dashboard, let window else { return false }
+        return window.isVisible && !window.isMiniaturized && !NSApp.isHidden
+    }
+    @objc private func closed(_ notification: Notification) { end() }
+    private func end() {
+        if let session { emit("ended", session.latest) }
         stop()
+    }
+    @objc private func hidden(_ notification: Notification) { suspend() }
+    private func suspend() {
+        guard let session else { return }
+        guard dashboard, session.state != .verifying else { return end() }
+        guard session.suspend() else { return }
+        releaseInput()
+        emit("suspend", session.latest)
+    }
+    @objc private func shown(_ notification: Notification) {
+        guard let session, session.state == .suspended else { return }
+        guard dashboard else { return end() }
+        guard visible, NSApp.isActive, window?.isKeyWindow == true, session.resume() else { return }
+        emit("resume", session.latest)
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -71,37 +121,41 @@ import WebKit
         let turn = input.turn
         switch input.op {
         case "start":
-            guard call == nil, visible, NSApp.isActive, web.window?.isKeyWindow == true else {
+            guard session == nil, visible, NSApp.isActive, web.window?.isKeyWindow == true else {
                 emit("error",turn,code:"activation")
                 return
             }
-            call = turn.call
-            last = turn.number
+            let joining = Session(turn)
+            session = joining
             current = turn
             Task { @MainActor [weak self, weak web] in
                 let trusted = try? await web?.callAsyncJavaScript("return globalThis.takeActivation?.() === true",
                     arguments:[:], contentWorld:Self.world)
-                guard let self, self.call == turn.call else { return }
+                guard let self, self.session === joining else { return }
                 guard trusted as? Bool == true, self.visible else {
                     self.emit("error",turn,code:"activation")
                     self.stop()
                     return
                 }
-                self.approved = true
+                joining.approve()
                 await self.authorize(turn)
             }
         case "listen":
-            guard call == turn.call, turn.number > last, current == nil, approved, visible else {
+            guard let session, current == nil, session.advance(turn) else {
                 emit("error",turn,code:"interrupted")
                 return
             }
+            // A listen can cross a hide notification in transit. Consume
+            // its number so callbacks from that turn can never be replayed.
+            guard dashboard else { return end() }
+            if session.state == .suspended { return emit("suspend", turn) }
+            guard visible else { return suspend() }
             current = turn
-            last = turn.number
             Task { @MainActor [weak self] in await self?.authorize(turn) }
         case "pause":
             if current == turn { releaseInput() }
         case "stop":
-            if call == turn.call { stop() }
+            if session?.latest.call == turn.call { stop() }
         default: break
         }
     }
@@ -123,8 +177,8 @@ import WebKit
         }
     }
     private func valid(_ turn: Turn) -> Bool {
-        guard current == turn, approved else { return false }
-        if !visible { hidden(); return false }
+        guard current == turn, session?.state == .approved else { return false }
+        if !visible { suspend(); return false }
         return true
     }
 
@@ -218,9 +272,7 @@ import WebKit
         recognizer = nil
     }
     func stop() {
-        call = nil
-        approved = false
-        last = 0
+        session = nil
         releaseInput()
     }
 }

@@ -179,7 +179,7 @@ function turnBar(){
   if(notice.textContent!==summary) notice.textContent=summary
   if(summary) input.setAttribute('aria-describedby','provider-notice')
   else input.removeAttribute('aria-describedby')
-  input.placeholder=target?(canUseAgent()?'Ask Luma or give it a task…':'Ask Luma anything…'):machines(data).length?'Choose a machine…':'Ask the owner for device access'
+  input.placeholder=target?'Ask Luma…':machines(data).length?'Choose a machine…':'Ask the owner for device access'
 }
 if(linked) window.lumaReloadStatus=()=>busy?'busy':
   input.value || document.querySelector('dialog[open]') || $('#code')?.value?'draft':'ready'

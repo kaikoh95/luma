@@ -7,7 +7,7 @@ import {userInfo} from 'node:os'
 import {rootCertificates} from 'node:tls'
 import {cliFlags,cliOptions,nativePermissions} from './cli-preferences.js'
 import {locate,run,trustedFile} from './agent-cli.js'
-import {claudeCodeReport,ProviderError} from './providers.js'
+import {claudeCodeReport,ProviderError,reportedExecution,singleModel} from './providers.js'
 
 export const workerNames=Object.freeze({'worker:codex':'Codex agent','worker:claude':'Claude Code agent','worker:gemini':'Gemini agent'})
 const names=Object.keys(workerNames)
@@ -165,13 +165,32 @@ function usage(input,output,cached=0,cacheWrite=0){
   if([input,output,cached,cacheWrite].every(count) && cached+cacheWrite<=input)
     return {input,output,...(cached?{cached}:{}),...(cacheWrite?{cacheWrite}:{})}
 }
+// Limit the read to top-level provider events. Never inspect command output,
+// reasoning, tools, or user text for run metadata.
+function metadata(id,event,prior){
+  let current
+  if(id==='codex' && ['thread.started','turn.started','turn.completed'].includes(event.type))
+    current=reportedExecution(event.model,event.reasoning_effort??event.model_reasoning_effort??event.reasoning?.effort)
+  if(id==='claude'){
+    if(event.type==='system' && event.subtype==='init')
+      current=reportedExecution(event.model,event.effort,event.permissionMode)
+    else if(event.type==='assistant' && !event.parent_tool_use_id)
+      current=reportedExecution(event.message?.model)
+    else if(event.type==='result') current=claudeCodeReport(event).execution
+  }
+  if(id==='gemini' && (!event.type || ['init','result'].includes(event.type)))
+    current=reportedExecution(event.model??singleModel(event.stats?.models))
+  if(!current) return prior
+  return {...prior,...current,reported:{...prior?.reported,...current.reported}}
+}
 export function workerResult(id,{code,output}){
-  let text,tokens,reportedCost,providerFailure,success=false
+  let text,tokens,reportedCost,providerFailure,snapshot,success=false
   try{
     if(id==='codex'){
       let unexpected=false
       for(const line of output.split('\n').filter(l=>l.trim())){
         const event=JSON.parse(line)
+        snapshot=metadata(id,event,snapshot)
         if(event.type==='turn.completed' || event.type==='turn.failed'){
           if(success) unexpected=true
           const u=event.usage
@@ -192,6 +211,7 @@ export function workerResult(id,{code,output}){
       success=success && !unexpected
     }else if(id==='claude'){
       const result=JSON.parse(output),report=claudeCodeReport(result)
+      snapshot=report.execution
       if(result.is_error) providerFailure=result.result
       tokens=report.usage
       reportedCost=report.reportedCost
@@ -200,6 +220,7 @@ export function workerResult(id,{code,output}){
       text=result.result
     }else if(id==='gemini'){
       const result=JSON.parse(output),stats=result.stats
+      snapshot=metadata(id,result)
       if(result.error) providerFailure=result.error.message
       const models=Object.values(stats?.models||{}).map(m=>m.tokens)
       const sum=key=>models.reduce((total,t)=>total+(t?.[key]??0),0)
@@ -213,7 +234,7 @@ export function workerResult(id,{code,output}){
   checkFailure(id,providerFailure,tokens,reportedCost)
   if(code!==0) throw new ProviderError(off,502,tokens,reportedCost)
   if(!success || typeof text!=='string' || !text.trim() || text.length>64000) throw new ProviderError(invalid,502,tokens,reportedCost)
-  return {text,...(tokens?{usage:tokens}:{}),...(reportedCost!==undefined?{reportedCost}:{})}
+  return {text,...(tokens?{usage:tokens}:{}),...(reportedCost!==undefined?{reportedCost}:{}),...(snapshot?{execution:snapshot}:{})}
 }
 
 // Only display a known remedy. CLI diagnostics may contain prompt text,
@@ -255,9 +276,10 @@ function taskCommand(id,entry,choice){
 // Bound a single record, not the number of tools or duration of a run.
 function taskStream(id,onProgress){
   const decoder=new TextDecoder('utf-8',{fatal:true})
-  let tail='',text='',tokens,cost,diagnostic,failed=false,finished=false,denied=false
+  let tail='',text='',tokens,cost,diagnostic,snapshot,failed=false,finished=false,denied=false
   function handle(event){
     if(typeof event?.type!=='string' || finished) throw Error()
+    snapshot=metadata(id,event,snapshot)
     if(event.type==='error' && event.severity!=='warning' && !/^Reconnecting\.\.\./.test(event.message)){
       diagnostic=event.error?.message??event.message
       failed=true
@@ -313,7 +335,7 @@ function taskStream(id,onProgress){
     checkFailure(id,diagnostic,tokens,cost)
     if(denied) throw new ProviderError(taskDenied,403,tokens,cost)
     if(code!==0 || !finished || failed || !text.trim()) throw new ProviderError(taskFailure,502,tokens,cost)
-    return {text,...(tokens?{usage:tokens}:{}),...(cost!==undefined?{reportedCost:cost}:{})}
+    return {text,...(tokens?{usage:tokens}:{}),...(cost!==undefined?{reportedCost:cost}:{}),...(snapshot?{execution:snapshot}:{})}
   }
   return {write,result}
 }

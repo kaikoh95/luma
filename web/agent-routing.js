@@ -719,7 +719,7 @@ export function agentRouting(anchor,descriptor,save,open,saved=false){
 
 // A choice belongs to one conversation and destination, never the global
 // provider preferences. Discovery happens only on opening the control.
-export function chatProviderPicker({button,discover,settings,legacy,changed}){
+export function chatProviderPicker({button,discover,settings,changed}){
   const picks=new Map()
   let current,scope,active,previous
   button.type='button'
@@ -728,7 +728,7 @@ export function chatProviderPicker({button,discover,settings,legacy,changed}){
   button.setAttribute('aria-expanded','false')
   button.hidden=true
   button.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h6m4 0h8M3 17h11m4 0h3M9 4v6m9 4v6"/></svg><span></span>'
-  const supported=c=>c?.agent?.chatProviders===true && c.agent.canConfigure && c.agent.enabled
+  const supported=c=>c?.agent?.canConfigure && c.agent.enabled
   const selected=c=>{
     const pick=c && c.scope===scope && c.eligible && supported(c) && picks.get(c.chatId||'')
     return pick && pick.target===c.target?pick:undefined
@@ -753,13 +753,11 @@ export function chatProviderPicker({button,discover,settings,legacy,changed}){
   function clear(){
     close()
     picks.clear()
-    legacy?.clear()
     button.hidden=true
     current=scope=previous=undefined
   }
   function forget(id=''){
     picks.delete(id)
-    legacy?.forget(id)
     if(current?.chatId===id){
       close()
       render()
@@ -769,29 +767,30 @@ export function chatProviderPicker({button,discover,settings,legacy,changed}){
     if(scope!==context.scope){clear();scope=context.scope}
     const {agent,target,eligible}=context
     const id=context.chatId||''
-    if(!supported(context)){
-      if(current){close();current=undefined;button.hidden=true}
-      legacy?.sync(context)
-      previous='legacy'
-      return
+    // Older coordinators expose only the active provider's permission modes.
+    // Use the same picker and preserve their original submission format.
+    const single=agent?.chatProviders!==true
+    const revision=single?JSON.stringify([agent?.provider,agent?.revision,agent?.permissionModes]):'providers'
+    if(previous!==revision){
+      close()
+      picks.clear()
+      previous=revision
     }
-    if(previous==='legacy') legacy?.clear()
-    previous='chat'
-    if(!eligible || !target){
+    if(!eligible || !target || !supported(context) || (single && (!agent.revision || !permissionList(agent).size))){
+      if(single) picks.delete(id)
       close()
       button.hidden=true
       current=undefined
       return
     }
     if(current && (current.chatId!==id || current.target!==target || current.version!==agent.revision)) close()
-    current={...context,chatId:id,version:agent.revision}
+    current={...context,chatId:id,version:agent.revision,single}
     if(!selected(current)) picks.delete(id)
     if(button.hidden) button.hidden=false
     render()
   }
   function fields(context,newChatId){
     sync(context)
-    if(!supported(context)) return legacy?.fields(context,newChatId)||{}
     const pick=selected(current)
     if(!pick) return {}
     if(pick.version!==current.version) throw Error('Agent settings changed. Review chat settings before sending.')
@@ -799,7 +798,7 @@ export function chatProviderPicker({button,discover,settings,legacy,changed}){
       picks.delete('')
       picks.set(newChatId,pick)
     }
-    return {agentChoice:{...pick.request}}
+    return current.single?{agentPermission:pick.request.permission,agentRevision:current.version}:{agentChoice:{...pick.request}}
   }
   function open(){
     if(!current || active || button.hidden || button.disabled) return
@@ -838,6 +837,19 @@ export function chatProviderPicker({button,discover,settings,legacy,changed}){
     }
     const prior=selected(current)
     const reset=routeButton('Use default',()=>save())
+    if(current.single){
+      const {agent}=current,modes=permissionList(agent)
+      const field=el('label','Permissions'),permission=el('select')
+      permissionOptions(permission,modes,prior?.request.permission||'',modes.has(agent.chatPermission)?'Use saved permissions':'Provider default')
+      field.append(permission)
+      body.append(el('p',agent.name),field)
+      footer.append(reset,routeButton('Apply',()=>{
+        const value=permission.value
+        save(modes.has(value)?{request:{permission:value},
+          summary:{name:agent.name,external:agent.external,permission:modes.get(value)}}:undefined)
+      },true))
+      return
+    }
     async function load(){
       const skeleton=el('div')
       skeleton.className='luma-skeleton compact'

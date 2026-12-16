@@ -196,10 +196,17 @@ try{
     Object.assign(state.pool,{reserve:{cpu:20,memory:20,disk:10},configured:true,
       offers:[{id:'demo',summary:'Review this request',autoRun:true,alternative:'peer',original:'mac'}]})
     Object.assign(state.pool.machines[0],{status:'limited',metrics:{cores:6},usage:{cpu:94,memory:22,disk:40},
-      pressure:['cpu'],series:[35,94]})
+      pressure:['cpu'],series:[35,94],virtualDisplay:{count:1,automatic:true}})
     window.dispatchEvent(new Event('focus'))
   })
   await page.locator('.pool-choice').waitFor()
+  const displays=page.getByRole('region',{name:'Virtual displays'})
+  await displays.waitFor()
+  assert.equal(await displays.locator('.cs-display-total').innerText(),'1 active')
+  assert.match(await displays.innerText(),/Automatic on/)
+  assert.equal(await displays.locator('li').count(),1)
+  await displays.getByRole('button',{name:'Remove display…'}).press('Enter')
+  assert.deepEqual(await page.evaluate(()=>fixture.native.pop()),['display','virtualDisplay'])
   for(const theme of ['dark','light']){
     await page.emulateMedia({colorScheme:theme})
     await page.locator('html[data-theme="'+theme+'"]').waitFor()
@@ -211,6 +218,8 @@ try{
   }
   await page.setViewportSize({width:1120,height:820})
   await set()
+  assert.equal(await displays.locator('.cs-display-state').innerText(),'Status unknown')
+  assert.equal(await displays.locator('button').count(),0)
   assert.equal(await page.locator('[data-do=pool-inventory]').count(),0)
   await page.getByRole('button',{name:'Add member'}).click()
   assert.match(await page.locator('dialog[open]').innerText(),/local membership/i)
@@ -241,6 +250,7 @@ try{
   }
   await page.locator('#input').fill('')
   await go('overview')
+  assert.equal(await page.locator('.workspace-home .cs-displays').count(),0)
   await review('both')
   await permission.waitFor()
   await page.setViewportSize({width:375,height:740})
@@ -254,7 +264,11 @@ try{
   const release=Promise.withResolvers()
   await page.route('**/session-view.js',async route=>{await release.promise;await route.fallback()},{times:1})
   await Promise.all([page.waitForRequest('**/session-view.js'),nav.press('Enter')])
+  const skeleton=page.locator('#advanced-sessions .sv-loading')
+  await skeleton.waitFor()
+  assert.equal(await skeleton.getAttribute('aria-label'),'Loading tmux sessions')
   await go('activity')
+  assert.equal(await skeleton.count(),0)
   const loaded=page.waitForEvent('requestfinished',request=>request.url().endsWith('/session-view.js'))
   release.resolve()
   await loaded
@@ -310,6 +324,8 @@ try{
   await page.evaluate(()=>fixture.hold=true)
   await set()
   await page.waitForFunction(()=>fixture.pending)
+  await skeleton.waitFor()
+  assert.equal(await inventory.locator('.sv-results').getAttribute('aria-busy'),'true')
   await page.evaluate(()=>fixture.name='replacement-label')
   await set({pool:'replacement'})
   await inventory.getByText('replacement-label').waitFor()
@@ -317,6 +333,8 @@ try{
   await page.evaluate(()=>{fixture.pending.release();delete fixture.name})
   await set({pool:'replacement'})
   assert.equal(await row.count(),0)
+  assert(await skeleton.isHidden())
+  assert.equal(await inventory.locator('.sv-results').getAttribute('aria-busy'),'false')
   await set({account:{role:'member'}})
   await closed()
   await page.setViewportSize({width:320,height:720})
@@ -463,6 +481,7 @@ try{
   // for an actionable button before checking cancellation of a late frame.
   await button('Attach').click()
   await page.waitForFunction(()=>fixture.pendingFrame)
+  assert.equal(await terminal.getAttribute('aria-busy'),'true')
   await set({disconnect:true})
   await closed()
   assert.equal(await page.evaluate(()=>fixture.pendingFrame.signal.aborted),true)

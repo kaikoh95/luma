@@ -147,7 +147,7 @@ await portalFixture(async({page,settled})=>{
       const app=document.querySelector('#app,.workspace')
       const eye=getComputedStyle(splash.querySelector('.run-luma i'),'::before')
       window.wakeFrames.push({phase,time:performance.now(),elapsed:event.elapsedTime,opaque:getComputedStyle(splash).opacity==='1',
-        open:new DOMMatrix(eye.transform==='none'?undefined:eye.transform).d>.9,
+        open:parseFloat(eye.height)>=6.9 && eye.transform==='none',
         hidden:getComputedStyle(app).visibility==='hidden',inert:app.inert})
     }
     document.addEventListener('animationstart',capture)
@@ -163,6 +163,38 @@ await portalFixture(async({page,settled})=>{
     assert(awake.length>0,'The awake pose needs a painted beat before the dissolve')
     assert(frames[1].open && frames[2].open && !frames[3].hidden && !frames[3].inert)
   }
+  async function checkBlink(){
+    await page.locator('.la-launch').click()
+    await page.locator('#la-panel .la-orb').waitFor()
+    // Sample both eyes through a blink and the following second. They must
+    // stay painted with the orb as it moves, including in a floating chat.
+    for(const selector of ['.la-launch','.la-orb']){
+      const frames=await page.locator(selector+' .run-luma i').evaluate(face=>{
+        // WebKit can omit pseudo-elements from getAnimations(). Restart the
+        // blink paused, then seek by applying a negative animation delay.
+        const style=document.createElement('style')
+        const eyes='.run-luma i::before,.run-luma i::after'
+        style.textContent=eyes+'{animation-name:none!important}'
+        document.head.append(style)
+        try{
+          getComputedStyle(face,'::before').animationName
+          return [0,3350,3450,3500,3800,4200,4450].map(time=>{
+            style.textContent=eyes+'{animation-play-state:paused!important;animation-delay:-'+time+'ms!important}'
+            return ['::before','::after'].map(pseudo=>{
+              const eye=getComputedStyle(face,pseudo)
+              return {height:parseFloat(eye.height),transform:eye.transform}
+            })
+          })
+        }finally{style.remove()}
+      })
+      for(const [i,pair] of frames.entries()){
+        assert.deepEqual(pair[0],pair[1])
+        assert.equal(pair[0].transform,'none')
+        assert.equal(pair[0].height,i===1?1.5:7)
+      }
+    }
+    await page.locator('#la-panel .la-collapse').click()
+  }
   await longStretch()
   response=Promise.withResolvers()
   response.resolve({json:state})
@@ -170,6 +202,7 @@ await portalFixture(async({page,settled})=>{
   await page.locator('#input').waitFor()
   await checkWake(true)
   assert(await page.locator('#input').evaluate(input=>input===document.activeElement))
+  await checkBlink()
   response=Promise.withResolvers()
   response.resolve({status:503,json:{error:'Unavailable'}})
   await page.reload()
@@ -184,6 +217,7 @@ await portalFixture(async({page,settled})=>{
   waiting.resolve()
   await page.locator('#overview').waitFor()
   await checkWake()
+  await checkBlink()
   await page.goto('about:blank')
   await longStretch()
   await page.route('**/api/session',route=>route.fulfill({json:{user:null}}),{times:1})

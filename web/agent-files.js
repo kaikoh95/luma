@@ -180,19 +180,34 @@ export function composerActions(trigger,menu){
       item.append(label)
     }
   }
-  menu.hidden=true
   menu.className='la-extras'
   menu.setAttribute('aria-label','More actions')
-  if(typeof menu.showPopover==='function') menu.popover='manual'
   trigger.type='button'
   trigger.className='la-more'
   trigger.title='More actions'
   trigger.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.1m6.9 0h.1m6.9 0h.1" stroke-width="3.4"/></svg>'
   trigger.setAttribute('aria-label','More actions')
   if(isMenu) trigger.setAttribute('aria-haspopup','menu')
+  const {close,toggle}=composerMenu(trigger,menu,choices)
+  trigger.onclick=()=>toggle()
+  function update(){
+    const hidden=items.every(item=>item.hidden),disabled=!choices().length
+    if(trigger.hidden!==hidden) trigger.hidden=hidden
+    if(trigger.disabled!==disabled) trigger.disabled=disabled
+    if(!menu.hidden && !choices().includes(document.activeElement)) close(true)
+  }
+  return {close,update}
+}
+
+// Machine choices can be replaced by live updates while the menu is open.
+// Keep the pinning, keyboard navigation and dismissal common to both menus.
+export function composerMenu(trigger,menu,choices,{anchor='form',returnToDraft}={}){
+  const isMenu=menu.getAttribute('role')==='menu'
+  menu.hidden=true
+  if(typeof menu.showPopover==='function') menu.popover='manual'
   trigger.setAttribute('aria-expanded','false')
   trigger.setAttribute('aria-controls',menu.id)
-  let listeners
+  let listeners,escapeToDraft
   function close(focus=false){
     if(!listeners) return
     listeners.abort()
@@ -202,17 +217,26 @@ export function composerActions(trigger,menu){
     trigger.setAttribute('aria-expanded','false')
     if(focus) trigger.focus({preventScroll:true})
   }
-  function open(index){
+  function open(index,pointer=false){
     const first=choices().at(index)
     if(listeners || !first) return
+    escapeToDraft=pointer && returnToDraft
     listeners=new AbortController()
     const {signal}=listeners,viewport=window.visualViewport
     function place(){
       const rect=trigger.getBoundingClientRect(),x=viewport?.offsetLeft||0,y=viewport?.offsetTop||0
       const w=viewport?.width||innerWidth,h=viewport?.height||innerHeight
       if(!rect.width) return close()
-      const form=trigger.form.getBoundingClientRect(),edge=Math.min(x+w-12,form.right)
       menu.style.maxWidth=Math.max(44,w-24)+'px'
+      if(anchor==='trigger'){
+        const above=rect.top-y-18,below=y+h-rect.bottom-18
+        const up=above>=Math.min(330,menu.scrollHeight+2) || above>=below
+        menu.style.maxHeight=Math.max(44,Math.min(330,up?above:below))+'px'
+        menu.style.left=Math.max(x+12,Math.min(rect.left,x+w-12-menu.offsetWidth))+'px'
+        menu.style.top=Math.max(y+12,Math.min(up?rect.top-6-menu.offsetHeight:rect.bottom+6,y+h-menu.offsetHeight-12))+'px'
+        return
+      }
+      const form=trigger.form.getBoundingClientRect(),edge=Math.min(x+w-12,form.right)
       menu.style.maxHeight=Math.max(44,h-24)+'px'
       menu.style.left=Math.max(x+12,Math.min(rect.left-10,edge-menu.offsetWidth))+'px'
       menu.style.top=Math.max(y+12,Math.min(form.top-8-menu.offsetHeight,y+h-menu.offsetHeight-12))+'px'
@@ -221,6 +245,7 @@ export function composerActions(trigger,menu){
     for(const type of ['pointerdown','focusin']) document.addEventListener(type,outside,{capture:true,signal})
     const resize=new ResizeObserver(place)
     resize.observe(trigger.form)
+    resize.observe(trigger)
     resize.observe(menu)
     signal.addEventListener('abort',()=>resize.disconnect(),{once:true})
     trigger.closest('.la-foot')?.addEventListener('scroll',place,{signal})
@@ -248,7 +273,11 @@ export function composerActions(trigger,menu){
     if(!['Escape','ArrowDown','ArrowUp','Home','End'].includes(e.key)) return
     e.preventDefault()
     e.stopPropagation()
-    if(e.key==='Escape') return close(true)
+    if(e.key==='Escape'){
+      close(!escapeToDraft)
+      if(escapeToDraft) returnToDraft()
+      return
+    }
     const list=choices(),current=list.indexOf(document.activeElement)
     const index=e.key==='Home'?0:e.key==='End'?-1:(current+(e.key==='ArrowUp'?-1:1))%list.length
     list.at(index)?.focus()
@@ -258,14 +287,7 @@ export function composerActions(trigger,menu){
     e.preventDefault()
     open(e.key==='ArrowUp'?-1:0)
   }
-  trigger.onclick=()=>listeners?close(true):open(0)
-  function update(){
-    const hidden=items.every(item=>item.hidden),disabled=!choices().length
-    if(trigger.hidden!==hidden) trigger.hidden=hidden
-    if(trigger.disabled!==disabled) trigger.disabled=disabled
-    if(listeners && !choices().includes(document.activeElement)) close(true)
-  }
-  return {close,update}
+  return {close,toggle:(pointer=false)=>listeners?close(true):open(0,pointer)}
 }
 
 function mainActions(host,library,attach){

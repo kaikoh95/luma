@@ -449,6 +449,9 @@ test('owner chat choices are scoped to provider, machine and discovery revision,
   decisions.push(finish('Default provider'))
   const [custom,standard]=await Promise.all([send(first),send(ask('Regular chat'))])
   assert.equal(custom.reply,'Verified.')
+  const execution={model:'beta',effort:'high',permission:'workspace-write'}
+  assert.deepEqual(custom.session.agent.execution,execution)
+  assert.deepEqual((await portal.call('state')).metrics.sessions.find(row=>row.id===first.chatId).execution,execution)
   assert.equal(standard.reply,'Default provider')
   assert.equal(calls.length,1)
   assert.equal(worker.length,1)
@@ -463,6 +466,11 @@ test('owner chat choices are scoped to provider, machine and discovery revision,
   const request={id:agentChoice.id,revision:view.revision,model:'',effort:''}
   const result=await send(nextTurn(first,'Check on the other computer',{agentChoice:request}))
   assert.equal(result.session.delegates.length,1)
+  assert.deepEqual(result.session.agent.execution,{permission:'read-only'})
+  const earlier=[{turnId:first.turnId,execution}]
+  assert.deepEqual(result.session.previousExecutions,earlier)
+  assert.deepEqual((await portal.call('state')).chatSessions.find(row=>row.chatId===first.chatId).previousExecutions,earlier)
+  assert.deepEqual((await send(first)).session.agent.execution,execution)
   assert.equal(worker[2].request.selectedMachine,pc.id)
   for(const entry of worker.slice(1)) assert.deepEqual(entry.options,{model:'',effort:'',permissions:{default:'read-only'}})
   assert.deepEqual(hub.data.workerPreferences,before)

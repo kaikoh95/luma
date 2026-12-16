@@ -140,8 +140,8 @@ final class Hub {
     // counts, setup hints and sharing status, without downloading the workspace.
     func pendingCount() async throws -> Int { try await status().pending }
 
-    func status() async throws -> Status {
-        try Self.decodeStatus(await hostData("status"))
+    func status(virtualDisplay: String? = nil) async throws -> Status {
+        try Self.decodeStatus(await hostData("status", virtualDisplay: virtualDisplay))
     }
 
     func screenPermissions() async throws -> ScreenPermissions {
@@ -182,7 +182,7 @@ final class Hub {
         try await hostData("app-task", body:JSONEncoder().encode(payload),
                            timeout:payload["op"] == "preview" ? 6 : 3)
     }
-    private func hostData(_ name: String, body: Data? = nil, timeout:TimeInterval = 3) async throws -> Data {
+    private func hostData(_ name: String, body: Data? = nil, timeout:TimeInterval = 3, virtualDisplay: String? = nil) async throws -> Data {
         guard ready, process.isRunning else { throw StartupError("Hub unavailable.") }
         var request = localRequest("host/" + name)
         if let body {
@@ -192,6 +192,7 @@ final class Hub {
         }
         if name == "status" {
             request.setValue(permissionsProof, forHTTPHeaderField: "X-Luma-Host")
+            request.setValue(virtualDisplay, forHTTPHeaderField: "X-Luma-Virtual-Display")
         } else {
             request.setValue("Bearer \(token).\(permissionsProof)", forHTTPHeaderField: "Authorization")
         }

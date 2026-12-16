@@ -22,6 +22,57 @@ luma-appearance .luma-palette{box-sizing:border-box;background:var(--choice-bg);
 @media (prefers-reduced-motion:reduce){:root luma-appearance .luma-palette button[data-theme-choice]{transition:none}}
 @media (forced-colors:active){:root luma-appearance .luma-palette button[data-theme-choice][aria-pressed=true]{border-color:Highlight}}
 
+/* Keep action and machine notices aligned with the composer on both surfaces. */
+#alerts{
+  display:grid;grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content;
+  width:min(var(--col),100% - 2 * var(--gutter,var(--gap)));margin:0 auto 10px;gap:10px;
+  max-height:clamp(112px,30dvh,250px);overflow:auto;scrollbar-width:thin;overscroll-behavior:contain
+}
+#alerts:not(:has(>.alert:not([hidden]))){display:none}
+#alerts>.alert{
+  display:flex;align-items:center;gap:10px;min-width:0;width:100%;min-height:50px;
+  border-radius:15px;padding:10px 14px;font-size:13px;line-height:1.4;text-align:start;
+  color:#0b6052;background:var(--mint)
+}
+:root[data-theme=dark] #alerts>.alert{color:var(--teal)}
+#alerts .alert svg{width:16px;height:16px}
+#alerts>.handoff-jump{gap:8px;padding:3px 12px;flex-wrap:nowrap}
+#alerts>.handoff-jump:focus-visible{outline-offset:-3px}
+#alerts>.handoff-jump span{flex:1;font-weight:520}
+#alerts>.handoff-jump strong{font-weight:620}
+#alerts>.handoff-jump:hover strong{text-decoration:underline;text-underline-offset:3px}
+#alerts:has(.handoff-jump:not([hidden])){flex:none}
+dialog.input-queue{
+  width:min(464px,100vw - 28px);max-height:min(80dvh,640px);padding:12px;margin:auto;
+  color:var(--ink);background:var(--surface,#fff);border:1px solid var(--edge,var(--line));
+  border-radius:22px;box-shadow:0 20px 72px #041b2233;overscroll-behavior:contain
+}
+dialog.input-queue::backdrop{background:#071b224a;backdrop-filter:blur(4px)}
+dialog.input-queue[open]{display:flex;flex-direction:column;gap:8px}
+dialog.input-queue>div{display:flex;align-items:center;justify-content:space-between;padding-left:10px}
+dialog.input-queue h2{font-size:19px;letter-spacing:-.035em;margin:0}
+dialog.input-queue section{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;overflow:auto;scrollbar-width:thin}
+dialog.input-queue button{color:inherit;background:none;border-radius:13px;padding:10px;min-width:44px;min-height:44px;gap:12px;text-align:start}
+dialog.input-queue button:is(:hover,:focus-visible){background:var(--mint);outline-offset:-2px}
+dialog.input-queue button svg{width:18px;height:18px;flex:none}
+dialog.input-queue section svg:first-child{color:var(--teal)}
+dialog.input-queue button span{min-width:0;flex:1;line-height:1.45}
+dialog.input-queue button strong{font-weight:600;font-size:14px;display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+dialog.input-queue button small{display:block;font-size:13px;font-weight:450;color:var(--copy,#515f5a)}
+:root[data-theme=dark] dialog.input-queue small{color:var(--copy,#c4d6d2)}
+#alerts>:is(.pool-warning,.mac-permission-warning){flex-wrap:wrap;background:#fff2d9;color:#885013}
+:root[data-theme=dark] #alerts>:is(.pool-warning,.mac-permission-warning){background:#403322;color:var(--warning)}
+#alerts>.pool-warning{row-gap:2px;padding-block:8px}
+#alerts .pool-warning .flex{flex:1 1 160px;min-width:0;overflow-wrap:anywhere}
+#alerts .pool-warning .cut{white-space:normal}
+#alerts .pool-warning small{display:block;font-size:12px;color:inherit}
+#alerts .pool-warning button{
+  flex:none;margin-inline-start:auto;background:none;color:inherit;gap:4px;
+  font-weight:550;min-height:36px;padding:0
+}
+#alerts .pool-warning button:hover{text-decoration:underline}
+@media(pointer:coarse){#alerts .pool-warning button{min-height:44px}}
+
 /* One rail for the linked workspace, local dashboard and direct device view. */
 aside .side-scroll{display:flex;flex-direction:column;flex:1;min-height:70px;overflow:auto;scrollbar-width:thin;margin:-4px;padding:4px}
 aside :is(nav,.connected){display:flex;flex-direction:column;gap:3px}
@@ -183,7 +234,13 @@ main:is([data-page=chats],[data-page=notes],[data-page=goals],[data-page=schedul
 .chat-library .cl-bar button[aria-pressed=true],.chat-library .cl-bar button:hover{background:var(--cl-soft);color:var(--cl-ink)}
 .chat-library .cl-list{list-style:none;border:1px solid var(--cl-line);padding:0;margin:0;background:var(--cl-bg);border-radius:18px;overflow:hidden}
 .chat-library .cl-list li:not([hidden])~li{border-top:1px solid var(--cl-line)}
+.chat-library .cl-list li:not([hidden]){display:flex;align-items:center}
 .chat-library .cl-list button{display:flex;align-items:center;gap:12px;width:100%;padding:16px;text-align:start;background:none;border:0;color:var(--cl-dim);border-radius:0;min-height:64px}
+.chat-library .cl-list button[data-chat]{min-width:0;align-self:stretch}
+.chat-library .cl-list .cl-archive{flex:none;width:44px;min-height:44px;padding:0;justify-content:center;border-radius:13px;margin-inline-end:6px}
+.chat-library .cl-archive svg{width:18px;height:18px;stroke-width:1.8}
+.chat-library .cl-list button.cl-archive:hover{color:var(--cl-accent)}
+.chat-library .cl-error{color:var(--error);font-size:14px}
 .chat-library .cl-list button:focus-visible{outline:2px solid var(--cl-accent);outline-offset:-3px}
 .chat-library .cl-list button:hover{background:color-mix(in srgb,var(--cl-soft) 50%,transparent)}
 .chat-library .cl-info{flex:1;min-width:0}
@@ -202,6 +259,8 @@ main:is([data-page=chats],[data-page=notes],[data-page=goals],[data-page=schedul
   .chat-library .cl-bar button{min-height:40px;padding:6px 9px;font-size:12.5px}
 }
 @media(max-width:430px){
+  .chat-library .cl-list button[data-chat]{padding:14px 4px 14px 12px;gap:8px}
+  .chat-library .cl-list button[data-chat] :last-child[aria-hidden]{display:none}
   .library-blank>p:first-of-type{max-width:238px;min-height:2lh}
 }
 @media(max-width:360px){
@@ -394,8 +453,9 @@ main[data-view] #desktop-loading,main:not([data-view]) #desktop-loading~:is(#con
 /* Single-value fields keep their native value, focus and touch picker.
    Compact controls with a purpose-built trigger keep their own layout. */
 @media(forced-colors:none){
+  #ask select#target,#la-panel select.la-target{--luma-field:machine}
   :root :is(body,#agent-config) select:not([multiple],[size]:not([size="1"]),[data-native],.picker select,
-      #target,#chat-permission,#live-key,.la-target,.sv-layout,.dg-inspector select,[data-nr=speed]){
+      #target,#live-key,.la-target,.sv-layout,.dg-inspector select,[data-nr=speed]){
     --luma-field:picker;
     --field-arrow:color-mix(in srgb,var(--ink) 70%,transparent);
     appearance:none;-webkit-appearance:none;
@@ -419,7 +479,7 @@ main[data-view] #desktop-loading,main:not([data-view]) #desktop-loading~:is(#con
   }
 }
 .luma-dropdown[popover]{
-  position:fixed;inset:auto;margin:0;box-sizing:border-box;overflow:auto;overscroll-behavior:contain;
+  position:fixed;inset:auto;margin:0;box-sizing:border-box;overflow:auto;overscroll-behavior:contain;height:max-content;
   padding:5px;scroll-padding:5px;border-radius:15px;border:1px solid var(--line);
   background:var(--surface,#fff);color:var(--ink);font:inherit;font-size:14px;letter-spacing:-.015em;
   box-shadow:0 12px 36px #071d1c26,0 2px 7px #071d1c0d;outline:none;user-select:none;
@@ -429,6 +489,7 @@ main[data-view] #desktop-loading,main:not([data-view]) #desktop-loading~:is(#con
   min-height:39px;font-weight:470;line-height:1.4;overflow-wrap:anywhere;
 }
 .luma-dropdown [role=option] bdi{flex:1;min-width:0}
+:is(#la-panel,body) .luma-dropdown [role=option] svg{flex:none;width:16px;height:16px}
 .luma-dropdown [aria-selected=true]{color:color-mix(in srgb,var(--teal) 72%,var(--ink));font-weight:620}
 .luma-dropdown [aria-selected=true]::after{
   content:'';width:6px;height:11px;flex:none;margin:0 4px 3px 3px;
@@ -437,8 +498,32 @@ main[data-view] #desktop-loading,main:not([data-view]) #desktop-loading~:is(#con
 .luma-dropdown [aria-disabled=true]{color:var(--dim);cursor:default}
 .luma-dropdown [role=option].current{background:var(--mint)}
 .luma-dropdown.keyboard .current{outline:2px solid var(--teal);outline-offset:-2px}
-.luma-dropdown .group-name{font-size:12px;color:var(--dim);font-weight:610;padding:7px 11px 4px}
+.luma-dropdown .group-name,#target-menu .side-heading{font-size:12px;color:var(--dim);font-weight:610;padding:7px 11px 4px}
+@media(pointer:coarse){
+  .luma-dropdown [role=option],#target-menu button{min-height:44px}
+}
 @media(prefers-reduced-motion:no-preference){
   .luma-dropdown:popover-open{animation:luma-dropdown-in .12s ease-out}
   @keyframes luma-dropdown-in{from{opacity:0;translate:0 -3px}}
+}
+
+/* The same compact input surface in the app and the portal. */
+#controls:has(.la-composer){container:la-composer / inline-size}
+:is(#composer,#ask).la-composer{
+  display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;
+  border-radius:25px;padding:8px 9px 8px 16px;
+}
+:is(#composer,#ask).la-composer :is(#input,#text){min-width:0;flex:1 1 200px;margin:6px 0}
+:is(#composer,#ask).la-composer .lm-refs{flex:0 0 100%;order:-1}
+#controls :is(#composer,#ask).la-composer .tools{
+  display:flex;flex:0 1 auto;margin:0;gap:6px;flex-wrap:nowrap;align-items:center;min-width:0;max-width:100%
+}
+#controls :is(#composer,#ask).la-composer .tools :is(.machine,#target){max-width:156px;flex:0 1 auto}
+:is(#composer,#ask).la-composer .tools :is(.flex,.grow){align-items:center;flex:1 0 auto;gap:1px}
+:is(#composer,#ask).la-composer .tools :is(#send,.la-voice){width:38px;height:38px;min-width:38px;flex:none;padding:0}
+@container la-composer (max-width:790px){
+  :is(#composer,#ask).la-composer{padding:7px 10px 9px;border-radius:22px}
+  :is(#composer,#ask).la-composer :is(#input,#text){flex-basis:100%;margin:4px 0 8px}
+  #controls :is(#composer,#ask).la-composer .tools{flex:0 0 100%;gap:4px}
+  #controls :is(#composer,#ask).la-composer .tools :is(.machine,#target){max-width:min(156px,100% - 134px)}
 }

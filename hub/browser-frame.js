@@ -1,0 +1,37 @@
+// Only a transient, viewport-sized JPEG can accompany a paused public tab.
+// Keep this bound small enough for ten or fewer 16 KiB machine polls.
+export const frameLimit=144000
+export function validFrame(value){
+  if(typeof value!=='string' || value.length>frameLimit || value.length%4 ||
+    !/^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(value)) return false
+  const image=Buffer.from(value,'base64')
+  if(image.at(-2)!==255 || image.at(-1)!==217) return false
+  // Inspect the JPEG dimensions before forwarding a remote frame.
+  for(let i=2;i+9<image.length && image[i]===255;){
+    const marker=image[i+1],size=image.readUInt16BE(i+2)
+    if(size<2 || i+2+size>image.length) return false
+    if(marker===0xc0 || marker===0xc2){
+      const height=image.readUInt16BE(i+5),width=image.readUInt16BE(i+7)
+      return size>=8 && height>0 && height<=800 && width>0 && width<=1280
+    }
+    if(marker===0xda) break
+    i+=2+size
+  }
+  return false
+}
+
+// Exclude fields and subdocuments at capture time, including ones added
+// after the DOM check. Never save to disk or attach a frame to model input.
+const hidden='input,textarea,select,button[contenteditable],iframe,frame,object,embed,output,'+
+  'canvas,video,audio,datalist,[contenteditable],[role="textbox"],[role="searchbox"],[role="combobox"],'+
+  '[inert],[hidden],[aria-hidden="true"],svg text,svg foreignObject'
+export async function publicFrame(page){
+  const size=page.viewportSize()
+  if(!size || size.width>1280 || size.height>800) return
+  const image=await page.screenshot({type:'jpeg',quality:62,scale:'css',timeout:1500,
+    mask:[page.locator(hidden)],maskColor:'#9db5b0',
+    style:':is('+hidden+'){opacity:0!important} *::before,*::after{visibility:hidden!important}'})
+  if(image.length>frameLimit*3/4) return
+  const value=image.toString('base64')
+  if(validFrame(value)) return value
+}

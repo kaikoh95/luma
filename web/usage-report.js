@@ -1,3 +1,66 @@
+// Keep the run snapshot separate from counters and the downloadable report.
+// Never copy provider settings, paths, endpoint addresses or tool output.
+export function execution(value){
+  if(!value || typeof value!=='object' || Array.isArray(value)) return
+  const {model,effort,permission}=value
+  const result={}
+  if(typeof model==='string' && model.length<=96 && /^[\w][\w.-]*(?:\/[\w-][\w.-]*)?(?::[\w.-]+)?$/.test(model) &&
+    !/(?:^|[/:])(?:sk-|xai-|AIza|hf_|gh[pousr]_|github_pat_|AKIA|eyJ[a-z0-9_-]{12})|^(?:https?:|localhost:|\d+\.\d+\.\d+\.\d+)|^[\w.-]+\.[a-z]{2,}(?::\d+|\/)/i.test(model) &&
+    !/^(?:users|home|private|var|tmp|etc|opt|volumes)\/|\.gguf$/i.test(model) && !model.includes('..')) result.model=model
+  if(typeof effort==='string' && /^(none|minimal|low|medium|high|xhigh|max|ultra|persistent|adaptive|auto)$/.test(effort)) result.effort=effort
+  if(typeof permission==='string' && /^[a-zA-Z][a-zA-Z_-]{0,39}$/.test(permission) &&
+    !/^(?:sk-|xai-|AIza|hf_|gh[pousr]_|github_pat_)/i.test(permission)) result.permission=permission
+  const keys=Object.keys(result)
+  if(!keys.length) return
+  const reported=keys.filter(key=>value.reported?.[key]===true)
+  if(reported.length) result.reported=Object.fromEntries(reported.map(key=>[key,true]))
+  return result
+}
+
+// Display only the snapshot attached to this call. A provider may confirm
+// the model but leave effort or permissions at their configured values.
+const unreported='Model, effort and permissions not reported'
+function runFields(settings){
+  return [['model','Model'],['effort','Effort'],['permission','Permissions']].map(([key,label])=>
+    [label,settings[key]?settings[key]+(settings.reported?.[key]?'':' (configured)'):'Not reported'])
+}
+export function executionFields(value,includeMissing=false){
+  const settings=execution(value)
+  if(settings) return runFields(settings)
+  return includeMissing?[['Run settings',unreported]]:[]
+}
+export function executionSummary(value,includeMissing=false){
+  return executionFields(value).map(([label,setting])=>label+' '+setting).join(' · ') || (includeMissing?unreported:'')
+}
+export function lastCallSummary(row){
+  const label=typeof row?.model==='string'?row.model:''
+  const settings=execution(row?.execution)
+  if(!settings){
+    if(!label) return row?.calls?unreported:''
+    return 'Last model · '+label+(row.calls?' · Run settings not reported':'')
+  }
+  const [model,...options]=runFields(settings)
+  let shown=model[1]
+  if(!settings.model && label) shown=label+' · Model not reported'
+  else if(label.endsWith(' · '+settings.model)) shown=label.slice(0,-settings.model.length)+shown
+  return 'Last model · '+shown+' · '+options.map(([key,text])=>key+' '+text).join(' · ')
+}
+export function executionList(value,includeMissing=false){
+  const fields=executionFields(value,includeMissing)
+  if(!fields.length) return
+  const list=document.createElement('dl')
+  list.className='agent-settings-receipt'
+  list.setAttribute('aria-label','Run settings')
+  for(const [label,text] of fields){
+    const cell=document.createElement('div'),name=document.createElement('dt'),setting=document.createElement('dd')
+    name.textContent=label
+    setting.textContent=text
+    cell.append(name,setting)
+    list.append(cell)
+  }
+  return list
+}
+
 // The report contains only UTC dates, fixed status values and numeric
 // counters. Session titles, models, identifiers and text never enter it.
 const columns=['date_utc','coverage','requests','model_calls','failed_attempts','unavailable_attempts',

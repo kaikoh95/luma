@@ -174,14 +174,12 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             self.updateBadge(self.pending)
         }
         let chats = shortcut("All Chats", symbol: "bubble.left.and.bubble.right", action: #selector(openChats))
-        chats.keyEquivalent = "1"
         let history = shortcut("Clipboard History", symbol: "doc.on.clipboard", action: #selector(openHistory(_:)))
         if shortcuts.history {
             history.keyEquivalent = "v"
             history.keyEquivalentModifierMask = [.option, .shift]
         }
         let schedules = shortcut("Schedules", symbol: "calendar.badge.clock", action: #selector(openSchedules))
-        schedules.keyEquivalent = "4"
         #if compiler(>=6.0)
         if #available(macOS 15, *) {
             statusMenu.addItem(.separator())
@@ -269,6 +267,9 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             // Status-item key equivalents only work while that menu is open.
             // Keep the application shortcut without duplicating the command in View.
             if page == .chats || page == .schedules {
+                let statusItem = page == .chats ? chats : schedules
+                statusItem.keyEquivalent = shortcut.key
+                statusItem.keyEquivalentModifierMask = shortcut.modifiers
                 item.isHidden = true
                 item.allowsKeyEquivalentWhenHidden = true
             }
@@ -661,7 +662,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             while !Task.isCancelled, hub.ready {
                 let revision = sharing.revision
                 let requestedAt = ContinuousClock.now
-                let latest = try? await hub.status()
+                let latest = try? await hub.status(virtualDisplay: permissions.virtualDisplayReport)
                 guard !Task.isCancelled, self.hub === hub, hub.ready else { return }
                 activity.observe(latest, requestedAt: requestedAt)
                 permissions.updateSetup(latest?.setup)

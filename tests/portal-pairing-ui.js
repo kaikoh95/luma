@@ -7,7 +7,10 @@ import {site} from '../hub/cloud.js'
 import {pairingSecrets} from '../hub/pairing-code.js'
 import {portalFixture} from './portal-outbound-ui.js'
 
-await portalFixture(async({page,hub,web,cloud,settled,refresh})=>{
+await portalFixture(async({page,hub,web,desk,cloud,settled,refresh})=>{
+  Object.assign(hub.data.devices.find(d=>d.id===desk.id),{name:'Studio Mac',platform:'macos'})
+  const monitor=count=>hub.pool.record(desk.id,{cpuPercent:20,virtualDisplay:{count,automatic:true}})
+  monitor(1)
   const member=hub.manage({op:'create',name:'Test member'}).account
   const pair=cloud.devicePairing.bind(cloud)
   let format='legacy'
@@ -30,15 +33,28 @@ await portalFixture(async({page,hub,web,cloud,settled,refresh})=>{
   assert.equal(await page.locator('#account-panel [aria-current=page]').getAttribute('data-nav'),'machines')
   assert.equal(await page.locator('#account-button.selected').count(),1)
   assert.equal(await pool.locator('[data-constellation]').count(),1)
+  const displays=pool.getByRole('region',{name:'Virtual displays'})
+  await displays.waitFor()
+  assert.equal(await displays.locator('.cs-display-total').innerText(),'1 active')
+  assert.match(await displays.innerText(),/Studio Mac/)
+  assert.match(await displays.innerText(),/Advanced → Screen sharing → Virtual display/)
+  assert.equal(await displays.getByRole('button').count(),0)
   assert.equal(await pool.locator('#wa-list #wa-email').innerText(),'alex@example.test')
   assert.match(await pool.locator('#wa-list .wa-linked').innerText(),/Signing out leaves this link in place/)
   assert.equal(await pool.locator('#wa-list li').filter({hasText:'Test member'}).locator('.wa-linked').count(),0)
   for(const width of [320,1160]){
     await page.setViewportSize({width,height:780})
+    assert.ok(await displays.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+    assert.deepEqual(await page.evaluate(async()=> (await axe.run('.cs-displays')).violations.map(v=>v.id)),[])
+    if(process.env.LUMA_SHOTS) await displays.screenshot({path:process.env.LUMA_SHOTS+'/portal-displays-'+width+'.png'})
     assert.ok(await pool.locator('#account-details').evaluate(el=>el.scrollWidth<=el.clientWidth &&
       el.lastElementChild.getBoundingClientRect().top-el.firstElementChild.getBoundingClientRect().bottom>=12))
     assert.deepEqual(await page.evaluate(async()=> (await axe.run('#accounts')).violations.map(v=>[v.id,v.nodes.map(n=>n.target)])),[])
   }
+  monitor(0)
+  await refresh()
+  await displays.getByText('0 active · Automatic on').waitFor()
+  assert.equal(await displays.locator('.cs-display-total').innerText(),'0 active')
   await pool.locator('.settings-back').click()
   await page.waitForURL('**/workspace/settings')
   assert.deepEqual(await page.locator('#settings-links [data-nav]').evaluateAll(nodes=>nodes.map(n=>n.dataset.nav)),['machines','activity','install'])

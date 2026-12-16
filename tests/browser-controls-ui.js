@@ -3,6 +3,7 @@ import {existsSync} from 'node:fs'
 import {after,before,test} from 'node:test'
 import {chromium} from 'playwright-core'
 import {BrowserControls} from '../hub/browser-controls.js'
+import {validFrame} from '../hub/browser-frame.js'
 
 // All origins and interaction targets are in-memory fixtures. No profile,
 // external resources, downloads, or requests passed through to a server.
@@ -28,6 +29,35 @@ async function fixture(t,markup){
 }
 const stale={status:409}
 const privatePage={private:true,text:'',controls:[]}
+
+test('only a paused owner can request a bounded viewport image, with fields and subframes masked',async t=>{
+  const {page,controls}=await fixture(t,'<h1>Garden</h1><label>Flower <input value="A long field value"></label>'+
+    '<textarea>Editable</textarea><select aria-label="Size"><option>Small</option><option>Large</option></select>'+
+    '<iframe srcdoc="<p>Unrelated frame</p>"></iframe><button>Browse</button>')
+  assert.equal((await controls.inspect({frame:true})).frame,undefined)
+  assert.equal((await controls.inspect({surface:true})).frame,undefined)
+  const inspect=()=>controls.inspect({surface:true,frame:true})
+  const first=await inspect()
+  assert.ok(validFrame(first.frame))
+  await page.locator('input').fill('New contents')
+  await page.locator('textarea').fill('Other')
+  await page.locator('select').selectOption('Large')
+  await page.frameLocator('iframe').locator('p').evaluate(el=>el.textContent='New frame contents')
+  await page.locator('select').blur()
+  assert.ok((await inspect()).frame===first.frame,'changing masked values must leave the image identical')
+  await page.setContent('<h1>Garden</h1><p>user@example.com</p>')
+  assert.equal((await inspect()).frame,undefined)
+  await page.setContent('<h1>Garden</h1><input type="password">')
+  assert.deepEqual(await inspect(),privatePage)
+  await page.setContent('<h1>Garden</h1><button>Continue</button>')
+  const capture=page.screenshot.bind(page)
+  page.screenshot=async options=>{
+    const frame=await capture(options)
+    await page.setContent('<h1>Sign in</h1>')
+    return frame
+  }
+  assert.deepEqual(await inspect(),privatePage)
+})
 
 test('visible text, named controls and selection labels never expose field values, destinations or hidden content',async t=>{
   const {controls}=await fixture(t,[

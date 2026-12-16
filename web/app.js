@@ -1,20 +1,20 @@
 import {chatProviderPicker} from './agent-routing.js'
-import {composerFiles,checkChatSize} from './agent-files.js'
+import {composerFiles,checkChatSize,composerMenu} from './agent-files.js'
 import {browserFields,browserReview,describeTakeover,tabHost,browserIndex,mountBrowsers} from '/browser-review.js'
 import {mountConductor,wakeLuma} from './conductor.js'
 import {workflowLibrary,referenceSource,mentionField,referenceReceipt,promptLimit} from './workflows.js'
 import {modelPicker,providerBadge} from './model-settings.js'
 import {agentPanel} from './agent.js'
-import {liveSessions,resumableSession,ownerRow as belongsToOwner,waitingChats,requestAttributes,manualDevice} from './live-sessions.js'
+import {liveSessions,resumableSession,ownerRow as belongsToOwner,waitingChats,manualDevice} from './live-sessions.js'
 import {renderRich,renderOutputs,chatResults} from './chat-rich.js'
 import {readChats,mergeChats,linkedChatFeed,localConversation,projectPortalChats} from './chat-history.js'
 import {localReader} from './local-snapshot.js'
 import {poolPanel} from './pool.js'
-import {tmuxReceipt,tmuxCard,chatReply} from './tmux-card.js'
+import {tmuxReceipt,tmuxCard,chatReply,loadSessionView} from './tmux-card.js'
 import {ownerScreens,overlays,screenPath,parsePage,writeRoute,notePathId} from './routes.js'
 import {destinations,machines} from './destinations.js'
 import {assistancePanel,screenFor,desktopGuide,refreshDisplaySettings} from './assist.js'
-import {linkedAutomation,workspaceHome,chartView,chatLibrary,mountSidebar,sidebarMachine,chatMachine,selectSidebarPage,titles,bindAccountMenu,profileName,chatPermissions,libraryHeader,libraryBlank,openingNotePage} from './sidebar.js'
+import {linkedAutomation,workspaceHome,chartView,chatLibrary,mountSidebar,inputQueue,sidebarMachine,chatMachine,selectSidebarPage,titles,bindAccountMenu,profileName,libraryHeader,libraryBlank,openingNotePage} from './sidebar.js'
 import {chatMeter,currentUsage,conversationUsage,usageTotals,usageInfo,sessionPanel} from './metrics.js'
 import {usageChart} from './usage-chart.js'
 import {sessionSearch} from './usage-search.js'
@@ -33,6 +33,8 @@ mountSidebar()
 const accountMenu=bindAccountMenu()
 for(const node of $$('[data-icon]')) node.innerHTML=icon(node.dataset.icon)
 const input=$('#input'), dialog=$('#dialog'), content=$('#content'), main=$('main')
+const machinePicker=composerMenu($('#target'),$('#target-menu'),()=>$$('#target-menu button:enabled'),
+  {anchor:'trigger',returnToDraft:focusComposer})
 const handlers=window.webkit?.messageHandlers
 const token = new URLSearchParams(location.hash.slice(1)).get('token') || sessionStorage.getItem('luma')
 if(token) sessionStorage.setItem('luma',token)
@@ -103,8 +105,7 @@ let agentSetupQueued=false
 // a draft nor a saved conversation chooses the provider for its next turn.
 const canUseAgent=()=>state.agent?.enabled===true && belongsToOwner({},state)
 const discover=(data,signal)=>api('agent',data,signal)
-const permissions=chatProviderPicker({button:$('#composer .la-options'),discover,settings:requestAgentSetup,
-  legacy:chatPermissions($('#chat-permission'))})
+const permissions=chatProviderPicker({button:$('#composer .la-options'),discover,settings:requestAgentSetup})
 function permissionContext(){
   const chatId=view==='chat'?current?.id:''
   const row=chatId && state.chatSessions?.find(s=>s.chatId===chatId)
@@ -253,7 +254,7 @@ const button=(action,title,style='',id='')=>`<button class="btn ${style}" data-d
 const small=(action,key,title,id='')=>`<button class="icon" data-do="${action}" aria-label="${title}" title="${title}" data-id="${esc(id)}">${icon(key)}</button>`
 const tile=key=>`<span class="tile ${actions[key]?.[1]||'teal'}">${icon(actions[key]?.[0])}</span>`
 const empty=(key,title,detail)=>`<div class="empty">${icon(key)}<strong>${title}</strong><p>${detail}</p></div>`
-const pending=()=>state.jobs.filter(j=>j.status==='pending' && j.target==='mac')
+const pending=()=>online?state.jobs.filter(j=>j.status==='pending' && !j.approvedUntil && (j.target==='mac' || canReview(j))):[]
 const nativeTimers=new Set()
 function toast(message) {
   if(dialog.open){
@@ -386,7 +387,7 @@ async function readState() {
     else handoff?.sync()
     agent.syncFiles()
     renderConnection()
-    if(outboundReview || $('#agent-decision') || view==='pool' || view==='advanced' || view==='schedules' || view==='notes' || $('#content [data-do=review-outbound], [data-handoff], [data-state=attention] .cl-state') ||
+    if(waitingBanner.isConnected || outboundReview || $('#agent-decision') || view==='pool' || view==='advanced' || view==='schedules' || view==='notes' || $('#content [data-do=review-outbound], [data-handoff], [data-state=attention] .cl-state') ||
       (view==='chat' && $('#content .agent-continue, #content .chat-outputs, #session-bar [data-do=pause-turn], #content [data-do=review-schedule], #schedule-agent[data-chat]')) ||
       (view==='activity' && $('#ready-heading'))) render()
     else validateResume?.()
@@ -486,13 +487,11 @@ function canPause(task){
 }
 function renderControls(){
   const ctx=permissionContext()
-  const unified=agentChat(ctx)
   const row=ctx.chatId && latestLuma(ctx.chatId)
   results.sync(row && row.turnId===current?.items.at(-1)?.turnId?row:null,state.devices)
   if(view==='home' || view==='chat'){
     permissions.sync(ctx)
-    uploads.sync(unified,ctx.chatId)
-    $('#composer').classList.toggle('la-composer',unified)
+    uploads.sync(agentChat(ctx),ctx.chatId)
   }else permissions.close()
   const d=targetDevice(target)
   if(!d) return
@@ -529,7 +528,7 @@ function renderControls(){
   }
   if(focused && (bar.hidden || !focus.isConnected || focus.disabled)) focusComposer()
   agent.controls(canUseAgent(),view==='home')
-  const hint=linkedWork() || browser?'Reply when this task finishes…':steer?'What should I change?':unified?'Ask Luma…':canUseAgent()?'Ask Luma or give it a task…':withAI()?'Ask Luma anything…':'What should I do on this device?'
+  const hint=linkedWork() || browser?'Reply when this task finishes…':steer?'What should I change?':'Ask Luma…'
   if(input.placeholder!==hint) input.placeholder=hint
   $('#send').title=steer?'Steer this chat':'Send message'
   $('#send').setAttribute('aria-label',$('#send').title)
@@ -539,9 +538,9 @@ function renderControls(){
     deviceIcon(d)+`<span class="cut">${deviceName(d.id)}</span>`+(!d.online?presence(d):'')+icon('ChevronDown')
   const menu=$('#target-menu')
   const menuFocus=menu.contains(document.activeElement)?document.activeElement.dataset:null
-  menu.innerHTML='<div class="side-heading">Send to</div>'+machines(state).map(dst=>
-    `<button role="menuitem" data-do="select" data-id="${esc(dst.id)}">${deviceIcon(dst)}<span class="cut">${deviceName(dst.id)}</span>${presence(dst)}${dst.id===target?icon('Check','icon-check'):''}</button>`).join('')+
-    '<button data-do="dest-edit">'+icon('Settings')+'Saved destinations</button><button data-do="pair">'+icon('Plus')+'Add a computer</button>'
+  menu.innerHTML='<div class="side-heading" aria-hidden="true">Run on</div>'+machines(state).map(dst=>
+    `<button role="menuitemradio" aria-checked="${dst.id===target}" tabindex="-1" data-do="select" data-id="${esc(dst.id)}">${deviceIcon(dst)}<span class="cut">${deviceName(dst.id)}</span>${presence(dst)}${dst.id===target?icon('Check','icon-check'):''}</button>`).join('')+
+    '<button role="menuitem" tabindex="-1" data-do="dest-edit">'+icon('Settings')+'Saved destinations</button><button role="menuitem" tabindex="-1" data-do="pair">'+icon('Plus')+'Add a computer</button>'
   if(menuFocus){
     const same=$$('#target-menu button').find(b=>b.dataset.do===menuFocus.do && b.dataset.id===menuFocus.id)
     ;(same||menu.querySelector('button'))?.focus({preventScroll:true})
@@ -1540,7 +1539,7 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
   const [title,label,decision,hint]=handoffKinds[kind]
   const currentCard=()=>handoff?.node===card && key===handoffRequest()?.key
   const validAnswer=()=>!!field.value.trim() && field.value.length<=1000
-  let browserPanel,read,phase='new',reviewed,website,liveTab,nextOpen=0
+  let browserPanel,read,phase='new',reviewed,website,liveTab,nextOpen=0,readingTab=false
   const heading=get('heading')
   const symbol=device?deviceIcon(device):icon(kind==='browser'?'Globe':kind==='approval'?'ShieldCheck':'Sparkles')
   heading.innerHTML=symbol+title
@@ -1581,7 +1580,7 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
     else if(!blocked && website && !site.firstElementChild) enableLink()
     browserPanel?.block(blocked)
     field.readOnly=blocked
-    confirm.disabled=blocked || (kind==='question' && !validAnswer())
+    confirm.disabled=blocked || readingTab || (kind==='question' && !validAnswer())
     takeover.disabled=blocked || takeover.hidden
     decline.disabled=blocked
     if(device){
@@ -1596,7 +1595,7 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
       stop.hidden=!connected
       const label=live?.active?'Stop sharing':'Cancel request'
       if(stop.textContent!==label) stop.textContent=label
-      confirm.disabled=blocked || !!live || (offered && target!==device.id)
+      confirm.disabled=blocked || readingTab || !!live || (offered && target!==device.id)
       decline.disabled=blocked || !!connected
     }
   }
@@ -1719,6 +1718,7 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
       }
       browserPanel?.dispose()
       browserPanel=browserReview({anchor:details,kind,confirm,takeover,ref:{chatId,turnId,handoffId},details:h,
+        busy:value=>{readingTab=value;if(currentCard()) update()},
         read:(data,signal)=>api('sessions',data,signal),
         valid:()=>currentCard() && phase==='ready' && online && !locked() && !responding.has(key),
         reply:(choice,extras)=>void verify(choice,extras)})
@@ -1747,7 +1747,9 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
       show('sent','Response received. Waiting for Agent…')
     }catch(error){
       if(!currentCard()) return
-      if([401,403,404,409,410].includes(error.status)) changed()
+      if(error.status===409 && liveTab && choice==='continue')
+        show('error','Luma couldn’t resume yet. Finish the browser action or stop screen sharing, then check again.')
+      else if([401,403,404,409,410].includes(error.status)) changed()
       else show('error','Delivery is uncertain. Check this request again before responding.')
     }finally{
       responding.delete(key)
@@ -1967,7 +1969,27 @@ function pagePatch(){
       browserPage?.dispose()
       media.prune()
       content.innerHTML='<section id="browsers"></section>'
-      browserPage=mountBrowsers($('#browsers'),data,{libraryHeader,libraryBlank,discover,submit:submitLuma,
+      const scope=scopeOf(state)
+      browserPage=mountBrowsers($('#browsers'),data,{libraryHeader,libraryBlank,discover,
+        call:(path,body,signal)=>{
+          if(scope!==scopeOf(state) || !ownerRow({}) || !online || view!=='browsers') throw Error(lumaError)
+          return api(path,body,signal)
+        },
+        refresh:()=>void refresh(true),
+        promote:({session,result})=>{
+          const {chatId,turnId,browserPrompt:text}=session
+          if(scope!==scopeOf(state) || !ownerRow(session) || view!=='browsers' || !resumeHistory()) throw Error(lumaError)
+          if(!retainedChat(chatId,turnId)){
+            if(historyList.some(c=>c.id===chatId)) throw Error(lumaError)
+            const target=session.requestedTarget||session.target,item={turnId,text,target}
+            const chat={id:chatId,title:text.slice(0,72),target,luma:true,items:[item]}
+            if(!receiveTurn(chat,item,session,result)) throw Error(lumaError)
+            historyList.unshift(chat)
+            persist()
+          }
+          navigate('chat',chatId)
+          void refresh(true)
+        },
         settings:()=>navigate('settings'),
         open:({chatId,turnId})=>{
           if(view==='browsers' && retainedChat(chatId,turnId)) navigate('chat',chatId)
@@ -1978,11 +2000,12 @@ function pagePatch(){
   if(view==='chats'||view==='overview'){
     const turns=new Map(displayedSessions().map(row=>[row.chatId,row]))
     const waiting=new Map(needsInput().map(h=>[h.chatId,h.label]))
+    const archived=state.archivedChatIds && new Set(state.archivedChatIds)
     const entries=recentChats().map(c=>{
       const row=turns.get(c.id),item=activeTurn(c)||c.items.at(-1)
       const turn=row?.turnId===item?.turnId?row:null
       return {id:c.id,title:c.title,input:waiting.get(c.id),mode:item?.linked?'Portal':turn?.agent?.provider||item?.agent?.provider||(turn?.agent||item?.agent?'Agent':'Chat'),time:turn?.updatedAt,
-        phase:item?.agent?.paused?'paused':turn?.state||item?.phase}
+        archived:archived?.has(c.id),phase:item?.agent?.paused?'paused':turn?.state||item?.phase}
     })
     if(view==='overview') return ()=>{
       if(replace || !updateOverview){
@@ -1996,9 +2019,13 @@ function pagePatch(){
     return ()=>{
       if(replace){
         content.innerHTML='<section id="chat-library"></section>'
-        updateLibrary=chatLibrary($('#chat-library'),{create:()=>navigate('new'),open:id=>{
-          if(view==='chats' && historyList.some(c=>c.id===id)) navigate('chat',id)
-        }})
+        updateLibrary=chatLibrary($('#chat-library'),{
+          create:()=>navigate('new'),
+          open:id=>{
+            if(view==='chats' && historyList.some(c=>c.id===id)) navigate('chat',id)
+          },
+          archive:(chatId,archived)=>post('sessions',{op:'archive',chatId,archived})
+        })
         media.prune()
       }
       updateLibrary(entries)
@@ -2024,7 +2051,7 @@ function pagePatch(){
     const rowsChanged=changed('usage-rows',[metrics.sessions,current?.id,titles])
     const row=currentUsage(metrics,current?.id)
     const turn=row && state.chatSessions?.find(s=>s.chatId===current.id)
-    const currentChanged=changed('usage-current',[current?.id,row,turn?.turnId,turn?.state,turn?.agent?.usage||turn?.usage])
+    const currentChanged=changed('usage-current',[current?.id,row,turn?.turnId,turn?.state,turn?.agent?.usage||turn?.usage,turn?.agent?.execution])
     if(!replace && !totalChanged && !chartChanged && !rowsChanged && !currentChanged) return
     return ()=>{
       // Preserve chart controls and the selected day across state updates.
@@ -2099,6 +2126,31 @@ $('#preview-open').onclick=async()=>{
 // The foreground page and its draft are independent of the account agent.
 // Both the panel and ordinary chat read from the same durable turn journal.
 const assistant=mountConductor({references,discover,settings:requestAgentSetup,screen:()=>assist.appTask(),submit:submitLuma,stop:stopLuma,open:openLuma,navigate:navigateLuma,
+  async voiceRequest(data,signal){
+    if(!canUseLuma() || document.hidden || dialog.open || !ownerRow({})) throw Error(lumaError)
+    const result=await api('sessions',data,signal)
+    if(data.op==='status' && !ownerRow(result?.session)) throw Error(lumaError)
+    if(data.op==='respond') void refresh(true)
+    return result
+  },
+  mainVoice:{editor:input,
+    context(){
+      if(!['home','chat'].includes(view)) return
+      const chat=view==='chat'?current:undefined,item=chat?.items.at(-1)
+      return {id:chat?.id||screenChatID,chatId:chat?.id,turnId:item?.turnId,target,
+        draft:uploads.pending || locked(),running:!!visibleTurn(),
+        blocked:!canUseLuma() || input.dataset.reviewTarget || !targetDevice(target)?.online || !permissionContext().eligible}
+    },
+    fields:()=>permissions.fields(permissionContext()),
+    async show(id,turn){
+      if(view==='home') permissions.fields(permissionContext(),id)
+      await openLuma(id,turn)
+    },
+    result(id,turn){
+      const item=lumaTurn(id,turn)?.item
+      return item?.received && item.phase==='complete'?item.reply:undefined
+    }
+  },
   currentChat:()=>view==='chat'?current?.id:undefined,readChat:row=>{
     if(!row.luma || row.parentChatId || !ownerRow(row)) return
     const entry=lumaTurn(row.chatId,row.turnId)
@@ -2132,9 +2184,9 @@ function liveLumaTurn({row,chat,item}){
 }
 function syncLuma(){
   const scope=ownerRow({})?scopeOf(state):''
-  const sessions=scope?displayedSessions().filter(r=>r.luma && ownerRow(r)).map(row=>row.delegates?
+  const sessions=scope?displayedSessions().filter(r=>(r.luma || r.parentChatId) && ownerRow(r)).map(row=>row.delegates?
     {...row,delegates:row.delegates.map(d=>({...d,machineName:state.devices.find(m=>m.id===d.target)?.name}))}:row):[]
-  assistant.sync({scope,agent:state.agent,devices:state.devices,defaultTarget:target,providerRevision:state.agent?.runRevision,available:canUseLuma(),reason:online?'Choose an agent provider in Settings.':'Reconnect to the coordinator to use Luma.',sessions})
+  assistant.sync({scope,agent:state.agent,devices:state.devices,defaultTarget:target,providerRevision:state.agent?.runRevision,available:canUseLuma(),reason:online?'Choose an agent provider in Settings.':'Reconnect to the coordinator to use Luma.',sessions,archivedChatIds:state.archivedChatIds})
   const t=assistant.tracking()
   const entry=t && lumaTurn(t.chatId,t.turnId)
   if(!entry || submitting.has(entry.chat)) return
@@ -2142,7 +2194,7 @@ function syncLuma(){
   if(item.received && item.phase===row.state && !activePhase(item.phase))
     assistant.receive({...t,reply:item.reply||item.detail,lumaAction:item.phase==='complete'?item.lumaAction:undefined})
 }
-async function submitLuma(text,id,turn,options={}){
+async function submitLuma(text,id,turn,options={},voiceSource){
   if(!canUseLuma() || dialog.open || !resumeHistory()) throw Error('Reconnect and check your agent settings.')
   const scope=scopeOf(state),steer=options.steer===true
   if(!!id!==!!turn || (steer ? !turn || options.previousTurnId!==turn : options.previousTurnId!==undefined))
@@ -2205,8 +2257,10 @@ async function submitLuma(text,id,turn,options={}){
     submitting.delete(chat)
     if(scope===scopeOf(state)){
       persist()
-      void refresh(true)
+      // Inline calls immediately reopen the exact accepted turn from state.
+      const updated=refresh(true)
       render()
+      if(voiceSource) await updated
     }
   }
   if(item.received && !activePhase(item.phase))
@@ -2294,25 +2348,45 @@ function machineWarning(){
 
 window.addEventListener('lumaMacPermissionChange',()=>{
   if(!handlers?.lumaPermissions || !main.dataset.page) return
-  renderAlerts(pending().length,needsInput())
+  renderAlerts(pending(),needsInput())
   updateTimers()
 })
 
+const waitingBanner=document.createElement('button')
+waitingBanner.type='button'
+waitingBanner.id='handoff-next'
+waitingBanner.className='alert handoff-jump'
+waitingBanner.innerHTML=icon('MessageSquareText')+'<span role="status"></span><strong></strong>'+icon('ChevronRight')
+const updateWaiting=inputQueue(waitingBanner)
+function reviewPending(id){
+  if(!pending().some(j=>j.id===id)) return toast('This request has changed.')
+  navigate('activity')
+  if(view!=='activity') return
+  const card=jobElement(id)
+  card?.focus({preventScroll:true})
+  card?.scrollIntoView({block:'center'})
+}
 function renderAlerts(waiting,attention){
   const warning=machineWarning()
-  const next=view==='home' || view==='chat' && !handoffRequest()?attention[0]:null
+  const entries=attention.map(({chatId:id,turnId:turn,id:handoff,kind})=>({
+    key:JSON.stringify([scopeOf(state),id,turn,handoff]),kind,
+    title:historyList.find(chat=>chat.id===id)?.title,
+    open:()=>openWaiting({id,turn,handoff,kind})
+  }))
+  for(const job of waiting) entries.push({
+    key:JSON.stringify([scopeOf(state),job.id]),kind:'device',
+    title:job.summary,open:()=>reviewPending(job.id)
+  })
   const work=state.cloud?.signedIn && state.cloud.localWork
   const localPrompt=work && !work.reviewed && ['overview','chats','notes','home'].includes(view)
     ?`<div class="alert">${icon('Laptop')}<span>${workCount(work)} on this computer only</span><span class="flex"></span><button data-do="cloud-info">Review sync ${icon('ChevronRight')}</button></div>`:''
-  if(changed('alerts',[view,warning,localPrompt,state.linkedMac?.pending,waiting,state.timers,next,attention.length])){
-    const jump=next?`<div class="alert handoff-jump">${icon('MessageSquareText')}
-      <span role="status">${attention.length===1?next.label:attention.length+' chats need your input'}</span>
-      <button type="button" id="handoff-next" data-do="chat" data-id="${esc(next.chatId)}" ${requestAttributes(next,esc)}>
-        ${attention.length===1?'Open chat':'Open first'}${icon('ChevronRight')}</button></div>`:''
-    $('#alerts').innerHTML=localPrompt+jump+warning+(state.linkedMac?.pending?`<div class="alert">${icon('Inbox')}${state.linkedMac.pending} on linked coordinator<span class="flex"></span><button data-do="link-open">Review ${icon('ChevronRight')}</button></div>`:'')+(waiting && !['activity','goals','chat'].includes(view)?
-      `<div class="alert">${icon('Inbox')}${waiting} awaiting approval<span class="flex"></span><button data-do="activity">Review ${icon('ChevronRight')}</button></div>`:'')+
+  if(changed('alerts',[view,warning,localPrompt,state.linkedMac?.pending,state.timers])){
+    $('#alerts').innerHTML=localPrompt+warning+(state.linkedMac?.pending?`<div class="alert">${icon('Inbox')}${state.linkedMac.pending} on linked coordinator<span class="flex"></span><button data-do="link-open">Review ${icon('ChevronRight')}</button></div>`:'')+
       state.timers.map(t=>`<div class="alert">${icon('Timer')}<time data-deadline="${t.endsAt}"></time><span class="flex"></span>${small('stop-timer','X','Dismiss timer',t.id)}</div>`).join('')
   }
+  updateWaiting(entries)
+  if(!entries.length) waitingBanner.remove()
+  else if(!waitingBanner.isConnected) $('#alerts').prepend(waitingBanner)
 }
 
 function render(scroll=false) {
@@ -2342,9 +2416,9 @@ function render(scroll=false) {
   renderConnection()
   $('#app').classList.toggle('plain',localStorage.getItem('plain')==='true')
   $('#app').classList.toggle('thinking',['sending','checking','queued','running'].includes(visibleTurn()?.phase))
-  const waiting=pending().length,attention=needsInput()
+  const waiting=pending(),attention=needsInput()
   chatRefs.refresh()
-  renderRail(waiting,attention)
+  renderRail(waiting.length,attention)
   renderControls()
   agent.syncFiles()
   renderAlerts(waiting,attention)
@@ -2465,8 +2539,7 @@ function navigate(next,id,push=true) {
   permissions.close()
   results.cancel()
   $('#app').classList.remove('nav-open')
-  $('#target-menu').hidden=true
-  $('#target').setAttribute('aria-expanded','false')
+  machinePicker.close()
   let position
   // A first message has no chat ID. Keep it separate from every retained
   // conversation when the user visits a list, opens a chat and goes Back.
@@ -2580,6 +2653,7 @@ function receiveTurn(chat,item,session,result){
     else{
       if(typeof session.agent.resume==='boolean') item.agent.resume=session.agent.resume
       if(session.agent.usage) item.agent.usage=session.agent.usage
+      if(session.agent.execution) item.agent.execution=session.agent.execution
     }
   }
   item.jobId=session?.jobId||result?.job?.id
@@ -2644,6 +2718,7 @@ function summaryChanged(item,session){
     session.jobId && item.jobId!==session.jobId || session.goalId && item.goalId!==session.goalId ||
     item.agent && typeof session.agent?.resume==='boolean' && item.agent.resume!==session.agent.resume ||
     item.agent && session.agent?.usage && JSON.stringify(item.agent.usage)!==JSON.stringify(session.agent.usage) ||
+    item.agent && session.agent?.execution && JSON.stringify(item.agent.execution)!==JSON.stringify(session.agent.execution) ||
     (!item.received || ['queued','running','waiting'].includes(session.state)) && JSON.stringify(item.agent)!==JSON.stringify(transcriptAgent(session.agent))
 }
 function syncTurns(sessions){
@@ -3366,14 +3441,7 @@ async function command(action,id='',checkpointId,pointer=false){
       accountMenu(false)
       $('#app').classList.toggle(compactRail.matches?'nav-open':'folded');break
     case 'close':close();break
-    case 'target': {
-      const menu=$('#target-menu')
-      menu.hidden=!menu.hidden
-      $('#target').setAttribute('aria-expanded',String(!menu.hidden))
-      if(!menu.hidden) menu.querySelector('button')?.focus()
-      else focusComposer()
-      break
-    }
+    case 'target': machinePicker.toggle(pointer);break
     case 'device':
     case 'select': {
       const machine=targetDevice(id)
@@ -3494,10 +3562,7 @@ async function command(action,id='',checkpointId,pointer=false){
 }
 document.addEventListener('click',async event=>{
   const button=event.target.closest('[data-do]')
-  if(button?.dataset.do!=='target'){
-    $('#target-menu').hidden=true
-    $('#target').setAttribute('aria-expanded','false')
-  }
+  if(button?.dataset.do!=='target') machinePicker.close()
   if(!button || button.disabled) return
   const action=button.dataset.do
   if(button.id==='privacy') $('#account-button').focus({preventScroll:true})
@@ -3533,8 +3598,7 @@ document.addEventListener('keydown',e=>{
       return
     }
     const restore=!$('#target-menu').hidden || $('#app').classList.contains('nav-open')
-    $('#target-menu').hidden=true
-    $('#target').setAttribute('aria-expanded','false')
+    machinePicker.close()
     $('#app').classList.remove('nav-open')
     if(restore) focusComposer()
   }
@@ -3581,7 +3645,7 @@ document.addEventListener('pointermove',e=>{
   $('.art .face').style.transform=`translate(${7*dx/weight}px,${6*dy/weight}px)`
 })
 const ui={state:()=>state,button,small,esc,icon,modal,confirmModal,close,post,toast,$,actions,listTitle,deviceIcon,pairForm,deviceName,navigate,when,empty,withAI,handlers,token,refresh,dialog}
-const pool=poolPanel({...ui,owner:true,api,
+const pool=poolPanel({...ui,owner:true,api,loadSessionView,
   inventoryTarget:()=>view==='advanced'?advancedMachine:'mac',
   inventoryScope:()=>online && (view==='chat' && current?scopeOf(state)+':'+current.id:
     view==='advanced' && location.pathname===screenPath('advanced') && (advancedMachine==='mac' ||

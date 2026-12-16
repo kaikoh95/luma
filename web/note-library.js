@@ -4,6 +4,7 @@ const icons={
   search:'M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0Zm-2 6 6 6',
   clear:'m6 6 12 12M6 18 18 6',
   pin:'m15 3 6 6-4 1-4 5v4L5 11h4l5-4 1-4Zm-6 12-6 6',
+  view:'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Zm13 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z',
   edit:'m16 4 4 4M4 20l5-1L21 7a1.5 1.5 0 0 0 0-2l-2-2a1.5 1.5 0 0 0-2 0L5 15l-1 5Z',
   copy:'M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2Zm-5 5V5a2 2 0 0 1 2-2h10',
   remove:'M4 6h16M9 6V3h6v3M6 6l1 14a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-14M10 10v7m4-7v7',
@@ -39,6 +40,67 @@ function button(label,style,action,symbol){
     if(node.isConnected && node.getAttribute('aria-disabled')!=='true') action(event)
   }
   return node
+}
+
+function noteDate(note){
+  const date=make('time','date'),when=new Date(note.updatedAt||note.createdAt)
+  if(Number.isFinite(+when)){
+    date.dateTime=when.toISOString()
+    date.title=when.toLocaleString()
+    date.textContent=(note.updatedAt?'Edited ':'')+dates.format(when)
+  }
+  return date
+}
+
+// Keep the article selectable. Its named button is the keyboard equivalent
+// of clicking empty space or text, separate from pin, tag and task controls.
+export function viewNoteButton(row,note,{edit,copy,status,blocked}){
+  const view=button('View note','view',open,'view')
+  view.append(make('span','','View note'))
+  view.setAttribute('aria-haspopup','dialog')
+  row.onclick=event=>{
+    if(event.defaultPrevented || event.target.closest('button,dialog,label,input,textarea,select,a,.nl-planner')) return
+    const selection=window.getSelection()
+    if(selection && !selection.isCollapsed && row.contains(selection.anchorNode)) return
+    open()
+  }
+  function open(){
+    if(!row.isConnected || blocked() || row.querySelector('dialog[open]')) return
+    const dialog=make('dialog','preview')
+    dialog.setAttribute('aria-label','View note')
+    dialog.onkeydown=event=>event.stopPropagation()
+    const close=()=>{
+      dialog.close()
+      dialog.remove()
+    }
+    const action=(label,name,handler)=>button(label,name,async event=>{
+      if(blocked() || !row.isConnected) return
+      close()
+      try{await handler(note,event)}
+      catch(error){if(row.isConnected) status?.(error?.message||'Couldn’t complete this action.',true)}
+    },name)
+    const editNote=action('Edit note','edit',edit)
+    editNote.append(make('span','','Edit'))
+    const dismiss=button('Close preview','dismiss',close,'clear')
+    dismiss.autofocus=true
+    const title=make('div','title',make('h2','','Note preview'),noteDate(note))
+    const head=make('div','bar',title,action('Copy','copy',copy),editNote,dismiss)
+    const body=make('div','read')
+    body.tabIndex=0
+    body.setAttribute('role','region')
+    body.setAttribute('aria-label','Note text')
+    body.setAttribute('aria-busy','true')
+    dialog.append(head,body)
+    row.append(dialog)
+    // Restore focus on Escape and backdrop dismissal even after a row click.
+    view.focus({preventScroll:true})
+    dialog.onclose=()=>dialog.remove()
+    dialog.showModal()
+    import('/note-rich.js').then(({notePreview})=>notePreview(body,note.text))
+      .catch(()=>{if(dialog.open) body.textContent=note.text})
+      .finally(()=>body.removeAttribute('aria-busy'))
+  }
+  return view
 }
 
 export function noteLibrary(host,{load,edit,remove,copy,status,plan,canSchedule,blank}){
@@ -337,13 +399,7 @@ export function noteLibrary(host,{load,edit,remove,copy,status,plan,canSchedule,
   }
 
   function card(note,expanded){
-    const pinned=!!note.pinned,when=new Date(note.updatedAt||note.createdAt)
-    const date=make('time','date')
-    if(Number.isFinite(+when)){
-      date.dateTime=when.toISOString()
-      date.title=when.toLocaleString()
-      date.textContent=(note.updatedAt?'Edited ':'')+dates.format(when)
-    }
+    const pinned=!!note.pinned
     const pin=button(pinned?'Unpin note':'Pin note','pin',()=>mutate(note,{op:'pin',pinned:!pinned}),'pin')
     pin.setAttribute('aria-pressed',String(pinned))
     const action=(title,name,handler)=>button(title,name,async event=>{
@@ -355,9 +411,11 @@ export function noteLibrary(host,{load,edit,remove,copy,status,plan,canSchedule,
     pencil.dataset.do='edit-note'
     pencil.dataset.id=note.id
     pencil.append(make('span','','Edit'))
-    const head=make('div','head',pin,date,pencil,action('Copy','copy',copy),action('Delete','remove',remove))
+    const node=make('article','card')
+    const view=viewNoteButton(node,note,{edit,copy,status,blocked})
+    const head=make('div','head',pin,noteDate(note),view,pencil,action('Delete','remove',remove))
     const tasks=noteLines(note.text),tags=new Set(noteTags(note.text).slice(0,3))
-    const node=make('article','card',head)
+    node.append(head)
     node.classList.add('note')
     node.classList.toggle('nl-pinned',pinned)
     node.tabIndex=-1

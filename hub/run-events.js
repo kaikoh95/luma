@@ -157,14 +157,14 @@ export class RunEvents {
     const sessions=this.sessions,{hub}=sessions
     hub.maintain()
     const account=hub.identity(self).id
-    const row=sessions.rows.find(r=>r.self===self && r.account===account && r.chatId===chatId && r.turnId===turnId)
+    const row=sessions.liveRows.find(r=>r.self===self && r.account===account && r.chatId===chatId && r.turnId===turnId)
     requireThat(row?.agent,404,'Agent turn unavailable.')
     const sender=hub.clipOwner(self)
     const authorize=()=>{
       requireThat(!signal?.aborted && !sessions.closed,409,'Progress stream closed.')
       requireThat(sender===hub.clipOwner(self) && hub.identity(self).id===account && hub.agent?.owner?.(self),
         403,'Agent access changed.')
-      requireThat(sessions.rows.includes(row) && row.self===self && row.account===account &&
+      requireThat(sessions.liveRows.includes(row) && row.self===self && row.account===account &&
         row.chatId===chatId && row.turnId===turnId && row.agent,404,'Agent turn unavailable.')
       const devices=hub.devices(self)
       const allowed=(id,action)=>devices.some(d=>d.id===id && (!action || d.capabilities.includes(action)))
@@ -205,7 +205,7 @@ export class RunEvents {
       if(denied) throw denied
       authorize()
     }
-    const session=sessions.summary(row),cursor=session.agent.serial
+    const session=sessions.publicTurn(row),cursor=session.agent.serial
     const history=this.feeds.get(row)?.events||[]
     // A watch also carries a fresh public summary. Do not use a Reader
     // receipt or its original title as a second channel for page content.

@@ -35,6 +35,12 @@ struct DisplaySetup: Equatable {
         ["displayReady": displayReady, "virtualDisplay": virtualDisplay,
          "virtualDisplayAvailable": virtualDisplayAvailable, "virtualDisplayAutomatic": virtualDisplayAutomatic]
     }
+
+    // Only the one handle owned by VirtualMonitorMenu counts here.
+    var virtualDisplayReport: String {
+        guard virtualDisplayAvailable else { return "unsupported" }
+        return (virtualDisplay ? "1" : "0") + (virtualDisplayAutomatic ? "-auto" : "-manual")
+    }
 }
 
 // A page can ask to open a local confirmation. It cannot choose a setting.
@@ -432,6 +438,7 @@ final class PermissionGuide: NSObject {
     var navigate: ((DashboardNavigation.Destination) -> Void)?
     var configureDisplay: ((DisplaySetup.Action, NSWindow) -> Void)?
     var displayEligible: Bool { DisplaySetup.eligible(granted: state.screenReady, pairings: state.pairings) }
+    var virtualDisplayReport: String? { state.displaySetup?.virtualDisplayReport }
     func updateDisplay(_ setup: DisplaySetup) {
         if state.displaySetup != setup { state.displaySetup = setup }
     }

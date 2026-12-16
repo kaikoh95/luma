@@ -24,7 +24,7 @@ async function exercise(portal,cli=false){
     if(url.origin===origin && route.request().method()==='GET'){
       if(!name) return route.fulfill({contentType:'text/html',body:'<!doctype html><html lang="en"><meta charset="utf-8"><title>Settings</title>'+
         styles.map(name=>'<link rel="stylesheet" href="/'+name+'">').join('')+'<body>'+root+(portal?portalDialog:localDialog)+'</body></html>'})
-      if([...styles,'workspace-agent-settings.js','agent.js','agent-files.js','agent-routing.js','inter.woff2'].includes(name))
+      if([...styles,'workspace-agent-settings.js','agent.js','usage-report.js','agent-files.js','agent-routing.js','inter.woff2'].includes(name))
         return route.fulfill({path:fileURLToPath(new URL((name.startsWith('workspace')?'../site/public/':'../web/')+name,import.meta.url))})
     }
     errors.push('Unexpected browser request')

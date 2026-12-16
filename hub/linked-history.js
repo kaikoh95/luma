@@ -2,6 +2,7 @@
 // workspace. Source turns and their controls always stay with their sender.
 import {createHash} from 'node:crypto'
 import {requestText} from '../web/workflows.js'
+import {execution} from '../web/usage-report.js'
 import {baseId} from './coordinator.js'
 import {requireThat} from './core.js'
 import {interactive} from './local-work.js'
@@ -79,29 +80,92 @@ function visible(sessions,row){
   const last=cache.get(row)
   const time=active(state)?last?.runningSince||row.updatedAt:row.updatedAt
   const reply=answer(row,state),luma=row.luma===true
+  const settings=execution(row.agent?.execution)
   if(last && last.time===time && last.text===row.text && last.value.reply===reply && last.value.state===state &&
+      JSON.stringify(last.value.agent?.execution)===JSON.stringify(settings) &&
       last.value.target===target && last.value.luma===luma && last.value.chatId===chatId && last.value.turnId===turnId)
     return last
-  const value={chatId,turnId,text:requestText(row.text),reply,state,updatedAt:new Date(time).toISOString(),target,luma}
+  const value={chatId,turnId,text:requestText(row.text),reply,state,updatedAt:new Date(time).toISOString(),target,luma,
+    ...(settings?{agent:{execution:settings}}:{})}
   const digest=createHash('sha256').update(JSON.stringify(value)).digest('base64url')
   const entry={value,digest,text:row.text,time,runningSince:active(state)?time:undefined}
   cache.set(row,entry)
   return entry
 }
 
-export function linkedHistory(sessions,self){
+// Hide the whole conversation in both directions. Even the merge anchors
+// and archive flags for a mixed chat could disclose local IDs and turn order.
+function* sharedRows(sessions,self,other){
+  const held=new Set(sessions.hub.data.cloud.localWork?.chatIds)
+  for(const row of sessions.rows){
+    if(row.account==='owner' && (row.self===self || row.self===other) && !held.has(row.chatId) && readable(row)) yield row
+  }
+}
+
+// Keep flags with the sender that owns the turn. A linked owner can see
+// and change only the same turns as in the history projection. Older IDs
+// with no retained turns are private to the submitting device.
+const archiveLimit=512
+export const archiveId=id=>typeof id==='string' && /^[\w-]{1,128}$/.test(id)
+
+export function forgetArchive(hub,self,id){
+  const archives=hub.data.chatArchives
+  if(!archives?.[self]) return
+  if(id!==undefined) archives[self]=archives[self].filter(item=>item!==id)
+  if(id===undefined || !archives[self].length) delete archives[self]
+  if(!Object.keys(archives).length) delete hub.data.chatArchives
+}
+
+export function archiveChat(sessions,self,data){
+  const {chatId,archived}=data,{hub}=sessions
+  requireThat(archiveId(chatId) && typeof archived==='boolean' && Object.keys(data).length===3,400,'Choose a chat to archive or restore.')
+  const link=binding(hub,self)
+  const owners=new Set()
+  if(link) for(const row of sharedRows(sessions,self,link.other)) if(row.chatId===chatId) owners.add(row.self)
+  if(!owners.size || !archived) owners.add(self)
+  const previous=hub.data.chatArchives
+  const changed=[...owners].filter(id=>Boolean(previous?.[id]?.includes(chatId))!==archived)
+  if(changed.length){
+    const next={...previous}
+    if(archived) for(const id of changed){
+      const items=next[id]=[...previous?.[id]||[]]
+      if(items.length>=archiveLimit){
+        // A transcript can expire without sending a delete. Reclaim the
+        // oldest preference without a retained turn before refusing a write.
+        const live=new Set(sessions.rows.filter(row=>row.self===id).map(row=>row.chatId))
+        const index=items.findIndex(item=>!live.has(item))
+        requireThat(index>=0,409,'Restore an archived chat before archiving another.')
+        items.splice(index,1)
+      }
+      items.push(chatId)
+    }
+    hub.data.chatArchives=next
+    if(!archived) for(const id of changed) forgetArchive(hub,id,chatId)
+    try{hub.save()}catch(error){
+      if(previous) hub.data.chatArchives=previous
+      else delete hub.data.chatArchives
+      throw error
+    }
+  }
+  return {ok:true,archivedChatIds:historyState(sessions,self).archivedChatIds}
+}
+
+export function historyState(sessions,self){
+  const ids=new Set(sessions.hub.data.chatArchives?.[self])
+  const view=linkedHistory(sessions,self,ids)
+  return {archivedChatIds:[...ids],...(view?{linkedChatRevision:view.revision}:{})}
+}
+
+export function linkedHistory(sessions,self,archives){
   const link=binding(sessions.hub,self)
   if(!link) return
   const {other,scope}=link
-  // Hide the whole conversation in both directions. Even the merge anchors
-  // for a mixed chat would otherwise disclose local IDs and turn order.
-  const held=new Set(sessions.hub.data.cloud.localWork?.chatIds)
+  const archived=archives && new Set(sessions.hub.data.chatArchives?.[other])
   const rows=[],older=new Map(),newer=new Map(),ordinals=new Map()
   const anchors=[],hash=createHash('sha256').update(JSON.stringify(['luma.history.v1',...scope]))
   // Source order is admission order. A long task can finish later than its
   // neighbors, and device clocks need not agree. Supply both local anchors.
-  for(const row of sessions.rows){
-    if(row.account!=='owner' || row.self!==self && row.self!==other || held.has(row.chatId) || !readable(row)) continue
+  for(const row of sharedRows(sessions,self,other)){
     const {chatId,turnId}=row
     const order=ordinals.get(chatId)||0
     ordinals.set(chatId,order+1)
@@ -109,6 +173,7 @@ export function linkedHistory(sessions,self){
       newer.set(chatId,turnId)
       anchors.push(row)
     }else{
+      if(archived?.has(chatId)) archives.add(chatId)
       const {value,digest}=visible(sessions,row),after=newer.get(chatId)
       const item={...value,order,...(after?{after}:{})}
       anchors.push(item)

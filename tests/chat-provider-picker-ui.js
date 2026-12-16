@@ -20,7 +20,7 @@ async function check({portal=false,floating=false,width,height,colorScheme}){
       if(!name) return route.fulfill({contentType:'text/html',body:'<!doctype html><html lang="en"><meta charset="utf-8"><title>Chat</title>'+
         styles.map(s=>'<link rel="stylesheet" href="/'+s+'">').join('')+'<script src="/theme.js"></script>'+
         '<body><main id="'+(floating?'la-panel':portal?'ask':'composer')+'" style="position:fixed;left:10px;right:10px;bottom:10px;top:auto;width:auto;padding:12px">'+
-        '<form><button id="settings" class="la-options" type="button"></button><select id="legacy" hidden aria-label="Legacy permissions"></select></form></main></body></html>'})
+        '<form><button id="settings" class="la-options" type="button"></button></form></main></body></html>'})
       if([...styles,'theme.js','agent-routing.js','sidebar.js','icons.js','inter.woff2',
         'conductor.js','chat-rich.js','agent-files.js','voice-session.js','workflows.js','diagram.js','orb.png'].includes(name))
         return route.fulfill({path:fileURLToPath(new URL((name.startsWith('workspace')?'../site/public/':'../web/')+name,import.meta.url))})
@@ -32,7 +32,6 @@ async function check({portal=false,floating=false,width,height,colorScheme}){
   await page.goto(origin)
   await page.evaluate(async()=>{
     const {chatProviderPicker}=await import('/agent-routing.js')
-    const {chatPermissions}=await import('/sidebar.js')
     const context={agent:{chatProviders:true,enabled:true,canConfigure:true,name:'Studio',provider:'worker:a',revision:'v1',permissionModes:[{id:'read',label:'Inspect'}]},
       target:'mac',scope:'pool-a',chatId:'',eligible:true,machineName:'Desk'}
     const catalog={host:'mac',defaultProvider:'worker:a',revision:'scan-1',providers:[
@@ -52,7 +51,7 @@ async function check({portal=false,floating=false,width,height,colorScheme}){
     ]}
     const f=window.f={context,catalog,queries:[],changes:0}
     f.picker=chatProviderPicker({button:document.querySelector('#settings'),
-      legacy:chatPermissions(document.querySelector('#legacy')),changed(){f.changes++},
+      changed(){f.changes++},
       async discover(data,signal){
         f.queries.push(data)
         f.signal=signal
@@ -216,8 +215,10 @@ async function check({portal=false,floating=false,width,height,colorScheme}){
   assert(await trigger.isHidden())
   await page.evaluate(()=>{f.context.agent.chatProviders=false})
   await update({eligible:true})
-  assert(await trigger.isHidden())
-  await page.selectOption('#legacy','read')
+  await trigger.click()
+  assert(await provider.isHidden())
+  await permission.selectOption('read')
+  await apply.click()
   assert.deepEqual(await fields(),{agentPermission:'read',agentRevision:'v2'})
   assert(await page.evaluate(()=>f.queries.every(q=>q.op==='chatProviders' && ['mac','other-machine'].includes(q.target))))
   assert.equal(await page.evaluate(()=>JSON.stringify(localStorage)),'{}')

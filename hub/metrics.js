@@ -1,6 +1,8 @@
 import {baseId} from './coordinator.js'
 import {AsyncLocalStorage} from 'node:async_hooks'
 import {randomUUID} from 'node:crypto'
+import {execution} from '../web/usage-report.js'
+import {activeOptions} from './cli-preferences.js'
 
 // Keep the legacy numeric cost field as the known subtotal. It is a complete
 // estimate only when unpriced === 0. Counts and prices never include payloads.
@@ -14,12 +16,11 @@ function modelInfo(hub,self,info=hub.ai?.info(self)){
   const provider=Object.hasOwn(providers,info?.provider)?info.provider:'unknown'
   const local=info?.local!==false
   const label=providers[provider]||(local?'On-device':'External model')
-  // Model IDs are the only user-configurable metadata retained. Do not copy
-  // an entire settings object, provider response, custom URL or display field.
-  const id=info?.model??(provider==='ollama'?info?.name?.split(' · ')[1]:'')
-  const valid=typeof id==='string' && id.length<=96 && /^[\w][\w.-]*(?:\/[\w.-]+)?(?::[\w.-]+)?$/.test(id) &&
-    !/^(?:sk-|xai-|AIza|https?:|localhost:|\d+\.\d+\.\d+\.\d+)|^[\w.-]+\.[a-z]{2,}(?::\d+|\/)/i.test(id)
-  return {provider,model:valid?label+' · '+id:label,local}
+  // Resolve once at invocation, before another turn can change the selection.
+  const options=info?.route?activeOptions(hub.data.workerPreferences?.[info.route]):info?.options
+  const id=options?.model??info?.model??(provider==='ollama'?info?.name?.split(' · ')[1]:'')
+  const settings=execution({model:id,effort:options?.effort,permission:options?.permissions?.default})
+  return {provider,model:settings?.model?label+' · '+settings.model:label,local,execution:settings}
 }
 function increment(total,counts){
   for(const key of counters) total[key]=(total[key]||0)+(counts[key]||0)
@@ -100,7 +101,7 @@ function usage(query,output,local,rates,ms,reportedCost){
   const unavailable=output?.available===false && !exact
   const missing=failed && !exact
   const input=inputKnown?actual.input:failed?0:estimate(query)
-  const outputCount=outputKnown?actual.output:failed?0:estimate({...output,usage:undefined,reportedCost:undefined})
+  const outputCount=outputKnown?actual.output:failed?0:estimate({...output,usage:undefined,reportedCost:undefined,execution:undefined})
   const read=actual?.cached??0,write=actual?.cacheWrite??0
   const breakdown=measured(read) && measured(write) && read+write<=input
   const cached=breakdown?read:0,cacheWrite=breakdown?write:0
@@ -157,16 +158,17 @@ export class Metrics {
       }
     }
   }
-  startRun(self,chatId){
+  startRun(self,chatId,agent){
     const entry=this.context.getStore()
     if(!entry || entry.row.sender!==self || entry.row.id!==chatId.toLowerCase() || entry.run)
       throw new Error('Missing or active chat usage scope')
     // The per-turn count belongs to this async invocation. Two turns can
     // share a chat when Stop or steering interrupts a pending response.
     entry.run={...blank(),requests:1}
+    entry.agent=agent
     return entry.run
   }
-  paired(self,selection,usage){
+  paired(self,selection,usage,settings){
     const entry=this.context.getStore()
     if(!entry || entry.row.sender!==self) throw new Error('Missing chat usage scope')
     const counts=runUsage(usage)
@@ -175,24 +177,34 @@ export class Metrics {
     counts.requests=0
     if(!counts.calls || Object.values(counts).some(n=>n>Number.MAX_SAFE_INTEGER)) return
     if(entry.run) increment(entry.run,counts)
-    this.record(entry,counts,{provider:'paired',model:selection.name,local:!selection.external})
+    const snapshot=execution(settings)
+    const name=selection.name.split(' · ')[0]
+    this.record(entry,counts,{provider:'paired',model:snapshot?.model?name+' · '+snapshot.model:selection.name,
+      execution:snapshot,local:!selection.external})
   }
   async agent(self,selected,prompt,call){
     const entry=this.context.getStore()
     if(!entry || entry.row.sender!==self) throw new Error('Missing chat usage scope')
     const info=modelInfo(this.hub,self,selected),rates={...selected.rates},start=performance.now()
+    if(entry.agent) entry.agent.execution=info.execution
     let output
     try{
       output=await call()
       return output
     }catch(error){
-      output={error:true,usage:error?.usage,reportedCost:error?.reportedCost}
+      output={error:true,usage:error?.usage,reportedCost:error?.reportedCost,execution:error?.execution}
       throw error
     }finally{
       this.recordCall(entry,info,rates,prompt,output,start)
     }
   }
   recordCall(entry,info,rates,query,output,start){
+    const reportedSettings=execution(output?.execution)
+    if(reportedSettings){
+      info.execution=execution({...info.execution,...reportedSettings})
+      if(reportedSettings.model) info.model=info.model.split(' · ')[0]+' · '+reportedSettings.model
+    }
+    if(entry.agent) entry.agent.execution=info.execution
     // Only Claude Code supplies a validated cost envelope. A billable
     // attempt can report a cost without returning a usable reply.
     const reported=info.provider==='claude'?output?.reportedCost:undefined
@@ -209,10 +221,13 @@ export class Metrics {
     const row=prior||{id,sender:self,category,...blank()}
     return {group,row}
   }
-  record({group,row},counts,model){
+  record({group,row},counts,info){
     // Concurrent detached calls can finish in either order for the same chat.
     row=group.sessions.find(item=>item.id===row.id && item.sender===row.sender)||row
-    if(model){
+    if(info){
+      const {execution:settings,...model}=info
+      if(settings) row.execution=settings
+      else delete row.execution
       byModel(group.total,model,counts,16)
       byModel(row,model,counts,4)
     }
@@ -224,9 +239,14 @@ export class Metrics {
     group.sessions=[row,...group.sessions.filter(e=>e!==row)].slice(0,250)
     this.hub.save()
   }
-  async track(self,chatId,category,fn){
+  // Human-only tabs share the async worker scope but only a validated
+  // handoff counts as an AI request. Retry and stop never increment it.
+  startBrowserTask(self,chatId){
+    this.record(this.entry(self,chatId,'Chat'),{requests:1})
+  }
+  async track(self,chatId,category,fn,{deferRequest=false}={}){
     const entry=this.entry(self,chatId,category)
-    this.record(entry,{requests:1})
+    if(!deferRequest) this.record(entry,{requests:1})
     const result=await this.context.run(entry,fn)
     if(result?.goal && category==='Chat' && this.hub.data.goals.includes(result.goal)){
       result.goal.chatId=entry.row.id

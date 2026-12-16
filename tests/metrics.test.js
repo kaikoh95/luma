@@ -34,6 +34,32 @@ test('per-chat usage persists, isolates accounts and never stores model text or 
   assert.doesNotMatch(JSON.stringify(hub.data.usage),/sample|draft|stored locally/)
   assert.deepEqual(new Metrics(new Hub(dir)).view('mac').total,total)
 })
+test('each call snapshots its settings, keeps confirmed overrides and clears them on a subsequent unknown selection',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'luma-usage-snapshot-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const hub=new Hub(dir),meter=new Metrics(hub),id=randomUUID()
+  const run=async(agent,options,call)=>meter.track('mac',id,'Chat',async()=>{
+    meter.startRun('mac',id,agent)
+    await meter.agent('mac',{provider:'claude',local:false,options},{},call)
+  })
+  const first={},settings={model:'alias',effort:'low',permissions:{default:'plan'},private:'hidden'}
+  await run(first,settings,async()=>{
+    assert.deepEqual(first.execution,{model:'alias',effort:'low',permission:'plan'})
+    settings.effort='high'
+    return {text:'hidden',usage:{input:100,output:5},execution:{model:'sonnet-v3',reported:{model:true},private:'hidden'}}
+  })
+  const expected={model:'sonnet-v3',effort:'low',permission:'plan',reported:{model:true}}
+  assert.deepEqual(first.execution,expected)
+  const data=new Metrics(new Hub(dir)).view('mac')
+  assert.deepEqual(data.sessions[0].execution,expected)
+  assert.equal(data.total.models[0].model,'Claude Code · sonnet-v3')
+  assert(!('execution' in data.total.models[0]))
+  assert(!JSON.stringify(data).includes('hidden'))
+  await run({},undefined,async()=>({text:'done'}))
+  assert.equal(meter.view('mac').sessions[0].execution,undefined)
+  assert.deepEqual(first.execution,expected)
+})
+
 test('recent usage is bounded while all-time counts are retained',async t=>{
   const dir=mkdtempSync(join(tmpdir(),'luma-usage-'))
   t.after(()=>rmSync(dir,{recursive:true,force:true}))

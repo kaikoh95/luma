@@ -130,7 +130,8 @@
 })()
 
 // Keep the select itself in the form. Use one transient top-layer list for
-// fine pointers, including desktop WebKit. Touch and forced colors stay native.
+// fine pointers and for the compact machine pickers in chat. Leave forced
+// colors and other touch form fields to the system.
 ;(()=>{
   if(!HTMLElement.prototype.showPopover) return
   const desktop=matchMedia('(pointer:fine) and (forced-colors:none)')
@@ -138,16 +139,20 @@
   function open(event){
     const field=event.target
     if(!event.isTrusted || event.defaultPrevented || !(field instanceof HTMLSelectElement) ||
-        !desktop.matches || field.matches(':disabled') || !field.length ||
-        getComputedStyle(field).getPropertyValue('--luma-field').trim()!=='picker') return
+        field.matches(':disabled') || !field.length) return
+    const style=getComputedStyle(field).getPropertyValue('--luma-field').trim()
+    const machine=style==='machine'
+    if(!machine && (style!=='picker' || !desktop.matches)) return
     const keys=event.type==='keydown'
     if(keys){
       if(event.isComposing || event.ctrlKey || event.metaKey || event.shiftKey ||
           !(['Enter',' ','F4'].includes(event.key) || (event.altKey && event.key==='ArrowDown'))) return
-    }else if(event.button!==0 || event.ctrlKey || event.sourceCapabilities?.firesTouchEvents) return
+    }else if(event.button!==0 || event.ctrlKey ||
+        (event.type==='pointerdown'?(!machine || event.pointerType!=='touch'):event.sourceCapabilities?.firesTouchEvents)) return
     event.preventDefault()
     event.stopPropagation()
-    if(active) return active.close()
+    if(active?.field===field) return active.close()
+    active?.close()
     field.focus({preventScroll:true})
     if(!field.isConnected || field.matches(':disabled')) return
     const menu=document.createElement('div')
@@ -161,7 +166,15 @@
     else menu.setAttribute('aria-label',field.getAttribute('aria-label') ||
       field.labels[0]?.innerText.trim() || field.title || 'Choose an option')
     const choices=[]
+    const glyph=machine && field.closest('label')?.querySelector('svg')
     let current,group,query='',last=0
+    if(machine){
+      const heading=document.createElement('div')
+      heading.textContent='Run on'
+      heading.className='group-name'
+      heading.setAttribute('aria-hidden','true')
+      menu.append(heading)
+    }
     for(const option of field.options){
       if(option.hidden || option.parentElement.hidden) continue
       if(option.parentElement!==group){
@@ -178,6 +191,7 @@
       row.id=menu.id+'-'+option.index
       row.setAttribute('role','option')
       row.setAttribute('aria-selected',String(option.selected))
+      if(glyph) row.append(glyph.cloneNode(true))
       row.append(name)
       menu.append(row)
       if(option.matches(':disabled')) row.setAttribute('aria-disabled','true')
@@ -246,33 +260,48 @@
         if(item.option.label.toLocaleLowerCase().startsWith(query)) return highlight(item)
       }
     }
-    const bounds=field.getBoundingClientRect(),margin=8
-    const below=innerHeight-bounds.bottom-14,above=bounds.top-14
-    const up=below<Math.min(300,menu.childElementCount*42+12) && above>below
-    const width=Math.min(innerWidth-2*margin,Math.max(210,bounds.width))
-    menu.style.width=width+'px'
-    menu.style.maxHeight=Math.max(50,Math.min(330,up?above:below))+'px'
-    menu.style.left=Math.max(margin,Math.min(bounds.left,innerWidth-width-margin))+'px'
-    menu.style[up?'bottom':'top']=(up?innerHeight-bounds.top:bounds.bottom)+6+'px'
-    ;(field.closest('dialog[open]')||document.body).append(menu)
+    const viewport=window.visualViewport,margin=12
+    function place(){
+      const bounds=field.getBoundingClientRect()
+      if(!bounds.width) return close()
+      const x=viewport?.offsetLeft||0,y=viewport?.offsetTop||0
+      const w=viewport?.width||innerWidth,h=viewport?.height||innerHeight
+      const above=bounds.top-y-margin-6,below=y+h-bounds.bottom-margin-6
+      const width=Math.min(w-2*margin,Math.max(machine?246:210,bounds.width))
+      menu.style.width=width+'px'
+      const needed=Math.min(330,menu.scrollHeight+2)
+      const up=machine?above>=needed || above>=below:below<needed && above>below
+      menu.style.maxHeight=Math.max(44,Math.min(330,up?above:below))+'px'
+      menu.style.left=Math.max(x+margin,Math.min(bounds.left,x+w-width-margin))+'px'
+      menu.style.top=Math.max(y+margin,Math.min(up?bounds.top-menu.offsetHeight-6:bounds.bottom+6,y+h-menu.offsetHeight-margin))+'px'
+    }
+    // Keep the list inside the floating dialog for outside-click and focus handling.
+    ;(field.closest('dialog[open],#la-panel')||document.body).append(menu)
     menu.showPopover()
+    place()
     field.setAttribute('aria-controls',menu.id)
     field.setAttribute('aria-expanded','true')
-    active={close}
+    active={field,close}
     menu.focus({preventScroll:true})
     highlight(current||choices[0])
     menu.classList.toggle('keyboard',keys)
     menu.addEventListener('keydown',navigate,{signal})
-    for(const type of ['pointerdown','focusin','scroll']) document.addEventListener(type,e=>{
+    for(const type of ['pointerdown','focusin']) document.addEventListener(type,e=>{
       if(!menu.contains(e.target) && e.target!==field) close()
     },{capture:true,signal})
-    for(const type of ['resize','pagehide','blur']) addEventListener(type,()=>close(),{signal})
+    document.addEventListener('scroll',e=>{
+      if(e.target.contains(field)) machine?place():close()
+    },{capture:true,signal})
+    for(const type of ['pagehide','blur']) addEventListener(type,()=>close(),{signal})
+    window.addEventListener('resize',place,{signal})
+    for(const type of ['resize','scroll']) viewport?.addEventListener(type,place,{signal})
     field.addEventListener('change',()=>close(),{signal})
     observer.observe(field,{childList:true,characterData:true,subtree:true,attributes:true,
       attributeFilter:['label','value','disabled','selected','hidden']})
     for(let node=field.parentElement;node;node=node.parentElement)
       observer.observe(node,{childList:true,attributes:true,attributeFilter:['hidden','inert','open']})
   }
+  document.addEventListener('pointerdown',open,true)
   document.addEventListener('mousedown',open,true)
   document.addEventListener('keydown',open,true)
 })()

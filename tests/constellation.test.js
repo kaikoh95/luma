@@ -1,11 +1,32 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {connections} from '../web/constellation.js'
+import {connections,displayInventory} from '../web/constellation.js'
 
 const account={id:'me',name:'Alex'}
 const accounts=[account,{id:'other',name:'Sam'},{id:'unused',name:'Unlinked'}]
 const mac={id:'mac',accountId:'me',name:'Studio',platform:'macos',online:true}
 const pc={id:'pc',accountId:'other',name:'Office',platform:'windows',shared:true}
+
+test('virtual display totals use only fresh owner reports, distinct from resource load and sharing',()=>{
+  const a={...mac,accountId:'owner'},b={...a,id:'desk',name:'Desk'}
+  const devices=[a,b,{...a,id:'off',online:false},{...a,id:'old'},{...a,id:'legacy'},
+    {...a,id:'malformed'},{...a,id:'linux',platform:'linux'},{...a,id:'guest',shared:true},
+    {...a,id:'other',accountId:'other'}]
+  const machines=devices.map(({id})=>({id,status:'ready',virtualDisplay:{count:1,automatic:false}}))
+  machines[0].status='unknown' // The local monitor can report before the first CPU reading.
+  machines[1].virtualDisplay={count:0,automatic:true}
+  machines[3].status='offline'
+  delete machines[4].virtualDisplay
+  machines[5].virtualDisplay={count:2,automatic:true}
+  const state={self:a.id,account:{id:'owner'},devices:[...devices,b],pool:{machines,coordinatorId:a.id}}
+  const rows=displayInventory(state,true)
+  assert.deepEqual(rows.map(m=>[m.count,m.automatic,m.offline,m.local]),[
+    [1,false,false,true],[0,true,false,false],[undefined,undefined,true,false],[undefined,undefined,true,false],
+    [undefined,undefined,false,false],[undefined,undefined,false,false]
+  ])
+  assert.equal(displayInventory(state).some(m=>m.local),false)
+  assert.deepEqual(displayInventory({...state,account:{id:'other'}}),[])
+})
 
 test('Constellation includes only visible computers and people with current connections',()=>{
   const devices=[mac,pc,pc,{...mac,id:'browser',platform:'web'},

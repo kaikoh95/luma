@@ -20,9 +20,10 @@ function synthetic(t){
       return {
         async create(address){
           state.opened.push([address.href,mode])
-          return {signal:AbortSignal.any([signal,closed.signal]),serial:0,readable:true,
-            check(){this.signal.throwIfAborted()},page:{async bringToFront(){}},
-            setHuman(on){state.human=on},async close(){closed.abort()}}
+          const tab=new AbortController(),target=state.opened.length===1 && state.redirect || address.href
+          return {signal:AbortSignal.any([signal,closed.signal,tab.signal]),serial:0,readable:new URL(target).origin===address.origin,
+            check(){this.signal.throwIfAborted()},page:{url:()=>target,async bringToFront(){}},
+            setHuman(on){state.human=on},async close(){tab.abort()}}
         },
         async close(){state.closed++;closed.abort()}
       }
@@ -217,4 +218,164 @@ test('legacy hosts are unavailable and revocation before approval prevents model
     assert.deepEqual(state.opened,[])
     assert.deepEqual(f.calls,[])
   }
+})
+
+test('inline tabs belong to Browsers until a validated task becomes one chat',async t=>{
+  const f=await local(t)
+  assert.equal(f.view.browserInline,true)
+  const manual={browserOnly:true,context:''}
+  for(const extra of [{browserOnly:1},{browserOnly:false},{browserStart:undefined}]){
+    await assert.rejects(f.start({...manual,...extra}),{status:400})
+  }
+  const {session}=await f.start(manual)
+  assert.equal(session.browserOnly,true)
+  const tab=await f.wait('browser')
+  assert.equal(tab.canControl,true)
+  assert.equal((await f.start(manual)).session.turnId,f.ids.turnId)
+  assert.deepEqual(f.state.opened,[[url,'background']])
+  assert.deepEqual(f.hub.state('mac').chatSessions,[])
+  const [item]=f.hub.state('mac').browserSessions
+  assert.equal(item.browserOrigin,new URL(url).origin)
+  assert.equal(item.browserOnly,true)
+  await assert.rejects(f.respond(tab,'answer',{answer}),{status:400})
+  await f.respond(tab,'continue')
+  const prompt=await f.wait('question')
+  await assert.rejects(f.respond(prompt,'answer',{answer:'   '}),{status:400})
+  assert.equal(f.hub.data.chatRuns.length,0)
+  assert.deepEqual(f.calls,[])
+  assert(!JSON.stringify(f.hub.data).includes(f.ids.chatId))
+  assert(!JSON.stringify(f.hub.data).includes(url))
+  f.state.text='Fresh roses'
+  const reply=await f.respond(prompt,'answer',{answer})
+  assert.equal(reply.session.browserPrompt,answer)
+  assert.equal(reply.session.browserOnly,undefined)
+  assert.equal(reply.session.browserDelegated,true)
+  await assert.rejects(f.respond(prompt,'answer',{answer}),{status:409})
+  assert.equal((await f.wait()).reply,plan().answer)
+  checkPrompt(f.calls)
+  assert.deepEqual(f.hub.state('mac').browserSessions,[])
+  assert.equal(f.hub.state('mac').chatSessions.length,1)
+  assert.equal(f.hub.state('mac').chatSessions[0].browserPrompt,undefined)
+  assert.equal((await f.read('status')).session.browserPrompt,answer)
+  assert.equal(f.hub.data.chatRuns[0].text,answer)
+  assert.equal(f.hub.data.usage.owner.total.requests,1)
+  assert(!JSON.stringify(f.hub.data).includes(url))
+})
+
+test('inline tabs coexist, remain sender-bound and close without chat or request history',async t=>{
+  const f=await local(t,{portal:true})
+  const second={chatId:randomUUID(),turnId:randomUUID()}
+  await f.start({browserOnly:true})
+  await f.start({...second,browserOnly:true})
+  const {chatSessions,browserSessions}=await f.actor.call('state')
+  assert.equal(browserSessions.length,2)
+  assert.deepEqual(chatSessions,[])
+  assert.deepEqual(f.hub.state('mac').browserSessions,[])
+  assert.throws(()=>f.hub.sessions.handle('mac',{op:'status',...f.ids}),{status:404})
+  await f.read('stop')
+  await f.read('stop',second)
+  assert.equal((await f.read('status')).session.state,'stopped')
+  assert.equal((await f.start({browserOnly:true})).session.state,'stopped')
+  assert.deepEqual((await f.actor.call('state')).browserSessions,[])
+  assert.deepEqual(f.hub.data.chatRuns,[])
+  assert.equal(f.hub.data.usage.owner.total.requests,0)
+  assert.deepEqual(f.calls,[])
+  assert.equal(f.state.opened.length,2)
+})
+
+test('a portal can browse on a paired machine and hand off without a second chat or browser',async t=>{
+  const {state,browser}=synthetic(t),f=await pairedBrowser(t,{browser,plan})
+  const target=f.machine.id
+  const view=await f.actor.call('agent',{op:'chatProviders',target})
+  assert.equal(view.browserInline,true)
+  await f.actor.call('ask',{...task,...f.ids,target,agentChoice:choice(view),browserOnly:true})
+  const tab=await f.wait('browser')
+  assert.equal(tab.machineId,target)
+  assert.equal((await f.surface(tab,{op:'inspect'})).view.text,state.text)
+  await f.respond(tab,'continue')
+  const instruction=await f.wait('question')
+  for(const side of [f.source,f.destination]){
+    assert.deepEqual(side.hub.data.chatRuns,[])
+    assert(!JSON.stringify(side.hub.data).includes(url))
+  }
+  assert.deepEqual(f.calls,[])
+  state.text='Fresh roses'
+  const reply=await f.respond(instruction,'answer',{answer})
+  assert.equal(reply.session.browserPrompt,answer)
+  assert.equal((await f.finish()).reply,plan().answer)
+  checkPrompt(f.calls)
+  assert.deepEqual(state.opened,[[url,'background']])
+  assert.equal(f.source.hub.data.chatRuns.length,1)
+  assert.equal(f.source.hub.data.chatRuns[0].text,answer)
+  assert.deepEqual(f.destination.hub.data.chatRuns,[])
+  assert.equal((await f.actor.call('state')).browserSessions.length,0)
+})
+
+test('only an explicit inline launch accepts a public query and fragment',async t=>{
+  const f=await local(t),address=url+'?q=rose+garden#plants'
+  const open=(browserStart,browserOnly)=>f.start({browserStart,text:'Browse '+browserStart,browserOnly})
+  await assert.rejects(open(address),{status:400})
+  for(const suffix of ['?token=example','#login','?next=https://example.org/','?key=test']){
+    await assert.rejects(open(url+suffix,true),{status:400})
+  }
+  await open(address,true)
+  await f.wait('browser')
+  assert.deepEqual(f.state.opened,[[address,'background']])
+  assert(!JSON.stringify(f.hub.data).includes(address))
+  await f.read('stop')
+})
+
+test('a www redirect offers an explicit fresh public tab without disclosing the redirected path',async t=>{
+  const f=await local(t)
+  f.state.redirect='https://www.example.org/other'
+  await f.start({browserOnly:true})
+  const consent=await f.wait('approval')
+  assert.equal(consent.origin,'https://www.example.org')
+  assert.equal(consent.action,'Open https://www.example.org/garden')
+  assert(!JSON.stringify(consent).includes('/other'))
+  assert.deepEqual(f.state.opened,[[url,'background']])
+  await assert.rejects(f.respond(consent,'approve',{browserMode:'visible'}),{status:400})
+  await f.respond(consent,'approve')
+  const tab=await f.wait('browser')
+  assert.equal(tab.canControl,true)
+  assert.equal(tab.origin,consent.origin)
+  assert.equal(f.hub.state('mac').browserSessions[0].browserOrigin,consent.origin)
+  assert.deepEqual(f.state.opened,[[url,'background'],['https://www.example.org/garden','background']])
+  assert.deepEqual(f.calls,[])
+  await f.respond(tab,'continue')
+  const question=await f.wait('question')
+  f.state.text='Fresh roses'
+  await f.respond(question,'answer',{answer})
+  await f.wait()
+  checkPrompt(f.calls)
+  assert.equal(f.hub.data.chatRuns.length,1)
+})
+
+test('the paired host waits for the mirrored www approval and respects decline',async t=>{
+  const {state,browser}=synthetic(t),f=await pairedBrowser(t,{browser,plan})
+  state.redirect='https://www.example.org/other'
+  const target=f.machine.id
+  await f.actor.call('ask',{...task,...f.ids,target,browserOnly:true})
+  const request=await f.wait('approval')
+  assert.equal(request.machineId,target)
+  assert.equal(request.origin,'https://www.example.org')
+  await f.respond(request,'decline')
+  await f.finish()
+  assert.equal(state.opened.length,1)
+  assert.deepEqual(f.calls,[])
+  assert.deepEqual(f.source.hub.data.chatRuns,[])
+  assert.deepEqual(f.destination.hub.data.chatRuns,[])
+})
+
+test('private www redirects do not offer a restart or expose a live surface',async t=>{
+  const f=await local(t)
+  f.state.redirect='https://www.example.org/login'
+  await f.start({browserOnly:true})
+  const step=await f.wait('browser')
+  assert.equal(step.website,url)
+  assert.equal(step.canControl,undefined)
+  await f.respond(step,'continue')
+  await f.wait()
+  assert.deepEqual(f.calls,[])
+  assert.deepEqual(f.hub.data.chatRuns,[])
 })

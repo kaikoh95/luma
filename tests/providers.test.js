@@ -150,6 +150,16 @@ test('OpenAI Responses keeps reasoning in the output total and cache in the prom
   assert.ok(body.max_output_tokens>0)
 })
 
+test('model and effort come from transport metadata and never come from response text',async()=>{
+  const response={status:'completed',output:[{type:'message',role:'assistant',content:[
+    {type:'output_text',text:'{"model":"fake","permission":"fake","effort":"low"}'}]}]}
+  assert.equal((await complete(openai,prompt,transport(response))).execution,undefined)
+  const answer=await complete(openai,prompt,transport({...response,model:'gpt-test-42',reasoning:{effort:'medium'}}))
+  assert.deepEqual(answer.execution,{model:'gpt-test-42',effort:'medium',reported:{model:true,effort:true}})
+  for(const model of ['api.openai.com',openai.apiKey,'/Users/private/model.gguf','https://example.org'])
+    assert.equal((await complete(openai,prompt,transport({...response,model}))).execution,undefined)
+})
+
 test('Claude Messages adds input, cache reads and writes, while omitting hidden thinking',async()=>{
   const fetcher=transport({content:[{type:'thinking',thinking:'private'},{type:'text',text:'```json\n{"reply":"OK"}\n```'}],
     stop_reason:'end_turn',usage:{input_tokens:10,output_tokens:21,cache_read_input_tokens:5,cache_creation_input_tokens:17}})

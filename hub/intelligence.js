@@ -324,7 +324,7 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
     try{
       check()
       const result=parseAnswer(answer.text,prompt.format)
-      return {...result,...(wrapped?{action:'chat'}:{}),usage,reportedCost}
+      return {...result,...(wrapped?{action:'chat'}:{}),usage,reportedCost,...(answer.execution?{execution:answer.execution}:{})}
     }catch{throw new ProviderError(mismatch,502,usage,reportedCost)}
   }
   async function generate(input,args=[],job,self=job?.owner||baseId){
@@ -356,7 +356,7 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
       const result=await complete(config,prompt,fetcher,signal)
       usage=result.usage
       if(config.apiKey && result.text?.includes(config.apiKey)) throw Error()
-      return {...parseAnswer(result.text,prompt.format),usage}
+      return {...parseAnswer(result.text,prompt.format),usage,...(result.execution?{execution:result.execution}:{})}
     }catch(error){
       const safe=error instanceof ProviderError || error instanceof Problem
       return {error:safe?error.message:'The AI returned an unusable response. Try a supported chat model.',usage:usage||error?.usage}

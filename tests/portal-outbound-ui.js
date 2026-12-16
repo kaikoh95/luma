@@ -71,7 +71,7 @@ export async function portalFixture(test,{hasTouch=false}={}){
     }finally{
       // A route can still be delivering a reply after the last assertion.
       // Keep later requests offline while existing handlers finish against the live fixture.
-      await page.context().route('**/*',route=>route.abort())
+      await page.context().setOffline(true)
       await page.unrouteAll({behavior:'wait'})
     }
     assert.deepEqual(errors,[])

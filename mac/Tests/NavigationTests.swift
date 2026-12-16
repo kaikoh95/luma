@@ -278,6 +278,23 @@ struct NavigationTests {
         let body: [String:Any] = ["op":"start","call":UUID().uuidString,"turn":1]
         let message = VoiceCall.Message(body, frame:origin, page:origin, main:true)
         precondition(message?.turn.number == 1)
+        let turn = message!.turn
+        let next = VoiceCall.Turn(call:turn.call, number:2)
+        let session = VoiceCall.Session(turn)
+        precondition(!session.suspend() && !session.resume() && !session.advance(next))
+        session.approve()
+        precondition(session.suspend() && !session.suspend())
+        precondition(session.latest == turn && session.state == .suspended)
+        precondition(session.resume() && !session.resume() && session.latest == turn)
+        precondition(!session.advance(turn) && !session.advance(.init(call:UUID().uuidString, number:2)))
+        // An in-flight listen that crosses a hide is consumed without ever
+        // activating the mic. The dashboard requests a new turn after resume.
+        precondition(session.suspend() && session.advance(next))
+        precondition(session.state == .suspended && session.latest == next)
+        precondition(session.resume() && !session.advance(next))
+        precondition(session.advance(.init(call:turn.call, number:3)))
+        precondition(session.state == .approved)
+        print("PASS Voice · approved call survives hide, repeated notifications and stale listens")
         precondition(VoiceCall.Message(body, frame:origin, page:origin, main:false) == nil)
         for url in [origin.appendingPathComponent("linked"), origin.appendingPathComponent("install"),
                     URL(string:"https://example.invalid/")!] {
@@ -450,7 +467,7 @@ struct NavigationTests {
                                                 .advanced, .usage])
         precondition(shortcuts.map(\.title) == ["Chats", "Browsers", "Notes", "Goals", "Schedules", "Workflows", "Clipboard",
                                                  "Advanced", "Usage"])
-        precondition(shortcuts.map(\.key) == ["1","8","2","3","4","5","6","7","0"])
+        precondition(shortcuts.map(\.key) == ["1","2","3","4","5","6","7","8","0"])
         precondition(shortcuts.map(\.detail) == shortcuts.map(\.key))
         precondition(shortcuts.allSatisfy { $0.modifiers == .command })
         for invalid in [

@@ -63,10 +63,15 @@ export class LinkedMac {
       const current=await this.snapshot()
       await this.goals.poll(this.link,current).catch(()=>{})
       const row=this.hub.pool?.readings.get(baseId)
-      if(row && Date.now()-row.at<15000 && (!this.reported || row.at-this.reported>=9000)){
+      const mine=current.devices?.find(d=>d.id===current.self)
+      const display=current.account?.id==='owner' && current.account.role==='owner' &&
+        mine?.platform==='macos' && !mine.shared && mine.accountId==='owner' ? this.hub.pool?.localDisplay : undefined
+      if(row && this.link.info?.id===current.self && Date.now()-row.at<15000 &&
+         (!this.reported || row.at-this.reported>=9000 || display!==this.reportedDisplay)){
         this.reported=row.at
+        this.reportedDisplay=display
         // Legacy coordinators use this capability to offer Approve & run.
-        await this.link.call('resources',{...row.metrics,autoRun:true}).catch(()=>{})
+        await this.link.call('resources',{...row.metrics,autoRun:true,...(display && {virtualDisplay:display})}).catch(()=>{})
       }
       for(const [id,until] of this.attempted) if(until<=Date.now()) this.attempted.delete(id)
       const ready=current.jobs.find(j=>j.status==='pending' && this.authorized(current,j) &&

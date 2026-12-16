@@ -4,6 +4,7 @@ import {Resolver} from 'node:dns/promises'
 import {get as httpsGet} from 'node:https'
 import {BlockList,isIP} from 'node:net'
 import {Problem} from './core.js'
+import {publicStart} from '../web/browser-review.js'
 
 const invalid='Use a public HTTPS page without sign-in, credentials, ports, query parameters or fragments.'
 const unavailable='Couldn’t read this public page. Open it yourself to check access.'
@@ -144,4 +145,12 @@ export async function fetchPublicPage(url,signal,{resolver,get=httpsGet}={}){
     }
     start().catch(fail)
   })
+}
+
+// Only a user-initiated tab may include a public query or fragment. The
+// anonymous reader and model-initiated navigations still use publicPage.
+export function browserPage(value){
+  if(!publicStart(value)) throw new Problem(400,'Enter a public HTTPS address without private access details.')
+  publicPage(value.split(/[?#]/,1)[0])
+  return new URL(value)
 }

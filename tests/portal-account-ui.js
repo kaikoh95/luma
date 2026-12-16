@@ -219,6 +219,9 @@ async function proxy(route,r,url){
     req.on('error',reject)
     req.end(r.postDataBuffer())
   })
+  // A browser-followed 302 can skip interception and mix live HTML with
+  // the local fixture. Workspace sign-in must go to its canonical route.
+  assert.notEqual(answer.status,302,'Unexpected redirect on '+url.pathname)
   if(process.env.LUMA_TEST_TRACE && (answer.status>=400 || op?.op==='saveTranscript' || op?.op==='transcript'))
     console.log('Fixture HTTP',tab===probe?'first':'second',op?.op||url.pathname,op?.revision,'→',answer.status)
   if(answer.status===409 && op?.op==='saveTranscript' && Number.isSafeInteger(op.revision)){
@@ -341,7 +344,7 @@ async function agentPreferences(page){
     await page.waitForSelector('#agent-setup:focus')
   }
   const draft='Keep my current draft in Chat'
-  const model=page.locator('#model')
+  const model=page.locator('#ask .la-options span')
   const check=page.getByRole('button',{name:'Check connection'})
   const result=page.locator('#agent-check-result')
   const synthetic={goal:'Finish now with the answer Ready.',availableTools:[]}
@@ -1241,7 +1244,7 @@ try {
   const normal=hub.hub.ai.info
   hub.hub.ai.info=(...args)=>({...normal(...args),name:'Other provider',local:false})
   await refreshWorkspace(fresh)
-  const model=fresh.locator('#model'),warning=fresh.locator('#external-model')
+  const model=fresh.locator('#ask .la-options span'),warning=fresh.locator('#external-model')
   await fresh.locator('#ai-description').filter({hasText:'Other provider'}).waitFor({state:'attached'})
   assert.equal(await model.textContent(),'Apple Intelligence')
   assert(await warning.isHidden())
@@ -1252,7 +1255,7 @@ try {
   await refreshWorkspace(fresh)
   await fresh.locator('#ask .la-options:not([hidden])').filter({hasText:'Claude Code'}).waitFor({state:'attached'})
   assert.match(await fresh.textContent('#agent-log summary'),/Apple Intelligence/)
-  assert.equal(await model.textContent(),'External · Claude Code')
+  assert.equal(await model.textContent(),'Claude Code')
   assert.match(await warning.textContent(),/Claude Code.*recent messages.*tool results.*charges/)
   assert.match(await fresh.textContent('#ai-description'),/Apple Intelligence/)
   assert.match(await fresh.textContent('#agent-settings'),/Claude Code/)
@@ -1277,12 +1280,12 @@ try {
   await fresh.setViewportSize({width:1340,height:850})
   await fresh.reload()
   await warning.filter({hasText:'Claude Code'}).waitFor()
-  assert.equal(await model.textContent(),'External · Claude Code')
+  assert.equal(await model.textContent(),'Claude Code')
   await hub.hub.agent.handle('mac',{op:'set',enabled:false})
   await refreshWorkspace(fresh)
-  await model.filter({hasText:'Apple Intelligence'}).waitFor()
+  await fresh.locator('#agent-description').filter({hasText:'Apple Intelligence'}).waitFor()
   assert(await fresh.locator('#ask .la-options').evaluate(el=>el.hidden))
-  assert.equal(await model.textContent(),'Apple Intelligence')
+  assert.equal(await fresh.textContent('#agent-description'),'Apple Intelligence')
   assert(await warning.isHidden())
   console.log('Agent provider disclosure follows the configured provider, restored chats and fallback.')
   await fresh.fill('#text','How about another regular reply?')

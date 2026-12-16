@@ -16,6 +16,10 @@ const panel=agentPanel({esc:value=>String(value),icon:()=>''})
 const renderUsage=usage=>panel.trace({turnId:'old',phase:'complete',agent:{provider:'Synthetic',usage,rounds:1}},0,new Map())
 assert.equal(renderUsage(undefined),'')
 assert.equal(renderUsage({calls:'bad'}),'')
+const receiptSettings={model:'team/lab-v3',effort:'medium',permission:'read-only',reported:{model:true,effort:true}}
+const linkedReceipt=panel.trace({turnId:'linked',linked:true,linkedExecution:receiptSettings},0,new Map())
+assert.match(linkedReceipt,/Agent activity.*Model.*team\/lab-v3.*Effort.*medium.*Permissions.*read-only \(configured\)/s)
+assert.doesNotMatch(linkedReceipt,/Model calls|No model calls/)
 const old=panel.trace({agent:{maxSteps:8,autoSteps:false,steps:[{state:'done',title:'Old action'}]}},0,new Map())
 assert.match(old,/Old action/)
 assert.doesNotMatch(old,/Up to|Step limit|Max steps/)
@@ -465,7 +469,10 @@ try{
   const finalUsage={...liveUsage,calls:3,failed:1,missingUsage:1,unpriced:1,cached:12,cacheWrite:4,ms:2450}
   sessions.summary=function(...args){
     const value=summary.apply(this,args)
-    if(value.agent) value.agent.usage=value.state==='complete'?finalUsage:liveUsage
+    if(value.agent){
+      value.agent.usage=value.state==='complete'?finalUsage:liveUsage
+      value.agent.execution=receiptSettings
+    }
     return value
   }
   await send('Prepare the report')
@@ -496,6 +503,9 @@ try{
   const breakdown=await usage.locator('dl div').evaluateAll(cells=>Object.fromEntries(cells.map(c=>
     [c.firstElementChild.textContent,c.lastElementChild.textContent])))
   assert.equal(breakdown['Cached input'],'12')
+  assert.equal(breakdown.Model,'team/lab-v3')
+  assert.equal(breakdown.Effort,'medium')
+  assert.equal(breakdown.Permissions,'read-only (configured)')
   assert.equal(breakdown['Cache-write tokens'],'4')
   assert.equal(breakdown['Model time'],(2450).toLocaleString()+' ms')
   assert.equal(breakdown['Failed attempts'],'1')
@@ -510,6 +520,9 @@ try{
   await page.waitForSelector('.agent-file')
   await see('.agent-usage summary','Run usage')
   assert.equal(await page.locator('.agent-trace li.done').count(),2)
+  await usageToggle.press('Space')
+  await see('.agent-usage','team/lab-v3')
+  await usageToggle.press('Space')
   assert.equal(actions.filter(a=>a.op==='read').length,0)
   await click('agent-open')
   await page.waitForSelector('.agent-preview pre')

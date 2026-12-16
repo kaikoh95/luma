@@ -13,6 +13,27 @@ import {portalFixture} from './portal-outbound-ui.js'
 const decide=(tool,input={},answer='')=>({text:JSON.stringify({tool,input:JSON.stringify(input),answer}),usage:{input:10,output:6}})
 const first='Start a project brief',other='Plan the launch',follow='Read my attachment and save its contents in a note.'
 const name='Minutes.md',text='Review the mockups on Thursday 🌿'
+async function checkMachinePicker(page,trigger){
+  const original=page.viewportSize()
+  const select=await trigger.evaluate(el=>el instanceof HTMLSelectElement)
+  const menu=page.getByRole(select?'listbox':'menu',{name:'Run on'})
+  for(const size of [original,{width:320,height:580}]){
+    await page.setViewportSize(size)
+    await trigger.press(select?'Space':'ArrowDown')
+    await menu.waitFor()
+    const anchor=await trigger.boundingBox(),box=await menu.boundingBox()
+    const expected=Math.min(anchor.x,size.width-box.width-12)
+    assert.ok(Math.abs(box.x-expected)<2 && box.x>=0 && box.y>=0 &&
+      box.y+box.height<=size.height && box.x+box.width<=size.width &&
+      (box.y+box.height<=anchor.y || box.y>=anchor.y+anchor.height),
+      'Machine menu stays next to its trigger and in the viewport '+JSON.stringify({size,anchor,box}))
+    await page.keyboard.press('End')
+    await page.keyboard.press('Home')
+    await page.keyboard.press('Escape')
+    assert(await menu.isHidden() && await trigger.evaluate(el=>el===document.activeElement))
+  }
+  await page.setViewportSize(original)
+}
 async function checkActions(menu){
   const layout=await menu.evaluate(async el=>{
     await new Promise(resolve=>requestAnimationFrame(resolve))
@@ -71,6 +92,7 @@ async function check({page,hub,settled,url}){
     // A new chat can pick an attachment or open a private preview.
     await form.getByRole('button',{name:'More actions'}).waitFor()
     await checkHeader()
+    await checkMachinePicker(page,form.locator('#target'))
     await more.click()
     assert(await preview.isVisible())
     assert(await library.isHidden())
@@ -106,6 +128,11 @@ async function check({page,hub,settled,url}){
     const viewport=page.viewportSize()
     const panel=page.locator('#la-panel')
     await header.locator('.la-launch').click()
+    const target=panel.locator('.la-target')
+    await checkMachinePicker(page,target)
+    await target.click()
+    await panel.getByRole('listbox',{name:'Run on'}).getByRole('option',{selected:true}).click()
+    assert(await panel.isVisible() && await panel.getByRole('listbox').isHidden())
     await panel.locator('.la-more').press('ArrowDown')
     await checkActions(panel.locator('.la-extras'))
     await page.setViewportSize({width:320,height:660})

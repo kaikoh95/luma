@@ -13,7 +13,7 @@ async function exercise(portal){
   page.setDefaultTimeout(3500)
   page.on('pageerror',e=>errors.push(e.message))
   const styles=portal?['workspace.css']:['app.css','panels.css','appearance.css']
-  styles.push('session-view.css')
+  styles.push('theme.css','session-view.css')
   await page.route('**/*',r=>{
     const url=new URL(r.request().url()),path=url.pathname.slice(1)
     if(url.origin===origin && r.request().method()==='GET'){
@@ -134,6 +134,12 @@ async function exercise(portal){
   await button('Refresh').click()
   await button('Refresh').evaluate(el=>el.click())
   assert.equal((await calls('load')).length,2)
+  const skeleton=page.locator('.sv-loading')
+  assert(await skeleton.evaluate(el=>{
+    const box=el.getBoundingClientRect(),list=el.previousElementSibling
+    return box.width===list.getBoundingClientRect().width && box.right<=innerWidth &&
+      el.parentElement.getAttribute('aria-busy')==='true' && list.inert
+  }))
   await page.evaluate(()=>{
     f.original=f.rows
     f.total=55
@@ -141,6 +147,7 @@ async function exercise(portal){
     f.pending.resolve()
   })
   assert.equal(await list.count(),48)
+  assert(await skeleton.isHidden())
   assert.match(await message(),/first 48/)
   await page.evaluate(()=>{f.rows=[];f.total=0})
   await button('Refresh').click()

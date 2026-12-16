@@ -75,3 +75,20 @@ export function tmuxCard(body,receipt,open){
   body.after(card)
   mounted.set(body,{receipt,card})
 }
+
+// Paint a placeholder while the lazy view itself is in flight. An old
+// import can finish after another machine has claimed the same mount.
+export async function loadSessionView(host,signal){
+  const slot=document.createElement('div')
+  slot.className='luma-skeleton sv-loading'
+  slot.setAttribute('role','status')
+  slot.setAttribute('aria-label','Loading tmux sessions')
+  const clear=()=>slot.remove()
+  host.append(slot)
+  signal.addEventListener('abort',clear,{once:true})
+  try{return await import('/session-view.js')}
+  finally{
+    signal.removeEventListener('abort',clear)
+    clear()
+  }
+}

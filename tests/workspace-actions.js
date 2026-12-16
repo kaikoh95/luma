@@ -31,17 +31,19 @@ await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other})=>{
   const navButtons=page.locator('#rail nav button')
   assert.deepEqual(await navButtons.evaluateAll(items=>items.map(item=>[...item.childNodes].find(n=>n.nodeType===3)?.textContent)),
     ['New chat','Chats','Browsers','Notes','Goals','Schedules','Workflows','Clipboard','Advanced'])
-  assert.equal(await page.locator('#rail [data-nav=browsers]').getAttribute('aria-keyshortcuts'),'Meta+8 Control+8 Alt+Shift+8')
-  assert.equal(await page.locator('#rail [data-nav=organizer]').getAttribute('aria-keyshortcuts'),'Meta+2 Control+2 Alt+Shift+2')
+  const numbered=page.locator('#rail nav [data-nav]')
+  assert.deepEqual(await numbered.evaluateAll(nodes=>nodes.map(el=>el.getAttribute('aria-keyshortcuts'))),
+    [1,2,3,4,5,6,7,8].map(n=>`Meta+${n} Control+${n} Alt+Shift+${n}`))
   assert.equal(await page.locator('#rail [data-nav=chat]').count(),0)
-  assert.equal(await page.locator('#rail [data-nav=advanced]').getAttribute('aria-keyshortcuts'),'Meta+7 Control+7 Alt+Shift+7')
   const toggle=page.locator('#sidebar-toggle')
   assert.equal(await toggle.getAttribute('aria-expanded'),'true')
   assert.equal(await page.locator('#rail kbd:visible').count(),0)
   await page.keyboard.down('Alt')
   assert.equal(await page.locator('#rail kbd:visible').count(),10)
+  assert.deepEqual(await numbered.locator('kbd:visible').evaluateAll(nodes=>nodes.map(el=>el.dataset.hotkey.at(-1))),
+    ['1','2','3','4','5','6','7','8'])
   await page.keyboard.up('Alt')
-  await page.keyboard.press('Alt+Shift+8')
+  await page.keyboard.press('Alt+Shift+2')
   await page.locator('#browsers h1').filter({hasText:/^Browsers$/}).waitFor()
   assert.equal(await page.title(),'Luma · Browsers')
   assert.equal(await page.locator('#rail [data-nav=browsers]').getAttribute('aria-current'),'page')

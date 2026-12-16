@@ -11,6 +11,10 @@ const dimensions=Object.keys(defaults)
 // available CPU or memory for a timer, app action or another request.
 const compute=['cpu','memory']
 const staleMs=35000
+function virtualDisplay(report){
+  if((report?.count===0 || report?.count===1) && typeof report.automatic==='boolean')
+    return Object.freeze({count:report.count,automatic:report.automatic})
+}
 export function normalize(sample){
   requireThat(sample && typeof sample==='object' && !Array.isArray(sample),400,'Send one machine reading.')
   const m={}
@@ -47,6 +51,7 @@ export class MachinePool {
   // A placement approval belongs to the exact in-memory request. It never
   // survives a restart or turns into permission for another job.
   #approvals=new WeakMap()
+  #display
   constructor(hub,{now=Date.now,sample}={}){
     this.hub=hub
     this.now=now
@@ -75,6 +80,19 @@ export class MachinePool {
     for(const [id,r] of this.offers) if(r.expires<=now) this.offers.delete(id)
     if(this.sample) try{this.record(baseId,this.sample())}catch{ /* fail closed on missing telemetry */ }
   }
+  // The native app refreshes this independently of the resource sampler.
+  // Never infer an empty inventory from a missing or expired report.
+  observeDisplay(header){
+    if(this.hub.hostPlatform!=='macos') return
+    const match=/^([01])-(auto|manual)$/.exec(header)
+    if(!match){this.#display=undefined;return}
+    if(this.#display?.header!==header)
+      this.#display={header,value:virtualDisplay({count:Number(match[1]),automatic:match[2]==='auto'})}
+    this.#display.at=this.now()
+  }
+  get localDisplay(){
+    if(this.#display && this.now()-this.#display.at<=staleMs) return this.#display.value
+  }
   record(self,sample){
     const d=this.hub.device(self,self)
     requireThat(d.platform!=='web',403,'Browsers cannot report machine capacity.')
@@ -84,7 +102,10 @@ export class MachinePool {
     const series=prior && at-prior.at<=staleMs?[...prior.series]:[]
     if(prior && at-prior.at<2000) series.pop()
     series.push(metrics.cpuPercent??null)
-    this.readings.set(self,{at,metrics,series:series.slice(-16)})
+    const reading={at,metrics,series:series.slice(-16)}
+    if(self!==baseId && d.accountId==='owner' && d.platform==='macos' && sample.virtualDisplay)
+      reading.virtualDisplay=virtualDisplay(sample.virtualDisplay)
+    this.readings.set(self,reading)
     return {ok:true}
   }
   describe(device){
@@ -100,6 +121,10 @@ export class MachinePool {
       result.pressure=pressure
       if(row) result.sampledAt=row.at
       if(fresh) Object.assign(result,{metrics:row.metrics,usage,series:row.series})
+      if(online && device.accountId==='owner' && device.platform==='macos'){
+        const display=id===baseId?this.localDisplay:fresh && row.virtualDisplay
+        if(display) result.virtualDisplay=display
+      }
     }
     return result
   }

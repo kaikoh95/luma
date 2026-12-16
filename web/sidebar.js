@@ -48,6 +48,74 @@ const libraryCopy={
   timers:['timer','Start a timer','Start a countdown on the coordinator.']
 }
 const icon=name=>`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round">${icons[name]}</svg>`
+// A single action opens directly. With several requests the live list only
+// holds titles and routing keys. The destination reads and verifies details.
+const requestKinds={
+  question:['MessageSquareText','Agent has a question'],
+  approval:['ShieldCheck','Agent needs approval'],
+  browser:['Globe','Your turn in the browser'],
+  computer:['Monitor','Your turn on a device'],
+  device:['Laptop','A device needs approval']
+}
+export function inputQueue(button){
+  let entries=[],version=''
+  const dialog=document.createElement('dialog')
+  dialog.className='input-queue'
+  dialog.setAttribute('aria-label','Needs your input')
+  dialog.innerHTML=`<div><h2>Needs your input</h2><button type="button" aria-label="Close requests">${icon('X')}</button></div><section></section>`
+  const close=dialog.querySelector('button'),list=dialog.querySelector('section')
+  close.onclick=()=>dialog.close()
+  dialog.onclose=()=>{if(!dialog.open){list.replaceChildren();dialog.remove()}}
+  const mark=button.querySelector('span'),action=button.querySelector('strong')
+  function paint(){
+    const focus=[...list.children].indexOf(document.activeElement)
+    const nodes=entries.map(({key,kind,title})=>{
+      const [image,label]=requestKinds[kind]
+      const row=document.createElement('button')
+      row.type='button'
+      row.innerHTML=`${icon(image)}<span><strong dir="auto"></strong><small>${label}</small></span>${icon('ChevronRight')}`
+      row.querySelector('strong').textContent=title||'Chat'
+      row.onclick=()=>{
+        if(!dialog.open || !row.isConnected) return
+        const entry=entries.find(item=>item.key===key)
+        dialog.close()
+        entry?.open()
+      }
+      return row
+    })
+    list.replaceChildren(...nodes)
+    if(focus>=0) (nodes[focus]||close).focus()
+  }
+  return function update(next=[]){
+    entries=next
+    const revision=JSON.stringify(next.map(({key,kind,title})=>[key,kind,title]))
+    if(version===revision) return
+    version=revision
+    button.hidden=!next.length
+    if(!next.length){
+      button.onclick=null
+      mark.textContent=''
+      dialog.close()
+      list.replaceChildren()
+      return
+    }
+    const multiple=next.length>1
+    const label=multiple?next.length+' requests need your input':requestKinds[next[0].kind][1]
+    if(mark.textContent!==label) mark.textContent=label
+    action.textContent=multiple?'Review all':next[0].kind==='device'?'Review':'Open chat'
+    if(multiple) button.setAttribute('aria-haspopup','dialog')
+    else button.removeAttribute('aria-haspopup')
+    button.onclick=()=>{
+      if(version!==revision || !button.isConnected || document.querySelector('dialog[open]')) return
+      if(!multiple) return entries[0].open()
+      paint()
+      document.body.append(dialog)
+      dialog.showModal()
+    }
+    if(dialog.open) paint()
+  }
+}
+
 function createButton(key,create,first=false){
   const button=document.createElement('button')
   button.type='button'
@@ -223,10 +291,8 @@ function bindShortcuts(){
   const portal=rail.id==='rail'
   const items=[...rail.querySelectorAll('nav button:is([data-do],[data-nav]):not([data-do=new])')]
   const find=key=>rail.querySelector(`[data-nav="${key}"],[data-do="${key}"]`)
-  // Keep the existing numbers on both owner and direct-device sidebars.
-  const browsers=find('browsers')
-  const shortcuts=new Map(items.filter(el=>el!==browsers).map((el,i)=>[String(i+1),el]))
-  if(browsers) shortcuts.set('8',browsers)
+  // Number the main destinations in the order shown in this sidebar.
+  const shortcuts=new Map(items.map((el,i)=>[String(i+1),el]))
   shortcuts.set('0',find('usage'))
   shortcuts.set(',',find('settings')||document.querySelector('#account-panel :is([data-nav=settings],[data-do=settings])'))
   const fresh=rail.querySelector('#new-chat,[data-do=new]')
@@ -387,7 +453,7 @@ export function bindAccountMenu(){
 
 const clock=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
 const fold=text=>text.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase()
-const categories=[['all','All'],['busy','Running'],['attention','Needs you'],['paused','Paused']]
+const categories=[['all','All'],['busy','Running'],['attention','Needs you'],['paused','Paused'],['archived','Archived']]
 function state(row){
   if(row.input || row.phase==='review') return ['attention',row.input || 'Needs you']
   if(row.phase==='paused') return ['paused','Paused']
@@ -398,36 +464,41 @@ function state(row){
 
 // Only retained chats from the current client are indexed. Titles, status
 // and dates come from the normal dashboard sync. No transcript requests.
-export function chatLibrary(host,{open,create}){
+export function chatLibrary(host,{open,create,archive}){
   const header=libraryHeader('chats',create),blank=libraryBlank('chats',create)
   header.lastElementChild.classList.add('cl-new')
   blank.hidden=true
   host.innerHTML=`<div class="cl-controls" hidden>
     <label class="cl-field">${icon('Search')}<input type="search" class="cl-search" aria-label="Search chats" placeholder="Search chat titles" autocomplete="off" maxlength="180"></label>
     <div class="cl-bar"><div role="group" aria-label="Filter chats"></div><span class="cl-result" role="status"></span></div></div>
-    <ul class="cl-list" aria-label="Conversations" hidden></ul><p class="cl-empty" hidden>No chats match. Try another filter or search.</p>`
+    <p class="cl-error" role="alert" hidden></p>
+    <ul class="cl-list" aria-label="Conversations" hidden></ul><p class="cl-empty" hidden></p>`
   host.prepend(header)
   host.append(blank)
   host.classList.add('chat-library')
   const find=q=>host.querySelector(q)
   const search=find('input'),group=find('[role=group]'),result=find('[role=status]'),list=find('ul'),empty=find('.cl-empty')
   let entries=[],selected='all',stamp='',nodes=new Map()
-  const controls=find('.cl-controls')
+  const controls=find('.cl-controls'),error=find('.cl-error')
   function filter(){
     const terms=fold(search.value.trim()).split(/\s+/)
-    let matched=0
-    for(const {node,category,index} of entries){
-      const show=(selected==='all'||selected===category) && terms.every(word=>index.includes(word))
+    let matched=0,total=0
+    for(const {node,category,index,archived} of entries){
+      const inGroup=archived===(selected==='archived')
+      if(inGroup) total++
+      const show=inGroup && (archived || selected==='all'||selected===category) && terms.every(word=>index.includes(word))
       if(node.hidden===show) node.hidden=!show
       if(show) matched++
     }
-    const summary=matched+' of '+entries.length
+    const summary=matched+' of '+total
     if(result.textContent!==summary) result.textContent=summary
     list.hidden=!matched
     const first=!entries.length && selected==='all' && !search.value.trim()
     controls.hidden=first
     blank.hidden=!first
     empty.hidden=first || !!matched
+    if(!empty.hidden) empty.textContent=total?'No chats match. Try another filter or search.':
+      selected==='archived'?'No archived chats yet.':'All your chats are in Archived.'
   }
   for(const [key,label] of categories){
     const tab=document.createElement('button')
@@ -436,6 +507,7 @@ export function chatLibrary(host,{open,create}){
     tab.setAttribute('aria-pressed',String(key===selected))
     tab.onclick=()=>{
       selected=key
+      error.hidden=true
       for(const b of group.children) b.setAttribute('aria-pressed',String(tab===b))
       filter()
     }
@@ -462,7 +534,7 @@ export function chatLibrary(host,{open,create}){
       let node=nodes.get(row.id)
       if(!node){
         node=document.createElement('li')
-        node.innerHTML='<button type="button"><span class="cl-info"><bdi></bdi><small></small></span><span class="cl-state"></span><span aria-hidden="true">›</span></button>'
+        node.innerHTML='<button type="button"><span class="cl-info"><bdi></bdi><small></small></span><span class="cl-state"></span><span aria-hidden="true">›</span></button><button type="button" class="cl-archive" hidden></button>'
       }
       const action=node.firstElementChild
       const [category,label]=state(row)
@@ -476,10 +548,35 @@ export function chatLibrary(host,{open,create}){
       if(info.firstChild.textContent!==title) info.firstChild.textContent=title
       if(info.lastChild.textContent!==detail) info.lastChild.textContent=detail
       if(action.children[1].textContent!==label) action.children[1].textContent=label
+      const archived=row.archived===true,toggle=node.lastElementChild
+      toggle.hidden=!archive || row.archived===undefined
+      if(!toggle.hidden){
+        const command=archived?'Restore chat':'Archive chat'
+        if(toggle.title!==command){
+          toggle.title=command
+          toggle.innerHTML=icon(archived?'ArchiveRestore':'Archive')
+        }
+        toggle.setAttribute('aria-label',command+' · '+title)
+        toggle.onclick=async()=>{
+          if(toggle.disabled) return
+          error.hidden=true
+          toggle.disabled=true
+          const focused=toggle===document.activeElement
+          try{
+            await archive(row.id,!archived)
+            if(focused && node.hidden && document.activeElement===document.body)
+              group.querySelector('[aria-pressed=true]').focus({preventScroll:true})
+          }catch(reason){
+            error.textContent=reason?.status===409?'Restore an archived chat before archiving another.':
+              'Couldn’t confirm the change. Check your connection and try again.'
+            error.hidden=false
+          }finally{toggle.disabled=false}
+        }
+      }
       const before=list.children[entries.length]||null
       if(before!==node) list.insertBefore(node,before)
       next.set(row.id,node)
-      entries.push({node,category,index:fold(title)})
+      entries.push({node,category,archived,index:fold(title)})
     }
     for(const [id,node] of nodes) if(!next.has(id)) node.remove()
     nodes=next
@@ -487,70 +584,6 @@ export function chatLibrary(host,{open,create}){
     if(focused && keep!==document.activeElement)
       (keep.isConnected && !keep.closest('[hidden]')?keep:search).focus({preventScroll:true})
   }
-}
-
-// Permission overrides belong to this tab, one chat and one destination.
-// A changed account, provider or configuration invalidates previous choices.
-// Validate again at submission, including when a draft gets its first ID.
-export function chatPermissions(select){
-  const choices=new Map()
-  let binding,rendered,current
-  const clear=()=>{
-    choices.clear()
-    current=binding=rendered=undefined
-    select.hidden=true
-    select.replaceChildren()
-  }
-  const forget=(id='')=>{
-    choices.delete(id)
-    if(current?.id===id) select.value=''
-  }
-  function sync({agent,chatId,target,scope,eligible}){
-    const id=chatId||''
-    const key=JSON.stringify([scope,agent?.provider,agent?.revision])
-    if(key!==binding){choices.clear();binding=key}
-    const modes=agent?.enabled && agent.canConfigure && agent.revision && Array.isArray(agent.permissionModes)?
-      agent.permissionModes.filter(m=>typeof m?.id==='string' && m.id && typeof m.label==='string' && m.label):[]
-    if(!eligible || !target || !modes.length){
-      if(!modes.length) choices.clear()
-      else forget(id)
-      current=undefined
-      if(!select.hidden) select.hidden=true
-      return
-    }
-    const signature=JSON.stringify([agent.chatPermission,modes])
-    if(signature!==rendered){
-      rendered=signature
-      const inherited=modes.find(m=>m.id===agent.chatPermission)?.label
-      const initial=new Option(inherited?'Use saved permissions':'Provider default','')
-      if(inherited) initial.title='Saved for chat · '+inherited
-      select.replaceChildren(initial,
-        ...modes.map(m=>new Option(m.label,m.id)))
-    }
-    const saved=choices.get(id)
-    if(saved && (saved.target!==target || !modes.some(m=>m.id===saved.value))) choices.delete(id)
-    current={id,target,modes}
-    const value=choices.get(id)?.value||''
-    if(select.value!==value) select.value=value
-    if(select.hidden) select.hidden=false
-  }
-  select.addEventListener('change',()=>{
-    if(!current || select.hidden) return
-    const {id,target,modes}=current,value=select.value
-    if(!modes.some(m=>m.id===value)) return forget(id)
-    choices.set(id,{target,value})
-  })
-  function fields(context,newChatId){
-    sync(context)
-    const choice=current && choices.get(current.id)
-    if(!choice) return {}
-    if(!current.id && newChatId){
-      choices.delete('')
-      choices.set(newChatId,choice)
-    }
-    return {agentPermission:choice.value,agentRevision:context.agent.revision}
-  }
-  return {sync,fields,clear,forget}
 }
 
 // Load artwork only for a visible map. Keep a presentation snapshot
@@ -563,8 +596,11 @@ export function chartView(host,state){
     return
   }
   function paint(){
-    if(host.isConnected && !host.closest('[hidden]')) chartModule.drawConstellation(host,chartModule.connections(state),
-      JSON.stringify([state.self,state.account.id]))
+    if(!host.isConnected || host.closest('[hidden]')) return
+    const mode=host.dataset.constellation
+    const local=mode==='local' && !!window.webkit?.messageHandlers?.lumaDisplaySetup
+    chartModule.drawConstellation(host,chartModule.connections(state),JSON.stringify([state.self,state.account.id]),
+      mode?chartModule.displayInventory(state,local):[])
   }
   if(chartModule) return paint()
   chartRequest=paint
@@ -662,7 +698,7 @@ export function workspaceHome(root,{go,create,openChat,usageChart}){
     text(empty,!chart.hidden?'':!total?'Account usage unavailable.':
       requests || calls?'Daily activity unavailable.':'No activity yet.')
     const next=new Map(),focus=document.activeElement
-    for(const row of chats.slice(0,4)){
+    for(const row of chats.filter(row=>!row.archived).slice(0,4)){
       let item=buttons.get(row.id)
       if(!item){
         item=document.createElement('li')

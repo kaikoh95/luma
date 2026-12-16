@@ -30,6 +30,28 @@ async function packet(input,revision){
   return Buffer.concat([iv,Buffer.from(bytes)]).toString('base64url')
 }
 
+test('retained execution details attach to earlier replies without changing encrypted v1 rows',async()=>{
+  const {client,server}=fixture(),a=client(),b=client()
+  const first=crypto.randomUUID(),second=crypto.randomUUID()
+  const execution={model:'test/model-v1',effort:'high',permission:'read-only',reported:{model:true}}
+  await a.append(one,{...user('Task',1),turnId:first})
+  await a.append(one,{...assistant('Done',2),turnId:first,execution})
+  const box=Buffer.from(server.box,'base64url')
+  const additionalData=new TextEncoder().encode('luma.workspace.chat.v1:'+pool+':'+server.revision)
+  const raw=await crypto.subtle.decrypt({name:'AES-GCM',iv:box.subarray(0,12),additionalData},key,box.subarray(12))
+  const data=JSON.parse(new TextDecoder().decode(raw))
+  assert.equal(data.v,1)
+  assert.deepEqual(Object.keys(data.rows[1]).sort(),['chat','id','role','text','time'])
+  await b.refresh()
+  const session={chatId:one,turnId:second,previousExecutions:[{turnId:first,execution}]}
+  const original=[user('Task',1),assistant('Done',2)]
+  assert.deepEqual(b.messages(one),original)
+  assert.deepEqual(b.messages(one,{...session,chatId:two}),original)
+  assert.deepEqual(b.messages(one,{...session,turnId:first}),original)
+  assert.deepEqual(b.messages(one,session),[user('Task',1),{...assistant('Done',2),execution}])
+  assert.deepEqual(b.messages(one),original)
+})
+
 test('fresh history round trips only encrypted rows, labels, Unicode and oldest-first ordering',async()=>{
   const {server,client,calls}=fixture()
   const a=client(), b=client()
@@ -494,7 +516,7 @@ test('linked messages interleave at verified turn boundaries without acquiring r
     target:'mac',luma:true,updatedAt:new Date(50).toISOString(),...extra})
   const opening=computer('Desktop opening',{after:first})
   const middle=computer('Desktop middle',{before:first,after:last})
-  const closing=computer('Desktop closing',{before:last})
+  const closing=computer('Desktop closing',{before:last,agent:{execution:{model:'from-desktop'}}})
   const copy=computer('Duplicate',{turnId:first})
   const values=()=>a.messages(one).map(m=>m.text)
   const send=async(text,turnId,time)=>{
@@ -517,6 +539,8 @@ test('linked messages interleave at verified turn boundaries without acquiring r
   assert(a.atTurn(one,last,true))
   a.linked([closing,copy,middle,opening],mergeLinkedTurns)
   assert.deepEqual(values(),[...both,closing.text,closing.reply])
+  const shown=a.messages(one,{chatId:one,turnId:last,agent:{execution:{model:'from-web'}}})
+  assert.deepEqual(shown.filter(m=>m.execution).map(m=>m.execution.model),['from-web','from-desktop'])
   assert(!a.atTurn(one,last,true) && !a.latestReceipts().has(one))
   assert.equal(a.linkedTurn(one).turnId,closing.turnId)
   assert.equal(a.list().length,1)

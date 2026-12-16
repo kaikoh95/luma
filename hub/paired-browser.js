@@ -4,6 +4,7 @@ import {createHash,randomUUID} from 'node:crypto'
 import {Problem,requireThat} from './core.js'
 import {publicPage} from './agent-public-page.js'
 import {sensitive} from './agent-handoffs.js'
+import {frameLimit,validFrame} from './browser-frame.js'
 
 const stale='The paired tab changed. Refresh the tab on the selected computer.'
 const uuid=id=>typeof id==='string' && /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id)
@@ -40,7 +41,8 @@ export function browserReview(h){
 export const reviewProof=(job,prompt)=>createHash('sha256')
   .update(JSON.stringify([job,Object.entries(prompt).sort(([a],[b])=>a<b?-1:a>b?1:0)])).digest('base64url')
 
-// Never forward a raw page or images. Keep a complete control or omit it.
+// Never forward a raw page. Keep a complete control or omit it. The optional
+// JPEG travels separately from this allowlist, scoped to one owner read.
 // Reserve space for IDs, revision and envelope in the 16 KiB machine poll.
 function publicView(view){
   if(view?.private===true) return {private:true,text:'',controls:[]}
@@ -89,7 +91,7 @@ export class PairedSurface {
     const {promise,resolve,reject}=Promise.withResolvers()
     this.pending={resolve,reject,timer:setTimeout(()=>this.finish(),9000)}
     this.pending.timer.unref()
-    this.query={id:this.id,handoffId:this.handoff.id,proof:this.proof,sequence:++this.sequence,request:randomUUID(),command}
+    this.query={id:this.id,handoffId:this.handoff.id,proof:this.proof,sequence:++this.sequence,request:randomUUID(),command,frameV1:true}
     this.wake?.()
     return promise
   }
@@ -104,13 +106,23 @@ export class PairedSurface {
     if(!this.pending) return
     if(reply && (reply.request!==this.query.request || reply.id!==this.id || reply.proof!==this.proof ||
       reply.handoffId!==this.handoff.id)) return
-    const {timer,resolve,reject}=this.pending
+    if(reply?.fragment!==undefined){
+      const prior=this.pending.frame||''
+      const {fragment,offset}=reply
+      if(offset===prior.length && typeof fragment==='string' && fragment.length>0 && fragment.length<=14400 &&
+        prior.length+fragment.length<=frameLimit && /^[A-Za-z0-9+/]+={0,2}$/.test(fragment))
+        this.pending.frame=prior+fragment
+      return
+    }
+    const {timer,resolve,reject,frame}=this.pending
     clearTimeout(timer)
     delete this.pending
     delete this.query
     try{
       requireThat(reply && uuid(reply.viewId) && reply.liveTab===this.handoff.liveTab,409,stale)
       const view=publicView(reply.view)
+      if(!view.private && typeof reply.image==='string' && validFrame(reply.image)) view.frame=reply.image
+      else if(!view.private && frame && reply.length===frame.length && validFrame(frame)) view.frame=frame
       if(!view.private) this.viewId=reply.viewId
       resolve(view)
     }catch{reject(new Problem(409,stale))}
@@ -131,8 +143,19 @@ export async function serveSurface(entry,handoffs,query,wake){
   const response={id,request,handoffId,proof}
   try{
     const data=await handoffs.surface(entry.row,handoffId,command,read.controller.signal)
-    if(data.liveTab===prompt.liveTab && data.handoffId===handoffId)
+    if(data.liveTab===prompt.liveTab && data.handoffId===handoffId){
       Object.assign(response,{view:publicView(data.view),liveTab:data.liveTab,viewId:data.viewId})
+      const frame=data.view.frame
+      if(query.frameV1===true && !response.view.private && validFrame(frame)){
+        if(Buffer.byteLength(JSON.stringify(response))+frame.length<15000) response.image=frame
+        else{
+          response.length=frame.length
+          read.parts=[]
+          for(let offset=0;offset<frame.length;offset+=14400)
+            read.parts.push({id,request,handoffId,proof,offset,fragment:frame.slice(offset,offset+14400)})
+        }
+      }
+    }
   }catch{ /* Return a stale marker. Never send page or provider errors. */ }
   if(!read.controller.signal.aborted && entry.proof===proof && entry.read===read){
     read.reply=response

@@ -2,6 +2,14 @@
 
 [Build and test](../README.md#build-and-test) · [First device](#first-live-device-check) · [Release checks](../scripts/build-release.md)
 
+## Version 0.6.61
+
+- Archive a running chat. Confirm that only **Archived** lists it in Chats, its pending requests still reach the banner and restoring it preserves its messages. Check both sides of a linked workspace.
+- Start a voice call and watch the receiver lift. Check the listening tilt, speaking mouth, pause and hang-up in the header and panel. Try a question, a private review, switching pages and returning from the background. Repeat at phone width with reduced motion.
+- Open a public page from **Browsers**, interact with a control and close the tab. Check that no chat was added. Try again with **Hand to Luma** and check that one chat opens, keeping the same tab through takeover, expansion and handback.
+- Compare the model, effort and permission settings in a run and in **Usage**. Check a provider that reports only some fields and an older run with no settings.
+- Check that ⌘1 through ⌘8 follow the sidebar order from Chats to Advanced. Try Ctrl on Windows or Alt+Shift with the same numbers in the portal.
+
 ## Version 0.6.50
 
 - Open Agent settings in the app and portal. Change provider and confirm that its available models, effort levels and permission options appear. Scan again without saving. Check that a draft still uses the same model.

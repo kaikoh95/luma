@@ -94,7 +94,11 @@ let auth, authConfig, challenge, mode, switchToken, passportSession
 let fresh = false
 // A fixed local panel is the only sign-in return target. Never accept a
 // redirect URL or concatenate a query string from a callback or storage.
-const workspacePanels = new Set(['install','chats','browsers','goals','schedules','workflows','clips','organizer','machines','accounts','activity','usage','advanced','settings'])
+const workspacePanels = new Map([
+  ['install','install'],['chats','chats'],['browsers','browsers'],['goals','goals'],['schedules','schedules'],
+  ['workflows','workflows'],['clips','clipboard'],['organizer','notes'],['machines','constellation'],
+  ['accounts','constellation'],['activity','history'],['usage','usage'],['advanced','advanced'],['settings','settings']
+])
 const panel = value => workspacePanels.has(value) ? value : ''
 const authHash = location.hash.startsWith('#signup-workspace') ? '#signup-workspace' : '#signin-workspace'
 const requestedPanel = home && !location.search && location.hash.startsWith(authHash+'-') ?
@@ -218,7 +222,8 @@ async function session(method = 'GET', payload, methods = false) {
 function showMember(user, provider) {
   if (typeof user?.email !== 'string' || !user.email) throw new Error('Missing profile')
   if (workspaceLogin) {
-    location.replace('/workspace'+(workspacePanel?'/'+workspacePanel:''))
+    const slug=workspacePanels.get(workspacePanel)
+    location.replace('/workspace'+(slug?'/'+slug:''))
     return
   }
   if (dialog?.open) dialog.close()

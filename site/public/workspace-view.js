@@ -4,6 +4,7 @@ import {chartView,workspaceHome,chatLibrary,mountSidebar,sidebarMachine,chatMach
 import {currentWorkspace,workspacePath} from '/workspace-routes.js'
 import glyphs from '/icons.js'
 import {usageChart} from '/usage-chart.js'
+import {executionList,executionSummary,lastCallSummary} from '/usage-report.js'
 import {renderRich} from '/chat-rich.js'
 import {sessionSearch} from '/usage-search.js'
 const $=id=>document.getElementById(id)
@@ -100,7 +101,7 @@ function appLink(page){
 }
 const panels=[...root.querySelectorAll('[data-page]')]
 let active='chat',selectedChat,usageKey='',deviceKey='',chatKey=''
-let library,libraryRows,openThread,overview,overviewState,overviewName
+let library,libraryRows,openThread,archiveThread,overview,overviewState,overviewName
 function displayOverview(){
   if(active!=='overview' || !overviewState || !$('overview')) return
   overview??=workspaceHome($('overview'),{
@@ -119,13 +120,15 @@ $('workspace-home')?.addEventListener('click',event=>{
 })
 function displayLibrary(){
   if(active!=='chats' || !$('chat-library')) return
-  library??=chatLibrary($('chat-library'),{open:id=>openThread?.(id),create:()=>$('new-chat').click()})
+  library??=chatLibrary($('chat-library'),{open:id=>openThread?.(id),create:()=>$('new-chat').click(),
+    archive:(id,value)=>archiveThread(id,value)})
   if(libraryRows) library(libraryRows)
 }
-function recent(threads,turns,showChat,paused,waiting=new Map(),review){
-  libraryRows=threads.map(({id,title,time})=>{
+function recent(threads,turns,showChat,paused,waiting=new Map(),review,archive){
+  archiveThread=archive
+  libraryRows=threads.map(({id,title,time,archived})=>{
     const turn=turns.get(id)
-    return {id,title,time:turn?.updatedAt||time,mode:turn?.agent?'Agent':turn?'Chat':'',input:waiting.get(id)?.label,
+    return {id,title,archived,time:turn?.updatedAt||time,mode:turn?.agent?'Agent':turn?'Chat':'',input:waiting.get(id)?.label,
       phase:paused.has(id)?'paused':turn?.state||(!time?'draft':'')}
   })
   openThread=id=>{
@@ -362,9 +365,11 @@ function usageRow(row,key,title,meta,expanded){
   const cost=el('span',tokens(row)+' tokens')
   cost.append(el('small',money(row)))
   summary.append(name,cost,icon('down'))
-  const detail=[row.models?.length>1?'':row.model,split(row),count(row.calls,'AI call'),number(row.failed)+' failed',
+  const detail=[split(row),count(row.calls,'AI call'),number(row.failed)+' failed',
     ((row.ms||0)/1000).toFixed(1)+'s in model calls',counts(row),costs(row)].filter(Boolean)
   item.append(summary,el('p',detail.join(' · ')))
+  const settings=row.id && lastCallSummary(row)
+  if(settings) item.append(el('p',settings))
   if(row.models?.length>1) for(const model of row.models){
     const breakdown=el('p')
     breakdown.append(el('strong',model.model),' · '+tokens(model)+' tokens · '+money(model,true),el('small',[split(model),counts(model),costs(model)].filter(Boolean).join(' · ')))
@@ -411,7 +416,7 @@ function conversation(rows,threads,id,turn,retained){
   const title=row?sessionSearch([row],threads)[0].title:''
   const latest=turn?.agent?turn.agent.usage:turn?.usage
   const running=['queued','running'].includes(turn?.state)
-  const key=JSON.stringify([id,row,title,latest,turn?.state,!!turn?.agent])
+  const key=JSON.stringify([id,row,title,latest,turn?.state,!!turn?.agent,turn?.agent?.execution])
   if(key===meterKey) return
   meterKey=key
   const interrupted=['stopped','failed'].includes(turn?.state)
@@ -444,6 +449,8 @@ function conversation(rows,threads,id,turn,retained){
     if(latest.calls || latest.failed || latest.missingUsage) body.append(...receipt(latest))
     else body.append(el('p',running?'Waiting for model usage…':empty))
   }
+  const settings=latest?executionSummary(turn.agent?.execution,latest.calls>0):lastCallSummary(row)
+  if(settings) body.append(el('p',settings))
   if(estimated(row) || estimatedPrices(row) || estimated(latest) || estimatedPrices(latest))
     body.append(el('p','~ marks estimates. Provider bills may differ.'))
 }
@@ -577,13 +584,13 @@ function caption({target,time}){
 }
 function chat(messages=[]){
   // Compare the source and caption, never rendered text with code controls.
-  const key=JSON.stringify(messages.map(m=>[m.role,m.text,!!m.jobId,m.target,m.time]))
+  const key=JSON.stringify(messages.map(m=>[m.role,m.text,!!m.jobId,m.target,m.time,m.execution]))
   if(key===chatKey) return
   chatKey=key
   const thread=$('chat'),log=$('transcript')
   const nearBottom=thread.scrollHeight-thread.scrollTop-thread.clientHeight<90 || !log.childElementCount
   $('welcome').hidden=messages.length>0
-  log.replaceChildren(...messages.map(({role,text,time,target,jobId})=>{
+  log.replaceChildren(...messages.map(({role,text,time,target,jobId,execution})=>{
     const user=role==='user'
     const block=el('div',null,'message '+(user?'user':'assistant'))
     const content=el('div')
@@ -600,6 +607,12 @@ function chat(messages=[]){
     content.append(el('span',user?'You':'Luma','sr-only'),body)
     const meta=caption({target,time})
     if(meta) content.append(el('small',meta))
+    const settings=!user && executionList(execution)
+    if(settings){
+      const receipt=el('details',null,'agent-history-receipt')
+      receipt.append(el('summary','Agent activity'),settings)
+      content.append(receipt)
+    }
     block.append(content)
     return block
   }))
@@ -631,7 +644,7 @@ function reset(){
   overview=overviewState=overviewName=undefined
   $('overview')?.replaceChildren()
   libraryRows=undefined
-  openThread=library=null
+  openThread=archiveThread=library=null
   $('chat-library')?.replaceChildren()
   sessionPanel=null
   conversation([],[],null,null,false)

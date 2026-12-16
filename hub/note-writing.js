@@ -4,6 +4,7 @@ import {randomUUID} from 'node:crypto'
 import {baseId,defaultName} from './coordinator.js'
 import {Problem,requireThat} from './core.js'
 import {workerNames} from './agent-workers.js'
+import {activeOptions} from './cli-preferences.js'
 import {promptLimit} from '../web/workflows.js'
 
 const steps='Use checkboxes only for confirmed, still-open actions or explicit unchecked tasks. Never turn suggestions, questions, conditional plans, completed or cancelled work or items marked [x] or [X] into tasks. Start each task on its own line with "- [ ] ". Keep owners and deadlines only when explicitly stated.'
@@ -121,7 +122,8 @@ async function write(hub,self,metrics,{choice,model},text){
     (native?'Return only the JSON object with a single text field containing your preview.':'Return only the requested preview text.'),
     user:text,...(native?{format:workerFormat}:id==='apple'?{write:true}:{})}
   const signal=hub.sessions?.signal()
-  return metrics.agent(self,model,prompt,async()=>{
+  const options=activeOptions(hub.data.workerPreferences?.[id],'notes')
+  return metrics.agent(self,{...model,options},prompt,async()=>{
     const response=native?await hub.agent.worker(id,prompt,signal,'notes'):kind==='cli'?
       await hub.agent.cli(id,prompt,signal):await hub.ai.agentCompletion(id,prompt,signal,self)
     let value=response?.text
@@ -131,8 +133,8 @@ async function write(hub,self,metrics,{choice,model},text){
       value=parsed && typeof parsed==='object' && !Array.isArray(parsed) &&
         Object.keys(parsed).length===1 && Object.hasOwn(parsed,'text')?parsed.text:undefined
     }
-    const {usage,reportedCost}=response||{}
-    return !response?.error && valid(value,5000)?{reply:value,usage,reportedCost}:{error:true,usage,reportedCost}
+    const {usage,reportedCost,execution}=response||{}
+    return {...(!response?.error && valid(value,5000)?{reply:value}:{error:true}),usage,reportedCost,execution}
   })
 }
 

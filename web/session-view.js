@@ -50,8 +50,10 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
             <button type="button" aria-pressed="false">Detached</button>
           </div>
         </div>
-        <ul aria-label="Sessions" tabindex="0" hidden></ul>
-        <div class="luma-skeleton" aria-hidden="true"></div>
+        <div class="sv-results" aria-busy="true">
+          <ul aria-label="Sessions" tabindex="0" hidden></ul>
+          <div class="luma-skeleton sv-loading" aria-hidden="true"></div>
+        </div>
         <div class="sv-bottom"><span role="status" aria-atomic="true"></span><time hidden></time></div>
       </div>
       <div class="sv-stack" hidden>
@@ -93,6 +95,7 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
   const get=q=>root.querySelector(q)
   const total=get('.sv-totals strong'),counts=get('.sv-totals span'),refresh=get('.sv-refresh'),request=get('.sv-request')
   const search=get('.sv-find input'),filters=[...root.querySelectorAll('.sv-find [aria-pressed]')],list=get('ul'),status=get('.sv-bottom span'),time=get('time')
+  const results=get('.sv-results'),skeleton=get('.sv-loading')
   const panel=get('.sv-terminal'),output=get('pre')
   const stack=get('.sv-stack'),folds=get('.sv-folds')
   const grid=document.createElement('span'),feedback=get('.sv-feedback')
@@ -218,6 +221,7 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
     root.style.minHeight=''
     queue.length=0
     pane=lastFrame=undefined
+    output.removeAttribute('aria-busy')
     input.reset()
     output.textContent=grid.textContent=feedback.textContent=''
     frameDue=false
@@ -357,7 +361,10 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
     if(focusNext!==next) focusNext=undefined
     blocked=false
     frameDue=!!ref
-    if(ref) grid.textContent='Connecting…'
+    if(ref){
+      grid.textContent='Connecting…'
+      output.setAttribute('aria-busy','true')
+    }
     display()
     return true
   }
@@ -366,6 +373,9 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
   }
   async function read(){
     const started=Date.now()
+    results.setAttribute('aria-busy','true')
+    list.inert=true
+    skeleton.hidden=false
     status.textContent='Checking sessions…'
     controls()
     try{
@@ -403,8 +413,12 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
     }finally{
       afterRead=''
       loading=false
-      root.querySelector('.luma-skeleton')?.remove()
-      if(!signal.aborted) display()
+      if(!signal.aborted){
+        display()
+        skeleton.hidden=true
+        list.inert=false
+        results.setAttribute('aria-busy','false')
+      }
     }
   }
   function change(kind,id){
@@ -476,6 +490,7 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
   signal.addEventListener('abort',()=>resize.disconnect(),{once:true})
   function paint(frame){
     if(!frameOK(frame)) throw Error()
+    output.removeAttribute('aria-busy')
     const {x,y,lines,cols,rows,pane:next}=frame
     if(pane && pane!==next){
       queue.length=0

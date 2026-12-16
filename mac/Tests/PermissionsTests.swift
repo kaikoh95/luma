@@ -133,6 +133,15 @@ struct PermissionTests {
                                        virtualDisplayAvailable: false, virtualDisplayAutomatic: false)
         precondition(unsupported.dashboard == ["displayReady": true, "virtualDisplay": false,
                                               "virtualDisplayAvailable": false, "virtualDisplayAutomatic": false])
+        precondition(unsupported.virtualDisplayReport == "unsupported")
+        for enabled in [false, true] {
+            for automatic in [false, true] {
+                let setup = DisplaySetup(displayReady: false, virtualDisplay: enabled,
+                                         virtualDisplayAvailable: true, virtualDisplayAutomatic: automatic)
+                let expected = (enabled ? "1" : "0") + (automatic ? "-auto" : "-manual")
+                precondition(setup.virtualDisplayReport == expected)
+            }
+        }
         let owner = Hub.ScreenPairings.Device(id: "device", name: "Paired", platform: "web", trusted: false, agent: false)
         for granted in [false, true] {
             precondition(!DisplaySetup.eligible(granted: granted, pairings: nil))

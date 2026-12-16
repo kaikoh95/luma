@@ -34,6 +34,61 @@ export function connections(state){
   return {people:[...people.values()],devices:[...devices.values()],edges}
 }
 
+// The host reports display availability independently of CPU and memory.
+// Missing reports are unknown, never a claim that a display is off.
+export function displayInventory(state,native=false){
+  if(state.account?.id!=='owner' || !state.pool?.machines) return []
+  const machines=new Map(state.pool.machines.map(m=>[m.id,m]))
+  const rows=[]
+  for(const d of state.devices||[]){
+    if(!d?.id || d.platform!=='macos' || d.shared || d.accountId!==state.account.id || !machines.has(d.id)) continue
+    const machine=machines.get(d.id)
+    machines.delete(d.id)
+    const offline=d.online===false || machine.status==='offline'
+    const report=machine.virtualDisplay
+    const known=!offline && d.online===true && [0,1].includes(report?.count) && typeof report.automatic==='boolean'
+    const local=native && d.id===state.self && d.id===state.pool.coordinatorId
+    rows.push({name:text(d.name,'Mac'),offline,local,
+      ...(known?{count:report.count,automatic:report.automatic}:{})})
+  }
+  return rows
+}
+
+function showDisplays(chart,rows){
+  const key=JSON.stringify(rows)
+  if(chart.displayKey===key && chart.displays?.isConnected) return
+  chart.displays?.remove()
+  chart.displayKey=key
+  if(!rows.length) return
+  const section=chart.displays=el('section','displays')
+  section.setAttribute('aria-label','Virtual displays')
+  const head=el('div','display-head'),list=el('ul','display-list')
+  const known=rows.filter(row=>row.count!==undefined)
+  const total=known.reduce((sum,row)=>sum+row.count,0)
+  head.append(el('h2','','Virtual displays'),el('span','display-total',known.length?total+' active':'Status unknown'))
+  let remote=false
+  for(const row of rows){
+    const item=el('li','display-row')
+    const status=row.offline?'Offline':row.count===undefined?'Status unknown':
+      row.count+' active · Automatic '+(row.automatic?'on':'off')
+    item.append(el('bdi','display-name',row.name),el('span','display-state',status))
+    if(row.count && row.local){
+      const manage=el('button','display-remove','Remove display…')
+      manage.type='button'
+      manage.dataset.do='mac-display'
+      manage.dataset.id='virtualDisplay'
+      manage.setAttribute('aria-haspopup','dialog')
+      item.append(manage)
+    }else if(row.count) remote=true
+    list.append(item)
+  }
+  const hint=el('p','display-hint','Luma supports one virtual display per Mac.')
+  if(known.length!==rows.length) hint.append(' The count excludes offline Macs and unknown displays.')
+  if(remote) hint.append(' To remove a display, open ',el('strong','','Advanced → Screen sharing → Virtual display'),' in Luma on that Mac.')
+  section.append(head,list,hint)
+  chart.map.after(section)
+}
+
 const svgNS='http://www.w3.org/2000/svg'
 function el(tag,className,value){
   const node=document.createElement(tag)
@@ -406,7 +461,7 @@ function diagram(root,graph,prior){
 // CPU and memory updates never rebuild the diagram. One mounted chart per
 // workspace, reset immediately on sign-out, coordinator or account changes.
 let last
-export function drawConstellation(root,graph,scope){
+export function drawConstellation(root,graph,scope,displays=[]){
   if(!graph.people.length){
     clearConstellation()
     root.replaceChildren()
@@ -416,6 +471,7 @@ export function drawConstellation(root,graph,scope){
   const previous=last
   if(previous?.scope===scope && previous.signature===signature){
     if(root.firstChild!==previous.map) root.replaceChildren(previous.map)
+    showDisplays(previous,displays)
     return
   }
   const keep=previous?.scope===scope
@@ -424,9 +480,11 @@ export function drawConstellation(root,graph,scope){
   clearConstellation()
   last={...diagram(root,graph,prior),scope,signature}
   last.restore(key,focused)
+  showDisplays(last,displays)
 }
 export function clearConstellation(){
   last?.disconnect()
   last?.map.remove()
+  last?.displays?.remove()
   last=undefined
 }

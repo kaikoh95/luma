@@ -153,7 +153,7 @@ await portalFixture(async({page,hub,cloud,history,settled,refresh})=>{
     if(action!=='signout'){
       await settled()
       if(action==='leave'){
-        await page.keyboard.press('Control+2')
+        await page.keyboard.press('Control+3')
         await host.locator('.nl-results[aria-busy=false]').waitFor()
         assert.equal((await draft.inputValue()).trim(),edited)
       }else await launch()

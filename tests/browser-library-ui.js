@@ -60,7 +60,7 @@ try{
     await check()
     await add.click()
     assert(await url.evaluate(el=>el===document.activeElement))
-    for(const address of ['http://example.org','https://example.org?x=1','example.org#old','https://user@example.org',
+    for(const address of ['http://example.org','https://example.org?code=example','example.org#access_token=example','example.org?%74oken=test','https://user@example.org',
       'example.org:443','example.org/../info','localhost','127.0.0.1','example.org/%61ccount','example.org/%2f']){
       await url.fill(address)
       await url.press('Enter')
@@ -114,10 +114,10 @@ try{
         libraryHeader,libraryBlank,settings(){},open(){events.push('opened')},
         discover:({target})=>new Promise(resolve=>{
           events.push(target)
-          window.finishScan=patch=>resolve({host:target,browserStart:true,revision:'rev',
+          window.finishScan=patch=>resolve({host:target,browserStart:true,browserInline:true,revision:'rev',
             providers:[{id:'test'}],defaultProvider:'test',...patch})
         }),
-        submit:async()=>events.push('sent')
+        call:async()=>events.push('sent')
       })
     },machines)
     await url.fill('example.org')
@@ -145,10 +145,13 @@ try{
       window.library=mountBrowsers(document.querySelector('main>div'),{machines,rows:[]},{
         libraryHeader,libraryBlank,settings(){},open(){events.push('opened')},
         discover:(request,signal)=>new Promise(resolve=>{
-          scans.push({request,signal,finish:patch=>resolve({host:request.target,browserStart:true,
+          scans.push({request,signal,finish:patch=>resolve({host:request.target,browserStart:true,browserInline:true,
             revision:'rev',providers:[{id:'test'}],defaultProvider:'test',...patch})})
         }),
-        submit:async(text,a,b,options)=>events.push(options)
+        refresh(){},call:async(op,{target,browserStart,browserOnly,agentChoice})=>{
+          if(op==='ask') events.push({target,browserStart,browserOnly,agentChoice})
+          throw Error('offline')
+        }
       })
     },machines)
     const suggestion=page.locator('.bl-suggest')
@@ -161,7 +164,7 @@ try{
       assert.deepEqual(await page.evaluate(index=>scans[index].request,index),{op:'chatProviders',target})
       await page.evaluate(({index,patch})=>scans[index].finish(patch),{index,patch})
     }
-    await url.fill('example.org/guide')
+    await url.fill('example.org/guide?x=1#old')
     await update({machines:offline,rows:[]})
     await page.waitForFunction(()=>scans.length===1)
     await update({machines,rows:[]})
@@ -191,12 +194,12 @@ try{
     await suggestion.click()
     assert(await suggestion.isHidden())
     assert.equal(await picker.inputValue(),'desk')
-    assert.equal(await url.inputValue(),'example.org/guide')
+    assert.equal(await url.inputValue(),'example.org/guide?x=1#old')
     assert.deepEqual(await actions(),[])
     await submit.click()
     await finish()
-    assert.deepEqual(await actions(),[{target:'desk',browserStart:'https://example.org/guide',
-      agentChoice:{id:'test',revision:'rev'}},'opened'])
+    assert.deepEqual(await actions(),[{target:'desk',browserStart:'https://example.org/guide?x=1#old',
+      browserOnly:true,agentChoice:{id:'test',revision:'rev'}}])
     await page.evaluate(()=>library.dispose())
     assert.deepEqual(errors,[])
     await page.close()

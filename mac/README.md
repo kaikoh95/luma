@@ -15,7 +15,7 @@ Choose **Review permissions** on the home or chat banner, or open **Settings →
 | Timer notifications | Get [alerts and sounds](https://developer.apple.com/documentation/usernotifications/asking-permission-to-use-notifications) for Mac timers. Active timers can receive alerts if you opt in before they finish. A restored or paired timer cannot trigger the system permission prompt. |
 | Accessibility | Arrange windows or send input during approved screen sessions. This gives Luma broad control over other apps. |
 | Screen Recording | Share the main display with an approved viewer. Full control is a separate grant for a specific pairing. Use **Stop Sharing** to end a connection. |
-| Microphone and Speech Recognition | Use **Start voice** to send spoken requests. The Mac may use Apple’s speech service. End the call to stop listening. |
+| Microphone and Speech Recognition | Use **Call Luma** or **Start voice** to send spoken requests. The Mac may use Apple’s speech service. End the call to stop listening. |
 
 If you previously declined a permission, use **Open Settings…** on its card. Follow any restart instructions from macOS, then choose **Check again**. These grants are independent of device pairing and per-session approvals.
 
@@ -32,15 +32,15 @@ Choose **Settings → AI provider** (⌘ ,) to select the regular chat model, co
 | Menu item | Shortcut | What opens |
 |---|---|---|
 | Show Luma | ⌥ Space | Brings the companion forward. The shortcut toggles its visibility. Pending requests replace this item with **Review requests**. |
-| Show Luma Panel | ⌘ L | Opens or focuses the panel while Luma is active, including in Float. The microphone stays off until you choose **Start voice**. Use **Float** to pin Luma and **Restore** to return to the regular window. |
+| Show Luma Panel | ⌘ L | Opens or focuses the panel while Luma is active, including in Float. Use **Float** to pin Luma and **Restore** to return to the regular window. Minimizing keeps an ongoing voice call connected. |
 | All Chats | ⌘ 1 | Shows all chats, including conversations with work in progress. |
 | Clipboard History | ⌥ ⇧ V | Opens the clipboard view, including when the window is hidden. Opening it leaves your sharing and capture settings unchanged. |
-| Schedules | ⌘ 4 | Opens schedules and their run controls. |
+| Schedules | ⌘ 5 | Opens schedules and their run controls. |
 | Record Meeting or Screen… | ⇧ ⌘ R | Choose sources on macOS 15 or later. Files save as you go in Movies → Luma Recordings on this Mac. To create a note, review the transcript and paste it into Notes. |
 | Transcribe Recording… | File menu | Opens the audio picker on macOS 26 or later. Review the language and permission before starting. |
 | Open web dashboard | File menu | Opens the same Mac hub in your default browser. |
 
-Use ⌘ 1 through ⌘ 8 for Chats, Notes, Goals, Schedules, Workflows, Clipboard, Advanced and Browsers. Open Machine pool and History from Settings. Use ⌘ 0 for Usage, ⌘ , for Settings and ⌘ K for a new chat.
+Use ⌘ 1 through ⌘ 8 in sidebar order for Chats, Browsers, Notes, Goals, Schedules, Workflows, Clipboard and Advanced. Open Constellation and History from Settings. Use ⌘ 0 for Usage, ⌘ , for Settings and ⌘ K for a new chat.
 
 Luma registers global shortcuts independently. If another app owns one, open the corresponding menu item in Luma.
 

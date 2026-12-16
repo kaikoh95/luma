@@ -1,13 +1,13 @@
 dialog:has(.note-editor){width:min(616px,calc(100vw - 24px));padding:0;max-height:92dvh;scroll-padding-block:18px;overscroll-behavior:contain}
 dialog:has(.note-editor)>div{padding:22px}
-.note-editor{
+:is(.note-editor,.nl-read){
   --ne-text:var(--ink,#222724);--ne-copy:#53635e;--ne-accent:#0a695d;--ne-error:#9b3928;
   --ne-surface:var(--surface,#fff);--ne-soft:var(--paper,#f7f8f6);--ne-focus:var(--teal,#087e71);
   --ne-line:#d8e2dd;--ne-tint:var(--mint,#e9f6f1);--ne-alert:#ffefe9;
   color:var(--ne-text);font-size:14px;line-height:1.5;text-align:start;min-width:0;overflow-wrap:anywhere;
   container:note / inline-size
 }
-:root[data-theme=dark] .note-editor{--ne-copy:#b4c5bf;--ne-accent:#92ebd5;--ne-error:#ffb5a1;--ne-line:#3e5150;--ne-alert:#492c27}
+:root[data-theme=dark] :is(.note-editor,.nl-read){--ne-copy:#b4c5bf;--ne-accent:#92ebd5;--ne-error:#ffb5a1;--ne-line:#3e5150;--ne-alert:#492c27}
 .note-editor [hidden]{display:none!important}
 .note-editor .ne-head,.note-editor .ne-buttons,.note-editor .ne-foot,.note-editor .ne-boundary{
   display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0
@@ -163,28 +163,28 @@ dialog:has(.note-editor)>div{padding:22px}
 @media not (forced-colors:active){
   .note-editor :is(.ne-rich,.ne-draft,.ne-write textarea)[data-quiet-focus]:focus{outline:none!important}
 }
-.note-editor .ne-line{margin:0;position:relative;min-height:1.6em}
-.note-editor .ne-line strong{font-weight:710;color:inherit}
-.note-editor .ne-line em{font-style:italic}
-.note-editor .ne-line[data-block=heading]{
+:is(.note-editor,.nl-read) .ne-line{margin:0;position:relative;min-height:1.6em}
+:is(.note-editor,.nl-read) .ne-line strong{font-weight:710;color:inherit}
+:is(.note-editor,.nl-read) .ne-line em{font-style:italic}
+:is(.note-editor,.nl-read) .ne-line[data-block=heading]{
   font-size:1.21em;letter-spacing:-.035em;font-weight:660;line-height:1.4;min-height:1.4em;padding-block:4px
 }
-.note-editor .ne-line[data-level="1"]{font-size:1.4em}
-.note-editor .ne-line:is([data-block=fence],[data-block=quote]),.note-editor .ne-line code{background:var(--ne-soft)}
-.note-editor .ne-line[data-block=fence],.note-editor .ne-line code{font: .9em/1.65 ui-monospace,monospace;color:var(--ne-accent);padding-inline:5px;white-space:pre-wrap}
-.note-editor .ne-line code{border-radius:5px;padding-block:2px}
-.note-editor .ne-line[data-block=quote]{border-inline-start:3px solid var(--ne-focus);color:var(--ne-copy);padding-inline:12px}
-.note-editor .ne-line:is([data-block=bullet],[data-block=task]){padding-inline-start:1.55em}
-.note-editor .ne-line[data-indent]{margin-inline-start:1em}
-.note-editor .ne-line[data-marker]::before{
+:is(.note-editor,.nl-read) .ne-line[data-level="1"]{font-size:1.4em}
+:is(.note-editor,.nl-read) .ne-line:is([data-block=fence],[data-block=quote]),:is(.note-editor,.nl-read) .ne-line code{background:var(--ne-soft)}
+:is(.note-editor,.nl-read) .ne-line[data-block=fence],:is(.note-editor,.nl-read) .ne-line code{font: .9em/1.65 ui-monospace,monospace;color:var(--ne-accent);padding-inline:5px;white-space:pre-wrap}
+:is(.note-editor,.nl-read) .ne-line code{border-radius:5px;padding-block:2px}
+:is(.note-editor,.nl-read) .ne-line[data-block=quote]{border-inline-start:3px solid var(--ne-focus);color:var(--ne-copy);padding-inline:12px}
+:is(.note-editor,.nl-read) .ne-line:is([data-block=bullet],[data-block=task]){padding-inline-start:1.55em}
+:is(.note-editor,.nl-read) .ne-line[data-indent]{margin-inline-start:1em}
+:is(.note-editor,.nl-read) .ne-line[data-marker]::before{
   content:attr(data-marker);position:absolute;inset-inline-start:0;min-width:1.3em;text-align:center;color:var(--ne-accent);font-variant-numeric:tabular-nums
 }
-.note-editor .ne-line[data-block=task]::before{
+:is(.note-editor,.nl-read) .ne-line[data-block=task]::before{
   content:'';position:absolute;inset-block-start:.3em;inset-inline-start:0;width:1em;height:1em;
   border:1.6px solid var(--ne-accent);border-radius:5px;text-align:center;color:var(--ne-surface);line-height:1
 }
-.note-editor .ne-line[data-checked=true]{text-decoration:line-through;color:var(--ne-copy)}
-.note-editor .ne-line[data-checked=true]::before{content:'✓';background:var(--ne-accent)}
+:is(.note-editor,.nl-read) .ne-line[data-checked=true]{text-decoration:line-through;color:var(--ne-copy)}
+:is(.note-editor,.nl-read) .ne-line[data-checked=true]::before{content:'✓';background:var(--ne-accent)}
 @container note (max-width:430px){
   .note-editor .ne-tools{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:2px}
   .note-editor .ne-tools button{min-width:0;height:36px}
@@ -297,30 +297,30 @@ dialog:has(.note-editor)>div{padding:22px}
 }
 
 /* Preserve the literal Markdown while the owner edits the table in place. */
-.note-editor .ne-table-wrap{
+:is(.note-editor,.nl-read) .ne-table-wrap{
   max-width:100%;overflow-x:auto;margin:8px 0;border-radius:11px;border:1px solid var(--ne-line);
   scrollbar-width:thin;overscroll-behavior-inline:contain;scroll-padding-inline:6px
 }
-.note-editor .ne-table{
+:is(.note-editor,.nl-read) .ne-table{
   width:100%;border-spacing:0;table-layout:auto;color:inherit;
   font-size:15px;font-variant-numeric:tabular-nums;text-align:start
 }
-.note-editor .ne-table .ne-line{
+:is(.note-editor,.nl-read) .ne-table .ne-line{
   position:static;vertical-align:top;min-width:5.75em;max-width:23em;height:2.6em;
   padding:7px 11px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;
   border:0;text-align:start;background:var(--ne-surface);color:inherit
 }
-.note-editor .ne-table th.ne-line{font-weight:620;background:var(--ne-tint)}
-.note-editor .ne-table .ne-line+.ne-line{border-inline-start:1px solid var(--ne-line)}
-.note-editor .ne-table td.ne-line{border-top:1px solid var(--ne-line)}
-.note-editor .ne-table [data-align=right]{text-align:right}
-.note-editor .ne-table [data-align=center]{text-align:center}
+:is(.note-editor,.nl-read) .ne-table th.ne-line{font-weight:620;background:var(--ne-tint)}
+:is(.note-editor,.nl-read) .ne-table .ne-line+.ne-line{border-inline-start:1px solid var(--ne-line)}
+:is(.note-editor,.nl-read) .ne-table td.ne-line{border-top:1px solid var(--ne-line)}
+:is(.note-editor,.nl-read) .ne-table [data-align=right]{text-align:right}
+:is(.note-editor,.nl-read) .ne-table [data-align=center]{text-align:center}
 .note-editor .ne-rich:focus .ne-table .ne-cell-active{box-shadow:inset 0 0 0 2px var(--ne-focus)}
 @media(forced-colors:active){
   .note-editor .ne-rich:focus .ne-table .ne-cell-active{outline:2px solid Highlight;outline-offset:-2px}
 }
 @container note (max-width:430px){
-  .note-editor .ne-table .ne-line{min-width:4.5em;padding:7px 8px}
+  :is(.note-editor,.nl-read) .ne-table .ne-line{min-width:4.5em;padding:7px 8px}
 }
 
 /* A drawing is a single, keyboard-editable item in the Markdown document. */
@@ -331,7 +331,7 @@ dialog:has(.note-editor)>div{padding:22px}
   border:1px solid var(--ne-line);border-radius:13px;cursor:pointer;color:var(--ne-text);
   user-select:none;-webkit-user-select:none
 }
-.note-editor .ne-diagram>svg.dg-surface{
+:is(.note-editor,.nl-read) .ne-diagram>svg.dg-surface{
   display:block;flex:none;width:100%;height:auto;max-height:min(300px,34dvh);
   aspect-ratio:auto;border:0;border-radius:0;margin:0
 }

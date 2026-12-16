@@ -19,7 +19,7 @@ function trend(series=[]){
   const points=series.map((x,i)=>[i*6+2,29-0.27*(Number.isFinite(x)?x:0)])
   return `<svg aria-hidden="true" class="cpu-trend" viewBox="0 0 94 32"><polyline points="${points.map(a=>a.join(',')).join(' ')}"/></svg>`
 }
-export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,toast,$,resolved,inventoryScope,inventoryTarget=()=>'mac'}){
+export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,toast,$,resolved,loadSessionView,inventoryScope,inventoryTarget=()=>'mac'}){
   const device=id=>state().devices.find(d=>d.id===id)
   // Only the local dashboard supplies a scope. A linked or paired view
   // never inherits this owner's access to the coordinator.
@@ -123,7 +123,7 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
       return result
     }
     try{
-      const {sessionView}=await import('./session-view.js')
+      const {sessionView}=await loadSessionView(host,signal)
       const terminal=access.interactive?{
         remote:target!=='mac',attached:()=>active()?inventoryAccess()?.ref:undefined,
         refs:()=>active()?inventoryAccess()?.refs:undefined,
@@ -216,7 +216,7 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
     const storage=p.machines.filter(m=>m.pressure?.includes('disk')).length
     return `<div class="pool-board">
       <div class="list-title"><h2>Constellation</h2>${owner?button('pair',icon('Plus')+'Add a computer','primary'):''}</div>
-      <div data-constellation></div>
+      <div data-constellation="${owner && !linked?'local':'remote'}"></div>
       <section class="pool-overview">
         <div class="row"><b>${online} of ${p.machines.length} online</b>${limited?`<span class="pool-status">${limited} busy</span>`:''}${storage?`<span class="pool-status">${storage} low on storage</span>`:''}</div>
         <p>${storage?'Low storage alone doesn’t stop tasks. Check free space before saving large files.':owner&&!p.configured?'This is your main computer. Add another computer to run tasks there or invite someone under People.':'When CPU or memory use is high, Luma can suggest another authorized machine. You choose where to send it.'}</p>

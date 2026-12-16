@@ -1,6 +1,7 @@
 import {Problem,requireThat} from './core.js'
 import {BrowserControls} from './browser-controls.js'
-import {publicPage} from './agent-public-page.js'
+import {browserPage,publicPage} from './agent-public-page.js'
+import {wwwAlternative} from './agent-handoffs.js'
 import {sensitive} from './agent-handoffs.js'
 
 export const liveTool={id:'liveBrowser',name:'Live browser',
@@ -22,8 +23,8 @@ export class LiveBrowser{
   #retired=new Set()
   version=0
   revision=0
-  constructor({start,ask,check,provider,claim,canOpenWindow}){
-    Object.assign(this,{start,ask,check,provider,claim,canOpenWindow})
+  constructor({start,ask,check,provider,claim,canOpenWindow,manualStart}){
+    Object.assign(this,{start,ask,check,provider,claim,canOpenWindow,manualStart})
   }
   get activeId(){
     if(this.#active && !this.#active.window.signal.aborted) return this.#active.id
@@ -96,11 +97,11 @@ export class LiveBrowser{
       this.#ensure(tab)
       requireThat(open,409,unavailable)
     }
-    async function inspect(){
+    async function inspect(frame=false){
       guard()
       const before=window.serial
       if(!privatePage && window.readable){
-        const view=await controls.inspect({surface:true})
+        const view=await controls.inspect({surface:true,frame})
         guard()
         if(!view.private && window.readable && before===window.serial){
           serial=before
@@ -117,7 +118,7 @@ export class LiveBrowser{
       const {op}=input
       if(op==='inspect'){
         keys(input,[])
-        return inspect()
+        return inspect(true)
       }
       requireThat(!privatePage && serial===window.serial && window.readable,409,unavailable)
       if(op==='scroll'){
@@ -134,7 +135,7 @@ export class LiveBrowser{
         guard()
         await page.waitForLoadState('domcontentloaded')
       }
-      return inspect()
+      return inspect(true)
     }
     const surface=async input=>{
       guard()
@@ -162,8 +163,9 @@ export class LiveBrowser{
   }
   async #personal(tab){
     // Playwright cannot switch a headless tab onto the desktop. Offer only
-    // the approved landing URL. Never export state or replay past actions.
-    await this.ask({kind:'browser',browserMode:'background',origin:tab.origin,website:tab.start,
+    // the approved public path. Never export state or replay past actions.
+    const path=tab.start.split(/[?#]/,1)[0]
+    await this.ask({kind:'browser',browserMode:'background',origin:tab.origin,website:path,
       action:'Review the original page in your own browser',
       message:'The agent is paused. The link opens the original page separately. Progress and sign-in stay in their respective tabs. Handing back closes the background tabs for this site and only tells the agent you returned.'},tab.window.signal)
     this.#ensure(tab)
@@ -213,7 +215,7 @@ export class LiveBrowser{
         await this.ask({kind:'browser',browserMode:'visible',origin:tab.origin,liveTab:tab.id,
           ...(allowed && !reviewed?{screenCheck:()=>!tab.window.signal.aborted && tab.window.serial===before}:{}),
           action:'Use tab '+tab.id,
-          message:(reviewed?'This tab is still outside the approved site or needs your attention. ':
+          message:(reviewed?'Handback received. Luma is still paused because the page is private, unavailable or outside '+tab.origin+'. ':
             'The agent is paused. ')+
             'Complete the step in the live window. Check the address before entering anything. Return to a regular page on '+tab.origin+' before handing back. Visible content will be shared with '+this.provider+'.'},tab.window.signal)
       }finally{tab.window.setHuman(false)}
@@ -234,11 +236,14 @@ export class LiveBrowser{
       }
       if(op==='open'){
         keys(input,['url'])
-        const url=publicPage(input.url)
+        // The owner submitted this exact address in Browsers. No other
+        // navigation, including a later agent open, inherits that decision.
+        const manual=this.version===0 && this.manualStart!==undefined && input.url===this.manualStart
+        let url=manual?browserPage(input.url):publicPage(input.url)
         requireThat(this.#tabs.size<8,400,'Close a finished live tab first.')
         requireThat(!this.#retired.has(url.origin),409,'This site was handed over for a private step. It cannot be reopened during this turn.')
         const canOpenWindow=!this.mode && !!this.canOpenWindow?.()
-        const response=await this.ask({kind:'approval',origin:url.origin,action:'Open '+url.href,
+        const response=manual?{browserMode:'background'}:await this.ask({kind:'approval',origin:url.origin,action:'Open '+url.href,
           browserMode:this.mode||'background',...(!this.mode?{canOpenWindow}:{}),
           message:'This site can run scripts and contact other sites. '+this.provider+
             ' can read visible content. Review each change here. Task tabs close when the turn ends. '+
@@ -249,7 +254,19 @@ export class LiveBrowser{
         this.version++
         this.#window??=await this.start(this.mode)
         this.check()
-        const window=await this.#window.create(url)
+        let window=await this.#window.create(url)
+        this.check()
+        const alternative=wwwAlternative(url.href,window.page.url?.())
+        if(alternative && !this.#retired.has(alternative.origin)){
+          await this.ask({kind:'approval',origin:alternative.origin,action:'Open '+alternative.href,
+            browserMode:this.mode,message:'This site redirected to '+alternative.origin+
+              '. Open a fresh tab there? The original tab will close. No cookies, search parameters or private steps will carry over.'},
+            window.signal)
+          await window.close()
+          this.check()
+          url=alternative
+          window=await this.#window.create(url)
+        }
         const id='b'+(++this.#sequence)
         const tab={window,id,origin:url.origin,start:url.href,controls:new BrowserControls(window.page,url.origin)}
         this.#tabs.set(id,tab)

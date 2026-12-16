@@ -34,13 +34,15 @@ When you first connect, choose **Sync to my account** to include earlier local w
 
 Start a **New chat**. Keep the defaults or choose a machine and open **More actions → Chat settings** to adjust the model, effort and permissions. Attach a text file, draw a diagram or type **@** to reference a note, workflow or machine. Each chat has its own progress and Stop control.
 
-For a voice call, select the Luma mascot on any page and choose **Start voice**. Open the panel with **⌘L** in the Mac app or **Alt+Shift+L** in a browser. Try *Make a note about today's launch* or *Ask the studio computer to open Calendar.*
+Choose **Call Luma** in a chat or open the mascot on any page and choose **Start voice**. The panel shortcut is **⌘L** in the Mac app and **Alt+Shift+L** in a browser. Try *Make a note about today's launch* or *Ask the studio computer to open Calendar.*
 
-Select **Review in chat** for approvals and private steps. **End call** stops the microphone. Running tasks have separate Stop controls. For supervised app tasks, see [Work on screen](docs/control.md#work-on-screen).
+The call stays with its original chat when you navigate. Luma can read a follow-up question aloud and take your answer by voice. For approvals and private steps, the mic pauses while you **Review in chat**. Switching away puts the call on hold. **End call** stops the microphone. Running tasks have separate Stop controls. For supervised app tasks, see [Work on screen](docs/control.md#work-on-screen).
+
+In **Chats**, choose **Archive chat** on a row to move it to **Archived**. You can open it there or choose **Restore chat**. Archiving leaves tasks running, and the banner still shows requests that need your input. Usual history retention applies.
 
 ## With the monitor off
 
-Open **Browsers → New browser**, choose a machine and enter a public web address. Browse first, then select **Hand back to agent** and tell Luma what to do in the same tab. You can also ask Luma to [start browsing from chat](docs/agent.md#work-in-a-live-tab).
+Open **Browsers → New browser**, choose a machine and enter a public web address. Browse first. To start a chat with the same tab, enter a task and select **Hand to Luma**. You can also ask Luma to [start browsing from chat](docs/agent.md#work-in-a-live-tab).
 
 Keep the selected machine awake and connected. **Open in window** shows the full tab on the host desktop. [Screen sharing](docs/control.md#work-together-on-screen) needs an unlocked desktop that the operating system can still draw.
 

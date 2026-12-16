@@ -185,9 +185,16 @@
 
     <div class="stage">
       <div class="luma-skeleton page-load" id="page-loading" role="status" hidden><span class="sr-only"></span></div>
-      <button id="waiting-input" type="button" hidden>
-        <i data-icon="chat"></i><span id="waiting-count" aria-live="polite"></span><strong>Review next</strong>
-      </button>
+      <div id="alerts">
+        <button class="alert handoff-jump" id="waiting-input" type="button" hidden>
+          <i data-icon="chat"></i><span id="waiting-count" aria-live="polite"></span><strong>Review next</strong><i data-icon="ChevronRight"></i>
+        </button>
+        <div class="alert pool-warning" id="machine-warning" hidden>
+          <i data-icon="LineChart"></i>
+          <div class="flex"><span id="machine-pressure" role="status"></span><small id="machine-load"></small></div>
+          <button type="button" data-nav="machines">Constellation <i data-icon="ChevronRight"></i></button>
+        </div>
+      </div>
       <section data-page="chat" id="chat" aria-label="Chat">
         <div id="chat-feed">
           <div id="welcome">
@@ -260,18 +267,16 @@
             <button id="session-pause" class="minor" type="button" aria-label="Pause Agent and keep verified work for Continue" title="Pause at the last verified step and continue later." hidden>Pause</button>
             <button id="session-stop" class="minor" type="button" aria-label="Stop without a continuation" title="End this task without a continuation. Started actions may still finish.">Stop</button>
           </div>
-          <form id="ask">
+          <form id="ask" class="la-composer">
             <label for="text" class="sr-only">Message Luma</label>
-            <textarea id="text" maxlength="2000" placeholder="Ask Luma anything…" required rows="1"></textarea>
+            <textarea id="text" maxlength="2000" placeholder="Ask Luma…" required rows="1"></textarea>
             <div class="tools">
               <label class="picker machine"><i data-icon="monitor"></i><select id="target" aria-label="Run on"></select><span id="no-target">No machines online</span><i data-icon="down"></i></label>
               <button class="la-options" type="button" hidden></button>
-              <label class="picker permissions"><i data-icon="shield"></i><select id="chat-permission" aria-label="Chat permissions" hidden></select><i data-icon="down"></i></label>
               <span class="grow">
                 <button id="chat-files" type="button" aria-haspopup="dialog" aria-controls="chat-file-dialog" hidden><i data-icon="note"></i>Chat files</button>
                 <button type="button" id="preview-open" aria-controls="work-preview" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="m10 9 5 3-5 3Z"/></svg><span>Preview file</span></button>
               </span>
-              <button type="button" class="quiet" id="model" data-nav="settings" title="How chat works"></button>
               <button id="send" title="Send message" aria-label="Send message"><i data-icon="up"></i></button>
             </div>
           </form>
@@ -284,7 +289,7 @@
       <section class="page" data-page="machines" hidden>
         <button type="button" class="settings-back" data-nav="settings"><i data-icon="ChevronLeft"></i>Settings</button>
         <div class="page-title"><h1>Constellation</h1><span id="machine-summary"></span><button id="accounts-pair" type="button" aria-haspopup="dialog" hidden><i data-icon="plus"></i>Add a computer</button></div>
-        <div data-constellation></div>
+        <div data-constellation="remote"></div>
         <p>Choose a paired computer for chat. Signing in alone doesn’t grant access.</p>
         <div id="machines"></div>
         <button type="button" class="minor" id="move-coordinator" aria-haspopup="dialog" aria-controls="move-dialog" hidden>Change coordinator</button>

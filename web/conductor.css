@@ -49,6 +49,47 @@
 }
 :is(#luma-agent,#la-panel) [data-mood=working]>.run-luma:before{left:2px}
 :is(#luma-agent,#la-panel) [data-mood=working]>.run-luma:after{right:2px}
+/* The little hand holds the receiver at the edge of the same 40px face. */
+.la-receiver{
+  position:absolute;right:-1px;top:10px;width:10px;height:20px;box-sizing:border-box;
+  border-right:4px solid #125057;border-radius:0 80% 80% 0;opacity:0;
+  transform-origin:50% 70%;transform:translate(-10px,9px) rotate(86deg) scale(.75)
+}
+.la-receiver:before,.la-receiver:after{
+  content:'';position:absolute;right:-2px;width:9px;height:6px;border-radius:3px;
+  background:linear-gradient(150deg,#5fd5c0,#146d6a 45%,#103d48);box-shadow:0 0 0 .7px #adfff0
+}
+.la-receiver:before{top:0;transform:rotate(-18deg)}
+.la-receiver:after{bottom:0;transform:rotate(18deg)}
+[data-call] .la-receiver{opacity:1;transform:rotate(10deg)}
+:is(#luma-agent,#la-panel) [data-call]>.run-luma:after{
+  right:-1px;bottom:13px;transform:rotate(-42deg);animation:none
+}
+[data-call=listening]>.run-luma{transform:rotate(7deg)}
+[data-call=listening]>.run-luma em{
+  top:0;right:0;clip-path:none;background:none;border-radius:50%;
+  border:1.6px solid transparent;border-right-color:#e8a848;transform:rotate(-43deg)
+}
+[data-call=speaking]>.run-luma b{
+  top:53%;height:6px;border:0;border-radius:50% 50% 65% 65%;
+  background:radial-gradient(ellipse at 50% 115%,#f8a09a 30%,#093b40 40%)
+}
+:is([data-call=paused],[data-call=held])>.run-luma em{
+  clip-path:none;background:none;border-inline:2px solid #e6a342;width:7px;height:8px;animation:none
+}
+@media(prefers-reduced-motion:no-preference){
+  .la-receiver{transition:transform .42s ease-in-out,opacity .18s .22s}
+  [data-call] .la-receiver{transition:transform .48s cubic-bezier(.2,.85,.25,1.25),opacity .14s}
+  :is(#luma-agent,#la-panel) .run-luma:after{transition:bottom .38s,right .38s,transform .38s}
+  [data-call=listening]>.run-luma{animation:la-listen 2.6s ease-in-out infinite}
+  [data-call=listening]>.run-luma em{animation:la-hear 1.35s ease-out infinite}
+  [data-call=speaking]>.run-luma b{animation:la-speak .68s ease-in-out infinite}
+  [data-call=speaking]>.run-luma{animation:la-nod 1.4s ease-in-out infinite}
+}
+@keyframes la-listen{50%{transform:translateY(-1px) rotate(12deg)}}
+@keyframes la-hear{from{opacity:0;scale:.7}30%{opacity:1}to{opacity:0;scale:1.65;translate:2px -2px}}
+@keyframes la-speak{0%,55%,100%{transform:scale(1,.3)}21%,78%{transform:scale(.86,1)}38%,91%{transform:scale(1.2,.55)}}
+@keyframes la-nod{40%{transform:translateY(-1px) rotate(-4deg)}75%{transform:rotate(2deg)}}
 @media(max-width:800px){
   #luma-agent{--la-scale:1.14}
   #app main>header:has(#luma-agent:not([hidden])) #page{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -169,14 +210,18 @@
 :is(#composer,#ask,#la-panel) .la-extras .lm-trigger span{font-size:14px}
 :is(#composer,#ask,#la-panel) .la-tools button:is(:hover,[aria-expanded=true],[data-custom]){background:var(--mint);color:var(--teal)}
 #la-panel .la-tools button[type=submit]{margin-left:auto;background:var(--teal);color:var(--accent-ink,#fff)}
+#la-panel .la-machine{position:relative;display:flex;align-items:center;min-width:0;max-width:calc(100% - 94px)}
+#la-panel .la-machine svg{position:absolute;pointer-events:none;width:16px;height:16px;left:11px}
+#la-panel .la-machine svg:last-child{width:14px;left:auto;right:10px;color:var(--dim)}
 #la-panel .la-target{
-  flex:0 1 auto;min-width:60px;max-width:calc(100% - 94px);text-overflow:ellipsis;min-height:38px;cursor:pointer;
+  min-width:0;max-width:100%;text-overflow:ellipsis;min-height:38px;cursor:pointer;
   border-radius:18px;border:1px solid var(--line);color:var(--ink);background:var(--la-card);
-  padding:6px 30px 6px 13px;font:inherit;font-size:13px;margin:0;appearance:none;
-  background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);
-  background-position:calc(100% - 15px) 52%,calc(100% - 10px) 52%;background-size:5px 5px;background-repeat:no-repeat
+  padding:6px 29px 6px 34px;font:inherit;font-size:13px;margin:0;appearance:none;-webkit-appearance:none
 }
-@media(forced-colors:active){#la-panel .la-target{appearance:auto}}
+@media(forced-colors:active){
+  #la-panel .la-target{appearance:auto;padding-inline:8px}
+  #la-panel .la-machine svg{display:none}
+}
 #la-panel .la-target:focus-visible{outline:2px solid var(--teal);outline-offset:1px}
 #la-panel .la-attachments,#la-panel .la-file-status{flex:none}
 #la-panel .lm-chips:not(:empty),#la-panel .la-attachments:not([hidden]){flex-wrap:nowrap;overflow:auto;padding:4px;margin:1px 0}
@@ -200,7 +245,7 @@
   :is(#luma-agent .la-launch,#la-panel .la-orb)[data-mood=working]:before{animation:la-orbit 3.2s linear infinite}
   :is(#luma-agent .la-launch,#la-panel .la-orb)[data-mood=working]>.run-luma{animation:la-think 2.8s ease-in-out infinite}
   :is(#luma-agent,#la-panel) [data-mood=working]>.run-luma:before,
-  :is(#luma-agent,#la-panel) [data-mood=working]>.run-luma:after{animation:la-type 1.6s ease-in-out infinite}
+  :is(#luma-agent,#la-panel) [data-mood=working]:not([data-call])>.run-luma:after{animation:la-type 1.6s ease-in-out infinite}
   :is(#luma-agent,#la-panel) [data-mood=working]>.run-luma:after{animation-delay:-.14s}
   .la-laptop:before{animation:la-spark 2.8s ease-in-out infinite}
   :is(#la-panel,#luma-agent):is([data-phase=listening],[data-phase=speaking],[data-phase=working]) .la-wave i{animation-name:la-beat;animation-duration:.85s;animation-iteration-count:infinite}
@@ -219,14 +264,15 @@
   #la-panel .la-target{font-size:16px}
   #la-panel .la-foot{padding-inline:9px}
   .tools .la-voice{width:40px;height:40px}
-  #composer .tools,#ask .tools{gap:5px;flex-wrap:wrap}
-  #ask .tools .machine,#composer .tools #target{max-width:38%}
   .topbar:has(#luma-agent:not([hidden])){gap:5px}
 }
 @media(max-height:440px){
   #la-panel{--la-gap:6px}
   #la-panel .la-privacy{max-height:36px;overflow:auto}
-  #la-panel .la-orb{display:none}
+  #la-panel .la-orb:not([data-call]){display:none}
+  #la-panel .la-hero:has([data-call]){flex-direction:row;align-items:center;padding-block:2px}
+  #la-panel .la-hero .la-orb[data-call]{--la-scale:.84;flex:none;margin:0}
+  #la-panel .la-hero:has([data-call]) .la-intro{display:none}
   #la-panel .la-bar{padding-block:0}
   #la-panel .la-body{min-height:38px}
   #la-panel .la-foot{padding-bottom:8px}
@@ -239,7 +285,10 @@
 #la-panel[data-keyboard] .la-body{min-height:40px}
 #la-panel[data-keyboard] .la-foot{padding-bottom:8px}
 #la-panel[data-keyboard] .la-privacy{max-height:36px;overflow:auto}
-#la-panel[data-keyboard] .la-orb{display:none}
+#la-panel[data-keyboard] .la-orb:not([data-call]){display:none}
+#la-panel[data-keyboard] .la-hero:has([data-call]){flex-direction:row;padding-block:2px}
+#la-panel[data-keyboard] .la-hero .la-orb[data-call]{--la-scale:.84;flex:none;margin:0}
+#la-panel[data-keyboard] .la-hero:has([data-call]) .la-intro{display:none}
 #la-panel.la-floating{inset:0;width:auto;max-width:none;height:100%;max-height:100%;border-radius:0;border:0}
 #la-panel.la-floating .la-pin{color:var(--teal);background:var(--mint)}
 #la-panel .la-context{display:block;width:100%;padding:5px 12px;min-height:34px;background:transparent;color:var(--dim);overflow-wrap:anywhere}
@@ -250,28 +299,8 @@
 #la-panel .la-desktop p:not(:empty){margin:8px 0 0}
 #la-panel .la-desktop .la-cancel{color:var(--la-danger)}
 :root:not([data-theme=dark]) :is(#luma-agent .la-launch,#la-panel .la-start,#la-panel .la-reveal,#la-panel[data-phase=review] .la-view,#la-panel [data-luma-app-task],.tools .la-voice){color:#086c60}
-@media(max-width:540px){
-  #ask:has(#chat-permission:not([hidden])) .tools:has(.la-voice:not([hidden])){grid-template-columns:max-content minmax(0,.72fr) minmax(0,1.28fr) 40px 44px}
-  #ask:has(.la-voice:not([hidden])) .permissions{grid-column:3/-1}
-  #ask:has(#chat-permission:not([hidden])) .tools:has(.la-voice:not([hidden])) #send{grid-column:5}
-}
 #la-panel .la-progress{font-size:13px;color:var(--dim);line-height:1.45;margin-top:9px;overflow-wrap:anywhere}
 
-/* The same compact input surface in the app and the portal. */
-#controls:has(.la-composer){container:la-composer / inline-size}
-:is(#composer,#ask).la-composer{
-  display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;
-  border-radius:25px;padding:8px 9px 8px 16px;
-}
-#composer.la-composer .chat-provider,#ask.la-composer #model{display:none}
-:is(#composer,#ask).la-composer :is(#input,#text){min-width:0;flex:1 1 200px;margin:6px 0}
-:is(#composer,#ask).la-composer .lm-refs{flex:0 0 100%;order:-1}
-#controls :is(#composer,#ask).la-composer .tools{
-  display:flex;flex:0 1 auto;margin:0;gap:6px;flex-wrap:nowrap;align-items:center;min-width:0;max-width:100%
-}
-#controls :is(#composer,#ask).la-composer .tools :is(.machine,button#target){max-width:156px;flex:0 1 auto}
-:is(#composer,#ask).la-composer .tools :is(.flex,.grow){align-items:center;flex:1 0 auto;gap:1px}
-:is(#composer,#ask).la-composer .tools :is(#send,.la-voice){width:38px;height:38px;min-width:38px;flex:none;padding:0}
 :is(#composer,#ask) button.la-more{
   border:0;border-radius:50%;background:transparent;display:inline-flex;
   align-items:center;justify-content:center;flex:none;width:40px;height:40px;cursor:pointer;padding:0;margin:0
@@ -285,12 +314,6 @@
   display:inline-flex;gap:7px;align-items:center;min-height:32px;max-width:100%;padding:4px 10px;margin:0
 }
 .la-attachments bdi{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-@container la-composer (max-width:790px){
-  :is(#composer,#ask).la-composer{padding:7px 10px 9px;border-radius:22px}
-  :is(#composer,#ask).la-composer :is(#input,#text){flex-basis:100%;margin:4px 0 8px}
-  #controls :is(#composer,#ask).la-composer .tools{flex:0 0 100%;gap:4px}
-  #controls :is(#composer,#ask).la-composer .tools :is(.machine,button#target){max-width:min(156px,100% - 134px)}
-}
 .la-results:not([hidden]){display:flex;gap:6px;align-items:center;overflow:auto;overscroll-behavior:contain;padding:4px 3px 8px}
 #controls .la-results button{
   flex:none;background:var(--mint);color:var(--teal);border:0;cursor:pointer;font:inherit;
@@ -366,8 +389,9 @@ body>.la-splash:not([hidden])::after{top:calc(50% + 76px);width:min(36vw,148px);
   @keyframes la-dream{0%,100%{opacity:.25;translate:0 1px}55%{opacity:1;translate:1px -1.5px}}
   @keyframes la-dream-away{to{opacity:0;translate:2px -4px}}
   @keyframes la-eyes-open{
-    0%,24%{transform:scaleY(.1)}
-    75%{transform:scaleY(1.12)}
+    0%,24%{top:calc(39% + 2.75px);height:1.5px}
+    75%{top:calc(39% - .5px);height:8px}
+    100%{top:39%;height:7px}
   }
   @keyframes la-stretch{
     from{transform:rotate(-9deg)}
@@ -382,4 +406,31 @@ body>.la-splash:not([hidden])::after{top:calc(50% + 76px);width:min(36vw,148px);
     56%{opacity:1;transform:translate(2px,-3px) scale(1.32) rotate(12deg)}
   }
   @keyframes la-wake-out{to{opacity:0}}
+}
+
+/* Keep call controls near the message being spoken. On other pages they
+   remain available without opening the conversation panel. */
+.la-chat-call{
+  display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;
+  padding:8px 10px;margin:0 0 8px;font-size:13px;color:var(--ink);
+  background:var(--surface);border:1px solid var(--line);border-radius:18px
+}
+.la-chat-call[hidden],.la-chat-call button[hidden]{display:none!important}
+.la-chat-call.la-docked{
+  position:fixed;z-index:81;bottom:max(10px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
+  width:min(590px,calc(100% - 24px));margin:0;box-sizing:border-box;box-shadow:0 10px 32px #06141133
+}
+.la-chat-call>div{flex:1 1 104px;min-width:0;line-height:1.45;overflow-wrap:anywhere}
+.la-chat-call strong{display:block;font-weight:600}
+.la-chat-call small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;color:var(--dim)}
+.la-chat-call button{
+  display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);padding:6px 10px;
+  border-radius:999px;background:var(--paper);color:var(--ink);font:inherit;min-height:36px;cursor:pointer
+}
+.la-chat-call button:hover{border-color:var(--teal)}
+.la-chat-call button[data-end]{color:var(--error,#ae4141);background:var(--surface)}
+.la-chat-call button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.tools .la-voice[aria-pressed=true]{box-shadow:0 0 0 2px var(--teal)}
+@media(prefers-reduced-motion:no-preference){
+  .tools .la-voice[aria-pressed=true] .la-wave i{animation-name:la-beat;animation-duration:.85s;animation-iteration-count:infinite}
 }

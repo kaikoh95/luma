@@ -1,5 +1,6 @@
 // Owner controls only exist while this exact handoff is paused. The site
-// supplies plain text, never markup, pixels, scripts, field values or URLs.
+// never supplies markup, scripts, field values or image URLs. A guarded
+// viewport image is optional and is never used to dispatch coordinates.
 const uuid=s=>typeof s==='string' && /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(s)
 const plain=(s,n)=>typeof s==='string' && s.trim() && s.length<=n && !/[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(s)
 const roles={click:['button','checkbox','radio','link'],fill:['searchbox','textbox'],select:['combobox']}
@@ -12,10 +13,14 @@ function checked(data,ref,details){
   for(const item of view.controls){
     if(!uuid(item?.ref) || ids.has(item.ref) || !Object.hasOwn(roles,item.op) || !roles[item.op].includes(item.role) ||
        !plain(item.label,96) || ![item.x,item.y,item.width,item.height].every(n=>Number.isFinite(n) && n>=0 && n<=1) ||
+       !item.width || !item.height || item.x+item.width>1.000001 || item.y+item.height>1.000001 ||
        (item.op==='select' && (!Array.isArray(item.options) || !item.options.length || item.options.length>40 ||
          !item.options.every(s=>plain(s,96))))) throw Error()
     ids.add(item.ref)
   }
+  const {frame}=view
+  if(frame!==undefined && (typeof frame!=='string' || frame.length>144000 || frame.length%4 ||
+    !/^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(frame))) throw Error()
   return view
 }
 function make(tag,cls,text){
@@ -24,7 +29,7 @@ function make(tag,cls,text){
   if(text) el.textContent=text
   return el
 }
-export function browserSurface({host,ref,details,read,valid}){
+export function browserSurface({host,ref,details,read,valid,busy,onPrivate}){
   if(!document.getElementById('browser-surface-css')){
     const sheet=make('link','')
     sheet.rel='stylesheet'
@@ -48,16 +53,27 @@ export function browserSurface({host,ref,details,read,valid}){
   refresh.setAttribute('aria-label','Refresh browser controls')
   const page=make('div','bs-page'),choice=make('div','bs-choice')
   const nav=make('div','bs-nav')
+  const zoom=button('Zoom in',()=>{
+    const expanded=page.classList.toggle('bs-zoom')
+    zoom.textContent=expanded?'Fit to width':'Zoom in'
+  })
   for(const dir of ['up','down']) nav.append(button('Scroll '+dir,()=>load({op:'scroll',direction:dir})))
-  top.append(make('b','','Tab '+details.liveTab.slice(1)),refresh,nav)
+  top.append(make('b','','Tab '+details.liveTab.slice(1)),zoom,refresh,nav)
   host.replaceChildren(top,state,page,choice)
   function clear(){
     viewId=lastChoice=undefined
     clearTimeout(timeout)
     choice.replaceChildren()
     page.replaceChildren()
+    zoom.hidden=true
     nav.hidden=true
     refresh.hidden=false
+  }
+  function placeholder(){
+    const skeleton=make('div','bs-placeholder')
+    skeleton.setAttribute('aria-hidden','true')
+    skeleton.append(make('div',''),make('div',''))
+    page.replaceChildren(skeleton)
   }
   function expire(){
     const focus=host.contains(document.activeElement)
@@ -101,28 +117,47 @@ export function browserSurface({host,ref,details,read,valid}){
       label.append(value)
     }
     choice.replaceChildren(label,make('p','bs-warning',value?'The site will receive this value. Keep personal details, passwords and codes out.':
-      'This click can change the site. The agent stays paused.'),go,cancel)
+      'This click can change the site.'),go,cancel)
     ;(value||cancel).focus({preventScroll:true})
     choice.scrollIntoView({block:'nearest'})
   }
   function render(view){
     if(view.private){
-      state.textContent='This step needs a private browser. Choose Hand back to open the private step, or decline to stop.'
+      state.textContent=onPrivate?'This page needs a private browser. Close the tab and open a public page.':
+        'This step needs a private browser. Choose Hand back to open the private step, or decline to stop.'
       refresh.hidden=true
+      onPrivate?.()
       return
     }
     nav.hidden=false
     const count=view.controls.length
     state.textContent=count?'Choose a highlighted control to review it.':'No available controls here. Scroll or refresh the page.'
     const content=make('div','bs-viewport')
+    const map=make('div',view.frame?'bs-layout bs-photo':'bs-layout')
+    map.setAttribute('aria-hidden','true')
+    if(view.frame){
+      const photo=make('img','')
+      photo.alt=''
+      photo.draggable=false
+      photo.onerror=()=>{if(page.contains(photo)) expire()}
+      photo.src='data:image/jpeg;base64,'+view.frame
+      map.append(photo)
+      const viewport=make('div','bs-scroll')
+      viewport.append(map)
+      content.append(viewport)
+      zoom.hidden=false
+    }
     if(view.text){
       const text=make('p','bs-text',view.text)
       text.dir='auto'
-      content.append(text)
+      if(view.frame){
+        const summary=make('details','bs-transcript')
+        summary.append(make('summary','','Page text'),text)
+        content.append(summary)
+      }else content.append(text)
     }
     if(count){
-      const map=make('div','bs-layout'),list=make('div','bs-options')
-      map.setAttribute('aria-hidden','true')
+      const list=make('div','bs-options')
       list.setAttribute('role','group')
       list.setAttribute('aria-label','Page controls')
       for(const [i,c] of view.controls.entries()){
@@ -131,10 +166,11 @@ export function browserSurface({host,ref,details,read,valid}){
         const role=typeof c.checked==='boolean'?(c.checked?'Checked':'Unchecked'):c.role
         entry.append(make('span','bs-num',n),name,make('small','',role))
         list.append(entry)
-        const mark=button(n,()=>choose(c,entry))
+        const mark=button(view.frame?'':n,()=>choose(c,entry))
         mark.tabIndex=-1
         mark.title=c.label
-        Object.assign(mark.style,{left:(c.x+c.width/2)*100+'%',top:(c.y+c.height/2)*100+'%'})
+        if(view.frame) Object.assign(mark.style,{left:c.x*100+'%',top:c.y*100+'%',width:c.width*100+'%',height:c.height*100+'%'})
+        else Object.assign(mark.style,{left:(c.x+c.width/2)*100+'%',top:(c.y+c.height/2)*100+'%'})
         const highlight=on=>{mark.classList.toggle('bs-active',on);entry.classList.toggle('bs-active',on)}
         for(const item of [entry,mark]){
           item.onpointerenter=item.onfocus=()=>highlight(true)
@@ -142,7 +178,7 @@ export function browserSurface({host,ref,details,read,valid}){
         }
         map.append(mark)
       }
-      content.append(map)
+      if(!view.frame) content.append(map)
       page.append(content,list)
     }else page.append(content)
   }
@@ -152,19 +188,28 @@ export function browserSurface({host,ref,details,read,valid}){
     if(action && (!viewId || performance.now()>=expires)) return expire()
     const input=action?{...command,viewId}:command
     const hadFocus=host.contains(document.activeElement)
+    const viewport=page.querySelector('.bs-scroll')
+    const left=viewport?.scrollLeft,top=viewport?.scrollTop
     const request=flight=new AbortController()
     const abort=setTimeout(()=>request.abort(),15000)
     clear()
+    placeholder()
     refresh.disabled=true
     host.setAttribute('aria-busy','true')
     state.textContent=action?'Updating the tab…':'Reading the tab…'
     try{
+      busy?.(true)
       const data=await read({op:'browserSurface',...ref,input},request.signal)
       if(request!==flight || !current()) return
       if(request.signal.aborted) throw Error()
       const view=checked(data,ref,details)
       viewId=data.viewId
+      page.replaceChildren()
       render(view)
+      if((left || top) && view.frame){
+        const photo=page.querySelector('.bs-photo img')
+        photo.onload=()=>photo.closest('.bs-scroll')?.scrollTo(left,top)
+      }
       if(!view.private){
         expires=performance.now()+30000
         timeout=setTimeout(expire,30000)
@@ -180,6 +225,7 @@ export function browserSurface({host,ref,details,read,valid}){
         flight=undefined
         refresh.disabled=false
         host.removeAttribute('aria-busy')
+        busy?.(false)
         if(hadFocus && document.activeElement===document.body && current()) refresh.focus({preventScroll:true})
       }
     }
@@ -188,8 +234,11 @@ export function browserSurface({host,ref,details,read,valid}){
     if(value===blocked) return
     blocked=value
     if(!value){void load({op:'inspect'});return}
-    flight?.abort()
-    flight=undefined
+    if(flight){
+      flight.abort()
+      flight=undefined
+      busy?.(false)
+    }
     clear()
     host.removeAttribute('aria-busy')
     state.textContent=''

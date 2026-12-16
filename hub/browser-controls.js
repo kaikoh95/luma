@@ -2,6 +2,7 @@ import {randomBytes,randomUUID} from 'node:crypto'
 import {Problem,requireThat} from './core.js'
 import {sensitive} from './agent-handoffs.js'
 import {permittedLabel} from './desktop-task.js'
+import {publicFrame} from './browser-frame.js'
 
 const changed='The page or control changed. Inspect the current tab again.'
 const invalid='Choose a listed control and a non-sensitive value for that action.'
@@ -25,7 +26,7 @@ const boxValid=box=>box && [box.x,box.y,box.width,box.height].every(n=>Number.is
 // Static, main-document-only pass. Keep nodes, destination guards and option
 // identities in the document. Never read input values, editable text, selected
 // values, URLs as page content, or page-provided code.
-function snapshot(origin){
+function snapshot({origin,frame}){
   const blocked={private:true}
   if(!document.body || location.origin!==origin) return blocked
   const clean=s=>s.replace(/[\s\p{C}]+/gu,' ').trim()
@@ -36,7 +37,7 @@ function snapshot(origin){
   const omitted='script,style,template,noscript,svg,canvas,object,embed,output,datalist,[hidden],[inert],[aria-hidden="true"]'
   const field='input,textarea,select,[contenteditable],[role="textbox"],[role="searchbox"],[role="combobox"]'
   const candidates=[],names=new Map(),parts=[]
-  let count=0,chars=0,privatePage=false
+  let count=0,chars=0,privatePage=false,visual=!!frame
   const viewport=r=>r.width>0 && r.height>0 && r.right>0 && r.bottom>0 && r.left<innerWidth && r.top<innerHeight
   const visible=(el,r)=>{
     if(!viewport(r)) return false
@@ -53,11 +54,13 @@ function snapshot(origin){
       if(!value) return ''
       if(chars<8192){
         range.selectNodeContents(node)
-        if(visible(node.parentElement,range.getBoundingClientRect())){
+        const rect=range.getBoundingClientRect()
+        if(visible(node.parentElement,rect)){
           parts.push(value)
           chars+=value.length
-        }
-      }
+        }else if(viewport(rect)) visual=false
+      }else visual=false
+      if(node.length>8192) visual=false
       return value.slice(0,256)
     }
     if(node.nodeType!==Node.ELEMENT_NODE || node.matches(omitted)) return ''
@@ -66,6 +69,8 @@ function snapshot(origin){
     const rect=node.getBoundingClientRect()
     const isField=node.matches(field)
     const hint=['aria-label','title','placeholder','autocomplete','id','name','type'].map(a=>node.getAttribute(a)||'').join(' ')
+    if(visual && (node.shadowRoot || node.matches('img') && restricted(node.alt) ||
+      isField && /\b(?:email|tel|address|birth|cc|name|bank|account|passport)\b/i.test(words(hint)))) visual=false
     if((isField && node.type!=='hidden' && restricted(hint)) ||
       (node.matches('iframe') && restricted(hint+' '+node.getAttribute('src'))) ||
       /\b(?:(?:h|re|g re)?captcha|turnstile)\b/i.test(words(node.getAttribute('class')||''))){
@@ -141,7 +146,8 @@ function snapshot(origin){
     entries.push({node,meta,signature,form,options,ordinary,owner})
     if(entries.length===36) break
   }
-  return {text,entries,document,url:location.href}
+  if(visual && (restricted(text) || chars>=8192)) visual=false
+  return {text,entries,document,url:location.href,visual,viewport:[scrollX,scrollY,innerWidth,innerHeight]}
 }
 
 // A second scan must identify the same live DOM node with the same meaning,
@@ -156,7 +162,7 @@ function exact({before,after,index,option}){
 }
 
 // Use the same approved main-document controls and clipped viewport as the
-// planner. A pixel capture could contain private fields or unrelated frames.
+// planner. A picture never supplies input coordinates.
 function layout({before,after}){
   if(before.document!==document || before.url!==after.url || before.text!==after.text ||
       before.entries.length!==after.entries.length || after.private) return null
@@ -193,24 +199,40 @@ export class BrowserControls {
     requireThat(generation===this.#generation && !this.#page.isClosed() &&
       new URL(this.#page.url()).origin===this.#origin,409,changed)
   }
-  async inspect({surface=false}={}){
+  async inspect({surface=false,frame=false}={}){
     this.clear()
     const generation=this.#generation
     let handle
     try{
       this.#current(generation)
-      handle=await this.#page.evaluateHandle(snapshot,this.#origin)
-      const view=await handle.evaluate(s=>s.private?null:{text:s.text,controls:s.entries.map(e=>e.meta)})
+      const scan={origin:this.#origin,frame:surface && frame}
+      handle=await this.#page.evaluateHandle(snapshot,scan)
+      const view=await handle.evaluate(s=>s.private?null:{text:s.text,visual:s.visual,controls:s.entries.map(e=>e.meta)})
       this.#current(generation)
       if(!view || hasSecret(view.text)) return hidden()
-      // Only normalized geometry is shown. The page never supplies pixel
-      // coordinates for dispatch and no field contents are inspected.
       const boxes=surface && await this.#page.evaluate(layout,{before:handle,after:handle})
       this.#current(generation)
+      let image
+      if(boxes && view.visual && !view.text.split('\n').some(unsafe)){
+        // Capture only on an explicit owner read. A second pass must still
+        // see the same public document, viewport, text and controls.
+        image=await publicFrame(this.#page).catch(()=>undefined)
+        this.#current(generation)
+        const after=await this.#page.evaluateHandle(snapshot,scan)
+        try{
+          if(await after.evaluate(s=>s.private)) return hidden()
+          const current=await this.#page.evaluate(layout,{before:handle,after})
+          if(!current || JSON.stringify(current)!==JSON.stringify(boxes) ||
+            !await after.evaluate((s,prior)=>s.visual && s.viewport.every((v,i)=>v===prior.viewport[i]),handle))
+            throw new Problem(409,changed)
+          this.#current(generation)
+        }finally{dispose(after)}
+      }
       let bytes=0
       const controls=[]
       for(const [index,{label,role,options,checked}] of view.controls.entries()){
-        if(!plain(label,110) || options?.some(o=>!plain(o,110))) continue
+        const max=surface?96:110
+        if(!plain(label,max) || options?.some(o=>!plain(o,max))) continue
         const ref=surface?randomUUID():'c'+randomBytes(9).toString('base64url')
         const item={ref,role,label,...(options?{options:[...options]}:{}),...(typeof checked==='boolean'?{checked}:{})}
         const rect=boxes?.[index]
@@ -229,7 +251,7 @@ export class BrowserControls {
       const text=view.text.split('\n').filter(line=>!unsafe(line)).join('\n').slice(0,surface?1200:4800).toWellFormed()
       this.#snapshot=handle
       handle=undefined
-      return {text,controls,private:false}
+      return {text,controls,private:false,...(image?{frame:image}:{})}
     }catch{throw new Problem(409,changed)}
     finally{dispose(handle)}
   }
@@ -253,7 +275,7 @@ export class BrowserControls {
     try{
       this.#current(generation)
       const before=this.#snapshot
-      after=await this.#page.evaluateHandle(snapshot,this.#origin)
+      after=await this.#page.evaluateHandle(snapshot,{origin:this.#origin})
       const text=await after.evaluate(s=>s.private?null:s.text)
       requireThat(text!==null && !hasSecret(text),409,changed)
       node=await this.#page.evaluateHandle(exact,{before,after,index})
