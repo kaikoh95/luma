@@ -107,6 +107,8 @@ test('workerd relays concurrent requests once, checks membership and preserves g
   const session=await get(origin+'/api/session')
   assert.equal(session.status,200)
   assert.equal(session.headers.get('x-luma-revision'),version)
+  assert.equal(session.headers.get('cache-control'),'private, no-store')
+  assert.ok(session.headers.getSetCookie().some(v=>v.startsWith('__Host-luma-challenge=') && v.includes('HttpOnly')))
   assert.equal((await session.json()).supabase.url,project.url)
   assert.equal((await get('https://unrelated.invalid/api/session')).status,404)
   const send=(pin,status,headers)=>post({op:'send',pin,box:token()},status,headers)

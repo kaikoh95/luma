@@ -29,7 +29,14 @@ export default {
         if(!isIP(request.headers.get('CF-Connecting-IP')||'')) return error(400)
         // A single durable inbox lets legacy coordinators rendezvous using
         // just their existing opaque device key. Never forward to the origin.
-        return await env.PORTAL.getByName('luma-inbox-v1').fetch(request)
+        const response=await env.PORTAL.getByName('luma-inbox-v1').fetch(request)
+        // An active inbox may still be draining the previous deployment.
+        // The update notice compares assets served by this Worker, so the
+        // browser must see this release even while a prior poll finishes.
+        if(path!=='/api/session' || request.method!=='GET' || !response.ok) return response
+        const current=new Response(response.body,response)
+        current.headers.set('X-Luma-Revision',version)
+        return current
       }
       if(path.startsWith('/api/') || !['GET','HEAD'].includes(request.method)) return error(404)
       if(!url.search && screens.has(path))
@@ -58,7 +65,7 @@ async function json(request,limit){
 
 // Keep the existing request checks, secure cookie splitting, rate limits,
 // membership revalidation and single-delivery semantics on both hosts.
-async function respond(request,req,handler,session){
+async function respond(request,req,handler){
   const headers=new Headers()
   const res={
     statusCode:200, destroyed:request.signal.aborted, writableEnded:false,
@@ -71,7 +78,6 @@ async function respond(request,req,handler,session){
     off(event,listener){if(event==='close') request.signal.removeEventListener('abort',listener)}
   }
   portalHeaders(res,false,null,false)
-  if(session && req.method==='GET') res.setHeader('X-Luma-Revision',version)
   await handler(req,res)
   if(!res.writableEnded) return error(503)
   return new Response(res.data,{status:res.statusCode,headers})
@@ -112,7 +118,7 @@ export class Portal extends DurableObject{
         try{req.body=await json(request,session?12288:788000)}catch{return error(400)}
         if(!req.body) return error(400)
       }
-      return await respond(request,req,session?this.auth:this.inbox,session)
+      return await respond(request,req,session?this.auth:this.inbox)
     }catch{return error(503)}
   }
 }
