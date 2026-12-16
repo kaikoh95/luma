@@ -16,10 +16,13 @@ import {cloudExchange} from '../hub/cloud.js'
 
 const host='https://luma.kaikoh.io'
 const provider='https://fixtureproject.supabase.co'
-const config={acl:true,url:provider,passportClientId:randomUUID(),publishableKey:'sb_publishable_fixture_only',google:true,passkeys:true,email:true}
+const passportClientId=randomUUID()
+const config={acl:true,url:provider,publishableKey:'sb_publishable_fixture_only',google:true,passkeys:true,email:true}
 const path=mkdtempSync(join(tmpdir(),'luma-web-'))
 const app=portal({supabase:config,dir:path,secret:randomBytes(32).toString('base64url')})
-await new Promise(resolve=>app.listen(0,'127.0.0.1',resolve))
+const shared=portal({supabase:{...config,passportClientId},dir:join(path,'shared'),secret:randomBytes(32).toString('base64url')})
+await Promise.all([app,shared].map(server=>new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))))
+let activePortal=shared
 // A coordinator, two active browser profiles and onboarding share a single
 // loopback address. Give the next group of interactions its own minute
 // when accelerated clicks would otherwise exhaust the real relay budget.
@@ -156,9 +159,12 @@ const makeAccess=(extra={})=>[b64({alg:'ES256'}),b64({...user,...extra,sub:user.
 let access=makeAccess()
 let checks=0
 const members=new Map()
+let methodState={passkey:false,password:true,google:false}
 const nativeFetch=globalThis.fetch
 globalThis.fetch=async(url,init)=>{
   assert.equal(init.headers.Authorization,'Bearer '+access)
+  if(url===provider+'/rest/v1/rpc/kaikoh_sign_in_methods')
+    return methodState ? Response.json(methodState) : new Response(null,{status:404})
   if(url.startsWith(provider+'/rest/v1/pool_access?')){
     assert.equal(init.headers['Accept-Profile'],'luma')
     assert.equal(init.headers['Content-Profile'],'luma')
@@ -195,7 +201,7 @@ async function proxy(route,r,url){
   headers['accept-encoding']='identity'
   for (const key in headers) if(key.startsWith(':')) delete headers[key]
   const answer=await new Promise((resolve,reject)=>{
-    const req=request({hostname:'127.0.0.1',port:app.address().port,headers,method:r.method(),path:url.pathname+url.search},res=>{
+    const req=request({hostname:'127.0.0.1',port:activePortal.address().port,headers,method:r.method(),path:url.pathname+url.search},res=>{
       const chunks=[]
       res.on('data',chunk=>chunks.push(chunk))
       res.on('end',()=>{
@@ -589,7 +595,7 @@ try {
     if(r.method()==='OPTIONS') return respond(route,{})
     const name=url.pathname.split('/').pop()
     if(url.pathname==='/auth/v1/oauth/authorize'){
-      assert.equal(url.searchParams.get('client_id'),config.passportClientId)
+      assert.equal(url.searchParams.get('client_id'),passportClientId)
       assert.equal(url.searchParams.get('redirect_uri'),host+'/')
       assert.equal(url.searchParams.get('scope'),'openid email profile')
       assert.equal(url.searchParams.get('response_type'),'code')
@@ -604,9 +610,9 @@ try {
     if(url.pathname==='/auth/v1/oauth/token'){
       const data=r.postDataJSON()
       assert.equal(createHash('sha256').update(data.code_verifier).digest('base64url'),passportChallenge)
-      assert.deepEqual(data,{client_id:config.passportClientId,redirect_uri:host+'/',
+      assert.deepEqual(data,{client_id:passportClientId,redirect_uri:host+'/',
         grant_type:'authorization_code',code:'example-passport',code_verifier:data.code_verifier})
-      access=makeAccess({client_id:config.passportClientId})
+      access=makeAccess({client_id:passportClientId})
       return respond(route,{access_token:access,refresh_token:'fixture',expires_in:3600,token_type:'bearer'})
     }
     if(name==='authorize'){
@@ -639,20 +645,68 @@ try {
   const page=probe=await ctx.newPage()
   page.setDefaultTimeout(5500)
   monitor(page)
-  await page.goto(host+'/#signin')
-  await page.waitForSelector('#auth-dialog[open]')
+  // The shared portal leaves enrollment and recovery to the account site,
+  // even when the individual providers are also enabled in Supabase.
+  await signedOut(page,'settings/history','activity')
+  assert(await page.isHidden('#workspace-signup'))
+  await page.click('#account-button')
+  assert(await page.isVisible('#account-login'))
+  assert(await page.isHidden('#account-signup'))
+  assert(await page.isHidden('#account-passport'))
+  for(const hash of ['#signup-workspace-activity','#signup','#signin']){
+    await page.goto('about:blank')
+    await page.goto(host+'/'+hash)
+    await page.waitForSelector('#auth-dialog[open]')
+    assert.equal(await page.locator('#auth-options button:visible').count(),1)
+    assert(await page.isVisible('#auth-passport'))
+    for(const id of ['#auth-google','#auth-passkey','#auth-switch','#auth-form','#auth-divider','#forgot-password'])
+      assert(await page.isHidden(id),id+' should be handled on kaikoh.io')
+    assert.match(await page.textContent('#auth-subtitle'),/create an account on kaikoh[.]io/)
+  }
   await accessibility(page,'passport')
   await page.getByRole('button',{name:'Continue with kaikoh.io'}).click()
   await page.waitForSelector('#member-home:visible')
   assert.equal(page.url(),host+'/')
   assert.equal(checks,1)
   assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length,document.cookie]),[0,0,''])
+  assert(await page.isHidden('#register-passkey'))
+  assert(await page.isVisible('#passport-settings'))
+  const rows=page.locator('#passport-settings li')
+  const checkMethods=async(statuses,actions)=>{
+    await page.waitForSelector('#passport-settings ul[aria-busy="false"]')
+    assert.deepEqual(await rows.locator('.method-state').allTextContents(),statuses)
+    assert.deepEqual(await rows.locator('a').allTextContents(),actions)
+    assert.deepEqual(await rows.locator('a').evaluateAll(links=>links.map(a=>a.href)),
+      ['passkey','password','google'].map(name=>'https://kaikoh.io/account#'+name))
+  }
+  await checkMethods(['Not set up','Set up','Not linked'],['Add passkey','Manage','Link Google'])
+  const firstMethod=rows.first()
+  assert(await firstMethod.evaluate(row=>row.clientHeight<65 && !row.querySelector('a').matches('[hidden]')))
+  await page.setViewportSize({width:320,height:640})
+  assert(await page.locator('#passport-settings').evaluate(panel=>panel.scrollWidth<=panel.clientWidth))
+  await accessibility(page,'sign-in methods')
+  await page.setViewportSize({width:1280,height:840})
+  methodState={passkey:true,password:false,google:true}
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+  await checkMethods(['Set up','Not set up','Linked'],['Manage','Set password','Manage'])
+  methodState=null
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+  await checkMethods(Array(3).fill('Unavailable'),Array(3).fill('Manage'))
+  await page.goto(host+'/workspace')
+  await page.waitForSelector('#connect:visible')
+  await page.click('#account-button')
+  assert(await page.isVisible('#account-passport'))
+  assert.equal(await page.getAttribute('#account-passport','href'),'/#passport-settings')
+  assert(await page.isHidden('#account-passkey'))
+  await page.goto(host+'/')
   await page.click('#signout')
   await page.waitForSelector('#signin:visible')
+  activePortal=app
   access=makeAccess()
   await page.goto('about:blank')
   await page.goto(host+'/#signin')
   await page.waitForSelector('#auth-dialog[open]')
+  assert(await page.isHidden('#auth-passport'))
   assert(await page.isVisible('#auth-google'))
   assert(await page.isVisible('#auth-passkey'))
   await page.click('#change-auth')
@@ -666,6 +720,7 @@ try {
   assert.equal(await page.textContent('#email'),user.email)
   assert.equal(checks,2)
   assert(await page.isVisible('#register-passkey'))
+  assert(await page.isHidden('#passport-settings'))
   assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length,document.cookie]),[0,0,''])
   await page.click('#signout')
   await page.waitForSelector('#signin:visible')
@@ -1167,7 +1222,9 @@ try {
   globalThis.fetch=nativeFetch
   await browser.close()
   hub.close()
-  app.close()
-  app.closeAllConnections()
+  for(const server of [app,shared]){
+    server.close()
+    server.closeAllConnections()
+  }
   rmSync(path,{recursive:true,force:true})
 }

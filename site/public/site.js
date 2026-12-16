@@ -11,6 +11,27 @@ const email = byId('auth-email')
 const password = byId('auth-password')
 const confirmation = byId('auth-confirm')
 const register = byId('register-passkey')
+const methodsPanel = byId('passport-settings')
+const actions = {passkey:'Add passkey', password:'Set password', google:'Link Google'}
+function renderMethods(methods) {
+  methodsPanel.querySelector('ul').setAttribute('aria-busy', String(methods === undefined))
+  for (const row of methodsPanel.querySelectorAll('[data-method]')) {
+    const key = row.dataset.method
+    const ready = methods?.[key]
+    const state = row.querySelector('.method-state')
+    const link = row.querySelector('a')
+    state.toggleAttribute('data-ready', ready === true)
+    if (methods === undefined) state.textContent = 'Checking…'
+    else if (typeof ready !== 'boolean') state.textContent = 'Unavailable'
+    else if (key === 'google') state.textContent = ready ? 'Linked' : 'Not linked'
+    else state.textContent = ready ? 'Set up' : 'Not set up'
+    const name = row.firstElementChild.textContent
+    link.textContent = ready === false ? actions[key] : 'Manage'
+    const label = ready === false ? actions[key] : 'Manage ' + name
+    link.setAttribute('aria-label', label + ' on kaikoh.io (opens in a new tab)')
+  }
+}
+
 let busy = false
 let auth, authConfig, challenge, mode, switchToken
 let fresh = false
@@ -37,6 +58,7 @@ function announceSession(signedOut = false) {
 }
 function checkAccount() {
   const version = ++checkVersion
+  if (!methodsPanel.hidden) renderMethods()
   checkPending = true
   clearTimeout(checkTimer)
   if (!initialized || document.hidden || busy || dialog.open) return
@@ -44,7 +66,7 @@ function checkAccount() {
     if (version !== checkVersion || document.hidden || busy || dialog.open) return
     checkPending = false
     try {
-      const {user,nonce} = await session()
+      const {user,nonce,methods} = await session('GET', undefined, !methodsPanel.hidden)
       if (version !== checkVersion || (user !== null && !user?.email)) return
       if (document.hidden || busy || dialog.open) {
         checkPending = true
@@ -52,11 +74,14 @@ function checkAccount() {
       }
       // Drop the old page's in-memory provider client on an account change.
       if ((user?.email || '') !== byId('email').textContent) location.reload()
+      else if (user && !methodsPanel.hidden) renderMethods(methods ?? null)
       else if (!user && authConfig && nonce !== challenge) {
         challenge = nonce
         challengeTime = Date.now()
       }
-    } catch { /* A failed read isn't a sign-out. Recheck on the next return. */ }
+    } catch {
+      if (version === checkVersion && !methodsPanel.hidden) renderMethods(null)
+    }
   }, 120)
 }
 changes?.addEventListener('message', ({data}) => {
@@ -135,11 +160,12 @@ function showError(message) {
   notice.hidden = false
 }
 
-async function session(method = 'GET', payload) {
+async function session(method = 'GET', payload, methods = false) {
   const options = {
     method, credentials: 'same-origin', cache: 'no-store', redirect: 'error',
     signal: AbortSignal.timeout(12000)
   }
+  if (methods) options.headers = { 'X-Luma-Methods': '1' }
   if (method === 'POST') {
     options.headers = { 'Content-Type': 'application/json' }
     options.body = JSON.stringify(payload)
@@ -164,6 +190,11 @@ function showMember(user, provider) {
   byId('email').textContent = user.email
   byId('public-home').hidden = true
   byId('member-home').hidden = false
+  methodsPanel.hidden = !authConfig?.passportClientId || provider !== 'supabase'
+  if (!methodsPanel.hidden) {
+    checkAccount()
+    if (location.hash === '#passport-settings') methodsPanel.scrollIntoView({block:'nearest'})
+  }
   googleSlot.replaceChildren()
   signout.hidden = false
   unavailable.hidden = true
@@ -204,6 +235,8 @@ signout.addEventListener('click', async () => {
     byId('name').textContent = ''
     byId('email').textContent = ''
     byId('member-home').hidden = true
+    methodsPanel.hidden = true
+    renderMethods()
     byId('public-home').hidden = false
     window.google?.accounts?.id?.disableAutoSelect?.()
     location.reload()
@@ -252,6 +285,8 @@ function visibility(visible) {
 }
 
 function changeView(next) {
+  const passport = !!authConfig.passportClientId
+  if (passport && (next === 'signup' || next === 'forgot')) next = 'login'
   if (next === 'signup' && (!authConfig.email || authConfig.signup === false)) next = 'login'
   if (['forgot','recovery'].includes(next) && (!authConfig.email || authConfig.recovery === false)) next = 'login'
   mode = next
@@ -260,10 +295,12 @@ function changeView(next) {
   const forgot = mode === 'forgot'
   const recovery = mode === 'recovery'
   const switching = mode === 'switch'
-  const fields = authConfig.email && (login || signup || forgot)
+  const fields = !passport && authConfig.email && (login || signup || forgot)
   const providers = (login || signup) && (authConfig.passportClientId || authConfig.google || (login && authConfig.passkeys))
   const [title, subtitle, submit] = {
-    login: ['Sign in to Luma','Open your web workspace.','Sign in'],
+    login: ['Sign in to Luma', passport
+      ? 'Sign in or create an account on kaikoh.io. You’ll return to Luma.'
+      : 'Open your web workspace.', 'Sign in'],
     signup: ['Create your account','Get started with Luma on the web.','Create account'],
     forgot: ['Reset your password','Enter your account email to get a reset link.','Send reset link'],
     recovery: ['Choose a new password','Use a password you don’t use elsewhere.','Save password and sign in'],
@@ -293,7 +330,7 @@ function changeView(next) {
   else password.removeAttribute('aria-describedby')
   password.value = confirmation.value = ''
   visibility(false)
-  byId('auth-switch').hidden = !authConfig.email || recovery || switching || (login && authConfig.signup === false)
+  byId('auth-switch').hidden = passport || !authConfig.email || recovery || switching || (login && authConfig.signup === false)
   byId('auth-switch').querySelector('span').textContent = login ? 'New to Luma?' : signup ? 'Already registered?' : ''
   byId('change-auth').textContent = login ? 'Create an account' : signup ? 'Sign in' : 'Back to sign in'
   authError()
@@ -446,7 +483,9 @@ register.addEventListener('click', async () => {
 })
 
 async function configureAccount({user, provider, nonce, supabase}) {
-  authConfig = supabase
+  // Keep email enabled for outstanding reset callbacks. New sign-ins and
+  // passkey registration belong to the shared account when configured.
+  authConfig = supabase.passportClientId ? {...supabase,google:false,passkeys:false} : supabase
   challenge = nonce
   challengeTime = Date.now()
   const faq = byId('google-questions')
@@ -497,7 +536,7 @@ async function configureAccount({user, provider, nonce, supabase}) {
   if (user) return
   signin.hidden = false
   if (workspaceLogin) changeView(authHash === '#signup-workspace' ? 'signup' : 'login')
-  else if (location.hash === '#signin') changeView('login')
+  else if (location.hash === '#signin' || (authConfig.passportClientId && location.hash === '#signup')) changeView('login')
 }
 
 async function initialize() {

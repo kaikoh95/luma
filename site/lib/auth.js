@@ -156,6 +156,23 @@ async function supabaseLogin(body,nonce,project){
   return {provider:'supabase',sub:namespace(project)+user.id,email:user.email,name}
 }
 
+// The encrypted ACL session holds the verified user token. Method status
+// is optional and must never block signing in or opening a workspace.
+async function signInMethods(project,active){
+  if(!active.jwt) return null
+  try{
+    const response=await fetch(project.url+'/rest/v1/rpc/kaikoh_sign_in_methods',{
+      method:'POST',body:'{}',redirect:'error',credentials:'omit',cache:'no-store',
+      signal:AbortSignal.timeout(3500),headers:{apikey:project.publishableKey,
+        Authorization:'Bearer '+active.jwt,'Content-Type':'application/json',Accept:'application/json'}
+    })
+    if(!response.ok || response.redirected) return null
+    const {passkey,password,google}=await response.json() ?? {}
+    if(active.exp<=Date.now()/1000 || ![passkey,password,google].every(value=>typeof value==='boolean')) return null
+    return {passkey,password,google}
+  }catch{return null}
+}
+
 export function identity({clientId,secret,supabase,sync=false,keys=google,origin='https://luma.kaikoh.io'}){
   const config=settings({clientId,secret,supabase})
   const {key,project,enabled}=config
@@ -181,6 +198,9 @@ export function identity({clientId,secret,supabase,sync=false,keys=google,origin
     if(req.method==='GET'){
       const active=await activeSession(req,config,origin)
       if(active){
+        if(req.headers['x-luma-methods']==='1' && active.provider==='supabase' && project?.passportClientId &&
+           (req.headers['sec-fetch-site']==='same-origin' || req.headers.origin===origin))
+          return reply(res,200,{user:profile(active),methods:await signInMethods(project,active)})
         const workspace=req.headers['x-luma-workspace']==='1'
         const bound=workspace && sync &&
           (req.headers['sec-fetch-site']==='same-origin' || req.headers.origin===origin) &&

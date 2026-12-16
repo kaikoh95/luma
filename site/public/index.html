@@ -184,6 +184,23 @@
           <dt id="account-kind">Google account</dt>
           <dd id="email"></dd>
         </dl>
+        <section id="passport-settings" aria-labelledby="methods-title" hidden>
+          <h2 id="methods-title">Sign-in methods</h2>
+          <ul aria-live="polite" aria-busy="true">
+            <li data-method="passkey">
+              <span>Passkey</span><span class="method-state">Checking…</span>
+              <a href="https://kaikoh.io/account#passkey" target="_blank" rel="noopener noreferrer">Manage</a>
+            </li>
+            <li data-method="password">
+              <span>Email and password</span><span class="method-state">Checking…</span>
+              <a href="https://kaikoh.io/account#password" target="_blank" rel="noopener noreferrer">Manage</a>
+            </li>
+            <li data-method="google">
+              <span>Google</span><span class="method-state">Checking…</span>
+              <a href="https://kaikoh.io/account#google" target="_blank" rel="noopener noreferrer">Manage</a>
+            </li>
+          </ul>
+        </section>
         <div id="passkey-settings" hidden>
           <button id="register-passkey" type="button"><svg aria-hidden="true"><use href="#key"/></svg>Add a passkey</button>
           <span id="passkey-status" role="status"></span>

@@ -775,7 +775,9 @@ async function session(legacy=false,stop){
   const next=await response.json()
   stop?.throwIfAborted()
   if(version!==generation) throw new Error(signInError)
-  const signup=next.supabase?.email===true && next.supabase.signup!==false
+  const passport=!!next.supabase?.passportClientId
+  $('account-passport').hidden=!passport || !next.user || next.provider!=='supabase'
+  const signup=!passport && next.supabase?.email===true && next.supabase.signup!==false
   if($('account-signup').hidden===signup) $('account-signup').hidden=!signup
   if(next.user===null && !account && !next.reauth) lostSession(true)
   if(!next.user?.email || typeof next.binding!=='string' || !next.binding) lostSession()

@@ -302,3 +302,50 @@ test('Passport publishes only the configured public ID and accepts only its own 
   assert.equal((await browser(enabled).login()).status,200)
   assert.equal(remote.mock.callCount(),2)
 })
+
+test('Passport method status uses only the verified account, on demand, without returning credentials',async()=>{
+  const passportClientId=randomUUID()
+  const project={...supabase,acl:true,passportClientId}
+  const shared=browser({...options,supabase:project})
+  const methods={'x-luma-methods':'1'}
+  const read=(portal=shared)=>portal.request('GET',undefined,methods)
+  assert.equal((await read()).json.user,null)
+  assert.equal(remote.mock.callCount(),0)
+  assert.equal((await shared.login({client_id:passportClientId})).status,200)
+  const authorization=remote.mock.calls[0].arguments[1].headers.Authorization
+  assert.equal((await shared.request()).json.methods,undefined)
+  assert.equal(remote.mock.callCount(),1)
+  const values={passkey:false,password:true,google:false}
+  remote.mock.mockImplementation(async()=>Response.json({...values,other:'private'}))
+  assert.deepEqual((await read()).json,{user:profile,methods:values})
+  const [endpoint,init]=remote.mock.calls[1].arguments
+  assert.equal(endpoint,supabase.url+'/rest/v1/rpc/kaikoh_sign_in_methods')
+  assert.equal(init.method,'POST')
+  assert.equal(init.body,'{}')
+  assert.equal(init.cache,'no-store')
+  assert.equal(init.redirect,'error')
+  assert.equal(init.headers.apikey,supabase.publishableKey)
+  assert.equal(init.headers.Authorization,authorization)
+  assert.equal((await shared.request('GET',undefined,{...methods,'sec-fetch-site':'cross-site'})).status,403)
+  assert.equal(remote.mock.callCount(),2)
+  for(const result of [null,{...values,password:'false'},{}]){
+    remote.mock.mockImplementation(async()=>Response.json(result))
+    assert.deepEqual((await read()).json,{user:profile,methods:null})
+  }
+  remote.mock.mockImplementation(async()=>new Response(null,{status:404}))
+  assert.deepEqual((await read()).json,{user:profile,methods:null})
+  remote.mock.mockImplementation(async()=>{throw new Error('unavailable')})
+  assert.deepEqual((await read()).json,{user:profile,methods:null})
+  await shared.request('DELETE')
+  assert.equal((await read()).json.user,null)
+  remote.mock.mockImplementation(async()=>Response.json(user))
+  for(const override of [{acl:false},{passportClientId:undefined}]){
+    const config={...project,...override}
+    if(!config.passportClientId) delete config.passportClientId
+    const independent=browser({...options,supabase:config})
+    assert.equal((await independent.login()).status,200)
+    const before=remote.mock.callCount()
+    assert.equal((await read(independent)).json.methods ?? null,null)
+    assert.equal(remote.mock.callCount(),before)
+  }
+})
