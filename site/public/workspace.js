@@ -598,6 +598,12 @@ function health(){
     renderAdvanced()
     if(continuation || resumable(turns.get(chatId)) || turns.get(chatId)?.scheduleDraft) paintTurn()
   }
+  // A chat quota can recover between two coordinator polls. A completed
+  // run slows those polls down, so use this existing health tick to resume
+  // the transcript independently once its retry interval has elapsed.
+  if(staleHistory && state==='fresh' && historyAfter && Date.now()>=historyAfter &&
+      !working && !paused && !document.hidden && peer.expires>Date.now() && latest?.self===peer.id &&
+      (!assistance?.session || handoff.manual())) void syncChats()
   const historyLabel=assistance?.session && !handoff.manual()?'Chat sync paused':'Syncing chats'
   const nextLabel=({offline:'Offline',retry:'Reconnecting',connecting:lastSync?'Checking access':'Connecting',
     stale:'Waiting for coordinator',fresh:staleHistory || Date.now()-lastHistory>=20000?historyLabel:'Synced'})[state]

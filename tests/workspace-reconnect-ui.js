@@ -122,6 +122,7 @@ async function signedInProfile(){
           client.limitedAt=performance.now()
           return route.fulfill({json:{},status:429,headers:{'Retry-After':'4'}})
         }
+        if(op==='transcript' && client.limitedAt && !client.retryMs) client.retryMs=performance.now()-client.limitedAt
         if(client.block?.op===op){
           const gate=client.block
           client.block=null
@@ -243,6 +244,7 @@ async function concurrentProfiles(){
   assert(performance.now()-main.limitedAt>=3950)
   await observer.tab.locator('#sync-label').filter({hasText:'Synced'}).waitFor({state:'attached'})
   assert.notEqual(await observer.tab.locator('#status').textContent(),'Chat history is waiting to sync.')
+  assert(observer.retryMs>=3950 && observer.retryMs<6200,'Retry history independently of the idle coordinator poll. Delay '+observer.retryMs)
   assert.equal(main.count.send,denied+2)
   for(const peer of others) await peer.tab.locator('#session-detail').filter({hasText:'Stopped.'}).waitFor()
   assert.equal(hub.data.chatRuns.length,2)
