@@ -55,7 +55,9 @@ export function browserReview({anchor,confirm,takeover,ref,details,kind,read,rep
   else if(!background) hint.textContent=approval?'Keep the computer awake to use this tab in its browser window.':
     'The agent is paused. Finish in the browser window on the computer above, then hand back.'
   else if(!approval) hint.textContent='Open the starting page on your device. Only your confirmation goes back to the agent.'
-  else if(start) hint.textContent='The computer must stay awake. Its display can be off.'
+  else if(start) hint.textContent=canOpenWindow?
+    'Luma runs in the background by default. Keep the computer awake. The display can be off.':
+    'Keep the computer awake. Luma can run this tab without a display.'
   else hint.textContent='The agent is waiting. The tab runs without a visible window.'
   const actions=element('div',null,'br-actions')
   const content=element('div',null,'br-content')
@@ -216,10 +218,11 @@ export function browserReview({anchor,confirm,takeover,ref,details,kind,read,rep
   if(background && kind==='approval'){
     if(start){
       confirm.textContent='Run in background'
+      describe(hint)
       if(canOpenWindow){
-        actions.append(button('Open in window',()=>reply('approve',{browserMode:'visible'})))
-        hint.textContent+=details.canControl===true?' Choose a window to work directly on that computer.':
-          ' Choose a window to take over the same tab on that computer.'
+        const visible=button('Open in window',()=>reply('approve',{browserMode:'visible'}))
+        visible.setAttribute('aria-describedby',anchor.id+' '+hint.id)
+        actions.append(visible)
       }
     }
     if(canPreview && liveTab) actions.append(button('Preview page',preview,'br-preview'))

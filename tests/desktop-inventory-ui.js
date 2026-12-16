@@ -17,7 +17,7 @@ const stateFor=(patch={})=>{
       targets:[{id:'peer',name:'Linux peer',platform:'linux',canRequest:!patch.direct,inventoryV1:true,
         ...(patch.direct?{terminalDirect:true,terminalInline:true,sessionManage:true,terminalRefs:patch.directRefs}:{})}],session:patch.screen},
     pool:{id:patch.pool||'first',coordinatorId:patch.coordinator||'mac',offers:[],reserve:{},
-      machines:[{id:'mac',status:patch.status||'ready',coordinator:true},{id:'peer',status:'ready'}]},
+      machines:[{id:'mac',status:patch.status||'ready',coordinator:true,pressure:patch.pressure},{id:'peer',status:'ready'}]},
     devices:[{...device,id:'mac',platform:'macos',name:'Studio & Desk',...patch.device},
       {...device,id:'peer',platform:'linux',name:'Linux peer'}]}
 }
@@ -35,9 +35,18 @@ async function open(mode){
     }
     return route.fulfill({path:fileURLToPath(new URL('../web/'+name,import.meta.url))})
   })
-  await page.addInitScript(({state,linked})=>{
+  await page.addInitScript(({state,linked,desktop})=>{
     sessionStorage.setItem('luma','synthetic')
     const f=window.fixture={state,calls:[],terminals:[],frames:[],requests:[],unexpected:[],hidden:false}
+    if(desktop){
+      window.lumaMacPermissionReview='both'
+      window.lumaMacDisplaySetup={displayReady:true,virtualDisplay:false,virtualDisplayAvailable:true,virtualDisplayAutomatic:true}
+      f.native=[]
+      window.webkit={messageHandlers:{
+        lumaPermissions:{postMessage:value=>f.native.push(['permissions',value])},
+        lumaDisplaySetup:{postMessage:value=>f.native.push(['display',value])}
+      }}
+    }
     Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{f.copied=text}}})
     Object.defineProperty(document,'hidden',{get:()=>f.hidden})
     f.visibility=hidden=>{f.hidden=hidden;document.dispatchEvent(new Event('visibilitychange'))}
@@ -113,7 +122,7 @@ async function open(mode){
       })
       return Response.json(summary)
     }
-  },{state:stateFor(),linked})
+  },{state:stateFor(),linked,desktop})
   await page.goto(origin+(linked?'/linked/pool':'/pool'))
   await page.locator('.machine-card').first().waitFor()
   return page
@@ -209,6 +218,38 @@ try{
   const nav=page.locator('nav [data-do=advanced]')
   const machine=page.locator('#advanced-machine')
   const go=to=>page.evaluate(to=>window.lumaNavigate(to),to)
+  // The native check can complete before the first render or while a draft is open.
+  const review=value=>page.evaluate(value=>{
+    window.lumaMacPermissionReview=value
+    window.dispatchEvent(new Event('lumaMacPermissionChange'))
+  },value)
+  const permission=page.locator('#alerts .mac-permission-warning'),storage=page.locator('#alerts .pool-warning')
+  await set({pressure:['disk']})
+  await go('home')
+  await permission.waitFor()
+  assert.match(await permission.innerText(),/Accessibility and Screen Recording/)
+  assert.equal(await storage.count(),0)
+  await permission.getByRole('button',{name:'Review permissions'}).press('Enter')
+  assert.deepEqual(await page.evaluate(()=>fixture.native),[['permissions','open']])
+  await page.locator('#input').fill('Unsent draft')
+  for(const [state,reason] of [['reviewed','Low storage'],['accessibility','Accessibility'],['screenRecording','Screen Recording'],
+    ['input','input control'],['helper','helper'],['unknown','Low storage']]){
+    await review(state)
+    assert.equal(await permission.or(storage).count(),1)
+    assert((await permission.or(storage).innerText()).includes(reason))
+    assert(await page.locator('#input').evaluate(el=>el===document.activeElement && el.value==='Unsent draft'))
+  }
+  await page.locator('#input').fill('')
+  await go('overview')
+  await review('both')
+  await permission.waitFor()
+  await page.setViewportSize({width:375,height:740})
+  assert(await permission.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+  await review('reviewed')
+  assert.equal(await permission.count(),0)
+  await page.setViewportSize({width:1120,height:820})
+  await set()
+  await go('pool')
   // Navigating away while the lazy module loads must cancel the initial read.
   const release=Promise.withResolvers()
   await page.route('**/session-view.js',async route=>{await release.promise;await route.fallback()},{times:1})
@@ -520,8 +561,22 @@ try{
   await set(host)
   assert(await row.evaluate(el=>el===window.initialRow))
   assert.equal(await control('Request control').count(),0)
+  const settings=page.locator('#advanced-sharing .display-options')
+  const ready=settings.locator('[data-id=displayReady]')
+  assert.match(await ready.innerText(),/On/)
+  await ready.press('Enter')
   await control('Manage access').click()
   await page.getByRole('dialog',{name:'Screen control · This Mac'}).waitFor()
+  const virtual=page.locator('dialog[open] [data-id=virtualDisplay]')
+  assert.match(await virtual.innerText(),/Auto/)
+  await virtual.click()
+  assert.deepEqual(await page.evaluate(()=>fixture.native.slice(1)),[['display','displayReady'],['display','virtualDisplay']])
+  await page.evaluate(()=>{
+    Object.assign(window.lumaMacDisplaySetup,{displayReady:false,virtualDisplay:true})
+    window.dispatchEvent(new Event('lumaMacDisplayChange'))
+  })
+  assert.match(await ready.innerText(),/Off/)
+  assert.match(await virtual.innerText(),/On/)
   await page.keyboard.press('Escape')
   await page.setViewportSize({width:375,height:740})
   assert(await sharing.evaluate(el=>el.scrollWidth<=el.clientWidth+1))

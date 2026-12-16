@@ -13,7 +13,7 @@ import {poolPanel} from './pool.js'
 import {tmuxReceipt,tmuxCard,chatReply} from './tmux-card.js'
 import {ownerScreens,overlays,screenPath,parsePage,writeRoute,notePathId} from './routes.js'
 import {destinations,machines} from './destinations.js'
-import {assistancePanel,screenFor,desktopGuide} from './assist.js'
+import {assistancePanel,screenFor,desktopGuide,refreshDisplaySettings} from './assist.js'
 import {linkedAutomation,workspaceHome,chartView,chatLibrary,mountSidebar,sidebarMachine,chatMachine,selectSidebarPage,titles,bindAccountMenu,profileName,chatPermissions,libraryHeader,libraryBlank,openingNotePage} from './sidebar.js'
 import {chatMeter,currentUsage,conversationUsage,usageTotals,usageInfo,sessionPanel} from './metrics.js'
 import {usageChart} from './usage-chart.js'
@@ -1009,6 +1009,7 @@ function hostShareScope(access){
 }
 // Keep this card separate from the mounted terminal. Incoming requests,
 // access changes and trusted connections must not replace its input field.
+window.addEventListener('lumaMacDisplayChange',refreshDisplaySettings)
 function renderScreenCard(){
   const card=$('#advanced-sharing')
   if(!card) return
@@ -1047,7 +1048,7 @@ function renderScreenCard(){
   }
   if(!changed('screen-card',[device.id,device.platform,status,actions]) && card.childElementCount) return
   card.innerHTML=`<div class="screen-info"><h3>Screen sharing</h3><p class="meta" role="status">${esc(status)}</p>
-    ${desktopGuide(device.platform)}</div>${actions?`<div class="screen-actions">${actions}</div>`:''}`
+    ${desktopGuide(device.platform,local)}</div>${actions?`<div class="screen-actions">${actions}</div>`:''}`
 }
 async function shareScreen(){
   const scope=hostShareScope()
@@ -2272,6 +2273,48 @@ async function navigateLuma({page,noteId,workflowId}){
   if(dest==='workflows' && workflowId) workflowPage?.reveal(workflowId)
 }
 
+const macPermissionHints=new Map([
+  ['both','Allow Accessibility and Screen Recording to share and control this Mac.'],
+  ['screenRecording','Allow Screen Recording to share this Mac’s display.'],
+  ['accessibility','Allow Accessibility for remote clicks and typing.'],
+  ['input','Allow input control for remote clicks and typing.'],
+  ['helper','Reopen Luma to refresh the helper’s access, then check again.']
+])
+
+function machineWarning(){
+  const chat=view==='home' || view==='chat'
+  if(!chat && view!=='overview') return ''
+  const linked=linkedWork()?'<div class="alert" role="status">'+linkedMessage+'</div>':''
+  const hint=handlers?.lumaPermissions && macPermissionHints.get(window.lumaMacPermissionReview)
+  if(hint) return linked+`<div class="alert mac-permission-warning" role="status">
+    ${icon('ShieldCheck')}<div class="flex"><strong>Check Mac permissions</strong><small>${hint}</small></div>
+    <button type="button" data-do="mac-permissions">Review permissions ${icon('ChevronRight')}</button></div>`
+  return linked || (chat?pool.warning(target):'')
+}
+
+window.addEventListener('lumaMacPermissionChange',()=>{
+  if(!handlers?.lumaPermissions || !main.dataset.page) return
+  renderAlerts(pending().length,needsInput())
+  updateTimers()
+})
+
+function renderAlerts(waiting,attention){
+  const warning=machineWarning()
+  const next=view==='home' || view==='chat' && !handoffRequest()?attention[0]:null
+  const work=state.cloud?.signedIn && state.cloud.localWork
+  const localPrompt=work && !work.reviewed && ['overview','chats','notes','home'].includes(view)
+    ?`<div class="alert">${icon('Laptop')}<span>${workCount(work)} on this computer only</span><span class="flex"></span><button data-do="cloud-info">Review sync ${icon('ChevronRight')}</button></div>`:''
+  if(changed('alerts',[view,warning,localPrompt,state.linkedMac?.pending,waiting,state.timers,next,attention.length])){
+    const jump=next?`<div class="alert handoff-jump">${icon('MessageSquareText')}
+      <span role="status">${attention.length===1?next.label:attention.length+' chats need your input'}</span>
+      <button type="button" id="handoff-next" data-do="chat" data-id="${esc(next.chatId)}" ${requestAttributes(next,esc)}>
+        ${attention.length===1?'Open chat':'Open first'}${icon('ChevronRight')}</button></div>`:''
+    $('#alerts').innerHTML=localPrompt+jump+warning+(state.linkedMac?.pending?`<div class="alert">${icon('Inbox')}${state.linkedMac.pending} on linked coordinator<span class="flex"></span><button data-do="link-open">Review ${icon('ChevronRight')}</button></div>`:'')+(waiting && !['activity','goals','chat'].includes(view)?
+      `<div class="alert">${icon('Inbox')}${waiting} awaiting approval<span class="flex"></span><button data-do="activity">Review ${icon('ChevronRight')}</button></div>`:'')+
+      state.timers.map(t=>`<div class="alert">${icon('Timer')}<time data-deadline="${t.endsAt}"></time><span class="flex"></span>${small('stop-timer','X','Dismiss timer',t.id)}</div>`).join('')
+  }
+}
+
 function render(scroll=false) {
   syncLuma()
   $('#preview-open').hidden=!previewScope()
@@ -2304,20 +2347,7 @@ function render(scroll=false) {
   renderRail(waiting,attention)
   renderControls()
   agent.syncFiles()
-  const warning=linkedWork()?'<div class="alert" role="status">'+linkedMessage+'</div>':['chat','home'].includes(view)?pool.warning(target):''
-  const next=view==='home' || view==='chat' && !handoffRequest()?attention[0]:null
-  const work=state.cloud?.signedIn && state.cloud.localWork
-  const localPrompt=work && !work.reviewed && ['overview','chats','notes','home'].includes(view)
-    ?`<div class="alert">${icon('Laptop')}<span>${workCount(work)} on this computer only</span><span class="flex"></span><button data-do="cloud-info">Review sync ${icon('ChevronRight')}</button></div>`:''
-  if(changed('alerts',[view,warning,localPrompt,state.linkedMac?.pending,waiting,state.timers,next,attention.length])){
-    const jump=next?`<div class="alert handoff-jump">${icon('MessageSquareText')}
-      <span role="status">${attention.length===1?next.label:attention.length+' chats need your input'}</span>
-      <button type="button" id="handoff-next" data-do="chat" data-id="${esc(next.chatId)}" ${requestAttributes(next,esc)}>
-        ${attention.length===1?'Open chat':'Open first'}${icon('ChevronRight')}</button></div>`:''
-    $('#alerts').innerHTML=localPrompt+jump+warning+(state.linkedMac?.pending?`<div class="alert">${icon('Inbox')}${state.linkedMac.pending} on linked coordinator<span class="flex"></span><button data-do="link-open">Review ${icon('ChevronRight')}</button></div>`:'')+(waiting && !['activity','goals','chat'].includes(view)?
-      `<div class="alert">${icon('Inbox')}${waiting} awaiting approval<span class="flex"></span><button data-do="activity">Review ${icon('ChevronRight')}</button></div>`:'')+
-      state.timers.map(t=>`<div class="alert">${icon('Timer')}<time data-deadline="${t.endsAt}"></time><span class="flex"></span>${small('stop-timer','X','Dismiss timer',t.id)}</div>`).join('')
-  }
+  renderAlerts(waiting,attention)
   if(patch){
     const details=new Map(sameActivity?$$('#content details[data-key]').map(n=>[n.dataset.key,n.open]):[])
     const checked=new Set($$('.approve-steps input:checked').map(n=>n.id))
@@ -3378,6 +3408,9 @@ async function command(action,id='',checkpointId,pointer=false){
       if(!active || active.expires<=Date.now()) return updateTimers()
       return copy(action==='copy-code'?active.shortCode:active.link,()=>active===invite && dialog.open && active.expires>Date.now())
     }
+    case 'mac-display':
+      if(id==='displayReady' || id==='virtualDisplay') handlers?.lumaDisplaySetup?.postMessage(id)
+      break
     case 'mac-full-control':
     case 'mac-permissions':
       if(handlers?.lumaPermissions){close();handlers.lumaPermissions.postMessage(action==='mac-full-control'?'fullControl':'open')}

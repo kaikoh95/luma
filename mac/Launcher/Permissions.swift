@@ -3,6 +3,60 @@ import ApplicationServices
 import SwiftUI
 import UserNotifications
 import LocalAuthentication
+import WebKit
+
+struct DisplaySetup: Equatable {
+    enum Action: String { case displayReady, virtualDisplay }
+    let displayReady: Bool
+    let virtualDisplay: Bool
+    let virtualDisplayAvailable: Bool
+    let virtualDisplayAutomatic: Bool
+
+    static func eligible(granted: Bool, pairings: Hub.ScreenPairings?) -> Bool {
+        granted && pairings?.requests == true && pairings?.devices.isEmpty == false
+    }
+
+    static func keepReady(preference: Bool?, eligible: Bool) -> Bool {
+        preference ?? eligible
+    }
+
+    static func accessChanged(from previous: Hub.SetupStatus, to current: Hub.SetupStatus) -> Bool {
+        previous.screenPaired != current.screenPaired || previous.screenAccounts != current.screenAccounts ||
+            previous.linked != current.linked
+    }
+
+    static func canPrepare(_ status: Hub.Status) -> Bool {
+        status.pending == 0 && status.working == 0 && status.waiting == 0 &&
+            !status.sharing && status.setup.trustedSession == nil && status.setup.screenRequest == nil &&
+            status.setup.screenPaired != false
+    }
+
+    var dashboard: [String: Bool] {
+        ["displayReady": displayReady, "virtualDisplay": virtualDisplay,
+         "virtualDisplayAvailable": virtualDisplayAvailable, "virtualDisplayAutomatic": virtualDisplayAutomatic]
+    }
+}
+
+// A page can ask to open a local confirmation. It cannot choose a setting.
+@MainActor
+final class DisplaySetupEntry: NSObject, WKScriptMessageHandler {
+    private let show: (DisplaySetup.Action) -> Void
+    init(show: @escaping (DisplaySetup.Action) -> Void) { self.show = show }
+
+    static func action(_ body: Any, frame: URL?, page: URL?, main: Bool) -> DisplaySetup.Action? {
+        guard main, PermissionGuide.canPublish(to: frame), PermissionGuide.canPublish(to: page),
+              let value = body as? String else { return nil }
+        return DisplaySetup.Action(rawValue: value)
+    }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "lumaDisplaySetup", let web = message.webView, !web.isLoading,
+              web.window?.isKeyWindow == true, NSApp.isActive,
+              let action = Self.action(message.body, frame: message.frameInfo.request.url,
+                                       page: web.url, main: message.frameInfo.isMainFrame) else { return }
+        show(action)
+    }
+}
 
 enum MacPermission: CaseIterable, Hashable {
     case notifications, accessibility, screenRecording
@@ -242,9 +296,11 @@ final class PermissionGuideState: ObservableObject {
     @Published private(set) var requesting: MacPermission?
     @Published private(set) var settingsHint: String?
     @Published private(set) var setup: Hub.SetupStatus?
+    @Published var displaySetup: DisplaySetup?
     @Published var showTools = false
     @Published var alertsFirst = false
     var notificationAccessChanged: (() -> Void)?
+    var didReview: ((String) -> Void)?
 
     init(access: Access) { self.access = access }
     var hasReviewed: Bool { access.previous() != nil }
@@ -288,6 +344,8 @@ final class PermissionGuideState: ObservableObject {
         grants = next
         // After a successful check, a later loss of access warrants a fresh reminder.
         if screenReady { markSeen() }
+        // A reloaded dashboard needs the result even if no grants changed.
+        didReview?(review?.rawValue ?? "unknown")
         if newAlerts { notificationAccessChanged?() }
     }
 
@@ -334,6 +392,13 @@ final class PermissionGuide: NSObject {
     private var window: NSWindow?
     private var offeredAlerts = false
     private var checkedAtLaunch = false
+    private var refreshing = false
+    private var linkedDashboard = false
+    private var lastSetup: Hub.SetupStatus?
+
+    static func canPublish(to url: URL?) -> Bool {
+        DashboardNavigation.isDashboard(url) && !LocalServer.linked(url)
+    }
 
     func attach(to dashboard: NSWindow) {
         let center = NotificationCenter.default
@@ -365,30 +430,52 @@ final class PermissionGuide: NSObject {
     }
 
     var navigate: ((DashboardNavigation.Destination) -> Void)?
+    var configureDisplay: ((DisplaySetup.Action, NSWindow) -> Void)?
+    var displayEligible: Bool { DisplaySetup.eligible(granted: state.screenReady, pairings: state.pairings) }
+    func updateDisplay(_ setup: DisplaySetup) {
+        if state.displaySetup != setup { state.displaySetup = setup }
+    }
     var notificationAccessChanged: (() -> Void)? {
         didSet { state.notificationAccessChanged = notificationAccessChanged }
+    }
+    var didReview: ((String) -> Void)? {
+        didSet { state.didReview = didReview }
     }
     var isVisible: Bool { window?.isVisible == true }
     func updateSetup(_ status: Hub.SetupStatus?) {
         state.updateSetup(status)
-        if isVisible && state.pairings == nil && status != nil { refreshIfVisible() }
+        guard let status else { return }
+        if let lastSetup, DisplaySetup.accessChanged(from: lastSetup, to: status) {
+            // Changes to local sharing access can happen entirely inside
+            // the dashboard. Keep the previous sample for the next poll if
+            // another check is in flight or the coordinator is unavailable.
+            guard !refreshing else { return }
+            refreshGuide()
+        } else if isVisible && state.pairings == nil { refreshIfVisible() }
+        lastSetup = status
     }
 
-    func offerIfNeeded(on dashboard: NSWindow) {
-        guard !checkedAtLaunch, banner == nil, !isVisible, dashboard.isVisible,
-              !dashboard.isMiniaturized, NSApp.isActive else { return }
-        checkedAtLaunch = true
+    func refreshDashboard(on dashboard: NSWindow, linked: Bool) {
+        linkedDashboard = linked
+        if !linked && banner != nil && !offeredAlerts { dismissBanner() }
+        guard !refreshing, !linked || !checkedAtLaunch || isVisible else { return }
+        refreshing = true
         Task { @MainActor [weak self, weak dashboard] in
-            guard let self, let dashboard else { return }
+            guard let self else { return }
+            defer { refreshing = false }
             await state.refresh()
-            guard !isVisible, banner == nil, dashboard.isVisible, !dashboard.isMiniaturized, NSApp.isActive else {
-                checkedAtLaunch = false
+            if isVisible {
+                if !state.alertsFirst { state.markSeen() }
                 return
             }
+            guard !checkedAtLaunch, let dashboard, banner == nil, dashboard.isVisible,
+                  !dashboard.isMiniaturized, NSApp.isActive else { return }
+            checkedAtLaunch = true
             guard state.shouldOffer(visible: dashboard.isVisible, active: NSApp.isActive) else { return }
             if reviewAtLaunch { open() }
             else {
-                showBanner(on: dashboard, alerts: false)
+                // The local workspace renders the current status inline.
+                if linkedDashboard { showBanner(on: dashboard, alerts: false) }
                 state.markSeen()
             }
         }
@@ -423,11 +510,16 @@ final class PermissionGuide: NSObject {
     }
 
     func refreshIfVisible() {
-        if isVisible {
-            Task {
-                await state.refresh()
-                if isVisible && !state.alertsFirst { state.markSeen() }
-            }
+        if isVisible { refreshGuide() }
+    }
+
+    private func refreshGuide() {
+        guard !refreshing else { return }
+        refreshing = true
+        Task {
+            defer { refreshing = false }
+            await state.refresh()
+            if isVisible && !state.alertsFirst { state.markSeen() }
         }
     }
 
@@ -449,6 +541,9 @@ final class PermissionGuide: NSObject {
             panel.tabbingMode = .disallowed
             panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
             let content = NSHostingView(rootView: PermissionPanel(state: state,
+                configureDisplay: { [weak self, weak panel] action in
+                    if let panel { self?.configureDisplay?(action, panel) }
+                },
                 navigate: { [weak self, weak panel] destination in
                     panel?.close()
                     self?.navigate?(destination)
@@ -497,6 +592,7 @@ private struct PermissionBanner: View {
 private struct PermissionPanel: View {
     @ObservedObject var state: PermissionGuideState
     @State private var agentAccess = false
+    var configureDisplay: (DisplaySetup.Action) -> Void
     var navigate: (DashboardNavigation.Destination) -> Void
     var close: () -> Void
 
@@ -573,9 +669,7 @@ private struct PermissionPanel: View {
                     .foregroundStyle(count == 2 ? Color.teal : Color.secondary)
                     .font(.callout.weight(.medium))
             }
-            let display = ShareDisplay.state()
-            Label(display.message, systemImage: display == .ready ? "display" : "exclamationmark.triangle")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            displayOptions
             Label(state.helperMessage, systemImage: state.screenReady ? "checkmark.shield" : "info.circle")
                 .font(.callout).fixedSize(horizontal: false, vertical: true)
             if let flags = state.helper {
@@ -600,6 +694,33 @@ private struct PermissionPanel: View {
                 Button("Review access in Constellation…") { navigate(.screen(.pool)) }
             }
         }.fixedSize(horizontal: false, vertical: true).cardStyle()
+    }
+
+    @ViewBuilder private var displayOptions: some View {
+        let display = ShareDisplay.state()
+        if display != .ready {
+            Label(display.message, systemImage: "exclamationmark.triangle")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        if let setup = state.displaySetup {
+            VStack(alignment: .leading, spacing: 7) {
+                Label("Display options", systemImage: "display").font(.callout.weight(.medium))
+                Text("Let approved connections wake a sleeping monitor while this Mac stays awake and unlocked.")
+                    .font(.callout).foregroundStyle(.secondary)
+                Button(setup.displayReady ? "Turn off display wake…" : "Keep display ready…") {
+                    configureDisplay(.displayReady)
+                }
+                if setup.virtualDisplayAvailable {
+                    Text(setup.virtualDisplayAutomatic ?
+                         "Luma can add a virtual display automatically when no monitor is connected." :
+                         "No monitor? Add an experimental virtual display and choose it as the main display in System Settings.")
+                        .font(.callout).foregroundStyle(.secondary)
+                    Button(setup.virtualDisplay ? "Remove virtual display…" : "Virtual display…") {
+                        configureDisplay(.virtualDisplay)
+                    }
+                }
+            }.disabled(state.requesting != nil || state.trustBusy)
+        }
     }
 
     @ViewBuilder private var installedCopy: some View {
@@ -668,6 +789,7 @@ private struct PermissionPanel: View {
                         Text("Waiting for the linked pairing. Check again or go back to select another device.")
                     } else if ready {
                         Label(state.helperMessage, systemImage: "checkmark.shield").foregroundStyle(.teal)
+                        displayOptions
                         Text(device.platform == "web" ?
                              "Every browser signed in to this linked portal account can view and control your unlocked Mac. This includes viewing and typing in existing tmux sessions, even when they’re off screen." :
                              "This paired computer can view and control your unlocked Mac, including Terminal.")

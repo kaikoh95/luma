@@ -2,15 +2,34 @@
 // a pointer surface under the user's hand. No screen or keystroke is stored.
 // This copy is local to the software on the selected host. Show the same
 // short preparation guide in the app, workspace and local grant sheet.
-export function desktopGuide(platform) {
+function displayLabel(key){
+  const setup=window.lumaMacDisplaySetup
+  if(!setup) return 'Checking…'
+  if(key==='displayReady') return setup.displayReady?'On':'Off'
+  if(setup.virtualDisplay) return 'On'
+  if(!setup.virtualDisplayAvailable) return 'Unavailable'
+  return setup.virtualDisplayAutomatic?'Auto':'Off'
+}
+
+export function refreshDisplaySettings(){
+  for(const label of document.querySelectorAll('.display-options [data-id] span'))
+    label.textContent=displayLabel(label.parentElement.dataset.id)
+}
+
+export function desktopGuide(platform,local=false) {
+  const native=platform==='macos' && local && window.webkit?.messageHandlers?.lumaDisplaySetup
+  const setting=(key,title)=>`<button type="button" class="btn soft" data-do="mac-display" data-id="${key}">${title}<span>${displayLabel(key)}</span></button>`
+  const controls=native?`<div class="display-options" role="group" aria-label="Display settings on this Mac">
+    ${setting('displayReady','Keep display ready')}${setting('virtualDisplay','Virtual display')}</div>`:''
   const setup=platform==='macos'?
-    '<p>On that Mac, choose <b>Luma → Keep display ready for screen sharing</b>. An approved connection may light the monitor. Anyone nearby could see it.</p>'+
-    '<p>No monitor? Try <b>Luma → Virtual display…</b> on the Mac. Check that Luma Display is the main display in System Settings before leaving. This option is experimental.</p>':
+    '<p>After pairing and granting screen and input access, Luma keeps the display ready for approved sessions unless you turn it off. A trusted connection may light the monitor. People nearby may see the desktop.</p>'+
+    '<p>Without a monitor, <b>Virtual display</b> can add a screen automatically on supported Macs. This feature is experimental. Check that Luma Display is the main display in System Settings.</p>'+
+    (native?'':'<p>Change these settings in <b>Advanced → Screen sharing</b> in Luma on that Mac.</p>'):
     platform==='windows'?'<p>When approving on the PC, select <b>Keep this PC and display awake while sharing</b>. Keep the approved window open and visible.</p>':
     platform==='linux'?'<p>On the Linux desktop, keep the selected Wayland display active. Confirm sharing in the system prompt.</p>':''
-  return '<details class="desktop-guide"><summary>Sharing with the monitor off</summary>'+
+  return controls+'<details class="desktop-guide"><summary>Sharing with the monitor off</summary>'+
     '<p>Keep the computer awake, connected and unlocked. Sharing stops if the desktop locks or its display disappears.</p>'+
-    setup+'<p>For browser tasks, choose <b>Run in background</b> on an awake coordinator. No display is needed.</p></details>'
+    setup+'<p>After site approval, browser tasks run in the background by default. Keep the computer awake. No display is needed.</p></details>'
 }
 export function screenFor(a,id){
   if(Array.isArray(a?.targets)) return a.targets.find(d=>d.id===id)
@@ -490,12 +509,12 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       const allowed=a?.accounts?.includes(id)
       const trust=mac && id==='owner' && Number.isInteger(a.trustedCount)
       return modal('Screen control · This '+(mac?'Mac':'computer'),`<p>${esc(account.name)} · ${!allowed?'Off':trust && a.trustedCount?'Full control for '+a.trustedCount+' trusted pairing'+(a.trustedCount===1?'':'s'):'Ask each time'}</p>
-        <p class="setup-notice">${allowed?'Turning this off also ends an active session.':'Allow paired devices and signed-in browsers on this account to request screen control. This permission is separate from shared actions.'}</p>
+        <p class="setup-notice">${allowed?'Turning off screen requests also ends an active session.':'Allow paired devices and signed-in browsers on this account to request screen control. This permission is separate from shared actions.'}</p>
         <p>Ask each time requires approval here. The viewer can see the main display, click, scroll and type until either side stops or disconnects.</p>
         ${trust?'<p>Full control skips future prompts for one pairing. For a web workspace, that includes every browser signed into the linked account. Finish setup on this Mac.</p>'+
           (window.webkit?.messageHandlers?.lumaPermissions?button('mac-full-control',a.trustedCount?'Manage full control…':'Set up full control…','primary'):'<p class="meta">In the Mac app, open Luma → Mac permissions.</p>'):''}
-        ${desktopGuide(hostPlatform())}
-        <div class="row">${button(allowed?'assist-revoke':'assist-allow',allowed?'Turn off':'Allow requests',allowed?'danger':'primary',id)}${button('close','Cancel')}</div>`)
+        ${desktopGuide(hostPlatform(),true)}
+        <div class="row">${button(allowed?'assist-revoke':'assist-allow',allowed?'Turn off requests':'Allow requests',allowed?'danger':'primary',id)}${button('close','Cancel')}</div>`)
     }
     if(owner && (action==='assist-revoke'||action==='assist-allow')) return notify('access',{accountId:id,allow:action==='assist-allow'})
     if(action==='assist-stop' && s && (!id || id===s.id)){

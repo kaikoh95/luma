@@ -8,6 +8,8 @@ struct PermissionTests {
     static func main() async {
         windowPlacement()
         await updateReminders()
+        await dashboardReview()
+        displaySetup()
         var seen: PermissionGuideState.Review?
         var checks: [MacPermission] = []
         var prompts: [MacPermission.Prompt] = []
@@ -106,7 +108,112 @@ struct PermissionTests {
         precondition(prompts == [.input, .accessibility, .screenRecording, .notifications] && alertChanges == 1)
         setupStatus(restart)
         await timers()
-        print("Passed simulated Mac permissions, setup status, explicit requests, revocation and timer delivery.")
+        print("Passed simulated Mac permissions, display setup, explicit requests, revocation and timer delivery.")
+    }
+
+    static func displaySetup() {
+        let local = LocalServer.origin
+        let advanced = local.appendingPathComponent("advanced")
+        let linked = local.appendingPathComponent("linked/advanced")
+        for action in [DisplaySetup.Action.displayReady, .virtualDisplay] {
+            let name = action.rawValue
+            precondition(DisplaySetupEntry.action(name, frame: local, page: advanced, main: true) == action)
+            precondition(DisplaySetupEntry.action(name, frame: local, page: local, main: false) == nil)
+            for other in [linked, local.appendingPathComponent("linked"), local.appendingPathComponent("install"),
+                          URL(string: "https://example.org/advanced"), nil] {
+                precondition(DisplaySetupEntry.action(name, frame: local, page: other, main: true) == nil)
+                precondition(DisplaySetupEntry.action(name, frame: other, page: local, main: true) == nil)
+            }
+        }
+        for invalid: Any in ["open", "fullControl", "displayReady ", "automatic", true,
+                             ["displayReady": true], ["virtualDisplay"], NSNull()] {
+            precondition(DisplaySetupEntry.action(invalid, frame: local, page: local, main: true) == nil)
+        }
+        let unsupported = DisplaySetup(displayReady: true, virtualDisplay: false,
+                                       virtualDisplayAvailable: false, virtualDisplayAutomatic: false)
+        precondition(unsupported.dashboard == ["displayReady": true, "virtualDisplay": false,
+                                              "virtualDisplayAvailable": false, "virtualDisplayAutomatic": false])
+        let owner = Hub.ScreenPairings.Device(id: "device", name: "Paired", platform: "web", trusted: false, agent: false)
+        for granted in [false, true] {
+            precondition(!DisplaySetup.eligible(granted: granted, pairings: nil))
+            for requests in [false, true] {
+                for devices in [[], [owner]] {
+                    let list = Hub.ScreenPairings(devices: devices, requests: requests)
+                    let eligible = DisplaySetup.eligible(granted: granted, pairings: list)
+                    precondition(eligible == (granted && requests && !devices.isEmpty))
+                    precondition(DisplaySetup.keepReady(preference: nil, eligible: eligible) == eligible)
+                    precondition(!DisplaySetup.keepReady(preference: false, eligible: eligible))
+                    precondition(DisplaySetup.keepReady(preference: true, eligible: eligible))
+                }
+            }
+        }
+        let setup = Hub.SetupStatus(screenAccounts: 1, agent: nil, linked: false)
+        var status: Hub.Status = (0, false, setup, 0, 0)
+        precondition(DisplaySetup.canPrepare(status))
+        for change: (inout Hub.Status) -> Void in [
+            { $0.pending = 1 }, { $0.sharing = true }, { $0.working = 1 }, { $0.waiting = 1 },
+            { $0.setup.screenRequest = "request" }, { $0.setup.trustedSession = "approved" },
+            { $0.setup.screenPaired = false }
+        ] {
+            status = (0, false, setup, 0, 0)
+            change(&status)
+            precondition(!DisplaySetup.canPrepare(status))
+        }
+    }
+
+    static func dashboardReview() async {
+        precondition(PermissionGuide.canPublish(to: LocalServer.origin))
+        precondition(PermissionGuide.canPublish(to: LocalServer.origin.appendingPathComponent("overview")))
+        for path in ["linked", "linked/overview", "install/windows"] {
+            precondition(!PermissionGuide.canPublish(to: LocalServer.origin.appendingPathComponent(path)))
+        }
+        precondition(!PermissionGuide.canPublish(to: URL(string: "https://example.org/overview")))
+        precondition(!PermissionGuide.canPublish(to: nil))
+
+        var grants: [MacPermission: MacPermission.Grant] = [.notifications: .denied]
+        var saved: PermissionGuideState.Review?
+        var results = [String]()
+        var probes = 0
+        var helper: Hub.ScreenPermissions?
+        let state = PermissionGuideState(access: .init(
+            previous: { saved }, remember: { saved = $0 },
+            check: { grants[$0] ?? .available },
+            request: { _ in preconditionFailure("No prompts during dashboard review") },
+            settings: { _ in preconditionFailure("No Settings during dashboard review") }
+        ))
+        state.probe = {
+            probes += 1
+            guard let helper else { throw StartupError("Unavailable") }
+            return helper
+        }
+        state.didReview = { results.append($0) }
+        func check(_ expected: String) async {
+            let count = results.count
+            await state.refresh()
+            precondition(results.count == count + 1 && results.last == expected && probes == results.count)
+        }
+        await check("both")
+        grants[.accessibility] = .allowed
+        await check("screenRecording")
+        grants[.screenRecording] = .allowed
+        grants[.accessibility] = .denied
+        await check("accessibility")
+        grants[.accessibility] = .windowsOnly
+        await check("input")
+        grants[.accessibility] = .allowed
+        await check("unknown")
+        precondition(saved == nil)
+        helper = .init(screenRecording: true, accessibility: true, postEvent: false)
+        await check("helper")
+        helper = .init(screenRecording: true, accessibility: true, postEvent: true)
+        await check("reviewed")
+        precondition(saved == .reviewed) // Timer alerts are optional.
+        await check("reviewed") // A reload needs the same status again.
+        helper = nil
+        await check("unknown")
+        precondition(saved == .reviewed)
+        grants[.screenRecording] = .denied
+        await check("screenRecording")
     }
 
     static func updateReminders() async {
@@ -182,6 +289,14 @@ struct PermissionTests {
 
     static func setupStatus(_ state: PermissionGuideState) {
         func status(_ json: String) -> Hub.Status { try! Hub.decodeStatus(Data(json.utf8)) }
+        let paired = status(#"{"pending":0,"sharing":false,"screenAccounts":1,"screenPaired":true,"linked":false,"working":0,"waiting":0}"#)
+        let unpaired = status(#"{"pending":0,"sharing":false,"screenAccounts":1,"screenPaired":false,"linked":false,"working":0,"waiting":0}"#)
+        precondition(paired.setup.screenPaired == true && unpaired.setup.screenPaired == false)
+        precondition(DisplaySetup.accessChanged(from: paired.setup, to: unpaired.setup))
+        precondition(DisplaySetup.accessChanged(from: unpaired.setup, to: paired.setup))
+        var requested = paired.setup
+        requested.screenRequest = "incoming"
+        precondition(!DisplaySetup.accessChanged(from: paired.setup, to: requested))
         let pending = status("""
             {"jobs":[{"target":"mac","status":"pending"},{"target":"peer","status":"pending"}],
              "assistance":{"available":true,"accounts":["a","b"],"session":{"active":false}},

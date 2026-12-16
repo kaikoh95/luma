@@ -38,7 +38,7 @@
 .pool-status{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:550;padding:5px 10px;background:var(--paper);color:var(--dim);border-radius:20px;white-space:nowrap}
 .pool-status:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
 .ready .pool-status{background:var(--mint);color:var(--pool-accent)}
-.limited .pool-status,.pool-overview .pool-status,.alert.pool-warning{background:#fff2d9;color:#885013}
+.limited .pool-status,.pool-overview .pool-status,.alert.pool-warning,.alert.mac-permission-warning{background:#fff2d9;color:#885013}
 .limited .cpu-trend{stroke:var(--warning,#a25a0d)}
 .resources,.pool-inputs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin-top:22px}
 .resource{font-size:13px;font-variant-numeric:tabular-nums;min-width:0}
@@ -62,7 +62,11 @@
 .pool-choice strong{font-weight:590}
 .pool-choice strong svg{color:var(--teal)}
 .pool-choice .btn:not(.primary){background:var(--surface,#fff);color:var(--ink)}
-.pool-warning button{flex:none}
+.pool-warning button,.mac-permission-warning button{flex:none}
+.alert.mac-permission-warning{flex:1 0 100%;min-width:0;flex-wrap:wrap}
+.mac-permission-warning .flex{display:grid;gap:2px;flex:1 1 210px}
+.mac-permission-warning small{font-size:12px;line-height:1.45}
+.mac-permission-warning button{min-height:36px;display:flex;align-items:center;gap:6px}
 .pool-inputs input{width:100%;min-width:0}
 /* Pair labels with their surfaces, including on the linked dashboard. */
 :root[data-theme=light] :is(.machine-card,.pool-choice,.pool-legend){--dim:#606b65}
@@ -73,7 +77,7 @@
 :root[data-theme=dark] .machine-card{--pool-accent:var(--teal)}
 :root[data-theme=dark] .machine-card footer button:last-child{background:var(--mint)}
 :root[data-theme=dark] .machine-card footer button:last-child:hover{background:#28534d}
-:root[data-theme=dark] :is(.limited .pool-status,.pool-overview .pool-status,.alert.pool-warning){background:#403322;color:var(--warning)}
+:root[data-theme=dark] :is(.limited .pool-status,.pool-overview .pool-status,.alert.pool-warning,.alert.mac-permission-warning){background:#403322;color:var(--warning)}
 @media(max-width:600px){
  .machine-card,.pool-overview{padding:16px}
  .resources{gap:12px;grid-template-columns:1fr}

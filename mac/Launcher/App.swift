@@ -67,6 +67,20 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             self?.showCoordinator(destination)
         }
         permissions.notificationAccessChanged = { [weak self] in self?.bridge.refresh() }
+        permissions.configureDisplay = { [weak self] action, panel in
+            self?.openDisplaySetup(action, on: panel)
+        }
+        permissions.didReview = { [weak self] review in
+            guard let self, hub?.ready == true else { return }
+            updateDisplayDefaults()
+            guard let web, !web.isLoading,
+                  PermissionGuide.canPublish(to: web.url) else { return }
+            web.callAsyncJavaScript("""
+                if (location.pathname === '/linked' || location.pathname.startsWith('/linked/')) return
+                window.lumaMacPermissionReview = review
+                window.dispatchEvent(new Event('lumaMacPermissionChange'))
+                """, arguments: ["review": review], in: nil, in: .page, completionHandler: nil)
+        }
         bridge.offerAlerts = { [weak self] in
             guard let self, self.hub?.ready == true else { return }
             self.permissions.offerAlerts(on: self.window)
@@ -86,10 +100,11 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         // Command-Tab can activate an app that has no visible windows.
         if let window, (!window.isVisible || window.isMiniaturized),
            !permissions.isVisible, NSApp.modalWindow == nil { show() }
-        permissions.refreshIfVisible()
         bridge.refresh()
-        if let window, hub?.ready == true, DashboardNavigation.isDashboard(web?.url) {
-            permissions.offerIfNeeded(on: window)
+        if let window, hub?.ready == true, let web, !web.isLoading, DashboardNavigation.isDashboard(web.url) {
+            permissions.refreshDashboard(on: window, linked: LocalServer.linked(web.url))
+        } else {
+            permissions.refreshIfVisible()
         }
     }
 
@@ -170,7 +185,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         #if compiler(>=6.0)
         if #available(macOS 15, *) {
             statusMenu.addItem(.separator())
-            shortcut("Record Meeting or Screen…", symbol: "record.circle", action: #selector(openMeeting))
+            statusMenu.addItem(DashboardNavigation.recordingMenuItem(target: self, action: #selector(openMeeting), hidden: false))
         }
         #endif
         workItem = shortcut(activity.summary, symbol: "chart.bar", action: #selector(openWork))
@@ -195,14 +210,12 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         app.addItem(withTitle: "Mac permissions…", action: #selector(openPermissions), keyEquivalent: "").target = self
         installAwakeOption(in: app)
         #if LUMA_VIRTUAL_DISPLAY
+        virtualDisplay.changed = { [weak self] in self?.publishDisplaySetup() }
+        virtualDisplay.verifyAutomatic = { [weak self] in
+            await self?.idleForDisplaySetup(automatic: true) == true
+        }
         virtualDisplay.install(in:app) { [weak self] in
-            guard let self, let controller = self.hub, controller.ready, !self.sharing.active,
-                  !self.appTask.active, !self.audio.active, self.meeting?.clock.active != true,
-                  let state = try? await controller.status(), self.hub === controller,
-                  !self.sharing.active, !self.appTask.active, !self.audio.active,
-                  self.meeting?.clock.active != true else { return false }
-            return VirtualMonitorMenu.canChange(sharing:state.sharing, trusted:state.setup.trustedSession,
-                request:state.setup.screenRequest, unlocked:NSApp.isProtectedDataAvailable && ShareDisplay.currentConsole)
+            await self?.idleForDisplaySetup(automatic: false) == true
         }
         #endif
         activity.changed = { [weak self] in self?.updateWorkMenu() }
@@ -217,6 +230,8 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         let file = submenu("File")
         #if compiler(>=6.0)
         if #available(macOS 15, *) {
+            // The status menu handles shortcuts only while open.
+            file.addItem(DashboardNavigation.recordingMenuItem(target: self, action: #selector(openMeeting), hidden: true))
             meeting = MeetingRecorder(menu: statusMenu, canUse: { [weak self] in
                 guard let self else { return false }
                 return !self.sharing.active && !self.audio.active && !self.appTask.active
@@ -323,6 +338,11 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             self.permissions.open(fullControl: fullControl)
         }
         web.configuration.userContentController.add(entry, name: "lumaPermissions")
+        let displays = DisplaySetupEntry { [weak self] action in
+            guard let self, hub?.ready == true else { return }
+            openDisplaySetup(action, on: window)
+        }
+        web.configuration.userContentController.add(displays, name: "lumaDisplaySetup")
         window.contentView = web
         spinner = NSProgressIndicator()
         spinner.style = .spinning
@@ -444,18 +464,98 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             displayReadyItem.subtitle = sharing.displayPower.holding ?
                 "Display ready · Lock still ends sharing" : "May light the monitor · Set before sharing"
         }
+        publishDisplaySetup()
+    }
+
+    private func updateDisplayDefaults() {
+        let eligible = permissions.displayEligible
+        #if LUMA_VIRTUAL_DISPLAY
+        virtualDisplay.updateEligibility(eligible)
+        #endif
+        let preference = UserDefaults.standard.object(forKey: Self.displayReadyKey) as? Bool
+        let enabled = DisplaySetup.keepReady(preference: preference, eligible: eligible)
+        if sharing.displayPower.enabled != enabled { sharing.displayPower.setEnabled(enabled) }
+        else { publishDisplaySetup() }
+    }
+
+    private func publishDisplaySetup() {
+        #if LUMA_VIRTUAL_DISPLAY
+        let setup = DisplaySetup(displayReady: sharing.displayPower.enabled, virtualDisplay: virtualDisplay.enabled,
+                                 virtualDisplayAvailable: virtualDisplay.available, virtualDisplayAutomatic: virtualDisplay.automatic)
+        #else
+        let setup = DisplaySetup(displayReady: sharing.displayPower.enabled, virtualDisplay: false,
+                                 virtualDisplayAvailable: false, virtualDisplayAutomatic: false)
+        #endif
+        permissions.updateDisplay(setup)
+        guard hub?.ready == true, let web, !web.isLoading, PermissionGuide.canPublish(to: web.url) else { return }
+        web.callAsyncJavaScript("""
+            if (location.pathname === '/linked' || location.pathname.startsWith('/linked/')) return
+            window.lumaMacDisplaySetup = setup
+            window.dispatchEvent(new Event('lumaMacDisplayChange'))
+            """, arguments: ["setup": setup.dashboard], in: nil, in: .page, completionHandler: nil)
+    }
+
+    #if LUMA_VIRTUAL_DISPLAY
+    private func idleForDisplaySetup(automatic: Bool) async -> Bool {
+        guard let controller = hub, controller.ready, !checkingDisplayPreference, !sharing.active,
+              !appTask.active, !audio.active, meeting?.clock.active != true else { return false }
+        let revision = sharing.revision
+        if automatic {
+            guard permissions.displayEligible, SharingDisplayPower.unlocked(),
+                  let grants = try? await controller.screenPermissions(),
+                  grants.accessibility, grants.screenRecording, grants.postEvent,
+                  let pairings = try? await controller.screenPairings(),
+                  DisplaySetup.eligible(granted: true, pairings: pairings) else { return false }
+        }
+        guard let state = try? await controller.status(), hub === controller, controller.ready,
+              sharing.revision == revision, !sharing.active, !appTask.active, !audio.active,
+              !checkingDisplayPreference, meeting?.clock.active != true else { return false }
+        if automatic {
+            return DisplaySetup.canPrepare(state) && !voice.active &&
+                permissions.displayEligible && SharingDisplayPower.unlocked()
+        }
+        return VirtualMonitorMenu.canChange(sharing: state.sharing, trusted: state.setup.trustedSession,
+            request: state.setup.screenRequest, unlocked: NSApp.isProtectedDataAvailable && ShareDisplay.currentConsole)
+    }
+    #endif
+
+    private func openDisplaySetup(_ action: DisplaySetup.Action, on panel: NSWindow) {
+        guard panel.isKeyWindow, panel.attachedSheet == nil, NSApp.isActive, !checkingDisplayPreference else { return }
+        #if LUMA_VIRTUAL_DISPLAY
+        guard !virtualDisplay.changing else { return }
+        #endif
+        switch action {
+        case .displayReady:
+            confirmDisplayReady(on: panel)
+        case .virtualDisplay:
+            #if LUMA_VIRTUAL_DISPLAY
+            virtualDisplay.configure()
+            #else
+            let alert = NSAlert()
+            alert.messageText = "Virtual display unavailable"
+            alert.informativeText = "This version of Luma needs a connected monitor for screen sharing."
+            alert.beginSheetModal(for: panel)
+            #endif
+        }
     }
 
     @objc private func toggleDisplayReady() {
+        // Only the native menu can opt out immediately. Dashboard and setup
+        // buttons always show the current setting and ask for confirmation.
         if sharing.displayPower.enabled {
             sharing.displayPower.setEnabled(false)
             UserDefaults.standard.set(false,forKey:Self.displayReadyKey)
             return
         }
+        openDisplaySetup(.displayReady, on: window)
+    }
+
+    private func confirmDisplayReady(on panel: NSWindow) {
         guard !checkingDisplayPreference, let hub, hub.ready, !sharing.active, !appTask.active,
-              window.isKeyWindow, window.attachedSheet == nil else { NSSound.beep(); return }
+              panel.isKeyWindow, panel.attachedSheet == nil else { NSSound.beep(); return }
         checkingDisplayPreference = true
         let revision = sharing.revision
+        let enabling = !sharing.displayPower.enabled
         Task { @MainActor in
             defer { checkingDisplayPreference = false }
             @MainActor func clean() async -> Bool {
@@ -463,19 +563,21 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
                 return self.hub === hub && hub.ready && self.sharing.revision == revision &&
                     !self.sharing.active && !self.appTask.active && !status.sharing &&
                     status.setup.trustedSession == nil && status.setup.screenRequest == nil &&
-                    self.window.isVisible && NSApp.isActive && AssistIndicator.consoleAvailable
+                    self.sharing.displayPower.enabled != enabling && panel.isVisible && NSApp.isActive && AssistIndicator.consoleAvailable
             }
-            guard await clean(), window.attachedSheet == nil else { NSSound.beep(); return }
+            guard await clean(), panel.isKeyWindow, panel.attachedSheet == nil else { NSSound.beep(); return }
             let alert = NSAlert()
-            alert.messageText = "Let approved connections wake this display?"
-            alert.informativeText = "A pairing with full control can light up a sleeping monitor while this Mac is awake and unlocked. Anyone near the Mac may see the desktop. During sharing, the display can stay on and use more power.\n\nThis never unlocks the Mac or changes sleep settings. A new request that still needs your approval cannot wake the display."
+            alert.messageText = enabling ? "Let approved connections wake this display?" : "Turn off display wake for screen sharing?"
+            alert.informativeText = enabling ?
+                "A pairing with full control can light up a sleeping monitor while this Mac is awake and unlocked. Anyone near the Mac may see the desktop. During sharing, the display can stay on and use more power.\n\nThis never unlocks the Mac or changes sleep settings. A new request that still needs your approval cannot wake the display." :
+                "Luma will stop waking the display for approved connections. You may need to wake it on this Mac before sharing. This choice stays off when Luma restarts."
             alert.addButton(withTitle:"Cancel")
-            alert.addButton(withTitle:"Keep Display Ready")
-            guard await alert.beginSheetModal(for:window) == .alertSecondButtonReturn else { return }
+            alert.addButton(withTitle: enabling ? "Keep Display Ready" : "Turn Off")
+            guard await alert.beginSheetModal(for:panel) == .alertSecondButtonReturn else { return }
             // A share that starts while the sheet is visible invalidates this choice.
             guard await clean() else { NSSound.beep(); return }
-            sharing.displayPower.setEnabled(true)
-            UserDefaults.standard.set(true,forKey:Self.displayReadyKey)
+            UserDefaults.standard.set(enabling,forKey:Self.displayReadyKey)
+            sharing.displayPower.setEnabled(enabling)
         }
     }
 
@@ -756,7 +858,10 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         spinner.stopAnimation(nil)
         if hub?.ready == true {
             routes.attach(webView)
-            if DashboardNavigation.isDashboard(webView.url) { permissions.offerIfNeeded(on: window) }
+            if DashboardNavigation.isDashboard(webView.url) {
+                publishDisplaySetup()
+                permissions.refreshDashboard(on: window, linked: LocalServer.linked(webView.url))
+            }
         }
     }
 

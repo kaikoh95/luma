@@ -41,6 +41,24 @@ struct NavigationTests {
         precondition(target.opened == 1)
     }
 
+    static func checkRecordingMenus() {
+        for hidden in [false, true] {
+            let target = PanelTarget()
+            let menu = NSMenu()
+            let item = DashboardNavigation.recordingMenuItem(target: target, action: #selector(PanelTarget.openPanel), hidden: hidden)
+            menu.addItem(item)
+            precondition(item.isHidden == hidden)
+            for modifiers: NSEvent.ModifierFlags in [[], .shift, .command, [.command, .shift]] {
+                let key = modifiers.contains(.shift) ? "R" : "r"
+                let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0, context: nil,
+                    characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: UInt16(kVK_ANSI_R))!
+                precondition(menu.performKeyEquivalent(with: event) == (modifiers == [.command, .shift]))
+            }
+            precondition(target.opened == 1)
+        }
+    }
+
     // Exercise the normal AppKit -> WebKit path in a hidden, offline window.
     // These events go only to the test window. Never post to the OS or tmux.
     static func checkTerminalKeys(_ view: WKWebView) async throws {
@@ -426,6 +444,7 @@ struct NavigationTests {
         precondition(Screen(url: URL(string: "luma://open/settings/history?show=1")!) == nil)
         precondition(Screen(url: URL(string: "luma://open/accounts?show=1")!) == nil)
         checkPanelMenu()
+        checkRecordingMenus()
         let shortcuts = DashboardNavigation.sidebar
         precondition(shortcuts.map(\.page) == [.chats, .browsers, .notes, .goals, .schedules, .workflows, .clipboard,
                                                 .advanced, .usage])

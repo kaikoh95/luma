@@ -11,7 +11,7 @@ const answer='The open tab shows roses.',followAnswer='Roses.'
 async function exercise({page,hub,origin,token}){
   const portal=!origin
   const calls=[],pages=[],empty=async()=>[]
-  const browser={detect:()=>'/fixture',canOpenWindow:()=>false,async live(path,signal,mode){
+  const browser={detect:()=>'/fixture',canOpenWindow:()=>portal,async live(path,signal,mode){
     assert.equal(mode,'background')
     const context=await page.context().browser().newContext({offline:true,serviceWorkers:'block'})
     await context.route('**/*',route=>route.fulfill({contentType:'text/html',
@@ -43,6 +43,10 @@ async function exercise({page,hub,origin,token}){
   await library.locator('[type=submit]').click()
   const approve=button('Run in background')
   await approve.waitFor()
+  assert.equal(await button('Open in window').isVisible(),portal)
+  assert.match(await panel.locator('.br-hint').textContent(),portal?/in the background by default/:/without a display/)
+  const description=await panel.locator('.br-hint').getAttribute('id')
+  assert((await approve.getAttribute('aria-describedby')).split(/\s+/).includes(description))
   const composer=page.locator(portal?'#text':'#input')
   const stop=page.locator(portal?'#session-stop':'#session-bar [data-do=stop-turn]')
   await stop.waitFor()

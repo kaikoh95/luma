@@ -51,6 +51,17 @@ final class DashboardNavigation {
         return item
     }
 
+    static func recordingMenuItem(target: AnyObject, action: Selector, hidden: Bool) -> NSMenuItem {
+        // AppKit uses the shifted character for letters. Lowercase r would intercept Reload.
+        let item = NSMenuItem(title: "Record Meeting or Screen…", action: action, keyEquivalent: "R")
+        item.target = target
+        item.isHidden = hidden
+        item.allowsKeyEquivalentWhenHidden = hidden
+        item.image = NSImage(systemSymbolName: "record.circle", accessibilityDescription: nil)
+        item.setAccessibilityLabel(item.title)
+        return item
+    }
+
     enum Destination {
         case screen(Screen)
         case review, history, schedules, agentSetup, conductor

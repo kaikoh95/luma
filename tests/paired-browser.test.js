@@ -18,6 +18,24 @@ function reader(t,options={}){
   return pairedBrowser(t,{browser,plan,...options}).then(f=>({...f,opened,pages}))
 }
 
+test('paired browser tasks default to background on approval even when the host offers a window',async t=>{
+  for(const desktop of [false,true]){
+    const f=await reader(t,{desktop})
+    await f.run()
+    const request=await f.wait('approval')
+    assert.equal(request.browserMode,'background')
+    assert.equal(request.canOpenWindow,true)
+    assert.deepEqual(f.opened,[])
+    assert.deepEqual(f.pages,[])
+    await f.respond(request,'approve')
+    const step=await f.wait('browser')
+    assert.deepEqual(f.opened,['background'])
+    assert.deepEqual(f.pages,[url])
+    await f.respond(step,'continue')
+    assert.equal((await f.finish()).reply,'Read on Study')
+  }
+})
+
 test('portal review selects the host window, hands back from a private page and receives the paired reply',async t=>{
   const f=await reader(t)
   await f.run()

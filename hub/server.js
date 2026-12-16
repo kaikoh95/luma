@@ -342,9 +342,13 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if(local && get && path==='/v1/host/status'){
       const status=hostStatus(hub,assistance,linked)
       const current=assistance.session
-      if(nativeMac && current && !current.remote && !current.nativeTask && !current.checking && req.headers['x-luma-host']===permissionsProof && !req.headers.origin){
-        if(current.trusted || current.active) status.trustedSession=current.id
-        else if(!current.active) status.screenRequest=current.id
+      if(nativeMac && req.headers['x-luma-host']===permissionsProof && !req.headers.origin){
+        // Pairing can change while the number of authorized accounts stays the same.
+        status.screenPaired=hub.data.assistAccounts.includes('owner') && assistance.candidates().length>0
+        if(current && !current.remote && !current.nativeTask && !current.checking){
+          if(current.trusted || current.active) status.trustedSession=current.id
+          else status.screenRequest=current.id
+        }
       }
       return status
     }

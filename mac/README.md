@@ -8,7 +8,7 @@ Closing the window keeps your Mac available to paired devices. **Luma → Quit L
 
 The setup window matches the height of the main Luma window. Scroll the cards to review all permissions. The tabs and bottom controls stay visible.
 
-Use **Settings → Mac permissions** to check Luma and its helper. Approve only the permissions you need, then choose **Check again**. Keep existing entries in System Settings. If macOS asks for a restart, quit and reopen Luma.
+Choose **Review permissions** on the home or chat banner, or open **Settings → Mac permissions**. Luma shows missing screen or input access ahead of low storage. Approve only the permissions you need, then choose **Check again**. If macOS asks for a restart, quit and reopen Luma.
 
 | Permission | When to allow it |
 |---|---|
@@ -36,7 +36,7 @@ Choose **Settings → AI provider** (⌘ ,) to select the regular chat model, co
 | All Chats | ⌘ 1 | Shows all chats, including conversations with work in progress. |
 | Clipboard History | ⌥ ⇧ V | Opens the clipboard view, including when the window is hidden. Opening it leaves your sharing and capture settings unchanged. |
 | Schedules | ⌘ 4 | Opens schedules and their run controls. |
-| Record Meeting or Screen… | Menu bar icon | Choose sources on macOS 15 or later. Files save as you go in Movies → Luma Recordings on this Mac. |
+| Record Meeting or Screen… | ⇧ ⌘ R | Choose sources on macOS 15 or later. Files save as you go in Movies → Luma Recordings on this Mac. To create a note, review the transcript and paste it into Notes. |
 | Transcribe Recording… | File menu | Opens the audio picker on macOS 26 or later. Review the language and permission before starting. |
 | Open web dashboard | File menu | Opens the same Mac hub in your default browser. |
 
@@ -56,16 +56,16 @@ Luma releases its request when the coordinator reports no active work, including
 
 Your monitor can be switched off if macOS still reports an [active display](https://developer.apple.com/documentation/coregraphics/cgdisplayisactive%28_%3A%29). Some monitors disconnect when powered off. Open **Luma → Mac permissions** to check the desktop and helper.
 
-Two optional settings in the **Luma** menu are off by default. Configure them on this Mac before sharing.
+Open **Advanced → Screen sharing** on this Mac. Display controls are also in **Manage access**. Once an eligible owner device is paired, screen requests are enabled and Luma and its helper have screen and input access, Luma turns on display readiness and automatic virtual display setup. Your manual choices take priority.
 
-- **Keep Mac awake during screen sharing** pauses idle system sleep during active sharing. It leaves display sleep unchanged.
+- **Luma → Keep Mac awake during screen sharing** is a separate opt-in setting. It pauses idle system sleep during active sharing.
 - **Keep display ready for screen sharing** lets a pairing with full control request a sleeping display on an awake, unlocked Mac. It also keeps the display from idling during approved sharing. **The monitor may light up and show your desktop to people nearby.** Requests awaiting your approval cannot wake it.
 
 Both options can use more power. Neither switches on a disconnected monitor or unlocks the Mac. Locking, system sleep, [display sleep](https://developer.apple.com/documentation/coregraphics/cgdisplayisasleep%28_%3A%29) during a session or losing the main display ends sharing. Use **Stop Sharing** to release control and return to your normal power settings.
 
 ### Use a Mac without a monitor
 
-On a supported Mac, choose **Luma → Virtual display… → Add display** before disconnecting your monitor. Choose the startup checkbox to recreate it each time Luma opens. It’s a 1280 × 800 monitor on this Mac’s existing desktop. Windows can move. Open **System Settings → Displays** to check which display is main. Luma only shares the main one. Reconnect after changing displays.
+With **Virtual display** set to **Auto**, Luma can add a 1280 × 800 display when macOS reports no connected monitor and the Mac is awake, unlocked and idle. A sleeping monitor still counts as connected. On supported Macs, choose **Virtual display** to change this setting or add the display manually. Windows can move. Check **System Settings → Displays** before leaving. Luma shares only the main display.
 
 The display exists while Luma runs. Use the same menu to remove it. This experimental option relies on macOS’s undocumented `CGVirtualDisplay` interface, which may change or be unavailable. It does not grant sharing access, turn off physical screens, prevent a closed lid from putting a laptop to sleep or allow access to a locked Mac.
 
