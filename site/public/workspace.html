@@ -48,6 +48,7 @@
       <time id="sync-age" aria-live="off"></time>
     </div>
     <p id="status" role="status">Checking your session…</p>
+    <button type="button" class="linked" id="preview-open" aria-label="Preview a PDF, media, text or data file" title="Preview in chat" aria-controls="work-preview" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="m10 9 5 3-5 3Z"/></svg><span>Preview</span></button>
     <button class="icon linked" id="refresh" title="Refresh workspace" aria-label="Refresh workspace"><i data-icon="refresh"></i></button>
     <button class="icon mobile-new linked" id="new-mobile" title="New chat" aria-label="New chat"><i data-icon="edit"></i></button>
     <div id="luma-agent" class="linked" hidden></div>
@@ -249,7 +250,6 @@
             </div>
           </form>
           <div class="chat-foot">
-            <button type="button" id="preview-open" aria-label="Preview a PDF, media, text or data file" title="Preview in chat" aria-controls="work-preview" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="m10 9 5 3-5 3Z"/></svg><span>Preview</span></button>
             <button class="quiet" id="chat-files" type="button" aria-haspopup="dialog" aria-controls="chat-file-dialog" hidden><i data-icon="note"></i>Chat files</button>
             <button type="button" class="quiet" id="chat-usage" data-nav="usage" aria-controls="conversation-usage"><i data-icon="chart"></i><span id="chat-meter"></span></button>
           </div>

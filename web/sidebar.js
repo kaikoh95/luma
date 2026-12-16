@@ -88,6 +88,45 @@ export function mountSidebar(){
     <div class="rail-bottom">${footer.map(item).join('')}</div>`
   host.replaceWith(layout.content)
   bindShortcuts()
+  bindComposerViewport(portal)
+}
+
+// Mobile keyboards can cover the layout viewport without resizing 100dvh.
+// Only follow the visible edge while composing. Leave pinch zoom and other
+// inputs (especially the attached terminal) to the browser.
+function bindComposerViewport(portal){
+  const viewport=window.visualViewport
+  const field=document.querySelector(portal?'#ask #text':'#composer #input')
+  const shell=field?.closest(portal?'.workspace':'#app')
+  if(!viewport || !shell) return
+  let frame
+  function update(){
+    frame=0
+    if(document.activeElement===field && Math.abs(viewport.scale-1)<.01 &&
+       innerHeight-viewport.height>80){
+      const bottom=Math.min(innerHeight,viewport.height+Math.max(0,viewport.offsetTop))
+      shell.style.setProperty('--composer-height',bottom+'px')
+      shell.dataset.typing=''
+    }else if(shell.hasAttribute('data-typing')){
+      shell.style.removeProperty('--composer-height')
+      delete shell.dataset.typing
+    }
+  }
+  function schedule(){
+    if(!frame) frame=requestAnimationFrame(update)
+  }
+  function follow(){
+    viewport.addEventListener('resize',schedule)
+    viewport.addEventListener('scroll',schedule)
+    schedule()
+  }
+  field.addEventListener('focus',follow)
+  field.addEventListener('blur',()=>{
+    viewport.removeEventListener('resize',schedule)
+    viewport.removeEventListener('scroll',schedule)
+    schedule()
+  })
+  if(document.activeElement===field) follow()
 }
 
 // A direct device link has a smaller, independently authorized set of pages.

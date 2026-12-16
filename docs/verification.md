@@ -2,6 +2,10 @@
 
 [Build and test](../README.md#build-and-test) · [First device](#first-live-device-check) · [Release checks](../scripts/build-release.md)
 
+## Version 0.6.46
+
+- Open a new chat in the app and portal. The composer sits near the bottom. Type a long draft and open the keyboard on a phone. The box should grow upward and keep Send visible.
+
 ## Version 0.6.45
 
 - Start two goals with different providers. Check the chosen machine, chat receipts and usage. Disconnect a test machine mid-run and verify no duplicate or fallback run.

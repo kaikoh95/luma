@@ -118,8 +118,15 @@ label{font-size:13px;font-weight:540}
 #chat{isolation:isolate;position:relative;overflow:auto;overflow-x:hidden;padding:0 var(--gap);scrollbar-width:thin}
 #chat-feed,#controls{width:min(100%,var(--col));margin:0 auto;flex:none}
 #chat-feed{padding-top:12px}
-#chat:has(#transcript:empty) #chat-feed{margin-top:auto}
-#chat:has(#transcript:empty) #controls{margin-bottom:auto;padding-bottom:clamp(20px,7vh,85px)}
+#chat:has(#transcript:empty):not(:has(#live-assist:not(:empty),#work-preview:not([hidden]))) #chat-feed{
+  display:flex;flex-direction:column;flex:1;min-height:0;padding:0
+}
+#chat:has(#transcript:empty):not(:has(#live-assist:not(:empty),#work-preview:not([hidden]))) #welcome:not([hidden]){
+  flex:1;min-height:0;container:salutation / size;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0
+}
+.workspace:has(#chat[hidden]) #preview-open{display:none}
+#chat:has(#transcript:empty) #controls{padding-bottom:max(var(--composer-gap,20px),env(safe-area-inset-bottom))}
 #welcome{text-align:center;padding:0 0 30px}
 #welcome h1{font-size:clamp(32px,3.6vw,42px);font-weight:530;letter-spacing:-.058em}
 #welcome p{color:var(--dim);font-size:18px;line-height:1.4;margin-top:10px;letter-spacing:-.035em}
@@ -188,7 +195,7 @@ label{font-size:13px;font-weight:540}
 #chat-usage{font-size:12px;font-weight:430;color:#757f79;min-width:0;line-height:1.4;font-variant-numeric:tabular-nums}
 #chat-meter{overflow-wrap:anywhere}
 #chat-usage svg{width:14px;height:14px}
-#chat:has(#transcript:empty) .chat-foot>:not(#preview-open){display:none}
+#chat:has(#transcript:empty) .chat-foot{display:none}
 
 .page{width:min(var(--col),100% - 2 * var(--gap));margin:clamp(12px,5vh,56px) auto 56px}
 .page-title{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px}
@@ -470,7 +477,6 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   .art{height:125px;margin-bottom:13px}
   .orb{width:103px;height:103px}
   #welcome{padding-bottom:20px}
-  #chat:has(#transcript:empty) #controls{padding-bottom:24px}
 }
 @media(max-height:645px){
   .art{height:95px;transform:scale(.78);margin-bottom:11px}
@@ -528,7 +534,6 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   .orb{width:100px;height:100px}
   #ask{border-radius:21px;padding:16px 11px 10px 14px}
   .machine select{font-size:13px}
-  #chat:has(#transcript:empty) #controls{padding-bottom:14px}
   .setting>svg{display:none}
   .intro h1{font-size:28px}
   .intro p{font-size:14px}
@@ -827,9 +832,15 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   #ask:has(#chat-permission:not([hidden])) #send{grid-column:4}
 }
 @media(max-width:420px){
+  #ask:has(#chat-permission[hidden]) .tools{flex-wrap:nowrap}
+  #ask .tools .la-voice{flex:none}
   #ask .picker select{padding-inline:9px 25px;font-size:13px}
   #ask .picker svg:first-child{display:none}
   #ask .picker svg:last-child{right:7px}
+}
+@media(max-width:360px){
+  /* The agent description already names the model above the composer. */
+  #agent-description:not([hidden])~#ask:has(#chat-permission[hidden]) #model{display:none}
 }
 
 #jobs article{scroll-margin-block:18px}

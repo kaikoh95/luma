@@ -293,3 +293,25 @@ main[data-view] #desktop-loading,main:not([data-view]) #desktop-loading~:is(#con
 @media(forced-colors:active){
   .luma-skeleton:not([hidden]){forced-color-adjust:none;--sk-strong:GrayText;--sk-soft:GrayText}
 }
+
+/* Give the composer a stable bottom edge. Only the greeting yields space
+   when a draft grows, a banner appears or the keyboard opens. */
+:root{--composer-gap:clamp(14px,2.6dvh,28px)}
+:is(#app,.workspace)[data-typing]{
+  height:var(--composer-height);
+  --composer-gap:14px
+}
+#app[data-typing] #composer #input,.workspace[data-typing] #ask #text{
+  max-height:clamp(52px,var(--composer-height) - 260px,112px);
+  overflow-y:auto
+}
+@container salutation (max-height:295px){
+  #welcome .art{display:none}
+}
+@container salutation (max-height:124px){
+  #welcome p{display:none}
+  #welcome h1{font-size:24px}
+}
+@container salutation (max-height:66px){
+  #welcome h1{display:none}
+}
