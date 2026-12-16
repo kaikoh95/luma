@@ -268,6 +268,16 @@ async function concurrentHistory(page,fresh){
 const respond=(route,json,status=200)=>route.fulfill({status,json,headers:{
   'access-control-allow-origin':host,'access-control-allow-headers':'*','access-control-allow-methods':'POST, OPTIONS, GET, PUT'
 }})
+// A background poll can already be reading the old coordinator settings.
+// Start a new read only when the workspace accepts the click.
+async function refreshWorkspace(page){
+  await page.waitForFunction(()=>{
+    const button=document.querySelector('#refresh[aria-busy=false]:enabled')
+    if(!button) return false
+    button.click()
+    return button.getAttribute('aria-busy')==='true'
+  },undefined,{polling:100})
+}
 async function agentPreferences(page){
   const runtime=hub.hub.agent,settings=()=>hub.hub.data.agentSettings
   const handle=runtime.handle,saves=[]
@@ -425,7 +435,7 @@ async function agentPreferences(page){
   await page.keyboard.press('Escape')
   assert.equal(settings().autoSteps,true)
   assert(!settings().workerConsent)
-  await page.click('#refresh')
+  await refreshWorkspace(page)
   await page.locator('#agent-summary').filter({hasText:'Apple Intelligence'}).waitFor()
   await page.click('#recent-chats [aria-current=page]')
   assert.equal(await page.inputValue('#text'),'Unsent Chat draft')
@@ -503,7 +513,7 @@ async function agentPreferences(page){
   assert.equal(await page.textContent('#agent-coordinator'),'')
   assert.equal(await page.textContent('#agent-mcp-count'),'')
   runtime.canConfigure=permission
-  await page.click('#refresh')
+  await refreshWorkspace(page)
   await page.waitForSelector('#agent-setup:visible')
   await page.click('#recent-chats [aria-current=page]')
   await page.locator('#ask.la-composer .la-options').waitFor()
@@ -1063,7 +1073,7 @@ try {
   // A separate fallback model must not affect the active agent's disclosure.
   const normal=hub.hub.ai.info
   hub.hub.ai.info=(...args)=>({...normal(...args),name:'Other provider',local:false})
-  await fresh.click('#refresh')
+  await refreshWorkspace(fresh)
   const model=fresh.locator('#model'),warning=fresh.locator('#external-model')
   await fresh.locator('#ai-description').filter({hasText:'Other provider'}).waitFor({state:'attached'})
   assert.equal(await model.textContent(),'Apple Intelligence')
@@ -1072,7 +1082,7 @@ try {
   assert.match(await fresh.textContent('#ask .la-options'),/Apple Intelligence/)
   hub.hub.ai.info=normal
   await hub.hub.agent.handle('mac',{op:'set',provider:'claude',enabled:true,tools:['files.read'],startInAgent:false,consent:true})
-  await fresh.click('#refresh')
+  await refreshWorkspace(fresh)
   await fresh.locator('#ask .la-options').filter({hasText:'Claude Code'}).waitFor()
   assert.match(await fresh.textContent('#agent-log summary'),/Apple Intelligence/)
   assert.equal(await model.textContent(),'External · Claude Code')
@@ -1102,7 +1112,7 @@ try {
   await warning.filter({hasText:'Claude Code'}).waitFor()
   assert.equal(await model.textContent(),'External · Claude Code')
   await hub.hub.agent.handle('mac',{op:'set',enabled:false})
-  await fresh.click('#refresh')
+  await refreshWorkspace(fresh)
   await model.filter({hasText:'Apple Intelligence'}).waitFor()
   assert(await fresh.isHidden('#ask .la-options'))
   assert.equal(await model.textContent(),'Apple Intelligence')
@@ -1140,7 +1150,7 @@ try {
   await fresh.waitForSelector('#agent-log',{state:'hidden'})
 
   await hub.hub.agent.handle('mac',{op:'set',provider:'current',enabled:true,consent:true})
-  await fresh.click('#refresh')
+  await refreshWorkspace(fresh)
   await fresh.locator('#ask.la-composer .la-options').waitFor()
   await fresh.fill('#text','Every day at 9 am, set a 10 minute timer')
   await fresh.press('#text','Enter')
@@ -1189,7 +1199,7 @@ try {
   const sender=hub.hub.data.devices.find(d=>d.platform==='web').id
   const {job}=hub.hub.enqueue(sender,hub.hub.device('mac',sender),'A test note',
     {action:'note',value:'Reviewed here',summary:'Save note · Reviewed here'})
-  await fresh.click('#refresh')
+  await refreshWorkspace(fresh)
   const review=fresh.locator('#jobs').getByRole('button',{name:'Run on Mac',exact:true})
   await review.waitFor()
   fresh.once('dialog',async dialog=>{
