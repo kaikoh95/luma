@@ -53,6 +53,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
         <button class="la-view" type="button" hidden>Open chat</button>
         <button class="la-back" type="button" hidden>Back to draft</button>
         <button class="la-reveal" type="button" hidden></button>
+        <button class="la-steer" type="button" aria-pressed="false" hidden>Steer</button>
         <button class="la-stop" type="button" hidden>Stop task</button>
       </div>
       <p class="la-warning" role="status" hidden></p>
@@ -184,7 +185,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   $('.la-foot').addEventListener('scroll',positionActions)
   const sendButton=$('form button[type=submit]'),fields=[$('.la-tools'),refs.element,$('.la-attachments')]
   let agent,defaultTarget,devices=[],machineKey='',chosen
-  const contextForChat=()=>({scope,agent,eligible:available,chatId:ticket?.chatId||'',
+  const contextForChat=()=>({scope,agent,eligible:available,chatId:(reading||ticket)?.chatId||'',
     target:target.value,machineName:devices.find(d=>d.id===target.value)?.name})
   function syncTools(){
     const selected=chosen || devices.find(d=>d.id===defaultTarget && d.online)?.id ||
@@ -269,11 +270,37 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     while(log.childElementCount>12) log.firstChild.remove()
     if(!reading) bottom()
   }
-  // Looking at an existing chat never changes the foreground turn, draft,
-  // provider or machine. Continue and review in the full chat, via open().
-  let reading,lastPageChat,listKey='',previewKey=''
+  // A selected thread can be continued without navigating the main page.
+  // Keep drafts in memory, scoped to this workspace and conversation.
+  const drafts=new Map()
+  let reading,steering,lastPageChat,listKey='',previewKey=''
   const selectable=row=>row.luma && row.chatId && row.turnId && !row.parentChatId
   const selected=()=>reading && sessions.find(row=>selectable(row) && exact(reading,row))
+  const visibleTurn=()=>reading?selected():current()
+  const waiting=()=>reading?!selected() || active(selected()):!!tracking() || active(current())
+  const canSteer=()=>['queued','running','waiting'].includes(visibleTurn()?.state)
+  const steerButton=$('.la-steer')
+  function selectThread(row){
+    const from=(reading||ticket)?.chatId||''
+    const next=row && !exact(row,ticket)?{chatId:row.chatId,turnId:row.turnId}:undefined
+    const to=(next||ticket)?.chatId||''
+    if(from!==to){
+      if(hasDraft()) drafts.set(from,{text:box.value,files:uploads.snapshot(),refs:refs.snapshot(),
+        start:box.selectionStart,end:box.selectionEnd,direction:box.selectionDirection,target:target.value})
+      else drafts.delete(from)
+      const draft=drafts.get(to)
+      drafts.delete(to)
+      chosen=draft?.target||row?.requestedTarget||row?.target||current()?.requestedTarget||current()?.target
+      box.value=draft?.text||''
+      if(draft) box.setSelectionRange(draft.start,draft.end,draft.direction)
+      uploads.restore(draft?.files)
+      refs.restore(draft?.refs)
+    }
+    steering=undefined
+    issue=''
+    reading=next
+    syncTools()
+  }
   const attentionFor=row=>needs(row) || row.delegates?.some(needs)
   const stateLabel=row=>attentionFor(row)?'Needs you':active(row)?'Working':
     row.state==='failed'?'Failed':row.state==='stopped'?'Stopped':'Complete'
@@ -287,11 +314,13 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     if(focus) switcher.focus({preventScroll:true})
   }
   function showThread(row){
+    if(busy) return
+    if(call.state().active) end()
     closeList()
-    reading=row && !exact(row,ticket)?{chatId:row.chatId,turnId:row.turnId}:undefined
+    selectThread(row)
     draw()
     bottom()
-    ;(reading?$('.la-view'):box).focus({preventScroll:true})
+    box.focus({preventScroll:true})
   }
   function renderList(){
     const id=currentChat(),rows=sessions.filter(selectable)
@@ -414,10 +443,9 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     closeList()
     if(show){
       const id=currentChat()
-      if(focusVoice) reading=undefined
-      else if(id && id!==lastPageChat && !ticket && !desktop && !hasDraft() && !call.state().active){
+      if(id && id!==lastPageChat && !desktop && !hasDraft() && !busy && !call.state().active){
         const row=sessions.find(r=>r.chatId===id && selectable(r))
-        if(row) reading={chatId:row.chatId,turnId:row.turnId}
+        if(row) selectThread(row)
       }
       lastPageChat=id
       syncTools()
@@ -434,14 +462,16 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
       opener=focusVoice?trigger:button
       fit()
       draw()
-      const primary=reading?$('.la-view'):focusVoice && !$('.la-start').hidden?$('.la-start'):desktop?goal:box
+      const primary=focusVoice && !$('.la-start').hidden?$('.la-start'):desktop?goal:box
       ;(primary.disabled?$('.la-collapse'):primary).focus({preventScroll:true})
       bottom()
     }else if(panel.contains(document.activeElement)) (opener.getClientRects().length?opener:button).focus({preventScroll:true})
   }
-  function clear(){
+  function clear(reset=true){
     closeActions()
     closeList()
+    if(reset) drafts.clear()
+    steering=undefined
     reading=undefined
     showMessages()
     $('h2').textContent='How can I help?'
@@ -454,9 +484,13 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     busy=false
     issue=childrenKey=box.value=''
     chosen=undefined
-    picker.clear()
-    uploads.restore()
-    refs.restore()
+    if(reset) picker.clear()
+    const draft=drafts.get('')
+    drafts.delete('')
+    box.value=draft?.text||''
+    chosen=draft?.target
+    uploads.restore(draft?.files)
+    refs.restore(draft?.refs)
     syncTools()
     call.stop()
     log.replaceChildren()
@@ -465,14 +499,14 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   }
   function controls(){
     if(busy) closeActions()
-    sendButton.disabled=!available || busy || !!reading || !!tracking() || !box.value.trim()
+    sendButton.disabled=!available || busy || (waiting() && !steering) || !box.value.trim()
     if(box.readOnly===busy) return
     box.readOnly=busy
     for(const el of fields) el.inert=busy
   }
   function draw(){
-    const voice=call.state(),inCall=voice.active,pending=!!tracking() || busy
-    const handoff=attention()
+    const voice=call.state(),inCall=voice.active,pending=waiting() || busy
+    const handoff=reading?attentionFor(selected()||{}):attention()
     const status=handoff?'Your turn':pending || localRun?'Working':inCall?stages[voice.phase]||'On call':'Luma'
     const phase=handoff?'review':pending || localRun?'working':inCall?voice.phase:'idle'
     // The launcher reflects work throughout the workspace. The call retains
@@ -495,15 +529,17 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     if(hangup.hidden!==(!inCall || !panel.hidden)) hangup.hidden=!inCall || !panel.hidden
     if(panel.hidden) return
     const row=selected()
-    if(reading && !row){
-      reading=undefined
+    if(reading && !row && !busy){
       issue='This chat changed. Choose its latest turn in Chats.'
+    }
+    if(steering && !busy && (!canSteer() || !exact(steering,visibleTurn()))){
+      steering=undefined
+      issue='This task changed. Review your message before sending.'
     }
     switcher.hidden=!!desktop || !sessions.some(selectable)
     switcher.disabled=busy
     if(switcher.hidden || busy) closeList()
     if(!list.hidden) renderList()
-    $('.la-foot').hidden=!!row
     const dest=machine()
     if(desktop && !localRun && desktop.key!==dest?.key){
       desktop=undefined
@@ -539,11 +575,16 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     $('.la-settings').hidden=available || !!row
     $('.la-view').hidden=!ticket && !row
     $('.la-view').textContent=(row?attentionFor(row):handoff)?'Review in chat':'Open chat'
-    $('.la-back').hidden=!row || (!ticket && !hasDraft())
-    $('.la-back').textContent=hasDraft()?'Back to draft':'Back to my chat'
+    const saved=drafts.has(ticket?.chatId||'')
+    $('.la-back').hidden=!reading || busy || (!ticket && !saved)
+    $('.la-back').textContent=saved?'Back to draft':'Back to my chat'
     $('.la-reveal').hidden=!action || !!row
     if(action) $('.la-reveal').textContent=action.noteId?'View note':action.workflowId?'View workflow':'Open '+pages.get(action.page)
-    $('.la-stop').hidden=!!row || !tracking() || busy || !active(current())
+    $('.la-stop').hidden=busy || !canSteer()
+    steerButton.hidden=busy || !canSteer()
+    steerButton.textContent=steering?'Cancel steering':'Steer'
+    steerButton.setAttribute('aria-pressed',String(!!steering))
+    box.placeholder=steering?'What should I change?':pending?'Choose Steer to change this task…':'Ask Luma…'
     showMessages(row,local)
     const key=JSON.stringify(children())
     if(key!==childrenKey){
@@ -558,7 +599,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
       }))
     }
     $('.la-start').hidden=inCall || !voice.supported || !!localRun
-    $('.la-start').disabled=!available || pending
+    $('.la-start').disabled=!available || busy || (pending && !steering)
     $('.la-mic').hidden=$('.la-end').hidden=!inCall
     $('.la-mic').textContent=voice.paused?'Resume mic':'Pause mic'
     $('.la-mic').disabled=pending && voice.paused
@@ -614,7 +655,8 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   }
   async function send(raw,spoken){
     const text=raw.trim()
-    if(!text || !available || reading || tracking() || busy || text.length>2000){
+    if(!text || !available || busy || text.length>2000 || (waiting() && !steering) ||
+        (steering && (!canSteer() || !exact(steering,visibleTurn())))){
       if(spoken){
         call.stop()
         issue=text.length>2000?'That phrase was too long. Try a shorter request.':'Wait for the current task, then try again.'
@@ -623,6 +665,8 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
       return
     }
     const version=revision,route=contextForChat()
+    const ref=reading||ticket
+    const history=reading?[...preview.childNodes]:null
     if(!spoken && call.state().active) call.stop()
     issue=''
     action=undefined
@@ -632,11 +676,14 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
       if(target.selectedOptions[0]?.disabled) throw Error('Choose an online machine before sending.')
       const message=spoken?text:refs.read().trim()
       const opts={target:route.target,...picker.fields(route),
+        ...(steering?{steer:true,previousTurnId:steering.turnId}:{}),
         ...uploads.fields({remote:picker.selection(route)?.remote})}
-      const next=await submit(message,ticket?.chatId,ticket?.turnId,opts)
+      const next=await submit(message,ref?.chatId,ref?.turnId,opts)
       if(version!==revision) return
       if(!next?.chatId || !next.turnId) throw Error('Open Chats to check if your message arrived.')
-      if(!ticket) picker.fields(route,next.chatId)
+      if(!ref) picker.fields(route,next.chatId)
+      if(history) log.replaceChildren(...history)
+      reading=steering=undefined
       ticket={chatId:next.chatId,turnId:next.turnId}
       if(!spoken){
         box.value=''
@@ -673,18 +720,27 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     sessions=data.sessions||[]
     reason=data.reason||'Select a provider in Settings to start.'
     if(root.hidden!==!scope) root.hidden=trigger.hidden=!scope
-    if(call.state().active && (!available || attention())){
+    if(call.state().active && (!available || (reading?attentionFor(selected()||{}):attention()))){
       call.stop()
       issue=available?'The call ended for a private step. Review the request in chat.':'Connection changed. The call ended.'
     }
-    if(tracking() && sessions.some(s=>s.chatId===ticket.chatId && !exact(s,ticket))){
+    // The main composer or another window may have advanced this thread.
+    // Follow its latest turn without moving a draft into a different chat.
+    const ref=reading||ticket
+    const latest=!busy && ref && sessions.find(s=>selectable(s) && s.chatId===ref.chatId)
+    if(latest && !exact(ref,latest)){
+      if(call.state().active) end()
+      const review=hasDraft() || steering
+      reading={chatId:latest.chatId,turnId:latest.turnId}
+      if(ticket?.chatId===latest.chatId) ticket=reply=action=undefined
+      steering=undefined
+      if(!review) chosen=latest.requestedTarget||latest.target
+      issue=review?'This chat continued elsewhere. Review your draft before sending.':''
+    }else if(!busy && steering && !canSteer() && call.state().active){
       end()
-      issue='This chat continued elsewhere. Start a new request or open Chats to follow it.'
-      ticket=reply=action=undefined
-      picker.clear()
     }
     const row=current()
-    if(tracking() && row && ['stopped','failed'].includes(row.state)){
+    if(!busy && tracking() && row && ['stopped','failed'].includes(row.state)){
       call.stop()
       receive({...ticket,reply:row.detail||'Open the chat to check this task.'})
     }
@@ -697,7 +753,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     draw()
   }
   context.onclick=()=>{
-    if(localRun || tracking() || busy) return
+    if(localRun || waiting() || busy) return
     end()
     issue=''
     desktop=desktop?undefined:machine()
@@ -750,7 +806,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   hangup.onclick=$('.la-end').onclick=end
   $('.la-new').onclick=()=>{
     if(busy || desktop || hasDraft()) return
-    clear()
+    clear(false)
     chosen=target.value
     box.focus({preventScroll:true})
   }
@@ -764,15 +820,24 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   $('.la-reveal').onclick=()=>{if(action) void visit(()=>navigate(action))}
   $('.la-start').onclick=()=>{
     issue=''
-    if(available && !tracking() && !busy) call.start()
+    if(available && (!waiting() || steering) && !busy) call.start()
     draw()
   }
   $('.la-mic').onclick=()=>call.pause(!call.state().paused)
   $('.la-sound').onclick=()=>call.mute(!call.state().muted)
   $('.la-skip').onclick=()=>call.interrupt()
+  steerButton.onclick=()=>{
+    if(busy || !canSteer()) return
+    end()
+    const {chatId,turnId}=visibleTurn()
+    steering=steering?undefined:{chatId,turnId}
+    draw()
+    box.focus({preventScroll:true})
+  }
   $('.la-stop').onclick=async()=>{
-    const t=tracking()
-    if(!t || !available || busy) return
+    const t=visibleTurn()
+    if(!active(t) || !available || busy) return
+    steering=undefined
     end()
     const version=revision
     busy=true
@@ -784,7 +849,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   $('form').onsubmit=event=>{event.preventDefault();void send(box.value,false)}
   box.oninput=()=>{
     controls()
-    $('.la-new').hidden=!log.childElementCount || busy || !!desktop || hasDraft()
+    $('.la-new').hidden=(!reading && !log.childElementCount) || busy || !!desktop || hasDraft()
     if(!desktop) $('.la-start').lastChild.textContent=hasDraft()?'Dictate message':'Start voice'
   }
   box.onkeydown=event=>{

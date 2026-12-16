@@ -3,29 +3,31 @@ import assert from 'node:assert/strict'
 import {existsSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright'
+import {assets} from '../site/server.js'
 
 const site='https://portal.test'
 const repo='https://github.com/kaikoh95/luma'
 const coffee='https://buymeacoffee.com/kaikoh'
+const {pages}=assets(false)
 const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
 try {
   const page=await browser.newPage({serviceWorkers:'block',reducedMotion:'reduce',offline:true})
   await page.addInitScript({path:fileURLToPath(import.meta.resolve('axe-core/axe.min.js'))})
-  const unexpected=[]
+  const unexpected=[],homeLayout=new Map()
   await page.route('**/*',route=>{
     const {origin,pathname}=new URL(route.request().url())
-    if(origin===site && /^\/[\w.-]+$/.test(pathname)){
-      if(pathname.endsWith('.js') && pathname!=='/theme.js') return route.fulfill({contentType:'text/javascript',body:''})
-      for(const dir of ['site/public','web']){
-        const path=fileURLToPath(new URL('../'+dir+pathname,import.meta.url))
-        if(existsSync(path)) return route.fulfill({path})
-      }
+    const asset=origin===site && pages.get(pathname)
+    if(asset){
+      const contentType={html:'text/html; charset=utf-8',css:'text/css',js:'text/javascript',woff2:'font/woff2',webp:'image/webp',png:'image/png'}[asset.type]
+      const body=asset.type==='js' && pathname!=='/theme.js'?'':asset.files.identity
+      return route.fulfill({contentType,body})
     }
     unexpected.push(pathname)
     return route.abort()
   })
-  for(const file of ['index','privacy','workspace']){
-    await page.goto(site+'/'+file+'.html')
+  for(const [file,path] of [['index','/'],['privacy','/privacy#history'],['workspace','/workspace']]){
+    await page.goto(site+path)
+    if(file!=='workspace') await page.locator('header #signin').evaluate(button=>button.hidden=false)
     if(file==='index'){
       for(const home of ['#public-home','#member-home']){
         const copy=await page.locator(home+' p').first().textContent()
@@ -81,6 +83,11 @@ try {
       assert.equal(await page.locator('a[href*=":9043"]').count(),0)
     }
     if(file==='privacy'){
+      assert.equal(await page.locator('#auth-dialog').count(),0)
+      assert(await page.locator('#history:target').isVisible())
+      assert(await page.locator('footer a[href="/privacy"][aria-current=page]').isVisible())
+      assert.deepEqual(await page.locator('header nav a').evaluateAll(links=>links.map(a=>a.getAttribute('href'))),
+        ['/#downloads','/#setup','/workspace','/#faq'])
       assert.match(body,/Signing out keeps the encrypted key on that browser/)
       assert.match(body,/Supabase access controls use your account ID/)
       assert.match(body,/sends nothing to Buy Me a Coffee until/i)
@@ -92,6 +99,18 @@ try {
       await page.emulateMedia({colorScheme})
       await page.waitForFunction(theme=>document.documentElement.dataset.theme===theme,colorScheme)
       await page.evaluate(()=>document.fonts.ready)
+      if(file!=='workspace'){
+        // The pages have different lengths. Measure each row relative to its own header or footer.
+        const controls=page.locator('header .bar,header .brand,header .brand img,header nav a,#signin,footer,footer a,footer .appearance')
+        const layout=await controls.evaluateAll(nodes=>nodes.map(el=>{
+          const {x,y,width,height}=el.getBoundingClientRect(),style=getComputedStyle(el)
+          const top=el.closest('header,footer').getBoundingClientRect().top
+          return [el.innerText,el.href||el.src,x,y-top,width,height,style.font,style.color,style.backgroundColor]
+        }))
+        const key=width+' '+colorScheme
+        if(file==='index') homeLayout.set(key,layout)
+        else assert.deepEqual(layout,homeLayout.get(key),'Shared header and footer at '+key)
+      }
       if(file==='index'){
         const cards=await page.locator('.portal-options article').evaluateAll(els=>els.map(el=>{
           const r=el.getBoundingClientRect(),a=el.querySelector('.text-link').getBoundingClientRect()
@@ -113,7 +132,7 @@ try {
       const rect=await support.boundingBox()
       assert.ok(rect.x>=0&&rect.x+rect.width<=width&&rect.height>=44&&rect.y>=0&&rect.y+rect.height<=801)
       assert.ok(await page.evaluate(()=>[document.documentElement,document.querySelector('.stage')].every(el=>!el||el.scrollWidth<=el.clientWidth)))
-      const scope=file==='workspace'?'[data-page=settings]':file==='privacy'?'main,footer':'.hero,#setup,#hosting,#multiple-agents,#recurring-work,#privacy,#self-hosting,footer'
+      const scope=file==='workspace'?'[data-page=settings]':file==='privacy'?'header,main,footer':'header,.hero,#setup,#hosting,#multiple-agents,#recurring-work,#privacy,#self-hosting,footer'
       const violations=await page.evaluate(async selector=>(await window.axe.run(document.querySelectorAll(selector),{
         runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}
       })).violations.map(v=>[v.id,v.nodes.map(n=>n.target)]),scope)
@@ -121,5 +140,5 @@ try {
     }
   }
   assert.deepEqual(unexpected,[])
-  console.log('PASS Offline home, privacy and workspace support links, storage and hosting guidance, keyboard, phone/desktop, light/dark and axe.')
+  console.log('PASS Shared home and privacy navigation, workspace support links, storage and hosting guidance, keyboard, phone/desktop, light/dark and axe.')
 }finally{await browser.close()}

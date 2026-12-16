@@ -27,7 +27,7 @@ Anyone with access to TCP 9443 can download builds. [Tailscale encrypts traffic 
 
 For a native app, select your platform and download the build. Expand the filename with the shield icon and compare its SHA-256 with the downloaded file before opening. Stop on a mismatch or blocked installation.
 
-- **Second Mac** — Unzip Luma and move it to your Applications folder. Open **Devices → + → I have a code**.
+- **Second Mac** — Unzip Luma and move it to your Applications folder. Open **Machines → + → I have a code**.
 - **Windows** — Extract the ZIP and open `Luma.exe`.
 - **Phone browser** — Open the [web workspace](https://luma.kaikoh.io/workspace).
 - **Browser** — Skip the download and request a browser invite.

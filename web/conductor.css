@@ -189,7 +189,7 @@
 #la-panel .la-children:not(:empty),#la-panel .la-actions:has(button:not([hidden])){margin-top:12px}
 #la-panel .la-call{justify-content:center}
 #la-panel .la-call button{padding:7px 11px;margin-top:10px}
-#la-panel .la-start,#la-panel .la-reveal,#la-panel[data-phase=review] .la-view{background:var(--mint);color:var(--teal)}
+#la-panel .la-start,#la-panel .la-reveal,#la-panel .la-steer[aria-pressed=true],#la-panel[data-phase=review] .la-view{background:var(--mint);color:var(--teal)}
 #la-panel .la-start {width:100%;border-radius:16px;min-height:42px}
 #la-panel .la-stop,#la-panel .la-end,#luma-agent .la-hangup{color:var(--la-danger);background:color-mix(in srgb,var(--la-danger) 12%,var(--la-card))}
 #la-panel .la-privacy{display:block;margin:10px 6px 0;font-size:12px;line-height:1.45;text-align:center;color:var(--dim)}

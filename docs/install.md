@@ -65,7 +65,7 @@ Keep the owner dashboard URL private. It authorizes local access. To test a devi
 
 ## Connect another device
 
-Open your profile at the bottom of the sidebar, then **Settings → Constellation**. Solid lines connect accounts to their computers. Dashed lines show shared access. Select a person or computer to highlight its connections. Drag a node or focus it and use the arrow keys. Pinch or use **+** and **−** to zoom, select the percentage to fit, or drag the bottom handle to resize. **Reset** restores the layout. Moving a node never changes access.
+Select an online computer under **Machines** to chat on it. Selecting an offline computer opens **Constellation**. To manage access or disconnect a computer, open your sidebar profile and choose **Settings → Constellation**. Solid lines connect accounts to their computers. Dashed lines show shared access. Select a person or computer to highlight its connections. Drag a node or focus it and use the arrow keys. Pinch or use **+** and **−** to zoom, select the percentage to fit, or drag the bottom handle to resize. **Reset** restores the layout. Moving a node never changes access.
 
 | Where you want to use Luma | Choose |
 | --- | --- |
@@ -85,7 +85,7 @@ Pair only trusted devices. **Invitations are single-use and expire in five minut
 
 1. In the coordinator’s sidebar profile menu, choose **Sign in or create account**. Check the account and compare the code in your browser.
 2. Choose **Pair this workspace** on the computer and confirm in your browser. Keep **Require a browser key** checked and choose **Save key file**. Store the encrypted `.lumakey` file privately. Signing in alone grants no machine access.
-3. For your own computer, open **Settings → Constellation → Add a computer → My computer** in the app or linked owner portal. The **+** beside **Devices** opens the same dialog.
+3. For your own computer, open **Settings → Constellation → Add a computer → My computer** in the app or linked owner portal. The **+** beside **Machines** opens the same dialog.
 4. [Enter the pairing code](#open-the-receiving-app) on the new computer. The private link works too, including when an older version shows only a link. Both redeem the same invitation.
 
 **My computer grants owner access**, including shared clipboard history. For another person, [add a member under People](sharing.md#pair-then-grant-access) and create a separate invitation for each app or web workspace.
@@ -100,7 +100,7 @@ Use the coordinator’s Tailscale IPv4 address in the [direct pairing steps](#di
 
 ## Open the receiving app
 
-- **Desktop dashboard** — Select **+** beside **Devices**, then **I have a code**. Enter the six groups of four characters or paste the private link. Check **Computer name** and choose **Connect**. Leave owner goals off unless you want the owner to run tasks with this computer’s AI.
+- **Desktop dashboard** — Select **+** beside **Machines**, then **I have a code**. Enter the six groups of four characters or paste the private link. Check **Computer name** and choose **Connect**. Leave owner goals off unless you want the owner to run tasks with this computer’s AI.
 - **Windows app** — Enter the pairing code or private link on the welcome screen, name the PC and choose **Connect to coordinator**. Leave Luma running.
 
 Choose the new machine in **New chat** and try `Set a 5 minute timer`. Check **History** and the receiving machine before retrying a timed-out request.
@@ -219,7 +219,8 @@ at https://luma.kaikoh.io. Open Settings → Constellation → Add a computer.
 Use My computer only for my own Luma sync pairing. For direct Wi-Fi use
 More options → Create private link with the correct private address.
 For someone else, select their membership under People.
-I will enter the pairing code or private link myself.
+On the new computer, show me Machines → + → I have a code, or Connect to
+coordinator on Windows. I will enter the pairing code or private link myself.
 Never request credentials, private URLs or codes. Leave network settings,
 automatic approvals and screen sharing unchanged.
 ```

@@ -91,6 +91,12 @@ try{
     await page.locator('#auth-error').filter({hasText:'could not start'}).waitFor()
     await ready()
     assert.equal(visits,2)
+    const privacy=origin+'/privacy#history'
+    await page.goto(privacy)
+    await page.locator('#signin').click()
+    await page.waitForURL(origin+'/#signin')
+    await ready()
+    assert.equal(visits,2)
     signedIn=true
     await page.setViewportSize({width,height:width===320?568:760})
     await page.goto(origin+'/')
@@ -100,6 +106,25 @@ try{
     assert.equal(methodChecks,0)
     assert(!(await page.innerText('body')).includes('mira@example.test'))
     assert(await page.locator('#member-home .primary').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight))
+    await page.goto(privacy)
+    await trigger.waitFor()
+    assert.equal(page.url(),privacy)
+    assert(await page.locator('#history:target').evaluate(el=>{
+      const {top,bottom}=el.getBoundingClientRect()
+      return top>=0 && bottom<=innerHeight
+    }))
+    assert(await page.locator('#account-panel').isHidden())
+    assert(await page.locator('#signin').isHidden())
+    assert.equal(methodChecks,0)
+    await trigger.click()
+    await page.waitForSelector('#passport-settings ul[aria-busy="false"]')
+    assert.equal(methodChecks,1)
+    assert.equal(await page.innerText('#email'),'mira@example.test')
+    assert(await page.locator('#account-panel a[href="/workspace#settings"]').isVisible())
+    assert(await page.locator('#signout').isVisible())
+    await page.keyboard.press('Escape')
+    assert(await trigger.evaluate(el=>el===document.activeElement && el.getAttribute('aria-expanded')==='false'))
+    assert.equal(page.url(),privacy)
     await page.goto(origin+'/#passport-settings')
     await page.waitForSelector('#passport-settings ul[aria-busy="false"]')
     assert.equal(await trigger.getAttribute('aria-expanded'),'true')
@@ -112,5 +137,5 @@ try{
     assert.deepEqual(errors,[])
     await page.close()
   }
-  console.log('PASS Passport progress, retry and cancellation, signed-in homepage and sign-in methods deep link on mobile and desktop.')
+  console.log('PASS Passport progress, retry and cancellation, signed-in homepage, privacy anchor and account menu on mobile and desktop.')
 }finally{await browser.close()}

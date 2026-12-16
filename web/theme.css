@@ -66,6 +66,12 @@ aside .side-heading svg{width:16px}
 aside .side-scroll .recents button:not(.icon){min-height:34px;font-weight:445;font-size:13px}
 aside .connected{padding-top:12px;max-height:35vh;overflow-y:auto;scrollbar-width:thin}
 aside .side-scroll .connected button:not(.icon){font-size:13px}
+aside .machine-heading{display:flex;align-items:center;gap:6px}
+aside .machine-heading svg{height:16px;color:var(--rail-accent,#0b6052)}
+aside .devices .side-heading .icon{border-radius:8px}
+aside .devices .side-heading .icon:hover{background:var(--hover,#ebeeea);color:var(--rail-accent,#0b6052)}
+aside .machine-choice .dot:not(.online){background:transparent;box-shadow:inset 0 0 0 1px currentColor}
+aside .machine-choice .cut{min-width:0;text-align:start}
 aside .rail-bottom button.settings,aside>button.settings{min-height:42px;padding-block:9px}
 aside .rail-bottom,aside>button.settings[data-do=usage]{position:relative;margin-top:13px}
 aside .rail-bottom::before,aside>button.settings[data-do=usage]::before{content:"";position:absolute;inset:-7px 4px auto;height:1px;background:var(--line)}

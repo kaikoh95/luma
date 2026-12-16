@@ -102,6 +102,40 @@ async function checkLink(target){
 try{
   await page.goto(origin)
   await page.fill('#input','Preserve this draft')
+  // Switching machines from another page should preserve a pending draft.
+  const viewport=page.viewportSize(),lab=page.locator('#devices [data-id=lab]')
+  assert.equal(await page.textContent('aside .machine-heading'),'Machines')
+  await page.evaluate(()=>{
+    fixture.state.devices.push({...fixture.state.devices[0],id:'lab',name:'Lab PC',platform:'windows'})
+    fixture.state.pool.machines.push({id:'lab',status:'ready'})
+    dispatchEvent(new Event('focus'))
+  })
+  await lab.waitFor()
+  await page.setViewportSize({width:355,height:720})
+  await page.keyboard.press('Control+,')
+  await page.click('header [data-do=sidebar]')
+  await lab.click()
+  assert.equal(await page.innerText('#target .cut'),'Lab PC')
+  assert.equal(await page.inputValue('#input'),'Preserve this draft')
+  assert(await page.isHidden('aside') && await dialog.isHidden())
+  await page.evaluate(()=>{
+    fixture.state.devices.at(-1).online=false
+    fixture.state.pool.machines.at(-1).status='offline'
+    dispatchEvent(new Event('focus'))
+  })
+  await page.click('header [data-do=sidebar]')
+  await page.locator('#devices [data-id=lab][title*=Offline]').click()
+  assert.equal(await page.innerText('#page'),'Constellation')
+  assert(await page.isHidden('aside') && await dialog.isHidden())
+  await page.setViewportSize(viewport)
+  await page.click('#devices [data-id=mac]')
+  assert.equal(await page.inputValue('#input'),'Preserve this draft')
+  await page.evaluate(()=>{
+    fixture.state.devices.pop()
+    fixture.state.pool.machines.pop()
+    dispatchEvent(new Event('focus'))
+  })
+  await lab.waitFor({state:'detached'})
   await page.focus('#account-button')
   await page.keyboard.press('ArrowDown')
   await entry.waitFor()
@@ -165,6 +199,10 @@ try{
   assert.match(await dialog.innerText(),/Connected until/)
   assert.equal(await dialog.locator('[data-do=cloud-pair-workspace]').count(),0)
   assert.equal(await entry.textContent(),'Manage Luma sync')
+  await update({connected:false})
+  await dialog.getByText('Reconnecting to the portal. Your pairing is saved.').waitFor()
+  await update({connected:true})
+  await dialog.getByText('Connected to the portal',{exact:true}).waitFor()
   await click('cloud-off')
   assert.match(await dialog.innerText(),/will be unpaired/)
   await page.keyboard.press('Escape')
@@ -342,7 +380,7 @@ try{
   assert.equal(await link.count(),0)
   await page.keyboard.press('Escape')
 
-  // A receiving machine can join from the same Devices + dialog, even
+  // A receiving machine can join from the same Machines + dialog, even
   // before signing into the portal. Pasting alone must never redeem a link.
   const add=page.locator('aside .devices').getByRole('button',{name:'Add a computer',exact:true})
   if(!await add.isVisible()) await page.click('main [data-do=sidebar]')

@@ -77,6 +77,26 @@ export function libraryBlank(key,create){
   return root
 }
 
+export const chatMachine=device=>!!(device?.online && device.capabilities?.length)
+export function sidebarMachine(device){
+  const button=document.createElement('button')
+  const name=(device.shared?device.accountName+' · ':'')+device.name
+  const status=device.online?'Online':'Offline'
+  const action=chatMachine(device)?'Use in chat':'View in Constellation'
+  button.type='button'
+  button.className='machine-choice'
+  button.dataset.id=device.id
+  button.title=name+' · '+status+' · '+action
+  button.setAttribute('aria-label',button.title)
+  button.innerHTML=icon(device.platform==='macos'?'Laptop':'Monitor')
+  const label=document.createElement('bdi'),dot=document.createElement('span')
+  label.className='cut'
+  label.textContent=name
+  dot.className=device.online?'dot online':'dot'
+  button.append(label,dot)
+  return button
+}
+
 export function mountSidebar(){
   const host=rail?.querySelector('[data-sidebar]')
   if(!host) return
@@ -94,7 +114,10 @@ export function mountSidebar(){
       </nav>
       ${portal?'<div class="recents"><div class="side-heading rail-title">Recent chats</div><div id="recent-chats"></div></div>':'<div class="recents" id="recents"></div>'}
       <div class="connected devices">
-        <div class="side-heading rail-title">Devices<button type="button" class="icon" ${portal?'id="pair-device-add"':'data-do="pair"'} aria-label="Add a computer" title="Add a computer">${icon('Plus')}</button></div>
+        <div class="side-heading rail-title">
+          <span class="machine-heading"><svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m5 12 4-6m2 0 4 6M6 14h8"/><circle cx="10" cy="4" r="2.25"/><circle cx="4" cy="14" r="2.25"/><circle cx="16" cy="14" r="2.25"/></svg>Machines</span>
+          <button type="button" class="icon" ${portal?'id="pair-device-add"':'data-do="pair"'} aria-label="Add a computer" title="Add a computer">${icon('Plus')}</button>
+        </div>
         <div id="${portal?'device-list':'devices'}"></div>
       </div>
     </div>

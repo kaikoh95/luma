@@ -44,7 +44,7 @@ export default {
       const response=await env.ASSETS.fetch(request)
       if(!response.headers.get('content-type')?.startsWith('text/html')) return response
       const headers=new Headers(response.headers)
-      portalHeaders({setHeader:(name,value)=>headers.set(name,value)},path==='/',publicSupabase(options(env).supabase),path==='/workspace',origin)
+      portalHeaders({setHeader:(name,value)=>headers.set(name,value)},path==='/',publicSupabase(options(env).supabase),path==='/workspace',origin,path==='/privacy')
       headers.set('Cache-Control','no-store, no-transform')
       return new Response(response.body,{status:response.status,headers})
     }catch{return error(503)}

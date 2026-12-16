@@ -1,6 +1,6 @@
 // Presentation only. The workspace controller owns account, pool and chat state.
 import {referenceReceipt} from '/workflows.js'
-import {chartView,chatLibrary,mountSidebar,selectSidebarPage,titles,workspaceRoutes,bindAccountMenu} from '/sidebar.js'
+import {chartView,chatLibrary,mountSidebar,sidebarMachine,chatMachine,selectSidebarPage,titles,workspaceRoutes,bindAccountMenu} from '/sidebar.js'
 import {aliases} from '/workspace-routes.js'
 import glyphs from '/icons.js'
 import {usageChart} from '/usage-chart.js'
@@ -312,17 +312,24 @@ function resources(state){
       if(meters.childElementCount) summary.replaceWith(meters)
     }
     if(deviceKey===key) return
-    const button=el('button')
-    const name=(device.shared?device.accountName+' · ':'')+device.name
-    button.title=name+' · '+(device.online?'Online':'Offline')
-    button.setAttribute('aria-label',button.title)
-    button.append(icon('monitor'),el('span',name,'cut'),el('span',null,device.online?'dot online':'dot'))
+    const button=sidebarMachine(device)
     button.onclick=()=>{
-      if(!device.online || !device.capabilities?.length) return go('machines')
-      $('target').value=device.id
-      $('target').dispatchEvent(new Event('change'))
-      go('chat')
-      $('text').focus()
+      const target=$('target')
+      if(!chatMachine(device) || ![...target.options].some(o=>o.value===device.id && !o.disabled)) return go('machines')
+      const prior=selectedChat
+      const row=libraryRows?.find(chat=>chat.id===prior)
+      const start=row && row.phase!=='draft' && (active!=='chat' ||
+        (target.value!==device.id && ['queued','running','waiting'].includes(row.phase)))
+      if(go('chat')===false) return
+      // Leave a live turn and its steering text on the original machine.
+      // Reuse a blank or unsent draft when returning from another page.
+      if(start){
+        $('new-chat').click()
+        if(selectedChat===prior) return
+      }
+      target.value=device.id
+      target.dispatchEvent(new Event('change'))
+      $('text').focus({preventScroll:true})
     }
     list.push(button)
   })

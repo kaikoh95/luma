@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import {site} from '../hub/cloud.js'
 import {portalFixture} from './portal-outbound-ui.js'
 
-await portalFixture(async({page,cloud,settled})=>{
+await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other})=>{
   const unexpected=[],handle=cloud.handle.bind(cloud)
   cloud.handle=async(self,request,signal)=>{
     if(['catalog','ask','approve','resolve'].includes(request.op)) unexpected.push(request.op)
@@ -148,6 +148,41 @@ await portalFixture(async({page,cloud,settled})=>{
     await activate(resume)
     assert.deepEqual(await selection(),initial)
   }
+  assert.equal(await page.textContent('#rail .machine-heading'),'Machines')
+  let online=true
+  const state=hub.state.bind(hub)
+  hub.state=id=>{
+    const current=state(id)
+    return {...current,devices:current.devices.map(d=>d.id===desk.id?{...d,online}:d)}
+  }
+  await refresh()
+  await toggle.tap()
+  await usage.tap()
+  await toggle.tap()
+  const pc=page.locator('#device-list [data-id="'+desk.id+'"]')
+  await pc.tap()
+  assert.equal(await page.inputValue('#target'),desk.id)
+  assert(await input.isVisible() && await page.isHidden('#rail'))
+  assert.equal(await input.inputValue(),initial[0])
+  // A machine shortcut outside chat must not move a saved conversation.
+  await toggle.tap()
+  await open(other)
+  await input.fill('Keep this with the original chat')
+  await toggle.tap()
+  await usage.tap()
+  await toggle.tap()
+  await pc.tap()
+  assert.equal(await page.inputValue('#target'),desk.id)
+  assert.equal(await input.inputValue(),'')
+  await toggle.tap()
+  await open(other)
+  assert.equal(await input.inputValue(),'Keep this with the original chat')
+  online=false
+  await refresh()
+  await toggle.tap()
+  await pc.tap()
+  assert(await page.isVisible('[data-page=machines]'))
+  assert(await page.isHidden('#rail'))
   assert.deepEqual(unexpected,[])
 },{hasTouch:true})
 console.log('PASS portal sidebar, appearance menu, draft selection and retired shortcuts using desktop controls and phone touch input')

@@ -14,7 +14,7 @@ import {tmuxReceipt,tmuxCard,chatReply} from './tmux-card.js'
 import {ownerScreens,overlays,screenPath,parsePage,writeRoute} from './routes.js'
 import {destinations,machines} from './destinations.js'
 import {assistancePanel,screenFor,desktopGuide} from './assist.js'
-import {chartView,chatLibrary,mountSidebar,selectSidebarPage,titles,bindAccountMenu,profileName,chatPermissions,libraryHeader,libraryBlank} from './sidebar.js'
+import {chartView,chatLibrary,mountSidebar,sidebarMachine,chatMachine,selectSidebarPage,titles,bindAccountMenu,profileName,chatPermissions,libraryHeader,libraryBlank} from './sidebar.js'
 import {chatMeter,currentUsage,conversationUsage,usageTotals,usageInfo,sessionPanel} from './metrics.js'
 import {usageChart} from './usage-chart.js'
 import {sessionSearch} from './usage-search.js'
@@ -422,8 +422,13 @@ function renderRail(waiting,attention){
     for(const entry of existing.values()) entry.remove()
   }
   if(changed('devices',[state.devices,state.linkedMac?.accountName,state.linkedMac?.online])){
-    $('#devices').innerHTML=machines(state).map(d=>`<button data-do="device" data-id="${esc(d.id)}">${deviceIcon(d)}<span class="cut">${deviceName(d.id)}</span>${presence(d)}</button>`).join('')+
-      (state.linkedMac?`<button data-do="link-open">${icon('Link2')}<span class="cut">${esc(state.linkedMac.accountName)} · Linked</span>${presence(state.linkedMac)}</button>`:'')
+    const list=$('#devices')
+    list.replaceChildren(...machines(state).map(device=>{
+      const button=sidebarMachine(device)
+      button.dataset.do='device'
+      return button
+    }))
+    if(state.linkedMac) list.insertAdjacentHTML('beforeend',`<button data-do="link-open">${icon('Link2')}<span class="cut">${esc(state.linkedMac.accountName)} · Linked</span>${presence(state.linkedMac)}</button>`)
   }
   const count=String(waiting+attention.length+(state.linkedMac?.pending||0)||'')
   if($('#count').textContent!==count) $('#count').textContent=count
@@ -2022,9 +2027,10 @@ $('#preview-open').onclick=async()=>{
 // Both the panel and ordinary chat read from the same durable turn journal.
 const assistant=mountConductor({references,discover,settings:requestAgentSetup,screen:()=>assist.appTask(),submit:submitLuma,stop:stopLuma,open:openLuma,navigate:navigateLuma,
   currentChat:()=>view==='chat'?current?.id:undefined,readChat:row=>{
-    if(!online || !row.luma || !ownerRow(row) || latestLuma(row.chatId)?.turnId!==row.turnId) return
-    const chat=retainedChat(row.chatId,row.turnId)
-    if(!chat?.luma || chat.items.at(-1)?.turnId!==row.turnId) return
+    if(!row.luma || row.parentChatId || !ownerRow(row)) return
+    const entry=lumaTurn(row.chatId,row.turnId)
+    if(!entry) return
+    const {chat}=entry
     const messages=[]
     for(const item of chat.items.slice(-3)){
       if(!ownerRow(item)) continue
@@ -2038,26 +2044,47 @@ const lumaError='The chat changed. Open Chats to see the latest turn.'
 function canUseLuma(){
   return online && canUseAgent() && state.agent.lumaAgent===true
 }
+// The panel can show a different chat from the foreground page. Resolve it
+// against both the latest owner session and the end of its local transcript.
+function lumaTurn(id,turnId){
+  if(!online || !id || !turnId) return
+  const row=latestLuma(id)
+  if(!row?.luma || row.parentChatId || row.turnId!==turnId) return
+  const chat=retainedChat(id,turnId),item=chat?.items.at(-1)
+  if(chat?.luma && item?.turnId===turnId && ownerRow(item)) return {row,chat,item}
+}
+function liveLumaTurn({row,chat,item}){
+  return ['queued','running','waiting'].includes(row.state) && activeTurn(chat)===item &&
+    !['sending','checking'].includes(item.phase)
+}
 function syncLuma(){
   const scope=ownerRow({})?scopeOf(state):''
   const sessions=scope?(state.chatSessions||[]).filter(r=>r.luma && ownerRow(r)).map(row=>row.delegates?
     {...row,delegates:row.delegates.map(d=>({...d,machineName:state.devices.find(m=>m.id===d.target)?.name}))}:row):[]
   assistant.sync({scope,agent:state.agent,devices:state.devices,defaultTarget:target,providerRevision:state.agent?.runRevision,available:canUseLuma(),reason:online?'Choose an agent provider in Settings.':'Reconnect to the coordinator to use Luma.',sessions})
   const t=assistant.tracking()
-  if(!t || !online) return
-  const chat=retainedChat(t.chatId,t.turnId)
-  const item=chat?.items.find(m=>m.turnId===t.turnId)
-  if(chat?.luma && item?.received && !activePhase(item.phase)){
+  const entry=t && lumaTurn(t.chatId,t.turnId)
+  if(!entry || submitting.has(entry.chat)) return
+  const {item,row}=entry
+  if(item.received && item.phase===row.state && !activePhase(item.phase))
     assistant.receive({...t,reply:item.reply||item.detail,lumaAction:item.phase==='complete'?item.lumaAction:undefined})
-  }
 }
 async function submitLuma(text,id,turn,options={}){
   if(!canUseLuma() || dialog.open || !resumeHistory()) throw Error('Reconnect and check your agent settings.')
-  const scope=scopeOf(state)
-  const chat=id?retainedChat(id,turn):{id:crypto.randomUUID(),title:text.split('\n')[0].slice(0,72),target:'mac',luma:true,items:[]}
-  if(!chat?.luma || submitting.has(chat) || activeTurn(chat) || (id && (!latestLuma(id)?.luma ||
-    latestLuma(id)?.turnId!==turn || chat.items.at(-1)?.turnId!==turn || !chat.items.at(-1)?.received))) throw Error(lumaError)
-  const context=chat.items.slice(-3).map(m=>'Human: '+m.text+(m.reply?'\nLuma: '+m.reply:'')).join('\n').slice(-1300).replace(/^[\uDC00-\uDFFF]/,'')
+  const scope=scopeOf(state),steer=options.steer===true
+  if(!!id!==!!turn || (steer ? !turn || options.previousTurnId!==turn : options.previousTurnId!==undefined))
+    throw Error(lumaError)
+  const previous=lumaTurn(id,turn)
+  if(id){
+    if(!previous || submitting.has(previous.chat)) throw Error(lumaError)
+    const {row,chat,item}=previous
+    const finished=item.received && item.phase===row.state && !activePhase(row.state) && !activeTurn(chat)
+    if(!(steer?liveLumaTurn(previous):finished)) throw Error(lumaError)
+  }
+  const chat=previous?.chat||{id:crypto.randomUUID(),title:text.split('\n')[0].slice(0,72),target:'mac',luma:true,items:[]}
+  const oldTarget=chat.target
+  const context=chat.items.slice(-3).filter(m=>m.text && ownerRow(m))
+    .map(m=>'Human: '+m.text+(m.reply?'\nLuma: '+m.reply:'')).join('\n').slice(-1300).replace(/^[\uDC00-\uDFFF]/,'')
   const destination=options.target||chat.target||'mac'
   if(!targetDevice(destination)?.online) throw Error('Choose an online machine.')
   const item={text,target:destination,turnId:crypto.randomUUID(),phase:'sending'}
@@ -2065,6 +2092,7 @@ async function submitLuma(text,id,turn,options={}){
   const request={...options,...ref,agent:true,luma:true,modelFirst:true,background:true,text,target:destination,context}
   checkChatSize(request)
   if(!id) historyList.unshift(chat)
+  if(steer) statusRequests.delete(previous.item)
   chat.target=destination
   chat.items.push(item)
   changedTurn(chat,item)
@@ -2073,12 +2101,26 @@ async function submitLuma(text,id,turn,options={}){
   render()
   try{
     const result=await api('ask',request,AbortSignal.timeout(20000))
-    if(scope!==scopeOf(state) || !historyList.includes(chat) || !result.session?.luma || !ownerRow(result.session) ||
+    if(scope!==scopeOf(state) || !historyList.includes(chat) || chat.items.at(-1)!==item ||
+        !result.session?.luma || result.session.parentChatId || !ownerRow(result.session) ||
         !receiveTurn(chat,item,result.session,result.background?null:result)) throw Error(lumaError)
+    if(steer){
+      const prior=previous.item
+      changedTurn(chat,prior)
+      prior.phase='stopped'
+      prior.detail='Stopped for your new instructions. Actions already running can still finish.'
+      prior.received=!prior.agent
+    }
   }catch(error){
-    if(scope!==scopeOf(state) || !historyList.includes(chat)) throw Error(lumaError)
+    if(scope!==scopeOf(state) || !historyList.includes(chat) || chat.items.at(-1)!==item) throw Error(lumaError)
     changedTurn(chat,item)
     if(error.status && error.status<500){
+      // A declined follow-up leaves the original task available to steer or stop.
+      if(previous){
+        chat.items.pop()
+        chat.target=oldTarget
+        throw error
+      }
       item.phase='failed'
       item.received=true
       item.reply=error.message
@@ -2094,20 +2136,30 @@ async function submitLuma(text,id,turn,options={}){
       render()
     }
   }
-  if(item.received) ref.receipt={reply:item.reply||item.detail,lumaAction:item.lumaAction}
+  if(item.received && !activePhase(item.phase))
+    ref.receipt={reply:item.reply||item.detail,lumaAction:item.phase==='complete'?item.lumaAction:undefined}
   return ref
 }
 async function stopLuma(chatId,turnId){
-  const before=latestLuma(chatId),scope=scopeOf(state)
-  const chat=retainedChat(chatId,turnId),item=activeTurn(chat)
-  if(!online || !before?.luma || before.turnId!==turnId || item?.turnId!==turnId) throw Error(lumaError)
+  if(dialog.open || !resumeHistory()) throw Error(lumaError)
+  const entry=lumaTurn(chatId,turnId),scope=scopeOf(state)
+  if(!entry || submitting.has(entry.chat) || !liveLumaTurn(entry)) throw Error(lumaError)
+  const {chat,item}=entry
   statusRequests.delete(item)
-  const {session,result}=await api('sessions',{op:'stop',chatId,turnId},AbortSignal.timeout(15000))
-  if(scope!==scopeOf(state) || !session?.luma || activeTurn(chat)!==item ||
-    !historyList.includes(chat) || !receiveTurn(chat,item,session,result)) throw Error(lumaError)
-  persist()
-  await refresh(true)
-  render()
+  submitting.add(chat)
+  renderControls()
+  try{
+    const {session,result}=await api('sessions',{op:'stop',chatId,turnId},AbortSignal.timeout(15000))
+    if(scope!==scopeOf(state) || !session?.luma || session.parentChatId || !ownerRow(session) ||
+      activeTurn(chat)!==item || lumaTurn(chatId,turnId)?.item!==item || !receiveTurn(chat,item,session,result)) throw Error(lumaError)
+    persist()
+  }finally{
+    submitting.delete(chat)
+    if(scope===scopeOf(state)){
+      await refresh(true)
+      render()
+    }
+  }
 }
 async function openLuma(chatId,turnId){
   const scope=scopeOf(state),valid=()=>online && scope===scopeOf(state) && !dialog.open && resumeHistory()
@@ -2852,6 +2904,9 @@ function signInFailure(message){
   root.innerHTML='<p role="status"></p>'+button('cloud-sign-in','Sign in again','primary')
   root.firstElementChild.textContent=message
 }
+function workspaceConnection(live){
+  return live.connected?'Connected to the portal':'Reconnecting to the portal. Your pairing is saved.'
+}
 // The existing authenticated state poll drives this sheet. Only explicit
 // button presses issue challenges or invitations. Neither enters storage.
 function updateSyncPanel(){
@@ -2873,6 +2928,8 @@ function updateSyncPanel(){
   }
   if(!panel || !dialog.open) return
   if(!live || panel.scope!==scopeOf(state) || !ownerRow({})) return close(false)
+  const connection=$('#sync-connection')
+  if(connection && connection.textContent!==workspaceConnection(live)) connection.textContent=workspaceConnection(live)
   if(live.signedIn!==panel.signedIn || live.paired!==panel.paired || live.machineId!==panel.machineId ||
      live.enabled!==panel.enabled || live.email!==panel.email){
     syncPanel()
@@ -2901,7 +2958,8 @@ function syncPanel(start=false){
   const signIn=`<p>${live.paired?'Sign in with your linked account to manage this computer.':'Use Google, email or a passkey in your browser. You choose when to pair this workspace.'}</p>
     <div id="sync-signin">${start?'<p role="status">Getting a matching code…</p>':
       button('cloud-sign-in','Sign in','primary')}</div>${fallback}`
-  const pairedView=`<p>Your web workspace is paired. Keep Luma running on this computer to use it from your browser.</p>
+  const pairedView=`<p><strong id="sync-connection" role="status">${workspaceConnection(live)}</strong></p>
+    <p>Keep Luma running on this computer to use it from your browser.</p>
     <div class="row">${workspaceLink('Open workspace')}${button('pair','Add a computer')}</div>`
   const pair=`<h3>Connect your chats</h3>
     <p>Pairing gives your signed-in workspace owner access, including shared clipboard history. Confirm in your browser.</p>
@@ -3060,7 +3118,7 @@ async function createInvite(browser=false,cloud=false,owner=false){
       <p>${access}</p>
       ${shortCode?`<div class="pair-ticket"><span>Pairing code</span><strong id="pair-code" dir="ltr">${esc(shortCode)}</strong></div>`:''}
       <div class="row">${shortCode?button('copy-code',icon('Copy')+'Copy code','primary'):''}${linkButton}</div>
-      <p>In Luma on the new computer, select <b>+</b> beside <b>Devices</b>, then <b>I have a code</b>. ${shortCode?'Enter the pairing code or paste the private link.':'Paste the private link there.'}</p>
+      <p>In Luma on the new computer, select <b>+</b> beside <b>Machines</b>, then <b>I have a code</b>. ${shortCode?'Enter the pairing code or paste the private link.':'Paste the private link there.'}</p>
       <p class="sync-hint">Expires in <time data-deadline="${info.expires}"></time> · Keep this window open until connected.</p>
       <details><summary>Show QR code</summary><img class="qr" alt="One-time pairing QR code" src="${esc(info.qr)}"></details>
       <div class="row">${button('close','Cancel pairing')}</div></div>`)
@@ -3075,7 +3133,7 @@ async function createInvite(browser=false,cloud=false,owner=false){
     <img class="qr" alt="One-time pairing QR code" src="${esc(info.qr)}">
     <p>Expires in <time data-deadline="${info.expires}"></time></p><br>
     ${button('copy-invite',icon('Copy')+'Copy pairing link','primary')}
-    ${!browser?'<p>In Luma on the new computer, select <b>+</b> beside <b>Devices</b>, then <b>I have a code</b>. Paste the private link and keep this window open until connected.</p>':''}
+    ${!browser?'<p>In Luma on the new computer, select <b>+</b> beside <b>Machines</b>, then <b>I have a code</b>. Paste the private link and keep this window open until connected.</p>':''}
     ${cloud&&browser?`<div class="sync-setup"><p>${instructions} All browsers signed in to that profile can use this membership.</p>${workspaceLink(member?'Workspace website':'Open workspace')}</div>`:''}</div>`)
   updateTimers()
 }
@@ -3188,26 +3246,27 @@ async function command(action,id='',checkpointId,pointer=false){
       else focusComposer()
       break
     }
-    case 'device': {
-      const d=targetDevice(id)
-      modal(deviceName(id),`<p>${d.online?'Online':'Offline'} · ${esc(d.platform)}</p>
-        <div class="row">${button('select','Send a request','primary',id)}${d.shared?'':button('people-grant','Manage access','','/'+id)}${id==='mac'?button('pair','Add a computer'):d.shared?'':button('disconnect','Unpair','danger',id)}</div>`)
-      break
-    }
-    case 'select':
+    case 'device':
+    case 'select': {
+      const machine=targetDevice(id)
+      if(!machine) throw new Error('Machine no longer available.')
+      if(action==='device' && !chatMachine(machine)) return navigate('pool')
       if(state.assistance?.session?.hosting===false && state.assistance.session.target!==id) return toast('Stop screen control before switching machines.')
-      if(!targetDevice(id)) throw new Error('Device no longer available.')
+      // Restore the unsent composer before applying an explicit destination.
+      // A running task keeps its own machine and steering input.
+      if(!['chat','home'].includes(view) || (visibleTurn() && target!==id)){
+        navigate('home')
+        if(view!=='home') return
+      }
       delete input.dataset.reviewTarget
       target=id
       if(view==='chat' && current){current.target=id;persist()}
       close()
       $('#app').classList.remove('nav-open')
-      if(!['chat','home'].includes(view)) navigate('new')
       render()
       focusComposer()
       break
-    case 'disconnect':confirmModal('Unpair device?','Future requests and clipboard sync will stop. Existing data on the other device stays there.','unpair','Unpair',id);break
-    case 'unpair':await post('unpair',{id});close();break
+    }
     case 'pair':pairForm();break
     case 'pair-member':pairForm('');break
     case 'pair-direct':

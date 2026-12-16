@@ -1,6 +1,7 @@
 'use strict'
 
 const byId = id => document.getElementById(id)
+const home = byId('public-home')
 const googleSlot = byId('google-signin')
 const signout = byId('signout')
 const unavailable = byId('unavailable')
@@ -27,7 +28,7 @@ function showAccount(open) {
 }
 accountButton.addEventListener('click', () => showAccount(accountPanel.hidden))
 document.addEventListener('keydown', event => {
-  if (accountButton.hidden || dialog.open || event.defaultPrevented || event.isComposing) return
+  if (accountButton.hidden || dialog?.open || event.defaultPrevented || event.isComposing) return
   if (event.key === 'Escape' && !accountPanel.hidden) {
     event.preventDefault()
     showAccount(false)
@@ -81,9 +82,9 @@ let fresh = false
 const workspacePanels = new Set(['install','chats','goals','schedules','workflows','clips','organizer','machines','accounts','activity','usage','advanced','settings'])
 const panel = value => workspacePanels.has(value) ? value : ''
 const authHash = location.hash.startsWith('#signup-workspace') ? '#signup-workspace' : '#signin-workspace'
-const requestedPanel = !location.search && location.hash.startsWith(authHash+'-') ?
+const requestedPanel = home && !location.search && location.hash.startsWith(authHash+'-') ?
   panel(location.hash.slice(authHash.length+1)) : ''
-let workspaceLogin = !location.search && (location.hash === authHash || !!requestedPanel)
+let workspaceLogin = !!home && !location.search && (location.hash === authHash || !!requestedPanel)
 let workspacePanel = requestedPanel || ''
 let challengeTime = 0
 
@@ -102,14 +103,14 @@ function checkAccount() {
   if (methodsVisible()) renderMethods()
   checkPending = true
   clearTimeout(checkTimer)
-  if (!initialized || document.hidden || busy || dialog.open) return
+  if (!initialized || document.hidden || busy || dialog?.open) return
   checkTimer = setTimeout(async () => {
-    if (version !== checkVersion || document.hidden || busy || dialog.open) return
+    if (version !== checkVersion || document.hidden || busy || dialog?.open) return
     checkPending = false
     try {
       const {user,nonce,methods} = await session('GET', undefined, methodsVisible())
       if (version !== checkVersion || (user !== null && !user?.email)) return
-      if (document.hidden || busy || dialog.open) {
+      if (document.hidden || busy || dialog?.open) {
         checkPending = true
         return
       }
@@ -136,25 +137,6 @@ function returned() {
 }
 window.addEventListener('focus', returned)
 document.addEventListener('visibilitychange', returned)
-
-// Keep the caret and active border on direct entry. A keyboard or assistive
-// focus gets the usual ring, including when returning from the welcome title.
-dialog.addEventListener('pointerdown', ({target}) => {
-  const field = target.closest('label')?.control || target
-  if (!field.matches('#auth-form input')) return
-  field.toggleAttribute('data-quiet-focus', true)
-  requestAnimationFrame(() => {
-    if (document.activeElement !== field) field.removeAttribute('data-quiet-focus')
-  })
-}, true)
-dialog.addEventListener('click', ({detail, target}) => {
-  if (detail && target === document.activeElement && target.matches('#auth-form input')) target.toggleAttribute('data-quiet-focus', true)
-})
-document.addEventListener('focusout', ({target}) => target.removeAttribute('data-quiet-focus'), true)
-document.addEventListener('keydown', event => {
-  if (event.metaKey || event.ctrlKey || event.altKey || /^(Tab|Enter|Escape|Arrow|Home|End|Page)/.test(event.key))
-    document.activeElement?.removeAttribute('data-quiet-focus')
-}, true)
 
 // All packages remain available without JavaScript, an account or a working API.
 function desktopPlatform() {
@@ -224,17 +206,19 @@ function showMember(user, provider) {
     location.replace('/workspace'+(workspacePanel?'#'+workspacePanel:''))
     return
   }
-  if (dialog.open) dialog.close()
+  if (dialog?.open) dialog.close()
   signin.hidden = true
   const name = user.name?.trim() || ''
-  const first = name.split(/\s+/)[0]
-  const greet = first.length > 0 && first.length <= 24 && !name.includes('@')
-  byId('name').textContent = greet ? first : ''
-  byId('greeting-name').hidden = !greet
+  if (home) {
+    const first = name.split(/\s+/)[0]
+    const greet = first.length > 0 && first.length <= 24 && !name.includes('@')
+    byId('name').textContent = greet ? first : ''
+    byId('greeting-name').hidden = !greet
+    home.hidden = true
+    byId('member-home').hidden = false
+  }
   byId('account-name').textContent = name && name !== user.email ? name : 'Signed in as'
   byId('email').textContent = user.email
-  byId('public-home').hidden = true
-  byId('member-home').hidden = false
   methodsPanel.hidden = !authConfig?.passportClientId || provider !== 'supabase'
   byId('logout-scope').hidden = methodsPanel.hidden || !passportSession
   if (!byId('logout-scope').hidden) signout.setAttribute('aria-describedby','logout-scope')
@@ -255,11 +239,15 @@ function showMember(user, provider) {
 
 function clearMember() {
   showAccount(false)
-  byId('name').textContent = byId('account-name').textContent = byId('email').textContent = ''
-  accountButton.hidden = signout.hidden = byId('member-home').hidden = methodsPanel.hidden = true
+  byId('account-name').textContent = byId('email').textContent = ''
+  accountButton.hidden = signout.hidden = methodsPanel.hidden = true
   byId('passkey-settings').hidden = true
   renderMethods()
-  byId('public-home').hidden = false
+  if (home) {
+    byId('name').textContent = ''
+    byId('member-home').hidden = true
+    home.hidden = false
+  }
 }
 
 async function signIn(response) {
@@ -491,91 +479,110 @@ async function finishLogin(accessToken) {
   if (document.activeElement === byId('member-title')) byId('member-title').toggleAttribute('data-quiet-focus', true)
 }
 
-signin.addEventListener('click', () => {
-  if(!location.hash && !location.search){
-    workspaceLogin=true
-    history.replaceState(null,'','/#signin-workspace')
-  }
-  changeView('login')
-})
-byId('auth-close').addEventListener('click', () => dialog.close())
-dialog.addEventListener('cancel', event => { if (busy) event.preventDefault() })
-dialog.addEventListener('close', () => {
-  if (workspaceLogin && signout.hidden) {
-    workspaceLogin = false
-    if (location.hash === authHash+(workspacePanel?'-'+workspacePanel:'') || location.hash === '#signin-workspace') history.replaceState(null,'','/')
-    workspacePanel = ''
-  }
-  email.value = password.value = confirmation.value = ''
-  switchToken = undefined
-  visibility(false)
-  if (checkPending) checkAccount()
-})
-byId('show-password').addEventListener('click', () => visibility(password.type === 'password'))
-byId('change-auth').addEventListener('click', () => changeView(mode === 'login' ? 'signup' : 'login'))
-byId('forgot-password').addEventListener('click', () => changeView('forgot'))
-byId('auth-passport').addEventListener('click', event => attempt('Opening kaikoh.io…', async () => {
-  const shared = await passportSession
-  return shared ? shared.sequence(() => auth.passport()) : auth.passport()
-}, event.currentTarget))
-byId('auth-google').addEventListener('click', () => attempt('Opening Google…', () => auth.google()))
-byId('auth-passkey').addEventListener('click', () => attempt('Waiting for your passkey…', async () => {
-  await finishLogin((await auth.passkeySignIn()).accessToken)
-}))
-
-byId('auth-form').addEventListener('submit', event => {
-  event.preventDefault()
-  if (mode === 'recovery' && password.value !== confirmation.value) {
-    authError('The passwords don’t match. Check both entries.')
-    confirmation.focus()
-    return
-  }
-  const address = email.value.trim()
-  const secret = password.value
-  const label = {forgot:'Sending reset link…', signup:'Creating account…', recovery:'Updating password…'}
-  attempt(label[mode] || 'Signing in…', async () => {
-    if (mode === 'switch') return finishLogin(switchToken)
-    if (mode === 'forgot') {
-      await auth.forgot(address)
-      return changeView('sent')
-    }
-    if (mode === 'signup') {
-      const result = await auth.signUp(address, secret)
-      if (result.pending) return changeView('confirm')
-      return finishLogin(result.accessToken)
-    }
-    if (mode === 'recovery') return finishLogin((await auth.setPassword(secret)).accessToken)
-    if (mode === 'login') return finishLogin((await auth.emailSignIn(address, secret)).accessToken)
+function bindLogin() {
+  // Keep the caret and active border on direct entry. A keyboard or assistive
+  // focus gets the usual ring, including when returning from the welcome title.
+  dialog.addEventListener('pointerdown', ({target}) => {
+    const field = target.closest('label')?.control || target
+    if (!field.matches('#auth-form input')) return
+    field.toggleAttribute('data-quiet-focus', true)
+    requestAnimationFrame(() => {
+      if (document.activeElement !== field) field.removeAttribute('data-quiet-focus')
+    })
+  }, true)
+  dialog.addEventListener('click', ({detail, target}) => {
+    if (detail && target === document.activeElement && target.matches('#auth-form input')) target.toggleAttribute('data-quiet-focus', true)
   })
-})
+  document.addEventListener('focusout', ({target}) => target.removeAttribute('data-quiet-focus'), true)
+  document.addEventListener('keydown', event => {
+    if (event.metaKey || event.ctrlKey || event.altKey || /^(Tab|Enter|Escape|Arrow|Home|End|Page)/.test(event.key))
+      document.activeElement?.removeAttribute('data-quiet-focus')
+  }, true)
 
-register.addEventListener('click', async () => {
-  if (busy || !auth || !fresh) return
-  const status = byId('passkey-status')
-  status.removeAttribute('data-error')
-  if (!auth.canRegister()) {
-    register.hidden = true
-    status.textContent = 'Sign out and sign in again to add a passkey.'
-    return
-  }
-  busy = register.disabled = signout.disabled = true
-  status.textContent = 'Follow the prompt on your device.'
-  try {
-    await auth.registerPasskey()
-    status.textContent = 'Passkey added. You can use it next time you sign in.'
-    register.hidden = true
-  } catch (error) {
-    status.setAttribute('data-error','')
-    status.textContent = errorText(error)
-  } finally {
-    busy = register.disabled = signout.disabled = false
+  signin.addEventListener('click', () => {
+    if(!location.hash && !location.search){
+      workspaceLogin=true
+      history.replaceState(null,'','/#signin-workspace')
+    }
+    changeView('login')
+  })
+  byId('auth-close').addEventListener('click', () => dialog.close())
+  dialog.addEventListener('cancel', event => { if (busy) event.preventDefault() })
+  dialog.addEventListener('close', () => {
+    if (workspaceLogin && signout.hidden) {
+      workspaceLogin = false
+      if (location.hash === authHash+(workspacePanel?'-'+workspacePanel:'') || location.hash === '#signin-workspace') history.replaceState(null,'','/')
+      workspacePanel = ''
+    }
+    email.value = password.value = confirmation.value = ''
+    switchToken = undefined
+    visibility(false)
     if (checkPending) checkAccount()
-  }
-})
+  })
+  byId('show-password').addEventListener('click', () => visibility(password.type === 'password'))
+  byId('change-auth').addEventListener('click', () => changeView(mode === 'login' ? 'signup' : 'login'))
+  byId('forgot-password').addEventListener('click', () => changeView('forgot'))
+  byId('auth-passport').addEventListener('click', event => attempt('Opening kaikoh.io…', async () => {
+    const shared = await passportSession
+    return shared ? shared.sequence(() => auth.passport()) : auth.passport()
+  }, event.currentTarget))
+  byId('auth-google').addEventListener('click', () => attempt('Opening Google…', () => auth.google()))
+  byId('auth-passkey').addEventListener('click', () => attempt('Waiting for your passkey…', async () => {
+    await finishLogin((await auth.passkeySignIn()).accessToken)
+  }))
+
+  byId('auth-form').addEventListener('submit', event => {
+    event.preventDefault()
+    if (mode === 'recovery' && password.value !== confirmation.value) {
+      authError('The passwords don’t match. Check both entries.')
+      confirmation.focus()
+      return
+    }
+    const address = email.value.trim()
+    const secret = password.value
+    const label = {forgot:'Sending reset link…', signup:'Creating account…', recovery:'Updating password…'}
+    attempt(label[mode] || 'Signing in…', async () => {
+      if (mode === 'switch') return finishLogin(switchToken)
+      if (mode === 'forgot') {
+        await auth.forgot(address)
+        return changeView('sent')
+      }
+      if (mode === 'signup') {
+        const result = await auth.signUp(address, secret)
+        if (result.pending) return changeView('confirm')
+        return finishLogin(result.accessToken)
+      }
+      if (mode === 'recovery') return finishLogin((await auth.setPassword(secret)).accessToken)
+      if (mode === 'login') return finishLogin((await auth.emailSignIn(address, secret)).accessToken)
+    })
+  })
+
+  register.addEventListener('click', async () => {
+    if (busy || !auth || !fresh) return
+    const status = byId('passkey-status')
+    status.removeAttribute('data-error')
+    if (!auth.canRegister()) {
+      register.hidden = true
+      status.textContent = 'Sign out and sign in again to add a passkey.'
+      return
+    }
+    busy = register.disabled = signout.disabled = true
+    status.textContent = 'Follow the prompt on your device.'
+    try {
+      await auth.registerPasskey()
+      status.textContent = 'Passkey added. You can use it next time you sign in.'
+      register.hidden = true
+    } catch (error) {
+      status.setAttribute('data-error','')
+      status.textContent = errorText(error)
+    } finally {
+      busy = register.disabled = signout.disabled = false
+      if (checkPending) checkAccount()
+    }
+  })
+}
 
 async function configureAccount({user, provider, nonce, supabase}) {
-  if (supabase.passportClientId && location.origin === 'https://luma.kaikoh.io')
-    passportSession = import('/passport-session.js').catch(() => null)
   // Keep email enabled for outstanding reset callbacks. New sign-ins and
   // passkey registration belong to the shared account when configured.
   authConfig = supabase.passportClientId ? {...supabase,google:false,passkeys:false} : supabase
@@ -636,7 +643,18 @@ async function configureAccount({user, provider, nonce, supabase}) {
 async function initialize() {
   try {
     const result = await session()
-    const { user, clientId, nonce } = result
+    const { user, clientId, nonce, supabase } = result
+    if (supabase?.passportClientId && (home || user) && location.origin === 'https://luma.kaikoh.io')
+      passportSession = import('/passport-session.js').catch(() => null)
+    // Secondary pages only read the portal session. Provider callbacks,
+    // registration and sign-in redirects are handled on the home page.
+    if (!home) {
+      authConfig = supabase
+      if (user) showMember(user, result.provider)
+      else if (supabase || clientId) signin.hidden = false
+      else unavailable.hidden = false
+      return
+    }
     if (!location.search && location.hash === '#finish-sign-out') {
       history.replaceState(null,'','/')
       if (!user && result.supabase?.passportClientId && location.origin === 'https://luma.kaikoh.io')
@@ -660,7 +678,7 @@ async function initialize() {
   } catch {
     googleSlot.replaceChildren()
     unavailable.hidden = !signout.hidden
-    showError('Sign-in is temporarily unavailable. You can still download and pair Luma.')
+    showError(home ? 'Sign-in is temporarily unavailable. You can still download and pair Luma.' : 'Could not check your account.')
   }
 }
 
@@ -668,7 +686,6 @@ function revealAnswer() {
   const entry = byId(location.hash.slice(1))
   if (entry?.matches('#faq details')) entry.open = true
 }
-window.addEventListener('hashchange', revealAnswer)
 window.addEventListener('pageshow', event => {
   if (event.persisted) location.reload()
 })
@@ -692,12 +709,18 @@ function offerSetupPrompt(){
     }
   })
 }
-offerSetupPrompt()
-recommend()
-revealAnswer()
-byId('account').setAttribute('aria-busy','true')
+if (home) {
+  bindLogin()
+  offerSetupPrompt()
+  recommend()
+  revealAnswer()
+  window.addEventListener('hashchange', revealAnswer)
+} else {
+  signin.addEventListener('click', () => location.assign('/#signin'))
+}
+account.setAttribute('aria-busy','true')
 initialize().finally(() => {
-  byId('account').removeAttribute('aria-busy')
+  account.removeAttribute('aria-busy')
   initialized = true
   if (checkPending) checkAccount()
 })

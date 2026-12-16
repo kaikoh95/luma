@@ -227,7 +227,7 @@ const handoff=agentHandoff()
 const assistant=mountConductor({discover,settings,references,screen:()=>screen?.appTask(),submit:submitLuma,open:openLuma,navigate:navigateLuma,stop:stopLuma,
   currentChat:()=>feed.hidden?undefined:chatId,readChat:row=>{
     const {chatId:id,turnId}=row
-    if(!currentHistory() || !row.luma || !ownTurn(row) || turns.get(id)?.turnId!==turnId ||
+    if(!currentHistory() || !ownerLumaTurn(row,id,turnId) || !ownerLumaTurn(turns.get(id),id,turnId) ||
        !(chats.atTurn(id,turnId,true) || chats.atTurn(id,turnId,false))) return
     const messages=chats.messages(id)
     return {title:messages.find(m=>m.role==='user')?.text,messages:messages.slice(-6)}
@@ -253,13 +253,17 @@ function ownTurn(t,id=t?.chatId,turn=t?.turnId){
   return !!(id && turn && t?.chatId===id && t.turnId===turn && peer && latest?.self===peer.id &&
     (!t.self || t.self===peer.id) && (!t.accountId || t.accountId===latest.account.id))
 }
+function ownerLumaTurn(row,id,turnId){
+  return latest?.account?.id==='owner' && latest.account.role==='owner' &&
+    row?.luma && !row.parentChatId && ownTurn(row,id,turnId)
+}
 function syncLuma(){
   const scope=peer && latest?.self===peer.id && peer.expires>Date.now() && binding ?
     JSON.stringify([generation,peer.pool,peer.id,latest.account?.id,latest.account?.role]):''
   const reason=lumaReason()
   if(!scope) deliveredTurn=undefined
   const sessions=[]
-  if(scope && latest.account?.role==='owner') for(const t of turns.values()){
+  if(scope && latest.account?.id==='owner' && latest.account.role==='owner') for(const t of turns.values()){
     if(!ownTurn(t)) continue
     sessions.push(t.delegates?.length?{...t,delegates:t.delegates.map(d=>({...d,
       machineName:latest.devices.find(machine=>machine.id===d.target)?.name}))}:t)
@@ -268,7 +272,7 @@ function syncLuma(){
 }
 function tracking(t){
   const ref=assistant.tracking()
-  return !!(t?.luma && ref && ownTurn(t,ref.chatId,ref.turnId) && turns.get(t.chatId)?.turnId===t.turnId)
+  return !!(ref && ownerLumaTurn(t,ref.chatId,ref.turnId) && ownerLumaTurn(turns.get(ref.chatId),ref.chatId,ref.turnId))
 }
 function lumaReceipt(t,result){
   return {chatId:t.chatId,turnId:t.turnId,reply:chatReply(result,result.job?.result||result.reply||t.detail),
@@ -295,39 +299,55 @@ async function submitLuma(text,id,previous,options={}){
   return lumaRequest(async version=>{
     const reason=lumaReason()
     if(reason) throw Error(reason)
-    const prior=id && turns.get(id)
-    if(id && (!prior?.luma || !ownTurn(prior,id,previous) || inFlight(prior) ||
-      !chats.hasReceipt(id,prior.turnId))) throw Error(lumaUnavailable)
+    const prior=id && turns.get(id),steer=options.steer===true
+    if(!!id!==!!previous || (steer ? !previous || options.previousTurnId!==previous : options.previousTurnId!==undefined))
+      throw Error(lumaUnavailable)
+    if(id && (!ownerLumaTurn(prior,id,previous) || inFlight(prior)!==steer ||
+        !(chats.atTurn(id,previous,true) || steer && chats.atTurn(id,previous,false)))) throw Error(lumaUnavailable)
     id||=blankChat()
     const ref={chatId:id,turnId}
     const target=options.target||prior?.requestedTarget||prior?.target||'mac'
+    if(!latest.devices.some(d=>d.id===target && d.platform!=='web' && d.online && d.capabilities?.length))
+      throw Error('Choose an online machine.')
     const context=chatContext(id)
     const request={...options,...ref,text:message,target,agent:true,modelFirst:true,luma:true,background:true,context}
     checkChatSize(request)
-    destinations.set(id,target)
-    const writing=append('user',message,'Luma',undefined,turnId,id)
-    const result=await task('ask',request)
+    // Keep the exact previous turn available if the coordinator declines a
+    // steering request. Enqueue the stop receipt before the replacement so
+    // the new prompt remains the latest message while it is running.
+    const writePrompt=()=>append('user',message,'Luma',undefined,turnId,id)
+    let writing=prior?undefined:writePrompt(),result
+    try{result=await task('ask',request)}
+    catch(error){
+      current(version)
+      if(prior && !(error.status>=400 && error.status<500)) void writePrompt()
+      throw error
+    }
     await session()
     current(version)
     const t=result.session
-    if(!ownTurn(t,id,turnId) || !t.luma) throw Error(lumaUnavailable)
+    if(!ownerLumaTurn(t,id,turnId)) throw Error(lumaUnavailable)
+    if(steer && chats.needsReply(id,previous))
+      void append('assistant','Stopped to follow your updated instructions.',undefined,undefined,previous,id)
+    writing??=writePrompt()
+    destinations.set(id,target)
     if(inFlight(t)) fastThrough=Date.now()+4800
     rememberTurn(t)
     if(result.background) return ref
     await writing
     current(version)
     await recordResult(t,result)
-    return {...ref,receipt:lumaReceipt(t,result)}
+    return inFlight(t)?ref:{...ref,receipt:lumaReceipt(t,result)}
   })
 }
 async function stopLuma(id,turnId){
   return lumaRequest(async version=>{
     const row=turns.get(id)
-    if(!ownTurn(row,id,turnId) || !row.luma || !inFlight(row)) throw Error(lumaUnavailable)
+    if(!id || !turnId || !ownerLumaTurn(row,id,turnId) || !inFlight(row)) throw Error(lumaUnavailable)
     const {session:t,result}=await task('sessions',{op:'stop',chatId:id,turnId})
     await session()
     current(version)
-    if(!ownTurn(t,id,turnId) || !t.luma || turns.get(id)?.turnId!==turnId) throw Error(lumaUnavailable)
+    if(!ownerLumaTurn(t,id,turnId) || !ownerLumaTurn(turns.get(id),id,turnId)) throw Error(lumaUnavailable)
     rememberTurn(t)
     if(result) await recordResult(t,result)
     return true

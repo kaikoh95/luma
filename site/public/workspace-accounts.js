@@ -40,7 +40,7 @@ export function workspaceAccounts({host,send,link,computers,report}){
         <label for="wa-link">Private one-time link</label>
         <input type="password" readonly autocomplete="off" id="wa-link" spellcheck="false">
       </div>
-      <p>In Luma on the new computer, select <b>+</b> beside <b>Devices</b>, then <b>I have a code</b>. <span id="wa-next"></span></p>
+      <p>In Luma on the new computer, select <b>+</b> beside <b>Machines</b>, then <b>I have a code</b>. <span id="wa-next"></span></p>
       <small>On Windows, enter it on the welcome screen and choose <b>Connect to coordinator</b>.</small>
       <small id="wa-expiry"></small>
     </div>
@@ -210,7 +210,7 @@ export function workspaceAccounts({host,send,link,computers,report}){
           const added=state.devices.find(d=>d.platform!=='web' && d.accountId===active.target && !active.known.has(d.id))
           if(active.seen || added){
             clear()
-            report(added?added.name+' is now in Devices.':'Pairing closed. Check your Constellation for shared computers.')
+            report(added?added.name+' is now in Machines.':'Pairing closed. Check your Constellation for shared computers.')
           }
         }
       }

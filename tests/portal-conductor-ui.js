@@ -1,7 +1,7 @@
 // An intercepted browser and throwaway encrypted pool exercise the portal
 // adapter independent of the widget. No provider or microphone is involved.
 import assert from 'node:assert/strict'
-import {randomUUID} from 'node:crypto'
+import {createHash,randomUUID} from 'node:crypto'
 import {reading} from './cloud-fixture.js'
 import {site} from '../hub/cloud.js'
 import {handleOrganizer} from '../hub/organizer.js'
@@ -34,7 +34,7 @@ await portalFixture(async({page,hub,web,desk,open,chatId,turnId,refresh,settled,
     export function mountConductor(adapter){
       window.bridge=adapter
       window.replies=[]
-      window.sendLuma=async(text,id)=>window.ref=await adapter.submit(text,id)
+      window.sendLuma=async(text,id,turnId)=>window.ref=await adapter.submit(text,id,turnId)
       return {
         sync(state){
           if(state.scope!==window.snapshot?.scope) window.ref=null
@@ -90,7 +90,7 @@ await portalFixture(async({page,hub,web,desk,open,chatId,turnId,refresh,settled,
   enabled=true
   await refresh()
   await page.waitForFunction(()=>snapshot.available)
-  await assert.rejects(page.evaluate(id=>sendLuma('Wrong chat',id),chatId),/run changed/)
+  await assert.rejects(page.evaluate(({chatId,turnId})=>sendLuma('Wrong chat',chatId,turnId),{chatId,turnId}),/run changed/)
   const ref=await page.evaluate(()=>sendLuma('Coordinate a review'))
   assert.equal(asks.length,1)
   assert.notEqual(ref.chatId,chatId)
@@ -142,7 +142,8 @@ await portalFixture(async({page,hub,web,desk,open,chatId,turnId,refresh,settled,
   await page.evaluate(()=>bridge.open(ref.chatId,ref.turnId))
   assert.match(await page.innerText('#transcript'),/Coordinate a review[\s\S]+Review completed/)
   await assert.rejects(page.evaluate(old=>bridge.submit('Stale',ref.chatId,old),turnId),/run changed/)
-  const next=await page.evaluate(()=>sendLuma('Follow up',ref.chatId))
+  await assert.rejects(page.evaluate(()=>sendLuma('Missing turn',ref.chatId)),/run changed/)
+  const next=await page.evaluate(()=>sendLuma('Follow up',ref.chatId,ref.turnId))
   assert.equal(next.chatId,ref.chatId)
   assert.match(asks.at(-1).context,/Coordinate a review[\s\S]+Review completed/)
   await settled()
@@ -331,7 +332,7 @@ await portalFixture(async({page,hub,web,settled,refresh})=>{
 console.log('Portal Luma layout, contrast, keyboard, phone, immediate navigation, minimized result and revoked-session checks passed.')
 
 // The popup reads only the current account's locally verified messages.
-// Switching its preview never replaces the current turn or either draft.
+// Browsing chats must never submit a turn or discard either draft.
 await portalFixture(async({page,hub,web,chatId,turnId,chats,open,settled})=>{
   const state=hub.state.bind(hub),activeId=randomUUID(),activeTurn=randomUUID()
   const current={chatId,turnId,luma:true,target:'mac',updatedAt:new Date().toISOString(),state:'complete'}
@@ -371,7 +372,8 @@ await portalFixture(async({page,hub,web,chatId,turnId,chats,open,settled})=>{
   await preview.getByText('Plan my next meeting').waitFor()
   assert.deepEqual(await panel.boundingBox(),phoneFrame,'Selecting a chat keeps the mobile frame')
   assert.equal(await panel.locator('.la-progress').textContent(),'Working · Reading calendar')
-  assert(await panel.locator('form').isHidden() && await panel.locator('.la-stop').isHidden())
+  assert(await panel.locator('form').isVisible())
+  assert(await panel.locator('.la-stop').isVisible() && await panel.locator('.la-steer').isVisible())
   assert.equal(await page.inputValue('#text'),'Unsent full chat draft')
   await auditPanel(page)
   await panel.locator('.la-new').tap()
@@ -405,3 +407,117 @@ await portalFixture(async({page,hub,web,chatId,turnId,chats,open,settled})=>{
   assert(!/Plan my next meeting|Organize a note|private note/.test(await panel.textContent()))
 },{hasTouch:true})
 console.log('Portal Luma chat picker, progress, previews, account isolation, draft preservation and touch accessibility passed.')
+
+// Continue two existing conversations while a third chat stays open underneath.
+await portalFixture(async({page,hub,web,desk,chatId,turnId,other,chats,open,settled})=>{
+  const state=hub.state.bind(hub),asks=[],stops=[]
+  const completed={chatId,turnId,target:'mac',luma:true,state:'complete',updatedAt:new Date().toISOString()}
+  const active={...completed,chatId:randomUUID(),turnId:randomUUID(),target:desk.id,state:'running',detail:'Planning'}
+  const sessions=new Map([[chatId,completed],[active.chatId,active]])
+  await chats.append(chatId,{role:'assistant',turnId,text:'The note is ready.'})
+  await chats.append(active.chatId,{role:'user',turnId:active.turnId,text:'Plan a trip'})
+  hub.state=id=>{
+    hub.pool.record(desk.id,{...reading,autoRun:true})
+    const base=state(id)
+    return id===web.id?{...base,agent:{...base.agent,enabled:true,lumaAgent:true,chatProviders:true},
+      chatSessions:[...sessions.values()]}:base
+  }
+  hub.sessions.ask=(id,request)=>{
+    assert.equal(id,web.id)
+    asks.push(request)
+    const {chatId,turnId,target,steer,luma}=request
+    const session={chatId,turnId,target,luma,state:steer?'running':'complete',updatedAt:new Date().toISOString()}
+    sessions.set(chatId,session)
+    return steer?{session,background:true}:{session,reply:'Comparison complete.'}
+  }
+  hub.sessions.handle=(id,{op,chatId,turnId})=>{
+    const session=sessions.get(chatId)
+    assert.equal(id,web.id)
+    assert.equal(turnId,session.turnId)
+    if(op==='stop'){
+      stops.push({chatId,turnId})
+      session.state='stopped'
+      return {session,result:{reply:'Stopped.'}}
+    }
+    assert.equal(op,'status')
+    return {session}
+  }
+  await page.goto(site+'/workspace')
+  await settled()
+  await open(other)
+  await page.fill('#text','Unsent full chat draft')
+  await page.locator('.la-launch').click()
+  const panel=page.locator('#la-panel'),field=panel.locator('textarea'),send=panel.locator('button[type=submit]')
+  const choose=async name=>{
+    await panel.locator('.la-chats').click()
+    await panel.locator('#la-list').getByRole('button',{name}).click()
+  }
+  await field.fill('Unsent new chat draft')
+  await choose(/Organize a note/)
+  await panel.getByText('The note is ready.').waitFor()
+  assert.equal(await field.inputValue(),'')
+  await field.fill('Compare these notes')
+  await panel.locator('.la-more').click()
+  const chooser=page.waitForEvent('filechooser')
+  await panel.getByRole('button',{name:'Attach files'}).click()
+  const name='notes.md',text='Synthetic attachment'
+  await (await chooser).setFiles({name,mimeType:'text/markdown',buffer:Buffer.from(text)})
+  const chip=panel.getByRole('button',{name:'Remove notes.md'})
+  await chip.waitFor()
+  await choose(/Plan a trip/)
+  assert.equal(await field.inputValue(),'')
+  assert(await chip.isHidden())
+  await choose(/Organize a note/)
+  assert.equal(await field.inputValue(),'Compare these notes')
+  assert(await chip.isVisible())
+  assert.equal(asks.length,0)
+  await send.click()
+  await panel.getByText('Comparison complete.').waitFor()
+  await settled()
+  assert.equal(asks.length,1)
+  const [follow]=asks
+  assert.deepEqual([follow.chatId,follow.target,follow.text,follow.luma],[chatId,'mac','Compare these notes',true])
+  assert.notEqual(follow.turnId,turnId)
+  assert.match(follow.context,/Organize a note[\s\S]*The note is ready/)
+  assert.deepEqual(follow.attachments,[{name,text,sha256:createHash('sha256').update(text).digest('hex')}])
+  assert(await chip.isHidden())
+  await panel.locator('.la-new').click()
+  assert.equal(await field.inputValue(),'Unsent new chat draft')
+  await choose(/Plan a trip/)
+  const steer=panel.locator('.la-steer'),stop=panel.locator('.la-stop')
+  await field.fill('Include the coast')
+  assert(await send.isDisabled())
+  await steer.click()
+  await panel.getByRole('button',{name:'Cancel steering'}).click()
+  assert(await send.isDisabled())
+  assert.equal(await field.inputValue(),'Include the coast')
+  await steer.click()
+  assert(await send.isEnabled())
+  await send.click()
+  await panel.getByText('Include the coast',{exact:true}).waitFor()
+  await settled()
+  assert.equal(asks.length,2)
+  const update=asks[1]
+  assert.deepEqual([update.chatId,update.previousTurnId,update.target,update.steer,update.text],
+    [active.chatId,active.turnId,desk.id,true,'Include the coast'])
+  assert.notEqual(update.turnId,active.turnId)
+  assert.equal(update.attachments,undefined)
+  assert.match(update.context,/Plan a trip/)
+  assert.doesNotMatch(update.context,/notes|draft/i)
+  // Stop the selected task after leaving the turn that originally submitted it.
+  await panel.locator('.la-new').click()
+  await choose(/Plan a trip/)
+  await stop.click()
+  await panel.getByText('Stopped.',{exact:true}).waitFor()
+  await settled()
+  assert.deepEqual(stops,[{chatId:active.chatId,turnId:update.turnId}])
+  assert(await panel.isVisible())
+  assert.equal(await page.inputValue('#text'),'Unsent full chat draft')
+  await chats.refresh()
+  assert(chats.atTurn(chatId,follow.turnId,true))
+  assert(chats.hasReceipt(active.chatId,active.turnId),'The interrupted turn should keep its own receipt')
+  assert(chats.atTurn(active.chatId,update.turnId,true))
+  assert.deepEqual(chats.messages(other).map(row=>row.text),['Different conversation'])
+  assert(!JSON.stringify(chats.messages(chatId)).includes(text))
+})
+console.log('Portal Luma continued an existing chat with a file, steered and stopped the selected task, and kept drafts separate.')

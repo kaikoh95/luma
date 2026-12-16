@@ -33,6 +33,19 @@ function workspaceHints(source){
   modules.delete('/workspace.js')
   return Array.from(modules,file=>'<link rel="modulepreload" href="'+file+'">').join('\n')
 }
+// Compose both versions of the portal (Node and Worker) from the same
+// navigation markup before stamping asset URLs. No client-side layout swap.
+function privacyPage(page,home){
+  const header=home.match(/<body>\s*([\s\S]*?<\/header>)/)?.[1]
+  const footer=home.match(/<footer\b[\s\S]*?<\/footer>/)?.[0]
+  if(!header || !footer) throw Error('Missing public navigation')
+  const navigation=header.replace(/href="#(downloads|setup|faq|google-questions)"/g,'href="/#$1"')
+    .replace(' aria-haspopup="dialog" aria-controls="auth-dialog"','')
+  return Buffer.from(page.toString('utf8')
+    .replace('<!-- public-header -->',()=>navigation)
+    .replace('<!-- public-footer -->',()=>footer.replace('href="/privacy"','href="/privacy" aria-current="page"')))
+}
+
 export function assets(supabase){
   const pages=new Map(),source=new Map(),revision=createHash('sha256')
   // Keep the worker and its matching module on the same immutable revision
@@ -59,6 +72,7 @@ export function assets(supabase){
   for(const [path,entry] of source) {
     const {type}=entry
     let bytes=entry.bytes
+    if(path==='/privacy') bytes=privacyPage(bytes,source.get('/').bytes.toString('utf8'))
     if(path==='/workspace'){
       bytes=Buffer.from(bytes.toString('utf8').replace('</head>',workspaceHints(source)+'\n</head>'))
     }
@@ -119,7 +133,7 @@ export function portal({clientId,secret,dir,keys,trustTunnel=false,supabase:opti
   const server=createServer({maxHeaderSize:16384,requestTimeout:18000,headersTimeout:12000},async(req,res)=>{
     const path=req.url.split('?')[0]
     const fail=status=>{res.statusCode=status;res.end()}
-    headers(res,path==='/',supabase,path==='/workspace',origin)
+    headers(res,path==='/',supabase,path==='/workspace',origin,path==='/privacy')
     if(req.headers.host!==new URL(origin).host) return fail(404)
     if(trustTunnel && req.headers['x-forwarded-proto']!=='https'){
       if(req.headers['x-forwarded-proto']==='http' && req.method==='GET' && (pages.has(path) || path===req.url && screens.has(path))){

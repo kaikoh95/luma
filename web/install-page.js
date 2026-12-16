@@ -52,7 +52,7 @@ export function installPage(host,{platform,privateAccess=false,pool}={}){
           <p role="status" id="share-status"></p>
         </section>
         <section class="install-card"><h2>After installation</h2>
-          <p>Keep Luma open on your main computer. Choose <b>Devices → + → My computer</b>. On the new computer, choose <b>I have a code</b> or <b>Connect to coordinator</b> on Windows.</p>
+          <p>Keep Luma open on your main computer. Choose <b>Machines → + → My computer</b>. On the new computer, choose <b>I have a code</b> or <b>Connect to coordinator</b> on Windows.</p>
           ${pool?'<button id="install-pool" type="button">Constellation '+icon('ChevronRight')+'</button>':''}
           ${privateAccess?'<button type="button" data-do="link-private">Private network options</button>':''}
         </section>

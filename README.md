@@ -19,8 +19,8 @@ These are development builds. [Check the download and platform requirements](doc
 1. Choose your main computer (the coordinator). Keep it awake and online for remote work and schedules.
 2. Open **Settings → Agent settings → Scan this computer**. Choose a provider and review permissions.
 3. Start a chat. Try *Calculate 18% of 120 and save the result in tip.md.* Check the file in the reply.
-4. Open **Settings → Constellation** to see your computers, who owns them and what’s shared. For access from the portal, [link your workspace](docs/install.md#encrypted-luma-sync-across-networks).
-5. To add your own computer with Luma sync, choose **Add a computer → My computer** in the app or linked owner portal. On the new computer, select **+** beside **Devices**, then **I have a code**. Enter the pairing code or private link. [Windows and direct Wi-Fi setup](docs/install.md#connect-another-device)
+4. Select an online computer under **Machines** to chat on it. Open **Settings → Constellation** to see your computers, who owns them and what’s shared. For access from the portal, [link your workspace](docs/install.md#encrypted-luma-sync-across-networks).
+5. To add your own computer with Luma sync, choose **Add a computer → My computer** in the app or linked owner portal. On the new computer, select **+** beside **Machines**, then **I have a code**. Enter the pairing code or private link. [Windows and direct Wi-Fi setup](docs/install.md#connect-another-device)
 
 **Inviting someone else?** On your main computer, use **Settings → Constellation → People → Add member**. Keep **My computer** codes private. They grant owner access, including shared clipboard history. [Invite a member and manage access](docs/sharing.md#pair-then-grant-access)
 

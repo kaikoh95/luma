@@ -89,7 +89,7 @@ function render() {
   $('download').hidden = $('assistant').hidden = $('verify').hidden = !file
   const steps = [...platform.steps,permissionStep,discoveryStep]
   if (platform.publicOnly) {
-    steps.push('In Luma on the new computer, choose Devices → + → I have a code and paste your private invitation.')
+    steps.push('In Luma on the new computer, choose Machines → + → I have a code and paste your private invitation.')
   } else if (selected !== 'macos') {
     steps.push('To pair this device, ask the coordinator’s owner for a one-use app invitation and enter it directly in Luma.')
   }

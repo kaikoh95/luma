@@ -109,7 +109,7 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
         ${mac.online?'':`<div class="row">${button('link-forget','Forget offline link')}</div>`}`)
       const computer=state().devices.find(d=>d.id===state().self)
       modal('I have a code',`<div id="link-panel" class="sync-setup">
-        <p id="link-hint">On the other computer or in the portal, select <b>+</b> beside <b>Devices</b> in Luma.</p>
+        <p id="link-hint">On the other computer or in the portal, select <b>+</b> beside <b>Machines</b> in Luma.</p>
         <label for="link-code">Pairing code or private link</label>
         <div class="pair-entry">
           <input id="link-code" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="1024" aria-describedby="link-hint" placeholder="Type or paste here">

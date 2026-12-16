@@ -2,7 +2,7 @@
 // The app version describes this build. Installation links follow the latest public release.
 import {platforms,assistantSetup} from './builds.js'
 export const repository='https://github.com/kaikoh95/luma'
-export const releaseTag='v0.6.57'
+export const releaseTag='v0.6.58'
 export const releasePage=repository+'/releases/latest'
 export const assetRoot=releasePage+'/download/'
 export const macDiskImage='Luma-macOS-arm64.dmg'
@@ -29,7 +29,7 @@ export function releasePrompt(platform='',{dmg=false}={}){
     ...steps,
     ...assistantSetup,
     'Verify the app opens. Downloads need no VPN or Luma account. Joining a coordinator is a separate step.',
-    'To add my computer, show me Devices → + → My computer on the main computer or in my linked workspace at https://luma.kaikoh.io/workspace. I will enter the code within five minutes under Devices → + → I have a code, or Connect to coordinator on Windows.',
+    'To add my computer, show me Machines → + → My computer on the main computer or in my linked workspace at https://luma.kaikoh.io/workspace. I will enter the code within five minutes under Machines → + → I have a code, or Connect to coordinator on Windows.',
     'For direct pairing, connect both machines to the same trusted private Wi-Fi and use the local connection option in Constellation. Leave all permissions and signing to me. Never ask for credentials, invitation links or codes. Do not expose a coordinator, change firewall or DNS settings, or start a remote control session.'
   ].join('\n\n')
 }

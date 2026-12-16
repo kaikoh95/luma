@@ -238,6 +238,8 @@ try{
     await guest.locator('[data-page="'+page+'"]').waitFor()
   }
   const {link}=await f.cloud.invite('owner',true)
+  // This fixture exercises standard links including sign-out and reconnect.
+  await guest.uncheck('#link-private')
   await guest.fill('#link',link)
   await guest.click('#join button')
   await guest.locator('#desk:visible').waitFor()
@@ -420,6 +422,7 @@ try{
   assert.equal(account().pools.size,0)
   await access(true)
   const inviteAgain=await f.cloud.invite('owner',true)
+  await guest.uncheck('#link-private')
   await guest.fill('#link',inviteAgain.link)
   await guest.click('#join button')
   await requestScreen(true)
