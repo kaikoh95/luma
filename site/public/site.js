@@ -261,7 +261,7 @@ function changeView(next) {
   const recovery = mode === 'recovery'
   const switching = mode === 'switch'
   const fields = authConfig.email && (login || signup || forgot)
-  const providers = (login || signup) && (authConfig.google || (login && authConfig.passkeys))
+  const providers = (login || signup) && (authConfig.passportClientId || authConfig.google || (login && authConfig.passkeys))
   const [title, subtitle, submit] = {
     login: ['Sign in to Luma','Open your web workspace.','Sign in'],
     signup: ['Create your account','Get started with Luma on the web.','Create account'],
@@ -275,6 +275,7 @@ function changeView(next) {
   byId('auth-subtitle').textContent = login && authConfig.signup === false
     ? 'Use an existing account. New registrations are closed.' : subtitle
   byId('auth-options').hidden = !providers
+  byId('auth-passport').hidden = !providers || !authConfig.passportClientId
   byId('auth-google').hidden = !providers || !authConfig.google
   byId('auth-passkey').hidden = !login || !authConfig.passkeys
   byId('auth-divider').hidden = !(fields && providers)
@@ -388,6 +389,7 @@ dialog.addEventListener('close', () => {
 byId('show-password').addEventListener('click', () => visibility(password.type === 'password'))
 byId('change-auth').addEventListener('click', () => changeView(mode === 'login' ? 'signup' : 'login'))
 byId('forgot-password').addEventListener('click', () => changeView('forgot'))
+byId('auth-passport').addEventListener('click', () => attempt('Opening Kai Koh…', () => auth.passport()))
 byId('auth-google').addEventListener('click', () => attempt('Opening Google…', () => auth.google()))
 byId('auth-passkey').addEventListener('click', () => attempt('Waiting for your passkey…', async () => {
   await finishLogin((await auth.passkeySignIn()).accessToken)
@@ -452,7 +454,8 @@ async function configureAccount({user, provider, nonce, supabase}) {
   faq.querySelector('p').textContent = 'You can download and pair on a private network without signing in. Sign in to register a coordinator for Luma sync or use the web workspace. Link a pool to your account once. On another browser, sign in with that account to see your authorized machines. Install and pair the app on each machine that will perform work.'
   const privacy = byId('privacy').querySelector('p')
   privacy.textContent = privacy.textContent.replace('Google account identifier', 'account identifier from Supabase')
-  if (!authConfig.google && !authConfig.email && !authConfig.passkeys) {
+  if (authConfig.passportClientId) byId('auth-passport').querySelector('span').textContent = 'Continue with Kai Koh'
+  if (!authConfig.passportClientId && !authConfig.google && !authConfig.email && !authConfig.passkeys) {
     if (user) showMember(user, provider)
     else unavailable.hidden = false
     return

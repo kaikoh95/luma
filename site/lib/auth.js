@@ -15,8 +15,11 @@ const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
 export function publicSupabase(value){
   if(typeof value?.url!=='string' || !/^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.supabase\.co$/.test(value.url) ||
      typeof value.publishableKey!=='string' || !/^sb_publishable_[A-Za-z0-9_-]{8,128}$/.test(value.publishableKey)) return null
+  const {passportClientId}=value
+  if(passportClientId!==undefined && (typeof passportClientId!=='string' || !uuid.test(passportClientId))) return null
   return {url:value.url,publishableKey:value.publishableKey,passkeys:value.passkeys===true,
     google:value.google===true,email:value.email===true,
+    ...(passportClientId?{passportClientId}:{}),
     ...(value.signup===false?{signup:false}:{}),...(value.recovery===false?{recovery:false}:{})}
 }
 // Only an operator-verified one-to-one move between projects can preserve
@@ -130,6 +133,7 @@ async function supabaseLogin(body,nonce,project){
   const p=decodeJwt(jwt), now=Math.floor(Date.now()/1000)
   const audience=Array.isArray(p.aud) && p.aud.length===1 ? p.aud[0] : p.aud
   if(!['ES256','RS256','HS256'].includes(decodeProtectedHeader(jwt).alg) ||
+     (p.client_id!==undefined && p.client_id!==project.passportClientId) ||
      p.iss!==project.url+'/auth/v1' || audience!=='authenticated' || p.role!=='authenticated' ||
      p.is_anonymous!==false || typeof p.sub!=='string' || !uuid.test(p.sub) ||
      typeof p.session_id!=='string' || !uuid.test(p.session_id) ||

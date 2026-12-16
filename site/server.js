@@ -107,7 +107,7 @@ async function read(req,limit){
 }
 export function portal({clientId,secret,dir,keys,trustTunnel=false,supabase:options}){
   const supabase=options==null?null:publicSupabase(options)
-  if(options!=null&&(!supabase||!(supabase.google||supabase.email||supabase.passkeys)))
+  if(options!=null&&(!supabase||!(supabase.google||supabase.email||supabase.passkeys||supabase.passportClientId)))
     throw new Error('Check the Supabase URL, publishable key and enabled sign-in methods.')
   if(options?.acl!==undefined && typeof options.acl!=='boolean') throw Error('Invalid access configuration')
   // Private identity continuity belongs to the server alone. Never pass it

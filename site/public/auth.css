@@ -43,6 +43,7 @@ html:has(#auth-dialog[open]) {overflow:hidden}
   border:1px solid #b6c9c1; background:#fff;
 }
 #auth-options button:hover {background:#f4f9f7; border-color:#91b3a5}
+#auth-passport svg {color:var(--teal)}
 #auth-options #auth-google {
   border-color:#747775; font:500 14px/1.5 "Google Sans",Roboto,Arial,sans-serif;
   letter-spacing:.25px; color:#1f1f1f;

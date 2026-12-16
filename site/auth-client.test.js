@@ -69,3 +69,64 @@ for(const failLogout of [false,true]){
     assert.notEqual(redirects[0].searchParams.get('code_challenge'),redirects[1].searchParams.get('code_challenge'))
   })
 }
+
+const passport={...config,passportClientId:'00000000-0000-4000-8000-000000000123'}
+
+test('Passport requires a public client and keeps local workspace destinations out of the redirect',async t=>{
+  const {redirects,calls}=browser(t)
+  await assert.rejects(createAuth(config).passport(),/unavailable/)
+  assert.equal(redirects.length,0)
+  const auth=createAuth(passport,()=> 'machines')
+  await auth.passport()
+  const url=redirects[0]
+  assert.equal(url.origin+url.pathname,config.url+'/auth/v1/oauth/authorize')
+  assert.equal(url.searchParams.get('redirect_uri'),home)
+  assert.equal(url.searchParams.get('client_id'),passport.passportClientId)
+  assert.equal(url.searchParams.get('code_challenge_method'),'S256')
+  assert.equal(url.searchParams.has('code_verifier'),false)
+  assert.ok(!url.href.includes('machines'))
+  assert.equal(sessionStorage.length,1)
+  assert.equal(localStorage.length,0)
+  await auth.passport()
+  for(const field of ['state','code_challenge']){
+    assert.match(url.searchParams.get(field),/^[a-zA-Z0-9_-]{43}$/)
+    assert.notEqual(redirects[1].searchParams.get(field),url.searchParams.get(field))
+  }
+  await auth.signOut()
+  assert.equal(sessionStorage.length,0)
+  assert.deepEqual(calls,[])
+})
+
+test('Passport clears invalid callbacks and never sends a mismatched code to Auth',async t=>{
+  const {redirects,calls}=browser(t)
+  for(const result of ['code=ok','code=ok&state=wrong','code=ok&state=STATE&state=STATE',
+    'error=access_denied&state=STATE','code=ok&state=STATE#unexpected','auth=recovery&code=ok&state=STATE']){
+    await createAuth(passport).passport()
+    const state=redirects.at(-1).searchParams.get('state')
+    location.href=home+'?'+result.replaceAll('STATE',state)
+    await assert.rejects(createAuth(passport).callback(),/cancelled or expired/)
+    assert.equal(location.href,home)
+    assert.equal(sessionStorage.length,0)
+    location.href=home+'?code=ok&state='+state
+    await assert.rejects(createAuth(passport).callback(),/cancelled or expired/)
+  }
+  assert.deepEqual(calls,[])
+})
+
+test('Passport expires in the originating tab and Google keeps its own callback',async t=>{
+  const {redirects,calls}=browser(t)
+  const auth=createAuth(passport)
+  await auth.passport()
+  const state=redirects[0].searchParams.get('state')
+  t.mock.timers.tick(600000)
+  assert.equal(sessionStorage.length,0)
+  location.href=home+'?code=expired&state='+state
+  await assert.rejects(createAuth(passport).callback(),/cancelled or expired/)
+  await auth.passport()
+  await auth.google()
+  assert.equal(sessionStorage.length,1)
+  location.href=home+'?code=example-google'
+  await createAuth(passport).callback()
+  assert.equal(sessionStorage.length,0)
+  assert.deepEqual(calls,['POST /auth/v1/token?grant_type=pkce'])
+})

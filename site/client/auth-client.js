@@ -1,4 +1,5 @@
 import {AuthClient} from '@supabase/auth-js'
+import {createPassport} from './passport.js'
 
 const home='https://luma.kaikoh.io/'
 const recoveryURL=home+'?auth=recovery'
@@ -66,6 +67,7 @@ export function createAuth(config,returnPanel=()=>location.hash==='#signin-works
     throw new Error(unavailable)
 
   const project=new URL(url), pkce=verifiers(project.hostname,returnPanel)
+  const passport=createPassport(config,home,returnPanel)
   const memory=new Map()
   let busy=false, recovering=false, signedInUntil=0, redirect=null
   // auth-js only uses a supplied storage adapter with persistSession enabled.
@@ -102,8 +104,12 @@ export function createAuth(config,returnPanel=()=>location.hash==='#signin-works
       busy=false
     }
   }
-  function begin(useGoogle){
+  function reset(){
     pkce.clear()
+    passport.clear()
+  }
+  function begin(useGoogle){
+    reset()
     redirect=useGoogle
   }
   function result({data,error}){
@@ -114,13 +120,18 @@ export function createAuth(config,returnPanel=()=>location.hash==='#signin-works
     if(typeof session?.access_token!=='string' || !session.access_token) throw new Error()
     recovering=false
     signedInUntil=session.expires_at*1000
-    pkce.clear()
+    reset()
     return {accessToken:session.access_token}
   }
   const supportsPasskeys=()=>passkeys===true && !!globalThis.PublicKeyCredential &&
     typeof navigator.credentials?.get==='function' && typeof navigator.credentials?.create==='function'
   const canRegister=()=>supportsPasskeys() && !recovering && signedInUntil>Date.now()
   return {
+    passport:()=>attempt(passport.enabled,'Sign-in could not start. Allow browser storage and try again.',async()=>{
+      reset()
+      try{await passport.start()}
+      catch(error){passport.clear();throw error}
+    }),
     google:()=>attempt(google===true,'Google sign-in could not start. Try again.',async()=>{
       begin(true)
       // Signing out of Luma leaves Google signed in. Always let the visitor
@@ -154,6 +165,15 @@ export function createAuth(config,returnPanel=()=>location.hash==='#signin-works
       if(!markers.some(k=>query.has(k)||fragment.has(k))) return null
       if(here.origin+'/'!==home || here.pathname!=='/' || here.username || here.password) throw new Error(linkError)
       try{history.replaceState(null,'',home)}catch{throw new Error(linkError)}
+      const pending=passport.pending()
+      if(query.has('state') || pending){
+        return attempt(true,'Sign-in was cancelled or expired. Start again in this tab.',async()=>{
+          if(here.hash){passport.clear();throw new Error()}
+          const tokens=await passport.exchange(query,pending)
+          const data=result(await client.setSession(tokens))
+          return {...success(data),workspace:!!pending.panel,panel:pending.panel}
+        })
+      }
       return attempt(true,linkError,async()=>{
         const code=query.get('code'), recovery=query.get('auth')==='recovery'
         if((recovery && !allowRecovery) || here.hash || !code || !/^[a-zA-Z0-9._~-]{1,1024}$/.test(code) ||
@@ -190,7 +210,7 @@ export function createAuth(config,returnPanel=()=>location.hash==='#signin-works
     signOut:()=>attempt(true,'Could not confirm sign-out with the sign-in provider.',async()=>{
       signedInUntil=0
       recovering=false
-      pkce.clear()
+      reset()
       try{
         const {error}=await client.signOut({scope:'local'})
         if(error) throw new Error()

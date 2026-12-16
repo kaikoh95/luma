@@ -87,6 +87,7 @@ try{
   await work.locator('#signin').waitFor()
   await front.locator('#signin').waitFor()
   const form=await open('/#signin')
+  assert(await form.isHidden('#auth-passport'))
   await form.locator('#auth-email').fill('local@example.test')
   const back=await open('/?fixture')
   await email(back,'#email','bob')

@@ -2,7 +2,7 @@
 // Chromium sees the real origin and CSP. Every HTTP request is intercepted,
 // with a local server for Luma and an in-memory identity provider.
 import assert from 'node:assert/strict'
-import {randomBytes,randomUUID} from 'node:crypto'
+import {createHash,randomBytes,randomUUID} from 'node:crypto'
 import {existsSync,mkdtempSync,rmSync} from 'node:fs'
 import {request} from 'node:http'
 import {tmpdir} from 'node:os'
@@ -16,7 +16,7 @@ import {cloudExchange} from '../hub/cloud.js'
 
 const host='https://luma.kaikoh.io'
 const provider='https://fixtureproject.supabase.co'
-const config={acl:true,url:provider,publishableKey:'sb_publishable_fixture_only',google:true,passkeys:true,email:true}
+const config={acl:true,url:provider,passportClientId:randomUUID(),publishableKey:'sb_publishable_fixture_only',google:true,passkeys:true,email:true}
 const path=mkdtempSync(join(tmpdir(),'luma-web-'))
 const app=portal({supabase:config,dir:path,secret:randomBytes(32).toString('base64url')})
 await new Promise(resolve=>app.listen(0,'127.0.0.1',resolve))
@@ -152,7 +152,7 @@ let user={id:randomUUID(),aud:'authenticated',role:'authenticated',is_anonymous:
   user_metadata:{name:'Cleo'},email:'cleo@example.test',email_confirmed_at:new Date().toISOString()}
 const b64=data=>Buffer.from(JSON.stringify(data)).toString('base64url')
 const now=Math.floor(Date.now()/1000)
-const makeAccess=()=>[b64({alg:'ES256'}),b64({...user,sub:user.id,session_id:randomUUID(),iss:provider+'/auth/v1',iat:now,exp:now+3600}),'fixture'].join('.')
+const makeAccess=(extra={})=>[b64({alg:'ES256'}),b64({...user,...extra,sub:user.id,session_id:randomUUID(),iss:provider+'/auth/v1',iat:now,exp:now+3600}),'fixture'].join('.')
 let access=makeAccess()
 let checks=0
 const members=new Map()
@@ -571,7 +571,7 @@ async function agentPreferences(page){
   console.log('Verified Agent settings, worker consent, built-ins, stale saves, disable, focus and explicit Continue.')
 }
 try {
-  let grantType
+  let grantType,passportChallenge
   async function signedOut(tab,section,expected=section){
     await tab.goto(host+'/workspace'+(section?'#'+section:''))
     const href='/#signin-workspace'+(expected?'-'+expected:'')
@@ -586,6 +586,27 @@ try {
     }
     if(r.method()==='OPTIONS') return respond(route,{})
     const name=url.pathname.split('/').pop()
+    if(url.pathname==='/auth/v1/oauth/authorize'){
+      assert.equal(url.searchParams.get('client_id'),config.passportClientId)
+      assert.equal(url.searchParams.get('redirect_uri'),host+'/')
+      assert.equal(url.searchParams.get('scope'),'openid email profile')
+      assert.equal(url.searchParams.get('response_type'),'code')
+      assert.equal(url.searchParams.get('code_challenge_method'),'S256')
+      passportChallenge=url.searchParams.get('code_challenge')
+      const state=url.searchParams.get('state')
+      assert.match(state,/^[a-zA-Z0-9_-]{43}$/)
+      const callback=host+'/?code=example-passport&state='+state
+      return route.fulfill({contentType:'text/html',body:
+        '<!doctype html><script>location.replace('+JSON.stringify(callback)+')</script>'})
+    }
+    if(url.pathname==='/auth/v1/oauth/token'){
+      const data=r.postDataJSON()
+      assert.equal(createHash('sha256').update(data.code_verifier).digest('base64url'),passportChallenge)
+      assert.deepEqual(data,{client_id:config.passportClientId,redirect_uri:host+'/',
+        grant_type:'authorization_code',code:'example-passport',code_verifier:data.code_verifier})
+      access=makeAccess({client_id:config.passportClientId})
+      return respond(route,{access_token:access,refresh_token:'fixture',expires_in:3600,token_type:'bearer'})
+    }
     if(name==='authorize'){
       assert.equal(url.searchParams.get('provider'),'google')
       assert.equal(url.searchParams.get('redirect_to'),host+'/')
@@ -618,6 +639,18 @@ try {
   monitor(page)
   await page.goto(host+'/#signin')
   await page.waitForSelector('#auth-dialog[open]')
+  await accessibility(page,'passport')
+  await page.getByRole('button',{name:'Continue with Kai Koh'}).click()
+  await page.waitForSelector('#member-home:visible')
+  assert.equal(page.url(),host+'/')
+  assert.equal(checks,1)
+  assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length,document.cookie]),[0,0,''])
+  await page.click('#signout')
+  await page.waitForSelector('#signin:visible')
+  access=makeAccess()
+  await page.goto('about:blank')
+  await page.goto(host+'/#signin')
+  await page.waitForSelector('#auth-dialog[open]')
   assert(await page.isVisible('#auth-google'))
   assert(await page.isVisible('#auth-passkey'))
   await page.click('#change-auth')
@@ -629,7 +662,7 @@ try {
   await page.waitForSelector('#member-home:visible')
   assert.equal(page.url(),host+'/')
   assert.equal(await page.textContent('#email'),user.email)
-  assert.equal(checks,1)
+  assert.equal(checks,2)
   assert(await page.isVisible('#register-passkey'))
   assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length,document.cookie]),[0,0,''])
   await page.click('#signout')
@@ -648,7 +681,7 @@ try {
   await page.waitForURL(host+'/workspace#settings')
   await page.waitForSelector('#connect:visible')
   assert.equal(grantType,'password')
-  assert.equal(checks,2)
+  assert.equal(checks,3)
   assert(!await page.isVisible('#desk'))
   assert.equal(await page.locator('#remember').count(),0)
   await accessibility(page,'setup')
@@ -694,7 +727,7 @@ try {
   assert.equal(fresh.url(),host+'/workspace#usage')
   await fresh.click('#recent-chats [aria-current=page]')
   await fresh.waitForSelector('#target option',{state:'attached'})
-  assert.equal(checks,3)
+  assert.equal(checks,4)
   assert.equal(hub.hub.data.devices.length,1)
   assert.equal(await fresh.locator('#transcript .message.assistant .body').first().textContent(),original)
   assert.equal(await fresh.inputValue('#target'),'mac')

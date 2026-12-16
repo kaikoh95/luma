@@ -287,3 +287,18 @@ test('a portal profile can issue a setup ticket but does not act as a machine gr
   assert.deepEqual((await request('DELETE')).ages,{[challenge]:0,[session]:0})
   assert.equal((await issue()).status,401)
 })
+
+test('Passport publishes only the configured public ID and accepts only its own OAuth client',async()=>{
+  const passportClientId=randomUUID()
+  const project={...supabase,passportClientId}
+  assert.deepEqual(publicSupabase({...project,clientSecret:'private'}),project)
+  for(const invalid of [true,null,{},'secret',passportClientId+' '])
+    assert.equal(publicSupabase({...project,passportClientId:invalid}),null)
+  assert.equal((await browser().login({client_id:passportClientId})).status,401)
+  const enabled={...options,supabase:project}
+  assert.equal((await browser(enabled).login({client_id:randomUUID()})).status,401)
+  assert.equal(remote.mock.callCount(),0)
+  assert.equal((await browser(enabled).login({client_id:passportClientId})).status,200)
+  assert.equal((await browser(enabled).login()).status,200)
+  assert.equal(remote.mock.callCount(),2)
+})

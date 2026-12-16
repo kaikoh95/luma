@@ -78,6 +78,14 @@ This example allows existing confirmed users to sign in with a password. Enable 
 - Set `google: true` after configuring the provider. Supabase handles this Google flow.
 - [Passkeys are experimental](https://supabase.com/docs/guides/auth/passkeys). Enable them in Supabase with display name **Luma**, relying party ID `luma.kaikoh.io` and origin `https://luma.kaikoh.io`. Only set `passkeys: true` with this exact configuration. Keep a second sign-in method available. Changing the relying party ID invalidates enrolled passkeys.
 
+### Optional Passport sign-in
+
+For a portal using a shared Kai Koh account, register Luma as a **public** client on the same project's [Supabase OAuth server](https://supabase.com/docs/guides/auth/oauth-server/oauth-flows). Set token endpoint authentication to `none` and the redirect URI to the exact portal root, including the final slash, `https://luma.kaikoh.io/`. The account site must handle consent for the registered client.
+
+Add the public client UUID as `passportClientId` in the private portal configuration above and reinstall the portal. Omit the field to hide this method. Never put a client secret in this file.
+
+**Continue with Kai Koh** requests `openid email profile`. Complete sign-in in the same tab within ten minutes. The browser keeps a one-use state and S256 PKCE verifier in that tab and returns to the requested workspace panel. Luma issues its own session. Signing out of Luma leaves other sites signed in. All existing pairing and machine permissions still apply.
+
 ## Move a portal to a different Supabase project
 
 An existing portal uses the verified project and user ID to identify its coordinator and derive account keys. A project URL change alone breaks that continuity. Back up the private portal configuration, key, state and coordinator data together before changing projects. Keep the same portal origin. Preserve the destination’s Site URL and existing providers, then add your portal’s exact callback URL to the [redirect allowlist](https://supabase.com/docs/guides/auth/redirect-urls).
