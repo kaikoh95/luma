@@ -53,6 +53,8 @@ POST `/v1/agent` from the authenticated local dashboard. Each operation below re
 | `op` | Additional fields and behavior |
 | --- | --- |
 | `describe` | Load discovery results, scanning on first use. |
+| `addProject` | Local owner only. Supply the settings `revision` and a repository folder `path`. The local descriptor lists `projects` by ID and name. The registry stays on the original computer. |
+| `removeProject` | Local owner only. Supply the current `revision` and project `id`. Interactive owner chats can use `projects.list` and `projects.history` on the coordinator. Schedules and shared machines cannot. |
 | `scan` | Refresh installed clients, local models and registered MCP tool catalogs. Scanning grants no permissions. |
 | `set` | Supply `enabled:true`, an available `provider`, and explicit `consent:true`. Provide distinct available tool IDs in `tools` to include approved MCP tools. Built-ins are always available. `startInAgent` defaults to true. Legacy `maxSteps` and `autoSteps` values cannot impose a step count. Native planning also needs `workerConsent:true`. Include the current `revision` on the linked web workspace. Send `enabled:false` to disable. |
 | `add` | Register a trusted local MCP server with unique `name` and `endpoint`, plus `consent:true`. Up to six servers. Select and approve tools separately with `set`. |

@@ -1,5 +1,5 @@
 // A real disposable coordinator, fake assistants/providers, fake clipboard,
-// and a simulated read-only MCP service. No installed program is discovered.
+// and simulated repository picker and MCP service. No installed program is discovered.
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {existsSync,mkdtempSync,readFileSync,rmSync} from 'node:fs'
@@ -97,6 +97,13 @@ try{
   app=await start({dir,releaseDir:dir,port:0,lanPort:0,hosts:()=>[],execute:null,think,providerKey:null,providerFetch,
     agentOptions,sample:()=>({cores:4})})
   app.hub.data.profile.name='Alex'
+  const projectGrant={id:'fixture',name:'<b>Demo</b>'}
+  const projects=[]
+  app.hub.agent.projects={
+    list:()=>projects,
+    add:async()=>projects.push(projectGrant),
+    remove:()=>projects.pop()
+  }
   // A legacy mode preference cannot disable the selected provider.
   app.hub.data.agentSettings={...app.hub.agent.settings(),startInAgent:false}
   const builtins=app.hub.agent.catalog([]).filter(t=>t.available).map(t=>t.id)
@@ -131,6 +138,7 @@ try{
         const response=await route.fetch(),json=await response.json()
         if(legacy){
           delete json.canCheck
+          delete json.projects
           delete json.modelLed
           delete json.coordinatorVersion
           delete json.interactive
@@ -191,6 +199,7 @@ try{
   }
   await automatic()
   assert.equal(await page.locator('#agent-count').count(),0)
+  assert.equal(await page.locator('#agent-projects').count(),0)
   assert.equal(await page.locator('#agent-check').count(),0)
   await page.click('#agent-discovery summary')
   await see('#agent-discovery','Codex Desktop')
@@ -273,6 +282,36 @@ try{
   assert.ok(await page.locator('#agent-provider option[value="worker:claude"]').isDisabled())
   assert.ok(!await check.isVisible())
   assert.ok(!actions.some(a=>a.op==='set'))
+  // This grant is independent of unsaved model and connector choices. Only
+  // commit the local path on an explicit grant and use the new revision.
+  await page.click('#agent-projects summary')
+  assert.ok(await page.isHidden('#project-browse'))
+  assert.ok(await page.isDisabled('#project-add'))
+  await page.evaluate(()=>document.documentElement.setAttribute('data-luma-folder-picker',''))
+  assert.ok(await page.isVisible('#project-browse'))
+  await page.click('#agent-servers summary')
+  await page.fill('#agent-server-name','Draft connector')
+  await page.click('#agent-servers summary')
+  await page.fill('#project-path','~/Projects/My demo')
+  await page.press('#project-path','Enter')
+  assert.ok(!actions.some(a=>a.op==='addProject'))
+  const beforeGrant=app.hub.agent.revision
+  await page.click('#project-add')
+  await see('#project-status','History access granted')
+  const granted=app.hub.agent.revision
+  assert.notEqual(beforeGrant,granted)
+  assert.deepEqual(actions.at(-1),{op:'addProject',path:'~/Projects/My demo',revision:beforeGrant})
+  assert.equal(await page.inputValue('#project-path'),'')
+  assert.equal(await page.innerText('#project-list bdi'),'<b>Demo</b>')
+  assert.equal(await page.locator('#project-list b').count(),0)
+  assert.ok(await fits())
+  await page.click('#project-list button')
+  await see('#project-status','History access removed')
+  assert.deepEqual(actions.at(-1),{op:'removeProject',id:projectGrant.id,revision:granted})
+  assert.equal(await page.locator('#project-list button').count(),0)
+  assert.equal(await page.inputValue('#agent-provider'),'worker:codex')
+  assert.equal(await page.inputValue('#agent-server-name'),'Draft connector')
+  await page.evaluate(()=>document.documentElement.removeAttribute('data-luma-folder-picker'))
   const stale=app.hub.agent.revision
   app.hub.agent.invalidate()
   const revised=app.hub.agent.revision

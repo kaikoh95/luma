@@ -379,6 +379,25 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             injectionTime: .atDocumentStart, forMainFrameOnly: true, in: handoffWorld))
         web.configuration.userContentController.addUserScript(WKUserScript(source: WorkPreviewPicker.gesture,
             injectionTime: .atDocumentStart, forMainFrameOnly: true, in: WorkPreviewPicker.world))
+        _ = ProjectFolderPicker(in: web) { [weak self] view, frame in
+            guard let self, self.importPanel == nil, self.canUseLocalDocument(view, from: frame) else { return nil }
+            let panel = NSOpenPanel()
+            panel.title = "Choose a Git project"
+            panel.message = "Choose the repository folder on this Mac. Review the path in Luma before allowing history access."
+            panel.prompt = "Choose folder"
+            panel.canChooseDirectories = true
+            panel.canChooseFiles = false
+            panel.canCreateDirectories = false
+            panel.allowsMultipleSelection = false
+            panel.resolvesAliases = false
+            self.importPanel = panel
+            let response = await panel.beginSheetModal(for: self.window)
+            guard self.importPanel === panel else { return nil }
+            self.importPanel = nil
+            guard response == .OK, self.canUseLocalDocument(view, from: frame),
+                  let url = panel.url, ProjectFolderPicker.isLocalFolder(url) else { return nil }
+            return url.path
+        }
         #if compiler(>=6.0)
         audio.openMeeting = { [weak self] in self?.meeting?.openSetup() }
         #endif

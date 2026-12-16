@@ -78,8 +78,10 @@
 .session-view .sv-bar bdi{min-width:0;flex:1;font-size:13px;font-weight:560;color:#ebfffb}
 .session-view .sv-bar bdi:before{content:'›';font:600 16px monospace;color:#85ddbe;margin-right:7px}
 .session-view .sv-bar .sv-grid{flex:none}
+/* Keep the control strip under the pointer when a frame is clipped or
+   replaced, the keyboard opens, or a mobile address bar changes size. */
 .session-view .sv-terminal pre{
-  overflow-anchor:none;scroll-behavior:auto;margin:0;position:relative;min-height:140px;max-height:min(50dvh,510px);padding:14px 15px;
+  overflow-anchor:none;scroll-behavior:auto;margin:0;position:relative;height:clamp(140px,50svh,510px);padding:14px 15px;
   background:#0e1919;color:#e0f6ed;border-radius:0;border:0;overflow:auto;overscroll-behavior:contain;
   font:13px/1.5 ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;letter-spacing:0;text-transform:none;
   white-space:pre;overflow-wrap:normal;word-break:normal;user-select:text;direction:ltr;unicode-bidi:isolate;
@@ -105,9 +107,22 @@
   flex:1 1 auto;touch-action:manipulation
 }
 .session-view .sv-tools .sv-native{background:none;color:#c5dfd8}
+.session-view .sv-paste-review{padding:10px 12px;color:#e7f9f3;font-size:13px;background:#162826}
+.session-view .sv-paste-review textarea{
+  display:block;width:100%;margin-top:6px;padding:8px;color:#e0f6ed;background:#0e1919;
+  border:1px solid #55756b;border-radius:9px;resize:vertical;font:16px/1.4 ui-monospace,monospace
+}
+.session-view .sv-paste-review textarea:focus{outline:2px solid #8edec6;outline-offset:-2px}
+.session-view .sv-paste-review p{margin:6px 0;color:#c1dad2;font-size:12px}
+.session-view .sv-paste-review span:not(:empty){display:block;margin-bottom:7px;color:#ffdfa4}
+.session-view .sv-paste-review .sv-paste-send{background:#abebd8;color:#153e36}
+@container (max-width:360px){
+  .session-view .sv-tools button{padding-inline:4px}
+  .session-view .sv-tools button svg{display:none}
+}
 .session-view .sv-tools textarea.sv-type{
-  position:absolute;inset:50% auto auto 50%;width:1px;min-width:0;height:1px;min-height:0;overflow:hidden;
-  border:none;padding:0;resize:none;opacity:0;pointer-events:none;font-size:16px
+  position:absolute;inset:calc(50% - 10px) auto auto 50%;width:20px;min-width:0;height:20px;min-height:0;overflow:hidden;
+  border:none;padding:0;resize:none;opacity:0;pointer-events:none;font-size:16px;line-height:20px
 }
 .session-view .sv-controls{border:none;padding:6px 8px 10px;margin:0;min-inline-size:0}
 .session-view .sv-controls :is(.sv-mods,.sv-modes){gap:4px}
@@ -155,7 +170,6 @@
 .session-view .sv-terminal button:is([aria-pressed=true],[aria-expanded=true]){background:#99e9d2;color:#0b3026}
 .session-view .sv-terminal button:active:enabled{background:#d0f6e9;color:#142d27;box-shadow:none}
 .session-view .sv-terminal:has(.sv-type:focus) pre{box-shadow:inset 0 -2px #98e7ce}
-.session-view .sv-terminal:has(.sv-keyboard:not([hidden])) pre{max-height:min(28dvh,320px);min-height:82px}
 .session-view .sv-terminal:has(.sv-keyboard:not([hidden])) .sv-help{display:none}
 @container (max-width:415px){
   .session-view .sv-controls .sv-keys{grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -192,7 +206,7 @@
   .session-view [aria-pressed]{flex:1 1 auto;padding-inline:6px}
   .session-view ul{max-height:min(36dvh,275px)}
   .session-view .sv-panes:has(.sv-terminal:not([hidden])) ul{max-height:min(26dvh,190px)}
-  .session-view .sv-terminal pre{font-size:12px;padding:11px;max-height:41dvh}
+  .session-view .sv-terminal pre{font-size:12px;padding:11px;height:clamp(140px,41svh,510px)}
   .session-view .sv-bar{flex-wrap:wrap;gap:3px 7px}
 }
 @container (max-width:350px){

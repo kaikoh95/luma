@@ -3,6 +3,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
+import {execFileSync} from 'node:child_process'
+import {renameSync,symlinkSync} from 'node:fs'
+import {join} from 'node:path'
+import {projectAccess} from '../hub/agent-projects.js'
 import {fixture} from './cloud-fixture.js'
 import {ProviderError} from '../hub/providers.js'
 import {releaseTag} from '../web/release.js'
@@ -63,6 +67,56 @@ async function savedChat(t){
   const files={op:'files',chatId:input.chatId},read={...files,op:'read',name}
   return {...f,session,revision,files,read,text}
 }
+
+test('Git history is local, scoped to a selected repository and usable by the linked owner',async t=>{
+  const {agent,dir,settings,owner,calls,choices,pair}=await setup(t)
+  const path=join(dir,'Example-project')
+  const git=(...args)=>execFileSync('git',['-c','user.name=Test','-c','user.email=example@example.invalid',
+    '-c','commit.gpgSign=false','-c','core.hooksPath='+join(dir,'no-hooks'),...args],
+    {cwd:dir,encoding:'utf8',env:{...process.env,GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:join(dir,'no-config')}}).trim()
+  git('init','-q',path)
+  git('-C',path,'commit','--allow-empty','-qm','Add dashboard','-m','This private body is outside the grant.')
+  const head=git('-C',path,'rev-parse','HEAD')
+  const before=await settings(accept((await settings({op:'describe'})).revision))
+  const request={op:'addProject',revision:before.revision,path}
+  await assert.rejects(settings(request))
+  assert.deepEqual(agent.projects.list(),[])
+  const after=await agent.handle('mac',request)
+  assert.equal(after.projects.length,1)
+  assert.equal(after.projects[0].name,'Example-project')
+  assert.equal(JSON.stringify(after).includes(path),false)
+  assert.deepEqual(projectAccess(dir).list(),after.projects)
+  await assert.rejects(agent.handle('mac',request),stale)
+  const remove={op:'removeProject',revision:after.revision,id:after.projects[0].id}
+  await assert.rejects(settings(remove))
+  assert(!Object.hasOwn(await settings({op:'describe'}),'projects'))
+  const input={...ask(),modelFirst:true,text:'What is the latest commit for Example?'}
+  choices.push(step('projects.list'),step('projects.history',{project:'Example-project',limit:1}),finish('Checked '+head))
+  const result=await owner.call('ask',input)
+  assert.equal(result.session.state,'complete',result.reply)
+  assert(calls[0].task.availableTools.some(([id])=>id==='projects.list'))
+  assert.match(calls[1].task.observations,/Example-project/)
+  assert.match(calls[2].task.observations,/Add dashboard/)
+  assert(calls[2].task.observations.includes(head))
+  assert(!calls[2].task.availableTools.some(([id])=>id==='machines.act'))
+  assert(!JSON.stringify(calls).includes('private body'))
+  assert(!JSON.stringify(calls).includes(path))
+  const desktop=await pair('owner','linux','Other desktop')
+  choices.push(finish('No projects there'))
+  await owner.call('ask',{...ask(),modelFirst:true,target:desktop.id})
+  assert(!calls.at(-1).task.availableTools.some(([id])=>id.startsWith('projects.')))
+  const lookup=()=>agent.projects.lookup({project:'Example-project'})
+  await assert.rejects(agent.projects.lookup({project:'../Example-project'}),{status:400})
+  await assert.rejects(agent.projects.lookup({project:'Example-project',limit:500}),{status:400})
+  assert.equal((await lookup()).commits[0].hash,head)
+  renameSync(path,path+'-moved')
+  symlinkSync(path+'-moved',path,'junction')
+  await assert.rejects(lookup(),{status:409})
+  await assert.rejects(agent.handle('mac',{...request,revision:remove.revision}),{status:400})
+  assert.deepEqual((await agent.handle('mac',remove)).projects,[])
+  await assert.rejects(lookup(),{status:404})
+  assert.deepEqual(projectAccess(dir).list(),[])
+})
 
 test('interactive chat passes every request to the selected agent before choosing any action',async t=>{
   const {owner,calls,choices,hub,settings}=await setup(t)

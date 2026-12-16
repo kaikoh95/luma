@@ -9,6 +9,7 @@ const tools=new Map(Object.entries({
   'live.tmux':'Session check','live.resources':'Resource check','live.model':'Model check','live.tools':'Tool availability',
   'files.list':'List files','files.write':'Save text','files.edit':'Edit text',
   'files.read':'Read text','files.search':'Search files','files.verify':'Verify file',
+  'projects.list':'Find Git projects','projects.history':'Local Git history',
   'math.calculate':'Calculation','data.query':'Table query','machines.act':'Device action',
   'route':'Skill or connector','askUser':'Question','waitForUser':'Browser review','computer':'Computer review',
   'machines.inspect':'Machine check','apps.search':'App search','notes.search':'Note search',

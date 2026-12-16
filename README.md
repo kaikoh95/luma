@@ -2,7 +2,7 @@
 
 Talk or type to Luma Agent. Capture notes, create workflows and delegate work to agents on paired computers. Luma uses the models and tools your machines already have.
 
-[Download v0.6.43](https://github.com/kaikoh95/luma/releases/tag/v0.6.43) · [Open the web workspace](https://luma.kaikoh.io/workspace) · [Buy Me a Coffee](https://buymeacoffee.com/kaikoh)
+[Download v0.6.44](https://github.com/kaikoh95/luma/releases/tag/v0.6.44) · [Open the web workspace](https://luma.kaikoh.io/workspace) · [Buy Me a Coffee](https://buymeacoffee.com/kaikoh)
 
 ## Start here
 
@@ -10,9 +10,9 @@ Talk or type to Luma Agent. Capture notes, create workflows and delegate work to
 
 | Computer | Download | First launch |
 | --- | --- | --- |
-| Apple silicon Mac | [DMG](https://github.com/kaikoh95/luma/releases/download/v0.6.43/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.43/Luma-macOS-arm64.zip) | Drag Luma into Applications and open it. |
-| Windows x64 | [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.43/Luma-Windows-x64.zip) | Extract everything. Open `Luma.exe` and choose **Start coordinator**. |
-| Linux desktop | [x64](https://github.com/kaikoh95/luma/releases/download/v0.6.43/Luma-Linux-x64.tar.gz) · [Arm64](https://github.com/kaikoh95/luma/releases/download/v0.6.43/Luma-Linux-arm64.tar.gz) | Extract and run `./Luma.sh` as your regular user. |
+| Apple silicon Mac | [DMG](https://github.com/kaikoh95/luma/releases/download/v0.6.44/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.44/Luma-macOS-arm64.zip) | Drag Luma into Applications and open it. |
+| Windows x64 | [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.44/Luma-Windows-x64.zip) | Extract everything. Open `Luma.exe` and choose **Start coordinator**. |
+| Linux desktop | [x64](https://github.com/kaikoh95/luma/releases/download/v0.6.44/Luma-Linux-x64.tar.gz) · [Arm64](https://github.com/kaikoh95/luma/releases/download/v0.6.44/Luma-Linux-arm64.tar.gz) | Extract and run `./Luma.sh` as your regular user. |
 
 These are development builds. [Check the download and platform requirements](docs/install.md). On phones and tablets, use the [web workspace](https://luma.kaikoh.io/workspace) in your browser.
 

@@ -143,6 +143,46 @@ struct NavigationTests {
         precondition(isolated as? String == "undefined")
     }
 
+    // Simulate the private bridge. Choosing a folder may fill one field,
+    // never grant access automatically or fill a replacement dialog.
+    static func checkProjectGesture(_ view: WKWebView) async throws {
+        let result = try await view.callAsyncJavaScript("""
+            const dom = globalThis.document, panel = dom.createElement('dialog')
+            panel.id = 'dialog'
+            panel.innerHTML = '<div id="agent-config"><details id="agent-projects" open><summary>Git projects</summary>' +
+              '<input id="project-path"><button id="project-browse">Browse</button></details></div>'
+            dom.body.append(panel)
+            panel.showModal()
+            let click, picks = 0, edits = 0, replace = false
+            const document = {hasFocus: () => true, querySelector: s => dom.querySelector(s),
+                documentElement: panel, addEventListener: (name, fn) => { if (name === 'click') click = fn }}
+            const field = panel.querySelector('input'), button = panel.querySelector('button')
+            panel.oninput = () => edits++
+            const webkit = {messageHandlers:{lumaProjectFolder:{postMessage:async name=>{
+                if(name !== 'choose') throw Error('Unexpected message')
+                picks++
+                if(picks === 1) return ''
+                if(replace) field.replaceWith(field.cloneNode())
+                return '/test/Example'
+            }}}};
+            \(ProjectFolderPicker.gesture)
+            const event = {target:button, button:0, isTrusted:true}
+            await click({...event, isTrusted:false})
+            await click({...event, button:1})
+            await click({...event, defaultPrevented:true})
+            if(picks || edits) throw Error('Unexpected picker activation')
+            await click(event)
+            if(picks !== 1 || edits || field.value) throw Error('Unexpected field edit on cancel')
+            await click(event)
+            if(picks !== 2 || edits !== 1 || field.value !== '/test/Example') throw Error('Missing project folder')
+            replace = true
+            await click(event)
+            panel.remove()
+            return picks === 3 && edits === 1
+            """, contentWorld: ProjectFolderPicker.world)
+        precondition(result as? Bool == true)
+    }
+
     // Keep real voice hardware and TCC completely outside this fixture.
     static func checkVoiceGesture(_ view: WKWebView) async throws {
         let origin = LocalServer.origin
@@ -342,6 +382,11 @@ struct NavigationTests {
         let folder = dir.appendingPathComponent("folder.txt")
         try manager.createDirectory(at: folder, withIntermediateDirectories: false)
         precondition(!ChatFilePicker.isDocument(folder))
+        precondition(ProjectFolderPicker.isLocalFolder(folder))
+        precondition(!ProjectFolderPicker.isLocalFolder(document))
+        let folderLink = dir.appendingPathComponent("linked-folder")
+        try manager.createSymbolicLink(at: folderLink, withDestinationURL: folder)
+        precondition(!ProjectFolderPicker.isLocalFolder(folderLink))
         let otherFile = dir.appendingPathComponent("sample.mov")
         try Data("Sample".utf8).write(to: otherFile)
         precondition(!ChatFilePicker.isDocument(otherFile))
@@ -389,6 +434,7 @@ struct NavigationTests {
         try await load(LocalServer.origin)
         try await checkTerminalKeys(page)
         try await checkPreviewGesture(page)
+        try await checkProjectGesture(page)
         try await checkVoiceGesture(page)
         try await checkLocalTask(page)
         try checkAgentWindow()

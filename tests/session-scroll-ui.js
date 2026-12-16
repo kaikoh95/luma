@@ -46,15 +46,29 @@ async function testView(portal,mobile){
       sessions:[{name:'Example',windows:1,attached:!!state.ref,ref}]})
     const view=sessionView({host,machine:'Fixture',platform:remote?'linux':'macos',active:()=>true,load,terminal})
     const pre=host.querySelector('pre')
-    window.f={outer,pre,view,input,host}
+    Object.defineProperty(navigator,'clipboard',{value:{readText:async()=>state.paste||'fixture paste'}})
+    window.f={outer,pre,view,input,host,state}
     await document.fonts.ready
   },portal)
   const label=(portal?'Portal':'App')+' / '+(mobile?'phone':'desktop')
+  // Locator.click and tap scroll the target into view first. Hit the actual
+  // screen coordinates so neither the test runner nor an untrusted DOM click
+  // can hide a browser focus jump.
+  const press=async selector=>{
+    const {x,y}=await page.locator(selector).evaluate(el=>{
+      const r=el.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2
+      if(!el.contains(document.elementFromPoint(x,y))) throw Error('Control outside viewport: '+el.className)
+      return {x,y}
+    })
+    if(mobile) await page.touchscreen.tap(x,y)
+    else await page.mouse.click(x,y)
+  }
   // Read on the next frames so browser scroll anchoring has already run.
   const read=()=>page.evaluate(async()=>{
     await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))
     const {pre,outer}=f
-    return {outer:outer.scrollTop,page:scrollY,top:pre.scrollTop,left:pre.scrollLeft,
+    return {outer:outer.scrollTop,page:scrollY,strip:f.host.querySelector('.sv-tools').getBoundingClientRect().top,
+      top:pre.scrollTop,left:pre.scrollLeft,
       gap:pre.scrollHeight-pre.clientHeight-pre.scrollTop}
   })
   const place=()=>page.evaluate(()=>{
@@ -67,10 +81,9 @@ async function testView(portal,mobile){
     const before=await page.evaluate(()=>{
       const button=f.host.querySelector('.sv-attach')
       f.outer.scrollTop+=button.getBoundingClientRect().top-520
-      const top=f.outer.scrollTop
-      button.click()
-      return top
+      return f.outer.scrollTop
     })
+    await press('.sv-attach')
     await page.locator('.sv-terminal pre:focus').waitFor()
     const mounted=await read()
     assert.equal(mounted.outer,before,label+' attachment should not scroll the outer page')
@@ -100,25 +113,65 @@ async function testView(portal,mobile){
   assert.ok(kept.gap>back.gap)
 
   await place()
-  await read()
-  await page.evaluate(()=>f.host.querySelector('.sv-keyboard-toggle').click())
+  const closed=await read()
+  await press('.sv-keyboard-toggle')
   const open=await read()
-  assert.ok(Math.abs(open.gap)<=1,label+' keyboard resize keeps the last line in view')
-  await page.evaluate(()=>f.host.querySelector('[data-char="q"]').click())
+  assert.deepEqual(open,closed,label+' opening the keyboard must not shift the controls or output')
+  await press('[data-mod=Shift]')
+  await press('[data-char="q"]')
   await page.waitForFunction(()=>f.pre.textContent.endsWith('Input 10'))
+  assert.equal(await page.evaluate(()=>f.input.at(-1).text),'Q')
   assert.deepEqual(await read(),open,label+' on-screen key does not shift the page')
-  await page.evaluate(()=>f.host.querySelector('.sv-keyboard-toggle').click())
+  assert(await page.evaluate(()=>document.activeElement===f.pre),label+' keep hardware typing on the terminal')
+  await press('.sv-keyboard-toggle')
   await place()
   const device=await read()
-  await page.evaluate(()=>f.host.querySelector('.sv-native').click())
+  await press('.sv-native')
   await page.locator('.sv-type:focus').waitFor({state:'attached'})
   await page.keyboard.insertText('a')
   await page.keyboard.insertText('b')
   await page.waitForFunction(()=>f.pre.textContent.endsWith('Input 12'))
   assert.deepEqual(await read(),device,label+' device keyboard preserves both scroll positions')
+  await press('.sv-paste')
+  await page.waitForFunction(()=>f.input.at(-1).text==='fixture paste')
+  assert.deepEqual(await read(),device,label+' controller paste preserves both scroll positions')
+  await press('[data-key=ArrowLeft]')
+  assert(await page.evaluate(()=>document.activeElement.matches('.sv-type')),label+' keep device input active')
+  assert.deepEqual(await read(),device,label+' shortcut key does not move the page')
+  // A short capture, e.g. clipped output around a moving cursor, should
+  // only affect the scroll range inside the terminal.
+  await page.evaluate(()=>{f.state.rows=4})
+  await press('[data-key=ArrowRight]')
+  await page.waitForFunction(()=>f.pre.textContent.endsWith('Input 15'))
+  const short=await read()
+  for(const key of ['outer','page','strip']) assert.equal(short[key],device[key],label+' stable '+key+' on short frames')
+  await page.evaluate(()=>{f.state.rows=48})
   await page.evaluate(()=>f.host.querySelector('li .sv-detach').click())
   await page.locator('.sv-attach').waitFor()
   await attach()
+  // In Advanced the terminal is also the end of the page. A collapse
+  // there would normally clamp the scroll offset by the keyboard's height.
+  await page.evaluate(()=>{f.host.nextElementSibling.remove();f.outer.scrollTop=f.outer.scrollHeight})
+  const normal=await page.evaluate(()=>f.outer.scrollHeight)
+  await press('.sv-keyboard-toggle')
+  await page.evaluate(()=>{f.outer.scrollTop=f.outer.scrollHeight})
+  await press('[data-page=symbols]')
+  await page.evaluate(()=>{f.outer.scrollTop=f.outer.scrollHeight})
+  const bottom=await read()
+  await press('[data-page=abc]')
+  assert.deepEqual(await read(),bottom,label+' changing key groups at the end of the page')
+  await press('.sv-keyboard-toggle')
+  assert.deepEqual(await read(),bottom,label+' closing keyboard at the end of the page')
+  await page.evaluate(()=>{f.outer.scrollTop=0})
+  await page.waitForFunction(height=>f.outer.scrollHeight===height,normal)
+  await page.evaluate(()=>{f.state.paste='multi\nline';f.outer.scrollTop=f.outer.scrollHeight})
+  await press('.sv-paste')
+  await page.locator('.sv-paste-review').waitFor()
+  await page.evaluate(()=>{f.outer.scrollTop=f.outer.scrollHeight})
+  const preview=await read()
+  await press('.sv-paste-cancel')
+  await page.locator('.sv-paste-review').waitFor({state:'hidden'})
+  assert.deepEqual(await read(),preview,label+' cancelling a paste at the end of the page')
   await page.evaluate(()=>f.view.dispose())
   await page.close()
 }

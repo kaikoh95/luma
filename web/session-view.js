@@ -59,7 +59,15 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
         <div class="sv-tools">
           <button type="button" class="sv-keyboard-toggle">${icon('M3 5h18v14H3zM6 9h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M6 12h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M8 15h8')}<span>Keyboard</span></button>
           <button type="button" class="sv-native" aria-pressed="false">Device keyboard</button>
+          <button type="button" class="sv-paste" title="Paste from this device">Paste</button>
           <textarea class="sv-type" aria-label="Type directly in terminal" tabindex="-1" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="enter" rows="1"></textarea>
+        </div>
+        <div class="sv-paste-review" hidden>
+          <label>Paste from this device<textarea class="sv-paste-text" rows="3" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" dir="auto"></textarea></label>
+          <p>Line breaks and tabs become spaces. Press Enter separately to submit.</p>
+          <span role="status"></span>
+          <button class="sv-paste-send" type="button">Insert text</button>
+          <button class="sv-paste-cancel" type="button">Cancel</button>
         </div>
         <fieldset class="sv-controls" aria-label="Terminal controls">
           <div class="sv-keys" role="group" aria-label="Terminal keys"></div>
@@ -90,7 +98,22 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
   let filter=0,rows=[],notice='',loading=true,ref,pane,timer,busy=false,action,blocked=false
   let revision=0,frameDue=false,focusNext,lastFrame,paused=false,listedAt=0,afterRead=''
   const queue=[]
-  const input=keyboard({panel,output,feedback,platform,enqueue,signal})
+  // Collapsing a keyboard or paste review at the end of Advanced can
+  // shorten the page past its current scroll offset. Reserve only the
+  // visible portion, then let that space go as the reader scrolls back.
+  const stage=host.closest('#content,.stage')
+  const below=()=>Math.floor(stage.scrollHeight-stage.clientHeight-stage.scrollTop)
+  function holdViewport(){
+    if(!pane || !stage || signal.aborted || stage.scrollTop<=0) return
+    const height=Math.ceil(root.getBoundingClientRect().height)-Math.max(0,below())
+    if(height>0) root.style.minHeight=height+'px'
+  }
+  stage?.addEventListener('scroll',()=>{
+    if(!root.style.minHeight) return
+    const gap=below(),height=parseFloat(root.style.minHeight)-gap
+    if(gap>0) root.style.minHeight=stage.scrollTop>0 && height>0?height+'px':''
+  },{signal,passive:true})
+  const input=keyboard({panel,output,feedback,platform,enqueue,signal,holdViewport})
   const view={dispose:()=>finish(false),sync}
   const add=get('.sv-new'),form=get('.sv-edit'),field=get('.sv-edit input')
   const cancel=get('.sv-edit button[type=button]'),confirm=get('.sv-edit button[type=submit]')
@@ -179,6 +202,7 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
   }
   function clearTerminal(){
     clearTimeout(timer)
+    root.style.minHeight=''
     queue.length=0
     pane=lastFrame=undefined
     input.reset()
@@ -492,10 +516,11 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
 
 // Map Mac editing gestures to terminal equivalents. Desktop shortcuts stay
 // with the viewer. Only terminal key names or printable text leave this view.
-function keyboard({panel,output,feedback,platform,enqueue,signal}){
+function keyboard({panel,output,feedback,platform,enqueue,signal,holdViewport}){
   const get=q=>panel.querySelector(q)
   const toggle=get('.sv-keyboard-toggle'),deck=get('.sv-keyboard'),strip=get('.sv-keys')
   const field=get('.sv-type'),native=get('.sv-native'),layout=get('.sv-layout')
+  const paste=get('.sv-paste'),review=get('.sv-paste-review'),draft=get('.sv-paste-text'),issue=get('.sv-paste-review span')
   const mode=get('.sv-modes'),letters=get('.sv-letters'),mods=get('.sv-mods')
   const names={macos:'Mac',linux:'Linux',windows:'Windows'}
   const automatic=Object.hasOwn(names,platform)?platform:''
@@ -505,10 +530,14 @@ function keyboard({panel,output,feedback,platform,enqueue,signal}){
   const shifted=Object.fromEntries([..."1234567890-=[]\\;',./`"].map((c,i)=>[c,'!@#$%^&*()_+{}|:"<>?~'[i]]))
   let page='abc',locked=true,composing=false,caps=false,exitTab=false,revision=0
   const displayChar=value=>armed.has('Shift') && shifted[value] || (caps!==armed.has('Shift')?value.toUpperCase():value)
-  // Clicking the on-screen keys must not blur a phone keyboard or move
-  // hardware input away from the active terminal.
-  for(const type of ['pointerdown','mousedown']) get('.sv-controls').addEventListener(type,e=>{
-    if(e.target.closest('button') && (document.activeElement===output || document.activeElement===field)) e.preventDefault()
+  // Keep pointer input in place. Moving focus back to the terminal on each
+  // click can pan the page to its caret, especially on a phone. Tab and
+  // keyboard activation retain their normal focus behavior.
+  for(const type of ['pointerdown','mousedown']) panel.addEventListener(type,e=>{
+    const active=document.activeElement
+    if(active!==output && active!==field) return
+    if(e.target.closest('.sv-controls button,.sv-tools>.sv-paste') ||
+      (active===output && e.target.closest('.sv-keyboard-toggle'))) e.preventDefault()
   },{signal})
   const mac=()=>(layout.value||automatic)==='macos'
   const action=(parent,name,handler)=>{
@@ -517,10 +546,6 @@ function keyboard({panel,output,feedback,platform,enqueue,signal}){
     button.textContent=name
     button.onclick=event=>{
       if(locked || signal.aborted || !button.isConnected || button.closest('[hidden]')) return
-      // Touch/pen clicks on virtual keys resume hardware typing in place.
-      // Leave keyboard navigation and any OS composition field alone.
-      if(event.detail && document.activeElement!==field && document.activeElement!==output && !selected())
-        output.focus({preventScroll:true})
       handler(event)
     }
     parent.append(button)
@@ -544,6 +569,7 @@ function keyboard({panel,output,feedback,platform,enqueue,signal}){
     return button
   }
   function setExpanded(show){
+    if(!show && !deck.hidden) holdViewport()
     toggle.setAttribute('aria-expanded',String(show))
     toggle.setAttribute('aria-label',show?'Hide keyboard':'Show keyboard')
     toggle.title=toggle.getAttribute('aria-label')
@@ -596,7 +622,9 @@ function keyboard({panel,output,feedback,platform,enqueue,signal}){
       key(bottom,' ','Space').setAttribute('aria-label','Space')
       chars(bottom,'.,')
     }else if(page==='symbols'){
-      for(const values of ['1234567890','!@#$%^&*()','-_+=[]{}<>',"/\\|~\x60:;\"'",'.,?']) chars(row(),values)
+      // Four rows in every layout. Switching back from symbols at the
+      // bottom of the page must not clamp the outer scroll position.
+      for(const values of ['1234567890','!@#$%^&*()','-_+=[]{}<>?',"/\\|~\x60:;\"'.,"]) chars(row(),values)
     }else{
       const travel=row()
       for(const name of ['Home','End','PageUp','PageDown']) key(travel,name)
@@ -636,6 +664,62 @@ function keyboard({panel,output,feedback,platform,enqueue,signal}){
     const sel=window.getSelection()
     return sel && !sel.isCollapsed && output.contains(sel.anchorNode) && output.contains(sel.focusNode)?sel.toString():''
   }
+  function closePaste(){
+    if(!review.hidden) holdViewport()
+    review.hidden=true
+    draft.value=issue.textContent=''
+  }
+  // Validate the entire controller paste before queuing any literal packets.
+  // No terminal control codes, implicit Enter, or writes to a system clipboard.
+  function insertPaste(text,reviewed=false){
+    if(locked || composing || signal.aborted) return
+    revision++
+    exitTab=false
+    armed.clear()
+    update()
+    feedback.textContent=issue.textContent=''
+    const error=message=>{(review.hidden?feedback:issue).textContent=message}
+    if(typeof text!=='string' || !text) return error('Copy some text on this device first.')
+    if(text.length>16000 || bytes(text)>16000) return error('Paste up to 16,000 UTF-8 bytes at a time.')
+    const clean=text.replace(/\r\n|[\n\r\t\u2028\u2029]/g,' ')
+    if(!printable(clean)) return error('Paste plain text without terminal control characters.')
+    if(!reviewed && clean!==text) return showPaste(clean)
+    // A four-byte character must reach the same 512-byte packet intact.
+    const packets=[]
+    let part='',size=0
+    for(const char of clean){
+      const n=char.codePointAt(0),width=n<128?1:n<2048?2:n<65536?3:4
+      if(size+width>512){packets.push({text:part});part='';size=0}
+      part+=char
+      size+=width
+    }
+    packets.push({text:part})
+    if(enqueue(...packets)){
+      closePaste()
+      if(reviewed) output.focus({preventScroll:true})
+    }
+  }
+  function showPaste(value){
+    draft.value=value
+    feedback.textContent=issue.textContent=''
+    review.hidden=false
+    if(!matchMedia('(pointer:coarse)').matches) draft.focus({preventScroll:true})
+  }
+  paste.onclick=event=>{
+    if(locked || composing || !event.isTrusted) return
+    if(!review.hidden){draft.focus({preventScroll:true});return}
+    revision++
+    void clipboardKey('v',event)
+  }
+  get('.sv-paste-send').onclick=()=>{if(!review.hidden) insertPaste(draft.value,true)}
+  function cancelPaste(){
+    revision++
+    closePaste()
+    paste.focus({preventScroll:true})
+  }
+  get('.sv-paste-cancel').onclick=cancelPaste
+  review.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();cancelPaste()}}
+  draft.oninput=()=>{issue.textContent=''}
   async function clipboardKey(key,gesture){
     const version=revision
     const live=()=>version===revision && !locked && panel.isConnected && !signal.aborted && !document.hidden
@@ -655,10 +739,13 @@ function keyboard({panel,output,feedback,platform,enqueue,signal}){
         if(live()) feedback.textContent='Selection copied.'
       }else{
         const text=await navigator.clipboard.readText()
-        if(live() && panel.contains(document.activeElement)) literal(text)
+        if(live()) insertPaste(text)
       }
     }catch{
-      if(live()) feedback.textContent=key==='c'?'Use Copy on the selected output.':'Use Paste from your device keyboard.'
+      if(live()){
+        if(key==='c') feedback.textContent='Use Copy on the selected output.'
+        else showPaste('')
+      }
     }
   }
   function send(value,event,gesture){
@@ -730,7 +817,7 @@ function keyboard({panel,output,feedback,platform,enqueue,signal}){
     exitTab=false
     field.value=''
     composing=false
-    if(deck.hidden){armed.clear();mods.hidden=true}
+    if(deck.hidden){holdViewport();armed.clear();mods.hidden=true}
   }
   field.addEventListener('compositionstart',()=>{composing=true},{signal})
   field.addEventListener('compositionend',e=>{
@@ -753,6 +840,7 @@ function keyboard({panel,output,feedback,platform,enqueue,signal}){
     if(locked || document.activeElement!==field || e.inputType==='insertCompositionText') return
     const name=editingKey(e.inputType)
     if(name) send(name)
+    else if(e.inputType==='insertFromPaste') insertPaste(text)
     else if(text) literal(text)
   }
   output.onblur=()=>{exitTab=false}
@@ -789,9 +877,11 @@ function keyboard({panel,output,feedback,platform,enqueue,signal}){
     send(armed.has('Shift') && printableKey?displayChar(key):key,international?undefined:e)
     exitTab=leave
   }
-  field.onpaste=output.onpaste=e=>{
+  panel.onpaste=e=>{
+    if(review.contains(e.target)) return
     e.preventDefault()
-    if(!locked && !composing) literal(e.clipboardData?.getData('text/plain'))
+    e.stopPropagation()
+    insertPaste(e.clipboardData?.getData('text/plain'))
   }
   field.ondrop=output.ondrop=e=>e.preventDefault()
   setExpanded(false)
@@ -800,10 +890,11 @@ function keyboard({panel,output,feedback,platform,enqueue,signal}){
       if(value===locked && toggle.disabled===value) return
       locked=value
       if(value) this.reset()
-      toggle.disabled=field.disabled=native.disabled=get('.sv-controls').disabled=value
+      toggle.disabled=field.disabled=native.disabled=paste.disabled=get('.sv-controls').disabled=value
     },
     reset(){
       revision++
+      closePaste()
       exitTab=false
       field.blur()
       field.value=''

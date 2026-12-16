@@ -2,6 +2,12 @@
 
 [Build and test](../README.md#build-and-test) · [First device](#first-live-device-check) · [Release checks](../scripts/build-release.md)
 
+## Version 0.6.44
+
+- Attach a disposable tmux session and paste from the controlling phone or computer. Try denying clipboard access, reviewing multiple lines and detaching before a paste resolves. No paste should send Enter.
+- Switch the on-screen keyboard layout and tap keys near the bottom of the page. The terminal controls should stay in place.
+- Allow a test repository in **Agent settings → Git projects**. Compare a linked owner chat's latest commit with local Git. Remove the project and verify a new lookup no longer works.
+
 ## Version 0.6.43
 
 - In **Advanced**, attach a disposable session on Mac or Linux. Check physical Tab, reverse Tab, Esc then Tab, function keys, modifiers, Mac line editing and non-Latin input using the device keyboard.

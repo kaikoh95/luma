@@ -14,6 +14,14 @@ The selected model can use the calculator and file tools during a task. Luma ver
 
 Owner chats use the configured agent automatically, including existing conversations. See [screen control](control.md#work-together-on-screen) to work in an app window.
 
+## Check local Git history
+
+On the coordinator, open **Settings → Agent settings → Git projects**. Choose a repository folder with **Browse…** on Mac or enter its path. Choose **Allow history**. Git must be installed and the folder must contain its own `.git` directory.
+
+In an owner chat on that computer or in the linked portal, ask *What was the latest commit in my project this week?* The selected provider can read allowed project names and up to 12 recent local commit titles, dates and hashes per lookup. Luma checks the current local checkout without fetching remote changes. File contents and uncommitted work stay outside this grant.
+
+Choose **Remove** on the coordinator to revoke access. Existing replies remain in chat. Changing a provider's permission mode does not add repositories.
+
 ## Answer a live question
 
 On the coordinator or in its owner web workspace, try `Ask me which audience to write for before drafting an introduction.` If the model asks for a detail, the original turn waits. Answer from that chat or choose **Decline** to end the request. A waiting turn does not keep calling the model. Other chats can continue. Refreshing the workspace can recover a pending request while the coordinator is still running.

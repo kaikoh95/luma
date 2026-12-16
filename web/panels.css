@@ -422,6 +422,28 @@ dialog:has(#agent-config,.agent-preview,#chat-library){width:min(600px,calc(100v
 #agent-config li.agent-tool bdi{font-weight:550}
 #agent-config label.agent-tool:has(input:disabled){cursor:default;color:var(--dim)}
 #agent-config .agent-tool:last-child{padding-bottom:14px}
+#agent-projects{margin-top:10px;border:1px solid var(--line);border-radius:15px;font-size:13px}
+#agent-projects summary{border-radius:inherit}
+#agent-projects[open] summary{border-radius:14px 14px 0 0}
+#agent-projects>div{padding:0 14px 14px}
+#agent-config #project-access{margin:0;color:var(--dim)}
+#project-list{list-style:none;padding:0;margin:8px 0}
+#project-list li{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding:3px 0}
+#project-list button{flex:none;color:var(--error,#a03535);min-height:36px}
+#agent-config #agent-projects label{display:block;margin:12px 0 6px;font-size:13px;font-weight:550}
+.project-actions{display:flex;flex-wrap:wrap;gap:8px}
+.project-actions input{min-width:0;flex:1 1 190px}
+.project-actions button{min-height:38px;padding-inline:12px}
+#project-browse{display:none}
+html[data-luma-folder-picker] #project-browse{display:inline-flex}
+#project-add:enabled{background:var(--mint);color:var(--teal)}
+#project-add:disabled{cursor:default}
+#project-status:empty{display:none}
+#project-status:not(.problem){color:var(--teal)}
+@media(max-width:520px){
+  .project-actions input{flex-basis:100%;font-size:16px;min-height:44px}
+  .project-actions button,#project-list button{min-height:44px}
+}
 #agent-servers{margin:10px 0 15px;border-block:1px solid var(--line);font-size:13px}
 #agent-servers summary{padding-inline:2px}
 #agent-servers summary svg:last-child{margin-left:auto}

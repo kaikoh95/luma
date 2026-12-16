@@ -31,7 +31,7 @@ async function exercise(portal){
   await page.evaluate(async({ref,other,remote})=>{
     Object.defineProperty(navigator,'platform',{value:remote?'Win32':'MacIntel'})
     const {sessionView}=await import('/session-view.js')
-    const f=window.f={active:true,calls:[],count:0,closed:0,frame:{pane:'%12',lines:['Sample <b> & plain','Ready'],
+    const f=window.f={active:true,calls:[],count:0,closed:0,reads:0,frame:{pane:'%12',lines:['Sample <b> & plain','Ready'],
       cols:80,rows:24,x:4,y:1,clipped:false},rows:[
       {name:'Café notes',windows:1,attached:true,ref},
       {name:'<img src=x> & sample',windows:2,attached:false,ref:other},
@@ -39,6 +39,14 @@ async function exercise(portal){
       {name:'Review',windows:3,attached:false},
       {name:'Other',windows:2,attached:false}
     ]}
+    Object.defineProperty(navigator,'clipboard',{value:{
+      writeText:async text=>{f.copied=text},
+      readText:async()=>{
+        f.reads++
+        if(f.denied) throw new DOMException('Not allowed','NotAllowedError')
+        return f.read?.promise??f.copied
+      }
+    }})
     const call=async(op,...args)=>{
       if(f.count++) throw Error('Overlapping operations')
       f.calls.push([op,...args])
@@ -182,7 +190,7 @@ async function exercise(portal){
   const toggle=root.locator('.sv-keyboard-toggle'),deck=root.locator('.sv-keyboard')
   const char=value=>deck.locator('[data-char="'+value+'"]')
   const press=async (control)=>control.tap()
-  const paste=text=>pre.evaluate((el,text)=>{
+  const paste=(text,target=pre)=>target.evaluate((el,text)=>{
     const data=new DataTransfer()
     data.setData('text/plain',text)
     return el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}))
@@ -284,11 +292,7 @@ async function exercise(portal){
   assert.deepEqual((await calls('input')).slice(first),expected.map(p=>['input',ref,{pane:'%12',...p}]))
   await press(button('ABC'))
   await pre.focus()
-  await page.evaluate(()=>{
-    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
-      writeText:async text=>{f.copied=text},readText:async()=>f.copied
-    }})
-  })
+  assert.equal(await page.evaluate(()=>f.reads),0,'Attaching and typing must not inspect the device clipboard')
   await press(cmd)
   await press(char('a'))
   await press(cmd)
@@ -299,6 +303,7 @@ async function exercise(portal){
   await press(char('v'))
   await wait('input',first+expected.length+1)
   assert.deepEqual((await calls('input')).at(-1),['input',ref,{pane:'%12',text:'example'}])
+  await layout.selectOption('')
   await press(button('Hide keyboard'))
   await press(button('Device keyboard'))
   await press(button('Ctrl'))
@@ -306,11 +311,76 @@ async function exercise(portal){
   await page.keyboard.insertText('b')
   await wait('input',first+expected.length+2)
   assert.deepEqual((await calls('input')).at(-1),['input',ref,{pane:'%12',key:'C-b'}])
+  // Native paste on the device keyboard and the dedicated Paste button both
+  // insert on the current pane. Neither should send Enter or need a Mac layout.
+  const pasteButton=root.locator('.sv-paste'),review=root.locator('.sv-paste-review')
+  const draft=review.locator('.sv-paste-text'),insert=review.locator('.sv-paste-send'),cancel=review.locator('.sv-paste-cancel')
+  const start=(await calls('input')).length
+  await pasteButton.evaluate(el=>el.click())
+  assert.equal(await page.evaluate(()=>f.reads),1,'Synthetic clicks must not read the clipboard')
+  assert(await field.evaluate((el,win)=>el.dispatchEvent(new KeyboardEvent('keydown',{
+    key:'v',ctrlKey:win,metaKey:!win,bubbles:true,cancelable:true
+  })),portal),'Leave the device paste shortcut to the browser')
+  assert.equal(await paste('native 🍊',field),false)
+  await page.evaluate(()=>{f.copied='controller 猫'})
+  await press(pasteButton)
+  await wait('input',start+2)
+  assert.deepEqual((await calls('input')).slice(start),['native 🍊','controller 猫'].map(text=>['input',ref,{pane:'%12',text}]))
+  assert.equal(await page.evaluate(()=>f.reads),2)
+  assert(await review.isHidden())
+  await page.evaluate(()=>{f.copied='first\r\nsecond\tthird'})
+  await press(pasteButton)
+  await draft.waitFor()
+  assert.equal(await draft.inputValue(),'first second third')
+  assert.equal((await calls('input')).length,start+2)
+  await draft.fill('edited text')
+  await press(insert)
+  await wait('input',start+3)
+  assert.deepEqual((await calls('input')).slice(start+2),[['input',ref,{pane:'%12',text:'edited text'}]])
+  assert(await review.isHidden())
+  assert.equal(await draft.inputValue(),'')
+  await page.evaluate(()=>{f.denied=true})
+  await press(pasteButton)
+  await draft.waitFor()
+  await check(320,'light')
+  assert.equal(await paste('manual paste',draft),true,'Paste into the fallback editor stays local')
+  await draft.fill('manual paste')
+  assert.equal((await calls('input')).length,start+3)
+  await press(insert)
+  await wait('input',start+4)
+  assert.deepEqual((await calls('input')).slice(start+3),[['input',ref,{pane:'%12',text:'manual paste'}]])
+  await page.evaluate(()=>{f.denied=false})
+  await press(button('Show keyboard'))
+  await toggle.focus()
+  assert.equal(await paste('one\ntwo',toggle),false)
+  await draft.waitFor()
+  assert.equal(await draft.inputValue(),'one two')
+  await press(cancel)
+  assert(await review.isHidden())
+  assert.equal(await draft.inputValue(),'')
+  assert.equal((await calls('input')).length,start+4)
+  await press(button('Hide keyboard'))
   await pre.focus()
+  // Preserve Unicode boundaries and the terminal protocol's per-packet limit.
+  const long='é'.repeat(255)+'🎵'.repeat(3872)+'ok'
+  assert.equal(Buffer.byteLength(long),16000)
+  assert.equal(await paste(long),false)
+  await wait('input',start+4+32)
+  const packets=(await calls('input')).slice(start+4)
+  assert.equal(packets.map(([,id,{pane,text}])=>{
+    assert.equal(id,ref)
+    assert.equal(pane,'%12')
+    assert(text.isWellFormed() && Buffer.byteLength(text)<=512)
+    return text
+  }).join(''),long)
   const before=(await calls('input')).length
-  assert.equal(await paste('é'.repeat(257)),false)
-  assert.match(await root.locator('.sv-feedback').innerText(),/512/)
+  assert.equal(await paste('x'.repeat(512)+'\u0003'),false)
+  assert.match(await root.locator('.sv-feedback').innerText(),/control characters/)
+  assert.equal((await calls('input')).length,before,'Reject the complete paste before sending any packet')
+  assert.equal(await paste('é'.repeat(8001)),false)
+  assert.match(await root.locator('.sv-feedback').innerText(),/16,?000|16\s*k/i)
   assert.equal(await paste('one\ntwo'),false)
+  await press(cancel)
   assert.equal((await calls('input')).length,before)
   await press(button('Show keyboard'))
   await press(button('Ctrl'))
@@ -338,6 +408,10 @@ async function exercise(portal){
   await page.evaluate(()=>{f.hold='frame'})
   await page.waitForFunction(()=>f.hold===null)
   const priorDetach=(await calls('load')).length
+  // An outstanding permission prompt can resolve long after this session ends.
+  await page.evaluate(()=>{f.read=Promise.withResolvers()})
+  await press(pasteButton)
+  assert.equal(await page.evaluate(()=>f.reads),5)
   await button('Detach').click()
   assert.deepEqual(await calls('detach'),[])
   await page.evaluate(()=>f.pending.resolve())
@@ -354,6 +428,9 @@ async function exercise(portal){
   await page.evaluate(()=>{f.frame.lines=['a'.repeat(320)];f.frame.clipped=true;f.frame.x=f.frame.y=-1})
   await button('Refresh').click()
   assert.match(await root.locator('.sv-grid').innerText(),/Clipped/)
+  await page.evaluate(()=>f.read.resolve('stale clipboard'))
+  assert.equal((await calls('input')).length,before+1)
+  assert(await review.isHidden())
   await check(320,'dark')
   await page.evaluate(()=>{f.hold='frame'})
   await page.waitForFunction(()=>f.hold===null)
@@ -397,5 +474,5 @@ try{
   await exercise(false)
   await exercise(true)
   assert.deepEqual(errors,[])
-  console.log('PASS inline tmux sessions + terminal · access, attach, typing, stale panes, serialized requests, focus, mobile, accessibility and revocation')
+  console.log('PASS inline tmux sessions + terminal · access, attach, typing, device paste, stale panes, serialized requests, focus, mobile, accessibility and revocation')
 }finally{await browser.close()}

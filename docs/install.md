@@ -1,4 +1,4 @@
-# Install Luma v0.6.43
+# Install Luma v0.6.44
 
 [Copy the AI setup prompt](#ask-an-ai-assistant-for-help) · [Open the web workspace](https://luma.kaikoh.io/workspace)
 
@@ -11,14 +11,14 @@ Already set up? [Return to your workspace](#return-to-your-web-workspace) or [mo
 
 ## Choose your package
 
-The [public release](https://github.com/kaikoh95/luma/releases/tag/v0.6.43) includes the required runtimes. Downloads need no login or VPN.
+The [public release](https://github.com/kaikoh95/luma/releases/tag/v0.6.44) includes the required runtimes. Downloads need no login or VPN.
 
 | Computer | Download | Requirements |
 | --- | --- | --- |
-| [Mac](../mac/README.md) | [Luma-macOS-arm64.dmg](https://github.com/kaikoh95/luma/releases/download/v0.6.43/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.43/Luma-macOS-arm64.zip) | Apple silicon, macOS 14 or later |
-| [Windows](../windows/README.md) | [Luma-Windows-x64.zip](https://github.com/kaikoh95/luma/releases/download/v0.6.43/Luma-Windows-x64.zip) | Windows x64 |
-| Linux x64 | [Luma-Linux-x64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.43/Luma-Linux-x64.tar.gz) | Desktop Linux, `uname -m` returns `x86_64` |
-| Linux arm64 | [Luma-Linux-arm64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.43/Luma-Linux-arm64.tar.gz) | Desktop Linux, `uname -m` returns `aarch64` |
+| [Mac](../mac/README.md) | [Luma-macOS-arm64.dmg](https://github.com/kaikoh95/luma/releases/download/v0.6.44/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.44/Luma-macOS-arm64.zip) | Apple silicon, macOS 14 or later |
+| [Windows](../windows/README.md) | [Luma-Windows-x64.zip](https://github.com/kaikoh95/luma/releases/download/v0.6.44/Luma-Windows-x64.zip) | Windows x64 |
+| Linux x64 | [Luma-Linux-x64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.44/Luma-Linux-x64.tar.gz) | Desktop Linux, `uname -m` returns `x86_64` |
+| Linux arm64 | [Luma-Linux-arm64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.44/Luma-Linux-arm64.tar.gz) | Desktop Linux, `uname -m` returns `aarch64` |
 
 Linux requires kernel 4.18+, glibc 2.28+ and `xdg-open` for automatic browser launch.
 
@@ -26,8 +26,8 @@ Linux requires kernel 4.18+, glibc 2.28+ and `xdg-open` for automatic browser la
 
 Use the checksum list from the **same release** as your file.
 
-- Mac DMG and [optional icons](https://github.com/kaikoh95/luma/releases/download/v0.6.43/Luma-App-Icons.zip) — [Luma-Extras-SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.43/Luma-Extras-SHA256SUMS)
-- Mac ZIP, Windows ZIP and Linux archives — [SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.43/SHA256SUMS)
+- Mac DMG and [optional icons](https://github.com/kaikoh95/luma/releases/download/v0.6.44/Luma-App-Icons.zip) — [Luma-Extras-SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.44/Luma-Extras-SHA256SUMS)
+- Mac ZIP, Windows ZIP and Linux archives — [SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.44/SHA256SUMS)
 
 In your downloads folder, run the matching command with your exact filename.
 
@@ -150,10 +150,12 @@ The keyboard follows the selected machine. Choose **Mac** in the layout menu to 
 | ⌘ ← / → · ⌘ ↑ / ↓ | Start or end of line · Page up or down |
 | ⌥ ← / → | Previous or next word |
 | ⌘ ⌫ · ⌥ ⌫ | Erase to the start of the line · Erase one word |
-| ⌘ A / C / V | Select visible output, copy selection or paste one line |
+| ⌘ A / C / V | Select visible output, copy selection or paste from this device |
 | ⌃ C · ⌃ Space | Interrupt · Send Control-Space |
 
-Use the on-screen keys for shortcuts reserved by your browser or operating system. Paste accepts up to 512 UTF-8 bytes of printable text.
+Use the on-screen keys for shortcuts reserved by your browser or operating system.
+
+Choose **Paste** to insert text from the phone or computer you're using. If the browser blocks clipboard access, paste into the field and choose **Insert text**. Review text with line breaks or tabs first. Luma replaces them with spaces and leaves **Enter** to you. Each paste accepts up to 16,000 UTF-8 bytes.
 
 ## Use Clipboard across devices
 
@@ -170,8 +172,8 @@ Enable automatic text sharing on the sending computer, then copy a new harmless 
 Copy this prompt into your assistant, or choose **Settings → Machine pool → Install on another device → AI prompt → Copy AI prompt** in Luma.
 
 ```text
-Help me install Luma v0.6.43 from the public GitHub release at
-https://github.com/kaikoh95/luma/releases/tag/v0.6.43
+Help me install Luma v0.6.44 from the public GitHub release at
+https://github.com/kaikoh95/luma/releases/tag/v0.6.44
 
 Choose the installer for my operating system and processor. Use the Apple
 silicon DMG, Windows x64 ZIP, or Linux x64 or Arm64 archive.

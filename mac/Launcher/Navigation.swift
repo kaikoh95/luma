@@ -155,6 +155,61 @@ enum ChatFilePicker {
     }
 }
 
+/// The isolated picker can only fill the local dashboard's path field.
+/// Granting access is a separate, explicit action in Agent settings.
+@MainActor
+final class ProjectFolderPicker: NSObject, WKScriptMessageHandlerWithReply {
+    static let world = WKContentWorld.world(name: "LumaProjectFolder")
+    private let choose: (WKWebView, WKFrameInfo) async -> String?
+    init(in view: WKWebView, choose: @escaping (WKWebView, WKFrameInfo) async -> String?) {
+        self.choose = choose
+        super.init()
+        let controller = view.configuration.userContentController
+        controller.addScriptMessageHandler(self, contentWorld: Self.world, name: "lumaProjectFolder")
+        controller.addUserScript(WKUserScript(source: Self.gesture, injectionTime: .atDocumentEnd,
+                                               forMainFrameOnly: true, in: Self.world))
+    }
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping (Any?, String?) -> Void) {
+        guard let view = message.webView, message.body as? String == "choose",
+              ChatFilePicker.allows(frame: message.frameInfo.request.url, page: view.url,
+                                    main: message.frameInfo.isMainFrame)
+        else { replyHandler(nil, "Open Agent settings on this Mac."); return }
+        Task { @MainActor in
+            replyHandler(await choose(view, message.frameInfo) ?? "", nil)
+        }
+    }
+    static func isLocalFolder(_ url: URL) -> Bool {
+        guard url.isFileURL, (url.host ?? "").isEmpty, !url.path.contains(where: { $0.isNewline }),
+              let info = try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey, .isAliasFileKey, .volumeIsLocalKey])
+        else { return false }
+        return info.isDirectory == true && info.isSymbolicLink != true && info.isAliasFile != true && info.volumeIsLocal == true
+    }
+    static let gesture = """
+        (() => {
+            if (location.origin + '/' !== '\(LocalServer.origin.absoluteString)' || location.pathname.startsWith('/linked')) return
+            document.documentElement.setAttribute('data-luma-folder-picker', '')
+            const area = 'dialog#dialog[open] #agent-config #agent-projects[open] '
+            const field = () => document.querySelector(area + 'input#project-path:enabled')
+            document.addEventListener('click', async event => {
+                if (!event.isTrusted || event.defaultPrevented || event.button !== 0 || document.hidden || !document.hasFocus()) return
+                const button = event.target.closest?.(area + 'button#project-browse:enabled')
+                if (!button?.getClientRects().length || button.closest('[inert]')) return
+                const input = field()
+                if (input?.parentElement !== button.parentElement) return
+                try {
+                    const path = await webkit.messageHandlers.lumaProjectFolder.postMessage('choose')
+                    if (!path || input !== field() || !button.isConnected || button.closest('[inert]') || document.hidden) return
+                    input.value = path
+                    input.dispatchEvent(new Event('input', {bubbles:true}))
+                } catch {
+                    if (input === field()) input.focus({preventScroll:true})
+                }
+            }, true)
+        })()
+        """
+}
+
 /// Preview is a separate, local-only chooser. Never widen the set of files
 /// that a chat import or a Notes transcript can receive.
 @MainActor
