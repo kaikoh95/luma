@@ -466,7 +466,7 @@ function renderRail(waiting,attention){
     }))
     if(state.linkedMac) list.insertAdjacentHTML('beforeend',`<button data-do="link-open">${icon('Link2')}<span class="cut">${esc(state.linkedMac.accountName)} · Linked</span>${presence(state.linkedMac)}</button>`)
   }
-  const count=String(waiting+attention.length+(state.linkedMac?.pending||0)||'')
+  const count=String(waiting+attention.length+linkedPending()||'')
   if($('#count').textContent!==count) $('#count').textContent=count
   if(changed('nav',view)){
     const child=['pool','activity','install'].includes(view)
@@ -2336,14 +2336,11 @@ const macPermissionHints=new Map([
 ])
 
 function machineWarning(){
-  const chat=view==='home' || view==='chat'
-  if(!chat && view!=='overview') return ''
-  const linked=linkedWork()?'<div class="alert" role="status">'+linkedMessage+'</div>':''
   const hint=handlers?.lumaPermissions && macPermissionHints.get(window.lumaMacPermissionReview)
-  if(hint) return linked+`<div class="alert mac-permission-warning" role="status">
+  if(hint) return `<div class="alert mac-permission-warning" role="status">
     ${icon('ShieldCheck')}<div class="flex"><strong>Check Mac permissions</strong><small>${hint}</small></div>
     <button type="button" data-do="mac-permissions">Review permissions ${icon('ChevronRight')}</button></div>`
-  return linked || (chat?pool.warning(target):'')
+  return pool.warning(target)
 }
 
 window.addEventListener('lumaMacPermissionChange',()=>{
@@ -2358,6 +2355,7 @@ waitingBanner.id='handoff-next'
 waitingBanner.className='alert handoff-jump'
 waitingBanner.innerHTML=icon('MessageSquareText')+'<span role="status"></span><strong></strong>'+icon('ChevronRight')
 const updateWaiting=inputQueue(waitingBanner)
+const linkedPending=()=>online && state.linkedMac?.pending||0
 function reviewPending(id){
   if(!pending().some(j=>j.id===id)) return toast('This request has changed.')
   navigate('activity')
@@ -2367,7 +2365,6 @@ function reviewPending(id){
   card?.scrollIntoView({block:'center'})
 }
 function renderAlerts(waiting,attention){
-  const warning=machineWarning()
   const entries=attention.map(({chatId:id,turnId:turn,id:handoff,kind})=>({
     key:JSON.stringify([scopeOf(state),id,turn,handoff]),kind,
     title:historyList.find(chat=>chat.id===id)?.title,
@@ -2377,16 +2374,32 @@ function renderAlerts(waiting,attention){
     key:JSON.stringify([scopeOf(state),job.id]),kind:'device',
     title:job.summary,open:()=>reviewPending(job.id)
   })
+  // Only a count crosses from a linked coordinator. Its own Requests page
+  // supplies the individual rows and handles review.
+  const count=linkedPending()
+  if(count){
+    const id=state.linkedMac.id
+    entries.push({key:JSON.stringify([scopeOf(state),'linked',id]),kind:'linked',count,
+      title:count+(count===1?' request':' requests')+' on linked coordinator',open:()=>{
+        if(!linkedPending() || state.linkedMac.id!==id) return toast('This request has changed.')
+        location.assign(screenPath('activity',true))
+      }})
+  }
   const work=state.cloud?.signedIn && state.cloud.localWork
-  const localPrompt=work && !work.reviewed && ['overview','chats','notes','home'].includes(view)
+  const localPrompt=work && !work.reviewed
     ?`<div class="alert">${icon('Laptop')}<span>${workCount(work)} on this computer only</span><span class="flex"></span><button data-do="cloud-info">Review sync ${icon('ChevronRight')}</button></div>`:''
-  if(changed('alerts',[view,warning,localPrompt,state.linkedMac?.pending,state.timers])){
-    $('#alerts').innerHTML=localPrompt+warning+(state.linkedMac?.pending?`<div class="alert">${icon('Inbox')}${state.linkedMac.pending} on linked coordinator<span class="flex"></span><button data-do="link-open">Review ${icon('ChevronRight')}</button></div>`:'')+
-      state.timers.map(t=>`<div class="alert">${icon('Timer')}<time data-deadline="${t.endsAt}"></time><span class="flex"></span>${small('stop-timer','X','Dismiss timer',t.id)}</div>`).join('')
+  const warning=machineWarning()
+  const linked=linkedWork()?'<div class="alert" role="status">'+linkedMessage+'</div>':''
+  const alerts=$('#alerts')
+  if(changed('alerts',[warning,linked,localPrompt,state.timers])){
+    // Keep the queue button mounted while machine readings and timers change.
+    for(const row of [...alerts.children]) if(row!==waitingBanner) row.remove()
+    alerts.insertAdjacentHTML('beforeend',warning+linked+localPrompt+
+      state.timers.map(t=>`<div class="alert">${icon('Timer')}<time data-deadline="${t.endsAt}"></time><span class="flex"></span>${small('stop-timer','X','Dismiss timer',t.id)}</div>`).join(''))
   }
   updateWaiting(entries)
   if(!entries.length) waitingBanner.remove()
-  else if(!waitingBanner.isConnected) $('#alerts').prepend(waitingBanner)
+  else if(!waitingBanner.isConnected) alerts.prepend(waitingBanner)
 }
 
 function render(scroll=false) {

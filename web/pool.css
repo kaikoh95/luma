@@ -62,9 +62,6 @@
 .pool-choice strong{font-weight:590}
 .pool-choice strong svg{color:var(--teal)}
 .pool-choice .btn:not(.primary){background:var(--surface,#fff);color:var(--ink)}
-.mac-permission-warning .flex{display:grid;gap:2px;flex:1 1 210px}
-.mac-permission-warning small{font-size:12px;line-height:1.45}
-.mac-permission-warning button{flex:none;min-height:36px;display:flex;align-items:center;gap:6px}
 .pool-inputs input{width:100%;min-width:0}
 /* Pair labels with their surfaces, including on the linked dashboard. */
 :root[data-theme=light] :is(.machine-card,.pool-choice,.pool-legend){--dim:#606b65}

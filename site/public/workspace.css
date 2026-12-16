@@ -9,8 +9,7 @@
 *{box-sizing:border-box}
 [hidden],.workspace:has(#desk[hidden],#connect:not([hidden])) .linked,
 .workspace:has(#connect:not([hidden])) #desk,.workspace:has(#desk:not([hidden])):has(#connect[hidden]) .standalone,
-#account:not(.guest):has(#account-name:empty),#account:not(.guest) .guest-only,
-#account.guest #account-panel>:not(.guest-only,.appearance){display:none!important}
+#account:has(#account-name:empty){display:none!important}
 html,body{margin:0;height:100%;overscroll-behavior:none}
 body,h1,h2,h3,p{margin:0}
 body{background:#fff}
@@ -85,9 +84,10 @@ label{font-size:13px;font-weight:540}
 @media(forced-colors:active){#account-button[data-update]:after{background:Highlight;border-color:Canvas;forced-color-adjust:none}}
 .appearance{display:grid;justify-items:center;gap:8px;color:var(--copy);font-size:13px;font-weight:540}
 .appearance:has(luma-appearance:empty){display:none}
-#account.guest #account-button{width:auto;min-height:40px;border-radius:22px;gap:6px;padding:0 15px 0 12px;text-transform:none}
-#account.guest #account-panel{width:min(268px,calc(100vw - 24px))}
-#account.guest #account-panel .appearance{border-bottom:0;padding-bottom:4px;margin-bottom:0}
+#account-login{border-radius:24px;min-height:44px;padding:10px 18px;gap:9px;font-size:14px}
+#auth-dialog{--soft:var(--copy);line-height:1.55}
+#auth-dialog #auth-close{padding:0;min-height:40px;background:transparent}
+#auth-dialog #auth-privacy a{text-decoration:underline;text-underline-offset:3px}
 #account-panel #signout{color:#a23727}
 #workspace-update{margin:5px 1px;padding:12px 12px 4px;background:var(--mint);color:#124f43;border-radius:13px;line-height:1.4;font-size:13.5px}
 #update-hint{margin-top:4px;color:#395f55;line-height:1.45;font-size:13px}
@@ -103,8 +103,6 @@ label{font-size:13px;font-weight:540}
 .rail-brand .brand{letter-spacing:-1.15px;font-weight:620}
 #rail .badge{margin-left:auto;font-size:11px;background:#e1f2ea;color:#0a7863;border-radius:16px;padding:3px 7px}
 .badge:empty{display:none}
-.stage:has(#chat[hidden]) #machine-warning{display:none}
-.stage #alerts{position:sticky;top:0;z-index:2}
 #handoff-title{scroll-margin-top:18px}
 #rail #device-list .dot{margin-left:auto}
 
@@ -377,11 +375,14 @@ progress.high{--fill:#d99c42}
 .browser-lock{display:flex;align-items:flex-start;gap:12px;margin:14px 0;padding:14px;background:var(--mint);color:var(--ink);border-radius:15px;cursor:pointer}
 .browser-lock input,.setup-step .browser-lock input{width:19px;height:19px;flex:0 0 19px;accent-color:var(--teal);margin:1px 0 0;padding:0;min-height:0}
 .browser-lock small{display:block;margin-top:3px;font-size:13px;line-height:1.5;color:var(--copy);font-weight:400}
-#backup-browser{width:min(430px,94vw);max-height:90dvh;padding:24px;border-radius:22px;border:1px solid var(--line);color:var(--ink);background:var(--paper)}
-#backup-browser::backdrop{background:#13231f78}
-#backup-browser .row,#backup-browser p{margin-top:15px}
-#backup-browser p{line-height:1.55}
-#backup-browser button,#offline-pools button{min-height:44px}
+:is(#backup-browser,#mac-guide){width:min(430px,94vw);max-height:90dvh;padding:24px;border-radius:22px;border:1px solid var(--line);color:var(--ink);background:var(--paper)}
+:is(#backup-browser,#mac-guide)::backdrop{background:#13231f78}
+:is(#backup-browser,#mac-guide) .row,:is(#backup-browser,#mac-guide) p{margin-top:15px}
+:is(#backup-browser,#mac-guide) p{line-height:1.55}
+:is(#backup-browser,#mac-guide) button,#offline-pools button{min-height:44px}
+#mac-reviews{display:grid;gap:8px;list-style:none;padding:0;margin:16px 0}
+#mac-reviews li{display:grid;gap:3px;overflow-wrap:anywhere;background:var(--mint);border-radius:12px;padding:12px;line-height:1.45}
+#mac-guide .row{justify-content:flex-end}
 #join{margin-top:16px}
 #join .row{margin-top:7px}
 #join button{min-height:42px}
@@ -999,7 +1000,7 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
 .workspace-header-divider {width:1px;height:18px;background:var(--line,#82948d60);margin-inline:2px}
 .workspace-support {display:grid;place-items:center;width:42px;height:42px;border-radius:50%;background:#ffde76;color:#152940}
 .workspace-support svg {width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-#rail #account-button .member-account-label, #account.guest .member-account-label {display:none}
+#rail #account-button .member-account-label {display:none}
 .topbar #account-button {width:auto;min-height:42px;padding:0 12px;gap:6px;border-radius:22px;text-transform:none}
 @media(max-width:550px){
   .member-account-label{display:none}
@@ -1010,5 +1011,5 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   .topbar .brand{margin:0;gap:5px;font-size:20px}
   .workspace-header-actions{gap:4px}
   .workspace-header-divider{display:none}
-  .topbar #account.guest #account-button{padding:0 10px;gap:4px}
+  .topbar #account-login{padding:0 10px;gap:4px}
 }

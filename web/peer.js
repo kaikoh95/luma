@@ -374,7 +374,7 @@ function render() {
   $('#send').disabled=busy||!input.value.trim()
   const opened=new Map(Array.from(content.querySelectorAll('.usage-row,.usage-current'),item=>[item.dataset.key,item.open]))
   const usageFocus=view==='usage' && content.contains(document.activeElement) && document.activeElement.closest('details')?.dataset.key
-  $('#alerts').innerHTML=['chat','home'].includes(view)?pool.warning(target):''
+  $('#alerts').innerHTML=pool.warning(target)
   if(view==='clipboard' && data.clipSync && $('#clip-results')) return media.sync()
   const keep=view==='chat' && !!chatMarkup
   const top=content.scrollTop,pinned=content.scrollHeight-content.clientHeight-top<64

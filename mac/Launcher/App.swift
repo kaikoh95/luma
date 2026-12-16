@@ -662,7 +662,8 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             while !Task.isCancelled, hub.ready {
                 let revision = sharing.revision
                 let requestedAt = ContinuousClock.now
-                let latest = try? await hub.status(virtualDisplay: permissions.virtualDisplayReport)
+                let latest = try? await hub.status(virtualDisplay: permissions.virtualDisplayReport,
+                                                   permissionReview: permissions.permissionReviewReport)
                 guard !Task.isCancelled, self.hub === hub, hub.ready else { return }
                 activity.observe(latest, requestedAt: requestedAt)
                 permissions.updateSetup(latest?.setup)

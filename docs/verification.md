@@ -2,6 +2,12 @@
 
 [Build and test](../README.md#build-and-test) · [First device](#first-live-device-check) · [Release checks](../scripts/build-release.md)
 
+## Version 0.6.62
+
+- Open a signed-out workspace with an expired login. Check that the page has a single sign-in message. Try **Login** and the center button, close with Escape, then continue with kaikoh.io and verify the original section reopens.
+- Check the appearance control on Home, Get Luma and Privacy at phone and desktop sizes. The icon and menu should stay inside the viewport.
+- Leave a request pending and visit Notes, Goals and Settings. Check that the queue stays available in the app and portal. With a missing Mac permission, look for **Review permissions** above the page. Low storage should reappear once access is restored.
+
 ## Version 0.6.61
 
 - Archive a running chat. Confirm that only **Archived** lists it in Chats, its pending requests still reach the banner and restoring it preserves its messages. Check both sides of a linked workspace.

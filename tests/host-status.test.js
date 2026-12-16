@@ -58,22 +58,24 @@ async function pairBrowser(app,call) {
   return headers
 }
 
-test('native display inventory follows an owner Mac heartbeat to the portal without actions or permission checks',async t=>{
+test('display inventory and permission warnings follow an owner Mac heartbeat to the portal without extra probes',async t=>{
   const dir=mkdtempSync(join(tmpdir(),'luma-display-'))
   const permissionsProof=randomUUID(),token=randomUUID()
   const app=await start({dir,port:0,lanPort:0,hosts:()=>[],hostPlatform:'macos',sample:()=>reading,
     token,instance:randomUUID(),permissionsProof,execute:null,think:null,providerKey:null})
   t.after(()=>{app.close();rmSync(dir,{force:true,recursive:true})})
   const origin='http://127.0.0.1:'+app.port,call=local({origin,token})
-  const pulse=async(value,proof=permissionsProof)=>{
+  const pulse=async(value,proof=permissionsProof,review)=>{
     const response=await fetch(origin+path,{headers:{authorization:'Bearer '+token,'X-Luma-Host':proof,
-      'X-Luma-Virtual-Display':value}})
+      'X-Luma-Virtual-Display':value,...(review && {'X-Luma-Mac-Permission-Review':review})}})
     assert.equal(response.status,200)
-    assert.equal('virtualDisplay' in await response.json(),false)
+    const status=await response.json()
+    assert.equal('virtualDisplay' in status || 'macPermissionReview' in status,false)
   }
-  const read=async()=> (await call('state')).pool.machines[0].virtualDisplay
-  await pulse('1-auto',randomUUID())
-  assert.equal(await read(),undefined)
+  const read=async()=> (await call('state')).pool.machines[0]
+  await pulse('1-auto',randomUUID(),'both')
+  assert.equal((await read()).virtualDisplay,undefined)
+  assert.equal((await read()).macPermissionReview,undefined)
   const cloud=await fixture()
   t.after(cloud.close)
   const paired=await cloud.pair('owner','macos','Studio'),portal=await cloud.pair('owner','web')
@@ -82,13 +84,32 @@ test('native display inventory follows an owner Mac heartbeat to the portal with
   for(const [value,expected] of [['0-auto',{count:0,automatic:true}],['1-auto',{count:1,automatic:true}],
     ['0-manual',{count:0,automatic:false}],['unsupported',undefined],['2-auto',undefined]]){
     await pulse(value)
-    assert.deepEqual(await read(),expected)
+    assert.deepEqual((await read()).virtualDisplay,expected)
     await mac.poll()
     const state=await portal.call('state')
     const report=state.pool.machines.find(d=>d.id===paired.id)
     assert.deepEqual(report.virtualDisplay,expected)
     assert.equal(report.metrics.cores,reading.cores)
   }
+  for(const [value,expected] of [['input','input'],['reviewed',undefined],['helper','helper'],['unknown',undefined]]){
+    await pulse('unsupported',permissionsProof,value)
+    assert.equal((await read()).macPermissionReview,expected)
+    await mac.poll()
+    const state=await portal.call('state',{snapshotV1:{}})
+    assert.equal(state.pool.machines.find(d=>d.id===paired.id).macPermissionReview,expected)
+  }
+  // A Mac paired as another account's member must not send any warning upstream.
+  const guest=cloud.hub.manage({op:'create',name:'Member'}).account.id
+  const member=await cloud.pair(guest,'macos','Member Mac'),reports=[]
+  const client=new LinkedMac(dir,app.hub)
+  client.link={connected:true,info:{id:member.id},call:(path,data)=>{
+    if(path==='resources') reports.push(data)
+    return member.call(path,data)
+  }}
+  await pulse('1-auto',permissionsProof,'both')
+  await client.poll()
+  assert.equal(reports.length,1)
+  assert.equal('macPermissionReview' in reports[0] || 'virtualDisplay' in reports[0],false)
   assert.deepEqual(app.hub.data.jobs,[])
   assert.deepEqual(cloud.hub.data.jobs,[])
 })

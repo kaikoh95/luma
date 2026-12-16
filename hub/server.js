@@ -311,7 +311,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     const pair=!get && !local && path==='/v1/pair'
     const auth=req.headers.authorization
     // The local dashboard bearer and the public health instance alone are
-    // insufficient. Never put native permission results in shared state.
+    // insufficient. Never put raw native permission results in shared state.
     if(local && ['/v1/host/permissions','/v1/host/trust','/v1/host/indicator','/v1/host/display-ready','/v1/host/app-task'].includes(path)){
       requireThat(nativeMac && req.headers.origin===undefined && auth==='Bearer '+token+'.'+permissionsProof,
         403,'Check permissions from the Mac app.')
@@ -345,6 +345,8 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       if(nativeMac && req.headers['x-luma-host']===permissionsProof && !req.headers.origin){
         const display=req.headers['x-luma-virtual-display']
         if(display!==undefined) pool.observeDisplay(display)
+        const review=req.headers['x-luma-mac-permission-review']
+        if(review!==undefined) pool.observeMacPermissions(review)
         // Pairing can change while the number of authorized accounts stays the same.
         status.screenPaired=hub.data.assistAccounts.includes('owner') && assistance.candidates().length>0
         if(current && !current.remote && !current.nativeTask && !current.checking){

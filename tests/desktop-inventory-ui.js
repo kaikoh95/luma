@@ -55,6 +55,9 @@ async function open(mode){
         return f.disconnect?Response.json({error:'Disconnected'},{status:401}):Response.json(f.state)
       if(path==='/v1/browser/screen-qr' && method==='GET')
         return Response.json({url:'https://self-host.example/workspace/advanced',qr:document.createElement('canvas').toDataURL()})
+      if(path==='/v1/organizer' && method==='POST' && JSON.parse(body).op==='list')
+        return Response.json({...JSON.parse(body),libraryV1:true,notes:[],pageSize:10,noteCount:0,
+          totalNotes:0,pinnedCount:0,openTaskCount:0})
       if(!linked && path==='/v1/ask' && method==='POST'){
         const {chatId,turnId,text}=JSON.parse(body)
         const session={chatId,turnId,state:'complete',target:'mac',updatedAt:new Date().toISOString()}
@@ -257,6 +260,16 @@ try{
   assert(await permission.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
   await review('reviewed')
   assert.equal(await permission.count(),0)
+  assert(await storage.isVisible())
+  for(const screen of ['chats','notes','goals','schedules','workflows','clipboard','activity','pool','settings']){
+    await go(screen)
+    assert.equal(await page.locator('main').getAttribute('data-page'),screen)
+    assert(await storage.isVisible(),screen+' shows the selected machine warning')
+    await review('both')
+    assert.equal(await storage.count(),0)
+    assert(await permission.evaluate(el=>el.clientWidth===el.parentElement.clientWidth && el.scrollWidth<=el.clientWidth+1))
+    await review('reviewed')
+  }
   await page.setViewportSize({width:1120,height:820})
   await set()
   await go('pool')
@@ -266,6 +279,9 @@ try{
   await Promise.all([page.waitForRequest('**/session-view.js'),nav.press('Enter')])
   const skeleton=page.locator('#advanced-sessions .sv-loading')
   await skeleton.waitFor()
+  await review('accessibility')
+  assert(await permission.isVisible())
+  await review('reviewed')
   assert.equal(await skeleton.getAttribute('aria-label'),'Loading tmux sessions')
   await go('activity')
   assert.equal(await skeleton.count(),0)
@@ -623,6 +639,11 @@ try{
   await page.close()
   for(const mode of ['linked','direct']){
     const peer=await open(mode)
+    await peer.evaluate(()=>{
+      fixture.state.pool.machines[0].pressure=['disk']
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await peer.locator('main>#alerts .pool-warning').waitFor()
     assert.equal(await peer.locator('[data-do=pool-inventory]').count(),0)
     assert.deepEqual(await peer.evaluate(()=>[fixture.calls,fixture.unexpected]),[[],[]])
     await peer.close()

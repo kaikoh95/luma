@@ -38,7 +38,10 @@ try {
         assert.match(copy,/paired machines/)
         assert.match(copy,/multi-step task.*schedule recurring work/)
       }
-      await page.locator('#multiple-agents>summary').press('Enter')
+      const question=page.locator('#multiple-agents>summary')
+      assert.equal(await question.evaluate(el=>getComputedStyle(el,'::after').content),'"+"')
+      await question.press('Enter')
+      assert.equal(await question.evaluate(el=>getComputedStyle(el,'::after').content),'"−"')
       const agents=await page.locator('#multiple-agents').innerText()
       assert.match(agents,/delegate independent tasks.*paired machines.*separate chat.*The coordinator.*paired machine in Chat settings/)
       assert.match(agents,/Each sender.*up to six chats running or queued.*one model request at a time/)
@@ -109,6 +112,19 @@ try {
       await page.waitForFunction(theme=>document.documentElement.dataset.theme===theme,colorScheme)
       await page.evaluate(()=>document.fonts.ready)
       if(file!=='workspace'){
+        const appearance=page.locator('header .header-appearance>summary')
+        for(const open of [false,true]){
+          if(open) await appearance.press('Enter')
+          assert.ok(await appearance.evaluate(el=>{
+            const box=el.getBoundingClientRect(),icon=el.querySelector('svg').getBoundingClientRect()
+            return getComputedStyle(el,'::after').content==='none' &&
+              Math.abs(icon.left+icon.right-box.left-box.right)<1 && Math.abs(icon.top+icon.bottom-box.top-box.bottom)<1
+          }),'Centered appearance icon without FAQ markers')
+        }
+        const palette=await page.locator('header .luma-palette').boundingBox()
+        assert.ok(palette && palette.x>=0 && palette.x+palette.width<=width)
+        await page.keyboard.press('Escape')
+        assert.ok(await appearance.evaluate(el=>el===document.activeElement && !el.parentElement.open))
         // The pages have different lengths. Measure each row relative to its own header or footer.
         const controls=page.locator('header .bar,header .brand,header .brand img,header nav a,#signin,footer,footer a,footer .appearance')
         const layout=await controls.evaluateAll(nodes=>nodes.map(el=>{

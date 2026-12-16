@@ -196,9 +196,11 @@ struct PermissionTests {
             return helper
         }
         state.didReview = { results.append($0) }
+        precondition(state.permissionReviewReport == "unknown")
         func check(_ expected: String) async {
             let count = results.count
             await state.refresh()
+            precondition(state.permissionReviewReport == expected)
             precondition(results.count == count + 1 && results.last == expected && probes == results.count)
         }
         await check("both")

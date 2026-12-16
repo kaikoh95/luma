@@ -69,14 +69,32 @@ function verifiers(project,returnPanel){
   }
 }
 
+function validateProject({url,publishableKey}={}){
+  if(typeof url!=='string' || !/^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.supabase\.co$/.test(url) ||
+     typeof publishableKey!=='string' || !/^sb_publishable_[A-Za-z0-9_-]{8,128}$/.test(publishableKey) ||
+     location.origin+'/'!==home || !globalThis.crypto?.subtle)
+    throw new Error(unavailable)
+}
+
+// The workspace can start the shared redirect. Only home handles callbacks,
+// email credentials and account changes.
+export async function startWorkspacePassport(config,panel){
+  validateProject(config)
+  if(!/^\/workspace(?:\/|$)/.test(location.pathname)) throw new Error(unavailable)
+  const passport=createPassport(config,home,()=>panel)
+  if(!passport.enabled) throw new Error(unavailable)
+  verifiers(new URL(config.url).hostname,()=>panel).clear()
+  passport.clear()
+  try{await passport.start()}
+  catch(error){passport.clear();throw error}
+}
+
 export function createAuth(config,returnPanel=()=>location.hash==='#signin-workspace'?'chat':null){
   const {url,publishableKey,google,email,passkeys}=config||{}
   const allowSignup=email===true && config.signup!==false
   const allowRecovery=email===true && config.recovery!==false
-  if(typeof url!=='string' || !/^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.supabase\.co$/.test(url) ||
-     typeof publishableKey!=='string' || !/^sb_publishable_[A-Za-z0-9_-]{8,128}$/.test(publishableKey) ||
-     location.origin+'/'!==home || location.pathname!=='/' || !globalThis.crypto?.subtle)
-    throw new Error(unavailable)
+  validateProject(config)
+  if(location.pathname!=='/') throw new Error(unavailable)
 
   const project=new URL(url), pkce=verifiers(project.hostname,returnPanel)
   const passport=createPassport(config,home,returnPanel)

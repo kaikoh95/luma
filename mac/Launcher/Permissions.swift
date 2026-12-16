@@ -277,6 +277,9 @@ final class PermissionGuideState: ObservableObject {
         return screenReady ? .reviewed : .helper
     }
 
+    // The status heartbeat reuses the dashboard check without probing the helper again.
+    var permissionReviewReport: String { review?.rawValue ?? "unknown" }
+
     var helperMessage: String {
         guard checkedHelper else { return "Checking the installed helper…" }
         guard let helper else { return "Helper unavailable. Reopen the installed Luma app and check again." }
@@ -351,7 +354,7 @@ final class PermissionGuideState: ObservableObject {
         // After a successful check, a later loss of access warrants a fresh reminder.
         if screenReady { markSeen() }
         // A reloaded dashboard needs the result even if no grants changed.
-        didReview?(review?.rawValue ?? "unknown")
+        didReview?(permissionReviewReport)
         if newAlerts { notificationAccessChanged?() }
     }
 
@@ -439,6 +442,7 @@ final class PermissionGuide: NSObject {
     var configureDisplay: ((DisplaySetup.Action, NSWindow) -> Void)?
     var displayEligible: Bool { DisplaySetup.eligible(granted: state.screenReady, pairings: state.pairings) }
     var virtualDisplayReport: String? { state.displaySetup?.virtualDisplayReport }
+    var permissionReviewReport: String { state.permissionReviewReport }
     func updateDisplay(_ setup: DisplaySetup) {
         if state.displaySetup != setup { state.displaySetup = setup }
     }
@@ -465,7 +469,9 @@ final class PermissionGuide: NSObject {
     func refreshDashboard(on dashboard: NSWindow, linked: Bool) {
         linkedDashboard = linked
         if !linked && banner != nil && !offeredAlerts { dismissBanner() }
-        guard !refreshing, !linked || !checkedAtLaunch || isVisible else { return }
+        // Returning from System Settings can change the owner's portal warning
+        // even when this Mac currently has its linked dashboard open.
+        guard !refreshing else { return }
         refreshing = true
         Task { @MainActor [weak self, weak dashboard] in
             guard let self else { return }

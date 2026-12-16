@@ -151,6 +151,42 @@ test('display inventory is transient, owner-only, single-display and independent
   assert.equal(row(baseId).virtualDisplay,undefined)
 })
 
+test('Mac permission warnings are transient, owner-only and never part of the resource counters',t=>{
+  const {hub,pool,add,share,row,tick,dir}=fixture(t,'macos')
+  const guest=hub.manage({op:'create',name:'Member'}).account.id
+  const member=add('Member Mac',guest,'macos'),other=add('Studio','owner','macos'),pc=add('PC')
+  const portal=add('Portal','owner','web')
+  const report=(id,macPermissionReview)=>pool.record(id,{...idle,macPermissionReview})
+  share(baseId,guest,['note'])
+  share(other,guest,['note'])
+  for(const id of [baseId,pc,member]){
+    report(id,'both')
+    assert.equal(row(id,id).macPermissionReview,undefined)
+  }
+  for(const value of ['reviewed','unknown','private','both,input',['both'],{screenRecording:false},1,true,undefined]){
+    report(other,value)
+    pool.observeMacPermissions(value)
+    for(const id of [baseId,other]) assert.equal(row(id,portal).macPermissionReview,undefined)
+  }
+  for(const value of ['both','input','accessibility','screenRecording','helper']){
+    report(other,value)
+    pool.observeMacPermissions(value)
+    for(const id of [baseId,other]){
+      assert.equal(row(id,portal).macPermissionReview,value)
+      assert.equal(row(id,member).macPermissionReview,undefined)
+      assert.equal(row(id).metrics.macPermissionReview,undefined)
+    }
+  }
+  hub.save()
+  assert.doesNotMatch(readFileSync(join(dir,'luma.json'),'utf8'),/macPermissionReview/)
+  hub.seen.delete(other)
+  assert.equal(row(other).macPermissionReview,undefined)
+  hub.seen.set(other,Date.now())
+  tick(35001)
+  pool.record(baseId,idle)
+  for(const id of [baseId,other]) assert.equal(row(id,portal).macPermissionReview,undefined)
+})
+
 test('samples coalesce, retain only sixteen points and expire without inventing missing readings',t=>{
   const {hub,pool,add,row,tick}=fixture(t)
   const id=add('Desk')

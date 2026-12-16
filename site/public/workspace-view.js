@@ -151,6 +151,7 @@ function sidebar(open){
   $('sidebar-toggle').setAttribute('aria-expanded',String(open))
   const drawer=open && compact.matches
   root.querySelector('.topbar').inert=drawer
+  $('alerts').inert=drawer
   root.querySelector('.stage').inert=drawer
   if(drawer) $('sidebar-close').focus()
 }

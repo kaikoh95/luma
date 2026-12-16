@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {test} from 'node:test'
-import {createAuth} from './client/auth-client.js'
+import {createAuth,startWorkspacePassport} from './client/auth-client.js'
 
 // Follow the portal's configured domain, including in a self-hosted copy.
 const source=readFileSync(new URL('./client/auth-client.js',import.meta.url),'utf8')
@@ -71,6 +71,22 @@ for(const failLogout of [false,true]){
 }
 
 const passport={...config,passportClientId:'00000000-0000-4000-8000-000000000123'}
+
+test('Workspace can start shared login but only home can handle credentials or callbacks',async t=>{
+  const {redirects,calls}=browser(t)
+  location.href=home+'workspace/history'
+  assert.throws(()=>createAuth(passport),/unavailable/)
+  await assert.rejects(startWorkspacePassport(config,'activity'),/unavailable/)
+  await assert.rejects(startWorkspacePassport({...passport,url:'https://example.invalid'},'activity'),/unavailable/)
+  await startWorkspacePassport(passport,'activity')
+  assert.equal(redirects.length,1)
+  assert.equal(redirects[0].searchParams.get('redirect_uri'),home)
+  assert(!redirects[0].href.includes('activity'))
+  assert.equal(sessionStorage.length,1)
+  assert.deepEqual(calls,[])
+  location.href=home+'privacy'
+  await assert.rejects(startWorkspacePassport(passport,'activity'),/unavailable/)
+})
 
 test('Passport requires a public client and keeps local workspace destinations out of the redirect',async t=>{
   const {redirects,calls}=browser(t)

@@ -678,20 +678,84 @@ try{changes=new BroadcastChannel('luma.workspace.sessions')}catch{}
 
 // Carry only the current named panel to sign-in. Never copy the URL, a
 // pairing link, a pool identifier or a chat draft into the sign-in flow.
-const loginLinks=[$('workspace-login'),$('workspace-signup'),$('account-login'),$('account-signup')]
+const loginLinks=[$('workspace-login'),$('workspace-signup')]
+const signInDialog=$('auth-dialog'),continueLogin=$('auth-passport')
+let guestProject,rememberDevice,loginAttempt
 function signInLink(){
   const page=view.route()
   const suffix=page==='overview'||page==='chat'?'':'-'+page
-  $('workspace-login').href=$('account-login').href='/#signin-workspace'+suffix
-  $('workspace-signup').href=$('account-signup').href='/#signup-workspace'+suffix
+  $('workspace-login').href='/#signin-workspace'+suffix
+  $('workspace-signup').href='/#signup-workspace'+suffix
 }
 function accountHeader(){
   $('account-name').textContent=account?.email||''
   profileName(account?.name||account?.email||'Account')
-  $('account').classList.toggle('guest',!account)
-  const button=$('account-button')
-  button.title=account?'Account':'Login'
-  button.setAttribute('aria-label',button.title)
+  $('account-login').hidden=!!account
+  if(account && signInDialog.open) signInDialog.close()
+}
+function configureLogin(project){
+  guestProject=project?.passportClientId?project:null
+  const registration=project?.email===true && project.signup!==false
+  $('workspace-login-label').textContent=guestProject && registration?
+    'Sign in or create an account':'Sign in to your workspace'
+  $('workspace-signup').hidden=!!guestProject || !registration
+  for(const link of [$('account-login'),$('workspace-login')]){
+    if(guestProject){
+      link.setAttribute('aria-haspopup','dialog')
+      link.setAttribute('aria-controls','auth-dialog')
+    }else{
+      link.removeAttribute('aria-haspopup')
+      link.removeAttribute('aria-controls')
+    }
+  }
+}
+$('account-login').onclick=()=>$('workspace-login').click()
+for(const link of loginLinks) link.addEventListener('click',event=>{
+  if(!guestProject || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey){
+    rememberDevice?.()
+    return
+  }
+  event.preventDefault()
+  if(account || signInDialog.open) return
+  $('auth-subtitle').textContent=guestProject.signup===false?
+    'Use an existing account. New registrations are closed.':
+    'Sign in or create an account on kaikoh.io. You’ll return to Luma.'
+  $('auth-error').hidden=true
+  signInDialog.showModal()
+})
+$('auth-close').onclick=()=>signInDialog.close()
+function releaseLogin(){
+  clearTimeout(loginAttempt?.timer)
+  loginAttempt=null
+  continueLogin.disabled=false
+  continueLogin.removeAttribute('aria-busy')
+}
+signInDialog.onclose=releaseLogin
+window.addEventListener('pagehide',()=>signInDialog.close())
+continueLogin.onclick=async()=>{
+  if(account || !guestProject || !signInDialog.open || loginAttempt) return
+  const attempt=loginAttempt={project:guestProject,version:generation}
+  const valid=()=>attempt===loginAttempt && signInDialog.open && !account &&
+    attempt.version===generation && guestProject===attempt.project
+  const fail=message=>{
+    if(!valid()) return
+    releaseLogin()
+    $('auth-error').textContent=message
+    $('auth-error').hidden=false
+    continueLogin.focus()
+  }
+  continueLogin.disabled=true
+  continueLogin.setAttribute('aria-busy','true')
+  $('auth-error').hidden=true
+  attempt.timer=setTimeout(()=>fail('Sign-in didn’t open. Please try again.'),12000)
+  try{
+    const [{startWorkspacePassport},{sequence}]=await Promise.all([import('/auth-client.js'),import('/passport-session.js')])
+    await sequence(async()=>{
+      if(!valid()) return
+      rememberDevice?.()
+      await startWorkspacePassport(guestProject,view.route())
+    })
+  }catch{fail('Couldn’t start sign-in. Check your connection and browser storage, then try again.')}
 }
 window.addEventListener('hashchange',signInLink)
 signInLink()
@@ -701,9 +765,10 @@ function clearAccount(){
   pools=[]
   reset()
 }
-function lostSession(guest=false){
+function lostSession(){
+  const interrupted=!!account
   clearAccount()
-  if(!guest) status(signInError,true)
+  if(interrupted) status('Your session changed. Sign in again to continue.',true)
   throw new Error(signInError)
 }
 function status(value,warn=false){
@@ -919,12 +984,9 @@ async function session(legacy=false,stop){
   if(version!==generation) throw new Error(signInError)
   const passport=!!next.supabase?.passportClientId
   $('account-passport').hidden=!passport || !next.user || next.provider!=='supabase'
-  const registration=next.supabase?.email===true && next.supabase.signup!==false
-  const signup=!passport && registration
-  if(!next.user) $('workspace-login-label').textContent=passport && registration?
-    'Sign in or create an account':'Sign in to your workspace'
-  if($('account-signup').hidden===signup) $('workspace-signup').hidden=$('account-signup').hidden=!signup
-  if(next.user===null && !account && !next.reauth) lostSession(true)
+  // A tab can open signed in and later lose its session through another tab.
+  if(!account || !next.user) configureLogin(next.supabase)
+  if(next.user===null) lostSession()
   if(!next.user?.email || typeof next.binding!=='string' || !next.binding) lostSession()
   if(binding && binding!==next.binding){
     // A regular wake can notice a switch before any message arrives. Stop
@@ -2073,10 +2135,45 @@ function machineReadings(usage){
   return Object.entries(usage||{}).map(([k,n])=>({cpu:'CPU',memory:'Memory',disk:'Storage'})[k]+' '+
     (Number.isFinite(n)?Math.round(n)+'%':'—')).join(' · ')
 }
+const macHints=new Map([
+  ['both','Allow Accessibility and Screen Recording to share and control this Mac.'],
+  ['screenRecording','Allow Screen Recording to share this Mac’s display.'],
+  ['accessibility','Allow Accessibility for remote clicks and typing.'],
+  ['input','Allow input control for remote clicks and typing.'],
+  ['helper','Reopen Luma on this Mac to refresh access, then check again.']
+])
+const macGuide=$('mac-guide')
+$('mac-review').onclick=()=>{if(!$('mac-warning').hidden) macGuide.showModal()}
+let permissionKey=''
+function renderMacWarnings(){
+  const warnings=[]
+  if(latest?.account?.role==='owner') for(const row of latest.pool?.machines||[]){
+    const hint=macHints.get(row.macPermissionReview)
+    if(!hint) continue
+    const device=latest.devices.find(d=>d.id===row.id)
+    if(device?.online && device.platform==='macos' && !device.shared) warnings.push([device.name,hint])
+  }
+  const key=JSON.stringify(warnings)
+  if(key===permissionKey) return !!warnings.length
+  permissionKey=key
+  $('mac-warning').hidden=!warnings.length
+  if(!warnings.length && macGuide.open) macGuide.close()
+  $('mac-summary').textContent=warnings.length>1?warnings.length+' Macs need access for screen sharing or control.':
+    warnings.length?warnings[0].join(' · '):''
+  $('mac-reviews').replaceChildren(...warnings.map(([name,hint])=>{
+    const item=node('li')
+    item.append(node('strong',name),node('span',hint))
+    return item
+  }))
+  return !!warnings.length
+}
 function renderMachineWarning(){
   const target=$('target')
   const banner=$('machine-warning')
-  if(!banner) return
+  if(renderMacWarnings()){
+    banner.hidden=true
+    return
+  }
   const row=latest?.pool?.machines?.find(r=>r.id===target.value)
   const pressure=machinePressure(row)
   const label=pressure?target.selectedOptions[0].text+' · '+pressure:''
@@ -2190,6 +2287,7 @@ function render(state){
   }
   if(previous) select.value=options.some(opt=>opt.value===previous)?previous:''
   selectedMachine=previous||select.value
+  renderMachineWarning()
   const offers=state.pool.offers.map(o=>{
     const article=node('article')
     article.dataset.offer=o.id
@@ -3708,7 +3806,7 @@ function closeComputer(){
   $('computer-list').hidden=$('device-code').hidden=$('computer-refresh').hidden=confirmComputer.hidden=true
   for(const id of ['computer-title','computer-description','computer-email','computer-help','device-code','computer-reply','signin-next']) $(id).textContent=''
   $('signin-next').hidden=true
-  for(const link of loginLinks) link.onclick=null
+  rememberDevice=undefined
 }
 function computerMessage(text,warn=false){
   computerReply.classList.toggle('warn',warn)
@@ -3721,7 +3819,7 @@ function showComputer(request){
     hint.hidden=false
     hint.textContent=request?.challenge?'Sign in first, then compare the code on the computer with the one shown here.':
       'Sign in, then return to the Luma app and open a fresh pairing link. This browser does not keep private invitations.'
-    if(request?.challenge) for(const link of loginLinks) link.onclick=()=>poolAPI.rememberComputer?.(request)
+    if(request?.challenge) rememberDevice=()=>poolAPI.rememberComputer?.(request)
     return
   }
   if(!available || working || assistance?.session || document.querySelector('dialog[open]'))

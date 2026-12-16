@@ -8,7 +8,7 @@ import {portalFixture} from './portal-outbound-ui.js'
 import {reading} from './cloud-fixture.js'
 import {checkBannerStack} from './banner-layout.js'
 
-await portalFixture(async({page,hub,web,desk,cloud,open,refresh,settled,history,chatId,turnId,other,fixture})=>{
+await portalFixture(async({page,hub,web,desk,pair,cloud,open,refresh,settled,history,chatId,turnId,other,fixture})=>{
   const state=hub.state.bind(hub),handle=cloud.handle.bind(cloud)
   const turn={chatId,turnId,state:'running',target:'mac',detail:'Waiting for review',updatedAt:new Date().toISOString(),
     agent:{steps:[],provider:'Fixture model',serial:0}}
@@ -219,6 +219,37 @@ await portalFixture(async({page,hub,web,desk,cloud,open,refresh,settled,history,
   await open(other)
   assert(await next.isVisible())
   await checkBannerStack(page)
+  // The queue and health alerts stay outside the scrolling page. Permission
+  // review takes priority over storage without hiding the pending question.
+  await page.keyboard.press('Control+1')
+  const alerts=page.locator('#alerts')
+  const permission=alerts.locator('#mac-warning')
+  assert(await page.locator('#machine-warning').isVisible())
+  assert(await next.isVisible())
+  const study=await pair('owner','macos','Study Mac')
+  hub.pool.record(study.id,{...reading,macPermissionReview:'both'})
+  await refresh()
+  await permission.waitFor()
+  assert(await next.isVisible())
+  assert(await page.locator('#machine-warning').isHidden())
+  await page.keyboard.press('Control+3')
+  await page.locator('[data-page=organizer]:visible').waitFor()
+  assert(await permission.isVisible())
+  assert(await next.isVisible())
+  await page.setViewportSize({width:320,height:640})
+  await permission.getByRole('button',{name:'Review permissions'}).press('Enter')
+  const guide=page.locator('#mac-guide')
+  assert.match(await guide.innerText(),/Study Mac/)
+  assert.match(await guide.innerText(),/Accessibility and Screen Recording/)
+  assert(await guide.evaluate(el=>el.scrollWidth<=el.clientWidth && el.getBoundingClientRect().right<=innerWidth))
+  await page.keyboard.press('Escape')
+  assert(await permission.locator('button:focus').count())
+  await page.setViewportSize({width:1160,height:820})
+  hub.pool.record(study.id,reading)
+  await refresh()
+  await page.locator('#machine-warning').waitFor()
+  assert(await permission.isHidden())
+  await open(other)
   await page.locator('#target').selectOption(desk.id)
   assert(await page.locator('#machine-warning').isHidden())
   assert(await next.isVisible())

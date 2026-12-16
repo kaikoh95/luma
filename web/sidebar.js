@@ -55,7 +55,8 @@ const requestKinds={
   approval:['ShieldCheck','Agent needs approval'],
   browser:['Globe','Your turn in the browser'],
   computer:['Monitor','Your turn on a device'],
-  device:['Laptop','A device needs approval']
+  device:['Laptop','A device needs approval'],
+  linked:['Link2','Open linked requests']
 }
 export function inputQueue(button){
   let entries=[],version=''
@@ -100,9 +101,11 @@ export function inputQueue(button){
       return
     }
     const multiple=next.length>1
-    const label=multiple?next.length+' requests need your input':requestKinds[next[0].kind][1]
+    const total=next.reduce((sum,entry)=>sum+(entry.count||1),0)
+    const linked=next[0].kind==='linked'
+    const label=multiple?total+' requests need your input':linked?next[0].title:requestKinds[next[0].kind][1]
     if(mark.textContent!==label) mark.textContent=label
-    action.textContent=multiple?'Review all':next[0].kind==='device'?'Review':'Open chat'
+    action.textContent=multiple?'Review all':linked || next[0].kind==='device'?'Review':'Open chat'
     if(multiple) button.setAttribute('aria-haspopup','dialog')
     else button.removeAttribute('aria-haspopup')
     button.onclick=()=>{

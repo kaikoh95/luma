@@ -176,14 +176,14 @@ ol>li p {font-size:15px;line-height:1.65}
 .faq code {overflow-wrap:anywhere}
 .faq {padding:88px 0 85px;display:grid;grid-template-columns:1fr minmax(0,1.65fr);gap:30px}
 .faq h2 {padding-top:16px}
-details {border-top:1px solid var(--line)}
-details:last-child {border-bottom:1px solid var(--line)}
-summary {list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:18px;font-weight:555;font-size:18px;padding:21px 0;line-height:1.45;letter-spacing:-.033em}
-summary::-webkit-details-marker {display:none}
-summary::after {content:"+";color:var(--teal);font-size:24px;font-weight:365;line-height:1}
-details[open]>summary::after {content:"−"}
-summary:hover {color:var(--teal)}
-details p {padding:0 36px 22px 0;line-height:1.7}
+:where(.faq) details {border-top:1px solid var(--line)}
+:where(.faq) details:last-child {border-bottom:1px solid var(--line)}
+:where(.faq) summary {list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:18px;font-weight:555;font-size:18px;padding:21px 0;line-height:1.45;letter-spacing:-.033em}
+:where(.faq) summary::-webkit-details-marker {display:none}
+:where(.faq) summary::after {content:"+";color:var(--teal);font-size:24px;font-weight:365;line-height:1}
+:where(.faq) details[open]>summary::after {content:"−"}
+:where(.faq) summary:hover {color:var(--teal)}
+:where(.faq) details p {padding:0 36px 22px 0;line-height:1.7}
 .systems {display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px 24px;margin-bottom:24px;line-height:1.65;font-size:15px}
 .systems dt {font-weight:600}
 .systems dd {color:var(--copy)}
@@ -264,8 +264,8 @@ footer .appearance>span {padding-inline-start:3px}
   h3 {font-size:20px;margin-bottom:8px}
   .faq {padding:58px 0}
   .faq h2 {padding-bottom:24px}
-  summary {font-size:17px;padding:18px 0}
-  details p {padding-right:6px;font-size:15px}
+  :where(.faq) summary {font-size:17px;padding:18px 0}
+  :where(.faq) details p {padding-right:6px;font-size:15px}
   .systems {display:block}
   .systems dt {margin-top:12px}
   footer {gap:8px 22px;padding:22px 0 34px}
@@ -338,20 +338,6 @@ footer .appearance>span {padding-inline-start:3px}
   .coffee-link {background:light-dark(#fcf2dd,#3b3124);color:light-dark(#724719,#ffdb9e)}
   .coffee-link:hover {background:light-dark(#f8e6c7,#51402b);color:light-dark(#562f0f,#ffebc7)}
   :root #passkey-status[data-error] {color:light-dark(#973a2d,#ffbfae)}
-  :root #auth-dialog {
-    border-color:light-dark(white,#344c45);background:
-      radial-gradient(ellipse 80% 150px at 38% 0,light-dark(#d4f9eb99,#124b3f88),transparent),
-      radial-gradient(ellipse 70% 130px at 74% 0,light-dark(#d6eeffb3,#22415688),transparent),var(--surface)
-  }
-  #auth-dialog #auth-close {color:var(--copy)}
-  #auth-dialog #auth-close:hover {background:var(--surface)}
-  #auth-dialog #auth-options button:not(#auth-google,#auth-passport),#auth-dialog #auth-form input {
-    background:var(--paper);border-color:light-dark(#b6c9c1,#557268)
-  }
-  #auth-dialog #auth-options button:not(#auth-google,#auth-passport):hover,#auth-dialog #auth-form input:focus {border-color:var(--teal);background:var(--surface)}
-  #auth-dialog :is(#change-auth,#forgot-password) {color:var(--teal)}
-  #auth-dialog #auth-submit {background:light-dark(#182e28,#84e4cc);color:light-dark(white,#102e27)}
-  #auth-dialog #auth-submit:hover {background:light-dark(#0a7364,#a4f3da)}
 }
 :root[data-theme=dark] .glow {opacity:.23}
 :root[data-theme=dark] #account {--mint:#1f403a;--edge:var(--line);--hover:#26423a}
@@ -379,12 +365,14 @@ footer .appearance>span {padding-inline-start:3px}
 .portal-settings #email {color:var(--copy)}
 .portal-settings #signout {padding:10px 16px;border-radius:24px;background:light-dark(#f5dfd9,#492d28);color:light-dark(#953624,#ffd1c3);margin-top:10px}
 .portal-settings #logout-scope {color:var(--copy);margin-block:12px 4px;font-size:.9rem}
-@media(max-width:810px){
+@media(max-width:960px){
   .public-actions :is(.header-support,.header-workspace){width:44px;padding:0}
   .public-actions :is(.header-support,.header-workspace) span{display:none}
+  .public-actions .header-appearance>luma-appearance {left:0;right:auto}
 }
-@media(max-width:410px){
+@media(max-width:440px){
   .public-actions{gap:2px}
+  .public-actions :focus-visible{outline-offset:0}
   .public-actions :is(.header-support,.header-workspace,.header-appearance>summary){width:37px}
   .public-actions :is(#account-button,#signin){padding-inline:8px;font-size:12.5px}
   header .bar{width:95%;gap:4px}

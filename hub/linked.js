@@ -64,14 +64,18 @@ export class LinkedMac {
       await this.goals.poll(this.link,current).catch(()=>{})
       const row=this.hub.pool?.readings.get(baseId)
       const mine=current.devices?.find(d=>d.id===current.self)
-      const display=current.account?.id==='owner' && current.account.role==='owner' &&
-        mine?.platform==='macos' && !mine.shared && mine.accountId==='owner' ? this.hub.pool?.localDisplay : undefined
+      const ownerMac=current.account?.id==='owner' && current.account.role==='owner' &&
+        mine?.platform==='macos' && !mine.shared && mine.accountId==='owner'
+      const display=ownerMac ? this.hub.pool?.localDisplay : undefined
+      const review=ownerMac ? this.hub.pool?.localMacPermissionReview : undefined
       if(row && this.link.info?.id===current.self && Date.now()-row.at<15000 &&
-         (!this.reported || row.at-this.reported>=9000 || display!==this.reportedDisplay)){
+         (!this.reported || row.at-this.reported>=9000 || display!==this.reportedDisplay || review!==this.reportedReview)){
         this.reported=row.at
         this.reportedDisplay=display
+        this.reportedReview=review
         // Legacy coordinators use this capability to offer Approve & run.
-        await this.link.call('resources',{...row.metrics,autoRun:true,...(display && {virtualDisplay:display})}).catch(()=>{})
+        await this.link.call('resources',{...row.metrics,autoRun:true,...(display && {virtualDisplay:display}),
+          ...(review && {macPermissionReview:review})}).catch(()=>{})
       }
       for(const [id,until] of this.attempted) if(until<=Date.now()) this.attempted.delete(id)
       const ready=current.jobs.find(j=>j.status==='pending' && this.authorized(current,j) &&

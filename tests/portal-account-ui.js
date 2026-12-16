@@ -661,8 +661,9 @@ try {
     await tab.goto(section.startsWith('#')?host+'/workspace'+section:workspaceURL(section))
     const href='/#signin-workspace'+(expected?'-'+expected:'')
     await tab.waitForSelector('#signin a[href="'+href+'"]')
-    assert.equal(await tab.getAttribute('#account-login','href'),href)
-    assert.equal(await tab.getAttribute('#account-signup','href'),href.replace('signin','signup'))
+    await tab.waitForSelector('#account-login')
+    assert(await tab.isHidden('#account-button'))
+    assert.equal(await tab.textContent('#status'),'')
     assert.equal(await tab.getAttribute('#workspace-signup','href'),href.replace('signin','signup'))
     assert.equal(await tab.isVisible('#workspace-signup'),activePortal===app)
     assert.equal(await tab.textContent('#workspace-login-label'),activePortal===shared?'Sign in or create an account':'Sign in to your workspace')
@@ -750,15 +751,33 @@ try {
   // even when the individual providers are also enabled in Supabase.
   await signedOut(page,'#settings/history','activity')
   assert(await page.isHidden('#workspace-signup'))
-  await page.click('#account-button')
-  assert(await page.isVisible('#account-login'))
-  assert(await page.isHidden('#account-signup'))
-  assert(await page.isHidden('#account-passport'))
-  // The shared callback should restore History, even before the first pool
-  // is paired. The workspace panel stays local to the initiating tab.
-  await page.click('#account-login')
-  await page.waitForURL(host+'/#signin-workspace-activity')
-  await page.getByRole('button',{name:'Sign in with kaikoh.io'}).click()
+  const entry=page.url()
+  const dialog=page.locator('#auth-dialog')
+  for(const [width,scheme,login] of [[320,'dark','#account-login'],[1180,'light','#workspace-login']]){
+    await page.setViewportSize({width,height:680})
+    await page.emulateMedia({colorScheme:scheme})
+    await page.locator(login).press('Enter')
+    await dialog.waitFor()
+    assert.equal(page.url(),entry)
+    assert(await page.isHidden('#account-panel'))
+    assert(await page.isVisible('#auth-title:focus'))
+    assert.equal(await page.textContent('#auth-title'),'Sign in to Luma')
+    assert(await dialog.evaluate(el=>el.matches(':modal') && el.scrollWidth<=el.clientWidth &&
+      el.getBoundingClientRect().left>=0 && el.getBoundingClientRect().right<=innerWidth))
+    await accessibility(page,'workspace-login-'+scheme)
+    await page.keyboard.press('Escape')
+    assert(await page.isVisible(login+':focus'))
+    assert.equal(await page.evaluate(()=>sessionStorage.length),0)
+  }
+  // A stored cookie can expire during a previous visit. The signed-out
+  // page already explains the next step, without a warning or a menu.
+  await page.route(host+'/api/session',r=>r.fulfill({json:{user:null,reauth:true,supabase:{...config,passportClientId}}}),{times:1})
+  await page.reload()
+  await page.locator('#account-login').click()
+  assert.equal(await page.textContent('#status'),'')
+  assert.equal(page.url(),entry)
+  // The shared callback restores History, including before the first pairing.
+  await page.getByRole('button',{name:'Continue with kaikoh.io'}).click()
   await page.waitForURL(host+'/workspace/history')
   await page.waitForSelector('#connect:visible')
   assert.equal(await page.evaluate(()=>sessionStorage.length),0)
@@ -766,6 +785,18 @@ try {
   await page.waitForSelector('#connect:visible')
   assert.equal(page.url(),host+'/workspace/history')
   assert.equal(checks,1)
+  // Another tab can sign out even if this tab has only seen a signed-in session.
+  await page.route(host+'/api/session',r=>r.fulfill({json:{user:null,supabase:{...config,passportClientId}}}),{times:1})
+  await page.evaluate(()=>{
+    const channel=new BroadcastChannel('luma.workspace.sessions')
+    channel.postMessage({signedOut:true})
+    channel.close()
+  })
+  await page.locator('#account-login').click()
+  await dialog.waitFor()
+  assert.equal(page.url(),host+'/workspace/history')
+  await page.reload()
+  await page.waitForSelector('#connect:visible')
   await page.click('#account-button')
   assert.equal(await page.isVisible('#logout-scope'),hosted)
   await page.route(host+'/api/session',route=>route.request().method()==='DELETE'?
@@ -798,7 +829,7 @@ try {
     assert.match(await page.textContent('#auth-subtitle'),/create an account on kaikoh[.]io/)
   }
   await accessibility(page,'passport')
-  await page.getByRole('button',{name:'Sign in with kaikoh.io'}).click()
+  await page.getByRole('button',{name:'Continue with kaikoh.io'}).click()
   await page.waitForSelector('#member-home:visible')
   assert.equal(page.url(),host+'/')
   assert.equal(checks,2)
@@ -922,25 +953,13 @@ try {
     await page.setViewportSize({width,height:675})
     await page.emulateMedia({colorScheme})
     await page.waitForSelector('html[data-theme="'+colorScheme+'"]',{state:'attached'})
-    await guest.press('ArrowDown')
-    assert(await page.locator('#account-login').evaluate(el=>el===document.activeElement))
     assert(await guest.evaluate(el=>{
-      const trigger=el.getBoundingClientRect(),card=document.querySelector('#account-panel')
-      const box=card.getBoundingClientRect()
-      return trigger.top<40 && trigger.right>innerWidth-32 && box.left>=0 && box.right<=innerWidth &&
-        box.top>=trigger.bottom && card.scrollWidth<=card.clientWidth
+      const box=el.getBoundingClientRect()
+      return box.top<40 && box.right>innerWidth-32 && box.right<=innerWidth
     }))
-    assert.equal(await page.locator('html').getAttribute('data-theme'),colorScheme)
-    assert.deepEqual(await menu.getByRole('link').allTextContents(),['Sign in','Create account'])
-    assert.equal(await menu.locator('a[href="/install"]').count(),0)
-    assert.equal(await menu.locator('luma-appearance').count(),0)
-    assert(!await menu.locator('#signout').isVisible())
-    await accessibility(page,'guest-'+colorScheme)
-    await page.keyboard.press('Escape')
-    assert(await guest.evaluate(el=>el===document.activeElement && el.getAttribute('aria-expanded')==='false'))
-    await guest.click()
-    await page.click('#signin h1')
     assert(await menu.isHidden())
+    assert(!await page.locator('#signout').isVisible())
+    await accessibility(page,'guest-'+colorScheme)
     const appearance=page.locator('.header-appearance')
     await appearance.locator('summary').click()
     assert(await appearance.locator('luma-appearance').evaluate(el=>{
@@ -953,7 +972,10 @@ try {
   }
   await page.setViewportSize({width:392,height:830})
   await guest.click()
-  await menu.getByRole('link',{name:'Create account'}).click()
+  await page.waitForURL(host+'/#signin-workspace-activity')
+  await page.getByRole('heading',{name:'Sign in to Luma'}).waitFor()
+  await signedOut(page,'activity')
+  await page.click('#workspace-signup')
   await page.waitForURL(host+'/#signup-workspace-activity')
   await page.getByRole('heading',{name:'Create your account'}).waitFor()
   await page.keyboard.press('Escape')
@@ -978,7 +1000,7 @@ try {
       await page.waitForSelector('html[data-theme="'+colorScheme+'"]',{state:'attached'})
       await profile.click()
       assert(await page.locator('.topbar .header-appearance summary').isVisible())
-      assert(!await page.isVisible('#account-login') && !await page.isVisible('#account-signup'))
+      assert(!await page.isVisible('#account-login'))
       assert(await profile.evaluate(button=>{
         const rect=button.getBoundingClientRect()
         const icon=button.querySelector(':scope > svg').getBoundingClientRect()

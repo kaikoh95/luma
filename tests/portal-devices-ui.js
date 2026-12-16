@@ -83,8 +83,6 @@ try{
   await page.locator('#signin-next').waitFor()
   assert.equal(page.url(),workspace)
   assert.equal(await page.getAttribute('#workspace-login','href'),'/#signin-workspace')
-  await page.click('#account-button')
-  assert(await page.locator('#account-signup').isHidden())
   await page.click('#account-login')
   await page.waitForURL(site+'/#signin-workspace')
   assert.equal(await page.evaluate(()=>sessionStorage.length),1)
@@ -127,7 +125,7 @@ try{
   login={...credential,binding:secret()}
   await confirm.click()
   await page.locator('#signin').waitFor()
-  assert.match(await page.textContent('#status'),/Sign in to open your web workspace/)
+  assert.match(await page.textContent('#status'),/Your session changed/)
   assert.equal(claims.length,2)
   login=credential
   await page.reload()

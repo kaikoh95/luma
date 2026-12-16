@@ -11,6 +11,9 @@ const dimensions=Object.keys(defaults)
 // available CPU or memory for a timer, app action or another request.
 const compute=['cpu','memory']
 const staleMs=35000
+// Only a reason to open Mac permissions can travel with the owner's readings.
+// Never forward grant flags or treat this advisory as authorization.
+const macWarnings=new Set(['both','screenRecording','accessibility','input','helper'])
 function virtualDisplay(report){
   if((report?.count===0 || report?.count===1) && typeof report.automatic==='boolean')
     return Object.freeze({count:report.count,automatic:report.automatic})
@@ -52,6 +55,7 @@ export class MachinePool {
   // survives a restart or turns into permission for another job.
   #approvals=new WeakMap()
   #display
+  #permissionReview
   constructor(hub,{now=Date.now,sample}={}){
     this.hub=hub
     this.now=now
@@ -93,6 +97,13 @@ export class MachinePool {
   get localDisplay(){
     if(this.#display && this.now()-this.#display.at<=staleMs) return this.#display.value
   }
+  observeMacPermissions(value){
+    if(this.hub.hostPlatform!=='macos') return
+    this.#permissionReview=macWarnings.has(value)?{value,at:this.now()}:undefined
+  }
+  get localMacPermissionReview(){
+    if(this.#permissionReview && this.now()-this.#permissionReview.at<=staleMs) return this.#permissionReview.value
+  }
   record(self,sample){
     const d=this.hub.device(self,self)
     requireThat(d.platform!=='web',403,'Browsers cannot report machine capacity.')
@@ -103,8 +114,10 @@ export class MachinePool {
     if(prior && at-prior.at<2000) series.pop()
     series.push(metrics.cpuPercent??null)
     const reading={at,metrics,series:series.slice(-16)}
-    if(self!==baseId && d.accountId==='owner' && d.platform==='macos' && sample.virtualDisplay)
-      reading.virtualDisplay=virtualDisplay(sample.virtualDisplay)
+    if(self!==baseId && d.accountId==='owner' && d.platform==='macos'){
+      if(sample.virtualDisplay) reading.virtualDisplay=virtualDisplay(sample.virtualDisplay)
+      if(macWarnings.has(sample.macPermissionReview)) reading.macPermissionReview=sample.macPermissionReview
+    }
     this.readings.set(self,reading)
     return {ok:true}
   }
@@ -124,6 +137,8 @@ export class MachinePool {
       if(online && device.accountId==='owner' && device.platform==='macos'){
         const display=id===baseId?this.localDisplay:fresh && row.virtualDisplay
         if(display) result.virtualDisplay=display
+        const review=id===baseId?this.localMacPermissionReview:fresh && row.macPermissionReview
+        if(review) result.macPermissionReview=review
       }
     }
     return result
