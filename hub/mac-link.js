@@ -6,6 +6,7 @@ import {isIPv4} from 'node:net'
 import {join} from 'node:path'
 import tls from 'node:tls'
 import {site,cloudExchange} from './cloud.js'
+import {pairingSecrets,privatePairing} from './pairing-code.js'
 import {Problem, requireThat} from './core.js'
 import {safeName} from './files.js'
 
@@ -13,7 +14,7 @@ const maxFile=32*1024*1024
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/
 const credential=/^[A-Za-z0-9_-]{43}$/
 const mime=/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i
-const badLink='Use a fresh Luma pairing link from the coordinator.'
+const badLink='Use a fresh Luma pairing code or link from the coordinator.'
 const offline='Unable to reach the coordinator. Check the connection and try again.'
 function endpoint({host,port,pin}) {
   if(host===site && port===443) return typeof pin==='string' && /^[a-f0-9]{64}$/.test(pin)
@@ -23,6 +24,8 @@ function endpoint({host,port,pin}) {
 }
 function invitation(link){
   requireThat(typeof link==='string' && link.length<=1024,400,badLink)
+  const app=pairingSecrets(link)
+  if(app) return {peer:{host:site,port:443,pin:app.pin},code:app.code}
   const match=/^luma:\/\/pair\?([^?#\s]+)$/.exec(link.trim())
   requireThat(match,400,badLink)
   const params=new URLSearchParams(match[1])
@@ -60,7 +63,7 @@ async function exchange(peer,path,body,headers={},binary=false,current){
         const cert=socket.getPeerCertificate()?.raw
         if(!cert || createHash('sha256').update(cert).digest('hex')!==peer.pin)
           return reject(new Problem(502,'The coordinator’s certificate does not match. Check its identity and pair again.'))
-        if(current && !current()) return reject(new Problem(409,'The pool link changed.'))
+        if(current && !current()) return reject(new Problem(409,'The connection changed.'))
         const request=https.request({host:peer.host,port:peer.port,createConnection:()=>socket,
           path:'/v1/'+path,method:body?'POST':'GET',headers:{
             ...(peer.token?{Authorization:'Bearer '+peer.token}:{}),
@@ -188,6 +191,7 @@ export class MacLink {
       binding?.id===active.peer.id && binding.key===active.key && (!mode || active[mode]===true)
   }
   async clipboard(data){
+    if(typeof data.text==='string') requireThat(!privatePairing(data.text),400,'Keep pairing invitations out of clipboard history.')
     if(Object.hasOwn(data,'automatic')){
       const valid=()=>this.#captureMatches(data.automatic,'auto')
       requireThat(valid() && typeof data.text==='string' && data.text.length<=1800 && data.text.trim() &&
@@ -210,7 +214,7 @@ export class MacLink {
       peer.capture={auto:next.auto && peer.capture.auto,autoMedia:next.autoMedia && peer.capture.autoMedia}
       this.#save(peer)
       const result=await this.call('clipboard',body)
-      requireThat(peer===this.#peer && result?.ok===true,409,'The pool link changed.')
+      requireThat(peer===this.#peer && result?.ok===true,409,'The connection changed.')
       peer.capture=next
       this.#save(peer)
       return result
@@ -223,7 +227,7 @@ export class MacLink {
     requireThat(current(),409,'Clipboard capture changed.')
     try {
       const value=await exchange(peer,path,body,headers,binary,current)
-      requireThat(peer===this.#peer,409,'The pool link changed.')
+      requireThat(peer===this.#peer,409,'The connection changed.')
       if(path==='state' && typeof value.account?.name==='string' && value.account.name!==peer.accountName){
         peer.accountName=value.account.name
         this.#save(peer)
@@ -252,7 +256,7 @@ export class MacLink {
     const type=(req.headers['content-type']||'').split(';')[0]
     const bytes=await collect(req,maxFile)
     requireThat(bytes.length,400,'Choose a nonempty file.')
-    requireThat(peer===this.#peer,409,'The pool link changed.')
+    requireThat(peer===this.#peer,409,'The connection changed.')
     return this.#send('clips',bytes,{'X-Luma-Filename':encodeURIComponent(name),'Content-Type':mime.test(type)?type:'application/octet-stream'},false,allowed)
   }
   async download(id,res){

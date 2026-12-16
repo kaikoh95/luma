@@ -82,7 +82,7 @@ async function intercept(route,login=binding){
     row.history={revision:p.revision+1,box:p.box}
     return respond({revision:row.history.revision})
   }
-  if(['/assist.js','/run-stream.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/browser-review.js','/browser-review.css','/conductor.js','/conductor.css','/voice-session.js','/sidebar.js','/icons.js','/theme.js','/theme.css','/agent-files.js','/agent-routing.js','/agent-routing.css','/tmux-card.js','/session-view.js','/chat-rich.js','/chat-rich.css','/work-preview.css','/work-preview.js','/session-view.css','/workflows.css','/workflows.js','/diagram.js','/host-move.css','/host-move.js','/host-plan.js','/schedule-time.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css','/note-source.css','/note-source.js','/note-passages.js','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js','/note-rich.js'].includes(url.pathname)) return route.fulfill({path:'web'+url.pathname})
+  if(['/assist.js','/run-stream.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/browser-review.js','/browser-review.css','/conductor.js','/conductor.css','/voice-session.js','/sidebar.js','/icons.js','/theme.js','/theme.css','/agent-files.js','/agent-routing.js','/agent-routing.css','/tmux-card.js','/session-view.js','/chat-rich.js','/chat-rich.css','/work-preview.css','/work-preview.js','/session-view.css','/workflows.css','/workflows.js','/diagram.js','/constellation.css','/constellation.js','/host-move.css','/host-move.js','/host-plan.js','/schedule-time.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css','/note-source.css','/note-source.js','/note-passages.js','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js','/note-rich.js'].includes(url.pathname)) return route.fulfill({path:'web'+url.pathname})
   const path=url.pathname==='/workspace'?'workspace.html':url.pathname.slice(1)
   assert.match(path,/^[a-z0-9.-]+$/)
   return route.fulfill({path:'site/public/'+path})
@@ -609,7 +609,7 @@ async function progressFixture(row,self,target){
   const jobId=randomUUID(),goalId=randomUUID(),offerId=randomUUID(),older=randomUUID()
   const review=await add('Agent proposal','running','Waiting for approval',{agent:{provider:'Local',pending:jobId,
     steps:[{state:'running',target,jobId,title:'Prepare a note',detail:'Hidden detail'}]}})
-  await add('Handoff','review','Choose a machine in Machine pool',{offerId})
+  await add('Handoff','review','Choose a machine in Constellation',{offerId})
   await add('Blocked plan','failed','Goal needs attention',{goalId})
   await add('Summarize a long 📄 report and find the important action items','running','Reading the report')
   await add('Next task','queued','Next in line')

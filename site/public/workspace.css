@@ -10,7 +10,7 @@
 [hidden],.workspace:has(#desk[hidden],#connect:not([hidden])) .linked,
 .workspace:has(#connect:not([hidden])) #desk,.workspace:has(#desk:not([hidden])):has(#connect[hidden]) .standalone,
 #account:not(.guest):has(#account-name:empty),#account:not(.guest) .guest-only,
-#account.guest #account-panel>:not(.guest-only,.appearance,#account-install){display:none!important}
+#account.guest #account-panel>:not(.guest-only,.appearance){display:none!important}
 html,body{margin:0;height:100%;overscroll-behavior:none}
 body,h1,h2,h3,p{margin:0}
 body{background:#fff}
@@ -266,7 +266,7 @@ article>button{margin:10px 5px 0 0}
 .workspace-resources>div:first-child{flex:1 1 350px;min-width:0}
 .workspace-resources h2{font-size:15px;margin-bottom:6px}
 .workspace-resources p{font-size:13px}
-.workspace-resources p a,.setting p a,#connect .note a{color:#075f54;text-decoration:underline;text-underline-offset:3px}
+.workspace-resources p a,.setting p a,#connect p a{color:#075f54;text-decoration:underline;text-underline-offset:3px}
 .workspace-resources .footer-links{display:grid;gap:10px}
 .workspace-resources .footer-links a{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:8px 15px;border-radius:24px;font-weight:560;font-size:14px}
 .workspace-resources .apps-link{background:var(--mint);color:#106859}
@@ -907,7 +907,7 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
 
   /* Sign-in, account and the navigation rail */
   & :is(#connect,#signin,#load-failed){background:radial-gradient(ellipse 55% 55% at 49% 8%,#193930,transparent)}
-  & :is(#signin-next,#device-code,#computer-reply,#computer-list small,#computer-review a,.setting p a,#connect .note a,.workspace-resources p a){color:var(--teal)}
+  & :is(#signin-next,#device-code,#computer-reply,#computer-list small,#computer-review a,.setting p a,#connect p a,.workspace-resources p a){color:var(--teal)}
   & .connect-mark svg{background:var(--surface)}
   & :is(#refresh[aria-busy=true],#workspace-update,#rail .badge){background:var(--mint);color:var(--teal);border-color:#31584f}
   & #account-button[data-update]:after{border-color:var(--paper);background:var(--teal)}

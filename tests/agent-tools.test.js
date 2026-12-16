@@ -182,10 +182,13 @@ test('recognized sensitive content is filtered before storage and search, includ
   const {tools,save,run,path}=fixture(t)
   const name='report.md'
   const raw=['Bearer do-not-display','api_key=do-not-display','password: "do-not-display"',
+    'Invite 0123-4567-89AB-CDEF-GHJK-MNPQ or 0123456789abcdefghjkmnpq',
+    'Keep the ID 11111111-2222-3333-4444-555555555555',
     'luma://pair?code=do-not-display','-----BEGIN PRIVATE KEY-----\ndo-not-display\n-----END PRIVATE KEY-----'].join('\n')
   const {artifact}=await save(name,raw)
   const filtered=await tools.read(one,name)
-  assert.ok(filtered.includes('[redacted]') && !filtered.includes('do-not-display'))
+  assert.ok(filtered.includes('Invite [redacted] or [redacted]') && !filtered.includes('do-not-display'))
+  assert.ok(filtered.includes('Keep the ID 11111111-2222-3333-4444-555555555555'))
   assert.equal(artifact.sha256,sha(filtered))
   await save('form.csv','name,password\nAnn,do-not-display\n')
   await save('form.json','[{"id":1,"access_token":"do-not-display"}]')

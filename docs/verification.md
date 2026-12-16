@@ -22,7 +22,7 @@
 ## Version 0.6.47
 
 - In both the app and portal, attach a Markdown file to a draft. Switch chats and return. Check the machine and **Chat settings**, then ask Luma to make a note from the file. Open it from the result.
-- Open the portal while the coordinator is offline. Restore connectivity and verify the same pool returns without repeating the task.
+- Open the portal while the coordinator is offline. Restore connectivity and verify the same Constellation returns without repeating the task.
 
 ## Version 0.6.46
 
@@ -59,7 +59,7 @@
 
 ## Version 0.6.40
 
-- Open Advanced with ⌘7 or Ctrl 7. Use Settings to reach Machine pool and History. Check appearance in the top-right account menu.
+- Open Advanced with ⌘7 or Ctrl 7. Use Settings to reach Constellation and History. Check appearance in the top-right account menu.
 - On Mac, choose **All Chats** from the menu bar with Luma hidden. Check **File → Transcribe Recording** on macOS 26 or later.
 - In **Install on another device**, visit GitHub and check Back from the QR code, AI prompt and install steps. Only the explicit copy button should change the clipboard.
 - Choose a workflow and a note with `@`. Check the exact copies in the sent message. Test a machine change and disconnection before sending.
@@ -90,9 +90,9 @@
 - Browser checks cover replacement of controls during review, cancellation, a private screen, a premature handback, a takeover during planning, network restrictions and cleanup. A visible browser on a Mac loaded the public Luma homepage, scrolled to Common questions and expanded the requested answer. Tests cannot establish compatibility with every site.
 - Linked chat tests check a request to the coordinator by role, a resource check on another computer, return receipts and missing destinations. Windows checks exercise protocol and application logic on the build machine. The native Windows desktop was not run.
 
-- Temporary portal and coordinator profiles verify that new encrypted access details and chat snapshots persist only on the coordinator. Tests cover cross-account rejection, simultaneous claims, revision conflicts, a lost migration acknowledgement, an offline pool and removal.
+- Temporary portal and coordinator profiles verify that new encrypted access details and chat snapshots persist only on the coordinator. Tests cover cross-account rejection, simultaneous claims, revision conflicts, a lost migration acknowledgement, an offline Constellation and removal.
 - Custom-domain checks exercise a disposable checkout and verify that a build for another portal cannot reuse the original registration. The [self-hosting guide](self-hosting.md) includes a Mac and Cloudflare Tunnel example.
-- Machine pool contrast tests sample actual backgrounds in light and dark mode. Portal checks cover support and privacy links at desktop and phone widths.
+- Constellation contrast tests sample actual backgrounds in light and dark mode. Portal checks cover support and privacy links at desktop and phone widths.
 
 ## Version 0.6.28
 
@@ -171,7 +171,7 @@ The 3,500-line Chromium insertion took about 12 seconds in one baseline check, a
 
 Model-led Agent tests used a saved two-step limit, a partial tool list and 56 consecutive decisions. Every decision saw the full built-in catalog. A 40-action sequence delivered all 40 verified results exactly once. A separate run failed on action 75, preserved the error in both the immediate reply and history and sent no later actions. Tests also covered cancellation, restart recovery, stale settings, denied member access, shared-device revocation, external provider consent, connector selection and schedule migration. All machine actions in these cases used fixtures.
 
-The session view passed tests on the desktop dashboard and encrypted owner workspace. Version 0.6.19 requested totals and names separately. Tests used synthetic labels and covered closing, changing pages, going offline, changing accounts, revoking access, canceling a delayed request and reordering results. Opening the machine pool alone did not trigger a read. No label went into a local chat, retained workspace history or browser storage.
+The session view passed tests on the desktop dashboard and encrypted owner workspace. Version 0.6.19 requested totals and names separately. Tests used synthetic labels and covered closing, changing pages, going offline, changing accounts, revoking access, canceling a delayed request and reordering results. Opening the Constellation alone did not trigger a read. No label went into a local chat, retained workspace history or browser storage.
 
 Browser checks covered 320-pixel layouts, keyboard navigation, filtering, partial replies, focus recovery, accessibility and clean disposal. No test attached to a terminal or read pane contents.
 
@@ -311,7 +311,7 @@ The [release builder](../scripts/build-release.md) verifies a clean main checkou
 
 ## Web workspace update after 0.5.2
 
-Node 24 passed 286 root tests and 65 portal service tests. Browser checks verified that searching the current pool opens the intended conversation, that a draft retains its selection and that unsent text in a new conversation stays in that tab. Activity checks covered a device approval behind 12 newer receipts and a reopened scheduled draft. No new desktop or mobile package is needed for this update.
+Node 24 passed 286 root tests and 65 portal service tests. Browser checks verified that searching the current Constellation opens the intended conversation, that a draft retains its selection and that unsent text in a new conversation stays in that tab. Activity checks covered a device approval behind 12 newer receipts and a reopened scheduled draft. No new desktop or mobile package is needed for this update.
 
 In the local `tests/workspace-reconnect-ui.js` fixture, four independent browser profiles following one running turn made 18 state requests and four transcript reads in 10.8 seconds. Stop appeared in 54 ms with both a state read and a history save deliberately stalled. The fixture also tested a lost approval response, avoided repeating the action and verified that membership checks still run during a retry delay. These times exclude the public network and vary between runs.
 

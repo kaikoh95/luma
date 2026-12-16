@@ -44,7 +44,7 @@ await portalFixture(async({page,cloud,settled})=>{
   assert.equal(await toggle.getAttribute('aria-expanded'),'true')
   assert.equal(await page.locator('#rail kbd:visible').count(),0)
   assert.equal(await page.locator('#rail luma-appearance,#pair-device').count(),0)
-  assert.equal(await page.locator('#rail .devices button[aria-label="Pair device"]').count(),1)
+  assert.equal(await page.locator('#rail .devices button[aria-label="Add a computer"]').count(),1)
   assert.equal(await page.locator('#rail button svg').evaluateAll(nodes=>nodes.every(svg=>!!svg.childElementCount)),true)
   await account.click()
   assert(await menu.locator('#pool-picker').isHidden())
@@ -52,7 +52,7 @@ await portalFixture(async({page,cloud,settled})=>{
   await menu.locator('[data-nav=machines]').click()
   await page.locator('[data-page=machines]').waitFor()
   assert.equal(new URL(page.url()).hash,'#machines')
-  assert.equal(await page.title(),'Luma · Machine pool')
+  assert.equal(await page.title(),'Luma · Constellation')
   for(const legacy of ['accounts','settings/accounts']){
     await page.click('#rail [data-nav=settings]')
     await page.goto(site+'/workspace#'+legacy)

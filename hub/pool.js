@@ -54,7 +54,7 @@ export class MachinePool {
   }
   get reserve(){return this.hub.data.pool?.reserve||defaults}
   configure(self,{name,reserve,autoRun}){
-    requireThat(self===baseId,403,'Only the coordinator can change pool settings.')
+    requireThat(self===baseId,403,'Only the main computer can change resource settings.')
     requireThat(typeof name==='string' && name.trim().length>0 && name.trim().length<=48 && !/\p{C}/u.test(name),400,'Choose a machine name up to 48 characters.')
     const limits={}
     for(const k of dimensions){
@@ -164,7 +164,7 @@ export class MachinePool {
     const current=checkTarget(this.hub,self,original,proposal.action)
     if(target!==original){
       const best=this.recommend(self,current,proposal)
-      requireThat(best && best.id===target,409,'Availability or permissions changed. Review the pool again.')
+      requireThat(best && best.id===target,409,'Availability or permissions changed. Check your Constellation again.')
     }
     const d=checkTarget(this.hub,self,target,proposal.action)
     const verified=validate(proposal.action,proposal.value,d)

@@ -54,6 +54,8 @@ struct AdapterTests {
         precondition(ClipboardFilter.permits(["public.utf8-plain-text", "com.apple.is-remote-clipboard"]))
         precondition(!ClipboardFilter.permits(["com.apple.is-remote-clipboard", "org.nspasteboard.TransientType"]))
         for content in ["", "123456", "luma://pair?url=example", "A verification code",
+                        "0123-4567-89AB-CDEF-GHJK-MNPQ", "0123456789abcdefghjkmnpq",
+                        " 01234567\t89aB-cdef\nGHJKmnpq ", "Invite abcd efgh jkmn pqrs tvwx yzab",
                         "https://example.org/?token=sample", "password: sample",
                         String(repeating: "🐝", count: 901)] {
             precondition(!ClipboardFilter.permitsText(content))

@@ -150,7 +150,7 @@ export class LinkedMac {
           409,'The request changed. No action ran. Check the linked hub.')
         const receipt={id:randomUUID(),action:checked.action,value:checked.value}
         await this.hub.runLocal(receipt)
-        requireThat(this.link.info?.id===device,409,'The pool link changed after execution. Check the result before retrying.')
+        requireThat(this.link.info?.id===device,409,'The connection changed after execution. Check the result before retrying.')
         try{return await this.link.call(path,{status:receipt.status,result:receipt.result})}
         catch {throw new Error('Receipt not delivered. Check this computer before retrying.')}
       } finally {this.claims.delete(id)}

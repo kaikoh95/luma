@@ -16,10 +16,13 @@ Open [Install Luma](https://luma.kaikoh.io/install) or choose **Settings → Ins
 
 These are development builds. [Check the download and platform requirements](docs/install.md). On phones and tablets, use the [web workspace](https://luma.kaikoh.io/workspace) in your browser.
 
-1. Choose one computer as the coordinator. Keep it awake and online for remote work and schedules.
+1. Choose your main computer (the coordinator). Keep it awake and online for remote work and schedules.
 2. Open **Settings → Agent settings → Scan this computer**. Choose a provider and review permissions.
 3. Start a chat. Try *Calculate 18% of 120 and save the result in tip.md.* Check the file in the reply.
-4. Under **Settings → Machine pool**, choose **Pair machine**. On a new Mac, select **+** beside **Devices**, then **I have a pairing link**. [Pairing instructions for all devices](docs/install.md#connect-another-device)
+4. Open **Settings → Constellation** to see your computers, who owns them and what’s shared. For access from the portal, [link your workspace](docs/install.md#encrypted-luma-sync-across-networks).
+5. To add your own computer with Luma sync, choose **Add a computer → My computer** in the app or linked owner portal. On the new computer, select **+** beside **Devices**, then **I have a code**. Enter the pairing code or private link. [Windows and direct Wi-Fi setup](docs/install.md#connect-another-device)
+
+**Inviting someone else?** On your main computer, use **Settings → Constellation → People → Add member**. Keep **My computer** codes private. They grant owner access, including shared clipboard history. [Invite a member and manage access](docs/sharing.md#pair-then-grant-access)
 
 ## Talk to Luma
 
@@ -36,7 +39,7 @@ The selected machine still runs your tasks while it’s awake and connected. For
 ## Your machines and your data
 
 - **Direct pairing** works over a trusted network. Leave Luma sync off. No domain or portal account is required.
-- **Hosted workspace** uses [Luma’s portal](https://luma.kaikoh.io). By default, pair once and sign in from any browser with the same account. Choose [Require a browser key](docs/portal-accounts.md#require-a-browser-key) when linking a pool to limit access to browsers where you save or import its encrypted key. The portal stores account and routing records, relays encrypted requests and can derive the standard account key. [Storage and retention](docs/self-hosting.md#trust-data-and-availability)
+- **Hosted workspace** uses [Luma’s portal](https://luma.kaikoh.io). By default, pair once and sign in from any browser with the same account. Choose [Require a browser key](docs/portal-accounts.md#require-a-browser-key) when linking a Constellation to limit access to browsers where you save or import its encrypted key. The portal stores account and routing records, relays encrypted requests and can derive the standard account key. [Storage and retention](docs/self-hosting.md#trust-data-and-availability)
 - **Self-hosting** uses your domain, sign-in provider and matching desktop builds. Choose a [Cloudflare Worker](docs/cloud-hosting.md) or a [Mac or Linux host with a tunnel](docs/self-hosting.md). Give your setup agent this prompt.
 
 > Start with `docs/self-hosting.md` in the Luma repo. Confirm my domain, fork and hosting choice. Set up sign-in and the portal, build the desktop apps for my domain, then verify pairing in a second browser. Keep the coordinator private and secrets outside Git.

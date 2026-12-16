@@ -1,125 +1,198 @@
+import icons from '/icons.js'
+
 // Invitations exist only in the open dialog. The coordinator checks the
 // authenticated workspace again on creation, cancellation and redemption.
+const icon=name=>`<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name]}</svg>`
+const pairingCode=/^[0-9ABCDEFGHJKMNPQRSTVWXYZ]{4}(?:-[0-9ABCDEFGHJKMNPQRSTVWXYZ]{4}){5}$/
 export function workspaceAccounts({host,send,link,computers,report}){
   host.innerHTML=`<section class="wa-profile">
       <div><h2 id="wa-account"></h2><p id="wa-email"></p></div>
       <div class="row"><button id="wa-computers" type="button" class="minor" aria-haspopup="dialog">Signed-in computers</button>
-        <button id="wa-pool" type="button" class="minor">Link a pool</button></div>
+        <button id="wa-pool" type="button" class="minor">Link another Constellation</button></div>
     </section>
-    <section class="wa-members"><h2>Pool members</h2><ul id="wa-list"></ul><p id="wa-guide"></p></section>
+    <section class="wa-members"><h2>People</h2><ul id="wa-list"></ul><div id="grants"></div><p id="wa-guide"></p></section>
     <a class="minor" href="#install">Install on another device</a>`
   const dialog=document.createElement('dialog')
   dialog.id='wa-dialog'
   dialog.setAttribute('aria-labelledby','wa-title')
-  dialog.innerHTML=`<h2 id="wa-title">Pair a device</h2>
-    <label for="wa-member">Pool account</label><select id="wa-member"></select>
-    <p id="wa-access"></p>
+  dialog.innerHTML=`<h2 id="wa-title">Add a computer</h2>
+    <div id="wa-choose">
+      <p>Whose computer is it?</p>
+      <button type="button" class="wa-choice minor" id="wa-create">
+        ${icon('Laptop')}<span><b>My computer</b><small>Give it owner access, including my shared clipboard.</small></span>${icon('ChevronRight')}
+      </button>
+      <button type="button" class="wa-choice" id="wa-other">
+        ${icon('UsersRound')}<span><b>Someone else’s computer</b><small>Choose a member. They decide what to share.</small></span>${icon('ChevronRight')}
+      </button>
+    </div>
+    <div id="wa-invite" hidden>
+      <label for="wa-member">Who owns this computer?</label>
+      <select id="wa-member" aria-describedby="wa-member-info"></select>
+      <p id="wa-member-info"></p>
+    </div>
     <div id="wa-ready" hidden>
-      <p>On the new Mac, choose <b>Devices → + → I have a pairing link</b>. On Windows, choose <b>Connect to coordinator</b>. Paste the link in Luma.</p>
-      <label for="wa-link">Private one-time link</label>
-      <input type="password" readonly autocomplete="off" id="wa-link" spellcheck="false">
+      <p id="wa-access"></p>
+      <div id="wa-code-card" hidden>
+        <label for="wa-code">Pairing code</label>
+        <input readonly autocomplete="off" autocorrect="off" spellcheck="false" dir="ltr" id="wa-code">
+      </div>
+      <div id="wa-link-card">
+        <label for="wa-link">Private one-time link</label>
+        <input type="password" readonly autocomplete="off" id="wa-link" spellcheck="false">
+      </div>
+      <p>In Luma on the new computer, select <b>+</b> beside <b>Devices</b>, then <b>I have a code</b>. <span id="wa-next"></span></p>
+      <small>On Windows, enter it on the welcome screen and choose <b>Connect to coordinator</b>.</small>
       <small id="wa-expiry"></small>
     </div>
     <p role="status" id="wa-response"></p>
-    <div class="row"><button type="button" id="wa-create">Create pairing link</button>
-      <button type="button" id="wa-copy" hidden>Copy pairing link</button>
-      <button type="button" class="minor" id="wa-close">Cancel</button></div>`
+    <div class="row"><button type="button" id="wa-send" hidden>Create invitation</button>
+      <button type="button" id="wa-copy" hidden>${icon('Copy')}<span></span></button>
+      <button type="button" class="minor" id="wa-copy-link" hidden>Copy link</button>
+      <button type="button" class="minor" id="wa-back" hidden>Back</button>
+      <button type="button" class="quiet" id="wa-close">Cancel</button></div>`
   document.body.append(dialog)
   const $=id=>document.getElementById(id)
   const member=$('wa-member'),create=$('wa-create'),copy=$('wa-copy'),close=$('wa-close')
-  const field=$('wa-link'),reply=$('wa-response')
+  const other=$('wa-other'),invite=$('wa-send'),back=$('wa-back')
+  const field=$('wa-link'),code=$('wa-code'),copyLink=$('wa-copy-link'),reply=$('wa-response')
   const triggers=[$('accounts-pair'),$('pair-device-add')].filter(Boolean)
   let context,active,timer,stamp
   const update=text=>{reply.textContent=text}
   const allowed=state=>state?.account?.id==='owner' && state.account.role==='owner' && state.browserSession?.pairingV1===true
+  const members=()=>context?.state.accounts?.filter(a=>a.role==='member' && a.id!=='owner')||[]
+  const selected=()=>members().find(a=>a.id===member.value)
   function clear(){
     clearTimeout(timer)
     active=null
-    field.value=''
+    field.value=code.value=''
+    field.type='password'
     member.replaceChildren()
     update('')
-    for(const id of ['wa-access','wa-expiry']) $(id).textContent=''
+    for(const id of ['wa-access','wa-expiry','wa-member-info']) $(id).textContent=''
     if(dialog.open) dialog.close()
   }
-  const revoke=id=>send({op:'cancel',id}).catch(()=>report('Cancellation could not be confirmed. Keep the link private until it expires.'))
+  const revoke=id=>send({op:'cancel',id}).catch(()=>report('Cancellation could not be confirmed. Keep this invitation private until it expires.'))
   function cancel(){
-    const id=active?.id
+    const id=active?.scope===context?.scope && active?.id
     clear()
     if(id) void revoke(id)
   }
   close.onclick=cancel
   dialog.oncancel=e=>{e.preventDefault();cancel()}
-  function describe(){
-    const target=context.state.accounts.find(row=>row.id===member.value)
-    $('wa-access').textContent=target.role==='owner'?
-      'Owner access, including shared clipboard history. Only pair a computer you own. Screen control has separate permissions.':
-      target.name+' will use their own clipboard and the access shared with this member. Send the link only to them.'
-  }
-  member.onchange=describe
-  function open(){
-    if(!allowed(context?.state)) return
-    if(!context.ready) return report('Reconnect to the coordinator before pairing a computer.')
-    clear()
-    active={scope:context.scope}
-    member.replaceChildren(...context.state.accounts.map(a=>new Option(a.name+' · '+(a.role==='owner'?'Owner':'Member'),a.id)))
-    member.value=context.state.account.id
-    member.disabled=create.hidden=create.disabled=copy.disabled=false
-    $('wa-ready').hidden=copy.hidden=true
+  dialog.onclose=()=>{if(!dialog.open && active) cancel()}
+  function choose(shared){
+    update('')
+    $('wa-choose').hidden=shared
+    $('wa-invite').hidden=back.hidden=!shared
+    $('wa-ready').hidden=copy.hidden=copyLink.hidden=true
+    create.disabled=other.disabled=back.disabled=false
     close.textContent='Cancel'
-    describe()
-    dialog.showModal()
-    member.focus()
+    const options=shared?members():[]
+    invite.hidden=!options.length
+    invite.disabled=true
+    member.replaceChildren(new Option('Select a member',''),...options.map(a=>new Option(a.name,a.id)))
+    member.disabled=!options.length
+    $('wa-member-info').textContent=options.length?'Members have separate clipboards. Only invite the person you choose.':
+      'Add a member first in Settings → Constellation → People on your main computer.'
+    const first=shared?(options.length?member:back):create
+    if(dialog.open) first.focus()
   }
-  for(const b of triggers) b.onclick=open
+  member.onchange=()=>{invite.disabled=!selected()}
+  other.onclick=()=>choose(true)
+  back.onclick=()=>choose(false)
+  function open(){
+    if(!allowed(context?.state) || active) return
+    if(!context.ready) return report('Reconnect to your main computer before pairing.')
+    active={scope:context.scope}
+    choose(false)
+    dialog.showModal()
+    create.focus()
+  }
+  for(const b of triggers){
+    b.onclick=open
+    b.setAttribute('aria-controls',dialog.id)
+    b.setAttribute('aria-haspopup','dialog')
+  }
   $('wa-computers').onclick=computers
   $('wa-pool').onclick=link
-  copy.onclick=async()=>{
+  copy.onclick=()=>copyValue(code.value?code:field)
+  copyLink.onclick=()=>copyValue(field)
+  field.onblur=()=>{field.type='password'}
+  async function copyValue(input){
     const request=active
-    if(!request?.id || !field.value || request.expires<=Date.now()) return
+    if(!request?.id || !input.value || request.expires<=Date.now()) return
     try{
-      await navigator.clipboard.writeText(field.value)
-      if(active===request) update('Link copied. Paste it only in the new app.')
+      await navigator.clipboard.writeText(input.value)
+      if(active===request) update((input===code?'Code':'Link')+' copied. Paste it only in Luma on the new computer.')
     }catch{
-      if(active===request){field.focus();field.select();update('Copy the selected link with your keyboard.')}
+      if(active!==request) return
+      if(input===field){
+        $('wa-link-card').hidden=false
+        field.type='text'
+      }
+      input.focus()
+      input.select()
+      update('Use Copy on the selected text.')
     }
   }
-  create.onclick=async()=>{
-    if(!active || !context?.ready || !allowed(context.state) || create.disabled) return
+  create.onclick=()=>issue(context?.state.account)
+  invite.onclick=()=>issue(selected())
+  async function issue(target){
+    if(!active || active.pending || active.id || !target || !context?.ready || !allowed(context.state)) return
+    const personal=target.id===context.state.account.id
+    const valid=personal?!$('wa-choose').hidden:!$('wa-invite').hidden && target===selected()
+    if(!valid) return
     const request=active
-    member.disabled=create.disabled=true
-    update('Creating a one-time link…')
+    request.pending=true
+    request.target=target.id
+    request.known=new Set(context.state.devices.map(device=>device.id))
+    member.disabled=create.disabled=invite.disabled=other.disabled=back.disabled=true
+    update('Creating your invitation…')
     try{
       const prefix='luma://pair?url='+encodeURIComponent(location.origin)+'&pin='
-      const {id,link,expires}=await send({op:'create',accountId:member.value})
+      const {id,link,expires,shortCode}=await send({op:'create',accountId:target.id})
       if(!/^[a-f0-9-]{36}$/.test(id) || !Number.isSafeInteger(expires) || expires<=Date.now() ||
         typeof link!=='string' || !link.startsWith(prefix) ||
-        !/^[a-f0-9]{64}&code=[A-Za-z0-9_-]{43}$/.test(link.slice(prefix.length))) throw Error('The link could not be verified. Check your coordinator.')
+        !/^[a-f0-9]{64}&code=[A-Za-z0-9_-]{43}$/.test(link.slice(prefix.length))) throw Error('Invalid invitation.')
       if(request!==active || !context?.ready || request.scope!==context.scope){
         if(request.scope===context?.scope) void revoke(id)
         return
       }
       Object.assign(request,{id,expires})
       field.value=link
-      $('wa-expiry').textContent='Valid once until '+new Date(expires).toLocaleTimeString()+'. Keep this window open until paired.'
+      // The full link still works with older versions. Neither value enters
+      // HTML attributes, local storage, navigation or a status message.
+      const hasCode=typeof shortCode==='string' && pairingCode.test(shortCode)
+      code.value=hasCode?shortCode:''
+      $('wa-code-card').hidden=copyLink.hidden=!hasCode
+      $('wa-link-card').hidden=hasCode
+      copy.querySelector('span').textContent=hasCode?'Copy code':'Copy link'
+      $('wa-next').textContent=hasCode?'Enter this code.':'Paste the link.'
+      $('wa-access').textContent=personal?'Only use this on your own computer. It grants owner access.':
+        'Send this privately to '+target.name+'. They choose whether to share their computer.'
+      $('wa-expiry').textContent='Expires at '+new Date(expires).toLocaleTimeString()+'. Keep this window open until paired.'
+      $('wa-choose').hidden=$('wa-invite').hidden=invite.hidden=back.hidden=true
       $('wa-ready').hidden=copy.hidden=false
-      create.hidden=true
       close.textContent='Cancel pairing'
-      update('')
+      update('Waiting for the new computer…')
       copy.focus()
       timer=setTimeout(()=>{
-        if(request===active){clear();report('The pairing link expired. Create a fresh link to continue.')}
+        if(request===active){clear();report('The invitation expired. Add the computer again for a new one.')}
       },Math.max(0,expires-Date.now()))
     }catch(error){
       if(active!==request) return
-      update(error.status===409?error.message:'Could not create a link. Check the coordinator and try again.')
-      member.disabled=create.disabled=false
+      request.pending=false
+      update(error.status===409?error.message:'Could not create the invitation. Check your main computer and try again.')
+      member.disabled=create.disabled=other.disabled=back.disabled=false
+      invite.disabled=!selected()
+      ;(personal?create:invite).focus()
     }
   }
   return {
     reset(){
       clear()
       context=stamp=null
-      for(const id of ['wa-list','wa-account','wa-email','wa-guide']) $(id).replaceChildren()
+      for(const id of ['wa-list','wa-account','wa-email','wa-guide','grants']) $(id).replaceChildren()
       for(const b of triggers) b.hidden=true
     },
     render(state,email,scope,ready){
@@ -131,7 +204,15 @@ export function workspaceAccounts({host,send,link,computers,report}){
       if(active && (!ready || !owner || scope!==active.scope || key!==stamp)) cancel()
       if(active?.id){
         if(state.browserSession.openInvitation===active.id) active.seen=true
-        else if(active.seen){clear();report('The pairing link is closed. Check Machine pool for the new computer.')}
+        else{
+          // A fast redemption can happen between polls. A member's private
+          // computer may stay invisible, so a closed link alone proves nothing.
+          const added=state.devices.find(d=>d.platform!=='web' && d.accountId===active.target && !active.known.has(d.id))
+          if(active.seen || added){
+            clear()
+            report(added?added.name+' is now in Devices.':'Pairing closed. Check your Constellation for shared computers.')
+          }
+        }
       }
       if(stamp===key) return
       stamp=key
@@ -146,9 +227,9 @@ export function workspaceAccounts({host,send,link,computers,report}){
         return item
       }))
       $('wa-guide').textContent=owner?
-        'To invite a member or change their access, open Machine pool on the coordinator.':
-        state.account.role==='owner'?'Update and link your coordinator to pair a device from this workspace.':
-        'Ask the pool owner for a one-time device link. Each member controls which machines they share.'
+        'Invite members or change access in Settings → Constellation → People on your main computer.':
+        state.account.role==='owner'?'Update and link your main computer to pair more devices here.':
+        'Ask the Constellation owner for a private pairing link. You choose which computers to share.'
     }
   }
 }

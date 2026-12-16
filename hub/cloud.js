@@ -12,6 +12,7 @@ import {workspaceSnapshot} from './state-sync.js'
 import {hasReferences,referenceBytes} from './reference-payload.js'
 import {importBodyLimit} from './agent-tools.js'
 import {Problem,requireThat} from './core.js'
+import {appInvitation} from './pairing-code.js'
 
 export const site='https://luma.kaikoh.io'
 const pinPattern=/^[a-f0-9]{64}$/
@@ -259,7 +260,7 @@ export class CloudTasks {
       }
       return {ok:true}
     }
-    requireThat(data.op==='create' && typeof data.accountId==='string' && Object.keys(data).length===2,400,'Choose a pool account.')
+    requireThat(data.op==='create' && typeof data.accountId==='string' && Object.keys(data).length===2,400,'Choose a person in this Constellation.')
     requireThat(!pending || pending.expires<=Date.now(),409,'An invitation is already open. Finish it or wait until it expires.')
     requireThat(this.hub.data.devices.length<20,409,'Remove a device on the coordinator before adding another.')
     return this.invite(data.accountId,false,self)
@@ -267,7 +268,9 @@ export class CloudTasks {
   async invite(accountId,browser,issuer){
     const account=this.hub.account(accountId),prior=this.hub.invite
     requireThat(this.active,403,'Connect Luma sync first.')
-    const pin=randomBytes(32).toString('hex'),key=this.hub.data.cloud.key
+    requireThat(browser===undefined || typeof browser==='boolean',400,'Choose an invitation type.')
+    const app=browser?null:appInvitation()
+    const pin=app?.pin??randomBytes(32).toString('hex'),key=this.hub.data.cloud.key
     const ownerWeb=browser && accountId==='owner'
     requireThat(!ownerWeb || !this.signIn,409,'Finish signing in before pairing your workspace.')
     const personal=ownerWeb && this.hub.data.cloud.machineId
@@ -278,14 +281,14 @@ export class CloudTasks {
       this.maintain()
       throw new Problem(409,'Pairing changed. Check the account and try again.')
     }
-    const ticket=this.hub.createInvite(accountId)
+    const ticket=this.hub.createInvite(accountId,null,app?.code)
     ticket.cloudPin=pin
     ticket.browser=browser===true
     if(issuer) Object.assign(ticket,{issuer,invitationId:randomUUID()})
     this.delay=0
     this.wake()
     return {link:'luma://pair?'+new URLSearchParams({url:site,pin,code:ticket.code}),expires:ticket.expires,
-      ...(issuer?{id:ticket.invitationId}:{})}
+      ...(app?{shortCode:app.shortCode}:{}),...(issuer?{id:ticket.invitationId}:{})}
   }
   // Hold a queue slot only during ordered work. Slow result uploads must
   // never serialize subsequent changes or repeats of an already claimed ID.

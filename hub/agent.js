@@ -783,7 +783,7 @@ export class AgentRuntime{
         return safe(d.name,55)+(d.coordinator?' · Coordinator':'')+(d.requestOrigin?' · Sent from here':'')+' · '+(!d.online?'Offline':values.length?values.join(' · '):'Online · Metrics unavailable')
       })
       return {...resultPage('machines',devices,input.offset,budget),summary:summary.join('\n')+
-        (devices.length>summary.length?'\n'+(devices.length-summary.length)+' more in Machine pool.':'')}
+        (devices.length>summary.length?'\n'+(devices.length-summary.length)+' more in Constellation.':'')}
     }
     if(tool==='apps.search'){
       allowedKeys(input,['machine','query','offset'])
@@ -1093,7 +1093,7 @@ export class AgentRuntime{
           hub.pool.offers.get(choice.offerId).agent=true
           addStep(session,{title:'Check capacity',tool:'machines.act',state:'done',target:target.id,
             detail:'Near the configured limit. Choose a machine before this action runs.'})
-          return {...choice,engine:{type:'command',name:'Machine pool'}}
+          return {...choice,engine:{type:'command',name:'Constellation'}}
         }
       }
       const placement=typed && offer(command)

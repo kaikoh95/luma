@@ -1,7 +1,9 @@
+using System.Buffers.Text;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
@@ -342,8 +344,24 @@ class UserError(string message,int? status = null) : Exception(message) {
 
 record Invite(string Endpoint, string Pin, string Code) {
     public override string ToString() => "Luma invitation";
+    const string Symbol = "[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]";
+    static string? CompactCode(string text) {
+        string key = Regex.Replace(text,@"[\s\uFEFF-]","");
+        return key.Length==24 && Regex.IsMatch(key,@"\A"+Symbol+@"{24}\z") ? key.ToUpperInvariant() : null;
+    }
+    public static bool IsPrivate(string text) => text.Contains("luma://pair?",StringComparison.OrdinalIgnoreCase)
+        || CompactCode(text)!=null || Regex.IsMatch(text,@"\b(?:"+Symbol+@"{4}[\s\uFEFF-]*){5}"+Symbol+@"{4}\b");
+
     public static Invite Parse(string text) {
-        UserError Invalid() => new("Paste the full pairing link from the coordinator’s Pair device panel.");
+        UserError Invalid() => new("Enter the pairing code or paste the private link from Luma.");
+        if (text.Length<=1024 && CompactCode(text) is {} key) {
+            // Matches hub/pairing-code.js. Only the public routing pin goes to the relay.
+            byte[] bytes = Encoding.ASCII.GetBytes(key);
+            try {
+                byte[] Derive(string label) => HMACSHA256.HashData(bytes,Encoding.ASCII.GetBytes("luma.pair.v1:"+label));
+                return new(TaskRelay.Origin,Convert.ToHexStringLower(Derive("pin")),Base64Url.EncodeToString(Derive("code")));
+            } finally { CryptographicOperations.ZeroMemory(bytes); }
+        }
         text = text.Trim();
         if (text.Length > 2048 || !Uri.TryCreate(text.Trim(), UriKind.Absolute, out var link)
             || link.Scheme != "luma" || link.Host != "pair" || link.Fragment != "" || link.UserInfo != ""
@@ -539,8 +557,10 @@ sealed partial class Hub : IDisposable {
     public Task<Ok> Unpair() => Call<Ok>("/v1/unpair", new {});
     public Task<Ok> Sync(bool enabled) => Cloud ? UpdateCloudClips(new { op="set",enabled },setting:true) :
         Call<Ok>("/v1/clipboard", new { enabled });
-    public Task<Ok> Share(string text) => Cloud ? UpdateCloudClips(new { op="share",text }) :
-        Call<Ok>("/v1/clipboard", new { text });
+    public Task<Ok> Share(string text) {
+        if (Invite.IsPrivate(text)) throw new UserError("Keep pairing invitations out of clipboard history.");
+        return Cloud ? UpdateCloudClips(new { op="share",text }) : Call<Ok>("/v1/clipboard", new { text });
+    }
     public Task<Ok> Remove(string id) => Cloud ? UpdateCloudClips(new { op="delete",id }) :
         Call<Ok>("/v1/clipboard", new { delete = id });
     public async Task<Job> Resolve(Job job, string status, string result = "") {
@@ -586,6 +606,7 @@ static class Privacy {
     public static bool Eligible(string text) {
         if (string.IsNullOrWhiteSpace(text) || text.Length > 1800 || text.Contains('\0')) return false;
         var value = text.Trim();
+        if (Invite.IsPrivate(value)) return false;
         if (Regex.IsMatch(value, @"(?i)luma://|127\.0\.0\.1:9043|password|passcode|secret|bearer\s|private key|token\s*[=:]|otpauth:|api[ _-]?key|verification code|authorization:|[?&](?:code|key|sig|auth)=|://[^/\s]+@|^\d{4,8}$|\b(?:\d[ -]?){13,19}\b|[a-z0-9_+/=-]{30,}")) return false;
         return value.Length < 8 || value.Any(char.IsWhiteSpace) || value.StartsWith("https://")
             || !value.Any(char.IsDigit) || !value.Any(char.IsLetter)

@@ -1,3 +1,4 @@
+import {chartView} from './sidebar.js'
 import {poolPanel} from './pool.js'
 import {parsePage,writeRoute,screenPath,ownerScreens} from './routes.js'
 import {destinations,machines} from './destinations.js'
@@ -51,7 +52,7 @@ for(const el of document.querySelectorAll('[data-icon]')) el.innerHTML=icon(el.d
 for(const el of document.querySelectorAll('.mascot')) el.append($('#character').content.cloneNode(true))
 if(linked) {
   // The local watcher can outlive a navigation in the native window.
-  // Never reuse its coordinator-specific consent in the linked pool.
+  // Never reuse its coordinator-specific consent in the linked Constellation.
   capture()
   window.addEventListener('pagehide',()=>{generation++;capture()})
   window.addEventListener('pageshow',event=>{if(event.persisted) void refresh(true)})
@@ -356,7 +357,7 @@ function options(){
 function render() {
   assist.status()
   main.dataset.view=['home','chat'].includes(view)?view:'list'
-  $('#page').textContent=({pool:'Machine pool',activity:'Requests',goals:'Goals',schedules:'Schedules',usage:'Usage',clipboard:'Clipboard'})[view]||(linked?'Linked coordinator':'Companion')
+  $('#page').textContent=({pool:'Constellation',activity:'Requests',goals:'Goals',schedules:'Schedules',usage:'Usage',clipboard:'Clipboard'})[view]||(linked?'Linked coordinator':'Companion')
   turnBar()
   $('#greeting').textContent='Hello, '+data.account.name
   $('#privacy').innerHTML=icon('ShieldCheck')+'<span class="cut">'+esc(data.account.name)+'</span>'
@@ -383,6 +384,7 @@ function render() {
     view==='activity'?listTitle('Requests')+(data.jobs.length?'<div class="list">'+data.jobs.map(jobCard).join('')+'</div>':empty('Inbox','No requests yet','Incoming actions and sent requests appear here.')):
     view==='chat'?'<div class="chat">'+messages.map(message).join('')+'</div>'+chatMeter(data.metrics,chatId,icon):''
   if(!keep || html!==chatMarkup) content.innerHTML=html
+  if(view==='pool') chartView(content.querySelector('[data-constellation]'),data)
   chatMarkup=view==='chat'?html:null
   followRun()
   if(keep) content.scrollTop=pinned?content.scrollHeight:top

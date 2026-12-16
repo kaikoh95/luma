@@ -78,7 +78,7 @@ Use **Advanced** for a fresh list, attachment status and [terminal access](insta
 
 ### Check Agent access
 
-Open **Settings → Agent settings** to see the selected provider and available connections. Machine pool shows current resource use. You can ask Agent to check a machine during a task.
+Open **Settings → Agent settings** to see the selected provider and available connections. **Settings → Constellation** shows current resource use. You can ask Agent to check a machine during a task.
 
 New coordinator versions let the model decide how long a task needs. There is no fixed step count. A repeated action or a missing receipt can still pause a task. Stop and Steer stay available while Agent works.
 
@@ -96,7 +96,7 @@ For names shared by multiple providers, specify the provider in the request. Own
 
 ## Choose the model and tools
 
-The owner’s choice sets the pool default. Finish current work first. Changing settings or adding or removing a server stops active agent runs. Actions already sent to a device may still finish.
+The owner’s choice sets the Constellation default. Finish current work first. Changing settings or adding or removing a server stops active agent runs. Actions already sent to a device may still finish.
 
 1. Open **Settings → Agent settings** on the coordinator or **Settings → Agent settings** on the web.
 2. Scan the coordinator, choose an available provider and check the data it receives.
@@ -128,7 +128,7 @@ These checks cover recognized instructions. A receipt can confirm that a device 
 Both options are off by default. They work independently.
 
 - In the **Luma** menu, turn on **Keep Mac awake during Agent work**. This can use extra power. Luma prevents idle system sleep while the coordinator reports active Agent work. It releases the request during approval-only waits, after Stop or completion, or when it loses contact with the coordinator. Display sleep and screen locking stay unchanged. This setting does not wake a sleeping Mac for a future schedule.
-- In **Workspace settings**, turn on **Agent task alerts** and give the browser permission. Leave this tab open. When it is hidden, Luma can alert you to completion or a request for review for known Agent tasks and schedules in this pool. Notifications omit chat titles, machine names and task details. Opening one checks access again. You can turn off alerts at any time. Reloading, signing out or changing pools also clears the choice.
+- In **Workspace settings**, turn on **Agent task alerts** and give the browser permission. Leave this tab open. When it is hidden, Luma can alert you to completion or a request for review for known Agent tasks and schedules in this Constellation. Notifications omit chat titles, machine names and task details. Opening one checks access again. You can turn off alerts at any time. Reloading, signing out or changing Constellations also clears the choice.
 
 Alerts require a secure browser with notification and Web Locks support. A sleeping computer or suspended tab can delay or prevent an alert. Check the chat for the latest result. Luma uses no push service.
 
@@ -164,7 +164,7 @@ Open **Workflows → New workflow** to save a reusable prompt on the coordinator
 
 In **Goals → New goal**, choose a machine. Leave **AI provider** on **Machine default** or choose an available provider for just this goal. **Start goal** runs it immediately. Use **Schedules** to start later. **View chat** opens the agent conversation with progress, usage, steering and stop controls.
 
-To host goals on a paired desktop, choose a provider in **Agent settings** on that machine. Open **Pair a device → Linked coordinator → Allow owner goals**. This shares available provider names and returns results to the pool owner. Choose **Stop hosting goals** there to turn it off.
+To host goals on a paired desktop, choose a provider in **Agent settings** on that machine. Open **Settings → Constellation → Manage connection → Allow owner goals**. This shares available provider names and returns results to the Constellation owner. Choose **Stop hosting goals** there to turn it off.
 
 ## Use references
 
@@ -250,7 +250,7 @@ Look for **Paused** in the conversation before closing the app. If the next acti
 
 ### Continue an incomplete task
 
-Open **Settings → History → Ready to continue** on the coordinator or [History → Ready to continue](https://luma.kaikoh.io/workspace#activity) in your linked web workspace. Each entry opens a conversation for review. Checkpoints are separate from running work. The list only includes available machines and the latest confirmed turn from a chat retained on this client. If an entry disappears, check that you are in the original pool and that the machine is online.
+Open **Settings → History → Ready to continue** on the coordinator or [History → Ready to continue](https://luma.kaikoh.io/workspace#activity) in your linked web workspace. Each entry opens a conversation for review. Checkpoints are separate from running work. The list only includes available machines and the latest confirmed turn from a chat retained on this client. If an entry disappears, check that you are in the original Constellation and that the machine is online.
 
 When Luma can safely reuse verified work, **Continue** appears on the latest incomplete Agent turn. For example, a task might save a table and lose the connection to its provider before writing the summary. Check the saved file and receipts first.
 
@@ -270,7 +270,7 @@ Use the paperclip → **Chat files** in the app or portal to find files from ear
 
 Use the paperclip → **Preview file** to view a PDF, media, text or data privately. Opening the viewer leaves the file out of chat history and makes no model request. Results from Luma still appear in the conversation.
 
-Select a file to preview, copy or download it. Return through the same pairing and chat. Another installation on the owner account has its own workspace. Browsers using the same linked pool share that web pairing.
+Select a file to preview, copy or download it. Return through the same pairing and chat. Another installation on the owner account has its own workspace. Browsers using the same linked Constellation share that web pairing.
 
 The model can receive recent conversation context, machine identifiers, file names, tool descriptions and excerpts of tool results. These can include note text, file content and device receipts. Keep secrets out of prompts and connected sources. Best-effort redaction when saving files cannot prevent earlier processing by a model.
 
@@ -335,7 +335,7 @@ In **Usage → Daily activity**, choose **7 days** or **30 days**, then **Export
 
 In **Usage → Recent sessions**, enter a word from a title, a model name, a category such as `Provider check`, or a combination. A chat that used more than one model can match any of them. Open a row to see its breakdown. Choose **Open chat** to return to a conversation that is still in this workspace. Opening the chat does not send a prompt.
 
-Search uses the most recent 250 entries for the current pool account. It runs on this device and excludes message bodies and unsent drafts. Titles and links appear only for matching conversations in this sender’s available history. A cleared chat or another device’s entry can still contribute to your account totals.
+Search uses the most recent 250 entries for the current account. It runs on this device and excludes message bodies and unsent drafts. Titles and links appear only for matching conversations in this sender’s available history. A cleared chat or another device’s entry can still contribute to your account totals.
 
 ## Read the usage for one run
 

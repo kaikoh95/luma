@@ -117,7 +117,7 @@ export function move(dir,operation){
   const digest=fingerprint(dir)
   const profile=JSON.parse(readFileSync(file,'utf8'))
   ensure(profile?.profile && Array.isArray(profile.devices) && Array.isArray(profile.jobs) &&
-    profile.accounts?.some(a=>a.id==='owner' && a.role==='owner'),'Missing pool owner or incomplete profile.')
+    profile.accounts?.some(a=>a.id==='owner' && a.role==='owner'),'Missing Constellation owner or incomplete profile.')
   const certificates=tls.filter(name=>info(join(dir,name)))
   ensure(certificates.length===2 || !certificates.length && !profile.devices.some(d=>!d.cloudPin && d.platform!=='web'),
     'Restore both direct pairing certificate files.')

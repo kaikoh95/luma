@@ -25,7 +25,9 @@ async function fixture(t){
   const response=await fetch('http://127.0.0.1:'+server.port+'/v1/invite',{method:'POST',
     headers:{'Content-Type':'application/json',Authorization:'Bearer '+server.token},body:'{}'})
   assert.equal(response.status,200)
-  const link=new URL((await response.json()).link)
+  const invite=await response.json()
+  assert.ok(!Object.hasOwn(invite,'shortCode'))
+  const link=new URL(invite.link)
   const {port}=new URL(link.searchParams.get('url'))
   link.searchParams.set('url','https://100.93.2.7:'+port)
   // Only substitute the test socket destination. Production rejects loopback URLs.

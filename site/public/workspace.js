@@ -30,7 +30,7 @@ let generation=0, refreshID=0, screen, assistance, dismissed='', expiry, freshne
 let online=navigator.onLine!==false, refreshRead, recheck=false, grantTimer, healthTimer
 let lastSync=0, failures=0, wakeQueued=false, paused=false, pendingPool
 let fastThrough=0,stateAfter=0,lastHistory=0,historyAfter=0,historyFailures=0,historyWrites=0
-const revoked='This pool has expired or its owner removed access.'
+const revoked='Your access to this Constellation expired or was removed.'
 const poolDrafts=new Map()
 let initiatedScreen,initiatedTarget,manualScreen,loadingChats=false,staleHistory=false,selectedMachine=''
 const turns=new Map(),destinations=new Map(),recovering=new Set()
@@ -286,7 +286,7 @@ async function lumaRequest(send,refresh=true){
   },refresh)
   current(version)
   if(failure) throw failure
-  if(!response) throw Error('Reconnect to your pool and check the latest status.')
+  if(!response) throw Error('Reconnect to your Constellation and check the latest status.')
   return response
 }
 async function submitLuma(text,id,previous,options={}){
@@ -499,7 +499,7 @@ $('preview-open').onclick=async()=>{
   }catch{notice('Could not open the preview. Reload this page to try again.')}
 }
 // Keep the current unsent conversation reachable from Chats and Recent chats.
-// Its text stays in the in-memory draft map for this pool.
+// Its text stays in the in-memory draft map for this Constellation.
 document.querySelector('.workspace').addEventListener('workspaceleavechat',()=>{
   if(!chatId || !chats || !latest || !peer) return
   keepDraft()
@@ -533,8 +533,11 @@ document.querySelector('.workspace').addEventListener('workspacepage',({detail})
   if(outbound && outbound.page!==detail) outbound.close()
   if(inventory && !inventory.active()) clearInventory()
   if(detail!=='chat') agent.closeFiles()
-  // One set of review controls, reachable from chat and the Machine pool.
-  if(detail==='machines') $('machines').before($('offers'))
+  // One set of review controls, reachable from chat and Constellation.
+  if(detail==='machines'){
+    $('machines').before($('offers'))
+    if(latest) view.showMap(latest)
+  }
   else if($('offers').previousElementSibling!==$('agent-log')) $('agent-log').after($('offers'))
   if(!peer || !latest) return
   if(detail==='chat'){
@@ -723,7 +726,7 @@ function reset(keepDrafts=false){
   $('backup-browser').close()
   $('save-pool-key').hidden=true
   $('link-private').checked=false
-  for(const id of ['machines','grants','jobs','offers','target','pool-picker','recent-chats']) $(id).replaceChildren()
+  for(const id of ['machines','jobs','offers','target','pool-picker','recent-chats']) $(id).replaceChildren()
   $('desk').hidden=true
   $('connect').hidden=!account || !available
   $('signin').hidden=!!account
@@ -732,7 +735,7 @@ function reset(keepDrafts=false){
     accountHeader()
     signInLink()
   }
-  $('headline').textContent='Your machine pool'
+  $('headline').textContent='Your Constellation'
   $('pool-duration').hidden=true
   $('pool-duration').textContent=''
   $('ticket').value=$('text').value=$('link').value=$('reply').textContent=''
@@ -1018,7 +1021,7 @@ function renderAdvanced(){
   const browse=here && inventoryDevice(device.id)
   set('advanced-status',!ready?'Waiting for a connection':!device?'Choose an online computer':
     [platforms[device.platform],device.id==='mac'?'Coordinator':'',device.online?'Online':'Offline'].filter(Boolean).join(' · '))
-  set('advanced-inventory',!owner?'Only the pool owner can check tmux sessions.':
+  set('advanced-inventory',!owner?'Only the Constellation owner can check tmux sessions.':
     !here?'Choose an online computer to check sessions.':
     device.platform==='windows'?'Choose a supported Mac or Linux computer to check sessions.':
     !supported?'Update Luma on this computer to enable session checks.':
@@ -1038,7 +1041,7 @@ function renderAdvanced(){
   stop.textContent=current?.active?'Stop sharing':'Cancel request'
   set('advanced-guide',current?.permissionRequired?'Open Luma → Mac permissions on the selected Mac, then review this request.':
     !supported?(authorized?'Either person can stop sharing at any time.':''):
-    live?.direct?'Attach directly as the pool owner. Detach leaves the session running.':
+    live?.direct?'Attach directly as the Constellation owner. Detach leaves the session running.':
     !authorized?'Screen control is unavailable for this computer.':
     current && !current.active?'Waiting for screen approval on the selected machine.':
     live?'Screen sharing is on. Attach to see and type in tmux. Keep private steps off screen.':
@@ -1445,7 +1448,7 @@ function addScreenControl(card,id,access){
   control.dataset.screenTarget=id
   control.disabled=true
   control.title=screenTarget(access,id).canRequest?'Request screen control. Either person can stop sharing.':
-    'The owner can allow screen requests in Machine pool on this machine.'
+    'The owner can allow screen requests in Settings → Constellation on this machine.'
   control.onclick=()=>{if(control.isConnected && !control.disabled) void requestControl(id,true)}
   card.append(control)
 }
@@ -1714,7 +1717,7 @@ function agentAlerts(){
     const label=on?'On':'Off'
     if(toggle.textContent!==label) toggle.textContent=label
     const message=blocked || reason || (asking?'Waiting for permission…':
-      'Only for this tab and pool. Reloading, signing out or switching pools turns alerts off.')
+      'Only for this tab and Constellation. Reloading, signing out or switching Constellations turns alerts off.')
     if(info.textContent!==message) info.textContent=message
   }
   function dismiss(){
@@ -1756,7 +1759,7 @@ function agentAlerts(){
       if(choice!==a) return
       await navigator.locks.request('luma.agent-alerts.'+scope,{ifAvailable:true},lock=>{
         if(choice!==a) return
-        if(!lock) return reset('Another tab has alerts on for this pool. Turn them off there first.')
+        if(!lock) return reset('Another tab has alerts on for this Constellation. Turn them off there first.')
         if(!same(a) || document.hidden || permission()!=='granted') return reset()
         return new Promise(resolve=>{a.release=resolve;paint()})
       })
@@ -1947,8 +1950,8 @@ function renderSettings(state,devices,name){
 function render(state){
   previews?.sync()
   if(state.self!==peer.id){
-    invalidate('The pool identity changed. Check your account.')
-    throw new Error('The pool identity changed. Check your account.')
+    invalidate('The Constellation identity changed. Check your account.')
+    throw new Error('The Constellation identity changed. Check your account.')
   }
   const focused=document.activeElement
   // Session rows manage focus by their own keys. Several buttons can
@@ -1960,7 +1963,7 @@ function render(state){
     return data?.job||data?.offer||data?.machine
   }
   const row=focusKey(focused)
-  $('headline').textContent=state.account.name+'’s pool'
+  $('headline').textContent=state.account.role==='owner'?state.account.name+'’s Constellation':'Shared Constellation'
   const duration=$('pool-duration'),linkLabel=poolDuration(peer)
   if(duration.textContent!==linkLabel) duration.textContent=linkLabel
   duration.hidden=!linkLabel
@@ -2031,15 +2034,15 @@ function render(state){
     if(d.canRequest && !options.some(option=>option.value===d.id))
       options.push(new Option((d.name||'Coordinator Mac')+' · Screen only',d.id))
   }
-  const grants=[node('p','Linked as '+state.account.name+' · '+(state.account.id==='owner'?'Pool owner':'Pool member'))]
+  const grants=[]
   const own=(state.shares||[]).filter(s=>devices.some(d=>d.id===s.deviceId && !d.shared))
   for(const s of own){
     const recipient=state.accounts?.find(a=>a.id===s.accountId)?.name||'Another member'
     grants.push(node('p',recipient+' can request '+s.capabilities.map(c=>c.replaceAll('_',' ')).join(', ')+' on '+name(s.deviceId)+'.'))
   }
-  if(!own.length) grants.push(node('p','Your machines are private to your account.'))
+  if(!own.length) grants.push(node('p','You haven’t shared any device actions with other members.'))
   $('grants').replaceChildren(...grants)
-  $('machines').replaceChildren(...(machineNodes.length?machineNodes:[node('p','Ask your pool owner to share a machine with this account.')]))
+  $('machines').replaceChildren(...(machineNodes.length?machineNodes:[node('p','Ask the Constellation owner to share a computer with you.')]))
   if(previous && !options.some(option=>option.value===previous)){
     const missing=new Option('Choose a machine','')
     missing.disabled=true
@@ -2955,7 +2958,7 @@ function drawProgress(threads){
   work.render(latest,threads,turns,rows,waiting)
   const onHold=new Set(rows.filter(row=>row.badge==='Paused').map(row=>row.id))
   // A blank conversation has no encrypted history entry yet. Keep a link to
-  // its composer in this pool and tab without copying draft content into
+  // its composer in this Constellation and tab without copying draft content into
   // search, the sidebar, device requests or the shared transcript.
   const sent=new Set(threads.map(c=>c.id))
   const local=[]
@@ -3101,7 +3104,7 @@ async function syncChats(first=false,force=false){
   }
 }
 function selector(){
-  $('pool-picker').replaceChildren(...pools.map((p,i)=>new Option(p.title||'Pool '+(i+1),p.pool)))
+  $('pool-picker').replaceChildren(...pools.map((p,i)=>new Option(p.title||'Constellation '+(i+1),p.pool)))
   if(peer) $('pool-picker').value=peer.pool
 }
 function expireGrant(){
@@ -3127,7 +3130,7 @@ function waitForPool(selected){
   article.className='setup-step'
   actions.className='row'
   if(selected.locked){
-    content.append(node('h2','Unlock this pool'),node('p','In a trusted browser, open this pool and choose Save browser key from your account menu. Select that file here. Luma checks the file on this device.'))
+    content.append(node('h2','Unlock this Constellation'),node('p','In a trusted browser, open this Constellation and choose Save browser key from your account menu. Select that file here. Luma checks the file on this device.'))
     const file=node('input'),choose=node('button','Choose key file'),message=node('p')
     file.type='file'
     file.hidden=true
@@ -3156,7 +3159,7 @@ function waitForPool(selected){
     }
   }else{
     content.append(node('h2','Waiting for your coordinator'),
-      node('p','Open Luma on the computer that manages this pool. Your workspace will reconnect automatically.'))
+      node('p','Open Luma on the computer that manages this Constellation. Your workspace will reconnect automatically.'))
     button(actions,'Try again',async()=>{
       const list=await listPools()
       const match=list.find(p=>p.pool===selected.pool)
@@ -3187,8 +3190,8 @@ function waitForPool(selected){
   if(!selected.locked) pendingPool={id:selected.pool,attempts:0,showAlternatives}
   showAlternatives()
   const detail=node('details'),label='Link ending in '+selected.pool.slice(-6)
-  detail.append(node('summary',label+' · Manage access'),node('p',poolDuration(selected)+'. Removing this link signs all your browsers out of this pool. Check pending work on the coordinator.'))
-  button(detail,'Remove this pool link',async()=>{
+  detail.append(node('summary',label+' · Link settings'),node('p',poolDuration(selected)+'. Removing this link signs all your browsers out of this Constellation. Check pending work on the coordinator.'))
+  button(detail,'Remove this Constellation link',async()=>{
     if(!confirm(label+'. Remove this link for all your browsers? Work on the offline computer may continue.')) return
     await sender()({op:'leave',id:selected.pool})
     poolAPI.forgetPoolKey?.(selected)
@@ -3201,8 +3204,8 @@ function waitForPool(selected){
   icon.className='step'
   article.append(icon,content)
   $('connect-title').closest('.intro').after(article)
-  $('connect-title').textContent='Your machine pool'
-  status(selected.locked?'Browser key required.':'Coordinator offline. Your pool is still linked.')
+  $('connect-title').textContent='Your Constellation'
+  status(selected.locked?'Browser key required.':'Coordinator offline. Your Constellation is still linked.')
   schedule()
 }
 async function selectPool(selected,snapshot,switching=false){
@@ -3211,7 +3214,7 @@ async function selectPool(selected,snapshot,switching=false){
     poolDrafts.set(peer.pool,{chatId,drafts:new Map(drafts),destinations:new Map(destinations),selectedMachine})
   }
   reset(switching)
-  $('connect-title').textContent='Connect your machines'
+  $('connect-title').textContent='Connect your computer'
   if(!selected) return
   if(selected.offline || selected.locked) return waitForPool(selected)
   peer=selected
@@ -3305,7 +3308,7 @@ async function restore(){
   const matching=old && pools.find(p=>p.id===old.id && p.pin===old.pin)
   if(matching) removeLegacy(old)
   await selectPool(matching||firstPool())
-  if(!pools.length) status('No pools linked yet.')
+  if(!pools.length) status('No Constellations linked yet.')
   if(old && !matching){
     const box=node('article')
     box.id='legacy-link'
@@ -3313,7 +3316,7 @@ async function restore(){
     const content=node('div')
     content.append(node('h2','Already connected here?'),
       node('p','Give every browser signed in to '+account.email+' access to the same authorized machines.'))
-    button(content,'Link existing pool to my account',()=>connect(old,old),false)
+    button(content,'Link existing Constellation to my account',()=>connect(old,old),false)
     box.append(content)
     $('connect-title').closest('.intro').after(box)
   }
@@ -3322,7 +3325,7 @@ $('pool-picker').onchange=e=>{
   const selected=pools.find(x=>x.pool===e.target.value)
   if(!selected || selected.pool===peer?.pool) return
   if(working || assistance?.session){selector();status('Finish the current request or screen session before switching.',true);return}
-  if(!online){selector();status('Reconnect to switch pools.',true);return}
+  if(!online){selector();status('Reconnect to switch Constellations.',true);return}
   run(async()=>{
     const list=await listPools()
     const active=list.find(x=>x.pool===selected.pool)
@@ -3490,11 +3493,11 @@ const accountView=workspaceAccounts({
   host:$('account-details'),link:()=>view.link(),computers:()=>showComputer(),report:message=>status(message),
   send:async data=>{
     const version=generation
-    if(!online || !peer || peer.expires<=Date.now()) throw Error('Reconnect to your pool.')
+    if(!online || !peer || peer.expires<=Date.now()) throw Error('Reconnect to your Constellation.')
     await session()
     current(version)
     if(!available || !peer || peer.expires<=Date.now() || latest?.self!==peer.id ||
-       data.op==='create' && (document.hidden || paused || recheck || failures)) throw Error('Reconnect to your pool.')
+       data.op==='create' && (document.hidden || paused || recheck || failures)) throw Error('Reconnect to your Constellation.')
     return task('devicePairing',data)
   }
 })
@@ -3538,7 +3541,7 @@ function showComputer(request){
   cancel.textContent='Close'
   if(!request){
     title.textContent='Signed-in computers'
-    description.textContent='Sign-in alone grants no machine control. To access a pool, choose Pair this workspace in the Luma app on its coordinator.'
+    description.textContent='Sign-in alone grants no machine control. To connect your Constellation, choose Pair this workspace in Luma on your main computer.'
     $('computer-refresh').hidden=false
   }else if(request.invalid || request.expires<=Date.now()){
     title.textContent='Open a fresh link'
@@ -3547,7 +3550,7 @@ function showComputer(request){
     const pairing=!!request.pair
     title.textContent=pairing?'Pair this workspace?':'Check the code'
     $('pair-lock').hidden=!pairing
-    description.textContent=pairing?'This links the pool to your account. By default, all signed-in browsers can open it. Only accept an invitation from a coordinator you trust.':
+    description.textContent=pairing?'This links the Constellation to your account. By default, all signed-in browsers can open it. Only accept an invitation from a coordinator you trust.':
       'Compare this code with Luma on the computer you’re signing in to. Continue only if they match and you started this request.'
     if(!pairing){
       code.textContent=request.challenge.slice(0,8).toUpperCase()
@@ -3620,7 +3623,7 @@ confirmComputer.onclick=async()=>{
       $('device-code').textContent=''
       $('computer-title').textContent='Sign-in approved'
       $('computer-description').textContent=result.linked?'This computer is already paired with your account.':
-        'Return to Luma on your computer and choose Pair this workspace to connect your pool.'
+        'Return to Luma on your computer and choose Pair this workspace to connect your Constellation.'
       $('computer-help').textContent='Signing in does not grant machine control.'
       $('computer-close').textContent='Done'
       $('computer-refresh').hidden=false
@@ -3837,7 +3840,7 @@ $('ask').onsubmit=e=>{
   })
 }
 $('disconnect').onclick=()=>{
-  if(working || !peer || !confirm('Remove this pool from every browser signed in to this account? The coordinator will be asked to remove the link, synced chats and pending work. If it is offline, check that computer separately.')) return
+  if(working || !peer || !confirm('Remove this Constellation from every browser signed in to this account? The coordinator will be asked to remove the link, synced chats and pending work. If it is offline, check that computer separately.')) return
   run(async()=>{
     const id=peer.pool
     // The coordinator may revoke its route before the final reply is delivered.
@@ -3850,7 +3853,7 @@ $('disconnect').onclick=()=>{
     }
     poolAPI.forgetPoolKey?.(peer)
     changes?.postMessage({removed:id})
-    invalidate(offline?'Account access removed. Confirm pending work on the coordinator.':'Pool removed from this account.')
+    invalidate(offline?'Account access removed. Confirm pending work on the coordinator.':'Constellation removed from this account.')
   },false)
 }
 // Changing appearance should keep the account panel open and focus in
@@ -3924,7 +3927,7 @@ changes?.addEventListener('message',event=>{
   else if(event.data?.removed){
     const id=event.data.removed
     poolDrafts.delete(id)
-    if(peer && id===peer.pool) return invalidate('This pool was removed from the account.')
+    if(peer && id===peer.pool) return invalidate('This Constellation was removed from the account.')
     pools=pools.filter(p=>p.pool!==id)
     if(peer) selector()
   }

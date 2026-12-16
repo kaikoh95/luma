@@ -6,6 +6,7 @@ import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { readTiming, separateSteps, replayCommand, unattended, eligible, matchesIntent } from './requests.js'
 import {ClipStorage} from './files.js'
+import {privatePairing} from './pairing-code.js'
 import {destinations,setDestination,checkTarget,routing} from './destinations.js'
 import {observe,readIntent,sessionCheck} from './observations.js'
 import {inferenceMode} from './intelligence.js'
@@ -223,9 +224,9 @@ export class Hub {
     this.save()
     return {ok:true}
   }
-  createInvite(accountId='owner',host=null) {
+  createInvite(accountId='owner',host=null,code=secret()) {
     this.account(accountId)
-    this.invite = {code:secret(),expires:Date.now()+300000,accountId,host}
+    this.invite = {code,expires:Date.now()+300000,accountId,host}
     return this.invite
   }
   startClipboard(){
@@ -401,6 +402,7 @@ export class Hub {
       else if (self===baseId && typeof data.auto==='boolean') owner.autoClip=data.auto
       else {
         text(data.text,1800)
+        requireThat(!privatePairing(data.text),400,'Keep pairing invitations out of clipboard history.')
         const latest=this.data.clips.find(c=>c.accountId===accountId)
         if (latest && !latest.size && latest.text===data.text &&
             (latest.from===self || owner.platform==='web' || this.clipEcho(self,latest))) return {ok:true}

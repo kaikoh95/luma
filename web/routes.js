@@ -22,7 +22,7 @@ export function parsePage(path,privateBrowser=false){
   if(installer) return {page:'install',platform:installer[1]||'',guide:!!installer[2]}
   if(!privateBrowser){
     const child=new Map([['/settings/install','install'],['/settings/history','activity'],['/settings/activity','activity'],['/settings/accounts','pool'],['/accounts','pool'],
-      ['/settings/machine-pool','pool'],['/settings/pool','pool'],['/history','activity']]).get(path)
+      ['/constellation','pool'],['/settings/constellation','pool'],['/settings/machine-pool','pool'],['/settings/pool','pool'],['/history','activity']]).get(path)
     if(child) return {page:'index',screen:child,linked:false}
   }
   const linked=!privateBrowser && (path==='/linked'||path.startsWith('/linked/'))

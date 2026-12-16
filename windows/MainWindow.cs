@@ -167,9 +167,9 @@ sealed partial class MainWindow : Form {
         LabelFor(card,"Name this PC",44,184,258,22,10,true);
         Btn(card,"Review PC access",307,169,185,36,() => AccessGuide(this));
         var name = Put(card,new TextBox { Text=Environment.MachineName, MaxLength=60, AccessibleName="Device name" },44,211,448,30);
-        LabelFor(card,"Paste your invitation from the coordinator.",44,249,448,26,10,true);
+        LabelFor(card,"Enter your pairing code or private link.",44,249,448,26,10,true);
         var link = Put(card,new TextBox { UseSystemPasswordChar=true, MaxLength=2048,
-            AccessibleName="Pairing link", PlaceholderText="Paste the luma://pair link" },44,278,448,28);
+            AccessibleName="Pairing code or link", PlaceholderText="24-character code or luma://pair link" },44,278,448,28);
         const string notice = "Shares new text while Luma runs, plus images and eligible files on direct connections. Filters can miss private items.";
         var sync = Put(card,new CheckBox { Text="Sync clipboard with my account",Font=Face(10,true),
             Checked=true,AccessibleDescription=notice },44,313,448,28);

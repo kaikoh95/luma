@@ -59,14 +59,13 @@
         <small>Signed in as</small>
         <strong id="account-name"></strong>
         <div class="pool-choice linked">
-          <label for="pool-picker">Machine pool</label>
+          <label for="pool-picker">Constellation</label>
           <div class="picker"><i data-icon="layers"></i><select id="pool-picker"></select><i data-icon="down"></i></div>
         </div>
-        <button class="linked" data-nav="machines"><i data-icon="layers"></i>Machine pool</button>
+        <button class="linked" data-nav="machines"><i data-icon="layers"></i>Constellation</button>
         <button class="linked" data-nav="settings"><i data-icon="settings"></i>Settings</button>
         <a id="open-desktop" class="linked" hidden><i data-icon="monitor"></i>Open in Luma</a>
         <a id="account-passport" href="/#passport-settings" target="_blank" rel="noopener noreferrer" hidden><i data-icon="shield"></i>Sign-in methods<span class="sr-only"> (opens in a new tab)</span></a>
-        <a href="/install" id="account-install"><i data-icon="down"></i>Install Luma</a>
         <div id="workspace-update" hidden>
           <strong>Workspace update available</strong>
           <p id="update-hint">Opens in a new tab. Unsent drafts stay here.</p>
@@ -85,13 +84,13 @@
   <div class="luma-skeleton page-load welcome-load" id="portal-loading" aria-hidden="true"></div>
   <section id="load-failed" hidden>
     <h1>Workspace unavailable</h1>
-    <p>Check your connection, then try opening your machine pools again.</p>
+    <p>Check your connection, then try opening your workspace again.</p>
     <a class="primary" href="/workspace">Try again</a>
   </section>
   <div id="signin" hidden>
     <img src="/orb.webp" alt="" width="84" height="84">
     <h1>Your Luma workspace</h1>
-    <p>Sign in to open your machine pools and conversations. On your first visit, link a pool with a private invitation from its coordinator.</p>
+    <p>Sign in to see your devices and chats. Pair a computer to run tasks on it.</p>
     <p id="signin-next" hidden></p>
     <a class="primary" id="workspace-login" href="/#signin-workspace"><span id="workspace-login-label">Sign in to your workspace</span> <i data-icon="arrow"></i></a>
     <a id="workspace-signup" href="/#signup-workspace" hidden>Create an account</a>
@@ -102,16 +101,15 @@
       <button type="button" class="quiet" id="back-desk" hidden><i data-icon="back"></i>Back to workspace</button>
       <div class="intro">
         <div class="connect-mark"><img src="/orb.webp" alt="" width="64" height="64"><i data-icon="layers"></i></div>
-        <h1 id="connect-title" tabindex="-1">Connect your machines</h1>
-        <p>Sign in and pair in either order. Signing in identifies a computer. A separate pairing link grants access to a pool.</p>
+        <h1 id="connect-title" tabindex="-1">Connect your computer</h1>
+        <p>Signing in lists your computer here. You choose when to pair it and allow access.</p>
         <button id="show-computers" class="minor" type="button" aria-haspopup="dialog"><i data-icon="monitor"></i>Signed-in computers</button>
       </div>
       <article class="setup-step">
         <span class="step">1</span>
         <div>
           <h2>Sign in on your computer <span class="tag">Owners only</span></h2>
-          <p>Open the Luma desktop app, choose <b>Sign in</b> and compare the code with the one in your browser. Signing in lists this computer here. Choose Pair this workspace in the app to grant access.</p>
-          <p>Already connected or joining someone else’s pool? Go straight to pairing.</p>
+          <p>Open <a href="/install">Luma for desktop</a>, choose <b>Sign in</b> and compare the code with the one in your browser. If you already have a web pairing link, skip to step 2.</p>
           <p><b>Manual setup</b> · Choose Connect coordinator below. In the desktop app, select <b>Use a one-time coordinator code</b> and paste the private code.</p>
           <div class="row">
             <button id="issue" class="minor"><i data-icon="monitor"></i>Connect coordinator</button>
@@ -124,16 +122,16 @@
       <article class="setup-step">
         <span class="step">2</span>
         <div>
-          <h2>Link a machine pool to your account</h2>
-          <p>On the coordinator, choose <b>Pair this workspace</b> and confirm in your browser. You can also paste a private web pairing link from the pool owner below. Keep the coordinator online.</p>
+          <h2>Pair your workspace</h2>
+          <p>On your main computer, choose <b>Pair this workspace</b> and confirm in your browser. If someone invited you, paste their private web pairing link below.</p>
           <label class="browser-lock"><input id="link-private" type="checkbox"><span><b>Require a browser key</b><small>Other browsers will need your sign-in and an encrypted key file. Save the file after linking. Clearing browser data can remove your copy.</small></span></label>
           <form id="join">
             <label for="link">One-time link</label>
-            <div class="row"><input id="link" type="password" placeholder="luma://pair?…" required autocomplete="off" maxlength="1024"><button>Link pool <i data-icon="arrow"></i></button></div>
+            <div class="row"><input id="link" type="password" placeholder="luma://pair?…" required autocomplete="off" maxlength="1024"><button>Pair workspace <i data-icon="arrow"></i></button></div>
           </form>
         </div>
       </article>
-      <p class="note"><i data-icon="shield"></i><span>Trust both the portal and the coordinator before linking. A browser key keeps the pool key on browsers you trust. With standard pairing, the portal can derive your access key at sign-in. The owner chooses which machines and actions you can use. <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></span></p>
+      <p class="note"><i data-icon="shield"></i><span>Only pair with a portal and main computer you trust. Standard pairing lets the portal derive your access key at sign-in. A browser key adds a private key you keep on trusted browsers. The owner chooses which computers and actions you can use. <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></span></p>
     </div>
   </section>
 
@@ -146,7 +144,7 @@
     <p id="computer-description"></p>
     <strong id="device-code" hidden></strong>
     <p id="computer-help"></p>
-    <label class="browser-lock" id="pair-lock" hidden><input id="pair-private" type="checkbox"><span><b>Require a browser key</b><small>Save the encrypted key file after pairing. You’ll need it to open this pool in another browser or after clearing browser data.</small></span></label>
+    <label class="browser-lock" id="pair-lock" hidden><input id="pair-private" type="checkbox"><span><b>Require a browser key</b><small>Save the encrypted key file after pairing. You’ll need it to open this Constellation in another browser or after clearing browser data.</small></span></label>
     <ul id="computer-list" aria-label="Signed-in computers" hidden></ul>
     <p id="computer-reply" role="status" aria-atomic="true"></p>
     <div class="row">
@@ -157,7 +155,7 @@
   </dialog>
   <dialog id="backup-browser" aria-labelledby="backup-title">
     <h2 id="backup-title">Save your browser key</h2>
-    <p>Keep this encrypted file somewhere private. To open this pool in another browser, sign in with this account and choose the file there.</p>
+    <p>Keep this encrypted file somewhere private. To open this Constellation in another browser, sign in with this account and choose the file there.</p>
     <p>Without a trusted browser or backup, you’ll need to pair again. A new link won’t reopen this link’s protected chat history.</p>
     <div class="row"><button id="backup-save">Save key file</button><button class="minor" id="backup-close">Later</button></div>
   </dialog>
@@ -271,12 +269,12 @@
 
       <section class="page" data-page="machines" hidden>
         <button type="button" class="settings-back" data-nav="settings"><i data-icon="back"></i>Settings</button>
-        <div class="page-title"><h1>Machine pool</h1><span id="machine-summary"></span><button id="accounts-pair" type="button" aria-haspopup="dialog" hidden>Pair machine</button></div>
-        <p>Choose an available machine to use it in chat. Each machine controls which actions it allows.</p>
+        <div class="page-title"><h1>Constellation</h1><span id="machine-summary"></span><button id="accounts-pair" type="button" aria-haspopup="dialog" hidden><i data-icon="plus"></i>Add a computer</button></div>
+        <div data-constellation></div>
+        <p>Choose a paired computer for chat. Signing in alone doesn’t grant access.</p>
         <div id="machines"></div>
         <button type="button" class="minor" id="move-coordinator" aria-haspopup="dialog" aria-controls="move-dialog" hidden>Change coordinator</button>
         <div id="accounts"><div id="account-details"></div></div>
-        <div id="grants"></div>
       </section>
       <section class="page" data-page="chats" id="chat-library" hidden></section>
       <section class="page" data-page="advanced" id="advanced" aria-labelledby="advanced-title" hidden>
@@ -308,7 +306,7 @@
       <section class="page" data-page="activity" hidden>
         <button type="button" class="settings-back" data-nav="settings"><i data-icon="back"></i>Settings</button>
         <div class="page-title"><h1>History</h1></div>
-        <p>Recent requests, approvals and results from this pool.</p>
+        <p>Recent requests, approvals and results from this Constellation.</p>
         <section class="progress-panel" id="work-progress" aria-labelledby="work-title" hidden>
           <h2 id="work-title">Work in progress <span id="work-count"></span></h2>
           <ul id="work-list"></ul>
@@ -344,17 +342,17 @@
       <section class="page" data-page="settings" hidden>
         <div class="page-title"><h1>Settings</h1></div>
         <div id="settings-links" class="settings-links">
-          <button data-nav="machines"><i data-icon="layers"></i><span>Machine pool<small>Computers, pairing and member access</small></span><span id="machine-count" class="badge"></span><i data-icon="arrow"></i></button>
+          <button data-nav="machines"><i data-icon="layers"></i><span>Constellation<small>Computers and people</small></span><span id="machine-count" class="badge"></span><i data-icon="arrow"></i></button>
           <button data-nav="activity"><i data-icon="history"></i><span>History<small>Requests, approvals and results</small></span><span id="pending-count" class="badge"></span><i data-icon="arrow"></i></button>
           <button data-nav="install"><i data-icon="down"></i><span>Install Luma<small>Desktop downloads and setup</small></span><i data-icon="arrow"></i></button>
         </div>
         <article class="setting">
           <i data-icon="layers"></i>
           <div>
-            <h2 id="headline">Your machine pool</h2>
+            <h2 id="headline">Your Constellation</h2>
             <p id="pool-duration" hidden></p>
-            <p>Keep your coordinator online to open this pool and its chats. Switch pools in the account menu.</p>
-            <button class="minor" id="link-pool"><i data-icon="plus"></i>Link another pool</button>
+            <p>Keep your main computer online for chat. Switch Constellations in the account menu.</p>
+            <button class="minor" id="link-pool"><i data-icon="plus"></i>Link another Constellation</button>
             <button type="button" class="minor" id="move-portal" aria-haspopup="dialog" aria-controls="move-dialog" hidden>Move self-hosted portal</button>
           </div>
         </article>
@@ -383,7 +381,7 @@
               <button type="button" class="minor" id="run-alert-toggle" role="switch" aria-checked="false"
                 aria-labelledby="run-alert-title" aria-describedby="run-alert-help run-alert-state">Off</button>
             </div>
-            <p id="run-alert-help">Keep this tab open. While it’s hidden, Luma checks this pool for Agent tasks that finish, need review or await your input. Alerts hide task details. No push service or service worker is used.</p>
+            <p id="run-alert-help">Keep this tab open. While it’s hidden, Luma checks this Constellation for Agent tasks that finish, need review or await your input. Alerts hide task details. No push service or service worker is used.</p>
             <small id="run-alert-state" role="status"></small>
           </div>
         </article>
@@ -391,7 +389,7 @@
           <i data-icon="layers"></i>
           <div>
             <h2>Action destinations</h2>
-            <p>Pin an action to one machine for this pool. A pin overrides the chat selector, even if the machine goes offline. Changing it cancels conflicting pending requests.</p>
+            <p>Pin an action to one machine for this Constellation. A pin overrides the chat selector, even if the machine goes offline. Changing it cancels conflicting pending requests.</p>
             <div id="destinations"></div>
           </div>
         </article>
@@ -401,14 +399,14 @@
             <h2>Access &amp; privacy</h2>
             <p>The coordinator reads requests and checks your permissions. The portal keeps account and routing records, delivers encrypted tasks and sees timing, transfer sizes and network addresses.</p>
             <p>Only use a portal and coordinator you trust. The portal serves the workspace. For standard links it can derive your key at sign-in. A protected link also needs a key kept on your browser. <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></p>
-            <p>Clipboard shows synced items from your own devices. The portal never watches your browser clipboard. Screen control starts off. The owner can approve individual sessions or trust a paired workspace on the Mac. That permission applies to every signed-in browser that can open the pool.</p>
+            <p>Clipboard shows synced items from your own devices. The portal never watches your browser clipboard. Screen control starts off. The owner can approve individual sessions or trust a paired workspace on the Mac. That permission applies to every signed-in browser that can open the Constellation.</p>
           </div>
         </article>
         <article class="setting">
           <i data-icon="chat"></i>
           <div>
             <h2>Chat history</h2>
-            <p>Your coordinator stores new web chats and pool access details in encrypted form. Older encrypted copies stay on the portal until the coordinator confirms the transfer or the link expires or is removed.</p>
+            <p>Your coordinator stores new web chats and Constellation access details in encrypted form. Older encrypted copies stay on the portal until the coordinator confirms the transfer or the link expires or is removed.</p>
             <p>Deleting the current chat removes it from your synced history across browsers.</p>
             <button id="clear-chat" class="destructive">Delete current chat</button>
           </div>
@@ -416,9 +414,9 @@
         <article class="setting">
           <i data-icon="unlink"></i>
           <div>
-            <h2>Remove this pool</h2>
+            <h2>Remove this Constellation</h2>
             <p>This revokes access across your signed-in browsers. Files and activity records can remain on your machines.</p>
-            <button id="disconnect" class="destructive">Remove pool access for this account</button>
+            <button id="disconnect" class="destructive">Remove Constellation access for this account</button>
           </div>
         </article>
         <footer class="workspace-resources">

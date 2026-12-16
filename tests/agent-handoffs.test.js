@@ -205,7 +205,8 @@ test('malformed, private, stale or mixed responses leave the valid decision pend
   const outcome=worker(hub),{session}=await sessions.ask('mac',input())
   const response=reply(session,'answer',{answer:'Blue'})
   for(const answer of [undefined,null,0,{},'', ' \n ', 'x'.repeat(1001),'line\u0000','\ud800','a\u202eb',
-    'password: sample','API key = fixture','Bearer sample','123456','one-time code 000000','luma://pair?code=synthetic'])
+    'password: sample','API key = fixture','Bearer sample','123456','one-time code 000000','luma://pair?code=synthetic',
+    '0123456789abcdefghjkmnpq','Invite 0123-4567-89AB-CDEF-GHJK-MNPQ'])
     assert.throws(()=>handle({...response,answer}),{status:400})
   for(const changes of [{decision:'approve'},{decision:'continue'},{decision:'decline'},{decision:'send'},
     {turnId:undefined},{handoffId:null},{extra:true}])

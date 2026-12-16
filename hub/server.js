@@ -286,7 +286,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
         return res.end(png)
       }
       const filePath=local && page?.page==='install' && !page.guide?'/install-public.html':page?'/'+page.page+'.html':path
-      const assets=['diagram.js','routes.js','pool.js','pool.css','release.js','destinations.js','assist.js','chat-progress.js','agent-files.js','run-stream.js','metrics.js','tailscale-setup.js','builds.js','peer.html','peer.js','peer.css','favicon.png','install.html','install.css','install.js','app.css','panels.css','appearance.js','appearance.css','sidebar.js','theme.js','theme.css','icons.js','orb.png','inter.woff2','media.js']
+      const assets=['constellation.js','constellation.css','diagram.js','routes.js','pool.js','pool.css','release.js','destinations.js','assist.js','chat-progress.js','agent-files.js','run-stream.js','metrics.js','tailscale-setup.js','builds.js','peer.html','peer.js','peer.css','favicon.png','install.html','install.css','install.js','app.css','panels.css','appearance.js','appearance.css','sidebar.js','theme.js','theme.css','icons.js','orb.png','inter.woff2','media.js']
       if (get && (path==='/' || /^\/[\w.-]+\.(?:html|css|js|svg|woff2|png|webp)$/.test(filePath))) {
         const name=filePath==='/'?'index.html':filePath.slice(1)
         requireThat(!browser || assets.includes(name),404,'File not found.')
@@ -473,8 +473,8 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       const accountId=data.accountId??'owner'
       hub.account(accountId)
       if(data.cloud===true){
-        const {link,expires}=await cloud.invite(accountId,data.browser)
-        return {link,expires,qr:await QRCode.toDataURL(link,{margin:2,width:500,errorCorrectionLevel:'M'})}
+        const invite=await cloud.invite(accountId,data.browser)
+        return {...invite,qr:await QRCode.toDataURL(invite.link,{margin:2,width:500,errorCorrectionLevel:'M'})}
       }
       const network=await openLan(data.host || hosts()[0]?.host)
       const {code,expires}=hub.createInvite(accountId,network.host)

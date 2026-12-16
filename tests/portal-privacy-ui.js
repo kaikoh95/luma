@@ -69,7 +69,7 @@ try {
     assert.ok(await guides.count())
     assert.ok(await guides.evaluateAll(links=>links.every(a=>a.target==='_blank'&&a.relList.contains('noopener')&&a.relList.contains('noreferrer'))))
     const body=await page.locator('body').innerText()
-    assert.match(body,/coordinator stores new web chats and pool access details in encrypted form/i)
+    assert.match(body,/coordinator stores new web chats and Constellation access details in encrypted form/i)
     assert.match(body,/older encrypted copies.*expires or is removed/i)
     assert.match(body,/can derive your (?:account )?key at sign-in/i)
     if(file!=='workspace'){

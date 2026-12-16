@@ -8,7 +8,7 @@ import {manageLocalSession,sessionName} from './session-manage.js'
 import {terminalOp,terminalRef,terminalState,terminalInput,terminalResult} from './terminal.js'
 
 const uuid=v=>typeof v==='string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v)
-const denied='Enable linked tmux access on this machine in Machine pool.'
+const denied='Enable linked tmux access on this machine in Constellation.'
 const changed='Refresh sessions on the selected machine and check access.'
 function commandOK(data){
   if(!data || typeof data!=='object') return false

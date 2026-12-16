@@ -154,7 +154,7 @@ async function poolContrast(page,theme){
     }
     return values
   },shot.toString('base64'))
-  for(const name of ['Pair machine','Add pool member','Manage sync','Join another coordinator','High CPU','Available','Use machine','Discard'])
+  for(const name of ['Add a computer','Add member','Manage sync','I have a code','High CPU','Available','Use machine','Discard'])
     assert(readings.some(row=>row.label===name),name)
   assert.deepEqual(readings.filter(r=>r.ratio<4.5),[],theme+' pool text or controls need stronger contrast')
   const banner=readings.find(r=>r.label.startsWith('Reserves'))
@@ -203,7 +203,7 @@ try{
   await page.setViewportSize({width:1120,height:820})
   await set()
   assert.equal(await page.locator('[data-do=pool-inventory]').count(),0)
-  await page.getByRole('button',{name:'Add pool member'}).click()
+  await page.getByRole('button',{name:'Add member'}).click()
   assert.match(await page.locator('dialog[open]').innerText(),/local membership/i)
   await page.keyboard.press('Escape')
   const nav=page.locator('nav [data-do=advanced]')

@@ -1,0 +1,81 @@
+[data-constellation]{min-width:0}
+.cs-map{
+  --sky:#effaf7;--space:#e6f3fc;--ocean:#3adabb36;--glow:#c5b8fa49;--star:#08765d;
+  --orbit:#278875;--link:#198874;--share:#7853bd;--text:#123a35;--shade:#3f625e;
+  position:relative;isolation:isolate;overflow:hidden;color:var(--text);
+  border-radius:22px;border:1px solid color-mix(in srgb,var(--orbit) 23%,transparent);
+  margin:0 0 16px;background:
+    radial-gradient(ellipse 47% 85% at 28% 45%,var(--ocean),transparent),
+    radial-gradient(ellipse 45% 95% at 82% 18%,var(--glow),transparent),
+    linear-gradient(130deg,var(--sky),var(--space));
+  font-size:13px;line-height:1.35;text-align:start;container:constellation / inline-size
+}
+:root[data-theme=dark] .cs-map{
+  --sky:#0c2326;--space:#142130;--ocean:#20ab9e2f;--glow:#7564bb38;--star:#befce9;
+  --orbit:#71e3c4;--link:#7aefd2;--share:#c7acff;--text:#f2fffb;--shade:#bad5d2
+}
+.cs-map::before{
+  content:'';position:absolute;inset:0;z-index:-1;pointer-events:none;opacity:.4;
+  background-image:radial-gradient(circle at 18px 27px,var(--star) .7px,transparent 1.2px),
+    radial-gradient(circle at 60px 63px,var(--star) 1px,transparent 1.4px),
+    radial-gradient(circle at 32px 80px,var(--star) .55px,transparent 1.2px);
+  background-size:97px 89px,181px 157px,139px 143px;
+  mask-image:linear-gradient(180deg,transparent,#000 30%,#000 80%,#0005)
+}
+.cs-summary,.cs-legend,.cs-legend span,.cs-info{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px}
+.cs-map .cs-summary{padding:16px 20px 0;justify-content:space-between;color:var(--shade);font-size:12px;line-height:18px}
+.cs-total{font-weight:600;letter-spacing:-.01em}
+.cs-legend span{gap:6px}
+.cs-linked::before,.cs-shared::before{content:'';width:19px;border-top:2px solid var(--link)}
+.cs-shared::before{border-top-style:dashed;border-color:var(--share)}
+.cs-viewport{max-height:min(510px,62vh);overflow:auto;scrollbar-width:thin}
+.cs-sky{position:relative;min-height:148px;isolation:isolate}
+.cs-map .cs-wires{display:block;position:absolute;inset:0;pointer-events:none;width:100%;height:100%;stroke:var(--link);stroke-width:1.65;fill:none;stroke-linecap:round}
+.cs-wires path{transition:opacity .2s;opacity:.86}
+.cs-wires .cs-share{stroke:var(--share);stroke-dasharray:4 6}
+.cs-wires .cs-lit{stroke-width:2.5;opacity:1}
+.cs-map .cs-node,.cs-map .cs-node:hover,.cs-map .cs-node:active{
+  position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;
+  transform:translate(-50%,-38px);gap:0;max-width:none;min-width:0;height:auto;
+  background:none;box-shadow:none;border:0;border-radius:20px;color:var(--text);padding:0;
+  font:inherit;text-align:center;line-height:1.25;cursor:pointer;transition:opacity .15s;
+  touch-action:manipulation
+}
+.cs-map .cs-node:focus-visible{outline:2px solid var(--orbit);outline-offset:1px}
+.cs-icon{display:grid;place-items:center;position:relative;width:76px;height:76px;flex:none;
+  border-radius:50%;box-sizing:border-box;background:radial-gradient(circle,var(--sky) 62%,transparent 67%)}
+.cs-icon::before,.cs-icon::after{position:absolute;content:'';pointer-events:none}
+.cs-icon::before{inset:0;border-radius:inherit;border:1px solid color-mix(in srgb,var(--orbit) 35%,transparent);box-shadow:0 0 24px var(--ocean);transition:transform .2s}
+.cs-icon::after{inset:5px;border:1px dashed color-mix(in srgb,var(--orbit) 20%,transparent);border-radius:inherit}
+.cs-map .cs-node .cs-art{position:relative;display:block;flex:none;z-index:1;width:62px;height:62px;stroke:none;fill:none;filter:drop-shadow(0 4px 6px #04362e33);transition:transform .23s}
+.cs-node:is(:hover,:focus-visible,[aria-pressed=true]) .cs-art{transform:translateY(-3px) scale(1.07)}
+.cs-node:is(:hover,:focus-visible,[aria-pressed=true]) .cs-icon::before{transform:scale(1.06);border-color:var(--orbit)}
+.cs-presence{width:13px;height:13px;box-sizing:border-box;position:absolute;right:4px;bottom:7px;border-radius:50%;background:#12bb84;border:2px solid var(--sky);z-index:2}
+.cs-offline .cs-presence{background:#8b9caa}
+.cs-offline .cs-art{opacity:.72}
+.cs-map .cs-node.cs-member .cs-art{filter:hue-rotate(82deg) drop-shadow(0 4px 6px #28214e30)}
+.cs-map .cs-node .cs-label,.cs-map .cs-node .cs-sub{display:block;position:relative;max-width:100%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;box-sizing:border-box;padding:0 5px;border-radius:8px;background:var(--sky)}
+.cs-map .cs-node .cs-label{margin-top:5px;font-size:14px;font-weight:630;letter-spacing:-.02em}
+.cs-map .cs-node .cs-sub{font-size:12px;color:var(--shade);margin-top:1px;font-weight:470}
+.cs-map .cs-muted{opacity:.28}
+.cs-map .cs-node.cs-muted{opacity:.7}
+.cs-map .cs-node.cs-muted:is(:hover,:focus-visible){opacity:1}
+.cs-map .cs-info{border-top:1px solid color-mix(in srgb,var(--orbit) 20%,transparent);overflow-wrap:anywhere;gap:4px 14px;padding:12px 20px;color:var(--shade);background:var(--sky)}
+.cs-map .cs-info strong{color:var(--text)}
+.cs-map [hidden]{display:none!important}
+@container constellation (width < 410px){
+  .cs-map .cs-summary{padding:12px 12px 0;gap:5px 12px}
+  .cs-map .cs-legend{gap:9px}
+  .cs-map .cs-node .cs-label{font-size:13px}
+}
+@media (prefers-reduced-motion:no-preference){
+  .cs-person .cs-icon::after{animation:cs-orbit 50s linear infinite}
+  .cs-map .cs-wires .cs-share.cs-lit{animation:cs-trace 1.5s linear infinite}
+}
+@keyframes cs-orbit{to{transform:rotate(360deg)}}
+@keyframes cs-trace{to{stroke-dashoffset:-20}}
+@media (forced-colors:active){
+  .cs-map,.cs-map .cs-icon{border:1px solid CanvasText}
+  .cs-map .cs-wires path{stroke:CanvasText}
+  .cs-map .cs-node[aria-pressed=true]{outline:2px solid Highlight}
+}

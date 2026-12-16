@@ -1,12 +1,14 @@
 import {setupSteps,setupText,onboardingPrompt,privacy,troubleshooting,privateInstaller} from './tailscale-setup.js'
 import {platforms,valid} from './builds.js'
+// Accept typing and pasting. The hub validates and redeems the original input.
+export const validPairingCode=value=>typeof value==='string' && value.length<=1024 && /^[0-9A-HJKMNP-TV-Z]{24}$/i.test(value.replace(/[\s-]/g,''))
 // Installed machines and browser profiles have independent invitations.
-export function connectionControls({state,button,esc,icon,modal,confirmModal,close,post,api,toast,$,pairForm,copy,createInvite}) {
+export function connectionControls({state,button,esc,icon,modal,confirmModal,close,post,api,toast,$,canJoin,copy,createInvite}) {
   function render() {
     const {linkedMac:mac,webOrigin}=state()
     return `<section class="machines">
       <button data-do="install"><span class="tile teal">${icon('Download')}</span><span class="flex"><b>Install on another device</b><span class="meta">${webOrigin?'Private Tailscale link active':'GitHub releases and AI setup prompts'}</span></span>${icon('ChevronRight')}</button>
-      <button data-do="link-mac"><span class="tile blue">${icon('Laptop')}</span><span class="flex"><b>${mac?'Linked coordinator · '+esc(mac.accountName):'Join another coordinator'}</b><span class="meta">${mac?esc(mac.name)+' · '+(mac.online?'Online':'Offline'):'Use an app invitation from its owner'}</span></span>${icon('ChevronRight')}</button>
+      <button data-do="link-mac"><span class="tile blue">${icon('Laptop')}</span><span class="flex"><b>${mac?'Manage connection · '+esc(mac.accountName):'I have a code'}</b><span class="meta">${mac?esc(mac.name)+' · '+(mac.online?'Online':'Offline'):'Connect this computer with a code or private link'}</span></span>${icon('ChevronRight')}</button>
     </section>`
   }
   async function access(){
@@ -88,9 +90,11 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
     }
     if(action==='link-browser'){
       if(!webOrigin) return access()
-      modal('Link a browser',`<p>Sign in once per browser profile for up to 30 days. You can revoke each profile here in Machine pool. For native controls, pair the installed app instead.</p>
+      const recipients=id?accounts.filter(a=>a.id===id):accounts
+      if(!recipients.length) throw Error('Select a current member in Constellation.')
+      modal('Link a browser',`<p>Sign in once per browser profile for up to 30 days. You can revoke each profile in Constellation. For native controls, pair the installed app instead.</p>
         <label for="pair-account">Link to account</label>
-        <select id="pair-account">${accounts.map(a=>`<option value="${a.id}" ${a.id===id?'selected':''}>${esc(a.name)} · ${a.role==='owner'?'Owner':'Member'}</option>`).join('')}</select>
+        <select id="pair-account">${recipients.map(a=>`<option value="${esc(a.id)}">${esc(a.name)} · ${a.role==='owner'?'Owner':'Member'}</option>`).join('')}</select>
         <p class="meta schedule-note">Only use a trusted browser on Tailscale. This link grants access to your account and expires in five minutes.</p>
         <div class="row">${button('link-invite','Create browser invite','primary')}${button('link-private','Back')}</div>`)
       return
@@ -99,24 +103,65 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
     if(action==='link-mac'){
       if(mac) return modal('Linked coordinator',`<p>This machine is linked to ${esc(mac.accountName)} as ${esc(mac.name)}. Open the linked workspace to send and approve actions, run goals and manage that account’s clipboard.</p>
         <div class="private-url">${esc(mac.host)} · ${mac.online?'Online':'Offline'}</div>
-        <p>The pool owner ${mac.hostGoals?'can':'cannot'} run goals with this machine’s available AI providers and their existing permissions. Results return to the owner.</p>
+        <p>The Constellation owner ${mac.hostGoals?'can':'cannot'} run goals with this machine’s available AI providers and their existing permissions. Results return to the owner.</p>
         <div class="row">${button('link-goals',mac.hostGoals?'Stop hosting goals':'Allow owner goals')}</div>
         <div class="row">${button('link-open','Open linked workspace','primary')}${button('link-unpair','Disconnect','danger')}</div>
         ${mac.online?'':`<div class="row">${button('link-forget','Forget offline link')}</div>`}`)
-      return modal('Join another coordinator',`<p>Paste the one-time app link from your coordinator or web workspace. Only join a coordinator whose owner you trust.</p>
-        <p class="meta">Direct desktop pairing starts shared clipboard history. Supported Mac and Windows apps automatically share future copies, including files, with this account. Earlier and protected copies are skipped. Sensitive information can still be shared. Manage sync in Clipboard.</p>
-        <label for="link-name">Name for this machine</label>
-        <input id="link-name" maxlength="60" placeholder="Studio computer" autocomplete="off">
-        <label for="link-code">Private app invitation</label>
-        <input id="link-code" type="password" autocomplete="off" spellcheck="false" maxlength="1024" placeholder="luma://pair?…">
-        <p class="meta">The coordinator receives supported actions, resource usage and app names. Your history stays separate.</p>
-        <label><input id="link-goals" type="checkbox"> Allow the pool owner to run goals with this machine’s AI providers</label>
-        <p class="meta">Share available provider names and goal results. Agents use their existing access on this computer. Only enable this for a coordinator you trust.</p>
-        <div class="row">${button('link-connect','Join coordinator','primary')}${button('close','Cancel')}</div>`)
+      const computer=state().devices.find(d=>d.id===state().self)
+      modal('I have a code',`<div id="link-panel" class="sync-setup">
+        <p id="link-hint">On the other computer or in the portal, select <b>+</b> beside <b>Devices</b> in Luma.</p>
+        <label for="link-code">Pairing code or private link</label>
+        <div class="pair-entry">
+          <input id="link-code" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="1024" aria-describedby="link-hint" placeholder="Type or paste here">
+          <button id="link-visibility" type="button" aria-controls="link-code">Show</button>
+        </div>
+        <label for="link-name">Computer name</label>
+        <input id="link-name" maxlength="60" value="${esc(computer?.name)}" placeholder="Studio computer" autocomplete="off">
+        <p>Only connect to someone you trust. Luma shares app names, actions and resource use. Direct links can start shared clipboard history, including files.</p>
+        <label class="toggle"><input id="link-goals" type="checkbox" aria-describedby="goals-access"><span>Allow owner goals on this computer</span></label>
+        <p class="sync-hint" id="goals-access">Shares AI provider names and results. Agents use their current access.</p>
+        <div class="row">${button('link-connect','Connect','primary')}${button('close','Cancel')}</div></div>`)
+      const code=$('#link-code'),toggle=$('#link-visibility')
+      toggle.onclick=()=>{
+        const reveal=code.type==='password'
+        code.type=reveal?'text':'password'
+        toggle.textContent=reveal?'Hide':'Show'
+      }
+      code.focus({preventScroll:true})
+      $('#link-panel').onkeydown=e=>{
+        if(e.key==='Enter' && !e.isComposing && (e.target.id==='link-code'||e.target.id==='link-name')){
+          e.preventDefault()
+          if(!e.repeat) $('#link-panel [data-do=link-connect]').click()
+        }
+      }
+      return
     }
     if(action==='link-connect'){
-      await post('linked/pair',{name:$('#link-name').value.trim(),link:$('#link-code').value.trim(),
-        ...($('#link-goals').checked?{hostGoals:true}:{})})
+      const field=$('#link-code'),name=$('#link-name')?.value.trim(),link=field?.value.trim()
+      if(mac || !field || !canJoin()) throw Error('Check your connection and reopen Constellation.')
+      if(!link.startsWith('luma://pair?') && !validPairingCode(link)){
+        field.focus()
+        return toast('Enter all six groups of your pairing code or paste a private Luma link.')
+      }
+      if(!name){$('#link-name').focus();return toast('Enter a name for this computer.')}
+      const controls=$('#link-panel').querySelectorAll('input,#link-visibility')
+      const hostGoals=$('#link-goals').checked
+      for(const control of controls) control.disabled=true
+      field.type='password'
+      $('#link-visibility').textContent='Show'
+      $('#modal-error').textContent=''
+      const connect=$('#link-panel [data-do=link-connect]')
+      connect.textContent='Connecting…'
+      try{
+        await post('linked/pair',{name,link,...(hostGoals?{hostGoals:true}:{})})
+      }catch(error){
+        if(!field.isConnected || !$('#dialog').open || !canJoin()) return
+        for(const control of controls) control.disabled=false
+        connect.textContent='Connect'
+        field.focus()
+        throw error
+      }
+      if(!field.isConnected || !$('#dialog').open || !canJoin()) return
       close()
       return command('link-open')
     }
@@ -127,7 +172,7 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
     }
     if(action==='link-open') {location.assign('/linked');return}
     if(action==='link-unpair'||action==='link-forget') return confirmModal('Disconnect this machine?',action==='link-forget'?
-      'This removes the saved link from this machine. The coordinator’s owner should revoke the old device in Machine pool.':
+      'This removes the saved link from this machine. The owner should revoke the old device in Settings → Constellation.':
       'This removes the device and its linked goals and schedules on the other coordinator. Your local work stays here.',
       action==='link-forget'?'link-drop':'link-remove','Disconnect')
     if(action==='link-remove'||action==='link-drop'){

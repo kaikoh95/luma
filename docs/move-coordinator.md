@@ -1,13 +1,13 @@
 # Move a coordinator to another computer
 
-The pool owner can move an existing coordinator using a private backup of its **stopped profile**. Schedule downtime. The pool will be offline until the new computer starts. **Only one copy may ever run at a time.**
+The Constellation owner can move an existing coordinator using a private backup of its **stopped profile**. Schedule downtime. The Constellation will be offline until the new computer starts. **Only one copy may ever run at a time.**
 
-The move keeps pool accounts, pairing records, linked web workspaces, web chat history, saved notes, paused schedules and included attachments and Agent files. Local app chats, unsaved drafts and recordings stay on their original devices. Keep the same portal address and login provider. Leave DNS, the tunnel and the portal service alone. If the website itself is moving, follow [Move portal hosts](self-hosting.md#move-hosts) separately.
+The move keeps memberships, pairing records, linked web workspaces, web chat history, saved notes, paused schedules and included attachments and Agent files. Local app chats, unsaved drafts and recordings stay on their original devices. Keep the same portal address and login provider. Leave DNS, the tunnel and the portal service alone. If the website itself is moving, follow [Move portal hosts](self-hosting.md#move-hosts) separately.
 
 ## Before stopping
 
 1. Install the same trusted Luma release for each computer's platform. Both runtimes must include `hub/move-coordinator.js` and use the same portal origin. Leave the destination coordinator stopped.
-2. On the current coordinator, open **Machine pool → Change coordinator**. Choose the destination or **Another computer**. In the linked owner portal, the same guide provides **View prompt**, **Copy prompt** and **Copy all prompts**. Copying is optional and never moves files. Keep private data, credentials, pairing links and command logs out of chat and cloud tools.
+2. On the current coordinator, open **Settings → Constellation → Change main computer**. Choose the destination or **Another computer**. In the linked owner portal, **Constellation → Change coordinator** opens the same guide with **View prompt**, **Copy prompt** and **Copy all prompts**. Copying is optional and never moves files. Keep private data, credentials, pairing links and command logs out of chat and cloud tools.
 3. Ask everyone to finish changes. Check that notes say **Saved**. On each recording device, [recover unfinished media](notes.md#recover-an-interrupted-recording), save and verify playback, or deliberately discard it. Leave recordings, recovery storage and `.recording-local` on that device.
 4. Finish or cancel active chats, goals, requests and timers. Pause schedules, end screen sharing, detach Luma terminals and cancel or let invitations expire. On the current coordinator choose **Check readiness** and resolve every outstanding check.
 5. Pause automatic launch and recovery on both computers. Quit any running coordinator on each. Leave other devices idle until verification.
@@ -39,10 +39,10 @@ Run **`prepare`**, then **`check`**. Preparation marks this profile for transfer
 Use your own trusted, encrypted backup and private transfer method. Include only these entries at the profile root.
 
 - `coordinator-move.json` and `luma.json`
-- `hub.key` and `hub.pem` together if present. A cloud-only pool may have neither. Stop if only one exists.
+- `hub.key` and `hub.pem` together if present. A cloud-only Constellation may have neither. Stop if only one exists.
 - `attachments/`, `agent-workspaces/` and `web-workspaces/` with their contents if present
 
-This backup can grant access to your pool. Keep it out of shared folders, source control, cloud agents and logs. Exclude every other entry, including hidden files at the profile root. Do not copy links or edit the contents.
+This backup can grant access to your Constellation. Keep it out of shared folders, source control, cloud agents and logs. Exclude every other entry, including hidden files at the profile root. Do not copy links or edit the contents.
 
 On the destination, protect any existing profile separately and set it aside before restoring. Never merge profiles. Restore into an empty, owner-only profile directory. On Mac and Linux, use the destination owner's account, private directories (0700) and files (0600). On Windows, restrict access to the owner's profile.
 
@@ -50,9 +50,9 @@ On the destination, protect any existing profile separately and set it aside bef
 
 Run **`check`** against the restored profile. It verifies the prepared contents and portal, but cannot prove who supplied the backup. If it fails, keep both copies stopped and restore a complete trusted backup. After a successful check, run **`adopt`** on the destination only. Then start Luma there normally.
 
-- Open the existing linked web pool and verify notes, recent web chats, files and account permissions. Review **History** before repeating any work.
+- Open the existing linked Constellation in the portal and verify notes, recent web chats, files and account permissions. Review **History** before repeating any work.
 - Check the machine list. A destination that was already paired may also appear under its old device identity. Verify which entry is the coordinator before removing stale pairings. Windows native actions may still require the separate paired companion.
-- Review network access and reconnect direct devices to the new reachable address. Use fresh **Settings → Machine pool → Pair machine** invitations where necessary. Recheck screen permissions, sharing, saved destinations, clipboard sync and [AI providers](ai.md).
+- Review network access and reconnect direct devices to the new reachable address. If needed, create [fresh private links](install.md#direct-wi-fi). Recheck screen permissions, sharing, saved destinations, clipboard sync and [AI providers](ai.md).
 - Review targets, time zones, next runs and permissions before resuming individual schedules. Restore automatic startup and recovery only on the new coordinator. Keep the old profile offline.
 
 ## Cancel or move back

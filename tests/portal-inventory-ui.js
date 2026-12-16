@@ -34,7 +34,7 @@ await portalFixture(async({page,hub,cloud,desk,settled,refresh,history})=>{
   await page.goto(site+'/workspace#machines')
   await settled()
   assert.equal(await page.locator('#machines [data-inventory]').count(),0)
-  await page.getByRole('heading',{name:'Pool members'}).waitFor()
+  await page.getByRole('heading',{name:'People',exact:true}).waitFor()
   assert.ok(await page.locator('#accounts-pair').isHidden())
   assert.deepEqual(await page.locator('#rail nav [data-nav]').evaluateAll(nodes=>nodes.map(n=>n.dataset.nav)),
     ['chats','organizer','goals','schedules','workflows','clips','advanced'])
@@ -79,7 +79,7 @@ await portalFixture(async({page,hub,cloud,desk,settled,refresh,history})=>{
   owner=false
   await refresh()
   assert.equal(await list.count(),0)
-  assert.match(await page.innerText('#advanced-inventory'),/pool owner/)
+  assert.match(await page.innerText('#advanced-inventory'),/Constellation owner/)
   owner=true
   await refresh()
   await label.waitFor()

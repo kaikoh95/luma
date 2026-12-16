@@ -86,7 +86,7 @@ class Feed {
     }
     if(!working(state)){
       this.ended=true
-      if(row.offerId) this.emit('terminal','Choose a machine in Machine pool','review')
+      if(row.offerId) this.emit('terminal','Choose a machine in Constellation','review')
       else if(state==='complete') this.emit('terminal','Agent finished','complete')
       else if(state==='stopped') this.emit('terminal',agent.paused?'Agent paused':'Agent stopped','stopped')
       else this.emit('terminal','Agent needs attention','failed')

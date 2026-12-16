@@ -897,8 +897,8 @@ try {
         box.top>=trigger.bottom && card.scrollWidth<=card.clientWidth
     }))
     assert.equal(await page.locator('html').getAttribute('data-theme'),colorScheme)
-    assert.deepEqual(await menu.getByRole('link').allTextContents(),['Sign in','Create account','Install Luma'])
-    assert.equal(await page.getAttribute('#account-install','href'),'/install')
+    assert.deepEqual(await menu.getByRole('link').allTextContents(),['Sign in','Create account'])
+    assert.equal(await menu.locator('a[href="/install"]').count(),0)
     assert.equal(await menu.getByRole('group',{name:'Appearance'}).getByRole('button').count(),3)
     assert(!await menu.locator('#signout').isVisible())
     await accessibility(page,'guest-'+colorScheme)
@@ -984,12 +984,12 @@ try {
   }
   await google('usage','usage')
   if(protectedLink){
-    await fresh.getByRole('heading',{name:'Unlock this pool'}).waitFor()
+    await fresh.getByRole('heading',{name:'Unlock this Constellation'}).waitFor()
     assert(!await fresh.isVisible('#desk'))
     await accessibility(fresh,'locked')
     const input=fresh.locator('#offline-pools input[type=file]')
     await input.setInputFiles({name:'invalid.lumakey',mimeType:'application/octet-stream',buffer:Buffer.from('invalid')})
-    await fresh.locator('#offline-pools [role=status]').filter({hasText:'for this account and pool'}).waitFor()
+    await fresh.locator('#offline-pools [role=status]').filter({hasText:'for this account and Constellation'}).waitFor()
     assert(!await fresh.isVisible('#desk'))
     const choose=fresh.waitForEvent('filechooser')
     await fresh.getByRole('button',{name:'Choose key file'}).click()

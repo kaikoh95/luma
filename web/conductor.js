@@ -4,7 +4,7 @@ import {composerFiles} from '/agent-files.js'
 import {markReferences,mentionField,requestText} from '/workflows.js'
 
 const pages=new Map(Object.entries({chats:'Chats',organizer:'Notes',goals:'Goals',schedules:'Schedules',
-  workflows:'Workflows',clips:'Clipboard',machines:'Machine pool',advanced:'Advanced',
+  workflows:'Workflows',clips:'Clipboard',machines:'Constellation',advanced:'Advanced',
   activity:'History',settings:'Settings',usage:'Usage'}))
 const stages={requesting:'Connecting…',listening:'Listening',waiting:'Working',speaking:'Speaking',paused:'Mic paused'}
 const active=row=>row && ['running','waiting','queued','review','checking','sending'].includes(row.state)

@@ -4,7 +4,7 @@
 
 1. Pick one computer to run Luma. This **coordinator** manages your machines, permissions and results.
 2. [Download its package](#choose-your-package) and [verify the checksum](#verify-the-download) before opening it.
-3. [Start Luma](#start-your-coordinator). In **Machine pool → Set up pool**, name the computer. Check the CPU and memory readings in **Machine pool**.
+3. [Start Luma](#start-your-coordinator). Open **Settings → Constellation** to see connected computers, people and resource use. Choose **Resource settings** to rename the main computer or adjust reserves.
 4. To work from another computer or phone, [connect it](#connect-another-device). Keep the coordinator awake with Luma running for remote and scheduled work.
 
 Already set up? [Return to your workspace](#return-to-your-web-workspace) or [move your coordinator](move-coordinator.md).
@@ -71,21 +71,22 @@ Keep the owner dashboard URL private. It authorizes local access. To test a devi
 | A phone, browser or computer across networks | [Encrypted Luma sync](#encrypted-luma-sync-across-networks) |
 | A direct connection away from home | [Optional Tailscale](#optional-tailscale) |
 
-Pair only trusted devices. **Invitations are single-use and expire in five minutes.** Share each link privately with its intended recipient. Never paste one into AI chat.
+Pair only trusted devices. **Invitations are single-use and expire in five minutes.** Keep the invitation open until the new computer connects. Send codes and links only to the intended person. Never paste them into chat.
 
 ### Direct Wi-Fi
 
 1. Connect both computers to the same trusted network.
-2. On the coordinator choose **Settings → Machine pool → Pair machine**, the intended account and a reachable private IPv4 address. Choose **Create pairing code**.
-3. [Open the receiving app](#open-the-receiving-app), paste the invitation and check both machine names and the account.
+2. On the main computer open **Settings → Constellation → Add a computer → More options**. For your own computer, select the reachable Wi-Fi address under **Direct connection** and choose **Create private link**. No portal account is required.
+3. Choose **Copy pairing link** and [paste it on the receiving computer](#open-the-receiving-app). For someone else, use a [member invitation](sharing.md#pair-then-grant-access).
 
 ### Encrypted Luma sync across networks
 
 1. In the coordinator’s top-right account menu, choose **Sign in or create account**. Check the account and compare the code in your browser.
 2. Choose **Pair this workspace** on the computer and confirm in your browser. Signing in alone grants no machine access.
-3. To add a computer, choose **Settings → Machine pool → Pair machine**. In the app choose **Pair app**. In the linked owner workspace choose **Create pairing link**. Keep the invitation open until the [receiving app](#open-the-receiving-app) connects. The link works once for five minutes. Never paste it into chat.
+3. For your own computer, open **Settings → Constellation → Add a computer → My computer** in the app or linked owner portal. The **+** beside **Devices** opens the same dialog.
+4. [Enter the pairing code](#open-the-receiving-app) on the new computer. The private link works too, including when an older version shows only a link. Both redeem the same invitation.
 
-For **another person**, choose **Settings → Machine pool → Add pool member**. On their row choose **Invite device → Pair web workspace**. The first signed-in account to redeem the link claims it. Have the recipient sign in and choose **Link pool**. Use **Share device** to grant specific actions. Keep owner invitations for yourself. [Sharing guide](sharing.md)
+**My computer grants owner access**, including shared clipboard history. For another person, [add a member under People](sharing.md#pair-then-grant-access) and create a separate invitation for each app or web workspace.
 
 ### Optional Tailscale
 
@@ -97,8 +98,8 @@ Use the coordinator’s Tailscale IPv4 address in the [direct pairing steps](#di
 
 ## Open the receiving app
 
-- **Windows** — Paste the app invitation on the connection screen, name the PC and choose **Connect to coordinator**. Leave Luma running.
-- **Another desktop dashboard** — Choose **Devices → + → I have a pairing link**. Name the machine, paste the link in **Private app invitation** and choose **Join coordinator**.
+- **Desktop dashboard** — Select **+** beside **Devices**, then **I have a code**. Enter the six groups of four characters or paste the private link. Check **Computer name** and choose **Connect**. Leave owner goals off unless you want the owner to run tasks with this computer’s AI.
+- **Windows app** — Enter the pairing code or private link on the welcome screen, name the PC and choose **Connect to coordinator**. Leave Luma running.
 
 Choose the new machine in **New chat** and try `Set a 5 minute timer`. Check **History** and the receiving machine before retrying a timed-out request.
 
@@ -108,13 +109,13 @@ Open the [web workspace](https://luma.kaikoh.io/workspace) in your browser. Sign
 
 ## Return to your web workspace
 
-Sign in with the same verified identity. If you have multiple pools, select one from the top-right account menu. Choose a machine under **Run on**. A matching email through another sign-in provider can represent a different account.
+Sign in with the same verified identity. If you have multiple Constellations, select one from the top-right account menu. Choose a machine under **Run on**. A matching email through another sign-in provider can represent a different account.
 
 - Resume a web conversation in **Recent chats**. Installed app chats stay separate.
-- Bookmark [History](https://luma.kaikoh.io/workspace#activity), [Usage](https://luma.kaikoh.io/workspace#usage) or [Schedules](https://luma.kaikoh.io/workspace#schedules). Check the pool before starting work.
-- **Sign out** ends this login. **Settings → Remove pool access for this account** revokes the link across browsers. If the coordinator is offline, ask its owner to remove the pairing under **Settings → Machine pool** too.
+- Bookmark [History](https://luma.kaikoh.io/workspace#activity), [Usage](https://luma.kaikoh.io/workspace#usage) or [Schedules](https://luma.kaikoh.io/workspace#schedules). Check the Constellation before starting work.
+- **Sign out** ends this login. **Settings → Remove Constellation access for this account** revokes the link across browsers. If the coordinator is offline, ask its owner to remove the pairing under **Settings → Constellation → People** too.
 
-The coordinator stores encrypted web chats and pool access. The portal retains account and routing records and can derive the workspace key at sign-in. Use a trusted portal. [Account privacy and older pairings](portal-accounts.md)
+The coordinator stores encrypted web chats and Constellation access. The portal retains account and routing records and can derive the workspace key at sign-in. Use a trusted portal. [Account privacy and older pairings](portal-accounts.md)
 
 ## Discover AI on this computer
 
@@ -129,7 +130,7 @@ Choose the agent provider in **Settings → Agent settings**. Set a fallback und
 ## Permissions and approvals
 
 - Supported actions on **your own machines** can run immediately from a paired sender. Other accounts need both a grant and review. Each Apple Shortcut needs review.
-- To receive **Approve & run** for suggested notes and timers, enable **Machine pool → Settings → Accept approved notes and timers** on the destination or **Account & sharing → Approved notes and timers** in Windows. This starts off.
+- To receive **Approve & run** for suggested notes and timers, enable **Settings → Constellation → Resource settings → Accept approved notes and timers** on the destination or **Account & sharing → Approved notes and timers** in Windows. This starts off.
 - On Mac, review **Settings → Mac permissions** for timer notifications, Accessibility and Screen Recording. Pairing does not grant system permissions.
 - **Screen control** starts off. Enable requests only for trusted accounts and close private windows first. [Screen access and stopping a session](control.md#work-together-on-screen)
 
@@ -142,7 +143,7 @@ In **Luma → Mac permissions**, select an owner pairing under **Full control**.
 Use tmux 3.4+ on a Mac or Linux desktop, with the default server under the same user as Luma. Windows cannot host tmux in Luma.
 
 1. As owner, open **Advanced** and choose a machine. The coordinator and its linked owner workspace can use the coordinator’s tmux directly.
-2. For ongoing access on a paired desktop, turn on **Settings → Machine pool → Linked pool · tmux access** there. This allows the owner to use **New session**, **End** and **Attach** without sharing the screen. For one session, choose **Request control** and have the host select **Allow tmux attachment** instead.
+2. For ongoing access on a paired desktop, turn on **Settings → Constellation → People → Linked account · tmux access** there. This allows the owner to use **New session**, **End** and **Attach** without sharing the screen. For one session, choose **Request control** and have the host select **Allow tmux attachment** instead.
 3. Choose **Attach**. Attach another session on the same machine to collapse the first. Select its name above the terminal to switch back. Only the expanded session receives your typing. The active pane may be off screen on the host. Input can run commands as that user. Avoid secrets. Agent screen actions are blocked while attached.
 4. Focus the output to type, or tap **Keyboard**. Modifiers apply to the next key. **Fn** has F1–F12 and navigation keys. Use **Device keyboard** for your input language. **Tab** and **Shift+Tab** go to the terminal. Press **Esc** then **Tab** to move focus out.
 5. **Detach** leaves the session running without Luma. **End** closes the session for everyone.
@@ -169,7 +170,7 @@ Use an installed app to add or delete items. Windows file uploads require a dire
 
 ### Check an incoming copy
 
-Enable automatic text sharing on the sending computer, then copy a new harmless phrase. On Windows, select an older item with **Windows + V** to make it current. A linked Mac captures new copies only while its linked view is open. Check **Clipboard** in the same pool.
+Enable automatic text sharing on the sending computer, then copy a new harmless phrase. On Windows, select an older item with **Windows + V** to make it current. A linked Mac captures new copies only while its linked view is open. Check **Clipboard** in the same Constellation.
 
 ## Ask an AI assistant for help
 
@@ -210,7 +211,11 @@ performs an action. Leave Apple Intelligence off unless I choose it.
 Do not send a test prompt without asking.
 
 Show me how to pair devices on private Wi-Fi or with encrypted Luma sync
-at https://luma.kaikoh.io. I will enter the invitation myself.
+at https://luma.kaikoh.io. Open Settings → Constellation → Add a computer.
+Use My computer only for my own Luma sync pairing. For direct Wi-Fi use
+More options → Create private link with the correct private address.
+For someone else, select their membership under People.
+I will enter the pairing code or private link myself.
 Never request credentials, private URLs or codes. Leave network settings,
 automatic approvals and screen sharing unchanged.
 ```

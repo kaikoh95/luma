@@ -469,8 +469,8 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     const local=hosting(s),mac=hostPlatform()==='macos'
     if(action==='assist-terminal-access' && owner && a?.upstream?.terminalAvailable){
       const allowed=a.upstream.terminalDirect
-      return modal('Linked tmux access',`<p>${esc(state().linkedMac?.accountName||'Linked pool')} · ${allowed?'Allowed':'Off'}</p>
-        <p class="setup-notice">The pool owner can view terminals, type commands, create and end tmux sessions from the coordinator and its signed-in web workspace without asking each time. Commands run as your desktop user.</p>
+      return modal('Linked tmux access',`<p>${esc(state().linkedMac?.accountName||'Linked Constellation')} · ${allowed?'Allowed':'Off'}</p>
+        <p class="setup-notice">The Constellation owner can view terminals, type commands, create and end tmux sessions from the coordinator and its signed-in web workspace without asking each time. Commands run as your desktop user.</p>
         <p>No screen is shared. Turning this off detaches Luma and leaves tmux sessions running.</p>
         <div class="row">${button(allowed?'assist-terminal-off':'assist-terminal-on',allowed?'Turn off':'Allow tmux access',allowed?'danger':'primary')}${button('close','Cancel')}</div>`)
     }
@@ -478,7 +478,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
        (action==='assist-terminal-off' || state().linkedMac?.online)) return notify('terminalAccess',{allow:action==='assist-terminal-on'})
     if(action==='assist-upstream' && owner && a?.upstream && (a.upstream.enabled || state().linkedMac?.online)){
       const allowed=a.upstream.enabled
-      return modal('Linked screen requests',`<p>Allow my account in the linked pool to request this screen.</p>
+      return modal('Linked screen requests',`<p>Allow my linked account to request this screen.</p>
         <p class="setup-notice">Review every request here. A viewer can see the main display, type, scroll and click until either side stops or disconnects. You decide whether to allow app tasks each time.</p>
         <div class="row">${button(allowed?'assist-disconnect':'assist-connect',allowed?'Turn off':'Allow requests',allowed?'danger':'primary')}${button('close','Cancel')}</div>`)
     }
@@ -507,13 +507,13 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     }
     if(action==='assist-request'){
       if(!selected()) return modal('Screen control',wrongMachine)
-      if(!target()?.canRequest) return modal('Screen control is off','Ask the owner to allow screen control requests for your account in Machine pool on the selected computer.')
+      if(!target()?.canRequest) return modal('Screen control is off','Ask the owner to allow screen control requests for your account in Settings → Constellation on the selected computer.')
       return notify('request')
     }
     if(action==='assist-review' && local && id===s.id && !s.connecting && !s.active && s.until>Date.now()){
       return modal(mac?'Share the main display?':'Share a window or screen?',`<p id="assist-consent">${esc(s.name)} on ${esc(s.account)} wants to see and control this ${mac?'Mac':'computer'} until either side stops or disconnects.</p>
         ${mac && handlers?.lumaPermissions?`<div id="assist-setup" ${s.permissionRequired?'':'hidden'}><p class="setup-notice">Check Screen Recording and Accessibility for Luma and its helper on this Mac. Return here to approve again.</p>${button('mac-permissions','Mac permissions…')}</div>`:''}
-        ${s.inventoryV1===true?'<p>The pool owner can check tmux counts and session names during this session.</p>':''}
+        ${s.inventoryV1===true?'<p>The Constellation owner can check tmux counts and session names during this session.</p>':''}
         <p class="setup-notice">Close private windows first. This person can click, type and scroll. Stay nearby and use Stop${mac?' Sharing in the menu bar':''} at any time.</p>
         ${canReview()?`${s.manual?'<p>Manual control only. Agent stays paused during this handoff.</p>':`<label class="toggle"><input type="checkbox" id="allow-agent">Also allow reviewed agent steps</label>
           <p class="meta">The viewer must confirm each plan before Luma sends input.</p>`}

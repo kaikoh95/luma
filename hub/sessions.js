@@ -276,7 +276,7 @@ export class ChatSessions {
       }else if(row.offerId){
         const offer=this.hub.pool?.offers.get(row.offerId)
         state=offer && offer.expires>this.hub.pool.now()?'review':'stopped'
-        detail=state==='review'?'Choose a machine in Machine pool':'Machine choice expired.'
+        detail=state==='review'?'Choose a machine in Constellation':'Machine choice expired.'
       }else if(jobId||goalId){
         state='complete'
         detail='History cleared'

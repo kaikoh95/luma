@@ -241,6 +241,29 @@ dialog:has(.sync-setup){width:min(494px,calc(100vw - 28px))}
 .sync-join{display:flex;align-items:center;gap:12px;margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
 .sync-join p{font-size:12px}.sync-join .btn{flex-shrink:0}
 #invitation .sync-setup p{margin:12px 0}
+.pair-choice{display:grid;grid-template-columns:24px minmax(0,1fr) 18px;gap:12px;width:100%;text-align:left;
+  background:var(--paper);border:1px solid var(--line);border-radius:15px;padding:14px;margin-bottom:10px}
+.pair-choice:first-of-type{background:var(--mint)}
+.pair-choice:hover:not(:disabled){border-color:var(--teal)}
+.pair-choice svg{color:var(--sync-accent,#0d6758)}
+.pair-choice>svg:first-child{width:24px;height:24px}
+.pair-choice b{font-size:14px;font-weight:600}
+.pair-choice small{display:block;font-size:12px;line-height:1.5;margin-top:3px;color:color-mix(in srgb,var(--ink) 45%,var(--dim))}
+#pair-options{margin-top:14px}
+#pair-options summary,#invitation.sync-setup summary{padding:10px 0;font-size:13px;border-radius:6px}
+#pair-options h3,#pair-options label,#link-panel label{margin-top:15px}
+#pair-options .pair-choice{background:var(--paper)}
+#pair-options>.row:last-child{border-top:1px solid var(--line);padding-top:12px}
+#link-panel #link-code,#link-panel #link-name{font-size:16px}
+.pair-entry{display:flex;align-items:center;gap:6px}
+.pair-entry input{min-width:0}
+#link-visibility{padding:0 6px;min-width:48px;min-height:44px;font-size:13px;font-weight:550;border-radius:10px;color:var(--sync-accent,#0d6758)}
+#link-panel label.toggle{align-items:flex-start}
+#link-panel .row .btn{flex:1 1 auto}
+#link-panel .toggle input{margin:4px 0 0;flex-shrink:0}
+#link-panel .toggle span{font-size:13px;font-weight:550}
+.pair-ticket{margin:14px 0;padding:12px;text-align:center;border-radius:16px;font-size:12px;background:var(--mint)}
+#pair-code{max-width:17ch;margin:5px auto 0;color:var(--sync-accent,#0d6758);font:600 clamp(18px,5vw,23px)/1.48 ui-monospace,SFMono-Regular,monospace;letter-spacing:.07em;user-select:all}
 @media(max-width:460px){
   #modal:has(.sync-setup){padding:18px}
   .sync-join{display:grid;gap:9px}

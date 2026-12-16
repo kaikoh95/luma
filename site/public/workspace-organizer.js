@@ -363,7 +363,7 @@ export function organizer({references,recordingKey,task,run,status,canPlan,openP
     const notes=kind==='notes',create=notes?createNote:()=>timer()
     const intro=libraryHeader(kind,owner?create:null)
     if(!owner){
-      host.replaceChildren(intro,el('p','',current?'Only the pool owner can access the coordinator’s notes and timers.':'Checking your pool access…'))
+      host.replaceChildren(intro,el('p','',current?'Only the Constellation owner can access the coordinator’s notes and timers.':'Checking your Constellation access…'))
       return
     }
     notesTab=tabs('notes','Notes',items?.noteCount??items?.totalNotes)

@@ -76,7 +76,7 @@ function toggle(row,{line,checked},now){
 }
 
 export function handleOrganizer(hub,self,data,metrics){
-  requireThat(hub.identity(self).id==='owner',403,'Only the pool owner can manage the coordinator’s notes and timers.')
+  requireThat(hub.identity(self).id==='owner',403,'Only the Constellation owner can manage the coordinator’s notes and timers.')
   requireThat(data && typeof data==='object' && !Array.isArray(data),400,'Choose an organizer action.')
   const {kind,op,id,text,seconds,version}=data
   if(op==='selectWriter') return selectNoteWriter(hub,self,data)

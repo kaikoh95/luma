@@ -35,6 +35,22 @@ static class CloudChecks {
     }
 
     public static async Task Run() {
+        // The same synthetic HMAC vector is checked by tests/pairing-code.test.js.
+        const string sample="0123-4567-89AB-CDEF-GHJK-MNPQ";
+        foreach (var spelling in new[]{sample,sample.ToLowerInvariant().Replace("-", " "),sample.Replace("-", ""),
+                 " 01234567\t89aB-cdef\nGHJKmnpq "}) {
+            var parsed=Invite.Parse(spelling);
+            Verify(parsed.Endpoint==TaskRelay.Origin &&
+                parsed.Pin=="ecc7a802bfce224fa25653b29106da41e4c4664c0d9c68a33da105f4e87719e1" &&
+                parsed.Code=="KB7x-aEw-PsxXsRXeOcX_ODsBS_uMfR66OT6OF1JeRI");
+            Verify(!Privacy.Eligible(spelling));
+        }
+        Verify(!Privacy.Eligible("Invite "+sample.ToLowerInvariant()) &&
+            !Privacy.Eligible("Invite abcd efgh jkmn pqrs tvwx yzab") && Privacy.Eligible("Pick up the train at 3"));
+        foreach (var bad in new[]{sample+"Q",sample[..^1],sample.Replace("0","O"),sample.Replace("1","I"),
+                 sample.Replace("1","L"),sample.Replace("0","U"),sample.Replace("K","K"),sample.Replace("-","/")}) {
+            try { Invite.Parse(bad); throw new Exception("Invalid short code accepted."); } catch (UserError) { }
+        }
         string code=new('C',43),pin=new('a',64);
         string Link(string origin)=>"luma://pair?url="+Uri.EscapeDataString(origin)+"&pin="+pin+"&code="+code;
         var text=Link(TaskRelay.Origin);

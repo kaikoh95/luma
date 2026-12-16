@@ -49,6 +49,8 @@ enum ClipboardFilter {
                             "api-key", "sessionid", "set-cookie:", "access_token"]
         if privateTerms.contains(where: lower.contains) { return false }
         let sensitivePatterns = [
+            #"^[\s\uFEFF-]*(?:[0-9a-hjkmnp-tv-z][\s\uFEFF-]*){24}$"#,
+            #"\b(?:[0-9a-hjkmnp-tv-z]{4}[\s\uFEFF-]*){5}[0-9a-hjkmnp-tv-z]{4}\b"#,
             #"^\d{4,8}$"#, #"\b(?:\d[ -]?){13,19}\b"#, #"\b\d{3}-\d{2}-\d{4}\b"#,
             #"://[^/\s]+@"#, #"[?&](?:code|pin|key|auth|sig|signature)="#,
             #"[a-zA-Z0-9_+/=-]{30,}"#

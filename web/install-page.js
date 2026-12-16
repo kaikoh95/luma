@@ -52,8 +52,8 @@ export function installPage(host,{platform,privateAccess=false,pool}={}){
           <p role="status" id="share-status"></p>
         </section>
         <section class="install-card"><h2>After installation</h2>
-          <p>Keep Luma running on your main computer. To add another machine, create a pairing link in Machine pool and enter it in the new app.</p>
-          ${pool?'<button id="install-pool" type="button">Machine pool '+icon('ChevronRight')+'</button>':''}
+          <p>Keep Luma open on your main computer. Choose <b>Devices → + → My computer</b>. On the new computer, choose <b>I have a code</b> or <b>Connect to coordinator</b> on Windows.</p>
+          ${pool?'<button id="install-pool" type="button">Constellation '+icon('ChevronRight')+'</button>':''}
           ${privateAccess?'<button type="button" data-do="link-private">Private network options</button>':''}
         </section>
       </div>
@@ -127,5 +127,23 @@ export function installPage(host,{platform,privateAccess=false,pool}={}){
 const standalone=document.querySelector('[data-public-install]')
 if(standalone){
   if(location.search || location.hash) history.replaceState(null,'',location.pathname)
+  const account=document.getElementById('install-account')
+  if(account){
+    if(location.protocol==='https:'){
+      document.getElementById('install-workspace').href='/workspace'
+      const link=document.getElementById('install-account-link')
+      link.href='/#signin'
+      link.textContent='Sign in or manage account'
+    }
+    const dismiss=e=>{if(!account.contains(e.target)) account.open=false}
+    document.addEventListener('click',dismiss)
+    document.addEventListener('focusin',dismiss)
+    document.addEventListener('keydown',e=>{
+      if(e.key==='Escape' && account.open){
+        account.open=false
+        account.querySelector('summary').focus()
+      }
+    })
+  }
   installPage(standalone,{platform:location.pathname.split('/')[2]})
 }

@@ -1,6 +1,6 @@
 // Presentation only. The workspace controller owns account, pool and chat state.
 import {referenceReceipt} from '/workflows.js'
-import {chatLibrary,mountSidebar,titles,workspaceRoutes,bindAccountMenu} from '/sidebar.js'
+import {chartView,chatLibrary,mountSidebar,titles,workspaceRoutes,bindAccountMenu} from '/sidebar.js'
 import {usageChart} from '/usage-chart.js'
 import {renderRich} from '/chat-rich.js'
 import {sessionSearch} from '/usage-search.js'
@@ -168,7 +168,7 @@ function dismiss(){
   if(compact.matches) sidebar(false)
 }
 const nested=new Map([['#settings/install','install'],['#settings/history','activity'],['#settings/activity','activity'],['#history','activity'],
-  ['#settings/machine-pool','machines'],['#settings/machines','machines'],['#settings/accounts','machines'],['#accounts','machines']])
+  ['#constellation','machines'],['#settings/constellation','machines'],['#settings/machine-pool','machines'],['#settings/machines','machines'],['#settings/accounts','machines'],['#accounts','machines']])
 const route=()=>nested.get(location.hash)||(/^#organizer\/note\/(new|[a-f0-9-]{36})$/i.test(location.hash)?'organizer':Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1):'chat')
 window.addEventListener('popstate',()=>{if(!$('desk').hidden) go(route(),false)})
 function go(page,update=true,noteId){
@@ -222,12 +222,6 @@ $('sidebar-close').onclick=root.querySelector('.veil').onclick=()=>{
 }
 sidebar(!compact.matches)
 compact.addEventListener('change',()=>sidebar(!compact.matches))
-$('account-install').onclick=event=>{
-  if(!$('desk').hidden && !event.metaKey && !event.ctrlKey && !event.shiftKey){
-    event.preventDefault()
-    go('install')
-  }
-}
 for(const item of root.querySelectorAll('[data-nav]')) item.addEventListener('click',()=>go(item.dataset.nav))
 $('chat-usage').onclick=()=>{
   const current=$('conversation-usage')
@@ -274,7 +268,12 @@ $('text').addEventListener('keydown',event=>{
   }
 })
 
+const mapHost=root.querySelector('[data-constellation]')
+function showMap(state){
+  if(active==='machines') chartView(mapHost,state)
+}
 function resources(state){
+  showMap(state)
   const devices=(state.devices||[]).filter(d=>d.platform!=='web')
   const online=devices.filter(d=>d.online).length
   $('machine-count').textContent=online || ''
@@ -633,6 +632,7 @@ function render(state,{name,chatId}={}){
   }
 }
 function reset(){
+  chartView(null)
   dismiss()
   $('back-desk').hidden=true
   $('greeting').textContent='Hello'
@@ -648,4 +648,4 @@ function reset(){
   chat([])
   go('chat',false)
 }
-export const view={go,link,chat,recent,sessions,render,reset,route}
+export const view={go,link,chat,recent,sessions,render,reset,route,showMap}

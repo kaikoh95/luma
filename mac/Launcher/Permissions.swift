@@ -595,9 +595,9 @@ private struct PermissionPanel: View {
                           systemImage: "person.2")
                         .font(.callout.weight(.medium))
                 }
-                Text("In Machine pool, choose who can ask to control this Mac. Granting macOS permissions alone never starts a session.")
+                Text("In Constellation, choose who can ask to control this Mac. Granting macOS permissions alone never starts a session.")
                     .font(.callout).foregroundStyle(.secondary)
-                Button("Review access in Machine pool…") { navigate(.screen(.pool)) }
+                Button("Review access in Constellation…") { navigate(.screen(.pool)) }
             }
         }.fixedSize(horizontal: false, vertical: true).cardStyle()
     }
@@ -730,7 +730,7 @@ private struct PermissionPanel: View {
                 }
             }
             section("Connect another device", icon: "laptopcomputer.and.iphone") {
-                Text("To control this Mac, pair the other device here. To ask for another Mac’s screen, join its coordinator using a private invitation from that Mac.")
+                Text("To let another computer control this Mac, add it here. To request control of another Mac, enter a pairing code from that Mac.")
                 Text("macOS may request Local Network access when connecting over Wi-Fi.")
                     .font(.callout).foregroundStyle(.secondary)
                 if #available(macOS 15, *) {
@@ -738,8 +738,8 @@ private struct PermissionPanel: View {
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 HStack {
-                    Button("Pair a device…") { navigate(.screen(.pair)) }
-                    Button(state.setup?.linked == true ? "Review linked pool…" : "Join a coordinator…") {
+                    Button("Add a computer…") { navigate(.screen(.pair)) }
+                    Button(state.setup?.linked == true ? "Manage connection…" : "I have a code…") {
                         navigate(.screen(.join))
                     }
                 }

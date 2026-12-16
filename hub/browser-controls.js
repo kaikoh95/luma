@@ -9,7 +9,11 @@ const hidden=()=>({private:true,text:'',controls:[]})
 const dispose=handle=>handle?.dispose().catch(()=>{})
 const unsafe=value=>sensitive(value) ||
   /(?::\/\/|(?:data|javascript|mailto|tel|file):|www\.|@\w|[\p{L}\d-]\.[\p{L}]{2,}\b|\b(?:\d[ -]?){9,}\b|\b\d{4,8}\b)/iu.test(value.normalize('NFKC'))
-const hasSecret=text=>sensitive(text.replace(/\s+/g,' '))
+// DOM labels are joined with newlines. Longer runs of identical words (for
+// example a column of Next buttons) can resemble six groups of a pairing code.
+// Fold only those runs for inspection. Preserve real codes, including codes
+// split into six separate elements, and never normalize a typed value here.
+const hasSecret=text=>sensitive(text.replace(/^([a-zA-Z]{4})(?:\n\1){6,}$/gm,'$1').replace(/\s+/g,' '))
 const plain=(value,max)=>typeof value==='string' && value.length<=max && value.trim() &&
   value.isWellFormed() && !/[\p{C}\u2028\u2029]/u.test(value) && !unsafe(value)
 

@@ -169,7 +169,7 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
     const text=[workload(machine),machine.pressure?.includes('disk')?'Low storage':''].filter(Boolean).join(' · ')
     const readings=machine.usage?Object.entries(fields).map(([k,title])=>
       title+' '+(Number.isFinite(machine.usage[k])?Math.round(machine.usage[k])+'%':'—')).join(' · '):''
-    return `<div class="alert pool-warning">${icon('LineChart')}<div class="flex"><div class="cut">${label(id)} · ${text}</div>${readings?`<small>${readings}</small>`:''}</div><button data-do="pool">View pool ${icon('ChevronRight')}</button></div>`
+    return `<div class="alert pool-warning">${icon('LineChart')}<div class="flex"><div class="cut">${label(id)} · ${text}</div>${readings?`<small>${readings}</small>`:''}</div><button data-do="pool">Constellation ${icon('ChevronRight')}</button></div>`
   }
   function meter(key,row){
     const {metrics:m,usage}=row
@@ -192,7 +192,7 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
     const d=device(row.id)
     if(!d) return ''
     const own=!d.shared
-    const tag=[names[d.platform]||'Computer',row.coordinator?'Coordinator':d.id===state().self?'This machine':'',own?'':d.accountName+' shared'].filter(Boolean).join(' · ')
+    const tag=[names[d.platform]||'Computer',row.coordinator?'Main computer':d.id===state().self?'This machine':'',own?'':d.accountName+' shared'].filter(Boolean).join(' · ')
     return `<article class="machine-card ${row.status}">
       <div class="machine-head"><span class="machine-icon">${icon('Laptop')}</span>
         <div class="flex cut"><h3 class="cut">${esc(d.name)}</h3><p class="meta cut">${esc(tag)}</p></div>
@@ -204,23 +204,24 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
       <div class="row">
       ${owner && d.id!==state().self && d.online && !state().assistance?.session &&
           state().assistance?.targets?.some(t=>t.id===d.id && t.canRequest)?button('advanced-screen','Request control','primary',d.id):''}
-      ${own && owner?button('people-grant','Share','','/'+d.id):linked && d.id===state().self?button('mac-share','Share'):''}
+      ${own && owner?button('people-grant','Manage access','','/'+d.id):linked && d.id===state().self?button('mac-share','Share'):''}
       ${d.capabilities.length && d.online?button(owner?'select':'device','Use machine '+icon('ArrowUpRight'),'',d.id):''}</div></footer>
     </article>`
   }
   function render(){
     const p=state().pool
-    if(!p) return '<p>Update the coordinator to view capacity.</p>'
+    if(!p) return '<p>Update Luma on your main computer to see device capacity.</p>'
     const online=p.machines.filter(m=>m.status!=='offline').length
     const limited=p.machines.filter(m=>m.status==='limited' && !diskOnly(m)).length
     const storage=p.machines.filter(m=>m.pressure?.includes('disk')).length
     return `<div class="pool-board">
-      <div class="list-title"><h2>Machine pool</h2>${owner?button('pool-config',icon('SlidersHorizontal')+(p.configured?'Settings':'Set up pool')):''}</div>
+      <div class="list-title"><h2>Constellation</h2>${owner?button('pair',icon('Plus')+'Add a computer','primary'):''}</div>
+      <div data-constellation></div>
       <section class="pool-overview">
         <div class="row"><b>${online} of ${p.machines.length} online</b>${limited?`<span class="pool-status">${limited} busy</span>`:''}${storage?`<span class="pool-status">${storage} low on storage</span>`:''}</div>
-        <p>${storage?'Low storage alone doesn’t stop tasks. Check free space before saving large files.':owner&&!p.configured?'This computer coordinates the pool. Give it a name, then pair a machine or add a pool member.':'When CPU or memory use is high, Luma can suggest another authorized machine. You choose where to send it.'}</p>
+        <p>${storage?'Low storage alone doesn’t stop tasks. Check free space before saving large files.':owner&&!p.configured?'This is your main computer. Add another computer to run tasks there or invite someone under People.':'When CPU or memory use is high, Luma can suggest another authorized machine. You choose where to send it.'}</p>
         <div class="pool-reserve">Reserves · CPU ${p.reserve.cpu}% · Memory ${p.reserve.memory}% · Storage warning at ${p.reserve.disk}% free</div>
-        ${owner?`<div class="row">${button('pair',icon('Plus')+'Pair machine','primary')}${button('pool-move','Change coordinator')}</div>`:''}
+        ${owner?`<div class="row">${button('pool-config',icon('SlidersHorizontal')+'Resource settings')}${button('pool-move','Change main computer')}</div>`:''}
       </section>
       ${p.offers.map(o=>choice(o.id)).join('')}
       ${p.machines.map(card).join('')||'<p>No shared machines yet. Ask an owner to allow specific actions.</p>'}
@@ -229,13 +230,13 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
   }
   function settings(){
     const p=state().pool
-    modal('Set up your pool',`<label for="pool-name">Coordinator name</label>
+    modal('Resource settings',`<label for="pool-name">Main computer name</label>
       <input id="pool-name" maxlength="48" value="${esc(device(p.coordinatorId).name)}" autocomplete="off">
       <p>When CPU or memory reaches its reserve, Luma looks for an authorized machine with another five percentage points to spare. Low storage shows a warning only.</p>
       <div class="pool-inputs">${Object.entries(fields).map(([k,name])=>`<div><label for="pool-${k}">${name} %</label><input type="number" id="pool-${k}" min="5" max="50" step="1" value="${p.reserve[k]}"></div>`).join('')}</div>
-      <p class="meta">Choose 5–50% for each resource. These thresholds apply to the whole pool. Access still requires an explicit grant.</p>
+      <p class="meta">Choose 5–50% for each resource. These thresholds apply to your Constellation. Access still requires an explicit grant.</p>
       <label class="toggle"><input type="checkbox" id="pool-auto" ${p.autoRun?'checked':''}>Accept approved notes and timers</label>
-      <p class="meta">Your other paired devices can approve a suggested note or timer for this computer. This also applies in your linked pool. Leave off to review each request here. Other accounts always need local approval.</p>
+      <p class="meta">Your other paired devices can approve a suggested note or timer for this computer. This also applies in a linked Constellation. Leave off to review each request here. Other accounts always need local approval.</p>
       <div class="row">${button('pool-save','Save settings','primary')}${button('close','Cancel')}</div>`)
   }
   const sending=new Set()
@@ -246,7 +247,7 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
       await api('pool',{name:$('#pool-name').value,reserve,autoRun:$('#pool-auto').checked})
       $('#dialog').close()
       await refresh(true)
-      toast('Pool settings saved')
+      toast('Resource settings saved')
     }
     if(action==='pool-send'||action==='pool-run'){
       const [offerId,target]=id.split('/')

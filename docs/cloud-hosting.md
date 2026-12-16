@@ -32,7 +32,7 @@ Initialize SQLite with the first session request. Expect HTTP 200.
 curl -q -fsS -o /dev/null -w '%{http_code}\n' "$origin/api/session"
 ```
 
-Sign in, check the machine pool and verify a harmless task. Once confirmed, remove the one-time import and repeat the checks. Leave old portal services disabled.
+Sign in, check the Constellation and verify a harmless task. Once confirmed, remove the one-time import and repeat the checks. Leave old portal services disabled.
 
 ```sh
 (cd site && ./node_modules/.bin/wrangler secret delete PORTAL_SEED)

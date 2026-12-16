@@ -4,6 +4,7 @@ import {randomUUID} from 'node:crypto'
 import {Problem,requireThat} from './core.js'
 import {publicPage} from './agent-public-page.js'
 import {baseId} from './coordinator.js'
+import {privatePairing} from './pairing-code.js'
 
 const decisions=new Map([['question','answer'],['approval','approve'],['browser','continue'],['computer','continue']])
 const expired='This request is no longer active. Check the latest turn.'
@@ -16,7 +17,7 @@ const privateAnswer='Keep passwords, keys and verification codes out of Agent. E
 export function sensitive(text){
   const value=text.normalize('NFKC').replace(/\p{Cf}/gu,'')
   return /\b(?:pass(?:word|wd|phrase|code)s?|pin|otp|one[- ]?time (?:code|password)|(?:verification|sign[- ]?in|security|recovery|backup|login) codes?|(?:api|private|secret)[ _-]?keys?|secret|(?:access|auth|refresh|session)[ _-]?token|bearer)\b/i.test(value) ||
-    /(?:luma:\/\/pair\?|\/#join=|https?:\/\/[^/\s]+:[^/\s]+@|(?:token|cookie|code)\s*[:=])/i.test(value) ||
+    privatePairing(value) || /(?:\/#join=|https?:\/\/[^/\s]+:[^/\s]+@|(?:token|cookie|code)\s*[:=])/i.test(value) ||
     /\b(?:(?:sk-|xai-|gh[pousr]_|github_pat_|AIza)[\w-]{10,}|eyJ[\w-]{6,}\.[\w-]{6,}\.[\w-]{6,})/.test(value) ||
     /^(?:\d[ -]?){4,8}$/.test(value.trim()) ||
     value.split(/\s+/).some(part=>/^[\w+/=-]{32,}$/.test(part) && /[a-z]/i.test(part) && /\d/.test(part))

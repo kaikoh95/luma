@@ -1,0 +1,254 @@
+// Presentation only. Read the caller's visible device list and explicit grants,
+// never the coordinator's administrative list, browser sessions or auth data.
+const platforms={macos:'Mac',windows:'Windows',linux:'Linux',ios:'iPhone',ipados:'iPad',android:'Android'}
+const text=(v,otherwise)=>typeof v==='string' && v.trim()?v.trim():otherwise
+export function connections(state){
+  const self=state.account
+  if(!self?.id) return {people:[],devices:[],edges:[]}
+  const accounts=new Map((state.accounts||[]).map(a=>[a.id,a.name]))
+  const people=new Map(),devices=new Map(),edges=[]
+  function person(id,name){
+    if(!people.has(id)) people.set(id,{key:'p:'+id,kind:'person',you:id===self.id,
+      name:text(name,text(accounts.get(id),'Member'))})
+    return people.get(id).key
+  }
+  const me=person(self.id,self.name)
+  const link=(from,to,shared=false)=>{
+    if(!edges.some(e=>e.from===from && e.to===to)) edges.push({from,to,shared})
+  }
+  for(const d of state.devices||[]){
+    if(!d?.id || !Object.hasOwn(platforms,d.platform) || devices.has(d.id)) continue
+    const owner=d.accountId || (d.shared===false?self.id:null)
+    if(!owner || (owner!==self.id && d.shared!==true)) continue
+    const item={key:'d:'+d.id,kind:d.platform,name:text(d.name,platforms[d.platform]),
+      owner:person(owner,d.accountName),online:d.online===true,main:d.id===state.pool?.coordinatorId}
+    devices.set(d.id,item)
+    link(item.owner,item.key)
+    if(d.shared && item.owner!==me) link(me,item.key,true)
+  }
+  for(const s of state.shares||[]){
+    const d=devices.get(s.deviceId)
+    if(d?.owner===me && s.accountId!==self.id && accounts.has(s.accountId) && s.capabilities?.length)
+      link(person(s.accountId),d.key,true)
+  }
+  return {people:[...people.values()],devices:[...devices.values()],edges}
+}
+
+const svgNS='http://www.w3.org/2000/svg'
+function el(tag,className,value){
+  const node=document.createElement(tag)
+  if(className) node.className='cs-'+className
+  if(value!==undefined) node.textContent=value
+  return node
+}
+function svg(tag,attrs={}){
+  const node=document.createElementNS(svgNS,tag)
+  for(const [k,v] of Object.entries(attrs)) node.setAttribute(k,v)
+  return node
+}
+// All SVG artwork is static. Names and status text are inserted with textContent.
+let sequence=0
+function art(type){
+  const id='cs'+ ++sequence
+  const person=type==='person',phone=['ios','ipados','android'].includes(type)
+  const colors=type==='windows'?['#dcf8ff','#72b7fc','#5751bb']:type==='linux'?['#fff4bd','#fbbb7e','#be5888']:
+    type==='android'?['#eeffad','#81e9b7','#168283']:['#eefff7','#6fe0cf','#147797']
+  const wall=phone?'<rect x="28" y="8" width="40" height="78" rx="10"/>':
+    '<rect x="11" y="14" width="74" height="52" rx="5"/>'
+  const badge=type==='windows'?'<path fill="white" opacity=".96" d="M37 31l9-1.3V39h-9zm11-1.7 11-1.5V39H48zM37 41h9v9.3L37 49zm11 0h11v11.2l-11-1.6z"/>':
+    type==='linux'?'<path d="m36 33 7 7-7 7m11 0h11" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"/>':''
+  const monitor=type==='windows'||type==='linux'
+  return `<svg class="cs-art" viewBox="0 0 96 96" aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id="${id}metal" x2=".23" y2="1"><stop stop-color="#fbffff"/><stop offset=".42" stop-color="#c3dbe8"/><stop offset="1" stop-color="#678697"/></linearGradient>
+      <linearGradient id="${id}sky" x2=".6" y2="1"><stop stop-color="${colors[0]}"/><stop offset=".48" stop-color="${colors[1]}"/><stop offset="1" stop-color="${colors[2]}"/></linearGradient>
+      <linearGradient id="${id}wave" x2="1" y2=".5"><stop stop-color="#137da0"/><stop offset=".5" stop-color="${colors[1]}"/><stop offset="1" stop-color="${colors[0]}"/></linearGradient>
+      <radialGradient id="${id}glass" cx=".3" cy=".12" r=".92"><stop stop-color="#ffffff"/><stop offset=".36" stop-color="#96fff1"/><stop offset=".71" stop-color="#43bfba"/><stop offset=".88" stop-color="#158595"/><stop offset="1" stop-color="#9ff3d7"/></radialGradient>
+      <clipPath id="${id}cut">${wall}</clipPath>
+    </defs>
+    ${person?`<circle cx="48" cy="48" r="42" fill="url(#${id}glass)" stroke="#dbfffa" stroke-width="1.6"/>
+      <path d="M18 37Q35 2 64 16" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".47"/>
+      <path d="M19 77Q22 56 48 56T77 77Q48 99 19 77" fill="url(#${id}metal)" stroke="#eaffff" stroke-width="1.5"/>
+      <path d="M26 81Q32 60 47 62L58 87Q41 91 26 81" fill="white" opacity=".55"/>
+      <circle cx="48" cy="40" r="17.7" fill="#f6fffb" stroke="#e6fffc" stroke-width="2"/>
+      <path d="M33 48Q54 58 62 31Q70 55 48 58Q38 57 33 48" fill="#b7e2e3" opacity=".75"/>
+      <path d="M41 39v3m14-3v3m-10 4q3 4 6 0" fill="none" stroke="#163f46" stroke-width="3" stroke-linecap="round"/>
+      <path d="M77 9Q78 18 87 19Q78 20 77 29Q76 20 67 19Q76 18 77 9" fill="#fff2a6" stroke="#fffbe5"/>`:
+      `<g fill="url(#${id}metal)" stroke="#edffff" stroke-width="1">
+      ${phone?'<rect x="24" y="4" width="48" height="86" rx="14"/>':monitor?
+      '<path d="M42 62h12l4 17H38Z"/><rect x="29" y="78" width="38" height="4" rx="2"/><rect x="7" y="10" width="82" height="61" rx="8"/>':
+      '<rect x="7" y="10" width="82" height="63" rx="8"/><path d="M8 69h80l6 6q-1 5-8 5H10q-7 0-8-5z"/>'}</g>
+      <g fill="#112c3c" stroke="#122f3b" stroke-width="4">${wall}</g>
+      <g clip-path="url(#${id}cut)">
+        <path fill="url(#${id}sky)" d="M0 0h96v96H0z"/>
+        <path fill="url(#${id}wave)" stroke="white" stroke-opacity=".69" d="M-4 59Q16 77 43 47T99 42V96H0Z"/>
+        <path fill="#fff" fill-opacity=".17" d="M-2 35Q21 39 45 16T115 20V0H0Z"/>
+        <path fill="none" stroke="white" stroke-opacity=".6" d="M0 52Q27 26 49 56T97 53"/>
+        ${badge}
+      </g>
+      ${phone?'<rect x="40" y="10" width="16" height="4" rx="2" fill="#183745"/><path d="M40 82h16" stroke="white" stroke-width="2"/>':
+        monitor?'':'<path d="M36 70h24l-2 3H38Z" fill="#627e88"/><path d="M4 75h88" stroke="white" opacity=".7"/>'}`}
+    </svg>`
+}
+
+function arrange(graph,width){
+  const {people,devices}=graph,points=new Map()
+  const center=(node,x,y)=>points.set(node.key,{x:Math.round(x),y:Math.round(y)})
+  const clusters=people.map(p=>({p,items:devices.filter(d=>d.owner===p.key)}))
+  // An account with only a shared connection still gets a place on the map.
+  const slots=clusters.reduce((n,c)=>n+Math.max(1,c.items.length),0)
+  if(slots===1){
+    const span=Math.min(420,width*.49)
+    center(people[0],(width-span)/2,80)
+    if(devices.length) center(devices[0],(width+span)/2,102)
+    else center(people[0],width/2,84)
+    return {points,height:200,labelWidth:span-6}
+  }
+  if(width>=slots*132 && devices.length){
+    const pitch=Math.min(255,width/slots)
+    let x=(width-pitch*slots)/2
+    for(const {p,items} of clusters){
+      const count=Math.max(1,items.length)
+      center(p,x+pitch*count/2,59)
+      items.forEach((d,i)=>center(d,x+pitch*(i+.5),195+(i%2)*12))
+      x+=count*pitch
+    }
+    return {points,height:296,labelWidth:pitch-6,columns:true}
+  }
+  let y=6
+  for(const {p,items} of clusters){
+    const h=Math.max(1,items.length)*127
+    center(p,width*.235,y+h/2-14)
+    items.forEach((d,i)=>center(d,width*(i%2?.72:.76),y+49+i*127))
+    y+=h+15
+  }
+  return {points,height:y+4,labelWidth:width*.45}
+}
+
+function diagram(root,graph){
+  const {people,devices,edges}=graph
+  const all=[...people,...devices],index=new Map(all.map(n=>[n.key,n]))
+  const nodes=new Map(),paths=new Map()
+  const map=el('section','map'),head=el('div','summary'),viewport=el('div','viewport'),sky=el('div','sky')
+  map.setAttribute('aria-label','Constellation connections')
+  const wires=svg('svg',{'aria-hidden':'true',class:'cs-wires'})
+  const info=el('div','info')
+  info.hidden=true
+  info.setAttribute('role','status')
+  head.append(el('span','total',people.length+(people.length===1?' person':' people')+' · '+devices.length+(devices.length===1?' device':' devices')))
+  const legend=el('div','legend')
+  legend.append(el('span','linked','Linked'))
+  if(edges.some(e=>e.shared)) legend.append(el('span','shared','Shared'))
+  head.append(legend)
+  sky.append(wires)
+  viewport.append(sky)
+  map.append(head,viewport,info)
+  root.replaceChildren(map)
+  let selected
+  function highlight(key){
+    selected=key
+    const near=new Set([key])
+    for(const [edge,path] of paths){
+      const match=edge.from===key || edge.to===key
+      if(match) near.add(edge.from).add(edge.to)
+      path.classList.toggle('cs-muted',!!key && !match)
+      path.classList.toggle('cs-lit',match)
+    }
+    for(const [id,button] of nodes){
+      button.setAttribute('aria-pressed',String(key===id))
+      button.classList.toggle('cs-muted',!!key && !near.has(id))
+    }
+    info.hidden=!key
+    info.replaceChildren()
+    if(!key) return
+    const current=index.get(key)
+    const linked=edges.filter(e=>e.from===key||e.to===key)
+    const description=linked.map(e=>{
+      const other=index.get(e.from===key?e.to:e.from)
+      const prefix=e.shared?(other.you?'Shared with you':other.kind==='person'?'Shared with ':'Shared · '):other.kind==='person'?'Linked to ':''
+      return prefix+(e.shared && other.you?'':other.name)
+    })
+    info.append(el('strong','',current.name),el('span','',description.join(' · ')||'No devices linked yet'))
+  }
+  for(const edge of edges){
+    const path=svg('path',{class:edge.shared?'cs-share':'cs-line'})
+    wires.append(path)
+    paths.set(edge,path)
+  }
+  for(const n of all){
+    const p=n.kind==='person',b=el('button','node')
+    b.type='button'
+    b.classList.toggle('cs-offline',!p && !n.online)
+    b.classList.toggle('cs-person',p)
+    b.classList.toggle('cs-member',p && !n.you)
+    const symbol=el('span','icon')
+    symbol.innerHTML=art(n.kind)
+    if(!p) symbol.append(el('span','presence'))
+    const sub=p?(n.you?'You':'Member'):platforms[n.kind]+(n.main?' · Main':'')+(!n.online?' · Offline':'')
+    b.append(symbol,el('bdi','label',n.name),el('span','sub',sub))
+    const desc=edges.filter(e=>e.from===n.key||e.to===n.key)
+      .map(e=>(e.shared?'Shared · ':'Linked · ')+index.get(e.from===n.key?e.to:e.from).name)
+    const about=[...(!p&&n.online?['Online']:[]),...desc].join(', ')
+    if(about) b.setAttribute('aria-description',about)
+    b.onclick=()=>highlight(selected===n.key?undefined:n.key)
+    b.setAttribute('aria-pressed','false')
+    sky.append(b)
+    nodes.set(n.key,b)
+  }
+  map.onkeydown=e=>{if(e.key==='Escape' && selected){e.stopPropagation();highlight()}}
+  sky.addEventListener('click',e=>{if(e.target===sky) highlight()})
+  let size=0
+  function fit(){
+    const w=sky.clientWidth
+    if(!w || w===size) return
+    size=w
+    const {points,height,labelWidth,columns}=arrange(graph,w)
+    sky.style.height=height+'px'
+    wires.setAttribute('viewBox','0 0 '+w+' '+height)
+    for(const [key,b] of nodes){
+      const {x,y}=points.get(key)
+      b.style.left=x+'px'
+      b.style.top=y+'px'
+      b.style.width=Math.floor(Math.min(168,labelWidth))+'px'
+    }
+    for(const [edge,path] of paths){
+      const a=points.get(edge.from),b=points.get(edge.to)
+      // Run long connections down the open space between the two columns
+      // on phones so a shared link never crosses another computer's label.
+      const middle=(a.x+b.x)/2
+      const curve=columns?`Q${a.x*.75+b.x*.25} ${a.y*.23+b.y*.77}`:
+        `C${middle} ${a.y} ${middle} ${b.y}`
+      path.setAttribute('d',`M${a.x} ${a.y} ${curve} ${b.x} ${b.y}`)
+    }
+  }
+  const observer=new ResizeObserver(fit)
+  observer.observe(sky)
+  fit()
+  return {map,disconnect:()=>observer.disconnect(),focus:()=>[...nodes].find(([,b])=>b===document.activeElement)?.[0],
+    select:()=>selected,restore(key,focus){
+      if(nodes.has(key)) highlight(key)
+      nodes.get(focus)?.focus({preventScroll:true})
+    }}
+}
+
+// CPU and memory updates never rebuild the diagram. One mounted chart per
+// workspace, reset immediately on sign-out, coordinator or account changes.
+let last
+export function drawConstellation(root,graph,scope){
+  const signature=JSON.stringify(graph)
+  const previous=last
+  if(previous?.scope===scope && previous.signature===signature){
+    if(root.firstChild!==previous.map) root.replaceChildren(previous.map)
+    return
+  }
+  const keep=previous?.scope===scope
+  const key=keep && previous.select(),focused=keep && previous.focus()
+  clearConstellation()
+  last={...diagram(root,graph),scope,signature}
+  last.restore(key,focused)
+}
+export function clearConstellation(){
+  last?.disconnect()
+  last?.map.remove()
+  last=undefined
+}

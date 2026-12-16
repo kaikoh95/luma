@@ -7,6 +7,7 @@ import {join,resolve} from 'node:path'
 import {setImmediate as yieldLoop} from 'node:timers/promises'
 import {Problem,requireThat} from './core.js'
 import {resultPage} from './agent-results.js'
+import {groupedCode} from './pairing-code.js'
 
 const maxBytes=64*1024, chatBytes=4*maxBytes, maxFiles=16, maxPreview=4096
 const maxImportBytes=16384
@@ -38,11 +39,13 @@ const catalog=Object.freeze([
 // tool has no mechanism for retrieving values from an environment or key store.
 const labels='(?:api[_ -]?key|password|passwd|secret|client[_ -]?secret|(?:access[_ -]?|refresh[_ -]?|auth[_ -]?)?token|private[_ -]?key)'
 const sensitive=new RegExp('^'+labels+'$','i')
+const pairingCodes=new RegExp(groupedCode,'gi')
 const assignment=new RegExp('(\\b'+labels+'["\\x27]?\\s*[:=]\\s*)("[^"\\r\\n]*"|\\x27[^\\x27\\r\\n]*\\x27|[^\\s,;&}]+)','gi')
 function redact(text){
   return text
     .replace(/-----BEGIN [A-Z0-9 ]{0,32}PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]{0,32}PRIVATE KEY-----|$)/gi,redacted)
     .replace(/(?:luma:\/\/pair\?|https?:\/\/[^\s/?#]{1,255}\/#join=)[^\s"'<>]+/gi,redacted)
+    .replace(pairingCodes,redacted)
     .replace(/\bBearer[ \t]+[A-Za-z0-9._~+/=-]+/gi,'Bearer '+redacted)
     .replace(/\b(?:sk-|xai-|gh[pousr]_|github_pat_|AIza)[A-Za-z0-9_-]{10,}/g,redacted)
     .replace(/\beyJ[\w-]{6,}\.[\w-]{6,}\.[\w-]{6,}\b/g,redacted)

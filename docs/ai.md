@@ -12,7 +12,7 @@ Use **@** for references or draw a diagram. With a coordinator provider, attach 
 
 ## Models by feature
 
-Each Mac, Windows or Linux coordinator checks its own compatible installations when Luma starts. Choose a pool in the owner portal, then open **Settings → Agent settings → Models by feature**. Scan again after installing software or starting a model server. Discovery checks availability. It does not submit a test prompt or prove a provider account can run a task.
+Each Mac, Windows or Linux coordinator checks its own compatible installations when Luma starts. Choose a Constellation in the owner portal, then open **Settings → Agent settings → Models by feature**. Scan again after installing software or starting a model server. Discovery checks availability. It does not submit a test prompt or prove a provider account can run a task.
 
 - **Chat** uses the primary agent automatically. The fallback model handles messages when no primary agent is configured.
 - **Goals** use the selected machine’s default provider. In **New goal**, choose **AI provider** to use a different available provider for that goal only.
@@ -23,7 +23,7 @@ A paired machine can receive Luma actions without running a model. To run a goal
 
 ## Manual AI provider
 
-Open **Settings → AI provider** on the computer hosting the pool. Only the local coordinator dashboard can change credentials, endpoints and rates.
+Open **Settings → AI provider** on the computer hosting the Constellation. Only the local coordinator dashboard can change credentials, endpoints and rates.
 
 | Choice | Setup |
 | --- | --- |
@@ -36,7 +36,7 @@ Open **Settings → AI provider** on the computer hosting the pool. Only the loc
 
 ### Choose a separate provider for Agent
 
-The pool owner can open **Settings → Agent settings** on the coordinator or **Settings → Agent settings → Models by feature** in a linked owner browser. **Current model** follows the regular AI choice. Selecting another assistant affects Agent tasks across the owner’s linked clients. The portal can select a saved connection or available model and manage approved MCP tools. Credentials, endpoint changes and local server registration stay on the coordinator.
+The Constellation owner can open **Settings → Agent settings** on the coordinator or **Settings → Agent settings → Models by feature** in a linked owner browser. **Current model** follows the regular AI choice. Selecting another assistant affects Agent tasks across the owner’s linked clients. The portal can select a saved connection or available model and manage approved MCP tools. Credentials, endpoint changes and local server registration stay on the coordinator.
 
 In **Agent settings**, choose **AI provider** first. Pick a model, reasoning effort and permissions where available. **Other model…** accepts a model ID when supported. A manual scan also asks saved API connections for available models. Opening settings checks local installations only. Save to change defaults.
 
@@ -53,7 +53,7 @@ Agent chooses how many steps to take. You can leave chat and return to [live pro
 
 ### Privacy and costs
 
-Choosing an external service requires confirmation. This includes a custom Ollama server. The owner account’s paired clients, web workspace, writing tasks and AI-assisted plans can use that service. The service can receive your instructions, recent messages, draft text, matching app names and the available command formats. This can include content you paste from a clipboard. Screen images and the clipboard library are never automatically attached to model requests. Choose **On this computer** for sensitive work. Other pool members use the local fallback.
+Choosing an external service requires confirmation. This includes a custom Ollama server. The owner account’s paired clients, web workspace, writing tasks and AI-assisted plans can use that service. The service can receive your instructions, recent messages, draft text, matching app names and the available command formats. This can include content you paste from a clipboard. Screen images and the clipboard library are never automatically attached to model requests. Choose **On this computer** for sensitive work. Other members use the local fallback.
 
 Luma encrypts saved API keys on the coordinator. The Mac package keeps the wrapping key in Keychain. Portable installations store it in the private coordinator profile. Protect that profile and its backups. A person who can read the entire portable profile could recover the keys. **Forget provider** removes the saved connection. Revoke the key with its provider to invalidate it elsewhere.
 

@@ -154,16 +154,16 @@ In a second shell, use the [local health check](#check-the-move) before connecti
 
 1. Choose **Sign in** on the rebuilt coordinator. Confirm the matching code at your own HTTPS origin. Verify the computer appears in **Signed-in computers** without granting control.
 2. Use **Pair this workspace** on that computer and confirm in your browser. Check that only authorized machines appear. Never paste an invitation into a chat or public log.
-3. Send a harmless message. Sign in to the same verified account in a second browser. Standard links open immediately. If you chose [Require a browser key](portal-accounts.md#require-a-browser-key), verify the pool stays locked until you import its encrypted file. Check the message and confirm an unrelated test account cannot see the pool.
-4. Choose **Settings → Remove pool access for this account** on the test pool. Verify both browsers lose the link. Signing out alone ends only the current login.
+3. Send a harmless message. Sign in to the same verified account in a second browser. Standard links open immediately. If you chose [Require a browser key](portal-accounts.md#require-a-browser-key), verify the Constellation stays locked until you import its encrypted file. Check the message and confirm an unrelated test account cannot see the Constellation.
+4. Choose **Settings → Remove Constellation access for this account** on the test Constellation. Verify both browsers lose the link. Signing out alone ends only the current login.
 
 ## Trust, data and availability
 
-The portal derives an account key at sign-in that can decrypt standard pool links and web chats. Optional browser keys protect individual links and their chats with a separate key kept on trusted browsers. Portal backups cannot replace a lost browser key. **Trust the portal and identity provider even with browser keys.** The portal serves the browser code and can observe routing, timing, traffic sizes and addresses.
+The portal derives an account key at sign-in that can decrypt standard Constellation links and web chats. Optional browser keys protect individual links and their chats with a separate key kept on trusted browsers. Portal backups cannot replace a lost browser key. **Trust the portal and identity provider even with browser keys.** The portal serves the browser code and can observe routing, timing, traffic sizes and addresses.
 
 The coordinator keeps encrypted workspace access details and synchronized chat history. The portal retains account, routing and access-control metadata plus operational keys. Older encrypted workspace records on the portal remain until transfer is confirmed, the link is removed or it expires. Keep old state through migration.
 
-The coordinator enforces permissions. Requests to a user's own machines may run immediately. Other accounts' machines need explicit grants and review. A linked browser can read eligible shared clips and request supervised Mac assistance with separate consent. Review [pool access](portal-accounts.md) and [AI provider settings](ai.md) before inviting users.
+The coordinator enforces permissions. Requests to a user's own machines may run immediately. Other accounts' machines need explicit grants and review. A linked browser can read eligible shared clips and request supervised Mac assistance with separate consent. Review [Constellation access](portal-accounts.md) and [AI provider settings](ai.md) before inviting users.
 
 When using a tunnel, the portal host must stay awake and connected. The Mac LaunchAgents require a logged-in user. The optional [portal monitor](portal-monitor.md) checks stalled services. The [Mac login helper](mac-login.md) starts a separate desktop coordinator. A restart interrupts in-memory delivery queues and unused codes. Check History before retrying a timed-out request because an action may already have run.
 
@@ -171,7 +171,7 @@ When using a tunnel, the portal host must stay awake and connected. The Mac Laun
 | --- | --- |
 | Website session | Up to 8 hours, shorter if the database access token expires |
 | Setup code and pending route | 5 minutes each, one-use code |
-| Coordinator registration and linked web access | Until disconnected or revoked, up to 16 pool links per portal identity |
+| Coordinator registration and linked web access | Until disconnected or revoked, up to 16 Constellation links per portal identity |
 | In-flight requests | 24 per coordinator, 256 total |
 | Request and reply | 32 KiB and 768 KiB after base64url encoding |
 | Waits | Up to 38 seconds to send, up to 39 seconds to receive |
@@ -181,7 +181,7 @@ When using a tunnel, the portal host must stay awake and connected. The Mac Laun
 - **Startup failures.** Inspect `web.log` and `tunnel.log` privately under the portal directory. The socket path must be shorter than 104 bytes. A failed install attempts rollback. Preserve any `build.pending` directory until you verify it contains no needed backup. If local checks pass but public access fails, check DNS, tunnel status, host headers and identity redirects.
 - **Backups.** Protect the portal's `state/cookie.key`, `state/tasks.json`, any remaining legacy `state/transcripts/` and provider settings in a consistent encrypted backup. Store the tunnel credential separately. Back up coordinator data independently, including the `web-workspaces/` directory next to its data file. Exclude sockets, logs and staged builds.
 - **Moving to a different computer?** Follow [Move hosts](#move-hosts) to preserve your hostname, sign-in and linked workspaces.
-- **Revoke access.** The owner can revoke a workspace in **Settings → Machine pool** on the coordinator. For a compromised portal key, retire the key and registry together, revoke registrations on coordinators and issue fresh invitations. Follow [account verification and rollback](portal-accounts.md#verify-and-roll-back) when changing sign-in methods.
+- **Revoke access.** The owner can revoke a workspace in **Settings → Constellation → People** on the coordinator. For a compromised portal key, retire the key and registry together, revoke registrations on coordinators and issue fresh invitations. Follow [account verification and rollback](portal-accounts.md#verify-and-roll-back) when changing sign-in methods.
 
 For temporary Mac maintenance, stop the optional monitor first so it cannot restart a service. Run the following in the logged-in host session. Rerun the installer to bring the portal back. Withdraw the dedicated DNS record if retiring it.
 
@@ -259,7 +259,7 @@ curl -q --noproxy '*' --max-time 5 -sS -I -o /dev/null -w '%{http_code}\n' \
 curl -q --max-time 10 -sS -I -o /dev/null -w '%{http_code}\n' "$origin/workspace"
 ```
 
-Expect 200 from both. A public 200 alone cannot identify the serving host. Check the connector in Cloudflare and ask an existing user to sign in at the usual URL, open their linked pool and verify a familiar chat with its coordinator online. If access is missing, pause and investigate before creating fresh pairings. Check History for receipts before retrying any interrupted work. Re-enable monitoring on the destination only after verification.
+Expect 200 from both. A public 200 alone cannot identify the serving host. Check the connector in Cloudflare and ask an existing user to sign in at the usual URL, open their linked Constellation and verify a familiar chat with its coordinator online. If access is missing, pause and investigate before creating fresh pairings. Check History for receipts before retrying any interrupted work. Re-enable monitoring on the destination only after verification.
 
 ### Roll back safely
 
@@ -286,5 +286,5 @@ Prepare the same configured Luma portal release for https://portal.example.org u
 **Operator at cutover or rollback**
 
 ```text
-Follow Move hosts in docs/self-hosting.md for https://portal.example.org. Confirm the original services cannot restart, its connector is offline and the destination has the latest state. Ask me before starting the destination or editing DNS. Reuse the existing route when possible. Otherwise change only this subdomain’s proxied CNAME. Check one active connector and both HTTP status codes. Let me verify my existing pool and chat privately. If verification fails, pause and propose rollback. After approval, stop the destination first, carry back any new state, restore the original route and repeat the checks. Never expose credentials, logs or user content.
+Follow Move hosts in docs/self-hosting.md for https://portal.example.org. Confirm the original services cannot restart, its connector is offline and the destination has the latest state. Ask me before starting the destination or editing DNS. Reuse the existing route when possible. Otherwise change only this subdomain’s proxied CNAME. Check one active connector and both HTTP status codes. Let me verify my existing Constellation and chat privately. If verification fails, pause and propose rollback. After approval, stop the destination first, carry back any new state, restore the original route and repeat the checks. Never expose credentials, logs or user content.
 ```

@@ -29,7 +29,7 @@ function validPeer(p){
 const membership='luma.workspace.pool.v1|'+location.origin
 const tokenPattern=/^[\w-]{43}$/
 export function accountKey(value){
-  if(typeof value!=='string'||!tokenPattern.test(value)) throw new Error('Sign in again to access your machine pools.')
+  if(typeof value!=='string'||!tokenPattern.test(value)) throw new Error('Sign in again to access your Constellations.')
   return crypto.subtle.importKey('raw',decode(value),'AES-GCM',false,['encrypt','decrypt'])
 }
 // Optional browser protection. The service can derive the account key, but
@@ -54,7 +54,7 @@ async function makeBrowserKey(key){
     // must never silently fall back to a link usable by the whole account.
     localStorage.setItem(localName(id),backup)
     if(localStorage.getItem(localName(id))!==backup) throw Error()
-  }catch{throw Object.assign(Error('Allow browser storage before linking a protected pool.'),{name:'BrowserStorageError'})}
+  }catch{throw Object.assign(Error('Allow browser storage before linking a protected Constellation.'),{name:'BrowserStorageError'})}
   return {id,chat,backup}
 }
 
@@ -77,7 +77,7 @@ export function forgetPoolKey(pool){
 }
 export function exportPoolKey(pool){
   const local=localKeys.get(pool)
-  if(!local) throw Error('Open a protected pool in a trusted browser first.')
+  if(!local) throw Error('Open a protected Constellation in a trusted browser first.')
   return 'LumaKey1.'+local.id+'.'+local.backup
 }
 export async function importPoolKey(key,pool,file){
@@ -89,19 +89,19 @@ export async function importPoolKey(key,pool,file){
     // Authenticate both the local backup and the matching coordinator
     // record before replacing anything previously saved on this browser.
     local=(await unlock(key,pool.lockedBox,backup)).local
-  }catch{throw Error('Choose the Luma key file for this account and pool.')}
+  }catch{throw Error('Choose the Luma key file for this account and Constellation.')}
   try{
     localStorage.setItem(localName(local.id),local.backup)
     if(localStorage.getItem(localName(local.id))!==local.backup) throw Error()
-  }catch{throw Error('Allow storage in this browser to save your pool key.')}
+  }catch{throw Error('Allow storage in this browser to save your Constellation key.')}
 }
 export async function openPools(key,pools){
   return Promise.all(pools.map(async({id,box,expires,offline},index)=>{
     if(offline===true && box===undefined && typeof id==='string' && /^[a-f0-9]{32}$/.test(id) &&
        Number.isSafeInteger(expires) && expires>Date.now())
-      return {pool:id,expires,offline:true,title:'Pool '+(index+1)+' · Offline'}
+      return {pool:id,expires,offline:true,title:'Constellation '+(index+1)+' · Offline'}
     if(typeof id!=='string' || !/^[a-f0-9]{32}$/.test(id) || !Number.isSafeInteger(expires) || expires<=Date.now())
-      throw new Error('This pool is unavailable. Refresh your account.')
+      throw new Error('This Constellation is unavailable. Refresh your account.')
     const marker=privateId(box)
     if(marker!==null){
       try{
@@ -110,11 +110,11 @@ export async function openPools(key,pools){
         localKeys.set(pool,local)
         return pool
       }catch{
-        return {locked:true,lockedBox:box,pool:id,expires,title:'Locked pool · '+id.slice(-6)}
+        return {locked:true,lockedBox:box,pool:id,expires,title:'Locked Constellation · '+id.slice(-6)}
       }
     }
     const entry=await read(key,membership,box)
-    if(!validPeer(entry)) throw new Error('This pool is unavailable. Refresh your account.')
+    if(!validPeer(entry)) throw new Error('This Constellation is unavailable. Refresh your account.')
     return {...entry,pool:id,expires}
   }))
 }
@@ -263,7 +263,7 @@ async function pair(key,target,send,local,bind){
     const {data}=await exchange(target,'pair',{platform:'web',capabilities:[],name:'Luma web account',code},undefined,send)
     target={id:data.deviceId,pin,token:data.token}
   }
-  if(!validPeer(target)) throw new Error('Could not confirm access to this pool.')
+  if(!validPeer(target)) throw new Error('Could not confirm access to this Constellation.')
   const {data,receipt}=await exchange(target,'state',{},undefined,send)
   if(data.self!==target.id || !data.account || !data.browserSession || !tokenPattern.test(receipt))
     throw new Error('This invitation could not be confirmed. Check access on your coordinator.')

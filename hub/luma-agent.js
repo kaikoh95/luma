@@ -8,7 +8,7 @@ import {handleOrganizer} from './organizer.js'
 import {sensitive} from './agent-handoffs.js'
 
 const pages={chats:'Chats',organizer:'Notes',goals:'Goals',schedules:'Schedules',
-  workflows:'Workflows',clips:'Clipboard',machines:'Machine pool',advanced:'Advanced',
+  workflows:'Workflows',clips:'Clipboard',machines:'Constellation',advanced:'Advanced',
   activity:'History',settings:'Settings',usage:'Usage'}
 
 export const lumaInstructions=[
@@ -35,7 +35,7 @@ export function accountMachines(hub,row){
 }
 export function checkDelegate(hub,self,id){
   const device=hub.device(id,self)
-  requireThat(permitted(device),409,'Choose an online computer that you can use in this pool.')
+  requireThat(permitted(device),409,'Choose an online computer that you can use in this Constellation.')
 }
 export function checkLuma(hub,self){
   requireThat(hub.identity(self).id==='owner' && hub.agent.canConfigure(self),403,

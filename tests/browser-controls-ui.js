@@ -142,7 +142,10 @@ test('private steps withhold all controls and text, including transitions during
     '<h1>Sign in</h1>','<form><input type=email><button>Log in</button></form>',
     '<p>Verify you are human</p>','<p>Checking your browser</p>','<div class="g-recaptcha"></div>',
     '<h1>Payment</h1>','<input name="cardNumber">','<p>API key: synthetic</p>',
-    '<span>API</span><span>key: synthetic</span>','<input autocomplete="username">'
+    '<span>API</span><span>key: synthetic</span>','<input autocomplete="username">',
+    '<p>ABCD-EFGH-JKMN-PQRS-TVWX-YZAB</p>', '<p>abcdefghjkmnpqrstvwxyzab</p>',
+    '<span>ABCD</span><span>EFGH</span><span>JKMN</span><span>PQRS</span><span>TVWX</span><span>YZAB</span>',
+    '<span>NEXT</span>'.repeat(6), '<p>NEXT-NEXT-NEXT-NEXT-NEXT-NEXT</p>'
   ]){
     await page.setContent('<p>Private contents</p><button>Continue</button>'+html)
     assert.deepEqual(await controls.inspect(),privatePage,html)
@@ -158,7 +161,8 @@ test('no arbitrary selectors, extra fields, sensitive writes, uploads or scripte
     '<select aria-label="Ambiguous"><option>A</option><option>A</option></select>')
   assert.deepEqual((await controls.inspect()).controls.map(c=>c.label),['Query'])
   const fill=await action('Query','fill','safe')
-  for(const value of ['',' ','x'.repeat(501),'password','access token','123456','4111 1111 1111 1111','https://fixture.example','a\u0000b']){
+  for(const value of ['',' ','x'.repeat(501),'password','access token','123456','4111 1111 1111 1111','https://fixture.example','a\u0000b',
+    'abcd efgh jkmn pqrs tvwx yzab','abcd-efgh-jkmn-pqrs-tvwx-yzab','abcdefghjkmnpqrstvwxyzab','NEXT NEXT NEXT NEXT NEXT NEXT']){
     await assert.rejects(controls.describe({...fill,value}),{status:400})
   }
   for(const bad of [{op:'upload'},{op:'click'},{op:'select'},{selector:'input'},{script:'ignored'}]){

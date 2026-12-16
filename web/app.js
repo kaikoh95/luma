@@ -14,14 +14,14 @@ import {tmuxReceipt,tmuxCard,chatReply} from './tmux-card.js'
 import {ownerScreens,overlays,screenPath,parsePage,writeRoute} from './routes.js'
 import {destinations,machines} from './destinations.js'
 import {assistancePanel,screenFor,desktopGuide} from './assist.js'
-import {chatLibrary,mountSidebar,titles,bindAccountMenu,chatPermissions,libraryHeader,libraryBlank} from './sidebar.js'
+import {chartView,chatLibrary,mountSidebar,titles,bindAccountMenu,chatPermissions,libraryHeader,libraryBlank} from './sidebar.js'
 import {chatMeter,currentUsage,conversationUsage,usageTotals,usageInfo,sessionPanel} from './metrics.js'
 import {usageChart} from './usage-chart.js'
 import {sessionSearch} from './usage-search.js'
 import icons from './icons.js'
 import { accountsPanel } from './accounts.js'
 import { schedulesPanel } from './schedules.js'
-import { connectionControls } from './links.js'
+import { connectionControls, validPairingCode } from './links.js'
 import { mediaPanel } from './media.js'
 
 const $ = selector=>document.querySelector(selector)
@@ -314,7 +314,10 @@ async function readState() {
     assist.status()
     progress?.stop()
     syncTakeover()
-    if([401,403].includes(e.status)) clearHandoff()
+    if([401,403].includes(e.status)){
+      clearHandoff()
+      if(pairingSession || invite || workspacePanel) close(false)
+    }
     else handoff?.sync()
     agent.syncFiles()
     renderConnection()
@@ -495,7 +498,7 @@ function renderControls(){
   const menuFocus=menu.contains(document.activeElement)?document.activeElement.dataset:null
   menu.innerHTML='<div class="side-heading">Send to</div>'+machines(state).map(dst=>
     `<button role="menuitem" data-do="select" data-id="${esc(dst.id)}">${deviceIcon(dst)}<span class="cut">${deviceName(dst.id)}</span>${presence(dst)}${dst.id===target?icon('Check','icon-check'):''}</button>`).join('')+
-    '<button data-do="dest-edit">'+icon('Settings')+'Saved destinations</button><button data-do="pair">'+icon('Plus')+'Pair device</button>'
+    '<button data-do="dest-edit">'+icon('Settings')+'Saved destinations</button><button data-do="pair">'+icon('Plus')+'Add a computer</button>'
   if(menuFocus){
     const same=$$('#target-menu button').find(b=>b.dataset.do===menuFocus.do && b.dataset.id===menuFocus.id)
     ;(same||menu.querySelector('button'))?.focus({preventScroll:true})
@@ -941,9 +944,9 @@ function advanced(){
     !reachable?'This machine is offline. Reconnect it and try again.':
     !supported?'Choose a Mac or Linux computer to use tmux.':
     inspect?'':!local && screenFor(state.assistance,advancedMachine)?.inventoryV1?
-      (screen?'Request screen access for this session or enable linked tmux access in Machine pool on that computer.':
+      (screen?'Request screen access for this session or enable linked tmux access in Settings → Constellation on that computer.':
         'Waiting for a compatible screen session on this machine.'):
-    local?'Session information is unavailable on this computer.':'On this computer, open Machine pool and enable linked tmux access.'
+    local?'Session information is unavailable on this computer.':'On this computer, open Settings → Constellation and enable linked tmux access.'
   return listTitle('Advanced')+`<section class="advanced-tools">
     <label for="advanced-machine">Machine</label>
     <select id="advanced-machine" aria-describedby="advanced-status">${device?'':'<option value="" selected disabled>Choose a machine</option>'}
@@ -978,7 +981,7 @@ function renderScreenCard(){
   }else if(a?.session){
     status='Finish the current screen session before starting another.'
   }else if(!local){
-    status=screen?'Either person can stop sharing.':'Screen control is unavailable. Check linked screen requests in Machine pool on that computer.'
+    status=screen?'Either person can stop sharing.':'Screen control is unavailable. Check linked screen requests in Settings → Constellation on that computer.'
     if(screen) actions=button('advanced-screen','Request control','primary',device.id)
   }else if(!(a?.hostAvailable??a?.available)){
     status='Screen sharing is unavailable on this computer. Check the installed Luma app and its screen permissions.'
@@ -997,7 +1000,7 @@ function renderScreenCard(){
       actions+=button('assist-access','Manage access','soft',state.account.id)
     }
     if(a.upstream && (a.upstream.enabled || state.linkedMac?.online))
-      actions+=button('assist-upstream','Linked pool access','soft')
+      actions+=button('assist-upstream','Manage access','soft')
   }
   if(!changed('screen-card',[device.id,device.platform,status,actions]) && card.childElementCount) return
   card.innerHTML=`<div class="screen-info"><h3>Screen sharing</h3><p class="meta" role="status">${esc(status)}</p>
@@ -1874,8 +1877,20 @@ function pagePatch(){
       state.assistance?.upstream,state.assistance?.accounts,state.assistance?.trustedCount])
     if(!replace && !mount && !accessChanged) return
     return ()=>{
-      if(mount) content.innerHTML='<div id="pool-machines"></div><section id="pool-members" aria-label="Pool members"></section>'
-      if(mount || replace) $('#pool-machines').innerHTML=pool.render()
+      if(mount) content.innerHTML='<div id="pool-machines"></div><section id="pool-members" aria-label="People"></section>'
+      if(mount || replace){
+        const board=$('#pool-machines')
+        const template=document.createElement('template')
+        template.innerHTML=pool.render()
+        const current=board.querySelector('[data-constellation]')
+        const next=template.content.querySelector('[data-constellation]')
+        if(current && next){
+          // Keep keyboard focus and selection through capacity updates.
+          while(current.nextSibling) current.nextSibling.remove()
+          while(next.nextSibling) current.parentElement.append(next.nextSibling)
+        }else board.replaceChildren(template.content)
+      }
+      chartView($('#pool-machines [data-constellation]'),state)
       if(mount || accessChanged) $('#pool-members').innerHTML=people.render()
       if(mount) media.prune()
     }
@@ -2700,7 +2715,7 @@ function clearPicker(){
 window.addEventListener('pagehide',()=>{
   openingSchedule++
   clearHandoff()
-  if(workspacePanel || invite?.workspace || picker || validateResume || outboundReview || agent.hasFilesOpen() || $('#schedule-agent[data-chat]')) close(false)
+  if(workspacePanel || invite || pairingSession || picker || validateResume || outboundReview || agent.hasFilesOpen() || $('#schedule-agent[data-chat]')) close(false)
 })
 async function openHostMove(){
   const scope=scopeOf(state)
@@ -2728,12 +2743,14 @@ function modal(title,html){
   if(!dialog.open) returnToComposer=['home','chat'].includes(view)?{position:selection(),view,chat:current}:null
   dialog.scrollTop=0
   $('#modal').innerHTML=`<div class="modal-head"><h2 id="modal-title">${title}</h2>${small('close','X','Close')}</div><div class="modal-body">${html}<div role="status" class="error" id="modal-error"></div></div>`
+  pairingSession=$('#pair-panel,#link-code,#pair-account')?pairingIdentity():null
   if(!dialog.open) dialog.showModal()
 }
 function close(sync=true){
   if($('#sync-ticket')) $('#sync-ticket').value=''
   workspacePanel=null
-  if($('#workspace-signin') || $('#sync-panel') || $('#link-code')) $('#modal').replaceChildren()
+  if(pairingSession || $('#workspace-signin,#sync-panel,#invitation')) $('#modal').replaceChildren()
+  pairingSession=null
   noteRemoval=undefined
   const review=outboundReview,fromSchedule=dialog.open && !!$('#schedule-agent[data-chat]')
   outboundReview=null
@@ -2812,13 +2829,11 @@ function clipSettings(){
 }
 const workspaceURL='https://luma.kaikoh.io/workspace'
 const workspaceLink=(label,fragment='')=>`<a id="workspace-signin" href="${esc(workspaceURL+fragment)}" target="_blank" rel="noopener noreferrer" class="btn">${label}${icon('ArrowUpRight')}</a>`
-const accountChoice=id=>`<label for="pair-account">Who is this for?</label>
-  <select id="pair-account" aria-describedby="pair-access">${state.accounts.map(a=>`<option value="${esc(a.id)}" ${a.id===id?'selected':''}>${esc(a.name)} · ${a.role==='owner'?'Owner':'Member'}</option>`).join('')}</select>
-  <p id="pair-access" role="status"></p>`
-const pairAccount=id=>state.accounts.find(a=>a.id===id)
+const pairAccount=id=>state.accounts?.find(a=>a.id===id)
 const pairScope=a=>a && JSON.stringify([scopeOf(state),a.id,a.role,a.name])
-let workspacePanel
-const workspaceIdentity=()=>JSON.stringify([scopeOf(state),state.cloud?.machineId,state.cloud?.email])
+let workspacePanel,pairingSession,issuingInvite=false
+const workspaceIdentity=()=>JSON.stringify([scopeOf(state),state.cloud?.machineId,state.cloud?.email,state.cloud?.signedIn])
+const pairingIdentity=()=>JSON.stringify([workspaceIdentity(),state.account?.role,state.cloud?.enabled,state.accounts?.map(a=>[a.id,a.role,a.name])])
 const canPairWorkspace=()=>online && ownerRow({}) && state.cloud?.signedIn===true && state.cloud.enabled && !state.cloud.paired
 function signInFailure(message){
   const root=$('#sync-signin')
@@ -2831,9 +2846,11 @@ function signInFailure(message){
 // button presses issue challenges or invitations. Neither enters storage.
 function updateSyncPanel(){
   const live=state.cloud,panel=workspacePanel
-  if(invite && invite.scope!==pairScope(pairAccount(invite.accountId))){
+  if((pairingSession && (!ownerRow({}) || pairingSession!==pairingIdentity())) ||
+    (invite && (!ownerRow({}) || invite.scope!==pairScope(pairAccount(invite.accountId)) ||
+      invite.cloud && (!live?.enabled || invite.cloud!==workspaceIdentity())))){
     close()
-    return toast('Pool membership changed. Choose who to pair again.')
+    return toast('Account or connection changed. Open Constellation and try again.')
   }
   if(invite?.workspace && (!canPairWorkspace() || workspaceIdentity()!==invite.workspace)){
     if(live?.paired===true && invite.workspace===workspaceIdentity()){
@@ -2862,9 +2879,9 @@ function syncPanel(start=false){
   const machine=/^[a-f0-9]{32}$/.test(live.machineId||'')?'Machine '+live.machineId.slice(0,6).toUpperCase():''
   const account=signedIn && live.email?esc(live.email):signedIn?'Signed in':connected?'Sync registered':''
   const identity=account?`<div class="sync-linked">${icon('CircleCheck')}<div><b>${account}</b><p>${[machine,connected && live.enabled && duration].filter(Boolean).join(' · ')}</p></div></div>`:''
-  const join=`<div class="sync-join"><div><b>Joining another pool?</b>
-    <p>Use an invitation from the computer that manages it.</p></div>
-    ${button('link-mac',state.linkedMac?'Linked coordinator':'Join another pool')}</div>`
+  const join=`<div class="sync-join"><div><b>${state.linkedMac?'Already connected':'On the new computer?'}</b>
+    <p>${state.linkedMac?'View or disconnect this link.':'Use a code or private link from Luma.'}</p></div>
+    ${button('link-mac',state.linkedMac?'Manage connection':'I have a code')}</div>`
   const fallback=connected?'':`<details id="sync-fallback"><summary>Use a one-time coordinator code</summary>
     <p>Choose <b>Connect coordinator</b> in your signed-in web workspace, then <b>Copy private code</b>.</p>
     <label for="sync-ticket">One-time coordinator code</label>
@@ -2875,14 +2892,14 @@ function syncPanel(start=false){
     <div id="sync-signin">${start?'<p role="status">Getting a matching code…</p>':
       button('cloud-sign-in','Sign in','primary')}</div>${fallback}`
   const pairedView=`<p>Your web workspace is paired. Keep Luma running on this computer to use it from your browser.</p>
-    <div class="row">${workspaceLink('Open workspace')}${button('pair','Pair a device or member')}</div>`
+    <div class="row">${workspaceLink('Open workspace')}${button('pair','Add a computer')}</div>`
   const pair=`<h3>Connect your chats</h3>
-    <p>Pairing gives your signed-in workspace owner access to this pool, including shared clipboard history. Confirm in your browser.</p>
-    <div class="row">${button('cloud-pair-workspace','Pair this workspace','primary')}${button('pair','Pair a device or member')}</div>`
+    <p>Pairing gives your signed-in workspace owner access, including shared clipboard history. Confirm in your browser.</p>
+    <div class="row">${button('cloud-pair-workspace','Pair this workspace','primary')}${button('pair','Add a computer')}</div>`
   const unavailable='<p>This registration expired or belongs to another portal. Disconnect it to set up Luma sync again.</p>'
   modal(signedIn?'Luma sync':'Sign in to Luma',`<div id="sync-panel" class="sync-setup">
     ${identity}${!signedIn?signIn:!live.enabled?unavailable:live.paired?pairedView:pair}
-    ${!signedIn && live.enabled?`<div class="row">${button('pair','Pair a device or member')}</div>`:''}
+    ${!signedIn && live.enabled?`<div class="row">${button('pair','Add a computer')}</div>`:''}
     <details><summary>How Luma sync works</summary>
       <p>Keep codes and links private. The portal relays encrypted tasks and sees connection times, IP addresses and message sizes. Keep this computer online. Your coordinator stays linked until you disconnect.</p>
       <p>On a new Mac, shared clipboard history can start with future text, image and file copies. Review Clipboard settings first if needed.</p></details>
@@ -2918,62 +2935,107 @@ async function signIn(){
     if(valid()) signInFailure('Couldn’t start sign-in. Check your connection and try again.')
   }
 }
-function pairForm(accountId=state.account.id){
-  if(!pairAccount(accountId)) return toast('This membership is no longer available. Check Machine pool.')
-  const hosts=state.addresses
+const pairChoice=(action,symbol,label,description)=>`<button type="button" class="pair-choice" data-do="${action}">
+  ${icon(symbol)}<span><b>${label}</b><small>${description}</small></span>${icon('ChevronRight')}</button>`
+function pairForm(accountId=state.account?.id){
+  if(!ownerRow({}) || !online) return toast('Reconnect to Luma on your main computer.')
+  const member=accountId!==state.account.id
+  const accounts=state.accounts.filter(a=>a.role==='member' && a.id!=='owner')
+  if(accountId && (member?!accounts.some(a=>a.id===accountId):pairAccount(accountId)?.role!=='owner'))
+    return toast('This membership is no longer available. Check Settings → Constellation.')
+  const hosts=state.addresses,enabled=state.cloud?.enabled
   const selected=hosts.find(h=>h.kind==='lan')?.host || state.network || hosts.find(h=>h.kind==='tailscale')?.host
-  modal('Pair a device',`<div class="sync-setup">
-    <div class="row">${button('link-mac',state.linkedMac?'Linked coordinator':'I have a pairing link')}</div><hr>
-    ${accountChoice(accountId)}
-    <div class="row">${button('people-add',icon('Plus')+'Add pool member')}</div>
-    <hr><h3>Luma sync</h3>
-    <p>Connect across networks. Web workspaces can read clips and files shared with the selected account. Screen access needs separate approval.</p>
-    <div class="row">${state.cloud?.enabled?button('cloud-browser','Pair web workspace','primary')+button('cloud-app','Pair app'):''}${button('cloud-info',state.cloud?.enabled?'Manage sync':'Set up Luma sync')}</div>
-    <hr>${hosts.length?`<label for="address">Direct connection · Same private network</label>
+  const advanced=`<details id="pair-options"><summary>More options</summary>
+    ${!member?pairChoice('pair-member','UsersRound','Someone else’s computer','Choose a member or add one. They decide what to share.'):''}
+    ${enabled?`<h3>Luma sync</h3>
+    <div class="row">${button('cloud-browser','Pair web workspace')}${button('cloud-info','Manage sync')}</div>
+    <p>Web workspaces can read clips and files shared with this account. Screen access requires separate permission.</p>`:''}
+    ${hosts.length?`<label for="address">Direct connection · Same private network</label>
     <select id="address">${hosts.map(h=>`<option value="${esc(h.host)}" ${h.host===selected?'selected':''}>${esc(h.name)} · ${esc(h.host)}</option>`).join('')}</select>
-    <p>New desktop pairs start with shared clipboard history on. Supported Mac and Windows apps can share future copies, including images and files. Protected copies are skipped. Sensitive information can still be shared. Existing opt-outs stay off. Manage in Clipboard.</p>
-    <div class="row">${button('invite','Create pairing code',state.cloud?.enabled?'':'primary')}</div>`:'<p>No direct network available.</p>'}
+    <p>Supported Mac and Windows apps can share future copies, including images and files, with this account. Protected copies are skipped. Manage sync in Clipboard.</p>
+    <div class="row">${button('invite','Create private link')}</div>`:'<p>No direct network available.</p>'}
     ${state.webOrigin?'<div class="row">'+button('link-browser','Link browser')+'</div>':''}
-    <hr><div class="row">${button('install',icon('Download')+'Get the apps')}</div></div>`)
+    <div class="row">${button('install',icon('Download')+'Get the apps')}</div></details>`
+  if(!member){
+    const request=enabled?'cloud-app':state.cloud?'cloud-info':'pair-direct'
+    const description=enabled?'Create a pairing code for owner access, including your shared clipboard.':
+      state.cloud?'Set up Luma sync to get a code for another computer.':'Choose a direct connection on your private network.'
+    modal('Add a computer',`<div id="pair-panel" class="sync-setup">
+      <input type="hidden" id="pair-account" value="owner">
+      ${pairChoice(request,'Laptop','My computer',description)}
+      ${state.linkedMac?pairChoice('link-mac','Link2','Manage connection','This computer is already linked.'):
+        pairChoice('link-mac','Keyboard','I have a code','Connect this computer with a code or private link.')}
+      ${advanced}</div>`)
+    $('#pair-panel .pair-choice').focus({preventScroll:true})
+    return
+  }
+  modal('Someone else’s computer',`<div id="pair-panel" class="sync-setup">
+    ${accounts.length?`<label for="pair-account">Who owns this computer?</label>
+      <select id="pair-account" aria-describedby="pair-access">
+        <option value="">Select a member</option>${accounts.map(a=>`<option value="${esc(a.id)}" ${a.id===accountId?'selected':''}>${esc(a.name)}</option>`).join('')}
+      </select>`:''}
+    <p id="pair-access" role="status"></p>
+    <div class="row">${button('people-add',icon('Plus')+'Add member')}</div>
+    <div id="member-options" hidden>
+      <div class="row">${enabled?button('cloud-app','Create member code','primary'):state.cloud?button('cloud-info','Set up Luma sync','primary'):''}</div>
+      ${advanced}
+    </div><div class="row">${button('pair','Back')}</div></div>`)
   const choice=$('#pair-account')
   const describe=()=>{
-    const account=pairAccount(choice.value)
-    $('#pair-access').textContent=!account?'Membership changed. Reopen Machine pool.':account.role==='owner'?
-      'Owner access is for your own devices and sign-in. For someone else, choose or add a pool member.':
-      account.name+' joins as a member with their own sign-in and clipboard. They can use only their machines and the access you share in Machine pool.'
+    const account=accounts.find(a=>a.id===choice?.value)
+    $('#pair-access').textContent=account?
+      account.name+' joins as a member with their own sign-in and clipboard. They can only use their computers and what you share.':
+      'Members have their own clipboard and start without access to your computers.'
+    $('#member-options').hidden=!account
+    if(!enabled && account) $('#pair-options').open=true
   }
-  choice.onchange=describe
+  if(choice) choice.onchange=describe
   describe()
+  ;(choice||$('#pair-panel [data-do=people-add]')).focus({preventScroll:true})
 }
 async function createInvite(browser=false,cloud=false,owner=false){
+  if(issuingInvite) return toast('Luma is already preparing an invitation.')
   const choice=owner?$('#sync-panel'):$('#pair-account')
   if(!choice || owner && !canPairWorkspace()) return toast('Reopen Luma sync to review this workspace.')
   const accountId=owner?'owner':choice.value
   const account=pairAccount(accountId),scope=pairScope(account)
-  if(!scope || !online || !ownerRow({})) throw Error('Check the connection and choose a current pool member.')
-  const workspace=owner && workspaceIdentity()
+  if(!scope || !online || !ownerRow({}) || (!owner && pairingSession!==pairingIdentity()) ||
+      (cloud && !state.cloud?.enabled) || ($('#member-options') && account.role!=='member') ||
+      (choice.type==='hidden' && account.role!=='owner')) throw Error('Check your connection and choose a current account in Constellation.')
+  const identity=cloud && workspaceIdentity(),workspace=owner && identity
   const ids=state.managedDevices.map(d=>d.id)
-  const info=cloud?await api('invite',{accountId,cloud,browser}):browser?await api('browser/invite',{accountId}):await api('invite',{host:$('#address').value,accountId})
-  if(!dialog.open || !choice.isConnected || scope!==pairScope(pairAccount(accountId)) ||
-     (owner?(!canPairWorkspace() || workspaceIdentity()!==workspace):choice.value!==accountId)){
-    if(!invite) await api('invite/cancel',{})
-    return
-  }
-  invite={...info,ids,accountId,workspace,scope}
-  if(owner){
+  let info
+  issuingInvite=true
+  $('#modal-error').classList.add('copy-ok')
+  $('#modal-error').textContent='Creating invitation…'
+  try{
+    info=cloud?await api('invite',{accountId,cloud,browser}):browser?await api('browser/invite',{accountId}):await api('invite',{host:$('#address').value,accountId})
+    if(!dialog.open || !choice.isConnected || !online || !ownerRow({}) || scope!==pairScope(pairAccount(accountId)) ||
+       (cloud && (workspaceIdentity()!==identity || !state.cloud?.enabled)) ||
+       (owner?!canPairWorkspace():choice.value!==accountId)){
+      if(!invite) await api('invite/cancel',{})
+      return
+    }
     const prefix='luma://pair?url='+encodeURIComponent(new URL(workspaceURL).origin)+'&pin='
-    if(typeof info.link!=='string' || !info.link.startsWith(prefix) || !/^[a-f0-9]{64}&code=[A-Za-z0-9_-]{43}$/.test(info.link.slice(prefix.length)) ||
+    if(typeof info.link!=='string' || cloud && (!info.link.startsWith(prefix) || !/^[a-f0-9]{64}&code=[A-Za-z0-9_-]{43}$/.test(info.link.slice(prefix.length))) ||
        !Number.isSafeInteger(info.expires) || info.expires<=Date.now()){
-      invite=null
       await api('invite/cancel',{})
       throw Error('Couldn’t verify this invitation. Check your workspace and try again.')
     }
+  }finally{
+    issuingInvite=false
+    if(choice.isConnected) $('#modal-error').textContent=''
+  }
+  const shortCode=cloud && !browser && validPairingCode(info.shortCode) &&
+    /^[A-Z0-9]{4}(?:-[A-Z0-9]{4}){5}$/.test(info.shortCode)?info.shortCode:''
+  invite={link:info.link,expires:info.expires,shortCode,ids,accountId,workspace,scope,cloud:identity}
+  if(owner){
     modal('Pair this workspace',`<div class="sync-setup" id="invitation">
-      <h3>Finish in your browser</h3><p>Check the signed-in account and confirm <b>Pair this workspace</b>. Your workspace will have owner access to this pool.</p>
+      <h3>Finish in your browser</h3><p>Check the signed-in account and confirm <b>Pair this workspace</b>. Your workspace will have owner access to your devices.</p>
       <p>Private link · Expires in <time data-deadline="${info.expires}"></time></p>
       <div class="row">${workspaceLink('Open workspace','#pair='+encodeURIComponent(info.link))}</div>
       <details><summary>Pair manually</summary>
-        <p>Paste this private link under <b>Link a machine pool</b> in your signed-in workspace.</p>
+        <p>Paste this private link under <b>Pair your workspace</b> in your signed-in workspace.</p>
         <div class="row">${button('copy-invite',icon('Copy')+'Copy pairing link')}</div></details></div>`)
     updateTimers()
     $('#workspace-signin').focus()
@@ -2982,14 +3044,28 @@ async function createInvite(browser=false,cloud=false,owner=false){
   const member=account.role==='member',name=esc(account.name)
   const access=member?`Share this one-use invitation privately with <b>${name}</b>. They join as a member without owner rights.`:
     `This invitation grants <b>owner access</b> as ${name}. Use it only for your own devices. Keep it private.`
+  if(cloud && !browser){
+    const linkButton=button('copy-invite',icon('Copy')+'Copy pairing link',shortCode?'':'primary')
+    modal('Add a computer',`<div id="invitation" class="sync-setup">
+      <p>${access}</p>
+      ${shortCode?`<div class="pair-ticket"><span>Pairing code</span><strong id="pair-code" dir="ltr">${esc(shortCode)}</strong></div>`:''}
+      <div class="row">${shortCode?button('copy-code',icon('Copy')+'Copy code','primary'):''}${linkButton}</div>
+      <p>In Luma on the new computer, select <b>+</b> beside <b>Devices</b>, then <b>I have a code</b>. ${shortCode?'Enter the pairing code or paste the private link.':'Paste the private link there.'}</p>
+      <p class="sync-hint">Expires in <time data-deadline="${info.expires}"></time> · Keep this window open until connected.</p>
+      <details><summary>Show QR code</summary><img class="qr" alt="One-time pairing QR code" src="${esc(info.qr)}"></details>
+      <div class="row">${button('close','Cancel pairing')}</div></div>`)
+    updateTimers()
+    $('#invitation .primary')?.focus({preventScroll:true})
+    return
+  }
   const instructions=member?
-    `${name} signs in with their own web account, pastes the link under <b>Link a machine pool</b> and chooses <b>Link pool</b>.`:
-    'In your browser, paste the link under <b>Link a machine pool</b>, then choose <b>Link pool</b>.'
+    `${name} signs in with their own web account, pastes the link under <b>Pair your workspace</b> and chooses <b>Pair workspace</b>.`:
+    'In your browser, paste the link under <b>Pair your workspace</b>, then choose <b>Pair workspace</b>.'
   modal(cloud&&browser?'Link web workspace':browser?'Sign in to this browser':'Scan with your device',`<div class="center" id="invitation"><p>${access}</p>
-    <img class="qr" alt="One-time pairing QR code" src="${info.qr}">
+    <img class="qr" alt="One-time pairing QR code" src="${esc(info.qr)}">
     <p>Expires in <time data-deadline="${info.expires}"></time></p><br>
     ${button('copy-invite',icon('Copy')+'Copy pairing link','primary')}
-    ${!browser?'<p>On the new Mac, choose <b>Devices → + → I have a pairing link</b>. On Windows, choose <b>Connect to coordinator</b>. Paste the link and keep this window open until paired.</p>':''}
+    ${!browser?'<p>In Luma on the new computer, select <b>+</b> beside <b>Devices</b>, then <b>I have a code</b>. Paste the private link and keep this window open until connected.</p>':''}
     ${cloud&&browser?`<div class="sync-setup"><p>${instructions} All browsers signed in to that profile can use this membership.</p>${workspaceLink(member?'Workspace website':'Open workspace')}</div>`:''}</div>`)
   updateTimers()
 }
@@ -3002,10 +3078,15 @@ async function copy(value,valid=()=>true){
     const el=document.createElement('textarea')
     el.value=value
     ;(dialog.open?dialog:document.body).append(el)
-    el.focus()
-    el.select()
-    const ok=document.execCommand('copy')
-    el.remove()
+    let ok=false
+    try{
+      el.focus()
+      el.select()
+      ok=document.execCommand('copy')
+    }finally{
+      el.value=''
+      el.remove()
+    }
     if(!ok) throw new Error('Copy failed. Allow clipboard access first.')
   }
   if(!valid()) return
@@ -3022,7 +3103,7 @@ async function command(action,id='',checkpointId,pointer=false){
   if(action.startsWith('dest-')) return destinationCommand(action,id)
   if(action==='link-browser'){
     const selected=$('#dialog[open] #pair-account')?.value || id
-    if(selected && !pairAccount(selected)) throw Error('This membership is no longer available. Check Machine pool.')
+    if(selected && !pairAccount(selected)) throw Error('This membership is no longer available. Check Settings → Constellation.')
     return connections.command(action,selected)
   }
   if(action==='install'){
@@ -3093,7 +3174,7 @@ async function command(action,id='',checkpointId,pointer=false){
     case 'device': {
       const d=targetDevice(id)
       modal(deviceName(id),`<p>${d.online?'Online':'Offline'} · ${esc(d.platform)}</p>
-        <div class="row">${button('select','Send a request','primary',id)}${d.shared?'':button('people-grant','Share device','','/'+id)}${id==='mac'?button('pair','Pair a device'):d.shared?'':button('disconnect','Unpair','danger',id)}</div>`)
+        <div class="row">${button('select','Send a request','primary',id)}${d.shared?'':button('people-grant','Manage access','','/'+id)}${id==='mac'?button('pair','Add a computer'):d.shared?'':button('disconnect','Unpair','danger',id)}</div>`)
       break
     }
     case 'select':
@@ -3111,8 +3192,18 @@ async function command(action,id='',checkpointId,pointer=false){
     case 'disconnect':confirmModal('Unpair device?','Future requests and clipboard sync will stop. Existing data on the other device stays there.','unpair','Unpair',id);break
     case 'unpair':await post('unpair',{id});close();break
     case 'pair':pairForm();break
+    case 'pair-member':pairForm('');break
+    case 'pair-direct':
+      $('#pair-options').open=true
+      ;($('#address')||$('#pair-options summary')).focus()
+      break
     case 'invite':await createInvite();break
-    case 'copy-invite':await copy(invite?.link);break
+    case 'copy-code':
+    case 'copy-invite':{
+      const active=invite
+      if(!active || active.expires<=Date.now()) return updateTimers()
+      return copy(action==='copy-code'?active.shortCode:active.link,()=>active===invite && dialog.open && active.expires>Date.now())
+    }
     case 'mac-full-control':
     case 'mac-permissions':
       if(handlers?.lumaPermissions){close();handlers.lumaPermissions.postMessage(action==='mac-full-control'?'fullControl':'open')}
@@ -3341,7 +3432,8 @@ function fileDraft(thread,name){
 }
 const agent=agentPanel({...ui,api,copy,fileDraft,chat:()=>view==='chat'?current:null,scope:()=>scopeOf(state),online:()=>online})
 const destinationCommand=destinations({...ui,api})
-const connections=connectionControls({...ui,api,copy,createInvite})
+const connections=connectionControls({...ui,api,copy,createInvite,
+  canJoin:()=>online && ownerRow({}) && pairingSession===pairingIdentity()})
 const people=accountsPanel({...ui,connections}),schedules=schedulesPanel({...ui,api,references,openScheduled,ownerRow,
   scope:()=>scopeOf(state),online:()=>online}),media=mediaPanel({...ui,api})
 window.addEventListener('focus',()=>refresh())

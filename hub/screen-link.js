@@ -221,7 +221,7 @@ export class LinkedScreen {
     this.poll()
   }
   set(allow){
-    requireThat(this.link.info && this.service.adapter && typeof allow==='boolean',409,'Connect this desktop to a pool first.')
+    requireThat(this.link.info && this.service.adapter && typeof allow==='boolean',409,'Add this computer to a Constellation first.')
     if(!allow){
       if(this.current) this.service.stop()
       if(!this.terminal.enabled) return this.disconnect()

@@ -155,7 +155,7 @@ try{
   assert.equal(hub.data.timers.length,0)
   await page.evaluate(()=>window.ui.render({self:'member',account:{id:'other'}}))
   assert(!await page.isVisible('#new-note'))
-  assert.match(await page.textContent('#organizer'),/Only the pool owner/)
+  assert.match(await page.textContent('#organizer'),/Only the Constellation owner/)
   await page.evaluate(()=>window.ui.reset())
   assert.equal(await page.textContent('#organizer'),'')
   assert.deepEqual(errors,[])

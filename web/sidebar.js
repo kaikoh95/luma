@@ -16,7 +16,7 @@ const pages=[
 ]
 const footer=[['usage','Usage','Sparkles'],['settings','Settings','Settings']]
 const screens=[...pages,...footer,
-  ['pool','Machine pool',null,'machines'],['activity','History'],['install','Install Luma']]
+  ['pool','Constellation',null,'machines'],['activity','History'],['install','Install Luma']]
 export const titles=Object.fromEntries(screens.map(([key,label])=>[key,label]))
 export const workspaceRoutes=Object.fromEntries(screens.map(([key,,,alias=key])=>[alias,key]))
 
@@ -80,7 +80,7 @@ export function mountSidebar(){
       </nav>
       ${portal?'<div class="recents"><div class="side-heading rail-title">Recent chats</div><div id="recent-chats"></div></div>':'<div class="recents" id="recents"></div>'}
       <div class="connected devices">
-        <div class="side-heading rail-title">Devices<button type="button" class="icon" ${portal?'id="pair-device-add"':'data-do="pair"'} aria-label="Pair device" title="Pair device">${icon('Plus')}</button></div>
+        <div class="side-heading rail-title">Devices<button type="button" class="icon" ${portal?'id="pair-device-add"':'data-do="pair"'} aria-label="Add a computer" title="Add a computer">${icon('Plus')}</button></div>
         <div id="${portal?'device-list':'devices'}"></div>
       </div>
     </div>
@@ -405,4 +405,37 @@ export function chatPermissions(select){
     return {agentPermission:choice.value,agentRevision:context.agent.revision}
   }
   return {sync,fields,clear,forget}
+}
+
+// Load artwork only on the Constellation page. Keep a presentation snapshot
+// while loading, discarding it if the user signs out or switches accounts.
+let chartModule,chartLoad,chartRequest
+export function chartView(host,state){
+  if(!host || !state?.account){
+    chartRequest=null
+    chartModule?.clearConstellation()
+    return
+  }
+  function paint(){
+    if(host.isConnected) chartModule.drawConstellation(host,chartModule.connections(state),
+      JSON.stringify([state.self,state.account.id]))
+  }
+  if(chartModule) return paint()
+  chartRequest=paint
+  if(chartLoad) return
+  if(!document.getElementById('constellation-css')){
+    const sheet=document.createElement('link')
+    sheet.id='constellation-css'
+    sheet.rel='stylesheet'
+    sheet.href='/constellation.css'
+    document.head.append(sheet)
+  }
+  chartLoad=import('/constellation.js').then(module=>{
+    chartModule=module
+    chartRequest?.()
+  }).catch(()=>{
+    if(host.isConnected && chartRequest) host.textContent='Map unavailable. Your computers are listed below.'
+  }).finally(()=>{
+    chartLoad=chartRequest=null
+  })
 }

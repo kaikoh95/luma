@@ -5,6 +5,7 @@ import {randomBytes} from 'node:crypto'
 import {join} from 'node:path'
 import {setTimeout as sleep} from 'node:timers/promises'
 import {site} from '../hub/cloud.js'
+import {pairingSecrets} from '../hub/pairing-code.js'
 import assert from 'node:assert/strict'
 
 const f=await fixture()
@@ -35,21 +36,44 @@ try{
   await page.route('**/*',r=>new URL(r.request().url()).origin===f.origin?r.continue():r.abort())
   page.on('pageerror',e=>errors.push(e.message))
   page.setDefaultTimeout(6000)
-  await page.goto(f.origin+'/pool#token='+f.token)
+  await page.goto(f.origin+'/constellation#token='+f.token)
   const click=op=>page.locator('[data-do="'+op+'"]:visible').first().click()
   await page.locator('.machine-card.limited').waitFor()
+  const map=page.getByRole('region',{name:'Constellation connections'})
+  await map.waitFor()
+  assert.equal(await map.locator('.cs-line').count(),2)
+  assert.equal(await map.locator('.cs-person').count(),1)
+  const pcNode=map.getByRole('button',{name:/Desk PC/})
+  await pcNode.press('Enter')
+  assert.equal(await pcNode.getAttribute('aria-pressed'),'true')
+  assert.equal(await map.locator('.cs-lit').count(),1)
+  await pcNode.press('Escape')
+  assert(await map.getByRole('status').isHidden())
   assert.equal(await page.locator('.machine-card.ready').count(),1)
   const capable=page.locator('.machine-card.ready')
   assert.equal(await capable.locator('.pool-status').textContent(),'Available')
   assert.deepEqual(await capable.locator('.resource b').allTextContents(),['24%','63%','99%'])
   assert.match(await capable.locator('.resource.stressed').textContent(),/Low storage/)
   assert.match(await page.locator('.pool-overview').textContent(),/Low storage alone/)
+  // A disposable hub and intercepted relay agree on the same pairing ticket.
+  // Do not copy the code or print it in assertion diagnostics.
+  await page.locator('#pool-machines [data-do=pair]').click()
+  await page.locator('#pair-panel [data-do=cloud-app]').click()
+  const shortCode=await page.locator('#pair-code').textContent()
+  const ticket=pairingSecrets(shortCode)
+  assert.ok(ticket && ticket.pin===f.hub.invite.cloudPin && ticket.code===f.hub.invite.code)
+  assert.equal(f.hub.invite.accountId,'owner')
+  await Promise.all([page.waitForResponse(f.origin+'/v1/invite/cancel'),page.keyboard.press('Escape')])
+  assert.ok(!f.hub.invite)
+  assert.equal(await page.locator('#pair-code').count(),0)
   await click('pool-config')
   await page.fill('#pool-name','Studio')
   await page.fill('#pool-cpu','25')
   await page.check('#pool-auto')
   await click('pool-save')
   await page.getByRole('heading',{name:'Studio',exact:true}).waitFor()
+  await map.getByRole('button',{name:/Studio/}).waitFor()
+  const desktopLabels=await map.locator('.cs-label').allTextContents()
   await shot(page,'pool')
   await page.setViewportSize({width:375,height:820})
   assert(await page.locator('#content').evaluate(el=>el.scrollWidth<=el.clientWidth+1))
@@ -169,7 +193,7 @@ try{
       return r.fulfill({json:signedIn?{user:{name:'Alex',email},sync:true,binding,
         ...(pools?{poolKey:account().key}:{})}:{user:null}})
     }
-    if(['/assist.js','/run-stream.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/browser-review.js','/browser-review.css','/conductor.js','/conductor.css','/voice-session.js','/sidebar.js','/icons.js','/theme.js','/theme.css','/agent-files.js','/agent-routing.js','/agent-routing.css','/tmux-card.js','/session-view.js','/chat-rich.js','/chat-rich.css','/work-preview.css','/work-preview.js','/session-view.css','/workflows.css','/workflows.js','/diagram.js','/host-move.css','/host-move.js','/host-plan.js','/schedule-time.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css','/note-source.css','/note-source.js','/note-passages.js','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js','/note-rich.js'].includes(url.pathname)) return r.fulfill({path:'web'+url.pathname})
+    if(['/constellation.js','/constellation.css','/assist.js','/run-stream.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/browser-review.js','/browser-review.css','/conductor.js','/conductor.css','/voice-session.js','/sidebar.js','/icons.js','/theme.js','/theme.css','/agent-files.js','/agent-routing.js','/agent-routing.css','/tmux-card.js','/session-view.js','/chat-rich.js','/chat-rich.css','/work-preview.css','/work-preview.js','/session-view.css','/workflows.css','/workflows.js','/diagram.js','/host-move.css','/host-move.js','/host-plan.js','/schedule-time.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css','/note-source.css','/note-source.js','/note-passages.js','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js','/note-rich.js'].includes(url.pathname)) return r.fulfill({path:'web'+url.pathname})
     if(url.pathname==='/api/tasks'){
       return tasks(r).catch(e=>{errors.push(e.message);return r.fulfill({status:500,json:{error:'Fixture failed'}})})
     }
@@ -190,6 +214,11 @@ try{
   await guest.locator('#desk:visible').waitFor()
   await nav('machines')
   await guest.locator('#machines article').first().waitFor()
+  const portalMap=guest.getByRole('region',{name:'Constellation connections'})
+  await portalMap.waitFor()
+  assert.deepEqual(await portalMap.locator('.cs-label').allTextContents(),desktopLabels)
+  assert.equal(await portalMap.locator('.cs-line').count(),2)
+  await shot(guest,'portal-constellation')
   assert.equal(account().pools.size,1)
   assert.deepEqual(await guest.locator('#machines article > strong').allTextContents(),['Studio','Desk PC'])
   assert(await guest.locator('#machines progress').count()>=3)

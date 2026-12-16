@@ -1,6 +1,6 @@
 # Find AI apps, command-line clients and models
 
-On the coordinator, open **Settings → Agent settings → On this computer**. In a linked owner browser, open **Settings → Agent settings → On the coordinator**. Both views describe the computer hosting the pool. Check the last scan time, then choose **Scan this computer** or **Scan coordinator** after installing a client or starting a server.
+On the coordinator, open **Settings → Agent settings → On this computer**. In a linked owner browser, open **Settings → Agent settings → On the coordinator**. Both views describe the computer hosting the Constellation. Check the last scan time, then choose **Scan this computer** or **Scan coordinator** after installing a client or starting a server.
 
 Choose a provider, review the available settings and save. Owner chats use that provider automatically. Manage credentials, endpoints and connector registration on the coordinator.
 

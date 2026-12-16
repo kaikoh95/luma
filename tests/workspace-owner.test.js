@@ -3,6 +3,7 @@ import test from 'node:test'
 import {randomBytes,randomUUID} from 'node:crypto'
 import {fixture} from './cloud-fixture.js'
 import {cloudExchange} from '../hub/cloud.js'
+import {pairingSecrets} from '../hub/pairing-code.js'
 import {TerminalSessions} from '../hub/terminal.js'
 import {manageLocalSession} from '../hub/session-manage.js'
 import {availableTerminal} from '../hub/tmux-client.js'
@@ -33,7 +34,11 @@ test('only a bound owner workspace can pair a native machine to an existing acco
   assert.equal(state.browserSession.openInvitation,invite.id)
   assert.ok(!JSON.stringify(state).includes(hub.invite.code))
   assert.ok(!JSON.stringify(hub.data).includes(hub.invite.code))
+  assert.ok(!JSON.stringify(state).includes(invite.shortCode))
+  assert.ok(!JSON.stringify(hub.data).includes(invite.shortCode))
   const params=new URL(invite.link).searchParams
+  const derived=pairingSecrets(invite.shortCode)
+  assert.ok(derived && derived.pin===params.get('pin') && derived.code===params.get('code'))
   const response=await cloudExchange({pin:params.get('pin')},'pair',Buffer.from(JSON.stringify({
     name:'Test desktop',platform:'linux',code:params.get('code'),capabilities:['timer']})),send)
   assert.equal(response.account.id,member.id)

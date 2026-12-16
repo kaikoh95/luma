@@ -16,6 +16,7 @@ final class DashboardNavigation {
             let name = String(raw.dropFirst(prefix.count))
             // Older desktop and browser invitations used a separate Accounts page.
             let aliases = [
+                "constellation": "pool", "settings/constellation": "pool",
                 "accounts": "pool", "settings/accounts": "pool", "settings/machine-pool": "pool",
                 "settings/pool": "pool", "settings/machines": "pool", "history": "activity",
                 "settings/history": "activity", "settings/activity": "activity"

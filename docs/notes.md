@@ -6,7 +6,7 @@ Open **Notes** on your coordinator or in the linked owner web workspace. Choose 
 
 If another device saves an edit first, your draft stays open and Luma refuses to overwrite the newer version. Choose **Save a copy** to retain both versions.
 
-Each editor has a dedicated page. Use headings, emphasis, lists, quotes and checkboxes, or switch to **Markdown** for source editing. Check **Saved** before leaving. Text autosaves after a short pause. Use Command or Control + S to save immediately. A link to a saved note contains its ID and still requires owner access to that pool. If offline, keep the page open and reconnect. Unsaved text cannot be recovered from browser storage after closing the page.
+Each editor has a dedicated page. Use headings, emphasis, lists, quotes and checkboxes, or switch to **Markdown** for source editing. Check **Saved** before leaving. Text autosaves after a short pause. Use Command or Control + S to save immediately. A link to a saved note contains its ID and still requires owner access to that Constellation. If offline, keep the page open and reconnect. Unsaved text cannot be recovered from browser storage after closing the page.
 
 ## Commands while writing
 

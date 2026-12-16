@@ -709,7 +709,7 @@ export function automations({task,run,go,status,openScheduled,references}){
       newButton.id=isGoal?'new-goal':'new-schedule'
       newButton.disabled=!canCreate
     }
-    const description=element('p','library-info',!state.owner?'Only the pool owner can start Agent tasks.':!canCreate?
+    const description=element('p','library-info',!state.owner?'Only the Constellation owner can start Agent tasks.':!canCreate?
       'Check Agent settings on the coordinator to start tasks here.':isGoal?
       'Give Agent a goal and follow its progress in chat.':'Keep the coordinator running. After sleep, Luma catches up once and skips overlapping runs.')
     description.hidden=canCreate && isGoal && !rows.length

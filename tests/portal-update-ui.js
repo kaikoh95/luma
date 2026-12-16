@@ -83,15 +83,14 @@ await portalFixture(async({page,settled,refresh,history})=>{
   await page.keyboard.press('Tab')
   assert(await page.locator('#account-panel [data-nav=settings]:focus').isVisible())
   await page.keyboard.press('Tab')
-  // Supported desktops have a native handoff before the install link.
+  // Supported desktops have a native handoff before the update link.
   const native=page.locator('#open-desktop')
   if(await native.isVisible()){
     assert(await native.evaluate(el=>el===document.activeElement))
     assert.equal(await native.getAttribute('href'),'luma://open/home')
     await page.keyboard.press('Tab')
   }
-  assert.equal(await page.locator('#account-panel a:focus').getAttribute('href'),'/install')
-  await page.keyboard.press('Tab')
+  assert.equal(await page.locator('#account-panel a[href="/install"]').count(),0)
   await card.locator('a:focus').waitFor()
   assert.equal(await link.getAttribute('href'),'/workspace')
   assert.equal(await link.getAttribute('target'),'_blank')
