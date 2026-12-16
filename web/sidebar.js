@@ -20,6 +20,20 @@ const screens=[...pages,...footer,
 export const titles=Object.fromEntries(screens.map(([key,label])=>[key,label]))
 export const workspaceRoutes=Object.fromEntries(screens.map(([key,,,alias=key])=>[alias,key]))
 
+// Keep the profile highlighted on child pages. Constellation has its own
+// menu entry, while History and Install are reached through Settings.
+export function selectSidebarPage(screen){
+  const target=screen==='activity'||screen==='install'?'settings':screen
+  document.getElementById('account-button').classList.toggle('selected',target==='settings'||target==='pool')
+  for(const button of document.querySelectorAll('aside nav button,aside .rail-bottom>button,#account-panel>button:is([data-nav],[data-do])')){
+    const page=button.dataset.do||workspaceRoutes[button.dataset.nav]
+    const current=page===target
+    button.classList.toggle('selected',current)
+    if(current) button.setAttribute('aria-current','page')
+    else button.removeAttribute('aria-current')
+  }
+}
+
 // Both shells use the same titles, illustrations and creation controls.
 // Desktop actions use its delegated click handler. Portal callbacks receive
 // the original event so a pointer and a keyboard open editors appropriately.

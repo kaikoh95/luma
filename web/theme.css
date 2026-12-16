@@ -44,7 +44,9 @@ aside .side-scroll button.new{
   border:1px solid var(--edge,#e2e6e1);margin:3px 0 10px;color:var(--ink);font-weight:550;min-height:42px
 }
 aside .side-scroll button.new svg{color:var(--ink)}
-aside kbd[data-hotkey]{display:none;margin-inline-start:auto;white-space:nowrap;pointer-events:none;
+/* The account control moves between the rail and the standalone header.
+   Keep the empty shortcut out of flex layout everywhere by default. */
+kbd[data-hotkey]{display:none;margin-inline-start:auto;white-space:nowrap;pointer-events:none;
   font:550 11px/1.5 Inter,sans-serif;letter-spacing:0;color:inherit;border-radius:5px;
   background:color-mix(in srgb,currentColor 8%,transparent);padding:1px 5px}
 :root[data-shortcuts] aside button:enabled kbd[data-hotkey]{display:inline-block}
@@ -264,6 +266,7 @@ aside:has(.rail-bottom #account-panel:not([popover],[hidden])){overflow:visible}
 :root[data-theme=dark] #account-panel{background:var(--surface);box-shadow:0 14px 52px #0006;border-color:var(--edge)}
 :root[data-theme=dark] #account-panel :is(a,small),:root[data-theme=dark] #account-panel>button,:root[data-theme=dark] #account-panel .appearance{color:var(--copy,#c7d3d1)}
 :root[data-theme=dark] #account-panel a:hover,:root[data-theme=dark] #account-panel>button:hover{background:var(--hover);color:var(--ink)}
+:root #account-panel>button[aria-current=page]{background:var(--mint);color:var(--rail-accent,#0b6052);font-weight:560}
 @media(max-width:800px),(pointer:coarse){
   #account-button{width:44px;height:44px}
   #account-panel>:is(a,button){min-height:44px}

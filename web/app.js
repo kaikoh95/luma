@@ -14,7 +14,7 @@ import {tmuxReceipt,tmuxCard,chatReply} from './tmux-card.js'
 import {ownerScreens,overlays,screenPath,parsePage,writeRoute} from './routes.js'
 import {destinations,machines} from './destinations.js'
 import {assistancePanel,screenFor,desktopGuide} from './assist.js'
-import {chartView,chatLibrary,mountSidebar,titles,bindAccountMenu,profileName,chatPermissions,libraryHeader,libraryBlank} from './sidebar.js'
+import {chartView,chatLibrary,mountSidebar,selectSidebarPage,titles,bindAccountMenu,profileName,chatPermissions,libraryHeader,libraryBlank} from './sidebar.js'
 import {chatMeter,currentUsage,conversationUsage,usageTotals,usageInfo,sessionPanel} from './metrics.js'
 import {usageChart} from './usage-chart.js'
 import {sessionSearch} from './usage-search.js'
@@ -429,8 +429,7 @@ function renderRail(waiting,attention){
   if($('#count').textContent!==count) $('#count').textContent=count
   if(changed('nav',view)){
     const child=['pool','activity','install'].includes(view)
-    for(const item of $$('aside nav [data-do],aside button.settings')) item.classList.toggle('selected',item.dataset.do===(child?'settings':view))
-    $('#account-button').classList.toggle('selected',child || view==='settings')
+    selectSidebarPage(view)
     $('#settings-index').hidden=view!=='settings'
     $('#settings-permissions').hidden=!handlers?.lumaPermissions
     content.hidden=view==='settings'

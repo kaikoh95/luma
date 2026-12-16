@@ -877,6 +877,8 @@ try {
   await page.goto('about:blank')
   console.log('Verified disabled signup and password recovery with email redirects.')
   // Signed-out hash navigation carries only a recognized panel name.
+  for(const [hash,screen] of [['notes','organizer'],['clipboard','clips'],['pool','machines'],['settings/pool','machines']])
+    await signedOut(page,hash,screen)
   await signedOut(page,'accounts','machines')
   await signedOut(page,'settings/accounts','machines')
   await signedOut(page,'settings/history','activity')
@@ -924,10 +926,38 @@ try {
   await page.click('#auth-submit')
   await page.waitForURL(host+'/workspace#settings')
   await page.waitForSelector('#connect:visible')
-  await page.getByRole('button',{name:'Account menu'}).click()
-  assert(await menu.getByRole('group',{name:'Appearance'}).isVisible())
-  assert(!await page.isVisible('#account-login') && !await page.isVisible('#account-signup'))
-  await page.keyboard.press('Escape')
+  // Before a coordinator is linked, the account button shares the brand row.
+  // The sidebar avatar and its chevron must take no space in this layout.
+  const profile=page.locator('.topbar').getByRole('button',{name:'Account menu'})
+  await page.evaluate(()=>document.fonts.ready)
+  for(const width of [320,1152]){
+    await page.setViewportSize({width,height:675})
+    for(const colorScheme of ['dark','light']){
+      await page.emulateMedia({colorScheme})
+      await page.waitForSelector('html[data-theme="'+colorScheme+'"]',{state:'attached'})
+      await profile.click()
+      assert(await menu.getByRole('group',{name:'Appearance'}).isVisible())
+      assert(!await page.isVisible('#account-login') && !await page.isVisible('#account-signup'))
+      assert(await profile.evaluate(button=>{
+        const rect=button.getBoundingClientRect()
+        const icon=button.querySelector(':scope > svg').getBoundingClientRect()
+        const brand=document.querySelector('.topbar .brand img').getBoundingClientRect()
+        const centerX=box=>box.left+box.width/2,centerY=box=>box.top+box.height/2
+        return rect.width===rect.height && rect.width>=(innerWidth<600?44:34) && rect.width<=48 &&
+          rect.right>=innerWidth-32 && rect.right<=innerWidth && icon.width>0 && icon.height>0 &&
+          Math.abs(centerY(rect)-centerY(brand))<=1 && Math.abs(centerY(icon)-centerY(rect))<=1 &&
+          Math.abs(centerX(icon)-centerX(rect))<=1
+      }),'Signed-in profile and brand align before pairing at '+width+'px in '+colorScheme)
+      assert(await menu.evaluate(el=>{
+        const box=el.getBoundingClientRect(),trigger=document.getElementById('account-button').getBoundingClientRect()
+        return box.top>=trigger.bottom && box.bottom<=innerHeight && box.left>=0 && box.right<=innerWidth &&
+          el.scrollWidth<=el.clientWidth+1
+      }),'The account menu fits below the trigger at '+width+'px in '+colorScheme)
+      await page.keyboard.press('Escape')
+      assert(await menu.isHidden())
+    }
+  }
+  await page.setViewportSize({width:392,height:830})
   assert.equal(grantType,'password')
   assert.equal(checks,5)
   assert(!await page.isVisible('#desk'))

@@ -1,6 +1,8 @@
 // Presentation only. The workspace controller owns account, pool and chat state.
 import {referenceReceipt} from '/workflows.js'
-import {chartView,chatLibrary,mountSidebar,titles,workspaceRoutes,bindAccountMenu} from '/sidebar.js'
+import {chartView,chatLibrary,mountSidebar,selectSidebarPage,titles,workspaceRoutes,bindAccountMenu} from '/sidebar.js'
+import {aliases} from '/workspace-routes.js'
+import glyphs from '/icons.js'
 import {usageChart} from '/usage-chart.js'
 import {renderRich} from '/chat-rich.js'
 import {sessionSearch} from '/usage-search.js'
@@ -68,8 +70,11 @@ function icon(key){
   const svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path')
   svg.setAttribute('viewBox','0 0 24 24')
   svg.setAttribute('aria-hidden','true')
-  path.setAttribute('d',icons[key])
-  svg.append(path)
+  if(Object.hasOwn(glyphs,key)) svg.innerHTML=glyphs[key]
+  else{
+    path.setAttribute('d',icons[key])
+    svg.append(path)
+  }
   return svg
 }
 for(const item of root.querySelectorAll('[data-icon]')) item.replaceWith(icon(item.dataset.icon))
@@ -168,9 +173,11 @@ function dismiss(){
   account(false)
   if(compact.matches) sidebar(false)
 }
-const nested=new Map([['#settings/install','install'],['#settings/history','activity'],['#settings/activity','activity'],['#history','activity'],
-  ['#constellation','machines'],['#settings/constellation','machines'],['#settings/machine-pool','machines'],['#settings/machines','machines'],['#settings/accounts','machines'],['#accounts','machines']])
-const route=()=>nested.get(location.hash)||(/^#organizer\/note\/(new|[a-f0-9-]{36})$/i.test(location.hash)?'organizer':Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1):'chat')
+function route(){
+  const hash=location.hash.slice(1)
+  if(/^organizer\/note\/(new|[a-f0-9-]{36})$/i.test(hash)) return 'organizer'
+  return aliases.get(hash)||(Object.hasOwn(pages,hash)?hash:'chat')
+}
 window.addEventListener('popstate',()=>{if(!$('desk').hidden) go(route(),false)})
 function go(page,update=true,noteId){
   if(!Object.hasOwn(pages,page)) return
@@ -200,12 +207,7 @@ function go(page,update=true,noteId){
   $('page').textContent=pages[page]
   document.title=page==='chat'?'Luma':'Luma · '+pages[page]
   for(const panel of panels) panel.hidden=panel.dataset.page!==page
-  const section=['machines','activity','install'].includes(page)?'settings':page
-  $('account-button').classList.toggle('selected',section==='settings')
-  for(const button of root.querySelectorAll('#rail [data-nav],#account-panel [data-nav]')){
-    if(button.dataset.nav===section) button.setAttribute('aria-current','page')
-    else button.removeAttribute('aria-current')
-  }
+  selectSidebarPage(nativePages[page])
   root.dispatchEvent(new CustomEvent('workspacepage',{detail:page}))
 }
 function link(open=true){

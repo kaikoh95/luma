@@ -27,6 +27,8 @@ await portalFixture(async({page,hub,web,cloud,settled,refresh})=>{
   await settled()
   const pool=page.locator('[data-page="machines"]')
   await pool.getByRole('heading',{name:'Constellation',level:1}).waitFor()
+  assert.equal(await page.locator('#account-panel [aria-current=page]').getAttribute('data-nav'),'machines')
+  assert.equal(await page.locator('#account-button.selected').count(),1)
   assert.equal(await pool.locator('[data-constellation]').count(),1)
   assert.equal(await pool.locator('#wa-list #wa-email').innerText(),'alex@example.test')
   assert.match(await pool.locator('#wa-list .wa-linked').innerText(),/Signing out leaves this link in place/)
