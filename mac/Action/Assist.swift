@@ -3,8 +3,8 @@ import ApplicationServices
 import Carbon.HIToolbox
 import ScreenCaptureKit
 
-// The hub approves and expires sessions. This helper accepts one bounded request,
-// never starts a listener or permission prompt, and never stores frames or text.
+// The hub approves and expires sessions. Input is always one-shot. The separate
+// frame pipe retains only a display filter, never frames or text.
 enum AssistCommand {
     case frame
     case click(CGPoint)
@@ -87,12 +87,14 @@ enum AssistCommand {
     struct Reply: Encodable {
         let ok: Bool
         var error: String?
+        var screenReason: String?
         var image: String?
         var width, height: Int?
         var x, y: Double?
         var signature, application: String?
         var scope: String?
         var controls: [AssistButton.Item]?
+        var frameSequence: Int?
     }
 
     static func encodeFrame(_ image: CGImage) throws -> Reply {
@@ -109,27 +111,49 @@ enum AssistCommand {
         throw Failure("This frame was too large. Try a simpler view on the Mac.")
     }
 
-    @MainActor private static func capture(_ id: CGDirectDisplayID, bounds: CGRect) async throws -> Reply {
-        do {
-            let options = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-            guard let display = options.displays.first(where: { $0.displayID == id }),
-                  CGMainDisplayID() == id else { throw Failure("The main display changed. Please try again.") }
-            let filter = SCContentFilter(display: display, excludingWindows: [])
-            let config = SCStreamConfiguration()
-            let size = frameSize(bounds.size)
-            config.width = Int(size.width)
-            config.height = Int(size.height)
-            config.showsCursor = true
-            config.colorSpaceName = CGColorSpace.sRGB
-            let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
-            guard CGMainDisplayID() == id, CGDisplayBounds(id) == bounds, !IsSecureEventInputEnabled() else {
-                throw Failure("Screen sharing paused. Check the main display and close any secure input field.")
+    @MainActor final class FrameSource {
+        let id: CGDirectDisplayID
+        let bounds: CGRect
+        private var filter: SCContentFilter?
+
+        init(id: CGDirectDisplayID = CGMainDisplayID()) {
+            self.id = id
+            bounds = CGDisplayBounds(id)
+        }
+
+        private func verify() throws {
+            try ShareDisplay.verify(id,bounds:bounds)
+            guard CGPreflightScreenCaptureAccess(), AXIsProcessTrusted(),
+                  CGPreflightPostEventAccess() else { throw ShareDisplay.capture }
+        }
+
+        func capture() async throws -> Reply {
+            try verify()
+            do {
+                if filter == nil {
+                    let options = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+                    try verify()
+                    guard let display = options.displays.first(where: { $0.displayID == id }) else { throw ShareDisplay.inactive }
+                    filter = SCContentFilter(display: display, excludingWindows: [])
+                }
+                guard let filter else { throw ShareDisplay.inactive }
+                let config = SCStreamConfiguration()
+                let size = frameSize(bounds.size)
+                config.width = Int(size.width)
+                config.height = Int(size.height)
+                config.showsCursor = true
+                config.colorSpaceName = CGColorSpace.sRGB
+                let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+                try verify()
+                let frame = try autoreleasepool { try encodeFrame(image) }
+                try verify()
+                return frame
+            } catch let error as ShareDisplay {
+                throw error
+            } catch {
+                try verify()
+                throw ShareDisplay.capture
             }
-            return try encodeFrame(image)
-        } catch let error as Failure {
-            throw error
-        } catch {
-            throw Failure("Cannot capture this display. Unlock the Mac and check Luma’s Screen Recording permission.")
         }
     }
 
@@ -184,14 +208,11 @@ enum AssistCommand {
     }
 
     @MainActor func run() async throws -> Reply {
-        guard CGPreflightScreenCaptureAccess() else {
-            throw Failure("On the Mac, allow Luma in System Settings → Privacy & Security → Screen & System Audio Recording, then reopen Luma.")
-        }
-        guard !IsSecureEventInputEnabled() else { throw Failure("Close the secure input field on the Mac to resume sharing.") }
         let id = CGMainDisplayID()
         let bounds = CGDisplayBounds(id)
-        guard CGDisplayIsActive(id) != 0, !bounds.isEmpty else { throw Failure("Wake the Mac’s main display first.") }
-        if case .frame = self { return try await Self.capture(id, bounds: bounds) }
+        try ShareDisplay.verify(id,bounds:bounds)
+        guard CGPreflightScreenCaptureAccess() else { throw ShareDisplay.capture }
+        if case .frame = self { return try await FrameSource(id: id).capture() }
 
         guard AXIsProcessTrusted(), CGPreflightPostEventAccess() else {
             throw Failure("On the Mac, allow Luma in System Settings → Privacy & Security → Accessibility, then reopen Luma.")
@@ -205,8 +226,8 @@ enum AssistCommand {
         let unavailable = Failure("Couldn’t send input. Check Accessibility access and the main display.")
         guard let source = CGEventSource(stateID: .privateState) else { throw unavailable }
         func send(_ events: CGEvent?...) throws {
-            guard events.allSatisfy({ $0 != nil }), !IsSecureEventInputEnabled(),
-                  CGMainDisplayID() == id, CGDisplayBounds(id) == bounds else { throw unavailable }
+            try ShareDisplay.verify(id,bounds:bounds)
+            guard events.allSatisfy({ $0 != nil }) else { throw unavailable }
             for case let event? in events {
                 event.flags = []
                 event.post(tap: .cghidEventTap)

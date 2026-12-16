@@ -53,7 +53,7 @@ export class ReaderTabs {
     if(newTab) this.room()
     const prior=newTab?null:this.#get(this.#active)
     const id=prior?.id||'t'+(++this.#sequence)
-    this.#reader??=await this.support.open(this.path,this.signal,id)
+    this.#reader??=await this.support.open(this.path,this.signal,id,this.mode)
     this.check()
     this.#reader.check(prior?.id)
     const html=await this.support.fetch(url,this.signal)

@@ -1000,7 +1000,9 @@ try{
     document.querySelector('#content').scrollTop=80
     fixture.observe()
   })
-  await page.clock.runFor(6100)
+  // Let Chromium finish reading each response before the next poll. No
+  // always-on screen timer drives unrelated tasks between these deadlines.
+  for(const period of [2000,2000,2000,100]) await page.clock.runFor(period)
   assert.equal((await stats()).reads,4,'Initial read and three foreground polls')
   assert.equal((await stats()).writes,0,'Unchanged sessions never rewrite the transcript')
   assert.equal(await page.evaluate(()=>fixture.mutations),0,'Pool changes must leave all chat regions untouched')
@@ -1013,7 +1015,8 @@ try{
     data.jobs[0].status='pending'
     data.assistance={session:{name:'Test device',id:'request',active:false,until:Date.now()+8000}}
   })
-  await page.clock.runFor(2100)
+  // Allow the three asynchronous batches of four receipts to resolve.
+  for(const period of [1930,50,50,50,20]) await page.clock.runFor(period)
   assert.deepEqual(await page.evaluate(()=>[
     fixture.answer===document.querySelector('.answer'),fixture.last.isConnected,
     document.querySelector('.agent-trace details').open,document.querySelector('#content').scrollTop,

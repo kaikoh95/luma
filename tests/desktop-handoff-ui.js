@@ -30,6 +30,7 @@ async function open(kind,options={}){
       origin:'https://fixture.invalid',action:'Review <img src=x> '+ 'a'.repeat(62),machine:'Studio & Office'})}
     if(options.website!==undefined) Object.assign(handoff,{website:options.website,origin:options.origin||'https://example.com'})
     if(options.liveTab!==undefined) handoff.liveTab=options.liveTab
+    if(options.background) Object.assign(handoff,{browserMode:'background',...(options.liveTab?{canPreview:true}:{canOpenWindow:true})})
     const row={...ids,state:'running',target:'mac',self:'mac',accountId:'owner',detail:'Waiting for you',
       agent:{provider:'Fixture',steps:[],files:[],serial:1,live:!!options.watch,...(!options.watch?{handoff:marker}:{})}}
     const data={self:'mac',account:{id:'owner',role:'owner'},agent:{enabled:true,canConfigure:true,name:'Fixture',tools:[]},
@@ -74,6 +75,10 @@ async function open(kind,options={}){
         throw Error('Unexpected operation')
       }
       f.requests.push(body)
+      if(body.op==='browserPreview') return Response.json({liveTab:handoff.liveTab,handoffId:handoff.id,
+        previewId:'3001bf1b-8edd-46d9-a86c-abe74b7c77a1',preview:{text:'Text <img src=x> is inert.',controls:[
+         {role:'button',label:'Proposed step',x:.2,y:.1,width:.1,height:.1,target:true},
+         {role:'button',label:'Another view',x:.7,y:.4,width:.15,height:.1,controlId:'d52bbb9a-3b7a-4e36-acaf-06e026581999'}]}})
       if(body.op==='watch') return new Promise(reply=>f.watch.push(reply))
       if(body.op==='status'){
         const session={...row,...f.mismatch,agent:{...row.agent,handoff:f.missing?undefined:handoff}}
@@ -277,6 +282,33 @@ async function planningTab(){
   await check(page)
   await page.close()
 }
+async function backgroundBrowser(){
+  const first=await open('approval',{background:true})
+  await first.getByRole('button',{name:'Run in background'}).waitFor()
+  await first.getByRole('button',{name:'Open in window'}).click()
+  await first.waitForFunction(()=>!!fixture.finish)
+  assert.deepEqual(await responses(first),[{op:'respond',...ids,handoffId:'ephemeral-id',decision:'approve',browserMode:'visible'}])
+  await first.close()
+  const page=await open('approval',{background:true,liveTab:'b3',width:320})
+  await page.click('.br-preview')
+  await page.waitForSelector('.br-mark.br-target')
+  assert.equal(await page.locator('.br-copy img').count(),0)
+  assert.equal(await page.locator('.br-list button').count(),1)
+  await check(page)
+  await page.click('.br-list button')
+  assert.equal((await responses(page)).length,0)
+  await page.clock.fastForward(31000)
+  await page.getByText('Preview expired.',{exact:false}).waitFor()
+  assert.equal(await page.locator('.br-commit').count(),0)
+  await page.click('.br-preview')
+  await page.click('.br-list button')
+  await page.click('.br-commit')
+  await page.waitForFunction(()=>!!fixture.finish)
+  assert.deepEqual(await responses(page),[{op:'respond',...ids,handoffId:'ephemeral-id',decision:'click',
+    previewId:'3001bf1b-8edd-46d9-a86c-abe74b7c77a1',controlId:'d52bbb9a-3b7a-4e36-acaf-06e026581999'}])
+  assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(localStorage)),/3001bf1b|d52bbb9a|Another view/)
+  await page.close()
+}
 async function liveBrowser(){
   const page=await open('approval',{liveTab:'b95308176',width:320})
   const card=page.locator('#agent-handoff'),take=card.getByRole('button',{name:'Take over tab'})
@@ -370,6 +402,7 @@ async function privateStep(){
   await changed.locator('#handoff-open-site').waitFor()
   await poll(changed,()=>{fixture.offline=true})
   await poll(changed,()=>{fixture.handoff.website='https://example.com/other';fixture.offline=false})
+  await changed.locator('#handoff-status').filter({hasText:/changed/}).waitFor()
   assert.match(await changed.innerText('#handoff-status'),/changed/)
   assert.equal(await changed.locator('#handoff-open-site').count(),0)
   assert.ok(await changed.isHidden('#handoff-confirm'))
@@ -577,6 +610,7 @@ try{
   await review('approval')
   await review('browser')
   await planningTab()
+  await backgroundBrowser()
   await liveBrowser()
   await privateStep()
   await computer()

@@ -197,3 +197,20 @@ test('Windows renews while the selected desktop responds, then stops on contact 
   t.mock.timers.tick(12000)
   assert.equal(child.killed,1)
 })
+
+test('native Windows interruptions are typed, including EOF before exit, without retrying or moving the pointer',async t=>{
+  const f=fixture(t),stops=[]
+  f.adapter.onStop=reason=>stops.push(reason)
+  for(const [code,reason] of [[81,'locked'],[82,'display'],[83,'capture'],[0,undefined],[91,undefined]]){
+    const child=await f.start()
+    const pending=f.call({op:'frame'})
+    child.stdout.end()
+    await new Promise(resolve=>setImmediate(resolve))
+    child.emit('exit',code)
+    await assert.rejects(pending,error=>error.status===409 && error.screenReason===reason)
+    assert.equal(stops.at(-1),reason)
+    assert.deepEqual(child.calls.map(c=>c.op),['begin','frame'])
+    await assert.rejects(f.call({op:'frame'}),unavailable)
+  }
+  assert.equal(stops.length,5)
+})

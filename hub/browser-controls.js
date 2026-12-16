@@ -1,6 +1,7 @@
 import {randomBytes} from 'node:crypto'
 import {Problem,requireThat} from './core.js'
 import {sensitive} from './agent-handoffs.js'
+import {permittedLabel} from './desktop-task.js'
 
 const changed='The page or control changed. Inspect the current tab again.'
 const invalid='Choose a listed control and a non-sensitive value for that action.'
@@ -116,8 +117,11 @@ function snapshot(origin){
       if(!options.length || new Set(meta.options).size!==options.length || meta.options.some(s=>!s || s.length>110 || task(s))) continue
     }
     const expanded=node.matches('summary')?node.parentElement?.open:attr('aria-expanded')
-    const signature=JSON.stringify([meta,expanded,printed,type,attr('name'),destination,form?.method,attr('formmethod'),attr('target'),attr('formtarget')])
-    entries.push({node,meta,signature,form,options})
+    const ordinary=node.tagName==='BUTTON' && !form && !destination && printed===label &&
+      (type==='button'||!node.hasAttribute('type')) &&
+      !node.matches('[form],[formaction],[formmethod],[popovertarget],[commandfor]') && !node.closest('form')
+    const signature=JSON.stringify([meta,expanded,printed,type,attr('name'),destination,form?.method,attr('formmethod'),attr('target'),attr('formtarget'),ordinary])
+    entries.push({node,meta,signature,form,options,ordinary})
     if(entries.length===36) break
   }
   return {text,entries,document,url:location.href}
@@ -132,6 +136,24 @@ function exact({before,after,index,option}){
   if(!next || !next.node.isConnected || next.form!==old.form || next.signature!==old.signature ||
     old.options?.some((item,i)=>item!==next.options[i])) return null
   return option===undefined?next.node:next.options[option]
+}
+
+// Use the same approved main-document controls and clipped viewport as the
+// planner. A pixel capture could contain private fields or unrelated frames.
+function layout({before,after}){
+  if(before.document!==document || before.url!==after.url || before.text!==after.text ||
+      before.entries.length!==after.entries.length || after.private) return null
+  const boxes=[]
+  for(const [i,entry] of before.entries.entries()){
+    const next=after.entries[i]
+    if(entry.node!==next.node || !entry.node.isConnected || entry.signature!==next.signature ||
+       entry.form!==next.form) return null
+    const box=entry.node.getBoundingClientRect()
+    const x=Math.max(0,box.left/innerWidth),y=Math.max(0,box.top/innerHeight)
+    boxes.push({x,y,width:Math.min(1,box.right/innerWidth)-x,height:Math.min(1,box.bottom/innerHeight)-y,
+      ordinary:entry.ordinary && next.ordinary})
+  }
+  return boxes
 }
 
 export class BrowserControls {
@@ -180,8 +202,10 @@ export class BrowserControls {
     finally{dispose(handle)}
   }
   describe(input){return this.#check(input,false)}
+  preview(input){return this.#check(input,false,'preview')}
+  manual(ref){return this.#check({op:'click',ref},true,'manual')}
   perform(input){return this.#check(input,true)}
-  async #check(input,perform){
+  async #check(input,perform,mode){
     const {op,ref,value}=input||{}
     requireThat(typeof ref==='string' && ['click','fill','select'].includes(op) &&
       Object.keys(input).every(key=>key==='op'||key==='ref'||key==='value' && op!=='click'),400,invalid)
@@ -204,6 +228,25 @@ export class BrowserControls {
       requireThat(element,409,changed)
       if(op==='select') choice=await this.#page.evaluateHandle(exact,{before,after,index,option:options.indexOf(value)})
       this.#current(generation)
+      if(mode){
+        const boxes=await this.#page.evaluate(layout,{before,after})
+        this.#current(generation)
+        requireThat(Array.isArray(boxes) && boxes.length<=36,409,changed)
+        const controls=[],names=new Map()
+        const key=label=>label.normalize('NFKC').toLowerCase()
+        for(const {label} of this.#refs.values()) names.set(key(label),(names.get(key(label))||0)+1)
+        for(const [token,item] of this.#refs){
+          const rect=boxes[item.index]
+          requireThat(rect && [rect.x,rect.y,rect.width,rect.height].every(n=>Number.isFinite(n) && n>=0 && n<=1) &&
+            rect.width && rect.height && rect.x+rect.width<=1.000001 && rect.y+rect.height<=1.000001,409,changed)
+          const {x,y,width,height}=rect
+          const manual=rect.ordinary===true && item.role==='button' && names.get(key(item.label))===1 && permittedLabel(item.label)
+          if(mode==='manual' && token===ref) requireThat(manual,409,changed)
+          controls.push({role:item.role,label:item.label,x,y,width,height,target:token===ref,
+            ...(manual && token!==ref?{manualRef:token}:{})})
+        }
+        if(mode==='preview') return {text:text.split('\n').filter(line=>!unsafe(line)).join('\n').slice(0,1200).toWellFormed(),controls}
+      }
       if(!perform) return {role,label}
       // Retire the entire snapshot before dispatch, even if the outcome is
       // uncertain. Use Playwright's actionability checks with no force.

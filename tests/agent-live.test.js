@@ -16,7 +16,8 @@ const open=browse('open',{url})
 async function setup(t,decisions){
   const dir=mkdtempSync(join(tmpdir(),'luma-live-')),prompts=[],actions=[],visits=[]
   const browser={operations:[],detect:()=>'/fixture',fetch:async u=>{visits.push(u.href);return 'Synthetic content'},windows:0,
-    async open(){
+    modes:[],async open(_path,_signal,_initialTab,mode){
+      this.modes.push(mode)
       this.windows++
       const operations=this.operations
       return {check:()=>{},async show(){},close:()=>{this.windows--},async select(id){operations.push('select '+id)},
@@ -120,18 +121,19 @@ test('a page cannot cause a device action even if the model asks for one',async 
   assert.equal(f.browser.windows,0)
 })
 
-test('Stop closes the visible reader and retires a pending handoff',async t=>{
+test('Stop closes the background reader and retires a pending handoff',async t=>{
   const f=await setup(t,[open,browse('handoff')])
   const result=f.run()
   f.respond(await f.prompt('approval'),'approve')
   const review=await f.prompt('browser')
+  assert.deepEqual(f.browser.modes,['background'])
   f.handle('stop')
   assert.equal((await result).session.state,'stopped')
   assert.throws(()=>f.respond(review,'continue'),{status:409})
   assert.equal(f.browser.windows,0)
 })
 
-test('no browser capability on another target or headless host, no interactive prompts in schedules',async t=>{
+test('no browser capability on another target or host with no supported browser, no interactive prompts in schedules',async t=>{
   const f=await setup(t,[finish,finish,finish])
   const {hub}=f
   const code=hub.createInvite('owner').code
@@ -162,14 +164,28 @@ test('a real browser action receipt can lead to a manual step without sharing a 
   assert.deepEqual(f.visits,[])
 })
 
-test('two active turns cannot share a reader and a stopped turn releases its window',async t=>{
+test('a visible reader holds the desktop and an independent background turn can still read',async t=>{
   const f=await setup(t,[open,browse('handoff'),open])
   const first=f.run()
-  f.respond(await f.prompt('approval'),'approve')
+  const start=await f.prompt('approval')
+  assert(start.canOpenWindow)
+  f.handle('respond',{handoffId:start.id,decision:'approve',browserMode:'visible'})
   await f.prompt('browser')
-  const second=await f.run(undefined,{chatId:randomUUID(),turnId:randomUUID()})
-  assert.match(second.reply,/different chat/)
-  assert.deepEqual(f.visits,[url])
+  const turn={chatId:randomUUID(),turnId:randomUUID()}
+  const second=f.run(undefined,turn)
+  let h
+  for(let i=0;i<100 && !h;i++){
+    await delay(5)
+    h=f.handle('status',turn).session.agent.handoff
+  }
+  assert.equal(h.canOpenWindow,false)
+  const data={...turn,handoffId:h.id,decision:'approve'}
+  assert.throws(()=>f.handle('respond',{...data,browserMode:'visible'}),{status:400})
+  f.handle('respond',data)
+  assert.equal((await second).session.state,'complete')
+  assert.deepEqual(f.browser.modes,['visible','background'])
+  assert.deepEqual(f.visits,[url,url])
+  assert.equal(f.browser.windows,1)
   f.handle('stop')
   await first
   assert.equal(f.browser.windows,0)

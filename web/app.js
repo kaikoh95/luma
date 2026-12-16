@@ -1,3 +1,4 @@
+import {browserFields,browserReview,describeTakeover} from '/browser-review.js'
 import {mountConductor} from './conductor.js'
 import {workflowLibrary,referenceSource,mentionField,referenceReceipt,promptLimit} from './workflows.js'
 import {modelPicker,providerBadge} from './model-settings.js'
@@ -10,7 +11,7 @@ import {poolPanel} from './pool.js'
 import {tmuxReceipt,tmuxCard,chatReply} from './tmux-card.js'
 import {ownerScreens,overlays,screenPath,parsePage,writeRoute} from './routes.js'
 import {destinations,machines} from './destinations.js'
-import {assistancePanel,screenFor} from './assist.js'
+import {assistancePanel,screenFor,desktopGuide} from './assist.js'
 import {chatLibrary,mountSidebar,titles,bindAccountMenu,chatPermissions} from './sidebar.js'
 import {chatMeter,currentUsage,conversationUsage,usageTotals,usageInfo,sessionPanel} from './metrics.js'
 import {usageChart} from './usage-chart.js'
@@ -929,8 +930,11 @@ function advanced(){
     <select id="advanced-machine" aria-describedby="advanced-status">${device?'':'<option value="" selected disabled>Choose a machine</option>'}
       ${desktopMachines().map(d=>`<option value="${esc(d.id)}" ${d===device?'selected':''}>${deviceName(d.id)} · ${d.id==='mac'?'Coordinator':d.platform==='macos'?'Mac':d.platform==='linux'?'Linux':'Windows'}${d.online?'':' · Offline'}</option>`).join('')}
     </select>
-    <div class="row"><span class="tile teal">${icon('Layers3')}</span><h3>tmux sessions</h3>
-      ${screen?button('advanced-screen','Request control','primary',device.id):''}</div>
+    ${device && own && reachable? `<div class="desktop-card">
+      <div class="screen-info"><h3>Screen sharing</h3>${desktopGuide(device.platform)}</div>
+      ${screen?button('advanced-screen','Request control','primary',device.id):local?button('pool','Machine pool','soft'):''}
+    </div>`:''}
+    <div class="row"><span class="tile teal">${icon('Monitor')}</span><h3>tmux sessions</h3></div>
     <p id="advanced-status" role="status" ${status?'':'hidden'}>${status}</p>
     <div id="advanced-sessions"></div></section>`
 }
@@ -1322,7 +1326,7 @@ function tabOffer(){
       !/^b[1-9]\d{0,7}$/.test(control.tab) || requestedTabs.has(control.id)) return
   const host=targetDevice('mac')
   if(!host?.online || host.shared || host.accountId!==state.account.id) return
-  return {chatId,turnId,handoffId:control.id,key:JSON.stringify([scope,control.id,control.tab])}
+  return {chatId,turnId,handoffId:control.id,mode:control.browserMode,key:JSON.stringify([scope,control.id,control.tab,control.browserMode])}
 }
 function syncTakeover(){
   const offer=tabOffer()
@@ -1341,6 +1345,7 @@ function syncTakeover(){
   }
   takeoverKey=offer?.key
   take.hidden=!offer
+  if(offer) describeTakeover(take,offer.mode)
   syncResultLink()
   take.onclick=offer?async()=>{
     if(document.hidden || dialog.open || !take.isConnected || take.hidden || tabOffer()?.key!==offer.key) return
@@ -1393,7 +1398,7 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
   const [title,label,decision,hint]=handoffKinds[kind]
   const currentCard=()=>handoff?.node===card && key===handoffRequest()?.key
   const validAnswer=()=>!!field.value.trim() && field.value.length<=1000
-  let read,phase='new',reviewed,website,liveTab,nextOpen=0
+  let browserPanel,read,phase='new',reviewed,website,liveTab,nextOpen=0
   const heading=get('heading')
   const symbol=device?deviceIcon(device):icon(kind==='browser'?'Globe':kind==='approval'?'ShieldCheck':'Sparkles')
   heading.innerHTML=symbol+title
@@ -1432,6 +1437,7 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
     const blocked=phase!=='ready' || !online || locked() || responding.has(key)
     if(blocked && site.firstElementChild) hideLink()
     else if(!blocked && website && !site.firstElementChild) enableLink()
+    browserPanel?.block(blocked)
     field.readOnly=blocked
     confirm.disabled=blocked || (kind==='question' && !validAnswer())
     takeover.disabled=blocked || takeover.hidden
@@ -1467,6 +1473,8 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
     }
   }
   function erase(){
+    browserPanel?.dispose()
+    browserPanel=null
     field.value=''
     reviewed=null
     website=liveTab=undefined
@@ -1481,9 +1489,9 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
     erase()
     show('changed','This request changed or is no longer available. Check its status before responding.')
   }
-  async function verify(choice){
+  async function verify(choice,extra){
     if(!online || !currentCard() || read || responding.has(key)) return
-    if(choice && ((!liveTab && choice!=='screen') || !reviewed || phase!=='ready' || locked() || document.hidden)) return
+    if(choice && ((!liveTab && choice!=='screen' && !extra?.browserMode) || !reviewed || phase!=='ready' || locked() || document.hidden)) return
     const controller=read=new AbortController()
     const deadline=setTimeout(()=>controller.abort(),15000)
     show('checking','Checking this request…')
@@ -1503,7 +1511,7 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
         (h.canRequestScreen && (device.id==='mac' || !['macos','windows','linux'].includes(device.platform) || h.machine!==device.name)) ||
         !h.machine?.trim() || !h.action?.trim() ||
         manualDevice(state,session,visibleTurn())?.id!==device.id)) return changed()
-      const identity=JSON.stringify([h.message,h.machine,h.origin,h.action,h.website,h.machineId,h.canRequestScreen,h.liveTab,session.target])
+      const identity=JSON.stringify([h.message,h.machine,h.origin,h.action,h.website,h.machineId,h.canRequestScreen,h.liveTab,browserFields(h),session.target])
       if(reviewed && reviewed!==identity) return changed()
       // A live tab can change independently while the person is using it.
       // Recheck the exact private status before returning or taking control.
@@ -1523,7 +1531,7 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
           return
         }
         phase='ready'
-        return respond(choice)
+        return respond(choice,extra)
       }
       reviewed=identity
       offered=h.canRequestScreen===true
@@ -1536,7 +1544,7 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
         heading.innerHTML=icon('Globe')+(returning?'Your turn in Luma Browser':'Review a Luma Browser action')
         confirm.setAttribute('aria-describedby','handoff-message handoff-hint')
       }
-      get('hint').textContent=returning?
+      get('hint').textContent=h.browserMode==='background' && liveTab?'Check the proposed action. To complete a private step, use your own browser.':returning?
         'Use this same tab on the machine shown. When you hand back, visible content, including signed-in details, may go to the selected AI provider. Close sensitive pages or decline.':
         liveTab?'Approve this action once or take over the same tab on the machine shown and complete the step yourself.':
         website?'Check the address yourself. Complete any private step in your own browser. Agent cannot see that browser or use your session. Never share passwords or codes in chat. Hand back to Agent only when ready.':hint
@@ -1560,6 +1568,11 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
         item.textContent=value
         details.append(term,item)
       }
+      browserPanel?.dispose()
+      browserPanel=browserReview({anchor:details,kind,confirm,takeover,ref:{chatId,turnId,handoffId},details:h,
+        read:(data,signal)=>api('sessions',data,signal),
+        valid:()=>currentCard() && phase==='ready' && online && !locked() && !responding.has(key),
+        reply:(choice,extras)=>void verify(choice,extras)})
       show('ready','')
     }catch(error){
       if(!currentCard() || controller!==read) return
@@ -1570,14 +1583,14 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
       if(read===controller) read=null
     }
   }
-  async function respond(choice){
+  async function respond(choice,extra){
     if(!currentCard() || !online || locked() || phase!=='ready' || responding.has(key) ||
       (choice==='answer' && !validAnswer()) || (device && choice==='continue' &&
         (state.assistance?.session || (offered && target!==device.id)))) return
     responding.add(key)
     show('sending','Sending your response…')
     try{
-      const result=await api('sessions',{op:'respond',chatId,turnId,handoffId,decision:choice,
+      const result=await api('sessions',{op:'respond',chatId,turnId,handoffId,decision:choice,...extra,
         ...(choice==='answer'?{answer:field.value.trim()}:{})},AbortSignal.timeout(15000))
       if(!currentCard()) return
       if(result?.ok!==true) throw Error()

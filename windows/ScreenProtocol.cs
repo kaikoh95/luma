@@ -17,6 +17,11 @@ readonly record struct ScreenCommand(string Op,double X=0,double Y=0,int Delta=0
 }
 
 static class ScreenProtocol {
+    // Exit statuses are shared with hub/screen-interruption.js. Monitor
+    // power alone does not say whether the native surface remains available.
+    public static int ScreenStatus(bool localDesktop,Rectangle? bounds,bool captureFailed=false) =>
+        !localDesktop ? 81 : bounds is not { Width: > 0, Height: > 0 } ? 82 : captureFailed ? 83 : 0;
+
     public static void Require(bool valid) {
         if (!valid) throw new InvalidDataException();
     }

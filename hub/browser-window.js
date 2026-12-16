@@ -3,14 +3,14 @@ import {browserNetwork} from './browser-network.js'
 
 // The coordinator environment can include private launch parameters and
 // provider settings. Child browsers only need the OS and graphical desktop.
-export function desktopEnvironment(env=process.env){
+export function desktopEnvironment(env=process.env,mode='visible'){
   const names=['HOME','PATH','USER','LOGNAME','LANG','LC_ALL','LC_CTYPE','TMPDIR','TMP','TEMP',
     'SystemRoot','WINDIR','USERPROFILE','LOCALAPPDATA','APPDATA','ProgramFiles','ProgramFiles(x86)',
-    'DISPLAY','XAUTHORITY','WAYLAND_DISPLAY','XDG_RUNTIME_DIR','DBUS_SESSION_BUS_ADDRESS']
+    ...(mode==='visible'?['DISPLAY','XAUTHORITY','WAYLAND_DISPLAY','XDG_RUNTIME_DIR','DBUS_SESSION_BUS_ADDRESS']:[])]
   return Object.fromEntries(names.filter(name=>env[name]).map(name=>[name,env[name]]))
 }
 
-const unavailable='The live tab is unavailable. Check the coordinator’s Chrome, Edge or Chromium window.'
+const unavailable='The live tab is unavailable. Check Chrome, Edge or Chromium on the coordinator.'
 const allowed=value=>{
   try{
     const url=new URL(value)
@@ -22,9 +22,9 @@ async function launch(options){
   return chromium.launch(options)
 }
 
-// One new, visible instance per turn. Never attach to the person's browser.
+// One new instance per turn. Never attach to the person's browser.
 // Each explicitly opened site has a separate temporary storage partition.
-export async function openBrowserWindow(executablePath,signal,start=launch){
+export async function openBrowserWindow(executablePath,signal,start=launch,mode='background'){
   let network,browser,closing
   const close=()=>{
     signal.removeEventListener('abort',close)
@@ -36,15 +36,16 @@ export async function openBrowserWindow(executablePath,signal,start=launch){
   try{
     network=await browserNetwork(signal)
     signal.throwIfAborted()
-    browser=await start({executablePath,env:desktopEnvironment(),proxy:network.proxy,
-      headless:false,chromiumSandbox:true,timeout:15000,
+    browser=await start({executablePath,env:desktopEnvironment(process.env,mode),proxy:network.proxy,
+      headless:mode!=='visible',chromiumSandbox:true,timeout:15000,
       args:['--force-webrtc-ip-handling-policy=disable_non_proxied_udp','--disable-quic']})
     check()
     signal.addEventListener('abort',close,{once:true})
     browser.once('disconnected',close)
     async function create(url){
       check()
-      const context=await browser.newContext({acceptDownloads:false,serviceWorkers:'block',viewport:null,
+      const context=await browser.newContext({acceptDownloads:false,serviceWorkers:'block',
+        viewport:mode==='visible'?null:{width:1280,height:800},
         permissions:[],extraHTTPHeaders:{'X-Luma-Browser':'assisted'}})
       try{
         context.setDefaultTimeout(5000)
@@ -91,7 +92,7 @@ export async function openBrowserWindow(executablePath,signal,start=launch){
         return {page,signal:removed.signal,check:live,
           get serial(){return serial},
           get readable(){return !human && !blocked && allowed(page.url())===url.origin},
-          setHuman(value){live();human=value},
+          setHuman(value){live();requireThat(mode==='visible',409,unavailable);human=value},
           async close(){retire();await context.close().catch(()=>{})}}
       }catch(error){await context.close().catch(()=>{});throw error}
     }

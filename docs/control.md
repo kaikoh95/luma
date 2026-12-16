@@ -40,11 +40,21 @@ If a pinned machine is offline, unpaired or no longer allowed, the request stops
 1. On the receiving desktop, use its local Luma dashboard to enable requests in **Settings → Machine pool**. For a linked host, pair that dashboard to the upstream pool first. Its screen is available only to the same paired account. A native task receiver by itself does not start a screen host. A coordinator can also accept requests from a different account if explicitly granted. Pair only with a trusted coordinator. It relays your screen and input.
 2. In **Settings → Machine pool** or **Advanced**, choose the computer and select **Request control**. A coordinator can request a linked desktop, a paired workspace can request its coordinator, and a linked peer can request another eligible desktop. The request expires after one minute.
 3. At the sharing computer, review the requester and choose **Share screen**. On Mac, use **Review screen request** to bring Luma forward. Mac approval requires the Luma app and macOS Screen Recording and Accessibility permissions. Windows uses a supported foreground window. On [compatible Linux desktops](linux-screen.md) confirm the display and input in the Wayland portal. Leave the host dashboard running.
-4. Click, scroll, send a named key or type a short line. **Expand** keeps the same session. The view updates roughly once a second depending on latency. An unchanged frame can use a short acknowledgement. A stale frame blocks input.
+4. Click, scroll, send a named key or type a short line. **Expand** keeps the same session. Refreshes speed up after input and slow down on still screens. The relay and network can limit the rate. An unchanged frame can use a short acknowledgement. A stale frame blocks input.
 5. With reviewed steps enabled, try `Agent: scroll down then press tab` in this chat. Check the plan before sending input. Each plan lasts up to 30 seconds and can include up to six scroll, key or text steps. The selected model may receive the instruction to interpret. Screenshots stay out of its prompt.
 6. Choose **Stop** at either end or **Stop Sharing** on Mac. An active session has no fixed time limit. Revocation, loss of contact or an uncertain input delivery ends it. Check the result before retrying. To stop receiving requests use **Turn off** on the host, even when offline.
 
 On a Mac coordinator, open **Luma → Mac permissions…** and check the installed helper as well as the app. **Allow full control…** requires local macOS confirmation for an existing owner pairing. This lets that computer or every signed-in browser on that linked workspace start future sessions without another prompt on the Mac. Agent access is a separate choice. The Mac displays **Stop Sharing** while connected. Choose **Require approval** to restore individual prompts, or **Turn off** to disable requests. Members and new pairings cannot inherit this setting.
+
+### With a monitor off
+
+An awake machine can run tasks without a screen. Use [background browsing](agent.md#work-in-a-live-tab) for tasks that need a website. To share the actual desktop, keep the machine awake, its desktop unlocked and its display available to the OS.
+
+- **Mac** — Set up [display readiness or a virtual display](../mac/README.md#sharing-with-the-monitor-off) on the Mac before leaving. A trusted connection may light the physical monitor if you opt in. A software monitor is useful when disconnecting a physical one. Check the main display before sharing.
+- **Windows** — When approving, you can keep the PC and display awake until sharing ends. Keep the selected window visible.
+- **Linux** — Keep the chosen Wayland display active. Luma respects the system’s idle and lock settings.
+
+When a display stops responding, restore the desktop locally, then choose **Request control** again. The viewer cannot unlock a computer. Turning off sharing ends access.
 
 ### Share a tmux session
 
@@ -78,7 +88,7 @@ Luma checks the foreground Mac app with macOS Accessibility. The button title go
 
 Use standard native app windows. Luma declines named presses when the button is ambiguous, obscured or disabled, the app contains web content or secure fields in that window, or the window is a dialog or too complex to verify. Never use remote control for passwords, authentication or permission prompts. If you lose the connection after pressing a button, check the result before retrying.
 
-Use the signed-in workspace in mobile browsers. This version supports one assisted session per coordinator. It does not provide high-frame-rate video, system audio streaming, multi-display switching, unattended control or arbitrary app automation.
+Use the signed-in workspace in mobile browsers. This version supports one assisted session per coordinator. The viewer uses still frames without system audio. You can select a trusted Mac pairing for repeat access. Changing the shared display requires a new connection.
 
 ## Chat metrics
 

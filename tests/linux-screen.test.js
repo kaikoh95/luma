@@ -224,3 +224,51 @@ test('Linux keeps the approved session only while fresh commands continue',async
   t.mock.timers.tick(15000)
   assert.equal(child.killed,true)
 })
+
+test('Wayland distinguishes a missing output, a locked seat and a stalled PipeWire stream from an idle live stream',async t=>{
+  const {probe,begin,adapter}=fixture(t)
+  const source=probe.args[3]
+  const setup=String.raw`
+from types import SimpleNamespace as Obj
+os.getuid=lambda:1001
+seat=system=None
+info=dict(User=[1001,'path'],Class='user',Type='wayland',State='active',
+          Active=True,Remote=False,LockedHint=False,Seat=['seat0','path'])
+def call(*args): return [info]
+Gst=Obj(FlowReturn=Obj(OK=0))
+size=(1920,1080)
+screen=Obj(get_geometry=lambda:Obj(width=1920,height=1080))
+display=Obj(get_n_monitors=lambda:1,get_monitor=lambda index:screen)
+panel=Obj(get_mapped=lambda:True)
+now=100
+time.monotonic=lambda:now
+deadline=300
+assert arrived(None)==0
+guard()
+`
+  const cases=[
+    ['info["LockedHint"]=True; guard()',81,'locked'],
+    ['display.get_n_monitors=lambda:0; guard()',82,'display'],
+    ['now+=6; guard()',83,'capture'],
+    ['for _ in range(20): now+=3; arrived(None); guard()',0]
+  ]
+  for(const [code,exit,reason] of cases){
+    const out=spawnSync('python3',['-I','-B','-c','__name__="mock"\n'+source+'\n'+setup+'\n'+code],
+      {encoding:'utf8',timeout:4000})
+    if(out.error?.code==='ENOENT') return t.skip('Python unavailable')
+    assert.equal(out.status,exit,out.stderr)
+    assert.equal(out.stdout,'')
+    if(!exit) continue
+    let reported
+    adapter.onStop=value=>reported=value
+    const {child,request,opening}=begin()
+    child.reply({ok:true})
+    await opening
+    const task=request({op:'frame'})
+    child.emit('exit',out.status)
+    await assert.rejects(task,{status:409,screenReason:reason})
+    assert.equal(reported,reason)
+    assert.deepEqual(child.messages.map(c=>c.op),['begin','frame'])
+    await assert.rejects(request({op:'frame'}),blocked)
+  }
+})

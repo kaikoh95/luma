@@ -2,7 +2,7 @@
 // Keep the versioned asset paths separate from the private installer.
 import {platforms,assistantSetup} from './builds.js'
 export const repository='https://github.com/kaikoh95/luma'
-export const releaseTag='v0.6.41'
+export const releaseTag='v0.6.42'
 export const releasePage=repository+'/releases/tag/'+releaseTag
 export const assetRoot=repository+'/releases/download/'+releaseTag+'/'
 export const packages={macos:'Luma-macOS-arm64.zip',windows:'Luma-Windows-x64.zip','linux-x64':'Luma-Linux-x64.tar.gz','linux-arm64':'Luma-Linux-arm64.tar.gz'}

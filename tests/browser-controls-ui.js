@@ -55,6 +55,21 @@ test('visible text, named controls and selection labels never expose field value
   assert.ok(result.controls.every(item=>item.ref.length<25))
 })
 
+test('background layout exposes a manual alternative only for a unique ordinary non-submitting button',async t=>{
+  const {controls,action}=await fixture(t,[
+    '<button>Original</button><button type=button>Gallery</button><button>Settings</button>',
+    '<a href="/test">Explore</a><form><button type=button>Inline</button><button>Proceed</button></form>',
+    '<button aria-label="Next section">Delete</button><button type=submit>Go</button>',
+    '<button>Approve</button><button>Remove item</button><button>More</button><button>MORE</button>',
+    '<input value="PRIVATE CONTENT" aria-label="Search">'
+  ].join(''))
+  const input=await action('Original')
+  const preview=await controls.preview(input)
+  assert.deepEqual(preview.controls.filter(c=>c.target).map(c=>c.label),['Original'])
+  assert.deepEqual(preview.controls.filter(c=>c.manualRef).map(c=>c.label),['Gallery','Settings'])
+  assert.doesNotMatch(JSON.stringify(preview),/PRIVATE CONTENT/)
+})
+
 test('describe is inert, fill uses plain text, select uses exact display labels, actions retire every ref',async t=>{
   const {page,controls,action}=await fixture(t,'<input aria-label="Search">'+
     '<select aria-label="Season"><option>Fall</option><option value="v" label="Spring">Other</option></select>'+

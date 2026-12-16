@@ -178,7 +178,26 @@ struct AssistButtonTests {
         precondition(attempts == 2, "Never retry a failed press")
     }
 
+    static func displays() throws {
+        // A physical power switch is not a reliable signal. macOS must still
+        // report an online, awake, drawable desktop for capture and input.
+        precondition(ShareDisplay.classify(online:true,asleep:false,active:true,drawable:true) == .ready)
+        precondition(ShareDisplay.classify(online:true,asleep:true,active:true,drawable:true) == .asleep)
+        precondition(ShareDisplay.classify(online:false,asleep:true,active:false,drawable:false) == .missing)
+        precondition(ShareDisplay.classify(online:true,asleep:false,active:false,drawable:true) == .inactive)
+        precondition(ShareDisplay.classify(online:true,asleep:false,active:true,drawable:false) == .inactive)
+        precondition(ShareDisplay.ready.reason == nil)
+        for (issue,code) in [(ShareDisplay.missing,"display"),(.asleep,"asleep"),(.inactive,"display"),
+                             (.locked,"locked"),(.capture,"capture")] {
+            let response = AssistCommand.Reply(ok:false,error:issue.message,screenReason:issue.reason)
+            let data = try JSONSerialization.jsonObject(with:JSONEncoder().encode(response)) as! [String:Any]
+            precondition(data.count == 3 && data["screenReason"] as? String == code && !issue.message.isEmpty)
+        }
+        print("PASS Synthetic Mac display availability and bounded session stop reasons")
+    }
+
     static func main() throws {
+        try displays()
         try requests()
         try traversal()
         try scoped()

@@ -101,7 +101,7 @@ test('the native Mac app alone can reserve a task, authenticated browsers and ot
 })
 
 test('verified window controls only, no frames, labels or prompt in status or on disk',async t=>{
-  const {hub,id,chatId,screen,call,reserve,preview,goal,status,calls,model,prompts}=await setup(t)
+  const {hub,id,chatId,screen,call,reserve,preview,goal,status,calls,model,prompts,post,root}=await setup(t)
   await call(reserve)
   await call(goal,409)
   assert.deepEqual(await call(preview),{ok:true,id,scope,application})
@@ -110,6 +110,7 @@ test('verified window controls only, no frames, labels or prompt in status or on
   await call({...goal,command:'click'},400)
   model.push(press,success)
   assert.equal((await call(goal)).work.stage,'running')
+  assert.equal((await post({id},{},root+'/v1/host/display-ready')).status,403)
   await call(goal,409)
   await until(()=>status()?.stage==='complete')
   const result=await call('heartbeat')

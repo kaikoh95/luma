@@ -1,5 +1,4 @@
 import AppKit
-import Carbon.HIToolbox
 import WebKit
 
 // A wake or unlock is not permission to resume. Require a clean native poll
@@ -11,6 +10,9 @@ struct AssistPresence {
     private(set) var needsIdle = false
     private(set) var trusted: String?
     private var retired: String?
+
+    var standbyAllowed: Bool { away.isEmpty && !needsIdle && trusted == nil }
+    func canPrepare(_ id:String) -> Bool { standbyAllowed && !id.isEmpty && retired != id }
 
     mutating func interrupt(_ reason: Reason? = nil) {
         if let reason { away.insert(reason) }
@@ -39,6 +41,65 @@ struct AssistPresence {
     }
 }
 
+/// Hold only idle *system* sleep. Never ask for display power, change the
+/// screen-lock timer, or retain the activity after the host stops responding.
+@MainActor final class SharingPower {
+    typealias Begin = (ProcessInfo.ActivityOptions,String) -> () -> Void
+    private let lifetime: Duration
+    private let begin: Begin
+    private var expiry: Task<Void,Never>?
+    private var release: (() -> Void)?
+    private var session: String?
+    private(set) var enabled = false
+    var holding: Bool { release != nil }
+    var changed: (() -> Void)?
+
+    init(lifetime:Duration = .seconds(7),begin:@escaping Begin = { options,reason in
+        let activity = ProcessInfo.processInfo.beginActivity(options:options,reason:reason)
+        return { ProcessInfo.processInfo.endActivity(activity) }
+    }) {
+        self.lifetime = lifetime
+        self.begin = begin
+    }
+
+    func setEnabled(_ value: Bool) {
+        enabled = value
+        if !value { clear() }
+        changed?()
+    }
+    func confirm(_ id: String, active: Bool, visible: Bool, grants:Hub.ScreenPermissions?,
+                 requestedAt:ContinuousClock.Instant = .now) {
+        let until = requestedAt.advanced(by:lifetime)
+        guard enabled, !id.isEmpty, active, visible, until > .now,
+              let grants, grants.screenRecording, grants.accessibility, grants.postEvent else { clear(); return }
+        if session != id { clear() }
+        session = id
+        if !holding {
+            release = begin([.idleSystemSleepDisabled],"Luma is sharing this Mac with an approved viewer")
+            changed?()
+        }
+        expiry?.cancel()
+        expiry = Task { @MainActor [weak self] in
+            do { try await Task.sleep(until:until,clock:.continuous) } catch { return }
+            if !Task.isCancelled { self?.clear() }
+        }
+    }
+    func clear() {
+        expiry?.cancel()
+        expiry = nil
+        session = nil
+        if let end = release {
+            release = nil
+            end()
+            changed?()
+        }
+    }
+    deinit {
+        expiry?.cancel()
+        release?()
+    }
+}
+
 /// The dashboard can mirror an approved session, never approve a trusted
 /// pairing. Only the native host can attest to an exposed Stop Sharing button.
 @MainActor
@@ -53,14 +114,21 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
     private var presence = AssistPresence()
     private let menuItem = NSMenuItem(title: "Stop Sharing", action: nil, keyEquivalent: "")
     var active: Bool { !menuItem.isHidden }
-    private var available: Bool { Self.consoleAvailable }
+    let power = SharingPower()
+    let displayPower = SharingDisplayPower()
+    private var displayStandby = false
+    private var wakingID: String?
+    private var displayID: CGDirectDisplayID?
+    private var actionGrant: (id:String, flags:Hub.ScreenPermissions, expires:ContinuousClock.Instant)?
+    private var available: Bool { Self.consoleAvailable && (displayID == nil || displayID == CGMainDisplayID()) }
     static var consoleAvailable: Bool {
-        guard NSApp.isProtectedDataAvailable, !IsSecureEventInputEnabled(),
-              CGDisplayIsActive(CGMainDisplayID()) != 0,
-              let session = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
-        return session[kCGSessionOnConsoleKey] as? Bool == true &&
-            session[kCGSessionLoginDoneKey] as? Bool == true &&
-            (session[kCGSessionUserIDKey] as? NSNumber)?.uint32Value == getuid()
+        NSApp.isProtectedDataAvailable && ShareDisplay.state() == .ready && ShareDisplay.currentConsole
+    }
+    private var issue: ShareDisplay? {
+        let status = ShareDisplay.state()
+        if status != .ready { return status }
+        if let displayID, displayID != CGMainDisplayID() { return .inactive }
+        return Self.consoleAvailable ? nil : .locked
     }
     private var visibleStop: Bool {
         guard let panel, active, stopTask == nil, panel.isVisible,
@@ -80,6 +148,8 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
         menuItem.attributedTitle = NSAttributedString(string: "Stop Sharing", attributes: [.foregroundColor: NSColor.systemRed])
         menu.insertItem(menuItem, at: 0)
         // Protected-data availability is one signal, not a lock-state API.
+        NotificationCenter.default.addObserver(self, selector:#selector(displaysChanged(_:)),
+            name:NSApplication.didChangeScreenParametersNotification,object:nil)
         let workspace = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification,
                      NSWorkspace.screensDidSleepNotification, NSWorkspace.screensDidWakeNotification,
@@ -92,7 +162,27 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
         }
     }
 
+    @objc private func displaysChanged(_ notification: Notification) {
+        if active && (!available || !visibleStop) { endSharing(issue:issue ?? .inactive) }
+    }
+
     @objc private func presenceChanged(_ notification: Notification) {
+        // Only an idle display may enter standby. A lock, sleep or display
+        // interruption during a live session still retires that session.
+        if notification.name == NSWorkspace.screensDidSleepNotification,
+           displayPower.enabled, !active, wakingID == nil, presence.standbyAllowed {
+            revision += 1
+            dismissRequest()
+            displayStandby = true
+            return
+        }
+        if notification.name == NSWorkspace.screensDidWakeNotification, displayStandby {
+            displayStandby = false
+            return
+        }
+        let previous = presence.trusted ?? wakingID
+        displayStandby = false
+        displayPower.clear()
         switch notification.name {
         case NSWorkspace.willSleepNotification: presence.interrupt(.sleep)
         case NSWorkspace.didWakeNotification: presence.returned(.sleep)
@@ -106,12 +196,16 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
         }
         revision += 1
         dismissRequest()
-        if active { endSharing() }
+        if active || wakingID != nil {
+            let sleeping = notification.name == NSWorkspace.willSleepNotification ||
+                notification.name == NSWorkspace.screensDidSleepNotification
+            endSharing(session:previous, issue:sleeping ? .asleep : .locked)
+        }
     }
 
     @objc private func visibilityChanged(_ notification: Notification) {
         guard let window = notification.object as? NSWindow, window === panel else { return }
-        if !visibleStop || !available { endSharing() }
+        if !visibleStop || !available { endSharing(issue:issue) }
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -120,7 +214,10 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
               DashboardNavigation.isDashboard(view.url), !LocalServer.linked(view.url),
               LocalServer.owns(message.frameInfo.request.url), !LocalServer.linked(message.frameInfo.request.url),
               let body = message.body as? [String: Bool], let active = body["active"] else { return }
-        guard stopTask == nil, presence.trusted == nil else { return }
+        guard stopTask == nil, presence.trusted == nil, wakingID == nil else { return }
+        // The dashboard can only report an active flag. While asleep, wait
+        // for a native poll with the exact approved session before acting.
+        if !self.active, displayPower.enabled, ShareDisplay.state() == .asleep { return }
         revision += 1
         if active {
             guard !presence.needsIdle, available else { endSharing(); return }
@@ -128,14 +225,58 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
         } else if self.active { clear() }
     }
 
-    func observe(_ status: Hub.Status?) async {
-        guard stopTask == nil, let hub, hub.ready else { return }
+    private func prepareDisplay(_ id:String, hub:Hub) async -> Bool {
+        let before = revision, display = CGMainDisplayID()
+        func stillAuthorized() -> Bool {
+            !Task.isCancelled && self.hub === hub && hub.ready && revision == before &&
+                displayPower.enabled && stopTask == nil && !active && presence.canPrepare(id) &&
+                CGMainDisplayID() == display
+        }
+        guard stillAuthorized(), SharingDisplayPower.unlocked() else { return false }
+        wakingID = id
+        defer {
+            wakingID = nil
+            displayPower.finishWake()
+        }
+        let approval = try? await hub.approvedDisplay(id)
+        guard stillAuthorized(), approval == id, SharingDisplayPower.unlocked() else { return false }
+        if ShareDisplay.state(display) != .ready {
+            guard displayPower.prepare(session:id,approvedID:approval,unlocked:true,display:ShareDisplay.state(display)) else { return false }
+            for _ in 0..<24 {
+                guard stillAuthorized(), NSApp.isProtectedDataAvailable, ShareDisplay.currentConsole else { return false }
+                if ShareDisplay.state(display) == .ready { break }
+                do { try await Task.sleep(for:.milliseconds(100)) } catch { return false }
+            }
+        }
+        // If focus moved to a login prompt, stop before acknowledging the
+        // indicator. No remote request, key or pointer event can unlock it.
+        return stillAuthorized() && available && SharingDisplayPower.unlocked()
+    }
+
+    func observe(_ status: Hub.Status?, requestedAt:ContinuousClock.Instant = .now) async {
+        guard stopTask == nil, let hub, hub.ready else { power.clear(); displayPower.clear(); return }
         guard let status else {
             dismissRequest()
             if active { endSharing() }
             return
         }
         let session = status.setup.trustedSession
+        if !status.sharing || session == nil || session != presence.trusted {
+            power.clear()
+            displayPower.clear()
+            actionGrant = nil
+        }
+        if displayPower.enabled, !active, presence.standbyAllowed, ShareDisplay.state() == .asleep {
+            displayStandby = true
+            dismissRequest()
+            // Ordinary requests remain unapproved. They can expire normally
+            // or be reviewed locally if the user returns before expiry.
+            guard let session else { return }
+            guard await prepareDisplay(session,hub:hub) else {
+                if self.hub === hub, !Task.isCancelled { endSharing(session:session,issue:issue ?? .locked) }
+                return
+            }
+        }
         let usable = available
         switch presence.observe(sharing: status.sharing, session: session, available: usable) {
         case .idle:
@@ -144,7 +285,7 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
                 showRequest()
             } else { dismissRequest() }
         case .stop:
-            endSharing()
+            endSharing(session:session, issue:issue)
         case .show:
             show()
             // AppKit can publish the initial occlusion state on the next run
@@ -152,12 +293,41 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
             let before = revision
             if !visibleStop { try? await Task.sleep(nanoseconds: 180_000_000) }
             guard !Task.isCancelled, self.hub === hub, revision == before, stopTask == nil else { return }
-            guard available, visibleStop else { endSharing(); return }
+            guard available, visibleStop else { endSharing(issue:issue); return }
             guard let session else { return }
             do { try await hub.acknowledgeIndicator(session) }
             catch {
                 if self.hub === hub, revision == before { endSharing() }
+                return
             }
+            guard !Task.isCancelled, self.hub === hub, revision == before, stopTask == nil else { return }
+            guard power.enabled || displayPower.enabled, visibleStop, available,
+                  CGPreflightScreenCaptureAccess(), AXIsProcessTrusted(), CGPreflightPostEventAccess()
+            else { power.clear(); displayPower.clear(); actionGrant = nil; return }
+            // The separate action executable needs its own permissions. Avoid
+            // launching it on every heartbeat, and never reuse a different
+            // viewer's result or a stale sample after display sleep.
+            if actionGrant?.id != session || (actionGrant?.expires ?? .now) <= .now {
+                let flags = try? await hub.screenPermissions()
+                guard !Task.isCancelled, self.hub === hub, revision == before, stopTask == nil else { return }
+                actionGrant = flags.map { (session,$0,requestedAt + .seconds(10)) }
+            }
+            // The first poll can precede activation, and a permission
+            // probe can take time. Recheck that same ID before a new hold.
+            var sample = requestedAt
+            if !status.sharing || requestedAt + .milliseconds(500) < .now {
+                sample = .now
+                let live = try? await hub.status()
+                guard !Task.isCancelled, self.hub === hub, revision == before, stopTask == nil else { return }
+                guard live?.sharing == true, live?.setup.trustedSession == session else {
+                    power.clear(); displayPower.clear(); actionGrant = nil
+                    return
+                }
+            }
+            let visible = visibleStop && available
+            power.confirm(session,active:true,visible:visible,grants:actionGrant?.flags,requestedAt:sample)
+            displayPower.confirm(session:session,active:true,visible:visible,
+                                 grants:actionGrant?.flags,requestedAt:sample)
         }
     }
 
@@ -243,6 +413,7 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
         button.toolTip = "End the Luma assistance session now"
         button.frame = NSRect(origin: .zero, size: frame.size)
         panel.contentView = button
+        displayID = CGMainDisplayID()
         panel.orderFrontRegardless()
         self.panel = panel
         NotificationCenter.default.addObserver(self, selector: #selector(visibilityChanged(_:)),
@@ -250,6 +421,10 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
     }
 
     func clear() {
+        power.clear()
+        displayPower.clear()
+        actionGrant = nil
+        displayID = nil
         dismissRequest()
         revision += 1
         stopTask?.cancel()
@@ -266,7 +441,11 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
         if active { endSharing(interactive: true) }
     }
 
-    private func endSharing(interactive: Bool = false) {
+    private func endSharing(interactive: Bool = false, session:String? = nil, issue:ShareDisplay? = nil) {
+        power.clear()
+        displayPower.clear()
+        actionGrant = nil
+        let id = session ?? presence.trusted
         guard stopTask == nil else { return }
         revision += 1
         presence.interrupt()
@@ -283,15 +462,29 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
                 request.httpMethod = "POST"
                 request.timeoutInterval = 4
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                request.httpBody = Data(#"{"op":"stop"}"#.utf8)
+                var payload = ["op":"stop"]
+                if let id {
+                    payload["id"] = id
+                    if let reason = issue?.reason { payload["screenReason"] = reason }
+                }
+                request.httpBody = try JSONEncoder().encode(payload)
                 let config = URLSessionConfiguration.ephemeral
                 config.connectionProxyDictionary = [:]
                 let client = URLSession(configuration: config)
                 defer { client.invalidateAndCancel() }
                 let (_, response) = try await client.data(for: request)
                 guard !Task.isCancelled else { return }
-                guard let http = response as? HTTPURLResponse, http.url == request.url,
-                      (200...299).contains(http.statusCode) else { throw URLError(.badServerResponse) }
+                guard let http = response as? HTTPURLResponse, http.url == request.url else {
+                    throw URLError(.badServerResponse)
+                }
+                // The dashboard may have closed this same session first.
+                // Confirm the old ID is gone without retrying an unscoped Stop.
+                if http.statusCode == 403, let id, let current = try? await hub.status(),
+                   current.setup.trustedSession != id, !current.sharing {
+                    if !Task.isCancelled { self?.clear() }
+                    return
+                }
+                guard (200...299).contains(http.statusCode) else { throw URLError(.badServerResponse) }
                 self?.clear()
             } catch {
                 guard !Task.isCancelled, let self else { return }

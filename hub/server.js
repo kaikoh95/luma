@@ -22,6 +22,7 @@ import { Metrics } from './metrics.js'
 import { Assistance } from './assist.js'
 import { localAppTask } from './local-app-task.js'
 import {windowsScreen} from './windows-screen.js'
+import {macFrames} from './mac-frames.js'
 import {releasePage} from '../web/release.js'
 import { parsePage } from '../web/routes.js'
 import https from 'node:https'
@@ -132,7 +133,9 @@ const security={
 export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatform=platformFor(),sample=systemSampler(dir),cloudSend,discoverOnLaunch=false,
   providerKey=helper('credentials'),providerFetch=fetch,agentOptions,
   port=9043,lanPort=9044,browserOrigin,releaseDir,token=process.env.LUMA_MAC_TOKEN||secret(),instance=process.env.LUMA_MAC_INSTANCE,permissionsProof,
-  hosts=interfaces,execute=helper('action'),assistAdapter,think=helper('intelligence'),catalog}={}) {
+  hosts=interfaces,execute,assistAdapter,think=helper('intelligence'),catalog}={}) {
+  const useInstalledAction=execute===undefined
+  if(useInstalledAction) execute=helper('action')
   mkdirSync(dir,{recursive:true,mode:0o700})
   assertNotMoving(dir)
   if (think) {
@@ -156,7 +159,14 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   const nativeMac=hostPlatform==='macos' && !!instance && typeof permissionsProof==='string' && permissionsProof.length>=32
   if(assistAdapter===undefined){
     if(execute){
-      assistAdapter=Object.assign((...args)=>execute(...args),{automation:hostPlatform==='macos'})
+      const frames=nativeMac && useInstalledAction && macFrames(nativePath('action'),{
+        onIdleExit:signal=>{
+          if(hub.assistance?.session?.cancel.signal===signal) assistAdapter.onStop?.('capture')
+        }
+      })
+      assistAdapter=Object.assign((command,args,signal)=>
+        frames && command.op==='frame' ? frames(signal) : execute(command,args,signal),
+        {automation:hostPlatform==='macos'})
       if(nativeMac){
         assistAdapter.checkAccess=async signal=>{
           try{
@@ -295,10 +305,16 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     const auth=req.headers.authorization
     // The local dashboard bearer and the public health instance alone are
     // insufficient. Never put native permission results in shared state.
-    if(local && ['/v1/host/permissions','/v1/host/trust','/v1/host/indicator','/v1/host/app-task'].includes(path)){
-      requireThat(nativeMac && !req.headers.origin && auth==='Bearer '+token+'.'+permissionsProof,
+    if(local && ['/v1/host/permissions','/v1/host/trust','/v1/host/indicator','/v1/host/display-ready','/v1/host/app-task'].includes(path)){
+      requireThat(nativeMac && req.headers.origin===undefined && auth==='Bearer '+token+'.'+permissionsProof,
         403,'Check permissions from the Mac app.')
       if(path==='/v1/host/permissions' && get) return screenPermissions(execute)
+      if(path==='/v1/host/display-ready' && !get){
+        const data=await body(req,{})
+        requireThat(Object.keys(data).length===1 && typeof data.id==='string' &&
+          /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(data.id),400,'Choose the current sharing session.')
+        return assistance.displayReady(data.id)
+      }
       if(path==='/v1/host/app-task' && !get) return localAppTask(assistance,await body(req,{}))
       if(path==='/v1/host/trust'){
         if(get) return assistance.trustList()

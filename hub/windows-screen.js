@@ -3,6 +3,7 @@ import {lstatSync} from 'node:fs'
 import {win32 as path} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {Problem} from './core.js'
+import {watchScreenHelper} from './screen-interruption.js'
 
 // Never search PATH, the working directory or an invitation for a helper.
 // Only the Windows distribution with its matching bundled runtime can host.
@@ -68,28 +69,28 @@ export function windowsScreen(options={}){
   if(!exe) return null
   const start=options.spawn??spawn
   let current
-  const end=()=>{
+  const end=issue=>{
     const s=current
     current=null
     s?.signal.removeEventListener('abort',s.abort)
     if(!s) return
     clearTimeout(s.timeout)
-    s.pending?.reject(unavailable())
+    s.pending?.reject(issue||unavailable())
     s.pending=null
     s.child.stdin.destroy()
     s.child.kill()
   }
-  const stop=s=>{
+  const stop=(s,issue)=>{
     if(current!==s) return
-    end()
-    adapter.onStop?.()
+    end(issue)
+    adapter.onStop?.(issue?.screenReason)
   }
   const arm=(s,ms)=>{
     clearTimeout(s.timeout)
     s.timeout=setTimeout(()=>stop(s),Math.max(0,Math.min(ms,s.until-Date.now())))
   }
   function send(s,data){
-    if(!s || s.pending || s.signal.aborted || s.until<=Date.now()) throw unavailable()
+    if(!s || s.pending || s.child.stdout.readableEnded || s.signal.aborted || s.until<=Date.now()) throw unavailable()
     return new Promise((resolve,reject)=>{
       s.pending={resolve,reject,op:data.op}
       arm(s,data.op==='begin'?45000:5000)
@@ -126,8 +127,7 @@ export function windowsScreen(options={}){
     signal.addEventListener('abort',s.abort,{once:true})
     let buffer=''
     for(const emitter of [child,child.stdin,child.stdout]) emitter.on('error',()=>stop(s))
-    child.once('exit',()=>stop(s))
-    child.stdout.once('end',()=>stop(s))
+    watchScreenHelper(child,issue=>stop(s,issue))
     child.stdout.setEncoding('utf8')
     child.stdout.on('data',chunk=>{
       if(current!==s) return
@@ -159,6 +159,6 @@ export function windowsScreen(options={}){
       throw error
     }
   }
-  adapter.end=end
+  adapter.end=()=>end()
   return adapter
 }

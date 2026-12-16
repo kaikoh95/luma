@@ -449,6 +449,11 @@ export class ChatSessions {
     }
     const row=this.rows.find(r=>matches(r) && (!turnId || r.turnId===turnId))
     requireThat(row,404,'Chat turn unavailable.')
+    if(op==='browserPreview'){
+      requireThat(turnId===row.turnId && valid(data.handoffId) && Object.keys(data).length===4,
+        400,'Choose the exact turn and browser request.')
+      return this.handoffs.preview(row,data.handoffId,signal)
+    }
     if(op==='takeover'){
       requireThat(turnId===row.turnId && valid(data.jobId) && Object.keys(data).length===4,400,'Choose the exact turn and action.')
       return this.handoffs.takeAction(row,data.jobId)

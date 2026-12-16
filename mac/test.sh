@@ -5,10 +5,10 @@ test_app_is_current() {
     local app=bin/Luma.app/Contents resource=bin/Luma.app/Contents/Resources
     local src key expected sdk
     [[ -x "$app/MacOS/Luma" && -x bin/luma-action && -x bin/luma-credentials ]] || return 1
-    for src in build.sh Launcher Launcher/Info.plist Launcher/Luma.entitlements Launcher/*.swift; do
+    for src in build.sh VirtualMonitor.m VirtualMonitor.h Launcher Launcher/Info.plist Launcher/Luma.entitlements Launcher/*.swift; do
         [[ ! "$src" -nt "$app/MacOS/Luma" ]] || return 1
     done
-    for src in Action Action/*.swift; do
+    for src in Action Action/*.swift Launcher/ShareDisplay.swift; do
         [[ ! "$src" -nt bin/luma-action ]] || return 1
     done
     [[ ! ProviderKey.swift -nt bin/luma-credentials ]] || return 1
@@ -46,8 +46,14 @@ if ! test_app_is_current; then ./build.sh; fi
 tmp="$(mktemp -d "$PWD/bin/LumaTests.XXXXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 compiler=(xcrun swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5 -parse-as-library)
-"${compiler[@]}" Action/Catalog.swift Action/Request.swift Action/Assist.swift Action/AssistButton.swift Tests/AssistButtonTests.swift -o "$tmp/assist-button-tests"
+"${compiler[@]}" Action/Catalog.swift Action/Request.swift Action/Assist.swift Action/AssistButton.swift Launcher/ShareDisplay.swift Tests/AssistButtonTests.swift -o "$tmp/assist-button-tests"
 "$tmp/assist-button-tests"
+if [[ -f VirtualMonitor.m ]]; then
+    xcrun clang -target "$(uname -m)-apple-macos14.0" -fobjc-arc -c VirtualMonitor.m -o "$tmp/VirtualMonitor.o"
+    "${compiler[@]}" -D LUMA_VIRTUAL_DISPLAY -import-objc-header VirtualMonitor.h Launcher/VirtualMonitor.swift \
+        Tests/VirtualMonitorTests.swift "$tmp/VirtualMonitor.o" -o "$tmp/virtual-monitor-tests"
+    "$tmp/virtual-monitor-tests"
+fi
 if [[ ${1:-} != --desktop ]]; then
 "${compiler[@]}" Action/Catalog.swift Action/Request.swift Action/Window.swift Launcher/Hub.swift Launcher/ClipboardBridge.swift Launcher/MediaBridge.swift Tests/AdapterTests.swift -o "$tmp/adapter-tests"
 "$tmp/adapter-tests"
@@ -59,9 +65,9 @@ fi
 "$tmp/desktop-tests"
 "${compiler[@]}" Launcher/Hub.swift Launcher/AgentActivity.swift Tests/AgentActivityTests.swift -o "$tmp/activity-tests"
 "$tmp/activity-tests"
-"${compiler[@]}" Launcher/Hub.swift Launcher/Navigation.swift Launcher/VoiceCall.swift Launcher/AgentWindow.swift Launcher/Desktop.swift Launcher/AssistIndicator.swift Launcher/LocalAppTask.swift Tests/NavigationTests.swift -o "$tmp/navigation-tests"
+"${compiler[@]}" Launcher/Hub.swift Launcher/Navigation.swift Launcher/VoiceCall.swift Launcher/AgentWindow.swift Launcher/Desktop.swift Launcher/AssistIndicator.swift Launcher/ShareDisplay.swift Launcher/SharingDisplayPower.swift Launcher/LocalAppTask.swift Tests/NavigationTests.swift -o "$tmp/navigation-tests"
 "$tmp/navigation-tests"
-"${compiler[@]}" Launcher/Hub.swift Launcher/Navigation.swift Launcher/AssistIndicator.swift Tests/AssistIndicatorTests.swift -o "$tmp/indicator-tests"
+"${compiler[@]}" Launcher/Hub.swift Launcher/Navigation.swift Launcher/AssistIndicator.swift Launcher/ShareDisplay.swift Launcher/SharingDisplayPower.swift Tests/AssistIndicatorTests.swift -o "$tmp/indicator-tests"
 "$tmp/indicator-tests"
 "${compiler[@]}" Launcher/Hub.swift Launcher/Navigation.swift Launcher/NoteTranscriber.swift Launcher/MeetingCapture.swift Launcher/NoteAudio.swift Tests/NoteAudioTests.swift -o "$tmp/note-audio-tests"
 "$tmp/note-audio-tests"
@@ -69,7 +75,7 @@ fi
 "$tmp/note-transcriber-tests"
 "${compiler[@]}" Launcher/NoteTranscriber.swift Launcher/MeetingCapture.swift Launcher/MeetingRecorder.swift Tests/MeetingTests.swift -o "$tmp/meeting-tests"
 (cd "$tmp" && ./meeting-tests)
-"${compiler[@]}" Launcher/Hub.swift Launcher/Navigation.swift Launcher/TimerBridge.swift Launcher/Permissions.swift Tests/PermissionsTests.swift -o "$tmp/permission-tests"
+"${compiler[@]}" Launcher/Hub.swift Launcher/Navigation.swift Launcher/TimerBridge.swift Launcher/Permissions.swift Launcher/ShareDisplay.swift Tests/PermissionsTests.swift -o "$tmp/permission-tests"
 "$tmp/permission-tests"
 codesign --verify --deep --strict bin/Luma.app
 if [[ ${1:-} == --hub || ${1:-} == --web ]]; then

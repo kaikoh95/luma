@@ -32,6 +32,7 @@
 <script src="/theme.js"></script>
 <script type="module" src="/sidebar.js"></script>
   <link rel="stylesheet" href="/conductor.css">
+  <link rel="stylesheet" href="/browser-review.css">
 </head>
 <body>
 <div class="workspace">
@@ -270,14 +271,17 @@
           <select id="advanced-machine" aria-describedby="advanced-status" disabled></select>
           <span id="advanced-status" role="status">Checking your machines…</span>
         </div>
+        <div class="desktop-card" id="advanced-sharing" hidden>
+          <div class="screen-info"><h2>Screen sharing</h2><div id="advanced-help"></div></div>
+          <button id="advanced-screen" type="button" class="minor" hidden>Request control</button>
+          <button id="advanced-stop" type="button" class="minor" hidden>Stop sharing</button>
+        </div>
         <div class="advanced-heading"><i data-icon="terminal"></i><h2>tmux sessions</h2></div>
         <div id="advanced-access">
           <div>
             <p id="advanced-inventory"></p>
             <p id="advanced-guide" role="status"></p>
           </div>
-          <button id="advanced-screen" type="button" class="minor" aria-describedby="advanced-guide" hidden>Request control</button>
-          <button id="advanced-stop" type="button" class="minor" hidden>Stop sharing</button>
         </div>
         <div id="advanced-sessions"></div>
       </section>

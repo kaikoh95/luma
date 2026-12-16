@@ -513,6 +513,9 @@ private struct PermissionPanel: View {
                     .foregroundStyle(count == 2 ? Color.teal : Color.secondary)
                     .font(.callout.weight(.medium))
             }
+            let display = ShareDisplay.state()
+            Label(display.message, systemImage: display == .ready ? "display" : "exclamationmark.triangle")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             Label(state.helperMessage, systemImage: state.screenReady ? "checkmark.shield" : "info.circle")
                 .font(.callout).fixedSize(horizontal: false, vertical: true)
             if let flags = state.helper {

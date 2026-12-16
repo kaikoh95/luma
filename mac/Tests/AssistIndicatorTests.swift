@@ -4,7 +4,121 @@ import Foundation
 // coordinator, real screen changes, or permission requests.
 @main
 enum AssistIndicatorTests {
-    static func main() {
+    @MainActor static func holdingPower() async throws {
+        var starts = 0, ends = 0
+        let power = SharingPower(lifetime:.milliseconds(80)) { flags,reason in
+            precondition(flags == [.idleSystemSleepDisabled] && !flags.contains(.idleDisplaySleepDisabled))
+            precondition(starts == ends && !reason.isEmpty)
+            starts += 1
+            return { ends += 1 }
+        }
+        let all = Hub.ScreenPermissions(screenRecording:true,accessibility:true,postEvent:true)
+        func live(_ id:String = "first") { power.confirm(id,active:true,visible:true,grants:all) }
+        live()
+        precondition(!power.enabled && !power.holding && starts == 0)
+        power.setEnabled(true)
+        precondition(!power.holding)
+        power.confirm("first",active:false,visible:true,grants:all)
+        power.confirm("first",active:true,visible:false,grants:all)
+        power.confirm("first",active:true,visible:true,grants:nil)
+        power.confirm("first",active:true,visible:true,grants:all,requestedAt:.now - .seconds(2))
+        precondition(!power.holding && starts == 0)
+        for missing in 0...2 {
+            live()
+            live()
+            precondition(power.holding && starts == ends+1)
+            power.confirm("first",active:true,visible:true,grants:.init(
+                screenRecording:missing != 0,accessibility:missing != 1,postEvent:missing != 2))
+            precondition(!power.holding && starts == ends)
+        }
+        live()
+        live("second")
+        precondition(power.holding && starts == 5 && ends == 4)
+        power.setEnabled(false)
+        precondition(!power.holding && ends == 5)
+        power.setEnabled(true)
+        live()
+        power.clear()
+        power.clear()
+        precondition(ends == 6)
+        live()
+        let until = ContinuousClock.now + .seconds(2)
+        while power.holding && ContinuousClock.now < until { try await Task.sleep(for:.milliseconds(10)) }
+        precondition(!power.holding && starts == 7 && ends == 7)
+        print("PASS Screen power · local opt-in, fresh session, visible Stop, permissions, expiry and no display wake assertion")
+    }
+
+    @MainActor static func displayPower() async throws {
+        var starts = 0, ends = 0, holds = 0, releases = 0
+        let power = SharingDisplayPower(lifetime:.milliseconds(80),wake:{
+            starts += 1
+            return { ends += 1 }
+        },hold:{
+            holds += 1
+            return { releases += 1 }
+        })
+        let all = Hub.ScreenPermissions(screenRecording:true,accessibility:true,postEvent:true)
+        func authorized(_ id:String = "first") -> Bool {
+            power.prepare(session:id,approvedID:id,unlocked:true,display:.asleep)
+        }
+        func live() { power.confirm(session:"first",active:true,visible:true,grants:all) }
+        precondition(!power.enabled && !authorized())
+        live()
+        power.setEnabled(true)
+        precondition(!authorized(""))
+        for approval in [nil,"other"] {
+            precondition(!power.prepare(session:"first",approvedID:approval,unlocked:true,display:.asleep))
+        }
+        precondition(!power.prepare(session:"first",approvedID:"first",unlocked:false,display:.asleep))
+        for state in [ShareDisplay.missing, .locked, .inactive, .capture, .ready] {
+            precondition(!power.prepare(session:"first",approvedID:"first",unlocked:true,display:state))
+        }
+        precondition(starts == 0 && holds == 0)
+        precondition(authorized() && !authorized())
+        power.finishWake()
+        power.clear()
+        precondition(!authorized() && starts == 1 && ends == 1)
+        power.confirm(session:"first",active:false,visible:true,grants:all)
+        power.confirm(session:"first",active:true,visible:false,grants:all)
+        power.confirm(session:"first",active:true,visible:true,grants:nil)
+        power.confirm(session:"first",active:true,visible:true,grants:all,requestedAt:.now - .seconds(2))
+        precondition(holds == 0 && !power.holding)
+        for missing in 0...2 {
+            live()
+            live()
+            precondition(power.holding && holds == releases + 1 && !authorized("second"))
+            power.confirm(session:"first",active:true,visible:true,grants:.init(
+                screenRecording:missing != 0,accessibility:missing != 1,postEvent:missing != 2))
+            precondition(!power.holding && holds == releases)
+        }
+        precondition(authorized("second"))
+        power.setEnabled(false)
+        precondition(starts == 2 && ends == 2)
+        power.setEnabled(true)
+        live()
+        power.setEnabled(false)
+        precondition(!power.holding && holds == releases)
+        power.setEnabled(true)
+        live()
+        let deadline = ContinuousClock.now + .seconds(2)
+        while power.holding && ContinuousClock.now < deadline { try await Task.sleep(for:.milliseconds(10)) }
+        precondition(!power.holding && holds == releases)
+        var presence = AssistPresence()
+        precondition(presence.canPrepare("old") && !presence.canPrepare(""))
+        _ = presence.observe(sharing:true,session:"old",available:true)
+        precondition(!presence.canPrepare("new"))
+        presence.interrupt(.display)
+        precondition(!presence.canPrepare("new"))
+        presence.returned(.display)
+        precondition(!presence.canPrepare("new"))
+        _ = presence.observe(sharing:false,session:nil,available:true)
+        precondition(!presence.canPrepare("old") && presence.canPrepare("new"))
+        print("PASS Display readiness · opt-in, exact grant, lock, idle state, one wake, visible Stop, expiry and release")
+    }
+
+    @MainActor static func main() async throws {
+        try await holdingPower()
+        try await displayPower()
         for reason in [AssistPresence.Reason.console, .sleep, .display, .protection] {
             var policy = AssistPresence()
             precondition(policy.observe(sharing: false, session: "first", available: true) == .show)

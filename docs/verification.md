@@ -2,6 +2,12 @@
 
 [Build and test](../README.md#build-and-test) · [First device](#first-live-device-check) · [Release checks](../scripts/build-release.md)
 
+## Version 0.6.42
+
+- Start a public live tab with **Run in background**. Review a button from the linked workspace. Let a preview expire, refresh it and test one replacement. A private step must open a separate public page.
+- Choose **Open in window** for another turn. Confirm that takeover and handback use the same tab.
+- Share a test desktop. Stop it, then try lock and display disconnection separately. Check that frames and input stop, other machine tasks stay independent and a new share requires valid access.
+
 ## Version 0.6.41
 
 - Open Luma Agent on desktop and a linked web workspace. Switch pages with a draft, dictate a note and request a workflow. Check the saved text and the original draft.

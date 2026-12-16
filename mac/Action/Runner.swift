@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import AudioToolbox
 import CoreAudio
+import Darwin
 
 @MainActor
 extension Action {
@@ -105,10 +106,48 @@ struct LumaAction {
         return input
     }
 
+    // A private, demand-only pipe. Never feed this input to the action decoder.
+    @MainActor private static func readFrames() async throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        var source: AssistCommand.FrameSource?
+        defer { alarm(0) }
+        for sequence in 1...Int.max {
+            alarm(20)
+            let expected = "frame \(sequence)\n".utf8
+            var bytes = [UInt8](repeating: 0, count: 64)
+            let count = bytes.withUnsafeMutableBytes { Darwin.read(STDIN_FILENO, $0.baseAddress, $0.count) }
+            guard count == expected.count, bytes.prefix(count).elementsEqual(expected) else { return }
+            alarm(8)
+            let display = source ?? AssistCommand.FrameSource()
+            source = display
+            var reply: AssistCommand.Reply
+            do {
+                reply = try await display.capture()
+            } catch let error as ShareDisplay {
+                reply = .init(ok: false, screenReason: error.reason)
+            } catch {
+                return
+            }
+            reply.frameSequence = sequence
+            try autoreleasepool {
+                var line = try encoder.encode(reply)
+                guard line.count <= 530_000 else { throw ShareDisplay.capture }
+                line.append(10)
+                try FileHandle.standardOutput.write(contentsOf: line)
+            }
+            if !reply.ok { return }
+        }
+    }
+
     @MainActor static func main() async {
         let response: Response
         do {
             let arguments = Array(CommandLine.arguments.dropFirst())
+            if arguments == ["--frames"] {
+                try? await readFrames()
+                return
+            }
             if arguments == ["--permissions"] {
                 // Probe in the actual action process. Never request access,
                 // enumerate windows, capture a frame or send a test event.
@@ -130,6 +169,8 @@ struct LumaAction {
                 do {
                     let request = try AssistCommand(readRequest())
                     reply = arguments.last == "--check" ? .init(ok: true) : try await request.run()
+                } catch let display as ShareDisplay {
+                    reply = .init(ok:false,error:display.message,screenReason:display.reason)
                 } catch {
                     reply = .init(ok: false, error: (error as? Failure)?.detail ?? "Could not read the assistance request.")
                 }

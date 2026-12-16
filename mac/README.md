@@ -14,7 +14,8 @@ Use the **Before you leave this Mac** reminder or **Luma → Mac permissions…*
 |---|---|
 | Timer notifications | Get [alerts and sounds](https://developer.apple.com/documentation/usernotifications/asking-permission-to-use-notifications) for Mac timers. Active timers can receive alerts if you opt in before they finish. A restored or paired timer cannot trigger the system permission prompt. |
 | Accessibility | Arrange windows or send input during approved screen sessions. This gives Luma broad control over other apps. |
-| Screen Recording | Share your main display in supervised sessions. Each session still requires approval on the Mac. Use **Stop Sharing** to end it. |
+| Screen Recording | Share the main display with an approved viewer. Full control is a separate grant for a specific pairing. Use **Stop Sharing** to end a connection. |
+| Microphone and Speech Recognition | Use **Start voice** to send spoken requests. The Mac may use Apple’s speech service. End the call to stop listening. |
 
 If you previously declined a permission, use **Open Settings…** on its card. Follow any restart instructions from macOS, then choose **Check again**. These grants are independent of device pairing and per-session approvals.
 
@@ -31,6 +32,7 @@ Choose **Settings → AI provider** (⌘ ,) to select the regular chat model, co
 | Menu item | Shortcut | What opens |
 |---|---|---|
 | Show Luma | ⌥ Space | Brings the companion forward. The shortcut toggles its visibility. Pending requests replace this item with **Review requests**. |
+| Show Luma Agent | ⌘ ⇧ L | Opens the agent without starting the microphone. Use **Float** to pin Luma and **Restore** to return to the regular window. |
 | All Chats | ⌘ 1 | Shows all chats, including conversations with work in progress. |
 | Clipboard History | ⌥ ⇧ V | Opens the clipboard view, including when the window is hidden. Opening it leaves your sharing and capture settings unchanged. |
 | Schedules | ⌘ 4 | Opens schedules and their run controls. |
@@ -40,7 +42,7 @@ Choose **Settings → AI provider** (⌘ ,) to select the regular chat model, co
 
 Use ⌘ 1 through ⌘ 7 for Chats, Notes, Goals, Schedules, Workflows, Clipboard and Advanced. Open Machine pool and History from Settings. Use ⌘ 0 for Usage, ⌘ , for Settings and ⌘ K for a new chat.
 
-Luma registers the two global shortcuts independently. If another app already owns a shortcut, its menu item remains available without the shortcut hint.
+Luma registers global shortcuts independently. If another app owns one, open the corresponding menu item in Luma.
 
 ## Keep the Mac awake during Agent work
 
@@ -49,6 +51,23 @@ When Agent tasks are running or waiting for approval on this coordinator, the me
 **Keep Mac awake during Agent work** is off by default. Turn it on in the **Luma** menu to temporarily prevent idle system sleep while Agent tasks run. This may use more power. Display sleep and screen locking stay unchanged. The option cannot wake a sleeping Mac for a future schedule.
 
 Luma releases its request when the coordinator reports no active work, including when every task is waiting for approval. It also releases on disconnect, stale status, restart, quit or when you turn the option off. Luma remembers your choice and waits for a fresh status after launch.
+
+## Sharing with the monitor off
+
+Your monitor can be switched off if macOS still reports an [active display](https://developer.apple.com/documentation/coregraphics/cgdisplayisactive%28_%3A%29). Some monitors disconnect when powered off. Open **Luma → Mac permissions** to check the desktop and helper.
+
+Two optional settings in the **Luma** menu are off by default. Configure them on this Mac before sharing.
+
+- **Keep Mac awake during screen sharing** pauses idle system sleep during active sharing. It leaves display sleep unchanged.
+- **Keep display ready for screen sharing** lets a pairing with full control request a sleeping display on an awake, unlocked Mac. It also keeps the display from idling during approved sharing. **The monitor may light up and show your desktop to people nearby.** Requests awaiting your approval cannot wake it.
+
+Both options can use more power. Neither switches on a disconnected monitor or unlocks the Mac. Locking, system sleep, [display sleep](https://developer.apple.com/documentation/coregraphics/cgdisplayisasleep%28_%3A%29) during a session or losing the main display ends sharing. Use **Stop Sharing** to release control and return to your normal power settings.
+
+### Use a Mac without a monitor
+
+On a supported Mac, choose **Luma → Virtual display… → Add display** before disconnecting your monitor. Choose the startup checkbox to recreate it each time Luma opens. It’s a 1280 × 800 monitor on this Mac’s existing desktop. Windows can move. Open **System Settings → Displays** to check which display is main. Luma only shares the main one. Reconnect after changing displays.
+
+The display exists while Luma runs. Use the same menu to remove it. This experimental option relies on macOS’s undocumented `CGVirtualDisplay` interface, which may change or be unavailable. It does not grant sharing access, turn off physical screens, prevent a closed lid from putting a laptop to sleep or allow access to a locked Mac.
 
 ## Open a screen from a shortcut
 

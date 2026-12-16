@@ -1,3 +1,4 @@
+import {browserFields,browserReview,describeTakeover} from '/browser-review.js'
 import {workflowLibrary,referenceSource,mentionField,promptLimit} from '/workflows.js'
 import {mountConductor} from '/conductor.js'
 import {workspaceAccounts} from '/workspace-accounts.js'
@@ -23,7 +24,7 @@ const signInError='Sign in to open your web workspace.'
 const screenError='Screen session ended. Check access on the selected computer before reconnecting.'
 let lastRequests='',outbound
 let peer,account,binding,key,pools=[],chats,chatId,latest,working=false,timer,available=false
-let generation=0, refreshID=0, screen, assistance, dismissed='', expiry, freshness, nextFrameAt=0
+let generation=0, refreshID=0, screen, assistance, dismissed='', expiry, freshness
 let online=navigator.onLine!==false, refreshRead, recheck=false, grantTimer, healthTimer
 let lastSync=0, failures=0, wakeQueued=false, paused=false
 let fastThrough=0,stateAfter=0,lastHistory=0,historyAfter=0,historyFailures=0,historyWrites=0
@@ -889,6 +890,7 @@ function canRequestAccess(target,pool){
     screenTarget(latest.assistance,target)?.canRequest===true && screenTarget(assistance,target)?.canRequest===true &&
     !assistance.session && !latest.assistance.session && !handoff.manual() && !document.querySelector('dialog[open]')
 }
+let desktopGuide
 function renderAdvanced(){
   if(!latest || !peer || advancedPage.hidden) return
   const picker=$('advanced-machine'),control=$('advanced-screen'),stop=$('advanced-stop')
@@ -922,6 +924,14 @@ function renderAdvanced(){
     device.platform==='windows'?'Choose a supported Mac or Linux computer to check sessions.':
     !supported?'Update Luma on this computer to enable session checks.':
     browse?'Session names and terminal contents stay out of chat.':'Session names are available during an approved screen session.')
+  const help=$('advanced-help')
+  $('advanced-sharing').hidden=!here || !desktopGuide
+  if(desktopGuide && (!here || help.dataset.machine!==device.id || help.dataset.platform!==device.platform)){
+    help.replaceChildren()
+    help.dataset.machine=here?device.id:''
+    help.dataset.platform=here?device.platform:''
+    if(here) help.innerHTML=desktopGuide(device.platform)
+  }
   control.hidden=!authorized || (!!occupied && !current)
   control.disabled=!!accessRequest || working
   control.textContent=current?'View screen':'Request control'
@@ -1094,7 +1104,6 @@ function closeDialog(){
 function clearScreen(){
   clearTimeout(expiry)
   clearTimeout(freshness)
-  nextFrameAt=0
   const wasLive=!!assistance?.session
   assistance=null
   if(wasLive){
@@ -1324,7 +1333,7 @@ function addScreenControl(card,id,access){
   card.append(control)
 }
 function renderScreen(next){
-  if(!screen || !available || !screenOptions(next).length || document.hidden) return clearScreen()
+  if(!screen || !available || (!screenOptions(next).length && !next?.ended) || document.hidden) return clearScreen()
   const live=next.session
   if(live && (live.id!==initiatedScreen || live.hosting || (live.target||'mac')!==initiatedTarget ||
       initiatedTarget!==screenDestination() || !screenTarget(next)?.canRequest ||
@@ -1378,11 +1387,6 @@ async function screenAPI(path,data,guard,signal){
       (op==='stop' || (s.active && (!['run','plan'].includes(op) || s.agent)))
   }
   try{
-    // The panel requests an immediate first frame. Its periodic tick may follow
-    // before the Mac's 400 ms minimum interval, especially just after approval.
-    if(op==='frame' && nextFrameAt>performance.now()){
-      await new Promise(resolve=>setTimeout(resolve,nextFrameAt-performance.now()))
-    }
     // Frame polling, direct input and agent steps each require a current website session.
     await session(false,signal)
     if((guard || terminalOps.includes(op)) && !guard?.()) throw Object.assign(new Error(screenError),{status:409})
@@ -1396,7 +1400,6 @@ async function screenAPI(path,data,guard,signal){
     if(op==='frame' || op==='plan' || taskControls.includes(op) || terminalOps.includes(op)) await session(false,signal)
     if(op!=='stop' && !valid()) throw new Error(screenError)
     if(op==='frame'){
-      nextFrameAt=performance.now()+425
       const unchanged=result.unchanged===true && !result.image && typeof data.frameTag==='string' &&
         result.frameTag===data.frameTag && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(data.frameTag)
       if(!unchanged && (typeof result.image!=='string' || result.image.length>650000 || !result.image.startsWith('data:image/jpeg;base64,')))
@@ -1459,8 +1462,10 @@ document.addEventListener('keydown',event=>{
 })
 // Screen assistance is optional. A missing panel must not disable ordinary messages.
 let latestAccess
-import('/assist.js').then(({assistancePanel})=>{
+import('/assist.js').then(({assistancePanel,desktopGuide:guide})=>{
+  desktopGuide=guide
   screen=assistancePanel({
+    relay:true,
     state:()=>({assistance,self:peer?.id}),destination:screenDestination,selected:screenSelected,machineName:screenName,api:screenAPI,refresh:refreshState,button:screenButton,esc,modal,
     before:$('screen-notice'),$:selector=>document.querySelector(selector),
     toast:notice,close:closeDialog,chatId:()=>chatId,
@@ -2019,7 +2024,7 @@ function agentHandoff(){
     computer:['Your turn','Hand back to Agent','continue'],
     approval:['Review before proceeding','Approve','approve'],browser:['Take over in the browser','Continue','continue']}
   const sent=new Set()
-  let active
+  let active,browserPanel
   const ours=(row,id=chatId)=>row?.chatId===id && (!row.self || row.self===peer.id) &&
     (!row.accountId || row.accountId===latest.account.id) && row.state==='running' && !row.agent?.pending
   function interactiveTurn(id){
@@ -2073,6 +2078,8 @@ function agentHandoff(){
     }
   }
   function clear(){
+    browserPanel?.dispose()
+    browserPanel=null
     active?.request?.abort()
     active=null
     card.hidden=body.hidden=retry.hidden=takeover.hidden=true
@@ -2094,7 +2101,7 @@ function agentHandoff(){
         typeof control.id!=='string' || !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(control.id) ||
         typeof control.tab!=='string' || !/^b[1-9]\d{0,7}$/.test(control.tab) || sent.has(control.id)) return
     const ref={chatId,turnId:row.turnId,handoffId:control.id}
-    return {ref,key:JSON.stringify([generation,peer.pool,peer.id,ref,control.tab,latest.agent.runRevision||latest.agent.revision])}
+    return {ref,mode:control.browserMode,key:JSON.stringify([generation,peer.pool,peer.id,ref,control.tab,control.browserMode,latest.agent.runRevision||latest.agent.revision])}
   }
   function syncTakeover(){
     const offer=tabOffer()
@@ -2109,6 +2116,7 @@ function agentHandoff(){
     }
     takeKey=offer?.key
     takeTab.hidden=!offer
+    if(offer) describeTakeover(takeTab,offer.mode)
     takeTab.onclick=offer?()=>{
       if(working || document.querySelector('dialog[open]') || takeTab.hidden || tabOffer()?.key!==offer.key) return
       if(takeTab===document.activeElement) $('session-detail').focus({preventScroll:true})
@@ -2194,12 +2202,15 @@ function agentHandoff(){
       if(busy) link.removeAttribute('href')
       else link.setAttribute('href',active.details.website)
     }
+    browserPanel?.block(busy)
     answer.readOnly=decline.disabled=busy
     takeover.disabled=busy || takeover.hidden
     confirm.disabled=busy || (active.kind==='question' && (!answer.value.trim() || answer.value.length>1000))
     if(guided(active) && active.details && !body.hidden) guide(active,busy)
   }
   function notice(message,canRetry=false){
+    browserPanel?.dispose()
+    browserPanel=null
     const focused=card.contains(document.activeElement)
     body.hidden=takeover.hidden=true
     retry.hidden=!canRetry
@@ -2231,7 +2242,7 @@ function agentHandoff(){
       facts.append(node('dt',label),entry)
     }
     const provider=latest.agent.name||'the selected provider'
-    $('handoff-help').textContent=guided?
+    $('handoff-help').textContent=details.browserMode==='background' && liveTab?'Check the proposed action. To complete a private step, use your own browser.':guided?
       'Sign in only at the device with sharing off. Agent receives your decision and never sees the screen.':
       question?
       'Your answer goes to '+provider+'. Leave out passwords, keys, verification codes and other secrets.':
@@ -2244,6 +2255,16 @@ function agentHandoff(){
     takeover.hidden=!liveTab || item.kind!=='approval'
     confirm.textContent=returning?'Hand back to agent':website?'Hand back to Agent':choices[item.kind][1]
     item.details=details
+    browserPanel?.dispose()
+    browserPanel=browserReview({anchor:facts,kind:item.kind,confirm,takeover,ref:item.ref,details,
+      valid:()=>active===item && ready() && !working && !item.request && valid(item) && !sent.has(item.key),
+      read:async(data,signal)=>{
+        await session(false,signal)
+        if(!valid(item) || !ready() || working || item.request) throw Error()
+        const preview=await task('sessions',data,undefined,signal)
+        await session(false,signal)
+        return preview
+      },reply:(choice,extras)=>void check(item,choice,extras)})
     body.hidden=false
     info.classList.add('sr-only')
     info.textContent=$('handoff-title').textContent+'. Your response is needed.'
@@ -2282,9 +2303,9 @@ function agentHandoff(){
       if(!/\b(?:log ?in|sign ?in|auth(?:entication|enticate)?|sso|password|passcode|passkey|credentials?|verification|verify|security|private|challenge|(?:h|re)?captcha|otp|2fa|mfa|payment|checkout)\b/i.test(words))
         return {message,action,origin,machine,liveTab,canRequestScreen:true}
     }
-    return {message,action,origin,machine,website,liveTab}
+    return {message,action,origin,machine,website,liveTab,...browserFields(h)}
   }
-  async function check(item,decision){
+  async function check(item,decision,extra){
     if(!item || item.request || !valid(item) || sent.has(item.key) || (decision && !item.details)) return
     if(decision==='takeover' && (item.kind!=='approval' || !item.details.liveTab)) return
     const handback=guided(item) && decision==='continue'
@@ -2328,7 +2349,7 @@ function agentHandoff(){
       // replay a private answer, even after switching away and coming back.
       sent.add(item.key)
       if(sent.size>64) sent.delete(sent.values().next().value)
-      const data={op:'respond',...item.ref,decision,...(response?{answer:response}:{})}
+      const data={op:'respond',...item.ref,decision,...extra,...(response?{answer:response}:{})}
       answer.value=''
       item.details=null
       notice('Sending your response…')

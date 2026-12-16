@@ -1,0 +1,90 @@
+import {spawn} from 'node:child_process'
+import {homedir} from 'node:os'
+import {screenIssue} from './screen-interruption.js'
+
+const unavailable=Object.freeze({ok:false,screenReason:'capture'})
+const dimension=n=>Number.isInteger(n) && n>0 && n<=1280
+
+// A session's AbortSignal is its only identity here. A failed or expired
+// worker must never be rebound to the Mac's potentially different display.
+export function macFrames(executable,{launch=spawn,timeoutMs=6000,idleMs=15000,onIdleExit}={}){
+  const used=new WeakSet()
+  let live
+  return async signal=>{
+    if(!signal || signal.aborted || (live && live.signal!==signal)) return unavailable
+    if(!live){
+      if(used.has(signal)) return unavailable
+      used.add(signal)
+      try {
+        const child=launch(executable,['--frames'],{stdio:['pipe','pipe','ignore'],
+          env:{HOME:homedir(),PATH:'/usr/bin:/bin',LANG:'en_US.UTF-8'}})
+        live=worker(child,signal,idle=>{
+          live=undefined
+          if(idle && !signal.aborted) onIdleExit?.(signal)
+        },timeoutMs,idleMs)
+      } catch {return unavailable}
+    }
+    return live.read()
+  }
+}
+
+function worker(child,signal,release,timeoutMs,idleMs){
+  let sequence=0,pending,closed=false,timer,width,height
+  function stop(result=unavailable){
+    if(closed) return
+    closed=true
+    clearTimeout(timer)
+    signal.removeEventListener('abort',fail)
+    release(!pending)
+    pending?.resolve(result)
+    pending=undefined
+    child.stdin.destroy()
+    child.stdout.destroy()
+    if(child.exitCode==null) child.kill('SIGKILL')
+  }
+  const fail=()=>stop()
+  signal.addEventListener('abort',fail,{once:true})
+  child.on('error',fail)
+  child.once('exit',fail)
+  child.once('close',fail)
+  child.stdin.on('error',fail)
+  child.stdin.once('close',fail)
+  child.stdout.on('error',fail)
+  child.stdout.once('end',fail)
+  child.stdout.once('close',fail)
+  child.stdout.on('data',chunk=>{
+    if(!pending || signal.aborted || pending.bytes+chunk.length>530001) return fail()
+    const end=chunk.indexOf(10)
+    if(end>=0 && end!==chunk.length-1) return fail()
+    pending.bytes+=chunk.length
+    pending.chunks.push(chunk)
+    if(end<0) return
+    let frame
+    try {frame=JSON.parse(Buffer.concat(pending.chunks,pending.bytes).toString())}
+    catch {return fail()}
+    if(frame?.frameSequence!==sequence) return fail()
+    if(frame.ok===false && screenIssue(frame.screenReason))
+      return stop({ok:false,screenReason:frame.screenReason})
+    if(frame.ok!==true || !dimension(frame.width) || !dimension(frame.height) ||
+       typeof frame.image!=='string' || frame.image.length>528023 ||
+       !/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(frame.image)) return fail()
+    width??=frame.width
+    height??=frame.height
+    if(frame.width!==width || frame.height!==height) return stop({ok:false,screenReason:'display'})
+    clearTimeout(timer)
+    timer=setTimeout(fail,idleMs).unref()
+    pending.resolve({ok:true,image:frame.image,width,height})
+    pending=undefined
+  })
+  return {signal,read(){
+    if(pending || closed || signal.aborted) {fail();return unavailable}
+    return new Promise(resolve=>{
+      pending={resolve,chunks:[],bytes:0}
+      clearTimeout(timer)
+      timer=setTimeout(fail,timeoutMs)
+      try {
+        if(!child.stdin.write('frame '+(++sequence)+'\n')) fail()
+      } catch {fail()}
+    })
+  }}
+}

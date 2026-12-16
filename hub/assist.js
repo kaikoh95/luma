@@ -1,3 +1,4 @@
+import {screenIssue} from './screen-interruption.js'
 import {directOwner} from './paired-terminal.js'
 import {inventoryOwner} from './session-inventory.js'
 import {terminalOp,terminalRef,terminalInput,terminalResult} from './terminal.js'
@@ -53,7 +54,7 @@ export class Assistance {
     this.busy=false
     this.relay=new ScreenRelay(this)
     hub.data.assistAccounts??=[]
-    if(adapter?.begin) adapter.onStop=()=>{if(this.session && !this.session.remote) this.stop()}
+    if(adapter?.begin) adapter.onStop=reason=>{if(this.session && !this.session.remote) this.stop(reason)}
   }
   attach(link){
     this.link=new LinkedScreen(this,link)
@@ -97,6 +98,23 @@ export class Assistance {
     }
     return this.trustList()
   }
+  // Native display preparation is a read-only preflight. It cannot approve
+  // an offer, begin capture or renew the Stop Sharing indicator heartbeat.
+  async displayReady(id){
+    const s=this.session
+    const current=()=>{
+      this.expire()
+      requireThat(s && this.session===s && s.id===id && s.target===baseId && !s.remote && !s.nativeTask &&
+        !s.checking && !s.opening && !s.permissionRequired && !s.cancel.signal.aborted &&
+        (s.active || (!s.upstream && s.trusted && this.trusted(s.sender))) && this.adapter?.checkAccess,
+        403,'This screen session is no longer authorized.')
+    }
+    current()
+    const granted=await this.adapter.checkAccess(s.cancel.signal)
+    current()
+    requireThat(granted===true,409,'Check Screen Recording and Accessibility in Mac permissions.')
+    return {ok:true,id}
+  }
   // Show Stop Sharing in the native host before activating input.
   async confirmIndicator(id){
     this.expire()
@@ -117,17 +135,34 @@ export class Assistance {
     s.host=this.now()
     return {ok:true}
   }
-  stop(){
+  stop(reason){
     const s=this.session
     if(!s) return
+    const issue=!s.nativeTask && screenIssue(reason)
     this.session=null
+    // Keep only an opaque, short-lived status for the two participants.
+    // It never enters a session history, a receipt, or a subsequent grant.
+    this.interruption=issue?{id:s.id,sender:s.sender,target:s.target,instance:s.remote?.instance,
+      upstream:s.upstream,reason:issue.screenReason,until:this.now()+45000}:undefined
     s.task?.stop()
     s.cancel.abort()
     if(!s.remote) this.adapter?.end?.()
-    if(s.upstream) this.link.end(s)
+    if(s.upstream) this.link.end(s,issue?.screenReason)
   }
-  close(){this.stop();this.link?.close();for(const id of this.relay.hosts.keys()) this.relay.forget(id)}
+  ended(self){
+    const e=this.interruption
+    if(!e || this.session) return
+    if(e.upstream && (!this.link?.enabled || this.link.link.info?.id!==e.upstream)) return
+    if(e.instance){
+      if(self!==e.sender) return
+      const host=this.relay.eligible(self,e.target)
+      if(!host?.screenRequests || host.instance!==e.instance) return
+    }else if(self!==baseId && (e.upstream || self!==e.sender || !this.allowed(self))) return
+    return {id:e.id,target:e.target,reason:e.reason}
+  }
+  close(){this.stop();this.interruption=undefined;this.link?.close();for(const id of this.relay.hosts.keys()) this.relay.forget(id)}
   expire(){
+    if(this.interruption?.until<=this.now()) this.interruption=undefined
     this.relay.sweep()
     const s=this.session
     if(!s) return
@@ -149,6 +184,7 @@ export class Assistance {
     if(s.active && s.remote) s.until=Math.min(s.until,s.hostUntil)
   }
   incoming(offer){
+    this.interruption=undefined
     this.session={...offer,target:baseId,used:new Map(),cancel:new AbortController(),active:false,agent:false,automation:false}
   }
   status(self){
@@ -174,8 +210,9 @@ export class Assistance {
         ...(direct?{terminalDirect:true,terminalInline:true,sessionManage:true,...(owner?{terminalRef:host.terminalRef}:{})}:{}),
         ...(host.inventoryV1?{inventoryV1:true}:{})})
     }
-    const work=visible && s.task?.status()
+    const work=visible && s.task?.status(),ended=this.ended(self)
     return {
+      ...(ended?{ended}:{}),
       available:hostAvailable || !!targets.length,hostAvailable,hostPlatform:this.hub.hostPlatform,
       namedButtons:visible && s.remote?s.remote.namedButtons:namedButtons,targets,
       automation:!!(hostAvailable && this.adapter.automation && (!s || hosting && s.canAutomate)),
@@ -193,12 +230,18 @@ export class Assistance {
         ...(s.inventoryV1 && !s.manual && (s.upstream || s.active && s.remote?.inventoryV1)?{inventoryV1:true}:{}),...(work?{work}:{})}:null
     }
   }
-  dispatch(s,command,signal=s.cancel.signal){
+  async dispatch(s,command,signal=s.cancel.signal){
     requireThat(!signal.aborted && s===this.session && s.active,409,'Screen session ended.')
     if(s.nativeTask) requireThat(command.op==='inspect' || command.op==='activate' && command.scope===s.preview?.scope,
       403,'Choose a visible app control.')
     if(s.remote) return this.relay.forward(s,command,signal)
-    return this.adapter(command,['--assist'],signal)
+    const result=await this.adapter(command,['--assist'],signal)
+    const issue=result?.ok===false && screenIssue(result.screenReason)
+    if(issue && this.session===s){
+      this.stop(issue.screenReason)
+      throw issue
+    }
+    return result
   }
   async receive(s,raw){
     // Treat upstream as untrusted. Reconstruct the exact native command on
@@ -314,6 +357,7 @@ export class Assistance {
       if(data.allow) grants.add(account.id)
       else {
         grants.delete(account.id)
+        if(this.interruption && hub.clipOwner(this.interruption.sender)?.accountId===account.id) this.interruption=undefined
         for(const d of hub.data.devices) if(d.accountId===account.id){
           delete d.screenTrusted
           delete d.trustAgent
@@ -338,6 +382,7 @@ export class Assistance {
       const revision=hub.agent?.state(self)?.runRevision
       const canAutomate=!!(!manual && d.accountId==='owner' && revision && (remote||this.adapter).automation===true)
       const terminalOffer=!manual && !!(remote?remote.terminalInline:hub.terminal) && inventoryOwner(hub,self)
+      this.interruption=undefined
       const offer=this.session={terminalOffer,id:randomUUID(),cancel:new AbortController(),target,remote,sender:self,name:d.name,
         account:d.accountName,trusted:!remote && this.trusted(self),active:false,agent:false,automation:false,manual,canAutomate,providerRevision:revision,until:this.now()+60000}
       remote?.wake?.()
@@ -359,7 +404,7 @@ export class Assistance {
     }
     const hosting=owner && s && !s.remote
     requireThat(s && s.id===id && (hosting || s.sender===self),403,'Screen session unavailable.')
-    if(op==='stop'){this.stop();return {ok:true}}
+    if(op==='stop'){this.stop(hosting?data.screenReason:undefined);return {ok:true}}
     requireThat(data.target===undefined || data.target===s.target,403,'The selected screen changed.')
     if(op==='approve'){
       requireThat(hosting && !s.active && !s.opening && (!s.trusted || nativeApproval===s),403,'Approve only at the receiving desktop.')
@@ -382,7 +427,9 @@ export class Assistance {
           requireThat(grant?.ok===true && this.session===s,409,'Screen request ended.')
         }catch(error){
           if(this.session===s && s.permissionRequired && !s.trusted) throw error
-          if(this.session===s) this.stop()
+          const issue=screenIssue(error?.screenReason)
+          if(this.session===s) this.stop(issue?.screenReason)
+          if(issue) throw issue
           throw new Problem(409,'The desktop did not start sharing. Check its local approval and permissions.')
         }finally{s.opening=false}
       }
@@ -474,7 +521,7 @@ export class Assistance {
     requireThat(!this.busy,409,'Wait for the current screen update.')
     let controls
     if(op==='frame'){
-      requireThat(!s.lastFrame || this.now()-s.lastFrame>=400,429,'Wait for the next frame.')
+      requireThat(!s.lastFrame || this.now()-s.lastFrame>=110,429,'Wait for the next frame.')
       s.lastFrame=this.now()
       const known=s.remote && s.frameTag && data.frameTag===s.frameTag && s.receivedTag
       controls=[{op:'frame',...(known?{known}:{})}]

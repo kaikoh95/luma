@@ -125,9 +125,12 @@ export class ScreenRelay {
     if(!host.inventoryV1 || s.manual || !inventoryOwner(hub,s.sender)) s.inventoryV1=false
     else if(!s.active && data.id!==s.id) s.inventoryV1??=true
     if(!host.terminalInline || !s.inventoryV1) s.terminalOffer=false
+    if(data.stop===true){
+      if(data.id===s.id) service.stop(data.screenReason)
+      return {session:null}
+    }
     if(s.terminalV1 && (!s.terminalOffer || data.terminalApproved!==true)){service.stop();return {session:null}}
     if(data.id===s.id && !s.active) s.permissionRequired=data.permissionRequired===true
-    if(data.id===s.id && data.stop===true){service.stop();return {session:null}}
     if(data.id===s.id && data.active===true){
       requireThat(Number.isSafeInteger(data.until) && data.until>now(),409,gone)
       s.hostUntil=data.until
@@ -240,10 +243,10 @@ export class LinkedScreen {
       this.service.hub.save()
     }
   }
-  end(s){
+  end(s,screenReason){
     this.retired.add(s.id)
     if(this.retired.size>128) this.retired.delete(this.retired.values().next().value)
-    if(this.enabled && s.upstream===this.link.info.id) this.send({id:s.id,stop:true}).catch(()=>{})
+    if(this.enabled && s.upstream===this.link.info.id) this.send({id:s.id,stop:true,...(screenReason?{screenReason}:{})}).catch(()=>{})
   }
   close(){
     this.closed=true

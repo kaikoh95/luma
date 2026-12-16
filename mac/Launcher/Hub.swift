@@ -163,6 +163,15 @@ final class Hub {
         let body = try JSONSerialization.data(withJSONObject: ["deviceId": device.id, "enabled": enabled, "agent": agent])
         _ = try await hostData("trust", body: body)
     }
+    // Preparing a display never acknowledges the Stop panel or authorizes
+    // capture. The coordinator rechecks this exact grant and helper access.
+    func approvedDisplay(_ id:String) async throws -> String {
+        struct Reply:Decodable { let ok:Bool; let id:String }
+        let data = try await hostData("display-ready",body:JSONEncoder().encode(["id":id]))
+        let result = try JSONDecoder().decode(Reply.self,from:data)
+        guard result.ok, result.id == id else { throw StartupError("Screen access changed.") }
+        return result.id
+    }
     func acknowledgeIndicator(_ id: String) async throws {
         _ = try await hostData("indicator", body: JSONEncoder().encode(["id": id]))
     }

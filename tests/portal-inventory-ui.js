@@ -13,6 +13,7 @@ await portalFixture(async({page,hub,cloud,desk,settled,refresh,history})=>{
   const state=hub.state.bind(hub),handle=cloud.handle.bind(cloud)
   hub.state=id=>{
     const s=state(id)
+    s.devices.find(d=>d.id==='mac').platform='macos'
     if(!owner) s.account={...s.account,role:'member'}
     Object.assign(s.devices.find(d=>d.id===desk.id),{shared,online:true})
     return s
@@ -52,6 +53,9 @@ await portalFixture(async({page,hub,cloud,desk,settled,refresh,history})=>{
   await label.waitFor()
   assert.equal(new URL(page.url()).hash,'#advanced')
   assert.equal(await picker.inputValue(),'mac')
+  const guide=page.locator('#advanced-help .desktop-guide')
+  await guide.locator('summary').click()
+  assert.match(await guide.innerText(),/Virtual display/)
   assert.equal(await page.locator('dialog[open]').count(),0)
   assert.deepEqual(calls,[false])
   assert.equal(await list.locator('li .sv-attached').count(),1)
@@ -60,6 +64,9 @@ await portalFixture(async({page,hub,cloud,desk,settled,refresh,history})=>{
   await picker.selectOption(desk.id)
   assert.equal(await list.count(),0)
   assert.match(await page.innerText('#advanced-status'),/Windows.*Online/)
+  assert(!await guide.evaluate(el=>el.open))
+  assert.match(await guide.textContent(),/Keep this PC/)
+  assert.doesNotMatch(await guide.textContent(),/Virtual display/)
   assert.equal(await page.inputValue('#target'),'mac')
   await refresh()
   assert.equal(await picker.inputValue(),desk.id)

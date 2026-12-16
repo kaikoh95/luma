@@ -1110,7 +1110,7 @@ export class AgentRuntime{
           // A human can change the page before the model even responds.
           takeover=live.run('liveBrowser',{op:'handoff'},maxObservation)
           takeover.catch(()=>{}) // observed below, even on an early decline
-        })
+        },live.live.mode)
         progress(planning)
         let step,tool
         try{
@@ -1303,6 +1303,7 @@ export class AgentRuntime{
             await this.perform(row,step,tool,decision.input,check,signal,services,required,maxObservation)
           check()
           if((tool==='browser'||tool==='liveBrowser') && result.reviewed) Object.assign(step,{browserOp:'handoff',title:readerTitle('handoff')})
+          if(tool==='liveBrowser' && result.manualChoice) Object.assign(step,{browserOp:'manual',title:readerTitle('manual')})
           if(live && !result.manual && tool==='machines.act') live.opened(hub.device(step.target,self),result.actionKind)
           if(result.manual && step.target===machine) manualMachine=true
           if(inspection && result.summary) measured=result.summary

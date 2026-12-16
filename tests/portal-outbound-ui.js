@@ -50,7 +50,7 @@ export async function portalFixture(test,{hasTouch=false}={}){
             return reply(result)
           }
         }
-        if(['/assist.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/conductor.js','/conductor.css','/voice-session.js','/sidebar.js','/icons.js','/theme.js','/theme.css','/agent-files.js','/agent-routing.js','/agent-routing.css','/tmux-card.js','/session-view.js','/chat-rich.js','/chat-rich.css','/work-preview.css','/work-preview.js','/session-view.css','/workflows.css','/workflows.js','/diagram.js','/host-move.css','/host-move.js','/host-plan.js','/schedule-time.js',
+        if(['/assist.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/browser-review.js','/browser-review.css','/conductor.js','/conductor.css','/voice-session.js','/sidebar.js','/icons.js','/theme.js','/theme.css','/agent-files.js','/agent-routing.js','/agent-routing.css','/tmux-card.js','/session-view.js','/chat-rich.js','/chat-rich.css','/work-preview.css','/work-preview.js','/session-view.css','/workflows.css','/workflows.js','/diagram.js','/host-move.css','/host-move.js','/host-plan.js','/schedule-time.js',
             '/run-stream.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css','/note-source.css','/note-source.js','/note-passages.js','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js','/note-rich.js'].includes(path))
           return route.fulfill({path:'web'+path})
         if(/^\/[a-z0-9.-]+$/.test(path)) return route.fulfill({path:'site/public'+(path==='/workspace'?'/workspace.html':path)})

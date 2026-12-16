@@ -287,11 +287,9 @@ extension AssistButton {
         let windowBounds = try frame(window)
         let windowTitle = try attribute(window, kAXTitleAttribute) as? String ?? ""
         func verifyFocus() throws {
+            try ShareDisplay.verify(display,bounds:bounds)
             guard CGPreflightScreenCaptureAccess(), CGPreflightPostEventAccess(), AXIsProcessTrusted(),
-                  CGMainDisplayID() == display, CGDisplayBounds(display) == bounds, CGDisplayIsActive(display) != 0,
-                  let session = CGSessionCopyCurrentDictionary() as? [String: Any],
-                  session[kCGSessionOnConsoleKey] as? Bool == true, session[kCGSessionLoginDoneKey] as? Bool == true,
-                  !IsSecureEventInputEnabled(), app.isActive, !app.isHidden, !app.isTerminated,
+                  app.isActive, !app.isHidden, !app.isTerminated,
                   NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
                   CFEqual(try element(system, kAXFocusedApplicationAttribute), application),
                   CFEqual(try element(application, kAXMainWindowAttribute), window),

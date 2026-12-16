@@ -4,7 +4,7 @@ import {Problem,requireThat} from './core.js'
 import {desktopEnvironment,openBrowserWindow} from './browser-window.js'
 import {publicPage,fetchPublicPage} from './agent-public-page.js'
 
-// Only an installed, visible browser. Never look for a debug port, import a
+// Only an installed browser. Never look for a debug port, import a
 // profile, or let model or site data select binaries, flags or browser code.
 export function installedBrowser(platform=process.platform,env=process.env,exists=existsSync){
   const paths=platform==='darwin'?[
@@ -15,12 +15,16 @@ export function installedBrowser(platform=process.platform,env=process.env,exist
       join(env.HOME,'Applications',name+'.app','Contents','MacOS',name)):[])
   ]:platform==='win32'?[env.ProgramFiles,env['ProgramFiles(x86)'],env.LOCALAPPDATA].filter(Boolean)
     .flatMap(dir=>['Google/Chrome/Application/chrome.exe','Microsoft/Edge/Application/msedge.exe'].map(file=>join(dir,file))):
-    platform==='linux' && (env.DISPLAY || env.WAYLAND_DISPLAY)?
+    platform==='linux'?
       ['/usr/bin/google-chrome','/usr/bin/chromium','/usr/bin/microsoft-edge','/usr/bin/google-chrome-stable','/usr/bin/chromium-browser','/snap/bin/chromium']:[]
   return paths.find(exists)
 }
 
-const unavailable='The separate browser window is unavailable. Check the coordinator and start a new request.'
+export function canOpenWindow(platform=process.platform,env=process.env){
+  return platform==='darwin' || platform==='win32' || platform==='linux' && !!(env.DISPLAY || env.WAYLAND_DISPLAY)
+}
+
+const unavailable='Luma Browser is unavailable. Check Chrome, Edge or Chromium on the coordinator.'
 const missing='This Luma Browser tab is closed or has changed. Choose another tab.'
 const shell='<!doctype html><html lang="en"><head><meta charset="utf-8">'+
   '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'">'+
@@ -98,12 +102,12 @@ function reveal(document,{offset,length,links}){
   window.scrollBy(0,range.getBoundingClientRect().top-window.innerHeight*.4)
 }
 
-async function launch(executablePath){
+async function launch(executablePath,mode){
   const {chromium}=await import('playwright-core')
-  return chromium.launch({executablePath,env:desktopEnvironment(),headless:false,chromiumSandbox:true,timeout:15000})
+  return chromium.launch({executablePath,env:desktopEnvironment(process.env,mode),headless:mode!=='visible',chromiumSandbox:true,timeout:15000})
 }
 
-export async function openReader(path,signal,start=launch,initialTab='t1'){
+export async function openReader(path,signal,start=launch,initialTab='t1',mode='background'){
   let browser,closing
   // A null value reserves a new ID or retires a closed one for the rest of
   // this reader. Never discover, adopt or replace a tab opened by the user.
@@ -116,7 +120,7 @@ export async function openReader(path,signal,start=launch,initialTab='t1'){
   }
   try{
     signal.throwIfAborted()
-    browser=await start(path)
+    browser=await start(path,mode)
     signal.throwIfAborted()
     signal.addEventListener('abort',close,{once:true})
     const context=await browser.newContext({acceptDownloads:false,serviceWorkers:'block',javaScriptEnabled:false,offline:true})
@@ -207,5 +211,6 @@ export async function openReader(path,signal,start=launch,initialTab='t1'){
   }
 }
 
-export const browserSupport={detect:installedBrowser,fetch:fetchPublicPage,live:openBrowserWindow,
-  open:(path,signal,initialTab)=>openReader(path,signal,launch,initialTab)}
+export const browserSupport={detect:installedBrowser,fetch:fetchPublicPage,canOpenWindow,
+  live:(path,signal,mode)=>openBrowserWindow(path,signal,undefined,mode),
+  open:(path,signal,initialTab,mode)=>openReader(path,signal,launch,initialTab,mode)}

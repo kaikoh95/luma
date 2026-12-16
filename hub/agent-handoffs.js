@@ -170,6 +170,20 @@ export class AgentHandoffs {
       requireThat(url.origin===origin && !sensitive(decodeURIComponent(url.href)),400,invalid)
       prompt.website=url.href
     }
+    const {browserMode,canOpenWindow,preview}=input
+    if(browserMode!==undefined){
+      requireThat(['approval','browser'].includes(kind) && ['background','visible'].includes(browserMode) &&
+        target.id===baseId && target.online && !target.shared && origin && action && machine &&
+        publicPage(origin).origin===origin,400,'Check this browser request.')
+      prompt.browserMode=browserMode
+      if(canOpenWindow!==undefined){
+        requireThat(typeof canOpenWindow==='boolean' && browserMode==='background' && !input.liveTab &&
+          kind==='approval',400,'Check the window choice.')
+        prompt.canOpenWindow=canOpenWindow
+      }
+      if(typeof preview==='function' && input.liveTab && kind==='approval' && browserMode==='background')
+        prompt.canPreview=true
+    }
     const controller=this.sessions.active.get(row),agent=row.agent,started=Date.now()
     const abort=signal && signal!==controller.signal?AbortSignal.any([controller.signal,signal]):controller.signal
     const {promise,resolve,reject}=Promise.withResolvers()
@@ -186,7 +200,8 @@ export class AgentHandoffs {
       if(row.agent===agent) this.sessions.events.handoff(row,false,end)
     }
     const screenCheck=kind==='browser' && prompt.liveTab && typeof input.screenCheck==='function'?input.screenCheck:undefined
-    this.#pending.set(row,{id:randomUUID(),kind,prompt,finish,controller,agent,started,target:row.target,screenCheck})
+    this.#pending.set(row,{id:randomUUID(),kind,prompt,finish,controller,agent,started,target:row.target,screenCheck,
+      ...(prompt.canPreview?{preview}:{})})
     // End any local app task before surfacing a private step, even when it
     // was requested by another workspace on the same Mac.
     const screen=this.sessions.hub.assistance
@@ -224,8 +239,8 @@ export class AgentHandoffs {
   }
   // Between browser operations, the owner can take control even while a
   // model is thinking. Each offer expires before its decision is processed.
-  offer(row,tab,take){
-    const offer={id:randomUUID(),tab,take}
+  offer(row,tab,take,browserMode){
+    const offer={id:randomUUID(),tab,take,browserMode}
     this.#offers.set(row,offer)
     return ()=>this.#offers.delete(row)
   }
@@ -234,9 +249,29 @@ export class AgentHandoffs {
     if(offer && row.state==='running' && !this.has(row)){
       try{
         const target=this.#check(row)
-        if(target.id===baseId && target.online && !target.shared) return {id:offer.id,tab:offer.tab}
+        if(target.id===baseId && target.online && !target.shared)
+          return {id:offer.id,tab:offer.tab,...(offer.browserMode?{browserMode:offer.browserMode}:{})}
       }catch{/* This workspace is no longer allowed to take over. */}
     }
+  }
+  async preview(row,handoffId,signal){
+    const entry=this.#current(row)
+    requireThat(entry?.id===handoffId && entry.preview && !entry.reading && !signal?.aborted,409,expired)
+    entry.reading=true
+    delete entry.choice
+    try{
+      const {text,controls}=await entry.preview()
+      requireThat(entry===this.#current(row) && !signal?.aborted,409,expired)
+      const previewId=randomUUID(),refs=new Map()
+      const preview={text,controls:controls.map(({manualRef,...publicControl})=>{
+        if(!manualRef) return publicControl
+        const controlId=randomUUID()
+        refs.set(controlId,manualRef)
+        return {...publicControl,controlId}
+      })}
+      entry.choice={previewId,refs,expires:performance.now()+30000}
+      return {handoffId,liveTab:entry.prompt.liveTab,previewId,preview}
+    }finally{entry.reading=false}
   }
   respond(row,data){
     const {handoffId,decision,answer}=data
@@ -249,7 +284,17 @@ export class AgentHandoffs {
     }
     const entry=this.#current(row)
     requireThat(entry && entry.id===handoffId,409,expired)
-    requireThat(Object.keys(data).every(k=>['op','chatId','turnId','handoffId','decision','answer'].includes(k)) &&
+    if(decision==='click'){
+      const choice=entry.choice
+      requireThat(entry.preview && Object.keys(data).length===7 && choice && !entry.reading &&
+        choice.previewId===data.previewId && choice.expires>performance.now() && choice.refs.has(data.controlId),
+        409,'Check the current browser preview before choosing a button.')
+      entry.finish({decision,ref:choice.refs.get(data.controlId)})
+      return {ok:true}
+    }
+    requireThat(Object.keys(data).every(k=>['op','chatId','turnId','handoffId','decision','answer','browserMode'].includes(k)) &&
+      (!Object.hasOwn(data,'browserMode') || (decision==='approve' && entry.prompt.canOpenWindow===true &&
+        data.browserMode==='visible')) &&
       (decision==='decline' || decision===decisions.get(entry.kind) ||
         (decision==='takeover' && entry.kind==='approval' && !!entry.prompt.liveTab)) &&
       (decision==='answer' || !Object.hasOwn(data,'answer')),400,'Choose a response for this request.')
@@ -264,7 +309,7 @@ export class AgentHandoffs {
       requireThat(!sensitive(answer),400,privateAnswer)
       entry.finish({decision,answer:answer.trim()})
     }else if(decision==='decline') entry.finish(null,'You declined the request.')
-    else entry.finish({decision})
+    else entry.finish({decision,...(data.browserMode?{browserMode:data.browserMode}:{})})
     return {ok:true}
   }
 }

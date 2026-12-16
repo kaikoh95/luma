@@ -10,11 +10,14 @@ namespace Luma;
 sealed class ScreenShare : Form {
     [DllImport("kernel32.dll")] static extern nint GetStdHandle(int which);
     [DllImport("kernel32.dll")] static extern uint GetFileType(nint handle);
+    [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);
     static long Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     public static void Run() {
         try {
             if (!Environment.UserInteractive || GetFileType(GetStdHandle(-10))!=3 ||
-                GetFileType(GetStdHandle(-11))!=3 || !SharedWindow.LocalDesktop()) return;
+                GetFileType(GetStdHandle(-11))!=3) return;
+            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+            if(!SharedWindow.LocalDesktop()) return;
             using var user=WindowsIdentity.GetCurrent();
             if(new WindowsPrincipal(user).IsInRole(WindowsBuiltInRole.Administrator)) return;
             using var mutex=new Mutex(true,@"Local\Luma.Companion.Assistance",out bool created);
@@ -23,10 +26,10 @@ sealed class ScreenShare : Form {
             var input=new BufferedStream(Console.OpenStandardInput());
             var request=Task.Run(()=>ScreenProtocol.Invite(ScreenProtocol.Read(input),Now))
                 .WaitAsync(TimeSpan.FromSeconds(4)).GetAwaiter().GetResult();
-            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            using var window=new ScreenShare(input,request);
+            using var power=new ScreenPower(SetThreadExecutionState);
+            using var window=new ScreenShare(input,request,power);
             Application.Run(window);
         } catch { /* Invalid pipe, blocked desktop, declined or expired. Never echo input or titles. */ }
     }
@@ -40,13 +43,16 @@ sealed class ScreenShare : Form {
     readonly Label status=new();
     readonly ComboBox windows=new() { DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="Window to share" };
     readonly Button allow=new();
+    readonly CheckBox keepAwake=new();
+    readonly ScreenPower power;
     volatile SharedWindow? sharing;
     long lastCommand;
     nint banner;
     Point stopPoint;
     readonly List<SharedWindow> choices=[];
     readonly Color red=Color.FromArgb(148,32,43);
-    ScreenShare(Stream input,ScreenInvitation invite) {
+    ScreenShare(Stream input,ScreenInvitation invite,ScreenPower power) {
+        this.power=power;
         this.input=input;
         this.invite=invite;
         Text="Luma  ·  Screen request";
@@ -60,7 +66,7 @@ sealed class ScreenShare : Form {
         BackColor=Color.FromArgb(248,248,245);
         AutoScaleMode=AutoScaleMode.Dpi;
         AutoScaleDimensions=new SizeF(96,96);
-        ClientSize=new Size(550,428);
+        ClientSize=new Size(550,458);
         Label Line(string text,int y,int height,float size,bool bold=false) {
             var label=new Label { Text=text,UseMnemonic=false,AutoEllipsis=true,
                 Font=new Font(Font.FontFamily,size,bold?FontStyle.Bold:FontStyle.Regular),
@@ -68,20 +74,26 @@ sealed class ScreenShare : Form {
             Controls.Add(label);
             return label;
         }
-        Line("Share one window?",17,40,18,true);
-        Line("Device   ·   "+invite.Name,64,28,11,true);
-        Line("Account   ·   "+invite.Account,93,28,11,true);
-        Line("They can see the selected window’s visible area, click, scroll and type until either of you stops sharing. Close private content and notifications first.",130,66,10);
+        Line("Share one window?",15,38,18,true);
+        Line("Device   ·   "+invite.Name,56,25,11,true);
+        Line("Account   ·   "+invite.Account,82,25,11,true);
+        Line("They can see, click, scroll and type in this window. Close private content and notifications first. Either of you can stop sharing.",113,55,10);
         var extra=Line(invite.Automation
             ? "Agent may send supported button labels to the AI provider and use those controls without a prompt for each step."
             : invite.Agent ? "The viewer can run reviewed typing, key and scroll steps. Automatic app tasks are off."
-            : "Manual control only. You can stop at any time. Switching to another window ends sharing.",198,61,10,true);
+            : "Manual control only. You can stop at any time. Switching to another window ends sharing.",173,54,10,true);
         extra.ForeColor=invite.Agent?red:Color.FromArgb(8,112,103);
-        windows.Bounds=new Rectangle(24,262,502,32);
+        windows.Bounds=new Rectangle(24,230,502,32);
         Controls.Add(windows);
-        Line("Choose an open document in Notepad, Paint, WordPad or Office on your main display. No saved permission.",301,55,10);
+        Line("Choose Notepad, Paint, WordPad or an Office document on the main display. Approval lasts for this session only.",266,42,10);
+        keepAwake.Text="&Keep this PC and display awake while sharing";
+        keepAwake.Bounds=new Rectangle(24,309,502,28);
+        keepAwake.Checked=false;
+        keepAwake.AccessibleDescription="The display may light up and use more power. Locking or sleeping ends sharing.";
+        Controls.Add(keepAwake);
+        Line(keepAwake.AccessibleDescription,341,42,10);
         allow.Text="Share && allow control";
-        allow.Bounds=new Rectangle(309,363,217,44);
+        allow.Bounds=new Rectangle(309,393,217,44);
         allow.BackColor=Color.FromArgb(8,112,103);
         allow.ForeColor=Color.White;
         allow.FlatStyle=FlatStyle.Flat;
@@ -89,7 +101,7 @@ sealed class ScreenShare : Form {
         allow.Click+=async (_,_)=>await Approve();
         windows.SelectedIndexChanged+=(_,_)=>allow.Enabled=windows.SelectedItem is SharedWindow;
         stop.Text="Decline";
-        stop.Bounds=new Rectangle(170,363,124,44);
+        stop.Bounds=new Rectangle(170,393,124,44);
         stop.Click+=(_,_)=>End();
         CancelButton=stop;
         Controls.Add(stop);
@@ -112,11 +124,10 @@ sealed class ScreenShare : Form {
                     if(Now>=invite.Until || Environment.TickCount64-started>44000) End();
                     return;
                 }
-                if(!Ready(active)){ End();return; }
-                status.Text="Sharing "+active.Application+"  ·  Live";
+                if(!Ready(active)) End();
             } catch { End(); }
         };
-        FormClosing+=(_,_)=>{ sharing=null; timer.Stop(); };
+        FormClosing+=(_,_)=>{ sharing=null; timer.Stop(); power.Dispose(); };
         FormClosed+=(_,_)=>{
             timer.Dispose();
             foreach(var choice in choices) choice.Dispose();
@@ -132,6 +143,7 @@ sealed class ScreenShare : Form {
             !allow.Focused || !ContainsFocus || ActiveForm!=this) return;
         try {
             if(!SharedWindow.LocalDesktop() || Now>=invite.Until) { End();return; }
+            bool requested=keepAwake.Checked;
             int Px(int n)=>(int)(n*DeviceDpi/96f);
             foreach(Control control in Controls) if(control!=stop) control.Visible=false;
             Text="Luma  ·  Sharing with "+invite.Name;
@@ -158,7 +170,12 @@ sealed class ScreenShare : Form {
             // Never capture until Windows confirms the exact chosen window.
             for(int i=0;i<15 && !IsDisposed && !selected.Foreground;i++) await Task.Delay(40);
             if(IsDisposed) return;
-            if(Now>=invite.Until || !selected.Foreground || !SharedWindow.OnTop(banner,stopPoint) || !SharedWindow.LocalDesktop()) { End();return; }
+            if(!SharedWindow.LocalDesktop() || Now>=invite.Until || !selected.Foreground || !SharedWindow.OnTop(banner,stopPoint)) { End();return; }
+            // A local decision, bound to this approved window, never a
+            // request flag. Resume here on the UI thread after activation.
+            power.Begin(requested);
+            status.Text="Sharing "+selected.Application+"\r\n"+
+                (power.Active?"Keeping display awake":requested?"Keep awake unavailable":"Live");
             Interlocked.Exchange(ref lastCommand,Environment.TickCount64);
             sharing=selected;
             output.WriteLine("{\"ok\":true}");
@@ -176,10 +193,10 @@ sealed class ScreenShare : Form {
             for(;;){
                 var command=ScreenProtocol.Parse(ScreenProtocol.Read(input),invite.Automation);
                 var target=sharing;
-                if(target==null || !Ready(target)) break;
+                if(target==null || !SharedWindow.LocalDesktop() || !Ready(target)) break;
                 Interlocked.Exchange(ref lastCommand,Environment.TickCount64);
                 var result=target.Execute(command,()=>Ready(target));
-                if(!Ready(target)) break;
+                if(!SharedWindow.LocalDesktop() || !Ready(target)) break;
                 output.WriteLine(JsonSerializer.Serialize(result));
             }
         } catch { /* Stop rather than retry an uncertain action. */ }

@@ -2,6 +2,7 @@
 // path is a nonpersistent XDG RemoteDesktop session on the local Wayland seat.
 import {spawn,spawnSync} from 'node:child_process'
 import {Problem,requireThat} from './core.js'
+import {watchScreenHelper} from './screen-interruption.js'
 
 const python='/usr/bin/python3'
 const stopped='Linux screen sharing ended. Check the desktop, unlock it and focus a regular window before requesting again.'
@@ -35,22 +36,22 @@ export function linuxScreen({platform=process.platform,uid=process.getuid?.(),en
   }catch{return null}
 
   let current
-  function stop(s,notify=false){
+  function stop(s,notify=false,issue){
     if(!s || current!==s) return
     current=undefined
     s.signal.removeEventListener('abort',s.abort)
     clearTimeout(s.expiry)
     clearTimeout(s.pending?.timer)
-    s.pending?.reject(new Problem(409,s.ready?stopped:refused))
+    s.pending?.reject(issue||new Problem(409,s.ready?stopped:refused))
     s.pending=undefined
     s.buffer=''
     // Closing both the D-Bus connection and PipeWire fd revokes the grant
     // even if the helper was stuck in a native call.
     s.child.kill('SIGKILL')
-    if(notify && s.ready) adapter.onStop?.()
+    if(notify && s.ready) adapter.onStop?.(issue?.screenReason)
   }
   function send(s,data,timeout){
-    requireThat(!s.pending,409,'Wait for the current Linux screen update.')
+    requireThat(!s.pending && !s.child.stdout.readableEnded,409,'Wait for the current Linux screen update.')
     return new Promise((resolve,reject)=>{
       s.pending={resolve,reject,op:data.op,timer:setTimeout(()=>stop(s,true),timeout)}
       try{s.child.stdin.write(JSON.stringify(data)+'\n')}
@@ -103,11 +104,10 @@ export function linuxScreen({platform=process.platform,uid=process.getuid?.(),en
     const exit=()=>stop(s,true)
     signal.addEventListener('abort',s.abort,{once:true})
     s.expiry=setTimeout(exit,remaining)
-    child.once('exit',exit)
+    watchScreenHelper(child,issue=>stop(s,true,issue))
     child.once('error',exit)
     child.stdin.on('error',exit)
     child.stdout.on('error',exit)
-    child.stdout.on('end',exit)
     child.stdout.setEncoding('utf8')
     child.stdout.on('data',chunk=>receive(s,chunk))
     return send(s,{op:'begin',name:name.slice(0,96).toWellFormed(),account:account.slice(0,96).toWellFormed(),
@@ -133,6 +133,11 @@ def stop(*unused):
     # stream on lock, screen change, helper errors and loss of the hub pipe.
     os._exit(1)
 
+# Exit reasons have a fixed mapping in screen-interruption.js. Never send
+# stack traces or details about an application or the local seat.
+def display_lost(*unused): os._exit(82)
+def capture_lost(*unused): os._exit(83)
+
 def check(ok):
     if not ok: stop()
 
@@ -148,7 +153,7 @@ def local_user(info,uid):
 
 def unlocked():
     info,=call(system,login,seat,props,'GetAll','(s)',login+'.Session')
-    check(local_user(info,os.getuid()))
+    if not local_user(info,os.getuid()): os._exit(81)
 
 def request(interface,method,sig,*args,**options):
     # Subscribe before making the call, including fast cancellation replies.
@@ -178,13 +183,25 @@ def grant(result):
     return node,tuple(size)
 
 def monitor():
-    check(display.get_n_monitors()==1)
-    geom=display.get_monitor(0).get_geometry()
+    if not display or display.get_n_monitors()!=1: display_lost()
+    output=display.get_monitor(0)
+    if not output: display_lost()
+    geom=output.get_geometry()
+    if geom.width<=0 or geom.height<=0: display_lost()
     return geom.width,geom.height
+
+def arrived(sink):
+    global frame_at
+    frame_at=time.monotonic()
+    return Gst.FlowReturn.OK
 
 def guard():
     unlocked()
-    check(time.monotonic()<deadline and monitor()==size and panel.get_mapped())
+    now=time.monotonic()
+    check(now<deadline)
+    if monitor()!=size: display_lost()
+    if not frame_at or now-frame_at>=6: capture_lost()
+    check(panel.get_mapped())
 
 def focused():
     # Metadata and states only. Reject dialogs, unknown focus and secure
@@ -256,11 +273,13 @@ def command(fd,condition):
         check(condition==GLib.IO_IN)
         data=json.loads(sys.stdin.buffer.readline(8192))
         op=data['op']
+        guard()
         target=focused()
         guard()
         deadline=time.monotonic()+15
         if op=='frame':
             sample=frames.get_property('last-sample')
+            if not sample: capture_lost()
             data=sample.get_buffer()
             check(0<data.get_size()<=396000)
             image=base64.b64encode(data.extract_dup(0,data.get_size())).decode('ascii')
@@ -277,11 +296,11 @@ def command(fd,condition):
     except Exception: stop()
 
 def share(data):
-    global session,display,panel,size,node,deadline,frames
+    global session,display,panel,size,node,deadline,frames,frame_at
     deadline=time.monotonic()+min(300,data['until']/1000-time.time())
     GLib.io_add_watch(0,GLib.IO_HUP | GLib.IO_ERR,stop)
     display=Gdk.Display.get_default()
-    check(display and monitor())
+    monitor()
     token='luma'+secrets.token_hex(12)
     session=request(rd,'CreateSession','(a{sv})',session_handle_token=V('s',token))['session_handle']
     check(session==root+'/session/'+sender+'/'+token)
@@ -293,7 +312,8 @@ def share(data):
     check(approved)
     node,size=approved
     unlocked()
-    check(monitor()==size and time.monotonic()<deadline)
+    if monitor()!=size: display_lost()
+    check(time.monotonic()<deadline)
     result,fds=bus.call_with_unix_fd_list_sync(portal,root,cast,'OpenPipeWireRemote',
         V('(oa{sv})',(session,{})),GLib.VariantType.new('(h)'),Gio.DBusCallFlags.NONE,2000,None,None)
     fd=fds.get(result.unpack()[0])
@@ -307,11 +327,17 @@ def share(data):
     source.set_property('fd',fd)
     source.set_property('path',str(node))
     frames=pipe.get_by_name('frames')
+    # A cached appsink last-sample alone cannot prove the stream is live.
+    # Watch arrivals in the streaming thread, never timestamp a cached read.
+    frame_at=None
+    frames.connect('new-sample',arrived)
+    frames.set_property('emit-signals',True)
     messages=pipe.get_bus()
     messages.add_signal_watch()
-    messages.connect('message::error',stop)
-    messages.connect('message::eos',stop)
-    check(pipe.set_state(Gst.State.PLAYING)!=Gst.StateChangeReturn.FAILURE)
+    messages.connect('message::error',capture_lost)
+    messages.connect('message::eos',capture_lost)
+    if pipe.set_state(Gst.State.PLAYING)==Gst.StateChangeReturn.FAILURE: capture_lost()
+    started=time.monotonic()
     panel=Gtk.Window(title='Luma screen sharing')
     panel.set_accept_focus(False)
     panel.set_keep_above(True)
@@ -326,6 +352,10 @@ def share(data):
     button=Gtk.Button(label='Stop sharing')
     button.connect('clicked',stop)
     box.add(label)
+    # A visible elapsed-time indicator lets a damage-driven compositor
+    # publish updates even while the shared app is idle. It sends no input.
+    elapsed=Gtk.Label(label='0:00')
+    box.add(elapsed)
     box.add(button)
     panel.add(box)
     panel.connect('delete-event',stop)
@@ -334,17 +364,23 @@ def share(data):
         if event.new_window_state & (Gdk.WindowState.ICONIFIED | Gdk.WindowState.WITHDRAWN): stop()
         return False
     panel.connect('window-state-event',state_change)
-    display.connect('monitor-added',stop)
-    display.connect('monitor-removed',stop)
+    display.connect('monitor-added',display_lost)
+    display.connect('monitor-removed',display_lost)
     panel.show_all()
     def watch():
-        try: guard()
+        try:
+            guard()
+            minutes,seconds=divmod(int(time.monotonic()-started),60)
+            elapsed.set_text('%d:%02d'%(minutes,seconds))
         except Exception: stop()
         return True
     def ready():
         global deadline
         try:
-            if not panel.get_mapped() or not frames.get_property('last-sample'): return True
+            if not frame_at or not frames.get_property('last-sample'):
+                if time.monotonic()-started>=8: capture_lost()
+                return True
+            if not panel.get_mapped(): return True
             guard()
             deadline=time.monotonic()+15
             GLib.io_add_watch(0,GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR,command)

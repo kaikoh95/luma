@@ -1,18 +1,53 @@
 // The active screen is kept outside render() so polling never recreates
 // a pointer surface under the user's hand. No screen or keystroke is stored.
+// This copy is local to the software on the selected host. Show the same
+// short preparation guide in the app, workspace and local grant sheet.
+export function desktopGuide(platform) {
+  const setup=platform==='macos'?
+    '<p>On that Mac, choose <b>Luma → Keep display ready for screen sharing</b>. An approved connection may light the monitor. Anyone nearby could see it.</p>'+
+    '<p>No monitor? Try <b>Luma → Virtual display…</b> on the Mac. Check that Luma Display is the main display in System Settings before leaving. This option is experimental.</p>':
+    platform==='windows'?'<p>When approving on the PC, select <b>Keep this PC and display awake while sharing</b>. Keep the approved window open and visible.</p>':
+    platform==='linux'?'<p>On the Linux desktop, keep the selected Wayland display active. Confirm sharing in the system prompt.</p>':''
+  return '<details class="desktop-guide"><summary>Sharing with the monitor off</summary>'+
+    '<p>Keep the computer awake, connected and unlocked. Sharing stops if the desktop locks or its display disappears.</p>'+
+    setup+'<p>For browser tasks, choose <b>Run in background</b> on an awake coordinator. No display is needed.</p></details>'
+}
 export function screenFor(a,id){
   if(Array.isArray(a?.targets)) return a.targets.find(d=>d.id===id)
   if(id==='mac' && a?.available) return {id,platform:'macos',canRequest:a.canRequest,namedButtons:a.namedButtons}
 }
-export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,modal,$,toast,close,handlers,chatId,terminal,before,
+export function assistancePanel({owner=false,relay=false,state,api,refresh,button,esc,icon,modal,$,toast,close,handlers,chatId,terminal,before,
   destination=()=>'mac',selected=()=>true,machineName=()=>'Coordinator Mac'}){
   const main=$('main'), host=document.createElement('section')
   host.id='live-assist'
   if(before) before.before(host)
   else main.querySelector('header').after(host)
   const bridge=owner ? handlers?.lumaAssist : undefined
-  let active='',signature='',pending=false,latest=null,plan=null,revision=0
+  let active='',signature='',pending=null,latest=null,plan=null,revision=0
   let resize,expires,sending=false,frameTag='',nextRead=0
+  let timer,stale,epoch=0,pictureVersion=0,stopping='',scope=''
+  let idle=0,idleUntil=0,budget=0,minimum=170
+  let dismissed
+  const endedText=new Map([
+    ['asleep','The display went to sleep. Wake it before reconnecting.'],
+    ['locked','The desktop is locked or protected. Unlock it on the computer to reconnect.'],
+    ['display','The shared display changed. Check the connected display before reconnecting.'],
+    ['capture','Screen frames stopped. Check display power and capture permissions before reconnecting.']
+  ])
+  function showInterruption(ended){
+    host.classList.remove('expanded')
+    host.replaceChildren()
+    if(!ended || dismissed===ended.id || !endedText.has(ended.reason)) return
+    const row=document.createElement('div'),message=document.createElement('p'),done=document.createElement('button')
+    row.className='share-ended'
+    message.setAttribute('role','status')
+    message.textContent='Sharing stopped. '+endedText.get(ended.reason)+' Background browsing can continue while the coordinator is awake.'
+    done.textContent='Dismiss'
+    done.type='button'
+    done.onclick=()=>{dismissed=ended.id;row.remove()}
+    row.append(message,done)
+    host.append(row)
+  }
   let work=null,workStamp='',workBusy=false,workVersion=0,hostActive=false,formChat=''
   const wrongMachine='Choose an available computer in the machine picker to request its screen.'
   const access=()=>state()?.assistance
@@ -26,7 +61,7 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
     (!s.sender || !state()?.self || s.sender===state().self) && assigned(s)===destination() &&
     selected() && target()?.canRequest===true && (!owner || destination()!==state().self)
   const locked=()=>workBusy || work?.stage==='running' || (work?.stage==='waiting' && work.chatId!==chatId())
-  const send=(op,extra={})=>{
+  const send=(op,extra={},guard)=>{
     const s=session()
     if(owner && ['access','upstream','terminalAccess'].includes(op)) return api('assist',{op,...extra})
     if(op==='request'){
@@ -36,7 +71,27 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
     }
     if(!s || (op!=='stop' && (hosting(s)?!['approve','heartbeat'].includes(op):!viewer(s))))
       return Promise.reject(new Error('Screen access changed. Check your connection.'))
-    return api('assist',{op,id:s.id,...(!hosting(s)?{target:assigned(s)}:{}),...extra})
+    return api('assist',{op,id:s.id,...(!hosting(s)?{target:assigned(s)}:{}),...extra},relay?guard:undefined)
+  }
+  function identity(s){
+    const {self,account,pool}=state()||{}
+    return JSON.stringify([s.id,assigned(s),s.sender,s.account,self,account?.id,pool?.id])
+  }
+  function watching(version){
+    const s=session()
+    return version===epoch && !document.hidden && !!active && active!==stopping &&
+      s?.active && active===s.id && viewer(s) && scope===identity(s)
+  }
+  function fresh(){
+    return latest!==null && Date.now()>=latest && Date.now()-latest<5000
+  }
+  function clearFrame(){
+    clearTimeout(stale)
+    latest=null
+    frameTag=''
+    pictureVersion++
+    $('#live-frame')?.removeAttribute('src')
+    clearPlan()
   }
   function clearPlan(discard=false){
     const old=plan
@@ -71,16 +126,18 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
     if($('dialog[open] #assist-consent') && (!local || s.active || $('[data-do="assist-approve"]')?.dataset.id!==s.id && canReview())) close()
     if(s?.permissionRequired && $('dialog[open] #assist-setup')) $('#assist-setup').hidden=false
     if($('dialog[open] #live-goal') && (formChat!==chatId() || !s?.automation)) close()
-    if(active!==id){
+    const current=id?identity(s):''
+    if(scope!==current){
+      scope=current
       active=id
-      frameTag=''
-      nextRead=0
-      latest=null
+      stopping=''
+      idle=idleUntil=0
+      minimum=170
+      clearFrame()
       work=null
       workStamp=''
       workBusy=false
       workVersion++
-      clearPlan()
       if($('dialog[open] #live-text, dialog[open] #live-goal')) close()
     }
     if(hostActive!==!!(active&&local)){
@@ -88,13 +145,17 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
       bridge?.postMessage({active:hostActive})
     }
     if(plan && !currentReview()) clearPlan(true)
-    const signatureNext=JSON.stringify(s && [s.id,s.target,s.active,s.agent,s.automation,s.name,s.account,local,!!visible,id,s.connecting,s.permissionRequired])
+    const ended=!s && access()?.ended
+    const signatureNext=JSON.stringify(ended?[ended.id,ended.target,ended.reason]:s && [scope,s.id,s.target,s.active,s.agent,s.automation,s.name,s.account,local,!!visible,id,s.connecting,s.permissionRequired])
     if(signatureNext===signature) return syncWork(s)
+    clearTimeout(timer)
+    epoch++
+    if(latest!==null || plan) clearFrame()
     resize?.disconnect()
     signature=signatureNext
     host.classList.remove('expanded')
     if(!s){
-      host.replaceChildren()
+      showInterruption(ended)
       if($('dialog[open] #assist-consent')) close()
       return
     }
@@ -112,7 +173,7 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
         'On '+machineName()+', open Luma → Mac permissions. Check Screen Recording and Accessibility, then review the request on that Mac.'
       host.append(tip)
     }
-    if(!active || local) return
+    if(!active || local) return schedule()
     host.insertAdjacentHTML('beforeend',`<div class="live-stage">
       <div class="live-picture">
         <img alt="Live desktop on ${esc(machineName())}. Click to interact." id="live-frame" draggable="false">
@@ -140,7 +201,7 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
       e.target.value=''
     }
     syncWork(s)
-    tick()
+    schedule()
   }
   const feedback=text=>{if($('#live-feedback')) $('#live-feedback').textContent=text}
   const liveWork=()=>['running','waiting'].includes(work?.stage)
@@ -213,7 +274,7 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
   async function taskControl(op,id,initialText){
     const s=session(),chat=chatId()
     if(!s?.active || !s.automation || id!==active || !viewer(s) || workBusy || !chat || document.hidden) return
-    if((op==='goal'||op==='resumeGoal'||op==='task') && (!latest || Date.now()-latest>=5000))
+    if((op==='goal'||op==='resumeGoal'||op==='task') && !fresh())
       return toast('Wait for a fresh screen before starting an app task.')
     if(op==='task'){
       if(liveWork()) return
@@ -247,6 +308,7 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
     }finally{
       if(workVersion===version){
         workBusy=false
+        schedule()
         renderWork()
         void refresh(true)
       }
@@ -262,15 +324,35 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
     positionMarker()
     const run=$('[data-do="assist-run"]')
     if(!run) return
-    const busy=pending || sending || !latest || Date.now()-latest>5000
+    const busy=!!pending || sending || !fresh()
     run.setAttribute('aria-disabled',String(busy))
     run.style.cursor=busy?'progress':''
     if(busy) run.setAttribute('aria-describedby','live-feedback')
     else run.removeAttribute('aria-describedby')
   }
+  // One wake-up for an approval countdown, host heartbeat, or viewer capture.
+  // No interval when disconnected, and no frame queue under slow delivery.
+  function schedule(){
+    clearTimeout(timer)
+    const s=session()
+    if(!s || stopping===s.id || s.until<=Date.now()){
+      if(active && active!==stopping) status()
+      return
+    }
+    let delay=1000
+    if(active && !hosting(s)){
+      if(!watching(epoch)){
+        if(latest!==null) clearFrame()
+        return
+      }
+      if(pending || sending || workBusy) return
+      delay=Math.max(0,Math.max(nextRead,idleUntil)-performance.now())
+    }
+    timer=setTimeout(tick,Math.ceil(Math.min(s.until-Date.now(),delay)))
+  }
   async function tick(){
     const s=session()
-    if(!s) return
+    if(!s || stopping===s.id) return
     const left=Math.max(0,Math.ceil((s.until-Date.now())/1000))
     const time=$('#live-time')
     if(time){
@@ -281,72 +363,106 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
       time.title=elapsed?'Time connected':s.active?'Time remaining':'Request expires in'
     }
     if(left<=0 || (active && !hosting(s) && !viewer(s))) return status()
-    if(!active || pending) return
+    if(!active) return schedule()
     if(hosting(s)){
-      if(canReview() && performance.now()>=nextRead){
-        nextRead=performance.now()+1000
-        send('heartbeat').catch(()=>{})
-      }
-      return
+      if(canReview()) await send('heartbeat').catch(()=>{})
+      return schedule()
     }
-    // An immediate refresh on opening can coincide with the interval.
-    // Leave the current frame in place when the interval lands too soon.
-    if(document.hidden || sending || workBusy || performance.now()<nextRead || (latest && Date.now()-latest>=0 && Date.now()-latest<400)) return
-    pending=true
-    const version=workVersion
+    if(!watching(epoch) || sending || pending || workBusy) return
+    const now=performance.now()
+    if(now<Math.max(nextRead,idleUntil)) return schedule()
+    // Meter starts, not round trips. A short burst on motion, followed by
+    // room for state polling, input and stop under the shared relay quotas.
+    const period=relay || assigned(s)!=='mac'?900:580
+    budget=Math.max(budget,now)+period
+    nextRead=Math.max(now+minimum,budget-3*period)
+    pending=readFrame(s,epoch)
     reviewState()
+    try{await pending}finally{
+      pending=null
+      reviewState()
+      schedule()
+    }
+  }
+  async function readFrame(s,version){
+    const started=Date.now(),taskVersion=workVersion,picture=$('#live-frame')
     try {
       const seen=latest?frameTag:''
       const frame=await send('frame',{frameTag:seen})
-      const picture=$('#live-frame')
-      if(active!==s.id || !picture || !viewer(session()) || session()?.id!==s.id || document.hidden) return
-      if(frame.work && !workBusy && version===workVersion) setWork(frame.work)
-      const unchanged=seen && frame.unchanged===true && seen===frame.frameTag && !frame.image && picture.complete && picture.naturalWidth
+      if(!watching(version) || !picture?.isConnected) return
+      if(frame.work && !workBusy && taskVersion===workVersion) setWork(frame.work)
+      const same=seen && frame.unchanged===true && seen===frame.frameTag && !frame.image
+      const unchanged=picture.complete && picture.naturalWidth && (same && seen===frameTag ||
+        !seen && typeof frame.image==='string' && picture.getAttribute('src')===frame.image)
       if(!unchanged){
         if(typeof frame.image!=='string' || !frame.image.startsWith('data:image/jpeg;base64,'))
           throw new Error('The screen changed. Refreshing the view.')
+        const next=new Image()
+        next.src=frame.image
+        await next.decode()
+        if(!watching(version) || !picture.isConnected) return
         if(!latest) feedback(s.agent?'Click to control or try Agent: click “Compose” in chat.':'Click to control. Agent steps are off.')
+        pictureVersion++
         picture.src=frame.image
         frameTag=typeof frame.frameTag==='string' && /^[a-f0-9-]{36}$/i.test(frame.frameTag)?frame.frameTag:''
       }
-      latest=Date.now()
-      // Avoid starving approved input with overlapping frame requests.
-      nextRead=performance.now()+(unchanged?950:assigned(s)==='mac'?420:690)
-    }catch(e){if(active===s.id){latest=null;frameTag='';nextRead=performance.now()+975;feedback(e.message);toast(e.message)}}
-    finally{pending=false;reviewState()}
+      latest=started
+      if(!fresh()) throw new Error('Screen delayed. Waiting for a fresh view.')
+      clearTimeout(stale)
+      stale=setTimeout(()=>{
+        if(version!==epoch) return
+        clearFrame()
+        feedback('Waiting for a fresh screen.')
+      },Math.min(5000+started,s.until)-Date.now())
+      idle=unchanged?Math.min(5,idle+1):0
+      idleUntil=performance.now()+[12,180,380,750,1250,1900][idle]
+    }catch(e){
+      if(!watching(version)) return
+      clearFrame()
+      if(e.status===429) minimum=450 // Compatible with older coordinators.
+      idleUntil=performance.now()+1000
+      feedback(e.message)
+    }
   }
-  setInterval(tick,500)
   async function input(command){
-    if(!active||sending) return
+    if(!active || sending) return
     if(locked()) return feedback('Take over the app task before sending input.')
-    const id=active,review=plan
+    if(!watching(epoch)) return feedback(wrongMachine)
     if(command) clearPlan()
-    if(!viewer(session())) return feedback(wrongMachine)
     if(!command && !currentReview()) return reviewState()
     if(!command && pending) return feedback('Screen updating. Review the new frame before running these steps.')
-    if(!latest || Date.now()-latest>5000) return feedback('Wait for a fresh screen.')
+    if(!fresh()) return feedback('Wait for a fresh screen.')
+    const version=epoch,review=plan,chat=chatId(),request=revision,frame=pictureVersion
+    const start=performance.now(),terminal=session().terminalRef
     sending=true
+    clearTimeout(timer)
     reviewState()
     try{
-      if(pending) await new Promise(r=>setTimeout(r,140))
-      if(active!==id || session()?.id!==id || !viewer(session()) || locked()) return
+      // Reserve the next turn for this gesture, only if the single capture
+      // already in flight confirms exactly the desktop the user acted on.
+      if(pending){
+        feedback('Checking screen…')
+        await pending
+      }
+      if(!watching(version) || request!==revision || chat!==chatId() || locked()) return
       if(!command && (review!==plan || !currentReview())) return
-      if(!latest || Date.now()-latest>5000) return feedback('Wait for a fresh screen.')
-      if(pending) return feedback('Screen updating. Try again.')
-      pending=true
+      if(!fresh() || performance.now()-start>1200) return feedback('Screen delayed. Check the view before trying again.')
+      if(frame!==pictureVersion || terminal!==session().terminalRef)
+        return feedback('Screen changed. Check the view before trying again.')
+      // The relay verifies sign-in asynchronously. Recheck the original
+      // picture and chat after that lookup, immediately before dispatch.
+      if(!command) clearPlan()
+      const ready=revision
+      const current=()=>watching(version) && !locked() && chat===chatId() && frame===pictureVersion &&
+        ready===revision && fresh() && session().terminalRef===terminal && (!!command || review.until>Date.now())
       feedback('Sending…')
-      try{
-        if(command) await send('input',{input:command})
-        else {
-          clearPlan()
-          await send('run',{plan:review.id,chatId:review.chat})
-        }
-        if(active!==id || session()?.id!==id) return
-        nextRead=0
-        feedback(command?'Input sent':'Steps sent. Check the screen.')
-      } finally{pending=false}
-    }catch(e){if(active===id) feedback(e.message)}
-    finally{sending=false;reviewState()}
+      if(command) await send('input',{input:command},current)
+      else await send('run',{plan:review.id,chatId:review.chat},current)
+      if(!watching(version)) return
+      idle=idleUntil=0
+      feedback(command?'Input sent':'Steps sent. Check the screen.')
+    }catch(e){if(watching(version)) feedback(e.message)}
+    finally{sending=false;reviewState();schedule()}
   }
   async function command(action,id){
     const a=state()?.assistance, s=a?.session
@@ -378,11 +494,15 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
         <p>Ask each time requires approval here. The viewer can see the main display, click, scroll and type until either side stops or disconnects.</p>
         ${trust?'<p>Full control skips future prompts for one pairing. For a web workspace, that includes every browser signed into the linked account. Finish setup on this Mac.</p>'+
           (window.webkit?.messageHandlers?.lumaPermissions?button('mac-full-control',a.trustedCount?'Manage full control…':'Set up full control…','primary'):'<p class="meta">In the Mac app, open Luma → Mac permissions.</p>'):''}
+        ${desktopGuide(hostPlatform())}
         <div class="row">${button(allowed?'assist-revoke':'assist-allow',allowed?'Turn off':'Allow requests',allowed?'danger':'primary',id)}${button('close','Cancel')}</div>`)
     }
     if(owner && (action==='assist-revoke'||action==='assist-allow')) return notify('access',{accountId:id,allow:action==='assist-allow'})
     if(action==='assist-stop' && s && (!id || id===s.id)){
-      clearPlan()
+      stopping=s.id
+      epoch++
+      clearTimeout(timer)
+      clearFrame()
       return notify('stop')
     }
     if(action==='assist-request'){
@@ -463,18 +583,22 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
     if(event.target.open || event.target.tagName!=='DIALOG') return
     for(const field of event.target.querySelectorAll('#live-goal,#live-text')) field.value=''
   },true)
-  document.addEventListener('visibilitychange',()=>{
-    if(document.hidden && active && !hosting(session())){
-      latest=null
-      frameTag=''
-      $('#live-frame')?.removeAttribute('src')
-      clearPlan()
-    }
-  })
+  function pause(){
+    if(!active || hosting(session())) return
+    epoch++
+    clearTimeout(timer)
+    clearFrame()
+    idle=idleUntil=0
+  }
+  document.addEventListener('visibilitychange',()=>document.hidden?pause():schedule())
+  window.addEventListener('pagehide',pause)
+  window.addEventListener('pageshow',schedule)
   // Resolve the destination again at the moment a task opens. The existing
   // screen consent and Start flow are the only route to input on this desktop.
   function appTask(){
-    const s=session(),chat=chatId()
+    const s=session()
+    if(!s) return
+    const chat=chatId()
     if(!s?.active || !s.agent || !s.automation || s.manual || s.terminalRef || !viewer(s) ||
       s.id!==active || !chat || liveWork() || workBusy || !$('#live-frame')?.getClientRects().length) return
     const key=JSON.stringify([s.id,chat,assigned(s)])

@@ -209,6 +209,18 @@ try {
   await frame.waitFor({state:'detached'})
   assert.deepEqual(await owner.evaluate(()=>window.indicator),[true,false])
 
+  // A host whose display went to sleep stays online. Stop sending old frames
+  // and keep the interruption dismissible, even after another snapshot.
+  await operation(peer,'request',()=>button(peer,'assist-request').click())
+  await approve(false)
+  app.hub.assistance.stop('asleep')
+  await frame.waitFor({state:'detached'})
+  const interruption=peer.locator('#live-assist .share-ended')
+  await interruption.getByText(/The display went to sleep/).waitFor()
+  await interruption.getByRole('button',{name:'Dismiss'}).click()
+  await interruption.waitFor({state:'detached'})
+  await owner.waitForFunction(()=>window.indicator.at(-1)===false)
+
   // Consent does not carry over. This time leave agent steps off and revoke
   // the account grant while the session is still active.
   await operation(peer,'request',()=>button(peer,'assist-request').click())
@@ -222,7 +234,7 @@ try {
   await permission.getByText('Off',{exact:true}).waitFor()
   await button(peer,'assist-request').click()
   await peer.getByText('Screen control is off',{exact:true}).waitFor()
-  assert.deepEqual(await owner.evaluate(()=>window.indicator),[true,false,true,false])
+  assert.deepEqual(await owner.evaluate(()=>window.indicator),[true,false,true,false,true,false])
   assert.equal(controls.length,5)
   assert.equal(lookups.length,1)
   assert.ok(frames>=2)

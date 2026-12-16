@@ -7,8 +7,9 @@ import {join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 import {chromium} from 'playwright-core'
 import {start} from './apple-fixture.js'
-import {openBrowserWindow} from '../hub/browser-window.js'
-import {installedBrowser} from '../hub/agent-browser.js'
+import {fixture} from './cloud-fixture.js'
+import {desktopEnvironment,openBrowserWindow} from '../hub/browser-window.js'
+import {canOpenWindow,installedBrowser} from '../hub/agent-browser.js'
 
 // Use the production window, bindings, checks, agent loop and handoff API.
 // Only the model, browser display and network responses are fixtures.
@@ -22,12 +23,13 @@ const open=command('open',{url:site+'/'})
 const finish={tool:'finish',input:'{}',answer:'Task reviewed.'}
 const last=prompt=>JSON.parse(JSON.parse(prompt.observations.split('\n').at(-1)).result)
 const ref=(prompt,label)=>last(prompt).controls.find(c=>c.label===label).ref
-async function setup(t,decide){
+async function setup(t,decide,{background=false,display=true}={}){
   const dir=mkdtempSync(join(tmpdir(),'luma-tab-'))
   const prompts=[],pages=[],requests=[]
   let instance
   async function launch(options){
-    assert.equal(options.headless,false)
+    assert.equal(options.headless,background)
+    if(background) assert(!options.env.DISPLAY && !options.env.WAYLAND_DISPLAY)
     assert.equal(options.chromiumSandbox,true)
     instance=await chromium.launch({...options,headless:true})
     const create=instance.newContext.bind(instance)
@@ -49,7 +51,8 @@ async function setup(t,decide){
     }
     return instance
   }
-  const browser={detect:()=>installedBrowser()||chromium.executablePath(),live:(path,signal)=>openBrowserWindow(path,signal,launch)}
+  const browser={detect:()=>installedBrowser()||chromium.executablePath(),canOpenWindow:()=>display,
+    live:(path,signal,mode)=>openBrowserWindow(path,signal,launch,mode)}
   const app=await start({dir,port:0,lanPort:0,hosts:()=>[],hostPlatform:'macos',sample:()=>({cores:4}),
     catalog:{apps:[],browsers:[]},providerKey:null,providerFetch:async()=>Response.json({models:[]}),
     think:async(input,args)=>{
@@ -76,9 +79,10 @@ async function setup(t,decide){
     assert.fail('No '+kind+' request')
   }
   const run=()=>hub.sessions.ask('mac',{...ids,agent:true,target:'mac',text:'Open Luma live browser and fill in the plant journal'})
-  const act=(h,decision,more)=>handle('respond',{handoffId:h.id,decision,...more})
+  const act=(h,decision,more)=>handle('respond',{handoffId:h.id,decision,
+    ...(!background && h.canOpenWindow && decision==='approve'?{browserMode:'visible'}:{}),...more})
   const saved=()=>readFileSync(hub.file,'utf8')
-  return {run,pending,act,pages,requests,handle,prompts,saved,connected:()=>!!instance?.isConnected()}
+  return {run,pending,act,pages,requests,handle,prompts,saved,ids,hub,connected:()=>!!instance?.isConnected()}
 }
 
 test('live site actions are reviewed, replaced by human input and verified in the same task tab',async t=>{
@@ -209,4 +213,189 @@ test('each live site has its own context, switching re-inspects and a different 
   assert.equal(res.session.state,'complete',res.reply)
   assert.deepEqual(last(f.prompts.at(-1)).tabs,[{tab:'b1',site}])
   assert(a.isClosed() && b.isClosed())
+})
+
+test('display-less Linux still detects Chromium and headless children do not inherit display or provider access',()=>{
+  const env={HOME:'/fixture',LANG:'en',DISPLAY:':0',WAYLAND_DISPLAY:'display',DBUS_SESSION_BUS_ADDRESS:'bus',API_TOKEN:'private'}
+  assert.equal(installedBrowser('linux',{},path=>path==='/usr/bin/chromium'),'/usr/bin/chromium')
+  assert.equal(canOpenWindow('linux',{}),false)
+  assert.equal(canOpenWindow('linux',env),true)
+  assert.deepEqual(desktopEnvironment(env,'background'),{HOME:'/fixture',LANG:'en'})
+})
+
+const background={background:true,display:false}
+async function review(t){
+  const f=await setup(t,(p,n)=>n===1?open:n===2?command('click',{ref:ref(p,'Save entry')}):finish,background)
+  const done=f.run()
+  const entry=await f.pending('approval')
+  assert.equal(entry.browserMode,'background')
+  assert.equal(entry.canOpenWindow,false)
+  assert.throws(()=>f.act(entry,'approve',{browserMode:'visible'}),{status:400})
+  const preview=(id=entry.id)=>f.handle('browserPreview',{handoffId:id})
+  await assert.rejects(preview(),{status:409})
+  f.act(entry,'approve')
+  const h=await f.pending('approval')
+  assert.equal(h.liveTab,'b1')
+  assert.equal(h.browserMode,'background')
+  assert.equal(h.canPreview,true)
+  const [page]=f.pages
+  assert.deepEqual(page.viewportSize(),{width:1280,height:800})
+  const read=()=>preview(h.id)
+  const click=({previewId,preview})=>f.act(h,'click',{previewId,controlId:preview.controls.find(c=>c.label==='Change heading').controlId})
+  return {...f,h,read,click,done,page}
+}
+
+test('a background action has an exact, one-use public layout, allowing a different ordinary click',async t=>{
+  const f=await review(t)
+  await f.page.locator('input').fill('PRIVATE FIELD')
+  const earlier=await f.read(),current=await f.read()
+  assert.equal(current.handoffId,f.h.id)
+  assert.equal(current.liveTab,'b1')
+  assert.notEqual(current.previewId,earlier.previewId)
+  assert.doesNotMatch(JSON.stringify(current),/PRIVATE FIELD|https:|value|"ref"|manualRef|image|base64/)
+  const {controls}=current.preview
+  assert.equal(controls.length,3)
+  for(const c of controls){
+    assert(c.x>=0 && c.y>=0 && c.width>0 && c.height>0 && c.x+c.width<=1 && c.y+c.height<=1)
+    assert.equal(c.target,c.label==='Save entry')
+    assert.equal(!!c.controlId,c.label==='Change heading')
+  }
+  assert.throws(()=>f.click(earlier),{status:409})
+  assert.throws(()=>f.act(f.h,'click',{previewId:current.previewId,controlId:randomUUID()}),{status:409})
+  assert.throws(()=>f.act(f.h,'approve',{browserMode:'visible'}),{status:400})
+  const guess={op:'browserPreview',...f.ids,handoffId:f.h.id}
+  const other=f.hub.pair({name:'Other device',platform:'windows',code:f.hub.createInvite().code,capabilities:['note']}).deviceId
+  assert.throws(()=>f.hub.sessions.handle(other,guess),{status:404})
+  assert.throws(()=>f.handle('browserPreview',{handoffId:f.h.id,extra:true}),{status:400})
+  assert.doesNotMatch(JSON.stringify(f.hub.state('mac').chatSessions)+f.saved(),/PRIVATE FIELD|Plant journal|Change heading|Save entry|previewId|controlId/)
+  f.click(current)
+  assert.throws(()=>f.click(current),{status:409})
+  await assert.rejects(f.read(),{status:409})
+  const final=await f.done
+  assert.equal(final.session.state,'complete',final.reply)
+  assert.equal(final.session.agent.steps.at(-1).title,'Your button choice')
+  assert.match(last(f.prompts[2]).text,/Changed by person/)
+  assert.match(last(f.prompts[2]).ownerChoice,/replaced/)
+  assert.doesNotMatch(JSON.stringify(f.prompts),/Saved locally|PRIVATE FIELD/)
+  assert.equal(f.connected(),false)
+})
+
+test('a changed or private document retires a preview and cannot dispatch the replacement click',async t=>{
+  for(const scenario of ['private','changed']){
+    const f=await review(t),snapshot=await f.read()
+    if(scenario==='private'){
+      await f.page.goto(site+'/step')
+      await assert.rejects(f.read(),{status:409})
+      assert.throws(()=>f.click(snapshot),{status:409})
+      f.handle('stop')
+    }else{
+      await f.page.getByText('Change heading').evaluate(node=>node.replaceWith(node.cloneNode(true)))
+      f.click(snapshot)
+    }
+    const final=await f.done
+    assert.equal(final.session.state,scenario==='private'?'stopped':'failed')
+    assert.doesNotMatch(JSON.stringify(f.prompts)+f.saved(),/Private screen marker|Changed by person|Saved locally/)
+    assert.equal(f.connected(),false)
+  }
+})
+
+test('private background transition offers only a fresh landing page, never exports state or retries',async t=>{
+  const f=await setup(t,(_,n)=>n===1?command('open',{url:site+'/step'}):finish,background)
+  const done=f.run()
+  f.act(await f.pending('approval'),'approve')
+  const h=await f.pending('browser')
+  assert.equal(h.browserMode,'background')
+  assert.equal(h.liveTab,undefined)
+  assert.equal(h.canRequestScreen,undefined)
+  assert.equal(h.website,site+'/step')
+  assert.equal(f.prompts.length,1)
+  await assert.rejects(f.handle('browserPreview',{handoffId:h.id}),{status:409})
+  f.act(h,'continue')
+  assert.equal((await done).session.state,'complete')
+  assert.deepEqual(f.requests,['/step'])
+  assert.match(last(f.prompts[1]).handoff,/No action/)
+  assert.doesNotMatch(JSON.stringify(f.prompts)+f.saved(),/Private screen marker|password|Password/)
+  assert.equal(f.connected(),false)
+})
+
+test('background takeover replaces the proposed action with a private review on a separate device',async t=>{
+  const f=await review(t)
+  const snapshot=await f.read()
+  f.act(f.h,'takeover')
+  const h=await f.pending('browser')
+  assert.equal(h.website,site+'/')
+  assert.equal(h.browserMode,'background')
+  assert.equal(h.canPreview,undefined)
+  assert.throws(()=>f.click(snapshot),{status:409})
+  assert.equal(await f.page.locator('h1').textContent(),'Plant journal')
+  f.act(h,'continue')
+  assert.equal((await f.done).session.state,'complete')
+  assert.equal(f.connected(),false)
+})
+
+test('encrypted portal previews are scoped to the requesting workspace, expire and require a fresh owner choice',async t=>{
+  const f=await fixture()
+  const {hub}=f,prompts=[]
+  const siteOwner=await f.pair('owner','web','Private workspace')
+  const another=await f.pair('owner','web','Another workspace')
+  let instance
+  t.after(async()=>{await instance?.close();f.close()})
+  hub.sessions.grace=1
+  hub.ai.agentModel=()=>({enabled:true,provider:'ollama',local:true,name:'Fixture'})
+  hub.ai.agentCompletion=async(provider,prompt)=>{
+    const parsed=JSON.parse(prompt.user)
+    prompts.push(parsed)
+    const decision=prompts.length===1?open:
+      prompts.length===2?command('click',{ref:ref(parsed,'Save entry')}):finish
+    return {text:JSON.stringify(decision)}
+  }
+  hub.agent.browser={detect:()=>installedBrowser()||chromium.executablePath(),canOpenWindow:()=>false,
+    live:(path,signal,mode)=>openBrowserWindow(path,signal,async options=>{
+      assert.equal(options.headless,true)
+      instance=await chromium.launch(options)
+      const make=instance.newContext.bind(instance)
+      instance.newContext=async settings=>{
+        const context=await make(settings),startPage=context.newPage.bind(context)
+        context.newPage=async()=>{
+          const page=await startPage()
+          await page.route('**/*',route=>route.fulfill({body,contentType:'text/html'}))
+          return page
+        }
+        return context
+      }
+      return instance
+    },mode)}
+  const turn={chatId:randomUUID(),turnId:randomUUID()}
+  const send=data=>siteOwner.call('sessions',{...turn,...data})
+  const wait=async ready=>{
+    for(let i=0;i<350;i++){
+      const status=await send({op:'status'})
+      if(ready(status)) return status
+      if(status.result) assert.fail('Unexpected browser result '+status.result.reply)
+      await delay(20)
+    }
+    assert.fail('No synthetic browser approval')
+  }
+  await siteOwner.call('ask',{...turn,agent:true,modelFirst:true,background:true,target:'mac',text:'Review the journal'})
+  const initial=(await wait(s=>s.session.agent?.handoff)).session.agent.handoff
+  await send({op:'respond',decision:'approve',handoffId:initial.id})
+  const h=(await wait(s=>s.session.agent?.handoff?.canPreview)).session.agent.handoff
+  const request={op:'browserPreview',handoffId:h.id}
+  await assert.rejects(another.call('sessions',{...turn,...request}),{status:404})
+  const choice=async()=>{
+    const {previewId,preview}=await send(request)
+    assert.match(preview.text,/Plant journal/)
+    return {op:'respond',handoffId:h.id,decision:'click',previewId,
+      controlId:preview.controls.find(c=>c.label==='Change heading').controlId}
+  }
+  const old=await choice()
+  const expired=performance.now()+31000
+  const timer=t.mock.method(performance,'now',()=>expired)
+  try{assert.throws(()=>hub.sessions.handle(siteOwner.id,{...turn,...old}),{status:409})}
+  finally{timer.mock.restore()}
+  await send(await choice())
+  assert.equal((await wait(s=>s.result)).session.state,'complete')
+  assert.match(last(prompts.at(-1)).text,/Changed by person/)
+  assert.doesNotMatch(JSON.stringify(f.wire)+readFileSync(hub.file,'utf8'),
+    /Plant journal|Save entry|Change heading|Changed by person|controlId|previewId/)
 })

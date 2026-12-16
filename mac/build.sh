@@ -25,8 +25,10 @@ fi
 compiler=(xcrun swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5 -O -parse-as-library
     -file-prefix-map "$(cd .. && pwd -P)=.")
 "${compiler[@]}" ProviderKey.swift -o "$stage/luma-credentials"
-"${compiler[@]}" Action/*.swift -o "$stage/luma-action"
-"${compiler[@]}" Launcher/*.swift -o "$contents/MacOS/Luma"
+"${compiler[@]}" Action/*.swift Launcher/ShareDisplay.swift -o "$stage/luma-action"
+xcrun clang -target "$(uname -m)-apple-macos14.0" -fobjc-arc -O2 -c VirtualMonitor.m -o "$stage/VirtualMonitor.o"
+"${compiler[@]}" -D LUMA_VIRTUAL_DISPLAY -import-objc-header VirtualMonitor.h \
+    Launcher/*.swift "$stage/VirtualMonitor.o" -o "$contents/MacOS/Luma"
 if [[ -f ../hub/Intelligence.swift && -d "$SDKROOT/System/Library/Frameworks/FoundationModels.framework" ]]; then
     "${compiler[@]}" ../hub/Intelligence.swift -o "$stage/luma-intelligence"
 fi

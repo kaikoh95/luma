@@ -19,10 +19,52 @@ static class ScreenChecks {
         catch(Exception e) when(e is InvalidDataException or JsonException or KeyNotFoundException or FormatException) {return;}
         throw new Exception("An invalid screen command was accepted.");
     }
+    static void PowerChecks() {
+        const uint continuous=0x80000000,preventIdle=0x80000003;
+        var calls=new List<uint>();
+        uint Set(uint flags) { calls.Add(flags); return continuous; }
+        using(var declined=new ScreenPower(Set)) {}
+        using(var off=new ScreenPower(Set)) {
+            off.Begin(false);
+            off.Begin(true); // no change after the local choice
+            Check(!off.Active);
+        }
+        Check(calls.Count==0);
+        var share=new ScreenPower(Set);
+        share.Begin(true);
+        share.Begin(true);
+        Check(share.Active && calls.SequenceEqual([preventIdle]));
+        share.Dispose();
+        share.Dispose();
+        share.Begin(true);
+        Check(!share.Active && calls.SequenceEqual([preventIdle,continuous]));
+        calls.Clear();
+        using(var refused=new ScreenPower(flags=>{ calls.Add(flags); return 0; })) {
+            refused.Begin(true);
+            Check(!refused.Active);
+        }
+        Check(calls.SequenceEqual([preventIdle]));
+        calls.Clear();
+        using(var previous=new ScreenPower(flags=>{ calls.Add(flags); return continuous|1; }))
+            previous.Begin(true);
+        Check(calls.SequenceEqual([preventIdle,continuous|1]));
+    }
     public static void Run() {
+        PowerChecks();
+        var display=new Rectangle(0,0,1920,1080);
+        Check(ScreenProtocol.ScreenStatus(true,display)==0);
+        Check(ScreenProtocol.ScreenStatus(false,display,true)==81);
+        Check(ScreenProtocol.ScreenStatus(false,null)==81);
+        Check(ScreenProtocol.ScreenStatus(true,null)==82);
+        Check(ScreenProtocol.ScreenStatus(true,Rectangle.Empty,true)==82);
+        Check(ScreenProtocol.ScreenStatus(true,display,true)==83);
+
         string prompt="""{"op":"begin","name":"Test PC","account":"Test account","agent":true,"automation":true,"until":300100}""";
         var allow=ScreenProtocol.Invite(Read(prompt),100);
         Check(allow.Agent && allow.Automation && !allow.ToString().Contains("Test"));
+        // The caller cannot opt the local PC into a power request.
+        Check(ScreenProtocol.Invite(Read(prompt[..^1]+",\"keepAwake\":true}"),100)==allow);
+        Blocked(()=>Parse("""{"op":"keepAwake"}"""));
         Blocked(()=>ScreenProtocol.Invite(Read(prompt),300100));
         Blocked(()=>ScreenProtocol.Invite(Read(prompt),0));
         Blocked(()=>ScreenProtocol.Invite(Read(prompt.Replace("true","false").Replace("\"automation\":false","\"automation\":true")),100));

@@ -62,3 +62,21 @@ test('a restarted receiver never inherits consent and a stale command cannot be 
   assert.equal(service.status('mac').session,null)
   assert.equal(service.relay.hosts.size,0)
 })
+
+test('screen stop reasons from a paired receiver are bound to that receiver instance, current session and original viewer',async t=>{
+  const f=await fixture()
+  t.after(f.close)
+  const host=await f.pair(),viewer=await f.pair('owner','web'),other=await f.pair('owner','web')
+  const announcement={op:'host',instance:randomUUID(),enabled:true}
+  const call=data=>host.call('assist',{...announcement,...data})
+  await call()
+  const target=host.id
+  const {session:{id}}=await viewer.call('assist',{op:'request',target})
+  await call({id:randomUUID(),stop:true,screenReason:'locked'})
+  assert.equal((await viewer.call('state')).assistance.session.id,id)
+  await call({id,stop:true,screenReason:'display'})
+  assert.deepEqual((await viewer.call('state')).assistance.ended,{id,target,reason:'display'})
+  assert.equal((await other.call('state')).assistance.ended,undefined)
+  await call({instance:randomUUID()})
+  assert.equal((await viewer.call('state')).assistance.ended,undefined)
+})

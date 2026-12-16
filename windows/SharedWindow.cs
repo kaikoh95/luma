@@ -38,7 +38,14 @@ sealed partial class SharedWindow : IDisposable {
     [DllImport("advapi32.dll")] static extern bool GetTokenInformation(SafeAccessTokenHandle token,int kind,out int value,int length,out int needed);
 
     static readonly int session=Process.GetCurrentProcess().SessionId;
-    public static bool LocalDesktop() {
+    public static bool LocalDesktop(bool captureFailed=false) {
+        bool local=ConsoleDesktop();
+        int code=ScreenStatus(local,local?Screen.PrimaryScreen?.Bounds:null,captureFailed);
+        if(code==0) return true;
+        Environment.ExitCode=code;
+        return false;
+    }
+    static bool ConsoleDesktop() {
         if(session==0 || WTSGetActiveConsoleSessionId()!=session) return false;
         nint desk=OpenInputDesktop(0,false,1); // DESKTOP_READOBJECTS only
         if(desk==0) return false;
@@ -140,7 +147,7 @@ sealed partial class SharedWindow : IDisposable {
             element.GetCurrentPropertyValue(AutomationElement.IsPasswordProperty,true) is false);
     }
     void Guard(Func<bool> ready,Rectangle area,bool typing=false) {
-        Require(ready() && LocalDesktop());
+        Require(LocalDesktop() && ready());
         var focus=AutomationElement.FocusedElement;
         Safe(focus);
         if(typing) Require(focus.Current.ControlType==ControlType.Edit || focus.Current.ControlType==ControlType.Document);
@@ -150,7 +157,12 @@ sealed partial class SharedWindow : IDisposable {
         var area=Area(window);
         Guard(ready,area);
         if(command.Op=="frame") {
-            var result=Frame(area);
+            object result;
+            try { result=Frame(area); }
+            catch {
+                LocalDesktop(captureFailed:true);
+                throw;
+            }
             Guard(ready,area);
             lastFrame=area;
             frameAt=Environment.TickCount64;

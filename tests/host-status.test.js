@@ -122,6 +122,96 @@ test('Mac permission probes require the native launch proof, validate all flags,
   for(const probe of calls) assert.deepEqual(probe,{args:['--permissions'],payload:{}})
 })
 
+test('Mac display preparation requires the exact native session and fresh grants without starting or extending sharing',
+  {timeout:8000},async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'luma-display-ready-'))
+  const token=randomUUID(),permissionsProof=randomUUID(),instance=randomUUID()
+  const all={screenRecording:true,accessibility:true,postEvent:true},calls=[]
+  let probe=()=>all
+  const app=await start({dir,port:0,lanPort:0,hostPlatform:'macos',browserOrigin:'loopback',hosts:()=>[],sample:()=>reading,
+    token,instance,permissionsProof,catalog:{apps:[],browsers:[]},providerKey:null,think:null,
+    execute:async(payload,args,signal)=>{calls.push([payload,args]);return probe(signal)}})
+  t.after(()=>{app.close();rmSync(dir,{recursive:true,force:true})})
+  const {hub}=app,screen=hub.assistance
+  const origin='http://127.0.0.1:'+app.port,endpoint='/v1/host/display-ready'
+  const peer=await pairBrowser(app,local({origin,token}))
+  const authorization='Bearer '+token+'.'+permissionsProof
+  const post=(data,headers={},base=origin)=>fetch(base+endpoint,{method:'POST',
+    headers:{authorization,'content-type':'application/json',...headers},body:JSON.stringify(data)})
+  const pair=()=>hub.pair({name:'Device',platform:'windows',code:hub.createInvite().code,capabilities:['note']}).deviceId
+  const deviceId=pair(),ordinary=pair()
+  const trust=enabled=>screen.setTrust({deviceId,enabled,agent:false})
+  const request=async sender=>(await screen.handle(sender,{op:'request',target:'mac'})).session
+  trust(true)
+  const {id}=await request(ordinary)
+  assert.equal((await post({id})).status,403)
+  assert.equal(calls.length,0)
+  await screen.handle('mac',{op:'approve',id})
+  const host=screen.session.host,viewer=screen.session.viewer
+  assert.deepEqual(await (await post({id})).json(),{ok:true,id})
+  assert.equal(screen.session.host,host)
+  assert.equal(screen.session.viewer,viewer)
+  screen.stop()
+  const active=await request(deviceId),data={id:active.id}
+  const count=calls.length
+  for(const headers of [{origin},{authorization:'Bearer '+token},{authorization:'Bearer '+token+'.'+instance}])
+    assert.equal((await post(data,headers)).status,403)
+  assert.equal((await post(data,{...peer,origin:app.browserURL},app.browserURL)).status,404)
+  assert.equal((await fetch(origin+endpoint,{headers:{authorization}})).status,405)
+  assert.equal((await post({id})).status,403)
+  for(const body of [{}, {...data,agent:true},{id:1},{id:'wrong'}]) assert.equal((await post(body)).status,400)
+  assert.equal(calls.length,count)
+  const ready=await post(data)
+  assert.equal(ready.headers.get('cache-control'),'no-store')
+  assert.deepEqual(await ready.json(),{ok:true,...data})
+  assert.equal(screen.session.active,false)
+  assert.equal(screen.session.host,undefined)
+  assert.equal(screen.session.agent,false)
+  await assert.rejects(screen.handle(deviceId,{op:'frame',...data}),{status:403})
+  for(const key of Object.keys(all)){
+    probe=()=>({...all,[key]:false})
+    assert.equal((await post(data)).status,409)
+    assert.equal(screen.session.active,false)
+  }
+  screen.stop()
+  const denied=await request(deviceId)
+  assert.equal(denied.permissionRequired,true)
+  probe=()=>all
+  assert.equal((await post({id:denied.id})).status,403)
+  screen.stop()
+  const checking=Promise.withResolvers(),grants=Promise.withResolvers()
+  probe=()=>{checking.resolve();return grants.promise}
+  const pending=request(deviceId)
+  await checking.promise
+  assert.equal((await post({id:screen.session.id})).status,403)
+  grants.resolve(all)
+  const trusted=await pending
+  const entered=Promise.withResolvers(),later=Promise.withResolvers()
+  probe=signal=>{entered.resolve(signal);return later.promise}
+  const check=post({id:trusted.id})
+  const signal=await entered.promise
+  trust(false)
+  assert(signal.aborted)
+  const replacement=await request(ordinary)
+  later.resolve(all)
+  assert.equal((await check).status,403)
+  assert.equal(screen.session.id,replacement.id)
+  assert.equal(screen.session.active,false)
+  screen.stop()
+  // An active remote viewer must never prepare the local display.
+  const announcement={op:'host',instance:randomUUID(),enabled:true}
+  await screen.handle(ordinary,announcement)
+  const {session:outbound}=await screen.handle('mac',{op:'request',target:ordinary})
+  const poll=screen.handle(ordinary,{...announcement,id:outbound.id,active:true,until:Date.now()+60000})
+  assert.equal(screen.session.active,true)
+  const before=calls.length
+  assert.equal((await post({id:outbound.id})).status,403)
+  assert.equal(calls.length,before)
+  screen.stop()
+  await poll
+  for(const call of calls) assert.deepEqual(call,[{},['--permissions']])
+})
+
 // Same aggregate calculation as the original native status poll.
 function badges({jobs,agent,assistance,linkedMac}){
   const pending=jobs.filter(j=>j.status==='pending' && j.target==='mac').length

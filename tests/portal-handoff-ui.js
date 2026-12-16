@@ -43,6 +43,12 @@ await portalFixture(async({page,hub,web,cloud,open,refresh,settled,history,chatI
       if(deny==='status') throw new Problem(403,'Synthetic private error')
       return {session}
     }
+    if(data.op==='browserPreview'){
+      return {handoffId:details.id,liveTab:details.liveTab,previewId:'3001bf1b-8edd-46d9-a86c-abe74b7c77a1',
+        preview:{text:'Text <img src=x> is inert.',controls:[
+          {role:'button',label:'Proposed step',x:.2,y:.1,width:.1,height:.1,target:true},
+          {role:'button',label:'Another view',x:.7,y:.4,width:.15,height:.1,controlId:'d52bbb9a-3b7a-4e36-acaf-06e026581999'}]}}
+    }
     if(data.op==='respond'){
       answers.push(data)
       if(deny==='respond') throw new Problem(403,'Synthetic private error')
@@ -391,6 +397,27 @@ await portalFixture(async({page,hub,web,cloud,open,refresh,settled,history,chatI
   await ready(handback)
   assert(await planning.isHidden())
   delete turn.agent.browserControl
+  const openTab=request('approval','Start a new tab',{browserMode:'background',canOpenWindow:true})
+  await refresh()
+  await ready(button('Open in window'))
+  await button('Open in window').click()
+  await info.filter({hasText:/sent/i}).waitFor()
+  await settled()
+  assert.deepEqual(answers.at(-1),{op:'respond',chatId,turnId,handoffId:openTab,decision:'approve',browserMode:'visible'})
+  const preview=request('approval','Review browser step',{...tab,browserMode:'background',canPreview:true})
+  await refresh()
+  await ready(button('Preview page'))
+  await page.click('.br-preview')
+  await page.waitForSelector('.br-list button')
+  assert.equal(await panel.locator('.br-copy img').count(),0)
+  await checkLayout()
+  await page.click('.br-list button')
+  await page.click('.br-commit')
+  await info.filter({hasText:/sent/i}).waitFor()
+  await settled()
+  assert.deepEqual(answers.at(-1),{op:'respond',chatId,turnId,handoffId:preview,decision:'click',
+    previewId:'3001bf1b-8edd-46d9-a86c-abe74b7c77a1',controlId:'d52bbb9a-3b7a-4e36-acaf-06e026581999'})
+  assert.equal(await panel.locator('.br-copy').count(),0)
   await page.setViewportSize({width:1160,height:820})
 
   // A newer stream packet can advertise a request before the next snapshot.
@@ -404,7 +431,7 @@ await portalFixture(async({page,hub,web,cloud,open,refresh,settled,history,chatI
   assert.match(await panel.innerText(),/Review from live progress/)
   await canControl()
   assert.equal(await editor.inputValue(),'Keep my chat draft')
-  assert.equal(answers.length,10)
+  assert.equal(answers.length,12)
   assert.equal(history().revision,saved)
   assert(!calls.includes('ask'))
   assert(!await page.evaluate(text=>[localStorage,sessionStorage].some(s=>JSON.stringify(s).includes(text)),rawAnswer))

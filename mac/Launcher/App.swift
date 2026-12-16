@@ -108,8 +108,16 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     }
     private var workItem: NSMenuItem!
     private var awakeItem: NSMenuItem!
+    private var sharingAwakeItem: NSMenuItem!
+    private static let sharingAwakeKey = "keepMacAwakeDuringScreenSharing"
+    private var displayReadyItem: NSMenuItem!
+    private var checkingDisplayPreference = false
+    private static let displayReadyKey = "keepDisplayReadyDuringScreenSharing"
 
     private let routes = DashboardNavigation()
+    #if LUMA_VIRTUAL_DISPLAY
+    private let virtualDisplay = VirtualMonitorMenu()
+    #endif
     private weak var importPanel: NSOpenPanel?
 
     static func main() {
@@ -258,6 +266,17 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         app.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
         app.addItem(withTitle: "Mac permissions…", action: #selector(openPermissions), keyEquivalent: "").target = self
         installAwakeOption(in: app)
+        #if LUMA_VIRTUAL_DISPLAY
+        virtualDisplay.install(in:app) { [weak self] in
+            guard let self, let controller = self.hub, controller.ready, !self.sharing.active,
+                  !self.appTask.active, !self.audio.active, self.meeting?.clock.active != true,
+                  let state = try? await controller.status(), self.hub === controller,
+                  !self.sharing.active, !self.appTask.active, !self.audio.active,
+                  self.meeting?.clock.active != true else { return false }
+            return VirtualMonitorMenu.canChange(sharing:state.sharing, trusted:state.setup.trustedSession,
+                request:state.setup.screenRequest, unlocked:NSApp.isProtectedDataAvailable && ShareDisplay.currentConsole)
+        }
+        #endif
         activity.changed = { [weak self] in self?.updateWorkMenu() }
         updateWorkMenu()
         app.addItem(.separator())
@@ -473,6 +492,77 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             menu.addItem(withTitle: "Idle sleep only · May use more power", action: nil, keyEquivalent: "")
         }
         awakeItem = entry
+        let screen = menu.addItem(withTitle:"Keep Mac awake during screen sharing",
+                                  action:#selector(toggleSharingAwake),keyEquivalent:"")
+        screen.target = self
+        let message = "Pause idle system sleep only while sharing an active desktop. Display sleep and screen lock still end sharing. May use more power."
+        screen.toolTip = message
+        screen.setAccessibilityHelp(message)
+        sharingAwakeItem = screen
+        sharing.power.changed = { [weak self] in self?.updateSharingPower() }
+        sharing.power.setEnabled(UserDefaults.standard.bool(forKey:Self.sharingAwakeKey))
+
+        let display = menu.addItem(withTitle:"Keep display ready for screen sharing",
+                                   action:#selector(toggleDisplayReady),keyEquivalent:"")
+        display.target = self
+        display.toolTip = "A trusted connection may light up the monitor on an awake, unlocked Mac. The display may stay on during active sharing."
+        display.setAccessibilityHelp(display.toolTip)
+        displayReadyItem = display
+        sharing.displayPower.changed = { [weak self] in self?.updateDisplayPower() }
+        sharing.displayPower.setEnabled(UserDefaults.standard.bool(forKey:Self.displayReadyKey))
+    }
+
+    private func updateDisplayPower() {
+        displayReadyItem.state = sharing.displayPower.enabled ? .on : .off
+        if #available(macOS 14.4, *) {
+            displayReadyItem.subtitle = sharing.displayPower.holding ?
+                "Display ready · Lock still ends sharing" : "May light the monitor · Set before sharing"
+        }
+    }
+
+    @objc private func toggleDisplayReady() {
+        if sharing.displayPower.enabled {
+            sharing.displayPower.setEnabled(false)
+            UserDefaults.standard.set(false,forKey:Self.displayReadyKey)
+            return
+        }
+        guard !checkingDisplayPreference, let hub, hub.ready, !sharing.active, !appTask.active,
+              window.isKeyWindow, window.attachedSheet == nil else { NSSound.beep(); return }
+        checkingDisplayPreference = true
+        let revision = sharing.revision
+        Task { @MainActor in
+            defer { checkingDisplayPreference = false }
+            @MainActor func clean() async -> Bool {
+                guard let status = try? await hub.status() else { return false }
+                return self.hub === hub && hub.ready && self.sharing.revision == revision &&
+                    !self.sharing.active && !self.appTask.active && !status.sharing &&
+                    status.setup.trustedSession == nil && status.setup.screenRequest == nil &&
+                    self.window.isVisible && NSApp.isActive && AssistIndicator.consoleAvailable
+            }
+            guard await clean(), window.attachedSheet == nil else { NSSound.beep(); return }
+            let alert = NSAlert()
+            alert.messageText = "Let approved connections wake this display?"
+            alert.informativeText = "A pairing with full control can light up a sleeping monitor while this Mac is awake and unlocked. Anyone near the Mac may see the desktop. During sharing, the display can stay on and use more power.\n\nThis never unlocks the Mac or changes sleep settings. A new request that still needs your approval cannot wake the display."
+            alert.addButton(withTitle:"Cancel")
+            alert.addButton(withTitle:"Keep Display Ready")
+            guard await alert.beginSheetModal(for:window) == .alertSecondButtonReturn else { return }
+            // A share that starts while the sheet is visible invalidates this choice.
+            guard await clean() else { NSSound.beep(); return }
+            sharing.displayPower.setEnabled(true)
+            UserDefaults.standard.set(true,forKey:Self.displayReadyKey)
+        }
+    }
+
+    private func updateSharingPower() {
+        sharingAwakeItem.state = sharing.power.enabled ? .on : .off
+        if #available(macOS 14.4, *) {
+            sharingAwakeItem.subtitle = sharing.power.holding ?
+                "Idle sleep paused · Lock still ends sharing" : "Display sleep and lock stay unchanged"
+        }
+    }
+    @objc private func toggleSharingAwake() {
+        sharing.power.setEnabled(!sharing.power.enabled)
+        UserDefaults.standard.set(sharing.power.enabled,forKey:Self.sharingAwakeKey)
     }
 
     private func updateWorkMenu() {
@@ -533,6 +623,8 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         badgeTask?.cancel()
         badgeTask = nil
         activity.clear()
+        sharing.power.clear()
+        sharing.displayPower.clear()
     }
 
     private func watchApprovals(_ hub: Hub) {
@@ -548,7 +640,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
                 if let status = latest, status.pending != pending { updateBadge(status.pending) }
                 // A newer stop, console change or dashboard update takes
                 // precedence over a possibly stale status response.
-                if sharing.revision == revision { await sharing.observe(latest) }
+                if sharing.revision == revision { await sharing.observe(latest, requestedAt:requestedAt) }
                 try? await Task.sleep(nanoseconds: sharing.active ? 2_000_000_000 : 5_000_000_000)
             }
         }

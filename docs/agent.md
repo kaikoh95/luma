@@ -30,14 +30,17 @@ The Mac activity indicator counts requests waiting for you separately from activ
 
 ## Work in a live tab
 
-In **Agent** on the coordinator or in its linked owner web workspace, select the coordinator under **Run on**. Check **Agent settings** for **Live browser available**. Luma looks for Chrome, Edge or Chromium on the graphical desktop. It needs no extension or separate browser account.
+Select the coordinator in chat, locally or in its linked owner workspace. Install Chrome, Edge or Chromium there. Keep the coordinator awake and online. Its monitor can be off.
 
-1. Ask for a specific outcome. Try `Use a live browser tab to open https://luma.kaikoh.io/ and expand “Which AI model does Luma use?” in Common questions. Hand me the tab, then summarize the answer when I hand it back.`
-2. Check the website, machine and model in chat. Approving opens a temporary tab on the named computer. Website scripts run and can contact other sites. The selected provider can receive visible text and control labels.
-3. Approve a proposed click, ordinary text entry or selection only if it matches your request. Check the actual site for actions that could change an account or send information. Luma checks that the control has not been replaced after review. A click alone cannot confirm what the website did.
-4. Choose **Take over tab** during planning or on an action review. Luma discards the pending decision. Wait for **Your turn in Luma Browser**, then use that tab on the named computer. You can also ask the agent to hand you the tab. From another device, the chat is the control panel. It does not mirror the tab.
-5. For sign-in or a site check, verify the address, enter details yourself while the agent is paused and return to a regular page on the approved site. Choose **Hand back to agent** only when you are comfortable sharing the updated visible content with your AI provider. If a page is still sensitive, decline. Luma asks again if it detects a private screen or another site. Detection is imperfect.
-6. The agent reads the updated page and can continue the same turn. Ending the turn, choosing **Stop** or changing providers closes its temporary browser. Closing a tab invalidates its controls. Actions already sent to a site cannot be recalled.
+1. Ask for a specific outcome. Try `Use a live browser tab to open https://luma.kaikoh.io/ and expand the first common question. Summarize the answer.`
+2. Check the website, machine and provider in chat. Website scripts can contact other sites. The provider can receive visible text and control labels.
+3. Choose **Run in background** or **Open in window** when available. Review each proposed click, selection or text entry. A click can send data or change an account. Verify the outcome on the site.
+
+**Background** works without a desktop display. During a live action review, **Preview page** shows a temporary map of eligible controls and a text excerpt. To replace the proposed action, choose an available button and confirm **Click once and hand back**. The selection expires after 30 seconds. For private steps, **Finish on my device** opens a review with the original public address. Your own browser starts separately. Progress and sign-in do not transfer. Handing back closes the background tabs for that site.
+
+**Window** lets you work in the same tab. Choose **Take over tab** to skip the pending action. Wait for the agent to pause, check the address and complete private steps yourself. Return to a regular page on the approved site. **Hand back to agent** allows the provider to see updated visible content, including signed-in details. Decline if the page is sensitive. Detection is imperfect.
+
+Ending the turn, choosing **Stop** or changing providers closes the temporary browser. Actions already sent to a site cannot be recalled.
 
 Each live tab starts with separate temporary website storage. Luma never imports your everyday profile. You can ask to switch tabs, inspect visible controls, scroll, follow a same-site link or compare pages. The agent uses the main document. Sites that require another window, file transfer, a cross-site frame, WebSockets, private network access or a particular browser policy may need your personal browser. The interactive browser is available to the owner on the coordinator and its linked web workspace. Scheduled runs, shared accounts and installed peer chats cannot start it.
 
@@ -45,9 +48,9 @@ For a simple public article, use the reader below. Each turn uses one browsing m
 
 ## Read a public page
 
-Select the coordinator as the destination and try `Use Luma Browser to read https://example.com/ and summarize the page.` Review the address and provider in chat. If you approve, Luma opens a separate window on that computer. Each new address proposed independently gets its own review. Agent can follow links on the same site, open a related page in a new tab, find and highlight text, compare tabs, go back and close tabs. Ask it to report its findings in chat or save a file.
+Select the coordinator and try `Use Luma Browser to read https://example.com/ and summarize the page.` Review the address and provider. Choose background reading or a visible window. Each new address proposed independently gets its own review. Agent can follow same-site links, compare tabs and save findings in chat.
 
-One chat at a time can have up to eight task tabs open. Luma closes them at the end of the turn. A tab closed or navigated by a person cannot be adopted again. The public reader uses installed Chrome, Edge or Chromium on a graphical desktop. It identifies itself to sites and reads anonymous, static HTTPS text up to 1 MiB per page. Scripts, forms, downloads, redirects, query strings and private sessions are outside its scope. After reading a public page, Agent can work with these tabs, the calculator and files in this chat. Start a fresh turn for device or connector actions.
+Each chat can have up to eight temporary tabs. Background chats run independently. One chat at a time can use a visible window. Luma closes all task tabs at the end of the turn. The reader identifies itself to sites and reads anonymous, static HTTPS text up to 1 MiB per page. Scripts, forms, downloads, redirects, query strings and private sessions are outside its scope.
 
 ### Take over a private step
 

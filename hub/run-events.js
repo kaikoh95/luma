@@ -22,6 +22,7 @@ const reader=new Map([
   ['controls',['List controls','Checking available controls','Controls listed','Control check stopped']],
   ['scroll',['Scroll page','Scrolling the page','Page scrolled','Scrolling stopped']],
   ['click',['Click control','Reviewing a click','Control clicked','Click stopped']],
+  ['manual',['Your button choice','Checking your button','Your button was clicked','Your click stopped']],
   ['fill',['Fill field','Reviewing text entry','Field filled','Text entry stopped']],
   ['select',['Choose option','Reviewing a selection','Option selected','Selection stopped']],
   ['open',   ['Open page','Preparing to open a page','Page opened','Page opening stopped']],
