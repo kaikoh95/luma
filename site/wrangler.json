@@ -18,10 +18,12 @@
     "run_worker_first": [
       "/",
       "/workspace",
+      "/account",
       "/install",
       "/privacy",
       "/index.html",
       "/workspace.html",
+      "/account.html",
       "/install.html",
       "/privacy.html",
       "/workspace/*",

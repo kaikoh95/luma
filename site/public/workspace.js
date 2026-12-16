@@ -588,7 +588,7 @@ function accountHeader(){
   profileName(account?.name||account?.email||'Account')
   $('account').classList.toggle('guest',!account)
   const button=$('account-button')
-  button.title=account?'Account menu':'Sign in options'
+  button.title=account?'Account':'Login'
   button.setAttribute('aria-label',button.title)
 }
 window.addEventListener('hashchange',signInLink)
@@ -3882,9 +3882,6 @@ $('disconnect').onclick=()=>{
     invalidate(offline?'Account access removed. Confirm pending work on the coordinator.':'Constellation removed from this account.')
   },false)
 }
-// Changing appearance should keep the account panel open and focus in
-// the selector. Ordinary menu actions still dismiss it.
-$('account-panel').querySelector('luma-appearance')?.addEventListener('click',event=>event.stopPropagation())
 async function signOutLocally(){
   const res=await fetch('/api/session',{method:'DELETE',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8000)})
   if(!res.ok) throw new Error()
@@ -3905,7 +3902,7 @@ $('signout').onclick=async()=>{
   try{
     const shared=await passportSession
     const complete=shared?await shared.signOut(signOutLocally):!(await signOutLocally()).passport
-    location.replace(complete?'/workspace':'/#finish-sign-out')
+    location.replace(complete?'/':'/#finish-sign-out')
   }catch{
     signingOut=false
     document.body.inert=false

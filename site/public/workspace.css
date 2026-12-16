@@ -1027,3 +1027,11 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
     background:var(--error-bg);color:var(--error);border-color:#5b3732
   }
 }
+
+.workspace-header-actions {display:flex;align-items:center;gap:6px}
+.workspace-header-divider {width:1px;height:18px;background:var(--line,#82948d60);margin-inline:2px}
+.workspace-support {display:grid;place-items:center;width:42px;height:42px;border-radius:50%;background:#ffde76;color:#152940}
+.workspace-support svg {width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#account.guest .member-account-label {display:none}
+.topbar #account-button {width:auto;min-height:42px;padding:0 12px;gap:6px;border-radius:22px;text-transform:none}
+@media(max-width:550px){.member-account-label{display:none}}

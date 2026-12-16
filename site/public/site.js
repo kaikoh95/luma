@@ -13,18 +13,16 @@ const password = byId('auth-password')
 const confirmation = byId('auth-confirm')
 const register = byId('register-passkey')
 const methodsPanel = byId('passport-settings')
+const settings = byId('portal-settings')
+let selectedUserEmail = ''
 const account = byId('account')
 const accountButton = byId('account-button')
 const accountPanel = byId('account-panel')
-const methodsVisible = () => !accountPanel.hidden && !methodsPanel.hidden
+const methodsVisible = () => !!methodsPanel && !settings.hidden && !methodsPanel.hidden
 function showAccount(open) {
   if (accountButton.hidden || open === !accountPanel.hidden) return
   accountButton.setAttribute('aria-expanded', String(open))
   accountPanel.hidden = !open
-  if (open) {
-    accountPanel.scrollTop = 0
-    if (methodsVisible()) checkAccount()
-  }
 }
 accountButton.addEventListener('click', () => showAccount(accountPanel.hidden))
 document.addEventListener('keydown', event => {
@@ -48,14 +46,31 @@ function dismissAccount(event) {
 document.addEventListener('pointerdown', dismissAccount, true)
 document.addEventListener('click', dismissAccount, true)
 document.addEventListener('focusin', dismissAccount)
-function showMethods() {
-  if (location.hash !== '#passport-settings' || methodsPanel.hidden) return
-  showAccount(true)
-  methodsPanel.querySelector('a').focus()
+function showSettings() {
+  if (!settings) return
+  if (location.hash === '#passport-settings') history.replaceState(null,'','/account')
+  const enabled=location.pathname==='/account'
+  settings.hidden=!enabled
+  byId('luma-landing').hidden=enabled
+  if (enabled && methodsVisible()) checkAccount()
+  if (enabled) document.title='Account settings · Luma'
+  else if (document.title==='Account settings · Luma') document.title='Luma Companion'
 }
-window.addEventListener('hashchange', showMethods)
+window.addEventListener('hashchange', showSettings)
+window.addEventListener('popstate', showSettings)
+byId('account-settings-link').addEventListener('click',event=>{
+  if (!settings || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+  event.preventDefault()
+  showAccount(false)
+  if(location.pathname!=='/account') history.pushState(null,'','/account')
+  showSettings()
+  const heading=settings.querySelector('h1')
+  heading.tabIndex=-1
+  heading.focus()
+})
 const actions = {passkey:'Add passkey', password:'Set password', google:'Link Google'}
 function renderMethods(methods) {
+  if (!methodsPanel) return
   methodsPanel.querySelector('ul').setAttribute('aria-busy', String(methods === undefined))
   for (const row of methodsPanel.querySelectorAll('[data-method]')) {
     const key = row.dataset.method
@@ -115,7 +130,7 @@ function checkAccount() {
         return
       }
       // Drop the old page's in-memory provider client on an account change.
-      if ((user?.email || '') !== byId('email').textContent) location.reload()
+      if ((user?.email || '') !== selectedUserEmail) location.reload()
       else if (user && methodsVisible()) renderMethods(methods ?? null)
       else if (!user && authConfig && nonce !== challenge) {
         challenge = nonce
@@ -217,15 +232,21 @@ function showMember(user, provider) {
     home.hidden = true
     byId('member-home').hidden = false
   }
-  byId('account-name').textContent = name && name !== user.email ? name : 'Signed in as'
-  byId('email').textContent = user.email
-  methodsPanel.hidden = !authConfig?.passportClientId || provider !== 'supabase'
-  byId('logout-scope').hidden = methodsPanel.hidden || !passportSession
-  if (!byId('logout-scope').hidden) signout.setAttribute('aria-describedby','logout-scope')
-  else signout.removeAttribute('aria-describedby')
+  selectedUserEmail = user.email
+  if (settings) {
+    byId('account-name').textContent = name && name !== user.email ? name : 'Signed in as'
+    byId('email').textContent = user.email
+    byId('settings-member').hidden = false
+    byId('settings-guest').hidden = true
+    methodsPanel.hidden = !authConfig?.passportClientId || provider !== 'supabase'
+    byId('logout-scope').hidden = methodsPanel.hidden || !passportSession
+    if (!byId('logout-scope').hidden) signout.setAttribute('aria-describedby','logout-scope')
+    else signout.removeAttribute('aria-describedby')
+  }
   byId('logout-notice').hidden = true
   googleSlot.replaceChildren()
-  accountButton.hidden = signout.hidden = false
+  accountButton.hidden = false
+  if(signout) signout.hidden = false
   unavailable.hidden = true
   notice.hidden = true
   if (authConfig?.passkeys && auth) {
@@ -234,14 +255,19 @@ function showMember(user, provider) {
     register.hidden = !available
     byId('passkey-status').textContent = available ? '' : 'Sign out and sign in again on a supported browser to add a passkey.'
   }
-  showMethods()
+  showSettings()
 }
 
 function clearMember() {
   showAccount(false)
-  byId('account-name').textContent = byId('email').textContent = ''
-  accountButton.hidden = signout.hidden = methodsPanel.hidden = true
-  byId('passkey-settings').hidden = true
+  selectedUserEmail=''
+  accountButton.hidden = true
+  if (settings) {
+    byId('account-name').textContent = byId('email').textContent = ''
+    byId('settings-member').hidden = signout.hidden = methodsPanel.hidden = true
+    byId('settings-guest').hidden = false
+    byId('passkey-settings').hidden = true
+  }
   renderMethods()
   if (home) {
     byId('name').textContent = ''
@@ -276,7 +302,7 @@ async function signOutLocally() {
   return result
 }
 
-signout.addEventListener('click', async () => {
+signout?.addEventListener('click', async () => {
   if (busy || signout.hidden) return
   busy = true
   showAccount(false)
@@ -285,13 +311,12 @@ signout.addEventListener('click', async () => {
   try {
     const shared = await passportSession
     const complete = shared ? await shared.signOut(signOutLocally) : !(await signOutLocally()).passport
-    if (!complete) history.replaceState(null,'','/#finish-sign-out')
-    location.reload()
+    location.replace(complete?'/':'/#finish-sign-out')
   } catch {
     document.body.inert = false
     showError('Couldn’t sign out. Check your connection and try again.')
     signout.disabled = false
-    accountButton.focus({preventScroll:true})
+    signout.focus({preventScroll:true})
     busy = false
     if (checkPending) checkAccount()
   }
@@ -677,7 +702,7 @@ async function initialize() {
     })
   } catch {
     googleSlot.replaceChildren()
-    unavailable.hidden = !signout.hidden
+    unavailable.hidden = !accountButton.hidden
     showError(home ? 'Sign-in is temporarily unavailable. You can still download and pair Luma.' : 'Could not check your account.')
   }
 }

@@ -50,8 +50,18 @@
     <p id="status" role="status">Checking your session…</p>
     <button class="icon linked" id="refresh" hidden title="Refresh workspace" aria-label="Refresh workspace"><i data-icon="refresh"></i></button>
     <div id="luma-agent" class="linked" hidden></div>
+    <div class="workspace-header-actions">
+      <details class="header-appearance">
+        <summary aria-label="Appearance" title="Appearance"><i data-icon="monitor"></i></summary>
+        <luma-appearance></luma-appearance>
+      </details>
+      <a class="workspace-support" href="https://buymeacoffee.com/kaikoh" rel="noopener noreferrer" referrerpolicy="no-referrer" target="_blank" aria-label="Support Me">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 8h11v6a4 4 0 0 1-4 4h-3a4 4 0 0 1-4-4V8Zm11 1h2a2 2 0 0 1 0 4h-2M3 22h18M8 2v2m4-2v2m4-2v2"/></svg>
+      </a>
+      <span class="workspace-header-divider" aria-hidden="true"></span>
+    </div>
     <div id="account">
-      <button id="account-button" aria-label="Account menu" title="Account menu" aria-controls="account-panel" aria-expanded="false" aria-describedby="update-status"><i data-icon="user"></i><span class="guest-only">Sign in</span></button>
+      <button id="account-button" aria-label="Account menu" title="Account menu" aria-controls="account-panel" aria-expanded="false" aria-describedby="update-status"><i data-icon="user"></i><span class="guest-only">Login</span><span class="member-account-label">Account</span></button>
       <span class="sr-only" id="update-status" role="status" aria-atomic="true"></span>
       <div id="account-panel" hidden>
         <a class="guest-only" id="account-login" href="/#signin-workspace"><i data-icon="arrow"></i>Sign in</a>
@@ -65,7 +75,7 @@
         <button class="linked" data-nav="machines"><i data-icon="Laptop"></i>Constellation</button>
         <button class="linked" data-nav="settings"><i data-icon="Settings"></i>Settings</button>
         <a id="open-desktop" class="linked" hidden><i data-icon="monitor"></i>Open in Luma</a>
-        <a id="account-passport" href="/#passport-settings" target="_blank" rel="noopener noreferrer" hidden><i data-icon="shield"></i>Sign-in methods<span class="sr-only"> (opens in a new tab)</span></a>
+        <a id="account-passport" href="/account" target="_blank" rel="noopener noreferrer" hidden><i data-icon="shield"></i>Sign-in methods<span class="sr-only"> (opens in a new tab)</span></a>
         <div id="workspace-update" hidden>
           <strong>Workspace update available</strong>
           <p id="update-hint">Opens in a new tab. Unsent drafts stay here.</p>
@@ -74,7 +84,6 @@
         <button id="save-pool-key" hidden><i data-icon="shield"></i>Save browser key</button>
         <button id="account-computers" aria-haspopup="dialog"><i data-icon="monitor"></i>Signed-in computers</button>
         <a href="/"><i data-icon="home"></i>Luma home</a>
-        <div class="appearance"><span>Appearance</span><luma-appearance></luma-appearance></div>
         <small id="logout-scope" hidden>Signing out here also signs you out of kaikoh.io in this browser. Other apps stay signed in.</small>
         <button id="signout"><i data-icon="logout"></i>Sign out</button>
       </div>

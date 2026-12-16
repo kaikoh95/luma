@@ -127,23 +127,5 @@ export function installPage(host,{platform,privateAccess=false,pool}={}){
 const standalone=document.querySelector('[data-public-install]')
 if(standalone){
   if(location.search || location.hash) history.replaceState(null,'',location.pathname)
-  const account=document.getElementById('install-account')
-  if(account){
-    if(location.protocol==='https:'){
-      document.getElementById('install-workspace').href='/workspace'
-      const link=document.getElementById('install-account-link')
-      link.href='/#signin'
-      link.textContent='Sign in or manage account'
-    }
-    const dismiss=e=>{if(!account.contains(e.target)) account.open=false}
-    document.addEventListener('click',dismiss)
-    document.addEventListener('focusin',dismiss)
-    document.addEventListener('keydown',e=>{
-      if(e.key==='Escape' && account.open){
-        account.open=false
-        account.querySelector('summary').focus()
-      }
-    })
-  }
   installPage(standalone,{platform:location.pathname.split('/')[2]})
 }

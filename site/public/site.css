@@ -356,3 +356,41 @@ footer .appearance>span {padding-inline-start:3px}
 @media (prefers-color-scheme:dark) {
   :root:not([data-theme]) .glow {opacity:.23}
 }
+
+.public-actions { margin-left:auto; display:flex; align-items:center; gap:7px; min-width:0 }
+.public-actions #account { margin-left:0 }
+.public-actions :is(.header-support,.header-workspace,#account-button,#signin) {
+  display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:44px;
+  padding:0 12px; border-radius:24px; white-space:nowrap; font-size:14px; font-weight:650; text-decoration:none
+}
+.public-actions .header-support { background:#ffde76; color:#152940 }
+.public-actions .header-workspace { color:var(--ink) }
+.public-actions :is(#account-button,#signin) { background:light-dark(#182e28,#84e4cc);color:light-dark(white,#102e27) }
+.public-actions :is(#signin,#account-button)[hidden] { display:none }
+.public-actions :is(.header-support,.header-workspace,#account-button,#signin):hover { filter:brightness(1.1) }
+.public-actions #account #account-panel {width:168px}
+.public-actions #account-button svg:last-child {width:18px;height:18px;transform:none}
+.header-divider {width:1px;height:18px;background:var(--line);margin:0 2px}
+.portal-settings {max-width:640px;margin-block:34px 62px}
+.portal-settings h1 {font-size:clamp(2.3rem,6vw,4.6rem)}
+.portal-settings .identity {display:grid;gap:5px;padding:18px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.portal-settings #email {color:var(--copy)}
+.portal-settings #signout {padding:10px 16px;border-radius:24px;background:light-dark(#f5dfd9,#492d28);color:light-dark(#953624,#ffd1c3);margin-top:10px}
+.portal-settings #logout-scope {color:var(--copy);margin-block:12px 4px;font-size:.9rem}
+@media(max-width:810px){
+  .public-actions :is(.header-support,.header-workspace){width:44px;padding:0}
+  .public-actions :is(.header-support,.header-workspace) span{display:none}
+}
+@media(max-width:410px){
+  .public-actions{gap:2px}
+  .public-actions :is(.header-support,.header-workspace,.header-appearance>summary){width:37px}
+  .public-actions :is(#account-button,#signin){padding-inline:8px;font-size:12.5px}
+  header .bar{width:95%;gap:4px}
+}
+@media(max-width:360px) {
+  header .bar .brand {font-size:20px;gap:4px}
+  header .bar .brand img {width:28px;height:28px}
+  .public-actions {gap:3px}
+  .public-actions :is(.header-support,.header-workspace,.header-appearance>summary) {width:34px}
+  .public-actions #account #account-button {padding-inline:8px;min-height:44px}
+}

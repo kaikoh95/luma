@@ -35,7 +35,7 @@ function workspaceHints(source){
 }
 // Compose both versions of the portal (Node and Worker) from the same
 // navigation markup before stamping asset URLs. No client-side layout swap.
-function privacyPage(page,home){
+function publicPage(page,home,path){
   const header=home.match(/<body>\s*([\s\S]*?<\/header>)/)?.[1]
   const footer=home.match(/<footer\b[\s\S]*?<\/footer>/)?.[0]
   if(!header || !footer) throw Error('Missing public navigation')
@@ -43,7 +43,9 @@ function privacyPage(page,home){
     .replace(' aria-haspopup="dialog" aria-controls="auth-dialog"','')
   return Buffer.from(page.toString('utf8')
     .replace('<!-- public-header -->',()=>navigation)
-    .replace('<!-- public-footer -->',()=>footer.replace('href="/privacy"','href="/privacy" aria-current="page"')))
+    .replace('<!-- public-footer -->',()=>path==='/privacy'
+      ?footer.replace('href="/privacy"','href="/privacy" aria-current="page"')
+      :footer))
 }
 
 export function assets(supabase){
@@ -66,13 +68,18 @@ export function assets(supabase){
     source.set(path,{type,bytes})
     if(type==='css'||type==='js') revision.update(path).update(bytes)
   }
+  source.set('/account',{type:'html',bytes:Buffer.from(source.get('/').bytes.toString('utf8')
+    .replace(/<title>[^<]*<\/title>/,'<title>Account settings · Luma</title>')
+    .replace('<section id="portal-settings" class="wrap portal-settings" hidden>','<section id="portal-settings" class="wrap portal-settings">')
+    .replace('<div id="luma-landing">','<div id="luma-landing" hidden>')
+    .replace('</head>','<meta name="robots" content="noindex,nofollow">\n</head>'))})
   // Edge caches can keep an older script after deployment. Give the browser a
   // new URL whenever the CSS, JS or authentication bundle changes.
   const version=revision.digest('hex').slice(0,16)
   for(const [path,entry] of source) {
     const {type}=entry
     let bytes=entry.bytes
-    if(path==='/privacy') bytes=privacyPage(bytes,source.get('/').bytes.toString('utf8'))
+    if(path==='/privacy' || path==='/install') bytes=publicPage(bytes,source.get('/').bytes.toString('utf8'),path)
     if(path==='/workspace'){
       bytes=Buffer.from(bytes.toString('utf8').replace('</head>',workspaceHints(source)+'\n</head>'))
     }
@@ -133,7 +140,7 @@ export function portal({clientId,secret,dir,keys,trustTunnel=false,supabase:opti
   const server=createServer({maxHeaderSize:16384,requestTimeout:18000,headersTimeout:12000},async(req,res)=>{
     const path=req.url.split('?')[0]
     const fail=status=>{res.statusCode=status;res.end()}
-    headers(res,path==='/',supabase,path==='/workspace',origin,path==='/privacy')
+    headers(res,path==='/'||path==='/account',supabase,path==='/workspace',origin,path==='/privacy'||path==='/install')
     if(req.headers.host!==new URL(origin).host) return fail(404)
     if(trustTunnel && req.headers['x-forwarded-proto']!=='https'){
       if(req.headers['x-forwarded-proto']==='http' && req.method==='GET' && (pages.has(path) || path===req.url && screens.has(path))){

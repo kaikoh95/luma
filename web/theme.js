@@ -67,6 +67,24 @@
   }
   customElements.define('luma-appearance',Appearance)
 
+  function dismissAppearance(event){
+    const picker=document.querySelector('.header-appearance[open]')
+    if(!picker) return
+    if(event.type==='keydown'){
+      if(event.key!=='Escape') return
+      picker.open=false
+      picker.querySelector('summary')?.focus()
+    }else if(!picker.contains(event.target)) picker.open=false
+    else if(event.type==='click' && event.target.closest('button[data-theme-choice]')){
+      picker.open=false
+      picker.querySelector('summary')?.focus()
+    }
+  }
+  document.addEventListener('pointerdown',dismissAppearance)
+  document.addEventListener('click',dismissAppearance)
+  document.addEventListener('focusin',dismissAppearance)
+  document.addEventListener('keydown',dismissAppearance)
+
   // All surfaces load this script before their dialogs (including dynamically
   // created ones). Dialog backgrounds and padding share the same event target.
   // Decide on click, after both pointer events, so the tap can't reach a control

@@ -368,3 +368,13 @@ main[data-view] #desktop-loading,main:not([data-view]) #desktop-loading~:is(#con
 @container salutation (max-height:66px){
   #welcome h1{display:none}
 }
+
+.header-appearance {position:relative;z-index:2;margin:0}
+.header-appearance>summary {list-style:none;cursor:pointer;display:grid;place-items:center;width:44px;height:44px;border:1px solid var(--line,#74827e60);border-radius:50%}
+.header-appearance>summary::-webkit-details-marker {display:none}
+.header-appearance>summary svg {width:18px;height:18px}
+.header-appearance>luma-appearance {position:absolute;right:0;top:calc(100% + 8px);width:190px}
+.header-appearance:not([open])>luma-appearance {display:none}
+.header-appearance .luma-palette {display:grid;gap:3px;border:1px solid var(--line,#74827e60);box-shadow:0 14px 32px #0003;padding:5px}
+:root .header-appearance .luma-palette button[data-theme-choice] {justify-content:flex-start;min-height:44px;padding:0 9px}
+:root .header-appearance .luma-palette button[data-theme-choice] span {display:inline}

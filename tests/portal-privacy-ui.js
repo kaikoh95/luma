@@ -61,7 +61,8 @@ try {
       })
     }
     const support=page.getByRole('link',{name:/buy me a coffee/i})
-    assert.equal(await page.locator('a[href="'+coffee+'"]').count(),1)
+    assert.equal(await page.locator('a[href="'+coffee+'"]').count(),2)
+    assert.equal(await page.getByRole('link',{name:'Support Me',exact:true}).getAttribute('href'),coffee)
     assert.equal(await support.getAttribute('href'),coffee)
     assert.equal(await support.getAttribute('target'),'_blank')
     assert.equal(await support.getAttribute('referrerpolicy'),'no-referrer')
@@ -87,7 +88,7 @@ try {
       assert(await page.locator('#history:target').isVisible())
       assert(await page.locator('footer a[href="/privacy"][aria-current=page]').isVisible())
       assert.deepEqual(await page.locator('header nav a').evaluateAll(links=>links.map(a=>a.getAttribute('href'))),
-        ['/#downloads','/#setup','/workspace','/#faq'])
+        ['/#downloads','/#setup','/#faq'])
       assert.match(body,/Signing out keeps the encrypted key on that browser/)
       assert.match(body,/Supabase access controls use your account ID/)
       assert.match(body,/sends nothing to Buy Me a Coffee until/i)
