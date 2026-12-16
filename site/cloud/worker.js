@@ -1,0 +1,118 @@
+import {DurableObject} from 'cloudflare:workers'
+import {isIP} from 'node:net'
+import {createTaskStore,tasks} from '../lib/tasks.js'
+import {identity,publicSupabase} from '../lib/auth.js'
+import {headers as portalHeaders} from '../lib/headers.js'
+import {origin,screens,version} from '../build/cloud/generated.js'
+
+const api=new Set(['/api/session','/api/tasks'])
+function error(status){
+  return new Response(null,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}})
+}
+function options(env){
+  const supabase=JSON.parse(env.PORTAL_CONFIG)
+  if(supabase.acl!==true || !publicSupabase(supabase) ||
+      !/^[A-Za-z0-9_-]{43}$/.test(env.PORTAL_SECRET||'') ||
+      Buffer.from(env.PORTAL_SECRET,'base64url').toString('base64url')!==env.PORTAL_SECRET)
+    throw Error('Incomplete portal configuration')
+  return {origin,sync:true,supabase,secret:env.PORTAL_SECRET}
+}
+
+export default {
+  async fetch(request,env){
+    try{
+      const url=new URL(request.url),path=url.pathname
+      if(url.origin!==origin) return error(404)
+      if(api.has(path)){
+        if(url.search || !['GET','POST','DELETE'].includes(request.method)) return error(405)
+        if(path==='/api/tasks' && request.method!=='POST') return error(405)
+        if(!isIP(request.headers.get('CF-Connecting-IP')||'')) return error(400)
+        // A single durable inbox lets legacy coordinators rendezvous using
+        // just their existing opaque device key. Never forward to the origin.
+        return await env.PORTAL.getByName('luma-inbox-v1').fetch(request)
+      }
+      if(path.startsWith('/api/') || !['GET','HEAD'].includes(request.method)) return error(404)
+      if(!url.search && screens.has(path))
+        return new Response(null,{status:302,headers:{Location:'/workspace#'+screens.get(path),'Cache-Control':'no-store'}})
+      const response=await env.ASSETS.fetch(request)
+      if(!response.headers.get('content-type')?.startsWith('text/html')) return response
+      const headers=new Headers(response.headers)
+      portalHeaders({setHeader:(name,value)=>headers.set(name,value)},path==='/',publicSupabase(options(env).supabase),path==='/workspace')
+      headers.set('Cache-Control','no-store, no-transform')
+      return new Response(response.body,{status:response.status,headers})
+    }catch{return error(503)}
+  }
+}
+
+async function json(request,limit){
+  if(Number(request.headers.get('content-length'))>limit || !request.body) return
+  const chunks=[]
+  let n=0
+  for await(const bytes of request.body){
+    if((n+=bytes.length)>limit) return
+    chunks.push(bytes)
+  }
+  const value=JSON.parse(Buffer.concat(chunks,n).toString('utf8'))
+  if(value && typeof value==='object' && !Array.isArray(value)) return value
+}
+
+// Keep the existing request checks, secure cookie splitting, rate limits,
+// membership revalidation and single-delivery semantics on both hosts.
+async function respond(request,req,handler,session){
+  const headers=new Headers()
+  const res={
+    statusCode:200, destroyed:request.signal.aborted, writableEnded:false,
+    setHeader(name,values){
+      headers.delete(name)
+      for(const value of [values].flat()) headers.append(name,value)
+    },
+    end(data){this.data=data;this.writableEnded=true},
+    once(event,listener){if(event==='close') request.signal.addEventListener('abort',listener,{once:true})},
+    off(event,listener){if(event==='close') request.signal.removeEventListener('abort',listener)}
+  }
+  portalHeaders(res,false,null,false)
+  if(session && req.method==='GET') res.setHeader('X-Luma-Revision',version)
+  await handler(req,res)
+  if(!res.writableEnded) return error(503)
+  return new Response(res.data,{status:res.statusCode,headers})
+}
+
+export class Portal extends DurableObject{
+  constructor(ctx,env){
+    super(ctx,env)
+    const settings=options(env)
+    const store=createTaskStore(ctx.storage)
+    // Seed once from the private deployment binding. No HTTP import,
+    // overwrite, fallback account or regeneration after an invalid import.
+    if(!store.ready()){
+      if(!env.PORTAL_SEED) throw Error('Missing initial portal registry')
+      store.initialize(env.PORTAL_SEED)
+    }
+    this.auth=identity(settings)
+    this.inbox=tasks({...settings,store})
+    this.byIP=new Map()
+    this.reset=0
+  }
+
+  async fetch(request){
+    try{
+      const url=new URL(request.url),path=url.pathname
+      if(url.origin!==origin || url.search || !api.has(path)) return error(404)
+      const clientAddress=request.headers.get('CF-Connecting-IP')
+      if(!clientAddress || !isIP(clientAddress)) return error(400)
+      const now=Date.now()
+      if(now>this.reset){this.byIP.clear();this.reset=now+60000}
+      const used=this.byIP.get(clientAddress)||0
+      if(used>=600 || (!used && this.byIP.size>=8192)) return error(429)
+      this.byIP.set(clientAddress,used+1)
+      const session=path==='/api/session'
+      const req={method:request.method,clientAddress,headers:{...Object.fromEntries(request.headers),host:url.host}}
+      if(req.method==='POST'){
+        if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')) return error(415)
+        try{req.body=await json(request,session?12288:788000)}catch{return error(400)}
+        if(!req.body) return error(400)
+      }
+      return await respond(request,req,session?this.auth:this.inbox,session)
+    }catch{return error(503)}
+  }
+}

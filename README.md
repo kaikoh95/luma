@@ -36,10 +36,10 @@ The selected machine still runs your tasks while it’s awake and connected. For
 ## Your machines and your data
 
 - **Direct pairing** works over a trusted network. Leave Luma sync off. No domain or portal account is required.
-- **Hosted workspace** uses [Luma’s portal](https://luma.kaikoh.io). Pair once, then sign in to the same account from any browser. The portal stores account and routing records, relays encrypted requests and can derive the workspace key. [Storage and retention](docs/self-hosting.md#trust-data-and-availability)
-- **Self-hosting** uses your domain, sign-in provider and matching desktop builds. Give your setup agent this prompt.
+- **Hosted workspace** uses [Luma’s portal](https://luma.kaikoh.io). By default, pair once and sign in from any browser with the same account. Choose [Require a browser key](docs/portal-accounts.md#require-a-browser-key) when linking a pool to limit access to browsers where you save or import its encrypted key. The portal stores account and routing records, relays encrypted requests and can derive the standard account key. [Storage and retention](docs/self-hosting.md#trust-data-and-availability)
+- **Self-hosting** uses your domain, sign-in provider and matching desktop builds. Choose a [Cloudflare Worker](docs/cloud-hosting.md) or a [Mac or Linux host with a tunnel](docs/self-hosting.md). Give your setup agent this prompt.
 
-> Follow `docs/self-hosting.md` in the Luma repo. Confirm my domain and fork. Configure sign-in and a dedicated tunnel, build the desktop apps for my domain, then verify pairing in a second browser. Keep the coordinator private and secrets outside Git.
+> Start with `docs/self-hosting.md` in the Luma repo. Confirm my domain, fork and hosting choice. Set up sign-in and the portal, build the desktop apps for my domain, then verify pairing in a second browser. Keep the coordinator private and secrets outside Git.
 
 Your coordinator stores notes, schedules, requests, receipts and recent web chats. Its administrator can read local data. External AI providers receive the content you send. Machine control across accounts requires the owner’s explicit permission. Keep the local dashboard URL private.
 

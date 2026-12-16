@@ -130,6 +130,7 @@
     </div>
     <h2 id="auth-title" tabindex="-1" autofocus>Sign in to Luma</h2>
     <p id="auth-subtitle"></p>
+    <div id="auth-switch" hidden><span></span><button type="button" id="change-auth"></button></div>
     <div id="auth-options" hidden>
       <button type="button" id="auth-passport" hidden><svg aria-hidden="true"><use href="#cloud"/></svg><span></span></button>
       <button type="button" id="auth-google" hidden>Continue with Google</button>
@@ -162,7 +163,6 @@
     </form>
     <p id="auth-error" role="alert" hidden></p>
     <p id="auth-progress" role="status"></p>
-    <div id="auth-switch" hidden><span></span><button type="button" id="change-auth"></button></div>
     <p id="auth-privacy">Pair devices separately. <a href="/privacy">Privacy policy</a></p>
   </dialog>
   <main id="main">
@@ -275,7 +275,7 @@
         <article aria-labelledby="hosted-title">
           <h3 id="hosted-title"><span class="platform teal"><svg aria-hidden="true"><use href="#cloud"/></svg></span>Hosted portal</h3>
           <p>The downloads above use <strong>luma.kaikoh.io</strong>. On your coordinator, choose <strong>Sign in</strong>, then <strong>Pair this workspace</strong>. Confirm in your browser.</p>
-          <p>The operator keeps account, routing and permission records and can derive your workspace key. <a href="/privacy#history">See what that means for your chats</a>.</p>
+          <p>The operator keeps account, routing and permission records and can derive your workspace key for standard links. <a href="/privacy#history">See what that means for your chats</a>.</p>
           <a class="text-link" href="/workspace">Open web workspace <svg aria-hidden="true"><use href="#arrow"/></svg></a>
         </article>
         <article aria-labelledby="managed-title">
@@ -285,7 +285,7 @@
           <a class="text-link" href="https://github.com/kaikoh95/luma/blob/main/docs/self-hosting.md" target="_blank" rel="noopener noreferrer">Self-hosting guide <svg aria-hidden="true"><use href="#external"/></svg></a>
         </article>
       </div>
-      <p class="portal-access"><svg aria-hidden="true"><use href="#key"/></svg><span><strong>Pair only with an account you trust.</strong> Every browser signed in to that account can see its synced chats and use the machines you authorize. Screen access requires separate permission.</span></p>
+      <p class="portal-access"><svg aria-hidden="true"><use href="#key"/></svg><span><strong>Pair only with an account you trust.</strong> Every browser signed in to that account can open standard links. For extra protection, choose <strong>Require a browser key</strong> when pairing. You’ll need your encrypted key file on each new browser. Screen access requires separate permission.</span></p>
     </section>
 
     <section class="wrap faq" id="faq" aria-labelledby="faq-title">
@@ -382,7 +382,7 @@ automatic approvals and screen sharing unchanged.</pre>
         </details>
         <details>
           <summary>Can I use Luma away from home?</summary>
-          <p>Yes. After pairing, sign in to the <a href="/workspace">web workspace</a> with the same account from another browser. Keep the coordinator awake and online. Signing in alone gives you no control over an unpaired computer.</p>
+          <p>Yes. After pairing, sign in to the <a href="/workspace">web workspace</a> with the same account from another browser. If you chose browser key protection, select your saved key file there. Keep the coordinator awake and online. Signing in alone gives you no control over an unpaired computer.</p>
         </details>
         <details>
           <summary>Who can control my devices?</summary>
@@ -391,13 +391,13 @@ automatic approvals and screen sharing unchanged.</pre>
         <details id="privacy">
           <summary>Where does my chat history live?</summary>
           <p>Your coordinator stores new web chats and pool access details in encrypted form. Keep it online to open your pool and chats. Older encrypted copies stay on the portal until the coordinator confirms the transfer or the link expires or is removed.</p>
-          <p>The portal serves the workspace code and can derive your key at sign-in. Its operator could read the encrypted records. The coordinator also keeps local task records, which may include your instructions and results. Read the <a href="/privacy">privacy policy</a>.</p>
+          <p>On standard links, the portal can derive your key at sign-in and read the encrypted records. With browser key protection, your browser keeps an extra key. You still need to trust the portal serving the workspace code. The coordinator also keeps local task records, which may include your instructions and results. Read the <a href="/privacy">privacy policy</a>.</p>
         </details>
         <details id="self-hosting">
           <summary>Can I use Luma without the hosted portal?</summary>
           <p>Yes. For direct pairing, leave Luma sync off and use a trusted private network. No portal or website account is required.</p>
           <p>For your own web workspace, fork and clone the <a href="https://github.com/kaikoh95/luma" target="_blank" rel="noopener noreferrer">Luma repository</a>. Run <code>scripts/configure-portal.js</code> with your HTTPS address and release repository. Each build trusts one portal address. Rebuild the coordinator and clients before pairing.</p>
-          <p>The <a href="https://github.com/kaikoh95/luma/blob/main/docs/self-hosting.md" target="_blank" rel="noopener noreferrer">self-hosting guide</a> uses a Mac that stays awake and signed in. Point Cloudflare Tunnel only at the portal’s local Unix socket. <strong>Never expose the coordinator dashboard on port 9043.</strong></p>
+          <p>The <a href="https://github.com/kaikoh95/luma/blob/main/docs/self-hosting.md" target="_blank" rel="noopener noreferrer">self-hosting guide</a> covers Cloudflare Workers and a server you manage. For a local server, point Cloudflare Tunnel only at the portal’s local Unix socket. <strong>Never expose the coordinator dashboard on port 9043.</strong></p>
           <p>Your sign-in, hosting, DNS and AI providers may still process data. Downloads and links can contact other services. <a href="/privacy#hosting">Read about self-managed data flows</a>.</p>
         </details>
       </div>

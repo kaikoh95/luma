@@ -301,7 +301,7 @@ function changeView(next) {
     login: ['Sign in to Luma', passport
       ? 'Sign in or create an account on kaikoh.io. You’ll return to Luma.'
       : 'Open your web workspace.', 'Sign in'],
-    signup: ['Create your account','Get started with Luma on the web.','Create account'],
+    signup: ['Create your account','Keep your chats and paired machines together.','Create account'],
     forgot: ['Reset your password','Enter your account email to get a reset link.','Send reset link'],
     recovery: ['Choose a new password','Use a password you don’t use elsewhere.','Save password and sign in'],
     confirm: ['Check your email','Open the confirmation link in this browser within 30 minutes to finish signing up.'],
@@ -490,7 +490,7 @@ async function configureAccount({user, provider, nonce, supabase}) {
   challengeTime = Date.now()
   const faq = byId('google-questions')
   faq.querySelector('summary').textContent = 'Do I need to sign in?'
-  faq.querySelector('p').textContent = 'You can download and pair on a private network without signing in. Sign in to register a coordinator for Luma sync or use the web workspace. Link a pool to your account once. On another browser, sign in with that account to see your authorized machines. Install and pair the app on each machine that will perform work.'
+  faq.querySelector('p').textContent = 'You can download and pair on a private network without signing in. Sign in to register a coordinator for Luma sync or use the web workspace. Link a pool to your account once. Sign in with that account to see your authorized machines on another browser. For a protected link, also select your saved browser key file. Install and pair the app on each machine that will perform work.'
   const privacy = byId('privacy').querySelector('p')
   privacy.textContent = privacy.textContent.replace('Google account identifier', 'account identifier from Supabase')
   if (authConfig.passportClientId) byId('auth-passport').querySelector('span').textContent = 'Continue with kaikoh.io'
@@ -536,7 +536,8 @@ async function configureAccount({user, provider, nonce, supabase}) {
   if (user) return
   signin.hidden = false
   if (workspaceLogin) changeView(authHash === '#signup-workspace' ? 'signup' : 'login')
-  else if (location.hash === '#signin' || (authConfig.passportClientId && location.hash === '#signup')) changeView('login')
+  else if (location.hash === '#signup') changeView('signup')
+  else if (location.hash === '#signin') changeView('login')
 }
 
 async function initialize() {

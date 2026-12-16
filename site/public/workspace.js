@@ -546,12 +546,12 @@ try{changes=new BroadcastChannel('luma.workspace.sessions')}catch{}
 
 // Carry only the current named panel to sign-in. Never copy the URL, a
 // pairing link, a pool identifier or a chat draft into the sign-in flow.
-const loginLinks=[$('workspace-login'),$('account-login'),$('account-signup')]
+const loginLinks=[$('workspace-login'),$('workspace-signup'),$('account-login'),$('account-signup')]
 function signInLink(){
   const page=view.route()
   const suffix=page==='chat'?'':'-'+page
   $('workspace-login').href=$('account-login').href='/#signin-workspace'+suffix
-  $('account-signup').href='/#signup-workspace'+suffix
+  $('workspace-signup').href=$('account-signup').href='/#signup-workspace'+suffix
 }
 function accountHeader(){
   $('account-name').textContent=account?.email||''
@@ -708,6 +708,9 @@ function reset(keepDrafts=false){
   $('load-failed').hidden=true
   $('legacy-link')?.remove()
   $('offline-pools')?.remove()
+  $('backup-browser').close()
+  $('save-pool-key').hidden=true
+  $('link-private').checked=false
   for(const id of ['machines','grants','jobs','offers','target','pool-picker','recent-chats']) $(id).replaceChildren()
   $('desk').hidden=true
   $('connect').hidden=!account || !available
@@ -777,8 +780,11 @@ async function session(legacy=false,stop){
   if(version!==generation) throw new Error(signInError)
   const passport=!!next.supabase?.passportClientId
   $('account-passport').hidden=!passport || !next.user || next.provider!=='supabase'
-  const signup=!passport && next.supabase?.email===true && next.supabase.signup!==false
-  if($('account-signup').hidden===signup) $('account-signup').hidden=!signup
+  const registration=next.supabase?.email===true && next.supabase.signup!==false
+  const signup=!passport && registration
+  if(!next.user) $('workspace-login-label').textContent=passport && registration?
+    'Sign in or create an account':'Sign in to your workspace'
+  if($('account-signup').hidden===signup) $('workspace-signup').hidden=$('account-signup').hidden=!signup
   if(next.user===null && !account && !next.reauth) lostSession(true)
   if(!next.user?.email || typeof next.binding!=='string' || !next.binding) lostSession()
   if(binding && binding!==next.binding){
@@ -3064,7 +3070,7 @@ function expireGrant(){
   grantTimer=setTimeout(expireGrant,Math.min(left,2147483647))
 }
 function firstPool(){
-  return pools.find(p=>!p.offline)||pools[0]
+  return pools.find(p=>!p.offline && !p.locked)||pools[0]
 }
 function poolDuration(link){
   if(!Number.isSafeInteger(link?.expires)) return ''
@@ -3073,20 +3079,51 @@ function poolDuration(link){
 // Without the coordinator, the portal can verify a grant but cannot retrieve
 // its encrypted name or device access. Never send a task to a placeholder.
 function waitForPool(selected){
+  const scope=generation
   const article=node('article'),content=node('div'),actions=node('div')
   article.id='offline-pools'
   article.className='setup-step'
   actions.className='row'
-  content.append(node('h2','Waiting for your coordinator'),
-    node('p','Open Luma on the computer that manages this pool. Your workspace will reconnect automatically.'))
-  button(actions,'Try again',async()=>{
-    const list=await listPools()
-    const match=list.find(p=>p.pool===selected.pool)
-    showAlternatives()
-    if(match?.offline) return status('Still waiting for your coordinator.',true)
-    if(!match){reset();return status(revoked,true)}
-    await selectPool(match,null,true)
-  })
+  if(selected.locked){
+    content.append(node('h2','Unlock this pool'),node('p','In a trusted browser, open this pool and choose Save browser key from your account menu. Select that file here. Luma checks the file on this device.'))
+    const file=node('input'),choose=node('button','Choose key file'),message=node('p')
+    file.type='file'
+    file.hidden=true
+    file.accept='.lumakey'
+    file.setAttribute('aria-label','Browser key file')
+    message.setAttribute('role','status')
+    actions.append(choose,file)
+    content.append(message)
+    choose.onclick=()=>{if(!working) file.click()}
+    file.onchange=()=>{
+      const [selectedFile]=file.files
+      file.value=''
+      if(!selectedFile || scope!==generation) return
+      if(selectedFile.size>512){message.textContent='Choose a Luma browser key file.';return}
+      void run(async()=>{
+        try{
+          const data=await selectedFile.text()
+          current(scope)
+          await poolAPI.importPoolKey(key,selected,data)
+          current(scope)
+          const match=(await listPools()).find(p=>p.pool===selected.pool)
+          if(!match) return invalidate(revoked)
+          await selectPool(match,null,true)
+        }catch(error){if(scope===generation) message.textContent=error.message}
+      },false)
+    }
+  }else{
+    content.append(node('h2','Waiting for your coordinator'),
+      node('p','Open Luma on the computer that manages this pool. Your workspace will reconnect automatically.'))
+    button(actions,'Try again',async()=>{
+      const list=await listPools()
+      const match=list.find(p=>p.pool===selected.pool)
+      showAlternatives()
+      if(match?.offline) return status('Still waiting for your coordinator.',true)
+      if(!match){reset();return status(revoked,true)}
+      await selectPool(match,null,true)
+    })
+  }
   const alternatives=new Map()
   function showAlternatives(){
     const ready=pools.filter(p=>!p.offline && p.pool!==selected.pool)
@@ -3105,13 +3142,14 @@ function waitForPool(selected){
       }else alternatives.get(pool).textContent='Open '+title
     }
   }
-  pendingPool={id:selected.pool,attempts:0,showAlternatives}
+  if(!selected.locked) pendingPool={id:selected.pool,attempts:0,showAlternatives}
   showAlternatives()
   const detail=node('details'),label='Link ending in '+selected.pool.slice(-6)
   detail.append(node('summary',label+' · Manage access'),node('p',poolDuration(selected)+'. Removing this link signs all your browsers out of this pool. Check pending work on the coordinator.'))
   button(detail,'Remove this pool link',async()=>{
     if(!confirm(label+'. Remove this link for all your browsers? Work on the offline computer may continue.')) return
     await sender()({op:'leave',id:selected.pool})
+    poolAPI.forgetPoolKey?.(selected)
     changes?.postMessage({removed:selected.pool})
     pools=pools.filter(p=>p.pool!==selected.pool)
     await selectPool(firstPool(),null,true)
@@ -3122,7 +3160,7 @@ function waitForPool(selected){
   article.append(icon,content)
   $('connect-title').closest('.intro').after(article)
   $('connect-title').textContent='Your machine pool'
-  status('Coordinator offline. Your pool is still linked.')
+  status(selected.locked?'Browser key required.':'Coordinator offline. Your pool is still linked.')
   schedule()
 }
 async function selectPool(selected,snapshot,switching=false){
@@ -3133,7 +3171,7 @@ async function selectPool(selected,snapshot,switching=false){
   reset(switching)
   $('connect-title').textContent='Connect your machines'
   if(!selected) return
-  if(selected.offline) return waitForPool(selected)
+  if(selected.offline || selected.locked) return waitForPool(selected)
   peer=selected
   firstHistory=true
   const version=generation
@@ -3143,7 +3181,9 @@ async function selectPool(selected,snapshot,switching=false){
   expireGrant()
   current(version)
   const send=sender(),id=peer.pool
-  chats=createChats({pool:id,key,conditional:true,load:known=>send({op:'transcript',id,...known}),
+  const browserKey=poolAPI.privateChatKey?.(peer)
+  $('save-pool-key').hidden=!browserKey
+  chats=createChats({pool:id,key:browserKey||key,conditional:true,load:known=>send({op:'transcript',id,...known}),
     save:data=>send({op:'saveTranscript',id,...data})})
   $('connect').hidden=true
   $('desk').hidden=false
@@ -3179,16 +3219,41 @@ async function listPools(stop,includeOffline=false){
   for(const id of poolDrafts.keys()) if(!list.some(p=>p.pool===id)) poolDrafts.delete(id)
   return includeOffline?list:pools
 }
-async function connect(target,old){
+const backupDialog=$('backup-browser')
+$('save-pool-key').onclick=()=>{
+  if(peer && poolAPI.privateChatKey(peer) && !working) backupDialog.showModal()
+}
+$('backup-close').onclick=()=>backupDialog.close()
+backupDialog.onclick=e=>{
+  if(e.target!==backupDialog) return
+  const r=backupDialog.getBoundingClientRect()
+  if(e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom) backupDialog.close()
+}
+$('backup-save').onclick=()=>{
+  if(!peer || working || !backupDialog.open) return
+  const selected=peer
+  void run(async()=>{
+    if(peer!==selected || !backupDialog.open) return
+    const backup=poolAPI.exportPoolKey(selected)
+    const a=node('a')
+    a.href=URL.createObjectURL(new Blob([backup],{type:'application/octet-stream'}))
+    a.download='Luma-'+selected.pool.slice(-6)+'.lumakey'
+    a.click()
+    setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+    backupDialog.close()
+  },false)
+}
+async function connect(target,old,privateLink=false){
   status('Checking your access with the coordinator…')
   const version=generation
-  const {pool,state}=await linkPool(key,target,sender())
+  const {pool,state}=await linkPool(key,target,sender(),{privateLink})
   await session()
   current(version)
   if(old) removeLegacy(old)
   pools=[...pools,pool]
   await selectPool(pool,state,!!peer)
   changes?.postMessage({linked:pool.pool})
+  if(privateLink && peer===pool && !backupDialog.open) backupDialog.showModal()
 }
 async function restore(){
   const version=generation
@@ -3401,6 +3466,8 @@ function closeComputer(){
   computerRead?.abort()
   computerRead=undefined
   if(computerReview.open) computerReview.close()
+  $('pair-lock').hidden=true
+  $('pair-private').checked=false
   $('computer-list').replaceChildren()
   $('computer-list').hidden=$('device-code').hidden=$('computer-refresh').hidden=confirmComputer.hidden=true
   for(const id of ['computer-title','computer-description','computer-email','computer-help','device-code','computer-reply','signin-next']) $(id).textContent=''
@@ -3437,7 +3504,8 @@ function showComputer(request){
   }else{
     const pairing=!!request.pair
     title.textContent=pairing?'Pair this workspace?':'Check the code'
-    description.textContent=pairing?'This links the pool to your account across all signed-in browsers. Only accept an invitation from a coordinator you trust.':
+    $('pair-lock').hidden=!pairing
+    description.textContent=pairing?'This links the pool to your account. By default, all signed-in browsers can open it. Only accept an invitation from a coordinator you trust.':
       'Compare this code with Luma on the computer you’re signing in to. Continue only if they match and you started this request.'
     if(!pairing){
       code.textContent=request.challenge.slice(0,8).toUpperCase()
@@ -3502,7 +3570,7 @@ confirmComputer.onclick=async()=>{
   await run(async()=>{
     if(request!==computerRequest || document.hidden || request.expires<=Date.now()) return
     try{
-      if(request.pair) return await connect(request.pair)
+      if(request.pair) return await connect(request.pair,null,$('pair-private').checked)
       const result=await sender()({op:'claimDevice',challenge:request.challenge})
       if(request!==computerRequest) return
       if(result.ok!==true || typeof result.linked!=='boolean') throw Error()
@@ -3519,6 +3587,7 @@ confirmComputer.onclick=async()=>{
       void listComputers(true)
     }catch(error){
       if(request!==computerRequest) return
+      if(request.pair && error.name==='BrowserStorageError') return computerMessage(error.message,true)
       computerMessage(!request.pair && error.status===409?'This code expired, was already used or belongs to another account. Start again from your computer.':
         'Could not confirm this request. Check the computer before opening a new link.',true)
     }
@@ -3561,7 +3630,7 @@ $('join').onsubmit=e=>{
   run(async()=>{
     const raw=$('link').value.trim()
     $('link').value=''
-    await connect(invitation(raw))
+    await connect(invitation(raw),null,$('link-private').checked)
   },false)
 }
 async function verifyContinuation(draft,raw,version){
@@ -3737,6 +3806,7 @@ $('disconnect').onclick=()=>{
       if(![403,404].includes(e.status)) throw e
       if((await listPools()).some(p=>p.pool===id)) throw e
     }
+    poolAPI.forgetPoolKey?.(peer)
     changes?.postMessage({removed:id})
     invalidate(offline?'Account access removed. Confirm pending work on the coordinator.':'Pool removed from this account.')
   },false)
@@ -3837,6 +3907,9 @@ function wake(){
     recheck=true
     void refreshState(true)
   }else if(pendingPool) void retryPool()
+  // A native file picker can hide the page on mobile. Keep its file input
+  // mounted when focus returns so the pending selection can be imported.
+  else if(account && $('offline-pools')) checkAccount()
   else if(account) void run(async()=>{
     // Switching to the installed app to copy an invitation is part of setup.
     // Keep the form and any unexpired setup code if the pool is still unlinked.

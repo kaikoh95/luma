@@ -130,3 +130,51 @@ test('Passport expires in the originating tab and Google keeps its own callback'
   assert.equal(sessionStorage.length,0)
   assert.deepEqual(calls,['POST /auth/v1/token?grant_type=pkce'])
 })
+
+test('Email signup keeps the intended workspace through confirmation and clears the one-time verifier',async t=>{
+  const {calls}=browser(t)
+  const settings={...config,email:true,signup:true}
+  const address='someone@example.test'
+  fetch.mock.mockImplementationOnce(async(input,options)=>{
+    const url=new URL(input)
+    assert.equal(url.origin+url.pathname,config.url+'/auth/v1/signup')
+    assert.equal(url.searchParams.get('redirect_to'),home)
+    const request=JSON.parse(options.body)
+    assert.equal(request.email,address)
+    assert.equal(request.code_challenge_method,'s256')
+    assert(!input.toString().includes('goals'))
+    return Response.json({id:'fixture',email:address})
+  })
+  const start=createAuth(settings,()=> 'goals')
+  assert.deepEqual(await start.signUp(address,'example-passphrase'),{pending:true})
+  assert.equal(localStorage.length,1)
+  assert.equal(sessionStorage.length,0)
+  location.href=home+'?code=example-confirm'
+  const result=await createAuth(settings).callback()
+  assert.equal(result.workspace,true)
+  assert.equal(result.panel,'goals')
+  assert.equal(localStorage.length,0)
+  assert.equal(location.href,home)
+  assert.deepEqual(calls,['POST /auth/v1/token?grant_type=pkce'])
+})
+
+test('Disabled registration and delivery errors leave no verifier or provider diagnostics behind',async t=>{
+  const {calls}=browser(t)
+  const settings={...config,email:true}
+  const signup=auth=>auth.signUp('person@example.test','example-passphrase')
+  await assert.rejects(signup(createAuth({...settings,signup:false})),/unavailable/)
+  for(const [error_code,expected] of [
+    ['over_email_send_rate_limit',/Too many emails/],['signup_disabled',/Registration is closed/],
+    ['email_address_not_authorized',/Confirmation email is unavailable/],['unknown',/Could not create/]
+  ]){
+    fetch.mock.mockImplementationOnce(async()=>Response.json({error_code,message:'Private diagnostic'},{status:422}))
+    await assert.rejects(signup(createAuth(settings)),error=>{
+      assert.match(error.message,expected)
+      assert.doesNotMatch(error.message,/Private diagnostic/)
+      return true
+    })
+    assert.equal(localStorage.length,0)
+    assert.equal(sessionStorage.length,0)
+  }
+  assert.deepEqual(calls,[])
+})

@@ -9,6 +9,18 @@ const linkError='This link has expired or was opened in a different browser. Sta
 const storageError='Allow browser storage for Luma, then try again.'
 const verifierPattern=/^[A-Za-z0-9._~-]{43,128}(?:\/recovery)?$/
 
+// Show only known delivery and registration errors. Provider diagnostics
+// can contain personal information and request details.
+class EmailError extends Error {}
+const emailErrors=new Map([
+  ['signup_disabled','Registration is closed. Sign in with an existing account.'],
+  ['email_provider_disabled','Email sign-in is unavailable. Choose another sign-in method.'],
+  ['email_address_not_authorized','Confirmation email is unavailable for this address. Try another sign-in method.'],
+  ['over_email_send_rate_limit','Too many emails were requested. Wait a few minutes before trying again.'],
+  ['over_request_rate_limit','Too many attempts. Wait a few minutes and try again.'],
+  ['weak_password','Choose a longer password that you haven’t used before.']
+])
+
 // Only the single-use PKCE verifier may survive navigation. Email links often
 // open in another tab. Google always comes back to the tab that started sign-in.
 function verifiers(project,returnPanel){
@@ -98,6 +110,7 @@ export function createAuth(config,returnPanel=()=>location.hash==='#signin-works
     try{return await action()}
     catch(e){
       if(redirect!==null) pkce.clear()
+      if(e instanceof EmailError) throw e
       throw new Error(e?.message===storageError?storageError:message)
     }finally{
       redirect=null
@@ -115,6 +128,11 @@ export function createAuth(config,returnPanel=()=>location.hash==='#signin-works
   function result({data,error}){
     if(error || !data) throw new Error()
     return data
+  }
+  function emailResult(reply){
+    const message=emailErrors.get(reply.error?.code)
+    if(message) throw new EmailError(message)
+    return result(reply)
   }
   function success({session}){
     if(typeof session?.access_token!=='string' || !session.access_token) throw new Error()
@@ -147,16 +165,16 @@ export function createAuth(config,returnPanel=()=>location.hash==='#signin-works
       location.assign(destination.href)
     }),
     emailSignIn:(address,password)=>attempt(email===true,'Check your email and password and confirm your email before signing in.',async()=>{
-      return success(result(await client.signInWithPassword({email:address.trim(),password})))
+      return success(emailResult(await client.signInWithPassword({email:address.trim(),password})))
     }),
     signUp:(address,password)=>attempt(allowSignup,'Could not create an account. Check your email and use a stronger password.',async()=>{
       begin(false)
-      const data=result(await client.signUp({email:address.trim(),password,options:{emailRedirectTo:home}}))
+      const data=emailResult(await client.signUp({email:address.trim(),password,options:{emailRedirectTo:home}}))
       return data.session?success(data):{pending:true}
     }),
     forgot:address=>attempt(allowRecovery,'Could not request a reset link. Wait a moment and try again.',async()=>{
       begin(false)
-      result(await client.resetPasswordForEmail(address.trim(),{redirectTo:recoveryURL}))
+      emailResult(await client.resetPasswordForEmail(address.trim(),{redirectTo:recoveryURL}))
     }),
     async callback(){
       const here=new URL(location.href), query=here.searchParams
@@ -194,7 +212,7 @@ export function createAuth(config,returnPanel=()=>location.hash==='#signin-works
     },
     setPassword:password=>attempt(allowRecovery && recovering,'Could not update your password. Try a stronger password or request a new link.',async()=>{
       if(typeof password!=='string' || !password) throw new Error()
-      result(await client.updateUser({password}))
+      emailResult(await client.updateUser({password}))
       return success(result(await client.getSession()))
     }),
     canRegister,

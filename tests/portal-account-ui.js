@@ -14,6 +14,7 @@ import {portal} from '../site/server.js'
 import {start} from './apple-fixture.js'
 import {cloudExchange} from '../hub/cloud.js'
 
+const protectedLink=process.env.LUMA_TEST_BROWSER_KEY==='1'
 const host='https://luma.kaikoh.io'
 const provider='https://fixtureproject.supabase.co'
 const passportClientId=randomUUID()
@@ -584,6 +585,9 @@ try {
     await tab.waitForSelector('#signin a[href="'+href+'"]')
     assert.equal(await tab.getAttribute('#account-login','href'),href)
     assert.equal(await tab.getAttribute('#account-signup','href'),href.replace('signin','signup'))
+    assert.equal(await tab.getAttribute('#workspace-signup','href'),href.replace('signin','signup'))
+    assert.equal(await tab.isVisible('#workspace-signup'),activePortal===app)
+    assert.equal(await tab.textContent('#workspace-login-label'),activePortal===shared?'Sign in or create an account':'Sign in to your workspace')
   }
   const intercept=async route=>{
     const r=route.request(), url=new URL(r.url())
@@ -625,6 +629,7 @@ try {
     }
     const data=r.postDataJSON()||{}
     if(name==='signup'||name==='recover'){
+      assert.equal(url.searchParams.get('redirect_to'),host+(name==='signup'?'/':'/?auth=recovery'))
       assert.equal(data.code_challenge_method,'s256')
       assert.ok(data.code_challenge)
       return respond(route,name==='signup'?user:{})
@@ -710,6 +715,7 @@ try {
   assert(await page.isVisible('#auth-google'))
   assert(await page.isVisible('#auth-passkey'))
   await page.click('#change-auth')
+  await accessibility(page,'create-account')
   await page.fill('#auth-email',user.email)
   await page.fill('#auth-password','example-passphrase-1')
   await page.click('#auth-submit')
@@ -724,6 +730,37 @@ try {
   assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length,document.cookie]),[0,0,''])
   await page.click('#signout')
   await page.waitForSelector('#signin:visible')
+  await page.goto('about:blank')
+  await page.goto(host+'/#signin')
+  await page.click('#forgot-password')
+  await page.fill('#auth-email',user.email)
+  await page.click('#auth-submit')
+  await page.getByText('Check your email',{exact:true}).waitFor()
+  await page.goto(host+'/?auth=recovery&code=example-recovery')
+  await page.getByRole('heading',{name:'Choose a new password'}).waitFor()
+  assert.equal(page.url(),host+'/')
+  await page.fill('#auth-password','example-passphrase-2')
+  await page.fill('#auth-confirm','example-mismatch')
+  await page.click('#auth-submit')
+  assert.match(await page.textContent('#auth-error'),/don’t match/)
+  assert.equal(checks,2)
+  await page.fill('#auth-confirm','example-passphrase-2')
+  await page.click('#auth-submit')
+  await page.waitForSelector('#member-home:visible')
+  assert.equal(checks,3)
+  await page.click('#signout')
+  await page.waitForSelector('#signin:visible')
+  await page.goto('about:blank')
+  await page.route(host+'/api/session',route=>route.fulfill({json:{
+    user:null,nonce:'fixture',supabase:{...config,signup:false,recovery:false}
+  }}),{times:1})
+  await page.goto(host+'/#signup-workspace')
+  await page.getByRole('heading',{name:'Sign in to Luma'}).waitFor()
+  assert.match(await page.textContent('#auth-subtitle'),/registrations are closed/)
+  for(const id of ['#forgot-password','#change-auth'])
+    assert(!await page.isVisible(id))
+  await page.goto('about:blank')
+  console.log('Verified disabled signup and password recovery with email redirects.')
   // Signed-out hash navigation carries only a recognized panel name.
   await signedOut(page,'accounts','machines')
   await signedOut(page,'settings/accounts','machines')
@@ -776,7 +813,7 @@ try {
   assert(!await page.isVisible('#account-login') && !await page.isVisible('#account-signup'))
   await page.keyboard.press('Escape')
   assert.equal(grantType,'password')
-  assert.equal(checks,3)
+  assert.equal(checks,4)
   assert(!await page.isVisible('#desk'))
   assert.equal(await page.locator('#remember').count(),0)
   await accessibility(page,'setup')
@@ -785,13 +822,27 @@ try {
   const ticket=await page.inputValue('#ticket')
   await hub.cloud.setup({ticket})
   const {link}=await hub.cloud.invite('owner',true)
+  let backup
+  if(protectedLink) await page.check('#link-private')
   await page.fill('#link',link)
   await page.click('#join button')
   await page.waitForSelector('#target option',{state:'attached',timeout:11000})
+  if(protectedLink){
+    await page.waitForSelector('#backup-browser[open]')
+    await accessibility(page,'backup')
+    const download=page.waitForEvent('download')
+    await page.click('#backup-save')
+    const file=await download
+    assert.match(file.suggestedFilename(),/^Luma-[a-f0-9]{6}\.lumakey$/)
+    backup=await file.path()
+    await page.click('#account-button')
+    await page.click('#save-pool-key')
+    await page.click('#backup-close')
+  }
   assert.equal(members.size,1)
   assert.equal(hub.hub.data.devices.length,1)
   assert.equal(hub.hub.data.shares.length,0)
-  assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length,document.cookie]),[0,0,''])
+  assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length,document.cookie]),[protectedLink?1:0,0,''])
   await accessibility(page,'phone')
   assert.equal(await page.locator('#agent-mode').count(),0)
   await page.fill('#text','What can you do?')
@@ -816,18 +867,32 @@ try {
     assert.equal(grantType,'pkce')
   }
   await google('usage','usage')
+  if(protectedLink){
+    await fresh.getByRole('heading',{name:'Unlock this pool'}).waitFor()
+    assert(!await fresh.isVisible('#desk'))
+    await accessibility(fresh,'locked')
+    const input=fresh.locator('#offline-pools input[type=file]')
+    await input.setInputFiles({name:'invalid.lumakey',mimeType:'application/octet-stream',buffer:Buffer.from('invalid')})
+    await fresh.locator('#offline-pools [role=status]').filter({hasText:'for this account and pool'}).waitFor()
+    assert(!await fresh.isVisible('#desk'))
+    const choose=fresh.waitForEvent('filechooser')
+    await fresh.getByRole('button',{name:'Choose key file'}).click()
+    await fresh.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
+    await (await choose).setFiles(backup)
+    console.log('A fresh profile required a valid browser key for the protected pool.')
+  }
   await fresh.waitForSelector('#usage:visible')
   await fresh.reload()
   await fresh.waitForSelector('#usage:visible')
   assert.equal(fresh.url(),host+'/workspace#usage')
   await fresh.click('#recent-chats [aria-current=page]')
   await fresh.waitForSelector('#target option',{state:'attached'})
-  assert.equal(checks,4)
+  assert.equal(checks,5)
   assert.equal(hub.hub.data.devices.length,1)
   assert.equal(await fresh.locator('#transcript .message.assistant .body').first().textContent(),original)
   assert.equal(await fresh.inputValue('#target'),'mac')
   assert.equal(await fresh.locator('#recent-chats button').count(),1)
-  assert.deepEqual(await fresh.evaluate(()=>[localStorage.length,sessionStorage.length,document.cookie]),[0,0,''])
+  assert.deepEqual(await fresh.evaluate(()=>[localStorage.length,sessionStorage.length,document.cookie]),[protectedLink?1:0,0,''])
   await concurrentHistory(page,fresh)
   await accessibility(fresh,'desktop')
   const draft='Line one\nLine two\nLine three'
@@ -1203,7 +1268,7 @@ try {
   await page.waitForSelector('#target option',{state:'attached'})
   assert.equal(members.size,1)
   assert.equal(hub.hub.data.devices.length,2)
-  assert.equal(await page.evaluate(()=>localStorage.length),0)
+  assert.equal(await page.evaluate(()=>localStorage.length),protectedLink?1:0)
   console.log('The prior saved browser grant migrated without creating another device.')
   // Stop background polling before dismantling the relay it is using.
   await page.close()

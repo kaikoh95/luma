@@ -12,15 +12,15 @@ Supabase Auth is optional. Without `supabase.json`, the [Mac portal installer](s
 
 Setup codes and invitations last five minutes. Owners can still choose **Connect coordinator** for manual setup. Use **Settings → Link another pool** to add more. To migrate a saved browser pairing, choose **Link existing pool to my account** in the original browser.
 
-Any browser signed in to the same identity can open those pools, use authorized machines and continue recent web chats. The identity includes the provider, project where applicable and user ID. Matching email addresses cannot transfer a grant. Keep this distinction in mind when switching between direct Google and Google through Supabase.
+By default, any browser signed in to the same identity can open linked pools, use authorized machines and continue recent web chats. You can also [require a browser key](#require-a-browser-key) for a new link. The identity includes the provider, project where applicable and user ID. Matching email addresses cannot transfer a grant.
 
-Keep the coordinator online. It stores encrypted workspace access details and recent web chats in its local `web-workspaces` directory. The portal relays these in memory, retains routing and access records, and derives the account key at login. It can therefore read data passing through it. Use an operator you trust or [host your own portal](self-hosting.md). Each pool link holds up to 128 KiB of encoded encrypted messages across all threads. Installed app chats stay separate.
+Keep the coordinator online. It stores encrypted workspace access details and recent web chats in its local `web-workspaces` directory. The portal relays these in memory, retains routing and access records, and derives the account key at login. That key can decrypt standard links and their chats. Use an operator you trust or [host your own portal](self-hosting.md). Each pool link holds up to 128 KiB of encoded encrypted messages across all threads. Installed app chats stay separate.
 
 A signed-in browser can resume a web chat, steer ongoing work and stop an exact turn. The coordinator retains up to 80 recent turns per sender plus active work. Closing a tab or signing out leaves that work running. The coordinator must be online to delete its copy. Usage, receipts and separate goals remain. See [AI and background chats](ai.md) for model access and external processing.
 
 **A linked workspace can authorize work.** A signed-in browser can send supported direct commands to the linked Luma account’s own machines. Other accounts’ devices require an explicit grant and review. The workspace can start eligible routines, manage its schedules and request supervised Mac screen access with separate consent. Only a link to the coordinator owner’s Luma account can manage coordinator notes and timers or list tmux sessions on a Mac or Linux coordinator.
 
-In **Advanced**, a linked owner workspace can also list sessions on a linked Mac or Linux desktop during approved screen sharing. [Attaching to tmux](install.md#attach-to-an-existing-tmux-session) lets the viewer type in existing sessions, even off screen. Granting the workspace **Full control** on a Mac coordinator extends this access to every browser signed in to that workspace.
+In **Advanced**, a linked owner workspace can also list sessions on a linked Mac or Linux desktop during approved screen sharing. [Attaching to tmux](install.md#attach-to-an-existing-tmux-session) lets the viewer type in existing sessions, even off screen. Granting the workspace **Full control** on a Mac coordinator extends this access to every browser that can open that link.
 
 Choose a machine under **Run on** and describe the task in chat. In **History**, you can review an eligible proposal you sent to one of your own machines and confirm its exact action from the portal. Completed requests can become schedules.
 
@@ -31,6 +31,16 @@ Opening a chat restores its draft and selection in that tab. A new conversation 
 **Clipboard** retrieves that Luma account’s shared clips directly from the coordinator through encrypted tasks. Senders must be installed devices with clipboard sync enabled. The browser can copy text and download attachments. Adding and deleting clips requires a direct client. See the [workspace guide](install.md#use-clipboard-across-devices).
 
 Sign-out ends the current login. **Remove pool access for this account** revokes the selected link across browsers and removes older copies on the portal. If the coordinator is offline, ask its owner to remove the web pairing under **Settings → Machine pool** and check active work. Web pairings remain until revoked or disconnected. Update the coordinator and portal together to renew active links from older versions. Expired links require a new invitation.
+
+## Require a browser key
+
+1. When linking a new pool in a trusted browser, select **Require a browser key** before confirming. Existing links stay unchanged.
+2. Choose **Save key file**. Keep the encrypted `.lumakey` file private. To save another copy, open the pool in a browser that already has access and choose **Account menu → Save browser key**.
+3. In another trusted browser, sign in to the same account on the same portal. With the coordinator online, open the locked pool and select **Choose key file**. The browser checks the file locally and remembers an encrypted copy.
+
+Signing out keeps the local copy. Clearing site data can erase it. If you lose every copy, choose **Manage access → Remove this pool link** on the locked pool and pair again. Removal revokes the link across browsers. Luma cannot recover old protected chats.
+
+The browser generates a separate key for this link and its web chats. The account key alone cannot decrypt them. You still need to trust the portal that delivers the browser code and the coordinator that runs your requests.
 
 ## Upgrade from an earlier portal
 

@@ -9,11 +9,12 @@ import {pathToFileURL} from 'node:url'
 import {gzipSync,brotliCompressSync,constants as zlib} from 'node:zlib'
 import {tasks} from './lib/tasks.js'
 import {identity,publicSupabase} from './lib/auth.js'
+import {headers} from './lib/headers.js'
 
-const origin='https://luma.kaikoh.io'
+export const origin='https://luma.kaikoh.io'
 // Page links are public navigation only. Drop the path on redirect and
 // never accept forwarded URLs, command names, account IDs or login parameters.
-const screens=new Map(['install','chat','chats','goals','schedules','workflows','activity','accounts','advanced','settings',
+export const screens=new Map(['install','chat','chats','goals','schedules','workflows','activity','accounts','advanced','settings',
   'usage','machines','organizer','clips'].map(name=>['/workspace/'+name,name]))
 for(const [alias,page] of Object.entries({home:'chat',pool:'machines',clipboard:'clips',notes:'organizer',history:'activity',
   'settings/install':'install','settings/machine-pool':'machines','settings/machines':'machines','settings/accounts':'machines','settings/history':'activity'}))
@@ -33,7 +34,7 @@ function workspaceHints(source){
   modules.delete('/workspace.js')
   return Array.from(modules,file=>'<link rel="modulepreload" href="'+file+'">').join('\n')
 }
-function assets(supabase){
+export function assets(supabase){
   const pages=new Map(),source=new Map(),revision=createHash('sha256')
   // Keep the worker and its matching module on the same immutable revision
   // as the preview code. No other dependency files are public.
@@ -82,18 +83,6 @@ function assets(supabase){
     pages.set(path,{type,files,versioned,pdf:entry.pdf})
   }
   return {pages,version}
-}
-function headers(res,login,supabase,workspace){
-  res.setHeader('X-Content-Type-Options','nosniff')
-  res.setHeader('X-Frame-Options','DENY')
-  res.setHeader('Referrer-Policy',login?'strict-origin':'no-referrer')
-  res.setHeader('Cache-Control','no-store')
-  res.setHeader('Strict-Transport-Security','max-age=86400')
-  res.setHeader('Cross-Origin-Opener-Policy',login?'same-origin-allow-popups':'same-origin')
-  res.setHeader('Permissions-Policy','camera=(), geolocation=(), display-capture='+(workspace?'(self)':'()')+', microphone='+(workspace?'(self), on-device-speech-recognition=(self)':'()'))
-  const gis=login&&!supabase?' https://accounts.google.com/gsi/':''
-  const connect=login&&supabase?' '+supabase.url+'/auth/v1/':gis
-  res.setHeader('Content-Security-Policy',`default-src 'none'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'; font-src 'self'; manifest-src 'self'; script-src 'self'${gis}; worker-src ${workspace?"'self'":"'none'"}; style-src 'self'${gis?" 'unsafe-inline'":''}${gis}; img-src 'self' data:${workspace?' blob:; media-src blob:':''}; connect-src 'self'${connect}; frame-src ${gis||"'none'"}`)
 }
 async function read(req,limit){
   if(Number(req.headers['content-length'])>limit) throw new Error()

@@ -2,7 +2,7 @@ import {createHash, createHmac, randomBytes} from 'node:crypto'
 import {constants,mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {signedInSubject, workspaceSession} from './auth.js'
-import {transcripts} from './history.js'
+import {transcripts,storedTranscripts} from './history.js'
 import {supabaseAcl} from './acl.js'
 
 // Durable device enrollment, separate from session and one-use ticket lifetimes.
@@ -72,7 +72,7 @@ function valid(body) {
 
 // New links persist only opaque routing and account references. Older
 // ciphertext is retained until its own coordinator confirms the handoff.
-function registry(dir, changed, removedKey) {
+function fileRegistry(dir) {
   mkdirSync(dir, {recursive:true, mode:0o700})
   const file = join(dir, 'tasks.json')
   // This process is the only writer. A crash before atomic replacement may
@@ -80,53 +80,154 @@ function registry(dir, changed, removedKey) {
   for(const name of readdirSync(dir)){
     if(/^tasks\.json\.[0-9a-f]{24}$/.test(name)) rmSync(join(dir,name),{force:true})
   }
-  let machines=new Map(), keys = new Map(), pins = new Map(), nextExpiry = Infinity, timer
-  try {
-    const saved = JSON.parse(readFileSync(file, 'utf8'))
-    if (![1,2,3].includes(saved.version) || !Array.isArray(saved.keys) || !Array.isArray(saved.pins) ||
-        saved.keys.length > 128 || saved.pins.length > 2048) throw Error('Invalid inbox configuration')
-    for (const row of saved.keys) {
-      if (!Array.isArray(row) || row.length !== 2) throw Error('Invalid coordinator')
-      const [key, expires] = row
-      if (!hash(key) || keys.has(key) || !Number.isSafeInteger(expires)) throw Error('Invalid coordinator')
-      keys.set(key, expires)
+  const history=transcripts(dir)
+  function load(){
+    try{return JSON.parse(readFileSync(file,'utf8'))}
+    catch(error){
+      if(error.code==='ENOENT') return {version:3,keys:[],pins:[]}
+      throw Error('Cannot read inbox configuration')
     }
-    if(saved.machines!==undefined){
-      if(!Array.isArray(saved.machines) || saved.machines.length>128) throw Error()
-      for(const [key,owner,label] of saved.machines){
-        if(!keys.has(key) || machines.has(key) || !hash(owner) || !['macos','linux','windows'].includes(label)) throw Error()
-        machines.set(key,{owner,label})
-      }
-    }
-    const ids = new Set(), counts = new Map()
-    for (const row of saved.pins) {
-      if (!Array.isArray(row) || (saved.version === 1 ? row.length!==3 : row.length!==5 && !(saved.version===3 && row.length===6 && row[5]===true))) throw Error('Invalid route')
-      const [pin, key, expires, activation, link = null] = row
-      // V1 extended a paired route to the coordinator expiry. In its last
-      // five minutes, v1 invitations are ambiguous and cannot be linked.
-      const active = saved.version === 1 ? expires === keys.get(key) && expires > Date.now()+shortLifetime : activation
-      if (!hash(pin) || pins.has(pin) || !keys.has(key) || !Number.isSafeInteger(expires) ||
-          expires > keys.get(key) || typeof active !== 'boolean' || (active && expires !== keys.get(key))) {
-        throw Error('Invalid inbox route')
-      }
-      if (link !== null) {
-        if (!active || !hash(link.account) || !identifier(link.id) || ids.has(link.id) ||
-            !(box(link.box,4096) || saved.version===3 && hash(link.route)) || Object.keys(link).length !== 3) throw Error('Invalid account link')
-        ids.add(link.id)
-        const count = (counts.get(link.account) || 0) + 1
-        if (count > maxPools) throw Error('Invalid pool count')
-        counts.set(link.account, count)
-      }
-      if(row[5] && !machines.has(key)) throw Error()
-      pins.set(pin, {key, expires, active, link,...(row[5]?{personal:true}:{})})
-    }
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw Error('Cannot read inbox configuration')
   }
+  function save(data){
+    const temp = file + '.' + randomBytes(12).toString('hex')
+    try {
+      // Node's permission model disables fsync, including writeFileSync's
+      // flush option. Request synchronous writes on the exclusive file itself.
+      const flag=constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_SYNC
+      writeFileSync(temp, JSON.stringify(data), {flag, mode:0o600})
+      renameSync(temp, file)
+    } finally {
+      rmSync(temp, {force:true})
+    }
+  }
+  return {load,save,history,timer:true}
+}
+
+function decodeRegistry(saved){
+  const machines=new Map(),keys=new Map(),pins=new Map()
+  if (![1,2,3].includes(saved.version) || !Array.isArray(saved.keys) || !Array.isArray(saved.pins) ||
+      saved.keys.length > 128 || saved.pins.length > 2048) throw Error('Invalid inbox configuration')
+  for (const row of saved.keys) {
+    if (!Array.isArray(row) || row.length !== 2) throw Error('Invalid coordinator')
+    const [key, expires] = row
+    if (!hash(key) || keys.has(key) || !Number.isSafeInteger(expires)) throw Error('Invalid coordinator')
+    keys.set(key, expires)
+  }
+  if(saved.machines!==undefined){
+    if(!Array.isArray(saved.machines) || saved.machines.length>128) throw Error()
+    for(const row of saved.machines){
+      if(!Array.isArray(row) || row.length!==3) throw Error('Invalid machine')
+      const [key,owner,label]=row
+      if(!keys.has(key) || machines.has(key) || !hash(owner) || !['macos','linux','windows'].includes(label)) throw Error()
+      machines.set(key,{owner,label})
+    }
+  }
+  const ids = new Set(), counts = new Map()
+  for (const row of saved.pins) {
+    if (!Array.isArray(row) || (saved.version === 1 ? row.length!==3 : row.length!==5 && !(saved.version===3 && row.length===6 && row[5]===true))) throw Error('Invalid route')
+    const [pin, key, expires, activation, link = null] = row
+    // V1 extended a paired route to the coordinator expiry. In its last
+    // five minutes, v1 invitations are ambiguous and cannot be linked.
+    const active = saved.version === 1 ? expires === keys.get(key) && expires > Date.now()+shortLifetime : activation
+    if (!hash(pin) || pins.has(pin) || !keys.has(key) || !Number.isSafeInteger(expires) ||
+        expires > keys.get(key) || typeof active !== 'boolean' || (active && expires !== keys.get(key))) {
+      throw Error('Invalid inbox route')
+    }
+    if (link !== null) {
+      if (!active || !hash(link.account) || !identifier(link.id) || ids.has(link.id) ||
+          !(box(link.box,4096) || saved.version===3 && hash(link.route)) || Object.keys(link).length !== 3) throw Error('Invalid account link')
+      ids.add(link.id)
+      const count = (counts.get(link.account) || 0) + 1
+      if (count > maxPools) throw Error('Invalid pool count')
+      counts.set(link.account, count)
+    }
+    if(row[5] && (!machines.has(key) || link && machines.get(key).owner!==link.account)) throw Error()
+    pins.set(pin, {key, expires, active, link,...(row[5]?{personal:true}:{})})
+  }
+  return {keys,pins,machines}
+}
+function encodeRegistry(nextKeys,nextPins,nextMachines){
+  const data = {version:3, keys:[...nextKeys], pins:[...nextPins].map(([pin, g]) =>
+    [pin, g.key, g.expires, g.active, g.link ?? null,...(g.personal?[true]:[])])}
+  if(nextMachines.size) data.machines=[...nextMachines].map(([key,m])=>[key,m.owner,m.label])
+  return data
+}
+
+// A single Durable Object owns the inbox. A route can include a legacy
+// ciphertext, so the complete registry can exceed SQLite's per-row limit.
+// Keep one row per pin and a small ordered index. Only edit changed rows.
+export function createTaskStore(storage){
+  const sql=storage?.sql
+  if(typeof sql?.exec!=='function' || typeof storage.transactionSync!=='function')
+    throw Error('Synchronous SQLite storage is required')
+  sql.exec('CREATE TABLE IF NOT EXISTS luma_task_routes (id TEXT PRIMARY KEY, payload TEXT NOT NULL)')
+  const {seed,...history}=storedTranscripts(sql)
+  const index='registry'
+  let rows=new Map([...sql.exec('SELECT id,payload FROM luma_task_routes')].map(({id,payload})=>[id,payload]))
+  const ready=()=>rows.has(index)
+  function load(){
+    const data=JSON.parse(rows.get(index))
+    if(data.version!==3 || !Array.isArray(data.pins) || data.pins.length+1!==rows.size) throw Error('Invalid task index')
+    data.pins=data.pins.map(id=>{
+      const route=JSON.parse(rows.get(id))
+      if(route[0]!==id) throw Error('Invalid task index')
+      return route
+    })
+    return data
+  }
+  if(rows.size){
+    try{decodeRegistry(load())}
+    catch{throw Error('Cannot read inbox configuration')}
+  }else if([...sql.exec('SELECT 1 FROM luma_legacy_history LIMIT 1')].length) throw Error('Missing inbox configuration')
+  function save(data,initial){
+    const next=new Map(data.pins.map(row=>[row[0],JSON.stringify(row)]))
+    next.set(index,JSON.stringify({...data,pins:data.pins.map(row=>row[0])}))
+    storage.transactionSync(()=>{
+      if(initial){
+        // The unique marker prevents a second import, including after every
+        // coordinator has been removed. Failed validation rolls it all back.
+        sql.exec('INSERT INTO luma_task_routes (id,payload) VALUES (?,?)',index,next.get(index))
+        seed(initial,new Set(data.pins.filter(row=>row[4]?.box).map(row=>row[4].id)))
+      }
+      for(const [id,payload] of next){
+        if((!initial || id!==index) && rows.get(id)!==payload)
+          sql.exec('INSERT OR REPLACE INTO luma_task_routes (id,payload) VALUES (?,?)',id,payload)
+      }
+      for(const [id,payload] of rows){
+        if(payload===next.get(id) || id===index) continue
+        if(!next.has(id)) sql.exec('DELETE FROM luma_task_routes WHERE id=?',id)
+        const before=JSON.parse(payload)[4]
+        if(before?.box){
+          const after=next.has(id) && JSON.parse(next.get(id))[4]
+          if(!after?.box || after.id!==before.id) history.remove(before.id)
+        }
+      }
+    })
+    // Do not publish an in-memory change until the transaction succeeds.
+    rows=next
+  }
+  function initialize(input,histories=[]){
+    if(ready()) throw Error('Task routing is already initialized')
+    try{
+      if(!arguments.length) input={version:3,keys:[],pins:[]}
+      if(!Array.isArray(histories)) throw Error()
+      const {keys,pins,machines}=decodeRegistry(typeof input==='string'?JSON.parse(input):input)
+      save(encodeRegistry(keys,pins,machines),histories)
+    }catch{throw Error('Cannot initialize task routing')}
+  }
+  return {ready,initialize,history,load,save,atomicHistory:true}
+}
+
+function registry(store, changed, removedKey) {
+  let machines,keys,pins,nextExpiry=Infinity,timer
+  try{({machines,keys,pins}=decodeRegistry(store.load()))}
+  catch{throw Error('Cannot read inbox configuration')}
   function schedule() {
-    clearTimeout(timer)
+    if(timer!==undefined) clearTimeout(timer)
     nextExpiry = Math.min(...keys.values(), ...Array.from(pins.values(), g => g.expires))
-    if (nextExpiry !== Infinity) {
+    // Durable Objects sweep on request. A year-9999 route must not keep an
+    // otherwise idle instance alive with a permanent timeout.
+    if (store.timer && nextExpiry !== Infinity) {
       const delay = Math.min(2_000_000_000, Math.max(1,nextExpiry-Date.now()))
       timer = setTimeout(expire,delay)
       timer.unref?.()
@@ -150,19 +251,7 @@ function registry(dir, changed, removedKey) {
     const nextMachines=new Map([...machines].filter(([k])=>nextKeys.has(k)))
     edit(nextKeys, nextPins, nextMachines)
     for(const key of nextMachines.keys()) if(!nextKeys.has(key)) nextMachines.delete(key)
-    const data = {version:3, keys:[...nextKeys], pins:[...nextPins].map(([pin, g]) =>
-      [pin, g.key, g.expires, g.active, g.link ?? null,...(g.personal?[true]:[])])}
-    if(nextMachines.size) data.machines=[...nextMachines].map(([key,m])=>[key,m.owner,m.label])
-    const temp = file + '.' + randomBytes(12).toString('hex')
-    try {
-      // Node's permission model disables fsync, including writeFileSync's
-      // flush option. Request synchronous writes on the exclusive file itself.
-      const flag=constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_SYNC
-      writeFileSync(temp, JSON.stringify(data), {flag, mode:0o600})
-      renameSync(temp, file)
-    } finally {
-      rmSync(temp, {force:true})
-    }
+    store.save(encodeRegistry(nextKeys,nextPins,nextMachines))
     const lost = [...keys.keys()].filter(key => !nextKeys.has(key))
     machines=nextMachines
     keys = nextKeys
@@ -193,7 +282,7 @@ function registry(dir, changed, removedKey) {
 
 // Single-process only. Every claim, revocation and reply is synchronous up to
 // the point where a specific HTTP request must wait for its counterpart.
-export function tasks({clientId, secret, supabase, origin, dir, receiveMs = 39000, sendMs = 38000}) {
+export function tasks({clientId, secret, supabase, origin, dir, store, receiveMs = 39000, sendMs = 38000}) {
   const host = new URL(origin).host
   const acl = supabase?.acl === true ? supabaseAcl(supabase) : null
   const root = Buffer.from(secret || '', 'base64url')
@@ -201,8 +290,9 @@ export function tasks({clientId, secret, supabase, origin, dir, receiveMs = 3900
   const tickets = new Map(), rates = new Map(), pending = new Map(), receivers = new Map()
   const deviceCodes=new Map()
   const receipts = new WeakMap(), migrationUntil=new Map()
-  const history = dir && root.length === 32 ? transcripts(dir) : null
-  const routes = history ? registry(dir,changed,key=>{migrationUntil.delete(key); receivers.get(key)?.finish(null,403)}) : null
+  const persistence=root.length===32 ? (store ? (store.ready()?store:null) : dir && fileRegistry(dir)) : null
+  const history=persistence?.history
+  const routes = history ? registry(persistence,changed,key=>{migrationUntil.delete(key); receivers.get(key)?.finish(null,403)}) : null
   if (routes) history.prune(new Set(routes.linked().filter(([,g])=>g.link.box).map(([,g]) => g.link.id)))
   function changed(pin, before, after) {
     receipts.delete(before)
@@ -211,7 +301,8 @@ export function tasks({clientId, secret, supabase, origin, dir, receiveMs = 3900
       if (item.pin === pin && (removed || (after.link && after.link.account !== item.user?.account)))
         item.finish(null,403)
     }
-    if (before.link && (before.link.id !== after?.link?.id || before.link.box && !after?.link?.box)) history.remove(before.link.id)
+    if (!persistence.atomicHistory && before.link && (before.link.id !== after?.link?.id || before.link.box && !after?.link?.box))
+      history.remove(before.link.id)
   }
   async function account(req) {
     requireThat(req.headers.origin === origin)
@@ -371,22 +462,26 @@ export function tasks({clientId, secret, supabase, origin, dir, receiveMs = 3900
     requireThat(++bucket.n <= max, 429)
   }
   function wait(res, map, id, item, ms, timeout) {
+    // Another request may settle a waiter. Resolve only plain data there.
+    // Clean up timers and response listeners in the originating continuation.
+    const cancel = () => item.finish(null, 504)
+    let timer
     return new Promise((resolve, reject) => {
-      const cancel = () => item.finish(null, 504)
       const sessionMs = item.user ? item.user.expires - Date.now() : Infinity
-      const timer = setTimeout(() => item.finish(timeout, timeout ? 0 : sessionMs <= ms ? 403 : 504),
+      timer = setTimeout(() => item.finish(timeout, timeout ? 0 : sessionMs <= ms ? 403 : 504),
         Math.min(ms,sessionMs))
       item.finish = (data, status) => {
         if (map.get(id) !== item) return
         map.delete(id)
-        clearTimeout(timer)
-        res.off?.('close', cancel)
         if (status) reject(new Failure(status))
         else resolve(data)
       }
       map.set(id, item)
       if (res.destroyed) cancel()
       else res.once?.('close', cancel)
+    }).finally(()=>{
+      clearTimeout(timer)
+      res.off?.('close', cancel)
     })
   }
   function available(item) {

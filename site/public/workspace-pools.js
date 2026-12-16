@@ -32,14 +32,89 @@ export function accountKey(value){
   if(typeof value!=='string'||!tokenPattern.test(value)) throw new Error('Sign in again to access your machine pools.')
   return crypto.subtle.importKey('raw',decode(value),'AES-GCM',false,['encrypt','decrypt'])
 }
+// Optional browser protection. The service can derive the account key, but
+// the independently random pool key stays on trusted browsers. Only the
+// encrypted membership and a random lookup id travel through the relay.
+// Keep the backup out of serializable peers, chat context and URLs.
+const privatePrefix='LumaBrowser1'
+const localKeys=new WeakMap()
+const localName=id=>'luma.browser.v1.'+id
+const localAAD=id=>membership+'|key|'+id
+const linkAAD=id=>membership+'|link|'+id
+const privateId=packet=>typeof packet==='string' && packet.startsWith(privatePrefix)?
+  packet.slice(privatePrefix.length,privatePrefix.length+24):null
+
+async function makeBrowserKey(key){
+  const id=encode(crypto.getRandomValues(new Uint8Array(18)))
+  const secret=encode(crypto.getRandomValues(new Uint8Array(32)))
+  const backup=await seal(key,localAAD(id),{secret})
+  const chat=await accountKey(secret)
+  try{
+    // Do this before consuming a one-time invitation. A storage failure
+    // must never silently fall back to a link usable by the whole account.
+    localStorage.setItem(localName(id),backup)
+    if(localStorage.getItem(localName(id))!==backup) throw Error()
+  }catch{throw Object.assign(Error('Allow browser storage before linking a protected pool.'),{name:'BrowserStorageError'})}
+  return {id,chat,backup}
+}
+
+async function unlock(key,packet,backup){
+  const id=privateId(packet)
+  if(!/^[\w-]{24}$/.test(id||'') || typeof backup!=='string' ||
+     !/^[\w-]{38,256}$/.test(backup)) throw Error()
+  const {secret}=await read(key,localAAD(id),backup)
+  const chat=await accountKey(secret)
+  const entry=await read(chat,linkAAD(id),packet.slice(privatePrefix.length+24))
+  if(!validPeer(entry)) throw Error()
+  return {entry,local:{id,chat,backup}}
+}
+
+export function privateChatKey(pool){return localKeys.get(pool)?.chat}
+export function forgetPoolKey(pool){
+  const id=localKeys.get(pool)?.id||privateId(pool?.lockedBox)
+  if(id) try{localStorage.removeItem(localName(id))}catch{}
+  localKeys.delete(pool)
+}
+export function exportPoolKey(pool){
+  const local=localKeys.get(pool)
+  if(!local) throw Error('Open a protected pool in a trusted browser first.')
+  return 'LumaKey1.'+local.id+'.'+local.backup
+}
+export async function importPoolKey(key,pool,file){
+  let local
+  try{
+    if(!pool?.locked || typeof file!=='string' || file.length>512) throw Error()
+    const [kind,id,backup,...extra]=file.trim().split('.')
+    if(extra.length || kind!=='LumaKey1' || id!==privateId(pool.lockedBox)) throw Error()
+    // Authenticate both the local backup and the matching coordinator
+    // record before replacing anything previously saved on this browser.
+    local=(await unlock(key,pool.lockedBox,backup)).local
+  }catch{throw Error('Choose the Luma key file for this account and pool.')}
+  try{
+    localStorage.setItem(localName(local.id),local.backup)
+    if(localStorage.getItem(localName(local.id))!==local.backup) throw Error()
+  }catch{throw Error('Allow storage in this browser to save your pool key.')}
+}
 export async function openPools(key,pools){
   return Promise.all(pools.map(async({id,box,expires,offline},index)=>{
     if(offline===true && box===undefined && typeof id==='string' && /^[a-f0-9]{32}$/.test(id) &&
        Number.isSafeInteger(expires) && expires>Date.now())
       return {pool:id,expires,offline:true,title:'Pool '+(index+1)+' · Offline'}
-    const entry=await read(key,membership,box)
-    if(!validPeer(entry) || !/^[a-f0-9]{32}$/.test(id) || !Number.isSafeInteger(expires) || expires<=Date.now())
+    if(typeof id!=='string' || !/^[a-f0-9]{32}$/.test(id) || !Number.isSafeInteger(expires) || expires<=Date.now())
       throw new Error('This pool is unavailable. Refresh your account.')
+    const marker=privateId(box)
+    if(marker!==null){
+      try{
+        const {entry,local}=await unlock(key,box,localStorage.getItem(localName(marker)))
+        const pool={...entry,pool:id,expires}
+        localKeys.set(pool,local)
+        return pool
+      }catch{
+        return {locked:true,lockedBox:box,pool:id,expires,title:'Locked pool · '+id.slice(-6)}
+      }
+    }
+    const entry=await read(key,membership,box)
+    if(!validPeer(entry)) throw new Error('This pool is unavailable. Refresh your account.')
     return {...entry,pool:id,expires}
   }))
 }
@@ -170,7 +245,19 @@ export async function exchange(target,op,data,id,send){
   }
   return {data:message.data,receipt:result.receipt}
 }
-export async function linkPool(key,target,send){
+export async function linkPool(key,target,send,{privateLink=false}={}){
+  const local=privateLink?await makeBrowserKey(key):null
+  let binding=false
+  try{
+    return await pair(key,target,send,local,()=>{binding=true})
+  }catch(error){
+    // After a bind has been attempted, its acknowledgement might have
+    // been lost. Keep the key so reloading can still open that pool.
+    if(local && !binding) try{localStorage.removeItem(localName(local.id))}catch{}
+    throw error
+  }
+}
+async function pair(key,target,send,local,bind){
   const {pin,code}=target
   if(code){
     const {data}=await exchange(target,'pair',{platform:'web',capabilities:[],name:'Luma web account',code},undefined,send)
@@ -183,9 +270,12 @@ export async function linkPool(key,target,send){
   const host=data.devices.find(d=>d.id===data.pool.coordinatorId)
   const title=[host?.name,data.account.name].filter(Boolean).join(' · ').slice(0,132)
   const entry={pin,id:target.id,token:target.token,title}
-  const box=await seal(key,membership,entry)
+  const box=local?privatePrefix+local.id+await seal(local.chat,linkAAD(local.id),entry):await seal(key,membership,entry)
+  bind()
   const grant=await send({op:'link',box,pin,receipt})
-  return {pool:{...entry,pool:grant.id,expires:grant.expires},state:data}
+  const pool={...entry,pool:grant.id,expires:grant.expires}
+  if(local) localKeys.set(pool,local)
+  return {pool,state:data}
 }
 
 // Never widen a previous tab grant without an explicit choice on that tab.

@@ -14,9 +14,13 @@
   },
   "devDependencies": {
     "@supabase/auth-js": "2.120.0",
-    "esbuild": "0.28.2"
+    "esbuild": "0.28.2",
+    "miniflare": "5.20261208.1",
+    "wrangler": "4.173.1"
   },
   "scripts": {
-    "build": "node build-auth.js"
+    "build": "node build-auth.js",
+    "build:cloud": "npm run build && node cloud/build.js",
+    "test:cloud": "npm run build && node --test cloud-*.test.js task-store.test.js worker-auth.test.js"
   }
 }

@@ -74,6 +74,7 @@
           <p id="update-hint">Opens in a new tab. Unsent drafts stay here.</p>
           <a href="/workspace" target="_blank" rel="noopener noreferrer" aria-describedby="update-hint">Open latest workspace <i data-icon="arrow"></i></a>
         </div>
+        <button id="save-pool-key" hidden><i data-icon="shield"></i>Save browser key</button>
         <button id="account-computers" aria-haspopup="dialog"><i data-icon="monitor"></i>Signed-in computers</button>
         <a href="/"><i data-icon="home"></i>Luma home</a>
         <div class="appearance"><span>Appearance</span><luma-appearance></luma-appearance></div>
@@ -93,7 +94,8 @@
     <h1>Your Luma workspace</h1>
     <p>Sign in to open your machine pools and conversations. On your first visit, link a pool with a private invitation from its coordinator.</p>
     <p id="signin-next" hidden></p>
-    <a class="primary" id="workspace-login" href="/#signin-workspace">Sign in to your workspace <i data-icon="arrow"></i></a>
+    <a class="primary" id="workspace-login" href="/#signin-workspace"><span id="workspace-login-label">Sign in to your workspace</span> <i data-icon="arrow"></i></a>
+    <a id="workspace-signup" href="/#signup-workspace" hidden>Create an account</a>
   </div>
 
   <section id="connect" aria-labelledby="connect-title" hidden>
@@ -125,13 +127,14 @@
         <div>
           <h2>Link a machine pool to your account</h2>
           <p>On the coordinator, choose <b>Pair this workspace</b> and confirm in your browser. You can also paste a private web pairing link from the pool owner below. Keep the coordinator online.</p>
+          <label class="browser-lock"><input id="link-private" type="checkbox"><span><b>Require a browser key</b><small>Other browsers will need your sign-in and an encrypted key file. Save the file after linking. Clearing browser data can remove your copy.</small></span></label>
           <form id="join">
             <label for="link">One-time link</label>
             <div class="row"><input id="link" type="password" placeholder="luma://pair?…" required autocomplete="off" maxlength="1024"><button>Link pool <i data-icon="arrow"></i></button></div>
           </form>
         </div>
       </article>
-      <p class="note"><i data-icon="shield"></i><span>Trust both the portal and the coordinator before linking. The portal can derive your access key at sign-in. The owner chooses which machines and actions you can use. <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></span></p>
+      <p class="note"><i data-icon="shield"></i><span>Trust both the portal and the coordinator before linking. A browser key keeps the pool key on browsers you trust. With standard pairing, the portal can derive your access key at sign-in. The owner chooses which machines and actions you can use. <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></span></p>
     </div>
   </section>
 
@@ -144,6 +147,7 @@
     <p id="computer-description"></p>
     <strong id="device-code" hidden></strong>
     <p id="computer-help"></p>
+    <label class="browser-lock" id="pair-lock" hidden><input id="pair-private" type="checkbox"><span><b>Require a browser key</b><small>Save the encrypted key file after pairing. You’ll need it to open this pool in another browser or after clearing browser data.</small></span></label>
     <ul id="computer-list" aria-label="Signed-in computers" hidden></ul>
     <p id="computer-reply" role="status" aria-atomic="true"></p>
     <div class="row">
@@ -151,6 +155,12 @@
       <button id="computer-refresh" class="minor" hidden><i data-icon="refresh"></i>Refresh computers</button>
       <button id="computer-close" class="minor">Cancel</button>
     </div>
+  </dialog>
+  <dialog id="backup-browser" aria-labelledby="backup-title">
+    <h2 id="backup-title">Save your browser key</h2>
+    <p>Keep this encrypted file somewhere private. To open this pool in another browser, sign in with this account and choose the file there.</p>
+    <p>Without a trusted browser or backup, you’ll need to pair again. A new link won’t reopen this link’s protected chat history.</p>
+    <div class="row"><button id="backup-save">Save key file</button><button class="minor" id="backup-close">Later</button></div>
   </dialog>
   <main id="desk" hidden>
     <button class="veil" aria-label="Close sidebar" tabindex="-1"></button>
@@ -390,8 +400,8 @@
           <div>
             <h2>Access &amp; privacy</h2>
             <p>The coordinator reads requests and checks your permissions. The portal keeps account and routing records, delivers encrypted tasks and sees timing, transfer sizes and network addresses.</p>
-            <p>Only use a portal and coordinator you trust. The portal serves the workspace and can derive your key at sign-in. <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></p>
-            <p>Clipboard shows synced items from your own devices. The portal never watches your browser clipboard. Screen control starts off. The owner can approve individual sessions or trust a paired workspace on the Mac. That permission applies to every browser signed in to the linked account.</p>
+            <p>Only use a portal and coordinator you trust. The portal serves the workspace. For standard links it can derive your key at sign-in. A protected link also needs a key kept on your browser. <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></p>
+            <p>Clipboard shows synced items from your own devices. The portal never watches your browser clipboard. Screen control starts off. The owner can approve individual sessions or trust a paired workspace on the Mac. That permission applies to every signed-in browser that can open the pool.</p>
           </div>
         </article>
         <article class="setting">

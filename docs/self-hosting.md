@@ -6,9 +6,10 @@ Choose your setup first.
 | --- | --- |
 | Private network | [Pair directly](install.md#connect-another-device) and leave Luma sync off. No domain required. |
 | Existing portal, new computer | [Move hosts](#move-hosts). Keep the hostname and paired apps. |
-| New portal | [Configure your domain](#clone-and-set-the-exact-origin), [set up sign-in](#choose-portal-sign-in), [build](#test-and-deploy) and [verify pairing](#verify-a-fresh-installation). |
+| Portal without an always-on web server | [Deploy or migrate to a Cloudflare Worker](cloud-hosting.md) with Supabase sign-in. |
+| Portal on a Mac or Linux machine | [Configure your domain](#clone-and-set-the-exact-origin), [set up sign-in](#choose-portal-sign-in), [build](#test-and-deploy) and [verify pairing](#verify-a-fresh-installation). |
 
-Use a dedicated hostname and Cloudflare Tunnel on an always-on [Mac](#start-the-mac-portal-and-connect-dns) or [Linux machine](#run-the-portal-manually-on-linux). The portal handles sign-in and encrypted delivery. Your coordinator runs tasks, checks permissions and stores workspace data.
+This guide covers Cloudflare Tunnel on an always-on [Mac](#start-the-mac-portal-and-connect-dns) or [Linux machine](#run-the-portal-manually-on-linux). In either hosting setup the portal handles sign-in and encrypted delivery. Your coordinator runs tasks, checks permissions and stores workspace data.
 
 ```text
 Browser → https://portal.example.org → Cloudflare Tunnel → private Unix socket → portal
@@ -153,16 +154,18 @@ In a second shell, use the [local health check](#check-the-move) before connecti
 
 1. Choose **Sign in** on the rebuilt coordinator. Confirm the matching code at your own HTTPS origin. Verify the computer appears in **Signed-in computers** without granting control.
 2. Use **Pair this workspace** on that computer and confirm in your browser. Check that only authorized machines appear. Never paste an invitation into a chat or public log.
-3. Send a harmless message. Check it in a second browser signed into the same verified account, then verify an unrelated test account cannot see that pool. If the coordinator is offline, reconnect it before checking history.
+3. Send a harmless message. Sign in to the same verified account in a second browser. Standard links open immediately. If you chose [Require a browser key](portal-accounts.md#require-a-browser-key), verify the pool stays locked until you import its encrypted file. Check the message and confirm an unrelated test account cannot see the pool.
 4. Choose **Settings → Remove pool access for this account** on the test pool. Verify both browsers lose the link. Signing out alone ends only the current login.
 
 ## Trust, data and availability
 
-The portal and identity provider must be trusted. The portal serves the browser code and can derive the workspace key at sign-in. It can observe routing, timing, traffic sizes and addresses. The coordinator keeps encrypted workspace access details and synchronized chat history. The portal retains account, routing and access-control metadata plus operational keys. Older encrypted workspace records on the portal remain until transfer is confirmed, the link is removed or it expires. Keep old state through migration. **Encrypted storage does not protect users from a malicious portal operator.**
+The portal derives an account key at sign-in that can decrypt standard pool links and web chats. Optional browser keys protect individual links and their chats with a separate key kept on trusted browsers. Portal backups cannot replace a lost browser key. **Trust the portal and identity provider even with browser keys.** The portal serves the browser code and can observe routing, timing, traffic sizes and addresses.
+
+The coordinator keeps encrypted workspace access details and synchronized chat history. The portal retains account, routing and access-control metadata plus operational keys. Older encrypted workspace records on the portal remain until transfer is confirmed, the link is removed or it expires. Keep old state through migration.
 
 The coordinator enforces permissions. Requests to a user's own machines may run immediately. Other accounts' machines need explicit grants and review. A linked browser can read eligible shared clips and request supervised Mac assistance with separate consent. Review [pool access](portal-accounts.md) and [AI provider settings](ai.md) before inviting users.
 
-The portal host must stay awake and connected. The Mac LaunchAgents require a logged-in user. The optional [portal monitor](portal-monitor.md) checks stalled services. The [Mac login helper](mac-login.md) starts a separate desktop coordinator. A restart interrupts in-memory delivery queues and unused codes. Check History before retrying a timed-out request because an action may already have run.
+When using a tunnel, the portal host must stay awake and connected. The Mac LaunchAgents require a logged-in user. The optional [portal monitor](portal-monitor.md) checks stalled services. The [Mac login helper](mac-login.md) starts a separate desktop coordinator. A restart interrupts in-memory delivery queues and unused codes. Check History before retrying a timed-out request because an action may already have run.
 
 | Resource | Limit |
 | --- | --- |

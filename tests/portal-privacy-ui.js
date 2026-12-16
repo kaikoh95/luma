@@ -49,6 +49,7 @@ try {
       assert.match(setup,/Self-managed portal.*Rebuild Luma/s)
       assert.match(setup,/operator keeps account, routing and permission records and can derive your workspace key/)
       assert.match(setup,/Every browser signed in to that account.*Screen access requires separate permission/)
+      assert.match(setup,/Require a browser key.*encrypted key file/)
       assert.equal(await choices.getByRole('link',{name:'Self-hosting guide'}).getAttribute('href'),repo+'/blob/main/docs/self-hosting.md')
       for(const id of ['privacy','self-hosting']) await page.locator('#'+id+'>summary').press('Enter')
     }else if(file==='workspace'){
@@ -79,6 +80,7 @@ try {
       assert.equal(await page.locator('a[href*=":9043"]').count(),0)
     }
     if(file==='privacy'){
+      assert.match(body,/Signing out keeps the encrypted key on that browser/)
       assert.match(body,/Supabase access controls use your account ID/)
       assert.match(body,/sends nothing to Buy Me a Coffee until/i)
       assert.doesNotMatch(body,/portal stores recent web conversations/i)
