@@ -832,10 +832,10 @@ test('native failure never replays and only eligible owner requests get this too
   assert.equal(result.session.state,'failed')
   assert.equal(executions,1)
   assert.equal(calls.length,1)
-  for(const extra of [{target:other.id},{luma:true}]){
+  for(const extra of [{target:other.id},{luma:true,target:other.id},{luma:true}]){
     choices.push(finish('OK'))
     await owner.call('ask',{...ask(),modelFirst:true,...extra})
-    assert(!calls.at(-1).task.availableTools.some(([id])=>id==='native.run'))
+    assert.equal(calls.at(-1).task.availableTools.some(([id])=>id==='native.run'),!extra.target)
   }
   assert.equal(executions,1)
 })

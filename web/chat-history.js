@@ -34,7 +34,7 @@ function mergeChat(chat,before,other,changed){
     return item
   })
   for(const [id,item] of local) if(!known.has(id)) items.push(item)
-  for(const field of ['title','target','agentMode']){
+  for(const field of ['title','target','agentMode','luma']){
     if(chat[field]===before?.[field] || placeholder) chat[field]=other[field]
   }
   chat.items=items

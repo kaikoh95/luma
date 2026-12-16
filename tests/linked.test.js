@@ -444,3 +444,73 @@ test('a linked computer runs its own chosen goal provider, reports usage and sto
   await primary.api('agent',read,409)
   await primary.api('goals',{...input,requestId:randomUUID()},409)
 })
+
+test('linked chat provider runs on its chosen host with the chosen model, inherits chat context and fails closed on disconnect',async t=>{
+  const {randomUUID,createHash}=await import('node:crypto')
+  const {setTimeout:delay}=await import('node:timers/promises')
+  const {primary,secondary,peer,linked}=await computers(t)
+  const target=peer.id,calls=[]
+  const none=async()=>[]
+  const answer=text=>({text:JSON.stringify({tool:'finish',input:'{}',answer:text}),usage:{input:3,output:2}})
+  for(const [machine,name] of [[primary,'Coordinator'],[secondary,'Peer']]){
+    const {hub}=machine
+    const model={enabled:true,local:true,provider:'ollama',name}
+    Object.assign(hub.agent,{scanWorkers:none,scanApps:none,scanCLI:none,scanInstalled:none})
+    Object.assign(hub.ai,{
+      agentModel:()=>model,info:()=>model,settings:async()=>({configs:{}}),
+      discoverServers:async()=>({providers:[],servers:[]}),
+      agentCompletion:async(id,prompt)=>{
+        calls.push({name,id,task:JSON.parse(prompt.user)})
+        return answer('Response from '+name)
+      }
+    })
+  }
+  Object.assign(secondary.hub.agent,{
+    scanWorkers:async()=>[{id:'worker:codex',kind:'worker',available:true,name:'Peer worker',external:true,
+      path:'/private/bin/fixture',options:{models:['custom'],efforts:['low','high'],byModel:{custom:['high']},
+        permissionModes:[{id:'read-only',label:'Read only'}],defaultPermission:'read-only',private:'secret value'}}],
+    worker:async(id,prompt,signal,feature,permission,options)=>{
+      calls.push({name:'Peer',id,task:JSON.parse(prompt.user),feature,options})
+      return answer('Peer replied')
+    }
+  })
+  const discover=()=>primary.api('agent',{op:'chatProviders',target})
+  assert.equal((await discover()).host,'mac')
+  await linked('host-goals',{id:target,enabled:true})
+  const wait=async fn=>{
+    for(let n=0;n<140;n++){
+      if(fn()) return
+      await delay(100)
+    }
+    assert.fail('The host did not respond')
+  }
+  await wait(()=>primary.hub.agent.machines.hosts.has(target))
+  const view=await discover()
+  assert.equal(view.host,target)
+  assert.deepEqual(view.providers[1].options.models,['custom'])
+  assert.doesNotMatch(JSON.stringify(view),/private|secret value/)
+  const agentChoice={id:'worker:codex',revision:view.revision,model:'custom',effort:'high',permission:'read-only'}
+  const chatId=randomUUID()
+  const turn=extra=>({target,chatId,turnId:randomUUID(),agent:true,luma:true,modelFirst:true,text:'Continue',background:true,...extra})
+  const first=await primary.api('ask',turn({text:'Check my notes'}))
+  assert.equal(first.reply,'Response from Coordinator')
+  await primary.api('ask',turn({agentChoice,attachments:[{name:'Private.txt',text:'Private file',
+    sha256:createHash('sha256').update('Private file').digest('hex')}]}),400)
+  await primary.api('ask',turn({agentChoice:{...agentChoice,effort:'low'}}),400)
+  const next=turn({agentChoice})
+  await primary.api('ask',next)
+  await wait(()=>!primary.hub.sessions.active.size)
+  const status=await primary.api('sessions',{op:'status',turnId:next.turnId,chatId})
+  assert.equal(status.result.reply,'Peer replied')
+  assert.equal(status.session.agent.usage.input,3)
+  assert.equal(calls.length,2)
+  assert.equal(calls[1].feature,'chat')
+  assert.equal(calls[1].id,agentChoice.id)
+  assert.match(calls[1].task.previousMessages,/Check my notes/)
+  assert.deepEqual(calls[1].options,{model:'custom',effort:'high',permissions:{default:'read-only'}})
+  assert(!JSON.stringify(secondary.hub.data).includes('Private file'))
+  await linked('host-goals',{id:target,enabled:false})
+  await primary.api('ask',turn({agentChoice}),409)
+  assert.equal((await discover()).host,'mac')
+  assert.equal(calls.length,2)
+})

@@ -153,3 +153,126 @@ export function previewTable(pre,name){
     remove=null
   }
 }
+
+// Keep chosen bytes in the draft in memory. A file selection never calls the
+// coordinator. A different chat or account invalidates a pending file read.
+export function composerFiles(field,host){
+  const form=field.form,choose=document.createElement('input'),add=document.createElement('button')
+  const tray=document.createElement('div'),info=document.createElement('div')
+  let files=[],key,enabled=false,revision=0,reading=false,picking
+  choose.type='file'
+  choose.hidden=choose.multiple=true
+  choose.accept='.txt,.md,.csv,.json'
+  choose.tabIndex=-1
+  choose.className='la-file-input'
+  choose.setAttribute('aria-label','Choose chat attachments')
+  add.type='button'
+  add.className='la-attach'
+  add.setAttribute('aria-label','Attach files')
+  add.title='Attach text, Markdown, CSV or JSON files'
+  add.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m21 11-9.5 9.5a6.4 6.4 0 0 1-9-9L13 1.8a4.25 4.25 0 0 1 6 6L8.6 18.1a2.1 2.1 0 0 1-3-3L15.5 5"/></svg>'
+  add.hidden=true
+  host.prepend(add,choose)
+  tray.className='la-attachments'
+  tray.hidden=true
+  info.setAttribute('role','status')
+  info.className='la-file-status'
+  form.prepend(tray,info)
+  function paint(){
+    tray.hidden=!files.length
+    tray.replaceChildren(...files.map(file=>{
+      const chip=document.createElement('button')
+      const name=document.createElement('bdi')
+      name.textContent=file.name
+      chip.type='button'
+      chip.title='Remove '+file.name
+      chip.setAttribute('aria-label',chip.title)
+      chip.append(name,' ×')
+      chip.onclick=()=>{
+        restore(files.filter(f=>f!==file))
+        field.focus({preventScroll:true})
+      }
+      return chip
+    }))
+  }
+  function restore(saved=[]){
+    revision++
+    reading=false
+    picking=undefined
+    choose.value=info.textContent=''
+    files=saved.slice()
+    paint()
+  }
+  function sync(active,draftKey){
+    if(key!==draftKey){
+      key=draftKey
+      revision++
+      picking=undefined
+      if(reading) info.textContent=''
+      reading=false
+    }
+    enabled=!!active
+    if(add.hidden===enabled) add.hidden=!enabled
+  }
+  async function prepare(list){
+    if(!list.length || !enabled || reading) return
+    const token=++revision
+    reading=true
+    info.textContent='Checking files…'
+    try{
+      const batch=[...files,...list]
+      if(batch.length>16 || batch.reduce((n,f)=>n+f.size,0)>32768)
+        throw Error('Attach up to 16 files, 32 KiB in total.')
+      if(new Set(batch.map(f=>f.name.normalize('NFC').toLowerCase())).size!==batch.length)
+        throw Error('Choose distinct file names.')
+      const next=await Promise.all(list.map(prepareImport))
+      if(token!==revision) return
+      files=files.concat(next)
+      info.textContent=''
+      paint()
+      field.focus({preventScroll:true})
+    }catch(error){
+      if(token===revision) info.textContent=error.message
+    }finally{if(token===revision) reading=false}
+  }
+  add.onclick=()=>{
+    if(!enabled || reading) return
+    picking=revision
+    choose.click()
+  }
+  choose.onchange=()=>{
+    const list=[...choose.files]
+    choose.value=''
+    if(picking===revision) void prepare(list)
+    picking=undefined
+  }
+  form.addEventListener('dragover',event=>{
+    if(enabled && event.dataTransfer?.types.includes('Files')) event.preventDefault()
+  })
+  form.addEventListener('drop',event=>{
+    if(!event.dataTransfer?.files.length) return
+    event.preventDefault()
+    void prepare([...event.dataTransfer.files])
+  })
+  field.addEventListener('paste',event=>{
+    if(!enabled || !event.clipboardData?.files.length) return
+    event.preventDefault()
+    void prepare([...event.clipboardData.files])
+  })
+  function fields({remote=false,allowed=enabled}={}){
+    if(reading) throw Error('Wait for the files to finish loading.')
+    if(!files.length) return {}
+    if(!enabled || !allowed) throw Error('Send these files in a Luma Agent chat or remove them first.')
+    if(remote) throw Error('To attach files, choose the coordinator model or remove the files.')
+    const attachments=files.map(({name,base64,sha256})=>({
+      name,sha256,text:new TextDecoder('utf-8',{ignoreBOM:true}).decode(Uint8Array.from(atob(base64),c=>c.charCodeAt(0)))
+    }))
+    return {attachments}
+  }
+  return {fields,sync,restore,snapshot:()=>files.slice(),get pending(){return !!files.length || reading}}
+}
+
+export function checkChatSize(request){
+  if(request.attachments && encoder.encode(JSON.stringify(request)).length>46*1024)
+    throw Error('This message and its files are too large together. Remove a file or shorten the message.')
+}

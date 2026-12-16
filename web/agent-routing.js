@@ -556,3 +556,293 @@ export function agentRouting(anchor,descriptor,save,open,saved=false){
     save({op:'setChat',provider,revision:descriptor.revision,consent:true,workerConsent,...cli.fields()})
   }
 }
+
+// A choice belongs to one conversation and destination, never the global
+// provider preferences. Discovery happens only on opening the control.
+export function chatProviderPicker({button,discover,settings,legacy,changed}){
+  const picks=new Map()
+  let current,scope,active,previous
+  button.type='button'
+  button.classList.add('ar-chat-trigger')
+  button.setAttribute('aria-haspopup','dialog')
+  button.setAttribute('aria-expanded','false')
+  button.hidden=true
+  button.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h6m4 0h8M3 17h11m4 0h3M9 4v6m9 4v6"/></svg><span></span>'
+  const supported=c=>c?.agent?.chatProviders===true && c.agent.canConfigure && c.agent.enabled
+  const selected=c=>{
+    const pick=c && c.scope===scope && c.eligible && supported(c) && picks.get(c.chatId||'')
+    return pick && pick.target===c.target?pick:undefined
+  }
+  function render(){
+    const pick=selected(current),choice=pick?.summary
+    const stale=!!pick && pick.version!==current.version
+    const name=choice?.name||current.agent.name||'Default'
+    const title=(stale?'Review chat settings · ':'Chat settings · ')+[name,choice?.model,choice?.effort,choice?.permission].filter(Boolean).join(' · ')
+    if(button.title!==title){
+      button.title=title
+      button.setAttribute('aria-label',title)
+      button.lastElementChild.textContent=stale?'Review':choice?.model||name
+    }
+    button.toggleAttribute('data-custom',!!choice)
+    button.toggleAttribute('data-stale',stale)
+  }
+  function close(){
+    active?.dialog.close()
+    active?.dispose()
+  }
+  function clear(){
+    close()
+    picks.clear()
+    legacy?.clear()
+    button.hidden=true
+    current=scope=previous=undefined
+  }
+  function forget(id=''){
+    picks.delete(id)
+    legacy?.forget(id)
+    if(current?.chatId===id){
+      close()
+      render()
+    }
+  }
+  function sync(context){
+    if(scope!==context.scope){clear();scope=context.scope}
+    const {agent,target,eligible}=context
+    const id=context.chatId||''
+    if(!supported(context)){
+      if(current){close();current=undefined;button.hidden=true}
+      legacy?.sync(context)
+      previous='legacy'
+      return
+    }
+    if(previous==='legacy') legacy?.clear()
+    previous='chat'
+    if(!eligible || !target){
+      close()
+      button.hidden=true
+      current=undefined
+      return
+    }
+    if(current && (current.chatId!==id || current.target!==target || current.version!==agent.revision)) close()
+    current={...context,chatId:id,version:agent.revision}
+    if(!selected(current)) picks.delete(id)
+    if(button.hidden) button.hidden=false
+    render()
+  }
+  function fields(context,newChatId){
+    sync(context)
+    if(!supported(context)) return legacy?.fields(context,newChatId)||{}
+    const pick=selected(current)
+    if(!pick) return {}
+    if(pick.version!==current.version) throw Error('Agent settings changed. Review chat settings before sending.')
+    if(!current.chatId && newChatId){
+      picks.delete('')
+      picks.set(newChatId,pick)
+    }
+    return {agentChoice:{...pick.request}}
+  }
+  function open(){
+    if(!current || active || button.hidden || button.disabled) return
+    const {chatId,target,version,machineName}=current
+    const dialog=el('dialog'),bar=el('div'),title=el('strong','Chat settings'),body=el('div'),footer=el('div')
+    dialog.className='ar-chat-picker'
+    if(button.closest('#la-panel')) dialog.classList.add('ar-chat-floating')
+    dialog.setAttribute('aria-label','Chat settings')
+    const exit=routeButton('×',close)
+    exit.setAttribute('aria-label','Close chat settings')
+    bar.append(title,exit)
+    dialog.append(bar,body,footer)
+    document.body.append(dialog)
+    const controller=new AbortController(),{signal}=controller
+    const live=()=>!signal.aborted && dialog.open && button.isConnected && !button.hidden
+    function dispose(){
+      if(signal.aborted) return
+      controller.abort()
+      stopPositioning()
+      dialog.remove()
+      active=undefined
+      button.setAttribute('aria-expanded','false')
+    }
+    active={dialog,dispose}
+    dialog.onclose=dispose
+    button.setAttribute('aria-expanded','true')
+    dialog.showModal()
+    const stopPositioning=placeChatPicker(button,dialog,signal)
+    function save(pick){
+      if(!live()) return
+      if(pick) picks.set(chatId,{...pick,target,version})
+      else picks.delete(chatId)
+      close()
+      render()
+      changed?.()
+    }
+    const prior=selected(current)
+    const reset=routeButton('Use default',()=>save())
+    async function load(){
+      const skeleton=el('div')
+      skeleton.className='luma-skeleton compact'
+      skeleton.setAttribute('role','status')
+      skeleton.setAttribute('aria-label','Checking providers')
+      body.replaceChildren(skeleton)
+      footer.replaceChildren()
+      let data
+      try{data=await discover({op:'chatProviders',target},signal)}catch{}
+      if(!live()) return
+      const valid=label(data?.revision) && (data.host===target || data.host==='mac') && Array.isArray(data.providers)
+      const providers=valid?data.providers.filter(p=>label(p?.id) && label(p.name) && p.available!==false):[]
+      if(!providers.length){
+        const note=el('p',valid?'No providers available. Check your agent settings.':'Could not check providers. Make sure the machine is online.')
+        note.setAttribute('role','status')
+        body.replaceChildren(note)
+        if(prior) footer.append(reset)
+        else if(settings) footer.append(routeButton('Settings',()=>{close();settings()}))
+        footer.append(routeButton('Try again',load,true))
+        return
+      }
+      const remote=data.host!=='mac',machine=remote?machineName||'Selected machine':'Coordinator'
+      const provider=el('select'),options=el('div'),hint=el('p'),problem=el('p')
+      const initial=providers.find(p=>p.id===data.defaultProvider)
+      const inherited=!remote && initial
+      const defaultName=remote?'Coordinator · '+(current.agent.name||'Default'):'Default · '+(initial?.name||current.agent.name)
+      provider.append(new Option(defaultName,''))
+      for(const p of providers) if(p!==inherited) provider.append(new Option(providerLabel(p),p.id))
+      const priorId=prior?.request.id
+      const matching=prior && prior.summary.host===data.host && providers.some(p=>p.id===priorId)
+      if(matching) provider.value=inherited?.id===priorId?'':priorId
+      const apply=routeButton('Apply',()=>save(selection),true)
+      const labelInput=(parent,title,input)=>{
+        const caption=el('label',title)
+        input.autocomplete='off'
+        caption.append(input)
+        parent.append(caption)
+        return input
+      }
+      body.replaceChildren()
+      labelInput(body,remote?'Provider on '+machine:'Provider',provider)
+      problem.className='ar-chat-warning'
+      problem.setAttribute('role','status')
+      body.append(options,hint,problem)
+      footer.replaceChildren(prior?reset:routeButton('Cancel',close),apply)
+      let selection
+      function choose(pick){
+        const selected=provider.value?providers.find(p=>p.id===provider.value):inherited
+        const external=(selected||current.agent).external
+        const where=remote && provider.value?'Model runs on '+machine+'. File uploads require the coordinator.':'Model runs on the coordinator.'
+        hint.textContent=where+(external?' External provider charges may apply.':'')
+        options.replaceChildren()
+        problem.textContent=''
+        if(!selected){
+          selection=undefined
+          apply.disabled=false
+          return
+        }
+        const config=selected.options||{}
+        renderChatOptions(options,labelInput,config,pick,(fields,error)=>{
+          apply.disabled=!!error
+          problem.textContent=error
+          selection=provider.value || Object.keys(fields).length?{
+            request:{id:selected.id,revision:data.revision,...fields},
+            summary:{host:data.host,remote,name:selected.name,external:!!external,
+              model:fields.model??config.model,effort:fields.effort??config.effort,
+              permission:config.permissionModes?.find(m=>m.id===fields.permission)?.label}
+          }:undefined
+        })
+      }
+      provider.onchange=()=>choose()
+      choose(matching?prior.request:undefined)
+      if(prior && !matching){
+        problem.textContent='The previous provider is unavailable. Choose a provider or use the default.'
+        apply.disabled=true
+      }else if(prior && prior.version!==version && !problem.textContent)
+        problem.textContent='Agent settings changed. Review your choices and apply to continue.'
+    }
+    void load()
+  }
+  button.addEventListener('click',open)
+  return {sync,fields,clear,forget,close,selection:context=>selected(context||current)?.summary}
+}
+
+function renderChatOptions(parent,field,config,pick,update){
+  const models=choices(config.models),modes=Array.isArray(config.permissionModes)?
+    config.permissionModes.filter(m=>label(m?.id) && label(m.label)):[]
+  const modelValue=pick?.model??config.model??''
+  const fill=(select,list,saved)=>{
+    select.replaceChildren(new Option('Provider default',''))
+    for(const value of list) select.append(new Option(value===saved?value+' · Saved':value,value))
+  }
+  let model,custom,effort,permission
+  if(models.length){
+    model=field(parent,'Model',el('select'))
+    fill(model,models,config.model)
+    if(config.customModel) model.append(new Option('Other model…','*'))
+    model.value=modelValue && !models.includes(modelValue) && config.customModel?'*':modelValue
+  }
+  if(config.customModel){
+    custom=field(parent,model?'Model ID':'Model',el('input'))
+    custom.maxLength=100
+    custom.placeholder=model?'Enter a model ID':'Provider default'
+    custom.spellcheck=false
+    custom.autocapitalize='off'
+    if(!models.includes(modelValue)) custom.value=modelValue
+  }
+  if(config.efforts?.length || Object.keys(config.byModel||{}).length) effort=field(parent,'Reasoning effort',el('select'))
+  if(modes.length){
+    permission=field(parent,'Permissions',el('select'))
+    const inherited=config.permissions?.chat||config.permissions?.default||config.defaultPermission
+    const name=modes.find(m=>m.id===inherited)?.label
+    permission.append(new Option(name?'Default · '+name:'Provider default',''))
+    for(const m of modes) permission.append(new Option(m.label,m.id))
+    permission.value=pick?.permission||''
+  }
+  function read(reset=false){
+    const typing=custom && (!model || model.value==='*')
+    const id=typing?custom.value.trim():model?.value||''
+    if(custom) custom.parentElement.hidden=!typing
+    const fields={}
+    let error=''
+    if(typing && (model && !id || id && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(id)))
+      error='Enter a valid model ID using letters, numbers, dots, underscores or hyphens.'
+    if(custom) custom.setAttribute('aria-invalid',String(!!error))
+    if(model?.selectedIndex===-1 || permission?.selectedIndex===-1)
+      error='A previous option is unavailable. Choose a supported option.'
+    if(id!==(config.model||'')) fields.model=id
+    if(effort){
+      if(reset){
+        const value=effort.options.length?effort.value:pick?.effort??config.effort
+        const list=choices(Object.hasOwn(config.byModel||{},id)?config.byModel[id]:config.efforts)
+        fill(effort,list,config.effort)
+        effort.value=list.includes(value)?value:''
+        effort.parentElement.hidden=!list.length
+      }
+      if(effort.value!==(config.effort||'')) fields.effort=effort.value
+    }
+    if(permission?.value) fields.permission=permission.value
+    update(fields,error)
+  }
+  if(model) model.onchange=()=>read(true)
+  if(custom) custom.oninput=()=>read(true)
+  if(effort) effort.onchange=()=>read()
+  if(permission) permission.onchange=()=>read()
+  read(true)
+}
+
+function placeChatPicker(button,dialog,signal){
+  const viewport=window.visualViewport
+  function place(){
+    if(!dialog.open) return
+    const rect=button.getBoundingClientRect(),x=viewport?.offsetLeft||0,y=viewport?.offsetTop||0
+    const w=viewport?.width||innerWidth,h=viewport?.height||innerHeight
+    dialog.style.maxHeight=Math.max(60,h-24)+'px'
+    dialog.style.width=Math.min(336,w-24)+'px'
+    const left=Math.max(x+12,Math.min(rect.left,x+w-dialog.offsetWidth-12))
+    const top=Math.max(y+12,Math.min(rect.top-dialog.offsetHeight-8,y+h-dialog.offsetHeight-12))
+    dialog.style.top=top+'px'
+    dialog.style.left=left+'px'
+  }
+  const observer=new ResizeObserver(place)
+  observer.observe(dialog)
+  viewport?.addEventListener('resize',place,{signal})
+  viewport?.addEventListener('scroll',place,{signal})
+  place()
+  return ()=>observer.disconnect()
+}

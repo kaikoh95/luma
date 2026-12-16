@@ -1,6 +1,10 @@
 # AI and background chats
 
-Start a **New chat** and select a machine. The configured model handles your request. Luma handles app actions. A supported [native agent](agent-cli.md#native-agents-on-mac) can work on local projects using its existing tools and permissions.
+Start a **New chat** in the app or owner portal. Luma Agent can save notes, create workflows and delegate tasks to your machines. A supported [native agent](agent-cli.md#native-agents-on-mac) can work on local projects using its existing tools and permissions.
+
+**Run on** selects the destination. The coordinator runs the model by default. To use a provider installed on a paired machine, enable hosting there, then choose its provider in **Chat settings**. Model, effort and permission options depend on the installation. Overrides apply to that chat and machine in the current window. Reloading restores the defaults.
+
+Use **@** for references or draw a diagram. With a coordinator provider, attach UTF-8 text, Markdown, CSV or JSON files up to 16 KiB each and 32 KiB combined. Files stay in the draft until you send. The selected provider can then read them from Chat files.
 
 ## Models by feature
 
@@ -15,7 +19,7 @@ A paired machine can receive Luma actions without running a model. To run a goal
 
 ## Manual AI provider
 
-Open **Settings → AI provider** on the computer hosting the pool. Only the local coordinator dashboard can change credentials, endpoints and rates. In the web workspace, the model name beside the composer opens a description of the current choice.
+Open **Settings → AI provider** on the computer hosting the pool. Only the local coordinator dashboard can change credentials, endpoints and rates.
 
 | Choice | Setup |
 | --- | --- |

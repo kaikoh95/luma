@@ -11,7 +11,7 @@ import {eligible} from './requests.js'
 export class LinkedMac {
   constructor(dir,hub){
     this.link=new MacLink(dir)
-    this.goals=new GoalHost(hub)
+    this.goals=new GoalHost(hub,()=>this.wake())
     this.hub=hub
     this.pending=0
     this.online=false
@@ -50,6 +50,10 @@ export class LinkedMac {
     if(job.accountRun!==true && !(this.hub.data.pool?.autoRun===true && ['note','timer'].includes(job.action))) return false
     return eligible(this.hub.device(baseId),job,true)
   }
+  wake(){
+    if(this.polling) this.requested=true
+    else void this.poll()
+  }
   async poll(){
     if(!this.link.connected || this.polling || this.hub.sessions?.closed) return
     clearTimeout(this.followUp)
@@ -79,8 +83,10 @@ export class LinkedMac {
     }
     finally{
       this.polling=false
-      if(this.online && this.goals.tasks.size && !this.hub.sessions?.closed){
-        this.followUp=setTimeout(()=>this.poll(),900)
+      const requested=this.requested
+      this.requested=false
+      if((requested || this.online && this.goals.tasks.size) && !this.hub.sessions?.closed){
+        this.followUp=setTimeout(()=>this.poll(),requested?0:900)
         this.followUp.unref()
       }
     }
@@ -89,7 +95,10 @@ export class LinkedMac {
     if(path==='pair' && data){
       const mac=this.hub.device(baseId)
       const info=await this.link.pair(data.link,data.name,this.hub.catalog,mac.capabilities,mac.platform,this.hub.data.profile)
-      if(data.hostGoals===true) this.link.setHostGoals(info.id,true)
+      if(data.hostGoals===true){
+        this.link.setHostGoals(info.id,true)
+        this.wake()
+      }
       // A fresh upstream pairing never inherits automatic execution consent.
       if(this.hub.data.pool?.autoRun){
         delete this.hub.data.pool.autoRun
@@ -103,7 +112,7 @@ export class LinkedMac {
       if(!info.hostGoals){
         this.goals.disconnect()
         await this.link.call('agent',{op:'machinePoll',instance:this.goals.instance}).catch(()=>{})
-      }
+      }else this.wake()
       return info
     }
     if(path==='state' && !data) return this.snapshot()
@@ -115,7 +124,7 @@ export class LinkedMac {
       this.goals.disconnect()
       this.hub.assistance?.link?.disconnect()
     }
-    if(path==='agent') requireThat(data?.op!=='machinePoll',403,'Only the receiving desktop can host goals.')
+    if(path==='agent') requireThat(!['machinePoll','machineWatch'].includes(data?.op),403,'Only the receiving desktop can host tasks.')
     if(path==='assist') requireThat(data?.op!=='host',403,'Screen offers must come from this desktop.')
     if(path==='unpair' && data) return this.link.unlink()
     if(path==='forget' && data) return this.link.forget()

@@ -90,8 +90,38 @@ function paired(t){
   const poll=patch=>hosts.poll(target,{instance,revision,...patch})
   const selection={target,id:provider.id,providerRevision:revision}
   const run=(brief,controller=new AbortController())=>hosts.run(selection,brief,controller.signal)
-  return {poll,run,device,hosts,target,selection}
+  return {poll,run,device,hosts,target,selection,instance}
 }
+
+test('an authorized idle host is notified without claiming work, and cancellation, expiry and removal release its watch',async t=>{
+  const {poll,hosts,target,selection,instance}=paired(t)
+  const watch=signal=>hosts.watch(target,{instance,revision},signal)
+  assert.throws(()=>watch(),stale)
+  assert.equal(poll({...inventory,chatV1:true}).watch,true)
+  assert.throws(()=>hosts.watch(target,{instance:randomUUID(),revision}),stale)
+  const stop=new AbortController(),cancelled=watch(stop.signal)
+  stop.abort()
+  assert.deepEqual(await cancelled,{ready:false})
+  const idle=watch()
+  t.mock.timers.tick(13001)
+  assert.deepEqual(await idle,{ready:false})
+  const waiting=watch(),progress=[]
+  const task=hosts.run({...selection,chat:true},'Plan a review',new AbortController().signal,
+    {progress:(status,round)=>progress.push({status,round})})
+  assert.deepEqual(await waiting,{ready:true})
+  assert.deepEqual(await watch(),{ready:true})
+  const {id}=poll().task
+  assert.equal(poll().task,undefined)
+  poll({update:{id,stage:'planning',round:2}})
+  poll({update:{id,stage:'untrusted message',round:'untrusted'}})
+  assert.deepEqual(progress,[{status:'Planning step 2',round:2},{status:'Running the selected agent',round:0}])
+  poll({done:{id,reply:'Done',failed:false}})
+  assert.equal((await task).reply,'Done')
+  const removed=watch()
+  hosts.remove(target)
+  assert.deepEqual(await removed,{ready:false})
+  assert.throws(()=>watch(),stale)
+})
 
 test('a heartbeat renews the inventory lease and expiry retires pending work without redelivery',async t=>{
   const {poll,run,hosts,target}=paired(t)

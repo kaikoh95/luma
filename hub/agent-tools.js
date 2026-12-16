@@ -61,6 +61,27 @@ export function safeArtifactName(name){
     throw error
   }
 }
+// Validate the complete batch before admitting a turn. Only its digests enter
+// the retry signature. The texts travel directly to the private workspace.
+export function checkedAttachments(items){
+  check(Array.isArray(items) && items.length>0 && items.length<=maxFiles,'Choose up to 16 text files.')
+  const names=new Set()
+  let total=0
+  return items.map(file=>{
+    fieldSet(file,['name','text','sha256'])
+    const name=filename(file.name),key=name.toLowerCase(),{text,sha256}=file
+    check(!names.has(key),'Use a different name for each file.')
+    names.add(key)
+    bounded(text)
+    const size=Buffer.byteLength(text)
+    requireThat(size<=maxImportBytes,413,'Choose a text file up to 16 KiB.')
+    total+=size
+    requireThat(total<=2*maxImportBytes,413,'Choose up to 32 KiB of text at a time.')
+    verify({text},sha256)
+    check(filterFile(name,text)===text,'Remove sensitive values before adding this file.')
+    return {name,text,sha256:sha256.toLowerCase()}
+  })
+}
 function bounded(text){
   check(typeof text==='string',cleanText)
   requireThat(Buffer.byteLength(text)<=maxBytes,413,'A file can contain up to 64 KiB of UTF-8 text.')
@@ -555,15 +576,22 @@ export function agentTools(dir){
     },
     // An explicit owner upload is create-only and is never a model tool.
     async importFile(context,{name,base64,sha256},validate){
+      const text=importedText(base64,sha256)
+      const [artifact]=await this.attach(context,[{name,text}],null,validate)
+      return artifact
+    },
+    async attach(context,items,signal,validate){
       check(typeof validate==='function')
-      filename(name)
-      const text=importedText(base64,sha256),folded=name.toLowerCase()
-      return access(context,null,({files})=>{
-        requireThat(![...files.keys()].some(existing=>existing.toLowerCase()===folded),
-          409,'That file already exists. Choose another name.')
-        const {artifact}=put(files,name,text)
-        check(files.get(name).text===text,'Remove sensitive values before adding this file.')
-        return {value:artifact,changed:true}
+      return access(context,signal,({files})=>{
+        const value=items.map(({name,text})=>{
+          const folded=filename(name).toLowerCase()
+          requireThat(![...files.keys()].some(existing=>existing.toLowerCase()===folded),
+            409,'That file already exists. Choose another name.')
+          const {artifact}=put(files,name,text)
+          check(files.get(name).text===text,'Remove sensitive values before adding this file.')
+          return artifact
+        })
+        return {value,changed:true}
       },validate)
     },
     async files(context){return access(context,null,({files})=>({value:ordered(files).map(metadata)}))},

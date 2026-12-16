@@ -1,10 +1,12 @@
+import {chatProviderPicker} from './agent-routing.js'
+import {composerFiles,checkChatSize} from './agent-files.js'
 import {browserFields,browserReview,describeTakeover} from '/browser-review.js'
 import {mountConductor} from './conductor.js'
 import {workflowLibrary,referenceSource,mentionField,referenceReceipt,promptLimit} from './workflows.js'
 import {modelPicker,providerBadge} from './model-settings.js'
 import {agentPanel} from './agent.js'
 import {liveSessions,resumableSession,ownerRow as belongsToOwner,waitingChats,requestAttributes,manualDevice} from './live-sessions.js'
-import {renderRich,renderOutputs} from './chat-rich.js'
+import {renderRich,renderOutputs,chatResults} from './chat-rich.js'
 import {readChats,mergeChats} from './chat-history.js'
 import {localReader} from './local-snapshot.js'
 import {poolPanel} from './pool.js'
@@ -89,12 +91,14 @@ let agentSetupQueued=false
 // Resolve availability from the current owner snapshot at send time. Neither
 // a draft nor a saved conversation chooses the provider for its next turn.
 const canUseAgent=()=>state.agent?.enabled===true && belongsToOwner({},state)
-const permissions=chatPermissions($('#chat-permission'))
+const discover=(data,signal)=>api('agent',data,signal)
+const permissions=chatProviderPicker({button:$('#composer .la-options'),discover,settings:requestAgentSetup,
+  legacy:chatPermissions($('#chat-permission'))})
 function permissionContext(){
   const chatId=view==='chat'?current?.id:''
   const row=chatId && state.chatSessions?.find(s=>s.chatId===chatId)
-  return {agent:state.agent,scope:scopeOf(state),chatId,target,
-    eligible:canUseAgent() && !input.dataset.reviewTarget && !row?.scheduleId && !row?.agentGoalId &&
+  return {agent:state.agent,scope:scopeOf(state),chatId,target,machineName:targetDevice(target)?.name,
+    eligible:canUseAgent() && !input.dataset.reviewTarget && !row?.parentChatId && !row?.scheduleId && !row?.agentGoalId &&
       !row?.goalId && !(chatId && current?.automation)}
 }
 const references=referenceSource(()=>state,(query,signal)=>api('organizer',query,signal))
@@ -112,6 +116,11 @@ const chatRefs=mentionField(input,{references,buttonHost:$('#composer .flex'),
   }
 })
 input.after(chatRefs.element)
+const uploads=composerFiles(input,$('#composer .flex'))
+const results=chatResults(input,{open:openLuma,navigate:navigateLuma,issue:toast})
+function agentChat(ctx){
+  return ctx.eligible && ctx.agent?.chatProviders===true && ctx.agent.lumaAgent===true
+}
 const locked=()=>view==='chat' && (submitting.has(current) || ['sending','checking'].includes(visibleTurn()?.phase))
 let routed=false
 let historyList=[],historyBase=''
@@ -256,6 +265,7 @@ async function readState() {
       progress?.stop()
       drafts.clear()
       permissions.clear()
+      uploads.restore()
       chatRefs.restore()
     }
     state=updated
@@ -430,7 +440,15 @@ function canPause(task){
   return session?.turnId===task.turnId && session.state===task.phase && !session.agent?.pending && session.agent?.canPause===true
 }
 function renderControls(){
-  if(view==='home' || view==='chat') permissions.sync(permissionContext())
+  const ctx=permissionContext()
+  const unified=agentChat(ctx)
+  const row=ctx.chatId && latestLuma(ctx.chatId)
+  results.sync(row && row.turnId===current?.items.at(-1)?.turnId?row:null,state.devices)
+  if(view==='home' || view==='chat'){
+    permissions.sync(ctx)
+    uploads.sync(unified,ctx.chatId)
+    $('#composer').classList.toggle('la-composer',unified)
+  }else permissions.close()
   const d=targetDevice(target)
   if(!d) return
   syncTakeover()
@@ -465,7 +483,7 @@ function renderControls(){
   }
   if(focused && (bar.hidden || !focus.isConnected || focus.disabled)) focusComposer()
   agent.controls(canUseAgent(),view==='home')
-  const hint=steer?'What should I change?':canUseAgent()?'Ask Luma or give it a task…':withAI()?'Ask Luma anything…':'What should I do on this device?'
+  const hint=steer?'What should I change?':unified?'Ask Luma Agent…':canUseAgent()?'Ask Luma or give it a task…':withAI()?'Ask Luma anything…':'What should I do on this device?'
   if(input.placeholder!==hint) input.placeholder=hint
   $('#send').title=steer?'Steer this chat':'Send message'
   $('#send').setAttribute('aria-label',$('#send').title)
@@ -1976,7 +1994,7 @@ $('#preview-open').onclick=async()=>{
 }
 // The foreground page and its draft are independent of the account agent.
 // Both the panel and ordinary chat read from the same durable turn journal.
-const assistant=mountConductor({screen:()=>assist.appTask(),submit:submitLuma,stop:stopLuma,open:openLuma,navigate:navigateLuma})
+const assistant=mountConductor({references,discover,settings:requestAgentSetup,screen:()=>assist.appTask(),submit:submitLuma,stop:stopLuma,open:openLuma,navigate:navigateLuma})
 const latestLuma=id=>state.chatSessions?.find(r=>r.chatId===id && ownerRow(r))
 const lumaError='The chat changed. Open Chats to see the latest turn.'
 function canUseLuma(){
@@ -1986,7 +2004,7 @@ function syncLuma(){
   const scope=ownerRow({})?scopeOf(state):''
   const sessions=scope?(state.chatSessions||[]).filter(r=>r.luma && ownerRow(r)).map(row=>row.delegates?
     {...row,delegates:row.delegates.map(d=>({...d,machineName:state.devices.find(m=>m.id===d.target)?.name}))}:row):[]
-  assistant.sync({scope,providerRevision:state.agent?.runRevision,available:canUseLuma(),reason:online?'Choose an agent provider in Settings.':'Reconnect to the coordinator to use Luma.',sessions})
+  assistant.sync({scope,agent:state.agent,devices:state.devices,defaultTarget:target,providerRevision:state.agent?.runRevision,available:canUseLuma(),reason:online?'Choose an agent provider in Settings.':'Reconnect to the coordinator to use Luma.',sessions})
   const t=assistant.tracking()
   if(!t || !online) return
   const chat=retainedChat(t.chatId,t.turnId)
@@ -1995,23 +2013,28 @@ function syncLuma(){
     assistant.receive({...t,reply:item.reply||item.detail,lumaAction:item.phase==='complete'?item.lumaAction:undefined})
   }
 }
-async function submitLuma(text,id,turn){
+async function submitLuma(text,id,turn,options={}){
   if(!canUseLuma() || dialog.open || !resumeHistory()) throw Error('Reconnect and check your agent settings.')
   const scope=scopeOf(state)
   const chat=id?retainedChat(id,turn):{id:crypto.randomUUID(),title:text.split('\n')[0].slice(0,72),target:'mac',luma:true,items:[]}
   if(!chat?.luma || submitting.has(chat) || activeTurn(chat) || (id && (!latestLuma(id)?.luma ||
     latestLuma(id)?.turnId!==turn || chat.items.at(-1)?.turnId!==turn || !chat.items.at(-1)?.received))) throw Error(lumaError)
   const context=chat.items.slice(-3).map(m=>'Human: '+m.text+(m.reply?'\nLuma: '+m.reply:'')).join('\n').slice(-1300).replace(/^[\uDC00-\uDFFF]/,'')
-  if(!id) historyList.unshift(chat)
-  const item={text,target:'mac',turnId:crypto.randomUUID(),phase:'sending'}
+  const destination=options.target||chat.target||'mac'
+  if(!targetDevice(destination)?.online) throw Error('Choose an online machine.')
+  const item={text,target:destination,turnId:crypto.randomUUID(),phase:'sending'}
   const ref={chatId:chat.id,turnId:item.turnId}
+  const request={...options,...ref,agent:true,luma:true,modelFirst:true,background:true,text,target:destination,context}
+  checkChatSize(request)
+  if(!id) historyList.unshift(chat)
+  chat.target=destination
   chat.items.push(item)
   changedTurn(chat,item)
   submitting.add(chat)
   persist()
   render()
   try{
-    const result=await api('ask',{...ref,agent:true,luma:true,modelFirst:true,background:true,text,target:'mac',context},AbortSignal.timeout(20000))
+    const result=await api('ask',request,AbortSignal.timeout(20000))
     if(scope!==scopeOf(state) || !historyList.includes(chat) || !result.session?.luma || !ownerRow(result.session) ||
         !receiveTurn(chat,item,result.session,result.background?null:result)) throw Error(lumaError)
   }catch(error){
@@ -2215,7 +2238,7 @@ window.lumaNavigate=screen=>{
   return true
 }
 function selection(){
-  return {value:input.value,refs:chatRefs.snapshot(),start:input.selectionStart,end:input.selectionEnd,direction:input.selectionDirection,scroll:input.scrollTop}
+  return {value:input.value,refs:chatRefs.snapshot(),files:uploads.snapshot(),start:input.selectionStart,end:input.selectionEnd,direction:input.selectionDirection,scroll:input.scrollTop}
 }
 function focusComposer(position){
   if(dialog.open || !['home','chat'].includes(view) || $('#app').classList.contains('nav-open')) return
@@ -2237,6 +2260,8 @@ function navigate(next,id,push=true) {
     if(notebook) return
   }
   openingSchedule++
+  permissions.close()
+  results.cancel()
   $('#app').classList.remove('nav-open')
   $('#target-menu').hidden=true
   $('#target').setAttribute('aria-expanded','false')
@@ -2247,7 +2272,7 @@ function navigate(next,id,push=true) {
     drafts.set(homeDraft,{...selection(),target,review:input.dataset.reviewTarget})
   }
   if(view==='chat' && current && (next!=='chat' || id && current.id!==id)){
-    if(input.value) drafts.set(current.id,selection())
+    if(input.value || uploads.pending) drafts.set(current.id,selection())
     else drafts.delete(current.id)
   }
   if(next==='new') {
@@ -2255,6 +2280,8 @@ function navigate(next,id,push=true) {
     assist.changeChat()
     drafts.delete(homeDraft)
     permissions.forget()
+    uploads.restore()
+    chatRefs.restore()
     delete input.dataset.reviewTarget
     current=null
     input.value=''
@@ -2265,6 +2292,7 @@ function navigate(next,id,push=true) {
     drafts.delete(homeDraft)
     input.value=position?.value||''
     chatRefs.restore(position?.refs)
+    uploads.restore(position?.files)
     if(position){
       const valid=targetDevice(position.target)
       target=valid?position.target:'mac'
@@ -2278,6 +2306,7 @@ function navigate(next,id,push=true) {
     position=drafts.get(id)
     input.value=position?.value||''
     chatRefs.restore(position?.refs)
+    uploads.restore(position?.files)
     if(targetDevice(dst)){
       target=dst
       delete input.dataset.reviewTarget
@@ -2337,6 +2366,7 @@ function transcriptAgent(agent){
 function receiveTurn(chat,item,session,result){
   if(session && (session.chatId!==chat.id || session.turnId!==item.turnId || !Object.hasOwn(turnStates,session.state))) return false
   changedTurn(chat,item)
+  if(session?.luma) chat.luma=true
   item.phase=result?.failed?'failed':session?.state||'complete'
   item.detail=session?.detail||''
   item.assigned=session?.target
@@ -2554,6 +2584,7 @@ async function ask(message,resume=null){
   const share=state.assistance?.session
   if(!resume && share?.hosting===false && share.target===target && /^(?:agent|control mac)\s*:/i.test(text)){
     try{
+      if(uploads.pending) return toast('Remove attachments before sending a screen command.')
       const message=await assist.chat(text)
       if(message) toast(message)
       if(input.value.trim()===text && assist.reviewing){input.value='';adjust()}
@@ -2564,30 +2595,45 @@ async function ask(message,resume=null){
   if(locked()) return
   const prior=visibleTurn(),useAgent=canUseAgent()
   if(!useAgent && (resume || /^agent:/i.test(text))) return toast('Agent is unavailable. Check Agent settings before sending.')
-  const permission=permissionContext()
-  if(!current || view!=='chat') {
-    current={id:crypto.randomUUID(),title:text.split('\n')[0].slice(0,72),items:[]}
-    historyList.unshift(current)
-  }
-  const chat=current,item={text,target:destination,turnId:crypto.randomUUID(),phase:'sending'}
-  const override=useAgent && !resume?permissions.fields(permission,chat.id):{}
+  const permission=permissionContext(),fresh=!current || view!=='chat'
+  const chat=fresh?{id:crypto.randomUUID(),title:text.split('\n')[0].slice(0,72),items:[]}:current
+  const item={text,target:destination,turnId:crypto.randomUUID(),phase:'sending'}
+  const luma=useAgent && (chat.luma || !resume && agentChat(permission))
+  if(chat.luma && !canUseLuma()) return toast(online?
+    'Choose an agent provider to continue this Luma chat, or start a new chat.':'Reconnect to the coordinator to continue this Luma chat.')
   const context=chat.items.slice(-3).filter(m=>m.text).map(m=>'Human: '+m.text+(m.reply?'\nLuma: '+m.reply:'')).join('\n').slice(-1300).replace(/^[\uDC00-\uDFFF]/,'')
+  const inventorySession=item.target!=='mac' && item.target===target && !input.dataset.reviewTarget &&
+    (!manualShare || state.assistance?.session?.id!==manualShare.id) && pool.inventoryAccess(target)?.sessionId
+  let request
+  try{
+    const override=useAgent && !resume?permissions.fields(permission):{}
+    const files=resume?{}:uploads.fields({allowed:luma,remote:permissions.selection(permission)?.remote})
+    request={text,target:destination,context,chatId:chat.id,turnId:item.turnId,advise:true,background:true,modelFirst:true,
+      ...files,...(inventorySession?{inventorySession}:{}),
+      ...(useAgent?{agent:true,...override,...(luma?{luma:true}:{})}:{}),...(resume?{resumeTurnId:resume.turnId,agentRevision:resume.revision}:{}),
+      steer:!!prior,...(prior?{previousTurnId:prior.turnId}:{})}
+    checkChatSize(request)
+    if(fresh && useAgent && !resume) permissions.fields(permission,chat.id)
+  }catch(error){return toast(error.message)}
+  if(fresh){
+    current=chat
+    historyList.unshift(chat)
+  }
   if(prior) statusRequests.delete(prior)
   chat.target=target
   chat.items.push(item)
   changedTurn(chat,item)
   submitting.add(chat)
-  if(!resume) input.value=''
+  // Preserve the unsent bytes in memory until admission. Never persist
+  // attachments in the local transcript or replay an uncertain delivery.
+  const retryDraft=!resume && (request.attachments || request.agentChoice)?selection():null
+  if(!resume){input.value='';uploads.restore();chatRefs.restore()}
   adjust()
   navigate('chat')
+  if(luma) results.request(chat.id,item.turnId)
   persist()
   try {
-    const inventorySession=item.target!=='mac' && item.target===target && !input.dataset.reviewTarget &&
-      (!manualShare || state.assistance?.session?.id!==manualShare.id) && pool.inventoryAccess(target)?.sessionId
-    const result=await api('ask',{text,target:item.target,context,chatId:chat.id,turnId:item.turnId,advise:true,background:true,modelFirst:true,
-      ...(inventorySession?{inventorySession}:{}),
-      ...(useAgent?{agent:true,...override,...(chat.luma?{luma:true}:{})}:{}),...(resume?{resumeTurnId:resume.turnId,agentRevision:resume.revision}:{}),
-      steer:!!prior,...(prior?{previousTurnId:prior.turnId}:{})})
+    const result=await api('ask',request)
     if(!receiveTurn(chat,item,result.session,result.background?null:result)) throw Error('Session changed.')
     if(prior){
       changedTurn(chat,prior)
@@ -2603,6 +2649,16 @@ async function ask(message,resume=null){
       item.phase='failed'
       item.received=true
       item.reply=error.message
+      if(retryDraft && historyList.includes(chat) && scopeOf(state)===permission.scope){
+        if(view==='chat' && current===chat){
+          if(!input.value && !uploads.pending){
+            input.value=retryDraft.value
+            uploads.restore(retryDraft.files)
+            chatRefs.restore(retryDraft.refs)
+            adjust()
+          }
+        }else if(!drafts.has(chat.id)) drafts.set(chat.id,retryDraft)
+      }
     }else{
       // The server may have accepted a turn despite a lost response. Never resend it.
       item.phase='checking'

@@ -4,6 +4,8 @@ import {referencePrompt,promptLimit} from '../web/workflows.js'
 // task handlers still check the sender, grant, provider and each field.
 export const referenceBytes=48*1024
 export function hasReferences(op,data){
+  if(op==='ask' && data?.agent===true && data.luma===true && Array.isArray(data.attachments) &&
+    data.attachments.length>0 && data.attachments.length<=16) return true
   const prompt=op==='ask' && data?.agent===true?data.text:
     op==='goals' && data?.op==='createAgent'?data.brief:
     op==='schedules' && data?.op==='createAgent'?data.prompt:

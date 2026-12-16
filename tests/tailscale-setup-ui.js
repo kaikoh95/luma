@@ -14,7 +14,7 @@ const releaseDir=join(root,'releases')
 const privateOrigin='http://100.99.99.4:9443'
 const builds={macos:'Luma-macOS-arm64.zip',windows:'Luma-Windows-x64.zip'}
 const linux={'linux-x64':'Luma-Linux-x64.tar.gz','linux-arm64':'Luma-Linux-arm64.tar.gz'}
-const release='https://github.com/kaikoh95/luma/releases/download/v0.6.46/'
+const release='https://github.com/kaikoh95/luma/releases/download/v0.6.47/'
 const github=release.replace('/download/','/tag/').slice(0,-1)
 const digest=name=>createHash('sha256').update(name).digest('hex')
 let browser,app
@@ -312,7 +312,7 @@ try {
   assert.match(copied,/Ollama, LM Studio or llama.cpp/)
   assert.match(copied,/DMG.*Windows.*Linux.*workspace/is)
   assert.doesNotMatch(copied,/Tailscale|source ZIP/i)
-  assert.ok(copied.includes('v0.6.46'))
+  assert.ok(copied.includes('v0.6.47'))
   await phone.evaluate(()=>{navigator.clipboard.writeText=async()=>{throw Error('denied')}})
   await phone.click('#copy-setup')
   assert.ok(await phone.locator('#setup-prompt').isVisible())

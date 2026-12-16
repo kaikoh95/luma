@@ -172,6 +172,7 @@ try{
   app.hub.data.agentSettings.enabled=false
   await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
   await page.locator('#agent-context').waitFor({state:'hidden'})
+  await page.locator('#composer .la-options').waitFor({state:'hidden'})
   await prompt('Open Safari')
   await see('Open · Safari')
   app.hub.data.agentSettings.enabled=true

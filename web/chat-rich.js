@@ -376,3 +376,63 @@ export function renderOutputs(host,{agent,fileActions,read,valid=()=>true,machin
   host.hidden=false
   return true
 }
+
+// A model reply is untrusted text. Only the matching coordinator turn may
+// supply a page or a delegated chat to open, never a URL in the transcript.
+const resultPages=new Map(Object.entries({chats:'Chats',organizer:'Notes',goals:'Goals',schedules:'Schedules',
+  workflows:'Workflows',clips:'Clipboard',machines:'Machine pool',advanced:'Advanced',
+  activity:'History',settings:'Settings',usage:'Usage'}))
+export function chatResults(field,{open,navigate,issue}){
+  const host=document.createElement('div')
+  host.className='la-results'
+  host.hidden=true
+  host.setAttribute('role','group')
+  host.setAttribute('aria-label','Luma Agent results')
+  field.form.before(host)
+  let pending,rendered
+  function request(chatId,turnId){pending={chatId,turnId}}
+  function sync(session,devices=[]){
+    const row=session?.luma?session:undefined
+    const receipt=row?.state==='complete' && row.lumaAction
+    const page=resultPages.get(receipt?.page)
+    const children=row?.delegates||[]
+    const actions=[]
+    if(page){
+      const label=receipt.noteId?'Open note':receipt.workflowId?'Open workflow':'Open '+page
+      actions.push([label,()=>navigate(receipt)])
+    }
+    for(const child of children){
+      const machine=devices.find(m=>m.id===child.target)?.name||'Machine'
+      const state=child.needsInput?'Needs input':child.detail||'View task'
+      actions.push([machine+' · '+state,()=>open(child.chatId,child.turnId)])
+    }
+    const key=actions.length?JSON.stringify([row.chatId,row.turnId,receipt,children,actions.map(a=>a[0])]):''
+    if(rendered!==key){
+      rendered=key
+      host.hidden=!actions.length
+      host.replaceChildren(...actions.map(([label,visit])=>{
+        const button=document.createElement('button')
+        button.type='button'
+        button.textContent=label+' ↗'
+        button.onclick=async()=>{
+          if(button.disabled || key!==rendered) return
+          button.disabled=true
+          try{await visit()}catch(error){issue(error.message)}
+          finally{button.disabled=false}
+        }
+        return button
+      }))
+    }
+    // A live "show me" request may move the foreground page once. Never
+    // replay navigation on reload, on another device, or over a new draft.
+    if(!pending || pending.chatId!==row?.chatId || pending.turnId!==row.turnId ||
+       !['failed','stopped','complete'].includes(row.state)) return
+    pending=undefined
+    if(page && !receipt.noteId && !receipt.workflowId) queueMicrotask(()=>{
+      if(key===rendered && field.getClientRects().length && !field.value && !document.hidden &&
+          !document.querySelector('dialog[open]') && !field.form.querySelector('.la-attachments button'))
+        Promise.resolve(navigate(receipt)).catch(error=>issue(error.message))
+    })
+  }
+  return {request,sync,cancel(){pending=undefined}}
+}

@@ -54,7 +54,7 @@ try{
     return route.continue()
   })
   await page.goto(origin)
-  await page.waitForSelector('#agent-context')
+  await page.waitForSelector('#composer .la-options')
   assert.equal(await page.locator('#agent-toggle').count(),0)
   await page.fill('#input',goal)
   await page.press('#input','Enter')

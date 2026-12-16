@@ -2,7 +2,7 @@
 
 Talk or type to Luma Agent. Capture notes, create workflows and delegate work to agents on paired computers. Luma uses the models and tools your machines already have.
 
-[Download v0.6.46](https://github.com/kaikoh95/luma/releases/tag/v0.6.46) · [Open the web workspace](https://luma.kaikoh.io/workspace) · [Buy Me a Coffee](https://buymeacoffee.com/kaikoh)
+[Download v0.6.47](https://github.com/kaikoh95/luma/releases/tag/v0.6.47) · [Open the web workspace](https://luma.kaikoh.io/workspace) · [Buy Me a Coffee](https://buymeacoffee.com/kaikoh)
 
 ## Start here
 
@@ -10,9 +10,9 @@ Talk or type to Luma Agent. Capture notes, create workflows and delegate work to
 
 | Computer | Download | First launch |
 | --- | --- | --- |
-| Apple silicon Mac | [DMG](https://github.com/kaikoh95/luma/releases/download/v0.6.46/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.46/Luma-macOS-arm64.zip) | Drag Luma into Applications and open it. |
-| Windows x64 | [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.46/Luma-Windows-x64.zip) | Extract everything. Open `Luma.exe` and choose **Start coordinator**. |
-| Linux desktop | [x64](https://github.com/kaikoh95/luma/releases/download/v0.6.46/Luma-Linux-x64.tar.gz) · [Arm64](https://github.com/kaikoh95/luma/releases/download/v0.6.46/Luma-Linux-arm64.tar.gz) | Extract and run `./Luma.sh` as your regular user. |
+| Apple silicon Mac | [DMG](https://github.com/kaikoh95/luma/releases/download/v0.6.47/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.47/Luma-macOS-arm64.zip) | Drag Luma into Applications and open it. |
+| Windows x64 | [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.47/Luma-Windows-x64.zip) | Extract everything. Open `Luma.exe` and choose **Start coordinator**. |
+| Linux desktop | [x64](https://github.com/kaikoh95/luma/releases/download/v0.6.47/Luma-Linux-x64.tar.gz) · [Arm64](https://github.com/kaikoh95/luma/releases/download/v0.6.47/Luma-Linux-arm64.tar.gz) | Extract and run `./Luma.sh` as your regular user. |
 
 These are development builds. [Check the download and platform requirements](docs/install.md). On phones and tablets, use the [web workspace](https://luma.kaikoh.io/workspace) in your browser.
 
@@ -23,7 +23,9 @@ These are development builds. [Check the download and platform requirements](doc
 
 ## Talk to Luma
 
-Open **Luma Agent** from any page of the coordinator or linked owner workspace. On Mac, press **⌘⇧L**. Select **Start voice** to have a conversation, or type a request. Try *Make a note about today's launch* or *Ask the studio computer to open Calendar.*
+Start a **New chat** to talk to Luma Agent. Keep the defaults or choose a machine and open **Chat settings** to adjust the model, effort and permissions. Attach a text file, draw a diagram or type **@** to reference a note, workflow or machine. Each chat has its own progress and Stop control.
+
+For a voice call, open **Luma Agent** from any page and choose **Start voice**. On Mac, **⌘⇧L** opens the panel. Try *Make a note about today's launch* or *Ask the studio computer to open Calendar.*
 
 Select **Review in chat** for approvals and private steps. **End call** stops the microphone. Running tasks have separate Stop controls. For supervised app tasks, see [Work on screen](docs/control.md#work-on-screen).
 

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {setTimeout as delay} from 'node:timers/promises'
 import test from 'node:test'
-import {fixture} from './cloud-fixture.js'
+import {fixture,sha} from './cloud-fixture.js'
 
 const ask=(text,extra={})=>({agent:true,luma:true,modelFirst:true,text,chatId:randomUUID(),turnId:randomUUID(),...extra})
 const decide=(tool,input={},answer='')=>({text:JSON.stringify({tool,input:JSON.stringify(input),answer}),usage:{input:12,output:7}})
@@ -55,10 +55,13 @@ test('owner voice text creates exactly one inert note, workflow and bounded page
   assert.equal(calls[0].goal,first.text)
   assert.match(calls[0].system,/You are Luma Agent/)
   for(const tool of ['notes.create','workflows.create','luma.navigate','agents.delegate']) assert(hasTool(calls[0],tool))
-  assert(!hasTool(calls[0],'machines.act'))
+  for(const tool of ['machines.act','files.read','data.query','math.calculate','notes.search'])
+    assert(hasTool(calls[0],tool))
   const expected={page:'organizer',noteId:hub.data.notes[0].id}
   assert.equal(hub.data.notes[0].text,text)
   assert.deepEqual(result.lumaAction,expected)
+  assert.deepEqual(result.session.lumaAction,expected)
+  assert.deepEqual((await portal.call('state')).chatSessions[0].lumaAction,expected)
   assert.deepEqual((await portal.call('ask',first)).lumaAction,expected)
   assert.deepEqual((await portal.call('sessions',exact(first))).result.lumaAction,expected)
   assert.equal(hub.data.notes.length,1)
@@ -73,8 +76,11 @@ test('owner voice text creates exactly one inert note, workflow and bounded page
   const state=await portal.call('state')
   assert.equal(state.chatSessions.length,1)
   assert.equal(state.chatSessions[0].luma,true)
-  assert(!Object.hasOwn(state.chatSessions[0],'lumaAction'))
+  assert.deepEqual(state.chatSessions[0].lumaAction,{page:'usage'})
   assert(!JSON.stringify(state.chatSessions).includes('Action items'))
+  hub.clipOwner(portal.id).expiresAt=new Date(0).toISOString()
+  assert.equal(hub.sessions.list(portal.id)[0].lumaAction,undefined)
+  assert.equal(hub.sessions.status(hub.sessions.rows[0]).result.lumaAction,undefined)
 })
 
 test('normal chat and non-owner devices cannot enter the account context or forge navigation and note writes',async t=>{
@@ -323,4 +329,156 @@ test('a shared machine must be explicitly granted and revocation removes the chi
   assert.equal(read(parent).session.state,'failed')
   assert.deepEqual(read(parent).session.delegates,[])
   assert.throws(()=>read(child),{status:404})
+})
+
+const attachment=(name,text)=>({name,text,sha256:sha(text)})
+const nextTurn=(input,text,extra={})=>ask(text,{chatId:input.chatId,...extra})
+
+for(const surface of ['desktop','portal']) test(surface+' Luma can upgrade a chat, read and retain private files and reject conflicting retries',async t=>{
+  const {hub,portal,decisions,calls,origin,token,wire}=await open(t)
+  const send=surface==='portal'?data=>portal.call('ask',data):async data=>{
+    const response=await fetch(origin+'/v1/ask',{method:'POST',headers:{'Content-Type':'application/json',
+      Authorization:'Bearer '+token},body:JSON.stringify(data)})
+    const result=await response.json()
+    if(!response.ok) throw Object.assign(Error(result.error),{status:response.status})
+    return result
+  }
+  const files=[attachment('First.txt','Text only in the workspace.'.padEnd(16384,'.')),attachment('Other.md','🌱'.repeat(4096))]
+  const input=ask('Review both files',{attachments:files})
+  decisions.push(decide('files.read',{name:'First.txt'}),finish('I read the first file.'))
+  const reply=await send(input)
+  assert.equal(reply.session.state,'complete',reply.reply)
+  assert.deepEqual(calls[0].attachments,files.map(f=>f.name))
+  assert.equal(calls[0].observations,'')
+  assert.match(calls[1].observations,/Text only in the workspace/)
+  assert(!JSON.stringify([hub.data.chatRuns,wire]).includes('Text only in the workspace.'))
+  assert.equal((await send(input)).reply,reply.reply)
+  await assert.rejects(send({...input,attachments:[files[0]]}),{status:409})
+  assert.equal(calls.length,2)
+  decisions.push(finish('Both are still here.'))
+  const follow=nextTurn(input,'Add this',{attachments:[attachment('Third.md','Another file.')]})
+  assert.equal((await send(follow)).session.state,'complete')
+  assert.deepEqual(calls[2].attachments,['Third.md'])
+  assert.deepEqual(calls[2].files,['First.txt','Other.md','Third.md'])
+  assert.match(calls[2].previousMessages,/Review both files/)
+  const conflict=nextTurn(input,'Keep both',{attachments:[attachment('Fourth.txt','Good'),attachment('FIRST.txt','Conflict')]})
+  await assert.rejects(send(conflict),{status:409})
+  const stored=await hub.agent.tools.files({self:surface==='portal'?portal.id:'mac',chatId:input.chatId})
+  assert.deepEqual(stored.map(f=>f.name),['First.txt','Other.md','Third.md'])
+  assert.equal(calls.length,3)
+  const legacy=ask('Previous question',{luma:false})
+  decisions.push(finish('Previous result'),finish('New answer'))
+  await send(legacy)
+  assert.equal((await send(nextTurn(legacy,'What next?'))).session.luma,true)
+  assert.deepEqual(calls.at(-1).files,[])
+  assert.match(calls.at(-1).previousMessages,/Previous result/)
+})
+
+test('file batches are checked before admission, without dispatch or partial publication',async t=>{
+  const {hub,send,portal,calls,pair}=await open(t)
+  const good=attachment('Readme.md','hello')
+  for(const [file,status] of [
+    [attachment('README.md','Duplicate'),400],[attachment('../Path.md','invalid'),400],
+    [attachment('Private.txt','password=fixture'),400],[attachment('Oversize.txt','x'.repeat(16385)),413],
+    [{name:'Other.md',text:'changed',sha256:good.sha256},409]
+  ]) await assert.rejects(send(ask('Read this',{attachments:[good,file]})),{status})
+  const capable=await pair()
+  await assert.rejects(capable.call('ask',ask('Review',{attachments:[good]})),{status:403})
+  await assert.rejects(portal.call('ask',ask('Review',{luma:false,attachments:[good]})),{status:400})
+  await assert.rejects(send(ask('Review',{attachments:[good,attachment('A.txt','x'.repeat(16384)),
+    attachment('B.txt','x'.repeat(16384))]})),{status:413})
+  assert.deepEqual(calls,[])
+  assert.equal(hub.data.chatRuns.length,0)
+})
+
+function workerFixture(hub){
+  const none=async()=>[]
+  const options={models:['alpha','beta'],efforts:['low','high'],byModel:{alpha:['low'],beta:['low','high']},
+    permissionModes:[{id:'read-only',label:'Read only'},{id:'workspace-write',label:'Workspace write'}],
+    defaultPermission:'workspace-write',customModel:false}
+  Object.assign(hub.agent,{scanCLI:none,scanInstalled:none,scanApps:none,scanWorkers:async()=>[
+    {kind:'worker',name:'Codex agent',id:'worker:codex',available:true,external:true,options,path:'/private/bin'},
+    {kind:'worker',name:'Unavailable',id:'worker:claude',available:false,external:true}]})
+  Object.assign(hub.ai,{settings:async()=>({configs:{}}),discoverServers:async()=>({providers:[],servers:[]})})
+  hub.data.workerPreferences={'worker:codex':{model:'alpha',effort:'low',permissions:{chat:'read-only',default:'workspace-write'}}}
+}
+
+test('owner chat choices are scoped to provider, machine and discovery revision, including native work and delegation',async t=>{
+  const {portal,hub,pair,decisions,calls}=await open(t)
+  workerFixture(hub)
+  const pc=await pair(),discover={op:'chatProviders',target:'mac'}
+  assert.equal((await portal.call('state')).agent.chatProviders,true)
+  await assert.rejects(pc.call('agent',discover),{status:403})
+  const view=await portal.call('agent',discover)
+  assert.equal(view.host,'mac')
+  assert.deepEqual(view.providers.map(p=>p.id),['current','worker:codex'])
+  assert(!JSON.stringify(view).includes('/private/bin'))
+  const before=structuredClone(hub.data.workerPreferences)
+  const worker=[],native=[],responses=[]
+  hub.agent.worker=async(id,prompt,signal,feature,permission,options)=>{
+    worker.push({id,feature,options,request:JSON.parse(prompt.user)})
+    return responses.shift()
+  }
+  hub.agent.taskRunner=async(id,prompt,signal,options)=>{
+    native.push({id,options})
+    return {text:'Verified.'}
+  }
+  const send=input=>portal.call('ask',input)
+  const agentChoice={id:'worker:codex',revision:view.revision,model:'beta',effort:'high',permission:'workspace-write'}
+  const first=ask('Check my changes',{agentChoice})
+  responses.push(decide('native.run'))
+  decisions.push(finish('Default provider'))
+  const [custom,standard]=await Promise.all([send(first),send(ask('Regular chat'))])
+  assert.equal(custom.reply,'Verified.')
+  assert.equal(standard.reply,'Default provider')
+  assert.equal(calls.length,1)
+  assert.equal(worker.length,1)
+  const options={model:'beta',effort:'high',permissions:{default:'workspace-write'}}
+  assert.deepEqual(native,[{id:agentChoice.id,options}])
+  assert.deepEqual(worker[0].options,options)
+  assert.equal(worker[0].feature,'chat')
+  await assert.rejects(send({...first,agentChoice:{...agentChoice,model:'alpha'}}),{status:409})
+  assert.equal((await send(first)).reply,'Verified.')
+  assert.equal(native.length,1)
+  responses.push(dispatch({machine:pc.id,prompt:'Check something'}),finish('Completed on target'))
+  const request={id:agentChoice.id,revision:view.revision,model:'',effort:''}
+  const result=await send(nextTurn(first,'Check on the other computer',{agentChoice:request}))
+  assert.equal(result.session.delegates.length,1)
+  assert.equal(worker[2].request.selectedMachine,pc.id)
+  for(const entry of worker.slice(1)) assert.deepEqual(entry.options,{model:'',effort:'',permissions:{default:'read-only'}})
+  assert.deepEqual(hub.data.workerPreferences,before)
+  assert.equal(hub.agent.settings().provider,'current')
+  for(const [patch,status] of [
+    [{model:'other'},400],[{model:'alpha'},400],[{permission:'disabled'},400],[{effort:'extreme'},400],
+    [{id:'current'},400],[{id:'worker:claude'},409],[{argv:['test']},400]
+  ]) await assert.rejects(send(ask('Unsupported',{agentChoice:{...agentChoice,...patch}})),{status})
+  await assert.rejects(send(ask('Wrong machine',{target:pc.id,agentChoice})),{status:409})
+  hub.agent.invalidate()
+  await assert.rejects(send(ask('Changed settings',{agentChoice})),{status:409})
+  assert.equal(worker.length,3)
+})
+
+test('an owner can answer a selected worker and receive an app receipt after clarification',{timeout:5000},async t=>{
+  const {hub,portal,sessions,until}=await open(t)
+  workerFixture(hub)
+  sessions.grace=1
+  const {revision}=await portal.call('agent',{op:'chatProviders',target:'mac'})
+  const input=ask('Save a new workflow',{background:true,agentChoice:{revision,id:'worker:codex'}})
+  let count=0
+  hub.agent.worker=async(id,prompt,signal,feature,permission,options)=>{
+    assert.deepEqual(options,{model:'alpha',effort:'low',permissions:{default:'read-only'}})
+    if(!count++) return decide('askUser',{question:'What should the workflow do?'})
+    const task=JSON.parse(prompt.user)
+    assert.match(task.observations,/Outline the meeting/)
+    assert(hasTool(task,'workflows.create'))
+    assert(!hasTool(task,'sessions.create'))
+    return decide('workflows.create',{name:'Preparation',prompt:'Outline the meeting.'})
+  }
+  await portal.call('ask',input)
+  const row=sessions.rows.find(r=>r.turnId===input.turnId)
+  const question=await until(()=>sessions.handoffs.view(row,true))
+  await portal.call('sessions',{...exact(input,'respond'),handoffId:question.id,decision:'answer',answer:'Outline the meeting.'})
+  await until(()=>!sessions.active.size)
+  assert.equal((await portal.call('sessions',exact(input))).session.lumaAction?.page,'workflows')
+  assert.equal(hub.data.workflows[0].name,'Preparation')
 })

@@ -2,6 +2,11 @@
 
 [Build and test](../README.md#build-and-test) · [First device](#first-live-device-check) · [Release checks](../scripts/build-release.md)
 
+## Version 0.6.47
+
+- In both the app and portal, attach a Markdown file to a draft. Switch chats and return. Check the machine and **Chat settings**, then ask Luma to make a note from the file. Open it from the result.
+- Open the portal while the coordinator is offline. Restore connectivity and verify the same pool returns without repeating the task.
+
 ## Version 0.6.46
 
 - Open a new chat in the app and portal. The composer sits near the bottom. Type a long draft and open the keyboard on a phone. The box should grow upward and keep Send visible.

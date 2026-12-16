@@ -443,15 +443,15 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if (!get && local && path==='/v1/outline') return metrics.track(self,data.chatId,'Plan',()=>outline(hub,data))
     if (!get && path==='/v1/schedules') return schedules.handle(data,self)
     if (!get && path==='/v1/goals') return goals.handle(data,self)
-    if (!get && path==='/v1/agent') return hub.agent.handle(self,data)
     if (!get && path==='/v1/ask') return sessions.ask(self,data)
-    if (!get && path==='/v1/sessions'){
-      if(data.op!=='watch') return sessions.handle(self,data)
+    if (!get && (path==='/v1/sessions' || path==='/v1/agent')){
+      const agent=path==='/v1/agent',handler=agent?hub.agent:sessions
+      if(data.op!==(agent?'machineWatch':'watch')) return handler.handle(self,data)
       const controller=new AbortController()
       const cancel=()=>controller.abort()
       res.once('close',cancel)
       if(res.destroyed) cancel()
-      try{return await sessions.handle(self,data,{signal:controller.signal})}
+      try{return await handler.handle(self,data,{signal:controller.signal})}
       finally{res.off('close',cancel)}
     }
     if (!get && /^\/v1\/jobs\/[\w-]+\/resolve$/.test(path)) return hub.resolve(self,path.split('/')[3],data)

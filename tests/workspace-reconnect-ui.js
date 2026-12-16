@@ -16,7 +16,7 @@ page.setDefaultTimeout(6500)
 const binding=randomBytes(32).toString('base64url'),key=randomBytes(32)
 const pools=new Map(),hubs=[],errors=[]
 const stops=[]
-let sends=0,blocked,drop=false,fail=false,online=true,conditionalReads=0,conditionalWrites=0
+let sends=0,blocked,drop=false,fail=false,online=true,conditionalReads=0,conditionalWrites=0,failPools=false
 page.on('pageerror',e=>errors.push(e.message))
 function deferNext(){
   const wait=Promise.withResolvers(),signal=Promise.withResolvers()
@@ -50,7 +50,10 @@ async function intercept(route,login=binding){
   if(url.pathname==='/api/tasks'){
     assert.equal(req.headers()['x-luma-binding'],login)
     const p=req.postDataJSON()
-    if(p.op==='pools') return respond({pools:Array.from(pools.values(),row=>row.metadata)})
+    if(p.op==='pools'){
+      if(failPools){failPools=false;return respond({},503)}
+      return respond({pools:Array.from(pools.values(),row=>row.metadata)})
+    }
     if(p.op==='send'){
       sends++
       if(!online) errors.push('Attempted a task while offline')
@@ -214,6 +217,7 @@ async function concurrentProfiles(){
   await observer.tab.click('#refresh')
   await observer.fresh()
   await observer.tab.getByText('Chat history is waiting to sync.',{exact:true}).waitFor()
+  assert.equal(await observer.tab.locator('#sync-label').textContent(),'Syncing chats')
   const historyReads=observer.count.transcript
   await observer.tab.click('#refresh')
   await observer.fresh()
@@ -237,6 +241,8 @@ async function concurrentProfiles(){
   assert.equal(main.count.send,denied+1,'Only Stop can bypass an automatic read cooldown')
   await main.fresh()
   assert(performance.now()-main.limitedAt>=3950)
+  await observer.tab.locator('#sync-label').filter({hasText:'Synced'}).waitFor({state:'attached'})
+  assert.notEqual(await observer.tab.locator('#status').textContent(),'Chat history is waiting to sync.')
   assert.equal(main.count.send,denied+2)
   for(const peer of others) await peer.tab.locator('#session-detail').filter({hasText:'Stopped.'}).waitFor()
   assert.equal(hub.data.chatRuns.length,2)
@@ -690,7 +696,9 @@ try{
   const original=[a.metadata,b.metadata]
   for(const row of [a,b]) row.metadata={id:row.id,expires:row.metadata.expires,offline:true}
   a.metadata.expires=Date.UTC(9999,11,31)
+  failPools=true
   await page.goto(site+'/workspace')
+  await page.locator('#load-failed').waitFor()
   await page.locator('#offline-pools').waitFor()
   const access=await page.locator('#offline-pools details').textContent()
   assert.match(access,/Linked until you disconnect/)
@@ -698,9 +706,17 @@ try{
   assert.equal(sends,0)
   assert(!await page.locator('#desk').isVisible())
   assert(!/Studio|Travel/.test(await page.locator('#offline-pools').innerText()))
-  a.metadata=original[0]
   await page.getByRole('button',{name:'Try again',exact:true}).click()
+  await page.getByText('Still waiting for your coordinator.',{exact:true}).waitFor()
+  const offlineB=b.metadata
+  b.metadata=original[1]
+  await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})))
+  await page.getByRole('button',{name:'Open Travel',exact:true}).waitFor()
+  assert.equal(sends,0,'Waking a different coordinator must not switch the selected pool')
+  b.metadata=offlineB
+  a.metadata=original[0]
   await fresh()
+  assert.equal(sends,1,'Offline discovery must recover automatically with exactly one state request')
   assert.match(await page.locator('#pool-duration').textContent(),/^Expires /)
   assert.match(await page.locator('#pool-picker').textContent(),/Offline/)
   await page.setViewportSize({width:320,height:568})
@@ -719,6 +735,15 @@ try{
   await page.fill('#text','Draft A\nSecond line\nThird line')
   await page.locator('#text').evaluate(el=>el.setSelectionRange(2,8,'backward'))
   const before=await selection()
+  const previous=sends
+  a.metadata={id:a.id,expires:original[0].expires,offline:true}
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')))
+  await health('retry')
+  assert.equal(sends,previous,'The relay already confirmed this machine is offline')
+  a.metadata=original[0]
+  await fresh()
+  assert.equal(sends,previous+1)
+  assert.deepEqual(await selection(),before)
   const start=sends
   online=false
   await context.setOffline(true)

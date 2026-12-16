@@ -1,4 +1,7 @@
 import {voiceSession} from '/voice-session.js'
+import {chatProviderPicker} from '/agent-routing.js'
+import {composerFiles} from '/agent-files.js'
+import {markReferences,mentionField,requestText} from '/workflows.js'
 
 const pages=new Map(Object.entries({chats:'Chats',organizer:'Notes',goals:'Goals',schedules:'Schedules',
   workflows:'Workflows',clips:'Clipboard',machines:'Machine pool',advanced:'Advanced',
@@ -11,7 +14,7 @@ const wave='<span class="la-wave" aria-hidden="true"><i></i><i></i><i></i><i></i
 
 // The panel owns one foreground conversation. Replies reach it by exact turn,
 // never by title, arrival order, or the machine selected in another chat.
-export function mountConductor({submit,open,navigate,stop,screen=()=>undefined}){
+export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,discover,references,settings}){
   const root=document.getElementById('luma-agent')
   root.innerHTML=`<button type="button" class="la-launch" aria-label="Luma Agent" aria-controls="la-panel" aria-haspopup="dialog" aria-expanded="false">${wave}<span>Luma Agent</span></button>
     <button type="button" class="la-hangup" hidden title="End call" aria-label="End call"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17c-1 0-2-3-1-5 4-6 16-6 20 0 1 2 0 5-1 5l-5-2v-3a15 15 0 0 0-8 0v3Z"/></svg></button>`
@@ -52,7 +55,12 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined})
         <p role="status"></p>
       </div>
       <form><textarea aria-label="Ask Luma Agent" placeholder="Ask Luma Agent…" maxlength="2000" rows="1" dir="auto"></textarea>
-        <button type="submit" title="Send" aria-label="Send to Luma Agent" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+        <div class="la-tools">
+          <select class="la-target" aria-label="Run on"></select>
+          <button class="la-options" type="button" hidden></button>
+          <div class="la-extras"></div>
+          <button type="submit" title="Send" aria-label="Send to Luma Agent" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+        </div>
       </form>
       <div class="la-call">
         <button class="la-start" data-voice-start type="button">${wave}Start voice</button>
@@ -82,10 +90,67 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined})
   const floating=window.webkit?.messageHandlers?.lumaFloat
   let pinned=false
   let scope='',available=false,reason='',ticket,reply,action,sessions=[],busy=false,issue='',revision=0,childrenKey='',speakingTurn
+  // Floating drafts own the destination, references and files they submit.
+  // A page change underneath the panel must never redirect a voice request.
+  const target=$('.la-target'),options=$('.la-options'),extras=$('.la-extras')
+  const picker=chatProviderPicker({button:options,discover,settings:settings && (()=>visit(settings)),
+    changed:()=>{issue='';draw()}})
+  const uploads=composerFiles(box,extras)
+  const refs=mentionField(box,{references,buttonHost:extras,machine:target,enabled:()=>available})
+  box.after(refs.element)
+  const sendButton=$('form button[type=submit]'),fields=[$('.la-tools'),refs.element,$('.la-attachments')]
+  let agent,defaultTarget,devices=[],machineKey='',chosen
+  const contextForChat=()=>({scope,agent,eligible:available,chatId:ticket?.chatId||'',
+    target:target.value,machineName:devices.find(d=>d.id===target.value)?.name})
+  function syncTools(){
+    const selected=chosen || devices.find(d=>d.id===defaultTarget && d.online)?.id ||
+      devices.find(d=>d.id==='mac' && d.online)?.id || devices.find(d=>d.online)?.id || 'mac'
+    const signature=JSON.stringify([selected,devices.map(d=>[d.id,d.name,d.online,d.shared,d.accountName])])
+    if(machineKey!==signature){
+      machineKey=signature
+      const list=devices.map(d=>{
+        const name=[d.shared && d.accountName,d.name,!d.online && 'Offline'].filter(Boolean).join(' · ')
+        const option=new Option(name,d.id)
+        option.disabled=!d.online
+        return option
+      })
+      if(!devices.some(d=>d.id===selected)){
+        const missing=new Option(chosen?'Unavailable':'Coordinator',selected)
+        missing.disabled=!!chosen
+        list.unshift(missing)
+      }
+      target.replaceChildren(...list)
+      target.value=selected
+      target.title='Run on · '+target.selectedOptions[0].text
+    }
+    picker.sync(contextForChat())
+    uploads.sync(available && agent?.chatProviders===true,revision)
+    refs.refresh()
+  }
+  target.onchange=()=>{
+    chosen=target.value
+    issue=''
+    syncTools()
+    draw()
+  }
+  const hasDraft=()=>!!box.value.trim() || uploads.pending
   let call=voiceSession({
     onState:()=>draw(),
     onDraft:text=>{ $('.la-heard').textContent=text;$('.la-heard').hidden=!text;if(text) bottom() },
     onTranscript:text=>{
+      if(!desktop && hasDraft()){
+        end()
+        const value=(box.value+' '+text).trim()
+        if(value.length>box.maxLength) issue='That phrase is too long to add to your draft.'
+        else{
+          box.value=value
+          box.dispatchEvent(new Event('input',{bubbles:true}))
+          issue='Dictation added. Review your draft before sending.'
+        }
+        draw()
+        bottom()
+        return
+      }
       if(!desktop) return void send(text,true)
       end()
       const value=(goal.value+' '+text).trim().replace(/\s+/g,' ')
@@ -107,19 +172,36 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined})
     p.dir='auto'
     p.className=mine?'la-mine':'la-reply'
     p.textContent=text
+    if(mine) markReferences(p)
     log.append(p)
     while(log.childElementCount>12) log.firstChild.remove()
     bottom()
   }
   let opener=button
+  function fit(){
+    const viewport=window.visualViewport
+    if(panel.hidden || !viewport) return
+    const reduced=viewport.height<innerHeight-80
+    panel.toggleAttribute('data-keyboard',reduced)
+    if(!reduced) return
+    panel.style.setProperty('--la-bottom',Math.max(0,innerHeight-viewport.height-viewport.offsetTop)+'px')
+    panel.style.setProperty('--la-height',viewport.height+'px')
+  }
+  window.visualViewport?.addEventListener('resize',fit)
+  window.visualViewport?.addEventListener('scroll',fit)
   function toggle(show,focusVoice=false){
     if(show && !scope) return
+    if(show){
+      syncTools()
+      chosen=target.value
+    }else picker.close()
     if(!show && pinned) floating?.postMessage('restore')
     panel.hidden=!show
     hangup.hidden=show || !call.state().active
     button.setAttribute('aria-expanded',String(show))
     if(show){
       opener=focusVoice?trigger:button
+      fit()
       draw()
       const primary=focusVoice && !$('.la-start').hidden?$('.la-start'):desktop?goal:box
       ;(primary.disabled?$('.la-collapse'):primary).focus({preventScroll:true})
@@ -134,13 +216,21 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined})
     ticket=reply=action=speakingTurn=undefined
     busy=false
     issue=childrenKey=box.value=''
+    chosen=undefined
+    picker.clear()
+    uploads.restore()
+    refs.restore()
+    syncTools()
     call.stop()
     log.replaceChildren()
     $('.la-children').replaceChildren()
     draw()
   }
   function controls(){
-    $('form button').disabled=!available || busy || !!tracking() || !box.value.trim()
+    sendButton.disabled=!available || busy || !!tracking() || !box.value.trim()
+    if(box.readOnly===busy) return
+    box.readOnly=busy
+    for(const el of fields) el.inert=busy
   }
   function draw(){
     const voice=call.state(),inCall=voice.active,pending=!!tracking() || busy
@@ -172,7 +262,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined})
     review.disabled=!!localRun || !available || !goal.value.trim() || inCall
     review.hidden=!!localRun
     $('.la-cancel').hidden=!localRun
-    $('.la-start').lastChild.textContent=desktop?'Dictate task':'Start voice'
+    $('.la-start').lastChild.textContent=desktop?'Dictate task':hasDraft()?'Dictate message':'Start voice'
     const hasStory=!!log.childElementCount
     panel.classList.toggle('la-used',hasStory)
     $('h2').textContent=status==='Luma Agent'?(hasStory?'Ready for more':'How can I help?'):status
@@ -212,6 +302,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined})
     $('.la-skip').hidden=voice.phase!=='speaking'
     $('.la-privacy').textContent=!voice.supported?'Voice recognition is unavailable here. Type or use keyboard dictation.':
       desktop?'Dictation uses your speech service. Review the text before starting.':
+      hasDraft()?'Your speech service adds dictation to this draft. Review before sending.':
       inCall?'Each finished phrase goes to your agent. End call stops the mic. Tasks continue.':
       'Your '+(voice.source==='mac'?'Mac':'browser')+' may send audio to its speech service. Finished phrases go to your agent as chat.'
     const warning=issue||voice.error||(!available && reason)||''
@@ -266,23 +357,31 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined})
       }
       return
     }
-    const version=revision
-    if(!spoken){
-      if(call.state().active) call.stop()
-      box.value=''
-    }
+    const version=revision,route=contextForChat()
+    if(!spoken && call.state().active) call.stop()
     issue=''
     action=undefined
     busy=true
     draw()
     try{
-      const next=await submit(text,ticket?.chatId,ticket?.turnId)
+      if(target.selectedOptions[0]?.disabled) throw Error('Choose an online machine before sending.')
+      const message=spoken?text:refs.read().trim()
+      const opts={target:route.target,...picker.fields(route),
+        ...uploads.fields({remote:picker.selection(route)?.remote})}
+      const next=await submit(message,ticket?.chatId,ticket?.turnId,opts)
       if(version!==revision) return
       if(!next?.chatId || !next.turnId) throw Error('Open Chats to check if your message arrived.')
+      if(!ticket) picker.fields(route,next.chatId)
       ticket={chatId:next.chatId,turnId:next.turnId}
+      if(!spoken){
+        box.value=''
+        refs.restore()
+        uploads.restore()
+      }
+      syncTools()
       speakingTurn=spoken && call.state().active?ticket.turnId:undefined
       reply=undefined
-      line(text,true)
+      line([requestText(message),...(opts.attachments||[]).map(f=>f.name)].join('\n'),true)
       if(next.receipt) receive({...next.receipt,...ticket})
     }catch(error){
       if(version!==revision) return
@@ -294,6 +393,10 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined})
     }
   }
   function sync(data){
+    agent=data.agent
+    devices=(data.devices||[]).filter(d=>d.platform!=='web')
+    defaultTarget=data.defaultTarget
+    available=!!data.scope && !!data.available
     if(scope!==data.scope){
       scope=data.scope||''
       clear()
@@ -301,7 +404,6 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined})
     }
     providerRevision=data.providerRevision
     sessions=data.sessions||[]
-    available=!!scope && !!data.available
     reason=data.reason||'Select a provider in Settings to start.'
     if(root.hidden!==!scope) root.hidden=trigger.hidden=!scope
     if(call.state().active && (!available || attention())){
@@ -312,12 +414,14 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined})
       end()
       issue='This chat continued elsewhere. Start a new request or open Chats to follow it.'
       ticket=reply=action=undefined
+      picker.clear()
     }
     const row=current()
     if(tracking() && row && ['stopped','failed'].includes(row.state)){
       call.stop()
       receive({...ticket,reply:row.detail||'Open the chat to check this task.'})
     }
+    if(!panel.hidden || call.state().active) syncTools()
     draw()
   }
   function end(){
@@ -377,7 +481,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined})
   button.onclick=()=>toggle(panel.hidden)
   trigger.onclick=()=>toggle(true,true)
   hangup.onclick=$('.la-end').onclick=end
-  $('.la-new').onclick=()=>{clear();box.focus()}
+  $('.la-new').onclick=()=>{clear();chosen=target.value;box.focus()}
   $('.la-collapse').onclick=()=>toggle(false)
   $('.la-settings').onclick=()=>visit(()=>navigate({page:'settings'}))
   $('.la-view').onclick=()=>{
@@ -405,7 +509,10 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined})
     }finally{if(version===revision){busy=false;draw()}}
   }
   $('form').onsubmit=event=>{event.preventDefault();void send(box.value,false)}
-  box.oninput=controls
+  box.oninput=()=>{
+    controls()
+    if(!desktop) $('.la-start').lastChild.textContent=hasDraft()?'Dictate message':'Start voice'
+  }
   box.onkeydown=event=>{
     if(event.key==='Enter' && !event.isComposing && !event.shiftKey){
       event.preventDefault()
@@ -414,21 +521,23 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined})
   }
   document.addEventListener('keydown',event=>{
     if(event.defaultPrevented || event.isComposing || !scope || document.querySelector('dialog[open]')) return
-    if(event.key==='Escape' && !panel.hidden){
+    if(event.key==='Escape' && !panel.hidden && !box.hasAttribute('aria-controls')){
       event.preventDefault()
       event.stopImmediatePropagation()
       toggle(false)
     }
   },true)
   document.addEventListener('pointerdown',event=>{
-    if(!panel.hidden && !root.contains(event.target) && !panel.contains(event.target) && !trigger.contains(event.target)) toggle(false)
+    if(!panel.hidden && !root.contains(event.target) && !panel.contains(event.target) && !trigger.contains(event.target) &&
+      !event.target.closest('.ar-chat-floating,.dg-editor')) toggle(false)
   },true)
   // Hide the call before reviewing a modal or switching windows. No spoken
   // permission or private credentials are used as an approval.
   const dialogs=new MutationObserver(records=>{
-    if(!records.some(r=>r.target.tagName==='DIALOG' && r.target.open)) return
+    const opened=records.filter(r=>r.target.tagName==='DIALOG' && r.target.open)
+    if(!opened.length) return
     if(call.state().active) end()
-    toggle(false)
+    if(opened.some(r=>!r.target.matches('.ar-chat-floating,.dg-editor'))) toggle(false)
   })
   dialogs.observe(document.body,{attributeFilter:['open'],subtree:true})
   window.addEventListener('pagehide',()=>{end();toggle(false)})

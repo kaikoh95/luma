@@ -67,7 +67,7 @@ export async function cloudExchange(peer,path,body,send=service){
   const pin=peer.pin,key=hash(peer.token||data.code),request=randomUUID()
   const box=seal({op,data,id:job?.[1],request,at:Date.now(),token:peer.token},key,pin,'request')
   const screen=op==='assist' && data.op==='host' && !!data.reply?.result?.image && box.length>32768
-  requireThat(box.length<=(screen?760000:32768),413,'Shorten your request.')
+  requireThat(box.length<=(screen?760000:hasReferences(op,data)?65536:32768),413,'Shorten your request.')
   try{
     const res=await send({op:screen?'screen':'send',pin,box})
     const message=unseal(res.box,key,pin,'response')
@@ -84,6 +84,7 @@ const untilRemoved=Date.UTC(9999,11,31)
 const batchSize=8,capacity=24
 const retryDelay=attempt=>Math.min(15000,300*2**Math.min(attempt,6))
 const shortRead=({op,data})=>(op==='workspaceTerminal' && data.op!=='sessionManage') || ['resources','state','catalog','inventory'].includes(op) ||
+  (op==='agent' && data.op==='machineWatch') ||
   (op==='clips' && (data.op==='list'||data.op==='read')) ||
   (op==='organizer' && (data.op==='list'||data.op==='draft')) ||
   (op==='sessions' && (data.op==='status'||data.op==='watch'||data.op==='browserPreview')) || (op==='assist' && (data.op==='frame'||data.op==='host'))
@@ -488,7 +489,7 @@ export class CloudTasks {
         return assistance.handle(self,data)
       }
       case 'ask': return hub.sessions.ask(self,data)
-      case 'agent': return hub.agent.handle(self,data)
+      case 'agent': return hub.agent.handle(self,data,{signal})
       case 'sessions': return hub.sessions.handle(self,data,{signal})
       case 'inventory': return sessionInventory(hub,self,data,signal)
       case 'catalog': {

@@ -58,6 +58,17 @@ export function activeOptions(saved,feature='chat',permission){
   return {model:saved?.model||'',effort:saved?.effort||'',...(selected?{permissions:{default:selected}}:{})}
 }
 
+// Resolve overrides against this provider only. Preserve an explicit empty
+// model or effort (use the CLI default) and never write to global preferences.
+export function chatOptions(support,choice){
+  if(['model','effort','permission'].every(k=>choice[k]===undefined) && !support) return
+  if(['model','effort','permission'].some(k=>choice[k]!==undefined && typeof choice[k]!=='string'))
+    throw new ProviderError('Choose a supported chat option.',400)
+  const permission=choice.permission || support?.permissions?.chat || support?.permissions?.default
+  return validateOptions(support,{model:choice.model??support?.model??'',effort:choice.effort??support?.effort??'',
+    ...(permission?{permissions:{default:permission}}:{})})
+}
+
 export function nativePermissions(id,support,choice){
   const value=choice?.permissions?.default || support?.defaultPermission
   if(value && !support?.permissionModes?.some(mode=>mode.id===value))

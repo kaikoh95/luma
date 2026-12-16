@@ -37,7 +37,7 @@
 #la-panel .la-bar{display:flex;align-items:center;padding:12px 14px 0 20px;gap:6px}
 #la-panel .la-bar strong{margin-right:auto;font-size:15px;font-weight:620}
 #la-panel .la-bar button{background:none;color:var(--dim);padding:6px 9px}
-#la-panel .la-body{overflow:auto;overscroll-behavior:contain;min-height:64px;padding:4px 18px 12px;scroll-padding:12px}
+#la-panel .la-body{flex:0 8 auto;overflow:auto;overscroll-behavior:contain;min-height:64px;padding:4px 18px 12px;scroll-padding:12px}
 #la-panel .la-hero{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;padding:10px 0}
 #la-panel .la-hero h2{font-size:22px;font-weight:600;letter-spacing:-.04em;line-height:1.2;margin:0}
 #la-panel .la-intro{margin:0;max-width:290px;font-size:14px;line-height:1.55;color:var(--dim)}
@@ -58,11 +58,33 @@
 #la-panel .la-mine{align-self:flex-end;max-width:91%;padding:9px 13px;background:var(--mint);border-radius:18px 18px 4px 18px}
 #la-panel .la-heard{color:var(--dim);font-style:italic;margin-top:8px}
 #la-panel .la-warning{font-size:13px;color:var(--la-danger);line-height:1.5;margin:12px 0 0}
-#la-panel .la-foot{flex:none;padding:0 14px 14px}
-#la-panel form{display:flex;gap:6px;align-items:flex-end;padding:7px;margin:0;border:1px solid var(--line);border-radius:20px;background:var(--paper)}
+#la-panel .la-foot{flex:0 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 14px 14px}
+#la-panel:not(.la-used):has(textarea:not(:placeholder-shown),.la-attachments:not([hidden])) .la-intro{display:none}
+#la-panel:not(.la-used):has(textarea:not(:placeholder-shown),.la-attachments:not([hidden])) .la-orb{width:56px;margin:2px 0 8px}
+#la-panel form{display:flex;flex-direction:column;padding:7px;margin:0;border:1px solid var(--line);border-radius:20px;background:var(--paper)}
 #la-panel form:focus-within{border-color:var(--teal)}
-#la-panel textarea{width:100%;flex:1;min-width:0;min-height:38px;max-height:100px;field-sizing:content;border:0;background:transparent;box-shadow:none;resize:none;outline:none;color:inherit;padding:7px 8px;font:inherit;font-size:15px;line-height:1.5;margin:0}
-#la-panel form button{width:36px;height:36px;padding:0;border-radius:50%;background:var(--teal);color:var(--accent-ink,#fff)}
+#la-panel textarea{width:100%;min-width:0;min-height:38px;max-height:100px;field-sizing:content;border:0;background:transparent;box-shadow:none;resize:none;outline:none;color:inherit;padding:7px 8px;font:inherit;font-size:15px;line-height:1.5;margin:0}
+#la-panel .la-tools,#la-panel .la-extras{display:flex;align-items:center;gap:2px}
+#la-panel .la-tools{padding-top:4px;flex-wrap:wrap}
+#la-panel .la-tools button{width:36px;height:36px;padding:0;border-radius:50%;background:transparent}
+#la-panel .la-tools .ar-chat-trigger{flex:none;border-color:transparent}
+#la-panel .la-tools .ar-chat-trigger span{display:none}
+#la-panel .la-tools button:is(:hover,[aria-expanded=true],[data-custom]){background:var(--mint);color:var(--teal)}
+#la-panel .la-tools .lm-trigger{font-size:19px}
+#la-panel .la-tools button[type=submit]{margin-left:auto;background:var(--teal);color:var(--accent-ink,#fff)}
+#la-panel .la-target{
+  flex:1 1 0%;min-width:60px;max-width:140px;text-overflow:ellipsis;min-height:36px;cursor:pointer;
+  border-radius:18px;border:1px solid var(--line);color:var(--ink);background:var(--la-card);
+  padding:6px 5px;font:inherit;font-size:13px;margin:0
+}
+#la-panel .la-target:focus-visible{outline:2px solid var(--teal);outline-offset:1px}
+#la-panel .la-attachments,#la-panel .la-file-status{flex:none}
+#la-panel .lm-chips:not(:empty),#la-panel .la-attachments:not([hidden]){flex-wrap:nowrap;overflow:auto;padding:4px;margin:1px 0}
+#la-panel .lm-preview-head{flex-wrap:wrap}
+#la-panel .lm-preview-head strong{margin-right:auto}
+#la-panel .lm-refs .lm-chip{background:var(--lm-wash);color:var(--lm-green)}
+#la-panel .lm-refs .lm-chip.lm-missing,#la-panel .lm-refs .lm-remove{color:var(--lm-error)}
+#la-panel .lm-refs .dg-surface{width:100%;height:auto}
 #la-panel button:disabled{cursor:default;opacity:.5}
 #la-panel .la-actions,#la-panel .la-call,#la-panel .la-children{display:flex;gap:6px;flex-wrap:wrap}
 #la-panel .la-children button{justify-content:flex-start;width:100%;text-align:left;overflow-wrap:anywhere}
@@ -88,6 +110,8 @@
 @media(max-width:650px){
   #la-panel{inset:auto 8px max(8px,env(safe-area-inset-bottom));width:auto;max-height:calc(100dvh - 80px)}
   #la-panel textarea{font-size:16px}
+  #la-panel .la-target{font-size:16px}
+  #la-panel .la-foot{padding-inline:9px}
   #luma-agent button.la-launch,.tools .la-voice{width:40px;height:40px}
   #composer .tools,#ask .tools{gap:5px;flex-wrap:wrap}
   #ask .tools .machine,#composer .tools #target{max-width:38%}
@@ -102,6 +126,14 @@
   #la-panel .la-foot{padding-bottom:8px}
   #la-panel .la-call button{margin-top:4px}
 }
+#la-panel[data-keyboard]{
+  bottom:calc(var(--la-bottom) + 6px);max-height:calc(var(--la-height) - 12px)
+}
+#la-panel[data-keyboard] .la-bar{padding-block:0}
+#la-panel[data-keyboard] .la-body{min-height:40px}
+#la-panel[data-keyboard] .la-foot{padding-bottom:8px}
+#la-panel[data-keyboard] .la-privacy{max-height:36px;overflow:auto}
+#la-panel[data-keyboard] .la-orb{display:none}
 #la-panel.la-floating{inset:0;width:auto;height:100%;max-height:100%;border-radius:0;border:0}
 #la-panel.la-floating .la-body{flex:1}
 #la-panel.la-floating:not(.la-used) .la-hero{min-height:100%;justify-content:center}
@@ -120,3 +152,60 @@
   #ask:has(#chat-permission:not([hidden])) .tools:has(.la-voice:not([hidden])) #send{grid-column:5}
 }
 #la-panel .la-progress{font-size:13px;color:var(--dim);line-height:1.45;margin-top:9px;overflow-wrap:anywhere}
+
+/* The same compact input surface in the app and the portal. */
+#controls:has(.la-composer){container:la-composer / inline-size}
+:is(#composer,#ask).la-composer{
+  display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;
+  border-radius:25px;padding:8px 9px 8px 16px;
+}
+#composer.la-composer .chat-provider,#ask.la-composer #model{display:none}
+:is(#composer,#ask).la-composer :is(#input,#text){min-width:0;flex:1 1 200px;margin:6px 0}
+:is(#composer,#ask).la-composer .lm-refs{flex:0 0 100%;order:-1}
+#controls :is(#composer,#ask).la-composer .tools{
+  display:flex;flex:0 1 auto;margin:0;gap:6px;flex-wrap:nowrap;align-items:center;min-width:0;max-width:100%
+}
+#controls :is(#composer,#ask).la-composer .tools :is(.machine,button#target){max-width:156px;flex:0 1 auto}
+:is(#composer,#ask).la-composer .tools :is(.flex,.grow){align-items:center;flex:1 0 auto;gap:1px}
+:is(#composer,#ask).la-composer .tools :is(#send,.la-voice){width:38px;height:38px;min-width:38px;flex:none;padding:0}
+:is(#composer,#ask,#la-panel) button.la-attach{
+  color:var(--teal);border:0;border-radius:12px;background:transparent;display:inline-flex;
+  align-items:center;justify-content:center;flex:none;width:33px;height:36px;cursor:pointer;padding:0;margin:0
+}
+:is(#composer,#ask,#la-panel) button.la-attach:hover{background:var(--mint)}
+:is(#composer,#ask,#la-panel) button.la-attach svg{width:18px;height:18px}
+:is(#composer,#ask,#la-panel) :is(.la-attach[hidden],.la-file-input,.la-file-status:empty,.la-attachments[hidden]){display:none}
+.la-attachments,.la-file-status{flex:0 0 100%;order:-2;min-width:0;max-width:100%;grid-column:1/-1}
+.la-file-status{padding:5px 6px;font-size:13px;overflow-wrap:anywhere;color:var(--ink)}
+.la-attachments{display:flex;flex-wrap:wrap;gap:5px;max-height:90px;overflow:auto;padding:5px 4px}
+:is(#composer,#ask,#la-panel) .la-attachments button{
+  border:0;border-radius:14px;background:var(--mint);color:var(--teal);cursor:pointer;font-size:13px;
+  display:inline-flex;gap:7px;align-items:center;min-height:32px;max-width:100%;padding:4px 10px;margin:0
+}
+.la-attachments bdi{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+@container la-composer (max-width:790px){
+  :is(#composer,#ask).la-composer{padding:7px 10px 9px;border-radius:22px}
+  :is(#composer,#ask).la-composer :is(#input,#text){flex-basis:100%;margin:4px 0 8px}
+  #controls :is(#composer,#ask).la-composer .tools{flex:0 0 100%;gap:4px}
+  #controls :is(#composer,#ask).la-composer .tools :is(.machine,button#target){max-width:32%}
+}
+@container la-composer (max-width:455px){
+  :is(#composer,#ask).la-composer button.ar-chat-trigger{width:34px;flex:none;padding:0;border-color:transparent}
+  :is(#composer,#ask).la-composer button.ar-chat-trigger span{display:none}
+  #controls :is(#composer,#ask).la-composer .tools{gap:2px}
+  #controls :is(#composer,#ask).la-composer .tools :is(.machine,button#target){flex:0 1 auto;max-width:35%}
+}
+@container la-composer (max-width:325px){
+  #controls :is(#composer,#ask).la-composer .tools :is(.machine,button#target){width:36px;height:36px;flex:none;justify-content:center;padding:0}
+  #controls #composer.la-composer #target :is(span,svg:last-child),#controls #ask.la-composer .machine svg:last-child{display:none}
+  #controls #composer.la-composer #target svg:first-child,#controls #ask.la-composer .machine svg:first-child{display:block;left:8px}
+  #controls #ask.la-composer .machine select{padding:0;opacity:0;height:100%;width:100%}
+  #controls :is(#composer,#ask).la-composer .tools :is(button.lm-trigger,button.la-attach){min-width:30px;width:30px}
+}
+.la-results:not([hidden]){display:flex;gap:6px;align-items:center;overflow:auto;overscroll-behavior:contain;padding:4px 3px 8px}
+#controls .la-results button{
+  flex:none;background:var(--mint);color:var(--teal);border:0;cursor:pointer;font:inherit;
+  font-size:14px;font-weight:550;padding:8px 13px;border-radius:16px;max-width:100%;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis
+}
+#controls .la-results button:hover{text-decoration:underline;text-underline-offset:3px}

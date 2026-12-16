@@ -45,7 +45,7 @@ export class AgentHandoffs {
     this.#turns.set(row,{self,chatId,turnId,sender:this.sessions.hub.clipOwner(self),
       requestedTarget,machine:this.sessions.hub.clipOwner(requestedTarget),
       provider:info.provider,name:info.name,revision:info.runRevision,
-      selected:row.goalSelection?.name||info.name})
+      selected:row.chatSelection?.name||row.goalSelection?.name||info.name})
   }
   release(row){
     this.#turns.delete(row)

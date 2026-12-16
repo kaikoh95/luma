@@ -1,3 +1,5 @@
+import {chatProviderPicker} from '/agent-routing.js'
+import {composerFiles,checkChatSize} from '/agent-files.js'
 import {browserFields,browserReview,describeTakeover} from '/browser-review.js'
 import {workflowLibrary,referenceSource,mentionField,promptLimit} from '/workflows.js'
 import {mountConductor} from '/conductor.js'
@@ -11,7 +13,7 @@ import {workPanel,pausedByUser,resumable,readyRows} from '/workspace-progress.js
 import {view} from '/workspace-view.js'
 import {chatPermissions,libraryHeader,libraryBlank} from '/sidebar.js'
 import {tmuxReceipt,tmuxCard,chatReply} from '/tmux-card.js'
-import {renderOutputs} from '/chat-rich.js'
+import {renderOutputs,chatResults} from '/chat-rich.js'
 import {createChats} from '/workspace-chat.js'
 import * as poolAPI from '/workspace-pools.js'
 
@@ -26,7 +28,7 @@ let lastRequests='',outbound
 let peer,account,binding,key,pools=[],chats,chatId,latest,working=false,timer,available=false
 let generation=0, refreshID=0, screen, assistance, dismissed='', expiry, freshness
 let online=navigator.onLine!==false, refreshRead, recheck=false, grantTimer, healthTimer
-let lastSync=0, failures=0, wakeQueued=false, paused=false
+let lastSync=0, failures=0, wakeQueued=false, paused=false, pendingPool
 let fastThrough=0,stateAfter=0,lastHistory=0,historyAfter=0,historyFailures=0,historyWrites=0
 const revoked='This pool has expired or its owner removed access.'
 const poolDrafts=new Map()
@@ -36,12 +38,17 @@ let steering,continuation
 const followUp='Continue from the last verified step and finish the remaining work.'
 const inFlight=t=>['queued','running','waiting'].includes(t?.state)
 const drafts=new Map()
-const permissions=chatPermissions($('chat-permission'))
+const discover=(data,signal)=>task('agent',data,undefined,signal)
+const settings=()=>$('agent-setup').click()
+const permissions=chatProviderPicker({button:$('ask').querySelector('.la-options'),discover,settings,
+  legacy:chatPermissions($('chat-permission')),changed:refreshComposer})
 const editor=$('text')
 const references=referenceSource(()=>latest,(query,signal)=>task('organizer',query,undefined,signal))
 const chatRefs=mentionField(editor,{references,buttonHost:$('ask').querySelector('.grow'),
   enabled:()=>!!latest?.agent?.enabled,machine:$('target')})
 editor.after(chatRefs.element)
+const uploads=composerFiles(editor,$('ask').querySelector('.grow'))
+const results=chatResults(editor,{open:openLuma,navigate:navigateLuma,issue:message=>status(message,true)})
 const fine=matchMedia('(hover:hover) and (pointer:fine)')
 // A draft addressed to an approved screen must stay out of synced chats,
 // even if the screen session ends while its author is still typing.
@@ -70,14 +77,15 @@ function focusEditor(){
 }
 function keepDraft(){
   if(!chatId) return
-  if(!editor.value && !continuation){drafts.delete(chatId);return}
-  drafts.set(chatId,{value:editor.value,refs:chatRefs.snapshot(),screenDraft,continuation,start:editor.selectionStart,end:editor.selectionEnd,
+  if(!editor.value && !continuation && !uploads.pending){drafts.delete(chatId);return}
+  drafts.set(chatId,{value:editor.value,refs:chatRefs.snapshot(),files:uploads.snapshot(),screenDraft,continuation,start:editor.selectionStart,end:editor.selectionEnd,
     direction:editor.selectionDirection,top:editor.scrollTop})
 }
 function loadDraft(){
   const item=drafts.get(chatId)
   editor.value=item?.value||''
   chatRefs.restore(item?.refs)
+  uploads.restore(item?.files)
   screenDraft=!!item?.screenDraft
   continuation=item?.continuation
   paintTurn()
@@ -216,12 +224,19 @@ const agent=workspaceAgent({task,run,session,status,screenCommand,showProvider,r
 const handoff=agentHandoff()
 // Luma starts a separate coordinator conversation. Only an explicit Open
 // switches the visible machine chat, including its draft and permissions.
-const assistant=mountConductor({screen:()=>screen?.appTask(),submit:submitLuma,open:openLuma,navigate:navigateLuma,stop:stopLuma})
+const assistant=mountConductor({discover,settings,references,screen:()=>screen?.appTask(),submit:submitLuma,open:openLuma,navigate:navigateLuma,stop:stopLuma})
 let deliveredTurn
 const readyToNavigate=new Set()
 const lumaUnavailable='This Luma run changed. Refresh the workspace and open the latest chat.'
 function lumaReason(){
-  if(!currentHistory() || wakeQueued) return 'Reconnect to your pool to use Luma.'
+  if(!online) return 'You’re offline. Luma will reconnect automatically.'
+  if(failures) return 'Reconnecting to your coordinator…'
+  if(recheck || paused || wakeQueued) return 'Checking your connection…'
+  if(!currentHistory()){
+    if(Date.now()-lastSync>=20000) return 'Waiting for your coordinator…'
+    if(assistance?.session && !handoff.manual()) return 'Finish screen sharing to resume chat sync.'
+    return 'Syncing chats with your coordinator…'
+  }
   if(latest.account?.id!=='owner' || latest.account.role!=='owner') return 'Luma needs an owner workspace.'
   if(latest.agent?.enabled!==true) return 'Choose an agent provider in Settings.'
   if(latest.agent.lumaAgent!==true || !Array.isArray(latest.chatSessions)) return 'Update Luma on the coordinator.'
@@ -242,7 +257,7 @@ function syncLuma(){
     sessions.push(t.delegates?.length?{...t,delegates:t.delegates.map(d=>({...d,
       machineName:latest.devices.find(machine=>machine.id===d.target)?.name}))}:t)
   }
-  assistant.sync({scope,available:!!scope && !reason,reason,sessions})
+  assistant.sync({scope,agent:latest?.agent,devices:latest?.devices,defaultTarget:$('target').value,available:!!scope && !reason,reason,sessions})
 }
 function tracking(t){
   const ref=assistant.tracking()
@@ -267,7 +282,7 @@ async function lumaRequest(send,refresh=true){
   if(!response) throw Error('Reconnect to your pool and check the latest status.')
   return response
 }
-async function submitLuma(text,id,previous){
+async function submitLuma(text,id,previous,options={}){
   const message=text.trim(),turnId=crypto.randomUUID()
   if(!message || message.length>promptLimit(message)) throw Error('Enter a message of up to 2,000 characters.')
   return lumaRequest(async version=>{
@@ -278,10 +293,13 @@ async function submitLuma(text,id,previous){
       !chats.hasReceipt(id,prior.turnId))) throw Error(lumaUnavailable)
     id||=blankChat()
     const ref={chatId:id,turnId}
-    const target=prior?.requestedTarget||prior?.target||'mac'
+    const target=options.target||prior?.requestedTarget||prior?.target||'mac'
     const context=chatContext(id)
+    const request={...options,...ref,text:message,target,agent:true,modelFirst:true,luma:true,background:true,context}
+    checkChatSize(request)
+    destinations.set(id,target)
     const writing=append('user',message,'Luma',undefined,turnId,id)
-    const result=await task('ask',{...ref,text:message,target,agent:true,modelFirst:true,luma:true,background:true,context})
+    const result=await task('ask',request)
     await session()
     current(version)
     const t=result.session
@@ -578,10 +596,12 @@ function health(){
     bar.dataset.state=state
     $('usage-sync').hidden=state==='fresh'
     renderAdvanced()
-    label.textContent=({offline:'Offline',retry:'Reconnecting',connecting:lastSync?'Checking access':'Connecting',
-      stale:'Waiting for coordinator',fresh:'Synced'})[state]
     if(continuation || resumable(turns.get(chatId)) || turns.get(chatId)?.scheduleDraft) paintTurn()
   }
+  const historyLabel=assistance?.session && !handoff.manual()?'Chat sync paused':'Syncing chats'
+  const nextLabel=({offline:'Offline',retry:'Reconnecting',connecting:lastSync?'Checking access':'Connecting',
+    stale:'Waiting for coordinator',fresh:staleHistory || Date.now()-lastHistory>=20000?historyLabel:'Synced'})[state]
+  if(label.textContent!==nextLabel) label.textContent=nextLabel
   const since=elapsed<10?'just now':elapsed<60?Math.floor(elapsed/5)*5+'s ago':elapsed<3600?Math.floor(elapsed/60)+'m ago':Math.floor(elapsed/3600)+'h ago'
   const relative=lastSync?(state==='fresh'?'':'Last sync ')+since:''
   if(age.textContent!==relative) age.textContent=relative
@@ -619,6 +639,7 @@ function reset(keepDrafts=false){
   cancelRead()
   clearTimeout(grantTimer)
   if(!keepDrafts) poolDrafts.clear()
+  pendingPool=null
   recheck=wakeQueued=false
   lastSync=failures=0
   fastThrough=stateAfter=lastHistory=historyAfter=historyFailures=historyWrites=0
@@ -635,6 +656,9 @@ function reset(keepDrafts=false){
   lastRequests=''
   drafts.clear()
   chatRefs.restore()
+  uploads.restore()
+  results.cancel()
+  results.sync()
   permissions.clear()
   screenDraft=false
   agent.reset()
@@ -731,7 +755,7 @@ async function session(legacy=false,stop){
   if(version!==generation) throw new Error(signInError)
   if(response.status===401 || response.status===403) lostSession()
   if(response.status===429) throw throttled(response)
-  if(!response.ok) throw new Error('Unable to verify sign-in.')
+  if(!response.ok) throw Object.assign(new Error('Unable to verify sign-in.'),{status:response.status})
   const next=await response.json()
   stop?.throwIfAborted()
   if(version!==generation) throw new Error(signInError)
@@ -765,9 +789,12 @@ function sender(stop,operation){
   return async payload=>{
     current(version)
     stop?.throwIfAborted()
+    // Only replaceable reads get a shorter deadline. A mutating request may
+    // already be running on the machine when a response takes a long time.
+    const timeout=['transcript','pools'].includes(payload.op)?8000:operation==='state' && stop?12000:50000
     const response=await fetch('/api/tasks',{method:'POST',cache:'no-store',redirect:'error',
       headers:{'Content-Type':'application/json','X-Luma-Binding':login},
-      body:JSON.stringify(payload),signal:signalFor(['transcript','pools'].includes(payload.op)?8000:50000,stop)})
+      body:JSON.stringify(payload),signal:signalFor(timeout,stop)})
     stop?.throwIfAborted()
     current(version)
     if(response.status===401) lostSession()
@@ -1513,18 +1540,29 @@ $('target').addEventListener('change',()=>{
   }
   selectedMachine=$('target').value
   destinations.set(chatId,selectedMachine)
+  refreshComposer()
   if(assistance) screenChoice()
   paintTurn()
 })
 function permissionContext(){
   const turn=turns.get(chatId)
-  return {agent:latest?.agent,chatId,target:$('target').value,scope:peer?.pool,
+  return {agent:latest?.agent,chatId,target:$('target').value,scope:peer?.pool,machineName:$('target').selectedOptions[0]?.textContent,
     eligible:!!(chatId && latest?.account?.role==='owner' && latest.self===peer?.id &&
-      !continuation && !turn?.goalId && !turn?.agentGoalId && !turn?.scheduleId && !screenCommand())}
+      !continuation && !turn?.parentChatId && !turn?.goalId && !turn?.agentGoalId && !turn?.scheduleId && !screenCommand())}
 }
-function providerInfo(state,useAgent){
+function agentChat(ctx){
+  return ctx.eligible && ctx.agent?.enabled && ctx.agent.chatProviders===true && ctx.agent.lumaAgent===true
+}
+function syncChatControls(){
+  const ctx=permissionContext(),unified=agentChat(ctx)
+  permissions.sync(ctx)
+  uploads.sync(unified,ctx.chatId)
+  $('ask').classList.toggle('la-composer',!!unified)
+  return ctx
+}
+function providerInfo(state,useAgent,selection){
   if(useAgent){
-    const {name,external}=state.agent
+    const {name,external}=selection||state.agent
     const engine=name||'Agent provider'
     return {engine,external:!!external,
       disclosure:engine+' receives your prompt, recent messages and tool results. Provider charges may apply.'}
@@ -1537,8 +1575,8 @@ function providerInfo(state,useAgent){
 }
 function showProvider(state,screenInput){
   const useAgent=state.agent?.enabled && !screenInput
-  permissions.sync(permissionContext())
-  const {engine,external,disclosure}=providerInfo(state,useAgent)
+  const ctx=syncChatControls()
+  const {engine,external,disclosure}=providerInfo(state,useAgent,permissions.selection(ctx))
   const label=(external?'External · ':'')+engine
   const button=$('model'),alert=$('external-model'),hint=$('agent-description')
   const title=(useAgent?'Agent · ':'')+label+' · How chat works'
@@ -1548,7 +1586,7 @@ function showProvider(state,screenInput){
     button.setAttribute('aria-label',title)
   }
   button.classList.toggle('external',!!external)
-  const agentText=useAgent?engine+' · Automatic progress':
+  const agentText=agentChat(ctx)?'':useAgent?engine+' · Automatic progress':
     screenInput?'Mac screen command · Kept out of chat history':''
   hint.hidden=!agentText
   if(hint.textContent!==agentText) hint.textContent=agentText
@@ -1562,7 +1600,7 @@ function showProvider(state,screenInput){
     else editor.removeAttribute('aria-describedby')
   }
   if(!assistance?.session){
-    const placeholder=steering?'Change the plan…':useAgent?'Give Agent a task…':previewText
+    const placeholder=steering?'Change the plan…':agentChat(ctx)?'Ask Luma Agent…':useAgent?'Give Agent a task…':previewText
     if(editor.placeholder!==placeholder) editor.placeholder=placeholder
   }
 }
@@ -2499,8 +2537,9 @@ function resumeProblem(t,draft){
 }
 function paintTurn(){
   handoff.sync()
-  permissions.sync(permissionContext())
+  syncChatControls()
   const t=turns.get(chatId),active=inFlight(t)
+  results.sync(t && ownTurn(t)?t:null,latest?.devices)
   if(!active || t.turnId!==steering) steering=null
   const bar=$('chat-session')
   const next=$('agent-continue')
@@ -2864,6 +2903,8 @@ function blankChat(){
 function showChat(id,page='chat'){
   if(working || !chats) return
   outbound?.close()
+  results.cancel()
+  permissions.close()
   keepDraft()
   id??=blankChat()
   if(assistance?.session && id!==chatId){
@@ -2950,6 +2991,8 @@ function reply(message,target,jobId,turnId){
   return append('assistant',message,target,jobId,turnId)
 }
 function historySynced(){
+  if(staleHistory && ['Chat history is waiting to sync.','Update Luma on the coordinator to sync chats.'].includes($('status').textContent))
+    status('')
   lastHistory=Date.now()
   historyAfter=historyFailures=0
   staleHistory=false
@@ -2983,6 +3026,7 @@ async function syncChats(first=false,force=false){
     if(active===chats){
       loadingChats=false
       drawChats()
+      health()
       runAlerts.historyReady()
     }
   }
@@ -3013,20 +3057,35 @@ function waitForPool(selected){
   article.className='setup-step'
   actions.className='row'
   content.append(node('h2','Waiting for your coordinator'),
-    node('p','Open Luma on the computer that manages this pool. Its name, access details and web chats load from that computer.'))
+    node('p','Open Luma on the computer that manages this pool. Your workspace will reconnect automatically.'))
   button(actions,'Try again',async()=>{
     const list=await listPools()
     const match=list.find(p=>p.pool===selected.pool)
+    showAlternatives()
     if(match?.offline) return status('Still waiting for your coordinator.',true)
-    await selectPool(match||firstPool(),null,true)
+    if(!match){reset();return status(revoked,true)}
+    await selectPool(match,null,true)
   })
-  for(const p of pools.filter(p=>!p.offline)){
-    button(actions,'Open '+p.title,async()=>{
-      const match=(await listPools()).find(item=>item.pool===p.pool)
-      if(!match) throw new Error(revoked)
-      await selectPool(match,null,true)
-    })
+  const alternatives=new Map()
+  function showAlternatives(){
+    const ready=pools.filter(p=>!p.offline && p.pool!==selected.pool)
+    for(const [id,el] of alternatives) if(!ready.some(p=>p.pool===id)){
+      el.remove()
+      alternatives.delete(id)
+    }
+    for(const {pool,title} of ready){
+      if(!alternatives.has(pool)){
+        button(actions,'Open '+title,async()=>{
+          const match=(await listPools()).find(item=>item.pool===pool)
+          if(!match) throw new Error(revoked)
+          await selectPool(match,null,true)
+        })
+        alternatives.set(pool,actions.lastElementChild)
+      }else alternatives.get(pool).textContent='Open '+title
+    }
   }
+  pendingPool={id:selected.pool,attempts:0,showAlternatives}
+  showAlternatives()
   const detail=node('details'),label='Link ending in '+selected.pool.slice(-6)
   detail.append(node('summary',label+' · Manage access'),node('p',poolDuration(selected)+'. Removing this link signs all your browsers out of this pool. Check pending work on the coordinator.'))
   button(detail,'Remove this pool link',async()=>{
@@ -3043,6 +3102,7 @@ function waitForPool(selected){
   $('connect-title').closest('.intro').after(article)
   $('connect-title').textContent='Your machine pool'
   status('Coordinator offline. Your pool is still linked.')
+  schedule()
 }
 async function selectPool(selected,snapshot,switching=false){
   if(switching && peer){
@@ -3086,7 +3146,7 @@ async function selectPool(selected,snapshot,switching=false){
   if(snapshot) render(snapshot)
   else void refreshState()
 }
-async function listPools(stop){
+async function listPools(stop,includeOffline=false){
   const version=generation
   const {pools:grants}=await sender(stop)({op:'pools'})
   const list=await openPools(key,grants)
@@ -3096,7 +3156,7 @@ async function listPools(stop){
   // an acknowledged, still-authorized offline grant for account revocation.
   pools=list.map(p=>p.offline && p.pool===peer?.pool && p.expires===peer.expires ? peer : p)
   for(const id of poolDrafts.keys()) if(!list.some(p=>p.pool===id)) poolDrafts.delete(id)
-  return pools
+  return includeOffline?list:pools
 }
 async function connect(target,old){
   status('Checking your access with the coordinator…')
@@ -3142,9 +3202,49 @@ $('pool-picker').onchange=e=>{
     await selectPool(active,null,true)
   },false).finally(()=>{if(peer) selector()})
 }
+// Retry discovery only. Never re-run a link, message, approval or any other
+// write. An offline pool stays selected even when a different one wakes first.
+function waitingForSetup(){
+  return $('ticket').value || $('link').value || document.activeElement===$('link') || document.querySelector('dialog[open]')
+}
+async function retryPool(){
+  clearTimeout(timer)
+  const pending=pendingPool
+  if(!pending || peer || !online || document.hidden || paused || working || refreshRead) return
+  if(pending.after>Date.now() || waitingForSetup()) return schedule()
+  pending.attempts++
+  if(!pending.id) return run(restore,false)
+  const id=++refreshID
+  const {signal:stop}=refreshRead=new AbortController()
+  try{
+    await session(false,stop)
+    const list=await listPools(stop)
+    if(id!==refreshID || document.hidden || waitingForSetup()) return
+    const selected=list.find(p=>p.pool===pending.id)
+    if(!selected){
+      reset()
+      status(revoked,true)
+    }else if(!selected.offline) await selectPool(selected,null,true)
+    else pending.showAlternatives()
+  }catch(error){
+    if(id===refreshID) pending.after=retryAt(error,pending.attempts)
+  }finally{
+    if(id===refreshID){
+      refreshRead=null
+      schedule()
+    }
+  }
+}
 function schedule(){
   clearTimeout(timer)
-  if(!peer || !online || document.hidden || refreshRead || paused) return
+  if(!online || document.hidden || refreshRead || paused) return
+  if(!peer){
+    if(pendingPool && !working){
+      const delay=pendingPool.after>Date.now()?pendingPool.after-Date.now():Math.min(30000,2000*2**Math.min(pendingPool.attempts,4))
+      timer=setTimeout(retryPool,delay+Math.floor(Math.random()*300))
+    }
+    return
+  }
   // The sending tab gets an early burst. Keep the sustained rate modest:
   // every signed-in browser on this grant shares its delivery allowance.
   const active=[...turns.values()].filter(inFlight)
@@ -3174,9 +3274,11 @@ async function refreshState(verify=false){
     await session(false,stop)
     if(id!==refreshID || !available || !peer) return
     if(verify || recheck || failures){
-      const list=await listPools(stop)
+      const list=await listPools(stop,true)
       if(id!==refreshID) return
-      if(!list.some(p=>p.pool===peer.pool && p.id===peer.id && p.pin===peer.pin && p.token===peer.token))
+      const match=list.find(p=>p.pool===peer.pool)
+      if(match?.offline && match.expires===peer.expires) throw new Error('Coordinator offline.')
+      if(!match || match.id!==peer.id || match.pin!==peer.pin || match.token!==peer.token)
         return invalidate(revoked)
       selector()
     }
@@ -3233,6 +3335,13 @@ async function run(fn,refresh=true){
   }catch(e){
     if(version!==generation) return
     status(e.name==='Error'?e.message:'The connection could not be verified. Check History before retrying.',true)
+    if(fn===restore && !peer){
+      if(e.status>=500 || e.status===429 || e.status===408 || ['TimeoutError','TypeError'].includes(e.name)){
+        pendingPool??={attempts:0}
+        pendingPool.after=retryAt(e,pendingPool.attempts+1)
+        status('Waiting for a connection. Luma will retry automatically.')
+      }else pendingPool=null
+    }
     if($('desk').hidden && $('connect').hidden && $('signin').hidden){
       $('load-failed').hidden=false
     }
@@ -3472,12 +3581,21 @@ $('ask').onsubmit=e=>{
   if(message!==raw.trim() && !useAgent)
     return status(screenInput?'Screen commands cannot include chat references.':'Connect an agent provider to use references.',true)
   const resume=continuation
-  const permission=useAgent && !resume?permissions.fields(permissionContext()):{}
+  const ctx=permissionContext()
+  const luma=!!turns.get(chatId)?.luma || agentChat(ctx)
+  const savedFiles=uploads.snapshot()
+  let permission,files
+  try{
+    permission=useAgent && !resume?permissions.fields(ctx):{}
+    files=uploads.fields({allowed:!resume && useAgent && luma,remote:permissions.selection(ctx)?.remote})
+  }catch(error){return status(error.message,true)}
   if(fine.matches || document.activeElement===editor) focusEditor()
   const clearSent=()=>{
     if(raw!==editor.value) return
     if(continuation===resume) continuation=null
     editor.value=''
+    uploads.restore()
+    chatRefs.restore()
     drafts.delete(chatId)
     editor.dispatchEvent(new Event('input'))
     if(resume) paintTurn()
@@ -3507,23 +3625,36 @@ $('ask').onsubmit=e=>{
     const prior=turns.get(chatId),previousTurnId=steering
     if(inFlight(prior) && !previousTurnId) throw new Error('Choose Steer to change this task or start a new chat.')
     const turnId=Array.isArray(latest?.chatSessions)?crypto.randomUUID():undefined
-    if(prior?.luma && (!useAgent || lumaReason() || !ownTurn(prior)))
-      throw Error('Reconnect to the coordinator to continue this Luma chat, or start a new machine chat.')
+    if(prior?.luma){
+      if(!useAgent) throw Error('Choose an agent provider to continue this Luma chat, or start a new chat.')
+      const reason=lumaReason()
+      if(reason || !ownTurn(prior)) throw Error(reason||lumaUnavailable)
+    }
     const context=chatContext(chatId)
+    const inventorySession=target!=='mac' && attendedInventory(target)
+    const request={...files,text:message,target,context,advise:true,chatId,modelFirst:true,...(useAgent?{agent:true,...permission}:{}),
+        ...(luma?{luma:true}:{}),
+        ...(inventorySession?{inventorySession}:{}),
+        ...(resume?{resumeTurnId:resume.turnId,agentRevision:latest.agent.revision}:{}),
+        ...(turnId?{turnId,background:true}:{}),...(previousTurnId?{previousTurnId,steer:true}:{})}
+    checkChatSize(request)
+    if(luma) results.request(chatId,turnId)
     clearSent()
     $('reply').textContent=''
     status('Sending to '+label+'…')
     const writing=append('user',message,label.slice(0,160),undefined,turnId)
     let answer,result
     try{
-      const inventorySession=target!=='mac' && attendedInventory(target)
-      result=await task('ask',{text:message,target,context,advise:true,chatId,modelFirst:true,...(useAgent?{agent:true,...permission}:{}),
-        ...(prior?.luma?{luma:true}:{}),
-        ...(inventorySession?{inventorySession}:{}),
-        ...(resume?{resumeTurnId:resume.turnId,agentRevision:latest.agent.revision}:{}),
-        ...(turnId?{turnId,background:true}:{}),...(previousTurnId?{previousTurnId,steer:true}:{})})
+      result=await task('ask',request)
       answer=chatReply(result,result.job?.result||result.reply||'Sent. Review the request in History.')
     }catch(error){
+      current(version)
+      if((savedFiles.length || permission.agentChoice) && error.status>=400 && error.status<500 && !editor.value && !uploads.pending){
+        editor.value=raw
+        chatRefs.restore(bindings)
+        uploads.restore(savedFiles)
+        editor.dispatchEvent(new Event('input'))
+      }
       if(resume && error.status>=400 && error.status<500 && !editor.value){
         current(version)
         resume.problem='Continuation declined. Cancel and review this chat before continuing.'
@@ -3649,7 +3780,8 @@ changes?.addEventListener('message',event=>{
     if(peer) selector()
   }
   else if(event.data?.linked && !working && account){
-    if(!peer) void run(restore,false)
+    if(pendingPool) void retryPool()
+    else if(!peer) void run(restore,false)
     else void listPools().then(selector).catch(()=>{})
   }
 })
@@ -3683,7 +3815,8 @@ function wake(){
     if(refreshRead) return
     recheck=true
     void refreshState(true)
-  }else if(account) void run(async()=>{
+  }else if(pendingPool) void retryPool()
+  else if(account) void run(async()=>{
     // Switching to the installed app to copy an invitation is part of setup.
     // Keep the form and any unexpired setup code if the pool is still unlinked.
     const availablePools=await listPools()
@@ -3710,7 +3843,7 @@ window.addEventListener('pagehide',pause)
 window.addEventListener('pageshow',e=>{if(e.persisted) wake()})
 window.addEventListener('focus',()=>{
   if(peer && !working && !document.hidden && (paused || failures || Date.now()-lastSync>=15000)) wake()
-  else if(!document.hidden && !working && !peer) checkAccount()
+  else if(!document.hidden && !working && !peer && !refreshRead) checkAccount()
 })
 await run(restore,false)
 $('portal-loading')?.remove()
