@@ -642,7 +642,7 @@ try {
   await page.goto(host+'/#signin')
   await page.waitForSelector('#auth-dialog[open]')
   await accessibility(page,'passport')
-  await page.getByRole('button',{name:'Continue with Kai Koh'}).click()
+  await page.getByRole('button',{name:'Continue with kaikoh.io'}).click()
   await page.waitForSelector('#member-home:visible')
   assert.equal(page.url(),host+'/')
   assert.equal(checks,1)

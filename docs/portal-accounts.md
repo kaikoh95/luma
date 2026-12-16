@@ -84,7 +84,7 @@ For a portal using a shared Kai Koh account, register Luma as a **public** clien
 
 Add the public client UUID as `passportClientId` in the private portal configuration above and reinstall the portal. Omit the field to hide this method. Never put a client secret in this file.
 
-**Continue with Kai Koh** requests `openid email profile`. Complete sign-in in the same tab within ten minutes. The browser keeps a one-use state and S256 PKCE verifier in that tab and returns to the requested workspace panel. Luma issues its own session. Signing out of Luma leaves other sites signed in. All existing pairing and machine permissions still apply.
+**Continue with kaikoh.io** requests `openid email profile`. Complete sign-in in the same tab within ten minutes. The browser keeps a one-use state and S256 PKCE verifier in that tab and returns to the requested workspace panel. Luma issues its own session. Signing out of Luma leaves other sites signed in. All existing pairing and machine permissions still apply.
 
 ## Move a portal to a different Supabase project
 
