@@ -218,7 +218,7 @@ async function session(method = 'GET', payload, methods = false) {
 function showMember(user, provider) {
   if (typeof user?.email !== 'string' || !user.email) throw new Error('Missing profile')
   if (workspaceLogin) {
-    location.replace('/workspace'+(workspacePanel?'#'+workspacePanel:''))
+    location.replace('/workspace'+(workspacePanel?'/'+workspacePanel:''))
     return
   }
   if (dialog?.open) dialog.close()

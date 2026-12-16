@@ -100,7 +100,7 @@ Use the coordinator’s Tailscale IPv4 address in the [direct pairing steps](#di
 
 ## Open the receiving app
 
-- **Desktop dashboard** — Select **+** beside **Machines**, then **I have a code**. Enter the six groups of four characters or paste the private link. Check **Computer name** and choose **Connect**. Leave owner goals off unless you want the owner to run tasks with this computer’s AI.
+- **Desktop dashboard** — Select **+** beside **Machines**, then **I have a code**. Enter the six groups of four characters or paste the private link. Check **Computer name**. Choose **Connect with AI** to let the owner run chats and goals with this computer’s AI, or **Connect only** to keep AI sharing off.
 - **Windows app** — Enter the pairing code or private link on the welcome screen, name the PC and choose **Connect to coordinator**. Leave Luma running.
 
 Choose the new machine in **New chat** and try `Set a 5 minute timer`. Check **History** and the receiving machine before retrying a timed-out request.
@@ -116,7 +116,7 @@ Sign in with the same verified identity. In a new browser, open the locked Const
 If you have multiple Constellations, select one from the sidebar profile menu. Choose a machine under **Run on**. A matching email through another sign-in provider can represent a different account.
 
 - Open **Chats** to continue a recent conversation on your signed-in coordinator or linked owner portal. Keep the coordinator online. For earlier local work, choose **Manage Luma sync → Sync to my account** on the coordinator.
-- Bookmark [History](https://luma.kaikoh.io/workspace#activity), [Usage](https://luma.kaikoh.io/workspace#usage) or [Schedules](https://luma.kaikoh.io/workspace#schedules). Check the Constellation before starting work.
+- Bookmark [History](https://luma.kaikoh.io/workspace/history), [Usage](https://luma.kaikoh.io/workspace/usage) or [Schedules](https://luma.kaikoh.io/workspace/schedules). Check the Constellation before starting work.
 - **Sign out** ends this login. **Settings → Remove Constellation access for this account** revokes the link across browsers. If the coordinator is offline, ask its owner to remove the pairing under **Settings → Constellation → People** too.
 
 New web pairings use a browser key by default. Existing links keep their settings. The coordinator stores encrypted access details and web chats. The portal keeps account and routing records and serves the workspace code. Use one you trust. For standard links, the portal operator can decrypt access details and web chats. [Account privacy and older pairings](portal-accounts.md)

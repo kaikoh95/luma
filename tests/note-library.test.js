@@ -142,10 +142,14 @@ test('old clients keep the unpinned version and independent timer behavior',()=>
   assert.deepEqual(hub.data.timers,[])
 })
 
-test('encrypted owner portal and local edits compete on the same version and survive a restart',async t=>{
+async function portalClient(){
   globalThis.location={origin:'https://fixture.test'}
-  const {exchange}=await import('../site/public/workspace-pools.js')
-  delete globalThis.location
+  try{return await import('../site/public/workspace-pools.js')}
+  finally{delete globalThis.location}
+}
+
+test('encrypted owner portal and local edits compete on the same version and survive a restart',async t=>{
+  const {exchange}=await portalClient()
   const f=await fixture()
   t.after(f.close)
   const web=await f.pair('owner','web')
@@ -195,4 +199,39 @@ test('planning a task checks the exact open line and never returns note text or 
   hub.data.notes=[]
   assert.throws(()=>call(input),{status:404})
   assert.equal(hub.writes,0)
+})
+
+test('each paired member has a separate notebook with no access to host timers or AI preferences',async t=>{
+  const f=await fixture()
+  t.after(f.close)
+  const add=name=>f.hub.manage({op:'create',name}).account.id
+  const first=add('One'),second=add('Two')
+  const a=await f.pair(first,'web'),b=await f.pair(second,'web')
+  const {exchange}=await portalClient()
+  const send=async(device,data)=>(await exchange(device.peer,'organizer',data,undefined,f.send)).data
+  const list={op:'list'},create=text=>({op:'create',kind:'notes',text})
+  const host=data=>handleOrganizer(f.hub,'mac',data)
+  const hostNote=host(create('host memo')).notes[0]
+  host({op:'create',kind:'timers',seconds:500})
+  const mine=await send(a,create('first member memo'))
+  assert.deepEqual(mine.notes.map(n=>n.text),['first member memo'])
+  assert.deepEqual(mine.writing,{enabled:false})
+  assert.equal(mine.totalTimers,0)
+  assert.equal((await send(b,list)).noteCount,0)
+  assert.deepEqual(host(list).notes,[hostNote])
+  assert.equal(host(list).totalTimers,1)
+  for(const cmd of [{...list,accountId:second},{op:'create',kind:'timers',seconds:60},{op:'selectWriter',provider:'auto'},{op:'insights'}])
+    await assert.rejects(send(a,cmd),{status:403})
+  await assert.rejects(send(a,mutation(hostNote,'remove')),{status:404})
+  await assert.rejects(send(b,{op:'draft',id:mine.notes[0].id}),{status:404})
+  const pinned=(await send(a,mutation(mine.notes[0],'pin',{pinned:true}))).notes[0]
+  assert.equal(pinned.pinned,true)
+  assert.equal(handleOrganizer(new Hub(f.dir),a.id,list).notes[0].version,pinned.version)
+  assert(!JSON.stringify(f.hub.state('mac')).includes('first member memo'))
+  assert(!JSON.stringify(f.wire).includes('first member memo'))
+  await send(b,create('other member'))
+  f.hub.manage({op:'remove',accountId:first})
+  assert(!f.hub.data.memberNotes[first])
+  assert.equal((await send(b,list)).notes[0].text,'other member')
+  assert.deepEqual(host(list).notes,[hostNote])
 })

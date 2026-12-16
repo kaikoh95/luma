@@ -4,6 +4,17 @@ import {ownerScreens,sharedScreens,screenPath,parsePage,installerPath,installerP
 import {privateInstaller,onboardingPrompt,setupText,setupSteps,networkPrompt,installerURL} from '../web/tailscale-setup.js'
 import {packages,releasePrompt} from '../web/release.js'
 
+test('desktop note links are owner pages for a new draft or a UUID only',()=>{
+  for(const id of ['new','12345678-a123-b456-C789-1234567890ab']){
+    const path='/notes/'+id
+    assert.deepEqual(parsePage(path),{page:'index',screen:'notes',linked:false})
+    assert.equal(parsePage(path,true),null)
+    assert.equal(parsePage('/linked'+path),null)
+  }
+  for(const id of ['','NEW','new/','%6Eew','new?edit','new#extra','a'.repeat(36),'new/delete','..'])
+    assert.equal(parsePage('/notes/'+id),null)
+})
+
 test('each dashboard destination has one page and no route can run actions',()=>{
   assert.equal(parsePage('/advanced')?.screen,'advanced')
   for(const path of ['/linked/advanced','/advanced/tmux','/advanced?machine=mac']) assert.equal(parsePage(path),null)

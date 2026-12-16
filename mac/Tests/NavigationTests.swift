@@ -22,6 +22,25 @@ struct NavigationTests {
         app.run()
     }
 
+    private final class PanelTarget: NSObject {
+        var opened = 0
+        @objc func openPanel() { opened += 1 }
+    }
+
+    static func checkPanelMenu() {
+        let target = PanelTarget()
+        let menu = NSMenu()
+        menu.addItem(DashboardNavigation.panelMenuItem(target: target, action: #selector(PanelTarget.openPanel)))
+        for modifiers: NSEvent.ModifierFlags in [[], [.command, .shift], .command] {
+            let key = modifiers.contains(.shift) ? "L" : "l"
+            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0, context: nil,
+                characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: UInt16(kVK_ANSI_L))!
+            precondition(menu.performKeyEquivalent(with: event) == (modifiers == .command))
+        }
+        precondition(target.opened == 1)
+    }
+
     // Exercise the normal AppKit -> WebKit path in a hidden, offline window.
     // These events go only to the test window. Never post to the OS or tmux.
     static func checkTerminalKeys(_ view: WKWebView) async throws {
@@ -73,6 +92,36 @@ struct NavigationTests {
         }
         _ = try await view.evaluateJavaScript("fixture.remove(); delete window.keyEvents")
         print("PASS Keyboard · Cmd arrows and Backspace, Option arrows and Backspace, Ctrl Space and focus transfer")
+    }
+
+    // Native WebKit used to stretch the actions grid to the viewport limit.
+    // Chromium alone doesn't reproduce this when a popover enters the top layer.
+    static func checkComposerMenu(_ view: WKWebView) async throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let css = try String(contentsOf: root.appendingPathComponent("../web/conductor.css"), encoding: .utf8)
+        let compact = try await view.callAsyncJavaScript("""
+            const sheet = new CSSStyleSheet()
+            sheet.replaceSync(css)
+            document.adoptedStyleSheets.push(sheet)
+            const tools = document.createElement('div')
+            tools.id = 'composer'
+            tools.innerHTML = '<div class="la-tools"><div class="la-extras" popover="manual">' +
+              '<button>Settings</button><button>Attach</button><button>Draw</button><button>Reference</button></div></div>'
+            document.body.append(tools)
+            const menu = tools.querySelector('.la-extras')
+            menu.style.maxHeight = (innerHeight - 24) + 'px'
+            menu.style.top = '12px'
+            menu.showPopover?.()
+            const fits = () => [...menu.children].every(item => item.offsetHeight >= 44 && item.offsetHeight <= 64)
+              && menu.offsetHeight <= menu.children.length * 64 + 30
+            const full = fits()
+            menu.lastChild.remove()
+            const fewer = fits()
+            tools.remove()
+            document.adoptedStyleSheets.pop()
+            return full && fewer
+            """, arguments: ["css": css], contentWorld: .page)
+        guard compact as? Bool == true else { throw StartupError("More actions must fit its visible rows.") }
     }
 
     static func checkPreviewFiles(in dir: URL) throws {
@@ -376,6 +425,7 @@ struct NavigationTests {
         precondition(Screen(url: URL(string: "luma://open/settings/history")!) == .activity)
         precondition(Screen(url: URL(string: "luma://open/settings/history?show=1")!) == nil)
         precondition(Screen(url: URL(string: "luma://open/accounts?show=1")!) == nil)
+        checkPanelMenu()
         let shortcuts = DashboardNavigation.sidebar
         precondition(shortcuts.map(\.page) == [.chats, .notes, .goals, .schedules, .workflows, .clipboard,
                                                 .advanced, .usage])
@@ -405,6 +455,14 @@ struct NavigationTests {
         precondition(!DashboardNavigation.isDashboard(DashboardLink.install))
         precondition(DashboardNavigation.isDashboard(LocalServer.origin.appendingPathComponent("workflows")))
         precondition(DashboardNavigation.isDashboard(LocalServer.origin.appendingPathComponent("overview")))
+        for id in ["new", UUID().uuidString] {
+            let note = LocalServer.origin.appendingPathComponent("notes/" + id)
+            precondition(DashboardNavigation.isDashboard(note))
+            precondition(ChatFilePicker.allows(frame: note, page: note, main: true))
+        }
+        for path in ["notes/other", "notes/new/", "notes/new?source=chat", "notes/%6Eew", "notes/new#extra"] {
+            precondition(!DashboardNavigation.isDashboard(URL(string: LocalServer.origin.absoluteString + path)))
+        }
         precondition(!DashboardNavigation.isDashboard(LocalServer.origin.appendingPathComponent("install/windows")))
         let local = LocalServer.origin, linked = local.appendingPathComponent("linked")
         let other = URL(string: "https://example.invalid/settings")
@@ -485,6 +543,7 @@ struct NavigationTests {
         routes.request(.screen(.goals))
         try await load(LocalServer.origin)
         try await checkTerminalKeys(page)
+        try await checkComposerMenu(page)
         try await checkPreviewGesture(page)
         try await checkDashboardLinks(page)
         try await checkVoiceGesture(page)

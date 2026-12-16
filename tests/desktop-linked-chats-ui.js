@@ -51,7 +51,10 @@ try{
       requests.push({path:url.pathname,...request.postDataJSON()})
     return route.continue()
   })
-  const open=text=>page.locator('#recents').getByRole('button').filter({hasText:text}).click()
+  const open=async text=>{
+    await page.click('aside [data-do=chats]')
+    await page.locator('.cl-list').getByRole('button').filter({hasText:text}).click()
+  }
   const transcript=page.locator('#content'),input=page.locator('#input')
   const localChats=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('chats')||'[]'))
   const assertPrivate=async()=>{
@@ -104,7 +107,8 @@ try{
   await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
   await transcript.getByText(ready.reply,{exact:true}).waitFor({state:'detached'})
   assert(await transcript.getByText(answer,{exact:true}).isVisible())
-  assert(!await page.locator('#recents').getByText(active.text).count())
+  await page.click('aside [data-do=chats]')
+  assert(!await page.locator('.cl-list').getByText(active.text).count())
   assert.equal((await assertPrivate())[0].items[0].text,question)
   assert.equal(completions.length,1)
   assert.deepEqual(errors,[])

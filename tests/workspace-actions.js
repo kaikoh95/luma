@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import {site} from '../hub/cloud.js'
 import {portalFixture} from './portal-outbound-ui.js'
+import {handleOrganizer} from '../hub/organizer.js'
 
 await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other})=>{
   const unexpected=[],handle=cloud.handle.bind(cloud)
@@ -54,7 +55,7 @@ await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other})=>{
   assert.equal(await menu.locator('[data-nav=accounts]').count(),0)
   await menu.locator('[data-nav=machines]').click()
   await page.locator('[data-page=machines]').waitFor()
-  assert.equal(new URL(page.url()).hash,'#machines')
+  assert.equal(new URL(page.url()).pathname,'/workspace/constellation')
   assert.equal(await page.title(),'Luma · Constellation')
   for(const legacy of ['accounts','settings/accounts']){
     await page.keyboard.press('Control+,')
@@ -72,7 +73,8 @@ await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other})=>{
     }else await page.click(pageName==='chat'?'#new-chat':'#rail [data-nav='+pageName+']')
     const section=page.locator('[data-page='+pageName+']')
     await section.waitFor()
-    if(pageName==='chat') assert.equal(new URL(page.url()).hash,'#chat')
+    const slug=({organizer:'notes',machines:'constellation',activity:'history',clips:'clipboard'})[pageName]||pageName
+    assert.equal(page.url(),site+'/workspace/'+slug)
     if(pageName!=='chat') await wide('[data-page='+pageName+']')
     await account.click()
     assert(await native.isVisible())
@@ -94,6 +96,14 @@ await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other})=>{
     const mobile=width<400
     const activate=element=>mobile?element.tap():element.click()
     await page.setViewportSize({width,height:770})
+    const bar=page.locator('.topbar')
+    await bar.locator('#luma-agent .la-launch').waitFor()
+    assert(await bar.evaluate(el=>{
+      const box=q=>el.querySelector(q).getBoundingClientRect()
+      const support=box('.workspace-support'),divider=box('.workspace-header-divider'),luma=box('#luma-agent')
+      return support.right<=luma.left && luma.right<=innerWidth &&
+        (!divider.width || (support.right<=divider.left && divider.right<=luma.left))
+    }),'Keep Luma last on the right, after appearance and support')
     const appearance=page.locator('.header-appearance')
     const separate=await appearance.count()
     if(separate){
@@ -163,7 +173,8 @@ await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other})=>{
     assert(selected.padding>=10 && selected.height>=(mobile?44:39))
     assert(layout.every(row=>row.x===selected.x && row.padding===selected.padding))
     assert.notEqual(selected.fill,layout.find(row=>row.section==='advanced').fill)
-    const resume=page.locator('#recent-chats [aria-current=page]')
+    await activate(page.locator('#rail [data-nav=chats]'))
+    const resume=page.locator('#chat-library .cl-list button').filter({hasText:'Unsent draft'})
     assert.match(await resume.textContent(),/Unsent draft/)
     assert.doesNotMatch(await resume.textContent(),/An unsent draft/)
     await activate(resume)
@@ -207,3 +218,29 @@ await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other})=>{
   assert.deepEqual(unexpected,[])
 },{hasTouch:true})
 console.log('PASS portal sidebar, appearance menu, draft selection and retired shortcuts using desktop controls and phone touch input')
+
+await portalFixture(async({page,hub,settled})=>{
+  const {id}=handleOrganizer(hub,'mac',{op:'create',kind:'notes',text:'Note for route test'}).notes[0]
+  const routes={'':'overview',chat:'chat',chats:'chats',notes:'organizer',goals:'goals',schedules:'schedules',
+    workflows:'workflows',clipboard:'clips',advanced:'advanced',history:'activity',settings:'settings',usage:'usage',
+    constellation:'machines',install:'install','notes/new':'organizer',['notes/'+id]:'organizer'}
+  for(const [name,target] of Object.entries(routes)){
+    const url=site+'/workspace'+(name?'/'+name:'')
+    await page.goto(url)
+    await settled()
+    await page.locator('[data-page='+target+']').first().waitFor()
+    if(name.startsWith('notes/')) await page.locator('.note-page .ne-rich').waitFor()
+    assert.equal(page.url(),url)
+  }
+  await page.reload()
+  await settled()
+  const text=page.locator('.note-page .ne-rich')
+  assert.match(await text.innerText(),/Note for route test/)
+  await page.click('#rail [data-nav=chats]')
+  await page.goBack()
+  await text.waitFor()
+  await page.goForward()
+  await page.locator('#chat-library').waitFor()
+  assert.equal(page.url(),site+'/workspace/chats')
+})
+console.log('PASS workspace deep links, saved note reload and browser history')

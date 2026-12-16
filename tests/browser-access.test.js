@@ -86,7 +86,7 @@ async function fixture(t) {
 test('the screen QR opens the configured portal page without creating a pairing or screen request',async t=>{
   const {local,app}=await fixture(t)
   const {url,qr}=await local('browser/screen-qr')
-  assert.equal(url,site+'/workspace#advanced')
+  assert.equal(url,site+'/workspace/advanced')
   assert.match(qr,/^data:image\/png;base64,/)
   assert.ok(!app.hub.invite && !app.hub.assistance.session)
 })

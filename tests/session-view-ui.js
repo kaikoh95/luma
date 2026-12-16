@@ -98,6 +98,15 @@ async function exercise(portal){
       n.clientWidth && (n.getBoundingClientRect().right>innerWidth+1 || n.scrollWidth>n.clientWidth+1))
       .map(n=>n.className||n.tagName))
     assert.deepEqual(clipped,[])
+    if(await root.locator('.sv-stack').isVisible()){
+      assert(await root.evaluate(el=>{
+        const rect=q=>el.querySelector(q).getBoundingClientRect()
+        const inventory=rect('.sv-inventory'),stack=rect('.sv-stack'),parent=rect('.sv-panes')
+        return stack.top>=inventory.bottom && Math.abs(inventory.width-parent.width)<1 &&
+          Math.abs(stack.width-parent.width)<1 && (el.querySelector('.sv-find').hidden ||
+            Math.abs(rect('.sv-find').width-parent.width)<1)
+      }),'Search and attached terminals each use a full row')
+    }
   }
   await list.first().waitFor()
   assert.equal(await page.locator('dialog').count(),0)
@@ -170,6 +179,12 @@ async function exercise(portal){
   assert.equal(await button('Attach').count(),0)
   await check(320,'light')
   await check(1100,'dark')
+  await button('Collapse terminal Café notes').press('Enter')
+  assert(await pre.isHidden())
+  assert.equal(await button('Attach').count(),0,'A folded single-client attachment still occupies its slot')
+  await button('Show terminal Café notes').press('Space')
+  await root.locator('pre:focus').waitFor()
+  assert.deepEqual(await calls('detach'),[])
   await page.evaluate(()=>{f.hold='frame'})
   await page.waitForFunction(()=>f.hold===null)
   const frames=(await calls('frame')).length
@@ -418,7 +433,7 @@ async function exercise(portal){
   await page.evaluate(()=>{f.read=Promise.withResolvers()})
   await press(pasteButton)
   assert.equal(await page.evaluate(()=>f.reads),5)
-  await button('Detach').click()
+  await button('Detach Terminal 1').click()
   assert.deepEqual(await calls('detach'),[])
   await page.evaluate(()=>f.pending.resolve())
   await pre.waitFor({state:'hidden'})
@@ -482,15 +497,26 @@ async function exercise(portal){
       [other]:{...f.frame,pane:'%51',lines:['Second session']}
     },rows:[
       {ref,name:'First',windows:2,attached:true},
-      {ref:other,name:'Second',windows:1,attached:false}
+      {ref:other,name:'Second',windows:1,attached:false},...f.original.slice(2)
     ]})
     openView()
   },{ref,other})
   const show=name=>button('Show terminal '+name)
+  const collapse=name=>button('Collapse terminal '+name)
+  const expanded=root.locator('.sv-expand[aria-expanded=true]')
   const firstRow=list.first(),secondRow=list.nth(1)
   await firstRow.locator('.sv-attach').click()
   await pre.filter({hasText:'First session 59'}).waitFor()
   await pre.evaluate(el=>{el.scrollTop=13})
+  await collapse('First').tap()
+  assert.equal(await expanded.count(),0)
+  assert(await pre.isHidden() && await field.isDisabled())
+  assert.equal(await pre.textContent(),'')
+  const reads=(await calls('frame')).length
+  await page.evaluate(()=>{for(let i=0;i<5;i++) f.view.sync()})
+  await button('Refresh').click()
+  assert.equal((await calls('frame')).length,reads,'A folded session must stay folded across snapshots')
+  assert(await show('First').isVisible())
   await secondRow.locator('.sv-attach').click()
   await pre.filter({hasText:'Second session'}).waitFor()
   assert.equal(await pre.count(),1)
@@ -498,6 +524,9 @@ async function exercise(portal){
   assert.deepEqual(await calls('detach'),[])
   assert.deepEqual(await calls('attach'),[['attach',ref],['attach',other]])
   assert(await show('First').isVisible())
+  assert.equal(await expanded.count(),1)
+  assert.equal(await expanded.getAttribute('aria-label'),'Collapse terminal Second')
+  assert.deepEqual(await root.locator('.sv-expand bdi').allTextContents(),['First','Second'])
   await pre.press('x')
   await wait('input',1)
   await check(320,'dark')
@@ -512,6 +541,19 @@ async function exercise(portal){
   await pre.filter({hasText:'First session 59'}).waitFor()
   assert.equal(await pre.evaluate(el=>el.scrollTop),13)
   assert(await show('Second').isVisible())
+  assert.deepEqual(await root.locator('.sv-expand bdi').allTextContents(),['First','Second'])
+  assert.equal(await expanded.count(),1)
+  assert.equal(await expanded.getAttribute('aria-label'),'Collapse terminal First')
+  await search.fill('No such session')
+  assert.equal(await list.count(),0)
+  await collapse('First').press('Space')
+  assert(await show('First').evaluate(el=>el===document.activeElement))
+  assert.equal(await expanded.count(),0)
+  await show('First').press('Enter')
+  await pre.filter({hasText:'First session 59'}).waitFor()
+  assert.equal(await pre.evaluate(el=>el.scrollTop),13)
+  assert.deepEqual(await calls('detach'),[])
+  await search.fill('')
   await pre.press('z')
   await wait('input',2)
   assert.deepEqual(await calls('input'),[

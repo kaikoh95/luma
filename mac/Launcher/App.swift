@@ -133,8 +133,6 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
                                                name: HotKey.pressed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(openHistory(_:)),
                                                name: HotKey.historyPressed, object: nil)
-        NotificationCenter.default.addObserver(self, selector:#selector(openConductor(_:)),
-                                               name:HotKey.conductorPressed, object:nil)
         showItem = statusMenu.addItem(withTitle: "Show Luma", action: #selector(openFromMenu), keyEquivalent: "")
         showItem.target = self
         updateBadge(0)
@@ -261,9 +259,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             }
         }
         view.addItem(.separator())
-        let conductor = view.addItem(withTitle:"Show Luma Panel", action:#selector(openConductor(_:)), keyEquivalent:"l")
-        conductor.keyEquivalentModifierMask = [.command,.shift]
-        conductor.target = self
+        view.addItem(DashboardNavigation.panelMenuItem(target: self, action: #selector(openConductor)))
         let restore = view.addItem(withTitle:"Restore Full Window", action:#selector(restoreWindow), keyEquivalent:"")
         restore.target = self
         restore.isHidden = true
@@ -407,7 +403,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     @objc private func openSettings() { showCoordinator(.screen(.settings)) }
     @objc private func openGuide() { NSWorkspace.shared.open(DashboardLink.guide) }
     @objc private func openSupport() { NSWorkspace.shared.open(DashboardLink.support) }
-    @objc private func openConductor(_ sender:Any?) { showCoordinator(.conductor) }
+    @objc private func openConductor() { showCoordinator(.conductor) }
     @objc private func restoreWindow() { agentWindow.restore() }
     @objc private func openAgent() { showCoordinator(.agentSetup) }
     @objc private func openWork() { fromStatus(.screen(.activity)) }
@@ -783,7 +779,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         else { completionHandler(nil); return }
         Task { @MainActor in
             let kind: FileChoice
-            if webView.url?.path == "/notes" {
+            if webView.url?.path == "/notes" || NoteAudio.isEditor(webView.url) {
                 guard let noteKind = await audio.fileGesture(webView, frame: frame, selected: false)
                 else { completionHandler(nil); return }
                 kind = .note(noteKind)
@@ -845,7 +841,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
                   panel.urls.count == 1, let url = panel.url
             else { completion(nil); return }
             if kind == .chat {
-                completion(webView.url?.path != "/notes" && ChatFilePicker.isDocument(url) ? [url] : nil)
+                completion(webView.url?.path != "/notes" && !NoteAudio.isEditor(webView.url) && ChatFilePicker.isDocument(url) ? [url] : nil)
                 return
             }
             Task { @MainActor in

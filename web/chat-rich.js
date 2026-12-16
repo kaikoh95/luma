@@ -95,7 +95,17 @@ function format(text){
         const summary=node('summary',details)
         summary.title='Show or hide local path'
         node('bdi',summary,label.replace(/^`([^`]+)`$/,'$1'))
-        node('code',details,path).dir='ltr'
+        const value=node('code',details)
+        value.dir='ltr'
+        // Prefer wrapping at folder boundaries without altering copied text.
+        let start=0
+        for(const {index} of path.matchAll(/[\\/](?=[^\\/])/g)){
+          if(!index) continue
+          value.append(path.slice(start,index+1))
+          node('wbr',value)
+          start=index+1
+        }
+        value.append(path.slice(start))
       }
       at=part.index+part[0].length
       rich=true

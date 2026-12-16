@@ -262,8 +262,6 @@ dialog:has(.model-settings){width:min(510px,calc(100vw - 24px));scroll-padding-b
   font-variant-ligatures:none;caret-color:var(--teal)
 }
 @media(max-height:555px){#composer textarea#input{max-height:52px}}
-.chat-state{margin-left:auto;flex:none;color:var(--teal);font-size:11px;font-weight:520}
-.chat-state.failed{color:var(--error,#a03535)}
 #session-bar:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:14px;background:var(--mint);border-radius:17px;margin:0 0 10px;padding:11px 14px}
 #session-bar>div{min-width:0}
 #session-state{display:block;font-size:13px;font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

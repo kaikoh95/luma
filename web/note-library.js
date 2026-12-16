@@ -63,7 +63,8 @@ export function noteLibrary(host,{load,edit,remove,copy,status,plan,canSchedule,
   const results=make('div','results',cards,empty,pages)
   const pendingRows=document.createElement('div')
   pendingRows.className='luma-skeleton'
-  pendingRows.setAttribute('aria-hidden','true')
+  pendingRows.setAttribute('role','status')
+  pendingRows.setAttribute('aria-label','Loading notes')
   results.prepend(pendingRows)
   const field=make('div','search',icon('search'),search,clear),tools=make('div','tools',filters,summary)
   root.append(field,tools,warning,results)
@@ -92,9 +93,11 @@ export function noteLibrary(host,{load,edit,remove,copy,status,plan,canSchedule,
     clear.hidden=!search.value
     tabs.forEach((tab,i)=>tab.setAttribute('aria-pressed',String(filter===choices[i][0])))
     const busy=!!queued || !!running
+    // Keep real cards in place during background refreshes. An empty view
+    // has no cards to keep, including when returning to an empty notebook.
     if(blank) blank.hidden=busy || !warning.hidden
-    pendingRows.hidden=loaded || !busy || !warning.hidden
-    if(!loaded) summary.textContent=pendingRows.hidden?'':'Loading notes…'
+    empty.hidden=busy || !warning.hidden || !empty.childElementCount || field.hidden || !!cards.childElementCount
+    pendingRows.hidden=!!cards.childElementCount || !busy || !warning.hidden
     results.setAttribute('aria-busy',String(busy))
     results.classList.toggle('nl-locked',busy || !warning.hidden)
     syncPlan()

@@ -5,6 +5,7 @@ import {randomBytes} from 'node:crypto'
 import {join} from 'node:path'
 import {setTimeout as sleep} from 'node:timers/promises'
 import {site} from '../hub/cloud.js'
+import {workspaceRoute} from '../site/public/workspace-routes.js'
 import {pairingSecrets} from '../hub/pairing-code.js'
 import assert from 'node:assert/strict'
 
@@ -226,7 +227,7 @@ try{
     if(url.pathname==='/api/tasks'){
       return tasks(r).catch(e=>{errors.push(e.message);return r.fulfill({status:500,json:{error:'Fixture failed'}})})
     }
-    const path=url.pathname==='/workspace'?'workspace.html':url.pathname.slice(1)
+    const path=workspaceRoute(url.pathname)?'workspace.html':url.pathname.slice(1)
     if(!/^[a-z0-9.-]+$/.test(path)) return r.abort()
     return r.fulfill({path:'site/public/'+path})
   })

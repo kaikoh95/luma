@@ -105,6 +105,9 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   let desktop,localRun,providerRevision
   const machine=()=>screen() || (native && providerRevision?{key:'local',name:'This Mac'}:undefined)
   const floating=window.webkit?.messageHandlers?.lumaFloat
+  const panelKey=floating?'⌘L':/Mac|iPhone|iPad/.test(navigator.platform)?'⌥⇧L':'Alt+Shift+L'
+  button.dataset.hotkey=panelKey
+  button.setAttribute('aria-keyshortcuts',floating?'Meta+L':'Alt+Shift+L')
   let pinned=false,visibleMood=''
   let scope='',available=false,reason='',ticket,reply,action,sessions=[],busy=false,issue='',revision=0,childrenKey='',speakingTurn
   // Floating drafts own the destination, references and files they submit.
@@ -457,7 +460,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
       button.dataset.mood=mood
       const label=headline==='idle'?'Luma':'Luma · '+(headline==='review'?'Your turn':
         headline==='working'?'Working':stages[headline]||'On call')
-      button.title=headline==='idle'?'Ask Luma':label
+      button.title=(headline==='idle'?'Ask Luma':label)+' · '+panelKey
       button.setAttribute('aria-label',label)
     }
     if(panel.dataset.phase!==headline) panel.dataset.phase=headline
@@ -796,6 +799,16 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   }
   document.addEventListener('keydown',event=>{
     if(event.defaultPrevented || event.isComposing || !scope || document.querySelector('dialog[open]')) return
+    // The Mac app delivers ⌘L from its View menu. Leave the browser's
+    // address bar and the remote terminal's own keyboard handling alone.
+    if(!floating && event.code==='KeyL' && event.altKey && event.shiftKey && !event.metaKey && !event.ctrlKey &&
+       !event.getModifierState('AltGraph') && !event.target.closest?.('.session-view') &&
+       !button.closest('[hidden],[inert]') && button.getClientRects().length){
+      event.preventDefault()
+      event.stopPropagation()
+      if(!event.repeat) toggle(true)
+      return
+    }
     if(event.key==='Escape' && !list.hidden){
       event.preventDefault()
       event.stopImmediatePropagation()
@@ -837,24 +850,52 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   return {sync,receive,tracking,chatMood}
 }
 
-// The very first frame is styled from HTML, including before modules load.
-// Unlock immediately. The wake animation is decorative and never takes focus.
-export function wakeLuma(){
+// Keep the first read and wake on the same opaque backdrop. The caller can
+// restore keyboard focus once the app is visible beneath the dissolve.
+let waking
+export function wakeLuma({immediate=false}={}){
+  if(waking){
+    if(immediate) waking.finish()
+    return waking?.ready
+  }
   const app=document.querySelector('body > [data-luma-pending]')
   if(!app) return
   const splash=document.querySelector('body > .la-splash')
-  const animate=splash && !document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches &&
-    Number(getComputedStyle(splash).opacity)>.8
-  app.removeAttribute('data-luma-pending')
-  app.inert=false
-  if(!animate) return splash?.remove()
+  const face=splash?.querySelector('.la-sleeper')
+  const reveal=()=>{
+    app.removeAttribute('data-luma-pending')
+    app.inert=false
+  }
+  if(immediate || !face || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches){
+    reveal()
+    splash?.remove()
+    return
+  }
   splash.inert=true
-  splash.removeAttribute('id')
-  splash.className='la-splash la-awake'
-  splash.querySelector('[data-mood]').dataset.mood='awake'
-  const finish=()=>splash.remove()
-  splash.addEventListener('animationend',event=>{
-    if(event.target===splash && event.animationName==='la-wake-out') finish()
-  })
-  setTimeout(finish,500)
+  splash.classList.add('la-awake')
+  face.dataset.mood='awake'
+  let resolve
+  const ready=new Promise(done=>{resolve=done})
+  const finish=()=>{
+    clearTimeout(timer)
+    document.removeEventListener('visibilitychange',finish)
+    if(app.inert) reveal()
+    splash.remove()
+    waking=null
+    resolve()
+  }
+  const ended=event=>{
+    if(event.animationName==='la-stretch' && event.type==='animationend'){
+      reveal()
+      splash.classList.add('la-dissolve')
+      resolve()
+    }else if(event.animationName==='la-stretch' || event.animationName==='la-wake-out') finish()
+  }
+  // A missing animation or a suspended tab must never strand an inert app.
+  const timer=setTimeout(finish,850)
+  waking={ready,finish}
+  document.addEventListener('visibilitychange',finish)
+  splash.addEventListener('animationend',ended)
+  splash.addEventListener('animationcancel',ended)
+  return ready
 }

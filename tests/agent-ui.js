@@ -153,7 +153,7 @@ try{
     return route.continue()
   })
   const click=async name=>{
-    if(name==='new' && await page.locator('aside .new').isHidden()) await page.click('header [data-do="sidebar"]')
+    if(['new','chats'].includes(name) && await page.locator('aside .new').isHidden()) await page.click('header [data-do="sidebar"]')
     await page.locator('[data-do="'+name+'"]:visible').first().click()
   }
   const see=(selector,label)=>page.locator(selector).filter({hasText:label}).last().waitFor()
@@ -346,7 +346,8 @@ try{
   await page.fill('#input','one\ntwo\nthree')
   await page.locator('#input').evaluate(e=>e.setSelectionRange(1,6,'backward'))
   await click('goals')
-  await click('chat')
+  await click('chats')
+  await page.locator('.cl-list button').filter({hasText:'An ordinary conversation'}).click()
   assert.deepEqual(await cursor(),initial)
   assert.deepEqual(await page.locator('#input').evaluate(e=>[e.clientHeight,e.scrollHeight]),[76,76])
   await page.fill('#input',Array(10).fill('line').join('\n'))
@@ -355,7 +356,8 @@ try{
   await page.waitForResponse(r=>r.url()===origin+'/v1/state')
   assert.deepEqual(await cursor(),scrolling)
   await click('new')
-  await click('chat')
+  await click('chats')
+  await page.locator('.cl-list button').filter({hasText:'An ordinary conversation'}).click()
   assert.deepEqual(await cursor(),scrolling)
   const automaticChat=async()=>{
     assert.equal(await page.locator('#agent-toggle').count(),0)
@@ -701,7 +703,8 @@ try{
       await page.evaluate(()=>dispatchEvent(new Event('focus')))
       if(reason==='switch'){
         assert.ok(await page.locator('#chat-files').evaluate(item=>item.hidden))
-        await page.evaluate(id=>document.querySelector('#recents [data-id="'+id+'"]').click(),thread)
+        await click('chats')
+        await page.evaluate(id=>document.querySelector('.cl-list [data-chat="'+id+'"]').click(),thread)
       }
       await page.waitForSelector('#chat-files:not([hidden])',{state:'attached'})
       assert.equal(await page.evaluate(()=>window.nativeSave.length),2)

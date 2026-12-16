@@ -5,8 +5,8 @@
 .workspace-home .library-head{gap:12px 24px;margin-bottom:24px}
 .workspace-home .wh-greeting{min-width:0;overflow-wrap:anywhere}
 .workspace-home .wh-greeting span{display:block;margin-bottom:6px;color:var(--library-copy);font-size:14px}
-.workspace-home .wh-actions,.workspace-home .wh-title{display:flex;align-items:center;gap:8px}
-.workspace-home :is(.wh-title,.wh-actions) button[data-home]{
+.workspace-home .wh-title{display:flex;align-items:center;gap:8px}
+.workspace-home .wh-title button[data-home]{
   display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:42px;
   border:0;background:none;padding:8px 12px;margin:0;font:inherit;font-size:14px;font-weight:550;
   color:var(--ink);border-radius:12px;cursor:pointer
@@ -42,6 +42,10 @@
 .workspace-home .wh-title h2{font-size:18px;letter-spacing:-.03em;font-weight:610;margin:0;color:var(--ink)}
 .workspace-home .wh-title button[data-home]{padding-inline:8px;color:var(--library-copy);font-size:13px}
 .workspace-home .wh-title svg{width:16px;height:16px}
+.workspace-home .wh-usage{margin-top:20px}
+.workspace-home .wh-totals{font-size:14px;line-height:1.5;color:var(--library-copy);margin:-6px 0 12px}
+.workspace-home .uc-card{margin:0}
+.workspace-home .uc-report{display:none}
 .workspace-home .cs-map{margin-bottom:0}
 .workspace-home ul{list-style:none;margin:0;padding:0}
 .workspace-home li+li{border-top:1px solid var(--line)}
@@ -67,11 +71,11 @@
   .workspace-home .wh-columns{grid-template-columns:minmax(0,1fr)}
 }
 @container workspace-home (max-width:620px){
-  .workspace-home .library-head{margin-bottom:16px}
-  .workspace-home .wh-actions{margin-left:auto}
+  .workspace-home .library-head{flex-direction:column;align-items:flex-start;margin-bottom:16px}
   .workspace-home .wh-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
   .workspace-home .wh-summary button{padding:12px}
   .workspace-home .wh-summary strong{font-size:21px}
   .workspace-home .wh-summary span{font-size:13px}
   .workspace-home .wh-columns{margin-top:12px;gap:12px}
+  .workspace-home .wh-usage{margin-top:12px}
 }

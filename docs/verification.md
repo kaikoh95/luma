@@ -55,7 +55,7 @@
 
 - Select the Luma mascot in the desktop app and a linked web workspace. Switch pages with a draft, dictate a note and request a workflow. Check the saved text and the original draft.
 - Try interruption, pause, mute and ending the call. Check a provider change, disconnected machine and approval handoff. The microphone must stay off after disconnecting.
-- On Mac, try ⌘⇧L, Float, Restore and a disposable app task. Confirm the stop control stays visible and changing windows stops actions.
+- In the Mac app, try ⌘L, Float, Restore and a disposable app task. In a browser, check Alt+Shift+L opens Luma and ⌘L or Ctrl+L still focuses the address bar. Confirm the stop control stays visible and changing windows stops actions.
 
 ## Version 0.6.40
 

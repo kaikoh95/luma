@@ -6,6 +6,7 @@ import {existsSync} from 'node:fs'
 import {chromium} from 'playwright'
 import {fixture,sha} from './cloud-fixture.js'
 import {site} from '../hub/cloud.js'
+import {workspaceRoute} from '../site/public/workspace-routes.js'
 import {Problem} from '../hub/core.js'
 import {createChats} from '../site/public/workspace-chat.js'
 
@@ -83,7 +84,7 @@ async function intercept(route,login=binding){
     return respond({revision:row.history.revision})
   }
   if(['/assist.js','/run-stream.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/browser-review.js','/browser-review.css','/conductor.js','/conductor.css','/voice-session.js','/sidebar.js','/icons.js','/theme.js','/theme.css','/agent-files.js','/agent-routing.js','/agent-routing.css','/tmux-card.js','/session-view.js','/workspace-home.css','/chat-history.js','/chat-rich.js','/chat-rich.css','/work-preview.css','/work-preview.js','/session-view.css','/workflows.css','/workflows.js','/diagram.js','/constellation.css','/constellation.js','/host-move.css','/host-move.js','/host-plan.js','/schedule-time.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css','/note-source.css','/note-source.js','/note-passages.js','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js','/note-rich.js'].includes(url.pathname)) return route.fulfill({path:'web'+url.pathname})
-  const path=url.pathname==='/workspace'?'workspace.html':url.pathname.slice(1)
+  const path=workspaceRoute(url.pathname)?'workspace.html':url.pathname.slice(1)
   assert.match(path,/^[a-z0-9.-]+$/)
   return route.fulfill({path:'site/public/'+path})
 }
@@ -311,13 +312,16 @@ async function readyFixture(){
     return {session:turns.find(t=>t.turnId===data.turnId),result:{reply:'Confirmed after reconnect.'}}
   }
   const client=await signedInProfile(),{tab}=client
-  const ready=tab.locator('#ready-progress'),badges=tab.locator('#recent-chats [data-paused]')
+  const ready=tab.locator('#ready-progress'),badges=tab.locator('#chat-library .cl-list button[data-state=paused]')
   const open=()=>showHistory(tab)
   const refresh=async()=>{await tab.evaluate(()=>document.querySelector('#refresh').click());await client.fresh()}
   const review=id=>ready.locator('[data-chat="'+id+'"]')
   const draft=()=>tab.locator('#text').evaluate(el=>[el.value,el.selectionStart,el.selectionEnd,el.selectionDirection])
+  await tab.keyboard.press('Control+1')
   assert.equal(await badges.count(),1)
-  assert.equal(await badges.getAttribute('aria-label'),'My paused report · Paused')
+  assert.equal(await badges.locator('bdi').textContent(),'My paused report')
+  assert.equal(await badges.locator('.cl-state').textContent(),'Paused')
+  await badges.click()
   await tab.fill('#text','Keep the earlier draft')
   await tab.locator('#text').evaluate(el=>el.setSelectionRange(5,13,'backward'))
   const before=await draft()
@@ -357,10 +361,13 @@ async function readyFixture(){
   await review(waiting.chatId).waitFor()
   paused.agent.resume=false
   await refresh()
-  assert.equal(await badges.count(),0)
   assert.equal(await first.count(),0)
   await tab.evaluate(()=>window.savedButton.click())
   assert(await ready.isVisible())
+  await tab.keyboard.press('Control+1')
+  await tab.locator('#chat-library .cl-list button').first().waitFor()
+  assert.equal(await badges.count(),0)
+  await open()
   await client.profile.setOffline(true)
   await ready.waitFor({state:'hidden'})
   assert.equal(await ready.locator('button').count(),0)
@@ -422,6 +429,10 @@ async function pauseFixture(){
   const refresh=async()=>{await tab.locator('#refresh').evaluate(button=>button.click());await client.fresh()}
   const pause=tab.getByRole('button',{name:/^Pause Agent and keep verified work/}),next=tab.locator('#agent-continue')
   const transcript=text=>tab.locator('#transcript').getByText(text,{exact:true})
+  const chat=title=>tab.locator('#chat-library .cl-list button').filter({hasText:title})
+  await tab.keyboard.press('Control+1')
+  await chat('Finish first').evaluate(el=>window.trySwitch=el.onclick)
+  await chat('Pause this report').click()
   assert(await pause.isHidden())
   assert(await tab.isVisible('#session-stop'))
   t.agent.canPause=true
@@ -439,7 +450,8 @@ async function pauseFixture(){
   await pause.press('Enter')
   await tab.waitForSelector('#session-pause:disabled')
   await pause.evaluate(el=>el.click())
-  await tab.locator('#recent-chats button[title="Finish first"]').evaluate(el=>el.onclick())
+  // A delayed activation must not change the active chat while Pause is in flight.
+  await tab.evaluate(()=>window.trySwitch())
   gate.resolve()
   await tab.waitForSelector('#agent-continue:focus')
   assert.deepEqual(pauses,[{op:'pause',chatId:t.chatId,turnId:t.turnId}])
@@ -458,12 +470,14 @@ async function pauseFixture(){
   assert.equal(asks[0].resumeTurnId,t.turnId)
   assert.equal(asks[0].agentRevision,agent.revision)
   await tab.setViewportSize({width:1170,height:840})
-  await tab.click('#recent-chats button[title="Finish first"]')
+  await tab.keyboard.press('Control+1')
+  await chat('Finish first').click()
   await pause.click()
   await transcript('Finished before pause arrived.').waitFor()
   assert(await pause.isHidden() && await next.isHidden())
   assert.equal(await transcript(paused).count(),0)
-  await tab.click('#recent-chats button[title="Lost acknowledgement"]')
+  await tab.keyboard.press('Control+1')
+  await chat('Lost acknowledgement').click()
   await pause.click()
   await next.waitFor()
   await refresh()
@@ -860,7 +874,7 @@ try{
   pools.delete(b.id)
   await page.evaluate(()=>window.dispatchEvent(new Event('online')))
   await page.waitForSelector('#connect:visible')
-  assert.equal(await page.locator('#machines article,#target option,#recent-chats button,#transcript .message').count(),0)
+  assert.equal(await page.locator('#machines article,#target option,#chat-library .cl-list button,#transcript .message').count(),0)
   assert.equal(await page.locator('#sync-health').isVisible(),false)
   assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length,document.cookie]),[0,0,''])
   await resumeFixture()

@@ -1,27 +1,14 @@
 #organizer button,.org-dialog button{max-width:100%;line-height:1.35}
 .org-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-#organizer>.org-row{margin:0 0 16px}
-#organizer>.org-row button{min-height:44px}
-#organizer>.org-row small{margin-inline-start:6px;color:var(--library-copy,var(--copy))}
-@media(max-width:610px){#organizer>.org-row small{display:none}}
-#organizer .library-blank{padding-top:max(12px,clamp(24px,14dvh,180px) - 60px)}
-.org-tab,.org-pick{padding:9px 15px;background:white;border:1px solid var(--line);border-radius:22px;color:var(--copy);font-weight:510}
-.org-tab:hover,.org-pick:hover{background:var(--paper)}
-.org-tab[aria-pressed=true]{background:var(--mint);color:#146252;border-color:#cee9df}
-#refresh-organizer{margin-left:auto}
-#organizer[aria-busy=true] #refresh-organizer{color:var(--teal)}
+.org-pages{margin-top:16px;justify-content:center}
+.org-pages small{color:var(--library-copy,var(--copy))}
 .org-list{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
-.org-list.timers{grid-template-columns:repeat(auto-fit,minmax(min(100%,295px),1fr))}
 .org-list .org-card{margin:0;padding:20px;display:flex;flex-direction:column;gap:12px}
 .org-card .org-note{margin:0;line-height:1.6;font-size:15px;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
 .org-card small{margin:0}
 .org-card .org-row:last-child{margin-top:auto;padding-top:4px}
 .org-danger{margin-left:auto;color:#a53525;background:transparent}
 .org-danger:hover{background:#fff1ec}
-.org-timer time{font-size:clamp(27px,3.3vw,33px);letter-spacing:-.05em;font-variant-numeric:tabular-nums;font-weight:510}
-.org-timer .org-row:first-child span{margin-left:auto;color:var(--copy);font-size:13px;padding:6px 10px;border-radius:20px;background:var(--paper)}
-.org-timer progress{height:6px;margin:0}
-.org-timer.elapsed time{color:#52645d}
 #organizer .org-empty{padding:32px 20px;border:1px solid #deebe6;background:linear-gradient(120deg,#f2faf6,#f9faf9);text-align:center;border-radius:19px;color:#435951;font-size:14px}
 .org-dialog{padding:22px;border-radius:23px;border:0;width:min(92vw,450px);max-height:90dvh;overflow:auto;color:var(--ink);box-shadow:0 20px 75px #08251d38;overscroll-behavior:contain}
 .org-dialog::backdrop{background:#152c2659}
@@ -30,11 +17,8 @@
 .org-dialog form>.org-row:last-child{justify-content:flex-end;margin-top:17px}
 .org-dialog .org-danger{margin-left:0;background:#fce9e1}
 .org-dialog .org-danger:hover{background:#ffdfd2}
-.org-dialog .org-pick{padding:9px 12px;font-size:13px}
 .org-dialog textarea{margin-top:7px;line-height:1.5;resize:vertical;min-height:100px}
 .org-dialog small{text-align:right;margin:4px 0}
-.org-dialog .org-clock-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:17px}
-.org-clock-fields input{display:block;margin-top:7px;font-size:18px;text-align:center;font-variant-numeric:tabular-nums}
 .org-dialog .org-error{color:#943620;background:#fff2ec;padding:11px;border-radius:12px;margin-top:14px}
 .org-error:empty{display:none}
 @media(max-width:800px){
@@ -42,10 +26,7 @@
 }
 @media(max-width:480px){
   .org-dialog{padding:18px}
-  .org-tab{padding:9px 11px;font-size:12.5px}
   .org-list .org-card{padding:17px}
-  .org-dialog .org-pick{flex:1 1 43%}
   .org-dialog .org-row:last-child button{flex:1}
-  .org-clock-fields input{padding:10px 6px}
   #organizer .org-row{gap:6px}
 }

@@ -123,7 +123,7 @@ await portalFixture(async({page,settled,refresh,history})=>{
   await tab.close()
   await page.bringToFront()
   await settled()
-  assert.equal(page.url(),url+'#chat')
+  assert.equal(page.url(),url+'/chat')
   assert.deepEqual(await selection(),before)
   assert.equal(history().revision,saved)
   assert(await dot())

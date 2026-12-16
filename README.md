@@ -34,7 +34,7 @@ When you first connect, choose **Sync to my account** to include earlier local w
 
 Start a **New chat**. Keep the defaults or choose a machine and open **More actions → Chat settings** to adjust the model, effort and permissions. Attach a text file, draw a diagram or type **@** to reference a note, workflow or machine. Each chat has its own progress and Stop control.
 
-For a voice call, select the Luma mascot on any page and choose **Start voice**. On Mac, **⌘⇧L** opens the panel. Try *Make a note about today's launch* or *Ask the studio computer to open Calendar.*
+For a voice call, select the Luma mascot on any page and choose **Start voice**. Open the panel with **⌘L** in the Mac app or **Alt+Shift+L** in a browser. Try *Make a note about today's launch* or *Ask the studio computer to open Calendar.*
 
 Select **Review in chat** for approvals and private steps. **End call** stops the microphone. Running tasks have separate Stop controls. For supervised app tasks, see [Work on screen](docs/control.md#work-on-screen).
 

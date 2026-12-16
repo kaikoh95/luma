@@ -13,6 +13,18 @@ import {portalFixture} from './portal-outbound-ui.js'
 const decide=(tool,input={},answer='')=>({text:JSON.stringify({tool,input:JSON.stringify(input),answer}),usage:{input:10,output:6}})
 const first='Start a project brief',other='Plan the launch',follow='Read my attachment and save its contents in a note.'
 const name='Minutes.md',text='Review the mockups on Thursday 🌿'
+async function checkActions(menu){
+  const layout=await menu.evaluate(async el=>{
+    await new Promise(resolve=>requestAnimationFrame(resolve))
+    const rows=[...el.querySelectorAll('button')].filter(item=>item.offsetHeight).map(item=>item.offsetHeight)
+    const box=el.getBoundingClientRect()
+    return {rows,height:box.height,fits:box.left>=0 && box.right<=innerWidth && box.top>=0 && box.bottom<=innerHeight &&
+      el.scrollWidth<=el.clientWidth+1 && el.scrollHeight<=el.clientHeight+1}
+  })
+  const content=layout.rows.reduce((sum,row)=>sum+row,0)
+  assert(layout.fits && layout.rows.length && layout.rows.every(row=>row>=44 && row<=64) &&
+    layout.height<=content+32,'More actions hugs its visible rows · '+JSON.stringify(layout))
+}
 async function check({page,hub,settled,url}){
   const portal=!!settled,calls=[],errors=[]
   const firstTurn=Promise.withResolvers()
@@ -39,9 +51,12 @@ async function check({page,hub,settled,url}){
     await header.locator('#luma-agent .la-launch').waitFor()
     assert.equal(await header.getByRole('button',{name:'New chat',exact:true,includeHidden:true}).count(),0)
     assert.equal(await newChat.count(),1)
+    assert.equal(await page.locator('aside .recents').count(),0)
   }
-  const recents=page.locator(portal?'#recent-chats':'#recents')
-  const switchTo=title=>recents.getByRole('button').filter({hasText:title}).click()
+  const switchTo=async title=>{
+    await page.click(portal?'aside [data-nav=chats]':'aside [data-do=chats]')
+    await page.locator('#chat-library .cl-list').getByRole('button').filter({hasText:title}).click()
+  }
   const remove=form.getByRole('button',{name:'Remove '+name})
   const more=form.locator('.la-more'),menu=page.getByRole('menu',{name:'More actions',exact:true})
   const attach=menu.getByRole('menuitem',{name:'Attach files'})
@@ -59,6 +74,7 @@ async function check({page,hub,settled,url}){
     await more.click()
     assert(await preview.isVisible())
     assert(await library.isHidden())
+    await checkActions(menu)
     const direct=page.waitForEvent('filechooser')
     await attach.click()
     await (await direct).setFiles([])
@@ -76,6 +92,7 @@ async function check({page,hub,settled,url}){
 
     await form.locator('.la-more[aria-haspopup=menu]').waitFor()
     await more.press('ArrowDown')
+    await checkActions(menu)
     const settings=menu.getByRole('menuitem',{name:/Chat settings/})
     const draw=menu.getByRole('menuitem',{name:'Draw a diagram'})
     const reference=menu.getByRole('menuitem',{name:'Add reference'})
@@ -87,7 +104,16 @@ async function check({page,hub,settled,url}){
     await page.keyboard.press('Escape')
     assert(await menu.isHidden() && await more.evaluate(el=>el===document.activeElement))
     const viewport=page.viewportSize()
+    const panel=page.locator('#la-panel')
+    await header.locator('.la-launch').click()
+    await panel.locator('.la-more').press('ArrowDown')
+    await checkActions(panel.locator('.la-extras'))
     await page.setViewportSize({width:320,height:660})
+    await checkActions(panel.locator('.la-extras'))
+    await page.keyboard.press('Escape')
+    await panel.locator('.la-more:focus').waitFor()
+    await page.keyboard.press('Escape')
+    await panel.waitFor({state:'hidden'})
     await checkHeader()
     await input.fill(follow)
     await input.evaluate(el=>el.setSelectionRange(2,6))
@@ -105,10 +131,7 @@ async function check({page,hub,settled,url}){
     assert.equal(await input.inputValue(),follow)
     assert.deepEqual(await input.evaluate(el=>[el.selectionStart,el.selectionEnd]),[2,6])
     await more.click()
-    assert(await menu.evaluate(el=>{
-      const r=el.getBoundingClientRect()
-      return r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight && el.scrollWidth<=el.clientWidth+1
-    }))
+    await checkActions(menu)
     const issues=await menu.evaluate(async el=>(await axe.run(el,{
       runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}
     })).violations.map(issue=>issue.id))
@@ -168,7 +191,7 @@ async function check({page,hub,settled,url}){
     await open.waitFor({state:'hidden'})
     await switchTo(first)
     await open.click()
-    await page.waitForFunction(({portal,note})=>location.hash===(portal?'#organizer/note/':'#note/')+note,{portal,note})
+    await page.waitForFunction(({portal,note})=>location.pathname===(portal?'/workspace/notes/':'/notes/')+note && !location.hash,{portal,note})
     assert.deepEqual(hub.data.notes.map(n=>n.id),[note])
     assert.equal(calls.length,4)
     assert.deepEqual(errors,[])

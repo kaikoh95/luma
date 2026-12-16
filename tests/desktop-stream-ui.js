@@ -102,7 +102,10 @@ async function open(mode,live=true,agentCase){
     }
   },{desktop,linked,live,agentCase})
   await page.goto(origin+(linked?'/linked':'/'))
-  if(desktop) await page.locator('#recents [data-id=conversation]').click()
+  if(desktop){
+    await page.click('aside [data-do=chats]')
+    await page.click('.cl-list [data-chat=conversation]')
+  }
   if(live) await page.locator('.run-progress').waitFor()
   await page.clock.runFor(40)
   return {page,assets}
@@ -200,14 +203,16 @@ async function exercise(mode){
     assert(await page.evaluate(()=>document.activeElement.id==='outbound-confirm'))
     await page.keyboard.press('Escape')
     await page.evaluate(()=>{delete fixture.turn.agent.pending})
-    await page.locator('#recents [data-id=another]').click()
+    await page.click('aside [data-do=chats]')
+    await page.locator('.cl-list [data-chat=another]').click()
     assert(await page.evaluate(()=>fixture.watch.at(-1).signal.aborted))
     await page.evaluate(()=>fixture.push(5,'Late update from old chat'))
     await tick()
     assert.equal(await card.count(),0)
     assert.equal(await checks.count(),0)
     assert.doesNotMatch(await page.locator('#content').innerText(),/Late update|Comparing totals/)
-    await page.locator('#recents [data-id=conversation]').click()
+    await page.click('aside [data-do=chats]')
+    await page.locator('.cl-list [data-chat=conversation]').click()
     await tick()
     await page.evaluate(()=>fixture.push(5,'Other account',false,undefined,'guest'))
     await tick()

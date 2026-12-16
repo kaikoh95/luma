@@ -20,8 +20,49 @@ const sample=['# Design review','','Start with **the summary** and '+tick+'sourc
 const plain='  Ordinary reply\nwith a | character & <plain text>.'
 const user='## **User message**'
 const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
+async function pathTable(page,host){
+  const value='/Users/example/Documents/Archive/reports/2026/Archive.zip'
+  const table=['Rank | Item | Type | Disk usage','--- | --- | --- | ---','1 | [Archive]('+value+') | Folder | 5.5 GB'].join('\n')
+  await host.evaluate(async(el,table)=>(await import('/chat-rich.js')).renderRich(el,table),table)
+  assert.deepEqual(await host.locator('th').allTextContents(),['Rank','Item','Type','Disk usage'])
+  const summary=host.locator('.chat-path summary')
+  for(const colorScheme of ['dark','light']){
+    await page.emulateMedia({colorScheme})
+    await page.waitForSelector('html[data-theme='+colorScheme+']')
+    await summary.press('Enter')
+    const path=host.locator('.chat-path code:visible')
+    assert.equal(await path.innerText(),value)
+    assert.equal(await path.evaluate(el=>el.lastChild.textContent),'Archive.zip')
+    const state=await host.evaluate(el=>{
+      const wrapper=el.querySelector('.chat-table'),path=el.querySelector('details'),summary=path.querySelector('summary')
+      const code=path.querySelector('code'),heading=el.querySelector('th'),style=getComputedStyle(summary)
+      const luminance=rgb=>{
+        const [r,g,b]=rgb.match(/\d+/g).map(n=>n/255).map(n=>n<=.04045?n/12.92:((n+.055)/1.055)**2.4)
+        return .2126*r+.7152*g+.0722*b
+      }
+      const ratio=(ink,surface)=>{
+        const a=luminance(ink),b=luminance(getComputedStyle(surface).backgroundColor)
+        return (Math.max(a,b)+.05)/(Math.min(a,b)+.05)
+      }
+      return {
+        ratios:[ratio(getComputedStyle(heading).color,heading),ratio(getComputedStyle(summary.querySelector('bdi')).color,path),
+          ratio(getComputedStyle(code).color,path),ratio(getComputedStyle(summary,'::after').borderRightColor,path)],
+        focus:summary.matches(':focus-visible') && style.outlineStyle==='solid' && parseFloat(style.borderRadius)>0 &&
+          style.borderRadius===getComputedStyle(path).borderRadius && ratio(style.outlineColor,path)>=3,
+        width:code.clientWidth,lines:code.clientHeight/parseFloat(getComputedStyle(code).lineHeight),
+        contained:wrapper.scrollWidth>wrapper.clientWidth && el.scrollWidth<=el.clientWidth+1 &&
+          document.documentElement.scrollWidth<=innerWidth+1
+      }
+    })
+    assert(state.ratios.every(value=>value>=4.5),JSON.stringify(state))
+    assert(state.focus && state.contained && state.width>=150 && state.lines<=5,JSON.stringify(state))
+    await summary.press('Space')
+    assert(await summary.locator('bdi').evaluate(el=>el.clientHeight<=parseFloat(getComputedStyle(el).lineHeight)+1),
+      'Archive stays on one line when collapsed')
+  }
+}
 async function check(portal){
-  const page=await browser.newPage({offline:true,serviceWorkers:'block',reducedMotion:'reduce',viewport:{width:320,height:790}})
+  const page=await browser.newPage({offline:true,hasTouch:portal,serviceWorkers:'block',reducedMotion:'reduce',viewport:{width:320,height:790}})
   page.setDefaultTimeout(5000)
   page.on('pageerror',e=>errors.push(e.message))
   await page.addInitScript({path:fileURLToPath(import.meta.resolve('axe-core/axe.min.js'))})
@@ -145,11 +186,23 @@ async function check(portal){
       throw Error('Expected literal path text')
     if(renderRich(host,'Plain again') || host.classList.contains('chat-rich')) throw Error('Stale content')
   },{fence,literal})
+  await page.setViewportSize({width:320,height:780})
+  await pathTable(page,rich)
+  await page.evaluate(async()=>{
+    if(!document.getElementById('la-panel')) (await import('/conductor.js')).mountConductor({})
+    const panel=document.getElementById('la-panel')
+    panel.hidden=false
+    panel.classList.add('la-used','la-floating')
+    const reply=document.createElement('div')
+    reply.className='la-reply'
+    panel.querySelector('.la-log').replaceChildren(reply)
+  })
+  await pathTable(page,page.locator('#la-panel .la-log .la-reply'))
   await page.close()
 }
 try{
   await check(false)
   await check(true)
   assert.deepEqual(errors,[])
-  console.log('PASS Safe rich replies · desktop and portal, inert text, fenced code, copy, tables, plain fallback, 320px and accessibility')
+  console.log('PASS Safe rich replies · desktop and portal, inert text, fenced code, copy, 320px floating and main tables, light/dark contrast and keyboard focus')
 }finally{await browser.close()}

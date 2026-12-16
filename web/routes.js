@@ -16,11 +16,15 @@ export function installerPath(platform='',guide=false){
   const suffix=installerPlatforms.includes(platform)?'/'+platform:''
   return '/install'+suffix+(guide?'/tailscale':'')
 }
+export function notePathId(path){
+  return /^\/notes\/(new|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12})$/.exec(path)?.[1]
+}
 export function parsePage(path,privateBrowser=false){
   if(typeof path!=='string' || path.length>64) return null
   const installer=/^\/install(?:\/(macos|windows|linux-x64|linux-arm64))?(\/tailscale)?$/.exec(path)
   if(installer) return {page:'install',platform:installer[1]||'',guide:!!installer[2]}
   if(!privateBrowser){
+    if(notePathId(path)) return {page:'index',screen:'notes',linked:false}
     const child=new Map([['/settings/install','install'],['/settings/history','activity'],['/settings/activity','activity'],['/settings/accounts','pool'],['/accounts','pool'],
       ['/constellation','pool'],['/settings/constellation','pool'],['/settings/machine-pool','pool'],['/settings/pool','pool'],['/history','activity']]).get(path)
     if(child) return {page:'index',screen:child,linked:false}

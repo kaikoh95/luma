@@ -162,6 +162,7 @@ export class Hub {
       this.data.clips=this.data.clips.filter(c=>c.accountId!==accountId)
       delete this.data.clipRevisions?.[accountId]
       delete this.data.clipRetention?.[accountId]
+      delete this.data.memberNotes?.[accountId]
       this.save()
       return {ok:true}
     }

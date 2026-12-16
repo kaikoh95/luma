@@ -99,26 +99,106 @@ await portalFixture(async({page,settled})=>{
   }
   await page.goto('about:blank')
   await page.emulateMedia({reducedMotion:'no-preference'})
+  // Inspect real animation events so even a fast local read must show the
+  // wake. A mood attribute change alone doesn't guarantee a visible frame.
+  await page.addInitScript(()=>{
+    window.wakeFrames=[]
+    function capture(event){
+      const splash=event.target.closest('.la-splash')
+      if(!splash) return
+      const phase=event.animationName==='la-stretch' && event.type==='animationstart'?'stretch':
+        event.animationName==='la-eyes-open' && event.pseudoElement==='::before' && event.type==='animationend'?'eyes':
+        event.animationName==='la-wake-out' && event.type==='animationstart'?'dissolve':''
+      if(!phase) return
+      const app=document.querySelector('#app,.workspace')
+      const eye=getComputedStyle(splash.querySelector('.run-luma i'),'::before')
+      window.wakeFrames.push({phase,opaque:getComputedStyle(splash).opacity==='1',
+        open:new DOMMatrix(eye.transform==='none'?undefined:eye.transform).d>.9,
+        hidden:getComputedStyle(app).visibility==='hidden',inert:app.inert})
+    }
+    document.addEventListener('animationstart',capture)
+    document.addEventListener('animationend',capture)
+  })
+  async function checkWake(){
+    await page.locator('.la-splash').waitFor({state:'detached'})
+    const frames=await page.evaluate(()=>window.wakeFrames)
+    assert.deepEqual(frames.map(frame=>frame.phase),['stretch','eyes','dissolve'])
+    assert(frames.slice(0,2).every(frame=>frame.opaque && frame.hidden && frame.inert))
+    assert(frames[1].open && !frames[2].hidden && !frames[2].inert)
+  }
+  response=Promise.withResolvers()
+  response.resolve({json:state})
+  await page.goto(desktop)
+  await page.locator('#input').waitFor()
+  await checkWake()
+  assert(await page.locator('#input').evaluate(input=>input===document.activeElement))
+  response=Promise.withResolvers()
+  response.resolve({status:503,json:{error:'Unavailable'}})
+  await page.reload()
+  await page.getByText('Open your private Luma link',{exact:true}).waitFor()
+  assert.deepEqual(await page.evaluate(()=>window.wakeFrames),[])
   const waiting=Promise.withResolvers()
   await page.route('**/api/session',async route=>{await waiting.promise;return route.fallback()},{times:1})
   await page.goto(site+'/workspace',{waitUntil:'commit'})
-  await page.waitForFunction(()=>Number(getComputedStyle(document.querySelector('#portal-loading')).opacity)>.9)
-  await page.evaluate(()=>{
-    window.awake=false
-    new MutationObserver((changes,observer)=>{
-      if(document.querySelector('.la-awake [data-mood=awake]')){
-        window.awake=true
-        observer.disconnect()
-      }
-    }).observe(document.body,{subtree:true,attributes:true,attributeFilter:['data-mood']})
-  })
+  await page.locator('#portal-loading [data-mood=sleeping]').waitFor()
+  assert.deepEqual(await page.evaluate(()=>window.wakeFrames),[])
   waiting.resolve()
   await page.locator('#overview').waitFor()
-  await page.waitForFunction(()=>window.awake && !document.querySelector('.la-splash'))
+  await checkWake()
   await page.goto('about:blank')
   await page.route('**/api/session',route=>route.fulfill({status:500,json:{error:'Unavailable'}}),{times:1})
   await page.goto(site+'/workspace')
   await page.locator('#load-failed').waitFor()
   await complete()
+  assert.deepEqual(await page.evaluate(()=>window.wakeFrames),[])
 })
-console.log('Loading states passed desktop and phone widths, light and dark, reduced motion, first reads, errors and refresh.')
+// Empty results must not announce "No notes" while a new read is in flight.
+// Goals, schedules and workflows come with the machine snapshot and opening
+// them should neither blank the screen nor incur another network round trip.
+await portalFixture(async({page,cloud,settled})=>{
+  await page.setViewportSize({width:360,height:780})
+  const handle=cloud.handle.bind(cloud)
+  let hold,reads=0
+  cloud.handle=async(self,request,signal)=>{
+    if(request.op==='organizer'){
+      reads++
+      await hold?.promise
+    }
+    return handle(self,request,signal)
+  }
+  const nav=target=>page.locator('#rail [data-nav="'+target+'"]').evaluate(n=>n.click())
+  const pending=async(selector,action)=>{
+    hold=Promise.withResolvers()
+    try{
+      await action()
+      const loader=page.locator('#organizer '+selector)
+      await loader.waitFor()
+      assert(await loader.evaluate(node=>{
+        const bounds=node.getBoundingClientRect()
+        return bounds.width>200 && bounds.right<=innerWidth && bounds.height>100 &&
+          getComputedStyle(node).opacity==='1'
+      }))
+      assert(await page.locator('#organizer .library-blank').isHidden())
+    }finally{hold.resolve()}
+    await settled()
+  }
+  await page.goto(site+'/workspace')
+  await settled()
+  for(const target of ['goals','schedules','workflows']){
+    await nav(target)
+    await page.locator('#'+target+' .library-head').waitFor()
+    assert(await page.locator('#page-loading').isHidden())
+  }
+  assert.equal(reads,0)
+  const blank=page.locator('#organizer .library-blank button')
+  for(let i=0;i<2;i++){
+    await pending('.luma-skeleton',()=>nav('organizer'))
+    await blank.waitFor()
+    assert.equal(reads,i+1)
+    if(!i) await nav('workflows')
+  }
+  await pending('.note-opening',()=>blank.click())
+  await page.locator('#organizer .ne-rich').waitFor()
+  assert.equal(await page.locator('.luma-skeleton:visible').count(),0)
+},{hasTouch:true})
+console.log('Loading states passed desktop and phone widths, light and dark, wake before reveal, reduced motion, first reads, notes, cached libraries, errors and refresh.')

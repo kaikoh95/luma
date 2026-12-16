@@ -1,3 +1,4 @@
+import {workspaceRoute} from '../site/public/workspace-routes.js'
 // All HTTP requests are intercepted. A temporary coordinator handles the
 // encrypted messages. The pending action and PC receipt below are synthetic.
 import assert from 'node:assert/strict'
@@ -53,12 +54,16 @@ export async function portalFixture(test,{hasTouch=false}={}){
         if(['/install-page.js','/install-page.css','/builds.js','/release.js','/assist.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/browser-review.js','/browser-surface.js','/browser-surface.css','/browser-review.css','/conductor.js','/conductor.css','/voice-session.js','/sidebar.js','/icons.js','/theme.js','/theme.css','/agent-files.js','/agent-routing.js','/agent-routing.css','/tmux-card.js','/session-view.js','/workspace-home.css','/chat-history.js','/chat-rich.js','/chat-rich.css','/work-preview.css','/work-preview.js','/session-view.css','/workflows.css','/workflows.js','/diagram.js','/constellation.css','/constellation.js','/host-move.css','/host-move.js','/host-plan.js','/schedule-time.js',
             '/run-stream.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css','/note-source.css','/note-source.js','/note-passages.js','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js','/note-rich.js'].includes(path))
           return route.fulfill({path:'web'+path})
-        if(/^\/[a-z0-9.-]+$/.test(path)) return route.fulfill({path:'site/public'+(path==='/workspace'?'/workspace.html':path)})
+        if(workspaceRoute(path)) return route.fulfill({path:'site/public/workspace.html'})
+        if(/^\/[a-z0-9.-]+$/.test(path)) return route.fulfill({path:'site/public'+path})
       }
       errors.push('Unexpected request')
       await route.abort()
     })
-    const open=id=>page.locator('#recent-chats [data-chat="'+id+'"]').click()
+    const open=async id=>{
+      if(!await page.isVisible('#chat-library')) await page.keyboard.press('Control+1')
+      await page.locator('#chat-library .cl-list [data-chat="'+id+'"]').click()
+    }
     const settled=()=>page.waitForSelector('#refresh[aria-busy=false]:enabled',{state:'attached'})
     const refresh=async()=>{await settled();await page.locator('#refresh').evaluate(button=>button.click());await settled()}
     await test({fixture,page,hub,web,desk,cloud:source.cloud,chatId,turnId,other,open,settled,refresh,chats,history:()=>history})

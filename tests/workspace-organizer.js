@@ -1,4 +1,4 @@
-// Owner-only organizer. Isolated temporary coordinator, in-memory store and local browser fixture.
+// Account-scoped organizer. Isolated temporary coordinator, in-memory store and local browser fixture.
 import assert from 'node:assert/strict'
 import {existsSync,mkdtempSync,rmSync} from 'node:fs'
 import {join} from 'node:path'
@@ -9,7 +9,7 @@ import {chromium} from 'playwright'
 import {handleOrganizer} from '../hub/organizer.js'
 import {Hub} from '../hub/core.js'
 
-// Native Luma's notebook and timer buttons use Hub.edit(). A web form opened
+// Native actions and timer requests use the same hub. A web form opened
 // before a native removal or another client's edit must not restore that item.
 const dir=mkdtempSync(join(tmpdir(),'luma-organizer-'))
 try{
@@ -59,7 +59,7 @@ try{
 
 let writes=0
 const hub={data:{notes:[],timers:[],profile:{name:'Private profile'},jobs:[{id:'unrelated'}]},
-  identity:self=>({id:self==='browser'?'owner':'member'}),save(){writes++}}
+  identity:self=>self==='browser'?{id:'owner'}:{id:self,role:'member'},save(){writes++}}
 const request=data=>handleOrganizer(hub,'browser',data)
 for(const op of ['list','create','edit','remove']){
   assert.throws(()=>handleOrganizer(hub,'member',{op,kind:'notes',text:'Member',accountId:'owner'}),e=>e.status===403)
@@ -92,7 +92,13 @@ const html=`<!doctype html><html><head><link rel="stylesheet" href="/workspace.c
 <script type="module">
 import {organizer} from '/workspace-organizer.js'
 const host=document.getElementById('organizer')
-const ui=window.ui=organizer({task:(name,data)=>window.fixture(name,data),
+const ui=window.ui=organizer({
+  task:(name,data)=>{
+    if(window.unavailable) throw Object.assign(Error('Upgrade the coordinator.'),{status:403})
+    return window.fixture(name,data)
+  },
+  canPlan:()=>true,canSchedule:()=>true,openPlan:()=>{throw Error('Unexpected planning action')},
+
   run:async action=>{try{await action()}catch(e){document.getElementById('status').textContent=e.message}},
   status:message=>document.getElementById('status').textContent=message})
 ui.render({self:'browser',account:{id:'owner'}})
@@ -108,22 +114,31 @@ try{
   await page.route('**/*',route=>{
     const url=new URL(route.request().url())
     if(url.origin!=='https://fixture.test')return route.abort()
-    if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:html})
+    if(url.pathname==='/workspace/notes')return route.fulfill({contentType:'text/html',body:html})
     if(['/sidebar.js','/icons.js','/workflows.js','/diagram.js'].includes(url.pathname) || /^\/note-(?:editor|rich|recorder|source|passages|library|lines)\.(?:js|css)$/.test(url.pathname))
       return route.fulfill({path:fileURLToPath(new URL('../web'+url.pathname,import.meta.url))})
-    if(!['workspace.css','workspace-organizer.js','workspace-organizer.css','inter.woff2'].includes(url.pathname.slice(1)))return route.abort()
+    if(!['workspace.css','workspace-routes.js','workspace-organizer.js','workspace-organizer.css','inter.woff2'].includes(url.pathname.slice(1)))return route.abort()
     return route.fulfill({path:fileURLToPath(new URL('../site/public'+url.pathname,import.meta.url))})
   })
+  // A legacy coordinator may still include timers in responses to Notes.
+  const timer=request({op:'create',kind:'timers',seconds:300}).timers[0]
+  const requests=[]
+  let pairedAs='browser'
   await page.exposeFunction('fixture',(name,data)=>{
     assert.equal(name,'organizer')
-    return request(data)
+    requests.push(data)
+    if(pairedAs!=='browser') return handleOrganizer(hub,pairedAs,data)
+    const result=request(data)
+    delete result.libraryV1
+    delete result.autosave
+    return result
   })
   const click=name=>page.getByRole('button',{name,exact:true}).click()
   const submit=async()=>{
     await page.click('dialog[open] button[type=submit],.note-page .ne-save')
     await page.waitForSelector('dialog[open],.note-page',{state:'detached'})
   }
-  await page.goto('https://fixture.test')
+  await page.goto('https://fixture.test/workspace/notes')
   await page.click('#new-note')
   await page.fill('.note-page .ne-rich','<img src=x>\nSample text')
   await submit()
@@ -136,28 +151,83 @@ try{
   await click('Delete')
   await submit()
   assert.equal(hub.data.notes.length,0)
-  await click('Timers · 0')
-  await page.click('#new-timer')
-  await click('5 min')
-  await submit()
-  const before=hub.data.timers[0]
-  assert.equal(before.seconds,300)
-  assert.match(await page.locator('.org-timer time').textContent(),/^00:0[45]:\d\d$/)
-  await click('Restart')
-  await click('15 min')
-  assert(await page.evaluate(()=>[...document.querySelectorAll('#organizer, .org-dialog')].every(e=>e.scrollWidth<=e.clientWidth+1)))
-  await submit()
-  assert.equal(hub.data.timers.length,1)
-  assert.notEqual(hub.data.timers[0].id,before.id)
-  assert.equal(hub.data.timers[0].seconds,900)
-  await click('Stop')
-  await submit()
-  assert.equal(hub.data.timers.length,0)
-  await page.evaluate(()=>window.ui.render({self:'member',account:{id:'other'}}))
+  const host=page.locator('#organizer')
+  assert.equal(await host.locator('.org-tab,.org-timer,#new-timer').count(),0)
+  assert.doesNotMatch(await host.innerText(),/Timers|On this coordinator|Owner only/i)
+  assert.equal(request({op:'list'}).timers[0].id,timer.id)
+  for(let i=0;i<11;i++) request({op:'create',kind:'notes',text:'Legacy note '+i})
+  await page.evaluate(()=>window.ui.open())
+  await click('Next')
+  await host.getByText('Page 2 of 2').waitFor()
+  assert.equal(await host.locator('.org-note').count(),1)
+  assert(await host.getByRole('button',{name:'Previous'}).evaluate(el=>el===document.activeElement))
+  assert(await host.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+  assert(requests.every(data=>!('timerPage' in data) && data.kind!=='timers'))
+  const count=requests.length
+  const first=randomUUID(),second=randomUUID()
+  for(const account of [{id:'other'},{id:'bad',role:'member'},{id:first},{id:first,role:'owner'},
+    {id:'owner',role:'member'},{id:'owner',role:'unknown'}]){
+    await page.evaluate(account=>window.ui.render({self:'browser',account}),account)
+    assert(!await page.isVisible('#new-note'))
+    assert.match(await host.innerText(),/Notes are unavailable/)
+    assert.doesNotMatch(await host.innerText(),/Legacy note/)
+    await page.evaluate(()=>window.ui.open())
+  }
+  assert.equal(requests.length,count)
+
+  // Keep the same browser identity while changing its assigned account.
+  // The fixture authenticates each call independently of the request body.
+  const member=async id=>{
+    pairedAs=id
+    await page.evaluate(id=>window.ui.render({self:'browser',account:{id,role:'member'}}),id)
+  }
+  await page.evaluate(()=>{window.unavailable=true})
+  await member(first)
+  await host.getByText(/Ask the host to update/).waitFor()
   assert(!await page.isVisible('#new-note'))
-  assert.match(await page.textContent('#organizer'),/Only the Constellation owner/)
+  await page.evaluate(()=>{window.unavailable=false})
+  await click('Try loading notes again')
+  const empty=host.locator('.library-blank')
+  await empty.waitFor()
+  assert.match(await host.innerText(),/saved on this Constellation’s host computer/)
+  assert.doesNotMatch(await host.innerText(),/Legacy note|Timers/)
+  await page.click('#new-note')
+  const body=page.locator('.note-page .ne-rich')
+  await body.fill('Personal project\n- [ ] Pack supplies')
+  assert(!await page.isVisible('.ne-write'))
+  await submit()
+  await host.getByRole('checkbox',{name:'Pack supplies'}).waitFor()
+  assert.equal(await host.locator('.nl-plan').count(),0)
+  await click('Pin note')
+  await host.getByRole('button',{name:'Unpin note'}).waitFor()
+  assert.equal(hub.data.memberNotes[first][0].pinned,true)
+  await click('Edit')
+  await body.waitFor()
+  assert(!await page.isVisible('.ne-write'))
+  await member(second)
+  await empty.waitFor()
+  assert.equal(page.url(),'https://fixture.test/workspace/notes')
+  assert.equal(await body.count(),0)
+  assert.doesNotMatch(await host.innerText(),/Personal project|Pack supplies|Legacy note/)
+  await member(first)
+  await host.getByText('Personal project').waitFor()
+  await page.evaluate(()=>{window.unavailable=true;return window.ui.open()})
+  await host.getByText(/Ask the host to update/).waitFor()
+  assert.doesNotMatch(await host.innerText(),/Personal project|Pack supplies/)
+  assert(!await page.isVisible('#new-note'))
+  await page.evaluate(()=>{window.unavailable=false})
+  await click('Try loading notes again')
+  await host.getByText('Personal project').waitFor()
+  await click('Delete')
+  await submit()
+  await empty.waitFor()
+  assert.equal(hub.data.notes.length,11)
+  assert.equal(hub.data.timers[0].id,timer.id)
+  assert(requests.slice(count).every(data=>!('accountId' in data) && !('timerPage' in data) &&
+    (!data.kind || data.kind==='notes') && ['list','draft','create','pin','remove'].includes(data.op)))
+  assert(!await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage,history.state]).includes('Personal project')))
   await page.evaluate(()=>window.ui.reset())
   assert.equal(await page.textContent('#organizer'),'')
   assert.deepEqual(errors,[])
-  console.log('Passed isolated organizer ownership, safe rendering, pagination, conflict detection, notes and timer updates.')
+  console.log('Passed personal Notes, member isolation, legacy hosts, safe rendering, pagination, conflicts and independent timer actions.')
 }finally{await browser.close()}

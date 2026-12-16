@@ -103,8 +103,8 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
     if(action==='link-mac'){
       if(mac) return modal('Linked coordinator',`<p>This machine is linked to ${esc(mac.accountName)} as ${esc(mac.name)}. Open the linked workspace to send and approve actions, run goals and manage that account’s clipboard.</p>
         <div class="private-url">${esc(mac.host)} · ${mac.online?'Online':'Offline'}</div>
-        <p>The Constellation owner ${mac.hostGoals?'can':'cannot'} run chats and goals using this machine’s AI providers and their existing permissions. The owner can review browser actions and take over public task tabs in the original chat. Personal tabs stay private.</p>
-        <div class="row">${button('link-goals',mac.hostGoals?'Stop hosting goals':'Allow owner goals')}</div>
+        <p>${mac.hostGoals?'AI sharing is on for this connection.':'AI sharing is off.'} With AI sharing, the Constellation owner can run chats and goals using this computer’s providers and permissions, review browser actions and take over public task tabs.</p>
+        <div class="row">${button('link-goals',mac.hostGoals?'Stop sharing AI':'Share this computer’s AI')}</div>
         <div class="row">${button('link-open','Open linked workspace','primary')}${button('link-unpair','Disconnect','danger')}</div>
         ${mac.online?'':`<div class="row">${button('link-forget','Forget offline link')}</div>`}`)
       const computer=state().devices.find(d=>d.id===state().self)
@@ -117,11 +117,11 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
         </div>
         <label for="link-name">Computer name</label>
         <input id="link-name" maxlength="60" value="${esc(computer?.name)}" placeholder="Studio computer" autocomplete="off">
-        <p>Only connect to someone you trust. Luma shares app names, actions and resource use. Direct links can start shared clipboard history, including files.</p>
-        <label class="toggle"><input id="link-goals" type="checkbox" aria-describedby="goals-access"><span>Allow owner goals on this computer</span></label>
-        <p class="sync-hint" id="goals-access">Shares provider names and results. The owner can run chats, approve browser actions and take over public task tabs. Agents keep their existing permissions.</p>
-        <div class="row">${button('link-connect','Connect','primary')}${button('close','Cancel')}</div></div>`)
+        <p>Connect only to someone you trust. Pairing shares app names, actions and resource use. Direct links can enable shared clipboard history, including files.</p>
+        <p class="sync-hint" id="goals-access"><b>Connect with AI</b> lets the Constellation owner run chats and goals with this computer’s AI permissions, see providers and results, approve browser actions and take over public task tabs. Change this later in Manage connection.</p>
+        <div class="row">${button('link-connect','Connect only','primary')}${button('link-connect-ai','Connect with AI')}</div></div>`)
       const code=$('#link-code'),toggle=$('#link-visibility')
+      $('#link-panel [data-do=link-connect-ai]').setAttribute('aria-describedby','goals-access')
       toggle.onclick=()=>{
         const reveal=code.type==='password'
         code.type=reveal?'text':'password'
@@ -136,28 +136,29 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
       }
       return
     }
-    if(action==='link-connect'){
+    if(action==='link-connect' || action==='link-connect-ai'){
       const field=$('#link-code'),name=$('#link-name')?.value.trim(),link=field?.value.trim()
+      if(field?.disabled) return
       if(mac || !field || !canJoin()) throw Error('Check your connection and reopen Constellation.')
       if(!link.startsWith('luma://pair?') && !validPairingCode(link)){
         field.focus()
         return toast('Enter all six groups of your pairing code or paste a private Luma link.')
       }
       if(!name){$('#link-name').focus();return toast('Enter a name for this computer.')}
-      const controls=$('#link-panel').querySelectorAll('input,#link-visibility')
-      const hostGoals=$('#link-goals').checked
+      const controls=$('#link-panel').querySelectorAll('input,button')
+      const hostGoals=action==='link-connect-ai'
       for(const control of controls) control.disabled=true
       field.type='password'
       $('#link-visibility').textContent='Show'
       $('#modal-error').textContent=''
-      const connect=$('#link-panel [data-do=link-connect]')
+      const connect=$('#link-panel [data-do='+action+']'),label=connect.textContent
       connect.textContent='Connecting…'
       try{
         await post('linked/pair',{name,link,...(hostGoals?{hostGoals:true}:{})})
       }catch(error){
         if(!field.isConnected || !$('#dialog').open || !canJoin()) return
         for(const control of controls) control.disabled=false
-        connect.textContent='Connect'
+        connect.textContent=label
         field.focus()
         throw error
       }
@@ -168,7 +169,7 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
     if(action==='link-goals' && mac){
       await post('linked/host-goals',{id:mac.id,enabled:!mac.hostGoals})
       close()
-      return toast(mac.hostGoals?'Stopped hosting goals':'Owner goals enabled')
+      return toast(mac.hostGoals?'AI sharing stopped':'AI sharing enabled')
     }
     if(action==='link-open') {location.assign('/linked');return}
     if(action==='link-unpair'||action==='link-forget') return confirmModal('Disconnect this machine?',action==='link-forget'?

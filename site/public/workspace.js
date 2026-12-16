@@ -374,7 +374,7 @@ async function stopLuma(id,turnId){
   })
 }
 async function openLuma(id,turnId){
-  const row=head(id),source=chats,page=location.hash
+  const row=head(id),source=chats,page=location.href
   const linked=t=>{
     if(t?.linked) return linkedLuma(id,turnId)
     if(!ownTurn(t,id,turnId) || turns.get(id)?.turnId!==turnId) return false
@@ -384,7 +384,7 @@ async function openLuma(id,turnId){
       t.parentChatId===parent.chatId && t.parentTurnId===parent.turnId &&
       parent.delegates?.some(d=>d.chatId===id && d.turnId===turnId && d.target===(t.requestedTarget||t.target))
   }
-  const valid=()=>source===chats && currentHistory() && !document.hidden && location.hash===page && linked(row)
+  const valid=()=>source===chats && currentHistory() && !document.hidden && location.href===page && linked(row)
   if(working || !valid()) throw Error(lumaUnavailable)
   if(assistance?.session && id!==chatId) throw Error('Finish screen control before switching chats.')
   // A delegation has no browser transcript until the owner chooses it.
@@ -412,9 +412,9 @@ async function navigateLuma({page,noteId,workflowId}){
   // A poll can finish while another request has the save lock. Notes and
   // other live pages need to be able to load immediately on navigation.
   if(working){
-    const version=generation,origin=location.hash
+    const version=generation,origin=location.href
     await new Promise(resolve=>readyToNavigate.add(resolve))
-    if(version!==generation || origin!==location.hash || document.hidden) return
+    if(version!==generation || origin!==location.href || document.hidden) return
   }
   // Accept named pages only. No model-supplied URLs or command dispatch.
   if(!currentHistory() || working || !['chats','organizer','goals','schedules','workflows','clips','machines',
@@ -477,6 +477,13 @@ async function recordingKey(){
   if(peer===p) return btoa(String.fromCharCode(...new Uint8Array(hash))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
 }
 const organize=organizer({...options,references,recordingKey,openPlan:automation.fromNote,canSchedule:automation.canScheduleAgent,
+  // Navigation can overlap another action. Start a fresh notebook read as
+  // soon as the workspace is free, without waiting for the next sync tick.
+  async read(fn){
+    const version=generation
+    while(working && version===generation) await new Promise(resolve=>readyToNavigate.add(resolve))
+    if(version===generation && view.route()==='organizer' && !paused) return run(fn,false)
+  },
   canPlan:()=>available && online && !paused && !wakeQueued && !recheck && !failures &&
     peer?.expires>Date.now() && latest?.self===peer.id && latest.account?.id==='owner' && latest.account.role==='owner'
 })
@@ -539,7 +546,7 @@ $('preview-open').onclick=async()=>{
     previews.toggle()
   }catch{notice('Could not open the preview. Reload this page to try again.')}
 }
-// Keep the current unsent conversation reachable from Chats and Recent chats.
+// Keep the current unsent conversation reachable from Chats.
 // Its text stays in the in-memory draft map for this Constellation.
 document.querySelector('.workspace').addEventListener('workspaceleavechat',()=>{
   if(!chatId || !chats || !latest || !peer) return
@@ -769,7 +776,7 @@ function reset(keepDrafts=false){
   $('backup-browser').close()
   $('save-pool-key').hidden=true
   $('link-private').checked=true
-  for(const id of ['machines','jobs','offers','target','pool-picker','recent-chats']) $(id).replaceChildren()
+  for(const id of ['machines','jobs','offers','target','pool-picker']) $(id).replaceChildren()
   $('desk').hidden=true
   $('connect').hidden=!account || !available
   $('signin').hidden=!!account
@@ -2164,9 +2171,10 @@ function render(state){
     source.linked(rows,mergeLinkedTurns)
     drawChats()
     health()
-  }).finally(()=>{
+  }).finally(async()=>{
     if(source!==chats) return
-    wakeLuma()
+    await wakeLuma()
+    if(source!==chats) return
     if(firstSnapshot && fine.matches && document.activeElement===document.body && editor.offsetWidth){
       focusEditor()
       if(document.activeElement===editor) editor.toggleAttribute('data-quiet-focus',true)
@@ -2863,11 +2871,11 @@ $('session-pause').onclick=event=>interruptTurn('pause',event)
 // Open chat may bring its prompt and receipt into encrypted browser history.
 async function openScheduled({id,turnId,scheduleId,agentGoalId}){
   if(working) return status('Finish the current request before opening a conversation.',true)
-  const version=generation,source=chats,page=location.hash
+  const version=generation,source=chats,page=location.href
   const unavailable='This chat is no longer available in this workspace.'
   const valid=t=>t?.chatId===id && (!t.self || t.self===peer.id) &&
     (!t.accountId || t.accountId===latest.account.id)
-  const scoped=()=>version===generation && chats===source && !document.hidden && page===location.hash &&
+  const scoped=()=>version===generation && chats===source && !document.hidden && page===location.href &&
     currentHistory() && latest.account?.role==='owner'
   if(!scoped()) return status('Refresh the workspace before opening this chat.',true)
   if(assistance?.session) return status('Finish screen control before opening a scheduled chat.',true)
@@ -3009,7 +3017,7 @@ function hideStaleCheckpoints(){
   if(!chats || currentHistory()) return
   agent.clearOutputs()
   if(!online || failures || staleHistory || !agent.holdPicker()) agent.closeFiles()
-  if(!$('ready-progress').hidden || !$('waiting-input').hidden || $('recent-chats').querySelector('[data-input]')) drawProgress(chats.list())
+  if(!$('ready-progress').hidden || !$('waiting-input').hidden || $('chat-library')?.querySelector('[data-state=attention]')) drawProgress(chats.list())
 }
 function drawProgress(threads){
   const rows=checkpoints(threads)
@@ -3026,7 +3034,7 @@ function drawProgress(threads){
     const name=device?.name||'This tab'
     local.push({id,title:'Unsent draft'+(local.length?' '+(local.length+1):'')+' · '+name})
   }
-  view.recent([...local.reverse(),...threads],visibleTurns(),chatId,showChat,onHold,waiting,handoff.review)
+  view.recent([...local.reverse(),...threads],visibleTurns(),showChat,onHold,waiting,handoff.review)
 }
 function blankChat(){
   return crypto.randomUUID()
@@ -3300,7 +3308,7 @@ async function selectPool(selected,snapshot,switching=false){
   $('desk').hidden=false
   view.link(false)
   // A new Constellation opens on its overview. Reloads retain named pages.
-  if(snapshot && location.hash) history.replaceState(null,'',location.pathname+location.search)
+  if(snapshot) history.replaceState(null,'','/workspace')
   view.go(view.route(),false)
   const saved=poolDrafts.get(id)
   if(saved){
@@ -3504,7 +3512,7 @@ async function refreshState(verify=false){
   }finally{
     if(id===refreshID){
       refreshRead=null
-      if(!latest) wakeLuma()
+      if(!latest) wakeLuma({immediate:true})
       health()
       schedule()
     }
@@ -4067,7 +4075,7 @@ window.addEventListener('focus',()=>{
   else if(!document.hidden && !working && !peer && !refreshRead) checkAccount()
 })
 await run(restore,false)
-if(!peer || !online || failures || !available || paused || document.hidden || $('desk').hidden) wakeLuma()
+if(!peer || !online || failures || !available || paused || document.hidden || $('desk').hidden) wakeLuma({immediate:true})
 if(!online && $('desk').hidden && $('connect').hidden && $('signin').hidden) $('load-failed').hidden=false
 if(startupRequest){
   showComputer(startupRequest)

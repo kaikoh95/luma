@@ -91,6 +91,18 @@ async function testView(portal,mobile){
     assert.ok(Math.abs(mounted.gap)<=1,label+' starts at latest output')
   }
   await attach()
+  await page.evaluate(()=>{
+    f.outer.scrollTop+=f.host.querySelector('.sv-expand').getBoundingClientRect().top-80
+    f.pre.scrollLeft=121
+    f.pre.scrollTop=13
+  })
+  const foldedAt=await read()
+  await press('.sv-expand')
+  await page.locator('.sv-terminal').waitFor({state:'hidden'})
+  assert.equal(await page.evaluate(()=>f.outer.scrollTop),foldedAt.outer,label+' folding preserves the header position')
+  await press('.sv-expand')
+  await page.locator('.sv-terminal pre:focus').waitFor()
+  assert.deepEqual(await read(),foldedAt,label+' reopening restores horizontal and vertical scrollback')
   await place()
   const live=await read()
   assert.ok(live.outer>0 && live.left>0 && live.top>0,label+" "+JSON.stringify(live))

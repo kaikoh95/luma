@@ -145,7 +145,7 @@ try{
   await page.evaluate(()=>fixture.hold=true)
   await page.click('#decision-once')
   await page.waitForFunction(()=>!!fixture.release)
-  await page.evaluate(()=>{document.querySelector('#recents [data-id=other]').click();fixture.hold=false;fixture.release()})
+  await page.evaluate(()=>{document.querySelector('aside [data-do=chats]').click();document.querySelector('.cl-list [data-chat=other]').click();fixture.hold=false;fixture.release()})
   await tick(page)
   assert.deepEqual(await post(page),[])
   await page.close()

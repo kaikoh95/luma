@@ -71,25 +71,28 @@
 .session-view .sv-bottom{padding:9px 2px 0;gap:5px 12px;font-size:12px}
 .session-view time{margin-left:auto}
 .session-view .sv-stack{min-width:0;overflow-anchor:none}
-.session-view .sv-folds{
-  margin-bottom:8px;background:var(--sv-paper);border:1px solid var(--sv-line);border-radius:14px;
-  max-height:30svh;overflow:auto;overscroll-behavior:contain
+.session-view .sv-folds{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.session-view .sv-bar{
+  gap:4px;padding:3px 6px;background:var(--sv-paper);border:1px solid var(--sv-line);border-radius:15px
 }
-.session-view .sv-folds>div{display:flex;align-items:center;gap:4px;padding:2px 5px}
-.session-view .sv-folds>div+div{border-top:1px solid var(--sv-line)}
-.session-view .sv-folds button{min-height:44px;color:var(--sv-accent)}
-.session-view .sv-folds .sv-expand{flex:1;min-width:0;justify-content:flex-start;text-align:start;color:var(--ink)}
-.session-view .sv-folds bdi{min-width:0;overflow-wrap:anywhere}
-.session-view .sv-folds svg{color:var(--sv-accent)}
-.session-view .sv-folds button:focus-visible{outline-offset:-2px}
+.session-view .sv-bar button{min-height:44px;color:var(--sv-accent)}
+.session-view .sv-bar .sv-expand{
+  flex:1;min-width:0;justify-content:flex-start;text-align:start;color:var(--ink);font-weight:560;gap:8px
+}
+.session-view .sv-expand bdi{min-width:0;overflow-wrap:anywhere}
+.session-view .sv-bar:has([aria-expanded=true]){
+  background:#1b302d;border-color:#34504c;border-radius:15px 15px 0 0;border-bottom:0
+}
+.session-view .sv-bar [aria-expanded=true]{color:#ebfffb}
+.session-view .sv-bar [aria-expanded=true] svg{transform:rotate(90deg);color:#85ddbe}
+.session-view .sv-bar [aria-expanded=true]~button{color:#a5ead5}
+.session-view .sv-bar button:focus-visible{outline-offset:-2px;outline-color:currentColor}
+.session-view .sv-grid{margin-left:auto;font-size:12px;color:#d1e7e0;font-weight:450}
+.session-view .sv-grid:empty{display:none}
 .session-view .sv-terminal{
   overflow-anchor:none;min-width:0;align-self:start;overflow:hidden;background:#11201f;border:1px solid #34504c;
-  border-radius:16px;color:#f3fffb;box-shadow:0 7px 17px #142f2810
+  border-radius:0 0 16px 16px;color:#f3fffb;box-shadow:0 7px 17px #142f2810
 }
-.session-view .sv-bar{padding:10px 13px;background:#1b302d;color:#d1e7e0;min-height:42px;font-size:12px}
-.session-view .sv-bar bdi{min-width:0;flex:1;font-size:13px;font-weight:560;color:#ebfffb}
-.session-view .sv-bar bdi:before{content:'›';font:600 16px monospace;color:#85ddbe;margin-right:7px}
-.session-view .sv-bar .sv-grid{flex:none}
 /* Keep the control strip under the pointer when a frame is clipped or
    replaced, the keyboard opens, or a mobile address bar changes size. */
 .session-view .sv-terminal pre{
@@ -204,10 +207,6 @@
 .session-view :is(.sv-feedback,.sv-help){font-size:12px;line-height:1.5;color:#c1dad2;padding:0 13px 12px}
 .session-view .sv-feedback{color:#ffdfa4}
 .session-view .sv-feedback:empty{display:none}
-@container (min-width:905px){
-  .session-view .sv-panes:has(.sv-terminal:not([hidden])){grid-template-columns:minmax(265px,.8fr) minmax(0,1.7fr);gap:16px}
-  .session-view .sv-panes:has(.sv-terminal:not([hidden])) ul{max-height:56dvh}
-}
 @container (max-width:500px){
   .session-view .sv-top{flex-wrap:nowrap;align-items:center}
   .session-view .sv-totals{flex-direction:column;align-items:start;gap:1px}
@@ -217,9 +216,11 @@
   .session-view .sv-find [role=group]{justify-content:space-between}
   .session-view [aria-pressed]{flex:1 1 auto;padding-inline:6px}
   .session-view ul{max-height:min(36dvh,275px)}
-  .session-view .sv-panes:has(.sv-terminal:not([hidden])) ul{max-height:min(26dvh,190px)}
+  .session-view .sv-panes:has(.sv-stack:not([hidden])) ul{max-height:min(26dvh,190px)}
   .session-view .sv-terminal pre{font-size:12px;padding:11px;height:clamp(140px,41svh,510px)}
-  .session-view .sv-bar{flex-wrap:wrap;gap:3px 7px}
+  .session-view .sv-bar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 4px}
+  .session-view .sv-bar .sv-detach{grid-area:1/2/3}
+  .session-view .sv-grid{grid-column:1;margin:-6px 0 8px 36px}
 }
 @container (max-width:350px){
   .session-view li:has(button){grid-template-columns:minmax(0,1fr) auto;gap:1px 7px;padding:9px 10px}

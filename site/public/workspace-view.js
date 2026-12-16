@@ -1,7 +1,7 @@
 // Presentation only. The workspace controller owns account, pool and chat state.
 import {referenceReceipt} from '/workflows.js'
 import {chartView,workspaceHome,chatLibrary,mountSidebar,sidebarMachine,chatMachine,selectSidebarPage,titles,workspaceRoutes,bindAccountMenu} from '/sidebar.js'
-import {aliases} from '/workspace-routes.js'
+import {currentWorkspace,workspacePath} from '/workspace-routes.js'
 import glyphs from '/icons.js'
 import {usageChart} from '/usage-chart.js'
 import {renderRich} from '/chat-rich.js'
@@ -99,12 +99,13 @@ function appLink(page){
   else nativeLink.removeAttribute('href')
 }
 const panels=[...root.querySelectorAll('[data-page]')]
-let active='chat',selectedChat,usageKey='',deviceKey='',chatKey='',recentKey=''
+let active='chat',selectedChat,usageKey='',deviceKey='',chatKey=''
 let library,libraryRows,openThread,overview,overviewState,overviewName
 function displayOverview(){
   if(active!=='overview' || !overviewState || !$('overview')) return
   overview??=workspaceHome($('overview'),{
-    go:page=>go(({notes:'organizer',pool:'machines'})[page]||page),
+    usageChart,
+    go:page=>go(page==='pool'?'machines':page),
     create:()=>$('new-chat').click(),
     openChat:id=>openThread?.(id)
   })
@@ -121,7 +122,7 @@ function displayLibrary(){
   library??=chatLibrary($('chat-library'),{open:id=>openThread?.(id),create:()=>$('new-chat').click()})
   if(libraryRows) library(libraryRows)
 }
-function recent(threads,turns,chatId,showChat,paused,waiting=new Map(),review){
+function recent(threads,turns,showChat,paused,waiting=new Map(),review){
   libraryRows=threads.map(({id,title,time})=>{
     const turn=turns.get(id)
     return {id,title,time:turn?.updatedAt||time,mode:turn?.agent?'Agent':turn?'Chat':'',input:waiting.get(id)?.label,
@@ -135,41 +136,6 @@ function recent(threads,turns,chatId,showChat,paused,waiting=new Map(),review){
   }
   displayLibrary()
   displayOverview()
-  const list=$('recent-chats')
-  const items=threads.map(({id,title})=>[id,title||'Untitled chat',['running','waiting','queued'].includes(turns.get(id)?.state),paused.has(id),waiting.get(id)])
-  if(waiting.size) items.sort((a,b)=>Number(!!b[4])-Number(!!a[4]))
-  const key=JSON.stringify([chatId,items])
-  if(key===recentKey) return
-  recentKey=key
-  const existing=new Map(Array.from(list.children,node=>[node.dataset.chat,node]))
-  const focused=list.contains(document.activeElement)?document.activeElement:null
-  items.forEach(([id,title,busy,onHold,input],index)=>{
-    const item=existing.get(id)||el('button')
-    existing.delete(id)
-    if(!item.dataset.chat){
-      item.dir='auto'
-      item.dataset.chat=id
-    }
-    item.onclick=input?event=>{event.stopPropagation();review(input)}:()=>{if(id!==chatId || active!=='chat') showChat(id)}
-    if(item.title!==title || item.hasAttribute('data-paused')!==onHold || item.dataset.input!==input?.label){
-      item.title=title
-      item.toggleAttribute('data-paused',onHold)
-      if(input) item.dataset.input=input.label
-      else delete item.dataset.input
-      if(input || onHold) item.replaceChildren(el('span',title,'cut'),el('span',input?.label||'Paused','badge'))
-      else item.textContent=title
-    }
-    item.toggleAttribute('data-running',busy && !input)
-    if(input) item.setAttribute('aria-label',title+' · '+input.label+' · Needs your input')
-    else if(busy || onHold) item.setAttribute('aria-label',title+(onHold?' · Paused':' · Working'))
-    else item.removeAttribute('aria-label')
-    if(chatId===id) item.setAttribute('aria-current','page')
-    else item.removeAttribute('aria-current')
-    if(list.children[index]!==item) list.insertBefore(item,list.children[index]||null)
-  })
-  for(const stale of existing.values()) stale.remove()
-  if(focused && document.activeElement!==focused)
-    (focused.isConnected?focused:list.firstElementChild||$('new-chat')).focus({preventScroll:true})
 }
 const account=bindAccountMenu()
 $('pool-picker').addEventListener('change',()=>{
@@ -189,25 +155,19 @@ function dismiss(){
   account(false)
   if(compact.matches) sidebar(false)
 }
-function route(){
-  const hash=location.hash.slice(1)
-  if(/^organizer\/note\/(new|[a-f0-9-]{36})$/i.test(hash)) return 'organizer'
-  return aliases.get(hash)||(Object.hasOwn(pages,hash)?hash:'overview')
-}
+const route=()=>currentWorkspace().page
 window.addEventListener('popstate',()=>{if(!$('desk').hidden) go(route(),false)})
 function go(page,update=true,noteId){
   if(!Object.hasOwn(pages,page)) return
-  if(active==='organizer' && (page!=='organizer' || !update || location.hash.startsWith('#organizer/note/'))){
+  if(active==='organizer' && (page!=='organizer' || !update || currentWorkspace().id)){
     if(!window.dispatchEvent(new Event('luma-leave-note',{cancelable:true}))) return false
-    if(update && page==='organizer') history.replaceState(null,'',location.pathname+location.search+'#organizer')
   }
   if(active==='chat' && page!=='chat') root.dispatchEvent(new Event('workspaceleavechat'))
   dismiss()
   if(page!==active) root.querySelector('.stage').scrollTop=0
-  const note=page==='organizer' && typeof noteId==='string' &&
-    /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(noteId)
-  if(update && !$('desk').hidden && (note || route()!==page))
-    history.pushState(null,'',location.pathname+location.search+(note?'#organizer/note/'+noteId:page==='overview'?'':'#'+page))
+  const path=workspacePath(page,noteId)
+  if(update && !$('desk').hidden && location.pathname!==path)
+    history.pushState(null,'',path)
   active=page
   appLink(page)
   if(page==='install'){
@@ -254,7 +214,6 @@ $('chat-usage').onclick=()=>{
 $('link-pool').onclick=()=>link()
 $('back-desk').onclick=()=>link(false)
 $('new-chat').addEventListener('click',()=>go('chat'))
-$('recent-chats').addEventListener('click',event=>{if(event.target.closest('button')) go('chat')})
 document.addEventListener('keydown',event=>{
   if(document.querySelector('dialog[open]')) return
   const expanded=$('live-assist')?.classList.contains('expanded')
@@ -668,7 +627,7 @@ function reset(){
   dismiss()
   $('back-desk').hidden=true
   $('greeting').textContent='Hello'
-  usageKey=deviceKey=chatKey=recentKey=''
+  usageKey=deviceKey=chatKey=''
   overview=overviewState=overviewName=undefined
   $('overview')?.replaceChildren()
   libraryRows=undefined

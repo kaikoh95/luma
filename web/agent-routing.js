@@ -126,7 +126,7 @@ export function goalProviderPicker({target,picker,terms,discover,changed,preferr
     if(signal.aborted || !picker.isConnected || machine!==target.value) return
     if(!Array.isArray(data?.providers) || !label(data.revision))
       return unavailable(machine===coordinator?'Could not check providers. Make sure this machine is online and up to date.':
-        'Check Agent settings on the paired machine. In Linked coordinator, choose Allow owner goals.')
+        'Check Agent settings on the paired machine. In Manage connection, choose Share this computer’s AI.')
     const providers=data.providers.filter(p=>label(p?.id) && label(p.name) && p.available!==false)
     if(!providers.length) return unavailable('Set up a provider on this machine, or choose another machine.')
     options={...data,providers}

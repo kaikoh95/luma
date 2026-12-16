@@ -1,10 +1,11 @@
 /* Shared with the private Markdown preview. Styles never affect the
    composer, control cards or plain-text messages. */
 .chat-rich,#transcript .body.chat-rich{
-  --rich-label:#18594e;
   min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;
   text-align:start;color:var(--ink,#222724);line-height:1.65
 }
+/* Keep palette tokens independent of the portal's #transcript selectors. */
+.chat-rich{--rich-label:#18594e}
 :root[data-theme=dark] .chat-rich{--rich-label:#a4e3d1}
 .chat-rich>*{margin:0}
 .chat-rich>*+*{margin-top:.78em}
@@ -36,7 +37,7 @@
 }
 .chat-rich .chat-path>summary{
   display:flex;align-items:center;gap:.55em;min-height:28px;padding:.25em .65em;
-  border-radius:inherit;list-style:none;cursor:pointer;font-size:.94em;font-weight:560;line-height:1.4
+  border-radius:9px;list-style:none;cursor:pointer;font-size:max(13px,.94em);font-weight:560;line-height:1.4
 }
 .chat-rich .chat-path>summary::-webkit-details-marker{display:none}
 .chat-rich .chat-path bdi{min-width:0;overflow-wrap:anywhere}
@@ -45,10 +46,11 @@
   transform:translateY(-.1em) rotate(45deg);margin-inline-start:auto
 }
 .chat-rich .chat-path[open]>summary:after{transform:translateY(.1em) rotate(225deg)}
-.chat-rich .chat-path>summary:hover{box-shadow:inset 0 0 0 1px currentColor}
+.chat-rich .chat-path>summary:hover:not(:focus-visible){box-shadow:inset 0 0 0 1px currentColor}
+.chat-rich .chat-path>summary:focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:-2px}
 .chat-rich .chat-path>code{
   display:block;background:transparent;padding:.35em .65em .55em;line-height:1.5;
-  font-weight:400;text-align:left;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text
+  font-size:max(13px,.9em);font-weight:400;text-align:left;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text
 }
 @media(pointer:coarse){.chat-rich .chat-path>summary{min-height:40px}}
 .chat-rich :is(.chat-code,.chat-table){
@@ -81,15 +83,18 @@
 .chat-rich :is(.chat-table,pre,button):focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:-3px}
 .chat-rich .chat-copy-status:not(:empty){display:block;font-size:13px;padding:0 13px 12px}
 .chat-rich .chat-copy-status.chat-copy-ok{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+/* Prefer natural column widths. Keep long text bounded and let the
+   focusable table region handle horizontal scrolling on narrow screens. */
+.chat-rich .chat-table{scroll-padding:3em 6px 6px}
 .chat-rich .chat-table table{
-  border-spacing:0;text-align:start;width:100%;border:0;
+  border-spacing:0;text-align:start;min-width:100%;width:max-content;border:0;
   font-size:inherit;line-height:inherit;font-variant-numeric:tabular-nums
 }
 .chat-rich .chat-table :is(th,td){
-  min-width:7em;max-width:28em;padding:10px 13px;text-align:left;vertical-align:top;
-  /* Size columns for whole words. Only split text that exceeds the cell limit. */
+  min-width:7em;max-width:min(28em,65vw);padding:10px 13px;text-align:left;vertical-align:top;
   border:0;border-bottom:1px solid var(--line,#dae5df);white-space:normal;overflow-wrap:break-word
 }
+.chat-rich .chat-table .chat-path{width:max-content;max-width:min(18em,50vw)}
 .chat-rich .chat-table th{
   position:sticky;top:0;z-index:1;background:var(--paper,#f7f8f6);
   color:var(--rich-label);font-size:.95em;font-weight:600
@@ -100,7 +105,7 @@
 @media(max-width:520px),(pointer:coarse){
   .chat-rich .chat-code-bar button{min-height:44px}
   .chat-rich .chat-code-bar{padding-block:0}
-  .chat-rich .chat-table :is(th,td){padding:8px 10px;min-width:5.5em}
+  .chat-rich .chat-table :is(th,td){padding:8px 10px;min-width:4.4em}
   .chat-rich .chat-code pre{padding:11px 12px}
 }
 

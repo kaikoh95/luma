@@ -103,11 +103,6 @@ label{font-size:13px;font-weight:540}
 .rail-brand .brand{letter-spacing:-1.15px;font-weight:620}
 #rail .badge{margin-left:auto;font-size:11px;background:#e1f2ea;color:#0a7863;border-radius:16px;padding:3px 7px}
 .badge:empty{display:none}
-#rail #recent-chats button{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
-#rail #recent-chats button[aria-current=page]{background:var(--hover,#e9eeeb);color:var(--ink)}
-#rail #recent-chats button:is([data-paused],[data-input]){display:flex;justify-content:space-between}
-#rail #recent-chats button:is([data-paused],[data-input]) .badge{background:#fff1d7;color:#794c0c;flex:none}
-#recent-chats [data-input]:before{display:none}
 #waiting-input{display:flex;align-items:center;justify-content:center;gap:8px;align-self:center;margin:4px 12px 8px;
   max-width:calc(100% - 24px);padding:9px 15px;min-height:44px;flex:none;font-size:13px;border:1px solid #efdfc4;
   border-radius:22px;background:#fff7e8;color:#68430c}
@@ -469,7 +464,7 @@ progress.high{--fill:#d99c42}
 #chat-usage,.quiet,small,#status:not(.warn),.page-title span{color:#616c65}
 #text::placeholder,input::placeholder{color:#6f7772}
 :focus-visible{outline:3px solid #04796c;outline-offset:2px}
-#rail button:focus-visible,#recent-chats button:focus-visible{outline-offset:-3px}
+#rail button:focus-visible{outline-offset:-3px}
 /* Highlight a composite field once, leaving its other controls independent. */
 #ask:has(#text:focus-visible),.picker:has(select:focus-visible),.usage-search:has(input:focus-visible),
 input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
@@ -621,7 +616,7 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
 #chat-session{display:flex;align-items:center;gap:6px;flex-wrap:wrap;background:#eef7f1;color:#214e44;margin:0 4px 9px;padding:7px 10px 7px 14px;border-radius:18px;font-size:13px;line-height:1.45}
 #chat-session[hidden],#chat-session button[hidden]{display:none}
 #session-detail{flex:1 1 140px;overflow-wrap:anywhere}
-#session-detail:before,#recent-chats [data-running]:before{display:inline-block;content:'';background:#15745d;width:7px;height:7px;border-radius:50%;margin:0 8px 1px 0}
+#session-detail:before{display:inline-block;content:'';background:#15745d;width:7px;height:7px;border-radius:50%;margin:0 8px 1px 0}
 @media(prefers-reduced-motion:no-preference){
   #chat-session[data-working] #session-detail:before{animation:session-breathe 1.8s ease-in-out infinite}
   @keyframes session-breathe{50%{box-shadow:0 0 0 5px #15745d26}}
@@ -916,7 +911,7 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   & #account-panel #workspace-update a{color:var(--teal)}
   & #account-panel #workspace-update a:hover{background:#2a514a}
   & #chat-usage,& #sync-age,& #status:not(.warn){color:var(--dim)}
-  & #rail #recent-chats button:is([data-paused],[data-input]) .badge,& #waiting-input{background:var(--amber-bg);color:var(--warning);border-color:#645034}
+  & #waiting-input{background:var(--amber-bg);color:var(--warning);border-color:#645034}
   & #sync-health:is([data-state=offline],[data-state=retry],[data-state=stale]){color:var(--warning)}
   & #status.warn,& #resume-assist{background:var(--error-bg);color:var(--error)}
   & .workspace-resources .apps-link{color:var(--teal)}
@@ -941,7 +936,7 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   & #chat-session #session-pause,& #session-steer[aria-pressed=true]{color:var(--teal);background:var(--mint);border-color:#3a7667}
   & #chat-session{background:#172f2a;color:var(--ink)}
   & #chat-session #session-stop{color:var(--error)}
-  & #session-detail:before,& #recent-chats [data-running]:before,& #live-machine:before{background:var(--teal)}
+  & #session-detail:before,& #live-machine:before{background:var(--teal)}
   & #chat-session[data-paused] #session-detail:before{color:var(--warning)}
   & #chat-session :is(#session-takeover,#session-schedule){background:var(--teal);color:var(--accent-ink)}
   & :is(#live-elapsed,#live-previous,#agent-description,#agent-log summary>span,#agent-log details>ol li span,
@@ -1004,12 +999,12 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
 
   /* Notes, clipboard and schedules */
   & :is(.auto-dialog,.auto-dialog .auto-bar,.auto-chip,
-      .org-tab,.org-pick,#clips input){background:var(--surface);border-color:var(--edge);color:var(--ink)}
-  & :is(#clips .clip-tools button,#clips .clip-retention,.org-timer.elapsed time){color:var(--copy)}
+      #clips input){background:var(--surface);border-color:var(--edge);color:var(--ink)}
+  & :is(#clips .clip-tools button,#clips .clip-retention){color:var(--copy)}
   & :is(.auto-index,.auto-pill,.auto-policy,.auto-dialog .auto-preview){background:var(--raised);color:var(--copy)}
   & :is(.auto-chip:hover){background:var(--hover);border-color:var(--line)}
   & :is(.auto-chip[aria-pressed=true],.auto-pill.active,.auto-step.done .auto-index,.auto-current.active,.auto-preview .auto-index,
-      .auto-dialog .auto-preview[role=status],.org-tab[aria-pressed=true],
+      .auto-dialog .auto-preview[role=status],
       #clips .clip-type.image,#clips .clip-tools button:is(:hover,[aria-expanded=true],:last-child)){
     background:var(--mint);border-color:#31564c;color:var(--teal)
   }

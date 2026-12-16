@@ -4,7 +4,7 @@ import {mkdirSync,rmSync,writeFileSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {join} from 'node:path'
 import qr from 'qrcode'
-import {assets,origin,screens} from '../server.js'
+import {assets,origin} from '../server.js'
 
 export function buildPortal(out) {
   const {pages,version}=assets(true)
@@ -29,8 +29,7 @@ export function buildPortal(out) {
 `)
   writeFileSync(join(out,'generated.js'),[
     'export const origin='+JSON.stringify(origin),
-    'export const version='+JSON.stringify(version),
-    'export const screens=new Map('+JSON.stringify([...screens])+')'
+    'export const version='+JSON.stringify(version)
   ].join('\n'))
   return qr.toFile(join(directory,'release-qr.png'),release,{margin:2,width:500,errorCorrectionLevel:'M'})
 }

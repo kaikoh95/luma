@@ -94,11 +94,15 @@ async function open(native,library=false){
       fixture.unexpected=path
       throw Error('Unexpected operation')
     }
+    run.chat=id=>{
+      if(!document.querySelector('#chat-library')) document.querySelector('aside nav [data-do=chats]').click()
+      document.querySelector('#chat-library .cl-list [data-chat="'+id+'"]').click()
+    }
     run.observe=()=>{
-      const areas=['content','recents','devices','target-menu','alerts','privacy']
+      const areas=['#content','aside nav','#devices','#target-menu','#alerts','#privacy']
       run.mutations=0
       const obs=new MutationObserver(changes=>run.mutations+=changes.length)
-      for(const id of areas) obs.observe(document.getElementById(id),{childList:true,subtree:true,characterData:true})
+      for(const selector of areas) obs.observe(document.querySelector(selector),{childList:true,subtree:true,characterData:true})
       run.disconnect=()=>obs.disconnect()
     }
     run.hide=value=>{
@@ -107,7 +111,7 @@ async function open(native,library=false){
     }
   },{native,library})
   await page.goto(origin+'/#token=fixture')
-  assert.equal(await page.locator('#recents button').count(),35)
+  await page.locator('#target svg').first().waitFor({state:'attached'})
   return page
 }
 async function chatIndex(){
@@ -152,6 +156,7 @@ async function chatIndex(){
   await page.keyboard.press('Control+1')
   assert.equal(new URL(page.url()).pathname,'/chats')
   assert.match(await page.getAttribute('nav [data-do=chats]','aria-keyshortcuts'),/Control\+1/)
+  assert.equal(await rows.count(),35)
   await choose('Running',13)
   await choose('Needs you',1)
   assert.match(await rows.innerText(),/Chat 18/)
@@ -285,7 +290,7 @@ async function usageSearch(){
   })
   await tick()
   await page.evaluate(()=>{
-    document.querySelector('#recents [data-id=c0]').click()
+    fixture.chat('c0')
     const input=document.querySelector('#input')
     input.value='private unsent draft'
     input.focus()
@@ -414,7 +419,7 @@ async function chatPermissionChoices(){
   const other=await send('Separate request')
   assert.notEqual(other.chatId,first.chatId)
   assert.ok(!('agentPermission' in other) && !('agentRevision' in other))
-  await page.evaluate(id=>document.querySelector('#recents [data-id="'+id+'"]').click(),first.chatId)
+  await page.evaluate(id=>fixture.chat(id),first.chatId)
   assert.equal(await select.inputValue(),'edit')
   await page.evaluate(()=>document.querySelector('#target-menu [data-id=peer]').click())
   assert.equal(await select.inputValue(),'')
@@ -516,7 +521,7 @@ async function interruptedAgent(){
     chat.items.push({text:'Calculate the answer and prepare a summary',turnId:session.turnId,target:'mac',phase:'running',agent})
     localStorage.setItem('chats',JSON.stringify(chats))
     dispatchEvent(new StorageEvent('storage',{key:'chats',storageArea:localStorage}))
-    document.querySelector('#recents [data-id=c14]').click()
+    fixture.chat('c14')
     const fetch=window.fetch
     fixture.asks=[]
     fixture.status=[]
@@ -555,7 +560,7 @@ async function interruptedAgent(){
   assert.match(await page.locator('.agent-trace').innerText(),/42/)
   await page.evaluate(()=>{
     document.querySelector('aside [data-do=usage]').click()
-    document.querySelector('#recents [data-id=c14]').click()
+    fixture.chat('c14')
     document.querySelector('#target-menu [data-id=phone]').click()
   })
   const draft=page.locator('#input')
@@ -611,17 +616,17 @@ async function interruptedAgent(){
     }
     localStorage.setItem('chats',JSON.stringify(chats))
     dispatchEvent(new StorageEvent('storage',{key:'chats',storageArea:localStorage}))
-    document.querySelector('#recents [data-id=c16]').click()
+    fixture.chat('c16')
   })
   await tick()
   assert.equal(await review.count(),0,'Offline recipient')
   await page.evaluate(()=>{
     fixture.data.devices[1].online=true
-    document.querySelector('#recents [data-id=c15]').click()
+    fixture.chat('c15')
   })
   await tick()
   assert.equal(await review.count(),0,'Cleared prompt')
-  await page.evaluate(()=>document.querySelector('#recents [data-id=c16]').click())
+  await page.evaluate(()=>fixture.chat('c16'))
   await review.click()
   await send.click()
   await tick()
@@ -630,7 +635,7 @@ async function interruptedAgent(){
   assert.equal(legacy.resumeTurnId,'unavailable-16')
   assert.match(await page.locator('.chat-turn:last-child .answer').innerText(),/Finished explicitly/)
   assert.equal(Object.hasOwn(legacy,'agentRevision'),false)
-  await page.evaluate(()=>document.querySelector('#recents [data-id=c17]').click())
+  await page.evaluate(()=>fixture.chat('c17'))
   await review.click()
   await page.evaluate(()=>localStorage.removeItem('chats'))
   await send.click()
@@ -645,7 +650,7 @@ async function interruptedAgent(){
 async function pauseAgent(){
   const page=await open(true)
   const tick=()=>page.clock.runFor(2100)
-  const chat=i=>page.evaluate(i=>document.querySelector('#recents [data-id=c'+i+']').click(),i)
+  const chat=i=>page.evaluate(i=>fixture.chat('c'+i),i)
   const pause=page.locator('[data-do=pause-turn]'),stop=page.locator('[data-do=stop-turn]')
   const review=page.locator('[data-do=continue-agent]'),draft=page.locator('#input')
   const cursor=()=>draft.evaluate(el=>[el.value,el.selectionStart,el.selectionEnd,el.selectionDirection])
@@ -732,7 +737,10 @@ async function pauseAgent(){
   await tick()
   assert.equal(await draft.inputValue(),'Keep the other draft')
   assert.equal(await review.count(),0)
-  assert.match(await page.locator('#recents [data-id=c0]').textContent(),/Paused/)
+  await page.evaluate(()=>document.querySelector('aside nav [data-do=chats]').click())
+  assert.equal(await page.locator('#chat-library [data-chat=c0] .cl-state').textContent(),'Paused')
+  await chat(1)
+  assert.equal(await draft.inputValue(),'Keep the other draft')
   assert.equal((await calls()).length,2,'A failed pause never falls back to Stop or retries')
   await stop.click()
   await tick()
@@ -1003,7 +1011,7 @@ try{
   const page=await open(true)
   const stats=()=>page.evaluate(()=>fixture.metrics)
   await page.evaluate(()=>{
-    document.querySelector('#recents button').click()
+    fixture.chat('c0')
     const input=document.querySelector('#input')
     input.value='keep this draft'
     input.dispatchEvent(new Event('input',{bubbles:true}))

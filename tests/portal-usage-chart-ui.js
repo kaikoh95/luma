@@ -162,7 +162,7 @@ async function chatIndex(){
     const threads=['Résumé <i>studio</i>','Work log','Saved thoughts','Inspections'].map((title,i)=>({id:'c'+i,title}))
     const turns=new Map([['c0',{state:'running',agent:{}}],['c1',{state:'waiting'}],['c2',{state:'stopped'}]])
     window.opened=[]
-    window.updateIndex=()=>view.recent(threads,turns,'c0',id=>opened.push(id),
+    window.updateIndex=()=>view.recent(threads,turns,id=>opened.push(id),
       new Set(['c2']),new Map([['c1',{label:'Review',chatId:'c1'}]]),entry=>opened.push('review '+entry.chatId))
     updateIndex()
   })
@@ -177,7 +177,7 @@ async function chatIndex(){
     assert.equal(await library.getByRole('status').textContent(),count+' of 4')
   }
   await page.keyboard.press('Control+1')
-  assert.equal(new URL(page.url()).hash,'#chats')
+  assert.equal(new URL(page.url()).pathname,'/workspace/chats')
   await filter('Running',1)
   assert.match(await rows.innerText(),/Résumé <i>studio<\/i>.*Agent.*Running/s)
   assert.equal(await rows.locator('i').count(),0)
@@ -202,12 +202,12 @@ async function chatIndex(){
   await rows.last().getByRole('button').press('Enter')
   assert.deepEqual(await page.evaluate(()=>opened),['review c1','c3'])
   await page.keyboard.press('Control+0')
-  assert.equal(new URL(page.url()).hash,'#usage')
+  assert.equal(new URL(page.url()).pathname,'/workspace/usage')
   assert.equal(await library.locator('li').count(),0)
   await page.keyboard.press('Alt+Shift+1')
   assert.equal(await rows.count(),4)
   await page.keyboard.press('Control+Comma')
-  assert.equal(new URL(page.url()).hash,'#settings')
+  assert.equal(new URL(page.url()).pathname,'/workspace/settings')
 }
 async function sessionSearchUI(){
   await page.evaluate(async()=>{

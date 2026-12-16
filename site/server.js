@@ -10,14 +10,9 @@ import {gzipSync,brotliCompressSync,constants as zlib} from 'node:zlib'
 import {tasks} from './lib/tasks.js'
 import {identity,publicSupabase} from './lib/auth.js'
 import {headers} from './lib/headers.js'
-import {aliases} from './public/workspace-routes.js'
+import {workspaceRoute} from './public/workspace-routes.js'
 
 export const origin='https://luma.kaikoh.io'
-// Page links are public navigation only. Drop the path on redirect and
-// never accept forwarded URLs, command names, account IDs or login parameters.
-export const screens=new Map(['overview','install','chat','chats','goals','schedules','workflows','activity','advanced','settings',
-  'usage','machines','organizer','clips'].map(name=>['/workspace/'+name,name]))
-for(const [alias,page] of aliases) screens.set('/workspace/'+alias,page)
 const mime={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8',txt:'text/plain; charset=utf-8',xml:'application/xml',png:'image/png',webp:'image/webp',ico:'image/x-icon',woff2:'font/woff2',webmanifest:'application/manifest+json'}
 // Discover only the static imports of the workspace at startup. The
 // browser can request them in the same round trip as the entry script.
@@ -139,11 +134,12 @@ export function portal({clientId,secret,dir,keys,trustTunnel=false,supabase:opti
   let reset=0
   const server=createServer({maxHeaderSize:16384,requestTimeout:18000,headersTimeout:12000},async(req,res)=>{
     const path=req.url.split('?')[0]
+    const workspace=path===req.url && workspaceRoute(path)
     const fail=status=>{res.statusCode=status;res.end()}
-    headers(res,path==='/',supabase,path==='/workspace',origin,path==='/privacy'||path==='/install'||path==='/account')
+    headers(res,path==='/',supabase,!!workspace || path==='/workspace',origin,path==='/privacy'||path==='/install'||path==='/account')
     if(req.headers.host!==new URL(origin).host) return fail(404)
     if(trustTunnel && req.headers['x-forwarded-proto']!=='https'){
-      if(req.headers['x-forwarded-proto']==='http' && req.method==='GET' && (pages.has(path) || path===req.url && screens.has(path))){
+      if(req.headers['x-forwarded-proto']==='http' && req.method==='GET' && (pages.has(path) || workspace)){
         res.setHeader('Location',origin+path)
         return fail(308)
       }
@@ -180,13 +176,14 @@ export function portal({clientId,secret,dir,keys,trustTunnel=false,supabase:opti
         res.setHeader('Content-Length',png.length)
         return res.end(req.method==='HEAD'?undefined:png)
       }
-      if(path===req.url && screens.has(path)){
+      if(workspace && workspace.path!==path){
         res.setHeader('Cache-Control','no-store')
-        res.setHeader('Location','/workspace#'+screens.get(path))
+        res.setHeader('Location',workspace.path)
         return fail(302)
       }
-      if(!pages.has(path)) return fail(404)
-      const {type,files,versioned,pdf}=pages.get(path)
+      const asset=pages.get(workspace?'/workspace':path)
+      if(!asset) return fail(404)
+      const {type,files,versioned,pdf}=asset
       if(pdf) res.setHeader('Content-Security-Policy',"default-src 'none'; frame-ancestors 'none'; base-uri 'none'")
       const accept=String(req.headers['accept-encoding']||'').split(',').map(s=>s.trim())
       const coding=files.br && accept.includes('br')?'br':files.gzip && accept.includes('gzip')?'gzip':'identity'

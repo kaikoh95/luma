@@ -7,16 +7,11 @@ import WebKit
 @MainActor
 final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler {
     static let page = LocalServer.origin.appendingPathComponent("notes")
-    private static let prefix = page.absoluteString + "#note/"
     enum FileKind: String { case transcript, text }
     static let transcriptTypes = ["txt", "vtt", "srt", "json"]
     static let textTypes = ["txt", "md", "markdown", "csv"]
 
-    static func isEditor(_ url: URL?) -> Bool {
-        guard let raw = url?.absoluteString, raw.hasPrefix(prefix) else { return false }
-        let id = String(raw.dropFirst(prefix.count))
-        return id == "new" || (id.count == 36 && UUID(uuidString: id) != nil)
-    }
+    static func isEditor(_ url: URL?) -> Bool { DashboardNavigation.noteID(url) != nil }
 
     static func isNotes(_ url: URL?) -> Bool { url == page || isEditor(url) }
 
@@ -58,11 +53,11 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler {
     static let gestures = """
         (() => {
             let start, save, active, armed, pick, opened
-            const base = '\(page.absoluteString)', prefix = base + '#note/'
-            const editor = () => location.href.startsWith(prefix) &&
-                /^(?:new|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12})$/.test(location.href.slice(prefix.length))
+            const base = '\(page.absoluteString)', prefixes = [base + '/', base + '#note/']
+            const editor = () => prefixes.some(prefix => location.href.startsWith(prefix) &&
+                /^(?:new|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12})$/.test(location.href.slice(prefix.length)))
             const current = token => !!token?.node.deref()?.isConnected &&
-                (location.href === token.href || (token.href === prefix + 'new' && editor()))
+                (location.href === token.href || (prefixes.some(prefix => token.href === prefix + 'new') && editor()))
             const body = 'main[data-page="notes"] .note-page .note-editor .ne-body'
             const commandOption = '[role="option"]:is([data-command="file"],[data-command="screen"])'
             const setup = globalThis.webkit?.messageHandlers?.lumaMeetingSetup
@@ -240,7 +235,7 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler {
                 guard let self, change.oldValue != change.newValue else { return }
                 // A new note gets a permanent ID on first autosave. Only a
                 // recorder still mounted in that editor can follow the change.
-                if (change.oldValue ?? nil)?.absoluteString == Self.prefix + "new",
+                if DashboardNavigation.noteID(change.oldValue ?? nil) == "new",
                    Self.isEditor(change.newValue ?? nil) {
                     guard self.active else { return }
                     let stamp = self.generation

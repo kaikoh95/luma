@@ -1,5 +1,6 @@
-// On-demand, owner-only organizer. Never place note text in chat or browser storage.
-import {libraryHeader,libraryBlank} from '/sidebar.js'
+// On-demand, account-scoped organizer. Never place note text in chat or browser storage.
+import {currentWorkspace,workspacePath} from '/workspace-routes.js'
+import {libraryHeader,libraryBlank,openingNotePage} from '/sidebar.js'
 
 const el=(tag,cls,...items)=>{
   const node=document.createElement(tag)
@@ -16,51 +17,62 @@ const button=(label,onClick,cls='minor')=>{
   return node
 }
 const when=value=>new Date(value).toLocaleString(undefined,{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'})
-const duration=seconds=>[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60]
-const clock=seconds=>duration(seconds).map(n=>String(n).padStart(2,'0')).join(':')
-const label=seconds=>duration(seconds).map((n,i)=>n?n+' '+['hr','min','sec'][i]:'').filter(Boolean).join(' ')
 
-export function organizer({references,recordingKey,task,run,status,canPlan,openPlan,canSchedule}){
+// The host resolves each request from the established pairing. Never send
+// the account ID as a selector. It only scopes the local UI between updates.
+function accountFor(state){
+  if(typeof state.self!=='string' || !state.self.trim()) return
+  const {id,role}=state.account||{}
+  if(id==='owner' && (role==='owner' || role===undefined)) return id
+  if(role==='member' && typeof id==='string' &&
+      /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) return id
+}
+
+export function organizer({references,recordingKey,task,run,read=run,status,canPlan,openPlan,canSchedule}){
   const host=document.getElementById('organizer')
   const dialog=el('dialog','org-dialog')
   dialog.setAttribute('aria-labelledby','org-title')
   dialog.addEventListener('keydown',event=>event.stopPropagation())
   document.body.append(dialog)
-  let current,owner=false,version=0,loadedAt,items,busy=false,pending=false,kind='notes',interval
-  const now=()=>items.now+performance.now()-loadedAt
-
-  let editor,library,notesTab,timersTab,visit=0
-  const filters=()=>library?{notePage:library.page,noteQuery:library.query,noteFilter:library.filter}:{}
+  let current,accountId,version=0,items,busy=false,pending=false,unsupported=false
+  let editor,library,visit=0
+  // A pending navigation may defer a read. Never queue a write for later.
+  const dispatch=(data,fn)=>(data.op==='list' || data.op==='draft'?read:run)(fn,false)
+  const filters=()=>library?{notePage:library.page,noteQuery:library.query,noteFilter:library.filter}:
+    {notePage:items?.notePage||0}
   function dropLibrary(){
     library?.dispose()
     library=undefined
   }
-  function syncTabs(data){
-    if(notesTab) notesTab.textContent='Notes · '+(data.noteCount??data.totalNotes)
-    if(timersTab) timersTab.textContent='Timers · '+data.totalTimers
+  function unavailableForMember(data,error){
+    if(accountId==='owner' || data.op!=='list' || ![400,403,404].includes(error?.status)) return false
+    unsupported=true
+    pending=false
+    items=undefined
+    return true
   }
   function displayChanges(){
-    if(library && items?.libraryV1){
-      syncTabs(items)
-      library.update(items)
-    }else paint()
+    if(library && items?.libraryV1) library.update(items)
+    else paint()
   }
 
   async function mountLibrary(body){
     const scope=version
-    const active=()=>scope===version && owner && kind==='notes' && body.isConnected
+    const active=()=>scope===version && accountId && body.isConnected
     const load=async data=>{
       let value,error
-      await run(async()=>{
+      await dispatch(data,async()=>{
         if(!active() || host.hidden) return
-        try{value=await task('organizer',{timerPage:items?.timerPage||0,...data})}
-        catch(e){error=e;throw e}
-      },false)
+        try{value=await task('organizer',data)}
+        catch(e){
+          if(active() && unavailableForMember(data,e)) return paint()
+          error=e
+          throw e
+        }
+      })
       if(error) throw error
       if(!active() || host.hidden || !value) throw new Error('Reopen Notes when the workspace is ready.')
       items=value
-      loadedAt=performance.now()
-      syncTabs(items)
       return value
     }
     try{
@@ -97,9 +109,9 @@ export function organizer({references,recordingKey,task,run,status,canPlan,openP
         return openPlan(kind,text)
       }
       library=noteLibrary(body,{load,status,blank:libraryBlank('notes',createNote),
-        plan:openPlan?plan:undefined,canSchedule,
+        ...(accountId==='owner' && openPlan?{plan,canSchedule}:{}),
         edit:(item,event)=>note(item,event?.detail>0),
-        remove:item=>remove(item,'notes'),
+        remove,
         copy:item=>copyNote(item,active)
       })
       library.update(items)
@@ -113,6 +125,7 @@ export function organizer({references,recordingKey,task,run,status,canPlan,openP
     }
   }
   function close(){
+    opening?.done()
     opening=undefined
     editor?.dispose()
     editor=undefined
@@ -127,34 +140,34 @@ export function organizer({references,recordingKey,task,run,status,canPlan,openP
   })
   window.addEventListener('pagehide',close)
   new MutationObserver(()=>{if(host.hidden && (dialog.open||editor||opening)) close()}).observe(host,{attributes:true,attributeFilter:['hidden']})
-  function form(title,description,children,caption,build,{danger=false}={}){
-    const h=el('h2','',title)
-    h.id='org-title'
-    const cancel=button('Cancel',close,'minor')
-    cancel.autofocus=danger
-    const save=el('button',danger?'org-danger':'',caption)
+  function remove(item){
+    if(!accountId || host.hidden || busy || dialog.open || editor) return
+    const title=el('h2','','Delete note?')
+    title.id='org-title'
+    const cancel=button('Cancel',close)
+    cancel.autofocus=true
+    const save=el('button','org-danger','Delete note')
     save.type='submit'
     const error=el('p','org-error')
     error.setAttribute('role','alert')
-    const node=el('form','',h,el('p','',description),...children,error,row(cancel,save))
-    node.onsubmit=event=>{
+    const message=el('p','',accountId==='owner'?
+      'This removes the coordinator’s copy. A request receipt or goal may still include the original text.':
+      'This removes your note from the host computer.')
+    const form=el('form','',title,message,error,row(cancel,save))
+    form.onsubmit=event=>{
       event.preventDefault()
       error.textContent=''
-      try{void request(build())}
-      catch(e){error.textContent=e.message}
+      void request({op:'remove',kind:'notes',id:item.id,version:item.version})
     }
-    dialog.replaceChildren(node)
+    dialog.replaceChildren(form)
     dialog.showModal()
   }
-  function adapter(item){
-    return item?{op:'edit',id:item.id,version:item.version}:{op:'create'}
-  }
-  const noteId=()=>/^#organizer\/note\/(new|[a-f0-9-]{36})$/i.exec(location.hash)?.[1]
+  const noteId=()=>currentWorkspace().id
   let opening
   async function note(item,pointer,linked){
-    if(editor || opening || !owner || host.hidden || busy || dialog.open) return
-    const scope=version,ticket=opening={}
-    const current=()=>scope===version && owner && !host.hidden && (opening===ticket || editor===ticket.editor && !!editor)
+    if(editor || opening || !accountId || (accountId!=='owner' && !items) || host.hidden || busy || dialog.open) return
+    const scope=version,ticket=opening={done:openingNotePage(host)}
+    const current=()=>scope===version && accountId && !host.hidden && (opening===ticket || editor===ticket.editor && !!editor)
     let queue=Promise.resolve()
     const request=(data,endpoint='organizer')=>{
       // Keep the portal’s session and pairing checks for every read and
@@ -162,11 +175,13 @@ export function organizer({references,recordingKey,task,run,status,canPlan,openP
       const next=queue.then(async()=>{
         let value,error
         if(!current()) throw new Error('Reopen Notes in this workspace.')
-        await run(async()=>{
+        if(accountId!=='owner' && (endpoint!=='organizer' || !['draft','create','edit'].includes(data.op)))
+          throw new Error('This tool is unavailable for this account.')
+        await dispatch(data,async()=>{
           if(!current()) return
           try{value=await task(endpoint,data)}
           catch(e){error=e;throw e}
-        },false)
+        })
         if(error) throw error
         if(!current() || !value) throw new Error('Reconnect to this workspace and try again.')
         return value
@@ -175,18 +190,22 @@ export function organizer({references,recordingKey,task,run,status,canPlan,openP
       return next
     }
     try{
-      const {notePage}=await import('/note-editor.js')
-      if(!current() || dialog.open) return
       const id=item?.id || (linked!=='new'?linked:undefined)
-      const data=items?.autosave || linked?await request({op:'draft',id}):{note:item,writing:items?.writing}
-      const recovery=await recordingKey?.()
+      const [{notePage},data]=await Promise.all([
+        import('/note-editor.js'),
+        items?.autosave || linked?request({op:'draft',id}):{note:item,writing:items?.writing}
+      ])
+      if(!current() || dialog.open) return
+      const owner=accountId==='owner'
+      const recovery=owner?await recordingKey?.():undefined
       if(!current() || (linked && noteId()!==linked)) return
       if(id && (data.note?.id!==id || !data.note.version)) throw Error('Refresh Notes to open this note.')
-      editor=ticket.editor=notePage(host,{...data,references,recordingKey:recovery,pointer,portal:true,request,
-        filters:()=>({notePage:items?.notePage||0,timerPage:items?.timerPage||0,...filters()}),
+      ticket.done()
+      editor=ticket.editor=notePage(host,{...data,writing:owner?data.writing:undefined,
+        references:owner?references:undefined,recordingKey:recovery,pointer,portal:true,request,
+        filters,
         refresh:result=>{
           items=result
-          loadedAt=performance.now()
           pending=false
         },
         closed:(id,saved)=>{
@@ -201,15 +220,18 @@ export function organizer({references,recordingKey,task,run,status,canPlan,openP
       })
     }catch(e){
       if(current()){
-        if(linked && noteId()===linked) history.replaceState(null,'',location.pathname+location.search+'#organizer')
+        if(linked && noteId()===linked) history.replaceState(null,'',workspacePath('organizer'))
         status(e.message||'Could not open the note editor. Reload and try again.',true)
       }
-    }finally{if(opening===ticket) opening=undefined}
+    }finally{
+      ticket.done()
+      if(opening===ticket) opening=undefined
+    }
   }
   const requestList=()=>request({op:'list'})
   function openLinked(){
     const target=noteId()
-    if(target && !host.hidden && items && owner && !editor && !busy) void note(undefined,false,target)
+    if(target && !host.hidden && items && accountId && !editor && !busy) void note(undefined,false,target)
   }
   window.addEventListener('luma-leave-note',event=>{
     if(!editor || host.hidden) return
@@ -219,33 +241,8 @@ export function organizer({references,recordingKey,task,run,status,canPlan,openP
       editor.requestClose()
     }else close()
   })
-  function timer(item){
-    const controls=['Hours','Minutes','Seconds'].map((name,index)=>{
-      const control=el('input')
-      Object.assign(control,{type:'number',inputMode:'numeric',min:'0',max:index?'59':'24',required:true,step:'1'})
-      return el('label','',name,control)
-    })
-    const fields=controls.map(node=>node.querySelector('input'))
-    const set=seconds=>duration(seconds).forEach((n,i)=>fields[i].value=n)
-    set(item?.seconds||1500)
-    const quick=row(...[300,900,1500,3600].map(n=>button(label(n),()=>set(n),'org-pick')))
-    form(item?'Restart timer':'New timer',item?'This replaces the current timer and starts counting down again.':
-      'The timer runs on the coordinator for up to 24 hours.',[quick,el('div','org-clock-fields',...controls)],
-      item?'Restart timer':'Start timer',()=>{
-        const [hours,minutes,seconds]=fields.map(field=>field.valueAsNumber)
-        const value=hours*3600+minutes*60+seconds
-        if(!Number.isInteger(value)||value<1||value>86400) throw new Error('Choose between one second and 24 hours.')
-        return {...adapter(item),kind:'timers',seconds:value}
-      })
-  }
-  function remove(item,type){
-    const isNote=type==='notes'
-    const prompt=isNote?'Delete note':item.endsAt>now()?'Stop timer':'Dismiss timer'
-    form(prompt+'?',isNote?'This removes the coordinator’s copy. A request receipt or goal may still include the original text.':
-      'This removes the timer from the coordinator.',[],prompt,()=>({op:'remove',kind:type,id:item.id,version:item.version}),{danger:true})
-  }
   async function request(data){
-    if(!owner || busy) return
+    if(!accountId || busy) return
     const token=version
     let started=false
     busy=true
@@ -256,23 +253,25 @@ export function organizer({references,recordingKey,task,run,status,canPlan,openP
     const wait=event=>event.preventDefault()
     if(dialog.open) dialog.addEventListener('cancel',wait)
     try{
-      await run(async()=>{
-        if(token!==version || !owner) return
+      await dispatch(data,async()=>{
+        if(token!==version || !accountId) return
         started=true
         try{
-          const result=await task('organizer',{notePage:items?.notePage||0,timerPage:items?.timerPage||0,...filters(),...data})
-          if(token!==version || !owner) return
+          const result=await task('organizer',{...filters(),...data})
+          if(token!==version || !accountId) return
           items=result
-          loadedAt=performance.now()
+          unsupported=false
           pending=false
           close()
           displayChanges()
-          if(data.op!=='list') status(data.op==='remove'?'Removed from the coordinator.':data.kind==='notes'?'Note saved.':'Timer started.')
+          if(data.op==='remove') status('Note deleted.')
         }catch(e){
-          if(token===version && dialog.open) dialog.querySelector('.org-error').textContent=e.message
+          if(token!==version) return
+          if(unavailableForMember(data,e)) return
+          if(dialog.open) dialog.querySelector('.org-error').textContent=e.message
           throw e
         }
-      },false)
+      })
     }finally{
       controls.forEach(node=>node.disabled=false)
       dialog.removeEventListener('cancel',wait)
@@ -280,7 +279,7 @@ export function organizer({references,recordingKey,task,run,status,canPlan,openP
         busy=false
         host.removeAttribute('aria-busy')
         if(!started && !items) pending=true
-        if(!items) paint()
+        if(!items || host.querySelector(':scope > .luma-skeleton')) paint()
         else openLinked()
       }
     }
@@ -288,7 +287,7 @@ export function organizer({references,recordingKey,task,run,status,canPlan,openP
 
   async function copyNote(item,active){
     const scope=version
-    const current=()=>scope===version && owner && !host.hidden && active() && !dialog.open
+    const current=()=>scope===version && accountId && !host.hidden && active() && !dialog.open
     if(!current()) return
     try{
       await navigator.clipboard.writeText(item.text)
@@ -316,133 +315,93 @@ export function organizer({references,recordingKey,task,run,status,canPlan,openP
     const body=el('p','org-note',item.text)
     const copy=button('Copy',()=>copyNote(item,()=>body.isConnected))
     return el('article','org-card',small((item.updatedAt?'Edited ':'')+when(item.updatedAt||item.createdAt)),
-      body,row(button('Edit',event=>note(item,event.detail>0)),copy,button('Delete',()=>remove(item,'notes'),'org-danger')))
-  }
-  function timerCard(item){
-    const value=el('time')
-    value.dateTime=new Date(item.endsAt).toISOString()
-    const bar=el('progress')
-    bar.max=item.seconds
-    bar.setAttribute('aria-label','Time remaining')
-    const stop=button('Stop',()=>remove(item,'timers'),'org-danger')
-    const card=el('article','org-card org-timer',
-      row(value,el('span','',label(item.seconds))),bar,small(''),row(button('Restart',()=>timer(item)),stop))
-    card.update=timestamp=>{
-      const left=Math.max(0,Math.ceil((item.endsAt-timestamp)/1000))
-      value.textContent=left?clock(left):'Finished'
-      bar.value=left
-      bar.setAttribute('aria-valuetext',left?label(left):'Finished')
-      card.querySelector('small').textContent=(left?'Ends ':'Ended ')+when(item.endsAt)
-      stop.textContent=left?'Stop':'Dismiss'
-      card.classList.toggle('elapsed',left===0)
-    }
-    return card
-  }
-  function tick(){
-    clearTimeout(interval)
-    if(!items || kind!=='timers' || host.hidden || document.hidden) return
-    const timestamp=now()
-    for(const card of host.querySelectorAll('.org-timer')) card.update(timestamp)
-    if(items.timers.some(timer=>timer.endsAt>timestamp)) interval=setTimeout(tick,1000)
-  }
-  document.addEventListener('visibilitychange',tick)
-  new MutationObserver(tick).observe(host,{attributes:true,attributeFilter:['hidden']})
-  function tabs(type,name,total){
-    const b=button(name+(items?' · '+total:''),()=>{
-      kind=type
-      paint()
-      host.querySelector('[aria-pressed=true]')?.focus()
-    },'org-tab')
-    b.setAttribute('aria-pressed',String(type===kind))
-    return b
+      body,row(button('Edit',event=>note(item,event.detail>0)),copy,button('Delete',()=>remove(item),'org-danger')))
   }
   const createNote=event=>note(undefined,event.detail>0)
-  function paint(){
+  function paint(loading=false){
     dropLibrary()
-    clearTimeout(interval)
-    const notes=kind==='notes',create=notes?createNote:()=>timer()
-    const intro=libraryHeader(kind,owner?create:null)
-    if(!owner){
-      host.replaceChildren(intro,el('p','',current?'Only the Constellation owner can access the coordinator’s notes and timers.':'Checking your Constellation access…'))
+    const create=accountId==='owner' || !!(accountId && items)
+    const intro=libraryHeader('notes',create?createNote:null)
+    if(!accountId){
+      host.replaceChildren(intro,el('p','',current?'Notes are unavailable for this account.':'Checking your Constellation access…'))
       return
     }
-    notesTab=tabs('notes','Notes',items?.noteCount??items?.totalNotes)
-    timersTab=tabs('timers','Timers',items?.totalTimers)
-    const header=row(notesTab,timersTab)
-    const refresh=button('Refresh',()=>library?library.reload():request({op:'list'}),'quiet')
-    refresh.id='refresh-organizer'
-    header.append(small('On this coordinator · Owner only'),refresh)
-    intro.lastElementChild.id=notes?'new-note':'new-timer'
-    host.replaceChildren(intro,header)
-    if(!items){
-      if(busy || pending){
+    if(create) intro.lastElementChild.id='new-note'
+    host.replaceChildren(intro)
+    if(accountId!=='owner')
+      host.append(el('p','library-info','Your notes are saved on this Constellation’s host computer.'))
+    if(!items || loading){
+      if(busy){
         const placeholder=el('div','luma-skeleton')
         placeholder.setAttribute('role','status')
-        placeholder.setAttribute('aria-label','Loading notes and timers')
+        placeholder.setAttribute('aria-label','Loading notes')
         host.append(placeholder)
-      }else host.append(el('p','org-empty','Refresh to load your notes and timers.'))
+      }else{
+        const retry=el('div','org-empty')
+        if(unsupported) retry.append(el('p','','Personal notes are unavailable. Ask the host to update Luma, then try again.'))
+        retry.append(button('Try loading notes again',requestList))
+        host.append(retry)
+      }
       return
     }
-    if(notes && items.libraryV1){
+    if(items.libraryV1){
       const body=el('div','org-library',el('div','luma-skeleton'))
       host.append(body)
       void mountLibrary(body)
       return
     }
-    const cards=items[kind].map(notes?noteCard:timerCard)
-    if(!cards.length) host.append(libraryBlank(kind,create))
-    else host.append(el('div','org-list '+kind,...cards))
-    const total=notes?items.totalNotes:items.totalTimers
-    if(total>items.pageSize){
-      const key=notes?'notePage':'timerPage'
-      const page=items[key],pages=Math.ceil(total/items.pageSize)
-      const select=async n=>{
-        await request({op:'list',[key]:n})
-        host.querySelector('[aria-pressed=true]')?.focus()
+    // Earlier coordinators return a simple paginated list without filters.
+    const cards=items.notes.map(noteCard)
+    if(!cards.length) host.append(libraryBlank('notes',createNote))
+    else host.append(el('div','org-list',...cards))
+    if(items.totalNotes>items.pageSize){
+      const page=items.notePage,pages=Math.ceil(items.totalNotes/items.pageSize)
+      const select=async notePage=>{
+        const scope=version
+        await request({op:'list',notePage})
+        if(scope===version && !host.hidden)
+          host.querySelector('.org-pages button:enabled')?.focus()
       }
       const prev=button('Previous',()=>select(page-1)),next=button('Next',()=>select(page+1))
       prev.disabled=page===0
       next.disabled=page>=pages-1
-      host.append(row(prev,small('Page '+(page+1)+' of '+pages),next))
+      host.append(el('div','org-row org-pages',prev,small('Page '+(page+1)+' of '+pages),next))
     }
-    tick()
   }
   function reset(){
     dropLibrary()
-    notesTab=timersTab=undefined
     version++
-    current=items=undefined
-    busy=owner=pending=false
-    kind='notes'
-    clearTimeout(interval)
+    current=accountId=items=undefined
+    busy=unsupported=pending=false
     close()
     host.removeAttribute('aria-busy')
     host.replaceChildren()
   }
   function render(state){
-    const allowed=state.account?.id==='owner' && state.account.role!=='member'
-    if(current===state.self && owner===allowed){
+    const allowed=accountFor(state)
+    if(current===state.self && accountId===allowed){
       library?.syncPlan?.()
-      if(pending && owner && !host.hidden && !busy) void open()
+      if(pending && accountId && !host.hidden && !busy) void open()
       return
     }
     const requested=pending || !host.hidden
+    if(current && !host.hidden && noteId()) history.replaceState(null,'',workspacePath('organizer'))
     reset()
     current=state.self
-    owner=allowed
+    accountId=allowed
     paint()
-    if(requested && owner) void open()
+    if(requested && accountId) void open()
   }
   function open(){
     visit++
     if(!current) pending=true
-    if(!current || !owner) return paint()
+    if(!current || !accountId) return paint()
     if(busy || editor) return
     pending=false
     if(noteId() && items) return openLinked()
     if(library) return library.reload()
     const load=request({op:'list'})
-    if(!items) paint()
+    if(!items?.notes.length) paint(true)
     return load
   }
   return {render,open,reset}

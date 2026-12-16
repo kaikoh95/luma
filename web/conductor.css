@@ -149,7 +149,10 @@
   content:'';position:absolute;width:6px;height:6px;border-radius:50%;top:5px;right:4px;background:var(--teal)
 }
 :is(#composer,#ask,#la-panel) .la-extras{
-  position:fixed;inset:auto;z-index:1100;box-sizing:border-box;display:grid;align-items:stretch;gap:2px;
+  /* WebKit stretches top-layer grids to the viewport's height limit unless
+     the popover and its rows explicitly size to their contents. */
+  position:fixed;inset:auto;z-index:1100;box-sizing:border-box;height:max-content;
+  display:grid;grid-auto-rows:max-content;grid-template-columns:minmax(0,1fr);align-content:start;gap:2px;
   width:min(246px,calc(100vw - 24px));padding:6px;margin:0;overflow:auto;overscroll-behavior:contain;
   background:var(--la-card);color:var(--ink);box-shadow:var(--la-shadow);border:1px solid var(--line);border-radius:18px
 }
@@ -305,7 +308,7 @@ body>.la-splash:not([hidden]){
   width:100%;height:100%;max-height:none;background:
     radial-gradient(ellipse 250px 175px at 50% 43%,#45d9bb1c,transparent),var(--canvas,#fff);
   color:var(--ink);font-size:16px;font-weight:550;letter-spacing:-.024em;
-  pointer-events:none;border-radius:0;overflow:hidden;transition:none
+  pointer-events:none;border-radius:0;overflow:hidden;transition:none;animation:none
 }
 body>.la-splash:not([hidden])::before,body>.la-splash:not([hidden])::after{
   content:"";position:absolute;inset:calc(50% + 56px) auto auto 50%;transform:translateX(-50%);
@@ -322,11 +325,11 @@ body>.la-splash:not([hidden])::after{top:calc(50% + 76px);width:min(36vw,148px);
   background:none;border:1px solid #123f40;border-top:0;animation:none
 }
 .la-sleeper[data-mood=sleeping] .run-luma em{animation:none;opacity:0}
-.la-sleeper[data-mood=sleeping]::before,.la-sleeper[data-mood=sleeping]::after{
+.la-sleeper::before,.la-sleeper::after{
   content:'z';position:absolute;top:0;right:0;font-size:6px;font-weight:700;color:var(--teal);
   line-height:1;transform:rotate(12deg)
 }
-.la-sleeper[data-mood=sleeping]::after{top:-8px;right:-6px;font-size:8px;transform:rotate(-7deg)}
+.la-sleeper::after{top:-8px;right:-6px;font-size:8px;transform:rotate(-7deg)}
 /* Even if the module graph fails to load, a normal link can retry the page. */
 .la-splash .la-reload{
   position:absolute;bottom:max(4%,env(safe-area-inset-bottom));display:grid;place-items:center;
@@ -345,19 +348,38 @@ body>.la-splash:not([hidden])::after{top:calc(50% + 76px);width:min(36vw,148px);
   .la-splash .la-reload{color:LinkText}
 }
 @media(prefers-reduced-motion:no-preference){
-  body>.la-splash:not([hidden]){animation:la-sleep-in .16s .12s backwards}
-  .la-sleeper[data-mood=sleeping]>.run-luma{animation:la-breathe 2.8s ease-in-out infinite}
+  .la-sleeper{animation:la-breathe 2.8s ease-in-out infinite}
   .la-sleeper[data-mood=sleeping]::before,.la-sleeper[data-mood=sleeping]::after{
     animation:la-dream 2.8s ease-in-out infinite
   }
   .la-sleeper[data-mood=sleeping]::after{animation-delay:-1.8s}
-  body>.la-splash.la-awake{animation:la-wake-out .34s ease-out forwards}
-  .la-awake .la-sleeper>.run-luma{animation:la-stretch .3s ease-out}
-  .la-awake .run-luma i::before,.la-awake .run-luma i::after{animation:la-eyes-open .12s ease-out}
-  @keyframes la-sleep-in{from{opacity:0}}
-  @keyframes la-breathe{50%{translate:0 -1.6px;transform:rotate(-6deg) scale(1.03)}}
+  .la-awake .la-sleeper{animation-play-state:paused}
+  .la-awake .la-sleeper::before,.la-awake .la-sleeper::after{animation:la-dream-away .15s ease-out forwards}
+  .la-awake .la-sleeper>.run-luma{animation:la-stretch .46s ease-in-out both}
+  .la-awake .run-luma i::before,.la-awake .run-luma i::after{animation:la-eyes-open .25s ease-out both}
+  .la-awake .run-luma em{animation:la-spark .44s ease-out both}
+  .la-awake .run-luma::before{--reach:-4px}
+  .la-awake .run-luma::after{--reach:4px}
+  .la-awake .run-luma::before,.la-awake .run-luma::after{animation:la-reach .46s ease-in-out}
+  body>.la-splash.la-dissolve{animation:la-wake-out .2s ease-in-out forwards}
+  @keyframes la-breathe{50%{translate:0 -3px}}
   @keyframes la-dream{0%,100%{opacity:.25;translate:0 1px}55%{opacity:1;translate:1px -1.5px}}
-  @keyframes la-eyes-open{from{transform:scaleY(.1)}}
-  @keyframes la-stretch{from{transform:rotate(-8deg)}55%{transform:translateY(-3px) rotate(2deg) scale(1.05)}}
-  @keyframes la-wake-out{28%{opacity:1}to{opacity:0}}
+  @keyframes la-dream-away{to{opacity:0;translate:2px -4px}}
+  @keyframes la-eyes-open{
+    0%,24%{transform:scaleY(.1)}
+    75%{transform:scaleY(1.12)}
+  }
+  @keyframes la-stretch{
+    from{transform:rotate(-9deg)}
+    16%{transform:translateY(1px) rotate(-10deg) scale(1.04,.91)}
+    47%{transform:translateY(-7px) rotate(6deg) scale(1.03,1.1)}
+    78%{transform:translateY(1px) rotate(-2deg) scale(1.04,.96)}
+    to{transform:none}
+  }
+  @keyframes la-reach{16%,100%{translate:0 0}50%{translate:var(--reach) -4px}}
+  @keyframes la-spark{
+    0%,24%{opacity:0;transform:translate(-2px,3px) scale(.2) rotate(-45deg)}
+    56%{opacity:1;transform:translate(2px,-3px) scale(1.32) rotate(12deg)}
+  }
+  @keyframes la-wake-out{to{opacity:0}}
 }

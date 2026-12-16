@@ -24,7 +24,7 @@ luma-appearance .luma-palette{box-sizing:border-box;background:var(--choice-bg);
 
 /* One rail for the linked workspace, local dashboard and direct device view. */
 aside .side-scroll{display:flex;flex-direction:column;flex:1;min-height:70px;overflow:auto;scrollbar-width:thin;margin:-4px;padding:4px}
-aside :is(nav,.connected,.recents,#recent-chats){display:flex;flex-direction:column;gap:3px}
+aside :is(nav,.connected){display:flex;flex-direction:column;gap:3px}
 aside :is(nav,.rail-bottom,.connected){flex:none}
 aside .side-scroll button:not(.icon),aside .rail-bottom>button,aside>button.settings{
   display:flex;align-items:center;justify-content:flex-start;flex-shrink:0;width:100%;gap:12px;
@@ -54,17 +54,16 @@ kbd[data-hotkey]{display:none;margin-inline-start:auto;white-space:nowrap;pointe
 :root[data-shortcuts=alt] aside button:enabled kbd:not([data-alternate]){display:none}
 :root[data-shortcuts=alt] aside kbd[data-alternate]::after{content:attr(data-alternate)}
 aside #count{margin-left:auto}
-aside .recents{margin-top:24px;flex:1;overflow-y:auto;min-height:66px;scrollbar-width:thin}
-aside .recents:empty,aside .recents:has(#recent-chats:empty){min-height:0;margin-top:0}
-aside .recents:has(#recent-chats:empty) .side-heading{display:none}
 aside .side-heading{
   display:flex;align-items:center;justify-content:space-between;min-height:28px;padding:0 12px;
   color:var(--rail-dim,#616c65);font-size:12px;font-weight:550;letter-spacing:.01em
 }
-aside .side-heading .icon{width:24px;min-width:24px;height:24px;padding:0;margin-right:-4px}
+aside .connected{--machine-action:28px;--machine-inset:4px}
+aside .devices .side-heading{padding-inline-end:var(--machine-inset)}
+aside .side-heading .icon{display:grid;place-items:center;width:var(--machine-action);min-width:var(--machine-action);height:var(--machine-action);padding:0;margin:0}
+aside .side-scroll .machine-choice:not(.icon){padding-inline-end:calc(var(--machine-inset) + var(--machine-action) / 2 - 3.5px)}
 aside .side-heading svg{width:16px}
-aside .side-scroll .recents button:not(.icon){min-height:34px;font-weight:445;font-size:13px}
-aside .connected{padding-top:12px;max-height:35vh;overflow-y:auto;scrollbar-width:thin}
+aside .connected{margin-top:auto;padding-top:16px}
 aside .side-scroll .connected button:not(.icon){font-size:13px}
 aside .machine-heading{display:flex;align-items:center;gap:6px}
 aside .machine-heading svg{height:16px;color:var(--rail-accent,#0b6052)}
@@ -81,30 +80,29 @@ aside .rail-bottom::before,aside>button.settings[data-do=usage]::before{content:
   aside .side-scroll nav,aside .connected{gap:1px}
   aside .side-scroll button:not(.icon,.new){min-height:34px}
   aside .rail-bottom button.settings,aside>button.settings{min-height:40px}
-  aside .recents{margin-top:14px}
-  aside .connected{padding-top:5px}
+  aside .connected{padding-top:12px}
 }
 @media(max-height:650px),(max-width:800px){
   aside :is(.rail-brand,.brand){height:55px}
-  aside :is(.recents,.connected){max-height:none;min-height:0;overflow:visible;flex:none}
   aside .side-scroll nav,aside .connected{gap:0}
   aside .side-scroll button.new{margin-bottom:5px;min-height:36px}
 }
 @media(max-width:800px){
-  aside .side-scroll button:not(.icon),aside .rail-bottom>button.settings,aside .side-scroll .recents button:not(.icon){font-size:14px;min-height:44px}
+  aside .side-scroll button:not(.icon),aside .rail-bottom>button.settings{font-size:14px;min-height:44px}
   aside .side-scroll button.new{min-height:46px}
-  aside .side-heading .icon{width:40px;height:40px}
+  aside .connected{--machine-action:44px;--machine-inset:0px}
 }
 
-/* Show the app menu shortcut only where the native Luma panel exists. */
+/* Match the active platform’s sidebar and Luma panel shortcuts. */
 :root:is([data-shortcuts=mac],[data-shortcuts=pc]) [data-sidebar-key]{position:relative}
 :root:is([data-shortcuts=mac],[data-shortcuts=pc]) [data-sidebar-key]::after{
   content:attr(data-sidebar-key) / '';position:absolute;top:calc(100% - 4px);z-index:2;
   white-space:nowrap;pointer-events:none;border-radius:5px;padding:2px 4px;
   font:600 11px/1.25 system-ui;color:var(--ink);background:var(--raised,#fff);box-shadow:0 0 0 1px var(--line)
 }
-:root[data-shortcuts=mac][data-luma-panel-key] #luma-agent .la-launch::after{
-  content:'⌘⇧L' / '';position:absolute;bottom:0;right:0;pointer-events:none;border-radius:5px;
+:root[data-shortcuts=mac] #luma-agent .la-launch[aria-keyshortcuts="Meta+L"]::after,
+:root[data-shortcuts=alt] #luma-agent .la-launch[aria-keyshortcuts="Alt+Shift+L"]::after{
+  content:attr(data-hotkey) / '';position:absolute;bottom:0;right:0;pointer-events:none;border-radius:5px;
   padding:2px 4px;font:600 11px/1.25 system-ui;color:var(--ink);background:var(--raised);box-shadow:0 0 0 1px var(--line)
 }
 /* Shared libraries in the coordinator and the signed-in portal. */
@@ -323,6 +321,13 @@ button.settings-back svg{width:16px;height:16px}
 }
 .luma-skeleton::after{top:39px;height:9px;width:min(60%,510px);color:var(--sk-soft)}
 .luma-skeleton.compact{height:68px}
+:is(#content,#organizer):has(>.note-opening)>:not(.note-opening,.note-page){display:none!important}
+.luma-skeleton.note-opening:not([hidden]){
+  width:100%;margin-top:14px;animation:none;transition:none;visibility:visible;
+  background:linear-gradient(var(--sk-soft),var(--sk-soft)) 0 54px/100% 1px no-repeat
+}
+.luma-skeleton.note-opening::before{left:0;top:10px;width:min(48%,210px);height:21px;box-shadow:none}
+.luma-skeleton.note-opening::after{left:0;top:86px;width:min(86%,610px);height:12px;box-shadow:0 28px currentColor,0 56px currentColor}
 .luma-skeleton.page-load{width:min(calc(100% - 32px),var(--col,1080px));margin:24px auto;max-height:55dvh}
 .luma-skeleton.welcome-load{
   width:min(calc(100% - 32px),800px);height:318px;max-height:62dvh;margin:auto;
@@ -385,3 +390,55 @@ main[data-view] #desktop-loading,main:not([data-view]) #desktop-loading~:is(#con
 .header-appearance .luma-palette {display:grid;gap:3px;border:1px solid var(--line,#74827e60);box-shadow:0 14px 32px #0003;padding:5px}
 :root .header-appearance .luma-palette button[data-theme-choice] {justify-content:flex-start;min-height:44px;padding:0 9px}
 :root .header-appearance .luma-palette button[data-theme-choice] span {display:inline}
+
+/* Single-value fields keep their native value, focus and touch picker.
+   Compact controls with a purpose-built trigger keep their own layout. */
+@media(forced-colors:none){
+  :root :is(body,#agent-config) select:not([multiple],[size]:not([size="1"]),[data-native],.picker select,
+      #target,#chat-permission,#live-key,.la-target,.sv-layout,.dg-inspector select,[data-nr=speed]){
+    --luma-field:picker;
+    --field-arrow:color-mix(in srgb,var(--ink) 70%,transparent);
+    appearance:none;-webkit-appearance:none;
+    min-width:0;max-width:100%;min-height:42px;
+    padding:9px 38px 9px 13px;text-overflow:ellipsis;white-space:nowrap;
+    border-radius:12px;border:1px solid color-mix(in srgb,var(--line),var(--ink) 13%);
+    color:var(--ink);background-color:var(--surface,#fff);
+    background-image:linear-gradient(45deg,transparent 39%,var(--field-arrow) 40% 61%,transparent 62%),
+      linear-gradient(-45deg,transparent 39%,var(--field-arrow) 40% 61%,transparent 62%);
+    background-repeat:no-repeat;background-size:6px 6px,6px 6px;
+    background-position:calc(100% - 19px) 52%,calc(100% - 14px) 52%;
+    font-weight:510;line-height:1.4;cursor:pointer;
+  }
+  :root :is(body,#agent-config) select#advanced-machine{min-height:46px;font-size:15px}
+  :root :is(body,#agent-config) select#advanced-machine:enabled:hover,
+  :root :is(body,#agent-config) select[aria-expanded=true]{border-color:var(--teal);--field-arrow:var(--teal)}
+  :root :is(body,#agent-config) select[aria-expanded=true]{box-shadow:0 0 0 3px color-mix(in srgb,var(--teal) 14%,transparent)}
+  :root :is(body,#agent-config) select:disabled{cursor:default}
+  @media(pointer:coarse){
+    :root :is(body,#agent-config) select#advanced-machine{font-size:16px}
+  }
+}
+.luma-dropdown[popover]{
+  position:fixed;inset:auto;margin:0;box-sizing:border-box;overflow:auto;overscroll-behavior:contain;
+  padding:5px;scroll-padding:5px;border-radius:15px;border:1px solid var(--line);
+  background:var(--surface,#fff);color:var(--ink);font:inherit;font-size:14px;letter-spacing:-.015em;
+  box-shadow:0 12px 36px #071d1c26,0 2px 7px #071d1c0d;outline:none;user-select:none;
+}
+.luma-dropdown [role=option]{
+  display:flex;align-items:center;gap:10px;border-radius:10px;padding:9px 11px;cursor:pointer;
+  min-height:39px;font-weight:470;line-height:1.4;overflow-wrap:anywhere;
+}
+.luma-dropdown [role=option] bdi{flex:1;min-width:0}
+.luma-dropdown [aria-selected=true]{color:color-mix(in srgb,var(--teal) 72%,var(--ink));font-weight:620}
+.luma-dropdown [aria-selected=true]::after{
+  content:'';width:6px;height:11px;flex:none;margin:0 4px 3px 3px;
+  border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);
+}
+.luma-dropdown [aria-disabled=true]{color:var(--dim);cursor:default}
+.luma-dropdown [role=option].current{background:var(--mint)}
+.luma-dropdown.keyboard .current{outline:2px solid var(--teal);outline-offset:-2px}
+.luma-dropdown .group-name{font-size:12px;color:var(--dim);font-weight:610;padding:7px 11px 4px}
+@media(prefers-reduced-motion:no-preference){
+  .luma-dropdown:popover-open{animation:luma-dropdown-in .12s ease-out}
+  @keyframes luma-dropdown-in{from{opacity:0;translate:0 -3px}}
+}

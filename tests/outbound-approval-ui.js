@@ -71,7 +71,8 @@ try{
   const dismiss=()=>page.keyboard.press('Escape')
   const approval=['POST','/v1/jobs/'+id+'/approve','{}']
 
-  await page.locator('#recents button').first().click()
+  await page.click('aside [data-do=chats]')
+  await page.locator('.cl-list button').first().click()
   await page.fill('#input','Unsent draft')
   await review.press('Enter')
   assert.equal(await dialog.locator('#outbound-value').textContent(),exact)

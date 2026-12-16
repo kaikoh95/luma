@@ -42,6 +42,15 @@ final class DashboardNavigation {
         }
     }()
 
+    // Keep Command-L local to the active Luma window, including Float.
+    // Other apps use it for their address bar or their own commands.
+    static func panelMenuItem(target: AnyObject, action: Selector) -> NSMenuItem {
+        let item = NSMenuItem(title: "Show Luma Panel", action: action, keyEquivalent: "l")
+        item.keyEquivalentModifierMask = .command
+        item.target = target
+        return item
+    }
+
     enum Destination {
         case screen(Screen)
         case review, history, schedules, agentSetup, conductor
@@ -58,10 +67,19 @@ final class DashboardNavigation {
         }
     }
 
+    static func noteID(_ url: URL?) -> String? {
+        let base = LocalServer.origin.appendingPathComponent("notes").absoluteString
+        guard let raw = url?.absoluteString,
+              let prefix = [base + "/", base + "#note/"].first(where: { raw.hasPrefix($0) }) else { return nil }
+        let id = String(raw.dropFirst(prefix.count))
+        return id == "new" || (id.count == 36 && UUID(uuidString: id) != nil) ? id : nil
+    }
+
     static func isDashboard(_ url: URL?) -> Bool {
         guard LocalServer.owns(url), let path = url?.path else { return false }
         if LocalServer.linked(url) { return true }
         if path == "/" || path == "/setup" || path == "/setup/tailscale" { return true }
+        if path.hasPrefix("/notes/") { return noteID(url) != nil }
         return Screen.allCases.contains { $0 != .install && path == "/" + $0.rawValue }
     }
 

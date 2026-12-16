@@ -128,3 +128,151 @@
     else if(panel.dispatchEvent(new Event('cancel',{cancelable:true})) && panel.open) panel.close()
   },true)
 })()
+
+// Keep the select itself in the form. Use one transient top-layer list for
+// fine pointers, including desktop WebKit. Touch and forced colors stay native.
+;(()=>{
+  if(!HTMLElement.prototype.showPopover) return
+  const desktop=matchMedia('(pointer:fine) and (forced-colors:none)')
+  let active
+  function open(event){
+    const field=event.target
+    if(!event.isTrusted || event.defaultPrevented || !(field instanceof HTMLSelectElement) ||
+        !desktop.matches || field.matches(':disabled') || !field.length ||
+        getComputedStyle(field).getPropertyValue('--luma-field').trim()!=='picker') return
+    const keys=event.type==='keydown'
+    if(keys){
+      if(event.isComposing || event.ctrlKey || event.metaKey || event.shiftKey ||
+          !(['Enter',' ','F4'].includes(event.key) || (event.altKey && event.key==='ArrowDown'))) return
+    }else if(event.button!==0 || event.ctrlKey || event.sourceCapabilities?.firesTouchEvents) return
+    event.preventDefault()
+    event.stopPropagation()
+    if(active) return active.close()
+    field.focus({preventScroll:true})
+    if(!field.isConnected || field.matches(':disabled')) return
+    const menu=document.createElement('div')
+    menu.id='luma-dropdown'
+    menu.className=menu.id
+    menu.popover='manual'
+    menu.setAttribute('role','listbox')
+    menu.tabIndex=-1
+    const label=field.getAttribute('aria-labelledby')
+    if(label) menu.setAttribute('aria-labelledby',label)
+    else menu.setAttribute('aria-label',field.getAttribute('aria-label') ||
+      field.labels[0]?.innerText.trim() || field.title || 'Choose an option')
+    const choices=[]
+    let current,group,query='',last=0
+    for(const option of field.options){
+      if(option.hidden || option.parentElement.hidden) continue
+      if(option.parentElement!==group){
+        group=option.parentElement
+        if(group instanceof HTMLOptGroupElement){
+          const heading=document.createElement('div')
+          heading.textContent=group.label
+          heading.className='group-name'
+          menu.append(heading)
+        }
+      }
+      const row=document.createElement('div'),name=document.createElement('bdi')
+      name.textContent=option.label
+      row.id=menu.id+'-'+option.index
+      row.setAttribute('role','option')
+      row.setAttribute('aria-selected',String(option.selected))
+      row.append(name)
+      menu.append(row)
+      if(option.matches(':disabled')) row.setAttribute('aria-disabled','true')
+      else{
+        const item={option,row,index:choices.length}
+        choices.push(item)
+        if(option.selected) current=item
+        row.onpointermove=()=>highlight(item,false)
+        row.onclick=e=>{if(e.isTrusted) select(item)}
+      }
+    }
+    if(!menu.childElementCount) return
+    const events=new AbortController(),{signal}=events
+    const previous=field.getAttribute('aria-controls')
+    const observer=new MutationObserver(changes=>{
+      if(!field.isConnected || !field.getClientRects().length || field.matches(':disabled') ||
+          field.closest('[inert]') || changes.some(change=>field.contains(change.target))) close()
+    })
+    function close(restore=false){
+      if(signal.aborted) return
+      events.abort()
+      observer.disconnect()
+      active=null
+      menu.remove()
+      field.removeAttribute('aria-expanded')
+      if(previous) field.setAttribute('aria-controls',previous)
+      else field.removeAttribute('aria-controls')
+      if(restore && field.isConnected) field.focus({preventScroll:true})
+    }
+    function select(item){
+      const changed=!item.option.selected
+      close(true)
+      if(!changed || !field.isConnected || field.matches(':disabled') || !field.contains(item.option) ||
+          item.option.matches(':disabled') || item.option.hidden) return
+      field.selectedIndex=item.option.index
+      field.dispatchEvent(new Event('input',{bubbles:true}))
+      field.dispatchEvent(new Event('change',{bubbles:true}))
+    }
+    function highlight(item,scroll=true){
+      if(!item) return
+      menu.classList.toggle('keyboard',scroll)
+      if(!scroll && item===current) return
+      current?.row.classList.remove('current')
+      current=item
+      current.row.classList.add('current')
+      menu.setAttribute('aria-activedescendant',current.row.id)
+      if(scroll) current.row.scrollIntoView({block:'nearest'})
+    }
+    function navigate(e){
+      if(e.key==='Tab') return close(true)
+      if(e.ctrlKey || e.metaKey || e.isComposing) return
+      e.stopPropagation()
+      e.preventDefault()
+      if(e.key==='Escape' || (e.altKey && e.key==='ArrowUp')) return close(true)
+      if(!current) return
+      if(e.key==='Enter' || e.key===' ') return select(current)
+      const end=choices.length-1,n=current.index
+      const index={Home:0,End:end,ArrowUp:n-1,ArrowDown:n+1,PageUp:n-6,PageDown:n+6}[e.key]
+      if(Number.isInteger(index)) return highlight(choices[Math.max(0,Math.min(index,end))])
+      if(e.key.length!==1 || e.altKey) return
+      const letter=e.key.toLocaleLowerCase()
+      query=e.timeStamp-last>650 || query===letter?letter:query+letter
+      last=e.timeStamp
+      for(let i=1;i<=choices.length;i++){
+        const item=choices[(n+i)%choices.length]
+        if(item.option.label.toLocaleLowerCase().startsWith(query)) return highlight(item)
+      }
+    }
+    const bounds=field.getBoundingClientRect(),margin=8
+    const below=innerHeight-bounds.bottom-14,above=bounds.top-14
+    const up=below<Math.min(300,menu.childElementCount*42+12) && above>below
+    const width=Math.min(innerWidth-2*margin,Math.max(210,bounds.width))
+    menu.style.width=width+'px'
+    menu.style.maxHeight=Math.max(50,Math.min(330,up?above:below))+'px'
+    menu.style.left=Math.max(margin,Math.min(bounds.left,innerWidth-width-margin))+'px'
+    menu.style[up?'bottom':'top']=(up?innerHeight-bounds.top:bounds.bottom)+6+'px'
+    ;(field.closest('dialog[open]')||document.body).append(menu)
+    menu.showPopover()
+    field.setAttribute('aria-controls',menu.id)
+    field.setAttribute('aria-expanded','true')
+    active={close}
+    menu.focus({preventScroll:true})
+    highlight(current||choices[0])
+    menu.classList.toggle('keyboard',keys)
+    menu.addEventListener('keydown',navigate,{signal})
+    for(const type of ['pointerdown','focusin','scroll']) document.addEventListener(type,e=>{
+      if(!menu.contains(e.target) && e.target!==field) close()
+    },{capture:true,signal})
+    for(const type of ['resize','pagehide','blur']) addEventListener(type,()=>close(),{signal})
+    field.addEventListener('change',()=>close(),{signal})
+    observer.observe(field,{childList:true,characterData:true,subtree:true,attributes:true,
+      attributeFilter:['label','value','disabled','selected','hidden']})
+    for(let node=field.parentElement;node;node=node.parentElement)
+      observer.observe(node,{childList:true,attributes:true,attributeFilter:['hidden','inert','open']})
+  }
+  document.addEventListener('mousedown',open,true)
+  document.addEventListener('keydown',open,true)
+})()

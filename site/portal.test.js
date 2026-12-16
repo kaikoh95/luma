@@ -62,11 +62,17 @@ test('portal versions appearance, usage charts and their shared assets together'
   const paths={install:'install','settings/install':'install','settings/history':'activity','settings/accounts':'machines','settings/machine-pool':'machines',history:'activity',
     chat:'chat',home:'overview',overview:'overview',chats:'chats',goals:'goals',schedules:'schedules',workflows:'workflows',
     accounts:'machines','settings/pool':'machines','settings/activity':'activity',activity:'activity',notes:'organizer',clipboard:'clips',pool:'machines',advanced:'advanced',settings:'settings',usage:'usage'}
-  for(const [path,panel] of Object.entries(paths))
-    assert.deepEqual(await nav('/workspace/'+path),[302,'/workspace#'+panel])
+  const page=await get('/workspace')
+  for(const [path,panel] of Object.entries(paths)){
+    const slug=({machines:'constellation',activity:'history',organizer:'notes',clips:'clipboard'})[panel]||panel
+    const canonical=panel==='overview'?'/workspace':'/workspace/'+slug
+    if('/workspace/'+path!==canonical) assert.deepEqual(await nav('/workspace/'+path),[302,canonical])
+    assert.ok(await get(canonical)===page,canonical)
+  }
+  for(const id of ['new','c6c03b38-8397-45d6-9cbe-b6ed511882aa'])
+    assert.ok(await get('/workspace/notes/'+id)===page)
   for(const path of ['advanced?command=go','run','pair','//example.org','notes/private','%61dvanced'])
     assert.deepEqual(await nav('/workspace/'+path),[404,undefined])
-  const page=await get('/workspace')
   const version=page.match(/src="\/workspace\.js(\?v=[a-f0-9]+)"/)[1]
   const install=await get('/install')
   assert.ok(install.includes('/install-page.js'+version) && install.includes('/install-page.css'+version))

@@ -20,7 +20,7 @@ export function accountsPanel({state,button,small,esc,icon,modal,confirmModal,cl
   function render(){
     const data=state(),host=data.assistance?.hostAvailable??data.assistance?.available,upstream=data.assistance?.upstream
     return listTitle('People',button('people-add',icon('Plus')+'Add member'))+
-      '<p class="meta">Each member has their own chats and clipboard. Choose which computers they can use.</p>'+
+      '<p class="meta">Each member has their own chats, notes and clipboard. Choose which computers they can use.</p>'+
       (host && upstream?`<section class="intro-panel">
         <strong>Linked account · Screen control</strong>
         <p>Allow my linked account to request this screen. Each session needs approval on this computer.</p>
@@ -105,7 +105,7 @@ export function accountsPanel({state,button,small,esc,icon,modal,confirmModal,cl
       if(!account) return pairForm(data.account.id)
       return
     }
-    if(action==='people-remove') return confirmModal('Remove '+esc(account.name)+'?','This disconnects their devices and removes their shared clips, goals, schedules and permissions.','people-delete','Remove',person)
+    if(action==='people-remove') return confirmModal('Remove '+esc(account.name)+'?','This disconnects their devices and deletes their notes in this Constellation, shared clips, goals, schedules and permissions.','people-delete','Remove',person)
     if(action==='people-delete') {await post('accounts',{op:'remove',accountId:person});close();return}
     if(action==='people-grant'){
       if(!peers().length) return command('people-add','')

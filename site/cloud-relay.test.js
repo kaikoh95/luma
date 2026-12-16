@@ -10,7 +10,7 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {build} from 'esbuild'
 import {EncryptJWT} from 'jose'
 import {Miniflare} from 'miniflare'
-import {origin,screens} from './server.js'
+import {origin} from './server.js'
 
 const config=JSON.parse(readFileSync(new URL('./wrangler.json',import.meta.url)))
 const version='0123456789abcdef'
@@ -29,14 +29,13 @@ async function bundle(){
     plugins:[{name:'test-public-routes',setup(plugin){
       plugin.onResolve({filter:/build\/cloud\/generated\.js$/},()=>({path:'routes',namespace:'fixture'}))
       plugin.onLoad({filter:/.*/,namespace:'fixture'},()=>({
-        contents:'export const origin='+JSON.stringify(origin)+',version='+JSON.stringify(version)+
-          ',screens=new Map('+JSON.stringify([...screens])+')'
+        contents:'export const origin='+JSON.stringify(origin)+',version='+JSON.stringify(version)
       }))
     }}]
   })
   return result.outputFiles[0].text
 }
-async function runtime(t,acl){
+async function runtime(t,acl,assets){
   const dir=mkdtempSync(join(tmpdir(),'luma-workerd-'))
   let mf
   t.after(async()=>{
@@ -52,6 +51,7 @@ async function runtime(t,acl){
     const env={
       [binding]:{type:'durable-object',worker:name,exportName},
       PORTAL_CONFIG:text(JSON.stringify(project)),PORTAL_SECRET:text(secret),
+      ...(assets?{[config.assets.binding]:{type:'fetcher',handler:assets}}:{}),
       ...(seed?{PORTAL_SEED:text(JSON.stringify(seed))}:{})
     }
     mf=new Miniflare({cf:false,logRequests:false,telemetry:{enabled:false},resourcePersistencePath:dir,
@@ -60,7 +60,7 @@ async function runtime(t,acl){
         dev:{stripCfConnectingIp:false,outboundService:{type:'fetcher',handler:acl}}}]})
     await mf.ready
   }
-  const get=url=>mf.dispatchFetch(url,{headers:ip})
+  const get=(url,method='GET')=>mf.dispatchFetch(url,{headers:ip,method,redirect:'manual'})
   async function post(body,status=200,session={}){
     const response=await mf.dispatchFetch(origin+'/api/tasks',{method:'POST',
       headers:{...ip,'content-type':'application/json',...session},body:JSON.stringify(body)})
@@ -82,6 +82,64 @@ async function browser(sub){
   const proof=await cookie('__Host-luma-acl',{jwt:'synthetic.fixture.test'})
   return {origin,'sec-fetch-site':'same-origin','x-luma-binding':binding,cookie:[session,proof].join('; ')}
 }
+
+test('workerd serves workspace deep links with the same private shell and headers for GET and HEAD',async t=>{
+  const html=readFileSync(new URL('./public/workspace.html',import.meta.url),'utf8')
+  const assets=[],outbound=[]
+  const {start,get}=await runtime(t,request=>{
+    outbound.push(request.url)
+    return Response.error()
+  },request=>{
+    assets.push([request.method,request.url])
+    if(request.url!==origin+'/workspace') return new Response(null,{status:404})
+    return new Response(request.method==='HEAD'?null:html,{headers:{
+      'Content-Type':'text/html; charset=utf-8','Cache-Control':'public, max-age=600'
+    }})
+  })
+  await start()
+  const note=randomUUID()
+  const pages=['','/chat','/chats','/notes','/notes/new','/notes/'+note,'/goals','/schedules',
+    '/workflows','/clipboard','/advanced','/usage','/settings','/constellation','/history','/install']
+  const aliases=[['/',''],['/home',''],['/organizer','/notes'],['/organizer/note/'+note,'/notes/'+note],
+    ['/clips','/clipboard'],['/machines','/constellation'],['/settings/accounts','/constellation'],
+    ['/settings/pool','/constellation'],['/settings/history','/history'],['/settings/install','/install']]
+  const invalid=['/unknown','/notes/not-a-note','/notes/'+note+'/edit','/notes/new?bad=1',
+    '/settings/unknown','/chat/extra','/chat/','/settings/pool?bad=1']
+  for(const method of ['GET','HEAD']){
+    for(const path of pages){
+      const res=await get(origin+'/workspace'+path,method)
+      assert.equal(res.status,200,method+' '+path)
+      assert.deepEqual(assets.shift(),[method,origin+'/workspace'])
+      assert.equal(await res.text(),method==='GET'?html:'')
+      const headers=res.headers,csp=headers.get('Content-Security-Policy')
+      assert.match(headers.get('Content-Type'),/^text\/html/)
+      assert.equal(headers.get('Cache-Control'),'no-store, no-transform')
+      assert.equal(headers.get('X-Content-Type-Options'),'nosniff')
+      assert.equal(headers.get('X-Frame-Options'),'DENY')
+      assert.equal(headers.get('Referrer-Policy'),'no-referrer')
+      assert.equal(headers.get('Cross-Origin-Opener-Policy'),'same-origin')
+      assert.match(headers.get('Permissions-Policy'),/display-capture=\(self\), microphone=\(self\)/)
+      for(const directive of ["default-src 'none'","frame-ancestors 'none'","script-src 'self'","worker-src 'self'","media-src blob:"])
+        assert.ok(csp.split('; ').includes(directive),directive)
+    }
+    for(const [alias,path] of aliases){
+      const res=await get(origin+'/workspace'+alias,method)
+      assert.equal(res.status,302,method+' '+alias)
+      assert.equal(res.headers.get('Location'),'/workspace'+path)
+      assert.equal(res.headers.get('Cache-Control'),'no-store')
+      assert.equal(await res.text(),'')
+    }
+    for(const path of invalid){
+      const res=await get(origin+'/workspace'+path,method)
+      assert.equal(res.status,404,method+' '+path)
+      assert.equal(res.headers.get('Cache-Control'),'no-store')
+      assert.equal(res.headers.get('Location'),null)
+      assert.equal(await res.text(),'')
+    }
+    assert.deepEqual(assets,[],'Aliases and unrecognized paths must not read workspace HTML')
+  }
+  assert.deepEqual(outbound,[])
+})
 
 test('workerd relays concurrent requests once, checks membership and preserves grants and revocations across deployments',
   {timeout:15000}, async t=>{

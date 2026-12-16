@@ -104,17 +104,20 @@ function noteSaver({read,write,valid,current,updated,notice}){
 // A note link contains one opaque ID. Keep the title, body and previews
 // out of URLs, application storage and browser history.
 export function noteRoute(portal=false){
-  const prefix=portal?'#organizer/note/':'#note/'
-  const path=()=>location.pathname+location.search
+  const base=portal?'/workspace/notes':'/notes'
+  const legacy=portal?'#organizer/note/':'#note/'
+  const valid=id=>/^(?:new|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.test(id)
   const read=()=>{
-    const id=location.hash.startsWith(prefix)?location.hash.slice(prefix.length):''
-    return /^(?:new|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.test(id)?id:''
+    const id=location.hash.startsWith(legacy)?location.hash.slice(legacy.length):
+      location.pathname.startsWith(base+'/')?location.pathname.slice(base.length+1):''
+    return valid(id)?id:''
   }
   const show=(id,replace=false)=>{
-    const hash=prefix+(id||'new')
-    if(location.hash!==hash) history[replace?'replaceState':'pushState'](null,'',path()+hash)
+    if(id && !valid(id)) return
+    const path=base+'/'+(id||'new')
+    if(location.pathname!==path || location.hash) history[replace?'replaceState':'pushState'](null,'',path)
   }
-  const list=()=>{if(read()) history.replaceState(null,'',path()+(portal?'#organizer':''))}
+  const list=()=>{if(read()) history.replaceState(null,'',base)}
   return {read,show,list}
 }
 

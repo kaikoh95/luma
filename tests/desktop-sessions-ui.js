@@ -25,6 +25,14 @@ const think=async({text},args,signal)=>{
     },{once:true})
   })
 }
+async function openChats(page){
+  if(!await page.locator('#chat-library').isVisible()) await page.locator('aside nav [data-do=chats]').click()
+  return page.locator('#chat-library .cl-list button')
+}
+async function selectChat(page,id){
+  await openChats(page)
+  await page.locator('#chat-library .cl-list [data-chat="'+id+'"]').click()
+}
 // Exercise dashboard navigation with a frozen clock and a synthetic terminal
 // receipt feed. Opening a row must never issue any mutation or status request.
 async function checkpointShelf(browser,origin){
@@ -61,7 +69,7 @@ async function checkpointShelf(browser,origin){
     document.querySelector('#settings-links [data-do=activity]').click()
   })
   await page.goto(origin+'/#token=fixture')
-  await page.locator('#recents [data-id=r4]').click()
+  await selectChat(page,'r4')
   await page.fill('#input','Keep my draft')
   await page.locator('#input').evaluate(el=>el.setSelectionRange(2,6,'backward'))
   await activity()
@@ -142,7 +150,7 @@ try{
   const task=label=>page.locator('#session-state').filter({hasText:label}).waitFor()
   const idle=()=>page.locator('#session-bar').waitFor({state:'hidden'})
   const reply=value=>page.locator('.answer').filter({hasText:value}).last().waitFor()
-  const openChat=id=>page.click('#recents button[data-id="'+id+'"]')
+  const openChat=id=>selectChat(page,id)
   const history=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('chats')))
   const refresh=async()=>{
     await page.reload()
@@ -237,7 +245,8 @@ try{
   assert.equal(calls.filter(t=>t===resume).length,1)
   await message('Could this fail?')
   await reply('Synthetic model failure.')
-  await page.locator('#recents .chat-state.failed').first().waitFor()
+  await openChats(page)
+  await page.locator('#chat-library [data-chat="'+long.chatId+'"] .cl-state').filter({hasText:'Failed'}).waitFor()
 
   // Lose the response after the server accepted a request. Look it up, never replay.
   await click('new')
@@ -289,20 +298,20 @@ try{
   await other.fill('#input','Kept in this window')
   await message(orphan)
   await task('Running')
-  await other.locator('#recents button').filter({hasText:orphan}).waitFor()
+  await other.waitForFunction(text=>JSON.parse(localStorage.chats).some(c=>c.title.includes(text)),orphan)
   assert.equal(await other.inputValue('#input'),'Kept in this window')
-  await other.locator('#recents button').filter({hasText:orphan}).click()
+  await (await openChats(other)).filter({hasText:orphan}).click()
   await other.locator('#session-state').filter({hasText:'Running'}).waitFor()
   await page.click('#account-button')
   await page.click('#account-panel #privacy')
   await page.click('.local-history summary')
   await click('clear-history')
   await click('erase')
-  await page.locator('#recents button').filter({hasText:'Background task'}).waitFor()
-  await other.locator('#recents button').filter({hasText:'Background task'}).waitFor()
+  await (await openChats(page)).filter({hasText:'Background task'}).waitFor()
+  await (await openChats(other)).filter({hasText:'Background task'}).waitFor()
   assert.ok(!(await other.locator('main').innerText()).includes(orphan))
   await other.reload()
-  await other.locator('#recents button').filter({hasText:'Background task'}).waitFor()
+  await (await openChats(other)).filter({hasText:'Background task'}).waitFor()
   assert.ok(!JSON.stringify(await history()).includes(orphan))
   await other.close()
   await openChat(asks.at(-1).chatId)

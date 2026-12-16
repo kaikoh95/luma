@@ -17,11 +17,14 @@ struct NoteAudioTests {
         precondition(!NoteAudio.allowed(page: notes, frame: notes, main: false))
         precondition(!NoteAudio.isEditor(notes))
         for id in ["new", UUID().uuidString, UUID().uuidString.lowercased()] {
-            let editor = URL(string: notes.absoluteString + "#note/" + id)
-            precondition(NoteAudio.isEditor(editor))
-            precondition(NoteAudio.allowed(page: editor, frame: home, main: true))
-            precondition(!NoteAudio.allowed(page: editor, frame: home, main: false))
-            precondition(!NoteAudio.allowed(page: editor, frame: home.appendingPathComponent("linked/notes"), main: true))
+            for prefix in ["/", "#note/"] {
+                let editor = URL(string: notes.absoluteString + prefix + id)
+                precondition(NoteAudio.isEditor(editor))
+                precondition(NoteAudio.allowed(page: editor, frame: home, main: true))
+                precondition(NoteAudio.allowed(page: editor, frame: editor, main: true))
+                precondition(!NoteAudio.allowed(page: editor, frame: home, main: false))
+                precondition(!NoteAudio.allowed(page: editor, frame: home.appendingPathComponent("linked/notes"), main: true))
+            }
         }
         for url in [nil, home.appendingPathComponent("linked"), home.appendingPathComponent("linked/notes"),
                     home.appendingPathComponent("install"), URL(string: "http://127.0.0.1:9000/notes"),
@@ -30,6 +33,7 @@ struct NoteAudioTests {
             precondition(!NoteAudio.allowed(page: notes, frame: url, main: true))
         }
         for path in ["", "settings", "notes/", "notes?q=1", "notes#link", "%6Eotes", "notes#note/",
+                     "notes/%6Eew", "notes/new/", "notes/new?x", "notes/new#note/new", "notes/other", "linked/notes/new",
                      "notes#note/%6Eew", "notes#note/new/", "notes#note/new?x", "notes#note/other",
                      "notes?q=1#note/new", "notes#note/00000000000000000000000000000000",
                      "linked/notes#note/new", "notes#organizer/note/new"] {
@@ -147,13 +151,13 @@ struct NoteAudioTests {
         expect("location.href='\(url)#note/\(id)'; checkNoteAction('picked') === 'transcript'", true)
         expect("checkNoteAction('picked')", false)
         expect("choose(); checkNoteAction('pick') === 'transcript'", true)
-        expect("location.href='\(url)#note/new'; checkNoteAction('picked')", false)
+        expect("location.href='\(url)/new'; checkNoteAction('picked')", false)
         expect("command(false); inputClick(picker); checkNoteAction('pick')", false)
         expect("command(); inputClick(file); checkNoteAction('pick')", false)
         expect("command(); timeout(); inputClick(picker); checkNoteAction('pick')", false)
         expect("command(); inputClick(picker); tick+=5001; checkNoteAction('pick')", false)
         expect("command(); inputClick(picker); checkNoteAction('pick') === 'text'", true)
-        expect("location.href='\(url)#note/\(id)'; checkNoteAction('picked') === 'text'", true)
+        expect("location.href='\(url)/\(id)'; checkNoteAction('picked') === 'text'", true)
         expect("checkNoteAction('picked')", false)
         expect("enter(); inputClick(picker); checkNoteAction('pick') === 'text'", true)
         expect("checkNoteAction('picked') === 'text'", true)
@@ -173,13 +177,14 @@ struct NoteAudioTests {
         expect("picker.parentElement=body; command(); inputClick(picker); checkNoteAction('pick') === 'text'", true)
         expect("picker.isConnected=false; checkNoteAction('picked')", false)
         expect("picker.isConnected=true; command(); inputClick(picker); checkNoteAction('pick') === 'text'", true)
-        expect("location.href='\(url)#note/new'; checkNoteAction('picked')", false)
+        expect("location.href='\(url)/new'; checkNoteAction('picked')", false)
         expect("root.dataset.state='setup'; tap('start'); root.dataset.state='recording'; checkNoteAction('capture')", true)
-        expect("location.href='\(url)#note/\(id)'; checkNoteAction('active')", true)
+        expect("location.href='\(url)/\(id)'; checkNoteAction('active')", true)
         expect("root.isConnected=false; checkNoteAction('active')", false)
         expect("root.isConnected=true; root.dataset.state='ready'; tap('download'); save()", true)
         expect("tap('download'); location.href='\(url)#note/new'; save()", false)
         expect("location.href='\(url)#note/new?x'; choose(); checkNoteAction('pick')", false)
+        expect("location.href='\(url)/new?x'; choose(); checkNoteAction('pick')", false)
     }
 
     static func checkDownload() throws {

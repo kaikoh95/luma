@@ -166,7 +166,7 @@ Open **Workflows → New workflow** to save a reusable prompt on the coordinator
 
 In **Goals → New goal**, choose a machine. Leave **AI provider** on **Machine default** or choose an available provider for just this goal. **Start goal** runs it immediately. Use **Schedules** to start later. **View chat** opens the agent conversation with progress, usage, steering and stop controls.
 
-To host goals on a paired desktop, choose a provider in **Agent settings** on that machine. Open **Settings → Constellation → Manage connection → Allow owner goals**. This shares available provider names and returns results to the Constellation owner. Choose **Stop hosting goals** there to turn it off.
+On a second desktop, choose a provider in **Agent settings** and pair with **Connect with AI**. The Constellation owner can see provider names and results, run chats and goals, approve browser actions and take over public task tabs. Change AI sharing in **Settings → Constellation → Manage connection**.
 
 ## Use references
 
@@ -252,7 +252,7 @@ Look for **Paused** in the conversation before closing the app. If the next acti
 
 ### Continue an incomplete task
 
-Open **Settings → History → Ready to continue** on the coordinator or [History → Ready to continue](https://luma.kaikoh.io/workspace#activity) in your linked web workspace. Each entry opens a conversation for review. Checkpoints are separate from running work. The list only includes available machines and the latest confirmed turn from a chat retained on this client. If an entry disappears, check that you are in the original Constellation and that the machine is online.
+Open **Settings → History → Ready to continue** on the coordinator or [History → Ready to continue](https://luma.kaikoh.io/workspace/history) in your linked web workspace. Each entry opens a conversation for review. Checkpoints are separate from running work. The list only includes available machines and the latest confirmed turn from a chat retained on this client. If an entry disappears, check that you are in the original Constellation and that the machine is online.
 
 When Luma can safely reuse verified work, **Continue** appears on the latest incomplete Agent turn. For example, a task might save a table and lose the connection to its provider before writing the summary. Check the saved file and receipts first.
 

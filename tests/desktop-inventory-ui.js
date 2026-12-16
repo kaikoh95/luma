@@ -45,7 +45,7 @@ async function open(mode){
       if(path===(linked?'/v1/linked/state':'/v1/state') && method==='GET')
         return f.disconnect?Response.json({error:'Disconnected'},{status:401}):Response.json(f.state)
       if(path==='/v1/browser/screen-qr' && method==='GET')
-        return Response.json({url:'https://self-host.example/workspace#advanced',qr:document.createElement('canvas').toDataURL()})
+        return Response.json({url:'https://self-host.example/workspace/advanced',qr:document.createElement('canvas').toDataURL()})
       if(!linked && path==='/v1/ask' && method==='POST'){
         const {chatId,turnId,text}=JSON.parse(body)
         const session={chatId,turnId,state:'complete',target:'mac',updatedAt:new Date().toISOString()}
@@ -529,7 +529,7 @@ try{
   const link=page.locator('dialog[open] #screen-qr')
   await link.locator('img').waitFor()
   await link.getByRole('button',{name:'Copy link'}).click()
-  assert.equal(await page.evaluate(()=>fixture.copied),'https://self-host.example/workspace#advanced')
+  assert.equal(await page.evaluate(()=>fixture.copied),'https://self-host.example/workspace/advanced')
   assert.equal(await page.evaluate(()=>fixture.requests.length),2)
   const incoming={id:'incoming',target:'mac',hosting:true,active:false,sender:'viewer',name:'Viewer',account:'Ada',until:Date.now()+60000}
   await set({...host,screen:incoming})

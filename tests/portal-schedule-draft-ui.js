@@ -205,7 +205,7 @@ await portalFixture(async({page,hub,cloud,desk,chatId,other,open,settled,refresh
     name:'Weekly review',firstAt:timing.firstAt,cadence:'weekly',timeZone:'Asia/Singapore',minutes:0,revision:settings.revision,consent:true,useDevicePolicy:true}])
   assert.equal(hub.data.schedules.length,1)
   assert.equal(requests('ask').length,1)
-  await page.click('#recent-chats [aria-current=page]')
+  await open(chatId)
   assert.equal(await page.inputValue('#text'),'Keep this unsent draft')
   await refresh()
   assert(await review.isHidden())

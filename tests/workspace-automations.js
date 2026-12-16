@@ -16,6 +16,7 @@ const state=window.state={self:'me',account:{role:'owner',id:'owner'},goals:[],s
   agent:{name:'Example',enabled:true,canSchedule:true,canConfigure:true,revision:'v1'},
   workflows:[{id:'wf1',name:'Research',prompt:'Prepare a report.',version:1}],
   devices:[{id:'mac',name:'Studio',platform:'macos',accountId:'owner',shared:false,online:true,capabilities:['note','timer','maps']},
+    {id:'workstation',name:'Workstation',platform:'linux',accountId:'owner',shared:false,online:true,capabilities:['note']},
     {id:'another',name:'Tablet',platform:'windows',shared:true,accountName:'Member',online:true,capabilities:['timer','note']}]}
 const go=page=>document.querySelectorAll('section').forEach(e=>e.hidden=e.id!==page)
 window.schedulesPage=()=>go('schedules')
@@ -26,6 +27,8 @@ const goal=(brief,target)=>({id:'g'+(++sequence),brief,target,mode:'agent',owner
 const task=async(kind,data)=>{
   if(kind==='agent' && data.op==='goalProviders'){
     if(window.discoveryError) throw Error('Machine offline.')
+    if(data.target==='workstation')
+      return {providers:[{id:'local',name:'Studio model',external:false}],defaultProvider:'local',revision:'second-v1'}
     return {providers:window.noProviders?[]:[{id:'example',name:'Example',external:false},{id:'external',name:'External <img>',external:true}],
       defaultProvider:'example',revision:'machine-v1'}
   }
@@ -107,11 +110,18 @@ try{
   await provider.selectOption('external')
   assert.match(await page.innerText('#goal-disclosure'),/External <img>.*Charges/)
   assert.equal(await page.locator('dialog img').count(),0)
+  await page.selectOption('#goal-device','workstation')
+  assert.equal(await provider.inputValue(),'')
+  assert.equal(await provider.locator('option:checked').innerText(),'Machine default · Studio model')
+  assert.match(await page.innerText('#goal-disclosure'),/^Studio model/)
+  assert.doesNotMatch(await page.innerText('#goal-disclosure'),/External|Charges/)
+  await page.selectOption('#goal-device','mac')
+  assert.match(await page.innerText('#goal-disclosure'),/External <img>.*Charges/)
   await page.evaluate(()=>window.ui.render(window.state))
   assert.equal(await provider.inputValue(),'external')
   await page.fill('#goal-brief','')
   assert.equal(await page.inputValue('#goal-device'),'mac')
-  assert.equal(await page.locator('#goal-device option').count(),1)
+  assert.deepEqual(await page.locator('#goal-device option').evaluateAll(rows=>rows.map(row=>row.value)),['mac','workstation'])
   await page.getByLabel('Add workflow').selectOption('0')
   assert.equal(await page.inputValue('#goal-brief'),'Prepare a report.')
   assert.equal(await page.evaluate(()=>window.calls.length),0)

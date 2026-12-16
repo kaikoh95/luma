@@ -59,7 +59,7 @@ await portalFixture(async({page,hub,cloud,history,settled,refresh})=>{
       op==='agent' && data.op==='goalProviders' && data.target==='mac' && Object.keys(data).length===2))
     for(const value of [privateText,selected,edited]) assert(!JSON.stringify(requests).includes(value))
   }
-  await page.goto(site+'/workspace#organizer')
+  await page.goto(site+'/workspace/notes')
   await settled()
   await launch()
   assert.deepEqual(await pick.locator('option').evaluateAll(list=>list.map(item=>item.value)),['2','3'])
@@ -153,7 +153,7 @@ await portalFixture(async({page,hub,cloud,history,settled,refresh})=>{
     if(action!=='signout'){
       await settled()
       if(action==='leave'){
-        await page.evaluate(()=>{location.hash='organizer'})
+        await page.keyboard.press('Control+2')
         await host.locator('.nl-results[aria-busy=false]').waitFor()
         assert.equal((await draft.inputValue()).trim(),edited)
       }else await launch()

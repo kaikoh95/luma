@@ -32,7 +32,7 @@ Choose **Settings → AI provider** (⌘ ,) to select the regular chat model, co
 | Menu item | Shortcut | What opens |
 |---|---|---|
 | Show Luma | ⌥ Space | Brings the companion forward. The shortcut toggles its visibility. Pending requests replace this item with **Review requests**. |
-| Show Luma Panel | ⌘ ⇧ L | Opens the same panel as selecting the Luma mascot. The microphone stays off until you choose **Start voice**. Use **Float** to pin Luma and **Restore** to return to the regular window. |
+| Show Luma Panel | ⌘ L | Opens or focuses the panel while Luma is active, including in Float. The microphone stays off until you choose **Start voice**. Use **Float** to pin Luma and **Restore** to return to the regular window. |
 | All Chats | ⌘ 1 | Shows all chats, including conversations with work in progress. |
 | Clipboard History | ⌥ ⇧ V | Opens the clipboard view, including when the window is hidden. Opening it leaves your sharing and capture settings unchanged. |
 | Schedules | ⌘ 4 | Opens schedules and their run controls. |

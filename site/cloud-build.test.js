@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import test from 'node:test'
 import {buildPortal} from './cloud/build.js'
-import {assets,origin,screens} from './server.js'
+import {assets,origin} from './server.js'
 
 const config=JSON.parse(readFileSync(new URL('./wrangler.json',import.meta.url)))
 
@@ -32,5 +32,5 @@ test('cloud release publishes just the current public portal and routes HTML thr
   const routes=await import('data:text/javascript;base64,'+readFileSync(join(out,'generated.js')).toString('base64'))
   assert.equal(routes.origin,origin)
   assert.equal(routes.version,version)
-  assert.deepEqual(routes.screens,screens)
+  assert.ok(readFileSync(join(out,'static','workspace-routes.js'),'utf8').includes('workspaceRoute'))
 })

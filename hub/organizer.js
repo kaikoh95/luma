@@ -77,13 +77,23 @@ function toggle(row,{line,checked},now){
 }
 
 export function handleOrganizer(hub,self,data,metrics){
-  requireThat(hub.identity(self).id==='owner',403,'Only the Constellation owner can manage the coordinator’s notes and timers.')
+  const account=hub.identity(self),owner=account.id==='owner'
   requireThat(data && typeof data==='object' && !Array.isArray(data),400,'Choose an organizer action.')
   const {kind,op,id,text,seconds,version}=data
+  // Membership is resolved from the authenticated pairing. Keep member
+  // notebooks outside the host's notes, agent context and timer inventory.
+  if(!owner){
+    requireThat(account.role==='member' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(account.id) &&
+      !Object.hasOwn(data,'accountId') && (kind===undefined || kind==='notes') &&
+      !['selectWriter','insights'].includes(op),403,'Use your own notebook in this Constellation.')
+  }
+  const notebook=owner?hub.data.notes:hub.data.memberNotes?.[account.id]??[]
+  const readable=()=>owner?visibleNotes(hub,self):notebook
+  const writing=()=>owner?noteWriter(hub,self):{enabled:false}
   if(op==='selectWriter') return selectNoteWriter(hub,self,data)
   if(op==='insights') return previewNote(hub,self,data,metrics)
   if(op==='draft'){
-    const note=id!==undefined && visibleNotes(hub,self).find(row=>row.id===id)
+    const note=id!==undefined && readable().find(row=>row.id===id)
     requireThat(id===undefined || note,404,'This note is no longer available.')
     if(data.checkLine!==undefined){
       // A planning handoff is a read. Return proof of the displayed line,
@@ -94,7 +104,7 @@ export function handleOrganizer(hub,self,data,metrics){
       requireThat(!task.checked,409,'This task is complete. Choose an open task.')
       return {note:{id,version},openLine:data.checkLine}
     }
-    return {autosave:true,writing:noteWriter(hub,self),...(note?{note:item('notes',note)}:{})}
+    return {autosave:true,writing:writing(),...(note?{note:item('notes',note)}:{})}
   }
   const {noteFilter='all',noteQuery=''}=data
   requireThat(['all','pinned','tasks'].includes(noteFilter),400,'Choose all notes, pinned notes or open tasks.')
@@ -111,9 +121,9 @@ export function handleOrganizer(hub,self,data,metrics){
       // infer the new ID from a filtered or concurrently reordered list.
       requireThat(typeof data.draftId==='string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(data.draftId),
         400,'Reopen the editor to start a new note.')
-      const prior=hub.data.notes.find(row=>row.id===data.draftId)
+      const prior=notebook.find(row=>row.id===data.draftId)
       if(prior){
-        requireThat(visibleNotes(hub,self).includes(prior) && prior.text===text,409,'This item changed on another device. Check the saved copy before continuing.')
+        requireThat(readable().includes(prior) && prior.text===text,409,'This item changed on another device. Check the saved copy before continuing.')
         return {saved:item('notes',prior)}
       }
     }
@@ -121,10 +131,10 @@ export function handleOrganizer(hub,self,data,metrics){
   if(op!=='list'){
     requireThat(kind==='notes' || kind==='timers',400,'Choose notes or timers.')
     requireThat(['create','edit','remove'].includes(op) || (kind==='notes' && ['pin','toggle'].includes(op)),400,'Choose a supported organizer action.')
-    const rows=hub.data[kind]
+    const rows=kind==='notes'?notebook:hub.data.timers
     const index=op==='create'?-1:rows.findIndex(row=>row.id===id)
     if(op!=='create'){
-      requireThat(typeof id==='string' && index>=0 && (kind!=='notes' || visibleNotes(hub,self).includes(rows[index])),
+      requireThat(typeof id==='string' && index>=0 && (kind!=='notes' || readable().includes(rows[index])),
         404,'This item no longer exists. Refresh the organizer.')
       if(checkpoint && rows[index].text===text && typeof version==='string') return {saved:item('notes',rows[index])}
       requireThat(version===item(kind,rows[index]).version,409,'This item changed on another device. Refresh and check it before continuing.')
@@ -149,12 +159,16 @@ export function handleOrganizer(hub,self,data,metrics){
       rows.unshift({id:randomUUID(),seconds,endsAt:now+seconds*1000})
       timerPage=0
     }
-    if(kind==='notes' && ['create','edit','toggle'].includes(op)) markLocalNote(hub,self,rows[op==='create'?0:index].id)
+    if(!owner){
+      if(rows.length) (hub.data.memberNotes??={})[account.id]=notebook
+      else delete hub.data.memberNotes?.[account.id]
+    }else if(kind==='notes' && ['create','edit','toggle'].includes(op)) markLocalNote(hub,self,rows[op==='create'?0:index].id)
     hub.save()
     if(checkpoint) return {saved:item('notes',rows[op==='create'?0:index])}
   }
-  const notes=library(visibleNotes(hub,self),notePage,noteFilter,noteQuery.trim(),op==='create' && kind==='notes')
-  const timers=page(hub.data.timers,timerPage,'timers')
-  return {now,autosave:true,writing:noteWriter(hub,self),pageSize:size,...notes,
-    timers:timers.items,timerPage:timers.index,totalTimers:hub.data.timers.length}
+  const notes=library(readable(),notePage,noteFilter,noteQuery.trim(),op==='create' && kind==='notes')
+  const clockRows=owner?hub.data.timers:[]
+  const timers=page(clockRows,timerPage,'timers')
+  return {now,autosave:true,writing:writing(),pageSize:size,...notes,
+    timers:timers.items,timerPage:timers.index,totalTimers:clockRows.length}
 }

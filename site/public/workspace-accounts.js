@@ -10,7 +10,7 @@ export function workspaceAccounts({host,send,link,computers,report}){
       <h2>Connections</h2>
       <div class="row"><button id="wa-computers" type="button" class="minor" aria-haspopup="dialog">Signed-in computers</button>
         <button id="wa-pool" type="button" class="minor">Link another Constellation</button>
-        <a class="minor" href="#install">Install on another device</a></div>
+        <a class="minor" href="/workspace/install">Install on another device</a></div>
     </section>`
   const dialog=document.createElement('dialog')
   dialog.id='wa-dialog'

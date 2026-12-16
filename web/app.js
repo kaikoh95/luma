@@ -11,10 +11,10 @@ import {readChats,mergeChats,linkedChatFeed,localConversation,projectPortalChats
 import {localReader} from './local-snapshot.js'
 import {poolPanel} from './pool.js'
 import {tmuxReceipt,tmuxCard,chatReply} from './tmux-card.js'
-import {ownerScreens,overlays,screenPath,parsePage,writeRoute} from './routes.js'
+import {ownerScreens,overlays,screenPath,parsePage,writeRoute,notePathId} from './routes.js'
 import {destinations,machines} from './destinations.js'
 import {assistancePanel,screenFor,desktopGuide} from './assist.js'
-import {linkedAutomation,workspaceHome,chartView,chatLibrary,mountSidebar,sidebarMachine,chatMachine,selectSidebarPage,titles,bindAccountMenu,profileName,chatPermissions,libraryHeader,libraryBlank} from './sidebar.js'
+import {linkedAutomation,workspaceHome,chartView,chatLibrary,mountSidebar,sidebarMachine,chatMachine,selectSidebarPage,titles,bindAccountMenu,profileName,chatPermissions,libraryHeader,libraryBlank,openingNotePage} from './sidebar.js'
 import {chatMeter,currentUsage,conversationUsage,usageTotals,usageInfo,sessionPanel} from './metrics.js'
 import {usageChart} from './usage-chart.js'
 import {sessionSearch} from './usage-search.js'
@@ -36,7 +36,14 @@ const input=$('#input'), dialog=$('#dialog'), content=$('#content'), main=$('mai
 const handlers=window.webkit?.messageHandlers
 const token = new URLSearchParams(location.hash.slice(1)).get('token') || sessionStorage.getItem('luma')
 if(token) sessionStorage.setItem('luma',token)
-if(location.hash && !(location.pathname==='/notes' && /^#note\/(new|[a-f0-9-]{36})$/i.test(location.hash))) history.replaceState(null,'',location.pathname)
+function linkedNote(){
+  const legacy=location.pathname==='/notes' && location.hash.startsWith('#note/')
+  return notePathId(legacy?'/notes/'+location.hash.slice(6):location.pathname)
+}
+if(location.hash){
+  const note=linkedNote()
+  history.replaceState(null,'',note?'/notes/'+note:location.pathname)
+}
 let state={profile:{},devices:[],jobs:[],timers:[],notes:[],goals:[],clips:[],addresses:[]}
 let view='home',target='mac',current=null,toastTimer,online=false,invite=null
 const submitting=new Set(),statusRequests=new WeakMap(),drafts=new Map()
@@ -353,13 +360,13 @@ async function readState() {
       routed=true
       if(location.pathname==='/' && !history.state?.chat && (state.cloud?.signedIn || state.cloud?.paired))
         writeRoute(screenPath('overview'),true)
-      wakeLuma()
+      await wakeLuma()
       await restoreRoute()
     } else render()
     if(agentSetupQueued) requestAgentSetup()
   } catch(e) {
     if(reread) return
-    wakeLuma()
+    wakeLuma({immediate:true})
     if(online || !routed) toast(e.message)
     online=false
     previews?.close()
@@ -375,7 +382,7 @@ async function readState() {
     else handoff?.sync()
     agent.syncFiles()
     renderConnection()
-    if(outboundReview || $('#agent-decision') || view==='pool' || view==='advanced' || view==='schedules' || view==='notes' || $('#content [data-do=review-outbound], [data-handoff], .chat-state.input') ||
+    if(outboundReview || $('#agent-decision') || view==='pool' || view==='advanced' || view==='schedules' || view==='notes' || $('#content [data-do=review-outbound], [data-handoff], [data-state=attention] .cl-state') ||
       (view==='chat' && $('#content .agent-continue, #content .chat-outputs, #session-bar [data-do=pause-turn], #content [data-do=review-schedule], #schedule-agent[data-chat]')) ||
       (view==='activity' && $('#ready-heading'))) render()
     else validateResume?.()
@@ -444,36 +451,6 @@ function renderRail(waiting,attention){
     entry.hidden=!state.cloud
     entry.querySelector('span').textContent=signedIn?(state.cloud.paired?'Manage Luma sync':'Pair this workspace'):'Sign in or create account'
     entry.dataset.do=signedIn?'cloud-info':'cloud-sign-in'
-  }
-  const rows=recentChats().map(c=>{
-    const item=activeTurn(c)||c.items.at(-1)
-    const phase=attention.some(h=>h.chatId===c.id)?'input':
-      item?.phase==='stopped' && item.agent?.paused===true?'paused':
-      item && ['sending','checking','queued','running','waiting','review','failed'].includes(item.phase)?item.phase:''
-    return [c.id,c.title,phase]
-  })
-  if(changed('recent',[view==='chat'?current?.id:null,rows])){
-    const list=$('#recents')
-    const existing=new Map(Array.from(list.querySelectorAll('button'),n=>[n.dataset.id,n]))
-    if(!rows.length) list.replaceChildren()
-    else if(!list.firstElementChild) list.innerHTML='<div class="side-heading">Recent chats</div>'
-    rows.forEach(([id,title,phase],index)=>{
-      let entry=existing.get(id)
-      if(!entry){
-        entry=document.createElement('button')
-        entry.dataset.do='chat'
-        entry.dataset.id=id
-      }
-      existing.delete(id)
-      if(entry.querySelector('.cut')?.textContent!==title || entry.dataset.phase!==phase){
-        entry.dataset.phase=phase
-        entry.innerHTML=`<span class="cut">${esc(title)}</span>${phase?`<span class="chat-state ${phase}">${phase==='input'?'Needs you':phase==='paused'?'Paused':turnStates[phase]}</span>`:''}`
-      }
-      entry.classList.toggle('selected',current?.id===id && view==='chat')
-      const before=list.children[index+1]||null
-      if(entry!==before) list.insertBefore(entry,before)
-    })
-    for(const entry of existing.values()) entry.remove()
   }
   if(changed('devices',[state.devices,state.linkedMac?.accountName,state.linkedMac?.online])){
     const list=$('#devices')
@@ -1209,12 +1186,15 @@ function sameNotes(a,b){
 async function editNote(id,pointer){
   if(view!=='notes' || notebook || openingNote || dialog.open || !noteReads) return
   const attempt=openingNote={},signal=noteReads.signal
+  const done=openingNotePage(content)
+  signal.addEventListener('abort',done,{once:true})
   const active=()=>!signal.aborted && view==='notes' && (openingNote===attempt || notebook===attempt)
   try{
     const [{notePage},data]=await Promise.all([
       import('/note-editor.js'),api('organizer',{op:'draft',id:id||undefined},signal)])
     if(!active() || dialog.open) return
     if(id && (data.note?.id!==id || !data.note.version)) throw Error('Reopen this note from the current list.')
+    done()
     notebook=attempt
     attempt.editor=notePage(content,{...data,references,pointer,filters:noteFilters,
       request:(options,endpoint='organizer')=>{
@@ -1239,14 +1219,17 @@ async function editNote(id,pointer){
     if(signal.aborted || openingNote!==attempt) return
     if(noteConflict(error)) void library?.reload()
     throw error
-  }finally{if(openingNote===attempt) openingNote=undefined}
+  }finally{
+    signal.removeEventListener('abort',done)
+    done()
+    if(openingNote===attempt) openingNote=undefined
+  }
 }
-const linkedNote=()=>/^#note\/(new|[a-f0-9-]{36})$/i.exec(location.hash)?.[1]
 function openLinkedNote(){
   const id=linkedNote()
   if(!id || view!=='notes' || notebook || !library) return
   void editNote(id==='new'?undefined:id,false).catch(error=>{
-    if(view==='notes' && linkedNote()===id) history.replaceState(null,'',location.pathname)
+    if(view==='notes' && linkedNote()===id) writeRoute('/notes',true)
     toast(error.message)
   })
 }
@@ -1981,7 +1964,7 @@ function pagePatch(){
     if(view==='overview') return ()=>{
       if(replace || !updateOverview){
         media.prune()
-        updateOverview=workspaceHome(content,{go:page=>navigate(page),create:()=>navigate('new'),openChat:id=>navigate('chat',id)})
+        updateOverview=workspaceHome(content,{go:page=>navigate(page),create:()=>navigate('new'),openChat:id=>navigate('chat',id),usageChart})
       }
       updateOverview({state,chats:entries,devices:state.devices.filter(d=>d.platform!=='web'),name:state.profile?.name||state.account?.name})
     }
@@ -2260,8 +2243,8 @@ async function navigateLuma({page,noteId,workflowId}){
   if(notebook?.editor?.dirty || notebook?.editor?.busy) throw Error('Finish editing your note, then open this result.')
   navigate(dest)
   if(view!==dest) return
-  if(dest==='notes' && noteId && /^[a-f0-9-]{36}$/i.test(noteId)){
-    writeRoute('/notes#note/'+noteId,true)
+  if(dest==='notes' && noteId && noteId!=='new' && notePathId('/notes/'+noteId)){
+    writeRoute('/notes/'+noteId,true)
     openLinkedNote()
   }
   if(dest==='workflows' && workflowId) workflowPage?.reveal(workflowId)
@@ -2351,7 +2334,7 @@ function render(scroll=false) {
 const sheets=new Map([['tailscale','link-guide'],['join','link-mac'],['pair','pair']])
 async function restoreRoute(){
   if(notebook?.editor){
-    if(location.pathname==='/notes' && linkedNote()===notebook.editor.id) return
+    if(linkedNote()===notebook.editor.id) return
     if(notebook.editor.dirty){
       history.pushState(null,'','/notes')
       notebook.editor.restore()

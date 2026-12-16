@@ -91,6 +91,30 @@ export function linkedAutomation(kind,items,source){
   section.append(title,help,list)
   return section
 }
+// Keep the list in place for fast reads and let it return on failure.
+// A ticket only ever removes its own placeholder, even after navigation.
+export function openingNotePage(host){
+  const loader=document.createElement('div')
+  loader.className='luma-skeleton note-opening'
+  loader.setAttribute('role','status')
+  loader.setAttribute('aria-label','Opening note')
+  const stage=host.closest('.stage')||host
+  let focus,top
+  const timer=setTimeout(()=>{
+    if(!host.isConnected || host.hidden) return
+    top=stage.scrollTop
+    if(host.contains(document.activeElement)) focus=document.activeElement
+    host.append(loader)
+  },150)
+  return ()=>{
+    clearTimeout(timer)
+    if(!loader.isConnected) return
+    loader.remove()
+    if(host.hidden) return
+    stage.scrollTop=top
+    if(document.activeElement===document.body && focus?.isConnected) focus.focus({preventScroll:true})
+  }
+}
 export function libraryBlank(key,create){
   const root=document.createElement('div'),title=document.createElement('h2'),detail=document.createElement('p')
   root.className='library-blank'
@@ -138,7 +162,6 @@ export function mountSidebar(){
         <button type="button" class="new" ${portal?'id="new-chat"':'data-do="new"'}>${icon('SquarePen')}New chat</button>
         ${pages.map(item).join('')}
       </nav>
-      ${portal?'<div class="recents"><div class="side-heading rail-title">Recent chats</div><div id="recent-chats"></div></div>':'<div class="recents" id="recents"></div>'}
       <div class="connected devices">
         <div class="side-heading rail-title">
           <span class="machine-heading"><svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m5 12 4-6m2 0 4 6M6 14h8"/><circle cx="10" cy="4" r="2.25"/><circle cx="4" cy="14" r="2.25"/><circle cx="16" cy="14" r="2.25"/></svg>Machines</span>
@@ -220,7 +243,6 @@ function bindShortcuts(){
     display.append(hint)
   }
   const root=document.documentElement
-  if(apple && window.webkit?.messageHandlers?.lumaFloat) root.dataset.lumaPanelKey=''
   function hide(){if(root.hasAttribute('data-shortcuts')) root.removeAttribute('data-shortcuts')}
   function show(e){
     if(e.repeat || e.isComposing || e.defaultPrevented || e.getModifierState('AltGraph') ||
@@ -444,6 +466,7 @@ export function chatLibrary(host,{open,create}){
       const detail=[row.mode,Number.isFinite(+when)?clock.format(when):''].filter(Boolean).join(' · ')
       const info=action.firstElementChild
       action.onclick=()=>open(row.id)
+      action.dataset.chat=row.id
       action.dataset.state=category
       if(info.firstChild.textContent!==title) info.firstChild.textContent=title
       if(info.lastChild.textContent!==detail) info.lastChild.textContent=detail
@@ -561,7 +584,7 @@ export function chartView(host,state){
 
 // The opening view uses only the workspace snapshot and the same chat metadata
 // as Chats. Keep the chart and keyed chat buttons mounted across refreshes.
-export function workspaceHome(root,{go,create,openChat}){
+export function workspaceHome(root,{go,create,openChat,usageChart}){
   const home=document.createElement('div')
   home.className='workspace-home'
   const summary=[
@@ -573,7 +596,6 @@ export function workspaceHome(root,{go,create,openChat}){
   home.innerHTML=`
     <div class="library-head">
       <div class="wh-greeting"><span></span><h1></h1></div>
-      <div class="wh-actions"><button type="button" data-home="notes">${icon('StickyNote')}Notes</button></div>
     </div>
     <div class="wh-summary" role="group" aria-label="Workspace overview">
       ${summary.map(([id,label,symbol])=>`<button type="button" data-home="${id}">
@@ -592,14 +614,23 @@ export function workspaceHome(root,{go,create,openChat}){
         <ul></ul>
         <div class="wh-empty" hidden>${icon('MessageSquareText')}No recent chats</div>
       </section>
-    </div>`
+    </div>
+    <section class="wh-usage">
+      <div class="wh-title"><h2>Usage</h2>
+        <button type="button" data-home="usage">Full usage ${icon('ArrowUpRight')}</button></div>
+      <div class="wh-totals"></div>
+      <div class="wh-chart" hidden></div>
+      <div class="wh-empty" hidden></div>
+    </section>`
   const find=q=>home.querySelector(q)
-  find('.wh-actions').append(createButton('chats',create))
+  find('.library-head').append(createButton('chats',create))
   for(const button of home.querySelectorAll('[data-home]')) button.onclick=()=>go(button.dataset.home)
   root.replaceChildren(home)
   const list=find('ul'),map=find('[data-constellation]')
+  const chart=find('.wh-chart'),totals=find('.wh-totals'),empty=find('.wh-usage .wh-empty')
   const date=new Intl.DateTimeFormat(undefined,{weekday:'long',month:'long',day:'numeric'})
   const text=(node,value)=>{if(node.textContent!==value) node.textContent=value}
+  const count=(n,label)=>n.toLocaleString()+' '+label+(n===1?'':'s')
   let buttons=new Map()
   return ({state:workspace,chats=[],devices=[],name})=>{
     const now=new Date(),hour=now.getHours()
@@ -617,6 +648,14 @@ export function workspaceHome(root,{go,create,openChat}){
     ]
     home.querySelectorAll('.wh-summary strong').forEach((el,i)=>text(el,String(counts[i])))
     if(!map.closest('[hidden]')) chartView(map,workspace)
+    const {total,timeline}=workspace.metrics||{}
+    const {requests=0,calls=0}=total||{}
+    usageChart(chart,total && timeline)
+    totals.hidden=!total || (chart.hidden && !requests && !calls)
+    text(totals,totals.hidden?'':'All time · '+count(requests,'request')+' · '+count(calls,'model call'))
+    empty.hidden=!chart.hidden
+    text(empty,!chart.hidden?'':!total?'Account usage unavailable.':
+      requests || calls?'Daily activity unavailable.':'No activity yet.')
     const next=new Map(),focus=document.activeElement
     for(const row of chats.slice(0,4)){
       let item=buttons.get(row.id)
@@ -639,7 +678,7 @@ export function workspaceHome(root,{go,create,openChat}){
     for(const [id,item] of buttons) if(!next.has(id)) item.remove()
     buttons=next
     if(list.contains(focus) && focus!==document.activeElement) focus.focus({preventScroll:true})
-    find('.wh-empty').hidden=!!buttons.size
+    find('.wh-columns .wh-empty').hidden=!!buttons.size
     list.hidden=!buttons.size
   }
 }

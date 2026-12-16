@@ -4,7 +4,6 @@ import Carbon.HIToolbox
 // Register specific shortcuts independently, without monitoring other key presses.
 @MainActor
 final class HotKey {
-    static let conductorPressed = Notification.Name("local.luma.mac.conductor")
     static let pressed = Notification.Name("local.luma.mac.hotKey")
     static let historyPressed = Notification.Name("local.luma.mac.clipboardHistory")
     private var handler: EventHandlerRef?
@@ -18,12 +17,12 @@ final class HotKey {
             guard GetEventParameter(event, EventParamName(kEventParamDirectObject),
                                       EventParamType(typeEventHotKeyID), nil,
                                       MemoryLayout<EventHotKeyID>.size, nil, &id) == noErr,
-                  id.signature == 0x4C756D61, (1...3).contains(id.id) else {
+                  id.signature == 0x4C756D61, (1...2).contains(id.id) else {
                 return OSStatus(eventNotHandledErr)
             }
             let key = id.id
             DispatchQueue.main.async {
-                let name = key == 3 ? HotKey.conductorPressed : key == 2 ? HotKey.historyPressed : HotKey.pressed
+                let name = key == 2 ? HotKey.historyPressed : HotKey.pressed
                 NotificationCenter.default.post(name:name, object:nil)
             }
             return noErr
@@ -31,8 +30,6 @@ final class HotKey {
         guard result == noErr else { return (false, false) }
         let toggle = register(id: 1, code: kVK_Space, modifiers: optionKey)
         let history = register(id: 2, code: kVK_ANSI_V, modifiers: optionKey | shiftKey)
-        // If another app owns this combination, the View menu still works inside Luma.
-        _ = register(id:3, code:kVK_ANSI_L, modifiers:cmdKey | shiftKey)
         return (toggle, history)
     }
 

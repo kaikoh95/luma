@@ -102,7 +102,6 @@ main[data-view=home] #controls{margin-bottom:max(var(--composer-gap,20px),env(sa
 .handoff-jump [role=status]{flex:1;line-height:1.4;font-weight:510}
 #handoff-next{flex:none;min-height:44px;gap:3px;border-radius:8px}
 #agent-handoff:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
-.recents .chat-state.input{font-weight:570;color:var(--warning,#845314)}
 .alert time{font-variant-numeric:tabular-nums}
 .chat,.chat-turn{display:flex;flex-direction:column;gap:26px}
 .chat{padding-top:16px}
@@ -262,13 +261,12 @@ dialog:has(.sync-setup){width:min(494px,calc(100vw - 28px))}
 .pair-entry{display:flex;align-items:center;gap:6px}
 .pair-entry input{min-width:0}
 #link-visibility{padding:0 6px;min-width:48px;min-height:44px;font-size:13px;font-weight:550;border-radius:10px;color:var(--sync-accent,#0d6758)}
-#link-panel label.toggle{align-items:flex-start}
 #link-panel .row .btn{flex:1 1 auto}
-#link-panel .toggle input{margin:4px 0 0;flex-shrink:0}
-#link-panel .toggle span{font-size:13px;font-weight:550}
+#link-panel #goals-access{padding:12px 14px;background:var(--mint);color:var(--ink);border-radius:14px}
 .pair-ticket{margin:14px 0;padding:12px;text-align:center;border-radius:16px;font-size:12px;background:var(--mint)}
 #pair-code{max-width:17ch;margin:5px auto 0;color:var(--sync-accent,#0d6758);font:600 clamp(18px,5vw,23px)/1.48 ui-monospace,SFMono-Regular,monospace;letter-spacing:.07em;user-select:all}
 @media(max-width:460px){
+  #link-panel .row .btn{flex-basis:100%}
   #modal:has(.sync-setup){padding:18px}
   .sync-join{display:grid;gap:9px}
   .sync-setup .btn{min-height:44px;flex:1 1 100%;justify-content:center}

@@ -55,9 +55,8 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
         <div class="sv-bottom"><span role="status" aria-atomic="true"></span><time hidden></time></div>
       </div>
       <div class="sv-stack" hidden>
-        <div class="sv-folds" role="group" aria-label="Other open terminals" hidden></div>
+        <div class="sv-folds" role="group" aria-label="Attached terminals"></div>
         <div class="sv-terminal" hidden>
-        <div class="sv-bar"><bdi></bdi><span class="sv-grid"></span><button type="button" class="sv-detach" hidden>Detach</button></div>
         <pre tabindex="0" role="region" aria-label="Terminal output and keyboard" aria-live="off" dir="ltr"></pre>
         <div class="sv-tools">
           <button type="button" class="sv-keyboard-toggle">${icon('M3 5h18v14H3zM6 9h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M6 12h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M8 15h8')}<span>Keyboard</span></button>
@@ -96,7 +95,8 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
   const search=get('.sv-find input'),filters=[...root.querySelectorAll('.sv-find [aria-pressed]')],list=get('ul'),status=get('.sv-bottom span'),time=get('time')
   const panel=get('.sv-terminal'),output=get('pre')
   const stack=get('.sv-stack'),folds=get('.sv-folds')
-  const grid=get('.sv-grid'),feedback=get('.sv-feedback'),detach=get('.sv-detach'),label=get('.sv-bar bdi')
+  const grid=document.createElement('span'),feedback=get('.sv-feedback')
+  grid.className='sv-grid'
   const events=new AbortController(),{signal}=events
   const interactive=['attached','attach','detach','frame','input'].every(k=>typeof terminal?.[k]==='function')
   const interval=terminal?.remote===true?900:400
@@ -104,8 +104,9 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
   let revision=0,frameDue=false,focusNext,lastFrame,paused=false,listedAt=0,afterRead=''
   // Only the expanded session has output, a keyboard and a frame timer.
   // Collapsed sessions keep their server client and scroll position only.
-  let attachedRefs=[],multiple=false
-  const positions=new Map()
+  let attachedRefs=[],multiple=false,folded=false,serial=0
+  const positions=new Map(),sections=new Map()
+  const canAttach=()=>!attachedRefs.length || multiple && attachedRefs.length<8
   const queue=[]
   // Collapsing a keyboard or paste review at the end of Advanced can
   // shorten the page past its current scroll offset. Reserve only the
@@ -128,7 +129,7 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
   const cancel=get('.sv-edit button[type=button]'),confirm=get('.sv-edit button[type=submit]')
   let ending,previous
   function edit(row,trigger){
-    if(!manage || !syncRef() || action || loading || ref) return
+    if(!manage || !syncRef() || action || loading || attachedRefs.length) return
     ending=row
     previous=trigger
     form.hidden=false
@@ -154,7 +155,7 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
   form.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();dismiss()}}
   form.onsubmit=async e=>{
     e.preventDefault()
-    if(!manage || form.hidden || !syncRef() || action || loading || ref) return
+    if(!manage || form.hidden || !syncRef() || action || loading || attachedRefs.length) return
     const row=ending,name=field.value.trim()
     if(row && (!rows.includes(row) || Date.now()-listedAt>=120000)){
       dismiss()
@@ -195,6 +196,7 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
     events.abort()
     clearTerminal()
     positions.clear()
+    sections.clear()
     attachedRefs=[]
     rows=[]
     search.value=''
@@ -217,12 +219,12 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
     queue.length=0
     pane=lastFrame=undefined
     input.reset()
-    output.textContent=grid.textContent=feedback.textContent=label.textContent=''
+    output.textContent=grid.textContent=feedback.textContent=''
     frameDue=false
     paused=false
   }
   function controls(){
-    add.hidden=!manage || !!ref
+    add.hidden=!manage || !!attachedRefs.length
     add.disabled=!!action || loading || !form.hidden
     refresh.disabled=!form.hidden || action?.kind==='manage'
     for(const button of root.querySelectorAll('.sv-end,.sv-attach,.sv-expand')) button.disabled=!!action || loading || !form.hidden
@@ -233,45 +235,55 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
     const locked=!pane || !!action || loading || blocked || paused
     input.lock(locked)
   }
-  function collapsed(found){
-    const others=attachedRefs.filter(id=>id!==ref)
-    folds.hidden=!others.length
-    folds.replaceChildren(...others.map(id=>{
-      const row=rows.find(r=>r.ref===id)
-      const group=document.createElement('div'),open=document.createElement('button')
-      const name=document.createElement('bdi')
-      name.textContent=row?.name||'Terminal '+(attachedRefs.indexOf(id)+1)
-      open.type='button'
-      open.className='sv-expand'
-      open.setAttribute('aria-expanded','false')
-      open.setAttribute('aria-label','Show terminal '+name.textContent)
-      open.innerHTML=icon('M9 6l6 6-6 6')
-      open.append(name)
-      open.onclick=()=>{
-        if(!folds.contains(open) || loading || blocked || action || !syncRef() || !attachedRefs.includes(id)) return
-        focusNext=id
-        if(syncRef(id)) void pump()
+  function attachment(id){
+    const item=document.createElement('div')
+    item.innerHTML=`<div class="sv-bar">
+      <button type="button" class="sv-expand">${icon('M9 6l6 6-6 6')}<bdi></bdi></button>
+      <button type="button" class="sv-detach">Detach</button>
+    </div><div hidden></div>`
+    const open=item.querySelector('.sv-expand'),detach=item.querySelector('.sv-detach')
+    const body=item.lastElementChild,name=open.querySelector('bdi')
+    body.id='sv-body-'+(++serial)
+    open.setAttribute('aria-controls',body.id)
+    open.onclick=()=>{
+      if(!folds.contains(open) || loading || blocked || action || !syncRef() || !attachedRefs.includes(id)) return
+      folded=ref===id
+      focusNext=folded?undefined:id
+      if(syncRef(focusNext)) void pump()
+    }
+    detach.onclick=()=>{if(folds.contains(detach)) change('detach',id)}
+    return {item,open,detach,body,name}
+  }
+  function attachments(){
+    stack.hidden=!attachedRefs.length
+    panel.hidden=!ref
+    if(!ref && panel.parentNode!==stack) stack.append(panel)
+    for(const [id,section] of sections) if(!attachedRefs.includes(id)){
+      section.item.remove()
+      sections.delete(id)
+    }
+    attachedRefs.forEach((id,index)=>{
+      if(!sections.has(id)) sections.set(id,attachment(id))
+      const {item,open,detach,body,name}=sections.get(id)
+      if(item!==folds.children[index]) folds.insertBefore(item,folds.children[index]||null)
+      const expanded=id===ref
+      const title=rows.find(row=>row.ref===id)?.name||'Terminal '+(index+1)
+      name.textContent=title
+      open.setAttribute('aria-label',(expanded?'Collapse terminal ':'Show terminal ')+title)
+      open.setAttribute('aria-expanded',String(expanded))
+      detach.setAttribute('aria-label','Detach '+title)
+      body.hidden=!expanded
+      if(expanded && panel.parentNode!==body){
+        open.after(grid)
+        body.append(panel)
       }
-      group.append(open)
-      if(!found.includes(row)){
-        const close=document.createElement('button')
-        close.type='button'
-        close.className='sv-detach'
-        close.textContent='Detach'
-        close.setAttribute('aria-label','Detach '+name.textContent)
-        close.onclick=()=>{if(folds.contains(close)) change('detach',id)}
-        group.append(close)
-      }
-      return group
-    }))
+    })
   }
   function display(){
     const query=fold(search.value.trim())
     const found=rows.filter(r=>(!filter || r.attached===(filter===1)) && fold(r.name).includes(query))
     const match=ref && rows.find(r=>r.ref===ref)
-    label.textContent=ref?(match?.name || machine || 'tmux'):''
-    detach.hidden=!ref || found.includes(match)
-    collapsed(found)
+    attachments()
     get('.sv-find').hidden=!filter && !search.value && rows.length<=4
     list.replaceChildren(...found.map((row,i)=>{
       const item=document.createElement('li'),name=document.createElement('bdi')
@@ -282,7 +294,7 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
       badge.textContent=row.attached?'Attached':'Detached'
       item.append(name,windows,badge)
       const attached=attachedRefs.includes(row.ref)
-      if(interactive && row.ref && (attached || !ref || multiple && attachedRefs.length<8)){
+      if(interactive && row.ref && (attached || canAttach())){
         const button=document.createElement('button')
         button.type='button'
         button.textContent=attached?'Detach':'Attach'
@@ -295,7 +307,7 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
             change(attached?'detach':'attach',row.ref)
         }
         item.append(button)
-        if(manage && !ref){
+        if(manage && !attachedRefs.length){
           const end=document.createElement('button')
           end.type='button'
           end.textContent='End'
@@ -326,7 +338,10 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
     if(!Array.isArray(refs) || refs.length>8 || !refs.every(validRef) || new Set(refs).size!==refs.length ||
        preferred!=null && !refs.includes(preferred)){finish();return false}
     const requested=expand || (action?.kind==='attach'?action.id:undefined)
-    const next=refs.includes(requested)?requested:refs.includes(ref)?ref:preferred??refs.at(-1)
+    // A preferred client identifies a live attachment. It must not reopen
+    // a terminal that the user folded on the last render.
+    if(!refs.length || refs.includes(requested)) folded=false
+    const next=folded?undefined:refs.includes(requested)?requested:refs.includes(ref)?ref:preferred??refs.at(-1)
     if(multi!==multiple || refs.length!==attachedRefs.length || refs.some((id,i)=>attachedRefs[i]!==id)){
       multiple=multi
       attachedRefs=[...refs]
@@ -341,7 +356,6 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
     ref=next
     if(focusNext!==next) focusNext=undefined
     blocked=false
-    stack.hidden=panel.hidden=!ref
     frameDue=!!ref
     if(ref) grid.textContent='Connecting…'
     display()
@@ -395,7 +409,7 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
   }
   function change(kind,id){
     if(!syncRef() || loading || action || blocked) return
-    if(kind==='attach' && (attachedRefs.includes(id) || ref && !multiple || !rows.some(r=>r.ref===id))) return
+    if(kind==='attach' && (attachedRefs.includes(id) || !canAttach() || !rows.some(r=>r.ref===id))) return
     if(kind==='detach' && !attachedRefs.includes(id)) return
     const age=Date.now()-listedAt
     if(kind==='attach' && (age<0 || age>=120000)){
@@ -413,7 +427,7 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
   }
   async function changeAccess(){
     const {kind,id}=action
-    if(kind==='attach' && (!ref || multiple) && !attachedRefs.includes(id) && rows.some(r=>r.ref===id)) focusNext=id
+    if(kind==='attach' && canAttach() && !attachedRefs.includes(id) && rows.some(r=>r.ref===id)) focusNext=id
     else if(kind!=='request' && (kind!=='detach' || !attachedRefs.includes(id))){action=null;controls();return}
     try{
       if(kind==='request') await terminal.request()
@@ -546,7 +560,6 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
     return true
   }
   root.onkeydown=e=>e.stopPropagation()
-  detach.onclick=()=>change('detach',ref)
   refresh.onclick=()=>{
     if(!syncRef() || action || loading) return
     if(queue.length){
