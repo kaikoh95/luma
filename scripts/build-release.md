@@ -64,6 +64,12 @@ The builder rechecks the checkout and previous release immediately before the at
 
 For the optional private install page, `scripts/stage-installers.sh` verifies both the Mac and Windows ZIPs before copying them into Luma’s `Installers` folder. It leaves other files untouched. Linux uses the public release downloads. Web access is managed separately in Accounts.
 
+## GitHub downloads
+
+Publishing a stable release starts **Keep only the latest desktop downloads**. It verifies all eight files against both manifests before removing uploads from older stable releases. Git tags, release notes, drafts and prereleases stay intact.
+
+Preview with `node scripts/release-retention.js`. If publication or cleanup was interrupted, verify the latest release first, then rerun the workflow on `main`. Use the same workflow after publishing with a workflow token.
+
 ## Recover an interrupted build
 
 The builder clears its generated files on exit, retaining only its ownership marker inside the fixed workspace and a separate `tmp/release.lock` file. Keep personal files out of this workspace. A forced shutdown can leave one partial build. Retry the same command to recover it. The builder takes the lock, verifies the marker against the checkout and directory, and checks for a surviving build process or mounted disk image before removing generated files.

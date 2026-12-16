@@ -25,7 +25,11 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   panel.hidden=true
   panel.setAttribute('role','dialog')
   panel.setAttribute('aria-label','Luma')
-  panel.innerHTML=`<div class="la-bar"><strong>Luma</strong>
+  panel.innerHTML=`<div class="la-bar">
+    <button class="la-resize" type="button" aria-label="Resize Luma" aria-description="Drag or use the arrow keys. Double-click or press Enter to reset." title="Drag to resize · Double-click to reset">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13 13 5M6 19 19 6"/></svg>
+    </button>
+    <strong>Luma</strong>
     <button class="la-chats" type="button" aria-expanded="false" aria-controls="la-list" hidden>Chats
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
     </button>
@@ -369,6 +373,39 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   }
   window.visualViewport?.addEventListener('resize',fit)
   window.visualViewport?.addEventListener('scroll',fit)
+  // Keep deliberate changes on this panel only. CSS temporarily constrains
+  // them on rotation or keyboard display without overwriting the user's size.
+  const grip=$('.la-resize')
+  let drag
+  function sizePanel(start,dx,dy){
+    if(dx) panel.style.setProperty('--la-user-width',Math.min(innerWidth,Math.max(350,start.width-dx))+'px')
+    if(dy) panel.style.setProperty('--la-user-height',Math.min(innerHeight,Math.max(360,start.height-dy))+'px')
+  }
+  grip.onpointerdown=event=>{
+    if(event.button!==0 || !event.isPrimary || drag) return
+    grip.setPointerCapture(event.pointerId)
+    drag={id:event.pointerId,x:event.clientX,y:event.clientY,frame:panel.getBoundingClientRect(),
+      width:panel.style.getPropertyValue('--la-user-width'),height:panel.style.getPropertyValue('--la-user-height')}
+  }
+  grip.onpointermove=event=>{
+    if(event.pointerId!==drag?.id) return
+    if(event.clientX===drag.x) panel.style.setProperty('--la-user-width',drag.width)
+    if(event.clientY===drag.y) panel.style.setProperty('--la-user-height',drag.height)
+    sizePanel(drag.frame,event.clientX-drag.x,event.clientY-drag.y)
+  }
+  grip.onlostpointercapture=()=>{drag=undefined}
+  function resetSize(){
+    panel.style.removeProperty('--la-user-width')
+    panel.style.removeProperty('--la-user-height')
+  }
+  grip.ondblclick=resetSize
+  grip.onclick=event=>{if(event.detail===0) resetSize()}
+  grip.onkeydown=event=>{
+    const delta={ArrowLeft:[-16,0],ArrowRight:[16,0],ArrowUp:[0,-16],ArrowDown:[0,16]}[event.key]
+    if(!delta) return
+    event.preventDefault()
+    sizePanel(panel.getBoundingClientRect(),...delta)
+  }
   function toggle(show,focusVoice=false){
     if(show && !scope) return
     closeList()

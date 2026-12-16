@@ -1,0 +1,31 @@
+name: Keep only the latest desktop downloads
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    if: >-
+      github.repository == 'kaikoh95/luma' &&
+      ((github.event_name == 'release' && !github.event.release.prerelease && !github.event.release.draft) ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Verify the latest release and retire older uploads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISHED_ID: ${{ github.event.release.id }}
+        run: node scripts/release-retention.js --apply

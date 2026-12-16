@@ -276,7 +276,32 @@ struct NavigationTests {
         guard controller.pin(in:area) else { throw StartupError("Could not pin the synthetic window.") }
         precondition(window.frameAutosaveName.isEmpty)
         precondition(controller.pinned && window.level == .floating && window.frame.width < 450)
+        precondition(window.frame.height == min(frame.height,area.height) && area.contains(window.frame))
         precondition(!controller.pin(in:area))
+        let initial = window.frame.size
+        func drag(to size:NSSize) {
+            NotificationCenter.default.post(name:NSWindow.willStartLiveResizeNotification,object:window)
+            window.setFrame(NSRect(x:area.minX,y:area.minY,width:size.width,height:size.height),display:false)
+            NotificationCenter.default.post(name:NSWindow.didEndLiveResizeNotification,object:window)
+        }
+        drag(to:NSSize(width:480,height:initial.height))
+        controller.restore()
+        // A horizontal drag keeps height tracking the dashboard. A vertical
+        // drag then overrides height until this controller goes away.
+        let shorter = NSRect(x:frame.minX,y:frame.minY,width:frame.width,height:frame.height-8)
+        window.setFrame(shorter,display:false)
+        precondition(controller.pin(in:area))
+        precondition(window.frame.width == 480 && window.frame.height == min(shorter.height,area.height))
+        drag(to:NSSize(width:480,height:window.frame.height-16))
+        let resized = window.frame.size
+        controller.restore()
+        window.setFrame(frame,display:false)
+        let compact = NSRect(x:area.minX,y:area.minY,width:410,height:resized.height-8)
+        precondition(controller.pin(in:compact))
+        precondition(window.frame == compact)
+        controller.restore()
+        precondition(controller.pin(in:area))
+        precondition(window.frame.size == resized && area.contains(window.frame))
         // If the app exits abruptly during a call, a fresh window still sees
         // only the regular frame. This never reads the installed app's key.
         let next = make()
@@ -294,8 +319,15 @@ struct NavigationTests {
         let relaunch = make()
         precondition(relaunch.setFrameAutosaveName(name))
         precondition(relaunch.level == .normal && abs(relaunch.frame.width-frame.width)<2)
+        let fresh = AgentWindow()
+        let freshConfig = WKWebViewConfiguration()
+        freshConfig.websiteDataStore = .nonPersistent()
+        let freshView = WKWebView(frame:.zero, configuration:freshConfig)
+        fresh.install(in:freshView,window:relaunch)
+        precondition(fresh.pin(in:area) && relaunch.frame.size == initial)
+        fresh.restore()
         _ = relaunch.setFrameAutosaveName("")
-        print("PASS Luma panel · pin, close, fullscreen, abrupt and clean relaunch retain the regular frame")
+        print("PASS Luma panel · dashboard height, session-only resizing, display limits and regular frame restoration")
     }
 
     static func checkLocalTask(_ page:WKWebView) async throws {

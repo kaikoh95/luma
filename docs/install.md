@@ -26,7 +26,7 @@ Linux requires kernel 4.18+, glibc 2.28+ and `xdg-open` for automatic browser la
 
 ## Verify the download
 
-Use the checksum list from the **same release** as your file. Open the [latest release](https://github.com/kaikoh95/luma/releases/latest) once and download both files from that tag’s **Assets** list. This keeps them together even if a new release appears.
+Open the [latest release](https://github.com/kaikoh95/luma/releases/latest) and download the installer and checksum list from the **same release**. Only the latest release keeps its downloads. If an update arrives mid-download, reopen the link and download both files again.
 
 - Mac DMG and [optional icons](https://github.com/kaikoh95/luma/releases/latest/download/Luma-App-Icons.zip) — [Luma-Extras-SHA256SUMS](https://github.com/kaikoh95/luma/releases/latest/download/Luma-Extras-SHA256SUMS)
 - Mac ZIP, Windows ZIP and Linux archives — [SHA256SUMS](https://github.com/kaikoh95/luma/releases/latest/download/SHA256SUMS)

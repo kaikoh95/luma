@@ -11,6 +11,11 @@ import WebKit
     }
     private static let world = WKContentWorld.world(name:"LumaAgentPin")
     private var original: Saved?
+    // Only deliberate panel resizes survive Restore. Neither a smaller
+    // display nor a temporary dashboard resize should change these values.
+    private var panelWidth: CGFloat?
+    private var panelHeight: CGFloat?
+    private var resizeStart: NSSize?
     private weak var window: NSWindow?
     private weak var web: WKWebView?
     private var intent = 0
@@ -27,8 +32,22 @@ import WebKit
         for name in [NSWindow.willCloseNotification, NSWindow.willEnterFullScreenNotification] {
             NotificationCenter.default.addObserver(self, selector:#selector(reset(_:)), name:name, object:window)
         }
+        for name in [NSWindow.willStartLiveResizeNotification, NSWindow.didEndLiveResizeNotification] {
+            NotificationCenter.default.addObserver(self, selector:#selector(resize(_:)), name:name, object:window)
+        }
     }
     @objc private func reset(_ notification:Notification) { restore() }
+
+    @objc private func resize(_ notification: Notification) {
+        guard pinned, let size = window?.frame.size else { return }
+        if notification.name == NSWindow.willStartLiveResizeNotification {
+            resizeStart = size
+        } else if let start = resizeStart {
+            resizeStart = nil
+            if size.width != start.width { panelWidth = size.width }
+            if size.height != start.height { panelHeight = size.height }
+        }
+    }
 
     private func update(_ error:String = "") {
         changed?(pinned)
@@ -64,11 +83,12 @@ import WebKit
     @discardableResult func pin(in area:NSRect) -> Bool {
         guard let window, !pinned, !window.styleMask.contains(.fullScreen), window.attachedSheet == nil else { return false }
         let minimum = NSSize(width:390,height:540)
-        let inset = window.frameRect(forContentRect:NSRect(origin:.zero,size:minimum)).height - minimum.height
-        guard area.width >= minimum.width, area.height >= minimum.height+inset else { return false }
-        let size = NSSize(width:min(424,area.width), height:min(620+inset,area.height))
-        let rect = NSRect(x:max(area.minX,area.maxX-size.width-18),
-                          y:max(area.minY,area.maxY-size.height-18),width:size.width,height:size.height)
+        let frameMinimum = window.frameRect(forContentRect:NSRect(origin:.zero,size:minimum)).size
+        guard area.width >= frameMinimum.width, area.height >= frameMinimum.height else { return false }
+        let width = min(area.width,max(frameMinimum.width,panelWidth ?? 424))
+        let height = min(area.height,max(frameMinimum.height,panelHeight ?? window.frame.height))
+        let rect = NSRect(x:max(area.minX,area.maxX-width-18),
+                          y:max(area.minY,min(window.frame.maxY,area.maxY)-height),width:width,height:height)
         let name = window.frameAutosaveName
         let saved = Saved(frame:window.frame, minimum:window.contentMinSize, level:window.level, name:name)
         if !name.isEmpty {
@@ -88,6 +108,7 @@ import WebKit
         intent += 1
         guard let saved = original, let window else { return }
         original = nil
+        resizeStart = nil
         window.level = saved.level
         window.contentMinSize = saved.minimum
         if !saved.name.isEmpty { _ = window.setFrameAutosaveName(saved.name) }
