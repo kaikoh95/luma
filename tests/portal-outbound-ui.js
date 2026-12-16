@@ -66,7 +66,14 @@ export async function portalFixture(test,{hasTouch=false}={}){
     }
     const settled=()=>page.waitForSelector('#refresh[aria-busy=false]:enabled',{state:'attached'})
     const refresh=async()=>{await settled();await page.locator('#refresh').evaluate(button=>button.click());await settled()}
-    await test({fixture,page,hub,web,desk,cloud:source.cloud,chatId,turnId,other,open,settled,refresh,chats,history:()=>history})
+    try{
+      await test({fixture,page,hub,web,desk,cloud:source.cloud,chatId,turnId,other,open,settled,refresh,chats,history:()=>history})
+    }finally{
+      // A route can still be delivering a reply after the last assertion.
+      // Keep later requests offline while existing handlers finish against the live fixture.
+      await page.context().route('**/*',route=>route.abort())
+      await page.unrouteAll({behavior:'wait'})
+    }
     assert.deepEqual(errors,[])
   }finally{
     await browser.close()
