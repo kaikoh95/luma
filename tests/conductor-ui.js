@@ -75,6 +75,17 @@ try{
     const frame=panel.getBoundingClientRect()
     return frame.y>=0 && frame.bottom<=innerHeight && frame.height>=innerHeight-50
   }),'Luma fills the available height with only a narrow margin')
+  const workingRing=async()=>assert(await popup.evaluate(panel=>{
+    const orb=panel.querySelector('.la-orb[data-mood=working]')
+    const launcher=document.querySelector('.la-launch[data-mood=working]')
+    if(!panel.classList.contains('la-used') || !orb || !launcher) return false
+    const frame=orb.getBoundingClientRect()
+    const ring=getComputedStyle(orb,'::before'),header=getComputedStyle(launcher,'::before')
+    return frame.width>=56 && frame.height>=56 && ring.content!=='none' &&
+      parseFloat(ring.width)>=frame.width-6 && parseFloat(ring.height)>=frame.height-6 &&
+      parseFloat(ring.borderTopWidth)>0 && ring.borderRadius===header.borderRadius &&
+      ring.borderTopColor===header.borderTopColor && ring.borderTopWidth===header.borderTopWidth
+  }),'A used Luma panel has a large working orb and a full-size ring matching the launcher')
   await fullHeight()
   await page.evaluate(()=>window.say('Create a note',false))
   assert.equal(requests.length,0)
@@ -114,6 +125,7 @@ try{
     await page.getByRole('button',{name:'Luma · Working'}).waitFor()
     await launch.locator('.la-laptop').waitFor()
     await page.locator('#la-panel .la-laptop').waitFor()
+    await workingRing()
     assert.deepEqual(await launch.boundingBox(),before)
     assert.equal(await launch.evaluate(button=>button.getAnimations({subtree:true}).length),0,'Reduced motion leaves a static working pose')
   }finally{
@@ -188,6 +200,7 @@ try{
     await page.waitForSelector('main[data-page=chat] #luma-agent[data-phase=working]')
     await launch.click()
     await popup.locator('.la-preview').getByText('Plan my afternoon').waitFor()
+    await workingRing()
     await popup.locator('.la-orb[data-mood=working] .la-laptop').waitFor()
     assert.equal(await popup.locator('.la-orb').evaluate(el=>el.getAnimations({subtree:true}).length),0)
     await popup.locator('.la-chats').press('Enter')

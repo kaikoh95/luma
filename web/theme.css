@@ -234,10 +234,17 @@ main:is([data-page=chats],[data-page=notes],[data-page=goals],[data-page=schedul
 .rail-bottom #account-button[aria-expanded=true] .profile-info svg{transform:rotate(90deg)}
 :root[data-shortcuts] .rail-bottom #account-button .profile-info svg{display:none}
 .rail-bottom #account-panel{
-  position:fixed;z-index:10;inset:auto auto var(--account-bottom,76px) 12px;
-  max-height:calc(100dvh - var(--account-bottom,76px) - max(12px,env(safe-area-inset-top)));
+  --menu-left:max(12px,env(safe-area-inset-left));
+  --menu-right:max(12px,env(safe-area-inset-right));
+  --menu-bottom:min(var(--account-bottom,76px),max(12px,100dvh - 220px));
+  --menu-width:min(312px,calc(100vw - var(--menu-left) - var(--menu-right)));
+  position:fixed;z-index:10;inset:auto auto var(--menu-bottom) clamp(var(--menu-left),var(--account-left,12px),100vw - var(--menu-right) - var(--menu-width));
+  margin:0;width:var(--menu-width);height:auto;box-sizing:border-box;color:inherit;
+  max-height:calc(100dvh - var(--menu-bottom) - max(12px,env(safe-area-inset-top)));
   overscroll-behavior:contain;scroll-padding:8px
 }
+/* Older embedded browsers without top-layer popovers. */
+aside:has(.rail-bottom #account-panel:not([popover],[hidden])){overflow:visible}
 :root[data-theme=dark] .rail-bottom #account-button{background:transparent;color:var(--ink)}
 :root[data-theme=dark] .rail-bottom #account-button:is(:hover,[aria-expanded=true],.selected){background:var(--hover,#2e5a50)}
 .rail-bottom #account-panel #signout{color:var(--error,#a23727)}

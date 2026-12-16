@@ -5,7 +5,13 @@ const bullet=/^([ \t]{0,12})([-+*]|\d{1,6}[.)])[ \t]+(\S.*)$/
 const fence=/^ {0,3}(`{3,}|~{3,})[ \t]*(.*)$/
 const closing=/^ {0,3}(`{3,}|~{3,})[ \t]*$/
 const alignment=/^:?-{1,}:?$/
-const hasMarkup=/(?:`|\*\*|__|\|)|^ {0,3}(?:~{3}|#{1,6}[ \t]|(?:[-+*]|\d{1,6}[.)])[ \t])/m
+const hasMarkup=/(?:`|\*\*|__|\||\]\()|^ {0,3}(?:~{3}|#{1,6}[ \t]|(?:[-+*]|\d{1,6}[.)])[ \t])/m
+// Absolute POSIX and drive paths are text disclosures. Leave URLs, images,
+// network shares and ambiguous Markdown literal. Allow spaces and a pair
+// of parentheses in filenames without scanning across another link.
+const pathSpan=/(?<![!\\])\[([^\[\]\x00-\x1f]+)\]\(((?:\/|[A-Za-z]:[\\/])(?![\\/])(?:[^()\[\]\x00-\x1f]|\([^()\[\]\x00-\x1f]*\))*)\)/
+const spans=new RegExp(/(?<!`)`([^`\n]+)`(?!`)/.source+'|'+pathSpan.source,'g')
+const tokens=new RegExp(spans.source+'|'+/\*\*|__|\n/.source,'g')
 const MAX_TEXT=160000,MAX_BLOCK_LINES=5000,MAX_ELEMENTS=3600
 
 // A pipe preceded by an unpaired backslash belongs to the cell.
@@ -76,11 +82,21 @@ function format(text){
     parent.append(item)
     return item
   }
-  function monospace(parent,raw){
+  function content(parent,raw){
     let at=0
-    for(const part of raw.matchAll(/(?<!`)`([^`\n]+)`(?!`)/g)){
+    for(const part of raw.matchAll(spans)){
+      const [,code,label,path]=part
+      if(label && !label.trim()) continue
       if(part.index>at) parent.append(raw.slice(at,part.index))
-      node('code',parent,part[1])
+      if(code) node('code',parent,code)
+      else{
+        const details=node('details',parent)
+        details.className='chat-path'
+        const summary=node('summary',details)
+        summary.title='Show or hide local path'
+        node('bdi',summary,label.replace(/^`([^`]+)`$/,'$1'))
+        node('code',details,path).dir='ltr'
+      }
       at=part.index+part[0].length
       rich=true
     }
@@ -88,22 +104,22 @@ function format(text){
   }
   function inline(parent,raw){
     // A single open emphasis marker bounds work even on long runs of
-    // unmatched punctuation. Code spans protect their literal contents.
+    // unmatched punctuation. Code and paths protect their literal contents.
     let open,at=0
-    for(const part of raw.matchAll(/(?<!`)`[^`\n]+`(?!`)|\*\*|__|\n/g)){
+    for(const part of raw.matchAll(tokens)){
       const [mark]=part,i=part.index
-      if(mark[0]==='`') continue
+      if(mark[0]==='`' || mark[0]==='[') continue
       if(mark==='\n'){open=null;continue}
       const solid=mark==='__'?/[\p{L}\p{N}]/u:null
       if(open && open[0]===mark && i>open.index+2 && !/\s/.test(raw[i-1]) && !solid?.test(raw[i+2]||'')){
-        monospace(parent,raw.slice(at,open.index))
-        monospace(node('strong',parent),raw.slice(open.index+2,i))
+        content(parent,raw.slice(at,open.index))
+        content(node('strong',parent),raw.slice(open.index+2,i))
         at=i+2
         open=null
         rich=true
       }else if(!/\s/.test(raw[i+2]) && !solid?.test(raw[i-1]||'')) open=part
     }
-    monospace(parent,raw.slice(at))
+    content(parent,raw.slice(at))
   }
   function block(start,finish,info){
     const panel=node('div',fragment)

@@ -9,9 +9,11 @@ const origin='https://chat.test',errors=[]
 const tick=String.fromCharCode(96),fence=tick.repeat(3)
 const literal='<img src="https://external.invalid/pixel" onerror="window.injected=true"> <button data-do="pair">Pair</button>'
 const code='const rows = [1, 2, 3]\r\n  // '+literal
+const folder='/Users/example/Downloads',archive=folder+'/Archive.zip',wide='Quarterly'.repeat(22)+'.zip'
+const paths='[Downloads]('+folder+') | [Archive.zip]('+archive+') | ['+wide+']('+folder+'/'+wide+')'
 const sample=['# Design review','','Start with **the summary** and '+tick+'source.csv'+tick+'.',
   '- Keep the label','  * Nested **item**','- Check '+tick+'**literal**'+tick,'',
-  '### Results','Label | Count | Score',':----|:---:|---:','A \\| B | 1 | **8**','🎨 | 2 | 13','',
+  '### Results','Label | Count | Score',':----|:---:|---:','A \\| B | 1 | **8**','🎨 | 2 | 13',paths,'',
   '3. Check the source','4. Compare the totals','',fence+'js',code,fence,'',
   literal,'[More](https://external.invalid) ![image](https://external.invalid/img)',
   '~~~text','Do not copy this one.','~~~'].join('\r\n')
@@ -78,6 +80,19 @@ async function check(portal){
   assert.equal(await rich.locator('pre code').first().textContent(),code)
   assert.equal(await rich.locator('a,img,script,iframe,[data-do],button:not([data-copy-code])').count(),0)
   assert((await rich.innerText()).includes(literal))
+  const local=rich.locator('td .chat-path')
+  assert.deepEqual(await local.locator('summary').allTextContents(),['Downloads','Archive.zip',wide])
+  assert.equal(await local.locator('code:visible').count(),0)
+  const path=local.nth(1),toggle=path.locator('summary')
+  await toggle.press('Enter')
+  assert.equal(await path.locator('code:visible').innerText(),archive)
+  await toggle.press('Space')
+  assert(await path.locator('code').isHidden())
+  await local.first().locator('summary').click()
+  assert.equal(await local.first().locator('code:visible').innerText(),folder)
+  await local.last().locator('summary').click()
+  assert.equal(await local.last().locator('code:visible').innerText(),folder+'/'+wide)
+  assert.equal(page.url(),origin+'/')
   assert(!await page.evaluate(()=>window.injected))
   await copy.evaluate(el=>el.click())
   assert.deepEqual(await page.evaluate(()=>window.writes),[])
@@ -112,11 +127,22 @@ async function check(portal){
     const {renderRich}=await import('/chat-rich.js')
     const host=document.createElement('div')
     for(const text of ['a | b\n--- | not a delimiter\n1 | 2',fence+'html\n'+literal,
+      '[Web](https://site.invalid)','[Network](//server/file)','[File](file:///tmp/x)','[Relative](../file)',
+      '![Image](/tmp/image)','[path](/bad\nline)','[path](/'+'('.repeat(25000),'[missing](/x'.repeat(12000),
       'A_B__C_D','**a '.repeat(31000),'- many\n'.repeat(5100),'## '+('x'.repeat(160000))]){
       if(renderRich(host,text) || host.textContent!==text || host.childElementCount) throw Error('Unexpected Markdown '+text.slice(0,40))
     }
     if(!renderRich(host,'**bold** and __bold__') || host.querySelectorAll('strong').length!==2)
       throw Error('Missing strong text')
+    const windows='C:\\Work\\First pass (1)\\Archive.zip'
+    if(!renderRich(host,'[Archive.zip]('+windows+')') || host.querySelector('.chat-path code')?.textContent!==windows)
+      throw Error('Missing drive path')
+    renderRich(host,'**[Report](/tmp/__draft__/file)** and `[literal](/tmp/file)`')
+    if(host.querySelector('strong .chat-path code')?.textContent!=='/tmp/__draft__/file' || host.querySelectorAll('.chat-path').length!==1)
+      throw Error('Literal path formatting')
+    renderRich(host,'[<img src="x">](/tmp/<script>test</script>)')
+    if(host.querySelector('img,script,a,[href],[src]') || host.querySelector('.chat-path code')?.textContent!=='/tmp/<script>test</script>')
+      throw Error('Expected literal path text')
     if(renderRich(host,'Plain again') || host.classList.contains('chat-rich')) throw Error('Stale content')
   },{fence,literal})
   await page.close()

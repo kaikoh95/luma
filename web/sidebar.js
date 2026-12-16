@@ -242,6 +242,10 @@ export function bindAccountMenu(){
     if(root.parentNode===host) return
     show(false)
     host.append(root)
+    // Keep the menu inside the drawer's focus order and event delegation,
+    // but paint it above the scrollable rail, including in WKWebView.
+    if(linked && panel.showPopover) panel.setAttribute('popover','manual')
+    else panel.removeAttribute('popover')
   }
   if(desk){
     const observer=new MutationObserver(place)
@@ -252,15 +256,22 @@ export function bindAccountMenu(){
     if(panel.hidden || root.parentNode!==footer) return
     const rect=button.getBoundingClientRect()
     if(!rect.width) return show(false)
+    panel.style.setProperty('--account-left',rect.left+'px')
     panel.style.setProperty('--account-bottom',Math.max(12,window.innerHeight-rect.top+6)+'px')
   }
   window.addEventListener('resize',position)
   rail.addEventListener('scroll',position,{passive:true})
   function show(open){
     if(open===!panel.hidden) return
+    const popover=panel.hasAttribute('popover')
+    if(!open && popover) panel.hidePopover()
     panel.hidden=!open
     button.setAttribute('aria-expanded',String(open))
-    if(open){position();panel.scrollTop=0}
+    if(open){
+      position()
+      if(popover && !panel.hidden) panel.showPopover()
+      panel.scrollTop=0
+    }
   }
   button.onclick=()=>show(panel.hidden)
   button.addEventListener('keydown',event=>{

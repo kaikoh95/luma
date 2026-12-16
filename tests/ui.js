@@ -62,6 +62,9 @@ try{
     assert.ok(await page.locator('#privacy').isHidden())
     const compact=!await page.isVisible('#account-button')
     if(compact) await click('header [data-do=sidebar]')
+    // Reproduce a composited WebKit sidebar clipping its fixed descendants.
+    const sidebar=page.locator('#app > aside')
+    await sidebar.evaluate(el=>{el.style.contain='paint'})
     await click('#account-button')
     assert.ok(await page.locator('#account-panel #workspace-link + #privacy').isVisible())
     assert.ok(await page.locator('#account-panel').getByRole('button',{name:/Chat and profile/}).isVisible())
@@ -71,9 +74,22 @@ try{
         el.scrollWidth<=el.clientWidth && [...el.querySelectorAll('button')].every(b=>b.scrollWidth<=b.clientWidth)
     }))
     assert.deepEqual(await page.locator('#account-panel luma-appearance span:visible').allTextContents(),['Light','Dark','System'])
+    // A fixed menu can report its full box even when a sidebar ancestor
+    // clips it. Probe and click the end of System beyond that boundary.
+    const system=page.locator('#account-panel [data-theme-choice=system]')
+    await system.scrollIntoViewIfNeeded()
+    const point=await system.evaluate(button=>{
+      const box=button.getBoundingClientRect(),x=box.right-6,y=box.top+box.height/2
+      const edge=document.querySelector('#app > aside').getBoundingClientRect().right
+      if(x>edge && button.contains(document.elementFromPoint(x,y))) return {x,y}
+    })
+    assert(point,'System is clickable beyond the sidebar at '+page.viewportSize().width+'px')
+    await page.mouse.click(point.x,point.y)
+    assert.equal(await system.getAttribute('aria-pressed'),'true')
     await page.keyboard.press('Escape')
     assert(await page.locator('#account-button:focus').isVisible())
     if(compact) await page.keyboard.press('Escape')
+    await sidebar.evaluate(el=>el.style.removeProperty('contain'))
   }
   await checkSidebar()
   assert.equal(await page.evaluate(()=>location.hash),'')

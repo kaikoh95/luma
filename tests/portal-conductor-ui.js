@@ -7,6 +7,23 @@ import {site} from '../hub/cloud.js'
 import {handleOrganizer} from '../hub/organizer.js'
 import {portalFixture} from './portal-outbound-ui.js'
 
+const report=`| Machine | Day | Requests | Input | Output | State |
+| --- | --- | ---: | ---: | ---: | --- |
+| Studio | Tue | 3 | 42 | 17 | **Done** |`
+async function checkReport(container){
+  const wrapper=container.locator('.chat-rich .chat-table')
+  await wrapper.waitFor()
+  assert.deepEqual(await wrapper.locator('th[scope=col]').allTextContents(),['Machine','Day','Requests','Input','Output','State'])
+  assert.equal(await wrapper.locator('td strong').textContent(),'Done')
+  assert(await wrapper.evaluate(el=>{
+    const panel=el.closest('#la-panel'),frame=panel.getBoundingClientRect(),box=el.getBoundingClientRect()
+    const body=el.closest('.la-body')
+    return box.left>=frame.left && box.right<=frame.right && frame.right<=innerWidth &&
+      panel.scrollWidth<=panel.clientWidth+1 && body.scrollWidth<=body.clientWidth+1 &&
+      el.scrollWidth>el.clientWidth && getComputedStyle(el).overflowX==='auto'
+  }),'A wide table scrolls inside the reply without widening the 320px panel')
+}
+
 const auditPanel=async(page,include=['#la-panel'])=>assert.deepEqual(await page.evaluate(async include=>{
   const result=await window.axe.run({include},{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}})
   return result.violations.map(v=>[v.id,v.nodes.map(n=>n.target)])
@@ -170,7 +187,7 @@ await portalFixture(async({page,hub,web,settled,refresh})=>{
     current={chatId,turnId,luma,target,state:'running',detail:'Working',updatedAt:new Date().toISOString()}
     if(asks===1){
       current.state='complete'
-      return {session:current,reply:'Usage is here.',lumaAction:{page:'usage'}}
+      return {session:current,reply:'Usage is here.\n\n'+report,lumaAction:{page:'usage'}}
     }
     return {session:current,background:true}
   }
@@ -268,9 +285,15 @@ await portalFixture(async({page,hub,web,settled,refresh})=>{
   assert(await panel.evaluate(e=>e.getBoundingClientRect().width<=innerWidth && e.scrollWidth<=e.clientWidth))
   await settled()
   await page.setViewportSize({width:320,height:700})
+  await checkReport(panel.locator('.la-log'))
   const before=await launcher.boundingBox()
   await ask('Find workflows')
   await panel.getByRole('button',{name:'Stop task',exact:true}).waitFor()
+  const ringAnimation=()=>panel.locator('.la-orb[data-mood=working]').evaluate(el=>getComputedStyle(el,'::before').animationName)
+  assert.equal(await ringAnimation(),'none')
+  await page.emulateMedia({reducedMotion:'no-preference'})
+  assert.equal(await ringAnimation(),'la-orbit')
+  await page.emulateMedia({reducedMotion:'reduce'})
   await panel.getByRole('button',{name:'Minimize Luma'}).click()
   const working=page.getByRole('button',{name:'Luma · Working',exact:true})
   await working.locator('.la-laptop').waitFor()
@@ -314,7 +337,7 @@ await portalFixture(async({page,hub,web,chatId,turnId,chats,open,settled})=>{
   const current={chatId,turnId,luma:true,target:'mac',updatedAt:new Date().toISOString(),state:'complete'}
   const running={...current,chatId:activeId,turnId:activeTurn,state:'running',detail:'Reading calendar'}
   const other={...current,self:'another-owner',chatId:randomUUID(),turnId:randomUUID(),detail:'Other account'}
-  await chats.append(chatId,{role:'assistant',text:'A private note from this workspace',turnId})
+  await chats.append(chatId,{role:'assistant',text:'A private note from this workspace\n\n'+report,turnId})
   await chats.append(activeId,{role:'user',text:'Plan my next meeting',turnId:activeTurn})
   await chats.append(other.chatId,{role:'user',text:'Other account',turnId:other.turnId})
   hub.state=id=>{
@@ -332,6 +355,7 @@ await portalFixture(async({page,hub,web,chatId,turnId,chats,open,settled})=>{
   await page.locator('.la-launch').click()
   const panel=page.locator('#la-panel'),list=panel.locator('#la-list'),preview=panel.locator('.la-preview')
   await preview.getByText('A private note from this workspace').waitFor()
+  await checkReport(preview)
   await panel.locator('.la-orb[data-mood=working] .la-laptop').waitFor()
   const phoneFrame=await panel.boundingBox()
   assert(phoneFrame.height>=page.viewportSize().height-50)

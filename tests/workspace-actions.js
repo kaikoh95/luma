@@ -94,6 +94,9 @@ await portalFixture(async({page,cloud,settled})=>{
     const activate=element=>mobile?element.tap():element.click()
     await page.setViewportSize({width,height:770})
     if(mobile) await page.tap('#sidebar-toggle')
+    // Reproduce a composited WebKit sidebar clipping its fixed descendants.
+    const sidebar=page.locator('#rail')
+    await sidebar.evaluate(el=>{el.style.contain='paint'})
     await activate(account)
     assert(await menu.evaluate(el=>{
       const rect=el.getBoundingClientRect(),anchor=document.getElementById('account-button').getBoundingClientRect()
@@ -102,7 +105,18 @@ await portalFixture(async({page,cloud,settled})=>{
     assert.doesNotMatch(await menu.innerText(),/quick actions/i)
     for(const choice of ['light','dark','system']){
       const button=menu.locator('[data-theme-choice='+choice+']')
-      if(mobile) await button.tap()
+      if(choice==='system'){
+        // Layout bounds alone miss clipping by an ancestor or drawer overlay.
+        await button.scrollIntoViewIfNeeded()
+        const point=await button.evaluate(button=>{
+          const box=button.getBoundingClientRect(),x=box.right-6,y=box.top+box.height/2
+          const edge=document.getElementById('rail').getBoundingClientRect().right
+          if(x>edge && button.contains(document.elementFromPoint(x,y))) return {x,y}
+        })
+        assert(point,'System is reachable outside the portal sidebar at '+width+'px')
+        if(mobile) await page.touchscreen.tap(point.x,point.y)
+        else await page.mouse.click(point.x,point.y)
+      }else if(mobile) await button.tap()
       else await button.press('Enter')
       assert.equal(await button.getAttribute('aria-pressed'),'true')
       assert(await menu.isVisible())
@@ -111,6 +125,7 @@ await portalFixture(async({page,cloud,settled})=>{
     if(mobile) await account.tap()
     else await page.keyboard.press('Escape')
     assert(await menu.isHidden())
+    await sidebar.evaluate(el=>el.style.removeProperty('contain'))
     assert(await page.locator('.rail-bottom').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight))
     await activate(usage)
     await page.locator('[data-page=usage]').waitFor()

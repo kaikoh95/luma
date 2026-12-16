@@ -1,6 +1,7 @@
 import {voiceSession} from '/voice-session.js'
 import {chatProviderPicker} from '/agent-routing.js'
 import {composerFiles} from '/agent-files.js'
+import {renderRich} from '/chat-rich.js'
 import {markReferences,mentionField,requestText} from '/workflows.js'
 
 const pages=new Map(Object.entries({chats:'Chats',organizer:'Notes',goals:'Goals',schedules:'Schedules',
@@ -253,12 +254,14 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   function bottom(){body.scrollTop=body.scrollHeight}
   function message(text,mine){
     if(!text) return
-    const p=document.createElement('p')
-    p.dir='auto'
-    p.className=mine?'la-mine':'la-reply'
-    p.textContent=text
-    if(mine) markReferences(p)
-    return p
+    const item=document.createElement(mine?'p':'div')
+    item.dir='auto'
+    item.className=mine?'la-mine':'la-reply'
+    if(mine){
+      item.textContent=text
+      markReferences(item)
+    }else renderRich(item,text)
+    return item
   }
   function line(text,mine=false){
     if(!text) return
