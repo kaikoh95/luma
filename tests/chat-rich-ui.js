@@ -30,7 +30,7 @@ async function check(portal){
     const path=url.pathname.slice(1)||(portal?'workspace.html':'index.html')
     if(url.origin===origin && /^[a-z0-9.-]+\.(?:html|css|js|woff2|webp|png)$/.test(path)){
       if(portal && path==='workspace.js') return route.fulfill({contentType:'text/javascript',body:
-        "import {view} from '/workspace-view.js'; document.getElementById('desk').hidden=false; view.link(false); window.paint=()=>view.chat(window.messages); window.paint()"})
+        "import {view} from '/workspace-view.js'; import {wakeLuma} from '/conductor.js'; wakeLuma(); document.getElementById('desk').hidden=false; view.link(false); window.paint=()=>view.chat(window.messages); window.paint()"})
       const folder=portal && existsSync('site/public/'+path)?'site/public':'web'
       return route.fulfill({path:folder+'/'+path})
     }

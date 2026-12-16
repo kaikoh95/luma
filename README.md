@@ -14,7 +14,7 @@ Open [Install Luma](https://luma.kaikoh.io/install) or choose **Settings → Ins
 | Windows x64 | [ZIP](https://github.com/kaikoh95/luma/releases/latest/download/Luma-Windows-x64.zip) | Extract everything. Open `Luma.exe` and choose **Start coordinator**. |
 | Linux desktop | [x64](https://github.com/kaikoh95/luma/releases/latest/download/Luma-Linux-x64.tar.gz) · [Arm64](https://github.com/kaikoh95/luma/releases/latest/download/Luma-Linux-arm64.tar.gz) | Extract and run `./Luma.sh` as your regular user. |
 
-These are development builds. [Check the download and platform requirements](docs/install.md). On phones and tablets, use the [web workspace](https://luma.kaikoh.io/workspace) in your browser.
+These are development builds. [Check the download and platform requirements](docs/install.md). iOS and Android apps are coming soon. On phones and tablets, use the [web workspace](https://luma.kaikoh.io/workspace) in your browser.
 
 1. Choose your main computer (the coordinator). Keep it awake and online for remote work and schedules.
 2. Open **Settings → Agent settings → Scan this computer**. Choose a provider and review permissions.
@@ -24,9 +24,15 @@ These are development builds. [Check the download and platform requirements](doc
 
 **Inviting someone else?** On your main computer, use **Settings → Constellation → People → Add member**. Keep **My computer** codes private. They grant owner access, including shared clipboard history. [Invite a member and manage access](docs/sharing.md#pair-then-grant-access)
 
+## Your workspace
+
+Click the Luma logo to see your Constellation, recent chats and active work. A signed-in coordinator and its linked owner portal share recent conversations, notes and workflows. Continue a chat on either side with its recent context. Manage active runs, goals and schedules where you started them. The other side shows their status.
+
+When you first connect, choose **Sync to my account** to include earlier local work, or **Keep local**. Review the choice later under **Manage Luma sync**. New work syncs automatically while linked. Keep the coordinator online. Pairing another computer does not import its library. Recordings and unsent drafts stay where you made them.
+
 ## Talk to Luma
 
-Start a **New chat**. Keep the defaults or choose a machine and open **Chat settings** to adjust the model, effort and permissions. Attach a text file, draw a diagram or type **@** to reference a note, workflow or machine. Each chat has its own progress and Stop control.
+Start a **New chat**. Keep the defaults or choose a machine and open **More actions → Chat settings** to adjust the model, effort and permissions. Attach a text file, draw a diagram or type **@** to reference a note, workflow or machine. Each chat has its own progress and Stop control.
 
 For a voice call, select the Luma mascot on any page and choose **Start voice**. On Mac, **⌘⇧L** opens the panel. Try *Make a note about today's launch* or *Ask the studio computer to open Calendar.*
 

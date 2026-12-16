@@ -36,6 +36,7 @@ const auditPanel=async(page,include=['#la-panel'])=>assert.deepEqual(await page.
 
 await portalFixture(async({page,hub,web,desk,open,chatId,turnId,refresh,settled,chats})=>{
   await page.route(site+'/conductor.js',route=>route.fulfill({contentType:'text/javascript',body:`
+    export {wakeLuma} from '/conductor.js?original'
     export function mountConductor(adapter){
       window.bridge=adapter
       window.replies=[]
@@ -136,7 +137,7 @@ await portalFixture(async({page,hub,web,desk,open,chatId,turnId,refresh,settled,
   await page.waitForFunction(()=>replies.length)
   assert.deepEqual(await page.evaluate(()=>replies),[{...ref,reply:'Review completed.',lumaAction}])
   await draft()
-  assert.equal(page.url(),site+'/workspace')
+  assert.equal(page.url(),site+'/workspace#chat')
   await settled()
   await assert.rejects(page.evaluate(()=>bridge.navigate({page:'https://example.test'})),/current workspace/)
   await page.evaluate(()=>bridge.navigate(replies[0].lumaAction))
@@ -204,7 +205,7 @@ await portalFixture(async({page,hub,web,settled,refresh})=>{
   }
   await page.route(site+'/api/session',route=>blocked?route.fulfill({status:401}):route.fallback())
   await page.setViewportSize({width:390,height:844})
-  await page.goto(site+'/workspace')
+  await page.goto(site+'/workspace#chat')
   await settled()
   const panel=page.getByRole('dialog',{name:'Luma'})
   const launcher=page.getByRole('button',{name:'Luma',exact:true})

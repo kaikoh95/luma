@@ -1,6 +1,7 @@
 import {createHash,randomUUID} from 'node:crypto'
 import {noteWriter,previewNote,selectNoteWriter} from './note-writing.js'
 import {requireThat} from './core.js'
+import {markLocalNote,visibleNotes} from './local-work.js'
 import {noteRows,noteSearch} from '../web/note-lines.js'
 
 // Only the coordinator's built-in Luma items. Project explicit fields and page
@@ -82,7 +83,7 @@ export function handleOrganizer(hub,self,data,metrics){
   if(op==='selectWriter') return selectNoteWriter(hub,self,data)
   if(op==='insights') return previewNote(hub,self,data,metrics)
   if(op==='draft'){
-    const note=id!==undefined && hub.data.notes.find(row=>row.id===id)
+    const note=id!==undefined && visibleNotes(hub,self).find(row=>row.id===id)
     requireThat(id===undefined || note,404,'This note is no longer available.')
     if(data.checkLine!==undefined){
       // A planning handoff is a read. Return proof of the displayed line,
@@ -112,7 +113,7 @@ export function handleOrganizer(hub,self,data,metrics){
         400,'Reopen the editor to start a new note.')
       const prior=hub.data.notes.find(row=>row.id===data.draftId)
       if(prior){
-        requireThat(prior.text===text,409,'This item changed on another device. Check the saved copy before continuing.')
+        requireThat(visibleNotes(hub,self).includes(prior) && prior.text===text,409,'This item changed on another device. Check the saved copy before continuing.')
         return {saved:item('notes',prior)}
       }
     }
@@ -123,7 +124,8 @@ export function handleOrganizer(hub,self,data,metrics){
     const rows=hub.data[kind]
     const index=op==='create'?-1:rows.findIndex(row=>row.id===id)
     if(op!=='create'){
-      requireThat(typeof id==='string' && index>=0,404,'This item no longer exists. Refresh the organizer.')
+      requireThat(typeof id==='string' && index>=0 && (kind!=='notes' || visibleNotes(hub,self).includes(rows[index])),
+        404,'This item no longer exists. Refresh the organizer.')
       if(checkpoint && rows[index].text===text && typeof version==='string') return {saved:item('notes',rows[index])}
       requireThat(version===item(kind,rows[index]).version,409,'This item changed on another device. Refresh and check it before continuing.')
     }
@@ -147,10 +149,11 @@ export function handleOrganizer(hub,self,data,metrics){
       rows.unshift({id:randomUUID(),seconds,endsAt:now+seconds*1000})
       timerPage=0
     }
+    if(kind==='notes' && ['create','edit','toggle'].includes(op)) markLocalNote(hub,self,rows[op==='create'?0:index].id)
     hub.save()
     if(checkpoint) return {saved:item('notes',rows[op==='create'?0:index])}
   }
-  const notes=library(hub.data.notes,notePage,noteFilter,noteQuery.trim(),op==='create' && kind==='notes')
+  const notes=library(visibleNotes(hub,self),notePage,noteFilter,noteQuery.trim(),op==='create' && kind==='notes')
   const timers=page(hub.data.timers,timerPage,'timers')
   return {now,autosave:true,writing:noteWriter(hub,self),pageSize:size,...notes,
     timers:timers.items,timerPage:timers.index,totalTimers:hub.data.timers.length}

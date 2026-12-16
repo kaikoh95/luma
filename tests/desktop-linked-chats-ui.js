@@ -1,0 +1,116 @@
+// A local coordinator with a disposable enrolled owner and an offline model.
+// Neither the relay, user browser profiles nor installed AI tools are used.
+import assert from 'node:assert/strict'
+import {randomBytes,randomUUID} from 'node:crypto'
+import {existsSync,mkdtempSync,rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {chromium} from 'playwright'
+import {start} from './apple-fixture.js'
+
+const dir=mkdtempSync(join(tmpdir(),'luma-desktop-linked-'))
+const hex=()=>randomBytes(16).toString('hex'),none=async()=>[]
+const answer='Desktop follow-up completed.',question='Include the opening remarks'
+let app,browser
+try{
+  app=await start({dir,releaseDir:dir,port:0,lanPort:0,hosts:()=>[],execute:null,providerKey:null,
+    catalog:{apps:[],browsers:[]},sample:()=>({cores:4}),think:async()=>({available:false}),
+    providerFetch:async()=>Response.json({models:[]}),cloudSend:async()=>{throw Error('Offline fixture')},
+    agentOptions:{scanApps:none,scanCLI:none,scanWorkers:none,scanInstalled:none}})
+  const {hub,cloud}=app
+  hub.data.cloud={machineId:hex(),key:randomBytes(32).toString('base64url'),
+    expires:Date.UTC(9999,11,31),email:'fixture@example.test'}
+  const invitation=hub.createInvite('owner')
+  invitation.browser=true
+  invitation.cloudPin=hex()+hex()
+  const {deviceId}=hub.pair({platform:'web',name:'Portal',capabilities:[],code:invitation.code},true)
+  assert.equal(cloud.workspace.run(hub.clipOwner(deviceId),{op:'bind',pool:hex(),
+    access:randomBytes(64).toString('base64url')}).status,200)
+  const turn=(text,reply)=>({chatId:randomUUID(),turnId:randomUUID(),self:deviceId,account:'owner',target:'mac',
+    text,reply,state:reply?'complete':'running',updatedAt:new Date().toISOString(),luma:true})
+  const active=turn('Prepare a reading list'),ready=turn('Write a workshop outline','Portal agenda ready.')
+  hub.sessions.rows.push(active,ready)
+  const completions=[],requests=[],errors=[]
+  hub.ai.agentModel=()=>({provider:'ollama',name:'Fixture assistant',enabled:true,local:true})
+  hub.data.agentSettings={...hub.agent.settings(),enabled:true}
+  hub.agent.browser.detect=()=>false
+  hub.agent.chatProviders=async()=>({host:'mac',revision:'fixture',providers:[{id:'model',name:'Fixture assistant'}]})
+  hub.ai.agentCompletion=async(id,prompt)=>{
+    completions.push(JSON.parse(prompt.user))
+    return {text:JSON.stringify({tool:'finish',input:'{}',answer}),usage:{input:10,output:6}}
+  }
+  const origin='http://127.0.0.1:'+app.port
+  browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
+  const page=await browser.newPage({reducedMotion:'reduce',serviceWorkers:'block'})
+  page.setDefaultTimeout(7500)
+  page.on('pageerror',error=>errors.push(error.message))
+  await page.route('**/*',route=>{
+    const request=route.request(),url=new URL(request.url())
+    if(url.origin!==origin) return route.abort()
+    if(request.method()==='POST' && ['/v1/ask','/v1/sessions'].includes(url.pathname))
+      requests.push({path:url.pathname,...request.postDataJSON()})
+    return route.continue()
+  })
+  const open=text=>page.locator('#recents').getByRole('button').filter({hasText:text}).click()
+  const transcript=page.locator('#content'),input=page.locator('#input')
+  const localChats=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('chats')||'[]'))
+  const assertPrivate=async()=>{
+    const local=await localChats()
+    const raw=JSON.stringify(local)
+    for(const value of [active.text,ready.text,ready.reply,active.turnId,ready.turnId]) assert(!raw.includes(value))
+    return local
+  }
+  await page.goto(origin+'/#token='+app.token)
+  await page.locator('.workspace-home').getByText(ready.text).waitFor()
+  assert.equal((await assertPrivate()).length,0)
+  await page.locator('aside [data-do=chats]').click()
+  await page.locator('#chat-library').getByText(active.text).click()
+  await page.locator('#alerts').getByText(/started in the portal/).waitFor()
+  assert(await page.isHidden('#session-bar [data-do=stop-turn]'))
+  await page.click('.la-launch')
+  const popup=page.locator('#la-panel')
+  await popup.locator('.la-preview').getByText(active.text).waitFor()
+  assert(await popup.locator('.la-stop').isHidden() && await popup.locator('.la-steer').isHidden())
+  await popup.locator('.la-collapse').click()
+  await input.fill('Retain this unsent draft')
+  assert(await page.isDisabled('#send'))
+  await input.press('Enter')
+  await open(ready.text)
+  await transcript.getByText(ready.reply,{exact:true}).waitFor()
+  assert(!requests.some(r=>r.path==='/v1/ask' || r.turnId===active.turnId))
+  await input.fill(question)
+  await input.press('Enter')
+  await transcript.getByText(answer,{exact:true}).waitFor()
+  const submitted=requests.filter(r=>r.path==='/v1/ask')
+  assert.equal(submitted.length,1)
+  assert.equal(submitted[0].chatId,ready.chatId)
+  assert.notEqual(submitted[0].turnId,ready.turnId)
+  assert.equal(submitted[0].luma,true)
+  assert.equal(completions.length,1)
+  assert(completions[0].previousMessages.includes(ready.text))
+  assert(completions[0].previousMessages.includes(ready.reply))
+  const saved=await assertPrivate()
+  assert.deepEqual(saved.map(c=>c.id),[ready.chatId])
+  assert.deepEqual(saved[0].items.map(item=>item.text),[question])
+  await open(active.text)
+  assert.equal(await input.inputValue(),'Retain this unsent draft')
+  await page.reload()
+  await open(ready.text)
+  await transcript.getByText(answer,{exact:true}).waitFor()
+  const combined=await transcript.innerText()
+  assert(combined.indexOf(ready.reply)>=0 && combined.indexOf(ready.reply)<combined.indexOf(question))
+  assert.equal(combined.split(ready.text).length,2)
+  hub.unpair(deviceId)
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+  await transcript.getByText(ready.reply,{exact:true}).waitFor({state:'detached'})
+  assert(await transcript.getByText(answer,{exact:true}).isVisible())
+  assert(!await page.locator('#recents').getByText(active.text).count())
+  assert.equal((await assertPrivate())[0].items[0].text,question)
+  assert.equal(completions.length,1)
+  assert.deepEqual(errors,[])
+  console.log('PASS Desktop projects portal chats, preserves local follow-ups and drafts, isolates active controls and drops revoked messages.')
+}finally{
+  await browser?.close()
+  await app?.close()
+  rmSync(dir,{recursive:true,force:true})
+}

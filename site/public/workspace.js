@@ -2,7 +2,7 @@ import {chatProviderPicker} from '/agent-routing.js'
 import {composerFiles,checkChatSize} from '/agent-files.js'
 import {browserFields,browserReview,describeTakeover} from '/browser-review.js'
 import {workflowLibrary,referenceSource,mentionField,promptLimit} from '/workflows.js'
-import {mountConductor} from '/conductor.js'
+import {mountConductor,wakeLuma} from '/conductor.js'
 import {workspaceAccounts} from '/workspace-accounts.js'
 import {workspaceAgent,actionDetails,actionNames} from '/workspace-agent.js'
 import {agentSettings} from '/workspace-agent-settings.js'
@@ -15,6 +15,7 @@ import {chatPermissions,libraryHeader,libraryBlank,profileName} from '/sidebar.j
 import {tmuxReceipt,tmuxCard,chatReply} from '/tmux-card.js'
 import {renderOutputs,chatResults} from '/chat-rich.js'
 import {createChats} from '/workspace-chat.js'
+import {linkedChatFeed,mergeLinkedTurns} from '/chat-history.js'
 import * as poolAPI from '/workspace-pools.js'
 
 const {accountKey,openPools,exchange,linkPool,invitation,legacyAccess,removeLegacy}=poolAPI
@@ -34,6 +35,17 @@ const revoked='Your access to this Constellation expired or was removed.'
 const poolDrafts=new Map()
 let initiatedScreen,initiatedTarget,manualScreen,loadingChats=false,staleHistory=false,selectedMachine=''
 const turns=new Map(),destinations=new Map(),recovering=new Set()
+const linkedFeed=linkedChatFeed()
+const head=id=>chats?.linkedTurn(id)||turns.get(id)
+const linkedBusy=id=>inFlight(chats?.linkedTurn(id))
+const linkedNotice='This task is running on the linked computer. Use that computer to steer or stop it.'
+// Keep the authenticated web turn map separate from presentation. Foreign
+// turns provide context, never a grant to review, watch or resume a task.
+function visibleTurns(){
+  const rows=new Map(turns)
+  if(chats) for(const t of chats.linkedTurns()) rows.set(t.chatId,t)
+  return rows
+}
 let steering,continuation
 const followUp='Continue from the last verified step and finish the remaining work.'
 const inFlight=t=>['queued','running','waiting'].includes(t?.state)
@@ -108,7 +120,7 @@ let live,liveLoading,progress
 // A watch can paint coordinator stage labels, checks and run counts. It cannot
 // replace a receipt, publish model output, or change any approval controls.
 function watchedTurn(){
-  const t=turns.get(chatId)
+  const t=head(chatId)
   if(t?.agent?.live===true && ['running','queued'].includes(t.state) && !feed.hidden && !document.hidden &&
      currentHistory() && latest.account.role==='owner' && t.chatId===chatId && (!t.self || t.self===peer.id) &&
      (!t.accountId || t.accountId===latest.account.id) && chats.needsReply(chatId,t.turnId)) return t
@@ -227,8 +239,9 @@ const handoff=agentHandoff()
 const assistant=mountConductor({discover,settings,references,screen:()=>screen?.appTask(),submit:submitLuma,open:openLuma,navigate:navigateLuma,stop:stopLuma,
   currentChat:()=>feed.hidden?undefined:chatId,readChat:row=>{
     const {chatId:id,turnId}=row
-    if(!currentHistory() || !ownerLumaTurn(row,id,turnId) || !ownerLumaTurn(turns.get(id),id,turnId) ||
-       !(chats.atTurn(id,turnId,true) || chats.atTurn(id,turnId,false))) return
+    if(!currentHistory() || (row.linked ? !linkedLuma(id,turnId) :
+       !ownerLumaTurn(row,id,turnId) || !ownerLumaTurn(head(id),id,turnId) ||
+       !(chats.atTurn(id,turnId,true) || chats.atTurn(id,turnId,false)))) return
     const messages=chats.messages(id)
     return {title:messages.find(m=>m.role==='user')?.text,messages:messages.slice(-6)}
   }})
@@ -250,12 +263,16 @@ function lumaReason(){
   return ''
 }
 function ownTurn(t,id=t?.chatId,turn=t?.turnId){
-  return !!(id && turn && t?.chatId===id && t.turnId===turn && peer && latest?.self===peer.id &&
+  return !!(!t?.linked && id && turn && t?.chatId===id && t.turnId===turn && peer && latest?.self===peer.id &&
     (!t.self || t.self===peer.id) && (!t.accountId || t.accountId===latest.account.id))
 }
 function ownerLumaTurn(row,id,turnId){
   return latest?.account?.id==='owner' && latest.account.role==='owner' &&
     row?.luma && !row.parentChatId && ownTurn(row,id,turnId)
+}
+function linkedLuma(id,turnId){
+  const t=chats?.linkedTurn(id)
+  return latest?.account?.id==='owner' && latest.account.role==='owner' && t?.luma && t.turnId===turnId
 }
 function syncLuma(){
   const scope=peer && latest?.self===peer.id && peer.expires>Date.now() && binding ?
@@ -263,8 +280,8 @@ function syncLuma(){
   const reason=lumaReason()
   if(!scope) deliveredTurn=undefined
   const sessions=[]
-  if(scope && latest.account?.id==='owner' && latest.account.role==='owner') for(const t of turns.values()){
-    if(!ownTurn(t)) continue
+  if(scope && latest.account?.id==='owner' && latest.account.role==='owner') for(const t of visibleTurns().values()){
+    if(!t.linked && !ownTurn(t)) continue
     sessions.push(t.delegates?.length?{...t,delegates:t.delegates.map(d=>({...d,
       machineName:latest.devices.find(machine=>machine.id===d.target)?.name}))}:t)
   }
@@ -299,10 +316,13 @@ async function submitLuma(text,id,previous,options={}){
   return lumaRequest(async version=>{
     const reason=lumaReason()
     if(reason) throw Error(reason)
-    const prior=id && turns.get(id),steer=options.steer===true
+    const prior=id && head(id),steer=options.steer===true
     if(!!id!==!!previous || (steer ? !previous || options.previousTurnId!==previous : options.previousTurnId!==undefined))
       throw Error(lumaUnavailable)
-    if(id && (!ownerLumaTurn(prior,id,previous) || inFlight(prior)!==steer ||
+    if(prior?.linked){
+      if(linkedBusy(id)) throw Error(linkedNotice)
+      if(steer || !linkedLuma(id,previous)) throw Error(lumaUnavailable)
+    }else if(id && (!ownerLumaTurn(prior,id,previous) || inFlight(prior)!==steer ||
         !(chats.atTurn(id,previous,true) || steer && chats.atTurn(id,previous,false)))) throw Error(lumaUnavailable)
     id||=blankChat()
     const ref={chatId:id,turnId}
@@ -342,7 +362,7 @@ async function submitLuma(text,id,previous,options={}){
 }
 async function stopLuma(id,turnId){
   return lumaRequest(async version=>{
-    const row=turns.get(id)
+    const row=head(id)
     if(!id || !turnId || !ownerLumaTurn(row,id,turnId) || !inFlight(row)) throw Error(lumaUnavailable)
     const {session:t,result}=await task('sessions',{op:'stop',chatId:id,turnId})
     await session()
@@ -354,8 +374,9 @@ async function stopLuma(id,turnId){
   })
 }
 async function openLuma(id,turnId){
-  const row=turns.get(id),source=chats,page=location.hash
+  const row=head(id),source=chats,page=location.hash
   const linked=t=>{
+    if(t?.linked) return linkedLuma(id,turnId)
     if(!ownTurn(t,id,turnId) || turns.get(id)?.turnId!==turnId) return false
     if(row.luma) return t.luma===true
     const parent=turns.get(row.parentChatId)
@@ -579,7 +600,7 @@ try{changes=new BroadcastChannel('luma.workspace.sessions')}catch{}
 const loginLinks=[$('workspace-login'),$('workspace-signup'),$('account-login'),$('account-signup')]
 function signInLink(){
   const page=view.route()
-  const suffix=page==='chat'?'':'-'+page
+  const suffix=page==='overview'||page==='chat'?'':'-'+page
   $('workspace-login').href=$('account-login').href='/#signin-workspace'+suffix
   $('workspace-signup').href=$('account-signup').href='/#signup-workspace'+suffix
 }
@@ -662,7 +683,7 @@ function health(){
     bar.title='Last coordinator update '+new Date(lastSync).toLocaleString()
     refresh.title='Refresh workspace · '+bar.title
   }
-  $('send').disabled=working || !online || recheck || !latest || failures>0
+  $('send').disabled=working || !online || recheck || !latest || failures>0 || linkedBusy(chatId)
   hideStaleCheckpoints()
   if(!document.hidden && lastSync) healthTimer=setTimeout(health,elapsed<60?1000:15000)
 }
@@ -703,6 +724,7 @@ function reset(keepDrafts=false){
   status('')
   staleHistory=loadingChats=false
   selectedMachine=''
+  linkedFeed.clear()
   turns.clear()
   tmuxChecks.clear()
   lastRequests=''
@@ -2012,7 +2034,7 @@ function render(state){
   organize.render(state)
   // A disappearing or offline destination must not silently select a
   // different machine for a draft the user has already started writing.
-  const previous=selectedMachine || turns.get(chatId)?.requestedTarget || turns.get(chatId)?.target || $('target').value
+  const previous=selectedMachine || head(chatId)?.requestedTarget || head(chatId)?.target || $('target').value
   const machineNodes=[],options=[]
   for(const d of devices){
     const card=node('article')
@@ -2126,13 +2148,7 @@ function render(state){
   renderAdvanced()
   drawChats()
   view.render(state,{chatId,name:account.name||state.account.name})
-  if(firstSnapshot){
-    sizeEditor()
-    if(fine.matches && document.activeElement===document.body){
-      focusEditor()
-      if(document.activeElement===editor) editor.toggleAttribute('data-quiet-focus',true)
-    }
-  }
+  if(firstSnapshot) sizeEditor()
   if(section && focusLabel && !focused.isConnected){
     const same=[...section.querySelectorAll('button,summary,article[tabindex]')].find(el=>
       focusKey(el)===row && el.localName===focused.localName && (el.getAttribute('aria-label')||el.textContent)===focusLabel)
@@ -2142,6 +2158,20 @@ function render(state){
   outbound?.check()
   health()
   runAlerts.render()
+  const source=chats
+  void linkedFeed.sync(state,data=>task('sessions',data),rows=>{
+    if(!source || source!==chats) return
+    source.linked(rows,mergeLinkedTurns)
+    drawChats()
+    health()
+  }).finally(()=>{
+    if(source!==chats) return
+    wakeLuma()
+    if(firstSnapshot && fine.matches && document.activeElement===document.body && editor.offsetWidth){
+      focusEditor()
+      if(document.activeElement===editor) editor.toggleAttribute('data-quiet-focus',true)
+    }
+  })
 }
 
 // The stream and state carry markers only. Keep the exact prompt and reply
@@ -2631,9 +2661,9 @@ function resumeProblem(t,draft){
 function paintTurn(){
   handoff.sync()
   syncChatControls()
-  const t=turns.get(chatId),active=inFlight(t)
+  const t=head(chatId),active=inFlight(t)
   results.sync(t && ownTurn(t)?t:null,latest?.devices)
-  if(!active || t.turnId!==steering) steering=null
+  if(!active || t.linked || t.turnId!==steering) steering=null
   const bar=$('chat-session')
   const next=$('agent-continue')
   const checkpoint=resumable(t)
@@ -2642,19 +2672,20 @@ function paintTurn(){
   const reason=continuation || checkpoint?resumeProblem(t,continuation):''
   next.hidden=!continuation && (!checkpoint || !!reason)
   next.textContent=continuation?'Cancel continuation':'Continue'
-  bar.hidden=!schedule && !reason && next.hidden && !active && t?.state!=='review' && t?.state!=='stopped' && !(t?.state==='failed' && t.goalId)
+  bar.hidden=t?.linked?!active && !continuation:
+    !schedule && !reason && next.hidden && !active && t?.state!=='review' && t?.state!=='stopped' && !(t?.state==='failed' && t.goalId)
   bar.toggleAttribute('data-working',active)
   bar.toggleAttribute('data-draft',schedule)
   bar.toggleAttribute('data-paused',pausedByUser(t))
   const name=latest?.devices.find(d=>d.id===(checkpoint?t.requestedTarget||t.target:t?.target))?.name
-  const detail=bar.hidden?'':schedule?'Agent draft · Nothing scheduled yet':reason?(pausedByUser(t)?'Paused. ':'')+reason:continuation?
+  const detail=bar.hidden?'':t?.linked && active?linkedNotice:schedule?'Agent draft · Nothing scheduled yet':reason?(pausedByUser(t)?'Paused. ':'')+reason:continuation?
     [name,providerInfo(latest,true).engine,'Edit the follow-up and send to continue.'].filter(Boolean).join(' · '):
     steering?'Your next message replaces unfinished work. Started actions may still finish.':
     pausedByUser(t)?t.detail:
     checkpoint?'Agent saved a checkpoint. Review the reply before continuing.':
     [t.detail,name].filter(Boolean).join(' · ')
   if($('session-detail').textContent!==detail) $('session-detail').textContent=detail
-  $('session-steer').hidden=$('session-stop').hidden=!active
+  $('session-steer').hidden=$('session-stop').hidden=!active || !!t?.linked
   $('session-pause').hidden=!canPause(t)
   $('session-goal').hidden=!t?.goalId
   $('session-steer').setAttribute('aria-pressed',String(!!steering))
@@ -2787,7 +2818,7 @@ $('agent-continue').onclick=()=>{
 }
 $('session-steer').onclick=()=>{
   const t=turns.get(chatId)
-  if(working || !inFlight(t)) return
+  if(working || linkedBusy(chatId) || !inFlight(t)) return
   steering=steering?null:t.turnId
   paintTurn()
   agent.controls()
@@ -2795,7 +2826,7 @@ $('session-steer').onclick=()=>{
 }
 function interruptTurn(op,event){
   const t=turns.get(chatId)
-  if(working || !inFlight(t) || (op==='pause' && !canPause(t))) return
+  if(working || linkedBusy(chatId) || !inFlight(t) || (op==='pause' && !canPause(t))) return
   const version=generation,keyboard=event.detail===0 && event.currentTarget===document.activeElement
   const same=()=>version===generation && chatId===t.chatId && turns.get(chatId)?.turnId===t.turnId
   run(async()=>{
@@ -2884,9 +2915,9 @@ function drawChats(){
   if(!chats) return
   const pinned=feed.scrollHeight-feed.clientHeight-feed.scrollTop<80
   const source=chats,threads=source.list()
-  agent.render(latest,chatId,turns.get(chatId),threads.some(t=>t.id===chatId),progress?.session)
+  agent.render(latest,chatId,chats.linkedTurn(chatId)?undefined:turns.get(chatId),chats.hasLocal(chatId),progress?.session)
   paintTurn()
-  for(const t of turns.values()) void recoverTurn(t)
+  for(const t of turns.values()) if(!chats.linkedTurn(t.chatId)) void recoverTurn(t)
   drawProgress(threads)
   // A transcript refresh or deletion can change the titles independently
   // of the counters. Only use the current pool's history, before drafts.
@@ -2920,7 +2951,11 @@ function drawChats(){
   }
   followRun()
   if(pinned && $('transcript').childElementCount) followTail()
-  if($('clear-chat')) $('clear-chat').disabled=!threads.some(t=>t.id===chatId)
+  if($('clear-chat')){
+    const button=$('clear-chat'),linked=chats.linkedTurn(chatId)
+    button.disabled=!chats.hasLocal(chatId) || linkedBusy(chatId)
+    button.title=linked?'Messages from the linked computer stay on that computer.':'Delete messages saved by this workspace.'
+  }
 }
 function currentHistory(){
   return chats && peer && available && latest?.self===peer.id && peer.expires>Date.now() &&
@@ -2988,7 +3023,7 @@ function drawProgress(threads){
     const name=device?.name||'This tab'
     local.push({id,title:'Unsent draft'+(local.length?' '+(local.length+1):'')+' · '+name})
   }
-  view.recent([...local.reverse(),...threads],turns,chatId,showChat,onHold,waiting,handoff.review)
+  view.recent([...local.reverse(),...threads],visibleTurns(),chatId,showChat,onHold,waiting,handoff.review)
 }
 function blankChat(){
   return crypto.randomUUID()
@@ -3003,7 +3038,7 @@ function showChat(id,page='chat'){
   if(assistance?.session && id!==chatId){
     if(screen?.taskActive || (manualScreen?.key && manualScreen.id===assistance.session.id))
       return notice('Stop screen control before switching chats.')
-    const destination=destinations.get(id)||turns.get(id)?.requestedTarget||turns.get(id)?.target
+    const destination=destinations.get(id)||head(id)?.requestedTarget||head(id)?.target
     if(destination && destination!==(assistance.session.target||'mac')){
       notice('Stop screen control before opening a chat on another machine.')
       return
@@ -3014,7 +3049,7 @@ function showChat(id,page='chat'){
   if(selectedMachine && chatId) destinations.set(chatId,selectedMachine)
   chatId=id
   if(latest){
-    selectedMachine=destinations.get(id)||turns.get(id)?.requestedTarget||turns.get(id)?.target||selectedMachine
+    selectedMachine=destinations.get(id)||head(id)?.requestedTarget||head(id)?.target||selectedMachine
     const select=$('target')
     if(selectedMachine && ![...select.options].some(o=>o.value===selectedMachine)){
       const option=new Option('Choose a machine','')
@@ -3030,10 +3065,12 @@ function showChat(id,page='chat'){
   view.go(page)
   loadDraft()
   if(page==='chat') focusEditor()
+  health()
 }
 $('new-chat').onclick=()=>showChat()
 if($('clear-chat')) $('clear-chat').onclick=()=>{
-  if(!chats || !confirm('Delete this conversation from all browsers on your account? Machine activity and usage will remain.')) return
+  if(!chats?.hasLocal(chatId) || linkedBusy(chatId) ||
+      !confirm('Delete this chat’s portal messages across your browsers? Messages from the computer, activity and usage stay.')) return
   run(async()=>{
     const active=chats
     try{
@@ -3259,7 +3296,7 @@ async function selectPool(selected,snapshot,switching=false){
   $('connect').hidden=true
   $('desk').hidden=false
   view.link(false)
-  // Linking a new pool starts in its chat. A page reload restores the existing tab.
+  // A new Constellation opens on its overview. Reloads retain named pages.
   if(snapshot && location.hash) history.replaceState(null,'',location.pathname+location.search)
   view.go(view.route(),false)
   const saved=poolDrafts.get(id)
@@ -3464,6 +3501,7 @@ async function refreshState(verify=false){
   }finally{
     if(id===refreshID){
       refreshRead=null
+      if(!latest) wakeLuma()
       health()
       schedule()
     }
@@ -3733,6 +3771,7 @@ async function verifyContinuation(draft,raw,version){
 $('ask').onsubmit=e=>{
   e.preventDefault()
   if(!peer || !chatId || working) return
+  if(linkedBusy(chatId)) return status(linkedNotice,true)
   if(!latest || recheck || !online || failures) return status('Wait for the coordinator to finish connecting.',true)
   const raw=editor.value,screenInput=screenCommand()
   const useAgent=latest.agent?.enabled && !screenInput
@@ -3743,7 +3782,7 @@ $('ask').onsubmit=e=>{
     return status(screenInput?'Screen commands cannot include chat references.':'Connect an agent provider to use references.',true)
   const resume=continuation
   const ctx=permissionContext()
-  const luma=!!turns.get(chatId)?.luma || agentChat(ctx)
+  const luma=!!head(chatId)?.luma || agentChat(ctx)
   const savedFiles=uploads.snapshot()
   let permission,files
   try{
@@ -3783,13 +3822,14 @@ $('ask').onsubmit=e=>{
     if(!target || target!==$('target').value) throw new Error('Select an available machine.')
     if(!latest.devices.some(d=>d.id===target && d.online && d.capabilities.length))
       throw new Error('This selection allows screen requests only. Choose Request control to connect.')
-    const prior=turns.get(chatId),previousTurnId=steering
+    if(linkedBusy(chatId)) throw Error(linkedNotice)
+    const prior=head(chatId),previousTurnId=steering
     if(inFlight(prior) && !previousTurnId) throw new Error('Choose Steer to change this task or start a new chat.')
     const turnId=Array.isArray(latest?.chatSessions)?crypto.randomUUID():undefined
     if(prior?.luma){
       if(!useAgent) throw Error('Choose an agent provider to continue this Luma chat, or start a new chat.')
       const reason=lumaReason()
-      if(reason || !ownTurn(prior)) throw Error(reason||lumaUnavailable)
+      if(reason || !(prior.linked?linkedLuma(chatId,prior.turnId):ownTurn(prior))) throw Error(reason||lumaUnavailable)
     }
     const context=chatContext(chatId)
     const inventorySession=target!=='mac' && attendedInventory(target)
@@ -4024,7 +4064,7 @@ window.addEventListener('focus',()=>{
   else if(!document.hidden && !working && !peer && !refreshRead) checkAccount()
 })
 await run(restore,false)
-$('portal-loading')?.remove()
+if(!peer || !online || failures || !available || paused || document.hidden || $('desk').hidden) wakeLuma()
 if(!online && $('desk').hidden && $('connect').hidden && $('signin').hidden) $('load-failed').hidden=false
 if(startupRequest){
   showComputer(startupRequest)

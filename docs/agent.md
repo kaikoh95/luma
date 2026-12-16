@@ -268,7 +268,7 @@ Agent saves UTF-8 text in the coordinator’s private profile under `agent-works
 
 Use the paperclip → **Chat files** in the app or portal to find files from earlier turns. Search by filename and choose **Refresh** for recent edits. Opening the list requests names, sizes and checksums only. Select a file to request its contents. Luma checks the downloaded text against the size and SHA-256 checksum before showing, copying or saving it. If it changed, refresh the list before opening it again.
 
-Use the paperclip → **Preview file** to view a PDF, media, text or data privately. Opening the viewer leaves the file out of chat history and makes no model request. Results from Luma still appear in the conversation.
+Use **More actions → Preview file** to view a PDF, media, text or data privately. Opening the viewer leaves the file out of chat history and makes no model request. Results from Luma still appear in the conversation.
 
 Select a file to preview, copy or download it. Return through the same pairing and chat. Another installation on the owner account has its own workspace. Browsers using the same linked Constellation share that web pairing.
 

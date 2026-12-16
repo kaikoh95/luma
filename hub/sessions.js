@@ -15,6 +15,8 @@ import {recordAgentRun} from './agent-schedules.js'
 import {currentDraft} from './agent-drafts.js'
 import {checkDelegate,checkLuma} from './luma-agent.js'
 import {checkedAttachments} from './agent-tools.js'
+import {linkedHistory,readLinkedHistory,checkLinkedTurn} from './linked-history.js'
+import {markLocalChat} from './local-work.js'
 
 const valid=value=>typeof value==='string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
 const busy=state=>state==='queued'||state==='running'
@@ -319,6 +321,7 @@ export class ChatSessions {
       ...(agent || row.hadAgent?{hadAgent:true}:{}),...(agent?{agent}:row.usage?{usage:runUsage(row.usage)}:{}),
       ...(row.requestedTarget && row.requestedTarget!==target?{requestedTarget:row.requestedTarget}:{}),updatedAt,jobId,goalId,detail:String(detail||'').slice(0,140)}
   }
+  linkedRevision(self){return linkedHistory(this,self)?.revision}
   list(self){
     const seen=new Set(),result=[]
     for(const row of this.rows){
@@ -416,6 +419,8 @@ export class ChatSessions {
   clearHistory(self){
     const old=this.rows
     this.hub.data.chatRuns=this.rows.filter(row=>row.self!==self || current(this.summary(row).state))
+    // Active turns remain controllable after clearing, but must never be republished.
+    for(const row of this.rows) if(row.self===self) row.historyCleared=true
     this.prune(old)
   }
   remove(self){
@@ -443,6 +448,7 @@ export class ChatSessions {
     }
     this.hub.maintain()
     const account=this.hub.identity(self).id
+    if(op==='history') return readLinkedHistory(this,self,data)
     requireThat(valid(chatId) && (turnId===undefined||valid(turnId)),400,'Choose a chat session.')
     const matches=r=>r.self===self && r.account===account && r.chatId===chatId
     if(op==='forget'){
@@ -543,6 +549,7 @@ export class ChatSessions {
       const {session,result}=this.status(repeat)
       return result?{...result,session}:{session,background:true}
     }
+    if(!scheduled && !agentGoal && !parent) checkLinkedTurn(this,self,chatId,turnId,retiredId)
     const proof=retiredId(self,turnId)
     requireThat(!this.hub.data.retiredTurns?.some(([id,until])=>id===proof && until>Date.now()),
       409,'This turn has left chat history. Check History before sending a new request.')
@@ -642,6 +649,7 @@ export class ChatSessions {
     }
     const old=this.rows
     this.hub.data.chatRuns=[row,...this.rows.filter(r=>r.self!==self || retained.has(r))]
+    markLocalChat(this.hub,row)
     this.prune(old)
     this.hub.save()
     const controller=new AbortController()

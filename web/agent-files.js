@@ -163,34 +163,41 @@ export function chatFileAccess(opener,available,disabled=false){
   opener.disabled=disabled
   fileMenus.get(opener)?.()
 }
-function fileMenu(trigger,library,choose){
-  const menu=document.createElement('div'),attach=document.createElement('button')
-  menu.id='chat-file-menu'
-  menu.hidden=true
-  menu.setAttribute('role','menu')
-  menu.setAttribute('aria-label','Files')
-  attach.type='button'
-  attach.hidden=true
-  attach.append(trigger.firstElementChild.cloneNode(true),'Attach files')
-  attach.onclick=choose
-  const items=[attach,library,library.parentElement.querySelector('#preview-open')].filter(Boolean)
+// Both composers use the same controls in place so provider choices, references
+// and file selection continue to belong to the right form.
+export function composerActions(trigger,menu){
+  const items=[...menu.querySelectorAll('button')]
   const choices=()=>items.filter(item=>!item.hidden && !item.disabled)
+  const isMenu=menu.getAttribute('role')==='menu'
   for(const item of items){
-    item.tabIndex=-1
-    item.setAttribute('role','menuitem')
+    if(isMenu){
+      item.tabIndex=-1
+      item.setAttribute('role','menuitem')
+    }
+    if(item.matches('.la-attach,.lm-trigger')){
+      const label=document.createElement('span')
+      label.textContent=item.getAttribute('aria-label')
+      item.append(label)
+    }
   }
-  menu.append(...items)
-  document.body.append(menu)
-  trigger.title='Files'
-  trigger.setAttribute('aria-label','Files')
-  trigger.setAttribute('aria-haspopup','menu')
+  menu.hidden=true
+  menu.className='la-extras'
+  menu.setAttribute('aria-label','More actions')
+  if(typeof menu.showPopover==='function') menu.popover='manual'
+  trigger.type='button'
+  trigger.className='la-more'
+  trigger.title='More actions'
+  trigger.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.1m6.9 0h.1m6.9 0h.1" stroke-width="3.4"/></svg>'
+  trigger.setAttribute('aria-label','More actions')
+  if(isMenu) trigger.setAttribute('aria-haspopup','menu')
   trigger.setAttribute('aria-expanded','false')
   trigger.setAttribute('aria-controls',menu.id)
-  let listeners,key
+  let listeners
   function close(focus=false){
     if(!listeners) return
     listeners.abort()
     listeners=null
+    if(menu.popover) menu.hidePopover()
     menu.hidden=true
     trigger.setAttribute('aria-expanded','false')
     if(focus) trigger.focus({preventScroll:true})
@@ -204,25 +211,40 @@ function fileMenu(trigger,library,choose){
       const rect=trigger.getBoundingClientRect(),x=viewport?.offsetLeft||0,y=viewport?.offsetTop||0
       const w=viewport?.width||innerWidth,h=viewport?.height||innerHeight
       if(!rect.width) return close()
-      menu.style.maxHeight=Math.max(48,h-16)+'px'
-      menu.style.left=Math.max(x+8,Math.min(rect.left,x+w-menu.offsetWidth-8))+'px'
-      const above=rect.top-menu.offsetHeight-6
-      menu.style.top=Math.max(y+8,Math.min(above>=y+8?above:rect.bottom+6,y+h-menu.offsetHeight-8))+'px'
+      const form=trigger.form.getBoundingClientRect(),edge=Math.min(x+w-12,form.right)
+      menu.style.maxWidth=Math.max(44,w-24)+'px'
+      menu.style.maxHeight=Math.max(44,h-24)+'px'
+      menu.style.left=Math.max(x+12,Math.min(rect.left-10,edge-menu.offsetWidth))+'px'
+      menu.style.top=Math.max(y+12,Math.min(form.top-8-menu.offsetHeight,y+h-menu.offsetHeight-12))+'px'
     }
     const outside=e=>{if(!menu.contains(e.target) && !trigger.contains(e.target)) close()}
     for(const type of ['pointerdown','focusin']) document.addEventListener(type,outside,{capture:true,signal})
+    const resize=new ResizeObserver(place)
+    resize.observe(trigger.form)
+    resize.observe(menu)
+    signal.addEventListener('abort',()=>resize.disconnect(),{once:true})
+    trigger.closest('.la-foot')?.addEventListener('scroll',place,{signal})
     for(const source of [window,viewport]) for(const type of ['resize','scroll'])
       source?.addEventListener(type,place,{signal})
     document.addEventListener('visibilitychange',()=>{if(document.hidden) close()},{signal})
     trigger.setAttribute('aria-expanded','true')
     menu.hidden=false
+    if(menu.popover) menu.showPopover()
     place()
+    menu.scrollTop=index<0?menu.scrollHeight:0
     first.focus({preventScroll:true})
   }
   // Restore the invoker before the native file chooser or dialog captures it.
   menu.addEventListener('click',e=>{if(e.target.closest('button')) close(true)},true)
   menu.onkeydown=e=>{
-    if(e.key==='Tab') return close(true)
+    if(e.key==='Tab'){
+      if(isMenu) return close(true)
+      if(e.shiftKey && e.target===choices()[0]){
+        e.preventDefault()
+        close(true)
+      }
+      return
+    }
     if(!['Escape','ArrowDown','ArrowUp','Home','End'].includes(e.key)) return
     e.preventDefault()
     e.stopPropagation()
@@ -243,11 +265,24 @@ function fileMenu(trigger,library,choose){
     if(trigger.disabled!==disabled) trigger.disabled=disabled
     if(listeners && !choices().includes(document.activeElement)) close(true)
   }
+  return {close,update}
+}
+
+function mainActions(host,library,attach){
+  const trigger=document.createElement('button'),menu=document.createElement('div')
+  menu.id='chat-file-menu'
+  menu.setAttribute('role','menu')
+  const items=[attach.form.querySelector('.la-options'),attach,...host.querySelectorAll('.lm-trigger'),
+    library,host.querySelector('#preview-open')]
+  menu.append(...items.filter(Boolean))
+  host.classList.add('la-tools')
+  host.append(trigger,menu)
+  const {close,update}=composerActions(trigger,menu)
   fileMenus.set(library,update)
-  return (active,chat)=>{
+  let key
+  return chat=>{
     if(key!==chat) close()
     key=chat
-    if(attach.hidden===active) attach.hidden=!active
     update()
   }
 }
@@ -310,8 +345,8 @@ export function composerFiles(field,host){
       reading=false
     }
     enabled=!!active
-    if(syncMenu) syncMenu(enabled,draftKey)
-    else if(add.hidden===enabled) add.hidden=!enabled
+    if(add.hidden===enabled) add.hidden=!enabled
+    syncMenu?.(draftKey)
   }
   async function prepare(list){
     if(!list.length || !enabled || reading) return
@@ -340,8 +375,8 @@ export function composerFiles(field,host){
     choose.click()
   }
   const library=host.querySelector('#chat-files')
-  const syncMenu=library && fileMenu(add,library,selectFiles)
-  if(!syncMenu) add.onclick=selectFiles
+  const syncMenu=library && mainActions(host,library,add)
+  add.onclick=selectFiles
   choose.onchange=()=>{
     const list=[...choose.files]
     choose.value=''

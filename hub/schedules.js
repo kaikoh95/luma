@@ -1,4 +1,5 @@
 import {baseId} from './coordinator.js'
+import {markLocalSchedule} from './local-work.js'
 import { randomUUID } from 'node:crypto'
 import { Temporal } from '@js-temporal/polyfill'
 import { requireThat } from './core.js'
@@ -95,6 +96,7 @@ export class Schedules {
         // The draft and the new schedule commit together in the same save.
         if(draft) delete draft.timing
       }
+      markLocalSchedule(this.hub,owner,s?.id??schedules[0].id)
     } else {
       if(op==='remove') schedules.splice(schedules.indexOf(s),1)
       else if(op==='skip'){

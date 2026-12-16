@@ -58,6 +58,7 @@ await portalFixture(async({page,settled,refresh,history})=>{
     assert.equal(await dot(),false)
   }
 
+  await page.click('#new-chat')
   const saved=history().revision
   await editor.fill('Keep this message in this tab')
   await editor.evaluate(el=>el.setSelectionRange(3,11,'backward'))
@@ -122,7 +123,7 @@ await portalFixture(async({page,settled,refresh,history})=>{
   await tab.close()
   await page.bringToFront()
   await settled()
-  assert.equal(page.url(),url)
+  assert.equal(page.url(),url+'#chat')
   assert.deepEqual(await selection(),before)
   assert.equal(history().revision,saved)
   assert(await dot())

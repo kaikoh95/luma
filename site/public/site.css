@@ -144,6 +144,8 @@ h2+p {margin-top:10px}
 .downloads {border-top:1px solid var(--line);padding:54px 0 78px}
 .builds {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
 .build {display:flex;align-items:center;gap:17px;padding:24px 20px;background:#fff;border:1px solid var(--line);border-radius:21px;box-shadow:0 2px 4px #2e453903}
+.mobile-preview:disabled {font:inherit;color:inherit;text-align:left;cursor:default;border-style:dashed;box-shadow:none;opacity:1}
+.mobile-preview .platform {filter:saturate(.6)}
 a.build:hover {transform:translateY(-3px);box-shadow:0 12px 32px #31584d10;border-color:#a9c9bb}
 .build>svg {margin-left:auto;color:var(--soft);width:19px}
 a.build:hover>svg {color:var(--teal)}

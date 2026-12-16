@@ -200,6 +200,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   const schedules=new Schedules(hub)
   const cloud=new CloudTasks(hub,{metrics,goals,schedules,assistance},cloudSend)
   hub.workspaceOwner=id=>cloud.pairingOwner(id)
+  hub.workspacePool=id=>cloud.workspace.pool(hub.clipOwner(id))
   if(nativeMac && assistAdapter?.begin) assistance.trustEligible=d=>
     d.platform==='web'?cloud.active && cloud.workspace.bound(d):['macos','linux','windows'].includes(d.platform) &&
       (!d.cloudPin || cloud.active)

@@ -1,6 +1,6 @@
 // Presentation only. The workspace controller owns account, pool and chat state.
 import {referenceReceipt} from '/workflows.js'
-import {chartView,chatLibrary,mountSidebar,sidebarMachine,chatMachine,selectSidebarPage,titles,workspaceRoutes,bindAccountMenu} from '/sidebar.js'
+import {chartView,workspaceHome,chatLibrary,mountSidebar,sidebarMachine,chatMachine,selectSidebarPage,titles,workspaceRoutes,bindAccountMenu} from '/sidebar.js'
 import {aliases} from '/workspace-routes.js'
 import glyphs from '/icons.js'
 import {usageChart} from '/usage-chart.js'
@@ -92,7 +92,7 @@ const nativeLink=$('open-desktop')
 const windows=/Windows NT/i.test(navigator.userAgent)
 const mac=/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints<2
 function appLink(page){
-  const supported=(mac || windows && !['advanced','workflows','activity','install'].includes(page)) &&
+  const supported=(mac || windows && !['overview','advanced','workflows','activity','install'].includes(page)) &&
     !navigator.userAgentData?.mobile && !/\bMobile\b/i.test(navigator.userAgent)
   nativeLink.hidden=!supported
   if(supported) nativeLink.href='luma://open/'+nativePages[page]
@@ -100,7 +100,22 @@ function appLink(page){
 }
 const panels=[...root.querySelectorAll('[data-page]')]
 let active='chat',selectedChat,usageKey='',deviceKey='',chatKey='',recentKey=''
-let library,libraryRows,openThread
+let library,libraryRows,openThread,overview,overviewState,overviewName
+function displayOverview(){
+  if(active!=='overview' || !overviewState || !$('overview')) return
+  overview??=workspaceHome($('overview'),{
+    go:page=>go(({notes:'organizer',pool:'machines'})[page]||page),
+    create:()=>$('new-chat').click(),
+    openChat:id=>openThread?.(id)
+  })
+  overview({state:overviewState,name:overviewName,chats:libraryRows,
+    devices:overviewState.devices.filter(d=>d.platform!=='web')})
+}
+$('workspace-home')?.addEventListener('click',event=>{
+  if(event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+  event.preventDefault()
+  go('overview')
+})
 function displayLibrary(){
   if(active!=='chats' || !$('chat-library')) return
   library??=chatLibrary($('chat-library'),{open:id=>openThread?.(id),create:()=>$('new-chat').click()})
@@ -119,6 +134,7 @@ function recent(threads,turns,chatId,showChat,paused,waiting=new Map(),review){
     showChat(id)
   }
   displayLibrary()
+  displayOverview()
   const list=$('recent-chats')
   const items=threads.map(({id,title})=>[id,title||'Untitled chat',['running','waiting','queued'].includes(turns.get(id)?.state),paused.has(id),waiting.get(id)])
   if(waiting.size) items.sort((a,b)=>Number(!!b[4])-Number(!!a[4]))
@@ -134,7 +150,7 @@ function recent(threads,turns,chatId,showChat,paused,waiting=new Map(),review){
       item.dir='auto'
       item.dataset.chat=id
     }
-    item.onclick=input?event=>{event.stopPropagation();review(input)}:()=>{if(id!==chatId) showChat(id)}
+    item.onclick=input?event=>{event.stopPropagation();review(input)}:()=>{if(id!==chatId || active!=='chat') showChat(id)}
     if(item.title!==title || item.hasAttribute('data-paused')!==onHold || item.dataset.input!==input?.label){
       item.title=title
       item.toggleAttribute('data-paused',onHold)
@@ -176,7 +192,7 @@ function dismiss(){
 function route(){
   const hash=location.hash.slice(1)
   if(/^organizer\/note\/(new|[a-f0-9-]{36})$/i.test(hash)) return 'organizer'
-  return aliases.get(hash)||(Object.hasOwn(pages,hash)?hash:'chat')
+  return aliases.get(hash)||(Object.hasOwn(pages,hash)?hash:'overview')
 }
 window.addEventListener('popstate',()=>{if(!$('desk').hidden) go(route(),false)})
 function go(page,update=true,noteId){
@@ -191,7 +207,7 @@ function go(page,update=true,noteId){
   const note=page==='organizer' && typeof noteId==='string' &&
     /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(noteId)
   if(update && !$('desk').hidden && (note || route()!==page))
-    history.pushState(null,'',location.pathname+location.search+(note?'#organizer/note/'+noteId:page==='chat'?'':'#'+page))
+    history.pushState(null,'',location.pathname+location.search+(note?'#organizer/note/'+noteId:page==='overview'?'':'#'+page))
   active=page
   appLink(page)
   if(page==='install'){
@@ -207,6 +223,7 @@ function go(page,update=true,noteId){
   $('page').textContent=pages[page]
   document.title=page==='chat'?'Luma':'Luma · '+pages[page]
   for(const panel of panels) panel.hidden=panel.dataset.page!==page
+  if(page==='overview') displayOverview()
   selectSidebarPage(nativePages[page])
   root.dispatchEvent(new CustomEvent('workspacepage',{detail:page}))
 }
@@ -636,6 +653,9 @@ function render(state,{name,chatId}={}){
   const hour=new Date().getHours()
   const greeting=hour<12?'Good morning':hour<18?'Good afternoon':'Good evening'
   $('greeting').textContent=greeting+(first && !first.includes('@')?', '+first:'')
+  overviewState=state
+  overviewName=name
+  displayOverview()
   resources(state)
   usage(state.metrics)
   if(selectedChat!==chatId){
@@ -649,6 +669,8 @@ function reset(){
   $('back-desk').hidden=true
   $('greeting').textContent='Hello'
   usageKey=deviceKey=chatKey=recentKey=''
+  overview=overviewState=overviewName=undefined
+  $('overview')?.replaceChildren()
   libraryRows=undefined
   openThread=library=null
   $('chat-library')?.replaceChildren()

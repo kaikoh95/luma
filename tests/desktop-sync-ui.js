@@ -37,6 +37,14 @@ await page.addInitScript(({challenge,pairURL})=>{
     const data=JSON.parse(body)
     f.posts.push({path,data})
     if(path==='/v1/cloud'){
+      if(data.op==='localWork'){
+        const work=state.cloud.localWork
+        if(work.revision!==data.revision || state.cloud.machineId!==data.machineId)
+          return Response.json({error:'Local work changed.'},{status:409})
+        if(data.action==='share') delete state.cloud.localWork
+        else state.cloud.localWork={...work,reviewed:true,revision:'B'.repeat(43)}
+        return Response.json({ok:true})
+      }
       if(data.op==='signOut'){
         state.cloud.signedIn=false
         delete state.cloud.email
@@ -199,6 +207,26 @@ try{
   assert.match(await dialog.innerText(),/Connected until/)
   assert.equal(await dialog.locator('[data-do=cloud-pair-workspace]').count(),0)
   assert.equal(await entry.textContent(),'Manage Luma sync')
+  const machineId='e1eeef'+'2'.repeat(26)
+  await update({localWork:{chats:1,notes:3,reviewed:false,revision:'A'.repeat(43)}})
+  await dialog.getByText('1 chat and 3 notes on this computer only').waitFor()
+  await checkModal()
+  await update({localWork:{chats:1,notes:3,workflows:2,goals:1,schedules:3,reviewed:false,revision:'C'.repeat(43)}})
+  await dialog.getByText('1 chat, 3 notes, 2 workflows, 1 goal, and 3 schedules on this computer only').waitFor()
+  await checkModal()
+  await page.keyboard.press('Escape')
+  assert.equal((await posts()).filter(r=>r.data.op==='localWork').length,0)
+  if(await page.isVisible('#app.nav-open')) await page.click('.close-nav')
+  await page.click('#alerts [data-do=cloud-info]')
+  await click('cloud-keep-work')
+  await dialog.locator('[data-do=cloud-keep-work]').waitFor({state:'detached'})
+  assert.deepEqual((await posts()).at(-1).data,{op:'localWork',machineId,action:'keep',revision:'C'.repeat(43)})
+  assert.equal(await page.locator('#alerts [data-do=cloud-info]').count(),0)
+  await page.keyboard.press('Escape')
+  await showEntry()
+  await click('cloud-share-work')
+  await dialog.locator('.sync-existing').waitFor({state:'detached'})
+  assert.deepEqual((await posts()).at(-1).data,{op:'localWork',machineId,action:'share',revision:'B'.repeat(43)})
   await update({connected:false})
   await dialog.getByText('Reconnecting to the portal. Your pairing is saved.').waitFor()
   await update({connected:true})

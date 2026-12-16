@@ -15,7 +15,7 @@ const pages=[
   ['advanced','Advanced','SlidersHorizontal']
 ]
 const footer=[['usage','Usage','Sparkles'],['settings','Settings','Settings']]
-const screens=[...pages,...footer,
+const screens=[...pages,...footer,['overview','Workspace'],
   ['pool','Constellation',null,'machines'],['activity','History'],['install','Install Luma']]
 export const titles=Object.fromEntries(screens.map(([key,label])=>[key,label]))
 export const workspaceRoutes=Object.fromEntries(screens.map(([key,,,alias=key])=>[alias,key]))
@@ -64,6 +64,32 @@ export function libraryHeader(key,create){
   header.append(heading)
   if(create) header.append(createButton(key,create))
   return header
+}
+// Linked work is a view into the original automation. It never creates a
+// second schedule or attaches the current viewer's controls to another job.
+export function linkedAutomation(kind,items,source){
+  if(!items?.length) return
+  const section=document.createElement('section')
+  section.className='linked-automation'
+  const goal=kind==='goals'
+  const title=document.createElement('h2'),help=document.createElement('p')
+  title.textContent='From the '+source
+  help.textContent='Manage these '+kind+' in the '+source+' where you created them.'
+  const list=document.createElement('ul')
+  const labels=goal?{active:'In progress',blocked:'Needs help',planned:'Planned',review:'Ready for review',complete:'Complete',cancelled:'Stopped'}:
+    {active:'Active',paused:'Paused',finished:'Finished'}
+  for(const item of items){
+    const row=document.createElement('li'),name=document.createElement('bdi'),status=document.createElement('span')
+    const key=goal?item.state:item.status
+    name.textContent=item.title
+    status.textContent=labels[key]||'Saved'
+    if(!goal && key==='active' && Number.isFinite(Date.parse(item.nextAt)))
+      status.textContent+=' · Next '+new Date(item.nextAt).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'})
+    row.append(name,status)
+    list.append(row)
+  }
+  section.append(title,help,list)
+  return section
 }
 export function libraryBlank(key,create){
   const root=document.createElement('div'),title=document.createElement('h2'),detail=document.createElement('p')
@@ -499,7 +525,7 @@ export function chatPermissions(select){
   return {sync,fields,clear,forget}
 }
 
-// Load artwork only on the Constellation page. Keep a presentation snapshot
+// Load artwork only for a visible map. Keep a presentation snapshot
 // while loading, discarding it if the user signs out or switches accounts.
 let chartModule,chartLoad,chartRequest
 export function chartView(host,state){
@@ -509,7 +535,7 @@ export function chartView(host,state){
     return
   }
   function paint(){
-    if(host.isConnected) chartModule.drawConstellation(host,chartModule.connections(state),
+    if(host.isConnected && !host.closest('[hidden]')) chartModule.drawConstellation(host,chartModule.connections(state),
       JSON.stringify([state.self,state.account.id]))
   }
   if(chartModule) return paint()
@@ -526,8 +552,94 @@ export function chartView(host,state){
     chartModule=module
     chartRequest?.()
   }).catch(()=>{
-    if(host.isConnected && chartRequest) host.textContent='Map unavailable. Your computers are listed below.'
+    if(host.isConnected && chartRequest) host.textContent=host.closest('.workspace-home')?
+      'Map unavailable. Open Constellation to see your machines.':'Map unavailable. Your computers are listed below.'
   }).finally(()=>{
     chartLoad=chartRequest=null
   })
+}
+
+// The opening view uses only the workspace snapshot and the same chat metadata
+// as Chats. Keep the chart and keyed chat buttons mounted across refreshes.
+export function workspaceHome(root,{go,create,openChat}){
+  const home=document.createElement('div')
+  home.className='workspace-home'
+  const summary=[
+    ['chats','Active chats','MessageSquareText'],
+    ['goals','Active goals','ListChecks'],
+    ['schedules','Enabled schedules','CalendarClock'],
+    ['pool','Machines online','Monitor']
+  ]
+  home.innerHTML=`
+    <div class="library-head">
+      <div class="wh-greeting"><span></span><h1></h1></div>
+      <div class="wh-actions"><button type="button" data-home="notes">${icon('StickyNote')}Notes</button></div>
+    </div>
+    <div class="wh-summary" role="group" aria-label="Workspace overview">
+      ${summary.map(([id,label,symbol])=>`<button type="button" data-home="${id}">
+        ${icon(symbol)}<strong></strong><span>${label}</span>
+      </button>`).join('')}
+    </div>
+    <div class="wh-columns">
+      <section>
+        <div class="wh-title"><h2>Constellation</h2>
+          <button type="button" data-home="pool" aria-label="Open Constellation">Open ${icon('ArrowUpRight')}</button></div>
+        <div data-constellation></div>
+      </section>
+      <section>
+        <div class="wh-title"><h2>Recent chats</h2>
+          <button type="button" data-home="chats" aria-label="View all chats">View all ${icon('ArrowRight')}</button></div>
+        <ul></ul>
+        <div class="wh-empty" hidden>${icon('MessageSquareText')}No recent chats</div>
+      </section>
+    </div>`
+  const find=q=>home.querySelector(q)
+  find('.wh-actions').append(createButton('chats',create))
+  for(const button of home.querySelectorAll('[data-home]')) button.onclick=()=>go(button.dataset.home)
+  root.replaceChildren(home)
+  const list=find('ul'),map=find('[data-constellation]')
+  const date=new Intl.DateTimeFormat(undefined,{weekday:'long',month:'long',day:'numeric'})
+  const text=(node,value)=>{if(node.textContent!==value) node.textContent=value}
+  let buttons=new Map()
+  return ({state:workspace,chats=[],devices=[],name})=>{
+    const now=new Date(),hour=now.getHours()
+    const day=hour<12?'morning':hour<18?'afternoon':'evening'
+    const first=name?.trim().split(/\s+/)[0]
+    text(find('.wh-greeting span'),date.format(now))
+    text(find('h1'),'Good '+day+(first && !first.includes('@')?', '+first:''))
+    const counts=[
+      chats.filter(row=>['attention','busy'].includes(state(row)[0])).length,
+      (workspace.goals||[]).filter(g=>g.state==='active' && !g.scheduleId).length+
+        (workspace.linkedWork?.goals||[]).filter(g=>g.state==='active').length,
+      (workspace.schedules||[]).filter(s=>s.status==='active').length+
+        (workspace.linkedWork?.schedules||[]).filter(s=>s.status==='active').length,
+      devices.filter(d=>d.online).length+' of '+devices.length
+    ]
+    home.querySelectorAll('.wh-summary strong').forEach((el,i)=>text(el,String(counts[i])))
+    if(!map.closest('[hidden]')) chartView(map,workspace)
+    const next=new Map(),focus=document.activeElement
+    for(const row of chats.slice(0,4)){
+      let item=buttons.get(row.id)
+      if(!item){
+        item=document.createElement('li')
+        item.innerHTML=`<button type="button">${icon('MessageCircle')}<bdi></bdi><small></small>${icon('ChevronRight')}</button>`
+        item.firstChild.onclick=()=>openChat(row.id)
+      }
+      const [category,label]=state(row)
+      const when=new Date(row.time||NaN)
+      const detail=category!=='idle' || row.phase==='draft'?label:Number.isFinite(+when)?clock.format(when):''
+      const button=item.firstChild
+      if(button.dataset.state!==category) button.dataset.state=category
+      text(button.querySelector('bdi'),row.title||'Untitled chat')
+      text(button.querySelector('small'),detail)
+      const before=list.children[next.size]||null
+      if(item!==before) list.insertBefore(item,before)
+      next.set(row.id,item)
+    }
+    for(const [id,item] of buttons) if(!next.has(id)) item.remove()
+    buttons=next
+    if(list.contains(focus) && focus!==document.activeElement) focus.focus({preventScroll:true})
+    find('.wh-empty').hidden=!!buttons.size
+    list.hidden=!buttons.size
+  }
 }

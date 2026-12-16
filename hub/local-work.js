@@ -1,0 +1,112 @@
+// Keep the decision with this cloud registration. Originals never move,
+// and an ordinary LAN pairing keeps its existing policy.
+import {createHash,randomBytes} from 'node:crypto'
+import {baseId} from './coordinator.js'
+
+export const interactive=row=>!row.parentChatId && !row.parentTurnId && !row.scheduleId && !row.agentGoalId && !row.goalId
+const localChat=row=>row.self===baseId && row.account==='owner' && interactive(row) && !row.historyCleared && row.chatId
+
+// No prior decision means this is the initial snapshot. Keep only live IDs
+// when refreshing a previous choice (clear history, deletes and retention).
+export function localInventory(hub,previous){
+  const collect=(rows,key,include,id='id')=>{
+    const held=previous && new Set(previous[key])
+    const ids=new Set()
+    for(const row of rows||[]){
+      if(row[id] && (!held || held.has(row[id])) && (!include || include(row))) ids.add(row[id])
+    }
+    return [...ids]
+  }
+  const {chatRuns,notes,workflows,goals,schedules}=hub.data
+  return {
+    chatIds:collect(chatRuns,'chatIds',localChat,'chatId'),
+    noteIds:collect(notes,'noteIds'),
+    workflowIds:collect(workflows,'workflowIds'),
+    goalIds:collect(goals,'goalIds',g=>(g.owner||baseId)===baseId && !g.scheduleId),
+    scheduleIds:collect(schedules,'scheduleIds',s=>s.owner===baseId),
+    reviewed:previous?.reviewed===true
+  }
+}
+
+function mark(hub,self,kind,id){
+  const {cloud}=hub.data
+  // A setup ticket is itself enrollment. Later additions remain shared
+  // unless this owner explicitly signs out on the desktop.
+  if(self!==baseId || !cloud?.signedOut) return
+  const work=localInventory(hub,cloud.localWork)
+  if(!work[kind].includes(id)){
+    work[kind].push(id)
+    work.reviewed=false
+  }
+  cloud.localWork=work
+}
+
+// Called in the same synchronous transaction as the original write.
+export function markLocalNote(hub,self,id){
+  mark(hub,self,'noteIds',id)
+}
+export function markLocalWorkflow(hub,self,id){
+  mark(hub,self,'workflowIds',id)
+}
+export function markLocalGoal(hub,owner,id){
+  mark(hub,owner,'goalIds',id)
+}
+export function markLocalSchedule(hub,owner,id){
+  mark(hub,owner,'scheduleIds',id)
+}
+export function markLocalChat(hub,row){
+  // Agent goals are committed alongside their first turn in sessions.ask.
+  if(row.agentGoalId && !row.scheduleId) markLocalGoal(hub,row.self,row.agentGoalId)
+  else if(localChat(row)) mark(hub,row.self,'chatIds',row.chatId)
+}
+
+function visible(hub,self,rows,key){
+  const {cloud,devices}=hub.data
+  const held=cloud?.localWork?.[key]
+  if(self===baseId || !held?.length || devices?.some(d=>d.id===self && !d.cloudPin)) return rows
+  const ids=new Set(held)
+  return rows.filter(row=>!ids.has(row.id))
+}
+export function visibleNotes(hub,self){
+  return visible(hub,self,hub.data.notes,'noteIds')
+}
+export function visibleWorkflows(hub,self){
+  return visible(hub,self,hub.data.workflows||[],'workflowIds')
+}
+
+// A dialog from an earlier login must not authorize a later one, even
+// when the same registration and same rows are still on this computer.
+const epochs=new WeakMap(),noteVersions=new WeakMap()
+function noteVersion(note){
+  // Repeated desktop state reads need only compare note identity and text.
+  const saved=noteVersions.get(note)
+  if(saved && saved.text===note.text) return saved.hash
+  const hash=createHash('sha256').update(String(note.text??'')).digest('base64url')
+  noteVersions.set(note,{text:note.text,hash})
+  return hash
+}
+export function localWorkStatus(hub,pool){
+  const {cloud,devices,chatRuns,notes}=hub.data
+  if(!cloud.localWork || !Object.values(cloud.localWork).some(ids=>ids?.length)) return
+  const work=localInventory(hub,cloud.localWork)
+  const {chatIds,noteIds,workflowIds,goalIds,scheduleIds,reviewed}=work
+  if(!chatIds.length && !noteIds.length && !workflowIds.length && !goalIds.length && !scheduleIds.length) return
+  if(!epochs.has(cloud)) epochs.set(cloud,randomBytes(32))
+  const recipients=devices.filter(d=>d.cloudPin && d.accountId==='owner').map(d=>d.id)
+  const digest=createHash('sha256').update(epochs.get(cloud))
+    .update(JSON.stringify([cloud.machineId,pool,recipients,work]))
+  const heldChats=new Set(chatIds),heldNotes=new Set(noteIds)
+  for(const row of chatRuns||[]) if(localChat(row) && heldChats.has(row.chatId))
+    digest.update(JSON.stringify([row.turnId,row.state]))
+  for(const note of notes||[]) if(heldNotes.has(note.id))
+    digest.update(JSON.stringify([note.id,note.updatedAt,note.createdAt,noteVersion(note)]))
+  const heldWorkflows=new Set(workflowIds),heldGoals=new Set(goalIds),heldSchedules=new Set(scheduleIds)
+  for(const w of hub.data.workflows||[]) if(heldWorkflows.has(w.id))
+    digest.update(JSON.stringify([w.id,w.version]))
+  for(const g of hub.data.goals||[]) if(heldGoals.has(g.id))
+    digest.update(JSON.stringify([g.id,g.turnId,g.target,g.brief,g.state]))
+  for(const s of hub.data.schedules||[]) if(heldSchedules.has(s.id))
+    digest.update(JSON.stringify([s.id,s.name,s.firstAt,s.nextAt,s.cadence,s.minutes,s.timeZone,s.status,s.template?.target,s.template?.brief]))
+  return {chats:chatIds.length,notes:noteIds.length,workflows:workflowIds.length,goals:goalIds.length,
+    schedules:scheduleIds.length,reviewed,revision:digest.digest('base64url')}
+}

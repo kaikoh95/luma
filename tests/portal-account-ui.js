@@ -564,7 +564,7 @@ async function agentPreferences(page){
   await refreshWorkspace(page)
   await page.waitForSelector('#agent-setup:visible')
   await page.click('#recent-chats [aria-current=page]')
-  await page.locator('#ask.la-composer .la-options').waitFor()
+  await page.locator('#ask.la-composer .la-options:not([hidden])').waitFor({state:'attached'})
   await page.fill('#text','Review the saved files')
   await page.click('#send')
   await page.waitForSelector('#agent-continue:visible')
@@ -763,7 +763,8 @@ try {
       assert(await page.isHidden('#workspace-login'))
     }finally{logoutRelease.resolve()}
   }
-  await page.waitForSelector('#workspace-login:visible')
+  await page.waitForURL(host+'/')
+  await page.waitForSelector('#signin:visible')
   assert.equal(logoutCount,hosted?1:0)
   console.log('Shared sign-in restores History through the OAuth callback and a workspace reload.')
   for(const hash of ['#signup-workspace-activity','#signup','#signin']){
@@ -782,7 +783,13 @@ try {
   assert.equal(page.url(),host+'/')
   assert.equal(checks,2)
   assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length,document.cookie]),[0,0,''])
-  await page.click('#account-button')
+  async function openPortalSettings(){
+    await page.click('#account-button')
+    await page.click('#account-settings-link')
+    await page.waitForURL(host+'/account')
+    await page.locator('#portal-settings h1').waitFor()
+  }
+  await openPortalSettings()
   assert(await page.isHidden('#register-passkey'))
   assert(await page.isVisible('#passport-settings'))
   const rows=page.locator('#passport-settings li')
@@ -810,11 +817,12 @@ try {
   await page.waitForSelector('#connect:visible')
   await page.click('#account-button')
   assert(await page.isVisible('#account-passport'))
-  assert.equal(await page.getAttribute('#account-passport','href'),'/#passport-settings')
+  assert.equal(await page.getAttribute('#account-passport','href'),'/account')
+  assert.equal(await page.getAttribute('#account-passport','target'),'_blank')
   assert(await page.isHidden('#account-passkey'))
   await page.goto(host+'/')
   await page.waitForSelector('#member-home:visible')
-  await page.click('#account-button')
+  await openPortalSettings()
   assert.equal(await page.isVisible('#logout-scope'),hosted)
   await page.click('#signout')
   await page.waitForSelector('#signin:visible')
@@ -841,7 +849,7 @@ try {
   assert.equal(page.url(),host+'/')
   assert.equal(await page.textContent('#email'),user.email)
   assert.equal(checks,3)
-  await page.click('#account-button')
+  await openPortalSettings()
   assert(await page.isVisible('#register-passkey'))
   assert(await page.isHidden('#passport-settings'))
   assert(await page.isHidden('#logout-scope'))
@@ -866,7 +874,7 @@ try {
   await page.click('#auth-submit')
   await page.waitForSelector('#member-home:visible')
   assert.equal(checks,4)
-  await page.click('#account-button')
+  await openPortalSettings()
   await page.click('#signout')
   await page.waitForSelector('#signin:visible')
   await page.goto('about:blank')
@@ -886,7 +894,7 @@ try {
   await signedOut(page,'accounts','machines')
   await signedOut(page,'settings/accounts','machines')
   await signedOut(page,'settings/history','activity')
-  const guest=page.getByRole('button',{name:'Sign in options'}),menu=page.locator('#account-panel')
+  const guest=page.getByRole('button',{name:'Login',exact:true}),menu=page.locator('#account-panel')
   assert.equal(await page.locator('#status').textContent(),'')
   assert.equal(await page.locator('luma-appearance').count(),1)
   assert(!await page.locator('luma-appearance').isVisible())
@@ -905,7 +913,7 @@ try {
     assert.equal(await page.locator('html').getAttribute('data-theme'),colorScheme)
     assert.deepEqual(await menu.getByRole('link').allTextContents(),['Sign in','Create account'])
     assert.equal(await menu.locator('a[href="/install"]').count(),0)
-    assert.equal(await menu.getByRole('group',{name:'Appearance'}).getByRole('button').count(),3)
+    assert.equal(await menu.locator('luma-appearance').count(),0)
     assert(!await menu.locator('#signout').isVisible())
     await accessibility(page,'guest-'+colorScheme)
     await page.keyboard.press('Escape')
@@ -913,6 +921,15 @@ try {
     await guest.click()
     await page.click('#signin h1')
     assert(await menu.isHidden())
+    const appearance=page.locator('.header-appearance')
+    await appearance.locator('summary').click()
+    assert(await appearance.locator('luma-appearance').evaluate(el=>{
+      const box=el.getBoundingClientRect()
+      return box.left>=0 && box.right<=innerWidth
+    }))
+    assert.equal(await appearance.getByRole('group',{name:'Appearance'}).getByRole('button').count(),3)
+    await page.keyboard.press('Escape')
+    assert(await appearance.locator('luma-appearance').isHidden())
   }
   await page.setViewportSize({width:392,height:830})
   await guest.click()
@@ -932,7 +949,7 @@ try {
   await page.waitForSelector('#connect:visible')
   // Before a coordinator is linked, the account button shares the brand row.
   // The sidebar avatar and its chevron must take no space in this layout.
-  const profile=page.locator('.topbar').getByRole('button',{name:'Account menu'})
+  const profile=page.locator('.topbar').getByRole('button',{name:'Account',exact:true})
   await page.evaluate(()=>document.fonts.ready)
   for(const width of [320,1152]){
     await page.setViewportSize({width,height:675})
@@ -940,17 +957,19 @@ try {
       await page.emulateMedia({colorScheme})
       await page.waitForSelector('html[data-theme="'+colorScheme+'"]',{state:'attached'})
       await profile.click()
-      assert(await menu.getByRole('group',{name:'Appearance'}).isVisible())
+      assert(await page.locator('.topbar .header-appearance summary').isVisible())
       assert(!await page.isVisible('#account-login') && !await page.isVisible('#account-signup'))
       assert(await profile.evaluate(button=>{
         const rect=button.getBoundingClientRect()
         const icon=button.querySelector(':scope > svg').getBoundingClientRect()
         const brand=document.querySelector('.topbar .brand img').getBoundingClientRect()
         const centerX=box=>box.left+box.width/2,centerY=box=>box.top+box.height/2
-        return rect.width===rect.height && rect.width>=(innerWidth<600?44:34) && rect.width<=48 &&
+        const label=button.querySelector('.member-account-label').getBoundingClientRect()
+        const contentCenter=label.width?(icon.left+label.right)/2:centerX(icon)
+        return rect.height>=40 && rect.height<=48 && rect.width>=40 && rect.width<145 &&
           rect.right>=innerWidth-32 && rect.right<=innerWidth && icon.width>0 && icon.height>0 &&
           Math.abs(centerY(rect)-centerY(brand))<=1 && Math.abs(centerY(icon)-centerY(rect))<=1 &&
-          Math.abs(centerX(icon)-centerX(rect))<=1
+          Math.abs(contentCenter-centerX(rect))<=1
       }),'Signed-in profile and brand align before pairing at '+width+'px in '+colorScheme)
       assert(await menu.evaluate(el=>{
         const box=el.getBoundingClientRect(),trigger=document.getElementById('account-button').getBoundingClientRect()
@@ -999,6 +1018,8 @@ try {
   assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length,document.cookie]),[protectedLink?1:0,0,''])
   await accessibility(page,'phone')
   assert.equal(await page.locator('#agent-mode').count(),0)
+  await page.locator('.workspace-home').getByRole('button',{name:'New chat',exact:true}).click()
+  assert.equal(new URL(page.url()).hash,'#chat')
   await page.fill('#text','What can you do?')
   await page.click('#send')
   await page.waitForSelector('#transcript .message.assistant',{timeout:10000})
@@ -1132,7 +1153,7 @@ try {
   await askLong(resumeAsk)
   await fresh.goto('about:blank')
   delayed.get(resumeAsk)('A recovered reply after leaving.')
-  await fresh.goto(host+'/workspace')
+  await fresh.goto(host+'/workspace#chat')
   await fresh.locator('#transcript').getByText('A recovered reply after leaving.').waitFor()
   assert.equal(hub.hub.data.chatRuns.filter(t=>t.text===resumeAsk).length,1)
   console.log('Headless turn recovered, steered and interrupted on reload.')
@@ -1164,7 +1185,7 @@ try {
   const calls=lines.slice(1).reduce((total,row)=>total+Number(row.split(',')[3]),0)
   assert(calls>0)
   await fresh.click('#recent-chats [aria-current=page]')
-  await fresh.click('#ask .la-attach[aria-haspopup=menu]')
+  await fresh.click('#ask .la-more[aria-haspopup=menu]')
   await fresh.click('#chat-files')
   const choosing=fresh.waitForEvent('filechooser')
   await fresh.click('#chat-file-add:enabled')
@@ -1209,7 +1230,7 @@ try {
   hub.hub.ai.info=normal
   await hub.hub.agent.handle('mac',{op:'set',provider:'claude',enabled:true,tools:['files.read'],startInAgent:false,consent:true})
   await refreshWorkspace(fresh)
-  await fresh.locator('#ask .la-options').filter({hasText:'Claude Code'}).waitFor()
+  await fresh.locator('#ask .la-options:not([hidden])').filter({hasText:'Claude Code'}).waitFor({state:'attached'})
   assert.match(await fresh.textContent('#agent-log summary'),/Apple Intelligence/)
   assert.equal(await model.textContent(),'External · Claude Code')
   assert.match(await warning.textContent(),/Claude Code.*recent messages.*tool results.*charges/)
@@ -1240,7 +1261,7 @@ try {
   await hub.hub.agent.handle('mac',{op:'set',enabled:false})
   await refreshWorkspace(fresh)
   await model.filter({hasText:'Apple Intelligence'}).waitFor()
-  assert(await fresh.isHidden('#ask .la-options'))
+  assert(await fresh.locator('#ask .la-options').evaluate(el=>el.hidden))
   assert.equal(await model.textContent(),'Apple Intelligence')
   assert(await warning.isHidden())
   console.log('Agent provider disclosure follows the configured provider, restored chats and fallback.')
@@ -1250,11 +1271,11 @@ try {
   assert.equal(await fresh.inputValue('#text'),'How about another regular reply?')
   await fresh.waitForSelector('#ask:not([aria-busy])')
   await fresh.reload()
-  await fresh.waitForSelector('#ask .la-attach[aria-haspopup=menu]:visible')
+  await fresh.waitForSelector('#ask .la-more[aria-haspopup=menu]:visible')
   const priorCount=hub.hub.data.chatRuns.length
   await fresh.fill('#text','Draft for later')
-  await fresh.focus('#ask .la-attach')
-  await fresh.keyboard.press('Enter')
+  await fresh.press('#ask .la-more','ArrowUp')
+  await fresh.keyboard.press('ArrowUp')
   await fresh.locator('#chat-files:focus').press('Enter')
   await fresh.waitForSelector('#chat-file-dialog[open] #chat-file-list button')
   await fresh.fill('#chat-file-search','RESULT')
@@ -1278,7 +1299,7 @@ try {
 
   await hub.hub.agent.handle('mac',{op:'set',provider:'current',enabled:true,consent:true})
   await refreshWorkspace(fresh)
-  await fresh.locator('#ask.la-composer .la-options').waitFor()
+  await fresh.locator('#ask.la-composer .la-options:not([hidden])').waitFor({state:'attached'})
   await fresh.fill('#text','Every day at 9 am, set a 10 minute timer')
   await fresh.press('#text','Enter')
   await fresh.click('#session-schedule')
@@ -1378,7 +1399,8 @@ try {
   assert(await fresh.locator('#account-button').evaluate(el=>el===document.activeElement))
   await fresh.click('#account-button')
   await fresh.click('#signout')
-  await fresh.waitForSelector('#signin a')
+  await fresh.waitForURL(host+'/')
+  await fresh.waitForSelector('#signin:visible')
   await page.reload()
   await page.waitForSelector('#target option',{state:'attached'})
   assert.equal(await page.locator('#recent-chats button').count(),3)

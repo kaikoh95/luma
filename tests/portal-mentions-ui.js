@@ -211,7 +211,7 @@ export async function mentions({page,hub,owner,visit,ready,record,portal=false,d
 
 if(import.meta.main) await portalFixture(async({page,hub,web,cloud,settled,desk})=>{
   await mentions({page,hub,owner:web.id,portal:true,ready:settled,desk,
-    visit:async()=>{await page.goto(site+'/workspace');await settled()},
+    visit:async()=>{await page.goto(site+'/workspace#chat');await settled()},
     record:log=>{
       const handle=cloud.handle.bind(cloud)
       cloud.handle=(self,request,signal)=>{

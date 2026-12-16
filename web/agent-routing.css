@@ -236,23 +236,3 @@ dialog.ar-chat-picker p.ar-chat-warning{color:var(--danger,#a23c33)}
   :is(#composer,#ask,#la-panel) button.ar-chat-trigger{flex:none;width:36px;height:38px;padding:0;border-color:transparent}
   button.ar-chat-trigger span{display:none}
 }
-
-/* Keep the paperclip menu outside the scrolling transcript and composer. */
-#chat-file-menu{
-  position:fixed;z-index:1100;box-sizing:border-box;width:min(188px,100vw - 16px);
-  padding:5px;overflow:auto;overscroll-behavior:contain;border-radius:17px;
-  border:1px solid var(--line);background:var(--surface,#fff);color:var(--ink);
-  box-shadow:0 10px 36px #10282022,0 1px 6px #10282010
-}
-#chat-file-menu button{
-  display:flex;align-items:center;justify-content:flex-start;gap:10px;width:100%;min-height:40px;
-  font:inherit;font-size:14px;font-weight:500;color:inherit;background:none;cursor:pointer;
-  border:0;border-radius:12px;padding:8px 11px;margin:0
-}
-#chat-file-menu button svg{width:17px;height:17px;flex:none;color:var(--teal)}
-#chat-file-menu button:hover,#chat-file-menu button:focus-visible,
-#controls :is(#composer,#ask) button.la-attach[aria-expanded=true]{background:var(--mint)}
-#chat-file-menu button:focus-visible{outline:2px solid var(--teal);outline-offset:-2px}
-@media(pointer:coarse),(max-width:520px){
-  #chat-file-menu button{min-height:44px}
-}

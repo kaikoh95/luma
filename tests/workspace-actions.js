@@ -14,7 +14,7 @@ await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other})=>{
     Object.defineProperty(navigator,'userAgent',{value:'Mozilla/5.0 (Macintosh) Desktop'})
     Object.defineProperty(navigator,'maxTouchPoints',{value:1})
   })
-  await page.goto(site+'/workspace')
+  await page.goto(site+'/workspace#chat')
   await settled()
   const input=page.locator('#text'),usage=page.locator('#rail [data-nav=usage]')
   const account=page.locator('#account-button'),menu=page.locator('#account-panel')
@@ -72,6 +72,7 @@ await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other})=>{
     }else await page.click(pageName==='chat'?'#new-chat':'#rail [data-nav='+pageName+']')
     const section=page.locator('[data-page='+pageName+']')
     await section.waitFor()
+    if(pageName==='chat') assert.equal(new URL(page.url()).hash,'#chat')
     if(pageName!=='chat') await wide('[data-page='+pageName+']')
     await account.click()
     assert(await native.isVisible())
@@ -93,6 +94,22 @@ await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other})=>{
     const mobile=width<400
     const activate=element=>mobile?element.tap():element.click()
     await page.setViewportSize({width,height:770})
+    const appearance=page.locator('.header-appearance')
+    const separate=await appearance.count()
+    if(separate){
+      for(const choice of ['light','dark','system']){
+        await activate(appearance.locator('summary'))
+        const button=appearance.locator('[data-theme-choice='+choice+']')
+        assert(await button.evaluate(el=>{
+          const box=el.getBoundingClientRect()
+          return box.left>=0 && box.right<=innerWidth && el.contains(document.elementFromPoint(box.right-6,box.top+box.height/2))
+        }))
+        if(mobile) await button.tap()
+        else await button.press('Enter')
+        assert.equal(await button.getAttribute('aria-pressed'),'true')
+        assert(await button.isHidden())
+      }
+    }
     if(mobile) await page.tap('#sidebar-toggle')
     // Reproduce a composited WebKit sidebar clipping its fixed descendants.
     const sidebar=page.locator('#rail')
@@ -103,9 +120,9 @@ await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other})=>{
       return rect.left>=0 && rect.top>=0 && rect.right<=innerWidth && rect.bottom<=anchor.top
     }))
     assert.doesNotMatch(await menu.innerText(),/quick actions/i)
-    for(const choice of ['light','dark','system']){
-      const button=menu.locator('[data-theme-choice='+choice+']')
-      if(choice==='system'){
+    for(const choice of separate?['settings']:['light','dark','system']){
+      const button=menu.locator(separate?'[data-nav=settings]':'[data-theme-choice='+choice+']')
+      if(choice==='system' || separate){
         // Layout bounds alone miss clipping by an ancestor or drawer overlay.
         await button.scrollIntoViewIfNeeded()
         const point=await button.evaluate(button=>{
@@ -113,7 +130,11 @@ await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other})=>{
           const edge=document.getElementById('rail').getBoundingClientRect().right
           if(x>edge && button.contains(document.elementFromPoint(x,y))) return {x,y}
         })
-        assert(point,'System is reachable outside the portal sidebar at '+width+'px')
+        assert(point,choice+' is reachable outside the portal sidebar at '+width+'px')
+        if(separate){
+          assert(await menu.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+          continue
+        }
         if(mobile) await page.touchscreen.tap(point.x,point.y)
         else await page.mouse.click(point.x,point.y)
       }else if(mobile) await button.tap()

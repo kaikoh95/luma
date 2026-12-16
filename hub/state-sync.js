@@ -22,7 +22,7 @@ const sections=['jobs','goals','schedules','workflows','chatSessions','metrics']
 export function workspaceSnapshot(state,data){
   const prior=data?.snapshotV1
   if(!prior || typeof prior!=='object' || Array.isArray(prior) || !state.browserSession) return state
-  const {result,changed}=diff(state,prior,sections,'snapshotV1')
+  const {result,changed}=diff(state,prior,data.linkedWorkV1===true?[...sections,'linkedWork']:sections,'snapshotV1')
   return data.gzipV1===true && changed>=65536?pack(result):result
 }
 

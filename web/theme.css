@@ -108,6 +108,13 @@ aside .rail-bottom::before,aside>button.settings[data-do=usage]::before{content:
   padding:2px 4px;font:600 11px/1.25 system-ui;color:var(--ink);background:var(--raised);box-shadow:0 0 0 1px var(--line)
 }
 /* Shared libraries in the coordinator and the signed-in portal. */
+.linked-automation{margin:24px 0;overflow-wrap:anywhere;color:var(--ink)}
+.linked-automation h2{font-size:18px;margin:0 0 4px;letter-spacing:-.025em}
+.linked-automation p,.linked-automation li span{margin:0;color:var(--library-copy);font-size:13px;line-height:1.55}
+.linked-automation ul{padding:0;margin:14px 0;list-style:none;border:1px solid var(--line);border-radius:18px}
+.linked-automation li{display:flex;align-items:baseline;justify-content:space-between;gap:6px 16px;flex-wrap:wrap;padding:15px 18px}
+.linked-automation li+li{border-top:1px solid var(--line)}
+.linked-automation bdi{font-weight:550;min-width:0}
 :root{--library-top:24px;--library-gap:clamp(20px,2.25vw,36px);--library-copy:#53635d}
 :root[data-theme=dark]{--library-copy:#b5c6c2}
 main:is([data-page=chats],[data-page=notes],[data-page=goals],[data-page=schedules],[data-page=workflows]) #content{

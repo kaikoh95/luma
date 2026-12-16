@@ -115,7 +115,7 @@ Sign in with the same verified identity. In a new browser, open the locked Const
 
 If you have multiple Constellations, select one from the sidebar profile menu. Choose a machine under **Run on**. A matching email through another sign-in provider can represent a different account.
 
-- Resume a web conversation in **Recent chats**. Installed app chats stay separate.
+- Open **Chats** to continue a recent conversation on your signed-in coordinator or linked owner portal. Keep the coordinator online. For earlier local work, choose **Manage Luma sync → Sync to my account** on the coordinator.
 - Bookmark [History](https://luma.kaikoh.io/workspace#activity), [Usage](https://luma.kaikoh.io/workspace#usage) or [Schedules](https://luma.kaikoh.io/workspace#schedules). Check the Constellation before starting work.
 - **Sign out** ends this login. **Settings → Remove Constellation access for this account** revokes the link across browsers. If the coordinator is offline, ask its owner to remove the pairing under **Settings → Constellation → People** too.
 

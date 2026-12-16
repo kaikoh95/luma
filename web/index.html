@@ -28,12 +28,18 @@
   <script type="module" src="/app.js"></script>
   <link rel="stylesheet" href="/conductor.css">
   <link rel="stylesheet" href="/browser-review.css">
+  <link id="workspace-home-css" rel="stylesheet" href="/workspace-home.css">
 </head>
 <body>
-  <div id="app">
+  <div id="desktop-loading" class="la-splash luma-skeleton page-load">
+    <span class="la-sleeper" data-mood="sleeping" aria-hidden="true"><span class="run-luma"><i></i><b></b><em></em></span></span>
+    <span role="status">Waking Luma…</span>
+    <a href="" class="la-reload">Reload Luma</a>
+  </div>
+  <div id="app" data-luma-pending inert>
     <button class="veil" data-do="sidebar" aria-label="Close navigation"></button>
     <aside>
-      <div class="brand"><img src="/orb.png" width="34" height="34" alt="">Luma
+      <div class="brand"><button type="button" data-do="overview" aria-label="Luma workspace home"><img src="/orb.png" width="34" height="34" alt="">Luma</button>
         <button class="icon close-nav" data-do="sidebar" aria-label="Close navigation" data-icon="X"></button>
       </div>
       <div data-sidebar></div>
@@ -63,7 +69,6 @@
       </header>
       <div id="alerts"></div>
       <div id="workspace">
-        <div class="luma-skeleton page-load" id="desktop-loading" role="status"><span class="sr-agent">Opening Luma…</span></div>
         <div id="welcome">
           <div class="art">
             <div class="aurora"></div>

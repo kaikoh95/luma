@@ -168,7 +168,7 @@ export function rememberComputer({challenge,expires}){
 // A cache belongs to one in-memory peer object. Each request captures its
 // own immutable base so overlapping refreshes cannot combine two versions.
 const snapshots=new WeakMap()
-const largeSections=['jobs','goals','schedules','workflows','chatSessions','metrics']
+const largeSections=['jobs','goals','schedules','workflows','linkedWork','chatSessions','metrics']
 // Authenticate the envelope first. Cap the decoded output as it arrives,
 // before parsing it or replacing any verified pool state.
 async function unpack(data){
@@ -219,7 +219,7 @@ function restore(target,base,data){
 export async function exchange(target,op,data,id,send){
   const sync=op==='state' && !!target.pool
   const base=sync?snapshots.get(target):undefined
-  if(sync) data={...data,snapshotV1:base?.tags||{},gzipV1:typeof DecompressionStream==='function'}
+  if(sync) data={...data,snapshotV1:base?.tags||{},linkedWorkV1:true,gzipV1:typeof DecompressionStream==='function'}
   const {pin,code,token}=target
   const request=crypto.randomUUID()
   const key=await digest(token||code)

@@ -1,5 +1,6 @@
 import {createAgentGoal,manageAgentGoal,changeWorkflow} from './agent-goals.js'
 import {baseId} from './coordinator.js'
+import {markLocalGoal,markLocalNote} from './local-work.js'
 import {recordRun,activeRun} from './run-history.js'
 import { randomUUID } from 'node:crypto'
 import { requireThat, Problem } from './core.js'
@@ -78,6 +79,7 @@ export class Goals {
       const goal={id:randomUUID(),owner,mode:mode==='write'?'write':'routine',brief:brief.trim(),
         target:mode==='write'?owner:target,steps,index:0,state:'planned',createdAt:new Date().toISOString()}
       goals.unshift(goal)
+      markLocalGoal(hub,owner,goal.id)
       hub.save()
       return {goal}
     }
@@ -127,6 +129,7 @@ export class Goals {
       if(step) mark(step,'cancelled','Stopped. Actions already running may still finish.')
     } else if(op==='remove' && terminal(goal)) goals.splice(goals.indexOf(goal),1)
     else throw new Problem(409,'The goal has already changed. Check its latest status.')
+    if(!goal.scheduleId && (op==='revise' || op==='retarget')) markLocalGoal(hub,owner,goal.id)
     recordRun(hub.data,goal)
     hub.save()
     return {goal}
@@ -189,6 +192,7 @@ export class Goals {
         if((goal.owner||baseId)===baseId) {
           hub.data.notes=hub.data.notes.filter(note=>note.id!==goal.id)
           hub.data.notes.unshift({id:goal.id,text:output,createdAt:new Date().toISOString()})
+          markLocalNote(hub,baseId,goal.id)
           step.detail='Saved in Luma Notes.'
         } else step.detail='Final draft saved in this goal.'
       } else {

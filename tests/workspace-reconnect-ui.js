@@ -82,7 +82,7 @@ async function intercept(route,login=binding){
     row.history={revision:p.revision+1,box:p.box}
     return respond({revision:row.history.revision})
   }
-  if(['/assist.js','/run-stream.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/browser-review.js','/browser-review.css','/conductor.js','/conductor.css','/voice-session.js','/sidebar.js','/icons.js','/theme.js','/theme.css','/agent-files.js','/agent-routing.js','/agent-routing.css','/tmux-card.js','/session-view.js','/chat-rich.js','/chat-rich.css','/work-preview.css','/work-preview.js','/session-view.css','/workflows.css','/workflows.js','/diagram.js','/constellation.css','/constellation.js','/host-move.css','/host-move.js','/host-plan.js','/schedule-time.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css','/note-source.css','/note-source.js','/note-passages.js','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js','/note-rich.js'].includes(url.pathname)) return route.fulfill({path:'web'+url.pathname})
+  if(['/assist.js','/run-stream.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/browser-review.js','/browser-review.css','/conductor.js','/conductor.css','/voice-session.js','/sidebar.js','/icons.js','/theme.js','/theme.css','/agent-files.js','/agent-routing.js','/agent-routing.css','/tmux-card.js','/session-view.js','/workspace-home.css','/chat-history.js','/chat-rich.js','/chat-rich.css','/work-preview.css','/work-preview.js','/session-view.css','/workflows.css','/workflows.js','/diagram.js','/constellation.css','/constellation.js','/host-move.css','/host-move.js','/host-plan.js','/schedule-time.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css','/note-source.css','/note-source.js','/note-passages.js','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js','/note-rich.js'].includes(url.pathname)) return route.fulfill({path:'web'+url.pathname})
   const path=url.pathname==='/workspace'?'workspace.html':url.pathname.slice(1)
   assert.match(path,/^[a-z0-9.-]+$/)
   return route.fulfill({path:'site/public/'+path})
@@ -143,7 +143,7 @@ async function signedInProfile(){
     await tab.waitForSelector('#sync-health[data-state=fresh]',{state:'attached'})
     await tab.waitForSelector('#refresh[aria-busy=false]:enabled',{state:'attached'})
   }
-  await tab.goto(site+'/workspace')
+  await tab.goto(site+'/workspace#chat')
   await client.fresh()
   assert.equal(client.count.transcript,1,'Opening a pool must not immediately pull history twice')
   return client
@@ -699,7 +699,7 @@ try{
   for(const row of [a,b]) row.metadata={id:row.id,expires:row.metadata.expires,offline:true}
   a.metadata.expires=Date.UTC(9999,11,31)
   failPools=true
-  await page.goto(site+'/workspace')
+  await page.goto(site+'/workspace#chat')
   await page.locator('#load-failed').waitFor()
   await page.locator('#offline-pools').waitFor()
   const access=await page.locator('#offline-pools details').textContent()

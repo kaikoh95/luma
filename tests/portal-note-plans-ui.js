@@ -138,6 +138,7 @@ await portalFixture(async({page,hub,cloud,history,settled,refresh})=>{
       if(action==='cancel') await button(panel,'Cancel').click()
       if(action==='leave') await page.evaluate(()=>{location.hash='activity'})
       if(action==='signout'){
+        await page.route(site+'/',route=>route.fulfill({contentType:'text/html',body:'<main>Signed out</main>'}))
         await page.route('**/api/session',route=>route.fulfill({
           json:route.request().method()==='DELETE'?{ok:true}:{user:null}
         }))
@@ -156,7 +157,10 @@ await portalFixture(async({page,hub,cloud,history,settled,refresh})=>{
         await host.locator('.nl-results[aria-busy=false]').waitFor()
         assert.equal((await draft.inputValue()).trim(),edited)
       }else await launch()
-    }else await page.locator('#signin').waitFor()
+    }else{
+      await page.waitForURL(site+'/')
+      await page.getByText('Signed out',{exact:true}).waitFor()
+    }
     assert.equal(await form.count(),0)
     noEffects()
   }

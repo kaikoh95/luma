@@ -51,7 +51,7 @@ async function open(surface,touch=false,fixture=state){
     errors.push('Unexpected request '+path)
     return r.abort()
   })
-  await page.goto(origin+({desktop:'/#token=fixture',workspace:'/workspace',login:'/#signin'})[surface])
+  await page.goto(origin+({desktop:'/#token=fixture',workspace:'/workspace#chat',login:'/#signin'})[surface])
   return page
 }
 async function ring(locator,visible){

@@ -14,6 +14,7 @@ import {hasReferences,referenceBytes} from './reference-payload.js'
 import {importBodyLimit} from './agent-tools.js'
 import {Problem,requireThat} from './core.js'
 import {appInvitation} from './pairing-code.js'
+import {localInventory,localWorkStatus} from './local-work.js'
 
 export const site='https://luma.kaikoh.io'
 const pinPattern=/^[a-f0-9]{64}$/
@@ -101,7 +102,7 @@ const shortRead=({op,data})=>(op==='workspaceTerminal' && data.op!=='sessionMana
   (op==='agent' && data.op==='machineWatch') ||
   (op==='clips' && (data.op==='list'||data.op==='read')) ||
   (op==='organizer' && (data.op==='list'||data.op==='draft')) ||
-  (op==='sessions' && (data.op==='status'||data.op==='watch'||data.op==='browserPreview')) || (op==='assist' && (data.op==='frame'||data.op==='host'))
+  (op==='sessions' && (data.op==='status'||data.op==='history'||data.op==='watch'||data.op==='browserPreview')) || (op==='assist' && (data.op==='frame'||data.op==='host'))
 // Serialize changes from a pairing. Independent chats have their own worker
 // and turn IDs. Never queue Pause, Stop or a receipt behind a waiting turn.
 function lane({op,data,id},self){
@@ -120,6 +121,15 @@ export class CloudTasks {
   constructor(hub,services,send=service){
     this.hub=hub
     this.workspace=workspaceStore(hub)
+    // Migrate once. A linked owner already has access on upgrade. Without
+    // a verified workspace, earlier work needs a decision before pairing.
+    const {cloud}=hub.data
+    if(cloud?.machineId && !cloud.localWork){
+      const linked=this.signedIn && hub.data.devices.some(d=>d.accountId==='owner' && this.workspace.bound(d) &&
+        !cloud.removals?.includes(d.cloudPin) && !cloud.unverifiedChatLinks?.includes(d.id))
+      cloud.localWork=linked?{chatIds:[],noteIds:[],workflowIds:[],goalIds:[],scheduleIds:[],reviewed:true}:localInventory(hub)
+      try{hub.save()}catch(error){delete cloud.localWork;throw error}
+    }
     this.services=services
     this.send=send
     this.routes=new Map()
@@ -167,10 +177,13 @@ export class CloudTasks {
   get active(){return this.samePortal && this.hub.data.cloud?.expires>Date.now()}
   get signedIn(){return this.active && !!this.hub.data.cloud.machineId && !this.hub.data.cloud.signedOut}
   get status(){
+    const pool=this.active && this.ownerPool()
+    const localWork=this.signedIn && localWorkStatus(this.hub,pool)
     return {enabled:this.active,connected:this.active && this.last>Date.now()-65000,
       signedIn:this.signedIn,signInPending:!!this.signIn,
       ...(this.signInError?{signInError:this.signInError}:{}),
-      paired:this.active && !!this.ownerPool(),
+      paired:!!pool,
+      ...(localWork?{localWork}:{}),
       ...(this.signedIn?{machineId:this.hub.data.cloud.machineId,email:this.hub.data.cloud.email}:{}),
       expires:this.hub.data.cloud?.expires,available:this.hub.data.devices.filter(d=>d.cloudPin).length}
   }
@@ -208,7 +221,17 @@ export class CloudTasks {
       requireThat(hub.data.cloud===old && this.ownerPool()===entry.pool && /^[0-9a-f]{32}$/.test(update?.id) &&
         (old?this.active && !update.key:credential.test(update.key) && update.expires===untilRemoved),409,'Sign-in changed.')
       const email=typeof update.email==='string' && update.email.length<=320 && !/[\p{C}]/u.test(update.email)?update.email:undefined
-      hub.data.cloud={...(old||{key:update.key,origin:site,expires:untilRemoved}),machineId:update.id,email}
+      // First sign-in verifies only the workspace supplied to verifyDevice.
+      // Earlier pending or additional links must prove their own binding
+      // before they can share the coordinator's interactive conversations.
+      const unverified=hub.data.devices.filter(d=>d.platform==='web' && d.accountId==='owner' && d.cloudPin &&
+        (!old?.machineId || old.unverifiedChatLinks?.includes(d.id)) &&
+        (!entry.pool || this.workspace.pool(d)!==entry.pool)).map(d=>d.id)
+      const previous=old?.machineId && old.machineId!==update.id?undefined:old?.localWork
+      hub.data.cloud={...(old||{key:update.key,origin:site,expires:untilRemoved}),machineId:update.id,email,
+        localWork:localInventory(hub,previous)}
+      if(unverified.length) hub.data.cloud.unverifiedChatLinks=unverified
+      else delete hub.data.cloud.unverifiedChatLinks
       delete hub.data.cloud.signedOut
       try{hub.save()}catch(error){hub.data.cloud=old;throw error}
       // An unsigned owner's pending web invitation did not require
@@ -227,7 +250,19 @@ export class CloudTasks {
       this.signInError='Sign-in was not completed. Check the account and try again.'
     }
   }
-  async setup({ticket,disable,op,machineId}){
+  async setup(data){
+    const {ticket,disable,op,machineId}=data
+    if(op==='localWork'){
+      const {revision,action}=data,hub=this.hub,cloud=hub.data.cloud
+      requireThat(Object.keys(data).length===4 && (action==='share' || action==='keep') &&
+        typeof revision==='string' && typeof machineId==='string',400,'Choose whether to share this local work.')
+      requireThat(!this.stopped && !this.signIn && this.signedIn && machineId===cloud.machineId &&
+        revision===localWorkStatus(hub,this.ownerPool())?.revision,409,'Local work or sign-in changed. Check the current selection.')
+      const old=cloud.localWork
+      cloud.localWork={...(action==='share'?{chatIds:[],noteIds:[],workflowIds:[],goalIds:[],scheduleIds:[]}:localInventory(hub,old)),reviewed:true}
+      try{hub.save()}catch(error){cloud.localWork=old;throw error}
+      return {ok:true}
+    }
     if(op==='signIn') return this.startSignIn()
     if(op==='signOut'){
       // A machine registration binds future sign-ins to the same account.
@@ -266,7 +301,7 @@ export class CloudTasks {
       const {key,expires}=await this.send({op:'register',ticket:value},{signal,timeout:12000})
       requireThat(!signal.aborted && !this.stopped,409,'Sync settings changed.')
       requireThat(credential.test(key) && Number.isSafeInteger(expires) && expires>Date.now(),502,'Invalid registration.')
-      hub.data.cloud={key,expires,origin:site}
+      hub.data.cloud={key,expires,origin:site,localWork:localInventory(hub)}
       hub.startClipboard()
       hub.save()
       this.delay=0

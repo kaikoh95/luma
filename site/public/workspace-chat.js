@@ -84,8 +84,55 @@ export function createChats({pool,key,load,save,conditional=false}){
       return snapshot.rows
     }catch{throw invalid()}
   }
+  // The encrypted snapshot, pending queue and receipt checks belong only
+  // to this web workspace. A linked computer contributes display text and
+  // context, never writable rows, job references or authorization.
+  let foreign=[],merge,display=view
+  const linkedHeads=new Map(),duplicates=new Set()
+  function project(){
+    linkedHeads.clear()
+    display=view
+    if(!foreign.length){duplicates.clear();return}
+    const messages=new Map(),turns=new Map(),groups=new Map()
+    for(const row of view){
+      if(!messages.has(row.chat)) messages.set(row.chat,[])
+      messages.get(row.chat).push(row)
+      if(row.role==='user') turns.set(answerId(row.id),row.id)
+    }
+    const turnOf=row=>row.role==='user'?row.id:turns.get(row.id)
+    // If an old coordinator echoes a turn already in this browser's
+    // transcript, removing that local message must not reveal its echo.
+    const owned=new Set(view.map(turnOf)),seen=new Set()
+    for(const row of foreign){
+      if(seen.has(row.turnId)) continue
+      seen.add(row.turnId)
+      if(owned.has(row.turnId)) duplicates.add(row.turnId)
+      if(duplicates.has(row.turnId)) continue
+      if(!groups.has(row.chatId)) groups.set(row.chatId,[])
+      groups.get(row.chatId).push(row)
+    }
+    for(const id of duplicates) if(!seen.has(id)) duplicates.delete(id)
+    for(const [chat,rows] of groups){
+      const heads=new Map()
+      const combined=merge(messages.get(chat)||[],rows,turnOf,row=>{
+        const time=Date.parse(row.updatedAt)
+        const items=[{chat,role:'user',text:row.text,time}]
+        if(row.reply) items.push({chat,role:'assistant',text:row.reply,time})
+        heads.set(items.at(-1),row)
+        return items
+      })
+      const last=heads.get(combined.at(-1))
+      if(last){
+        const {turnId,target,luma,state,updatedAt}=last
+        linkedHeads.set(chat,{chatId:chat,turnId,target,luma,state,updatedAt,linked:true})
+      }
+      messages.set(chat,combined)
+    }
+    display=[...messages.values()].flat()
+  }
   function update(){
     view=newest([...(current?.rows||[]),...pending])
+    project()
   }
   // The fingerprint covers the serialized ciphertext, never plaintext.
   // Retain it only for this client's last verified revision.
@@ -174,6 +221,14 @@ export function createChats({pool,key,load,save,conditional=false}){
   }
   return {
     refresh:()=>queue(()=>sync()),
+    linked(rows,mergeLinkedTurns){
+      foreign=rows
+      merge=mergeLinkedTurns
+      project()
+    },
+    linkedTurns:()=>linkedHeads.values(),
+    linkedTurn:chat=>linkedHeads.get(chat),
+    hasLocal:chat=>view.some(row=>row.chat===chat),
     needsReply(chat,id){
       return view.some(r=>r.chat===chat && r.role==='user' && r.id===id) &&
         !view.some(r=>r.chat===chat && r.id===answerId(id))
@@ -181,7 +236,7 @@ export function createChats({pool,key,load,save,conditional=false}){
     // Inline receipts belong to the visible end of this exact conversation.
     // An uncommitted edit or a newer message must detach the old results.
     atTurn(chat,id,answered){
-      if(typeof id!=='string' || !uuid.test(id) || id[14]==='8' || pending.some(r=>r.chat===chat)) return false
+      if(linkedHeads.has(chat) || typeof id!=='string' || !uuid.test(id) || id[14]==='8' || pending.some(r=>r.chat===chat)) return false
       const last=view.findLast(r=>r.chat===chat)
       return answered ? last?.role==='assistant' && last.id===answerId(id) &&
         view.findLast(r=>r.chat===chat && r.role==='user')?.id===id :
@@ -209,6 +264,7 @@ export function createChats({pool,key,load,save,conditional=false}){
         }
       }
       for(const {chat} of pending) receipts.delete(chat)
+      for(const chat of linkedHeads.keys()) receipts.delete(chat)
       return receipts
     },
     async append(chat,{role,text,target,jobId,turnId,time=Date.now()}){
@@ -241,17 +297,17 @@ export function createChats({pool,key,load,save,conditional=false}){
       })
     },
     messages(chat){
-      return view.filter(row=>row.chat===chat).map(({id,chat,...message})=>message)
+      return display.filter(row=>row.chat===chat).map(({id,chat,...message})=>message)
     },
     list(){
       const threads=new Map()
-      for(const {chat,text,role,time} of view){
+      for(const {chat,text,role,time} of display){
         const old=threads.get(chat)
         const title=old?.user ? old.title : [...text.trim().replace(/\s+/g,' ')].slice(0,64).join('')
         threads.delete(chat)
         threads.set(chat,{id:chat,title,time,user:old?.user || role==='user'})
       }
-      return [...threads.values()].reverse().map(({user,...entry})=>entry)
+      return [...threads.values()].reverse().sort((a,b)=>b.time-a.time).map(({user,...entry})=>entry)
     },
     async clear(chat,beforeRemove){
       if(!chatId(chat)) throw new TypeError('Invalid conversation ID.')

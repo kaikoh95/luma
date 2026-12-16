@@ -1,0 +1,77 @@
+.workspace-home{
+  container:workspace-home / inline-size;
+  width:100%;max-width:1200px;margin-inline:auto;min-width:0;text-align:start;color:var(--ink)
+}
+.workspace-home .library-head{gap:12px 24px;margin-bottom:24px}
+.workspace-home .wh-greeting{min-width:0;overflow-wrap:anywhere}
+.workspace-home .wh-greeting span{display:block;margin-bottom:6px;color:var(--library-copy);font-size:14px}
+.workspace-home .wh-actions,.workspace-home .wh-title{display:flex;align-items:center;gap:8px}
+.workspace-home :is(.wh-title,.wh-actions) button[data-home]{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:42px;
+  border:0;background:none;padding:8px 12px;margin:0;font:inherit;font-size:14px;font-weight:550;
+  color:var(--ink);border-radius:12px;cursor:pointer
+}
+.workspace-home :is(button[data-home],li button,.wh-empty)>svg{
+  width:18px;height:18px;stroke-width:1.8;flex:none
+}
+.workspace-home .wh-summary{
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;overflow:hidden;
+  background:var(--line);border:1px solid var(--line);border-radius:20px
+}
+.workspace-home .wh-summary button{
+  display:grid;grid-template-columns:32px minmax(0,1fr);align-items:center;justify-items:start;
+  gap:4px 9px;min-width:0;cursor:pointer;border:0;border-radius:0;background:var(--surface,#fff);
+  color:var(--ink);padding:20px clamp(12px,2cqw,28px);margin:0;font:inherit;text-align:start
+}
+.workspace-home .wh-summary svg{
+  box-sizing:content-box;width:18px;height:18px;padding:7px;border-radius:11px;
+  background:var(--mint);color:var(--teal)
+}
+.workspace-home .wh-summary strong{
+  font-size:23px;line-height:1.2;letter-spacing:-.04em;font-weight:600;font-variant-numeric:tabular-nums
+}
+.workspace-home .wh-summary span{
+  grid-column:1/-1;font-size:14px;line-height:1.45;color:var(--library-copy);overflow-wrap:anywhere
+}
+.workspace-home .wh-columns{
+  display:grid;grid-template-columns:minmax(0,1.55fr) minmax(280px,1fr);
+  gap:clamp(18px,3cqw,36px);align-items:start;margin-top:20px
+}
+.workspace-home section{min-width:0}
+.workspace-home .wh-title{justify-content:space-between;margin-bottom:8px}
+.workspace-home .wh-title h2{font-size:18px;letter-spacing:-.03em;font-weight:610;margin:0;color:var(--ink)}
+.workspace-home .wh-title button[data-home]{padding-inline:8px;color:var(--library-copy);font-size:13px}
+.workspace-home .wh-title svg{width:16px;height:16px}
+.workspace-home .cs-map{margin-bottom:0}
+.workspace-home ul{list-style:none;margin:0;padding:0}
+.workspace-home li+li{border-top:1px solid var(--line)}
+.workspace-home li button{
+  display:grid;grid-template-columns:20px minmax(0,1fr) 16px;align-items:center;
+  gap:4px 12px;width:100%;padding:14px 10px;border:0;background:none;margin:0;
+  color:var(--ink);text-align:start;border-radius:12px;font:inherit;font-size:15px;line-height:1.4;
+  cursor:pointer
+}
+.workspace-home li svg{grid-row:1/3;color:var(--library-copy)}
+.workspace-home li svg:last-child{grid-column:3;width:16px}
+.workspace-home li bdi,.workspace-home li small{grid-column:2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.workspace-home li bdi{font-weight:540}
+.workspace-home li small{color:var(--library-copy);font-size:13px}
+.workspace-home li :is([data-state=busy],[data-state=attention]) small{color:var(--teal);font-weight:600}
+.workspace-home .wh-empty{
+  display:flex;align-items:center;justify-content:center;gap:10px;padding:36px 12px;
+  color:var(--library-copy);font-size:14px;background:var(--paper);border-radius:16px
+}
+.workspace-home :is(button[data-home],li button):hover{background:var(--mint)}
+.workspace-home :is(button[data-home],li button):focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
+@container workspace-home (max-width:740px){
+  .workspace-home .wh-columns{grid-template-columns:minmax(0,1fr)}
+}
+@container workspace-home (max-width:620px){
+  .workspace-home .library-head{margin-bottom:16px}
+  .workspace-home .wh-actions{margin-left:auto}
+  .workspace-home .wh-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .workspace-home .wh-summary button{padding:12px}
+  .workspace-home .wh-summary strong{font-size:21px}
+  .workspace-home .wh-summary span{font-size:13px}
+  .workspace-home .wh-columns{margin-top:12px;gap:12px}
+}

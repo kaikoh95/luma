@@ -328,7 +328,8 @@ try {
     assert.doesNotMatch(await phone.locator('#downloads').innerText(),/checksum|source|icons|Tailscale|GitHub|setup prompt/i)
     assert.equal(await phone.locator('a[href*="SHA256"],a[href*="source.zip"],a[href*="App-Icons"],a[href*="arm64.zip"]').count(),0)
     assert.match(await phone.locator('#windows').innerText(),/unsigned/i)
-    assert.equal(await phone.locator('#downloads .build').count(),4)
+    assert.equal(await phone.locator('#downloads a.build').count(),4)
+    assert.deepEqual(await phone.locator('#downloads button.build:disabled strong').allTextContents(),['iOS','Android'])
     assert.ok(await phone.locator('#faq #copy-setup').isHidden())
   }
   const fits=async width=>{

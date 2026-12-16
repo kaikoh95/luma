@@ -1032,6 +1032,16 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
 .workspace-header-divider {width:1px;height:18px;background:var(--line,#82948d60);margin-inline:2px}
 .workspace-support {display:grid;place-items:center;width:42px;height:42px;border-radius:50%;background:#ffde76;color:#152940}
 .workspace-support svg {width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-#account.guest .member-account-label {display:none}
+#rail #account-button .member-account-label, #account.guest .member-account-label {display:none}
 .topbar #account-button {width:auto;min-height:42px;padding:0 12px;gap:6px;border-radius:22px;text-transform:none}
-@media(max-width:550px){.member-account-label{display:none}}
+@media(max-width:550px){
+  .member-account-label{display:none}
+  .workspace-header-actions{position:relative}
+  .workspace-header-actions .header-appearance{position:static}
+}
+@media(max-width:370px){
+  .topbar .brand{margin:0;gap:5px;font-size:20px}
+  .workspace-header-actions{gap:4px}
+  .workspace-header-divider{display:none}
+  .topbar #account.guest #account-button{padding:0 10px;gap:4px}
+}

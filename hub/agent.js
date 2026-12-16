@@ -8,6 +8,7 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {baseId} from './coordinator.js'
 import {browserSupport} from './agent-browser.js'
 import {noteWriter} from './note-writing.js'
+import {visibleNotes} from './local-work.js'
 import {FeatureRoutes} from './feature-routes.js'
 import {LiveTurn,afterReading,interactiveInstructions} from './agent-live.js'
 import {releaseTag} from '../web/release.js'
@@ -797,7 +798,7 @@ export class AgentRuntime{
     if(tool==='notes.search'){
       allowedKeys(input,['query','offset'])
       requireThat(asQuery(input),400,'Provide a search phrase for your notes.')
-      return resultPage('excerpts',noteMatches(hub.data.notes,input.query.trim()),input.offset,budget,noteExcerpt)
+      return resultPage('excerpts',noteMatches(visibleNotes(hub,self),input.query.trim()),input.offset,budget,noteExcerpt)
     }
     if(tool==='schedules.list'){
       allowedKeys(input,['offset'])

@@ -33,9 +33,15 @@
 <script type="module" src="/sidebar.js"></script>
   <link rel="stylesheet" href="/conductor.css">
   <link rel="stylesheet" href="/browser-review.css">
+  <link id="workspace-home-css" rel="stylesheet" href="/workspace-home.css">
 </head>
 <body>
-<div class="workspace">
+<div id="portal-loading" class="la-splash luma-skeleton page-load">
+  <span class="la-sleeper" data-mood="sleeping" aria-hidden="true"><span class="run-luma"><i></i><b></b><em></em></span></span>
+  <span role="status">Waking Luma…</span>
+  <a href="" class="la-reload">Reload Luma</a>
+</div>
+<div class="workspace" data-luma-pending inert>
   <div class="topbar">
     <a class="brand standalone" href="/"><img src="/orb.webp" alt="" width="34" height="34">Luma</a>
     <button type="button" class="icon linked" id="sidebar-toggle" aria-controls="rail" aria-expanded="true" aria-label="Toggle sidebar" title="Toggle sidebar"><i data-icon="panel"></i></button>
@@ -90,7 +96,6 @@
     </div>
   </div>
 
-  <div class="luma-skeleton page-load welcome-load" id="portal-loading" aria-hidden="true"></div>
   <section id="load-failed" hidden>
     <h1>Workspace unavailable</h1>
     <p>Check your connection, then try opening your workspace again.</p>
@@ -172,7 +177,7 @@
     <button class="veil" aria-label="Close sidebar" tabindex="-1"></button>
     <aside id="rail" aria-label="Workspace sidebar">
       <div class="rail-brand">
-        <a class="brand" href="/"><img src="/orb.webp" alt="" width="34" height="34">Luma</a>
+        <a class="brand" id="workspace-home" aria-label="Luma workspace home" href="/workspace"><img src="/orb.webp" alt="" width="34" height="34">Luma</a>
         <button class="icon" id="sidebar-close" aria-label="Close sidebar"><i data-icon="close"></i></button>
       </div>
       <div data-sidebar></div>
@@ -285,6 +290,7 @@
         <button type="button" class="minor" id="move-coordinator" aria-haspopup="dialog" aria-controls="move-dialog" hidden>Change coordinator</button>
         <div id="accounts"><div id="account-details"></div></div>
       </section>
+      <section class="page" data-page="overview" id="overview" aria-label="Workspace" hidden></section>
       <section class="page" data-page="chats" id="chat-library" hidden></section>
       <section class="page" data-page="advanced" id="advanced" aria-labelledby="advanced-title" hidden>
         <div class="page-title"><h1 id="advanced-title" tabindex="-1">Advanced</h1></div>
@@ -416,8 +422,8 @@
           <div>
             <h2>Chat history</h2>
             <p>Your coordinator stores new web chats and Constellation access details in encrypted form. Older encrypted copies stay on the portal until the coordinator confirms the transfer or the link expires or is removed.</p>
-            <p>Deleting the current chat removes it from your synced history across browsers.</p>
-            <button id="clear-chat" class="destructive">Delete current chat</button>
+            <p>Delete this chat’s portal messages across browsers. Messages from the linked computer stay on that computer.</p>
+            <button id="clear-chat" class="destructive">Delete portal messages</button>
           </div>
         </article>
         <article class="setting">

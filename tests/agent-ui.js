@@ -176,8 +176,8 @@ try{
   const fits=()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth &&
     Array.from(document.querySelectorAll('dialog[open],#composer,.agent-trace')).every(e=>e.scrollWidth<=e.clientWidth+1))
   await page.goto(origin+'/#token='+app.token)
-  await page.waitForSelector('#composer .la-options')
-  assert.ok(await page.isVisible('#composer .la-attach[aria-haspopup=menu]'))
+  await page.waitForSelector('#composer .la-options:not([hidden])',{state:'attached'})
+  assert.ok(await page.isVisible('#composer .la-more[aria-haspopup=menu]'))
   assert.ok(await page.locator('#chat-files').evaluate(item=>item.hidden))
   assert.equal(scans,0)
   assert.equal(await page.locator('[data-do="mac-permissions"]:not([hidden])').count(),0)
@@ -338,7 +338,7 @@ try{
   assert.deepEqual(await cursor(),initial)
   if(await page.isVisible('#agent-intro')) await click('agent-dismiss')
   await page.reload()
-  await page.waitForSelector('#composer .la-options')
+  await page.waitForSelector('#composer .la-options:not([hidden])',{state:'attached'})
   assert.ok(await page.isHidden('#agent-intro'))
   await send('An ordinary conversation')
   await see('.answer','Agent finished An ordinary conversation')
@@ -359,14 +359,14 @@ try{
   assert.deepEqual(await cursor(),scrolling)
   const automaticChat=async()=>{
     assert.equal(await page.locator('#agent-toggle').count(),0)
-    assert.ok(await page.isVisible('#composer .la-options'))
+    assert.ok(await page.locator('#composer .la-options').evaluate(el=>!el.hidden))
   }
   await automaticChat()
   assert.deepEqual(await cursor(),scrolling)
   await click('new')
   await automaticChat()
   await page.reload()
-  await page.waitForSelector('#composer .la-options')
+  await page.waitForSelector('#composer .la-options:not([hidden])',{state:'attached'})
   await send('A task without a prefix')
   await see('.answer','Agent finished A task without a prefix')
   assert.ok(requests.at(-1).agent)
@@ -454,8 +454,8 @@ try{
   assert.equal(configured.startInAgent,true)
   assert.equal(Object.hasOwn(configured,'maxSteps'),false)
   assert.ok(!configured.workerConsent)
-  await page.locator('#composer .la-options').waitFor()
-  assert.doesNotMatch(await page.innerText('#composer .la-options'),/\d+ (built-in|tools|MCP)/)
+  await page.locator('#composer .la-options:not([hidden])').waitFor({state:'attached'})
+  assert.doesNotMatch(await page.textContent('#composer .la-options'),/\d+ (built-in|tools|MCP)/)
   // Simulate changing usage independently of step changes on the existing
   // state poll. The normal coordinator still runs the task and approvals.
   const sessions=app.hub.sessions,summary=sessions.summary
@@ -584,7 +584,7 @@ try{
     assert.equal(requests.at(-1).chatId,thread)
     fileState='disabled'
     await page.evaluate(()=>dispatchEvent(new Event('focus')))
-    await page.locator('#composer .la-options').waitFor({state:'hidden'})
+    await page.locator('#composer .la-options[hidden]').waitFor({state:'attached'})
     const write=(name,text)=>app.hub.agent.tools.run({self:'mac',chatId:thread},'files.write',{name,text})
     await write('Résumé 2.md','Synthetic text')
     await write('Data.csv','')
@@ -593,12 +593,13 @@ try{
     const before=await cursor()
     assert.equal(files().length,0)
     await page.setViewportSize({width:320,height:740})
-    const paperclip=page.locator('#composer .la-attach[aria-haspopup]')
+    const moreActions=page.locator('#composer .la-more[aria-haspopup]')
     const openLibrary=async()=>{
-      await paperclip.click()
-      if(await paperclip.getAttribute('aria-haspopup')==='menu') await page.click('#chat-files')
+      await moreActions.click()
+      await page.click('#chat-files')
     }
-    await paperclip.press('Enter')
+    await moreActions.press('ArrowUp')
+    await page.keyboard.press('ArrowUp')
     await page.locator('#chat-files:focus').press('Enter')
     await see('#file-status','3 files')
     assert.ok(await page.isHidden('#file-add'),'Disabled Agent leaves the file browser read-only')
@@ -920,7 +921,7 @@ try{
   await page.selectOption('#agent-provider','')
   await page.click('#agent-save')
   await page.waitForSelector('#dialog',{state:'hidden'})
-  await page.locator('#composer .la-options').waitFor({state:'hidden'})
+  await page.locator('#composer .la-options[hidden]').waitFor({state:'attached'})
   if(await page.isVisible('aside .close-nav')) await page.keyboard.press('Escape')
   const beforeFallback=requests.length
   await send('Keep this Luma conversation private')

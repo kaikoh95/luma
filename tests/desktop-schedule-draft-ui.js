@@ -230,7 +230,7 @@ async function coordinatorCheck(){
     await page.route('**/*',route=>new URL(route.request().url()).origin===base?route.continue():route.abort())
     await page.addInitScript(token=>sessionStorage.setItem('luma',token),app.token)
     await page.goto(base)
-    await page.locator('#composer .la-options').waitFor()
+    await page.locator('#composer .la-options:not([hidden])').waitFor({state:'attached'})
     await page.fill('#input','Every Monday at 8:10 am UTC, summarize my meeting notes')
     await page.press('#input','Enter')
     await page.getByRole('button',{name:'Review schedule'}).press('Enter')

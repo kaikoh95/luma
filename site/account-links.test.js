@@ -667,6 +667,7 @@ for(const first of ['sign in','pair']){
     const hub=new Hub(storage,{hostPlatform:'linux'})
     hub.data.cloud=machine.data.cloud
     machine.data=hub.data
+    machine.save=()=>hub.save()
     hub.pool={state:()=>({coordinatorId:'mac'})}
     const member=hub.manage({op:'create',name:'Guest'}).account
     let removal

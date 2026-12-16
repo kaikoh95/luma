@@ -208,6 +208,7 @@ try{
   await guest.route('**/*',async r=>{
     const url=new URL(r.request().url())
     if(url.origin!==site) return r.abort()
+    if(url.pathname==='/') return r.fulfill({contentType:'text/html',body:'<main>Signed out</main>'})
     if(url.pathname==='/api/session'){
       sessionChecks++
       if(r.request().method()==='DELETE'){
@@ -221,7 +222,7 @@ try{
       return r.fulfill({json:signedIn?{user:{name:'Alex',email},sync:true,binding,
         ...(pools?{poolKey:account().key}:{})}:{user:null}})
     }
-    if(['/constellation.js','/constellation.css','/assist.js','/run-stream.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/browser-review.js','/browser-review.css','/conductor.js','/conductor.css','/voice-session.js','/sidebar.js','/icons.js','/theme.js','/theme.css','/agent-files.js','/agent-routing.js','/agent-routing.css','/tmux-card.js','/session-view.js','/chat-rich.js','/chat-rich.css','/work-preview.css','/work-preview.js','/session-view.css','/workflows.css','/workflows.js','/diagram.js','/host-move.css','/host-move.js','/host-plan.js','/schedule-time.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css','/note-source.css','/note-source.js','/note-passages.js','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js','/note-rich.js'].includes(url.pathname)) return r.fulfill({path:'web'+url.pathname})
+    if(['/constellation.js','/constellation.css','/assist.js','/run-stream.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/browser-review.js','/browser-review.css','/conductor.js','/conductor.css','/voice-session.js','/sidebar.js','/icons.js','/theme.js','/theme.css','/agent-files.js','/agent-routing.js','/agent-routing.css','/tmux-card.js','/session-view.js','/workspace-home.css','/chat-history.js','/chat-rich.js','/chat-rich.css','/work-preview.css','/work-preview.js','/session-view.css','/workflows.css','/workflows.js','/diagram.js','/host-move.css','/host-move.js','/host-plan.js','/schedule-time.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css','/note-source.css','/note-source.js','/note-passages.js','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js','/note-rich.js'].includes(url.pathname)) return r.fulfill({path:'web'+url.pathname})
     if(url.pathname==='/api/tasks'){
       return tasks(r).catch(e=>{errors.push(e.message);return r.fulfill({status:500,json:{error:'Fixture failed'}})})
     }
@@ -290,12 +291,13 @@ try{
   const initialKey=account().key
   await guest.click('#account-button')
   await guest.click('#signout')
-  await guest.locator('#signin').waitFor()
+  await guest.waitForURL(site+'/')
+  await guest.getByText('Signed out',{exact:true}).waitFor()
   assert.equal(signedIn,false)
   assert.equal(account().pools.size,1)
   signedIn=true
   binding=token()
-  await guest.reload()
+  await guest.goto(site+'/workspace#chat')
   await guest.locator('#jobs article').first().waitFor({state:'attached'})
   assert.equal(await guest.inputValue('#target'),'mac')
   assert.equal(initialKey,account().key)

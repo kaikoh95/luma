@@ -253,7 +253,7 @@ for(const coordinator of [true,false]) await portalFixture(async({page,hub,cloud
     if(data.op==='terminalDetach') session={...grant}
     return {ok:true}
   }
-  await page.goto(site+'/workspace')
+  await page.goto(site+'/workspace#chat')
   await settled()
   await page.selectOption('#target',target)
   await page.fill('#text','Keep this draft')

@@ -2,7 +2,7 @@
 import {calendar,occurrences,schedulePreview} from '/schedule-time.js'
 import {runReceipt} from '/usage-report.js'
 import {goalProviderPicker} from '/agent-routing.js'
-import {libraryHeader,libraryBlank} from '/sidebar.js'
+import {linkedAutomation,libraryHeader,libraryBlank} from '/sidebar.js'
 import {workflowPicker,mentionField,markReferences,promptLimit,referencePrompt} from '/workflows.js'
 
 const element=(tag,cls,...children)=>{
@@ -702,6 +702,7 @@ export function automations({task,run,go,status,openScheduled,references}){
     const isGoal=name==='goals'
     const create=isGoal?()=>newGoal():()=>timingForm()
     const canCreate=state.owner && (isGoal?canUseAgent():canScheduleAgent())
+    const shared=state.linkedWork?.[name]||[]
     const intro=libraryHeader(name,state.owner?create:null)
     intro.firstElementChild.tabIndex=-1
     if(state.owner){
@@ -745,13 +746,14 @@ export function automations({task,run,go,status,openScheduled,references}){
       limits[name]+=12
       paint()
     }))
-    if(!rows.length && canCreate) content.append(libraryBlank(name,create))
+    if(!rows.length && !shared.length && canCreate) content.append(libraryBlank(name,create))
     else if(rows.length && !list.length)
       content.append(div('auto-empty',text('Nothing in this view yet.'),button('Show all',()=>show(name))))
     const focus=document.activeElement
     const restore=host.contains(focus)
     host.replaceChildren(intro,description,...(rows.length?[controls]:[]),content)
-    if(!rows.length && canCreate && !isGoal) content.firstChild.append(description)
+    if(shared.length) host.append(linkedAutomation(name,shared,'app'))
+    else if(!rows.length && canCreate && !isGoal) content.firstChild.append(description)
     if(restore) restoreFocus(host,focus)
   }
   function paint(){
@@ -771,6 +773,7 @@ export function automations({task,run,go,status,openScheduled,references}){
       (!t.accountId || t.accountId===next.account.id)).map(({chatId,turnId,state,scheduleId,agent})=>
         ({chatId,turnId,state,scheduleId,pending:!!agent?.pending,paused:!!agent?.paused})):[]
     state={self:next.self,owner,accountId:next.account?.id,devices:next.devices||[],coordinatorId:next.pool?.coordinatorId||'mac',
+      linkedWork:owner?next.linkedWork:undefined,
       goals:owner?(next.goals||[]).filter(g=>mine(g) && g.mode==='agent'):[],
       schedules:owner?(next.schedules||[]).filter(s=>mine(s) && agentTask(s)):[],agent:owner?next.agent:null,scheduledTurns,
       canSkipNext:next.canSkipNext===true,workflows:owner?next.workflows||[]:[]}

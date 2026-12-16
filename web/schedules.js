@@ -1,7 +1,7 @@
 import {calendar,occurrences,schedulePreview,wallTime} from './schedule-time.js'
 import {runReceipt} from './usage-report.js'
 import {goalProviderPicker} from './agent-routing.js'
-import {libraryHeader,libraryBlank} from './sidebar.js'
+import {linkedAutomation,libraryHeader,libraryBlank} from './sidebar.js'
 
 import {workflowPicker,mentionField,markReferences,promptLimit,referencePrompt} from './workflows.js'
 
@@ -119,6 +119,7 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
   }
   // Preserve other schedules' disclosures and focused controls on a heartbeat.
   const stamps=new WeakMap()
+  let lastLinked
   function patch(content){
     const schedules=visible(),ctx=runs(),canAdd=canSchedule()
     const message=canAdd?'Keep the coordinator running. After sleep, Luma catches up once and skips overlapping runs.':
@@ -143,7 +144,9 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
       changed=true
       return entry
     })
-    if(host && !changed && !before.size && $('#schedule-info').textContent===message && cards.every((node,i)=>host.children[i]===node)) return
+    const linked=state().linkedWork?.schedules
+    const stamp=JSON.stringify(linked)
+    if(host && stamp===lastLinked && !changed && !before.size && $('#schedule-info').textContent===message && cards.every((node,i)=>host.children[i]===node)) return
     return ()=>{
       if(!host){
         const header=libraryHeader('schedules','sched-add')
@@ -159,14 +162,19 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
       if($('#schedule-count').textContent!==label) $('#schedule-count').textContent=label
       const empty=$('#no-schedules')
       const info=$('#schedule-info').parentElement
-      if(!cards.length && canAdd && !empty){
+      if(!cards.length && !linked?.length && canAdd && !empty){
         const blank=libraryBlank('schedules','sched-add')
         blank.id='no-schedules'
         blank.append(info)
         content.append(blank)
-      }else if(empty && (cards.length || !canAdd)){
+      }else if(empty && (cards.length || linked?.length || !canAdd)){
         $('#schedule-board').before(info)
         empty.remove()
+      }
+      if(!host || stamp!==lastLinked){
+        lastLinked=stamp
+        content.querySelector('.linked-automation')?.remove()
+        if(linked?.length) content.append(linkedAutomation('schedules',linked,'portal'))
       }
       const board=$('#schedule-board')
       for(const node of before.values()) node.remove()

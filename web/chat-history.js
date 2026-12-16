@@ -54,3 +54,145 @@ export function mergeChats(base,local,latest,changed=()=>{}){
   const created=[...here.values()].filter(c=>!original.has(c.id))
   return [...created,...existing]
 }
+
+// The two endpoints own separate journals. A projection lives in memory only.
+// Anchor to turn IDs, not wall clocks, so a fast client clock cannot move
+// an assistant reply away from its prompt or hide a newer unsent message.
+export function mergeLinkedTurns(local,linked,turnOf,expand){
+  if(!linked?.length) return local
+  const starts=new Map(),ends=new Map()
+  local.forEach((item,i)=>{
+    const turn=turnOf(item)
+    if(!turn) return
+    if(!starts.has(turn)) starts.set(turn,i)
+    ends.set(turn,i+1)
+  })
+  const at=new Map()
+  let cursor=0
+  for(let i=linked.length-1;i>=0;i--){
+    const row=linked[i]
+    if(starts.has(row.turnId)) continue
+    cursor=Math.max(cursor,starts.get(row.after)??ends.get(row.before)??0)
+    if(!at.has(cursor)) at.set(cursor,[])
+    at.get(cursor).push(...expand(row))
+  }
+  const result=[]
+  for(let i=0;i<=local.length;i++){
+    if(at.has(i)) result.push(...at.get(i))
+    if(i<local.length) result.push(local[i])
+  }
+  return result
+}
+
+const uuid=value=>typeof value==='string' && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value)
+const phases=new Set(['queued','running','waiting','complete','failed','stopped','review'])
+const projectionRow=row=>uuid(row?.chatId) && uuid(row.turnId) &&
+  (row.target==='mac' || uuid(row.target)) && phases.has(row.state) &&
+  typeof row.text==='string' && typeof row.reply==='string' && typeof row.luma==='boolean' &&
+  typeof row.updatedAt==='string' && Number.isFinite(Date.parse(row.updatedAt)) &&
+  [row.before,row.after].every(id=>id===undefined || uuid(id))
+
+// Fetch only when the authenticated peer's revision changes. Publish the
+// whole result at once. A late page from another pairing must never render.
+export function linkedChatFeed(){
+  let scope='',revision='',flight,request,failures=0,retryAt=0
+  function clear(){
+    scope=revision=''
+    request=flight=undefined
+    failures=retryAt=0
+  }
+  async function sync(state,load,publish){
+    const version=state?.linkedChatRevision
+    const key=state?.account?.role==='owner' && state.account.id==='owner' &&
+      typeof version==='string' && /^[a-zA-Z0-9_-]{43}$/.test(version) &&
+      JSON.stringify([state.self,state.pool?.coordinatorId,state.pool?.id,state.cloud?.machineId])
+    if(!key || scope!==key){
+      const visible=!!revision
+      clear()
+      if(visible) publish([])
+      if(!key) return true
+      scope=key
+    }
+    if(version===revision){
+      request=flight=undefined
+      return true
+    }
+    if(request?.version===version) return flight
+    if(Date.now()<retryAt) return false
+    const token=request={version}
+    flight=(async()=>{
+      try{
+        const rows=[],seen=new Set()
+        for(;;){
+          const page=await load({op:'history',revision:version,offset:rows.length})
+          if(request!==token) return false
+          if(page?.revision!==version || !Array.isArray(page.rows) || rows.length+page.rows.length>256) throw Error()
+          for(const row of page.rows){
+            if(!projectionRow(row) || seen.has(row.turnId)) throw Error()
+            seen.add(row.turnId)
+            rows.push(row)
+          }
+          if(page.next===undefined) break
+          if(!page.rows.length || page.next!==rows.length) throw Error()
+        }
+        publish(rows)
+        revision=version
+        failures=retryAt=0
+        return true
+      }catch(error){
+        if(request!==token) return false
+        if([401,403,404].includes(error?.status)){
+          clear()
+          publish([])
+        }else retryAt=Date.now()+Math.min(30000,1000*2**Math.min(5,failures++))
+        return false
+      }finally{
+        if(request===token) request=flight=undefined
+      }
+    })()
+    return flight
+  }
+  return {sync,clear}
+}
+
+// Never serialize a portal message into desktop storage. An owner can write
+// a new turn in a linked conversation while the original stays in its journal.
+const titleFor=text=>text.trim().split('\n')[0].slice(0,72)
+export function localConversation(chat){
+  if(!chat.items.some(m=>m.linked)) return chat
+  const items=chat.items.filter(m=>!m.linked)
+  if(!items.length) return
+  const first=items.find(m=>m.text)
+  return {...chat,title:first?titleFor(first.text):'Background task',items}
+}
+
+export function projectPortalChats(list,rows,changed){
+  const linked=new Map()
+  for(const row of rows){
+    if(!linked.has(row.chatId)) linked.set(row.chatId,[])
+    linked.get(row.chatId).push(row)
+  }
+  const result=[]
+  for(const id of linked.keys()) if(!list.some(c=>c.id===id))
+    list.push({id,items:[],title:''})
+  for(const chat of list){
+    const other=linked.get(chat.id)??[]
+    if(!other.length && !chat.items.some(item=>item.linked)){result.push(chat);continue}
+    const local=chat.items.filter(item=>!item.linked)
+    const items=mergeLinkedTurns(local,other,item=>item.turnId,
+      ({turnId,target,text,reply,state:phase,luma,updatedAt})=>[
+        {turnId,target,text,reply,phase,luma,updatedAt,linked:true,received:true,model:'Portal'}
+      ])
+    if(!items.length) continue
+    const last=items.at(-1)
+    if(!local.length || last.linked){
+      chat.target=last.target
+      chat.luma=last.luma
+    }
+    chat.title=titleFor(items.find(m=>m.text)?.text||'Background task')
+    chat.items=items
+    changed(chat)
+    result.push(chat)
+  }
+  return result
+}

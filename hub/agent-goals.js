@@ -4,19 +4,23 @@ import {promptLimit} from '../web/workflows.js'
 import {randomUUID} from 'node:crypto'
 import {baseId} from './coordinator.js'
 import {requireThat} from './core.js'
+import {markLocalWorkflow,visibleWorkflows} from './local-work.js'
 
 const uuid=value=>typeof value==='string' && /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(value)
 
 export function workflowsFor(hub,self){
   if(hub.identity(self)?.id!=='owner' || !hub.agent?.canConfigure?.(self)) return
-  return hub.data.workflows||[]
+  return visibleWorkflows(hub,self)
 }
 export function changeWorkflow(hub,self,{id,version,name,prompt,op}){
-  const rows=workflowsFor(hub,self)
-  requireThat(rows,403,'Open Workflows on the coordinator or in its owner workspace.')
+  const visible=workflowsFor(hub,self)
+  requireThat(visible,403,'Open Workflows on the coordinator or in its owner workspace.')
+  // Apply changes to the complete library so editing one shared workflow
+  // cannot remove private workflows or reveal their diagrams.
+  const rows=hub.data.workflows||[]
   const existing=id===undefined?-1:rows.findIndex(w=>w.id===id)
   if(id!==undefined || op==='removeWorkflow')
-    requireThat(existing!==-1 && version===rows[existing].version,409,'This workflow changed. Reopen it before editing.')
+    requireThat(existing!==-1 && visible.includes(rows[existing]) && version===rows[existing].version,409,'This workflow changed. Reopen it before editing.')
   if(op==='removeWorkflow') rows.splice(existing,1)
   else{
     requireThat(typeof prompt==='string' && prompt.trim() && prompt.length<=2000 && !prompt.includes('\0'),400,
@@ -32,10 +36,11 @@ export function changeWorkflow(hub,self,{id,version,name,prompt,op}){
       requireThat(rows.length<100,409,'Remove an unused workflow before adding another.')
       rows.unshift(entry)
     }
+    markLocalWorkflow(hub,self,entry.id)
   }
   hub.data.workflows=rows
   hub.save()
-  return {workflows:rows}
+  return {workflows:visibleWorkflows(hub,self)}
 }
 
 export async function createAgentGoal(hub,self,{requestId,brief,target=baseId,revision,provider,providerRevision}){

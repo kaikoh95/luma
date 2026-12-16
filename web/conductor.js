@@ -1,6 +1,6 @@
 import {voiceSession} from '/voice-session.js'
 import {chatProviderPicker} from '/agent-routing.js'
-import {composerFiles} from '/agent-files.js'
+import {composerActions,composerFiles} from '/agent-files.js'
 import {renderRich} from '/chat-rich.js'
 import {markReferences,mentionField,requestText} from '/workflows.js'
 
@@ -71,10 +71,8 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
       <form><textarea aria-label="Ask Luma" placeholder="Ask Luma…" maxlength="2000" rows="1" dir="auto"></textarea>
         <div class="la-tools">
           <select class="la-target" aria-label="Run on"></select>
-          <button class="la-more" type="button" aria-label="More actions" title="More actions" aria-expanded="false" aria-controls="la-extras" hidden>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.1m6.9 0h.1m6.9 0h.1" stroke-width="3.4"/></svg>
-          </button>
-          <div class="la-extras" id="la-extras" role="group" aria-label="More actions" hidden>
+          <button class="la-more" type="button" hidden></button>
+          <div class="la-extras" id="la-extras" role="group" hidden>
             <button class="la-options" type="button" hidden></button>
           </div>
           <button type="submit" title="Send" aria-label="Send to Luma" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
@@ -117,72 +115,11 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   const uploads=composerFiles(box,extras)
   const refs=mentionField(box,{references,buttonHost:extras,machine:target,enabled:()=>available})
   box.after(refs.element)
-  const more=$('.la-more')
   extras.prepend(options)
-  const actions=()=>[...extras.querySelectorAll('button:not([hidden]):enabled')]
-  // Keep the real picker, file input and reference controls. Their state and
-  // availability continue to follow the selected machine and chat.
-  for(const item of extras.querySelectorAll('button:not(.la-options)')){
-    const label=document.createElement('span')
-    label.textContent=item.getAttribute('aria-label')
-    item.append(label)
-  }
-  if(typeof extras.showPopover==='function') extras.popover='manual'
-  function positionActions(){
-    if(extras.hidden) return
-    const anchor=more.getBoundingClientRect(),v=window.visualViewport
-    const x=v?.offsetLeft||0,y=v?.offsetTop||0,width=v?.width||innerWidth,height=v?.height||innerHeight
-    extras.style.maxHeight=Math.max(44,height-24)+'px'
-    const top=box.form.getBoundingClientRect().top-8-extras.offsetHeight
-    const edge=Math.min(x+width-12,box.form.getBoundingClientRect().right)
-    extras.style.left=Math.max(x+12,Math.min(anchor.left-10,edge-extras.offsetWidth))+'px'
-    extras.style.top=Math.max(y+12,Math.min(top,y+height-extras.offsetHeight-12))+'px'
-  }
-  function closeActions(restore=false){
-    if(extras.hidden) return
-    if(extras.popover) extras.hidePopover()
-    extras.hidden=true
-    more.setAttribute('aria-expanded','false')
-    if(restore) more.focus({preventScroll:true})
-  }
-  function openActions(last=false){
-    const items=actions()
-    if(!items.length || busy || !extras.hidden) return
-    extras.hidden=false
-    if(extras.popover) extras.showPopover()
-    more.setAttribute('aria-expanded','true')
-    positionActions()
-    items.at(last?-1:0).focus({preventScroll:true})
-  }
-  more.onclick=()=>extras.hidden?openActions():closeActions(true)
-  more.onkeydown=event=>{
-    if(!['ArrowDown','ArrowUp'].includes(event.key)) return
-    event.preventDefault()
-    openActions(event.key==='ArrowUp')
-  }
-  extras.onkeydown=event=>{
-    const items=actions(),index=items.indexOf(document.activeElement)
-    if(!items.length || !['ArrowDown','ArrowUp','Home','End'].includes(event.key)) return
-    event.preventDefault()
-    const next=event.key==='Home'?0:event.key==='End'?-1:(index+(event.key==='ArrowDown'?1:-1))%items.length
-    items.at(next).focus()
-  }
-  extras.addEventListener('click',event=>{
-    if(event.target.closest('button')) closeActions(true)
-  },true)
+  const {close:closeActions,update:updateActions}=composerActions($('.la-more'),extras)
   document.addEventListener('focusin',event=>{
-    if(!extras.hidden && !extras.contains(event.target) && event.target!==more) closeActions()
     if(!list.hidden && !list.contains(event.target) && event.target!==switcher) closeList()
   })
-  extras.addEventListener('keydown',event=>{
-    if(event.key==='Tab' && event.shiftKey && event.target===actions()[0]){
-      event.preventDefault()
-      closeActions(true)
-    }
-  })
-  window.visualViewport?.addEventListener('resize',positionActions)
-  window.visualViewport?.addEventListener('scroll',positionActions)
-  $('.la-foot').addEventListener('scroll',positionActions)
   const sendButton=$('form button[type=submit]'),fields=[$('.la-tools'),refs.element,$('.la-attachments')]
   let agent,defaultTarget,devices=[],machineKey='',chosen
   const contextForChat=()=>({scope,agent,eligible:available,chatId:(reading||ticket)?.chatId||'',
@@ -211,8 +148,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     picker.sync(contextForChat())
     uploads.sync(available && agent?.chatProviders===true,revision)
     refs.refresh()
-    more.hidden=!actions().length
-    if(more.hidden) closeActions()
+    updateActions()
   }
   target.onchange=()=>{
     chosen=target.value
@@ -278,7 +214,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   const selected=()=>reading && sessions.find(row=>selectable(row) && exact(reading,row))
   const visibleTurn=()=>reading?selected():current()
   const waiting=()=>reading?!selected() || active(selected()):!!tracking() || active(current())
-  const canSteer=()=>['queued','running','waiting'].includes(visibleTurn()?.state)
+  const canSteer=()=>!visibleTurn()?.linked && ['queued','running','waiting'].includes(visibleTurn()?.state)
   const steerButton=$('.la-steer')
   function selectThread(row){
     const from=(reading||ticket)?.chatId||''
@@ -584,7 +520,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     steerButton.hidden=busy || !canSteer()
     steerButton.textContent=steering?'Cancel steering':'Steer'
     steerButton.setAttribute('aria-pressed',String(!!steering))
-    box.placeholder=steering?'What should I change?':pending?'Choose Steer to change this task…':'Ask Luma…'
+    box.placeholder=steering?'What should I change?':pending && visibleTurn()?.linked?'Reply when this task finishes…':pending?'Choose Steer to change this task…':'Ask Luma…'
     showMessages(row,local)
     const key=JSON.stringify(children())
     if(key!==childrenKey){
@@ -836,7 +772,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   }
   $('.la-stop').onclick=async()=>{
     const t=visibleTurn()
-    if(!active(t) || !available || busy) return
+    if(!active(t) || !canSteer() || !available || busy) return
     steering=undefined
     end()
     const version=revision
@@ -879,7 +815,6 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     }
   },true)
   document.addEventListener('pointerdown',event=>{
-    if(!extras.hidden && !extras.contains(event.target) && !more.contains(event.target)) closeActions()
     if(!panel.hidden && !root.contains(event.target) && !panel.contains(event.target) && !trigger.contains(event.target) &&
       !event.target.closest('.ar-chat-floating,.dg-editor')) toggle(false)
   },true)
@@ -900,4 +835,26 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     draw()
   }
   return {sync,receive,tracking,chatMood}
+}
+
+// The very first frame is styled from HTML, including before modules load.
+// Unlock immediately. The wake animation is decorative and never takes focus.
+export function wakeLuma(){
+  const app=document.querySelector('body > [data-luma-pending]')
+  if(!app) return
+  const splash=document.querySelector('body > .la-splash')
+  const animate=splash && !document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches &&
+    Number(getComputedStyle(splash).opacity)>.8
+  app.removeAttribute('data-luma-pending')
+  app.inert=false
+  if(!animate) return splash?.remove()
+  splash.inert=true
+  splash.removeAttribute('id')
+  splash.className='la-splash la-awake'
+  splash.querySelector('[data-mood]').dataset.mood='awake'
+  const finish=()=>splash.remove()
+  splash.addEventListener('animationend',event=>{
+    if(event.target===splash && event.animationName==='la-wake-out') finish()
+  })
+  setTimeout(finish,500)
 }

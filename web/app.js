@@ -1,20 +1,20 @@
 import {chatProviderPicker} from './agent-routing.js'
 import {composerFiles,checkChatSize} from './agent-files.js'
 import {browserFields,browserReview,describeTakeover} from '/browser-review.js'
-import {mountConductor} from './conductor.js'
+import {mountConductor,wakeLuma} from './conductor.js'
 import {workflowLibrary,referenceSource,mentionField,referenceReceipt,promptLimit} from './workflows.js'
 import {modelPicker,providerBadge} from './model-settings.js'
 import {agentPanel} from './agent.js'
 import {liveSessions,resumableSession,ownerRow as belongsToOwner,waitingChats,requestAttributes,manualDevice} from './live-sessions.js'
 import {renderRich,renderOutputs,chatResults} from './chat-rich.js'
-import {readChats,mergeChats} from './chat-history.js'
+import {readChats,mergeChats,linkedChatFeed,localConversation,projectPortalChats} from './chat-history.js'
 import {localReader} from './local-snapshot.js'
 import {poolPanel} from './pool.js'
 import {tmuxReceipt,tmuxCard,chatReply} from './tmux-card.js'
 import {ownerScreens,overlays,screenPath,parsePage,writeRoute} from './routes.js'
 import {destinations,machines} from './destinations.js'
 import {assistancePanel,screenFor,desktopGuide} from './assist.js'
-import {chartView,chatLibrary,mountSidebar,sidebarMachine,chatMachine,selectSidebarPage,titles,bindAccountMenu,profileName,chatPermissions,libraryHeader,libraryBlank} from './sidebar.js'
+import {linkedAutomation,workspaceHome,chartView,chatLibrary,mountSidebar,sidebarMachine,chatMachine,selectSidebarPage,titles,bindAccountMenu,profileName,chatPermissions,libraryHeader,libraryBlank} from './sidebar.js'
 import {chatMeter,currentUsage,conversationUsage,usageTotals,usageInfo,sessionPanel} from './metrics.js'
 import {usageChart} from './usage-chart.js'
 import {sessionSearch} from './usage-search.js'
@@ -26,7 +26,7 @@ import { mediaPanel } from './media.js'
 
 const $ = selector=>document.querySelector(selector)
 const $$ = selector=>Array.from(document.querySelectorAll(selector))
-if(location.pathname==='/' && !history.state?.chat) $('#desktop-loading')?.classList.add('welcome-load')
+
 const esc = value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))
 const icon = (key,cls='')=>`<svg aria-hidden="true" class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">${icons[key]||icons.Sparkles}</svg>`
 mountSidebar()
@@ -49,7 +49,7 @@ const watches=new WeakMap(),versions=new WeakMap()
 const activePhase=phase=>['sending','checking','queued','running','waiting'].includes(phase)
 function watch(chat){
   if(!watches.has(chat)){
-    const pending=chat.items.filter(m=>m.turnId && (activePhase(m.phase)||!m.received))
+    const pending=chat.items.filter(m=>!m.linked && m.turnId && (activePhase(m.phase)||!m.received))
     watches.set(chat,{pending,active:pending.findLast(m=>activePhase(m.phase))})
   }
   return watches.get(chat)
@@ -121,9 +121,47 @@ const results=chatResults(input,{open:openLuma,navigate:navigateLuma,issue:toast
 function agentChat(ctx){
   return ctx.eligible && ctx.agent?.chatProviders===true && ctx.agent.lumaAgent===true
 }
-const locked=()=>view==='chat' && (submitting.has(current) || ['sending','checking'].includes(visibleTurn()?.phase))
+const linkedWork=()=>view==='chat' && current?.items.at(-1)?.linked && activePhase(current.items.at(-1).phase)
+const locked=()=>view==='chat' && (linkedWork() || submitting.has(current) || ['sending','checking'].includes(visibleTurn()?.phase))
 let routed=false
 let historyList=[],historyBase=''
+const linkedFeed=linkedChatFeed()
+let portalTurns=[]
+const linkedMessage='This task started in the portal. Open it there to steer or stop it.'
+function projectHistory(items=portalTurns){
+  portalTurns=items
+  historyList=projectPortalChats(historyList,items,chat=>{
+    watches.delete(chat)
+    if(chat===current) mountedChat=null
+  })
+  if(current && !historyList.includes(current)){
+    // A removed link should neither expose its transcript nor turn a draft
+    // into an automatic submission in a different conversation.
+    current=null
+    if(view==='chat'){
+      view='home'
+      writeRoute(screenPath('home'),true)
+    }
+  }
+}
+function displayedSessions(){
+  const sessions=state.chatSessions||[]
+  if(!portalTurns.length) return sessions
+  const heads=new Map(sessions.map(s=>[s.chatId,s]))
+  for(const c of historyList){
+    const end=c.items.at(-1)
+    if(!end?.linked) continue
+    const {turnId,updatedAt,target:machine,luma,phase}=end
+    heads.set(c.id,{chatId:c.id,turnId,target:machine,luma,state:phase,updatedAt,
+      linked:true,detail:activePhase(phase)?linkedMessage:'Portal'})
+  }
+  return [...heads.values()].sort((a,b)=>Date.parse(b.updatedAt)-Date.parse(a.updatedAt))
+}
+function recentChats(){
+  if(!portalTurns.length) return historyList
+  const times=new Map(displayedSessions().map(s=>[s.chatId,Date.parse(s.updatedAt)||0]))
+  return [...historyList].sort((a,b)=>(times.get(b.id)||0)-(times.get(a.id)||0))
+}
 const localChats=()=>localStorage.getItem('chats')||'[]'
 try { historyBase=localChats();historyList=readChats(historyBase) } catch {}
 function reconcileHistory(){
@@ -136,6 +174,7 @@ function reconcileHistory(){
     if(chat===current) mountedChat=null
   })
   historyBase=raw
+  if(portalTurns.length) projectHistory()
   const retained=new Set(historyList)
   if(!retained.size){drafts.delete(homeDraft);permissions.clear()}
   for(const c of previous.values()) if(!retained.has(c)){drafts.delete(c.id);permissions.forget(c.id)}
@@ -159,8 +198,15 @@ window.addEventListener('storage',event=>{
 const persist=(replace=false)=>{
   try{
     if(!replace) reconcileHistory()
-    historyList=historyList.filter((c,i)=>i<35 || activeTurn(c) || c===current)
-    const raw=JSON.stringify(historyList)
+    const saved=[]
+    historyList=historyList.filter(c=>{
+      const local=localConversation(c)
+      if(!local) return true
+      if(saved.length>=35 && !activeTurn(c) && c!==current) return false
+      saved.push(local)
+      return true
+    })
+    const raw=JSON.stringify(saved)
     if(replace || raw!==historyBase) localStorage.setItem('chats',raw)
     historyBase=raw
   }catch { toast('Chat storage is full. Clear old history in Settings.') }
@@ -255,6 +301,8 @@ async function readState() {
   try {
     const updated=await readDashboardSnapshot(headers=>api('state',undefined,AbortSignal.timeout(15000),headers))
     if(reread) return
+    await linkedFeed.sync(updated,data=>api('sessions',data,AbortSignal.timeout(6000)),projectHistory)
+    if(reread) return
     syncTurns(updated.chatSessions||[])
     online=true
     const activeGoals=new Set(state.goals.filter(g=>g.state==='active').map(g=>g.id))
@@ -303,11 +351,15 @@ async function readState() {
     }
     if(!routed) {
       routed=true
+      if(location.pathname==='/' && !history.state?.chat && (state.cloud?.signedIn || state.cloud?.paired))
+        writeRoute(screenPath('overview'),true)
+      wakeLuma()
       await restoreRoute()
     } else render()
     if(agentSetupQueued) requestAgentSetup()
   } catch(e) {
     if(reread) return
+    wakeLuma()
     if(online || !routed) toast(e.message)
     online=false
     previews?.close()
@@ -315,6 +367,8 @@ async function readState() {
     progress?.stop()
     syncTakeover()
     if([401,403].includes(e.status)){
+      linkedFeed.clear()
+      if(portalTurns.length){projectHistory([]);render()}
       clearHandoff()
       if(pairingSession || invite || workspacePanel) close(false)
     }
@@ -378,7 +432,7 @@ function renderConnection(){
   button.querySelector('svg').outerHTML=icon(symbol)
   $('#privacy-status').textContent=status
 }
-let updateLibrary
+let updateLibrary,updateOverview
 function renderRail(waiting,attention){
   if(changed('workspace-link',[!!state.cloud,state.cloud?.signedIn,state.cloud?.paired,state.cloud?.email,state.cloud?.machineId,state.account?.name,state.profile?.name])){
     const entry=$('#workspace-link')
@@ -391,7 +445,7 @@ function renderRail(waiting,attention){
     entry.querySelector('span').textContent=signedIn?(state.cloud.paired?'Manage Luma sync':'Pair this workspace'):'Sign in or create account'
     entry.dataset.do=signedIn?'cloud-info':'cloud-sign-in'
   }
-  const rows=historyList.map(c=>{
+  const rows=recentChats().map(c=>{
     const item=activeTurn(c)||c.items.at(-1)
     const phase=attention.some(h=>h.chatId===c.id)?'input':
       item?.phase==='stopped' && item.agent?.paused===true?'paused':
@@ -493,7 +547,7 @@ function renderControls(){
   }
   if(focused && (bar.hidden || !focus.isConnected || focus.disabled)) focusComposer()
   agent.controls(canUseAgent(),view==='home')
-  const hint=steer?'What should I change?':unified?'Ask Luma…':canUseAgent()?'Ask Luma or give it a task…':withAI()?'Ask Luma anything…':'What should I do on this device?'
+  const hint=linkedWork()?'Reply when this task finishes…':steer?'What should I change?':unified?'Ask Luma…':canUseAgent()?'Ask Luma or give it a task…':withAI()?'Ask Luma anything…':'What should I do on this device?'
   if(input.placeholder!==hint) input.placeholder=hint
   $('#send').title=steer?'Steer this chat':'Send message'
   $('#send').setAttribute('aria-label',$('#send').title)
@@ -514,7 +568,7 @@ function renderControls(){
   const first=state.profile.name?.split(' ')[0]?.slice(0,25)
   $('#greeting').textContent='Good '+(hour<12?'morning':hour<18?'afternoon':'evening')+(first?', '+first:'')
   $('#send').disabled=locked() || !input.value.trim()
-  $('#send').innerHTML=locked()?icon('RefreshCw','spin'):icon('ArrowUp')
+  $('#send').innerHTML=locked() && !linkedWork()?icon('RefreshCw','spin'):icon('ArrowUp')
 }
 const approving=new Set()
 let outboundReview
@@ -1310,7 +1364,8 @@ function goals(){
   const items=state.goals.filter(g=>g.mode==='agent' && g.owner===state.self)
   const header=libraryHeader('goals','goal')
   header.lastElementChild.disabled=!schedules.canGoal()
-  if(!schedules.canGoal() && !items.length){
+  const linked=linkedAutomation('goals',state.linkedWork?.goals,'portal')
+  if(!schedules.canGoal() && !items.length && !linked){
     const setup=libraryBlank('goals')
     setup.querySelector('h2').textContent='Connect an agent to get started'
     setup.querySelector('p').textContent='Choose a provider in Agent settings and reconnect to the coordinator.'
@@ -1327,7 +1382,7 @@ function goals(){
       ${done && schedules.canGoal()?button('repeat','Use again','',g.id):''}
       ${schedules.canSchedule()?button('goal-schedule',icon('CalendarClock')+'Schedule','',g.id):''}
       ${button(done?'g-remove':'g-cancel',done?'Remove':'Stop','',g.id)}</div></article>`
-  }).join('')||libraryBlank('goals','goal').outerHTML)
+  }).join('')+(linked?.outerHTML||'')||libraryBlank('goals','goal').outerHTML)
 }
 let updateSessions
 const usageTitles=()=>state.self && state.account?.id?
@@ -1845,6 +1900,7 @@ function pagePatch(){
   }
   const names=state.devices.map(d=>[d.id,d.name,d.shared,d.accountName])
   if(view!=='chats') updateLibrary=null
+  if(view!=='overview') updateOverview=null
   if(view==='chat'){
     sections.delete('page')
     return chatPatch(names)
@@ -1855,12 +1911,12 @@ function pagePatch(){
     case 'clipboard': data=[scopeOf(state),state.clipSync,state.account?.name,state.clipRetentionDays,state.clipRevision,state.clipCursor,state.clips,names,withAI()];break
     case 'activity': data=scopeOf(state);break
     case 'workflows': data=[scopeOf(state),state.workflows,online,state.agent?.enabled,state.agent?.canConfigure];break
-    case 'goals': data=[state.goals,names,online,state.agent?.revision,state.agent?.enabled];break
+    case 'goals': data=[state.goals,state.linkedWork?.goals,names,online,state.agent?.revision,state.agent?.enabled];break
     case 'notes': data=scopeOf(state);break
-    case 'chats': data=scopeOf(state);break
+    case 'overview':case 'chats': data=scopeOf(state);break
     case 'advanced': data=advanced();break
     case 'usage': data=scopeOf(state);break
-    case 'schedules': data=[state.schedules,names,state.devices.map(d=>d.online),state.canSkipNext,
+    case 'schedules': data=[state.schedules,state.linkedWork?.schedules,names,state.devices.map(d=>d.online),state.canSkipNext,
       state.agent,scopeOf(state),online,state.account?.role,state.chatSessions?.map(s=>[s.chatId,s.turnId,s.scheduleId,s.state,ownerRow(s),s.agent?.pending,s.agent?.paused,s.agent?.resume]),
       state.schedules.map(s=>s.status==='active' && Date.parse(s.nextAt)>Date.now()),
       state.goals.filter(g=>g.scheduleId).map(g=>[g.id,g.scheduleId,g.state,g.target,g.index,g.steps[g.index]]),
@@ -1909,15 +1965,22 @@ function pagePatch(){
     notesSeen=state.notes
     if(stale) return ()=>{void library?.reload()}
   }
-  if(view==='chats'){
-    const turns=new Map((state.chatSessions||[]).map(row=>[row.chatId,row]))
+  if(view==='chats'||view==='overview'){
+    const turns=new Map(displayedSessions().map(row=>[row.chatId,row]))
     const waiting=new Map(needsInput().map(h=>[h.chatId,h.label]))
-    const entries=historyList.map(c=>{
+    const entries=recentChats().map(c=>{
       const row=turns.get(c.id),item=activeTurn(c)||c.items.at(-1)
       const turn=row?.turnId===item?.turnId?row:null
-      return {id:c.id,title:c.title,input:waiting.get(c.id),mode:turn?.agent?.provider||item?.agent?.provider||(turn?.agent||item?.agent?'Agent':'Chat'),time:turn?.updatedAt,
+      return {id:c.id,title:c.title,input:waiting.get(c.id),mode:item?.linked?'Portal':turn?.agent?.provider||item?.agent?.provider||(turn?.agent||item?.agent?'Agent':'Chat'),time:turn?.updatedAt,
         phase:item?.agent?.paused?'paused':turn?.state||item?.phase}
     })
+    if(view==='overview') return ()=>{
+      if(replace || !updateOverview){
+        media.prune()
+        updateOverview=workspaceHome(content,{go:page=>navigate(page),create:()=>navigate('new'),openChat:id=>navigate('chat',id)})
+      }
+      updateOverview({state,chats:entries,devices:state.devices.filter(d=>d.platform!=='web'),name:state.profile?.name||state.account?.name})
+    }
     const dirty=changed('library-chats',entries)
     if(!dirty && !replace) return
     return ()=>{
@@ -2039,7 +2102,7 @@ const assistant=mountConductor({references,discover,settings:requestAgentSetup,s
     }
     return {title:chat.title,messages}
   }})
-const latestLuma=id=>state.chatSessions?.find(r=>r.chatId===id && ownerRow(r))
+const latestLuma=id=>displayedSessions().find(r=>r.chatId===id && ownerRow(r))
 const lumaError='The chat changed. Open Chats to see the latest turn.'
 function canUseLuma(){
   return online && canUseAgent() && state.agent.lumaAgent===true
@@ -2059,7 +2122,7 @@ function liveLumaTurn({row,chat,item}){
 }
 function syncLuma(){
   const scope=ownerRow({})?scopeOf(state):''
-  const sessions=scope?(state.chatSessions||[]).filter(r=>r.luma && ownerRow(r)).map(row=>row.delegates?
+  const sessions=scope?displayedSessions().filter(r=>r.luma && ownerRow(r)).map(row=>row.delegates?
     {...row,delegates:row.delegates.map(d=>({...d,machineName:state.devices.find(m=>m.id===d.target)?.name}))}:row):[]
   assistant.sync({scope,agent:state.agent,devices:state.devices,defaultTarget:target,providerRevision:state.agent?.runRevision,available:canUseLuma(),reason:online?'Choose an agent provider in Settings.':'Reconnect to the coordinator to use Luma.',sessions})
   const t=assistant.tracking()
@@ -2232,14 +2295,17 @@ function render(scroll=false) {
   renderRail(waiting,attention)
   renderControls()
   agent.syncFiles()
-  const warning=['chat','home'].includes(view)?pool.warning(target):''
+  const warning=linkedWork()?'<div class="alert" role="status">'+linkedMessage+'</div>':['chat','home'].includes(view)?pool.warning(target):''
   const next=view==='home' || view==='chat' && !handoffRequest()?attention[0]:null
-  if(changed('alerts',[view,warning,state.linkedMac?.pending,waiting,state.timers,next,attention.length])){
+  const work=state.cloud?.signedIn && state.cloud.localWork
+  const localPrompt=work && !work.reviewed && ['overview','chats','notes','home'].includes(view)
+    ?`<div class="alert">${icon('Laptop')}<span>${workCount(work)} on this computer only</span><span class="flex"></span><button data-do="cloud-info">Review sync ${icon('ChevronRight')}</button></div>`:''
+  if(changed('alerts',[view,warning,localPrompt,state.linkedMac?.pending,waiting,state.timers,next,attention.length])){
     const jump=next?`<div class="alert handoff-jump">${icon('MessageSquareText')}
       <span role="status">${attention.length===1?next.label:attention.length+' chats need your input'}</span>
       <button type="button" id="handoff-next" data-do="chat" data-id="${esc(next.chatId)}" ${requestAttributes(next,esc)}>
         ${attention.length===1?'Open chat':'Open first'}${icon('ChevronRight')}</button></div>`:''
-    $('#alerts').innerHTML=jump+warning+(state.linkedMac?.pending?`<div class="alert">${icon('Inbox')}${state.linkedMac.pending} on linked coordinator<span class="flex"></span><button data-do="link-open">Review ${icon('ChevronRight')}</button></div>`:'')+(waiting && !['activity','goals','chat'].includes(view)?
+    $('#alerts').innerHTML=localPrompt+jump+warning+(state.linkedMac?.pending?`<div class="alert">${icon('Inbox')}${state.linkedMac.pending} on linked coordinator<span class="flex"></span><button data-do="link-open">Review ${icon('ChevronRight')}</button></div>`:'')+(waiting && !['activity','goals','chat'].includes(view)?
       `<div class="alert">${icon('Inbox')}${waiting} awaiting approval<span class="flex"></span><button data-do="activity">Review ${icon('ChevronRight')}</button></div>`:'')+
       state.timers.map(t=>`<div class="alert">${icon('Timer')}<time data-deadline="${t.endsAt}"></time><span class="flex"></span>${small('stop-timer','X','Dismiss timer',t.id)}</div>`).join('')
   }
@@ -2907,6 +2973,11 @@ function signInFailure(message){
 function workspaceConnection(live){
   return live.connected?'Connected to the portal':'Reconnecting to the portal. Your pairing is saved.'
 }
+function workCount({chats,notes,workflows,goals,schedules}){
+  const items=[[chats,'chat'],[notes,'note'],[workflows,'workflow'],[goals,'goal'],[schedules,'schedule']].filter(([count])=>Number.isSafeInteger(count) && count>0)
+    .map(([count,type])=>count+' '+type+(count===1?'':'s'))
+  return new Intl.ListFormat('en').format(items)
+}
 // The existing authenticated state poll drives this sheet. Only explicit
 // button presses issue challenges or invitations. Neither enters storage.
 function updateSyncPanel(){
@@ -2931,7 +3002,8 @@ function updateSyncPanel(){
   const connection=$('#sync-connection')
   if(connection && connection.textContent!==workspaceConnection(live)) connection.textContent=workspaceConnection(live)
   if(live.signedIn!==panel.signedIn || live.paired!==panel.paired || live.machineId!==panel.machineId ||
-     live.enabled!==panel.enabled || live.email!==panel.email){
+     live.enabled!==panel.enabled || live.email!==panel.email ||
+     live.localWork?.revision!==panel.localRevision){
     syncPanel()
     $('#sync-panel :is([data-do=cloud-pair-workspace],#workspace-signin,[data-do=cloud-sign-in])')?.focus()
   }else if(panel.deadline && live.signInError && !live.signInPending)
@@ -2946,6 +3018,12 @@ function syncPanel(start=false){
   const machine=/^[a-f0-9]{32}$/.test(live.machineId||'')?'Machine '+live.machineId.slice(0,6).toUpperCase():''
   const account=signedIn && live.email?esc(live.email):signedIn?'Signed in':connected?'Sync registered':''
   const identity=account?`<div class="sync-linked">${icon('CircleCheck')}<div><b>${account}</b><p>${[machine,connected && live.enabled && duration].filter(Boolean).join(' · ')}</p></div></div>`:''
+  const work=signedIn && live.localWork
+  const review=work?`<section class="sync-existing" aria-labelledby="sync-local-heading">
+    <h3 id="sync-local-heading">${workCount(work)} on this computer only</h3>
+    <p>Sync earlier work? Your linked workspace can read recent chats, edit notes and workflows, and see goal and schedule summaries. Originals stay here.</p>
+    <div class="row">${button('cloud-share-work','Sync to my account','primary')}${work.reviewed?'':button('cloud-keep-work','Keep local')}</div>
+    </section>`:''
   const join=`<div class="sync-join"><div><b>${state.linkedMac?'Already connected':'On the new computer?'}</b>
     <p>${state.linkedMac?'View or disconnect this link.':'Use a code or private link from Luma.'}</p></div>
     ${button('link-mac',state.linkedMac?'Manage connection':'I have a code')}</div>`
@@ -2959,14 +3037,14 @@ function syncPanel(start=false){
     <div id="sync-signin">${start?'<p role="status">Getting a matching code…</p>':
       button('cloud-sign-in','Sign in','primary')}</div>${fallback}`
   const pairedView=`<p><strong id="sync-connection" role="status">${workspaceConnection(live)}</strong></p>
-    <p>Keep Luma running on this computer to use it from your browser.</p>
+    <p>New work syncs automatically. Keep Luma running to continue in your browser.</p>
     <div class="row">${workspaceLink('Open workspace')}${button('pair','Add a computer')}</div>`
   const pair=`<h3>Connect your chats</h3>
-    <p>Pairing gives your signed-in workspace owner access, including shared clipboard history. Confirm in your browser.</p>
+    <p>Your workspace gets owner access to recent chats, notes, workflows and shared clipboard history. Confirm in your browser.</p>
     <div class="row">${button('cloud-pair-workspace','Pair this workspace','primary')}${button('pair','Add a computer')}</div>`
   const unavailable='<p>This registration expired or belongs to another portal. Disconnect it to set up Luma sync again.</p>'
   modal(signedIn?'Luma sync':'Sign in to Luma',`<div id="sync-panel" class="sync-setup">
-    ${identity}${!signedIn?signIn:!live.enabled?unavailable:live.paired?pairedView:pair}
+    ${identity}${review}${!signedIn?signIn:!live.enabled?unavailable:live.paired?pairedView:pair}
     ${!signedIn && live.enabled?`<div class="row">${button('pair','Add a computer')}</div>`:''}
     <details><summary>How Luma sync works</summary>
       <p>Keep codes and links private. The portal relays encrypted tasks and sees connection times, IP addresses and message sizes. Keep this computer online. Your coordinator stays linked until you disconnect.</p>
@@ -2974,7 +3052,7 @@ function syncPanel(start=false){
     ${join}
     ${connected || signedIn?'<div class="row">'+button('cloud-off','Disconnect sync','danger')+'</div>':''}</div>`)
   const {paired,enabled,machineId,email}=live
-  workspacePanel={scope:scopeOf(state),signedIn:live.signedIn,paired,enabled,machineId,email}
+  workspacePanel={scope:scopeOf(state),signedIn:live.signedIn,paired,enabled,machineId,email,localRevision:work?.revision}
   const field=$('#sync-ticket')
   if(field) field.onkeydown=event=>{
     if(event.key==='Enter' && !event.isComposing) $('#modal [data-do=cloud-enable]').click()
@@ -3189,6 +3267,16 @@ async function command(action,id='',checkpointId,pointer=false){
   }
   if(action==='cloud-pair-workspace') return createInvite(true,true,true)
   if(action==='cloud-info') return syncPanel()
+  if(action==='cloud-share-work' || action==='cloud-keep-work'){
+    const panel=workspacePanel,live=state.cloud
+    if(!online || !panel?.localRevision || !dialog.open || !ownerRow({}) ||
+       !live?.signedIn || panel.machineId!==live.machineId || panel.localRevision!==live.localWork?.revision)
+      return toast('Reopen Luma sync to check your account and local work.')
+    const share=action==='cloud-share-work'
+    await post('cloud',{op:'localWork',machineId:panel.machineId,revision:panel.localRevision,action:share?'share':'keep'})
+    if(state.cloud?.machineId===panel.machineId) toast(share?'Included in your account.':'Kept on this computer. You can sync later.')
+    return
+  }
   if(action==='cloud-copy') return copy(workspaceURL)
   if(action==='cloud-enable'){
     const field=$('#sync-ticket')
@@ -3219,7 +3307,7 @@ async function command(action,id='',checkpointId,pointer=false){
     case 'stop-turn':await interruptTurn(id,'stop');break
     case 'advanced-screen':return openScreenControls(id)
     case 'share-screen':return shareScreen()
-    case 'workflows': case 'chats': case 'advanced': case 'pool': case 'usage': case 'schedules': case 'new': case 'activity': case 'goals': case 'notes': case 'clipboard': case 'chat':
+    case 'workflows': case 'overview': case 'chats': case 'advanced': case 'pool': case 'usage': case 'schedules': case 'new': case 'activity': case 'goals': case 'notes': case 'clipboard': case 'chat':
       if(action==='chat' && view==='activity' && !historyList.some(c=>c.id===id)){
         const row=state.chatSessions?.find(s=>s.chatId===id)
         if(scheduledRow(row)) return openScheduled(row.chatId,row.turnId,row.scheduleId)
@@ -3287,10 +3375,10 @@ async function command(action,id='',checkpointId,pointer=false){
     case 'preferences':preferences();break
     case 'settings':navigate('settings');break
     case 'save-settings':await saveSettings();break
-    case 'clear-history':confirmModal('Clear local history?','This removes local chats, their Agent files and finished receipts. Active tasks keep running and remain available to stop.','erase','Clear history');break
+    case 'clear-history':confirmModal('Clear local history?','This removes local messages, their Agent files and finished receipts. Portal messages stay in the portal. Active tasks keep running and remain available to stop.','erase','Clear history');break
     case 'erase':
       await post('edit',{kind:'history'})
-      historyList=[];current=null;drafts.clear();permissions.clear();persist(true);syncTurns(state.chatSessions||[]);close();navigate('new');break
+      historyList=[];current=null;drafts.clear();permissions.clear();persist(true);projectHistory();syncTurns(state.chatSessions||[]);close();navigate('new');break
     case 'run': case 'decline': case 'cancel': {
       const status={run:'running',decline:'declined',cancel:'cancelled'}[action]
       const {job}=await post('jobs/'+id+'/resolve',{status})

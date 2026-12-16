@@ -29,6 +29,10 @@ try {
     await page.goto(site+path)
     if(file!=='workspace') await page.locator('header #signin').evaluate(button=>button.hidden=false)
     if(file==='index'){
+      const soon=page.locator('#downloads .mobile-preview:disabled')
+      assert.deepEqual(await soon.locator('strong').allTextContents(),['iOS','Android'])
+      assert.deepEqual(await soon.locator('small').allTextContents(),['Coming Soon!','Coming Soon!'])
+      assert.equal(await page.locator('#downloads a.build[href]').count(),4)
       for(const home of ['#public-home','#member-home']){
         const copy=await page.locator(home+' p').first().textContent()
         assert.match(copy,/paired machines/)
@@ -56,6 +60,10 @@ try {
       for(const id of ['privacy','self-hosting']) await page.locator('#'+id+'>summary').press('Enter')
     }else if(file==='workspace'){
       await page.evaluate(()=>{
+        // Static fixture omits the workspace JS. Expose its ready state.
+        document.querySelector('.workspace').removeAttribute('data-luma-pending')
+        document.querySelector('.workspace').inert=false
+        document.querySelector('#portal-loading').remove()
         document.querySelector('#desk').hidden=false
         for(const el of document.querySelectorAll('[data-page]')) el.hidden=el.dataset.page!=='settings'
       })

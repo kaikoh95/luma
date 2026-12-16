@@ -28,6 +28,7 @@ kbd{font:500 11px Inter,sans-serif;color:#888f8a;letter-spacing:.02em}
 aside{display:flex;flex-direction:column;flex-shrink:0;background:var(--paper);width:var(--rail);border-right:1px solid var(--line);padding:0 15px 14px;z-index:5;overflow-y:auto;scrollbar-width:thin}
 .folded aside,.veil,.close-nav{display:none}
 .brand{height:82px;flex:none;display:flex;align-items:center;gap:9px;padding-left:8px;font-size:23px;font-weight:620;letter-spacing:-1.15px}
+.brand>[data-do=overview]{display:inline-flex;align-items:center;gap:9px;background:none;padding:0 3px;color:inherit;font:inherit;letter-spacing:inherit;min-height:44px;border-radius:10px}
 .brand img{filter:drop-shadow(0 2px 4px #1ca99825)}
 :root[data-theme=dark]{--sync-accent:var(--teal)}
 @media(max-width:520px){
@@ -232,6 +233,9 @@ dialog:has(.sync-setup){width:min(494px,calc(100vw - 28px))}
 .sync-linked svg{width:22px;height:22px}.sync-linked p{font-size:12px}
 .sync-setup label[for=pair-account]{margin-top:13px}
 #sync-panel,.sync-setup .sync-linked{overflow-wrap:anywhere}
+.sync-existing{border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:18px}
+.sync-existing h3{margin:0 0 6px;font-size:16px}
+.sync-existing .row{flex-wrap:wrap;gap:8px}
 #sync-signin{margin:14px 0}
 .sync-match{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:3px 10px;padding:14px 16px;background:var(--paper);border:1px solid var(--line);border-radius:15px;font-size:12px;margin-bottom:14px}
 .sync-match strong{font:600 23px/1.3 ui-monospace,SFMono-Regular,monospace;letter-spacing:.08em;color:var(--sync-accent,#0d6758)}

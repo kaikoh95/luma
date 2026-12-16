@@ -20,7 +20,7 @@ New web pairings [require a browser key](#require-a-browser-key) by default. To 
 
 Keep the coordinator online. It stores encrypted access details and recent web chats in its local `web-workspaces` directory. The portal relays encrypted messages in memory and keeps account, routing and permission records. For standard links, the portal operator can decrypt access details and web chats. Use a [portal you trust](self-hosting.md) because it supplies the code your browser runs.
 
-Each Constellation link holds up to 128 KiB of encoded encrypted messages across all threads. Installed app chats stay separate.
+Each Constellation link holds up to 128 KiB of encoded encrypted messages across all threads. A verified owner link also shows recent interactive conversations from the signed-in coordinator. The other side reads these in memory over the encrypted connection. Only messages sent from the browser enter its saved transcript. Delete messages where they were sent. This recent view is not a backup.
 
 A signed-in browser can resume a web chat, steer ongoing work and stop an exact turn. The coordinator retains up to 80 recent turns per sender plus active work. Closing a tab or signing out leaves that work running. The coordinator must be online to delete its copy. Usage, receipts and separate goals remain. See [AI and background chats](ai.md) for model access and external processing.
 

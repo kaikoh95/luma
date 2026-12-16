@@ -1,6 +1,8 @@
 import {workflowsFor} from './agent-goals.js'
 import {proposedDraft} from './agent-drafts.js'
 import {baseId,platformFor,defaultName} from './coordinator.js'
+import {markLocalNote} from './local-work.js'
+import {linkedWork} from './linked-history.js'
 import { randomBytes, randomUUID, createHash } from 'node:crypto'
 import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -316,8 +318,11 @@ export class Hub {
     // Session management remains in managedDevices on the host.
     const devices=this.devices(self).filter(d=>d.id===self || d.platform!=='web')
     const clipSync=!!this.clipOwner(self).clipSync
+    const linkedChatRevision=this.sessions?.linkedRevision?.(self),work=linkedWork(this,self)
     return {self,account,accounts:this.data.accounts,devices,destinations:destinations(this,self),
       ...(this.sessions?{chatSessions:this.sessions.list(self)}:{}),
+      ...(linkedChatRevision?{linkedChatRevision}:{}),
+      ...(work?{linkedWork:work}:{}),
       ...(this.agent?{agent:this.agent.state(self)}:{}),
       unattended:[...unattended],canAutoRun:true,canSkipNext:true,
       shares:this.data.shares.filter(s=>devices.some(d=>d.id===s.deviceId && !d.shared)),
@@ -717,6 +722,7 @@ export class Hub {
     try {
       if (job.action==='note') {
         this.data.notes.unshift({id,text:job.value,createdAt:timestamp()})
+        markLocalNote(this,job.from||baseId,id)
         job.result='Saved in Luma Notes.'
       } else if (job.action==='timer') {
         this.data.timers.unshift({id,endsAt:Date.now()+Number(job.value)*1000,seconds:Number(job.value)})

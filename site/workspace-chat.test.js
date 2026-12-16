@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {createChats} from './public/workspace-chat.js'
+import {mergeLinkedTurns} from '../web/chat-history.js'
 
 // In-memory conditional transport. No cookies, browser storage or live accounts.
 const pool='a'.repeat(64), one=crypto.randomUUID(), two=crypto.randomUUID()
@@ -483,4 +484,52 @@ test('a chat existing only as a pending local edit can still be cleared after cl
   await a.refresh()
   assert.deepEqual(a.list(),[])
   assert.equal(server.revision,0)
+})
+
+test('linked messages interleave at verified turn boundaries without acquiring receipts or entering encrypted snapshots',async()=>{
+  const {client,server}=fixture()
+  const a=client(), b=client()
+  const first=crypto.randomUUID(),last=crypto.randomUUID()
+  const computer=(text,extra)=>({chatId:one,turnId:crypto.randomUUID(),text,reply:text+' reply',state:'complete',
+    target:'mac',luma:true,updatedAt:new Date(50).toISOString(),...extra})
+  const opening=computer('Desktop opening',{after:first})
+  const middle=computer('Desktop middle',{before:first,after:last})
+  const closing=computer('Desktop closing',{before:last})
+  const copy=computer('Duplicate',{turnId:first})
+  const values=()=>a.messages(one).map(m=>m.text)
+  const send=async(text,turnId,time)=>{
+    await a.append(one,{...user(text,time),turnId})
+    await a.append(one,{...assistant(text+' reply',time+1),turnId})
+  }
+  await a.refresh()
+  a.linked([opening],mergeLinkedTurns)
+  assert.deepEqual(values(),[opening.text,opening.reply])
+  assert.equal(a.hasLocal(one),false)
+  assert(!a.needsReply(one,opening.turnId) && !a.atTurn(one,opening.turnId,true) && !a.hasReceipt(one,opening.turnId))
+  assert.equal(a.linkedTurn(one).turnId,opening.turnId)
+  assert.equal(server.revision,0)
+  await send('Web first',first,1)
+  await send('Web last',last,3)
+  a.linked([copy,middle,opening],mergeLinkedTurns)
+  const both=[opening.text,opening.reply,'Web first','Web first reply',middle.text,middle.reply,'Web last','Web last reply']
+  assert.deepEqual(values(),both)
+  assert.equal(a.linkedTurn(one),undefined)
+  assert(a.atTurn(one,last,true))
+  a.linked([closing,copy,middle,opening],mergeLinkedTurns)
+  assert.deepEqual(values(),[...both,closing.text,closing.reply])
+  assert(!a.atTurn(one,last,true) && !a.latestReceipts().has(one))
+  assert.equal(a.linkedTurn(one).turnId,closing.turnId)
+  assert.equal(a.list().length,1)
+  assert.equal(a.list()[0].title,opening.text)
+  await b.refresh()
+  assert.deepEqual(b.messages(one).map(m=>m.text),['Web first','Web first reply','Web last','Web last reply'])
+  await b.clear(one)
+  await a.refresh()
+  assert.deepEqual(values(),[opening.text,opening.reply,middle.text,middle.reply,closing.text,closing.reply])
+  assert.equal(a.hasLocal(one),false)
+  await a.append(two,user('Unrelated',30))
+  await b.refresh()
+  assert.deepEqual(b.messages(one),[])
+  a.linked([],mergeLinkedTurns)
+  assert.deepEqual(values(),[])
 })
